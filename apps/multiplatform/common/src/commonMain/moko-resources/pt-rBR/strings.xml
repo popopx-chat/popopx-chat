@@ -2857,6 +2857,8 @@
     <string name="v7_1_supporter_badge_title">Selos de apoiador</string>
     <string name="supporter_perks">Benefícios para apoiadores</string>
     <string name="badges_support_popopx_title">Apoie o POPOPX</string>
+    <string name="legal_privacy_policy">Política de privacidade</string>
+    <string name="legal_terms_of_use">Termos de uso</string>
     <string name="badges_banner_title">Apoie o POPOPX</string>
     <string name="badges_error_bad_service_response">O serviço de selos respondeu de forma inesperada: %1$s</string>
     <string name="badges_error_unknown">Não foi possível resgatar o código.</string>

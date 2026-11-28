@@ -2909,6 +2909,8 @@
     <string name="badges_choose_your_badge_lede">더 오래 보관되는 더 큰 파일.</string>
     <string name="badges_how_long_title">얼마나 오래?</string>
     <string name="badges_support_popopx_title">POPOPX 후원</string>
+    <string name="legal_privacy_policy">개인정보 처리방침</string>
+    <string name="legal_terms_of_use">이용 약관</string>
     <string name="badges_support_popopx_body">배지를 받으면 더 큰 파일(2-5GB)을 더 오래(7-21일) 보낼 수 있고, 프로필에 배지를 표시할 수 있어요.</string>
     <string name="badges_why_popopx_is_built">POPOPX를 만든 이유.</string>
     <string name="badges_redeem_code_button">배지 코드 사용</string>

@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -133,7 +134,10 @@ fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
   }
 
   Column(Modifier.fillMaxSize().background(PopopxCanvas)) {
-    Box(Modifier.weight(1f)) {
+    // Pages may park off-screen content below their own bounds (the chat list's user picker is a
+    // bottom sheet that hides itself with a graphicsLayer translation). Unclipped, that layer shows
+    // through the tab bar's navigation-inset gap as a tappable sliver of the last page row.
+    Box(Modifier.weight(1f).clipToBounds()) {
       when (tab) {
         PopopxTab.CHATS -> StartPartOfScreen(userPickerState)
         PopopxTab.CONTACTS -> WithAppBar { PopopxContactsTabView() }

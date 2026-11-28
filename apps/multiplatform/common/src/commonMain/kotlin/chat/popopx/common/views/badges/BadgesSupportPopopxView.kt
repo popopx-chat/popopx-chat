@@ -77,6 +77,24 @@ fun BadgesSupportPopopxView(modalManager: ModalManager, unwindToDepth: Int) {
         BuyInBrowserButton(modalManager, unwindToDepth)
         RedeemCodeButton(modalManager, unwindToDepth)
       }
+      LegalLinksRow()
+    }
+  }
+}
+
+/** The dual legal links every store review asks of a purchase screen; plain text, opens in the browser. */
+@Composable
+private fun LegalLinksRow() {
+  val uriHandler = LocalUriHandler.current
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.l),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    TextButton({ uriHandler.openUriCatching("https://popopx.chat/privacy") }) {
+      Text(stringResource(MR.strings.legal_privacy_policy), style = PopopxTypeScale.caption, color = MaterialTheme.colors.secondary)
+    }
+    TextButton({ uriHandler.openUriCatching("https://popopx.chat/terms") }) {
+      Text(stringResource(MR.strings.legal_terms_of_use), style = PopopxTypeScale.caption, color = MaterialTheme.colors.secondary)
     }
   }
 }

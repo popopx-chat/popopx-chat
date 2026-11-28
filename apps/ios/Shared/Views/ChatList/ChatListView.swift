@@ -1328,28 +1328,39 @@ struct PopopxAgentChatTask: Identifiable {
     var id: String { chat.chatInfo.id }
 }
 
-/// Derives task state from the chats the model already holds — read-only, no extra state. Both the
-/// active-tasks bar and the row pill read through here, so the two places that answer "is this chat
-/// busy" cannot disagree about which message counts.
+/// Derives task state from the chats the model already holds. Both the active-tasks bar and the
+/// row pill read through here, so the two places that answer "is this chat busy" cannot disagree
+/// about which message counts.
+@MainActor
 enum PopopxAgentTaskScan {
-    /// The newest task card in a chat. Cards are appended in order, so the first hit scanning
-    /// backwards is the current state of that task (a later card for the same task id supersedes
-    /// an earlier one by construction).
+    /// The messages list model keeps only the newest preview message per chat (`ChatModel` replaces
+    /// `chatItems` wholesale on every update), so scanning the preview alone forgets a live card the
+    /// moment any other message — a signed receipt included — lands behind it. Remember the last
+    /// parsed live task per chat and fall back to it; keyed by user so profiles cannot collide.
+    private static var remembered: [String: PopopxAgentTask] = [:]
+
+    /// The newest task card in a chat: the preview item when it is a card, otherwise the last live
+    /// task seen in that chat. A finished card clears the memory, so a completed task only shows for
+    /// as long as its own card is the preview and never lingers behind later messages.
     static func latestTask(in chat: Chat) -> PopopxAgentTask? {
         for item in chat.chatItems.reversed() {
             guard let text = item.content.msgContent?.text, text.contains(PopopxAgentTaskWire.marker) else { continue }
-            if let task = PopopxAgentTaskWire.parseVisibleCard(in: text) {
-                return task
+            guard let task = PopopxAgentTaskWire.parseVisibleCard(in: text) else { continue }
+            if task.isActive {
+                remembered[cacheKey(chat)] = task
+            } else {
+                remembered[cacheKey(chat)] = nil
             }
+            return task
         }
-        return nil
+        return remembered[cacheKey(chat)]
     }
 
     /// What the chat row's status capsule shows: running, awaiting approval, or — for the one field
     /// the brief names with a green state — a just-completed task. A failed or cancelled task is not
     /// "alive", so it gets no capsule.
     static func pillTask(in chat: Chat) -> PopopxAgentTask? {
-        guard let task = latestTask(in: chat) else { return nil }
+        guard let task = latestTask(in: chat), !answered(task) else { return nil }
         switch task.status {
         case .running, .awaitingApproval, .completed: return task
         case .failed, .cancelled: return nil
@@ -1359,9 +1370,19 @@ enum PopopxAgentTaskScan {
     /// Chats with work in flight, in list order, for the bar above the conversations.
     static func activeTasks(in chats: [Chat]) -> [PopopxAgentChatTask] {
         chats.compactMap { chat in
-            guard let task = latestTask(in: chat), task.isActive else { return nil }
+            guard let task = latestTask(in: chat), task.isActive, !answered(task) else { return nil }
             return PopopxAgentChatTask(chat: chat, task: task)
         }
+    }
+
+    /// An awaiting task the user has already answered is no longer waiting on them, even though
+    /// the card keeps saying `awaiting_approval` until the agent sends its next update.
+    private static func answered(_ task: PopopxAgentTask) -> Bool {
+        task.status == .awaitingApproval && PopopxAgentReceiptJournal.record(forTaskId: task.taskId) != nil
+    }
+
+    private static func cacheKey(_ chat: Chat) -> String {
+        "\(ChatModel.shared.currentUser?.userId ?? 0):\(chat.chatInfo.id)"
     }
 }
 
@@ -1462,7 +1483,10 @@ struct PopopxActiveAgentBar: View {
     /// the user is the only one that cannot finish without them.
     private var summary: String {
         let awaiting = tasks.filter { $0.task.status == .awaitingApproval }.count
-        if awaiting > 0 {
+        if awaiting == 1 {
+            return PopopxAgentCopy.status(.awaitingApproval)
+        }
+        if awaiting > 1 {
             return String(format: PopopxAgentCopy.awaitingCountFormat, awaiting)
         }
         if let percent = tasks.compactMap(\.task.percent).first {

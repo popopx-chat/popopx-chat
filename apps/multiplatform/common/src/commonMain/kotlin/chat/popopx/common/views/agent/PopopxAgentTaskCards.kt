@@ -46,6 +46,7 @@ import chat.popopx.common.agent.PopopxAgentTask
 import chat.popopx.common.agent.PopopxAgentTaskWire
 import chat.popopx.common.eco.PopopxEcoSecrets
 import chat.popopx.common.model.Chat
+import chat.popopx.common.model.ChatModel
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
@@ -519,25 +520,39 @@ private fun pillInk(task: PopopxAgentTask): Color = when (task.status) {
 data class PopopxAgentChatTask(val chat: Chat, val task: PopopxAgentTask)
 
 /**
- * Derives task state from the chats the model already holds — read-only, no extra state. Both the
- * active-tasks bar and the row pill read through here, so the two places that answer "is this chat
- * busy" cannot disagree about which message counts.
+ * Derives task state from the chats the model already holds. Both the active-tasks bar and the
+ * row pill read through here, so the two places that answer "is this chat busy" cannot disagree
+ * about which message counts.
+ *
+ * The messages list model keeps only the newest preview message per chat (`ChatModel` replaces
+ * `chatItems` wholesale on every update), so scanning the preview alone forgets a live card the
+ * moment any other message — a signed receipt included — lands behind it. Remember the last
+ * parsed live task per chat and fall back to it; keyed by user so profiles cannot collide.
  */
 object PopopxAgentTaskScan {
-  /** The newest task card in a chat; the first hit scanning backwards supersedes an earlier card. */
+  private val remembered = mutableMapOf<String, PopopxAgentTask>()
+
+  /**
+   * The newest task card in a chat: the preview item when it is a card, otherwise the last live
+   * task seen in that chat. A finished card clears the memory, so a completed task only shows for
+   * as long as its own card is the preview and never lingers behind later messages.
+   */
   fun latestTask(chat: Chat): PopopxAgentTask? {
     val items = chat.chatItems
     for (index in items.indices.reversed()) {
       val text = items[index].content.msgContent?.text ?: continue
       if (!text.contains(PopopxAgentTaskWire.MARKER)) continue
-      PopopxAgentTaskWire.parseVisibleCard(text)?.let { return it }
+      val task = PopopxAgentTaskWire.parseVisibleCard(text) ?: continue
+      if (task.isActive) remembered[key(chat)] = task else remembered.remove(key(chat))
+      return task
     }
-    return null
+    return remembered[key(chat)]
   }
 
   /** What the chat row's capsule shows; a failed or cancelled task is not "alive", so it gets none. */
   fun pillTask(chat: Chat): PopopxAgentTask? {
     val task = latestTask(chat) ?: return null
+    if (answered(task)) return null
     return when (task.status) {
       PopopxAgentTask.Status.RUNNING,
       PopopxAgentTask.Status.AWAITING_APPROVAL,
@@ -549,8 +564,19 @@ object PopopxAgentTaskScan {
   /** Chats with work in flight, in list order, for the bar above the conversations. */
   fun activeTasks(chats: List<Chat>): List<PopopxAgentChatTask> = chats.mapNotNull { chat ->
     val task = latestTask(chat) ?: return@mapNotNull null
-    if (!task.isActive) null else PopopxAgentChatTask(chat, task)
+    if (!task.isActive || answered(task)) null else PopopxAgentChatTask(chat, task)
   }
+
+  /**
+   * An awaiting task the user has already answered is no longer waiting on them, even though the
+   * card keeps saying `awaiting_approval` until the agent sends its next update.
+   */
+  private fun answered(task: PopopxAgentTask): Boolean =
+    task.status == PopopxAgentTask.Status.AWAITING_APPROVAL &&
+      PopopxAgentReceiptJournal.record(task.taskId) != null
+
+  private fun key(chat: Chat): String =
+    "${ChatModel.currentUser.value?.userId ?: 0L}:${chat.id}"
 }
 
 // MARK: - Receipt signer and journal
@@ -727,7 +753,8 @@ fun PopopxActiveAgentBar(tasks: List<PopopxAgentChatTask>, onOpen: (Chat) -> Uni
  * is the only one that cannot finish without them. */
 private fun summary(tasks: List<PopopxAgentChatTask>): String {
   val awaiting = tasks.count { it.task.status == PopopxAgentTask.Status.AWAITING_APPROVAL }
-  if (awaiting > 0) return PopopxAgentCopy.awaitingCount(awaiting)
+  if (awaiting == 1) return PopopxAgentCopy.status(PopopxAgentTask.Status.AWAITING_APPROVAL)
+  if (awaiting > 1) return PopopxAgentCopy.awaitingCount(awaiting)
   tasks.firstNotNullOfOrNull { it.task.percent }?.let { return PopopxAgentCopy.workingPercent(it) }
   return PopopxAgentCopy.working()
 }

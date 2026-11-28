@@ -118,7 +118,11 @@ actual fun ColumnWithScrollBar(
   val handler = LocalAppBarHandler.current
   require(handler != null) { "Using ColumnWithScrollBar and without AppBarHandler is an error. Use ColumnWithScrollBarNoAppBar instead" }
 
-  val modifier = if (fillMaxSize) Modifier.fillMaxSize().then(modifier).imePadding() else modifier.imePadding()
+  // Caller modifiers belong to the outer Box: it is the direct child of the parent Column, so a
+  // `weight` passed by the caller is only honored there. Kept on the inner scrolling Column it is
+  // invisible to the parent, the full-height Box consumes the whole column instead, and a sibling
+  // action bar gets measured with zero height — it then never draws below the fold.
+  val contentModifier = if (fillMaxSize) Modifier.fillMaxSize().imePadding() else Modifier.imePadding()
   val state = state ?: handler.scrollState
   val connection = handler.connection
   LaunchedEffect(Unit) {
@@ -132,12 +136,12 @@ actual fun ColumnWithScrollBar(
       }
   }
   val oneHandUI = remember { derivedStateOf { if (appPrefs.onboardingStage.state.value == OnboardingStage.OnboardingComplete) appPrefs.oneHandUI.state.value else false } }
-  Box(Modifier.fillMaxHeight()) {
+  Box(modifier.fillMaxHeight()) {
     Column(
       if (maxIntrinsicSize) {
-        Modifier.copyViewToAppBar(remember { appPrefs.appearanceBarsBlurRadius.state }.value, LocalAppBarHandler.current?.graphicsLayer).then(modifier).nestedScroll(connection).verticalScroll(state).height(IntrinsicSize.Max)
+        Modifier.copyViewToAppBar(remember { appPrefs.appearanceBarsBlurRadius.state }.value, LocalAppBarHandler.current?.graphicsLayer).then(contentModifier).nestedScroll(connection).verticalScroll(state).height(IntrinsicSize.Max)
       } else {
-        Modifier.copyViewToAppBar(remember { appPrefs.appearanceBarsBlurRadius.state }.value, LocalAppBarHandler.current?.graphicsLayer).then(modifier).nestedScroll(connection).verticalScroll(state)
+        Modifier.copyViewToAppBar(remember { appPrefs.appearanceBarsBlurRadius.state }.value, LocalAppBarHandler.current?.graphicsLayer).then(contentModifier).nestedScroll(connection).verticalScroll(state)
       }, verticalArrangement, horizontalAlignment
     ) {
       if (oneHandUI.value) {

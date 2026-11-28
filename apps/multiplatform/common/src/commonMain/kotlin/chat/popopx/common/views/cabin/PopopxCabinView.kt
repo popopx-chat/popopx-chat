@@ -52,7 +52,7 @@ import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshPeer
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
-import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.ColumnWithScrollBarNoAppBar
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxIconBadge
 import chat.popopx.common.ui.components.PopopxPickerRow
@@ -379,7 +379,6 @@ fun PopopxCabinView(onBack: () -> Unit) {
     if (!enabled) store.clearChannels()
   }
 
-  AppBarTitle(stringResource(MR.strings.cabin_title))
   // The edge-swipe back (task 3). This tab's root screen is the bottom of its stack and its only
   // exit is the top-left capsule, so the system's back gesture has nothing to inherit from; this
   // hand-rolled one reproduces it: start inside the leading strip, drag inward horizontally.
@@ -392,7 +391,7 @@ fun PopopxCabinView(onBack: () -> Unit) {
   val edgeStripPx = with(density) { CABIN_BACK_EDGE_STRIP.toPx() }
   val backDistancePx = with(density) { CABIN_BACK_SWIPE_DISTANCE.toPx() }
   var measuredWidthPx by remember { mutableStateOf(0f) }
-  ColumnWithScrollBar(
+  ColumnWithScrollBarNoAppBar(
     Modifier
       .fillMaxSize()
       .onSizeChanged { measuredWidthPx = it.width.toFloat() }
@@ -425,10 +424,15 @@ fun PopopxCabinView(onBack: () -> Unit) {
   ) {
     Column(
       Modifier
+        // The tab shell draws no per-page bar, so the large title lives in the page's own scroll flow,
+        // under the status bar. Kept outside the scroll container it floats over the header without any
+        // inset — the system clock lands on top of it while the scroll body reserves a separate band.
+        .statusBarsPadding()
         .padding(horizontal = CABIN_GUTTER)
         .padding(top = 8.dp, bottom = CABIN_GUTTER * 3),
       verticalArrangement = Arrangement.spacedBy(CABIN_SECTION_GAP),
     ) {
+      AppBarTitle(stringResource(MR.strings.cabin_title), withPadding = false)
       CabinHeader(enabled, onBack)
 
       PopopxCabinStatusCard(

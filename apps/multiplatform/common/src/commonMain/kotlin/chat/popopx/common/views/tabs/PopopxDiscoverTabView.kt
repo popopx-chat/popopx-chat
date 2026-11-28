@@ -109,7 +109,7 @@ fun PopopxDiscoverTabView() {
   val binding = PopopxSubscriptionEngine.shared.binding
   val nodeFeed = PopopxSubscriptionEngine.shared.nodeFeed
 
-  Column(Modifier.fillMaxSize()) {
+  Column(Modifier.fillMaxSize().statusBarsPadding()) {
     PopopxDiscoverSearchField(searchText)
     PopopxDiscoverFilterChips(filter) { index -> filterIndex.value = index }
     LazyColumn(Modifier.fillMaxWidth().weight(1f)) {

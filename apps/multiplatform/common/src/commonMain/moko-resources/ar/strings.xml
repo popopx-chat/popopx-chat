@@ -2911,6 +2911,8 @@
     <string name="badges_choose_your_badge_lede">ملفات أكبر تبقى متاحة لمدة أطول.</string>
     <string name="badges_how_long_title">كم المدة؟</string>
     <string name="badges_support_popopx_title">ادعم POPOPX</string>
+    <string name="legal_privacy_policy">سياسة الخصوصية</string>
+    <string name="legal_terms_of_use">شروط الاستخدام</string>
     <string name="badges_support_popopx_body">احصل على شارة لإرسال ملفات أكبر (2-5GB) تبقى متاحة لمدة أطول (7-21 يومًا)، ولعرضها في ملفك الشخصي.</string>
     <string name="badges_why_popopx_is_built">لماذا بُنيا POPOPX.</string>
     <string name="badges_redeem_code_button">استبدال رمز الشارة</string>

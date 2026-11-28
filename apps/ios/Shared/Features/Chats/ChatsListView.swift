@@ -230,6 +230,7 @@ struct ChatsListView: View {
     /// The badge's "freshness" uses this render-time instant rather than `Date.now`: only a state change redraws the view,
     /// so a 5-second poll lets neighbours silent past the window fade to "Awaiting relay" on their own.
     @State private var clock = Date.now
+    @State private var agentBarExpanded = false
 
     // `fileprivate` rather than `private`: besides this page's verdict, `maxMeshHops` is also referenced by
     // `PopopxChatFilterBar` and `PopopxChatsEmptyState` in the same file, and Swift's `private` covers only
@@ -267,6 +268,12 @@ struct ChatsListView: View {
         )
     }
 
+    /// Every chat whose newest agent task is still running or awaiting approval, across the unfiltered list:
+    /// the bar reports work in flight, not a slice of the current filter.
+    private var activeAgentTasks: [PopopxAgentChatTask] {
+        PopopxAgentTaskScan.activeTasks(in: chatModel.chats)
+    }
+
     @ViewBuilder private var chatList: some View {
         let entries = searchedEntries()
         // Two independent axes, each filtering once: the route (four capsules, the page's own `@State`) and the list
@@ -277,6 +284,21 @@ struct ChatsListView: View {
             filter.matches($0.channel, isChannel: $0.isChannel) && matchesList($0, listFilter)
         }
         List {
+            if !activeAgentTasks.isEmpty {
+                PopopxActiveAgentBar(
+                    tasks: activeAgentTasks,
+                    expanded: $agentBarExpanded,
+                    onOpen: { chat in chatModel.chatId = chat.chatInfo.id }
+                )
+                .listRowInsets(EdgeInsets(
+                    top: PopopxMetrics.space2XS,
+                    leading: PopopxMetrics.gutter,
+                    bottom: PopopxMetrics.space2XS,
+                    trailing: PopopxMetrics.gutter
+                ))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
             if let notice = serviceNotice {
                 Text(notice)
                     .font(PopopxType.caption)
@@ -1050,6 +1072,14 @@ struct ChatsListView: View {
                     Spacer(minLength: PopopxMetrics.space2XS)
                     PopopxUnreadMark(chat: chat)
                 }
+                if let pillTask = PopopxAgentTaskScan.pillTask(in: chat) {
+                    HStack(spacing: PopopxMetrics.space2XS) {
+                        // Status only: at 375pt a second capsule truncates both to uselessness, and the
+                        // retention promise is already on the card and in the bar's expanded row.
+                        PopopxAgentStatusPill(task: pillTask)
+                        Spacer(minLength: 0)
+                    }
+                }
                 Text(verbatim: preview)
                     .font(PopopxType.meta)
                     .foregroundStyle(PopopxPalette.labelSecondary)
@@ -1117,6 +1147,12 @@ struct ChatsListView: View {
         }
         if item.isDeletedContent { return Copy.deletedContent }
         let text = item.text.trimmed
+        // Control frames and signed receipts are whole-text wire lines; the row reports the conversation,
+        // never the wire, the same rule the chat page's row gate and the notification gate apply.
+        if PopopxSysMarker.isSignalText(text) { return "" }
+        if DiscoverSubscriptionManager.shared.nodeArtifactRow(chat.chatInfo, item) { return Copy.macDiscoverUpdated }
+        if let notice = PopopxNodeUpdateWire.parseVisibleCard(in: text) { return Copy.macVersionAvailable(notice.version) }
+        if let agentTask = PopopxAgentTaskWire.parseVisibleCard(in: text) { return agentTask.title }
         return text.isEmpty ? Copy.noTextContent : text
     }
 }
@@ -2001,6 +2037,10 @@ private enum Copy {
     static let noNotesYet = key("No notes yet")
     static let deletedContent = key("This message was deleted")
     static let noTextContent = key("(No text content)")
+    static let macDiscoverUpdated = key("Mac discover content updated")
+    static func macVersionAvailable(_ version: String) -> String {
+        String(format: key("Mac has version %@ available"), version)
+    }
     static let monogramFallback = "？"
 
     static let emptySearchTitle = key("No matching chats")

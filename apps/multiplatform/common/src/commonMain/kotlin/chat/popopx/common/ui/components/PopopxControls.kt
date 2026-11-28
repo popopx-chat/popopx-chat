@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.ui.theme.PopopxAlpha
@@ -480,12 +481,17 @@ fun PopopxPickerRow(
     )
     Spacer(Modifier.width(PopopxSpace.xs))
     if (value != null) {
+      // Both cells weight-split the row and the value wraps to two lines, matching the iOS row
+      // (`lineLimit(2)` + layout priority). With the value unweighted it measured first at its full
+      // one-line width and pushed the label into a 5-line ribbon ("Erase offline mesh data now").
       Text(
         value,
         style = PopopxTypeScale.subheadline,
         color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.End,
+        modifier = Modifier.weight(1f)
       )
       Spacer(Modifier.width(6.dp))
     }
