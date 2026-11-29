@@ -6812,3 +6812,22 @@ server test failure */
 "Voice message" = "ボイスメッセージ";
 "Entering…" = "入室中…";
 "Signing and sending…" = "署名して送信中…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "メッセージを消去";
+"Burn after reading on" = "閲覧後に削除 オン";
+"Incognito send" = "シークレット送信";
+"Incognito send on" = "シークレット送信 オン";
+"Quick attachment" = "クイック添付";
+"Stop agent task" = "エージェントのタスクを停止";
+"Stop request sent" = "停止リクエストを送信しました";
+"Release to cancel recording" = "指を離してキャンセル";
+"Hold to record a voice message" = "長押しして音声メッセージを録音";
+"Slide away from the composer to cancel" = "入力欄から離してスライドでキャンセル";
+"Code copied" = "コードをコピーしました";
+"Show more" = "さらに表示";
+"Show less" = "表示を減らす";
+"Show more steps" = "さらに手順を表示";
+"New messages: %lld" = "新着メッセージ: %lld";
+"Back to latest" = "最新に戻る";
+"Remove attachment %lld" = "添付 %lld を削除";

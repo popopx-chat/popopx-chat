@@ -9597,3 +9597,22 @@ alert title */
 "Voice message" = "Wiadomość głosowa";
 "Entering…" = "Wchodzenie…";
 "Signing and sending…" = "Podpisywanie i wysyłanie…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Wyczyść wiadomość";
+"Burn after reading on" = "Usuń po przeczytaniu włączone";
+"Incognito send" = "Wyślij incognito";
+"Incognito send on" = "Wysyłanie incognito włączone";
+"Quick attachment" = "Szybki załącznik";
+"Stop agent task" = "Zatrzymaj zadanie agenta";
+"Stop request sent" = "Wysłano prośbę o zatrzymanie";
+"Release to cancel recording" = "Puść, aby anulować";
+"Hold to record a voice message" = "Przytrzymaj, aby nagrać wiadomość głosową";
+"Slide away from the composer to cancel" = "Przesuń poza pole, aby anulować";
+"Code copied" = "Skopiowano kod";
+"Show more" = "Pokaż więcej";
+"Show less" = "Pokaż mniej";
+"Show more steps" = "Pokaż więcej kroków";
+"New messages: %lld" = "Nowe wiadomości: %lld";
+"Back to latest" = "Wróć do najnowszych";
+"Remove attachment %lld" = "Usuń załącznik %lld";

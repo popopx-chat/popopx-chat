@@ -4959,3 +4959,22 @@
 "Voice message" = "رسالة صوتية";
 "Entering…" = "جارٍ الدخول…";
 "Signing and sending…" = "جارٍ التوقيع والإرسال…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "مسح الرسالة";
+"Burn after reading on" = "الحرق بعد القراءة مفعّل";
+"Incognito send" = "إرسال في وضع التخفي";
+"Incognito send on" = "إرسال في وضع التخفي مفعّل";
+"Quick attachment" = "مرفق سريع";
+"Stop agent task" = "إيقاف مهمة الوكيل";
+"Stop request sent" = "أُرسل طلب الإيقاف";
+"Release to cancel recording" = "أفلت للإلغاء";
+"Hold to record a voice message" = "اضغط مطولًا لتسجيل رسالة صوتية";
+"Slide away from the composer to cancel" = "اسحب بعيدًا عن المحرر للإلغاء";
+"Code copied" = "تم نسخ الرمز";
+"Show more" = "عرض المزيد";
+"Show less" = "عرض أقل";
+"Show more steps" = "عرض المزيد من الخطوات";
+"New messages: %lld" = "رسائل جديدة: %lld";
+"Back to latest" = "العودة إلى الأحدث";
+"Remove attachment %lld" = "إزالة المرفق %lld";

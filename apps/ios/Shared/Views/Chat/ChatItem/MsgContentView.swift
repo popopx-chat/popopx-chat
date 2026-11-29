@@ -1054,33 +1054,41 @@ private struct CodeBlockCard<Content: View>: View {
     var radius: CGFloat
     var copyText: String
     @ViewBuilder var content: () -> Content
-    @State private var showCopy = false
+    @State private var copied = false
 
     var body: some View {
         HScroll {
             content()
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+                // The code scrolls under the button; this trailing inset keeps the last glyph
+                // tappable instead of living underneath an always-visible control.
+                .padding(.trailing, 28)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .topTrailing) {
-            if showCopy {
-                Button {
-                    UIPasteboard.general.string = copyText
-                    showCopy = false
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                        .foregroundColor(theme.colors.primary)
-                        .frame(width: 28, height: 28)
-                        .background(color)
-                        .clipShape(RoundedRectangle(cornerRadius: radius * 2 / 3))
+            Button {
+                UIPasteboard.general.string = copyText
+                copied = true
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copied = false
                 }
-                .padding(4)
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .foregroundColor(theme.colors.primary)
+                    .frame(width: 28, height: 28)
+                    .background(color)
+                    .clipShape(RoundedRectangle(cornerRadius: radius * 2 / 3))
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .padding(4)
+            .accessibilityLabel(Text(copied ? NSLocalizedString("Code copied", comment: "code block copy button") : NSLocalizedString("Copy code", comment: "code block copy button")))
         }
         .background(color)
         .clipShape(RoundedRectangle(cornerRadius: radius))
-        .onTapGesture { showCopy.toggle() }
     }
 }
 

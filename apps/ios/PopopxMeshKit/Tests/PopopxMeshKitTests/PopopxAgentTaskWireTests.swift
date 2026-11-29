@@ -288,6 +288,21 @@ struct PopopxAgentReceiptWireTests {
         #expect(PopopxAgentReceiptWire.verify(parsed))
     }
 
+    @Test func cancelReceiptUsesSignedDecision() throws {
+        let made = try #require(PopopxAgentReceiptWire.make(
+            taskId: "task-7f3a", decision: .cancel, at: "2026-11-29T08:00:00Z", seed: Self.seed
+        ))
+        let body = PopopxAgentReceiptWire.canonicalBody(
+            taskId: made.taskId, decision: made.decision, choiceId: made.choiceId,
+            at: made.at, publicKey: made.publicKey
+        )
+        #expect(String(decoding: body, as: UTF8.self) == #"{"at":"2026-11-29T08:00:00Z","choice":"","decision":"cancel","key":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg","schema":"popopx.agent.receipt.v1","task":"task-7f3a"}"#)
+        #expect(PopopxAgentReceiptWire.verify(made))
+        let parsed = try #require(PopopxAgentReceiptWire.parseReceipt(in: PopopxAgentReceiptWire.wireText(for: made)))
+        #expect(parsed.decision == .cancel)
+        #expect(PopopxAgentReceiptWire.verify(parsed))
+    }
+
     @Test func chooseReceiptCarriesChoiceId() throws {
         let made = try #require(PopopxAgentReceiptWire.make(
             taskId: "task-choice-1", decision: .choose, choiceId: "short",

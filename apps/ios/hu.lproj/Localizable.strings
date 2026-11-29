@@ -10419,3 +10419,22 @@ alert title */
 "Voice message" = "Hangüzenet";
 "Entering…" = "Belépés…";
 "Signing and sending…" = "Aláírás és küldés…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Üzenet törlése";
+"Burn after reading on" = "Olvasás után törlés be";
+"Incognito send" = "Inkognitó küldés";
+"Incognito send on" = "Inkognitó küldés be";
+"Quick attachment" = "Gyors melléklet";
+"Stop agent task" = "Ügynökfeladat leállítása";
+"Stop request sent" = "Leállítási kérés elküldve";
+"Release to cancel recording" = "Engedd el a megszakításhoz";
+"Hold to record a voice message" = "Tartsd nyomva hangüzenet rögzítéséhez";
+"Slide away from the composer to cancel" = "Húzd el a szerkesztőtől a megszakításhoz";
+"Code copied" = "Kód másolva";
+"Show more" = "Több megjelenítése";
+"Show less" = "Kevesebb megjelenítése";
+"Show more steps" = "Több lépés megjelenítése";
+"New messages: %lld" = "Új üzenetek: %lld";
+"Back to latest" = "Vissza a legújabbhoz";
+"Remove attachment %lld" = "%lld. melléklet eltávolítása";

@@ -3661,4 +3661,17 @@
   <string name="loading_generating">Gerando…</string>
   <string name="loading_signing_sending">Assinando e enviando…</string>
   <string name="discover_pairing_failed">O pareamento falhou. Peça um novo código ao Mac.</string>
+  <string name="burn_after_reading">Apagar após leitura</string>
+  <string name="burn_after_reading_on">Apagar após leitura ativado</string>
+  <string name="incognito_send">Envio incógnito</string>
+  <string name="incognito_send_on">Envio incógnito ativado</string>
+  <string name="quick_attachment">Anexo rápido</string>
+  <string name="agent_task_stop">Parar tarefa do agente</string>
+  <string name="agent_task_stop_sent">Pedido de parada enviado</string>
+  <string name="remove_attachment_format">Remover anexo %1$d</string>
+  <string name="show_more">Mostrar mais</string>
+  <string name="show_less">Mostrar menos</string>
+  <string name="show_more_steps">Mostrar mais etapas</string>
+  <string name="new_messages_format">Novas mensagens: %1$d</string>
+  <string name="back_to_latest">Voltar ao mais recente</string>
 </resources>

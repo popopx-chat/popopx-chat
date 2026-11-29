@@ -27,6 +27,8 @@ import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.*
+import chat.popopx.common.agent.PopopxAgentReceiptWire
+import chat.popopx.common.agent.PopopxAgentTask
 import chat.popopx.common.copilot.PopopxEcoAssistantState
 import chat.popopx.common.copilot.PopopxEcoWhisperBar
 import chat.popopx.common.media.*
@@ -35,6 +37,9 @@ import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.ChatModel.filesToDelete
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
+import chat.popopx.common.views.agent.PopopxAgentReceiptJournal
+import chat.popopx.common.views.agent.PopopxAgentReceiptResponder
+import chat.popopx.common.views.agent.PopopxAgentTaskScan
 import chat.popopx.common.views.badges.openBadgesView
 import chat.popopx.common.views.chat.group.hostFromRelayLink
 import chat.popopx.common.views.chat.group.relayConnStatus
@@ -455,6 +460,28 @@ fun ComposeView(
   val smallFont = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.onBackground)
   val textStyle = remember(MaterialTheme.colors.isLight) { mutableStateOf(smallFont) }
   val recState: MutableState<RecordingState> = remember { mutableStateOf(RecordingState.NotStarted) }
+  // The toolbar's burn key owns one value, and every send without an explicit duration reads it.
+  var popopxBurnSeconds by remember { mutableStateOf<Int?>(null) }
+  // The task whose signed stop was just delivered. The receipt message lands in the list at once,
+  // so without this window the stop key would vanish before its checkmark could be seen.
+  var popopxStopAckTaskId by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(popopxStopAckTaskId) {
+    val id = popopxStopAckTaskId ?: return@LaunchedEffect
+    delay(1200)
+    if (popopxStopAckTaskId == id) popopxStopAckTaskId = null
+  }
+  val popopxRunningAgentTask by remember {
+    derivedStateOf {
+      val items = chatsCtx.chatItems.value
+      if (items.isEmpty()) return@derivedStateOf null
+      val task = PopopxAgentTaskScan.latestTask(Chat(chat.remoteHostId, chat.chatInfo, items)) ?: return@derivedStateOf null
+      task.takeIf {
+        it.status == PopopxAgentTask.Status.RUNNING &&
+          (PopopxAgentReceiptJournal.record(it.taskId) != "cancel" || it.taskId == popopxStopAckTaskId)
+      }
+    }
+  }
+  val popopxAgentContactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId
   val emojiPickerShown = rememberSaveable { mutableStateOf(false) }
   AttachmentSelection(composeState, attachmentOption, composeState::processPickedFile) { uris, text -> CoroutineScope(Dispatchers.IO).launch { composeState.processPickedMedia(uris, text) } }
 
@@ -1123,8 +1150,14 @@ fun ComposeView(
     composeState.value = composeState.value.copy(preview = ComposePreview.NoPreview)
   }
 
-  fun cancelImages() {
-    composeState.value = composeState.value.copy(preview = ComposePreview.NoPreview)
+  fun removeImage(index: Int) {
+    val preview = composeState.value.preview as? ComposePreview.MediaPreview ?: return
+    if (index !in preview.images.indices || index !in preview.content.indices) return
+    val images = preview.images.toMutableList().also { it.removeAt(index) }
+    val content = preview.content.toMutableList().also { it.removeAt(index) }
+    composeState.value = composeState.value.copy(
+      preview = if (images.isEmpty()) ComposePreview.NoPreview else ComposePreview.MediaPreview(images, content)
+    )
   }
 
   fun cancelVoice() {
@@ -1220,7 +1253,7 @@ fun ComposeView(
       )
       is ComposePreview.MediaPreview -> ComposeImageView(
         preview,
-        ::cancelImages,
+        ::removeImage,
         cancelEnabled = !composeState.value.editing && !composeState.value.inProgress
       )
       is ComposePreview.VoicePreview -> ComposeVoiceView(
@@ -1376,6 +1409,134 @@ fun ComposeView(
     }
   }
 
+  fun filesProhibitedHere(): Boolean =
+    chatsCtx.secondaryContextFilter == null
+      && chat.chatInfo is ChatInfo.Group
+      && !chat.chatInfo.groupInfo.fullGroupPreferences.files.on(chat.chatInfo.groupInfo.membership)
+
+  fun attachmentsEnabledHere(): Boolean =
+    !composeState.value.attachmentDisabled && sendMsgEnabled.value && !filesProhibitedHere() && !nextSendGrpInv.value
+
+  fun chooseQuickGallery() {
+    if (filesProhibitedHere()) {
+      AlertManager.shared.showAlertMsg(
+        title = generalGetString(MR.strings.files_and_media_prohibited),
+        text = generalGetString(MR.strings.only_owners_can_enable_files_and_media)
+      )
+    } else {
+      attachmentOption.value = AttachmentOption.GalleryImage
+    }
+  }
+
+  fun setIncognito(on: Boolean) {
+    if (chat.chatInfo.profileChangeProhibited) return
+    chatModel.controller.appPrefs.incognito.set(on)
+    composeState.value = composeState.value.copy(
+      sendIncognito = on,
+      maxFileSize = getMaxFileSize(FileProtocol.XFTP, if (on) null else chatModel.currentUser.value?.profile)
+    )
+  }
+
+  @Composable
+  fun ComposeToolbarActions() {
+    val cInfo = chat.chatInfo
+    val msg = composeState.value.message.text.trim()
+    val showAttachment = cInfo !is ChatInfo.Direct || cInfo.contact.profile.peerType != ChatPeerType.Bot || cInfo.featureEnabled(ChatFeature.Files)
+    // Same left-to-right order as the iOS bar: emoji, the `+` panel, then the switches.
+    ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
+    if (showAttachment) {
+      AttachmentButton()
+    }
+    if (cInfo.useCommands && (!showAttachment || msg.isEmpty() || msg.startsWith("/"))) {
+      CommandsButton()
+    }
+
+    val burnAllowed = remember(cInfo) { cInfo.featureEnabled(ChatFeature.TimedMessages) }
+    IconButton(
+      onClick = {
+        popopxBurnSeconds = if (popopxBurnSeconds == null) {
+          chatModel.controller.appPrefs.customDisappearingMessageTime.get()
+        } else {
+          null
+        }
+      },
+      enabled = burnAllowed && !composeState.value.editing
+    ) {
+      Icon(
+        painterResource(if (popopxBurnSeconds != null) MR.images.ic_timer_filled else MR.images.ic_timer),
+        stringResource(if (popopxBurnSeconds != null) MR.strings.burn_after_reading_on else MR.strings.burn_after_reading),
+        tint = if (popopxBurnSeconds != null) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
+        modifier = Modifier.size(24.dp)
+      )
+    }
+
+    val incognito = if (cInfo.profileChangeProhibited) cInfo.incognito else chatModel.controller.appPrefs.incognito.get()
+    IconButton(
+      onClick = { setIncognito(!incognito) },
+      enabled = !cInfo.profileChangeProhibited
+    ) {
+      Icon(
+        painterResource(if (incognito) MR.images.ic_lock_filled else MR.images.ic_lock),
+        stringResource(if (incognito) MR.strings.incognito_send_on else MR.strings.incognito_send),
+        tint = if (incognito) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
+        modifier = Modifier.size(24.dp)
+      )
+    }
+
+    val quickEnabled = attachmentsEnabledHere()
+    IconButton(
+      onClick = { chooseQuickGallery() },
+      enabled = quickEnabled
+    ) {
+      Icon(
+        painterResource(MR.images.ic_photo_library),
+        stringResource(MR.strings.quick_attachment),
+        tint = if (quickEnabled) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
+        modifier = Modifier.size(24.dp)
+      )
+    }
+  }
+
+  @Composable
+  fun StopAgentKey(task: PopopxAgentTask, onStopSent: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var acknowledged by remember(task.taskId) { mutableStateOf(false) }
+    LaunchedEffect(acknowledged) {
+      if (acknowledged) {
+        // The host releases its key a touch before this local flag does, so the checkmark stays readable.
+        delay(1500)
+        acknowledged = false
+      }
+    }
+    IconButton(
+      onClick = {
+        val contactId = popopxAgentContactId
+        if (acknowledged || contactId == null || contactId <= 0) return@IconButton
+        scope.launch {
+          val delivered = PopopxAgentReceiptResponder.send(task.taskId, PopopxAgentReceiptWire.Decision.CANCEL, "", contactId)
+          if (delivered) {
+            PopopxAgentReceiptJournal.put(PopopxAgentReceiptJournal.line(PopopxAgentReceiptWire.Decision.CANCEL, ""), task.taskId)
+            acknowledged = true
+            onStopSent(task.taskId)
+          }
+        }
+      },
+      enabled = popopxAgentContactId != null
+    ) {
+      Box(
+        Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colors.error),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          painterResource(if (acknowledged) MR.images.ic_check_filled else MR.images.ic_stop_filled),
+          stringResource(if (acknowledged) MR.strings.agent_task_stop_sent else MR.strings.agent_task_stop),
+          tint = Color.White,
+          modifier = Modifier.size(18.dp)
+        )
+      }
+    }
+  }
+
   val allowedVoiceByPrefs = remember(chat.chatInfo) { chat.chatInfo.featureEnabled(ChatFeature.Voice) }
   LaunchedEffect(allowedVoiceByPrefs) {
     if (!allowedVoiceByPrefs && composeState.value.preview is ComposePreview.VoicePreview) {
@@ -1398,7 +1559,7 @@ fun ComposeView(
           is RecordingState.Finished -> if (it.durationMs > 300) {
             onAudioAdded(it.filePath, it.durationMs, true)
             // Releasing the hold sends the note; the preview exists only to carry the upload.
-            sendMessage(ttl = null)
+            sendMessage(ttl = popopxBurnSeconds)
           } else {
             cancelVoice()
           }
@@ -1499,7 +1660,10 @@ fun ComposeView(
   fun SendMsgView_(
     disableSendButton: Boolean,
     placeholder: String? = null,
-    sendToConnect: (() -> Unit)? = null
+    sendToConnect: (() -> Unit)? = null,
+    twoRowLayout: Boolean = false,
+    toolbarActions: @Composable RowScope.() -> Unit = {},
+    primaryOverride: (@Composable () -> Unit)? = null,
   ) {
     val timedMessageAllowed = remember(chat.chatInfo) { chat.chatInfo.featureEnabled(ChatFeature.TimedMessages) }
     val sendButtonColor =
@@ -1528,7 +1692,10 @@ fun ComposeView(
       customDisappearingMessageTimePref = chatModel.controller.appPrefs.customDisappearingMessageTime,
       placeholder = if (userCantSendReason.value != null) "" else placeholder ?: composeState.value.placeholder,
       sendMessage = { ttl ->
-        sendMessage(ttl)
+        val cs = composeState.value
+        // An armed burn key applies to the next ordinary send; an explicit timer chosen from the
+        // dropdown, an edit and a forward all carry their own meaning and keep it.
+        sendMessage(ttl ?: popopxBurnSeconds.takeIf { !cs.editing && !cs.forwarding })
         resetLinkPreview()
       },
       sendSignedMessage = {
@@ -1546,6 +1713,9 @@ fun ComposeView(
       onMessageChange = ::onMessageChange,
       textStyle = textStyle,
       focusRequester = focusRequester,
+      twoRowLayout = twoRowLayout,
+      toolbarActions = toolbarActions,
+      primaryOverride = primaryOverride,
     )
   }
 
@@ -1878,13 +2048,27 @@ fun ComposeView(
             history = { chatsCtx.chatItems.value.takeLast(PopopxEcoAssistantState.CONTEXT_WINDOW).map { it.text } },
           )
           Divider()
-          Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
-            ComposeActionButtons()
-            val broadcastPlaceholder = (chat.chatInfo as? ChatInfo.Group)?.groupInfo?.let { gi ->
-              if (gi.useRelays && gi.membership.memberRole >= GroupMemberRole.Owner && chat.chatInfo.groupChatScope() == null) generalGetString(MR.strings.compose_view_broadcast)
-              else null
+          val broadcastPlaceholder = (chat.chatInfo as? ChatInfo.Group)?.groupInfo?.let { gi ->
+            if (gi.useRelays && gi.membership.memberRole >= GroupMemberRole.Owner && chat.chatInfo.groupChatScope() == null) generalGetString(MR.strings.compose_view_broadcast)
+            else null
+          }
+          if (appPlatform.isAndroid) {
+            // Two rows on the phones: the field owns the full width, the keys below it. The primary
+            // key is the stop square while an agent task runs, and the legacy voice/send key otherwise.
+            val runningTask = popopxRunningAgentTask
+            val stopSlot: (@Composable () -> Unit)? = if (runningTask != null) ({ StopAgentKey(runningTask) { taskId -> popopxStopAckTaskId = taskId } }) else null
+            SendMsgView_(
+              disableSendButton = disableSendButton,
+              placeholder = broadcastPlaceholder,
+              twoRowLayout = true,
+              toolbarActions = { ComposeToolbarActions() },
+              primaryOverride = stopSlot
+            )
+          } else {
+            Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
+              ComposeActionButtons()
+              SendMsgView_(disableSendButton = disableSendButton, placeholder = broadcastPlaceholder)
             }
-            SendMsgView_(disableSendButton = disableSendButton, placeholder = broadcastPlaceholder)
           }
         }
       }

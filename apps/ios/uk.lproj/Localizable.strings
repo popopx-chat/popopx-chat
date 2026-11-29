@@ -9544,3 +9544,22 @@ alert title */
 "Voice message" = "Голосове повідомлення";
 "Entering…" = "Вхід…";
 "Signing and sending…" = "Підпис і надсилання…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Очистити повідомлення";
+"Burn after reading on" = "Видалити після прочитання увімк.";
+"Incognito send" = "Інкогніто-надсилання";
+"Incognito send on" = "Інкогніто-надсилання увімк.";
+"Quick attachment" = "Швидке вкладення";
+"Stop agent task" = "Зупинити завдання агента";
+"Stop request sent" = "Запит на зупинку надіслано";
+"Release to cancel recording" = "Відпустіть, щоб скасувати";
+"Hold to record a voice message" = "Утримуйте, щоб записати голосове повідомлення";
+"Slide away from the composer to cancel" = "Зсуньте від поля введення, щоб скасувати";
+"Code copied" = "Код скопійовано";
+"Show more" = "Показати більше";
+"Show less" = "Показати менше";
+"Show more steps" = "Показати більше кроків";
+"New messages: %lld" = "Нові повідомлення: %lld";
+"Back to latest" = "Повернутися до найновіших";
+"Remove attachment %lld" = "Видалити вкладення %lld";

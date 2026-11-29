@@ -3991,4 +3991,17 @@
   <string name="loading_generating">Generating…</string>
   <string name="loading_signing_sending">Signing and sending…</string>
   <string name="discover_pairing_failed">Pairing failed. Ask the Mac for a fresh code.</string>
+  <string name="burn_after_reading">Burn after reading</string>
+  <string name="burn_after_reading_on">Burn after reading on</string>
+  <string name="incognito_send">Incognito send</string>
+  <string name="incognito_send_on">Incognito send on</string>
+  <string name="quick_attachment">Quick attachment</string>
+  <string name="agent_task_stop">Stop agent task</string>
+  <string name="agent_task_stop_sent">Stop request sent</string>
+  <string name="remove_attachment_format">Remove attachment %1$d</string>
+  <string name="show_more">Show more</string>
+  <string name="show_less">Show less</string>
+  <string name="show_more_steps">Show more steps</string>
+  <string name="new_messages_format">New messages: %1$d</string>
+  <string name="back_to_latest">Back to latest</string>
 </resources>

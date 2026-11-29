@@ -10329,3 +10329,22 @@ alert title */
 "Voice message" = "Голосовое сообщение";
 "Entering…" = "Вход…";
 "Signing and sending…" = "Подпись и отправка…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Очистить сообщение";
+"Burn after reading on" = "Удалить после прочтения вкл.";
+"Incognito send" = "Инкогнито-отправка";
+"Incognito send on" = "Инкогнито-отправка вкл.";
+"Quick attachment" = "Быстрое вложение";
+"Stop agent task" = "Остановить задачу агента";
+"Stop request sent" = "Запрос на остановку отправлен";
+"Release to cancel recording" = "Отпустите, чтобы отменить";
+"Hold to record a voice message" = "Удерживайте, чтобы записать голосовое сообщение";
+"Slide away from the composer to cancel" = "Сдвиньте от поля ввода, чтобы отменить";
+"Code copied" = "Код скопирован";
+"Show more" = "Показать больше";
+"Show less" = "Показать меньше";
+"Show more steps" = "Показать больше шагов";
+"New messages: %lld" = "Новые сообщения: %lld";
+"Back to latest" = "Вернуться к последним";
+"Remove attachment %lld" = "Удалить вложение %lld";

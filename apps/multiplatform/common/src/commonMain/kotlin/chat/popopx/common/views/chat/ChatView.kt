@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.runtime.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
@@ -2006,8 +2008,13 @@ fun BoxScope.ChatItemsList(
 
       @Composable
       fun ChatItemView(cItem: ChatItem, range: State<IntRange?>, itemSeparation: ItemSeparation, previousItemSeparationLargeGap: Boolean) {
+        val sent = cItem.chatDir.sent
+        // Inward reply: a received bubble slides toward its own edge, a sent one the opposite way.
+        // Compose mirrors Swipeable on RTL, so this stays inward in both layouts.
+        val dismissDirection = if (sent) DismissDirection.EndToStart else DismissDirection.StartToEnd
+        val dismissedValue = if (sent) DismissValue.DismissedToStart else DismissValue.DismissedToEnd
         val dismissState = rememberDismissState(initialValue = DismissValue.Default) {
-          if (it == DismissValue.DismissedToStart) {
+          if (it == dismissedValue) {
             itemScope.launch {
               if ((cItem.content is CIContent.SndMsgContent || cItem.content is CIContent.RcvMsgContent) && chatInfo !is ChatInfo.Local && !cItem.isReport) {
                 if (composeState.value.editing) {
@@ -2020,12 +2027,21 @@ fun BoxScope.ChatItemsList(
           }
           false
         }
+        val swipeThreshold = with(LocalDensity.current) { 30.dp.toPx() }
         val swipeableModifier = if (appPlatform.isDesktop || !chatInfo.sendMsgEnabled || cItem.meta.itemDeleted != null) Modifier else SwipeToDismissModifier(
           state = dismissState,
-          directions = setOf(DismissDirection.EndToStart),
-          swipeDistance = with(LocalDensity.current) { 30.dp.toPx() },
+          directions = setOf(dismissDirection),
+          swipeDistance = swipeThreshold,
         )
-        val sent = cItem.chatDir.sent
+        val haptics = LocalHapticFeedback.current
+        LaunchedEffect(dismissState) {
+          var armed = false
+          snapshotFlow { dismissState.offset.value }.collect { offset ->
+            val nowArmed = abs(offset) >= swipeThreshold
+            if (nowArmed && !armed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            armed = nowArmed
+          }
+        }
         val itemTopGap = (if (previousItemSeparationLargeGap) BUBBLE_FAR_GAP else BUBBLE_CLOSE_GAP).toDp() / 2
 
         @Composable
@@ -2662,10 +2678,13 @@ fun BoxScope.FloatingButtons(
   loadMessages: suspend (ChatId, ChatPagination, visibleItemIndexesNonReversed: () -> IntRange) -> Unit
 ) {
   val scope = rememberCoroutineScope()
+  val reducedMotion = popopxReducedMotion()
   fun scrollToBottom() {
     scope.launch {
       animatedScrollingInProgress.value = true
-      tryBlockAndSetLoadingMore(loadingMoreItems) { listState.value.animateScrollToItem(0) }
+      tryBlockAndSetLoadingMore(loadingMoreItems) {
+        if (reducedMotion) listState.value.scrollToItem(0) else listState.value.animateScrollToItem(0)
+      }
     }
   }
   fun scrollToTopUnread() {
@@ -3332,44 +3351,44 @@ private fun BoxScope.BottomEndFloatingButton(
   composeViewHeight: State<Dp>,
   onClick: () -> Unit
 ) {
-  when {
-    showButtonWithCounter.value && !animatedScrollingInProgress.value -> {
-      FloatingActionButton(
-        onClick = onClick,
-        elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-        modifier = Modifier.padding(end = DEFAULT_PADDING, bottom = DEFAULT_PADDING + composeViewHeight.value).align(Alignment.BottomEnd).size(48.dp),
-        backgroundColor = MaterialTheme.colors.secondaryVariant,
+  val showCounter = showButtonWithCounter.value
+  val show = !animatedScrollingInProgress.value && (showCounter || showButtonWithArrow.value)
+  if (!show) return
+  val shape = CircleShape
+  Box(
+    Modifier
+      .padding(end = DEFAULT_PADDING, bottom = DEFAULT_PADDING + composeViewHeight.value)
+      .align(Alignment.BottomEnd)
+      .heightIn(min = 40.dp)
+      .widthIn(min = 52.dp)
+      .shadow(8.dp, shape)
+      .clip(shape)
+      .background(MaterialTheme.colors.secondaryVariant)
+      .border(0.5.dp, PopopxHairlineInner, shape)
+      .clickable(onClick = onClick)
+      .padding(horizontal = 16.dp),
+    contentAlignment = Alignment.Center
+  ) {
+    if (requestedBottomScroll.value) {
+      CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colors.primary, strokeWidth = 2.dp)
+    } else {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
       ) {
-        if (requestedBottomScroll.value) {
-          LoadingProgressIndicator()
-        } else {
-          Text(
-            unreadCountStr(unreadCount.value),
-            color = MaterialTheme.colors.primary,
-            fontSize = 14.sp,
-          )
+        val count = unreadCount.value
+        if (showCounter) {
+          Text(unreadCountStr(count), color = MaterialTheme.colors.primary, fontSize = 14.sp)
         }
+        Icon(
+          painter = painterResource(MR.images.ic_keyboard_arrow_down),
+          contentDescription = if (showCounter && count > 0) stringResource(MR.strings.new_messages_format, count)
+            else stringResource(MR.strings.back_to_latest),
+          tint = MaterialTheme.colors.primary,
+          modifier = Modifier.size(18.dp)
+        )
       }
     }
-    showButtonWithArrow.value && !animatedScrollingInProgress.value -> {
-      FloatingActionButton(
-        onClick = onClick,
-        elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-        modifier = Modifier.padding(end = DEFAULT_PADDING, bottom = DEFAULT_PADDING + composeViewHeight.value).align(Alignment.BottomEnd).size(48.dp),
-        backgroundColor = MaterialTheme.colors.secondaryVariant,
-      ) {
-        if (requestedBottomScroll.value) {
-          LoadingProgressIndicator()
-        } else {
-          Icon(
-            painter = painterResource(MR.images.ic_keyboard_arrow_down),
-            contentDescription = null,
-            tint = MaterialTheme.colors.primary
-          )
-        }
-      }
-    }
-    else -> {}
   }
 }
 
@@ -3834,7 +3853,7 @@ private fun getItemSeparation(chatItem: ChatItem, prevItem: ChatItem?): ItemSepa
   } else if (chatItem.chatDir is CIDirection.ChannelRcv && prevItem.chatDir is CIDirection.ChannelRcv) {
     true
   } else chatItem.chatDir.sent == prevItem.chatDir.sent
-  val largeGap = !sameMemberAndDirection || (abs(prevItem.meta.createdAt.epochSeconds - chatItem.meta.createdAt.epochSeconds) >= 60)
+  val largeGap = !sameMemberAndDirection || (abs(prevItem.meta.createdAt.epochSeconds - chatItem.meta.createdAt.epochSeconds) >= GROUPING_WINDOW_SECONDS)
 
   return ItemSeparation(
     timestamp = largeGap || prevItem.meta.timestampText != chatItem.meta.timestampText,
@@ -3863,8 +3882,11 @@ private fun getItemSeparationLargeGap(chatItem: ChatItem, nextItem: ChatItem?): 
   } else if (chatItem.chatDir is CIDirection.ChannelRcv && nextItem.chatDir is CIDirection.ChannelRcv) {
     true
   } else chatItem.chatDir.sent == nextItem.chatDir.sent
-  return !sameMemberAndDirection || (abs(nextItem.meta.createdAt.epochSeconds - chatItem.meta.createdAt.epochSeconds) >= 60)
+  return !sameMemberAndDirection || (abs(nextItem.meta.createdAt.epochSeconds - chatItem.meta.createdAt.epochSeconds) >= GROUPING_WINDOW_SECONDS)
 }
+
+// Two minutes, the same run window the iOS conversation uses.
+private const val GROUPING_WINDOW_SECONDS = 120
 
 private fun eventRunLargeGap(item: ChatItem, neighbour: ChatItem?): Boolean? =
   if (neighbour != null && (item.content.isEvent || neighbour.content.isEvent)) item.content.isEvent != neighbour.content.isEvent else null
@@ -3879,9 +3901,11 @@ private fun shouldShowAvatar(current: ChatItem, older: ChatItem?): Boolean {
     older?.chatDir is CIDirection.ChannelRcv && current.chatDir is CIDirection.ChannelRcv -> true
     else -> false
   }
+  // A run that pauses for more than the grouping window starts over, with the name and avatar back.
+  val withinWindow = older != null && abs(current.meta.createdAt.epochSeconds - older.meta.createdAt.epochSeconds) < GROUPING_WINDOW_SECONDS
   return when {
-    current.chatDir is CIDirection.GroupRcv -> older == null || !oldIsGroupRcv || !sameMember
-    current.chatDir is CIDirection.ChannelRcv -> older == null || !oldIsGroupRcv || !sameMember
+    current.chatDir is CIDirection.GroupRcv -> older == null || !oldIsGroupRcv || !sameMember || !withinWindow
+    current.chatDir is CIDirection.ChannelRcv -> older == null || !oldIsGroupRcv || !sameMember || !withinWindow
     else -> false
   }
 }

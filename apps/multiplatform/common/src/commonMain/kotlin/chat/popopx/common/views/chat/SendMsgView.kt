@@ -72,153 +72,163 @@ fun SendMsgView(
   onMessageChange: (ComposeMessage) -> Unit,
   textStyle: MutableState<TextStyle>,
   focusRequester: FocusRequester? = null,
+  twoRowLayout: Boolean = false,
+  toolbarActions: @Composable RowScope.() -> Unit = {},
+  primaryOverride: (@Composable () -> Unit)? = null,
   ) {
   val showCustomDisappearingMessageDialog = remember { mutableStateOf(false) }
   val padding = if (appPlatform.isAndroid) PaddingValues(vertical = 8.dp) else PaddingValues(top = 3.dp, bottom = 4.dp)
-  Box(Modifier.padding(padding)) {
-    val cs = composeState.value
-    val showVoiceButton = !nextConnect && cs.message.text.isEmpty() && showVoiceRecordIcon && !composeState.value.editing &&
-        !composeState.value.forwarding && cs.liveMessage == null && (cs.preview is ComposePreview.NoPreview || recState.value is RecordingState.Started) && (cs.contextItem !is ComposeContextItem.ReportedItem)
-    val showDeleteTextButton = rememberSaveable { mutableStateOf(false) }
-    val sendMsgButtonDisabled = !sendMsgEnabled || !cs.sendEnabled() ||
-      (!allowedVoiceByPrefs && cs.preview is ComposePreview.VoicePreview) ||
-        cs.endLiveDisabled ||
-        !sendButtonEnabled
-    val clicksOnTextFieldDisabled = !sendMsgEnabled || cs.preview is ComposePreview.VoicePreview || cs.inProgress
-    PlatformTextField(
-      composeState,
-      sendMsgEnabled,
-      disabledText = userCantSendReason?.first,
-      sendMsgButtonDisabled,
-      textStyle,
-      showDeleteTextButton,
-      if (clicksOnTextFieldDisabled) "" else placeholder,
-      showVoiceButton,
-      onMessageChange,
-      editPrevMessage,
-      onFilesPasted,
-      focusRequester
-    ) {
-      if (!cs.inProgress) {
-        if (sendToConnect != null) {
-          sendToConnect()
+  val cs = composeState.value
+  val showVoiceButton = !nextConnect && cs.message.text.isEmpty() && showVoiceRecordIcon && !composeState.value.editing &&
+      !composeState.value.forwarding && cs.liveMessage == null && (cs.preview is ComposePreview.NoPreview || recState.value is RecordingState.Started) && (cs.contextItem !is ComposeContextItem.ReportedItem)
+  val showDeleteTextButton = rememberSaveable { mutableStateOf(false) }
+  val sendMsgButtonDisabled = !sendMsgEnabled || !cs.sendEnabled() ||
+    (!allowedVoiceByPrefs && cs.preview is ComposePreview.VoicePreview) ||
+      cs.endLiveDisabled ||
+      !sendButtonEnabled
+  val clicksOnTextFieldDisabled = !sendMsgEnabled || cs.preview is ComposePreview.VoicePreview || cs.inProgress
+
+  @Composable
+  fun TextFieldRow(modifier: Modifier = Modifier) {
+    Box(modifier) {
+      PlatformTextField(
+        composeState,
+        sendMsgEnabled,
+        disabledText = userCantSendReason?.first,
+        sendMsgButtonDisabled,
+        textStyle,
+        showDeleteTextButton,
+        if (clicksOnTextFieldDisabled) "" else placeholder,
+        showVoiceButton,
+        onMessageChange,
+        editPrevMessage,
+        onFilesPasted,
+        focusRequester
+      ) {
+        if (!cs.inProgress) {
+          if (sendToConnect != null) {
+            sendToConnect()
+          } else {
+            sendMessage(null)
+          }
+        }
+      }
+      if (clicksOnTextFieldDisabled) {
+        if (userCantSendReason != null) {
+          Box(
+            Modifier
+              .matchParentSize()
+              .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = {
+                AlertManager.shared.showAlertMsg(
+                  title = generalGetString(MR.strings.cant_send_message_alert_title),
+                  text = userCantSendReason.second
+                )
+              })
+          )
         } else {
-          sendMessage(null)
+          Box(
+            Modifier
+              .matchParentSize()
+          )
         }
       }
-    }
-    if (clicksOnTextFieldDisabled) {
-      if (userCantSendReason != null) {
-        Box(
-          Modifier
-            .matchParentSize()
-            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = {
-              AlertManager.shared.showAlertMsg(
-                title = generalGetString(MR.strings.cant_send_message_alert_title),
-                text = userCantSendReason.second
-              )
-            })
-        )
-      } else {
-        Box(
-          Modifier
-            .matchParentSize()
-        )
+      if (showDeleteTextButton.value) {
+        DeleteTextButton(composeState)
       }
     }
-    if (showDeleteTextButton.value) {
-      DeleteTextButton(composeState)
-    }
-    Box(Modifier.align(Alignment.BottomEnd).padding(bottom = if (appPlatform.isAndroid) 0.dp else 5.sp.toDp() * fontSizeSqrtMultiplier)) {
-      val sendButtonSize = remember { Animatable(36f) }
-      val sendButtonAlpha = remember { Animatable(1f) }
-      val scope = rememberCoroutineScope()
-      LaunchedEffect(Unit) {
-        // Making LiveMessage alive when screen orientation was changed
-        if (cs.liveMessage != null && sendLiveMessage != null && updateLiveMessage != null) {
-          startLiveMessage(scope, sendLiveMessage, updateLiveMessage, sendButtonSize, sendButtonAlpha, composeState, liveMessageAlertShown)
-        }
+  }
+
+  @Composable
+  fun PrimaryRow() {
+    val sendButtonSize = remember { Animatable(36f) }
+    val sendButtonAlpha = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+      // Making LiveMessage alive when screen orientation was changed
+      if (cs.liveMessage != null && sendLiveMessage != null && updateLiveMessage != null) {
+        startLiveMessage(scope, sendLiveMessage, updateLiveMessage, sendButtonSize, sendButtonAlpha, composeState, liveMessageAlertShown)
       }
-      when {
-        cs.progressByTimeout -> ComposeProgressIndicator()
-        cs.contextItem is ComposeContextItem.ReportedItem -> {
-          SendMsgButton(painterResource(MR.images.ic_check_filled), sendButtonSize, sendButtonAlpha, sendButtonColor, !sendMsgButtonDisabled, sendToConnect, sendMessage)
-        }
-        showVoiceButton && sendMsgEnabled -> {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            when {
-              needToAllowVoiceToContact || !allowedVoiceByPrefs -> {
-                DisallowedVoiceButton {
-                  if (needToAllowVoiceToContact) {
-                    showNeedToAllowVoiceAlert(allowVoiceToContact)
-                  } else {
-                    showDisabledVoiceAlert(isDirectChat)
-                  }
+    }
+    when {
+      cs.progressByTimeout -> ComposeProgressIndicator()
+      cs.contextItem is ComposeContextItem.ReportedItem -> {
+        SendMsgButton(painterResource(MR.images.ic_check_filled), sendButtonSize, sendButtonAlpha, sendButtonColor, !sendMsgButtonDisabled, sendToConnect, sendMessage)
+      }
+      showVoiceButton && sendMsgEnabled -> {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          when {
+            needToAllowVoiceToContact || !allowedVoiceByPrefs -> {
+              DisallowedVoiceButton {
+                if (needToAllowVoiceToContact) {
+                  showNeedToAllowVoiceAlert(allowVoiceToContact)
+                } else {
+                  showDisabledVoiceAlert(isDirectChat)
                 }
               }
-              !allowedToRecordVoiceByPlatform() ->
-                VoiceButtonWithoutPermissionByPlatform()
-              else ->
-                RecordVoiceView(recState)
             }
-            if (sendLiveMessage != null
-              && updateLiveMessage != null
-              && cs.preview !is ComposePreview.VoicePreview
-              && cs.contextItem is ComposeContextItem.NoContextItem
+            !allowedToRecordVoiceByPlatform() ->
+              VoiceButtonWithoutPermissionByPlatform()
+            else ->
+              RecordVoiceView(recState)
+          }
+          if (sendLiveMessage != null
+            && updateLiveMessage != null
+            && cs.preview !is ComposePreview.VoicePreview
+            && cs.contextItem is ComposeContextItem.NoContextItem
+          ) {
+            Spacer(Modifier.width(12.dp))
+            StartLiveMessageButton {
+              if (composeState.value.preview is ComposePreview.NoPreview) {
+                startLiveMessage(scope, sendLiveMessage, updateLiveMessage, sendButtonSize, sendButtonAlpha, composeState, liveMessageAlertShown)
+              }
+            }
+          }
+        }
+      }
+      cs.liveMessage?.sent == false && cs.message.text.isEmpty() -> {
+        CancelLiveMessageButton {
+          cancelLiveMessage?.invoke()
+        }
+      }
+      else -> {
+        val cs = composeState.value
+        val icon = if (cs.editing || cs.liveMessage != null) painterResource(MR.images.ic_check_filled) else painterResource(MR.images.ic_arrow_upward)
+        val showDropdown = rememberSaveable { mutableStateOf(false) }
+
+        @Composable
+        fun MenuItems(): List<@Composable () -> Unit> {
+          val menuItems = mutableListOf<@Composable () -> Unit>()
+
+          if (cs.liveMessage == null && !cs.editing && !nextConnect || sendMsgEnabled) {
+            if (
+              cs.preview !is ComposePreview.VoicePreview &&
+              cs.contextItem is ComposeContextItem.NoContextItem &&
+              sendLiveMessage != null && updateLiveMessage != null
             ) {
-              Spacer(Modifier.width(12.dp))
-              StartLiveMessageButton {
-                if (composeState.value.preview is ComposePreview.NoPreview) {
-                  startLiveMessage(scope, sendLiveMessage, updateLiveMessage, sendButtonSize, sendButtonAlpha, composeState, liveMessageAlertShown)
-                }
+              menuItems.add {
+                ItemAction(
+                  generalGetString(MR.strings.send_live_message),
+                  BoltFilled,
+                  onClick = {
+                    startLiveMessage(scope, sendLiveMessage, updateLiveMessage, sendButtonSize, sendButtonAlpha, composeState, liveMessageAlertShown)
+                    showDropdown.value = false
+                  }
+                )
               }
             }
-          }
-        }
-        cs.liveMessage?.sent == false && cs.message.text.isEmpty() -> {
-          CancelLiveMessageButton {
-            cancelLiveMessage?.invoke()
-          }
-        }
-        else -> {
-          val cs = composeState.value
-          val icon = if (cs.editing || cs.liveMessage != null) painterResource(MR.images.ic_check_filled) else painterResource(MR.images.ic_arrow_upward)
-          val showDropdown = rememberSaveable { mutableStateOf(false) }
-
-          @Composable
-          fun MenuItems(): List<@Composable () -> Unit> {
-            val menuItems = mutableListOf<@Composable () -> Unit>()
-
-            if (cs.liveMessage == null && !cs.editing && !nextConnect || sendMsgEnabled) {
-              if (
-                cs.preview !is ComposePreview.VoicePreview &&
-                cs.contextItem is ComposeContextItem.NoContextItem &&
-                sendLiveMessage != null && updateLiveMessage != null
-              ) {
-                menuItems.add {
-                  ItemAction(
-                    generalGetString(MR.strings.send_live_message),
-                    BoltFilled,
-                    onClick = {
-                      startLiveMessage(scope, sendLiveMessage, updateLiveMessage, sendButtonSize, sendButtonAlpha, composeState, liveMessageAlertShown)
-                      showDropdown.value = false
-                    }
-                  )
-                }
+            if (timedMessageAllowed && !cs.editing) {
+              menuItems.add {
+                ItemAction(
+                  generalGetString(MR.strings.disappearing_message),
+                  painterResource(MR.images.ic_timer),
+                  onClick = {
+                    showCustomDisappearingMessageDialog.value = true
+                    showDropdown.value = false
+                  }
+                )
               }
-              if (timedMessageAllowed && !cs.editing) {
-                menuItems.add {
-                  ItemAction(
-                    generalGetString(MR.strings.disappearing_message),
-                    painterResource(MR.images.ic_timer),
-                    onClick = {
-                      showCustomDisappearingMessageDialog.value = true
-                      showDropdown.value = false
-                    }
-                  )
-                }
-              }
-              // hidden until message signing is user-facing (recipient-only stage)
+            }
+            // hidden until message signing is user-facing (recipient-only stage)
 //              if (showSign && !cs.editing) {
 //                menuItems.add {
 //                  ItemAction(
@@ -243,28 +253,48 @@ fun SendMsgView(
 //                  )
 //                }
 //              }
-            }
-
-            return menuItems
           }
 
-          if (!hideSendButton) {
-            val menuItems = MenuItems()
-            if (menuItems.isNotEmpty()) {
-              SendMsgButton(icon, sendButtonSize, sendButtonAlpha, sendButtonColor, !sendMsgButtonDisabled, sendToConnect, sendMessage) { showDropdown.value = true }
-              DefaultDropdownMenu(showDropdown) {
-                menuItems.forEach { composable -> composable() }
-              }
-              CustomDisappearingMessageDialog(
-                showCustomDisappearingMessageDialog,
-                sendMessage = sendMessage,
-                customDisappearingMessageTimePref = customDisappearingMessageTimePref
-              )
-            } else {
-              SendMsgButton(icon, sendButtonSize, sendButtonAlpha, sendButtonColor, !sendMsgButtonDisabled, sendToConnect, sendMessage)
+          return menuItems
+        }
+
+        if (!hideSendButton) {
+          val menuItems = MenuItems()
+          if (menuItems.isNotEmpty()) {
+            SendMsgButton(icon, sendButtonSize, sendButtonAlpha, sendButtonColor, !sendMsgButtonDisabled, sendToConnect, sendMessage) { showDropdown.value = true }
+            DefaultDropdownMenu(showDropdown) {
+              menuItems.forEach { composable -> composable() }
             }
+            CustomDisappearingMessageDialog(
+              showCustomDisappearingMessageDialog,
+              sendMessage = sendMessage,
+              customDisappearingMessageTimePref = customDisappearingMessageTimePref
+            )
+          } else {
+            SendMsgButton(icon, sendButtonSize, sendButtonAlpha, sendButtonColor, !sendMsgButtonDisabled, sendToConnect, sendMessage)
           }
         }
+      }
+    }
+  }
+
+  if (twoRowLayout) {
+    Column(Modifier.padding(padding).fillMaxWidth()) {
+      TextFieldRow(Modifier.fillMaxWidth())
+      Row(
+        Modifier.fillMaxWidth().padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        toolbarActions()
+        Spacer(Modifier.weight(1f))
+        primaryOverride?.invoke() ?: PrimaryRow()
+      }
+    }
+  } else {
+    Box(Modifier.padding(padding)) {
+      TextFieldRow()
+      Box(Modifier.align(Alignment.BottomEnd).padding(bottom = if (appPlatform.isAndroid) 0.dp else 5.sp.toDp() * fontSizeSqrtMultiplier)) {
+        primaryOverride?.invoke() ?: PrimaryRow()
       }
     }
   }
@@ -323,7 +353,7 @@ private fun CustomDisappearingMessageDialog(
 private fun BoxScope.DeleteTextButton(composeState: MutableState<ComposeState>) {
   IconButton(
     { composeState.value = composeState.value.copy(message = ComposeMessage()) },
-    Modifier.align(Alignment.TopEnd).size(36.dp)
+    Modifier.align(Alignment.CenterEnd).size(36.dp)
   ) {
     Icon(painterResource(MR.images.ic_close), null, Modifier.padding(7.dp).size(36.dp), tint = MaterialTheme.colors.secondary)
   }

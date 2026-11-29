@@ -10350,3 +10350,22 @@ alert title */
 "Voice message" = "語音訊息";
 "Entering…" = "正在進入…";
 "Signing and sending…" = "正在簽名傳送…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "清除訊息";
+"Burn after reading on" = "閱後即焚已開啟";
+"Incognito send" = "隱身傳送";
+"Incognito send on" = "隱身傳送已開啟";
+"Quick attachment" = "快速附件";
+"Stop agent task" = "停止代理任務";
+"Stop request sent" = "已傳送停止要求";
+"Release to cancel recording" = "放開以取消";
+"Hold to record a voice message" = "按住錄製語音訊息";
+"Slide away from the composer to cancel" = "從輸入框滑開以取消";
+"Code copied" = "已複製程式碼";
+"Show more" = "顯示更多";
+"Show less" = "收起";
+"Show more steps" = "顯示更多步驟";
+"New messages: %lld" = "新訊息：%lld";
+"Back to latest" = "回到最新";
+"Remove attachment %lld" = "移除附件 %lld";

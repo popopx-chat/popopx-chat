@@ -1325,6 +1325,7 @@ struct ChatView: View {
     }
 
     private struct FloatingButtons: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @ObservedObject var im: ItemsModel
         let theme: AppTheme
         let scrollView: EndlessScrollView<MergedItem>
@@ -1381,19 +1382,23 @@ struct ChatView: View {
                     Spacer()
                     if listState.firstVisibleItemIndex != 0 && !animatedScrollingInProgress {
                         if loadingBottomItems && requestedBottomScroll {
-                            circleButton { ProgressView() }
+                            bottomCapsule { ProgressView() }
                         } else {
-                            circleButton {
-                                Group {
-                                    if model.unreadBelow > 0 {
-                                        unreadCountText(model.unreadBelow)
-                                            .font(.callout)
-                                            .foregroundColor(theme.colors.primary)
-                                    } else {
-                                        Image(systemName: "chevron.down").foregroundColor(theme.colors.primary)
-                                    }
+                            bottomCapsule {
+                                if model.unreadBelow > 0 {
+                                    Text(String(model.unreadBelow))
+                                        .font(.callout.monospacedDigit())
+                                        .foregroundColor(theme.colors.primary)
+                                        .accessibilityLabel(Text(String(format: NSLocalizedString("New messages: %lld", comment: "unread below count"), model.unreadBelow)))
+                                    Image(systemName: "chevron.down")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundColor(theme.colors.primary)
+                                } else {
+                                    Image(systemName: "chevron.down")
+                                        .foregroundColor(theme.colors.primary)
                                 }
                             }
+                            .accessibilityLabel(Text(model.unreadBelow > 0 ? String(format: NSLocalizedString("New messages: %lld", comment: "unread below count"), model.unreadBelow) : NSLocalizedString("Back to latest", comment: "scroll to latest")))
                             .onTapGesture {
                                 if loadingBottomItems || !im.lastItemsLoaded {
                                     requestedTopScroll = false
@@ -1447,11 +1452,29 @@ struct ChatView: View {
         }
 
         private func scrollToBottom() {
+            if reduceMotion {
+                scrollView.scrollToItem(0, top: false)
+                return
+            }
             animatedScrollingInProgress = true
             Task {
                 await scrollView.scrollToItemAnimated(0, top: false)
                 await MainActor.run { animatedScrollingInProgress = false }
             }
+        }
+
+        /// A glass capsule rather than a floating circle: it can hold a count without growing a
+        /// second badge, and the hairline keeps it legible on both the list and the composer edge.
+        private func bottomCapsule<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
+            HStack(spacing: PopopxMetrics.space2XS) { content() }
+                .padding(.horizontal, PopopxMetrics.spaceM)
+                .frame(minWidth: 52, minHeight: 40)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(
+                    Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+                )
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                .contentShape(Capsule())
         }
 
         private func circleButton<Content: View>(_ content: @escaping () -> Content) -> some View {
@@ -1821,6 +1844,7 @@ struct ChatView: View {
         @EnvironmentObject var theme: AppTheme
         @Environment(\.terminalLayout) private var terminal
         @Environment(\.dynamicTypeSize) private var userFont
+        @Environment(\.layoutDirection) private var layoutDirection
         @AppStorage(DEFAULT_PROFILE_IMAGE_CORNER_RADIUS) private var profileRadius = defaultProfileImageCorner
         @ObservedObject var chat: Chat
         @ObservedObject var dummyModel: ChatItemDummyModel = .shared
@@ -1891,13 +1915,24 @@ struct ChatView: View {
             } else {
                 chatItem.chatDir.sent == prevItem.chatDir.sent
             }
-            let largeGap = !sameMemberAndDirection || prevItem.meta.itemTs.timeIntervalSince(chatItem.meta.itemTs) > 60
+            let largeGap = !sameMemberAndDirection || prevItem.meta.itemTs.timeIntervalSince(chatItem.meta.itemTs) > 120
 
             return ItemSeparation(
                 timestamp: largeGap || formatTimestampMeta(chatItem.meta.itemTs) != formatTimestampMeta(prevItem.meta.itemTs),
                 largeGap: largeGap,
                 date: Calendar.current.isDate(chatItem.meta.itemTs, inSameDayAs: prevItem.meta.itemTs) ? nil : prevItem.meta.itemTs
             )
+        }
+
+        /// The bottom of a run, not its top: a collapsed group is drawn as one bubble and always
+        /// owns its outer bottom corner; a revealed row owns it only when the older neighbour
+        /// belongs to another run. This is the same 120 s / same-sender test as above, read
+        /// toward the older side.
+        private var tailOnOldest: Bool {
+            if case .single = merged { return true }
+            if !merged.revealed { return true }
+            guard let older = merged.oldest().nextItem else { return true }
+            return getItemSeparation(older, merged.oldest().item).largeGap
         }
 
         var body: some View {
@@ -2360,12 +2395,16 @@ struct ChatView: View {
             let markedDeleted = ci.meta.itemDeleted != nil && (!revealed || ci.isDeletedContent)
             let live = composeState.liveMessage != nil
             let canReply = ci.meta.itemDeleted == nil && !ci.isLiveDummy && !live && !ci.localNote && selectedChatItems == nil && chat.chatInfo.sendMsgEnabled
-            return ZStack(alignment: .trailing) {
+            // Inward is toward the middle of the screen: right for a received bubble in LTR,
+            // left for a sent one, and both mirrored when the interface is RTL.
+            let inwardSign: CGFloat = (ci.chatDir.sent ? -1 : 1) * (layoutDirection == .rightToLeft ? -1 : 1)
+            return ZStack(alignment: alignment) {
                 Image(systemName: "arrowshape.turn.up.left")
                     .font(.system(size: 18))
                     .foregroundColor(.secondary)
-                    .opacity(min(1, -swipeOffset / 30))
-                    .offset(x: swipeOffset + 40)
+                    .scaleEffect(x: inwardSign < 0 ? -1 : 1)
+                    .opacity(min(1, abs(swipeOffset) / 30))
+                    .offset(x: swipeOffset - inwardSign * 40)
                 VStack(alignment: alignment.horizontal, spacing: terminal ? 0 : 3) {
                     HStack {
                         if alignEnd {
@@ -2381,7 +2420,7 @@ struct ChatView: View {
                                     chat: chat,
                                     maxWidth: maxWidth,
                                     timestamp: itemSeparation.timestamp,
-                                    tailVisible: itemSeparation.largeGap && (ci.meta.itemDeleted == nil || revealed),
+                                    tailVisible: tailOnOldest && (ci.meta.itemDeleted == nil || revealed),
                                     table: channelTable
                                 )
                             )
@@ -2399,7 +2438,7 @@ struct ChatView: View {
                             )
                             .environment(\.revealed, revealed)
                             .environment(\.showTimestamp, itemSeparation.timestamp)
-                            .if(!terminal) { $0.modifier(ChatItemClipped(ci, tailVisible: itemSeparation.largeGap && (ci.meta.itemDeleted == nil || revealed))) }
+                            .if(!terminal) { $0.modifier(ChatItemClipped(ci, tailVisible: tailOnOldest && (ci.meta.itemDeleted == nil || revealed))) }
                             .contextMenu { menu(ci, range, live: live) }
                             .accessibilityLabel("")
                         }
@@ -2421,13 +2460,13 @@ struct ChatView: View {
                     DragGesture(minimumDistance: 10, coordinateSpace: .named(swipeExclusionSpace))
                         .onChanged { value in
                             guard canReply, !swipeExclusionFrames.contains(where: { $0.contains(value.startLocation) }) else { return }
-                            let x = value.translation.width
-                            if x < 0 {
-                                swipeOffset = max(x * 0.63, -56)
+                            let inward = value.translation.width * inwardSign
+                            if inward > 0 {
+                                swipeOffset = min(inward * 0.63, 56) * inwardSign
                             }
                         }
                         .onEnded { _ in
-                            if swipeOffset < -42 {
+                            if swipeOffset * inwardSign > 42 {
                                 withAnimation {
                                     if composeState.editing {
                                         composeState = ComposeState(contextItem: .quotedItem(chatItem: ci))

@@ -9534,3 +9534,22 @@ alert title */
 "Voice message" = "Sesli mesaj";
 "Entering…" = "Giriliyor…";
 "Signing and sending…" = "İmzalanıyor ve gönderiliyor…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Mesajı temizle";
+"Burn after reading on" = "Okunduktan sonra sil açık";
+"Incognito send" = "Gizli gönder";
+"Incognito send on" = "Gizli gönderme açık";
+"Quick attachment" = "Hızlı ek";
+"Stop agent task" = "Aracı görevini durdur";
+"Stop request sent" = "Durdurma isteği gönderildi";
+"Release to cancel recording" = "İptal için bırakın";
+"Hold to record a voice message" = "Sesli mesaj kaydetmek için basılı tutun";
+"Slide away from the composer to cancel" = "İptal için yazma alanından uzağa kaydırın";
+"Code copied" = "Kod kopyalandı";
+"Show more" = "Daha fazla göster";
+"Show less" = "Daha az göster";
+"Show more steps" = "Daha fazla adım göster";
+"New messages: %lld" = "Yeni mesajlar: %lld";
+"Back to latest" = "En yeniye dön";
+"Remove attachment %lld" = "%lld ekini kaldır";

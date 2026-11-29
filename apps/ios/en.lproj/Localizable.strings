@@ -162,3 +162,22 @@
 "Entering…" = "Entering…";
 "Generating…" = "Generating…";
 "Signing and sending…" = "Signing and sending…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Clear message";
+"Burn after reading on" = "Burn after reading on";
+"Incognito send" = "Incognito send";
+"Incognito send on" = "Incognito send on";
+"Quick attachment" = "Quick attachment";
+"Stop agent task" = "Stop agent task";
+"Stop request sent" = "Stop request sent";
+"Release to cancel recording" = "Release to cancel recording";
+"Hold to record a voice message" = "Hold to record a voice message";
+"Slide away from the composer to cancel" = "Slide away from the composer to cancel";
+"Code copied" = "Code copied";
+"Show more" = "Show more";
+"Show less" = "Show less";
+"Show more steps" = "Show more steps";
+"New messages: %lld" = "New messages: %lld";
+"Back to latest" = "Back to latest";
+"Remove attachment %lld" = "Remove attachment %lld";

@@ -6906,3 +6906,22 @@ server test failure */
 "Voice message" = "Hlasová zpráva";
 "Entering…" = "Vstupuji…";
 "Signing and sending…" = "Podepisuji a odesílám…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Vymazat zprávu";
+"Burn after reading on" = "Smazat po přečtení zapnuto";
+"Incognito send" = "Odeslat inkognito";
+"Incognito send on" = "Odesílání inkognito zapnuto";
+"Quick attachment" = "Rychlá příloha";
+"Stop agent task" = "Zastavit úlohu agenta";
+"Stop request sent" = "Žádost o zastavení odeslána";
+"Release to cancel recording" = "Pustit pro zrušení";
+"Hold to record a voice message" = "Podržet pro nahrání hlasové zprávy";
+"Slide away from the composer to cancel" = "Posunutím od pole zrušíte";
+"Code copied" = "Kód zkopírován";
+"Show more" = "Zobrazit více";
+"Show less" = "Zobrazit méně";
+"Show more steps" = "Zobrazit další kroky";
+"New messages: %lld" = "Nové zprávy: %lld";
+"Back to latest" = "Zpět k nejnovějším";
+"Remove attachment %lld" = "Odebrat přílohu %lld";

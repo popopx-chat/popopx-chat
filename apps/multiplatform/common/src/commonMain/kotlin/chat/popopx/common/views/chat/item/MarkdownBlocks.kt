@@ -3,13 +3,7 @@ package chat.popopx.common.views.chat.item
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,13 +21,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.takeOrElse
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -47,11 +42,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.takeOrElse
 import chat.popopx.common.model.*
+import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import kotlinx.coroutines.delay
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -232,41 +229,45 @@ private fun codeText(fts: List<FormattedText>, r: SegmentRange): String =
 
 @Composable
 private fun CodeBlockCard(shape: Shape, color: Color, roundness: Float, copyText: String, modifier: Modifier, content: @Composable (Modifier) -> Unit) {
-  var tapped by remember { mutableStateOf(false) }
-  val interactionSource = remember { MutableInteractionSource() }
-  val hovered by interactionSource.collectIsHoveredAsState()
+  var copied by remember { mutableStateOf(false) }
+  val haptics = LocalHapticFeedback.current
   val clipboard = LocalClipboardManager.current
+  LaunchedEffect(copied) {
+    if (copied) {
+      delay(1500)
+      copied = false
+    }
+  }
   Box(
     modifier
       .fillMaxWidth()
       .clip(shape)
       .background(color)
-      .hoverable(interactionSource)
-      .pointerInput(Unit) {
-        awaitEachGesture {
-          awaitFirstDown(requireUnconsumed = false)
-          if (waitForUpOrCancellation() != null) tapped = !tapped
-        }
-      }
   ) {
-    content(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp))
-    if (hovered || tapped) {
-      Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopEnd) {
-        Box(
-          Modifier
-            .padding(4.dp)
-            .size(28.dp)
-            .clip(RoundedCornerShape(8.dp * roundness))
-            .background(color)
-            .clickable {
-              clipboard.setText(AnnotatedString(copyText))
-              showToast(generalGetString(MR.strings.copied))
-            },
-          contentAlignment = Alignment.Center
-        ) {
-          Icon(painterResource(MR.images.ic_content_copy), stringResource(MR.strings.copy_verb), Modifier.size(18.dp), tint = MaterialTheme.colors.primary)
-        }
-      }
+    content(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 36.dp, top = 8.dp, bottom = 8.dp))
+    // Always visible: a code card whose copy key appears only after a hover or a tap hides its one
+    // action on the surface where it is most needed.
+    Box(
+      Modifier
+        .align(Alignment.TopEnd)
+        .padding(4.dp)
+        .size(28.dp)
+        .clip(RoundedCornerShape(8.dp * roundness))
+        .background(color)
+        .clickable {
+          clipboard.setText(AnnotatedString(copyText))
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          copied = true
+          showToast(generalGetString(MR.strings.copied))
+        },
+      contentAlignment = Alignment.Center
+    ) {
+      Icon(
+        painterResource(if (copied) MR.images.ic_check_filled else MR.images.ic_content_copy),
+        stringResource(if (copied) MR.strings.copied else MR.strings.copy_code),
+        Modifier.size(18.dp),
+        tint = if (copied) PopopxSuccessInk else MaterialTheme.colors.primary
+      )
     }
   }
 }

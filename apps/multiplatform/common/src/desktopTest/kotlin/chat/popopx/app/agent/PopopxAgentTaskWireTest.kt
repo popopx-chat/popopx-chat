@@ -290,6 +290,26 @@ class PopopxAgentReceiptWireTest {
   }
 
   @Test
+  fun cancelReceiptUsesSignedDecision() {
+    val made = assertNotNull(
+      PopopxAgentReceiptWire.make(
+        taskId = "task-7f3a", decision = PopopxAgentReceiptWire.Decision.CANCEL,
+        at = "2026-11-29T08:00:00Z", seed = seed,
+      ),
+    )
+    assertEquals(
+      """{"at":"2026-11-29T08:00:00Z","choice":"","decision":"cancel","key":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg","schema":"popopx.agent.receipt.v1","task":"task-7f3a"}""",
+      PopopxAgentReceiptWire.canonicalBody(
+        made.taskId, made.decision, made.choiceId, made.at, made.publicKey,
+      ).decodeToString(),
+    )
+    assertTrue(PopopxAgentReceiptWire.verify(made))
+    val parsed = assertNotNull(PopopxAgentReceiptWire.parseReceipt(PopopxAgentReceiptWire.wireText(made)))
+    assertEquals(PopopxAgentReceiptWire.Decision.CANCEL, parsed.decision)
+    assertTrue(PopopxAgentReceiptWire.verify(parsed))
+  }
+
+  @Test
   fun chooseReceiptCarriesChoiceId() {
     val made = assertNotNull(
       PopopxAgentReceiptWire.make(

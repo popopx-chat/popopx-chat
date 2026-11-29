@@ -3661,4 +3661,17 @@
   <string name="loading_generating">جارٍ الإنشاء…</string>
   <string name="loading_signing_sending">جارٍ التوقيع والإرسال…</string>
   <string name="discover_pairing_failed">فشل الاقتران. اطلب من Mac رمزًا جديدًا.</string>
+  <string name="burn_after_reading">الحرق بعد القراءة</string>
+  <string name="burn_after_reading_on">الحرق بعد القراءة مفعّل</string>
+  <string name="incognito_send">إرسال في وضع التخفي</string>
+  <string name="incognito_send_on">إرسال في وضع التخفي مفعّل</string>
+  <string name="quick_attachment">مرفق سريع</string>
+  <string name="agent_task_stop">إيقاف مهمة الوكيل</string>
+  <string name="agent_task_stop_sent">أُرسل طلب الإيقاف</string>
+  <string name="remove_attachment_format">إزالة المرفق %1$d</string>
+  <string name="show_more">عرض المزيد</string>
+  <string name="show_less">عرض أقل</string>
+  <string name="show_more_steps">عرض المزيد من الخطوات</string>
+  <string name="new_messages_format">رسائل جديدة: %1$d</string>
+  <string name="back_to_latest">العودة إلى الأحدث</string>
 </resources>

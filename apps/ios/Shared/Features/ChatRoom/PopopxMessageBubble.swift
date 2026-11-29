@@ -1138,6 +1138,7 @@ enum PopopxBubbleMount {
         maxWidth: CGFloat,
         timestamp: Bool,
         tailVisible: Bool,
+        tailCorner: PopopxBubbleTuckCorner = .bottom,
         table: PopopxBubbleChannelTable
     ) -> PopopxBubbleItem {
         // For retracted/unreadable/system rows the live app draws no tail (ChatItemClipShape.swift:55-60), so the bubble tightens no corner either.
@@ -1189,7 +1190,7 @@ enum PopopxBubbleMount {
         return PopopxBubbleItem(
             messageKey: String(ci.id),
             content: content,
-            tail: PopopxBubbleTail(side: ci.chatDir.sent ? .sent : .received, tucked: tucked),
+            tail: PopopxBubbleTail(side: ci.chatDir.sent ? .sent : .received, tucked: tucked, corner: tailCorner),
             channel: table.channel(forKey: String(ci.id)),
             author: ci.memberDisplayName,
             timeText: timestamp ? formatTimestampMeta(ci.meta.itemTs) : nil,

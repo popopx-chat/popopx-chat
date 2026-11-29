@@ -939,6 +939,10 @@ struct PopopxAgentTaskCard: View {
     @State private var sending = false
     @State private var sendingDecision: PopopxAgentReceiptWire.Decision?
     @State private var sendFailed = false
+    /// Long detail and long step lists start folded *on this card only*; ordinary Markdown
+    /// messages do not come through here, so the rule cannot leak into prose.
+    @State private var detailExpanded = false
+    @State private var stepsExpanded = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -949,10 +953,19 @@ struct PopopxAgentTaskCard: View {
                 retentionLine
             }
             if let detail = task.detail, !detail.isEmpty {
-                Text(verbatim: detail)
-                    .font(PopopxType.secondary)
-                    .foregroundStyle(PopopxPalette.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                    Text(verbatim: detail)
+                        .font(PopopxType.secondary)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .lineLimit(detailExpanded ? nil : 6)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if popopxDetailIsLong(detail) {
+                        foldButton(
+                            detailExpanded ? "Show less" : "Show more",
+                            expanded: detailExpanded
+                        ) { detailExpanded.toggle() }
+                    }
+                }
             }
             if task.kind == .approval, !task.permissions.isEmpty {
                 permissionsBlock
@@ -1097,8 +1110,10 @@ struct PopopxAgentTaskCard: View {
 
     private var stepsBlock: some View {
         let done = task.steps.filter { $0.state == .done }.count
+        let foldable = task.steps.count > 4
+        let shown = foldable && !stepsExpanded ? Array(task.steps.prefix(4)) : task.steps
         return VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
-            ForEach(Array(task.steps.enumerated()), id: \.offset) { _, step in
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, step in
                 HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceXS) {
                     Image(systemName: stepSymbol(step.state))
                         .font(PopopxType.caption)
@@ -1110,10 +1125,42 @@ struct PopopxAgentTaskCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if foldable {
+                foldButton(
+                    stepsExpanded ? "Show less" : "Show more steps",
+                    expanded: stepsExpanded
+                ) { stepsExpanded.toggle() }
+            }
             Text(verbatim: String(format: PopopxAgentCopy.stepsFormat, done, task.steps.count))
                 .font(PopopxType.metricSmall)
                 .foregroundStyle(PopopxPalette.labelSecondary)
         }
+    }
+
+    /// Six rendered lines is what the brief names; the character fallback covers one long
+    /// paragraph that wraps past six lines without containing a single newline.
+    private func popopxDetailIsLong(_ detail: String) -> Bool {
+        detail.split(separator: "\n", omittingEmptySubsequences: false).count > 6 || detail.count > 240
+    }
+
+    private func foldButton(
+        _ title: LocalizedStringKey,
+        expanded: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: PopopxMetrics.space2XS) {
+                Text(title)
+                    .font(PopopxType.caption)
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .font(PopopxType.caption)
+            }
+            .foregroundStyle(PopopxPalette.brand)
+            .frame(minHeight: PopopxMetrics.minHitTarget, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
     }
 
     private func stepSymbol(_ state: PopopxAgentTask.Step.State) -> String {
@@ -1353,6 +1400,7 @@ enum PopopxAgentCopy {
     static func recordLine(_ record: String) -> String {
         if record == "approve" { return approvalSent }
         if record == "deny" { return denialSent }
+        if record == "cancel" { return NSLocalizedString("Stop request sent", comment: "agent task card") }
         return choiceSent
     }
 
@@ -1432,6 +1480,7 @@ enum PopopxAgentReceiptJournal {
         case .approve: "approve"
         case .deny: "deny"
         case .choose: "choose:\(choiceId)"
+        case .cancel: "cancel"
         }
     }
 

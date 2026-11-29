@@ -70,6 +70,7 @@ import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
+import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
@@ -93,6 +94,8 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
   var sending by remember(task.taskId) { mutableStateOf(false) }
   var sendingDecision by remember(task.taskId) { mutableStateOf<PopopxAgentReceiptWire.Decision?>(null) }
   var sendFailed by remember(task.taskId) { mutableStateOf(false) }
+  var detailExpanded by remember(task.taskId) { mutableStateOf(false) }
+  var stepsExpanded by remember(task.taskId) { mutableStateOf(false) }
 
   // One place decides what the card may offer (`offersActions`), so the state line and the buttons
   // cannot disagree about whether this task is still answerable.
@@ -131,15 +134,29 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
       if (task.retentionZero) {
         retentionLine()
       }
-      task.detail?.takeIf { it.isNotEmpty() }?.let {
-        Text(it, fontSize = 15.sp, color = MaterialTheme.colors.secondary)
+      task.detail?.takeIf { it.isNotEmpty() }?.let { detail ->
+        val foldable = detail.split("\n").size > 6 || detail.length > 240
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            detail,
+            fontSize = 15.sp,
+            color = MaterialTheme.colors.secondary,
+            maxLines = if (!foldable || detailExpanded) Int.MAX_VALUE else 6,
+            overflow = TextOverflow.Ellipsis
+          )
+          if (foldable) {
+            FoldText(if (detailExpanded) MR.strings.show_less else MR.strings.show_more) {
+              detailExpanded = !detailExpanded
+            }
+          }
+        }
       }
       if (task.kind == PopopxAgentTask.Kind.APPROVAL && task.permissions.isNotEmpty()) {
         permissionsBlock(task.permissions)
       }
       task.percent?.let { percentBlock(it) }
       if (task.steps.isNotEmpty()) {
-        stepsBlock(task)
+        stepsBlock(task, stepsExpanded) { stepsExpanded = !stepsExpanded }
       }
       if (task.kind == PopopxAgentTask.Kind.CHOICE && task.choices.isNotEmpty()) {
         choicesBlock(task, offersActions, recorded, sending) { choice -> answer(PopopxAgentReceiptWire.Decision.CHOOSE, choice.id) }
@@ -272,10 +289,12 @@ private fun percentBlock(percent: Int) {
 }
 
 @Composable
-private fun stepsBlock(task: PopopxAgentTask) {
+private fun stepsBlock(task: PopopxAgentTask, expanded: Boolean, onToggle: () -> Unit) {
   val done = task.steps.count { it.state == PopopxAgentTask.Step.State.DONE }
+  val foldable = task.steps.size > 4
+  val visible = if (!foldable || expanded) task.steps else task.steps.take(4)
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    task.steps.forEach { step ->
+    visible.forEach { step ->
       val (icon, ink) = when (step.state) {
         PopopxAgentTask.Step.State.PENDING -> MR.images.ic_circle to PopopxLabelHint
         PopopxAgentTask.Step.State.ACTIVE -> MR.images.ic_circle_filled to PopopxBrand
@@ -291,12 +310,26 @@ private fun stepsBlock(task: PopopxAgentTask) {
         )
       }
     }
+    if (foldable) {
+      FoldText(if (expanded) MR.strings.show_less else MR.strings.show_more_steps, onToggle)
+    }
     Text(
       String.format(generalGetString(MR.strings.agent_task_steps_format), done, task.steps.size),
       fontSize = 12.sp,
       color = MaterialTheme.colors.secondary
     )
   }
+}
+
+@Composable
+private fun FoldText(text: dev.icerock.moko.resources.StringResource, onToggle: () -> Unit) {
+  Text(
+    stringResource(text),
+    fontSize = 13.sp,
+    fontWeight = FontWeight.Medium,
+    color = PopopxBrand,
+    modifier = Modifier.clickable(onClick = onToggle)
+  )
 }
 
 @Composable
@@ -471,6 +504,7 @@ object PopopxAgentCopy {
   fun recordLine(record: String): String = when (record) {
     "approve" -> generalGetString(MR.strings.agent_task_approval_sent)
     "deny" -> generalGetString(MR.strings.agent_task_denial_sent)
+    "cancel" -> generalGetString(MR.strings.agent_task_stop_sent)
     else -> generalGetString(MR.strings.agent_task_choice_sent)
   }
 }
@@ -662,6 +696,7 @@ internal object PopopxAgentReceiptJournal {
     PopopxAgentReceiptWire.Decision.APPROVE -> "approve"
     PopopxAgentReceiptWire.Decision.DENY -> "deny"
     PopopxAgentReceiptWire.Decision.CHOOSE -> "choose:$choiceId"
+    PopopxAgentReceiptWire.Decision.CANCEL -> "cancel"
   }
 
   private fun map(): Map<String, String> {

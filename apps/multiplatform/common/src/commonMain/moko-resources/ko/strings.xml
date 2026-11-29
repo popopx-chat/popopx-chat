@@ -3661,4 +3661,17 @@
   <string name="loading_generating">생성 중…</string>
   <string name="loading_signing_sending">서명 후 전송 중…</string>
   <string name="discover_pairing_failed">페어링하지 못했어요. Mac에서 새 코드를 받아 주세요.</string>
+  <string name="burn_after_reading">읽은 후 삭제</string>
+  <string name="burn_after_reading_on">읽은 후 삭제 켜짐</string>
+  <string name="incognito_send">익명 전송</string>
+  <string name="incognito_send_on">익명 전송 켜짐</string>
+  <string name="quick_attachment">빠른 첨부</string>
+  <string name="agent_task_stop">에이전트 작업 중지</string>
+  <string name="agent_task_stop_sent">중지 요청 보냄</string>
+  <string name="remove_attachment_format">첨부 %1$d 삭제</string>
+  <string name="show_more">더 보기</string>
+  <string name="show_less">접기</string>
+  <string name="show_more_steps">단계 더 보기</string>
+  <string name="new_messages_format">새 메시지: %1$d</string>
+  <string name="back_to_latest">최신 메시지로 이동</string>
 </resources>

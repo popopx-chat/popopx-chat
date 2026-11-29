@@ -9299,3 +9299,22 @@ server test failure */
 "Voice message" = "Spraakbericht";
 "Entering…" = "Bezig met betreden…";
 "Signing and sending…" = "Bezig met ondertekenen en verzenden…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Bericht wissen";
+"Burn after reading on" = "Verwijderen na lezen aan";
+"Incognito send" = "Incognito verzenden";
+"Incognito send on" = "Incognito verzenden aan";
+"Quick attachment" = "Snelle bijlage";
+"Stop agent task" = "Agenttaak stoppen";
+"Stop request sent" = "Stopverzoek verzonden";
+"Release to cancel recording" = "Loslaten om te annuleren";
+"Hold to record a voice message" = "Houd vast om een spraakbericht op te nemen";
+"Slide away from the composer to cancel" = "Veeg weg van het invoerveld om te annuleren";
+"Code copied" = "Code gekopieerd";
+"Show more" = "Meer tonen";
+"Show less" = "Minder tonen";
+"Show more steps" = "Meer stappen tonen";
+"New messages: %lld" = "Nieuwe berichten: %lld";
+"Back to latest" = "Terug naar nieuwste";
+"Remove attachment %lld" = "Bijlage %lld verwijderen";

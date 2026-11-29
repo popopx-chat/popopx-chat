@@ -13,8 +13,10 @@ import POPOPXChat
 struct ComposeImageView: View {
     @EnvironmentObject var theme: AppTheme
     let images: [String]
-    let cancelImage: (() -> Void)
-    let cancelEnabled: Bool
+    /// Removes exactly the thumbnail the user pressed. The host also removes the matching
+    /// `UploadContent`, because the preview array and the picker array are index-aligned.
+    let removeImage: (Int) -> Void
+    let removeEnabled: Bool
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
@@ -27,22 +29,34 @@ struct ComposeImageView: View {
                     .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60, alignment: .leading)
             } else {
                 ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(imgs, id: \.hash) { img in
-                            Image(uiImage: img)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxWidth: 80, minHeight: 40, maxHeight: 60)
+                    HStack(spacing: 6) {
+                        ForEach(Array(imgs.enumerated()), id: \.offset) { index, img in
+                            ZStack(alignment: .topTrailing) {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: 80, minHeight: 40, maxHeight: 60)
+                                if removeEnabled {
+                                    Button {
+                                        removeImage(index)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .symbolRenderingMode(.palette)
+                                            .foregroundStyle(Color.white, Color.black.opacity(0.55))
+                                            .frame(width: 28, height: 28)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .offset(x: 6, y: -6)
+                                    .accessibilityLabel(Text(String(format: NSLocalizedString("Remove attachment %lld", comment: "attachment thumbnail"), index + 1)))
+                                }
+                            }
                         }
                     }
                 }
             }
             Spacer()
-            if cancelEnabled {
-                Button { cancelImage() } label: {
-                    Image(systemName: "multiply")
-                }
-            }
         }
         .padding(.vertical, 1)
         .padding(.trailing, 12)

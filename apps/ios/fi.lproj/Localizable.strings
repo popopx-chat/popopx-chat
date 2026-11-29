@@ -6536,3 +6536,22 @@ server test failure */
 "Voice message" = "Ääniviesti";
 "Entering…" = "Siirrytään…";
 "Signing and sending…" = "Allekirjoitetaan ja lähetetään…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Tyhjennä viesti";
+"Burn after reading on" = "Poista luettuasi päällä";
+"Incognito send" = "Incognito-lähetys";
+"Incognito send on" = "Incognito-lähetys päällä";
+"Quick attachment" = "Pikaliite";
+"Stop agent task" = "Pysäytä agentin tehtävä";
+"Stop request sent" = "Pysäytyspyyntö lähetetty";
+"Release to cancel recording" = "Peruuta vapauttamalla";
+"Hold to record a voice message" = "Pidä painettuna ääniviestin tallentamiseksi";
+"Slide away from the composer to cancel" = "Peruu liu'uttamalla kentästä poispäin";
+"Code copied" = "Koodi kopioitu";
+"Show more" = "Näytä lisää";
+"Show less" = "Näytä vähemmän";
+"Show more steps" = "Näytä lisää vaiheita";
+"New messages: %lld" = "Uudet viestit: %lld";
+"Back to latest" = "Takaisin uusimpaan";
+"Remove attachment %lld" = "Poista liite %lld";

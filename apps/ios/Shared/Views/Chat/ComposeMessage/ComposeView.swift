@@ -398,6 +398,10 @@ struct ComposeView: View {
     @State private var showTakePhoto = false
     @State var chosenMedia: [UploadContent] = []
     @State private var showFileImporter = false
+    /// The task whose signed stop was just delivered. The receipt message lands in the list right
+    /// away, so without this window the stop key would be replaced before its checkmark could be
+    /// seen; it also keeps the journal gate from re-drawing the square during that window.
+    @State private var popopxStopAckTaskId: String?
     /// The local media engine, observed by the composer so the processing strip
     /// appears while an attachment is being shrunk.
     @State private var popopxMediaInterceptor = PopopxOutgoingMediaInterceptor.shared
@@ -1459,10 +1463,15 @@ struct ComposeView: View {
                 // a `LocalizedStringKey` and looks it up, so writing Chinese here again would produce a key missing in all 16 languages.
                 placeholder: disabledText == nil ? "Message…" : "",
                 onSend: popopxComposerSend,
-                onHoldToTalk: popopxHoldToTalk,
+                onVoiceHoldStart: popopxVoiceHoldStart,
+                onVoiceHoldEnd: popopxVoiceHoldEnd,
                 onPlusTap: popopxPlusAction,
                 onTTLChange: { seconds in popopxTTLSeconds = seconds },
                 onSecureTTLChange: { seconds in popopxSecureTTLSeconds = seconds },
+                isIncognito: incognitoDefault,
+                onIncognitoChange: { incognitoDefault = $0 },
+                isAgentTaskRunning: popopxRunningAgentTask != nil,
+                onStopAgentTask: popopxStopRunningAgentTask,
                 plusActions: popopxPlusActions
             )
             if let disabledText {
@@ -1515,14 +1524,57 @@ struct ComposeView: View {
         }
     }
 
-    /// "Hold to talk" is a single **press-triggers-callback** in the new bar (`PopopxInputBar`'s `holdToTalkBar`),
-    /// so it is bridged into tap-to-start / tap-to-end. The `audioRecorder` and `voiceMessageRecordingState`
-    /// state machine itself is untouched, and the timing is still pushed by `AudioRecorder.onTimer`.
-    private func popopxHoldToTalk() {
+    /// The bar owns the gesture, the host still owns the recorder: a press starts, a release
+    /// either sends the finished file or throws it away. `startingRecording` is checked so that a
+    /// second press while the permission sheet is up cannot open a second recorder.
+    private func popopxVoiceHoldStart() {
+        guard !startingRecording else { return }
+        if case .recording = composeState.voiceMessageRecordingState { return }
+        Task { await startVoiceMessageRecording() }
+    }
+
+    private func popopxVoiceHoldEnd(cancelled: Bool) {
+        if cancelled {
+            cancelCurrentVoiceRecording()
+            clearState()
+            return
+        }
         if case .recording = composeState.voiceMessageRecordingState {
-            finishVoiceMessageRecording()
-        } else {
-            Task { await startVoiceMessageRecording() }
+            finishAndSendVoiceMessageRecording()
+        }
+    }
+
+    /// The newest live card in this chat, unless the user already signed a stop for it. The
+    /// composer only needs the boolean; the id and contact are read again when the stop is sent.
+    private var popopxRunningAgentTask: PopopxAgentTask? {
+        guard let task = PopopxAgentTaskScan.latestTask(in: chat),
+              task.status == .running
+        else { return nil }
+        let recorded = PopopxAgentReceiptJournal.record(forTaskId: task.taskId)
+        if recorded == "cancel" && task.taskId != popopxStopAckTaskId { return nil }
+        return task
+    }
+
+    /// One signed `cancel` through the same responder as approve/deny. Delivery is best effort:
+    /// an old node ignores the unknown decision, and the card's own `cancelled` update is what
+    /// finally clears the stop key.
+    private func popopxStopRunningAgentTask() {
+        guard let task = popopxRunningAgentTask,
+              let contactId = chat.chatInfo.contact?.contactId
+        else { return }
+        Task { @MainActor in
+            let delivered = await PopopxAgentReceiptResponder.send(
+                taskId: task.taskId, decision: .cancel, choiceId: "", toContactId: contactId
+            )
+            if delivered {
+                PopopxAgentReceiptJournal.record(
+                    PopopxAgentReceiptJournal.line(decision: .cancel, choiceId: ""),
+                    forTaskId: task.taskId
+                )
+                popopxStopAckTaskId = task.taskId
+                try? await Task.sleep(for: .seconds(1.2))
+                if popopxStopAckTaskId == task.taskId { popopxStopAckTaskId = nil }
+            }
         }
     }
 
@@ -2211,6 +2263,30 @@ struct ComposeView: View {
         return acc
     }
 
+    /// Removes one thumbnail without touching the others: the preview's tuple carries the exact
+    /// `UploadContent`, so this does not rely on the two arrays staying index-aligned while a
+    /// previous batch is still producing previews.
+    private func popopxRemoveMediaPreview(_ index: Int) {
+        guard case let .mediaPreviews(media) = composeState.preview,
+              media.indices.contains(index) else { return }
+        let content = media[index].1
+        var remaining = media
+        remaining.remove(at: index)
+        if let content {
+            if let chosenIndex = chosenMedia.firstIndex(of: content) {
+                chosenMedia.remove(at: chosenIndex)
+            }
+            if let url = popopxAttachmentURL(content) {
+                popopxPreparedMedia[url] = nil
+                popopxDropPreparedMedia(replacing: popopxPreparedMedia)
+            }
+        }
+        composeState = composeState.copy(
+            preview: remaining.isEmpty ? .noPreview : .mediaPreviews(mediaPreviews: remaining)
+        )
+        PopopxHaptics.impact(.light)
+    }
+
     @ViewBuilder func previewView() -> some View {
         switch composeState.preview {
         case .noPreview:
@@ -2234,13 +2310,8 @@ struct ComposeView: View {
         case let .mediaPreviews(mediaPreviews: media):
             ComposeImageView(
                 images: media.map { (img, _) in img },
-                cancelImage: {
-                    composeState = composeState.copy(preview: .noPreview)
-                    chosenMedia = []
-                    popopxDropPreparedMedia(replacing: [:])
-                    popopxPreparedMedia = [:]
-                },
-                cancelEnabled: !composeState.editing && !composeState.inProgress)
+                removeImage: popopxRemoveMediaPreview,
+                removeEnabled: !composeState.editing && !composeState.inProgress)
             popopxMediaStatusRow(media.compactMap { $0.1 })
             Divider()
         case let .voicePreview(recordingFileName, _):

@@ -10408,3 +10408,22 @@ alert title */
 "Voice message" = "Sprachnachricht";
 "Entering…" = "Wird betreten…";
 "Signing and sending…" = "Wird signiert und gesendet…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Nachricht löschen";
+"Burn after reading on" = "Nach dem Lesen löschen an";
+"Incognito send" = "Inkognito senden";
+"Incognito send on" = "Inkognito senden an";
+"Quick attachment" = "Schnellanhang";
+"Stop agent task" = "Agentenaufgabe stoppen";
+"Stop request sent" = "Stoppanfrage gesendet";
+"Release to cancel recording" = "Zum Abbrechen loslassen";
+"Hold to record a voice message" = "Halten, um eine Sprachnachricht aufzunehmen";
+"Slide away from the composer to cancel" = "Zum Abbrechen vom Eingabefeld wegziehen";
+"Code copied" = "Code kopiert";
+"Show more" = "Mehr anzeigen";
+"Show less" = "Weniger anzeigen";
+"Show more steps" = "Mehr Schritte anzeigen";
+"New messages: %lld" = "Neue Nachrichten: %lld";
+"Back to latest" = "Zurück zum Neuesten";
+"Remove attachment %lld" = "Anhang %lld entfernen";

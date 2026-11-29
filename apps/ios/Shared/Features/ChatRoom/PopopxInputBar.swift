@@ -590,6 +590,7 @@ enum PopopxPlusAction: String, CaseIterable, Identifiable {
 struct PopopxInputBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.layoutDirection) private var layoutDirection
 
     @Binding private var text: String
     @FocusState private var isFocused: Bool
@@ -607,9 +608,15 @@ struct PopopxInputBar: View {
     private let isSendEnabled: Bool
     private let placeholder: String
     private let onSend: (PopopxComposerSend) -> Void
-    private let onVoiceTap: (Bool) -> Void
-    private let onHoldToTalk: () -> Void
+    /// The press and the release of the hold-to-record key. The release carries `true` when the
+    /// finger slid past the cancel threshold, so the recorder is thrown away instead of sent.
+    private let onVoiceHoldStart: () -> Void
+    private let onVoiceHoldEnd: (Bool) -> Void
     private let onPlusTap: (PopopxPlusAction) -> Void
+    private let isIncognito: Bool
+    private let onIncognitoChange: (Bool) -> Void
+    private let isAgentTaskRunning: Bool
+    private let onStopAgentTask: () -> Void
     private let onTTLChange: (Int?) -> Void
     private let onSecureTTLChange: (Int?) -> Void
     /// Which cells are actually drawn in the "+" panel. The default is all of them; the host filters out, per session, the ones that **cannot be sent at all in this session**
@@ -623,7 +630,9 @@ struct PopopxInputBar: View {
 
     @State private var showsPlusPanel = false
     @State private var showsEmojiTray = false
-    @State private var isVoiceMode = false
+    @State private var voicePressed = false
+    @State private var voiceCancelArmed = false
+    @State private var stopAcknowledged = false
 
     /// How many lines the text box grows to at most; beyond that it scrolls on its own.
     private static let maxComposerLines = 5
@@ -640,11 +649,15 @@ struct PopopxInputBar: View {
         isSendEnabled: Bool = true,
         placeholder: String = "Message…",
         onSend: @escaping (PopopxComposerSend) -> Void,
-        onVoiceTap: @escaping (Bool) -> Void = { _ in },
-        onHoldToTalk: @escaping () -> Void = {},
+        onVoiceHoldStart: @escaping () -> Void = {},
+        onVoiceHoldEnd: @escaping (Bool) -> Void = { _ in },
         onPlusTap: @escaping (PopopxPlusAction) -> Void = { _ in },
         onTTLChange: @escaping (Int?) -> Void = { _ in },
         onSecureTTLChange: @escaping (Int?) -> Void = { _ in },
+        isIncognito: Bool = false,
+        onIncognitoChange: @escaping (Bool) -> Void = { _ in },
+        isAgentTaskRunning: Bool = false,
+        onStopAgentTask: @escaping () -> Void = {},
         plusActions: [PopopxPlusAction] = PopopxPlusAction.allCases,
         /// The thread's most recent messages, for a summon turn's five-message context window. The composer
         /// does not own the timeline, so the host hands them over when it has them; the default is empty,
@@ -666,11 +679,15 @@ struct PopopxInputBar: View {
         self.isSendEnabled = isSendEnabled
         self.placeholder = placeholder
         self.onSend = onSend
-        self.onVoiceTap = onVoiceTap
-        self.onHoldToTalk = onHoldToTalk
+        self.onVoiceHoldStart = onVoiceHoldStart
+        self.onVoiceHoldEnd = onVoiceHoldEnd
         self.onPlusTap = onPlusTap
         self.onTTLChange = onTTLChange
         self.onSecureTTLChange = onSecureTTLChange
+        self.isIncognito = isIncognito
+        self.onIncognitoChange = onIncognitoChange
+        self.isAgentTaskRunning = isAgentTaskRunning
+        self.onStopAgentTask = onStopAgentTask
         self.plusActions = plusActions
     }
 
@@ -797,27 +814,63 @@ struct PopopxInputBar: View {
         }
     }
 
-    // MARK: Main row
+    // MARK: Main rows
 
+    /// One full-width writing row above one fixed toolbar row. The first row is the only place the
+    /// draft lives; the second row never grows with the text, so the primary key stays under the
+    /// thumb no matter how many lines the draft takes.
     private var inputRow: some View {
-        HStack(alignment: .bottom, spacing: PopopxMetrics.spaceXS) {
-            PopopxBarKey(
-                symbol: isVoiceMode ? "keyboard" : "mic",
-                label: isVoiceMode ? "Switch back to keyboard" : "Switch to voice input",
-                active: isVoiceMode
-            ) {
-                isVoiceMode.toggle()
-                closeTrays()
-                PopopxHaptics.selection()
-                onVoiceTap(isVoiceMode)
-            }
+        VStack(spacing: PopopxMetrics.space2XS) {
+            composerField
+            toolbarRow
+        }
+    }
 
-            if isVoiceMode {
-                holdToTalkBar
-            } else {
-                composerField
+    private var composerField: some View {
+        HStack(spacing: PopopxMetrics.space2XS) {
+            // `placeholder` is a `String` handed in by the host, so here it is explicitly looked up once as a key;
+            // the bare `String` overload of `TextField(_:text:axis:)` does not consult the table.
+            TextField(LocalizedStringKey(placeholder), text: $text, axis: .vertical)
+                .font(PopopxType.body)
+                .foregroundStyle(PopopxPalette.label)
+                .lineLimit(1...Self.maxComposerLines)
+                .focused($isFocused)
+                .submitLabel(.send)
+                .onSubmit(send)
+                .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget, alignment: .leading)
+                .accessibilityLabel(Text(LocalizedStringKey(placeholder)))
+                .accessibilityIdentifier("popopx.inputBar.textField")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    PopopxHaptics.impact(.light)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PopopxPressButtonStyle(feedback: nil))
+                .accessibilityLabel(Text("Clear message"))
+                .accessibilityIdentifier("popopx.inputBar.clearButton")
             }
+        }
+        .padding(.leading, PopopxMetrics.spaceS)
+        .padding(.trailing, text.isEmpty ? PopopxMetrics.spaceS : PopopxMetrics.space2XS)
+        .padding(.vertical, PopopxMetrics.space2XS)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                .strokeBorder(
+                    isFocused ? PopopxPalette.hairlineInner : Color.clear,
+                    lineWidth: PopopxMetrics.hairline
+                )
+        )
+    }
 
+    private var toolbarRow: some View {
+        HStack(spacing: PopopxMetrics.spaceXS) {
             PopopxBarKey(
                 symbol: "face.smiling",
                 label: "Emoji",
@@ -841,48 +894,130 @@ struct PopopxInputBar: View {
             }
             .accessibilityIdentifier("popopx.inputBar.plusButton")
 
+            PopopxBarKey(
+                symbol: "flame",
+                label: ttlSeconds == nil ? "Burn after reading" : "Burn after reading on",
+                active: ttlSeconds != nil
+            ) {
+                disappearingSwitch.wrappedValue.toggle()
+            }
+
+            PopopxBarKey(
+                symbol: isIncognito ? "eye.slash.fill" : "eye.slash",
+                label: isIncognito ? "Incognito send on" : "Incognito send",
+                active: isIncognito
+            ) {
+                onIncognitoChange(!isIncognito)
+                PopopxHaptics.selection()
+            }
+            .accessibilityIdentifier("popopx.inputBar.incognitoButton")
+
+            // The quick entry goes straight to the album; `+` above keeps the full picker panel,
+            // including camera and files, so neither entry has to become a menu.
+            PopopxBarKey(
+                symbol: "photo.on.rectangle",
+                label: "Quick attachment",
+                active: false
+            ) {
+                closeTrays()
+                PopopxHaptics.selection()
+                onPlusTap(.photo)
+            }
+            .accessibilityIdentifier("popopx.inputBar.quickAttachmentButton")
+
+            Spacer(minLength: 0)
+            primaryKey
+        }
+    }
+
+    @ViewBuilder private var primaryKey: some View {
+        if isAgentTaskRunning {
+            stopKey
+        } else if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !context.hasAttachments {
+            voiceKey
+        } else {
             sendKey
         }
     }
 
-    private var composerField: some View {
-        // `placeholder` is a `String` handed in by the host, so here it is explicitly looked up once as a key;
-        // the bare `String` overload of `TextField(_:text:axis:)` does not consult the table.
-        TextField(LocalizedStringKey(placeholder), text: $text, axis: .vertical)
-            .font(PopopxType.body)
-            .foregroundStyle(PopopxPalette.label)
-            .lineLimit(1...Self.maxComposerLines)
-            .focused($isFocused)
-            .submitLabel(.send)
-            .onSubmit(send)
-            .padding(.horizontal, PopopxMetrics.spaceS)
-            .padding(.vertical, PopopxMetrics.space2XS)
-            .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget, alignment: .leading)
-            .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
-            .overlay(
-                RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
-                    .strokeBorder(
-                        isFocused ? PopopxPalette.hairlineInner : Color.clear,
-                        lineWidth: PopopxMetrics.hairline
-                    )
-            )
-            .accessibilityLabel(Text(LocalizedStringKey(placeholder)))
-            .accessibilityIdentifier("popopx.inputBar.textField")
+    /// A running agent owns the primary key while the draft is empty. The square is deliberately
+    /// not a toggle: it sends one signed `cancel` and then shows a checkmark, because a second
+    /// press before the agent's next frame would otherwise sign a duplicate stop.
+    private var stopKey: some View {
+        Button {
+            guard !stopAcknowledged else { return }
+            stopAcknowledged = true
+            PopopxHaptics.impact(.heavy)
+            onStopAgentTask()
+            Task { @MainActor in
+                // The host hides the key at 1.2 s; the local flag resets a touch later so a losing
+                // race cannot flash the red square for one frame on the way out.
+                try? await Task.sleep(for: .seconds(1.5))
+                stopAcknowledged = false
+            }
+        } label: {
+            Image(systemName: stopAcknowledged ? "checkmark" : "stop.fill")
+                .font(PopopxType.emphasis)
+                .foregroundStyle(PopopxPalette.onDanger)
+                .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                .background(PopopxPalette.danger, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(PopopxPressButtonStyle(feedback: nil))
+        .accessibilityLabel(Text(stopAcknowledged
+            ? NSLocalizedString("Stop request sent", comment: "agent task stop ack")
+            : NSLocalizedString("Stop agent task", comment: "agent task stop")))
+        .accessibilityIdentifier("popopx.inputBar.stopAgentButton")
     }
 
-    /// Recording is not owned by this bar: here it only switches the "hold to talk" surface in and hands the press itself out.
-    private var holdToTalkBar: some View {
-        Button(action: onHoldToTalk) {
-            Text("Hold to talk")
-                .font(PopopxType.emphasis)
-                .foregroundStyle(PopopxPalette.label)
-                .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
-                .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
-                .contentShape(RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl))
-        }
-        .buttonStyle(PopopxPressButtonStyle(feedback: .medium))
-        .accessibilityHint(Text("Handed to the host's recording pipeline; this input bar does not own the recorder"))
+    /// Hold to record, slide away from the composer to cancel. The recorder still lives in the
+    /// host; this key only turns the gesture into a start / end pair and never keeps a filename.
+    private var voiceKey: some View {
+        let armed = voiceCancelArmed
+        return Image(systemName: armed ? "mic.slash.fill" : "mic.fill")
+            .font(PopopxType.emphasis)
+            .foregroundStyle(armed ? PopopxPalette.onDanger : PopopxPalette.onBrand)
+            .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+            .background(armed ? PopopxPalette.danger : PopopxPalette.brand, in: Circle())
+            .contentShape(Circle())
+            .scaleEffect(voicePressed ? 1.08 : 1)
+            .popopxAnimation(PopopxSpring.snappy, value: voicePressed, reduceMotion: reduceMotion)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !voicePressed {
+                            voicePressed = true
+                            PopopxHaptics.impact(.medium)
+                            onVoiceHoldStart()
+                        }
+                        let inward = layoutDirection == .rightToLeft
+                            ? value.translation.width
+                            : -value.translation.width
+                        let nextArmed = inward > Self.voiceCancelThreshold
+                        if nextArmed != voiceCancelArmed {
+                            voiceCancelArmed = nextArmed
+                            PopopxHaptics.selection()
+                        }
+                    }
+                    .onEnded { value in
+                        let inward = layoutDirection == .rightToLeft
+                            ? value.translation.width
+                            : -value.translation.width
+                        let cancelled = voiceCancelArmed || inward > Self.voiceCancelThreshold
+                        voicePressed = false
+                        voiceCancelArmed = false
+                        PopopxHaptics.impact(cancelled ? .light : .medium)
+                        onVoiceHoldEnd(cancelled)
+                    }
+            )
+            .accessibilityLabel(Text(armed
+                ? NSLocalizedString("Release to cancel recording", comment: "voice key armed")
+                : NSLocalizedString("Hold to record a voice message", comment: "voice key idle")))
+            .accessibilityHint(Text("Slide away from the composer to cancel"))
+            .accessibilityIdentifier("popopx.inputBar.voiceButton")
     }
+
+    private static let voiceCancelThreshold: CGFloat = 56
 
     private var sendKey: some View {
         let blank = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

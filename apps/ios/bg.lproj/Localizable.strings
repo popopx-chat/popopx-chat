@@ -7609,3 +7609,22 @@ server test failure */
 "Voice message" = "Гласово съобщение";
 "Entering…" = "Влизане…";
 "Signing and sending…" = "Подписване и изпращане…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "Изчистване на съобщението";
+"Burn after reading on" = "Самоунищожаване след прочитане включено";
+"Incognito send" = "Изпращане инкогнито";
+"Incognito send on" = "Изпращане инкогнито включено";
+"Quick attachment" = "Бързо прикачване";
+"Stop agent task" = "Спиране на задачата на агента";
+"Stop request sent" = "Заявката за спиране е изпратена";
+"Release to cancel recording" = "Отпуснете, за да отмените";
+"Hold to record a voice message" = "Задръжте, за да запишете гласово съобщение";
+"Slide away from the composer to cancel" = "Плъзнете настрани от полето, за да отмените";
+"Code copied" = "Кодът е копиран";
+"Show more" = "Покажи повече";
+"Show less" = "Покажи по-малко";
+"Show more steps" = "Покажи още стъпки";
+"New messages: %lld" = "Нови съобщения: %lld";
+"Back to latest" = "Обратно към най-новото";
+"Remove attachment %lld" = "Премахване на прикачения файл %lld";

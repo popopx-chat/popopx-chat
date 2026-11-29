@@ -128,7 +128,8 @@ actual fun PlatformTextField(
       }
     }
     editText.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-    editText.maxLines = 16
+    // Grows from one to five lines with the draft, then scrolls — the same window the iOS bar uses.
+    editText.maxLines = 5
     editText.inputType = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or editText.inputType
     editText.setTextColor(textColor.toArgb())
     editText.textSize = textStyle.value.fontSize.value * appPrefs.fontScale.get()
@@ -193,7 +194,9 @@ actual fun PlatformTextField(
       hideKeyboard(it)
       freeFocus = false
     }
-    showDeleteTextButton.value = it.lineCount >= 4 && !cs.inProgress
+    // Always offer the clear key as soon as there is anything to clear; a draft that only grows a
+    // clear button after four lines hides the escape hatch exactly when the field is short.
+    showDeleteTextButton.value = it.text.isNotEmpty() && !cs.inProgress
   }
   if (composeState.value.preview is ComposePreview.VoicePreview) {
     ComposeOverlay(generalGetString(MR.strings.voice_message_send_text), textStyle, padding)

@@ -6452,3 +6452,22 @@ server test failure */
 "Voice message" = "ข้อความเสียง";
 "Entering…" = "กำลังเข้าสู่…";
 "Signing and sending…" = "กำลังลงนามและส่ง…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "ล้างข้อความ";
+"Burn after reading on" = "ลบหลังอ่านเปิดอยู่";
+"Incognito send" = "ส่งแบบไม่ระบุตัวตน";
+"Incognito send on" = "ส่งแบบไม่ระบุตัวตนเปิดอยู่";
+"Quick attachment" = "แนบด่วน";
+"Stop agent task" = "หยุดงานของเอเจนต์";
+"Stop request sent" = "ส่งคำขอหยุดแล้ว";
+"Release to cancel recording" = "ปล่อยเพื่อยกเลิก";
+"Hold to record a voice message" = "กดค้างเพื่อบันทึกข้อความเสียง";
+"Slide away from the composer to cancel" = "ปัดออกจากช่องพิมพ์เพื่อยกเลิก";
+"Code copied" = "คัดลอกโค้ดแล้ว";
+"Show more" = "แสดงเพิ่มเติม";
+"Show less" = "แสดงน้อยลง";
+"Show more steps" = "แสดงขั้นตอนเพิ่มเติม";
+"New messages: %lld" = "ข้อความใหม่: %lld";
+"Back to latest" = "กลับไปล่าสุด";
+"Remove attachment %lld" = "ลบไฟล์แนบ %lld";

@@ -422,6 +422,9 @@ public enum PopopxAgentReceiptWire {
         case approve
         case deny
         case choose
+        /// A signed stop, not an approval decision: old consumers do not know this raw value and
+        /// ignore the frame, so the sender must not treat delivery as acknowledgement.
+        case cancel
     }
 
     public struct Receipt: Equatable, Sendable {

@@ -396,6 +396,7 @@ object PopopxAgentReceiptWire {
     APPROVE("approve"),
     DENY("deny"),
     CHOOSE("choose"),
+    CANCEL("cancel"),
     ;
 
     companion object {

@@ -4959,3 +4959,22 @@
 "Voice message" = "음성 메시지";
 "Entering…" = "입장 중…";
 "Signing and sending…" = "서명 후 전송 중…";
+
+/* Qoder: composer polish, code copy, folding, unread capsule */
+"Clear message" = "메시지 지우기";
+"Burn after reading on" = "읽은 후 삭제 켜짐";
+"Incognito send" = "익명 전송";
+"Incognito send on" = "익명 전송 켜짐";
+"Quick attachment" = "빠른 첨부";
+"Stop agent task" = "에이전트 작업 중지";
+"Stop request sent" = "중지 요청 보냄";
+"Release to cancel recording" = "손을 떼어 취소";
+"Hold to record a voice message" = "길게 눌러 음성 메시지 녹음";
+"Slide away from the composer to cancel" = "입력창에서 밀어 취소";
+"Code copied" = "코드 복사됨";
+"Show more" = "더 보기";
+"Show less" = "간단히 보기";
+"Show more steps" = "단계 더 보기";
+"New messages: %lld" = "새 메시지: %lld";
+"Back to latest" = "최신 메시지로 이동";
+"Remove attachment %lld" = "첨부 %lld 삭제";
