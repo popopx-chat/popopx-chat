@@ -413,7 +413,6 @@ struct ComposeView: View {
     // The destination is snapshotted into `packetDestination` / `giftCardContactId` at the moment of the press, rather than letting the Sheet
     // re-read the current chat on every refresh: "deduct credits -> post visible line -> post machine line" is three steps inside the panel, and reading another chat midway would send the red packet into
     // a place that was never previewed. The empty cell only appears when the Sheet is collapsed.
-    @State private var showRedPacketSheet = false
     @State private var packetDestination: PopopxPacketDestination?
     @State private var showGiftCardSheet = false
     @State private var giftCardContactId: Int64?
@@ -754,14 +753,15 @@ struct ComposeView: View {
             }
             .presentationDetents([.medium])
         }
-        .sheet(isPresented: $showRedPacketSheet, onDismiss: { packetDestination = nil }) {
+        .sheet(item: $packetDestination) { destination in
             // Deducting credits, posting the visible line and posting the machine line are all three completed inside the panel (`PopopxSendRedPacketSheet.send()`),
-            // and the host here only supplies the destination. The `if let` layer is not decoration: presenting an empty panel when destination is nil
-            // would leave the user looking at a page that cannot send a red packet.
-            if let packetDestination {
-                PopopxSendRedPacketSheet(destination: packetDestination)
-                    .presentationDetents([.large])
-            }
+            // and the host here only supplies the destination.
+            //
+            // Item-based on purpose: with `isPresented` plus a separate `if let packetDestination` the first open
+            // after entering a chat rendered a fully blank panel (three times on 2026-11-29) because the sheet content
+            // was built before the destination state settled; `item:` builds the content from the destination itself.
+            PopopxSendRedPacketSheet(destination: destination)
+                .presentationDetents([.large])
         }
         .sheet(isPresented: $showGiftCardSheet, onDismiss: { giftCardContactId = nil }) {
             // Minting the code, sending the card and sending the signalling also all happen inside the panel (it holds its own `PopopxSilentSignalingRouter`).
@@ -1604,7 +1604,6 @@ struct ComposeView: View {
             // this branch only backs the extremely narrow window of "the chat turned into one that cannot send messages while the panel was open" - better not to send than to send into a chat with no destination.
             guard let destination = popopxPacketDestination else { return }
             packetDestination = destination
-            showRedPacketSheet = true
         case .giftCard:
             guard let contactId = chat.chatInfo.contact?.contactId else { return }
             giftCardContactId = contactId

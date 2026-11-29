@@ -122,6 +122,20 @@ enum PopopxEcoMarker {
     /// Searching from the end matches `PopopxLocationPayload.parse`: the producer puts the machine line after the readable one, so
     /// the last candidate is the real payload, and a place name that happens to look like a payload cannot win.
     static func parseVisibleCard(in text: String) -> PopopxServiceCard? {
+        // A frame's JSON may contain spaces inside string values (a card body, a field value), so a
+        // whitespace token is not the frame: try the span from each marker at a token boundary to the
+        // end of the message first.
+        var searchEnd = text.endIndex
+        while let range = text.range(of: marker, options: .backwards, range: text.startIndex..<searchEnd) {
+            let atBoundary = range.lowerBound == text.startIndex || text[text.index(before: range.lowerBound)].isWhitespace
+            if atBoundary,
+               let frame = decode(String(text[range.upperBound...])),
+               case .serviceCard(let card) = frame, card.mode == .create {
+                return card
+            }
+            searchEnd = range.lowerBound
+        }
+        // Fallback for a frame that is followed by more prose: whole whitespace tokens, space-free frames only.
         for token in text.split(whereSeparator: \.isWhitespace).reversed() {
             guard token.hasPrefix(marker) else { continue }
             let json = String(token.dropFirst(marker.count))
@@ -429,12 +443,15 @@ struct PopopxEcoMenu: Codable, Hashable, Sendable {
 
         /// A submenu is only reachable under a `click` button, so a `view` button carrying one is not a menu — it is a button whose
         /// children silently never appear. Rejecting the whole menu is better than rendering half of it.
+        ///
+        /// A bare `click` expander — sub-items, no action — is valid: tapping it opens the submenu, which is exactly how the bar
+        /// fires it (`menuKey` enables a row with children, `tap` toggles). The gateway's own menu model builds this shape.
         var isSane: Bool {
             guard !title.isEmpty, title.count <= PopopxEcoLimits.maximumLabelCharacters else { return false }
             guard subItems.count <= PopopxEcoLimits.maximumSubItems else { return false }
             if kind == .view { return url != nil && subItems.isEmpty }
             if kind == .scancode || kind == .location { return action == nil }
-            guard let action else { return false }
+            guard let action else { return !subItems.isEmpty }
             switch action {
             case .openURL:
                 return url != nil

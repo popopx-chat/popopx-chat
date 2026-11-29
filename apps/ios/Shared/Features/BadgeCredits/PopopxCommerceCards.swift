@@ -195,7 +195,10 @@ struct PopopxGiftCardBubble: View {
     }
 
     @ViewBuilder private var state: some View {
-        if !payload.isSignatureValid {
+        // Only a card this device minted can be signature-checked here: `verifySelfIssued` verifies against the
+        // local key, so every card from another device would fail it. An incoming card's authenticity is the
+        // encrypted channel it arrived on and the giver-signed ACK, never this branch.
+        if !context.incoming, !payload.isSignatureValid {
             PopopxCommerceCardNote(systemImage: "xmark.seal", text: Copy.rejected, ink: PopopxPalette.dangerInk)
         } else if credits.hasRedeemed(voucherId: payload.voucherId) {
             PopopxCommerceCardNote(systemImage: "checkmark.seal.fill", text: Copy.redeemedHere, ink: PopopxPalette.successInk)
@@ -301,7 +304,10 @@ struct PopopxCreditGiftBubble: View {
     }
 
     @ViewBuilder private var state: some View {
-        if !payload.isSignatureValid {
+        // Only a card this device minted can be signature-checked here: `verifySelfIssued` verifies against the
+        // local key, so every card from another device would fail it. An incoming card's authenticity is the
+        // encrypted channel it arrived on and the giver-signed ACK, never this branch.
+        if !context.incoming, !payload.isSignatureValid {
             PopopxCommerceCardNote(systemImage: "xmark.seal", text: Copy.rejected, ink: PopopxPalette.dangerInk)
         } else if credits.hasRedeemed(voucherId: payload.voucherId) {
             PopopxCommerceCardNote(systemImage: "checkmark.seal.fill", text: Copy.redeemedHere, ink: PopopxPalette.successInk)
@@ -409,7 +415,9 @@ struct PopopxRedPacketBubble: View {
     }
 
     @ViewBuilder private var state: some View {
-        if !payload.isSelfSignatureValid || !payload.isAmountAuthorized || payload.amountPerRecipient == nil {
+        // The self-signature only exists on the minting device (`verifySelfIssued`); the tier and even-split
+        // gates below still apply to every packet, because they bound what this device would credit itself.
+        if !context.incoming, !payload.isSelfSignatureValid || !payload.isAmountAuthorized || payload.amountPerRecipient == nil {
             PopopxCommerceCardNote(systemImage: "xmark.seal", text: Copy.rejected, ink: PopopxPalette.dangerInk)
         } else if credits.hasClaimed(packetId: payload.packetId) {
             claimedRow

@@ -550,8 +550,10 @@ fun CIMarkdownText(
   // The agent task card, mounted in the same place as the two cards above: it must outrank the plain-text
   // branch (its `detail` may carry a URL the live app would linkify), and it is Direct only — the approval
   // buttons mint a receipt and send it to the chat's contact, and a group row has no single contact to
-  // answer. Unlike the node update card it renders the sender's own copy too (read-only): seeing the card
-  // one sent is what makes "the same card, one step on" legible (PopopxMessageBubble.swift:1103-1109).
+  // answer. It also outranks the ECO card below: Bot Studio sends both in one message (the ECO card is the
+  // fallback for builds that predate the agent wire), and the native card is the one the user acts on.
+  // Unlike the node update card it renders the sender's own copy too (read-only): seeing the card one sent
+  // is what makes "the same card, one step on" legible (PopopxMessageBubble.swift:1103-1115).
   val agentCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
     remember(text) { PopopxAgentTaskWire.parseVisibleCard(text) } else null
 
@@ -575,12 +577,12 @@ fun CIMarkdownText(
         isChannel = isChannel,
       ),
     )
+  } else if (agentCard != null) {
+    PopopxAgentTaskCardView(agentCard, incoming = !ci.chatDir.sent, contactId = (chatInfo as? ChatInfo.Direct)?.apiId)
   } else if (ecoCard != null) {
     PopopxEcoCardView(ecoCard, chatInfo.apiId)
   } else if (updateCard != null) {
     PopopxNodeUpdateCardView(updateCard, (chatInfo as? ChatInfo.Direct)?.apiId)
-  } else if (agentCard != null) {
-    PopopxAgentTaskCardView(agentCard, incoming = !ci.chatDir.sent, contactId = (chatInfo as? ChatInfo.Direct)?.apiId)
   } else {
   Box(
     Modifier

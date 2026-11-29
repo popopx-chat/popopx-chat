@@ -139,7 +139,10 @@ private fun PopopxGiftCardCard(payload: PopopxGiftCardPayload, context: PopopxCo
     val contactId = (context.target as? PopopxSignalTarget.Contact)?.chatId
     val outcome = immediate ?: router.outcomesByVoucher[payload.voucherId]
     when {
-      !payload.isSignatureValid ->
+      // Only a card this device minted can be signature-checked here: `verifySelfIssued` verifies against the
+      // local key, so every card from another device would fail it. An incoming card's authenticity is the
+      // encrypted channel it arrived on and the giver-signed ACK, never this branch.
+      !context.incoming && !payload.isSignatureValid ->
         CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_rejected), MaterialTheme.colors.error)
       credits.hasRedeemed(payload.voucherId) ->
         CommerceNote(MR.images.ic_check_circle_filled, stringResource(MR.strings.commerce_redeemed_here), MaterialTheme.colors.primary)
@@ -196,7 +199,10 @@ private fun PopopxCreditGiftCard(payload: PopopxCreditGiftPayload, context: Popo
     val contactId = (context.target as? PopopxSignalTarget.Contact)?.chatId
     val outcome = immediate ?: router.outcomesByVoucher[payload.voucherId]
     when {
-      !payload.isSignatureValid ->
+      // Only a card this device minted can be signature-checked here: `verifySelfIssued` verifies against the
+      // local key, so every card from another device would fail it. An incoming card's authenticity is the
+      // encrypted channel it arrived on and the giver-signed ACK, never this branch.
+      !context.incoming && !payload.isSignatureValid ->
         CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_rejected), MaterialTheme.colors.error)
       credits.hasRedeemed(payload.voucherId) ->
         CommerceNote(MR.images.ic_check_circle_filled, stringResource(MR.strings.commerce_redeemed_here), MaterialTheme.colors.primary)
@@ -266,7 +272,9 @@ private fun PopopxRedPacketCard(payload: PopopxRedPacketPayload, context: Popopx
     val share = payload.amountPerRecipient
     val pending = credits.pendingPacket(payload.packetId)
     when {
-      !payload.isSelfSignatureValid || !payload.isAmountAuthorized || share == null ->
+      // The self-signature only exists on the minting device (`verifySelfIssued`); the tier and even-split
+      // gates below still apply to every packet, because they bound what this device would credit itself.
+      (!context.incoming && !payload.isSelfSignatureValid) || !payload.isAmountAuthorized || share == null ->
         // An even split that is not even is a forgery, not a rounding case (Swift:412).
         CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_rejected), MaterialTheme.colors.error)
       credits.hasClaimed(payload.packetId) || opened -> {

@@ -130,6 +130,21 @@ object PopopxEcoMarker {
    * look like a payload cannot win. Only a `create` card is returned.
    */
   fun parseVisibleCard(text: String): PopopxServiceCard? {
+    // A frame's JSON may contain spaces inside string values (a card body, a field value), so a
+    // whitespace token is not the frame: try the span from each marker at a token boundary to the
+    // end of the message first.
+    var searchEnd = text.length
+    while (true) {
+      val start = text.lastIndexOf(MARKER, searchEnd - 1)
+      if (start < 0) break
+      val atBoundary = start == 0 || text[start - 1].isWhitespace()
+      if (atBoundary) {
+        val frame = decode(text.substring(start + MARKER.length))
+        if (frame is PopopxEcoFrame.ServiceCard && frame.card.mode == PopopxServiceCard.Mode.CREATE) return frame.card
+      }
+      searchEnd = start
+    }
+    // Fallback for a frame that is followed by more prose: whole whitespace tokens, space-free frames only.
     val tokens = text.ecoTokens()
     for (token in tokens.asReversed()) {
       if (!token.startsWith(MARKER)) continue
@@ -256,7 +271,8 @@ data class PopopxEcoMenu(
         if (subItems.size > PopopxEcoLimits.MAXIMUM_SUB_ITEMS) return false
         if (kind == Kind.VIEW) return url != null && subItems.isEmpty()
         if (kind == Kind.SCANCODE || kind == Kind.LOCATION) return action == null
-        val action = action ?: return false
+        // A bare `click` expander is valid: taps land on the submenu, which is how PopopxEcoMenuBar fires it.
+        val action = action ?: return subItems.isNotEmpty()
         return when (action) {
           PopopxEcoAction.Kind.OPEN_URL -> url != null
           PopopxEcoAction.Kind.SEND_COMMAND, PopopxEcoAction.Kind.OPEN_CHANNEL, PopopxEcoAction.Kind.CALLBACK -> payload != null

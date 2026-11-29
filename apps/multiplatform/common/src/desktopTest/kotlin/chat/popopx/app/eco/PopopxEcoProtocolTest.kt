@@ -116,10 +116,11 @@ class PopopxEcoProtocolTest {
     val card = PopopxEcoMarker.parseVisibleCard("Your order is confirmed " + ecoFrameText(json))
     assertNotNull(card)
     assertEquals("Order9", card.title)
-    // The scan splits on whitespace, which is iOS's rule too (PopopxEcoModels.swift:124-133), and it has a
-    // consequence worth naming: a card whose own text contains a space cannot be recovered from a mixed
-    // message. A card sent alone still works, because the control path reads the whole string.
-    assertNull(PopopxEcoMarker.parseVisibleCard("note " + ecoFrameText(cardFrame(title = "Two Words"))))
+    // The frame runs from a marker at a token boundary through the end of the message, so spaces inside
+    // its own JSON (a card body, a field value) no longer hide it behind a whitespace split.
+    assertNotNull(PopopxEcoMarker.parseVisibleCard("note " + ecoFrameText(cardFrame(title = "Two Words"))))
+    // A frame followed by more prose still parses through the whitespace-token fallback, space-free frames only.
+    assertNotNull(PopopxEcoMarker.parseVisibleCard(ecoFrameText(cardFrame(title = "Order9")) + " delivered"))
     assertNotNull(PopopxEcoMarker.parseControlText(ecoFrameText(cardFrame(title = "Two Words"))))
     assertEquals(PopopxServiceCard.Mode.CREATE, card.mode)
     // An update mutates a card that is already on screen; on its own it is nothing to render.
@@ -179,9 +180,9 @@ class PopopxEcoProtocolTest {
     assertNull(menu(listOf(item("More", action = "callback", payload = "m", sub = over))))
     val five = List(5) { item("s$it", action = "callback", payload = "p$it") }
     assertEquals(5, menu(listOf(item("More", action = "callback", payload = "m", sub = five)))?.items?.first()?.subItems?.size)
-    // A submenu parent is still a button: iOS requires its own action even when its children are the point,
-    // so a bare expander discards the menu rather than rendering a control that cannot fire.
-    assertNull(menu(listOf(item("More", sub = five))))
+    // A bare `click` expander is valid: its whole job is opening the submenu, which is what the menu
+    // bar does with a row that has children. The gateway's own menu model builds exactly this shape.
+    assertEquals(5, menu(listOf(item("More", sub = five)))?.items?.first()?.subItems?.size)
   }
 
   /**

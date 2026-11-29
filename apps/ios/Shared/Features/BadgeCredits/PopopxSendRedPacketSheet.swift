@@ -39,11 +39,15 @@ import SwiftUI
 /// All three fields are scalars: the host computes them from `ChatInfo` and hands them in, so this panel never knows SMP's chat types
 /// (`ChatInfo` is an enum with associated values; pattern-matching here would nail this file to POPOPXChat,
 /// and would also force previews to build a real chat).
-struct PopopxPacketDestination: Hashable {
+struct PopopxPacketDestination: Hashable, Identifiable {
     let displayName: String
     let target: PopopxCommerceTarget
     /// How many shares this chat can receive at most. Always 1 for a one-to-one chat; for a group it is the member count minus yourself.
     let recipientCap: Int
+
+    /// `sheet(item:)` needs an identity, and the destination is its own: two destinations differing in any field
+    /// address different places, so nothing is lost by the whole value being the key.
+    var id: Self { self }
 
     static func contact(id: Int64, name: String) -> PopopxPacketDestination {
         PopopxPacketDestination(displayName: name, target: .contact(id), recipientCap: 1)

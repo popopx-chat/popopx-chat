@@ -97,12 +97,34 @@ newChatServerClient qSize = do
 runChatServer :: ChatServerConfig -> ChatController -> IO ()
 runChatServer ChatServerConfig {chatPort, clientQSize} cc = do
   started <- newEmptyTMVarIO
-  runLocalTCPServer started chatPort $ \sock -> do
-    ws <- liftIO $ getConnection sock
-    c <- atomically $ newChatServerClient clientQSize
-    putStrLn "client connected"
-    raceAny_ [send ws c, client c, output c, receive ws c]
-      `finally` clientDisconnected c
+  -- One relay thread drains the controller's single output queue and copies each
+  -- event into every connected client's send queue. The per-client threads used
+  -- to read `outputQ` themselves, which made every event land in exactly one of
+  -- them: with the Mac Node app and a service gateway both attached, each side
+  -- silently missed whatever the other happened to win, and no client could tell
+  -- it had lost an event.
+  clients <- newTVarIO []
+  nextClientId <- newTVarIO (0 :: Int)
+  let broadcast :: IO ()
+      broadcast = forever $ do
+        (_, r) <- atomically $ readTBQueue $ outputQ cc
+        cs <- readTVarIO clients
+        atomically $ forM_ cs $ \(_, ChatClient {sndQ}) ->
+          writeTBQueue sndQ $ ACR ChatSrvResponse {corrId = Nothing, resp = CSRBody r}
+  raceAny_
+    [ broadcast,
+      runLocalTCPServer started chatPort $ \sock -> do
+        ws <- liftIO $ getConnection sock
+        c <- atomically $ newChatServerClient clientQSize
+        cId <- atomically $ do
+          n <- readTVar nextClientId
+          writeTVar nextClientId $ n + 1
+          pure n
+        atomically $ modifyTVar' clients ((cId, c) :)
+        putStrLn "client connected"
+        raceAny_ [send ws c, client c, receive ws c]
+          `finally` atomically (modifyTVar' clients (filter ((/= cId) . fst)))
+    ]
   where
     getConnection sock = WS.makePendingConnection sock WS.defaultConnectionOptions >>= WS.acceptRequest
     send ws ChatClient {sndQ} =
@@ -112,9 +134,6 @@ runChatServer ChatServerConfig {chatPort, clientQSize} cc = do
       atomically (readTBQueue rcvQ)
         >>= processCommand
         >>= atomically . writeTBQueue sndQ . ACR
-    output ChatClient {sndQ} = forever $ do
-      (_, r) <- atomically . readTBQueue $ outputQ cc
-      atomically $ writeTBQueue sndQ $ ACR ChatSrvResponse {corrId = Nothing, resp = CSRBody r}
     receive ws ChatClient {rcvQ, sndQ} = forever $ do
       s <- WS.receiveData ws
       case J.decodeStrict' s of
@@ -130,4 +149,3 @@ runChatServer ChatServerConfig {chatPort, clientQSize} cc = do
       response <$> runReaderT (execChatCommand' cmd 0) cc
       where
         response r = ChatSrvResponse {corrId = Just corrId, resp = CSRBody r}
-    clientDisconnected _ = pure ()

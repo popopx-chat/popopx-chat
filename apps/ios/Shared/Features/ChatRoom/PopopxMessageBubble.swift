@@ -1084,28 +1084,34 @@ enum PopopxBubbleMount {
             if let commerce = PopopxCommerceContent.detect(in: mc.text) {
                 return .commerce(commerce)
             }
-            // Service-account cards are the fifth family, and they must also outrank the three guards below for the same reason:
+            // An agent task card is the fifth family and must outrank the service card below. A Bot
+            // Studio message carries both: an ECO card for builds that predate the agent wire, and a
+            // `::POPOPX_AGENT::v1::` line for this one. Checking the agent line first is what makes
+            // the native progress/approval/choice/result card win over the generic service card; a
+            // peer that sends only the ECO card still reaches the next branch unchanged.
+            //
+            // It must also outrank the three guards below: its JSON line may carry a URL in `detail`
+            // that the live app would linkify. Mounted only here, which `body(of:)` restricts to
+            // direct chats: the approval buttons mint a receipt and send it to the chat's contact,
+            // and a group row has no single contact to answer.
+            if let task = PopopxAgentTaskWire.parseVisibleCard(in: mc.text) {
+                return .agentTask(task)
+            }
+            // Service-account cards are the sixth family, and they must also outrank the three guards below for the same reason:
             // the `::POPOPX_ECO::` line is a JSON blob whose `u` field may carry a URL that the live app's `formattedText` would
             // turn into a link, and the whole line would then render as a plain-text URL instead of a card. `parseVisibleCard` only
             // returns `mode == create` frames, so an update never reaches this tier (the store mutates the existing row in place).
             if let card = PopopxEcoMarker.parseVisibleCard(in: mc.text) {
                 return .serviceCard(card)
             }
-            // The sixth family: a bonded Mac's signed upgrade notice. It must outrank the three guards below
-            // for the same reason as the five above, and it mounts **here and not in `groupBody`** because the
+            // The seventh family: a bonded Mac's signed upgrade notice. It must outrank the three guards below
+            // for the same reason as the six above, and it mounts **here and not in `groupBody`** because the
             // card's buttons echo a `NODE_CMD` into the node channel — a group member could otherwise type
             // one and have this device deliver it to the user's own Mac. `body(of:)` only reaches `msgBody`
             // for a direct chat (:980), which is the whole of that guarantee, so it is stated rather than
             // re-checked. `PopopxNodeUpdateWire` still refuses a line whose commands are not update commands.
             if let notice = PopopxNodeUpdateWire.parseVisibleCard(in: mc.text) {
                 return .nodeUpdate(notice)
-            }
-            // The seventh family: an agent task card. Same reason to outrank the three guards below —
-            // its JSON line may carry a URL in `detail` that the live app would linkify. Mounted only
-            // here, which `body(of:)` restricts to direct chats: the approval buttons mint a receipt
-            // and send it to the chat's contact, and a group row has no single contact to answer.
-            if let task = PopopxAgentTaskWire.parseVisibleCard(in: mc.text) {
-                return .agentTask(task)
             }
             // Rows with rich text/mentions/markdown go to the live app: the bubble only draws plain `Text`, so links and @ would no longer be tappable.
             guard ci.formattedText == nil, ci.mentions == nil, ci.markdownBlocks == nil else { return nil }
