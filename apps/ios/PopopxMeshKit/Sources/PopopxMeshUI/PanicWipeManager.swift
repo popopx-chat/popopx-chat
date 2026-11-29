@@ -377,6 +377,9 @@ public final class PopopxPanicWipeArming: ObservableObject {
 
     private var firstTapAt: Date?
     private var confirmationRequestedAt: Date?
+    /// Clears an unanswered confirmation on the same clock `confirmationIsStillValid` uses, so the
+    /// row does not keep saying "Waiting for confirmation" after the consent has expired.
+    private var expiryTask: Task<Void, Never>?
 
     public init() {}
 
@@ -403,7 +406,17 @@ public final class PopopxPanicWipeArming: ObservableObject {
         guard armed else { return false }
         isAwaitingConfirmation = true
         confirmationRequestedAt = now
+        scheduleExpiry()
         return true
+    }
+
+    private func scheduleExpiry() {
+        expiryTask?.cancel()
+        expiryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.confirmLifetime * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.reset()
+        }
     }
 
     /// The user answered, either way, so nothing may stay armed.
@@ -423,6 +436,8 @@ public final class PopopxPanicWipeArming: ObservableObject {
     }
 
     public func reset() {
+        expiryTask?.cancel()
+        expiryTask = nil
         tapCount = 0
         firstTapAt = nil
         confirmationRequestedAt = nil
@@ -721,17 +736,27 @@ public final class PopopxPanicWipeManager: ObservableObject {
 @MainActor
 public struct PopopxPanicWipeGate<Content: View>: View {
     @ObservedObject private var manager: PopopxPanicWipeManager
+    /// The armed flag lives on this object, not on the manager, so the card has to observe it
+    /// directly. `manager.isAwaitingConfirmation` is only a computed copy; observing the manager
+    /// alone would show the card whenever some unrelated manager publish happened to re-render
+    /// the gate, and not at the tap that armed it.
+    @ObservedObject private var arming: PopopxPanicWipeArming
     private let content: Content
     private let title: String
     private let cancelTitle: String
     private let slideTitle: String
     private let slideConfirmedTitle: String
     private let slideHint: String?
+    private let showsTrigger: Bool
 
     /// The alert was replaced by an in-layer card because the confirmation is now a slide:
     /// a destructive gesture needs a travelling thumb, and a system alert cannot host one.
     /// Every string is injectable so the app's 21 catalogs can localize a package that
     /// ships no strings of its own.
+    ///
+    /// `showsTrigger` exists because the card and the invisible corner target have different
+    /// requirements: a host that already has a control in that corner (the tab bar, a composer,
+    /// an open chat) must hide the target, but an armed confirmation still has to be shown.
     public init(
         _ manager: PopopxPanicWipeManager,
         title: String = "Erase offline mesh data?",
@@ -739,29 +764,37 @@ public struct PopopxPanicWipeGate<Content: View>: View {
         slideTitle: String = "Slide to erase",
         slideConfirmedTitle: String = "Release to erase",
         slideHint: String? = nil,
+        showsTrigger: Bool = true,
         @ViewBuilder content: () -> Content
     ) {
         self.manager = manager
+        self._arming = ObservedObject(wrappedValue: manager.arming)
         self.content = content()
         self.title = title
         self.cancelTitle = cancelTitle
         self.slideTitle = slideTitle
         self.slideConfirmedTitle = slideConfirmedTitle
         self.slideHint = slideHint
+        self.showsTrigger = showsTrigger
     }
 
     public var body: some View {
         content
             .overlay(alignment: .bottomTrailing) {
-                trigger
+                if showsTrigger {
+                    trigger
+                }
             }
             .overlay {
-                if manager.isAwaitingConfirmation {
+                if arming.isAwaitingConfirmation {
                     confirmationCard
                         .transition(.opacity)
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: manager.isAwaitingConfirmation)
+            .animation(.easeInOut(duration: 0.2), value: arming.isAwaitingConfirmation)
+            // The gate survives every corner conflict and leaves only when the fuse closes, so a
+            // disappearance means the confirmation it was showing can no longer be answered.
+            .onDisappear { manager.cancelConfirmation() }
     }
 
     private var confirmationCard: some View {

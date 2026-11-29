@@ -3890,7 +3890,12 @@ final class PopopxMeshRuntime: ObservableObject {
         // Mirrors the fuse. Any path that flips this switch -- the Toggle on this page, `MeshPrivacySettingsView`'s own
         // @AppStorage + `setFuseEnabled`, the plaza's nickname restart -- all update one and the same truth.
         self.fuseMirror = killSwitch.$isEnabled.removeDuplicates().sink { [weak self] enabled in
-            Task { @MainActor in self?.isFuseOn = enabled }
+            Task { @MainActor in
+                self?.isFuseOn = enabled
+                // OFF withdraws the gate, so an armed confirmation would leave the Me row saying
+                // "Waiting for confirmation" with nothing left to answer it.
+                if !enabled { self?.panicWipe.cancelConfirmation() }
+            }
         }
     }
 
@@ -4113,16 +4118,19 @@ extension PopopxMessageRouter: @retroactive PopopxMeshRoutingObserving {
 /// The package's own `popopxPanicWipeTrigger(_:)` would be the one-line mount, and it is not used here
 /// for one reason: it has to be either present or absent, and branching on the fuse *outside* the
 /// content would change the root view's structural identity every time the switch flips — which throws
-/// away every `@State` in the app. So the modifier is always attached, and the condition sits inside
-/// its `overlay`: with the fuse off nothing is drawn, the 44 pt corner is not a hit target, and the
-/// three-tap gesture cannot arm. The package's `PopopxPanicWipeGate` still owns the gesture, the
-/// The 1-second triple-tap test, the confirmation sheet and the wipe order -- here only its existence is decided.
+/// away every `@State` in the app. So the modifier is always attached. While the fuse is on the gate
+/// is mounted, because the confirmation card has to be able to present on any screen -- including
+/// the Me page, whose tab bar is visible and whose red row is one of the two documented ways to arm
+/// the wipe. What yields to other controls is only the invisible 44 pt trigger: with the fuse off
+/// nothing is drawn, and with a control under the corner the trigger is left out, so it is never a
+/// hit target. The package's `PopopxPanicWipeGate` still owns the gesture, the
+/// 1-second triple-tap test, the confirmation sheet and the wipe order -- here only its existence is decided.
 ///
-/// The overlay is the frontmost view of the whole app and `Color.clear` + a tap gesture CLAIMS its
-/// square, so the condition that decides whether the square exists is load-bearing. It is the one
-/// rule "never take over a tap a control of the app can use", and three bottom-trailing occupants
-/// are measured against it (iPhone 17 Pro, iOS 26.4; trigger square at (349,787,45,45) in full-app
-/// coordinates, i.e. the 44 pt corner plus its 8 pt inset):
+/// The overlay is the frontmost view of the whole app and the trigger's `Color.clear` + a tap gesture
+/// CLAIMS its square, so the condition that decides whether the trigger exists is load-bearing. It is
+/// the one rule "never take over a tap a control of the app can use", and three bottom-trailing
+/// occupants are measured against it (iPhone 17 Pro, iOS 26.4; trigger square at (349,787,45,45) in
+/// full-app coordinates, i.e. the 44 pt corner plus its 8 pt inset):
 ///
 /// - The keyboard (`PopopxKeyboardObserver.isVisible`): when it rises the corner rises with it and
 ///   lands on the composer's send key (the "Launch" of `PopopxCabinView` and the send key of the chat
@@ -4143,10 +4151,6 @@ extension PopopxMessageRouter: @retroactive PopopxMeshRoutingObserving {
 /// page) and the red row on the Me page -- are unaffected at any moment.
 @MainActor
 struct PopopxMeshPanicWipeMount: ViewModifier {
-    /// The corner's side, copied from module 7's own trigger so the hidden target is the size the
-    /// package documents and nothing larger.
-    static let hitTargetSide: CGFloat = 44
-
     @ObservedObject private var runtime = PopopxMeshRuntime.shared
     @ObservedObject private var keyboard = PopopxKeyboardObserver.shared
     @ObservedObject private var chatModel = ChatModel.shared
@@ -4156,16 +4160,26 @@ struct PopopxMeshPanicWipeMount: ViewModifier {
         content
             .background { PopopxTabBarProbe().frame(width: 0, height: 0) }
             .overlay(alignment: .bottomTrailing) {
-                if runtime.isFuseOn, !keyboard.isVisible, chatModel.chatId == nil, !tabBar.isVisible {
+                if runtime.isFuseOn {
                     PopopxPanicWipeGate(
                         runtime.panicWipe,
                         title: NSLocalizedString("Erase offline mesh data now", comment: "Me: panic wipe row"),
                         cancelTitle: NSLocalizedString("Cancel", comment: "panic wipe confirmation"),
                         slideTitle: NSLocalizedString("Slide to erase", comment: "panic wipe slide"),
                         slideConfirmedTitle: NSLocalizedString("Release to erase", comment: "panic wipe slide"),
-                        slideHint: NSLocalizedString("Slide all the way to erase. Releasing early cancels.", comment: "panic wipe slide hint")
+                        slideHint: NSLocalizedString("Slide all the way to erase. Releasing early cancels.", comment: "panic wipe slide hint"),
+                        // The card must be able to present anywhere -- the Me row that arms the wipe
+                        // sits on a screen whose tab bar is visible. Only the invisible corner
+                        // target yields to controls that already own that corner.
+                        showsTrigger: !keyboard.isVisible && chatModel.chatId == nil && !tabBar.isVisible
                     ) {
-                        Color.clear.frame(width: Self.hitTargetSide, height: Self.hitTargetSide)
+                        // Full-window and untouchable: the gate's confirmation card is proposed the
+                        // screen size and centres there. A 44 pt placeholder sized the whole gate,
+                        // which laid the card out past the right edge; this canvas passes taps
+                        // through, so the only hit target the gate adds is its own 44 pt trigger.
+                        Color.clear
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .allowsHitTesting(false)
                     }
                 }
             }
