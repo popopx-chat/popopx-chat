@@ -1331,7 +1331,7 @@ enum PopopxReport {
             .first
     }
 
-    /// Hands the report to the preset "POPOPX Support" contact, connecting to it first when needed.
+    /// Hands the report to the preset "POPOPX Guide & Support" contact, connecting to it first when needed.
     @MainActor
     static func deliver(_ text: String) async -> Bool {
         guard let support = supportContact() else { return false }

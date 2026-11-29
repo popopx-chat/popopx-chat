@@ -3500,9 +3500,9 @@ popopxChatImage = ImageData "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAA
 adminContactProfile :: Profile
 adminContactProfile =
   Profile
-    { displayName = "POPOPX Support",
+    { displayName = "POPOPX Guide & Support",
       fullName = "",
-      shortDescr = Just "Send questions about POPOPX Chat app and your suggestions",
+      shortDescr = Just "Official support account: ask anything, answers in plain language.",
       description = Nothing,
       image = Just popopxChatImage,
       contactLink = fmap CLFull adminContactReq,
