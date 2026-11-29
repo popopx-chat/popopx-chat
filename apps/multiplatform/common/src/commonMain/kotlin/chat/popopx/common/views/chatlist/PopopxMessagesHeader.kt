@@ -270,13 +270,16 @@ private fun PopopxMessagesStatusCluster() {
   val labelled = windowWidth() >= POPOPX_STATUS_LABEL_MIN_WIDTH
   Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs), verticalAlignment = Alignment.CenterVertically) {
     val network = popopxNetworkPill(status.network, labelled)
-    PopopxStatusPill(
-      icon = network.icon,
-      tint = network.tint,
-      text = if (labelled) network.text else null,
-      spoken = stringResource(MR.strings.status_network_spoken, network.text),
-      breathing = network.breathing
-    )
+    // The network pill is the explainer's door, as on iOS (`PopopxTelemetryHeader.onStatusTap`).
+    Box(Modifier.clickable { showPopopxConnectivityExplainer() }) {
+      PopopxStatusPill(
+        icon = network.icon,
+        tint = network.tint,
+        text = if (labelled) network.text else null,
+        spoken = stringResource(MR.strings.status_network_spoken, network.text),
+        breathing = network.breathing
+      )
+    }
     val radio = popopxRadioPill(status.radio)
     PopopxStatusPill(
       icon = radio.icon,
@@ -287,13 +290,13 @@ private fun PopopxMessagesStatusCluster() {
   }
 }
 
-private data class PopopxNetworkPill(val icon: ImageResource, val tint: Color, val text: String, val breathing: Boolean)
+internal data class PopopxNetworkPill(val icon: ImageResource, val tint: Color, val text: String, val breathing: Boolean)
 
 @Composable
-private fun popopxNetworkPill(tier: PopopxNetworkTier, labelled: Boolean): PopopxNetworkPill = when (tier) {
+internal fun popopxNetworkPill(tier: PopopxNetworkTier, labelled: Boolean): PopopxNetworkPill = when (tier) {
   PopopxNetworkTier.Unknown -> PopopxNetworkPill(MR.images.ic_wifi, PopopxLabelHint, stringResource(MR.strings.status_unknown), false)
-  PopopxNetworkTier.Online -> PopopxNetworkPill(MR.images.ic_wifi, PopopxBrand, stringResource(MR.strings.status_online), false)
-  is PopopxNetworkTier.Degraded -> PopopxNetworkPill(MR.images.ic_wifi, PopopxBrand, stringResource(MR.strings.status_online_degraded, tier.reason), false)
+  PopopxNetworkTier.Online -> PopopxNetworkPill(MR.images.ic_lock_filled, PopopxBrand, stringResource(MR.strings.status_online), false)
+  is PopopxNetworkTier.Degraded -> PopopxNetworkPill(MR.images.ic_lock_filled, PopopxBrand, stringResource(MR.strings.status_online_degraded, tier.reason), false)
   is PopopxNetworkTier.MeshOnly -> PopopxNetworkPill(MR.images.ic_wifi_tethering, PopopxMeshInk, stringResource(MR.strings.status_mesh_nodes, tier.nodes), true)
   PopopxNetworkTier.Offline -> PopopxNetworkPill(MR.images.ic_wifi_off, MaterialTheme.colors.secondary, stringResource(MR.strings.status_offline), false)
 }
@@ -315,7 +318,7 @@ private fun popopxRadioPill(state: PopopxBluetoothState): PopopxRadioPill {
   return PopopxRadioPill(icon, tint, text)
 }
 
-private sealed interface PopopxNetworkTier {
+internal sealed interface PopopxNetworkTier {
   data object Unknown : PopopxNetworkTier
   data object Online : PopopxNetworkTier
   data class Degraded(val reason: String) : PopopxNetworkTier
@@ -323,7 +326,7 @@ private sealed interface PopopxNetworkTier {
   data object Offline : PopopxNetworkTier
 }
 
-private data class PopopxMessagesStatus(val network: PopopxNetworkTier, val radio: PopopxBluetoothState)
+internal data class PopopxMessagesStatus(val network: PopopxNetworkTier, val radio: PopopxBluetoothState)
 
 /**
  * `PopopxHeaderSignal.resolve` (:89-109) over the sources this port has. iOS reads an `NWPath` and a
@@ -332,7 +335,7 @@ private data class PopopxMessagesStatus(val network: PopopxNetworkTier, val radi
  * proximity page is a HOLD item), so that top-priority tier is simply never produced.
  */
 @Composable
-private fun rememberPopopxMessagesStatus(): PopopxMessagesStatus {
+internal fun rememberPopopxMessagesStatus(): PopopxMessagesStatus {
   val networkInfo = chatModel.networkInfo.value
   var radio by remember { mutableStateOf(PopopxBluetoothState.UNKNOWN) }
   var peers by remember { mutableStateOf(0) }

@@ -1622,8 +1622,10 @@ extension PopopxAddress {
 
     func shareAddress(short: Bool) {
         // Both forms of a core address name their SMP host (the full link in `smp=`, the short one
-        // in `?h=`), so the shared item is the sealed `/i/v1/` code, not the address.
-        showShareSheet(items: [PopopxInviteShareForm.make(from: connLinkContact, short: short).display])
+        // in `?h=`), so the shared item is the sealed `/i/v1/` code, not the address. The sentence
+        // in front of it says what the link is for, which is what a recipient sees first.
+        let link = PopopxInviteShareForm.make(from: connLinkContact, short: short).display
+        showShareSheet(items: [popopxInviteShareText(link)])
     }
 }
 

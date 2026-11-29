@@ -36,6 +36,12 @@ func showShareSheet(items: [Any], completed: (() -> Void)? = nil) {
     }
 }
 
+/// The sentence every system-share entry puts in front of an invite link. The link is always the sealed
+/// `/i/v1/` code, never a bare domain, so the sentence itself can stay server-agnostic.
+func popopxInviteShareText(_ link: String) -> String {
+    String(format: NSLocalizedString("Add me on POPOPX for private end-to-end encrypted chat (no phone number required): %@", comment: "Invite share text"), link)
+}
+
 func showAlert(
     title: String,
     message: String? = nil,

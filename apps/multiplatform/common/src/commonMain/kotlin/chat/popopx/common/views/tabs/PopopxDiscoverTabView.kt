@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
 import chat.popopx.common.copilot.PopopxEcoAssistantHost
 import chat.popopx.common.copilot.showPopopxEcoAssistantSheet
 import chat.popopx.common.discover.PopopxDiscoverCatalog
@@ -49,6 +50,8 @@ import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
+import chat.popopx.common.views.chatlist.connectIfOpenedViaUri
+import chat.popopx.common.views.chatlist.showPopopxPrivateToolsSheet
 import chat.popopx.common.ui.components.LocalPopopxToast
 import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxChip
@@ -80,10 +83,12 @@ import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.AutoMirroredIcon
 import chat.popopx.common.views.helpers.DefaultBasicTextField
 import chat.popopx.common.views.helpers.ModalManager
+import chat.popopx.common.views.usersettings.popopxTeamUri
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.newchat.PopopxCardActionButton
 import chat.popopx.common.views.newchat.QRCodeScanner
 import chat.popopx.res.*
+import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.launch
@@ -119,6 +124,7 @@ fun PopopxDiscoverTabView() {
     PopopxDiscoverSearchField(searchText)
     PopopxDiscoverFilterChips(filter) { index -> filterIndex.value = index }
     LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+      item { PopopxDiscoverOfficialShelf() }
       item { PopopxNodeFeedSection(nodeFeed) }
       items(shelves, key = { it.id }) { shelf ->
         PopopxDiscoverShelf(shelf.section, shelf.services)
@@ -1140,4 +1146,101 @@ private fun PopopxNodeFeedRow(item: PopopxNodeFeedItem, uriHandler: UriHandler) 
 private fun popopxNodeFeedTarget(link: String): String? {
   val scheme = link.substringBefore("://", "").lowercase()
   return if (scheme == "http" || scheme == "https") link else null
+}
+
+// MARK: - Official shelf
+
+/**
+ * `PopopxDiscoverOfficialShelf` (PopopxDiscoverView.swift:629-708): three official entries pinned above
+ * the node feed, each with the 「Official · Zero retention」 micro-badge in its header. Every row reaches
+ * a real destination — the guide is the same POPOPX support contact Settings uses, the tools row is the
+ * local-only sheet, and the channel is the signed official configuration channel. When the encrypted
+ * service is still starting the shelf stays visible and says so, instead of failing silently.
+ */
+@Composable
+private fun PopopxDiscoverOfficialShelf() {
+  val serviceReady = chatModel.chatRunning.value == true
+  Column(
+    Modifier.fillMaxWidth().padding(top = PopopxSpace.s),
+    verticalArrangement = Arrangement.spacedBy(PopopxSpace.s),
+  ) {
+    Row(
+      Modifier.padding(horizontal = PopopxSpace.gutter),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        stringResource(MR.strings.discover_official_shelf_title),
+        style = PopopxTypeScale.headline,
+        color = MaterialTheme.colors.onBackground,
+      )
+      Spacer(Modifier.width(PopopxSpace.xs))
+      Text(
+        stringResource(MR.strings.discover_official_badge),
+        style = PopopxTypeScale.micro,
+        color = PopopxBrand,
+        modifier = Modifier
+          .clip(RoundedCornerShape(PopopxSpace.l))
+          .background(PopopxBrand.copy(alpha = 0.12f))
+          .padding(horizontal = PopopxSpace.xs, vertical = 2.dp),
+      )
+    }
+    PopopxOfficialShelfRow(
+      MR.images.ic_forum,
+      stringResource(MR.strings.discover_official_guide_title),
+      stringResource(MR.strings.discover_official_guide_detail),
+    ) { connectIfOpenedViaUri(null, popopxTeamUri, chatModel) }
+    PopopxOfficialShelfRow(
+      MR.images.ic_checklist,
+      stringResource(MR.strings.discover_official_tools_title),
+      stringResource(MR.strings.discover_official_tools_detail),
+    ) { showPopopxPrivateToolsSheet() }
+    PopopxOfficialShelfRow(
+      MR.images.ic_wifi_tethering,
+      stringResource(MR.strings.discover_official_channel_title),
+      stringResource(MR.strings.discover_official_channel_detail),
+    ) { connectIfOpenedViaUri(null, PopopxOfficialConfigLinks.CHANNEL_URI, chatModel) }
+    if (!serviceReady) {
+      Text(
+        stringResource(MR.strings.discover_official_not_ready),
+        style = PopopxTypeScale.micro,
+        color = PopopxLabelHint,
+        modifier = Modifier.padding(horizontal = PopopxSpace.gutter),
+      )
+    }
+  }
+}
+
+@Composable
+private fun PopopxOfficialShelfRow(icon: ImageResource, title: String, detail: String, onClick: () -> Unit) {
+  PopopxCard(
+    modifier = Modifier.padding(horizontal = PopopxSpace.gutter),
+    contentPadding = PaddingValues(PopopxSpace.s),
+  ) {
+    Row(
+      Modifier.fillMaxWidth().clickable(onClick = onClick),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Box(
+        Modifier
+          .size(38.dp)
+          .clip(RoundedCornerShape(PopopxRadiusControl))
+          .background(PopopxBrand.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(painterResource(icon), null, Modifier.size(PopopxSize.iconL), tint = PopopxBrand)
+      }
+      Spacer(Modifier.width(PopopxSpace.s))
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
+        Text(detail, style = PopopxTypeScale.caption, color = MaterialTheme.colors.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      }
+      Spacer(Modifier.width(PopopxSpace.xs))
+      AutoMirroredIcon(
+        painterResource(MR.images.ic_chevron_right),
+        null,
+        Modifier.size(PopopxSize.iconS),
+        tint = PopopxLabelHint,
+      )
+    }
+  }
 }

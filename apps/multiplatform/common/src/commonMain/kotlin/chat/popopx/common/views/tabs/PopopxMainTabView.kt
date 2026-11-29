@@ -5,8 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +44,7 @@ import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
 import chat.popopx.common.ui.theme.PopopxElevation
 import chat.popopx.common.ui.theme.PopopxRadiusSheet
+import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSurface
@@ -54,6 +57,7 @@ import chat.popopx.common.views.helpers.AppBarHeight
 import chat.popopx.common.views.helpers.LocalAppBarHandler
 import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.rememberAppBarHandler
+import chat.popopx.common.views.helpers.ProfileImage
 import chat.popopx.common.views.helpers.withBGApi
 import chat.popopx.common.views.usersettings.showPopopxMyAddress
 import chat.popopx.common.views.me.PopopxMeView
@@ -105,6 +109,15 @@ enum class PopopxTab(val title: StringResource, val icon: ImageResource) {
   }
 }
 
+/**
+ * A one-slot inbox for "land on this tab", for the corners of the app that live outside the shell
+ * (`PopopxConnectivityExplainer`'s Cabin radar shortcut). The selected tab lives in [PopopxTabScaffold]'s
+ * own `rememberSaveable`, so writes are consumed there and cleared; nothing else reads this.
+ */
+object PopopxTabRouter {
+  val requested = mutableStateOf<PopopxTab?>(null)
+}
+
 @Composable
 fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
   val selected = rememberSaveable { mutableStateOf(PopopxTab.CHATS.ordinal) }
@@ -114,6 +127,14 @@ fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
     snapshotFlow { chatModel.chatId.value }
       .distinctUntilChanged()
       .collect { chatId -> if (chatId != null) selected.value = PopopxTab.CHATS.ordinal }
+  }
+
+  val requested = PopopxTabRouter.requested.value
+  LaunchedEffect(requested) {
+    if (requested != null) {
+      selected.value = requested.ordinal
+      PopopxTabRouter.requested.value = null
+    }
   }
 
   // The launch seam for the signed cluster configuration, at the same place iOS puts it
@@ -164,6 +185,10 @@ private fun PopopxContactsTabView() {
   val chats = remember { derivedStateOf { chatModel.chats.value.filter(::popopxContactChat) } }
   Column(Modifier.fillMaxSize().background(PopopxCanvas)) {
     PopopxContactsHeader()
+    val recents = popopxRecentContacts(chatModel.chats.value)
+    if (recents.isNotEmpty()) {
+      PopopxRecentContactsStrip(recents) { chat -> chatModel.chatId.value = chat.id }
+    }
     if (chats.value.isEmpty()) {
       Column(
         Modifier.fillMaxSize().padding(horizontal = DEFAULT_PADDING),
@@ -236,6 +261,70 @@ private fun PopopxContactsHeader() {
         Modifier.size(PopopxSize.iconL),
         tint = MaterialTheme.colors.onBackground
       )
+    }
+  }
+}
+
+/**
+ * `PopopxRecentContacts` (PopopxContactsView.swift:624-645): the five most recently active direct
+ * contacts, read from the same local `chats` table the list draws. Groups, channels, service accounts
+ * and contact cards are excluded so the strip stays a shortcut to people.
+ */
+private fun popopxRecentContacts(chats: List<Chat>, limit: Int = 5): List<Chat> =
+  chats
+    .filter { chat ->
+      val info = chat.chatInfo
+      info is ChatInfo.Direct &&
+        info.contact.active &&
+        !info.contact.isContactCard &&
+        !info.chatDeleted &&
+        !PopopxEcoSessionStore.hasSession(info.contact.contactId)
+    }
+    .sortedByDescending { it.chatItems.lastOrNull()?.meta?.itemTs ?: it.chatInfo.chatTs }
+    .take(limit)
+
+/**
+ * `PopopxRecentContactsStrip` (PopopxContactsView.swift:649-710): a compact horizontal strip of recent
+ * contacts; one tap opens the conversation through the same `chatModel.chatId` entry every other
+ * contact row uses, and the tab shell switches back to Chats on that change.
+ */
+@Composable
+private fun PopopxRecentContactsStrip(chats: List<Chat>, onOpen: (Chat) -> Unit) {
+  Column(Modifier.fillMaxWidth().padding(bottom = PopopxSpace.xs)) {
+    Text(
+      stringResource(MR.strings.recent_contacts_title),
+      style = PopopxTypeScale.headline,
+      color = MaterialTheme.colors.onBackground,
+      modifier = Modifier.padding(horizontal = PopopxSpace.m),
+    )
+    Spacer(Modifier.height(PopopxSpace.xs))
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState())
+        .padding(horizontal = PopopxSpace.m),
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.m),
+    ) {
+      chats.forEach { chat ->
+        Column(
+          Modifier
+            .widthIn(min = PopopxSize.control)
+            .clip(RoundedCornerShape(PopopxRadiusChip))
+            .clickable { onOpen(chat) },
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
+        ) {
+          ProfileImage(PopopxSpace.xxl, chat.chatInfo.image)
+          Text(
+            chat.chatInfo.chatViewName,
+            style = PopopxTypeScale.micro,
+            color = MaterialTheme.colors.secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 56.dp),
+          )
+        }
+      }
     }
   }
 }

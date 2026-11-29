@@ -746,7 +746,7 @@ fun LinkTextView(link: String, share: Boolean) {
   Row(Modifier.fillMaxWidth().heightIn(min = DEFAULT_MIN_SECTION_ITEM_HEIGHT).padding(horizontal = DEFAULT_PADDING), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.weight(1f).clickable {
       chatModel.markShowingInvitationUsed()
-      clipboard.shareText(link)
+      clipboard.shareText(popopxInviteShareText(link))
     }) {
       BasicTextField(
         value = link,
@@ -785,7 +785,7 @@ fun LinkTextView(link: String, share: Boolean) {
       Spacer(Modifier.width(DEFAULT_PADDING))
       IconButton({
         chatModel.markShowingInvitationUsed()
-        clipboard.shareText(link)
+        clipboard.shareText(popopxInviteShareText(link))
       }, Modifier.size(20.dp)) {
         Icon(painterResource(MR.images.ic_share_filled), null, tint = MaterialTheme.colors.primary)
       }

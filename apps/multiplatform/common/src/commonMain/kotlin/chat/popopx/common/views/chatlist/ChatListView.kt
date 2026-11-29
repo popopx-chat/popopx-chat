@@ -1197,6 +1197,9 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
             TagsView(searchText)
           }
           Divider()
+          // The plain-words connection tier, where iOS puts it in the home chrome: the app bar's status
+          // pill has no room for words on a phone, so the home page states the sentence here instead.
+          PopopxChatConnectivityStrip()
         }
       }
     }
@@ -1263,12 +1266,36 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
       }
     }
     // The iOS empty state is content of the list (below the chrome), not a centred banner, so on Android it
-    // scrolls in place here. Filter-only empties keep their existing wording through `NoChatsView`.
-    if (appPlatform.isAndroid && chats.isEmpty() && (searchText.value.text.isNotBlank() || allChats.value.isEmpty())) {
+    // scrolls in place here. A fresh, dismissed-never install sees the icebreaker card in the same slot
+    // (PopopxIcebreakerCard, `ChatsListView.swift:1966-2032`); once dismissed, or on any search, the plain
+    // wording takes over. Filter-only empties keep their existing wording through `NoChatsView`.
+    //
+    // "Empty" means no real conversation among the visible rows: the core seeds the local "Private notes"
+    // folder, a demo contact with no messages, and hidden service chats, and none of them counts —
+    // counting any of them would leave the card unreachable forever.
+    val searchingNow = searchText.value.text.isNotBlank()
+    val hasConversationChats = chats.any { chat ->
+      chat.chatInfo !is ChatInfo.Local && chat.chatItems.isNotEmpty()
+    }
+    val showsIcebreaker = appPlatform.isAndroid && !searchingNow && !hasConversationChats &&
+      activeFilter.value == null && !appPrefs.popopxIcebreakerDismissed.state.value
+    if (showsIcebreaker) {
+      item(key = "popopxIcebreaker") {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+          PopopxIcebreakerCard(
+            onGuide = { connectIfOpenedViaUri(null, popopxTeamUri, chatModel) },
+            onTools = { showPopopxPrivateToolsSheet() },
+            onMyQR = { showPopopxMyAddress(chatModel) },
+            onDismiss = { appPrefs.popopxIcebreakerDismissed.set(true) },
+          )
+        }
+      }
+    }
+    if (appPlatform.isAndroid && !showsIcebreaker && chats.isEmpty() && (searchingNow || allChats.value.isEmpty())) {
       item {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
           PopopxChatsEmptyState(
-            searching = searchText.value.text.isNotBlank(),
+            searching = searchingNow,
             query = searchText.value.text.trim()
           )
         }

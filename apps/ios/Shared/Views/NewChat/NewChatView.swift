@@ -340,17 +340,19 @@ private struct InviteView: View {
     }
 
     private func shareLinkView() -> some View {
-        HStack(spacing: 8) {
-            let link = shareForm.display
+        let link = shareForm.display
+        return VStack(spacing: 8) {
             linkTextView(link)
             Button {
-                showShareSheet(items: [link])
+                showShareSheet(items: [popopxInviteShareText(link)])
                 setInvitationUsed()
             } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .padding(.top, -7)
-                    .padding(.horizontal, 8)
+                Label("Share invite", systemImage: "square.and.arrow.up")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
+            .buttonStyle(.borderedProminent)
+            .tint(theme.colors.primary)
         }
         .frame(maxWidth: .infinity)
     }

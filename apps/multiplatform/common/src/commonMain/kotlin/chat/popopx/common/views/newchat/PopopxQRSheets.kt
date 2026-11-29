@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.popopxInviteShareText
 import chat.popopx.common.platform.shareText
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxActionButton
@@ -184,7 +185,7 @@ internal fun PopopxCardActionRow(display: String) {
       painterResource(MR.images.ic_share_filled),
       primary = true,
       Modifier.weight(1f)
-    ) { clipboard.shareText(display) }
+    ) { clipboard.shareText(popopxInviteShareText(display)) }
     PopopxCardActionButton(
       stringResource(MR.strings.copy_verb),
       painterResource(MR.images.ic_content_copy),

@@ -185,6 +185,19 @@ final class PopopxTelemetryModel {
     }
 
     private func recompute() {
+        #if DEBUG
+        // Screenshot builds need each tier on demand: the simulator cannot really lose its network
+        // and gain a Bluetooth neighbour, so the launch arguments pin the tier instead.
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-PopopxForceOfflineNearby") {
+            signal = .meshOnly(note: PopopxTelemetryCopy.meshOnly(2))
+            return
+        }
+        if arguments.contains("-PopopxForceEncrypted") {
+            signal = .online
+            return
+        }
+        #endif
         signal = .resolve(proximityActive: proximityActive, directPeerCount: directPeerCount, path: path)
     }
 }
@@ -572,6 +585,8 @@ struct PopopxTelemetryHeader: View {
     var onCreateChannel: (() -> Void)? = nil
     var onScan: (() -> Void)? = nil
     var onMyQR: (() -> Void)? = nil
+    /// Opens the plain-language connectivity explainer. The capsule stays a static fact when nil.
+    var onStatusTap: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: PopopxMetrics.space2XS) {
@@ -600,8 +615,17 @@ struct PopopxTelemetryHeader: View {
             PopopxBadgeHeaderEntry(sheet: $badgeSheet)
                 .layoutPriority(2)
                 .accessibilityIdentifier("popopx.header.badge")
-            PopopxDualStatusCapsule(network: signal, radio: radioState)
+            if let onStatusTap {
+                Button(action: onStatusTap) {
+                    PopopxDualStatusCapsule(network: signal, radio: radioState)
+                }
+                .buttonStyle(.plain)
                 .layoutPriority(2)
+                .accessibilityHint(PopopxTelemetryCopy.statusHint)
+            } else {
+                PopopxDualStatusCapsule(network: signal, radio: radioState)
+                    .layoutPriority(2)
+            }
             Spacer(minLength: PopopxMetrics.space2XS)
             PopopxPlusMenu(onAddFriend: onAddFriend, onStartGroupChat: onStartGroupChat, onCreateChannel: onCreateChannel, onScan: onScan, onMyQR: onMyQR)
                 .fixedSize()
@@ -644,16 +668,30 @@ enum PopopxTelemetryCopy {
     }
 
     static let unknown = key("Status unknown")
-    static let online = key("Online")
+    /// Plain language, per the connectivity round: the capsule names what protects the connection,
+    /// not the transport ("Online" moved to "Encrypted", "Offline · N nodes" to "Offline Nearby").
+    static let online = key("Encrypted")
     static let offline = key("Offline")
-    static func onlineDegraded(_ reason: String) -> String { fmt("Online · %@", reason) }
+    static func onlineDegraded(_ reason: String) -> String { fmt("Encrypted · %@", reason) }
     static let lowDataMode = key("Low data mode")
     static let cellular = key("Cellular")
     static let personalHotspot = key("Personal hotspot")
     static let restricted = key("Restricted")
     static func nearby(_ nodes: Int) -> String { fmt("Nearby · %d nodes", nodes) }
     static let nearbyOnly = key("Nearby only")
-    static func meshOnly(_ nodes: Int) -> String { fmt("Offline · %d nodes", nodes) }
+    static func meshOnly(_ nodes: Int) -> String { fmt("Offline Nearby · %d nodes", nodes) }
+
+    // The explainer sheet behind the status capsule.
+    static let statusHint = key("Shows what each connection mode means")
+    static let explainerTitle = key("How you stay connected")
+    static let explainerEncryptedTitle = key("Encrypted")
+    static let explainerEncryptedBody = key("Messages travel through the POPOPX relay network end-to-end encrypted. Nobody in between can read them.")
+    static let explainerNearbyTitle = key("Offline Nearby")
+    static let explainerNearbyBody = key("With no internet, POPOPX reaches people near you directly over Bluetooth, still end-to-end encrypted. Messages wait until you are close enough, or until you are back online.")
+    static let explainerOfflineTitle = key("Offline")
+    static let explainerOfflineBody = key("No relay and nobody nearby right now. Messages send automatically as soon as either comes back.")
+    static let explainerCabin = key("Open Cabin radar")
+    static let explainerNote = key("Switching between these modes is automatic. There is nothing to turn on or off.")
 
     static let radioOn = key("Bluetooth")
     static let radioOff = key("Bluetooth off")
@@ -685,6 +723,192 @@ enum PopopxTelemetryCopy {
     /// Reuses an existing entry: `"OK"` already has a translation in all 17 directories, so no new sentence is invented
     /// (same rule as the reuse lines in `PopopxCabinView.swift` that call `NSLocalizedString("Cancel", ...)` directly).
     static let dismiss = NSLocalizedString("OK", comment: "Telemetry: dismissing the failed invite link")
+}
+
+// MARK: - Connectivity explainer
+
+extension Notification.Name {
+    /// Asks the tab shell to land on Cabin. Posted by the connectivity explainer's radar shortcut.
+    static let popopxCabinRadarRequested = Notification.Name("popopx.cabinRadarRequested")
+}
+
+/// The sheet behind a tap on the status capsule: what "Encrypted" and "Offline Nearby" mean in
+/// ordinary words, what the current state is right now, and one tap to the Cabin radar.
+struct PopopxConnectivityExplainerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var model = PopopxTelemetryModel.shared
+    @State private var openCabin = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
+                    current
+                    modes
+                    PopopxButton(PopopxTelemetryCopy.explainerCabin, systemImage: "antenna.radiowaves.left.and.right") {
+                        openCabin = true
+                        dismiss()
+                    }
+                    .padding(.horizontal, PopopxMetrics.gutter)
+                    Text(PopopxTelemetryCopy.explainerNote)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelHint)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, PopopxMetrics.gutter)
+                }
+                .padding(.top, PopopxMetrics.spaceXS)
+                .padding(.bottom, PopopxMetrics.spaceXL)
+            }
+            .background(PopopxPalette.base)
+            .navigationTitle(PopopxTelemetryCopy.explainerTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(PopopxTelemetryCopy.dismiss) { dismiss() }
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.brand)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .onDisappear {
+            guard openCabin else { return }
+            openCabin = false
+            NotificationCenter.default.post(name: .popopxCabinRadarRequested, object: nil)
+        }
+        .accessibilityIdentifier("popopx.connectivity.explainer")
+    }
+
+    private var current: some View {
+        HStack(spacing: PopopxMetrics.spaceS) {
+            Image(systemName: model.signal.symbol)
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(model.signal.tint)
+                .frame(width: 38, height: 38)
+                .background(model.signal.tint.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.signal.label)
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(PopopxPalette.label)
+                Text(PopopxDualStatusCapsule.words(for: model.radioState))
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(PopopxMetrics.spaceS)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+        .overlay {
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        }
+        .padding(.horizontal, PopopxMetrics.gutter)
+    }
+
+    private var modes: some View {
+        PopopxSectionCard {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
+                modeRow(
+                    symbol: "lock.shield.fill",
+                    tint: PopopxPalette.brand,
+                    title: PopopxTelemetryCopy.explainerEncryptedTitle,
+                    body: PopopxTelemetryCopy.explainerEncryptedBody
+                )
+                Rectangle().fill(PopopxPalette.separator).frame(height: PopopxMetrics.divider)
+                modeRow(
+                    symbol: "antenna.radiowaves.left.and.right",
+                    tint: PopopxPalette.meshInk,
+                    title: PopopxTelemetryCopy.explainerNearbyTitle,
+                    body: PopopxTelemetryCopy.explainerNearbyBody
+                )
+                Rectangle().fill(PopopxPalette.separator).frame(height: PopopxMetrics.divider)
+                modeRow(
+                    symbol: "wifi.slash",
+                    tint: PopopxPalette.labelSecondary,
+                    title: PopopxTelemetryCopy.explainerOfflineTitle,
+                    body: PopopxTelemetryCopy.explainerOfflineBody
+                )
+            }
+        }
+    }
+
+    private func modeRow(symbol: String, tint: Color, title: String, body: String) -> some View {
+        HStack(alignment: .top, spacing: PopopxMetrics.spaceS) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 28, height: 28)
+                .background(tint.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusChip))
+            VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                Text(title)
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(PopopxPalette.label)
+                Text(body)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// A one-line connection capsule for the chat room's top area. It shows the same tier the messages
+/// page reports, in the same words, and hides itself while the tier is still unknown.
+struct PopopxChatConnectivityStrip: View {
+    @State private var model = PopopxTelemetryModel.shared
+    @State private var showsExplainer = false
+
+    var body: some View {
+        if let look {
+            Button {
+                showsExplainer = true
+            } label: {
+                HStack(spacing: PopopxMetrics.space2XS) {
+                    Circle()
+                        .fill(look.tint)
+                        .frame(width: 6, height: 6)
+                        .opacity(look.breathing ? 0.7 : 1)
+                    Image(systemName: look.symbol)
+                        .font(.system(size: 10, weight: .medium))
+                    Text(look.text)
+                        .font(PopopxType.microTag)
+                        .lineLimit(1)
+                }
+                .foregroundStyle(look.tint)
+                .padding(.horizontal, PopopxMetrics.spaceS)
+                .frame(height: 24)
+                .background(PopopxPalette.card, in: .capsule)
+                .overlay {
+                    Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+                }
+                .padding(.vertical, PopopxMetrics.space2XS)
+                .frame(maxWidth: .infinity)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(look.text)
+            .accessibilityHint(PopopxTelemetryCopy.statusHint)
+            .sheet(isPresented: $showsExplainer) {
+                PopopxConnectivityExplainerSheet()
+            }
+            .animation(.easeInOut(duration: 0.25), value: model.signal)
+            .accessibilityIdentifier("popopx.chat.connectivityStrip")
+        }
+    }
+
+    private var look: (text: String, symbol: String, tint: Color, breathing: Bool)? {
+        switch model.signal {
+        case .online, .degraded:
+            return (PopopxTelemetryCopy.online, "lock.shield.fill", PopopxPalette.brand, false)
+        case let .meshOnly(note):
+            return (note, "antenna.radiowaves.left.and.right", PopopxPalette.meshInk, true)
+        case .offline:
+            return (PopopxTelemetryCopy.offline, "wifi.slash", PopopxPalette.labelSecondary, false)
+        case .unknown:
+            return nil
+        }
+    }
 }
 
 // MARK: - Previews

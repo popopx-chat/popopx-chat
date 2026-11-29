@@ -71,12 +71,12 @@ fun SettingsView(chatModel: ChatModel, setPerformLA: (Boolean) -> Unit, close: (
   }
 }
 
-// HOLD (task #66): SimpleX Chat Ltd's contact - their relay, server key and hash, the same value the
-// core returns as adminContactReq. "Send questions and ideas" (chat_with_the_founder) and
-// you_can_connect_to_popopx_chat_founder therefore reach upstream, not this fork, until POPOPX runs
-// a relay and mints its own contact; the labels move with the value, not before it.
+// The POPOPX support contact, the same value iOS carries as `popopxTeamURL`
+// (SettingsView.swift:20): the smp1 support address with its server hash. "Send questions and ideas"
+// (chat_with_the_founder) and you_can_connect_to_popopx_chat_founder reach this fork's own account,
+// not the upstream one the previous placeholder pointed at.
 val popopxTeamUri =
-  "popopx:/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw?h=smp6.simplex.im"
+  "https://smp1.popopx.im/a#1O5lho1_iImkDlxXzEr4aqUIcVzWBqsdYENws9uPLxQ?c=f2X5hAgHZW9-SVkhMou0sUFg3AHUi2pE3kSw46AiGjY"
 
 @Composable
 fun SettingsLayout(

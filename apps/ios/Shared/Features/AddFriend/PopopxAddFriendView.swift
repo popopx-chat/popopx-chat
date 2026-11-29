@@ -112,6 +112,9 @@ struct PopopxAddFriendView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
                     PopopxAddFriendHeader()
+                    PopopxRecentContactsStrip(chats: PopopxRecentContacts.top(chatModel.chats)) { chat in
+                        dismissAllSheets(animated: true) { ItemsModel.shared.loadOpenChat(chat.id) }
+                    }
                     PopopxLinkSearchBlock(text: $linkText, submit: { raw in await submit(raw) })
                     PopopxQuickActionsBlock(
                         clipboardHasLink: $clipboardHasLink,
@@ -124,11 +127,14 @@ struct PopopxAddFriendView: View {
                         onSwitchIdentity: { showsIdentityPicker = true },
                         onShowQRCard: { Task { @MainActor in await presentQRCard() } }
                     )
+                    PopopxButton(Copy.shareInvite, systemImage: "square.and.arrow.up") {
+                        await shareMyLink()
+                    }
+                    .padding(.horizontal, PopopxMetrics.gutter)
                     PopopxFeatureRows(
                         fuseOn: meshRuntime.isFuseOn,
                         onPlaza: { path.append(.meshPlaza) },
-                        onScan: { showsScanner = true },
-                        onShare: { Task { @MainActor in await shareMyLink() } }
+                        onScan: { showsScanner = true }
                     )
                 }
                 .padding(.bottom, PopopxMetrics.space2XL)
@@ -327,7 +333,7 @@ struct PopopxAddFriendView: View {
 
     @MainActor private func shareMyLink() async {
         guard let invite = await mintInvite() else { return }
-        showShareSheet(items: [invite.uri])
+        showShareSheet(items: [popopxInviteShareText(invite.uri)])
     }
 }
 
@@ -549,7 +555,6 @@ private struct PopopxFeatureRows: View {
     let fuseOn: Bool
     let onPlaza: () -> Void
     let onScan: () -> Void
-    let onShare: () -> Void
 
     var body: some View {
         PopopxSectionCard(Copy.moreTitle) {
@@ -563,8 +568,6 @@ private struct PopopxFeatureRows: View {
             )
             rowSeparator
             PopopxPickerRow(Copy.scanRow, systemImage: "qrcode.viewfinder", tint: .neutral, action: onScan)
-            rowSeparator
-            PopopxPickerRow(Copy.shareRow, systemImage: "square.and.arrow.up", tint: .brand, action: onShare)
         }
     }
 
@@ -784,6 +787,7 @@ private enum Copy {
     static let fuseOffValue = NSLocalizedString("Closed by the fuse", comment: "")
     static let scanRow = NSLocalizedString("Scan QR code", comment: "")
     static let shareRow = NSLocalizedString("Share my secure invitation link", comment: "")
+    static let shareInvite = NSLocalizedString("Share invite", comment: "")
 
     static let scannerSubtitle = NSLocalizedString("Only the invitation link inside the code is read; nothing else leaves this device.", comment: "")
     static let cameraStarting = NSLocalizedString("Preparing the camera…", comment: "")

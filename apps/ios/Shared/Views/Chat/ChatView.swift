@@ -271,6 +271,7 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .top) {
             VStack(spacing: .zero) {
+                PopopxChatConnectivityStrip()
                 if showSearch { searchToolbar() }
                 Divider()
             }

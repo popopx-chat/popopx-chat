@@ -154,10 +154,10 @@ struct UserAddressView: View {
         Section {
             POPOPXCreatedLinkQRCode(link: userAddress.connLinkContact, short: $showShortLink)
                 .id("popopx-contact-address-qrcode-\(userAddress.connLinkContact.popopxChatUri(short: showShortLink))")
+            shareInviteButton(userAddress)
             if userAddress.shouldBeUpgraded {
                 upgradeAddressButton()
             }
-            shareAddressButton(userAddress)
             shareViaChatButton(userAddress)
             // if MFMailComposeViewController.canSendMail() {
             //     shareViaEmailButton(userAddress)
@@ -252,7 +252,7 @@ struct UserAddressView: View {
                 // both forms of it name the SMP host in plaintext.
                 let link = PopopxInviteShareForm.make(from: userAddress.connLinkContact, short: showShortLink).display
                 linkTextView(link)
-                Button { showShareSheet(items: [link]) } label: {
+                Button { showShareSheet(items: [popopxInviteShareText(link)]) } label: {
                     Image(systemName: "square.and.arrow.up")
                         .padding(.top, -7)
                         .padding(.horizontal, 8)
@@ -369,18 +369,22 @@ struct UserAddressView: View {
         }
     }
 
-    private func shareAddressButton(_ userAddress: UserContactLink) -> some View {
-        return Button {
+    private func shareInviteButton(_ userAddress: UserContactLink) -> some View {
+        Button {
+            let share = { userAddress.shareAddress(short: showShortLink) }
             if userAddress.shouldBeUpgraded {
-                upgradeAndShareAddressAlert(progressIndicator: $progressIndicator, shareAddress: { userAddress.shareAddress(short: showShortLink) })
+                upgradeAndShareAddressAlert(progressIndicator: $progressIndicator, shareAddress: share)
             } else {
-                userAddress.shareAddress(short: showShortLink)
+                share()
             }
         } label: {
-            settingsRow("square.and.arrow.up", color: theme.colors.secondary) {
-                Text("Share address")
-            }
+            Label("Share invite", systemImage: "square.and.arrow.up")
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
+        .buttonStyle(.borderedProminent)
+        .tint(theme.colors.primary)
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
     }
 
     private func shareViaChatButton(_ userAddress: UserContactLink) -> some View {

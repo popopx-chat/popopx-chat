@@ -211,6 +211,11 @@ struct MainTabView: View {
         .onChange(of: selection) { _, _ in
             PopopxHaptics.selection()
         }
+        // The connectivity explainer's radar shortcut asks the shell to land on Cabin; the tab owns
+        // `selection`, the sheet cannot write it, so it posts and the shell moves.
+        .onReceive(NotificationCenter.default.publisher(for: .popopxCabinRadarRequested)) { _ in
+            selection = .cabin
+        }
         // Decision 3: whichever tab opens a conversation, it must land in the Chats tab to be presented.
         // The conversation page is driven by `ChatModel.chatId`, and the stack that turns it into a pushed page lives inside the Chats page (file-header decision 1);
         // the Contacts page calls `ItemsModel.shared.loadOpenChat(_:)` under the same convention

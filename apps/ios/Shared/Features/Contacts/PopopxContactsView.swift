@@ -224,6 +224,15 @@ struct PopopxContactsView: View {
 
     @ViewBuilder private var listBody: some View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
+            if !searching {
+                let recents = PopopxRecentContacts.top(contactChats)
+                if !recents.isEmpty {
+                    PopopxRecentContactsStrip(chats: recents) { chat in
+                        dismissAllSheets(animated: true) { ItemsModel.shared.loadOpenChat(chat.id) }
+                    }
+                }
+            }
+
             if chatModel.chatRunning != true {
                 PopopxNotice(text: Copy.engineNotReadyNote, systemImage: "lock.shield")
             }
@@ -607,6 +616,98 @@ private struct PopopxFunctionRowLabel<Accessory: View>: View {
         .padding(.vertical, PopopxMetrics.spaceXS)
         .frame(minHeight: PopopxMetrics.minHitTarget)
         .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Recent contacts
+
+/// The five most recently active direct contacts, read from the same local `chats` table the list
+/// draws — no permission, no address book, no upload. Groups, channels, service accounts and
+/// incognito placeholders are excluded so the strip stays a shortcut to people.
+enum PopopxRecentContacts {
+    static func top(_ chats: [Chat], limit: Int = 5) -> [Chat] {
+        chats
+            .filter { chat in
+                guard case let .direct(contact) = chat.chatInfo else { return false }
+                return contact.active
+                    && !contact.isContactCard
+                    && !contact.chatDeleted
+                    && !PopopxEcoSessionStore.hasSession(for: contact.contactId)
+            }
+            .sorted { lastActivity($0) > lastActivity($1) }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    private static func lastActivity(_ chat: Chat) -> Date {
+        chat.chatItems.last?.meta.itemTs ?? chat.chatInfo.chatTs
+    }
+}
+
+/// A compact horizontal strip of recent contacts; one tap opens the conversation through the same
+/// `loadOpenChat` entry every other contact row uses.
+struct PopopxRecentContactsStrip: View {
+    let chats: [Chat]
+    let onOpen: (Chat) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+            Text("Recent")
+                .font(PopopxType.sectionHeader)
+                .foregroundStyle(PopopxPalette.label)
+                .padding(.horizontal, PopopxMetrics.gutter)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: PopopxMetrics.spaceM) {
+                    ForEach(chats) { chat in
+                        Button { onOpen(chat) } label: {
+                            VStack(spacing: PopopxMetrics.space2XS) {
+                                avatar(chat)
+                                Text(chat.chatInfo.chatViewName)
+                                    .font(PopopxType.microTag)
+                                    .foregroundStyle(PopopxPalette.labelSecondary)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: 56)
+                            }
+                            .frame(minWidth: PopopxMetrics.minHitTarget)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(chat.chatInfo.chatViewName)
+                        .accessibilityHint(Text("Opens this conversation"))
+                    }
+                }
+                .padding(.horizontal, PopopxMetrics.gutter)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func avatar(_ chat: Chat) -> some View {
+        Group {
+            if let image = imageFromBase64(chat.chatInfo.image) {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                ZStack {
+                    PopopxPalette.separator
+                    Text(verbatim: monogram(chat))
+                        .font(PopopxType.secondary)
+                        .foregroundStyle(PopopxPalette.label)
+                }
+            }
+        }
+        .frame(width: PopopxMetrics.space2XL, height: PopopxMetrics.space2XL)
+        .clipShape(.circle)
+        .overlay {
+            Circle().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        }
+    }
+
+    private func monogram(_ chat: Chat) -> String {
+        guard let first = chat.chatInfo.chatViewName.trimmingCharacters(in: .whitespacesAndNewlines).first else {
+            return "?"
+        }
+        return String(first).uppercased()
     }
 }
 

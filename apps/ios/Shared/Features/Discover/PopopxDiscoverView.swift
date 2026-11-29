@@ -33,12 +33,15 @@ import PopopxMeshKit
 // MARK: - Plaza
 
 struct PopopxDiscoverView: View {
+    @EnvironmentObject private var chatModel: ChatModel
     @State private var data = DiscoverSubscriptionManager.shared
     @State private var credits = PopopxCreditsManager.shared
     @State private var filter: PopopxDiscoverFilter = .all
     @State private var search = ""
     @State private var detailService: PopopxNodeServiceId?
     @State private var showsPairing = false
+    /// The local private-tools sheet shared with the Messages icebreaker card.
+    @State private var showsPrivateTools = false
     /// "Pair now" inside the setup guide cannot present the pairing sheet from within the guide sheet —
     /// two sheets cannot stand in one transaction. The guide sets this flag and dismisses itself; the
     /// pairing sheet is presented from the guide sheet's `onDismiss`.
@@ -55,6 +58,19 @@ struct PopopxDiscoverView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
+                // Pinned first: the three official entries answer "who do I talk to" before the
+                // page asks "what do I run on a Mac".
+                PopopxDiscoverOfficialShelf(
+                    serviceReady: chatModel.chatRunning == true,
+                    onGuide: { ChatModel.shared.appOpenUrl = popopxTeamURL },
+                    onTools: { showsPrivateTools = true },
+                    onChannel: {
+                        if let url = URL(string: PopopxOfficialConfigLinks.officialConfigChannelURI) {
+                            ChatModel.shared.appOpenUrl = url
+                        }
+                    }
+                )
+
                 PopopxDiscoverBanner { showsPairing = true }
 
                 // Directly under the node banner: when nothing is bonded, the question the banner
@@ -115,6 +131,9 @@ struct PopopxDiscoverView: View {
         }
         .sheet(isPresented: $showsAssistant) {
             PopopxCopilotAssistantView()
+        }
+        .sheet(isPresented: $showsPrivateTools) {
+            PopopxPrivateToolsSheet()
         }
         .onAppear {
             credits.loadIfNeeded()
@@ -601,6 +620,103 @@ struct PopopxDiscoverAssistantEntry: View {
     private var tint: Color { copilot.showsLiveIndicator ? PopopxPalette.successInk : PopopxPalette.brand }
 }
 
+// MARK: - Official shelf
+
+/// The three official entries pinned at the top of the plaza. They are not Mac-node services: each one
+/// is a real address the fork operates, so the shelf carries the "official · zero retention" badge and
+/// nothing on it is a placeholder. When the encrypted service is still starting, the shelf says so in
+/// one quiet line and leaves every entry tappable — the app's connect sheet opens once the core is up.
+struct PopopxDiscoverOfficialShelf: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let serviceReady: Bool
+    let onGuide: () -> Void
+    let onTools: () -> Void
+    let onChannel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                Text(DiscoverCopy.officialShelfTitle)
+                    .font(PopopxType.sectionHeader)
+                    .foregroundStyle(PopopxPalette.label)
+                Text(DiscoverCopy.officialBadge)
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.brand)
+                    .padding(.horizontal, PopopxMetrics.spaceXS)
+                    .padding(.vertical, 2)
+                    .background(PopopxPalette.brand.opacity(0.12), in: .capsule)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, PopopxMetrics.gutter)
+
+            VStack(spacing: PopopxMetrics.spaceXS) {
+                row(symbol: "bubble.left.and.text.bubble.right",
+                    title: DiscoverCopy.officialGuideTitle,
+                    detail: DiscoverCopy.officialGuideDetail,
+                    action: onGuide)
+                row(symbol: "wand.and.stars",
+                    title: DiscoverCopy.officialToolsTitle,
+                    detail: DiscoverCopy.officialToolsDetail,
+                    action: onTools)
+                row(symbol: "antenna.radiowaves.left.and.right",
+                    title: DiscoverCopy.officialChannelTitle,
+                    detail: DiscoverCopy.officialChannelDetail,
+                    action: onChannel)
+            }
+
+            if !serviceReady {
+                Text(DiscoverCopy.officialNotReady)
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.labelHint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, PopopxMetrics.gutter)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("popopx.discover.officialShelf")
+    }
+
+    private func row(symbol: String, title: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: PopopxMetrics.spaceS) {
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(PopopxPalette.brand)
+                    .frame(width: 38, height: 38)
+                    .background(PopopxPalette.brand.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                        .multilineTextAlignment(.leading)
+                    Text(detail)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: PopopxMetrics.spaceXS)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PopopxPalette.labelHint)
+            }
+            .padding(PopopxMetrics.spaceS)
+            .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+            .overlay(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
+                    .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+            )
+            .popopxCardElevation(colorScheme: colorScheme)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .padding(.horizontal, PopopxMetrics.gutter)
+    }
+}
+
 // MARK: - Search
 
 /// The search box, which is a control rather than a `.searchable` modifier on purpose:
@@ -965,6 +1081,17 @@ extension PopopxNodeServiceId {
 }
 
 extension DiscoverCopy {
+    // The official shelf pinned above the money shelves. All three entries are real addresses.
+    static let officialShelfTitle = NSLocalizedString("Official picks", comment: "discover official shelf")
+    static let officialBadge = NSLocalizedString("Official · Zero retention", comment: "discover official shelf badge")
+    static let officialGuideTitle = NSLocalizedString("POPOPX Guide & Support", comment: "discover official shelf")
+    static let officialGuideDetail = NSLocalizedString("Official support account: ask anything, answers in plain language.", comment: "discover official shelf")
+    static let officialToolsTitle = NSLocalizedString("Private tools", comment: "discover official shelf")
+    static let officialToolsDetail = NSLocalizedString("Clean tracking links and read the two-level privacy menu. Runs on this phone.", comment: "discover official shelf")
+    static let officialChannelTitle = NSLocalizedString("Official safety & updates", comment: "discover official shelf")
+    static let officialChannelDetail = NSLocalizedString("The read-only announcement channel: releases, incidents, security notes.", comment: "discover official shelf")
+    static let officialNotReady = NSLocalizedString("The encrypted service is still starting; entries open as soon as it is ready.", comment: "discover official shelf")
+
     static let bannerReady = NSLocalizedString("Ready for the menu buttons below", comment: "discover banner")
     static let bannerNeedsChat = NSLocalizedString("Bonded, but no conversation is attached yet", comment: "discover banner")
     static let defaultNodeName = NSLocalizedString("Mac node", comment: "discover banner fallback name")

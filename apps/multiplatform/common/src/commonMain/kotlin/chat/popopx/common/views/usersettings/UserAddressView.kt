@@ -26,6 +26,7 @@ import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.model.*
 import chat.popopx.common.invite.PopopxInviteShareForm
+import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.model.ChatModel
@@ -124,7 +125,7 @@ fun UserAddressView(
     }
   }
 
-  fun share(userAddress: String) { clipboard.shareText(userAddress) }
+  fun share(userAddress: String) { clipboard.shareText(popopxInviteShareText(userAddress)) }
 
   LaunchedEffect(autoCreateAddress) {
     if (chatModel.userAddress.value == null && autoCreateAddress) {
@@ -370,13 +371,18 @@ private fun UserAddressLayout(
             if (userAddress.shouldBeUpgraded) {
               AddShortLinkButton(text = stringResource(MR.strings.add_short_link)) { showAddShortLinkAlert(null) }
             }
-            ShareAddressButton {
-              if (userAddress.shouldBeUpgraded) {
-                showAddShortLinkAlert { share(shareForm.display) }
-              } else {
-                share(shareForm.display)
-              }
-            }
+            Spacer(Modifier.height(PopopxSpace.s))
+            PopopxPrimaryButton(
+              text = stringResource(MR.strings.share_invite),
+              onClick = {
+                if (userAddress.shouldBeUpgraded) {
+                  showAddShortLinkAlert { share(shareForm.display) }
+                } else {
+                  share(shareForm.display)
+                }
+              },
+              icon = MR.images.ic_share_filled,
+            )
             ShareViaChatButton {
               val shareViaChat = {
                 chatModel.sharedContent.value = SharedContent.MyAddress

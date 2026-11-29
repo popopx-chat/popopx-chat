@@ -171,6 +171,8 @@ private struct PopopxMeshBindingKey: Equatable {
 /// The key name of the pioneer-trial dialog's "was it asked" flag. Written as a file-level constant instead of an `@AppStorage("...")` literal:
 /// UserDefaults keys have to be surveyed by name (the self-destruct and migration sites count them by name), and scattered inside decorators they become unsearchable.
 private let popopxTrialWelcomeAskedKey = "popopx.commerce.trialWelcomeAsked"
+/// "Dismissed the first-run icebreaker card" — a device-local presentation flag, not a data migration key.
+private let popopxIcebreakerDismissedKey = "popopx.onboarding.icebreakerDismissed"
 
 /// The whole page is `@MainActor`, the same style as `MainTabView.swift:127`, `PopopxMeView.swift:52`,
 /// `PopopxProximityAddContactView.swift:39`, so the page's synchronous helpers
@@ -231,6 +233,10 @@ struct ChatsListView: View {
     /// so a 5-second poll lets neighbours silent past the window fade to "Awaiting relay" on their own.
     @State private var clock = Date.now
     @State private var agentBarExpanded = false
+    /// First-run icebreaker: three one-tap entry points above the plain empty state, dismissible for good.
+    @AppStorage(popopxIcebreakerDismissedKey) private var icebreakerDismissed = false
+    @State private var showsPrivateTools = false
+    @State private var showsConnectivity = false
 
     // `fileprivate` rather than `private`: besides this page's verdict, `maxMeshHops` is also referenced by
     // `PopopxChatFilterBar` and `PopopxChatsEmptyState` in the same file, and Swift's `private` covers only
@@ -316,18 +322,43 @@ struct ChatsListView: View {
                     .listRowBackground(Color.clear)
                     .accessibilityIdentifier("popopx.chats.serviceNotice")
             }
-            if rows.isEmpty {
-                emptyState(
-                    searching: !searchText.trimmed.isEmpty,
-                    hasAnyChat: !chatModel.chats.isEmpty,
-                    // Computed only when the empty state is really drawn: it answers "does the list itself have anything in it".
-                    listScoped: listFilter == nil
-                        ? nil
-                        : entries.filter { matchesList($0, listFilter) }.count
+            // First run: the icebreaker card sits above the conversations until the user dismisses it or
+            // a real conversation starts. "Conversation" means one of the visible entries: the core seeds
+            // the local "Private notes" folder, a demo contact with no messages, and hidden service chats,
+            // and none of them counts — counting any of them would leave the card unreachable forever.
+            // Searching and list filters keep the plain note.
+            let searching = !searchText.trimmed.isEmpty
+            let hasAnyChat = !chatModel.chats.isEmpty
+            let hasConversationChats = entries.contains { entry in
+                if case .local = entry.chat.chatInfo { return false }
+                return !entry.chat.chatItems.isEmpty
+            }
+            let showsIcebreaker = !searching && !hasConversationChats && !icebreakerDismissed && listFilter == nil
+            if showsIcebreaker {
+                PopopxIcebreakerCard(
+                    onGuide: { ChatModel.shared.appOpenUrl = popopxTeamURL },
+                    onTools: { showsPrivateTools = true },
+                    onMyQR: { showsMyAddressQR = true },
+                    onDismiss: { icebreakerDismissed = true }
                 )
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
+            if rows.isEmpty {
+                if !showsIcebreaker {
+                    emptyState(
+                        searching: searching,
+                        hasAnyChat: hasAnyChat,
+                        // Computed only when the empty state is really drawn: it answers "does the list itself have anything in it".
+                        listScoped: listFilter == nil
+                            ? nil
+                            : entries.filter { matchesList($0, listFilter) }.count
+                    )
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
             } else {
                 ForEach(rows, id: \.chat.viewId) { entry in
                     row(entry)
@@ -388,6 +419,12 @@ struct ChatsListView: View {
         .sheet(isPresented: $showsMyAddressQR) {
             PopopxMyAddressQRSheet()
         }
+        .sheet(isPresented: $showsPrivateTools) {
+            PopopxPrivateToolsSheet()
+        }
+        .sheet(isPresented: $showsConnectivity) {
+            PopopxConnectivityExplainerSheet()
+        }
         // The pioneer trial badge notice dialog. Hung on this page rather than on the `POPOPXApp` layer: the chat stack already exists here,
         // so the sheet has something to attach to; `PopopxTrialWelcomeModal` carries its own "claim" button and its failure reasons,
         // so this layer only decides "should we ask this time" and does not claim on its behalf.
@@ -430,7 +467,8 @@ struct ChatsListView: View {
                 onStartGroupChat: { showsCreateGroup = true },
                 onCreateChannel: { showsCreateChannel = true },
                 onScan: { showsScan = true },
-                onMyQR: { showsMyAddressQR = true }
+                onMyQR: { showsMyAddressQR = true },
+                onStatusTap: { showsConnectivity = true }
             )
             if showsSearchRow {
                 PopopxChatSearchRow(text: $searchText, onClose: closeSearchRow)
@@ -448,6 +486,10 @@ struct ChatsListView: View {
             Rectangle()
                 .fill(PopopxPalette.separator)
                 .frame(height: PopopxMetrics.divider)
+            // The plain-words connection tier, the same capsule the chat page mounts: on a 375pt phone the
+            // header's status pill falls back to a dot, so the home page states the words here instead.
+            PopopxChatConnectivityStrip()
+                .padding(.horizontal, PopopxMetrics.gutter)
         }
         .background(PopopxMaterial.bar)
     }
@@ -1929,6 +1971,325 @@ struct ChatsListView: View {
     }
 }
 
+// MARK: - First-run icebreaker
+
+/// The card a fresh install sees above the empty chat list: three real one-tap entry points, a hairline
+/// card in the theme's own tokens, and a dismissal that survives relaunches.
+@MainActor
+private struct PopopxIcebreakerCard: View {
+    let onGuide: () -> Void
+    let onTools: () -> Void
+    let onMyQR: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+            HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
+                VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                    Text(Copy.icebreakerTitle)
+                        .font(PopopxType.sectionHeader)
+                        .foregroundStyle(PopopxPalette.label)
+                    Text(Copy.icebreakerDetail)
+                        .font(PopopxType.meta)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: PopopxMetrics.space2XS)
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(PopopxType.meta)
+                        .foregroundStyle(PopopxPalette.labelHint)
+                        .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Copy.icebreakerDismiss)
+            }
+
+            VStack(spacing: 0) {
+                row(symbol: "bubble.left.and.text.bubble.right",
+                    title: Copy.icebreakerGuideTitle,
+                    detail: Copy.icebreakerGuideDetail,
+                    action: onGuide)
+                separator
+                row(symbol: "wand.and.stars",
+                    title: Copy.icebreakerToolsTitle,
+                    detail: Copy.icebreakerToolsDetail,
+                    action: onTools)
+                separator
+                row(symbol: "qrcode",
+                    title: Copy.icebreakerQRTitle,
+                    detail: Copy.icebreakerQRDetail,
+                    action: onMyQR)
+            }
+        }
+        .padding(PopopxMetrics.spaceM)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+        .overlay {
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        }
+        .padding(.horizontal, PopopxMetrics.gutter)
+        .padding(.vertical, PopopxMetrics.spaceS)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("popopx.chats.icebreaker")
+    }
+
+    private var separator: some View {
+        Rectangle()
+            .fill(PopopxPalette.separator)
+            .frame(height: PopopxMetrics.divider)
+    }
+
+    private func row(symbol: String, title: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: PopopxMetrics.spaceS) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(PopopxPalette.brand)
+                    .frame(width: 38, height: 38)
+                    .background(PopopxPalette.brand.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                        .multilineTextAlignment(.leading)
+                    Text(detail)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: PopopxMetrics.spaceXS)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PopopxPalette.labelHint)
+            }
+            .padding(.vertical, PopopxMetrics.spaceXS)
+            .frame(minHeight: PopopxMetrics.minHitTarget)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+// MARK: - Private tools (local only)
+
+/// The result of one link-cleaning pass.
+struct PopopxLinkCleanResult: Equatable {
+    let clean: String
+    let removed: Int
+    let invalid: Bool
+
+    static let invalid = PopopxLinkCleanResult(clean: "", removed: 0, invalid: true)
+}
+
+/// Strips the query parameters that exist only to recognise the reader. Runs entirely on this phone;
+/// the URL never leaves the process (`?c=` server keys live inside the fragment and are untouched).
+enum PopopxLinkSanitizer {
+    static let trackingKeys: Set<String> = [
+        "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id", "utm_name",
+        "fbclid", "gclid", "dclid", "msclkid", "yclid", "twclid", "ttclid", "igshid", "mc_cid", "mc_eid",
+        "_hsenc", "_hsmi", "mkt_tok", "ref", "ref_src", "ref_url", "spm", "scm", "vero_id", "oly_anon_id", "oly_enc_id"
+    ]
+
+    static func clean(_ raw: String) -> PopopxLinkCleanResult {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              components.host?.isEmpty == false
+        else { return .invalid }
+        let items = components.queryItems ?? []
+        let kept = items.filter { !trackingKeys.contains($0.name.lowercased()) }
+        components.queryItems = kept.isEmpty ? nil : kept
+        return PopopxLinkCleanResult(
+            clean: components.url?.absoluteString ?? trimmed,
+            removed: items.count - kept.count,
+            invalid: false
+        )
+    }
+}
+
+/// One two-level menu with the plain-language privacy answers the icebreaker promises.
+private struct PopopxToolTopic: Identifiable {
+    let id: String
+    let title: String
+    let symbol: String
+    let answers: [String]
+}
+
+/// The utility screen behind the icebreaker's second tap. No network call, no account, no remote config:
+/// a tracking-parameter cleaner, a two-level menu of privacy answers, and nothing else.
+@MainActor
+struct PopopxPrivateToolsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var rawLink = ""
+    @State private var result: PopopxLinkCleanResult?
+    @State private var copied = false
+    @State private var expanded: Set<String> = []
+
+    private var topics: [PopopxToolTopic] {
+        [
+            PopopxToolTopic(id: "privacy", title: Copy.toolsTopicPrivacy, symbol: "shield.lefthalf.filled", answers: [
+                Copy.toolsAnswerEncrypted,
+                Copy.toolsAnswerNoNumber,
+            ]),
+            PopopxToolTopic(id: "safety", title: Copy.toolsTopicSafety, symbol: "checkmark.shield", answers: [
+                Copy.toolsAnswerVerified,
+                Copy.toolsAnswerDisappearing,
+            ]),
+            PopopxToolTopic(id: "invites", title: Copy.toolsTopicInvites, symbol: "person.2", answers: [
+                Copy.toolsAnswerSealed,
+                Copy.toolsAnswerReject,
+            ]),
+        ]
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
+                    cleaner
+                    menu
+                    Text(Copy.toolsFootnote)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelHint)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, PopopxMetrics.space2XS)
+                }
+                .padding(.top, PopopxMetrics.spaceXS)
+                .padding(.bottom, PopopxMetrics.spaceXL)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(PopopxPalette.base)
+            .navigationTitle(Copy.toolsTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(Copy.toolsDone) { dismiss() }
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.brand)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("popopx.tools.sheet")
+    }
+
+    private var cleaner: some View {
+        PopopxSectionCard(Copy.toolsCleanerTitle, footnote: Copy.toolsCleanerFootnote) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                TextField(Copy.toolsCleanerPrompt, text: $rawLink)
+                    .font(PopopxType.body)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .padding(.horizontal, PopopxMetrics.spaceS)
+                    .frame(height: 40)
+                    .background(PopopxPalette.cardHigh, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                            .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+                    }
+                PopopxButton(Copy.toolsCleanerButton, systemImage: "wand.and.stars") {
+                    clean()
+                }
+                .disabled(rawLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if let result {
+                    if result.invalid {
+                        Text(Copy.toolsCleanerInvalid)
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.dangerInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                            Text(result.clean)
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.label)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(result.removed > 0 ? Copy.toolsCleanerRemoved(result.removed) : Copy.toolsCleanerClean)
+                                .font(PopopxType.microTag)
+                                .foregroundStyle(PopopxPalette.labelHint)
+                            Button {
+                                UIPasteboard.general.string = result.clean
+                                copied = true
+                                PopopxHaptics.impact(.light)
+                            } label: {
+                                Label(copied ? Copy.toolsCopied : Copy.toolsCopy, systemImage: copied ? "checkmark" : "doc.on.doc")
+                                    .font(PopopxType.meta)
+                                    .foregroundStyle(PopopxPalette.brand)
+                                    .frame(minHeight: PopopxMetrics.minHitTarget)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var menu: some View {
+        PopopxSectionCard(Copy.toolsMenuTitle) {
+            VStack(spacing: 0) {
+                ForEach(Array(topics.enumerated()), id: \.element.id) { index, topic in
+                    DisclosureGroup(isExpanded: expansion(topic.id)) {
+                        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                            ForEach(topic.answers, id: \.self) { answer in
+                                HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
+                                    Circle()
+                                        .fill(PopopxPalette.brand)
+                                        .frame(width: 4, height: 4)
+                                        .padding(.top, 6)
+                                    Text(answer)
+                                        .font(PopopxType.caption)
+                                        .foregroundStyle(PopopxPalette.labelSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .padding(.top, PopopxMetrics.spaceXS)
+                        .padding(.leading, PopopxMetrics.space2XS)
+                    } label: {
+                        Label(topic.title, systemImage: topic.symbol)
+                            .font(PopopxType.emphasis)
+                            .foregroundStyle(PopopxPalette.label)
+                            .frame(minHeight: PopopxMetrics.minHitTarget)
+                    }
+                    .tint(PopopxPalette.brand)
+                    if index < topics.count - 1 {
+                        Rectangle()
+                            .fill(PopopxPalette.separator)
+                            .frame(height: PopopxMetrics.divider)
+                    }
+                }
+            }
+        }
+    }
+
+    private func expansion(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { expanded.contains(id) },
+            set: { open in
+                if open { expanded.insert(id) } else { expanded.remove(id) }
+            }
+        )
+    }
+
+    private func clean() {
+        let verdict = PopopxLinkSanitizer.clean(rawLink)
+        result = verdict
+        copied = false
+        PopopxHaptics.notice(verdict.invalid ? .warning : .success)
+    }
+}
+
 // MARK: - Chat room destination page
 
 /// The real destination page: `ChatView` and its five inputs copy `Shared/Views/ChatList/ChatListView.swift:641` verbatim.
@@ -2056,6 +2417,40 @@ private enum Copy {
     static let emptyMeshRadioOffDetail = key("Bluetooth is unavailable right now, so bound contacts wait as awaiting relay; hop counts appear once the radio is back.")
     static func emptyMeshDetail(_ hopCap: Int) -> String { String(format: key("No contacts are bound to a Cabin Bluetooth identity yet. After a face-to-face add or a QR scan, offline chats of up to %lld hops appear here."), hopCap) }
     static let emptyChannelDetail = key("No channels yet. Create a public channel with the plus button above, or join one from a link or a QR code.")
+
+    // First-run icebreaker (the card above the empty list) and the local private-tools sheet.
+    static let icebreakerTitle = key("Start your first private connection")
+    static let icebreakerDetail = key("No phone number, no contact upload. Pick one of the three one-tap ways in.")
+    static let icebreakerDismiss = key("Dismiss the welcome card")
+    static let icebreakerGuideTitle = key("Chat with the POPOPX Guide")
+    static let icebreakerGuideDetail = key("Official support account: a ten-second demo and plain-language security answers.")
+    static let icebreakerToolsTitle = key("Private tools")
+    static let icebreakerToolsDetail = key("Clean tracking links, browse the two-level menu, read the security basics.")
+    static let icebreakerQRTitle = key("Share my QR card")
+    static let icebreakerQRDetail = key("Your permanent invite card: scan to chat, no phone number needed.")
+
+    static let toolsTitle = key("Private tools")
+    static let toolsDone = key("Done")
+    static let toolsCleanerTitle = key("Clean a tracking link")
+    static let toolsCleanerPrompt = key("Paste a link")
+    static let toolsCleanerButton = key("Remove tracking parameters")
+    static let toolsCleanerFootnote = key("Runs on this phone. The link is never sent anywhere.")
+    static let toolsCleanerInvalid = key("That does not look like an http or https link. Check it and try again.")
+    static let toolsCleanerClean = key("Clean already: nothing was removed.")
+    static func toolsCleanerRemoved(_ count: Int) -> String { String(format: key("Removed %lld tracking parameters."), count) }
+    static let toolsCopy = key("Copy the clean link")
+    static let toolsCopied = key("Copied")
+    static let toolsMenuTitle = key("Quick answers")
+    static let toolsTopicPrivacy = key("Privacy basics")
+    static let toolsTopicSafety = key("Message safety")
+    static let toolsTopicInvites = key("Invite etiquette")
+    static let toolsAnswerEncrypted = key("Every message is end-to-end encrypted. The relay only ever sees ciphertext.")
+    static let toolsAnswerNoNumber = key("No phone number or email is required, and your address book is never uploaded.")
+    static let toolsAnswerVerified = key("A verified badge means this contact's key has not changed since you checked it.")
+    static let toolsAnswerDisappearing = key("Disappearing messages can be cleared for both sides from the chat settings.")
+    static let toolsAnswerSealed = key("Share your permanent QR card or a one-time link: both seal the server address inside the code.")
+    static let toolsAnswerReject = key("Anyone holding your link can send a request. Reject unknown requests freely.")
+    static let toolsFootnote = key("Everything on this page runs offline on this phone. Nothing is uploaded.")
 
     static let serviceStarting = key("The encrypted service is starting; chats open in a moment.")
     static let serviceDisconnected = key("The encrypted service has stopped. Start it in Settings → Chat data, or restart the app; chats cannot be opened until it runs.")

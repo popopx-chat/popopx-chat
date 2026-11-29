@@ -1148,6 +1148,17 @@ fun ChatLayout(
             }
           }
         }
+        // `PopopxChatConnectivityStrip`: the same plain-words mode capsule iOS mounts in the chat's
+        // top safe area (`ChatView.swift`'s `.safeAreaInset(edge: .top)`), drawn here just under the
+        // chat bar it shares ChatLayout with. Android-only by construction — the desktop tree and its
+        // baselines never compose it.
+        if (appPlatform.isAndroid) {
+          PopopxChatConnectivityStrip(
+            Modifier
+              .align(Alignment.TopCenter)
+              .padding(top = topPaddingToContent(chatView = true))
+          )
+        }
         val reportsCount = reportsCount(chatInfo?.id)
         val supportUnreadCount = supportUnreadCount(chatInfo?.id)
         if (oneHandUI.value && chatBottomBar.value) {
