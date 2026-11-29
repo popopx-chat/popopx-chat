@@ -9585,3 +9585,15 @@ alert title */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Usuwa kody śledzące z wysyłanych linków.";
+"Six-digit code" = "Sześciocyfrowy kod";
+"Enter the six-digit code shown on the Mac" = "Wpisz sześciocyfrowy kod wyświetlony na Macu";
+"Slide to unbind" = "Przesuń, aby odłączyć";
+"Release to unbind" = "Puść, aby odłączyć";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Przesuń do końca, aby odłączyć tego Maca. Wcześniejsze puszczenie zachowuje go.";
+"Slide to erase" = "Przesuń, aby wymazać";
+"Release to erase" = "Puść, aby wymazać";
+"Slide all the way to erase. Releasing early cancels." = "Przesuń do końca, aby wymazać. Wcześniejsze puszczenie anuluje.";
+"Release to cancel" = "Puść, aby anulować";
+"Voice message" = "Wiadomość głosowa";
+"Entering…" = "Wchodzenie…";
+"Signing and sending…" = "Podpisywanie i wysyłanie…";

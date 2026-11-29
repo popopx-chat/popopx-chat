@@ -106,9 +106,10 @@ struct CIVoiceView: View {
     }
     
     private func playbackSlider() -> some View {
-            ComposeVoiceView.SliderBar(
+            PopopxWaveformSeekBar(
                 length: TimeInterval(duration),
                 progress: $playbackTime,
+                seed: "\(chatItem.id)",
                 seek: {
                     let time = max(0.0001, $0)
                     seek(time)

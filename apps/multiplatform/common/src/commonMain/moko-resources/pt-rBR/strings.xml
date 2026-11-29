@@ -3088,8 +3088,15 @@
     <string name="discover_pairing_title">Vincular um nó Mac</string>
     <string name="discover_pairing_intro">Abra o nó Mac do POPOPX, vá para a etapa 2 do assistente e escaneie o QR code dele. O código é uma credencial de uso único que expira em 15 minutos.</string>
     <string name="discover_paste_placeholder">Cole o código</string>
+    <string name="release_to_cancel">Solte para cancelar</string>
     <string name="discover_pairing_window">A credencial é válida por 15 minutos a partir do momento em que o Mac a imprimiu.</string>
+    <string name="discover_pairing_code_hint">Digite o código de seis dígitos exibido no Mac.</string>
+    <string name="discover_pairing_code_label">Código de seis dígitos</string>
     <string name="discover_bonded_format">Vinculado a %1$s.</string>
+    <string name="discover_unbind_action">Desvincular este Mac</string>
+    <string name="discover_unbind_note">Este telefone deixará de aceitar o feed deste Mac. Suas assinaturas, caixa de entrada e créditos permanecem.</string>
+    <string name="discover_unbind_slide">Deslize para desvincular</string>
+    <string name="discover_unbind_release">Solte para desvincular</string>
     <string name="discover_node_feed_title">Do seu Mac</string>
     <string name="discover_node_feed_footer">Publicado por este Mac e verificado com a chave de assinatura dele. Nada aqui é classificado, recomendado ou enviado a lugar algum.</string>
     <string name="discover_node_feed_key_changed">Chegou um feed com uma chave de assinatura diferente da que este celular armazenou para o seu Mac, então ele não foi exibido. Faça o pareamento do Mac novamente para aceitar a nova chave.</string>
@@ -3210,6 +3217,8 @@
     <string name="panic_wipe_title">Apagar os dados deste dispositivo?</string>
     <string name="panic_wipe_body">Isto vai interromper o que o POPOPX está enviando, limpar as chaves da sessão, sobrescrever os arquivos temporários que este aplicativo gravou e fechar o aplicativo. Seu histórico de conversas permanece no dispositivo. Não é possível desfazer.</string>
     <string name="panic_wipe_erase">Apagar agora</string>
+    <string name="panic_wipe_slide">Deslize para apagar</string>
+    <string name="panic_wipe_release">Solte para apagar</string>
     <string name="duress_settings_title">Proteção de pânico</string>
     <string name="duress_settings_status_none">Nenhum código de entrada está definido neste dispositivo</string>
     <string name="duress_settings_status_entry_only">Um código de entrada está definido; não há código de coação</string>
@@ -3648,4 +3657,8 @@
   <string name="agent_task_status_cancelled">Cancelada</string>
   <string name="my_qr_code">Meu código QR</string>
   <string name="network_and_advanced">Rede e avançado</string>
+  <string name="loading_entering">Entrando…</string>
+  <string name="loading_generating">Gerando…</string>
+  <string name="loading_signing_sending">Assinando e enviando…</string>
+  <string name="discover_pairing_failed">O pareamento falhou. Peça um novo código ao Mac.</string>
 </resources>

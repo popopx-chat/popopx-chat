@@ -63,12 +63,22 @@ actual class RecorderNative: RecorderInterface {
       }
     }
     RecorderInterface.stopRecording = { stop() }
+    RecorderInterface.amplitudeProvider = { currentAmplitude() }
     return path
+  }
+
+  override fun currentAmplitude(): Float {
+    val max = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
+    if (max <= 0) return 0f
+    val db = 20.0 * kotlin.math.log10(max / 32767.0)
+    val linear = (1.0 + db / 50.0).coerceIn(0.0, 1.0)
+    return kotlin.math.sqrt(linear).toFloat()
   }
 
   override fun stop(): Int {
     val path = filePath ?: return 0
     RecorderInterface.stopRecording = null
+    RecorderInterface.amplitudeProvider = null
     runCatching {
       recorder?.stop()
     }

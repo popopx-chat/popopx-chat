@@ -25,6 +25,7 @@
 //
 
 import AVFoundation
+import PopopxMeshUI
 import SwiftUI
 import UIKit
 
@@ -40,7 +41,7 @@ struct MacNodePairingSheet: View {
     @State private var pastedCode = ""
     @State private var showsConnectSheet = false
     @State private var showsChatPicker = false
-    @State private var showsUnbondConfirmation = false
+    @State private var showsUnbondSheet = false
     @State private var handshakeRunning = false
     @State private var notice: String?
 
@@ -106,18 +107,12 @@ struct MacNodePairingSheet: View {
                 Task { await runHandshake() }
             }
         }
-        .confirmationDialog(
-            DiscoverCopy.confirmUnbond,
-            isPresented: $showsUnbondConfirmation,
-            titleVisibility: .visible
-        ) {
-            Button(DiscoverCopy.unbond, role: .destructive) {
+        .sheet(isPresented: $showsUnbondSheet) {
+            PopopxNodeUnbindSheet {
                 data.unbind()
                 notice = nil
             }
-            Button(DiscoverCopy.skipPicker, role: .cancel) {}
-        } message: {
-            Text(DiscoverCopy.unbondNotice)
+            .presentationDetents([.height(300)])
         }
         .onAppear { data.loadIfNeeded() }
     }
@@ -152,7 +147,7 @@ struct MacNodePairingSheet: View {
                 onPickChat: { showsChatPicker = true },
                 onHandshake: { Task { await runHandshake() } },
                 handshakeRunning: handshakeRunning,
-                onUnbond: { showsUnbondConfirmation = true }
+                onUnbond: { showsUnbondSheet = true }
             )
         }
     }
@@ -242,6 +237,15 @@ struct PopopxNodeOfferConfirmCard: View {
     let onBond: () -> Void
     let onCancel: () -> Void
 
+    @State private var enteredCode = ""
+
+    /// Nodes that publish `confirm_code` expect the six digits the Mac shows; older nodes
+    /// omit it and the signed long code the user just scanned stays the only proof.
+    private var codeSatisfied: Bool {
+        guard let expected = offer.confirmCode else { return true }
+        return enteredCode == expected
+    }
+
     var body: some View {
         PopopxSectionCard(DiscoverCopy.pairingConfirmTitle) {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
@@ -261,9 +265,20 @@ struct PopopxNodeOfferConfirmCard: View {
                     .font(PopopxType.caption)
                     .foregroundStyle(PopopxPalette.labelHint)
                     .fixedSize(horizontal: false, vertical: true)
+                if offer.confirmCode != nil {
+                    Text(NSLocalizedString("Enter the six-digit code shown on the Mac", comment: "Mac Node pairing code hint"))
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelHint)
+                        .fixedSize(horizontal: false, vertical: true)
+                    PopopxOtpCodeField(
+                        NSLocalizedString("Six-digit code", comment: "Mac Node pairing code field"),
+                        code: $enteredCode
+                    )
+                }
                 PopopxButton(DiscoverCopy.pairingBondAction, systemImage: "link", role: .primary) {
                     onBond()
                 }
+                .disabled(!codeSatisfied)
                 PopopxButton(DiscoverCopy.skipPicker, role: .ghost) {
                     onCancel()
                 }
@@ -691,4 +706,40 @@ extension DiscoverCopy {
     static let bridgeLocalOnlyNote = key(
         "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it."
     )
+}
+
+/// Unbinding is destructive to the pairing, so it gets the same carrying gesture as the
+/// emergency wipe instead of a two-button alert that a thumb can clear by accident.
+private struct PopopxNodeUnbindSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let onUnbind: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            Text(DiscoverCopy.confirmUnbond)
+                .font(PopopxType.title)
+            Text(DiscoverCopy.unbondNotice)
+                .font(PopopxType.meta)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            PopopxSlideToConfirm(
+                title: NSLocalizedString("Slide to unbind", comment: "Mac Node unbind"),
+                confirmedTitle: NSLocalizedString("Release to unbind", comment: "Mac Node unbind"),
+                hint: NSLocalizedString("Slide all the way to unbind this Mac. Releasing early keeps it.", comment: "Mac Node unbind"),
+                systemImage: "link.badge.minus",
+                tint: PopopxPalette.dangerFill,
+                trackColor: PopopxPalette.dangerFill.opacity(0.10),
+                inkColor: PopopxPalette.onDanger
+            ) {
+                onUnbind()
+                dismiss()
+            }
+            Button(NSLocalizedString("Cancel", comment: "Mac Node unbind")) { dismiss() }
+                .font(PopopxType.meta)
+                .frame(maxWidth: .infinity)
+                .padding(.top, PopopxMetrics.space2XS)
+        }
+        .padding(PopopxMetrics.gutter)
+        .background(PopopxPalette.cardHigh)
+    }
 }

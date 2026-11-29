@@ -6440,3 +6440,15 @@ server test failure */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "ลบรหัสติดตามออกจากลิงก์ที่คุณส่ง";
+"Six-digit code" = "รหัสหกหลัก";
+"Enter the six-digit code shown on the Mac" = "ป้อนรหัสหกหลักที่แสดงบน Mac";
+"Slide to unbind" = "เลื่อนเพื่อยกเลิกการผูก";
+"Release to unbind" = "ปล่อยเพื่อยกเลิกการผูก";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "เลื่อนจนสุดเพื่อยกเลิกการผูก Mac เครื่องนี้ การปล่อยก่อนจะคงไว้";
+"Slide to erase" = "เลื่อนเพื่อลบ";
+"Release to erase" = "ปล่อยเพื่อลบ";
+"Slide all the way to erase. Releasing early cancels." = "เลื่อนจนสุดเพื่อลบ การปล่อยก่อนจะยกเลิก";
+"Release to cancel" = "ปล่อยเพื่อยกเลิก";
+"Voice message" = "ข้อความเสียง";
+"Entering…" = "กำลังเข้าสู่…";
+"Signing and sending…" = "กำลังลงนามและส่ง…";

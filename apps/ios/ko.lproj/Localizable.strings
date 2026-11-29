@@ -4947,3 +4947,15 @@
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "보내는 링크에서 추적 코드를 제거합니다.";
+"Six-digit code" = "6자리 코드";
+"Enter the six-digit code shown on the Mac" = "Mac에 표시된 6자리 코드를 입력하세요";
+"Slide to unbind" = "밀어서 연결 해제";
+"Release to unbind" = "손을 떼면 연결 해제";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "끝까지 밀어 이 Mac의 연결을 해제하세요. 중간에 손을 떼면 유지돼요.";
+"Slide to erase" = "밀어서 지우기";
+"Release to erase" = "손을 떼면 지우기";
+"Slide all the way to erase. Releasing early cancels." = "끝까지 밀어 지우세요. 중간에 손을 떼면 취소돼요.";
+"Release to cancel" = "손을 떼면 취소";
+"Voice message" = "음성 메시지";
+"Entering…" = "입장 중…";
+"Signing and sending…" = "서명 후 전송 중…";

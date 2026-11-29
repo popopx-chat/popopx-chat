@@ -1507,7 +1507,7 @@ struct PopopxReportSheet: View {
                 .padding(.vertical, PopopxMetrics.spaceS)
                 .background(PopopxPalette.dangerFill, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PopopxPressButtonStyle(feedback: .medium))
             .disabled(isSubmitting)
         }
     }

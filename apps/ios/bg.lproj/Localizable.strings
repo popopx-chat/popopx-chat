@@ -7597,3 +7597,15 @@ server test failure */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Премахва кодове за проследяване от изпращаните от вас връзки.";
+"Six-digit code" = "Шестцифрен код";
+"Enter the six-digit code shown on the Mac" = "Въведете шестцифрения код, показан на Mac";
+"Slide to unbind" = "Плъзнете за отвързване";
+"Release to unbind" = "Пуснете за отвързване";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Плъзнете докрай, за да отвържете този Mac. Ранното пускане го запазва.";
+"Slide to erase" = "Плъзнете за изтриване";
+"Release to erase" = "Пуснете за изтриване";
+"Slide all the way to erase. Releasing early cancels." = "Плъзнете докрай за изтриване. Ранното пускане отменя.";
+"Release to cancel" = "Пуснете за отказ";
+"Voice message" = "Гласово съобщение";
+"Entering…" = "Влизане…";
+"Signing and sending…" = "Подписване и изпращане…";

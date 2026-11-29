@@ -454,7 +454,9 @@ struct CreateFirstProfile: View {
     // MARK: - Next step
 
     private var nextButton: some View {
-        PopopxButton(PopopxOnboardingCopy.next, systemImage: "arrow.right", isLoading: isCreatingProfile) {
+        PopopxButton(PopopxOnboardingCopy.next, systemImage: "arrow.right",
+                     isLoading: isCreatingProfile,
+                     loadingTitle: NSLocalizedString("Entering…", comment: "onboarding in-flight")) {
             await createProfile()
         }
         .disabled(!nameIsUsable || !noteFitsLimit || isCreatingProfile)

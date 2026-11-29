@@ -6894,3 +6894,15 @@ server test failure */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Odstraňuje sledovací kódy z odesílaných odkazů.";
+"Six-digit code" = "Šestimístný kód";
+"Enter the six-digit code shown on the Mac" = "Zadejte šestimístný kód zobrazený na Macu";
+"Slide to unbind" = "Přejetím odpojit";
+"Release to unbind" = "Pusťte pro odpojení";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Přejeďte až na konec pro odpojení tohoto Macu. Předčasné puštění jej zachová.";
+"Slide to erase" = "Přejetím smazat";
+"Release to erase" = "Pusťte pro smazání";
+"Slide all the way to erase. Releasing early cancels." = "Přejeďte až na konec pro smazání. Předčasné puštění zruší.";
+"Release to cancel" = "Pusťte pro zrušení";
+"Voice message" = "Hlasová zpráva";
+"Entering…" = "Vstupuji…";
+"Signing and sending…" = "Podepisuji a odesílám…";

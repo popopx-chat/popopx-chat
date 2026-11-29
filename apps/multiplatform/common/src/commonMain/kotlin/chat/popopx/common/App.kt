@@ -23,6 +23,9 @@ import chat.popopx.common.commerce.popopxInstallCommerceLedger
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
+import chat.popopx.common.ui.components.LocalPopopxToast
+import chat.popopx.common.ui.components.PopopxToastController
+import chat.popopx.common.ui.components.PopopxToastHost
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.CreateFirstProfile
 import chat.popopx.common.views.helpers.SimpleButton
@@ -51,6 +54,8 @@ import kotlinx.coroutines.flow.*
 fun AppScreen() {
   AppBarHandler.appBarMaxHeightPx = with(LocalDensity.current) { AppBarHeight.roundToPx() }
   POPOPXTheme {
+    val toast = remember { PopopxToastController() }
+    CompositionLocalProvider(LocalPopopxToast provides toast) {
     Surface(color = MaterialTheme.colors.background, contentColor = LocalContentColor.current) {
       // This padding applies to landscape view only taking care of navigation bar and holes in screen in status bar area
       // (because nav bar and holes located on vertical sides of screen in landscape view)
@@ -78,7 +83,14 @@ fun AppScreen() {
             MainScreen()
           }
         }
+        PopopxToastHost(
+          modifier = Modifier
+            .align(Alignment.TopCenter)
+            .statusBarsPadding()
+            .padding(top = PopopxSpace.xs)
+        )
       }
+    }
     }
   }
 }

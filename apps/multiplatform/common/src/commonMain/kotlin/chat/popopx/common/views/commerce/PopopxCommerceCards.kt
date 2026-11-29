@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.AlertDialog
+import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Divider
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
@@ -540,7 +541,21 @@ private fun CommerceActionButton(label: String, loading: Boolean, primary: Boole
     horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically
   ) {
-    Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ink)
+    if (loading) {
+      CircularProgressIndicator(
+        modifier = Modifier.size(14.dp),
+        strokeWidth = 2.dp,
+        color = ink
+      )
+      Spacer(Modifier.width(6.dp))
+    }
+    Text(
+      if (loading) stringResource(MR.strings.loading_signing_sending) else label,
+      fontSize = 16.sp,
+      fontWeight = FontWeight.SemiBold,
+      color = ink,
+      maxLines = 1
+    )
   }
 }
 

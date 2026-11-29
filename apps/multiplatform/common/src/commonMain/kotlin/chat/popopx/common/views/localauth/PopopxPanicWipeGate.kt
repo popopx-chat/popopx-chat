@@ -20,6 +20,9 @@ import chat.popopx.common.duress.PopopxPanicWipeManager
 import chat.popopx.common.duress.popopxAppPanicWipeHost
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
+import chat.popopx.common.ui.components.PopopxSlideToConfirm
+import chat.popopx.common.ui.theme.PopopxDangerFill
+import chat.popopx.common.ui.theme.PopopxOnDanger
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.helpers.withLongRunningApi
 import chat.popopx.res.*
@@ -98,10 +101,15 @@ fun PopopxPanicWipeConfirm(state: PopopxPanicWipeUiState) {
       Spacer(Modifier.height(12.dp))
       Text(generalGetString(MR.strings.panic_wipe_body), style = MaterialTheme.typography.body2, textAlign = TextAlign.Center)
       Spacer(Modifier.height(22.dp))
-      Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        PanicWipeButton(generalGetString(MR.strings.cancel_verb), MaterialTheme.colors.primary) { state.cancel() }
-        PanicWipeButton(generalGetString(MR.strings.panic_wipe_erase), MaterialTheme.colors.error) { state.confirm() }
-      }
+      PopopxSlideToConfirm(
+        title = generalGetString(MR.strings.panic_wipe_slide),
+        confirmedTitle = generalGetString(MR.strings.panic_wipe_release),
+        onConfirm = { state.confirm() },
+        tint = PopopxDangerFill,
+        ink = PopopxOnDanger
+      )
+      Spacer(Modifier.height(6.dp))
+      PanicWipeButton(generalGetString(MR.strings.cancel_verb), MaterialTheme.colors.primary) { state.cancel() }
     }
   }
 }

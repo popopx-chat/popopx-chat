@@ -375,7 +375,7 @@ private struct BotMenuPopupLayer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
             if rows.isEmpty {
-                if let message = toast.presented {
+                if let message = toast.visible.last {
                     PopopxToastCapsule(message: message)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
@@ -388,7 +388,7 @@ private struct BotMenuPopupLayer: View {
         .padding(.bottom, PopopxMetrics.space2XS)
         .alignmentGuide(.top) { $0.height }
         .popopxAnimation(PopopxSpring.snappy, value: rows.map(\.id), reduceMotion: reduceMotion)
-        .popopxAnimation(PopopxSpring.snappy, value: toast.presented, reduceMotion: reduceMotion)
+        .popopxAnimation(PopopxSpring.snappy, value: toast.visible, reduceMotion: reduceMotion)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
     }

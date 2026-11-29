@@ -9532,3 +9532,15 @@ alert title */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Видаляє коди відстеження з посилань, які ви надсилаєте.";
+"Six-digit code" = "Шестизначний код";
+"Enter the six-digit code shown on the Mac" = "Введіть шестизначний код, показаний на Mac";
+"Slide to unbind" = "Проведіть, щоб відв'язати";
+"Release to unbind" = "Відпустіть, щоб відв'язати";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Проведіть до кінця, щоб відв'язати цей Mac. Раннє відпускання збереже його.";
+"Slide to erase" = "Проведіть, щоб стерти";
+"Release to erase" = "Відпустіть, щоб стерти";
+"Slide all the way to erase. Releasing early cancels." = "Проведіть до кінця, щоб стерти. Раннє відпускання скасовує.";
+"Release to cancel" = "Відпустіть, щоб скасувати";
+"Voice message" = "Голосове повідомлення";
+"Entering…" = "Вхід…";
+"Signing and sending…" = "Підпис і надсилання…";

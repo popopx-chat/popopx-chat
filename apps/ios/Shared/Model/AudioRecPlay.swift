@@ -16,13 +16,21 @@ import POPOPXChat
 class AudioRecorder {
     var onTimer: ((TimeInterval) -> Void)?
     var onFinishRecording: (() -> Void)?
+    /// 0…1 loudness for the live waveform, sampled every fifth tick (50 ms).
+    var onLevel: ((Float) -> Void)?
 
     var audioRecorder: AVAudioRecorder?
     var recordingTimer: Timer?
+    private var levelTicks = 0
 
-    init(onTimer: @escaping ((TimeInterval) -> Void), onFinishRecording: @escaping (() -> Void)) {
+    init(
+        onTimer: @escaping ((TimeInterval) -> Void),
+        onFinishRecording: @escaping (() -> Void),
+        onLevel: ((Float) -> Void)? = nil
+    ) {
         self.onTimer = onTimer
         self.onFinishRecording = onFinishRecording
+        self.onLevel = onLevel
     }
 
     enum StartError {
@@ -45,14 +53,25 @@ class AudioRecorder {
             ]
             let url = getAppFilePath(fileName)
             audioRecorder = try AVAudioRecorder(url: url, settings: settings)
+            audioRecorder?.isMeteringEnabled = true
             audioRecorder?.record(forDuration: MAX_VOICE_MESSAGE_LENGTH)
 
             await MainActor.run {
                 AppDelegate.keepScreenOn(true)
                 recordingTimer = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { _ in
                     MainActor.assumeIsolated {
-                        guard let time = self.audioRecorder?.currentTime else { return }
+                        guard let recorder = self.audioRecorder else { return }
+                        let time = recorder.currentTime
                         self.onTimer?(time)
+                        self.levelTicks += 1
+                        if self.levelTicks % 5 == 0 {
+                            recorder.updateMeters()
+                            // `averagePower` is dBFS (-160…0). The floor at -50 dB is what makes
+                            // silence a flat bar instead of a constant half-height one.
+                            let db = recorder.averagePower(forChannel: 0)
+                            let linear = max(0, min(1, 1 + db / 50))
+                            self.onLevel?(sqrt(linear))
+                        }
                         if time >= MAX_VOICE_MESSAGE_LENGTH {
                             self.stop()
                             self.onFinishRecording?()

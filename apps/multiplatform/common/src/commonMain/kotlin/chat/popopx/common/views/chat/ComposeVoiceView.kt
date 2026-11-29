@@ -19,10 +19,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.popopx.common.model.CryptoFile
 import chat.popopx.common.model.durationText
+import chat.popopx.common.platform.RecorderInterface
+import chat.popopx.common.ui.components.PopopxWaveform
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.platform.AudioPlayer
 import chat.popopx.res.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
@@ -30,12 +33,24 @@ fun ComposeVoiceView(
   filePath: String,
   recordedDurationMs: Int,
   finishedRecording: Boolean,
+  cancelArmed: Boolean = false,
   cancelEnabled: Boolean,
   cancelVoice: () -> Unit
 ) {
   val progress = rememberSaveable { mutableStateOf(0) }
   val duration = rememberSaveable(recordedDurationMs) { mutableStateOf(recordedDurationMs) }
   val sentColor = MaterialTheme.appColors.sentMessage
+  var levels by remember { mutableStateOf<List<Float>>(emptyList()) }
+  val reducedMotion = popopxReducedMotion()
+  LaunchedEffect(finishedRecording, reducedMotion) {
+    if (!finishedRecording && !reducedMotion) {
+      while (true) {
+        val level = RecorderInterface.amplitudeProvider?.invoke() ?: 0f
+        levels = (levels + level).takeLast(40)
+        delay(80)
+      }
+    }
+  }
   Box {
     Box(
       Modifier
@@ -79,11 +94,21 @@ fun ComposeVoiceView(
           }
         }
         Text(
-          durationText(numberInText.value),
+          if (cancelArmed) stringResource(MR.strings.release_to_cancel) else durationText(numberInText.value),
           fontSize = 18.sp,
-          color = MaterialTheme.colors.secondary,
+          color = if (cancelArmed) MaterialTheme.colors.error else MaterialTheme.colors.secondary,
+          maxLines = 1
         )
-        Spacer(Modifier.weight(1f))
+        PopopxWaveform(
+          seed = filePath,
+          levels = if (finishedRecording) emptyList() else levels,
+          progress = if (finishedRecording) progress.value.toFloat() / duration.value.coerceAtLeast(1) else null,
+          tint = MaterialTheme.colors.primary,
+          modifier = Modifier
+            .weight(1f)
+            .height(24.dp)
+            .padding(horizontal = 8.dp)
+        )
         if (cancelEnabled) {
           IconButton(
             onClick = {

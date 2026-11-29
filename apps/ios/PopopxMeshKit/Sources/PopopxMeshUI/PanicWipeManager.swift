@@ -722,10 +722,32 @@ public final class PopopxPanicWipeManager: ObservableObject {
 public struct PopopxPanicWipeGate<Content: View>: View {
     @ObservedObject private var manager: PopopxPanicWipeManager
     private let content: Content
+    private let title: String
+    private let cancelTitle: String
+    private let slideTitle: String
+    private let slideConfirmedTitle: String
+    private let slideHint: String?
 
-    public init(_ manager: PopopxPanicWipeManager, @ViewBuilder content: () -> Content) {
+    /// The alert was replaced by an in-layer card because the confirmation is now a slide:
+    /// a destructive gesture needs a travelling thumb, and a system alert cannot host one.
+    /// Every string is injectable so the app's 21 catalogs can localize a package that
+    /// ships no strings of its own.
+    public init(
+        _ manager: PopopxPanicWipeManager,
+        title: String = "Erase offline mesh data?",
+        cancelTitle: String = "Cancel",
+        slideTitle: String = "Slide to erase",
+        slideConfirmedTitle: String = "Release to erase",
+        slideHint: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.manager = manager
         self.content = content()
+        self.title = title
+        self.cancelTitle = cancelTitle
+        self.slideTitle = slideTitle
+        self.slideConfirmedTitle = slideConfirmedTitle
+        self.slideHint = slideHint
     }
 
     public var body: some View {
@@ -733,35 +755,66 @@ public struct PopopxPanicWipeGate<Content: View>: View {
             .overlay(alignment: .bottomTrailing) {
                 trigger
             }
-            .alert(
-                "Erase offline mesh data?",
-                isPresented: confirmationBinding,
-                presenting: manager
-            ) { watched in
-                Button("Cancel", role: .cancel) {
-                    watched.cancelConfirmation()
+            .overlay {
+                if manager.isAwaitingConfirmation {
+                    confirmationCard
+                        .transition(.opacity)
                 }
-                Button("Erase now", role: .destructive) {
-                    guard watched.arming.confirmationIsStillValid() else {
-                        watched.cancelConfirmation()
+            }
+            .animation(.easeInOut(duration: 0.2), value: manager.isAwaitingConfirmation)
+    }
+
+    private var confirmationCard: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { manager.cancelConfirmation() }
+
+            VStack(alignment: .leading, spacing: 14) {
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                // Two sentences, and they do different jobs: the first is built from the steps that
+                // actually run (so it cannot drift from them), the second names what survives, which
+                // no step can speak for. The first stays `verbatim:` because it is assembled from
+                // per-step fragments shared with the Kotlin twin; the second is a table key.
+                Text(verbatim: manager.confirmationMessage())
+                    .font(.callout)
+                Text(LocalizedStringKey(PopopxPanicWipeManager.confirmationBoundary))
+                    .font(.caption)
+                    .opacity(0.7)
+                PopopxSlideToConfirm(
+                    title: slideTitle,
+                    confirmedTitle: slideConfirmedTitle,
+                    hint: slideHint,
+                    systemImage: "exclamationmark.triangle.fill",
+                    tint: .red,
+                    trackColor: .red.opacity(0.10),
+                    inkColor: .primary
+                ) {
+                    guard manager.arming.confirmationIsStillValid() else {
+                        manager.cancelConfirmation()
                         return
                     }
+                    let watched = manager
+                    watched.cancelConfirmation()
                     Task {
                         await watched.execute(
                             includeApplicationDatabase: PopopxPanicWipeManager.interfaceOptInToDatabaseErase
                         )
                     }
                 }
-            } message: { watched in
-                // Two sentences, and they do different jobs: the first is built from the steps that
-                // actually run (so it cannot drift from them), the second names what survives, which
-                // no step can speak for. The first stays `verbatim:` because it is assembled from
-                // per-step fragments shared with the Kotlin twin; the second is a table key.
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: watched.confirmationMessage())
-                    Text(LocalizedStringKey(PopopxPanicWipeManager.confirmationBoundary))
-                }
+                Button(cancelTitle) { manager.cancelConfirmation() }
+                    .font(.callout.weight(.medium))
+                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
             }
+            .padding(20)
+            .frame(maxWidth: 360)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(24)
+        }
     }
 
     /// Invisible, and therefore also accessibility-labelled: a hidden control a user cannot see
@@ -781,16 +834,6 @@ public struct PopopxPanicWipeGate<Content: View>: View {
             .padding([.trailing, .bottom], 8)
     }
 
-    private var confirmationBinding: Binding<Bool> {
-        Binding(
-            get: { manager.isAwaitingConfirmation },
-            set: { showing in
-                if !showing {
-                    manager.cancelConfirmation()
-                }
-            }
-        )
-    }
 }
 
 public extension View {

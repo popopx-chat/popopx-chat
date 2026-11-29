@@ -218,6 +218,7 @@ fun PopopxOnboardingPrimaryButton(
   icon: ImageResource? = null,
   enabled: Boolean = true,
   loading: Boolean = false,
+  loadingText: String? = null,
   mirrorIcon: Boolean = false,
   action: () -> Unit,
 ) {
@@ -227,6 +228,7 @@ fun PopopxOnboardingPrimaryButton(
     icon = icon,
     enabled = enabled,
     loading = loading,
+    loadingText = loadingText,
     mirrorIcon = mirrorIcon
   )
 }

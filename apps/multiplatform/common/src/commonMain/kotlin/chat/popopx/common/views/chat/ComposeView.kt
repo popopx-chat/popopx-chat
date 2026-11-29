@@ -257,7 +257,7 @@ data class ComposeState(
 
 sealed class RecordingState {
   object NotStarted: RecordingState()
-  class Started(val filePath: String, val progressMs: Int = 0): RecordingState()
+  class Started(val filePath: String, val progressMs: Int = 0, val cancelArmed: Boolean = false): RecordingState()
   class Finished(val filePath: String, val durationMs: Int): RecordingState()
 
   val filePathNullable: String?
@@ -1227,6 +1227,7 @@ fun ComposeView(
         preview.voice,
         preview.durationMs,
         preview.finished,
+        cancelArmed = (recState.value as? RecordingState.Started)?.cancelArmed == true,
         cancelEnabled = !composeState.value.editing && !composeState.value.inProgress,
         ::cancelVoice
       )
@@ -1396,6 +1397,8 @@ fun ComposeView(
           is RecordingState.Started -> onAudioAdded(it.filePath, it.progressMs, false)
           is RecordingState.Finished -> if (it.durationMs > 300) {
             onAudioAdded(it.filePath, it.durationMs, true)
+            // Releasing the hold sends the note; the preview exists only to carry the upload.
+            sendMessage(ttl = null)
           } else {
             cancelVoice()
           }

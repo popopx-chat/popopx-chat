@@ -415,7 +415,8 @@ private struct PopopxQuickActionsBlock: View {
         PopopxSectionCard(Copy.quickActionsTitle) {
             HStack(alignment: .top, spacing: PopopxMetrics.spaceS) {
                 VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                    PopopxButton(Copy.pasteAction, systemImage: "doc.on.clipboard", role: .secondary) {
+                    PopopxButton(Copy.pasteAction, systemImage: "doc.on.clipboard", role: .secondary,
+                                 loadingTitle: NSLocalizedString("Entering…", comment: "paste to add in-flight")) {
                         await onPaste()
                     }
                     .disabled(!clipboardHasLink)

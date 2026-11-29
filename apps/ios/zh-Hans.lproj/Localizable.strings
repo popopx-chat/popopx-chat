@@ -10338,3 +10338,15 @@ alert title */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "移除你发送链接中的跟踪代码。";
+"Six-digit code" = "六位数字码";
+"Enter the six-digit code shown on the Mac" = "输入 Mac 上显示的六位数字码";
+"Slide to unbind" = "滑动以解除绑定";
+"Release to unbind" = "松手以解除绑定";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "一直滑到底以解除此 Mac 的绑定。提前松手将保持不变。";
+"Slide to erase" = "滑动以擦除";
+"Release to erase" = "松手以擦除";
+"Slide all the way to erase. Releasing early cancels." = "一直滑到底以擦除。提前松手将取消。";
+"Release to cancel" = "松手取消";
+"Voice message" = "语音消息";
+"Entering…" = "正在进入…";
+"Signing and sending…" = "正在签名发送…";

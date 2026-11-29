@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Divider
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
@@ -90,6 +91,7 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
   val scope = rememberCoroutineScope()
   var recorded by remember(task.taskId) { mutableStateOf(PopopxAgentReceiptJournal.record(task.taskId)) }
   var sending by remember(task.taskId) { mutableStateOf(false) }
+  var sendingDecision by remember(task.taskId) { mutableStateOf<PopopxAgentReceiptWire.Decision?>(null) }
   var sendFailed by remember(task.taskId) { mutableStateOf(false) }
 
   // One place decides what the card may offer (`offersActions`), so the state line and the buttons
@@ -102,8 +104,10 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
     scope.launch {
       sendFailed = false
       sending = true
+      sendingDecision = decision
       val delivered = PopopxAgentReceiptResponder.send(task.taskId, decision, choiceId, target)
       sending = false
+      sendingDecision = null
       if (delivered) {
         val line = PopopxAgentReceiptJournal.line(decision, choiceId)
         PopopxAgentReceiptJournal.put(line, task.taskId)
@@ -148,13 +152,15 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
             generalGetString(MR.strings.agent_task_approve),
             filled = true,
             enabled = !sending,
-            Modifier.weight(1f)
+            loading = sending && sendingDecision == PopopxAgentReceiptWire.Decision.APPROVE,
+            modifier = Modifier.weight(1f)
           ) { answer(PopopxAgentReceiptWire.Decision.APPROVE) }
           AgentActionButton(
             generalGetString(MR.strings.agent_task_deny),
             filled = false,
             enabled = !sending,
-            Modifier.weight(1f)
+            loading = sending && sendingDecision == PopopxAgentReceiptWire.Decision.DENY,
+            modifier = Modifier.weight(1f)
           ) { answer(PopopxAgentReceiptWire.Decision.DENY) }
         }
       }
@@ -402,7 +408,14 @@ private fun statusLine(task: PopopxAgentTask, sending: Boolean, sendFailed: Bool
  * `radiusControl`, brand fill versus a card face outlined in `labelHint`.
  */
 @Composable
-private fun AgentActionButton(title: String, filled: Boolean, enabled: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
+private fun AgentActionButton(
+  title: String,
+  filled: Boolean,
+  enabled: Boolean,
+  loading: Boolean = false,
+  modifier: Modifier = Modifier,
+  click: () -> Unit
+) {
   val shape = RoundedCornerShape(PopopxRadiusControl)
   Surface(
     shape = shape,
@@ -412,13 +425,25 @@ private fun AgentActionButton(title: String, filled: Boolean, enabled: Boolean, 
       .heightIn(min = 44.dp)
       .clickable(enabled = enabled, onClick = click)
   ) {
-    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+    Row(
+      Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      if (loading) {
+        CircularProgressIndicator(
+          modifier = Modifier.size(14.dp),
+          strokeWidth = 2.dp,
+          color = if (filled) PopopxOnBrand else PopopxBrand
+        )
+      }
       Text(
-        title,
+        if (loading) generalGetString(MR.strings.loading_signing_sending) else title,
         fontSize = 17.sp,
         fontWeight = FontWeight.SemiBold,
         color = if (filled) PopopxOnBrand else MaterialTheme.colors.onBackground,
-        maxLines = 1
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
       )
     }
   }

@@ -9522,3 +9522,15 @@ alert title */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Gönderdiğiniz bağlantılardan izleme kodlarını kaldırır.";
+"Six-digit code" = "Altı haneli kod";
+"Enter the six-digit code shown on the Mac" = "Mac'te gösterilen altı haneli kodu girin";
+"Slide to unbind" = "Bağlantıyı kaldırmak için kaydırın";
+"Release to unbind" = "Bağlantıyı kaldırmak için bırakın";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Bu Mac'in bağlantısını kaldırmak için sonuna kadar kaydırın. Erken bırakmak korur.";
+"Slide to erase" = "Silmek için kaydırın";
+"Release to erase" = "Silmek için bırakın";
+"Slide all the way to erase. Releasing early cancels." = "Silmek için sonuna kadar kaydırın. Erken bırakmak iptal eder.";
+"Release to cancel" = "İptal etmek için bırakın";
+"Voice message" = "Sesli mesaj";
+"Entering…" = "Giriliyor…";
+"Signing and sending…" = "İmzalanıyor ve gönderiliyor…";

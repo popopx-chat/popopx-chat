@@ -937,6 +937,7 @@ struct PopopxAgentTaskCard: View {
 
     @State private var recorded: String?
     @State private var sending = false
+    @State private var sendingDecision: PopopxAgentReceiptWire.Decision?
     @State private var sendFailed = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1242,19 +1243,34 @@ struct PopopxAgentTaskCard: View {
     @ViewBuilder private var actionButtons: some View {
         if task.kind == .approval, offersActions {
             HStack(spacing: PopopxMetrics.spaceXS) {
-                actionButton(PopopxAgentCopy.approve, filled: true) { answer(.approve) }
-                actionButton(PopopxAgentCopy.deny, filled: false) { answer(.deny) }
+                actionButton(PopopxAgentCopy.approve,
+                             titleWhenBusy: NSLocalizedString("Signing and sending…", comment: "agent approval in-flight"),
+                             filled: true, busy: sending && sendingDecision == .approve) { answer(.approve) }
+                actionButton(PopopxAgentCopy.deny,
+                             titleWhenBusy: NSLocalizedString("Signing and sending…", comment: "agent approval in-flight"),
+                             filled: false, busy: sending && sendingDecision == .deny) { answer(.deny) }
             }
             .disabled(sending)
         }
     }
 
-    private func actionButton(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
+    private func actionButton(
+        _ title: String,
+        titleWhenBusy: String,
+        filled: Bool,
+        busy: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            Text(verbatim: title)
-                .font(PopopxType.emphasis)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
+            HStack(spacing: PopopxMetrics.space2XS) {
+                if busy {
+                    ProgressView().controlSize(.small)
+                }
+                Text(verbatim: busy ? titleWhenBusy : title)
+                    .font(PopopxType.emphasis)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
                 .padding(.horizontal, PopopxMetrics.spaceM)
                 .padding(.vertical, PopopxMetrics.spaceS)
                 .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
@@ -1278,12 +1294,14 @@ struct PopopxAgentTaskCard: View {
     private func answer(_ decision: PopopxAgentReceiptWire.Decision, choiceId: String = "") {
         guard offersActions, !sending else { return }
         sending = true
+        sendingDecision = decision
         sendFailed = false
         Task { @MainActor in
             let delivered = await PopopxAgentReceiptResponder.send(
                 taskId: task.taskId, decision: decision, choiceId: choiceId, toContactId: contactId
             )
             sending = false
+            sendingDecision = nil
             if delivered {
                 let line = PopopxAgentReceiptJournal.line(decision: decision, choiceId: choiceId)
                 PopopxAgentReceiptJournal.record(line, forTaskId: task.taskId)

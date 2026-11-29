@@ -3,6 +3,8 @@ package chat.popopx.common.views.chat
 import androidx.compose.animation.core.*
 import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -15,6 +17,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
@@ -28,7 +35,9 @@ import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.stringResource
 import dev.icerock.moko.resources.compose.painterResource
 import kotlinx.coroutines.*
+import java.io.File
 import java.net.URI
+import kotlin.math.abs
 
 // Spec: spec/client/compose.md#SendMsgView
 @Composable
@@ -137,7 +146,6 @@ fun SendMsgView(
         }
         showVoiceButton && sendMsgEnabled -> {
           Row(verticalAlignment = Alignment.CenterVertically) {
-            val stopRecOnNextClick = remember { mutableStateOf(false) }
             when {
               needToAllowVoiceToContact || !allowedVoiceByPrefs -> {
                 DisallowedVoiceButton {
@@ -151,11 +159,11 @@ fun SendMsgView(
               !allowedToRecordVoiceByPlatform() ->
                 VoiceButtonWithoutPermissionByPlatform()
               else ->
-                RecordVoiceView(recState, stopRecOnNextClick)
+                RecordVoiceView(recState)
             }
             if (sendLiveMessage != null
               && updateLiveMessage != null
-              && (cs.preview !is ComposePreview.VoicePreview || !stopRecOnNextClick.value)
+              && cs.preview !is ComposePreview.VoicePreview
               && cs.contextItem is ComposeContextItem.NoContextItem
             ) {
               Spacer(Modifier.width(12.dp))
@@ -322,53 +330,77 @@ private fun BoxScope.DeleteTextButton(composeState: MutableState<ComposeState>) 
 }
 
 @Composable
-private fun RecordVoiceView(recState: MutableState<RecordingState>, stopRecOnNextClick: MutableState<Boolean>) {
+private fun RecordVoiceView(recState: MutableState<RecordingState>) {
   val rec: RecorderInterface = remember { RecorderNative() }
+  val haptics = LocalHapticFeedback.current
+  val direction = LocalLayoutDirection.current
   DisposableEffect(Unit) { onDispose { rec.stop() } }
+  // Rotation breaks an active recording, so the lock lives exactly as long as one does.
+  if (recState.value is RecordingState.Started) LockToCurrentOrientationUntilDispose()
   val stopRecordingAndAddAudio: () -> Unit = {
     recState.value.filePathNullable?.let {
       recState.value = RecordingState.Finished(it, rec.stop())
     }
   }
-  if (stopRecOnNextClick.value) {
-    LaunchedEffect(recState.value) {
-      if (recState.value is RecordingState.NotStarted) {
-        stopRecOnNextClick.value = false
-      }
-    }
-    // Lock orientation to current orientation because screen rotation will break the recording
-    LockToCurrentOrientationUntilDispose()
-    StopRecordButton(stopRecordingAndAddAudio)
-  } else {
-    val startRecording: () -> Unit = {
-      val filePath = rec.start { progress: Int?, finished: Boolean ->
-        val state = recState.value
-        if (state is RecordingState.Started && progress != null) {
-          recState.value = if (!finished)
-            RecordingState.Started(state.filePath, progress)
-          else
-            RecordingState.Finished(state.filePath, progress)
-        }
-      }
-      if (filePath.isNotEmpty()) {
-        recState.value = RecordingState.Started(filePath = filePath)
-      }
-    }
-    val interactionSource = interactionSourceWithTapDetection(
-      onPress = { if (recState.value is RecordingState.NotStarted) startRecording() },
-      onClick = {
-        if (stopRecOnNextClick.value) {
-          stopRecordingAndAddAudio()
-        } else {
-          // tapped and didn't hold a finger
-          stopRecOnNextClick.value = true
-        }
-      },
-      onCancel = stopRecordingAndAddAudio,
-      onRelease = stopRecordingAndAddAudio
-    )
-    RecordVoiceButton(interactionSource)
+  val cancelRecording: () -> Unit = {
+    val path = recState.value.filePathNullable
+    // Clear the state first so the recorder's completion callback cannot mark it Finished.
+    recState.value = RecordingState.NotStarted
+    rec.stop()
+    if (path != null) runCatching { File(path).delete() }
   }
+  val startRecording: () -> Unit = {
+    val filePath = rec.start { progress: Int?, finished: Boolean ->
+      val state = recState.value
+      if (state is RecordingState.Started && progress != null) {
+        recState.value = if (!finished)
+          RecordingState.Started(state.filePath, progress, state.cancelArmed)
+        else
+          RecordingState.Finished(state.filePath, progress)
+      }
+    }
+    if (filePath.isNotEmpty()) {
+      recState.value = RecordingState.Started(filePath = filePath)
+    }
+  }
+  val setCancelArmed: (Boolean) -> Unit = { armed ->
+    val state = recState.value
+    if (state is RecordingState.Started && state.cancelArmed != armed) {
+      recState.value = RecordingState.Started(state.filePath, state.progressMs, armed)
+    }
+  }
+  // Hold to record, slide toward the leading edge to arm cancel (mirrored on RTL),
+  // release to send. A release under one second is treated as a mis-tap and cancels.
+  val gesture = Modifier.pointerInput(direction) {
+    val threshold = 72.dp.toPx()
+    awaitEachGesture {
+      awaitFirstDown(requireUnconsumed = false)
+      if (recState.value !is RecordingState.NotStarted) return@awaitEachGesture
+      val startedAt = System.currentTimeMillis()
+      startRecording()
+      var totalDx = 0f
+      var armed = false
+      while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull() ?: break
+        if (!change.pressed) {
+          change.consume()
+          break
+        }
+        totalDx += change.positionChange().x
+        change.consume()
+        val towardCancel = if (direction == LayoutDirection.Rtl) totalDx > 0f else totalDx < 0f
+        val shouldArm = towardCancel && abs(totalDx) >= threshold
+        if (shouldArm != armed) {
+          armed = shouldArm
+          setCancelArmed(armed)
+          if (armed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+      }
+      if (armed || System.currentTimeMillis() - startedAt < 1000L) cancelRecording() else stopRecordingAndAddAudio()
+    }
+  }
+  RecordVoiceButton(gesture)
 }
 
 @Composable
@@ -400,22 +432,8 @@ fun VoiceButtonWithoutPermission(onClick: () -> Unit) {
 }
 
 @Composable
-private fun StopRecordButton(onClick: () -> Unit) {
-  IconButton(onClick, Modifier.size(36.dp)) {
-    Icon(
-      painterResource(MR.images.ic_stop_filled),
-      stringResource(MR.strings.icon_descr_record_voice_message),
-      tint = MaterialTheme.colors.primary,
-      modifier = Modifier
-        .size(36.dp)
-        .padding(4.dp)
-    )
-  }
-}
-
-@Composable
-private fun RecordVoiceButton(interactionSource: MutableInteractionSource) {
-  IconButton({}, Modifier.size(36.dp), interactionSource = interactionSource) {
+private fun RecordVoiceButton(gesture: Modifier) {
+  IconButton({}, Modifier.size(36.dp).then(gesture)) {
     Icon(
       painterResource(MR.images.ic_keyboard_voice_filled),
       stringResource(MR.strings.icon_descr_record_voice_message),

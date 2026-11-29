@@ -49,20 +49,26 @@ import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
+import chat.popopx.common.ui.components.LocalPopopxToast
 import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxChip
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxPressable
+import chat.popopx.common.ui.components.PopopxOtpCodeField
 import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
+import chat.popopx.common.ui.components.PopopxSlideToConfirm
+import chat.popopx.common.ui.components.PopopxToastTone
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
+import chat.popopx.common.ui.theme.PopopxDangerFill
 import chat.popopx.common.ui.theme.PopopxElevation
 import chat.popopx.common.ui.theme.PopopxFieldSurface
 import chat.popopx.common.ui.theme.PopopxHairlineStrong
 import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxMeshInk
 import chat.popopx.common.ui.theme.PopopxOnBrand
+import chat.popopx.common.ui.theme.PopopxOnDanger
 import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxRadiusControl
 import chat.popopx.common.ui.theme.PopopxSize
@@ -717,6 +723,7 @@ private fun GuideStepRow(title: String, detail: String, number: String) {
 @Composable
 private fun PopopxNodePairingSheet(close: () -> Unit) {
   val engine = PopopxSubscriptionEngine.shared
+  val toast = LocalPopopxToast.current
   val code = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
   // The engine's own paste gate: trim, empty means ignore, and every failure collapses into ONE
   // sentence, so this screen structurally cannot tell "not a code" from "forged code".
@@ -791,6 +798,9 @@ private fun PopopxNodePairingSheet(close: () -> Unit) {
         }
         when (val result = verdict) {
           is PopopxPairingAccept.Pending -> {
+            var enteredCode by remember(result.offer.code) { mutableStateOf("") }
+            val expectedCode = result.offer.confirmCode
+            val codeSatisfied = expectedCode == null || enteredCode == expectedCode
             Text(
               result.offer.nodeId,
               style = PopopxTypeScale.code,
@@ -802,13 +812,38 @@ private fun PopopxNodePairingSheet(close: () -> Unit) {
               style = PopopxTypeScale.caption,
               color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
             )
+            if (expectedCode != null) {
+              Text(
+                stringResource(MR.strings.discover_pairing_code_hint),
+                style = PopopxTypeScale.caption,
+                color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+                modifier = Modifier.padding(top = PopopxSpace.xs)
+              )
+              PopopxOtpCodeField(
+                code = enteredCode,
+                onCodeChange = { enteredCode = it },
+                label = stringResource(MR.strings.discover_pairing_code_label),
+                modifier = Modifier.padding(top = PopopxSpace.xs)
+              )
+            }
             Text(
               stringResource(MR.strings.discover_bond_action),
               style = PopopxTypeScale.callout,
               fontWeight = FontWeight.SemiBold,
-              color = PopopxBrand,
+              color = if (codeSatisfied) PopopxBrand else PopopxLabelHint,
               modifier = Modifier
-                .clickable { bondedTo = if (engine.bond(result.offer)) result.offer.nodeId else null }
+                .clickable(enabled = codeSatisfied) {
+                  val bonded = engine.bond(result.offer)
+                  bondedTo = if (bonded) result.offer.nodeId else null
+                  toast.show(
+                    if (bonded) {
+                      generalGetString(MR.strings.discover_bonded_format).format(result.offer.nodeId)
+                    } else {
+                      generalGetString(MR.strings.discover_pairing_failed)
+                    },
+                    tone = if (bonded) PopopxToastTone.Success else PopopxToastTone.Warning
+                  )
+                }
                 .padding(top = PopopxSpace.xs, bottom = PopopxSpace.xs)
             )
           }
@@ -831,7 +866,48 @@ private fun PopopxNodePairingSheet(close: () -> Unit) {
         // `contactId = null`, which makes every protocol that ANSWERS the node — the feed's TOFU gate, the
         // upgrade card's two buttons — refuse quietly forever. iOS asks "which conversation is this Mac?"
         // (MacNodePairingSheet.swift:401-413); this asks the same question in the same sheet.
-        engine.binding?.let { PopopxNodeContactPicker(it) }
+        engine.binding?.let { binding ->
+          PopopxNodeContactPicker(binding)
+          Spacer(Modifier.height(PopopxSpace.s))
+          var unbindArmed by remember { mutableStateOf(false) }
+          if (unbindArmed) {
+            Text(
+              stringResource(MR.strings.discover_unbind_note),
+              style = PopopxTypeScale.caption,
+              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+            )
+            Spacer(Modifier.height(PopopxSpace.xs))
+            PopopxSlideToConfirm(
+              title = stringResource(MR.strings.discover_unbind_slide),
+              confirmedTitle = stringResource(MR.strings.discover_unbind_release),
+              onConfirm = {
+                engine.unbind()
+                unbindArmed = false
+                close()
+              },
+              tint = PopopxDangerFill,
+              ink = PopopxOnDanger
+            )
+            Text(
+              stringResource(MR.strings.cancel_verb),
+              style = PopopxTypeScale.callout,
+              color = PopopxBrand,
+              modifier = Modifier
+                .clickable { unbindArmed = false }
+                .padding(top = PopopxSpace.xs, bottom = PopopxSpace.xs)
+            )
+          } else {
+            Text(
+              stringResource(MR.strings.discover_unbind_action),
+              style = PopopxTypeScale.callout,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colors.error,
+              modifier = Modifier
+                .clickable { unbindArmed = true }
+                .padding(top = PopopxSpace.xs, bottom = PopopxSpace.xs)
+            )
+          }
+        }
       }
       Spacer(Modifier.height(PopopxSpace.m))
       SheetDone(close)

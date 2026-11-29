@@ -9287,3 +9287,15 @@ server test failure */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Verwijdert trackingcodes uit links die je verstuurt.";
+"Six-digit code" = "Zescijferige code";
+"Enter the six-digit code shown on the Mac" = "Voer de zescijferige code in die op de Mac wordt getoond";
+"Slide to unbind" = "Schuif om te ontkoppelen";
+"Release to unbind" = "Laat los om te ontkoppelen";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Schuif helemaal om deze Mac te ontkoppelen. Vroeg loslaten behoudt hem.";
+"Slide to erase" = "Schuif om te wissen";
+"Release to erase" = "Laat los om te wissen";
+"Slide all the way to erase. Releasing early cancels." = "Schuif helemaal om te wissen. Vroeg loslaten annuleert.";
+"Release to cancel" = "Laat los om te annuleren";
+"Voice message" = "Spraakbericht";
+"Entering…" = "Bezig met betreden…";
+"Signing and sending…" = "Bezig met ondertekenen en verzenden…";

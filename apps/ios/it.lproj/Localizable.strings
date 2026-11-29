@@ -10419,3 +10419,15 @@ alert title */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Rimuove i codici di tracciamento dai link che invii.";
+"Six-digit code" = "Codice a sei cifre";
+"Enter the six-digit code shown on the Mac" = "Inserisci il codice a sei cifre mostrato sul Mac";
+"Slide to unbind" = "Scorri per scollegare";
+"Release to unbind" = "Rilascia per scollegare";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Scorri fino in fondo per scollegare questo Mac. Un rilascio anticipato lo mantiene.";
+"Slide to erase" = "Scorri per cancellare";
+"Release to erase" = "Rilascia per cancellare";
+"Slide all the way to erase. Releasing early cancels." = "Scorri fino in fondo per cancellare. Un rilascio anticipato annulla.";
+"Release to cancel" = "Rilascia per annullare";
+"Voice message" = "Messaggio vocale";
+"Entering…" = "Accesso…";
+"Signing and sending…" = "Firma e invio…";

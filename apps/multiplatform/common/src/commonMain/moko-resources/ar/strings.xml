@@ -3088,8 +3088,15 @@
     <string name="discover_pairing_title">ربط عقدة Mac</string>
     <string name="discover_pairing_intro">افتح عقدة POPOPX Mac، وانتقل إلى الخطوة 2 في المعالج وامسح رمز QR الخاص بها. والرمز بيانات اعتماد تُستخدم مرة واحدة وتنتهي صلاحيتها بعد 15 دقيقة.</string>
     <string name="discover_paste_placeholder">الصق الرمز</string>
+    <string name="release_to_cancel">أفلِت للإلغاء</string>
     <string name="discover_pairing_window">بيانات الاعتماد صالحة لمدة 15 دقيقة من وقت طبعها على Mac.</string>
+    <string name="discover_pairing_code_hint">أدخل الرمز المكوّن من ستة أرقام الظاهر على Mac.</string>
+    <string name="discover_pairing_code_label">رمز من ستة أرقام</string>
     <string name="discover_bonded_format">تم الربط بـ %1$s.</string>
+    <string name="discover_unbind_action">إلغاء ربط هذا Mac</string>
+    <string name="discover_unbind_note">سيتوقف هذا الهاتف عن قبول تغذية هذا Mac. تبقى اشتراكاتك وصندوق الوارد والأرصدة.</string>
+    <string name="discover_unbind_slide">اسحب لإلغاء الربط</string>
+    <string name="discover_unbind_release">أفلِت لإلغاء الربط</string>
     <string name="discover_node_feed_title">من Mac الخاص بك</string>
     <string name="discover_node_feed_footer">نُشر بواسطة هذا Mac وتم التحقق منه مقابل مفتاح التوقيع الخاص به. لا شيء هنا مُرتَّب أو موصى به أو يُرسَل إلى أي مكان.</string>
     <string name="discover_node_feed_key_changed">وصلت تغذية موقّعة بمفتاح توقيع مختلف عن المفتاح الذي خزّنه هذا الهاتف لجهاز Mac، لذلك لم تُعرض. أعد اقتران Mac لقبول المفتاح الجديد.</string>
@@ -3210,6 +3217,8 @@
     <string name="panic_wipe_title">هل تريد محو البيانات على هذا الجهاز؟</string>
     <string name="panic_wipe_body">سيوقف هذا ما يرسله POPOPX، ويمسح مفاتيح الجلسة، ويكتب فوق الملفات المؤقتة التي كتبها هذا التطبيق ويغلق التطبيق. ويبقى سجل دردشاتك على الجهاز. ولا يمكن التراجع عن هذا.</string>
     <string name="panic_wipe_erase">امحُ الآن</string>
+    <string name="panic_wipe_slide">اسحب للمحو</string>
+    <string name="panic_wipe_release">أفلِت للمحو</string>
     <string name="duress_settings_title">حماية الطوارئ</string>
     <string name="duress_settings_status_none">لم يُضبط رمز دخول على هذا الجهاز</string>
     <string name="duress_settings_status_entry_only">رمز الدخول مضبوط؛ ولا يوجد رمز إكراه</string>
@@ -3648,4 +3657,8 @@
   <string name="agent_task_status_cancelled">ملغى</string>
   <string name="my_qr_code">رمز QR الخاص بي</string>
   <string name="network_and_advanced">الشبكة والإعدادات المتقدمة</string>
+  <string name="loading_entering">جارٍ الدخول…</string>
+  <string name="loading_generating">جارٍ الإنشاء…</string>
+  <string name="loading_signing_sending">جارٍ التوقيع والإرسال…</string>
+  <string name="discover_pairing_failed">فشل الاقتران. اطلب من Mac رمزًا جديدًا.</string>
 </resources>

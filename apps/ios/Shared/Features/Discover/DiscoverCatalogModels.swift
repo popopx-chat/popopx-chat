@@ -548,6 +548,10 @@ struct PopopxNodePairingOffer: Hashable, Sendable {
     let expiresAtMs: Int64
     let singleUse: Bool
     let schemaRevision: Int
+    /// Optional six digits the Mac displays for this pairing window. The field lives inside the
+    /// signed body, so a matching code proves the typed digits came from the same machine that
+    /// signed the offer. Absent on older nodes, where the full signed code stays the only proof.
+    let confirmCode: String?
 
     var isValid: Bool {
         !nodeId.isEmpty && !publicKeyBase64URL.isEmpty && !link.isEmpty
@@ -581,6 +585,10 @@ struct PopopxNodePairingOffer: Hashable, Sendable {
               let expiresAt = fields["exp"] as? Int
         else { return nil }
         guard verifySignature(signature: signature, body: body, publicKeyBase64URL: publicKey) else { return nil }
+        let rawConfirm = fields["confirm_code"] as? String
+        let confirmCode = rawConfirm.flatMap { value in
+            value.count == 6 && value.allSatisfy { $0.isASCII && $0.isNumber } ? value : nil
+        }
         let offer = PopopxNodePairingOffer(
             code: trimmed,
             nodeId: nodeId,
@@ -589,7 +597,8 @@ struct PopopxNodePairingOffer: Hashable, Sendable {
             issuedAtMs: Int64(issuedAt) * 1_000,
             expiresAtMs: Int64(expiresAt) * 1_000,
             singleUse: (fields["once"] as? Bool) ?? true,
-            schemaRevision: (fields["v"] as? Int) ?? 0
+            schemaRevision: (fields["v"] as? Int) ?? 0,
+            confirmCode: confirmCode
         )
         return offer.isValid ? offer : nil
     }

@@ -149,3 +149,16 @@
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Removes tracking codes from links you send.";
+"Six-digit code" = "Six-digit code";
+"Enter the six-digit code shown on the Mac" = "Enter the six-digit code shown on the Mac";
+"Slide to unbind" = "Slide to unbind";
+"Release to unbind" = "Release to unbind";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Slide all the way to unbind this Mac. Releasing early keeps it.";
+"Slide to erase" = "Slide to erase";
+"Release to erase" = "Release to erase";
+"Slide all the way to erase. Releasing early cancels." = "Slide all the way to erase. Releasing early cancels.";
+"Release to cancel" = "Release to cancel";
+"Voice message" = "Voice message";
+"Entering…" = "Entering…";
+"Generating…" = "Generating…";
+"Signing and sending…" = "Signing and sending…";

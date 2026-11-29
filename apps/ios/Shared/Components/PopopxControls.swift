@@ -34,7 +34,10 @@ private struct PopopxPressBody: View {
 
     var body: some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? PopopxSpring.pressScale : 1)
+            // Reduce Motion keeps the frame-by-frame acknowledgement without moving pixels:
+            // a press still darkens, it just stops scaling.
+            .scaleEffect(configuration.isPressed && !reduceMotion ? PopopxSpring.pressScale : 1)
+            .brightness(configuration.isPressed && reduceMotion ? -0.06 : 0)
             .popopxAnimation(PopopxSpring.snappy, value: configuration.isPressed, reduceMotion: reduceMotion)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed, let feedback { PopopxHaptics.impact(feedback) }
@@ -53,6 +56,7 @@ struct PopopxButton: View {
     @Environment(\.isEnabled) private var isEnabled
 
     private let title: String
+    private let loadingTitle: String?
     private let systemImage: String?
     private let role: PopopxButtonRole
     private let fullWidth: Bool
@@ -69,9 +73,11 @@ struct PopopxButton: View {
         role: PopopxButtonRole = .primary,
         fullWidth: Bool = true,
         isLoading: Bool = false,
+        loadingTitle: String? = nil,
         action: @escaping () async -> Void
     ) {
         self.title = title
+        self.loadingTitle = loadingTitle
         self.systemImage = systemImage
         self.role = role
         self.fullWidth = fullWidth
@@ -87,6 +93,9 @@ struct PopopxButton: View {
             .buttonStyle(PopopxPressButtonStyle(feedback: role == .destructive ? .medium : .light))
             .disabled(!canFire)
             .opacity(isEnabled ? 1 : 0.45)
+            // A busy control keeps its place and its wording budget: the spinner and the
+            // in-flight phrase sit where the title was, so the row cannot jump mid-tap.
+            .accessibilityLabel(isBusy ? (loadingTitle ?? title) : title)
             .onChange(of: isBusy) { _, busy in
                 if busy {
                     busyWasSeen = true
@@ -127,9 +136,16 @@ struct PopopxButton: View {
             .opacity(isBusy || showsSuccess ? 0 : 1)
 
             if isBusy {
-                ProgressView()
-                    .controlSize(.regular)
-                    .tint(inkColor)
+                HStack(spacing: PopopxMetrics.spaceXS) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(inkColor)
+                    if let loadingTitle {
+                        Text(loadingTitle)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
             } else if showsSuccess {
                 Image(systemName: "checkmark")
                     .fontWeight(.semibold)
@@ -787,6 +803,78 @@ extension PopopxSheetContainer where Footer == EmptyView {
         @ViewBuilder content: () -> Content
     ) {
         self.init(title, subtitle: subtitle, content: content, footer: { EmptyView() })
+    }
+}
+
+// MARK: - Six-box one-time code
+
+/// One native input under six drawn boxes. Paste of a whole string fills every box,
+/// backspace removes one digit, and VoiceOver reads the code as a single value rather
+/// than six unlabeled fields.
+struct PopopxOtpCodeField: View {
+    @Binding private var code: String
+    private let label: String
+    private let length: Int
+
+    @FocusState private var focused: Bool
+
+    init(_ label: String, code: Binding<String>, length: Int = 6) {
+        self.label = label
+        self._code = code
+        self.length = length
+    }
+
+    var body: some View {
+        ZStack {
+            TextField(
+                "",
+                text: Binding(
+                    get: { code },
+                    set: { raw in
+                        let next = String(raw.filter(\.isNumber).prefix(length))
+                        if next != code { code = next }
+                    }
+                )
+            )
+            .keyboardType(.numberPad)
+            .textContentType(.oneTimeCode)
+            .textFieldStyle(.plain)
+            .foregroundStyle(.clear)
+            .tint(.clear)
+            .focused($focused)
+            .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
+            // Invisible but still the hit target and the keyboard's owner: opacity 0 can
+            // stop a UIKit-backed field from becoming first responder on some iOS builds.
+            .opacity(0.02)
+            .accessibilityLabel(Text(label))
+
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                ForEach(0..<length, id: \.self) { index in
+                    box(at: index)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+    }
+
+    private func box(at index: Int) -> some View {
+        let characters = Array(code)
+        let isNext = focused && index == min(characters.count, length - 1) && characters.count < length
+        return Text(index < characters.count ? String(characters[index]) : "")
+            .font(PopopxType.title)
+            .foregroundStyle(PopopxPalette.label)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            .overlay(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                    .strokeBorder(
+                        isNext ? PopopxPalette.brand : PopopxPalette.labelHint,
+                        lineWidth: isNext ? PopopxMetrics.stroke * 2 : PopopxMetrics.divider
+                    )
+            )
     }
 }
 

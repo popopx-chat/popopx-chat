@@ -10407,3 +10407,15 @@ alert title */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Eltávolítja a követőkódokat az elküldött hivatkozásokból.";
+"Six-digit code" = "Hatjegyű kód";
+"Enter the six-digit code shown on the Mac" = "Írd be a Macen megjelenő hatjegyű kódot";
+"Slide to unbind" = "Csúsztatás a leválasztáshoz";
+"Release to unbind" = "Engedd el a leválasztáshoz";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Csúsztasd a végéig a Mac leválasztásához. A korai elengedés megtartja.";
+"Slide to erase" = "Csúsztatás a törléshez";
+"Release to erase" = "Engedd el a törléshez";
+"Slide all the way to erase. Releasing early cancels." = "Csúsztasd a végéig a törléshez. A korai elengedés megszakítja.";
+"Release to cancel" = "Engedd el a megszakításhoz";
+"Voice message" = "Hangüzenet";
+"Entering…" = "Belépés…";
+"Signing and sending…" = "Aláírás és küldés…";

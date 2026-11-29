@@ -52,55 +52,44 @@ struct PopopxToastMessage: Identifiable, Equatable {
 @MainActor
 @Observable
 final class PopopxToastModel {
-    private(set) var presented: PopopxToastMessage?
+    /// At most two receipts share the screen; the third pushes the oldest out early,
+    /// because a receipt that waits behind two others is no longer a receipt.
+    static let maxVisible = 2
 
-    private var queued: [PopopxToastMessage] = []
-    private var dismissTask: Task<Void, Never>?
+    private(set) var visible: [PopopxToastMessage] = []
+    private var dismissTasks: [UUID: Task<Void, Never>] = [:]
 
     func show(_ text: String, kind: PopopxToastKind = .success) {
         show(PopopxToastMessage(text: text, kind: kind))
     }
 
     func show(_ message: PopopxToastMessage) {
-        if presented == nil {
-            present(message)
-        } else {
-            queued.append(message)
+        visible.append(message)
+        while visible.count > Self.maxVisible, let oldest = visible.first {
+            remove(oldest.id)
         }
-    }
-
-    /// Upward swipe: drop the current capsule *and* the backlog. A receipt the user
-    /// has dismissed deliberately must not reappear for the next action.
-    func interrupt() {
-        dismissTask?.cancel()
-        dismissTask = nil
-        queued.removeAll()
-        presented = nil
-    }
-
-    var pendingCount: Int { queued.count }
-
-    private func present(_ message: PopopxToastMessage) {
-        presented = message
         UIAccessibility.post(notification: .announcement, argument: message.text)
-        dismissTask = Task { [weak self] in
+        dismissTasks[message.id] = Task { [weak self] in
             try? await Task.sleep(for: message.duration)
             guard let self, !Task.isCancelled else { return }
-            self.advance()
+            self.remove(message.id)
         }
     }
 
-    private func advance() {
-        dismissTask = nil
-        presented = nil
-        guard let next = queued.first else { return }
-        queued.removeFirst()
-        // Wait out the exit transition, or the next capsule inherits this one's slide.
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(260))
-            guard let self, !Task.isCancelled, self.presented == nil else { return }
-            self.present(next)
-        }
+    /// Upward swipe: drop every capsule on screen. A receipt the user has dismissed
+    /// deliberately must not reappear for the next action.
+    func interrupt() {
+        for task in dismissTasks.values { task.cancel() }
+        dismissTasks.removeAll()
+        visible.removeAll()
+    }
+
+    var pendingCount: Int { visible.count }
+
+    private func remove(_ id: UUID) {
+        dismissTasks[id]?.cancel()
+        dismissTasks[id] = nil
+        visible.removeAll { $0.id == id }
     }
 }
 
@@ -147,8 +136,9 @@ private struct PopopxToastLayer: View {
     var model: PopopxToastModel
 
     var body: some View {
-        Group {
-            if let message = model.presented {
+        VStack(spacing: PopopxMetrics.spaceXS) {
+            // Newest first: the top capsule is the action that just happened.
+            ForEach(Array(model.visible.reversed())) { message in
                 PopopxToastCapsule(message: message)
                     .transition(
                         reduceMotion
@@ -161,7 +151,7 @@ private struct PopopxToastLayer: View {
                     .gesture(interruptSwipe)
             }
         }
-        .popopxAnimation(PopopxSpring.fluid, value: model.presented, reduceMotion: reduceMotion)
+        .popopxAnimation(PopopxSpring.fluid, value: model.visible, reduceMotion: reduceMotion)
         .popopxCardElevation(colorScheme: colorScheme)
     }
 

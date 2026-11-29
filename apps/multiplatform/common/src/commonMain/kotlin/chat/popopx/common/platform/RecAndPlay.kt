@@ -8,10 +8,13 @@ interface RecorderInterface {
   companion object {
     // Allows to stop the recorder from outside without having the recorder in a variable
     var stopRecording: (() -> Unit)? = null
+    // Live normalized level (0..1) for the recording waveform; set only while recording
+    var amplitudeProvider: (() -> Float)? = null
     val extension: String = "m4a"
   }
   fun start(onProgressUpdate: (position: Int?, finished: Boolean) -> Unit): String
   fun stop(): Int
+  fun currentAmplitude(): Float = 0f
 }
 
 expect class RecorderNative(): RecorderInterface

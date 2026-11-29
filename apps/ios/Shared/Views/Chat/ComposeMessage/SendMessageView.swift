@@ -32,6 +32,8 @@ struct SendMessageView: View {
     var showEnableVoiceMessagesAlert: ChatInfo.ShowEnableVoiceMessagesAlert = .other
     var startVoiceMessageRecording: (() -> Void)? = nil
     var finishVoiceMessageRecording: (() -> Void)? = nil
+    var cancelVoiceMessageRecording: (() -> Void)? = nil
+    var voiceCancelArmed: Binding<Bool>? = nil
     var allowVoiceMessagesToContact: (() -> Void)? = nil
     var timedMessageAllowed: Bool = false
     var showSign: Bool = false
@@ -124,6 +126,8 @@ struct SendMessageView: View {
                     RecordVoiceMessageButton(
                         startVoiceMessageRecording: startVoiceMessageRecording,
                         finishVoiceMessageRecording: finishVoiceMessageRecording,
+                        cancelVoiceMessageRecording: cancelVoiceMessageRecording,
+                        cancelArmed: voiceCancelArmed,
                         holdingVMR: $holdingVMR,
                         disabled: composeState.inProgress
                     )
@@ -260,12 +264,21 @@ struct SendMessageView: View {
 
     private struct RecordVoiceMessageButton: View {
         @Environment(\.isEnabled) var isEnabled
+        @Environment(\.layoutDirection) var layoutDirection
         @EnvironmentObject var theme: AppTheme
         var startVoiceMessageRecording: (() -> Void)?
         var finishVoiceMessageRecording: (() -> Void)?
+        var cancelVoiceMessageRecording: (() -> Void)?
+        var cancelArmed: Binding<Bool>?
         @Binding var holdingVMR: Bool
         var disabled: Bool
         @State private var pressed: TimeInterval? = nil
+
+        /// Past the cancel distance, mirrored with the reading direction: LTR slides left,
+        /// RTL slides right, and the same finger travel means the same thing on both.
+        private static let cancelDistance: CGFloat = 72
+
+        private var armed: Bool { cancelArmed?.wrappedValue ?? false }
 
         var body: some View {
             Image(systemName: isEnabled ? "mic.fill" : "mic")
@@ -277,19 +290,38 @@ struct SendMessageView: View {
             .disabled(disabled)
             .frame(width: 31, height: 31)
             .padding([.bottom, .trailing], 4)
-            ._onButtonGesture { down in
-                if down {
-                    holdingVMR = true
-                    pressed = ProcessInfo.processInfo.systemUptime
-                    startVoiceMessageRecording?()
-                } else {
-                    if let pressed, ProcessInfo.processInfo.systemUptime - pressed >= 1 {
-                        finishVoiceMessageRecording?()
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if pressed == nil {
+                            holdingVMR = true
+                            pressed = ProcessInfo.processInfo.systemUptime
+                            startVoiceMessageRecording?()
+                        }
+                        let dx = value.translation.width
+                        let towardCancel = layoutDirection == .rightToLeft ? dx > 0 : dx < 0
+                        let next = towardCancel && abs(dx) >= Self.cancelDistance
+                        if next != armed {
+                            cancelArmed?.wrappedValue = next
+                            if next { PopopxHaptics.impact(.medium) }
+                        }
                     }
-                    holdingVMR = false
-                    pressed = nil
-                }
-            } perform: {}
+                    .onEnded { _ in
+                        defer {
+                            holdingVMR = false
+                            pressed = nil
+                            cancelArmed?.wrappedValue = false
+                        }
+                        if armed {
+                            cancelVoiceMessageRecording?()
+                            return
+                        }
+                        if let pressed, ProcessInfo.processInfo.systemUptime - pressed >= 1 {
+                            finishVoiceMessageRecording?()
+                        }
+                    }
+            )
         }
     }
 

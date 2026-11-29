@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.*
 import dev.icerock.moko.resources.compose.painterResource
 import androidx.compose.ui.unit.*
+import chat.popopx.common.ui.components.popopxVoiceBars
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.model.*
@@ -137,18 +139,18 @@ private fun VoiceLayout(
   fun RowScope.Slider(backgroundColor: Color, padding: PaddingValues = PaddingValues(horizontal = DEFAULT_PADDING_HALF)) {
     var movedManuallyTo by rememberSaveable(file.fileId) { mutableStateOf(-1) }
     if (audioPlaying.value || progress.value > 0 || movedManuallyTo == progress.value) {
-      val dp4 = with(LocalDensity.current) { 4.dp.toPx() }
       val primary = MaterialTheme.colors.primary
       val inactiveTrackColor =
         MaterialTheme.colors.primary.mixWith(
           backgroundColor.copy(1f).mixWith(MaterialTheme.colors.background, backgroundColor.alpha),
           0.24f)
       val width = LocalWindowWidth()
-      // Built-in slider has rounded corners but we need square corners, so drawing a track manually
+      // The slider's touch handling stays native; only its track is replaced by the waveform.
       val colors = SliderDefaults.colors(
         inactiveTrackColor = Color.Transparent,
         activeTrackColor = Color.Transparent
       )
+      val bars = remember(ci.id) { popopxVoiceBars(ci.id.toString(), 44) }
       Slider(
         progress.value.toFloat(),
         onValueChange = {
@@ -160,8 +162,21 @@ private fun VoiceLayout(
           .weight(1f)
           .padding(padding)
           .drawBehind {
-            drawRect(inactiveTrackColor, Offset(0f, (size.height - dp4) / 2), size = Size(size.width, dp4))
-            drawRect(primary, Offset(0f, (size.height - dp4) / 2), size = Size(progress.value.toFloat() / max(0.00001f, duration.value.toFloat()) * size.width, dp4))
+            val fraction = (progress.value.toFloat() / max(0.00001f, duration.value.toFloat())).coerceIn(0f, 1f)
+            val count = bars.size
+            val slot = size.width / count
+            val barWidth = max(slot * 0.55f, 1.5f)
+            val filled = (fraction * count).toInt()
+            for (index in 0 until count) {
+              val value = bars[index].coerceIn(0f, 1f)
+              val barHeight = max(size.height * value * 0.9f, 2f)
+              drawRoundRect(
+                color = if (index < filled) primary else inactiveTrackColor,
+                topLeft = Offset(index * slot + (slot - barWidth) / 2f, (size.height - barHeight) / 2f),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f)
+              )
+            }
           },
         valueRange = 0f..duration.value.toFloat(),
         colors = colors

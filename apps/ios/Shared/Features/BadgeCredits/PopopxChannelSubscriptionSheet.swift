@@ -228,7 +228,8 @@ struct PopopxChannelSubscriptionSheet: View {
         VStack(spacing: PopopxMetrics.spaceXS) {
             if price > 0 {
                 PopopxButton(Copy.subscribe(price), systemImage: "checkmark.seal",
-                             isLoading: stage == .busy) {
+                             isLoading: stage == .busy,
+                             loadingTitle: NSLocalizedString("Signing and sending…", comment: "channel subscribe in-flight")) {
                     await subscribe()
                 }
                 .disabled(!canSubscribe)

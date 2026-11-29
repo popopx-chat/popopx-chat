@@ -680,7 +680,8 @@ private struct PopopxCreateGroupForm: View {
 
     private var ctaBar: some View {
         VStack(spacing: PopopxMetrics.spaceXS) {
-            PopopxButton(Copy.createCTA, systemImage: "checkmark.circle.fill") {
+            PopopxButton(Copy.createCTA, systemImage: "checkmark.circle.fill",
+                         loadingTitle: NSLocalizedString("Generating…", comment: "create group in-flight")) {
                 await onSubmit()
             }
             .disabled(!canCreate)

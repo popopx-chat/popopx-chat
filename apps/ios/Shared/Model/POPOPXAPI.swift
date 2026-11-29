@@ -4157,7 +4157,14 @@ struct PopopxMeshPanicWipeMount: ViewModifier {
             .background { PopopxTabBarProbe().frame(width: 0, height: 0) }
             .overlay(alignment: .bottomTrailing) {
                 if runtime.isFuseOn, !keyboard.isVisible, chatModel.chatId == nil, !tabBar.isVisible {
-                    PopopxPanicWipeGate(runtime.panicWipe) {
+                    PopopxPanicWipeGate(
+                        runtime.panicWipe,
+                        title: NSLocalizedString("Erase offline mesh data now", comment: "Me: panic wipe row"),
+                        cancelTitle: NSLocalizedString("Cancel", comment: "panic wipe confirmation"),
+                        slideTitle: NSLocalizedString("Slide to erase", comment: "panic wipe slide"),
+                        slideConfirmedTitle: NSLocalizedString("Release to erase", comment: "panic wipe slide"),
+                        slideHint: NSLocalizedString("Slide all the way to erase. Releasing early cancels.", comment: "panic wipe slide hint")
+                    ) {
                         Color.clear.frame(width: Self.hitTargetSide, height: Self.hitTargetSide)
                     }
                 }

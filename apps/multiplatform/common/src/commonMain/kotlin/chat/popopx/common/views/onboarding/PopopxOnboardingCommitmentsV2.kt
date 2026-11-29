@@ -178,6 +178,7 @@ fun PopopxOnboardingCommitments(chatModel: ChatModel) {
               icon = MR.images.ic_shield,
               enabled = canEnter,
               loading = accepting,
+              loadingText = stringResource(MR.strings.loading_entering),
             ) {
               if (accepting) return@PopopxOnboardingPrimaryButton
               accepting = true

@@ -36,8 +36,13 @@ struct ComposeVoiceView: View {
     @Binding var recordingState: VoiceMessageRecordingState
     let cancelVoiceMessage: ((String) -> Void)
     let cancelEnabled: Bool
+    /// 0…1 microphone loudness samples, oldest first. Empty while playing back.
+    var levels: [CGFloat] = []
+    var cancelArmed: Bool = false
+    var cancelHint: String = ""
 
     @Binding var stopPlayback: Bool // value is not taken into account, only the fact it switches
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var audioPlayer: AudioPlayer?
     @State private var playbackState: VoiceMessagePlaybackState = .noPlayback
     @State private var playbackTime: TimeInterval?
@@ -61,20 +66,25 @@ struct ComposeVoiceView: View {
     }
 
     private func recordingMode() -> some View {
-        ZStack {
-            HStack(alignment: .center, spacing: 8) {
-                playPauseIcon("play.fill", Color(uiColor: .tertiaryLabel))
-                Text(voiceMessageTime_(recordingTime))
-                Spacer()
-                if cancelEnabled {
-                    cancelButton()
-                }
+        HStack(alignment: .center, spacing: 8) {
+            playPauseIcon("play.fill", Color(uiColor: .tertiaryLabel))
+            Text(cancelArmed && !cancelHint.isEmpty ? cancelHint : voiceMessageTime_(recordingTime))
+                .foregroundStyle(cancelArmed ? Color.red : Color.secondary)
+                .lineLimit(1)
+                .fixedSize()
+            PopopxWaveform(
+                levels: reduceMotion ? [] : levels,
+                seed: recordingFileName,
+                tint: cancelArmed ? .red : theme.colors.primary
+            )
+            .frame(maxWidth: .infinity)
+            .frame(height: 26)
+            if cancelEnabled {
+                cancelButton()
             }
-            .padding(.trailing, 12)
-            .padding(.top, 4)
-
-            ProgressBar(length: MAX_VOICE_MESSAGE_LENGTH, progress: $recordingTime)
         }
+        .padding(.trailing, 12)
+        .padding(.top, 4)
     }
 
     private func playbackMode() -> some View {
@@ -169,24 +179,6 @@ struct ComposeVoiceView: View {
         }
     }
 
-    private struct ProgressBar: View {
-        @EnvironmentObject var theme: AppTheme
-        var length: TimeInterval
-        @Binding var progress: TimeInterval?
-
-        var body: some View {
-            GeometryReader { geometry in
-                ZStack {
-                    Rectangle()
-                        .fill(theme.colors.primary)
-                        .frame(width: min(CGFloat((progress ?? TimeInterval(0)) / length) * geometry.size.width, geometry.size.width), height: 4)
-                        .animation(.linear, value: progress)
-                }
-                .frame(height: 4)
-            }
-        }
-    }
-
     private func startPlayback() {
         startingPlayback = true
         chatModel.stopPreviousRecPlay = getAppFilePath(recordingFileName)
@@ -199,6 +191,112 @@ struct ComposeVoiceView: View {
         )
         audioPlayer?.start(fileSource: CryptoFile.plain(recordingFileName), at: playbackTime)
         playbackState = .playing
+    }
+}
+
+// MARK: - Waveforms
+
+/// The bars of a voice note. Recording passes live 0…1 microphone levels; a sent bubble
+/// passes none, and the bar heights are derived from a stable seed so the same message
+/// always draws the same shape without shipping an amplitude envelope.
+struct PopopxWaveform: View {
+    var levels: [CGFloat] = []
+    var seed: String = ""
+    var progress: Double? = nil
+    var tint: Color = .accentColor
+
+    var body: some View {
+        Canvas { context, size in
+            let count = levels.isEmpty
+                ? min(48, max(12, Int(size.width / 4)))
+                : levels.count
+            guard count > 0, size.width > 0, size.height > 0 else { return }
+            let values = levels.isEmpty ? Self.seededBars(seed: seed, count: count) : levels
+            let slot = size.width / CGFloat(count)
+            let barWidth = max(slot * 0.55, 1.5)
+            let filled = progress.map { Int($0 * Double(count)) } ?? count
+            for index in 0..<count {
+                let value = min(max(values[min(index, values.count - 1)], 0), 1)
+                let height = max(size.height * value, 2)
+                let rect = CGRect(
+                    x: CGFloat(index) * slot + (slot - barWidth) / 2,
+                    y: (size.height - height) / 2,
+                    width: barWidth,
+                    height: height
+                )
+                let dimmed = progress != nil && index >= filled
+                context.fill(
+                    Path(roundedRect: rect, cornerRadius: barWidth / 2),
+                    with: .color(dimmed ? tint.opacity(0.25) : tint)
+                )
+            }
+        }
+        // Audio runs left to right even in a mirrored interface, so the time axis does not flip.
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
+    }
+
+    /// FNV-1a over the seed, then a small LCG per bar: `hashValue` is salted per process
+    /// and would redraw a sent message with a different shape on every launch.
+    static func seededBars(seed: String, count: Int) -> [CGFloat] {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in seed.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x100_0000_01b3
+        }
+        var state = hash | 1
+        var bars: [CGFloat] = []
+        bars.reserveCapacity(count)
+        for _ in 0..<count {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            let unit = CGFloat((state >> 33) & 0xFFFF) / 65_535
+            bars.append(0.22 + 0.78 * unit)
+        }
+        return bars
+    }
+}
+
+/// A voice bubble's waveform doubles as its scrubber: tap anywhere to jump, drag to seek.
+struct PopopxWaveformSeekBar: View {
+    var length: TimeInterval
+    @Binding var progress: TimeInterval?
+    var seed: String
+    var seek: (TimeInterval) -> Void
+
+    @EnvironmentObject var theme: AppTheme
+
+    var body: some View {
+        GeometryReader { geometry in
+            PopopxWaveform(
+                seed: seed,
+                progress: min(max((progress ?? 0) / max(length, 0.01), 0), 1),
+                tint: theme.colors.primary
+            )
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let ratio = min(max(value.location.x / max(geometry.size.width, 1), 0), 1)
+                        seek(TimeInterval(ratio) * length)
+                    }
+            )
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 26)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Voice message"))
+        .accessibilityValue(Text(voiceMessageTime(progress ?? 0)))
+        .accessibilityAdjustableAction { direction in
+            let step = max(length / 10, 1)
+            switch direction {
+            case .increment:
+                seek(min((progress ?? 0) + step, length))
+            case .decrement:
+                seek(max((progress ?? 0) - step, 0))
+            @unknown default:
+                break
+            }
+        }
     }
 }
 

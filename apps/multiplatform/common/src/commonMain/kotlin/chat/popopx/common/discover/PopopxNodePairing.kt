@@ -114,6 +114,11 @@ object PopopxNodePairing {
     // wire would already have failed JSON parsing to reach here.
     val schemaRevision = json.lenientInt("v") ?: 0
     val singleUse = json.lenientBoolean("once") ?: true
+    // Optional: six digits the Mac shows for this window. Inside the signed body, so a match
+    // ties the typed digits to the machine that signed the offer. Absent on older nodes.
+    val confirmCode = json.lenientString("confirm_code")?.takeIf { value ->
+      value.length == 6 && value.all { it in '0'..'9' }
+    }
 
     val publicKeyBytes = base64UrlDecode(publicKey)
     if (publicKeyBytes == null || publicKeyBytes.size != ED25519_PUBLIC_BYTES) {
@@ -139,6 +144,7 @@ object PopopxNodePairing {
         link = link,
         schemaRevision = schemaRevision,
         singleUse = singleUse,
+        confirmCode = confirmCode,
         issuedAtMs = issuedAtSeconds * 1_000L,
         expiresAtMs = expiresAtSeconds * 1_000L,
       ),
@@ -163,6 +169,11 @@ object PopopxNodePairing {
     val primitive = element as? JsonPrimitive ?: return null
     if (primitive.isString) return null
     return primitive.content.toLongOrNull()
+  }
+
+  private fun JsonObject.lenientString(key: String): String? {
+    val primitive = this[key] as? JsonPrimitive ?: return null
+    return if (primitive.isString) primitive.content else null
   }
 
   private fun JsonObject.lenientInt(key: String): Int? {
@@ -225,6 +236,7 @@ data class PopopxNodePairingOffer(
   val link: String,
   val schemaRevision: Int,
   val singleUse: Boolean,
+  val confirmCode: String?,
   val issuedAtMs: Long,
   val expiresAtMs: Long,
 ) {

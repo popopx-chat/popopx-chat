@@ -6524,3 +6524,15 @@ server test failure */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Poistaa seurantakoodit lähettämistäsi linkeistä.";
+"Six-digit code" = "Kuusinumeroinen koodi";
+"Enter the six-digit code shown on the Mac" = "Syötä Macissa näkyvä kuusinumeroinen koodi";
+"Slide to unbind" = "Liu'uta irrottaaksesi";
+"Release to unbind" = "Päästä irrottaaksesi";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Liu'uta loppuun asti irrottaaksesi tämän Macin. Aikainen päästäminen säilyttää sen.";
+"Slide to erase" = "Liu'uta pyyhkiäksesi";
+"Release to erase" = "Päästä pyyhkiäksesi";
+"Slide all the way to erase. Releasing early cancels." = "Liu'uta loppuun asti pyyhkiäksesi. Aikainen päästäminen peruuttaa.";
+"Release to cancel" = "Päästä peruuttaaksesi";
+"Voice message" = "Ääniviesti";
+"Entering…" = "Siirrytään…";
+"Signing and sending…" = "Allekirjoitetaan ja lähetetään…";

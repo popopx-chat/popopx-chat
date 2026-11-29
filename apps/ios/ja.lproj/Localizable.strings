@@ -6800,3 +6800,15 @@ server test failure */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "送信するリンクから追跡コードを削除します。";
+"Six-digit code" = "6桁のコード";
+"Enter the six-digit code shown on the Mac" = "Macに表示された6桁のコードを入力";
+"Slide to unbind" = "スライドして接続を解除";
+"Release to unbind" = "離して接続を解除";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "最後までスライドしてこのMacの接続を解除します。途中で離すと維持されます。";
+"Slide to erase" = "スライドして消去";
+"Release to erase" = "離して消去";
+"Slide all the way to erase. Releasing early cancels." = "最後までスライドして消去します。途中で離すとキャンセルされます。";
+"Release to cancel" = "離してキャンセル";
+"Voice message" = "ボイスメッセージ";
+"Entering…" = "入室中…";
+"Signing and sending…" = "署名して送信中…";

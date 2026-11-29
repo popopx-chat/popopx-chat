@@ -432,6 +432,8 @@ struct ComposeView: View {
 
     @State private var audioRecorder: AudioRecorder?
     @State private var voiceMessageRecordingTime: TimeInterval?
+    @State private var voiceRecordingLevels: [CGFloat] = []
+    @State private var voiceCancelArmed = false
     @State private var startingRecording: Bool = false
     // for some reason voice message preview playback occasionally
     // fails to stop on ComposeVoiceView.playbackMode().onDisappear,
@@ -1223,7 +1225,12 @@ struct ComposeView: View {
                         await startVoiceMessageRecording()
                     }
                 },
-                finishVoiceMessageRecording: finishVoiceMessageRecording,
+                finishVoiceMessageRecording: finishAndSendVoiceMessageRecording,
+                cancelVoiceMessageRecording: {
+                    cancelCurrentVoiceRecording()
+                    clearState()
+                },
+                voiceCancelArmed: $voiceCancelArmed,
                 allowVoiceMessagesToContact: allowVoiceMessagesToContact,
                 timedMessageAllowed: chat.chatInfo.featureEnabled(.timedMessages),
                 showSign: chat.chatInfo.groupInfo?.useRelays == true,
@@ -2246,6 +2253,9 @@ struct ComposeView: View {
                     clearState()
                 },
                 cancelEnabled: !composeState.editing && !composeState.inProgress,
+                levels: voiceRecordingLevels,
+                cancelArmed: voiceCancelArmed,
+                cancelHint: NSLocalizedString("Release to cancel", comment: "voice recording slide"),
                 stopPlayback: $stopPlayback
             )
             Divider()
@@ -2680,12 +2690,20 @@ struct ComposeView: View {
         startingRecording = true
         let fileName = generateNewFileName("voice", "m4a")
         chatModel.stopPreviousRecPlay = getAppFilePath(fileName)
+        voiceRecordingLevels = []
+        voiceCancelArmed = false
         audioRecorder = AudioRecorder(
             onTimer: { voiceMessageRecordingTime = $0 },
             onFinishRecording: {
-                updateComposeVMRFinished()
+                finishAndSendVoiceMessageRecording()
                 if let fileSize = fileSize(getAppFilePath(fileName)) {
                     logger.debug("onFinishRecording recording file size = \(fileSize)")
+                }
+            },
+            onLevel: { level in
+                voiceRecordingLevels.append(CGFloat(level))
+                if voiceRecordingLevels.count > 48 {
+                    voiceRecordingLevels.removeFirst(voiceRecordingLevels.count - 48)
                 }
             }
         )
@@ -2717,9 +2735,18 @@ struct ComposeView: View {
     }
 
     // Spec: spec/client/compose.md#finishVoiceMessageRecording
+    /// Releasing the hold sends: the preview step is gone for the gesture path, so the
+    /// recording the user just made leaves without a second tap. Draft saving and
+    /// `onDisappear` still call `finishVoiceMessageRecording()` and keep their own rules.
+    private func finishAndSendVoiceMessageRecording() {
+        finishVoiceMessageRecording()
+        sendMessage(ttl: nil)
+    }
+
     private func finishVoiceMessageRecording() {
         audioRecorder?.stop()
         audioRecorder = nil
+        voiceCancelArmed = false
         updateComposeVMRFinished()
         if let fileName = composeState.voiceMessageRecordingFileName,
            let fileSize = fileSize(getAppFilePath(fileName)) {
@@ -2748,6 +2775,7 @@ struct ComposeView: View {
     }
 
     private func cancelCurrentVoiceRecording() {
+        voiceCancelArmed = false
         if let fileName = composeState.voiceMessageRecordingFileName {
             cancelVoiceMessageRecording(fileName)
         }

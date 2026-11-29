@@ -191,6 +191,7 @@ fun PopopxOnboardingCreateProfile(chatModel: ChatModel, close: () -> Unit) {
               MR.images.ic_arrow_forward,
               enabled = nameIsUsable && noteFitsLimit && !creating,
               loading = creating,
+              loadingText = stringResource(MR.strings.loading_entering),
               mirrorIcon = true
             ) {
               focusManager.clearFocus()

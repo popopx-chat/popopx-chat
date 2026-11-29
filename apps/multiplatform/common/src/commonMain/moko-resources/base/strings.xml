@@ -3390,8 +3390,15 @@
   <string name="discover_pairing_scan">Scan the QR code</string>
   <string name="discover_pairing_paste">Paste the code</string>
   <string name="discover_paste_placeholder">Paste the code</string>
+  <string name="release_to_cancel">Release to cancel</string>
   <string name="discover_pairing_window">The credential is valid for 15 minutes from when the Mac printed it.</string>
+  <string name="discover_pairing_code_hint">Enter the six-digit code shown on the Mac.</string>
+  <string name="discover_pairing_code_label">Six-digit code</string>
   <string name="discover_bonded_format">Bonded to %1$s.</string>
+  <string name="discover_unbind_action">Unbind this Mac</string>
+  <string name="discover_unbind_note">This phone will stop accepting this Mac's feed. Your subscriptions, inbox and credits stay.</string>
+  <string name="discover_unbind_slide">Slide to unbind</string>
+  <string name="discover_unbind_release">Release to unbind</string>
   <!-- Mac Node feed + upgrade card. The English values are the same source strings the iOS app localizes
        (DiscoverCatalogModels.swift `DiscoverCopy`, ServiceCardBubbleView `NodeUpdateCopy`), so one
        translation effort covers both, and the placeholder style is Android\'s positional `%1$s`. -->
@@ -3524,6 +3531,8 @@
   <string name="panic_wipe_title">Erase the data on this device?</string>
   <string name="panic_wipe_body">This will stop what POPOPX is sending, clear the session keys, overwrite the temporary files this app wrote and close the app. Your chat history stays on the device. It cannot be undone.</string>
   <string name="panic_wipe_erase">Erase now</string>
+  <string name="panic_wipe_slide">Slide to erase</string>
+  <string name="panic_wipe_release">Release to erase</string>
   <!-- POPOPX duress settings: the section is Android-only, so these slots appear on one platform by design. -->
   <string name="duress_settings_title">Panic protection</string>
   <string name="duress_settings_status_none">No entry code is set on this device</string>
@@ -3978,4 +3987,8 @@
   <string name="agent_task_status_cancelled">Cancelled</string>
   <string name="my_qr_code">My QR Code</string>
   <string name="network_and_advanced">Network and advanced</string>
+  <string name="loading_entering">Entering…</string>
+  <string name="loading_generating">Generating…</string>
+  <string name="loading_signing_sending">Signing and sending…</string>
+  <string name="discover_pairing_failed">Pairing failed. Ask the Mac for a fresh code.</string>
 </resources>

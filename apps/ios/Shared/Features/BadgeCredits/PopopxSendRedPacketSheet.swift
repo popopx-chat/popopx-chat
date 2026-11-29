@@ -269,7 +269,8 @@ struct PopopxSendRedPacketSheet: View {
                 PopopxButton(Copy.again, systemImage: "plus", role: .secondary) { reset() }
             } else {
                 PopopxButton(Copy.send(total), systemImage: "giftcard.fill",
-                             isLoading: stage == .busy) {
+                             isLoading: stage == .busy,
+                             loadingTitle: NSLocalizedString("Signing and sending…", comment: "red packet in-flight")) {
                     await send()
                 }
                 .disabled(!canSend)

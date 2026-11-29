@@ -10396,3 +10396,15 @@ alert title */
 
 /* ux streamline: Me home, one-line security notes */
 "Removes tracking codes from links you send." = "Supprime les codes de suivi des liens que vous envoyez.";
+"Six-digit code" = "Code à six chiffres";
+"Enter the six-digit code shown on the Mac" = "Saisissez le code à six chiffres affiché sur le Mac";
+"Slide to unbind" = "Faites glisser pour dissocier";
+"Release to unbind" = "Relâchez pour dissocier";
+"Slide all the way to unbind this Mac. Releasing early keeps it." = "Faites glisser jusqu'au bout pour dissocier ce Mac. Un relâchement anticipé le conserve.";
+"Slide to erase" = "Faites glisser pour effacer";
+"Release to erase" = "Relâchez pour effacer";
+"Slide all the way to erase. Releasing early cancels." = "Faites glisser jusqu'au bout pour effacer. Un relâchement anticipé annule.";
+"Release to cancel" = "Relâchez pour annuler";
+"Voice message" = "Message vocal";
+"Entering…" = "Entrée…";
+"Signing and sending…" = "Signature et envoi…";
