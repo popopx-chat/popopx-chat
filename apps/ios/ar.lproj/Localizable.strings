@@ -4841,6 +4841,15 @@
 "Zero retention · erased automatically after completion" = "بدون احتفاظ · يُمحى تلقائيًا بعد الإكمال";
 
 /* agent task card */
+"Ephemeral" = "مؤقتة";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "مؤقتة · تُدمَّر بعد مهلة محددة";
+/* agent task card */
+"Close and erase" = "إغلاق ومحو";
+/* agent task card */
+"Closed · local copies erased" = "مغلق · مُحيت النسخ المحلية";
+
+/* agent task card */
 "Permissions requested" = "الأذونات المطلوبة";
 
 /* agent task card */

@@ -7491,6 +7491,15 @@ server test failure */
 "Zero retention · erased automatically after completion" = "Без запазване · изтрива се автоматично след завършване";
 
 /* agent task card */
+"Ephemeral" = "Временна";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Временна · унищожава се след определен срок";
+/* agent task card */
+"Close and erase" = "Затваряне и изтриване";
+/* agent task card */
+"Closed · local copies erased" = "Затворено · локалните копия са изтрити";
+
+/* agent task card */
 "Permissions requested" = "Искани разрешения";
 
 /* agent task card */

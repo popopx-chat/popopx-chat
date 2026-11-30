@@ -6785,6 +6785,15 @@ server test failure */
 "Zero retention · erased automatically after completion" = "Bez uchovávání · po dokončení se automaticky smaže";
 
 /* agent task card */
+"Ephemeral" = "Dočasná";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Dočasná · zničena po časovém limitu";
+/* agent task card */
+"Close and erase" = "Zavřít a smazat";
+/* agent task card */
+"Closed · local copies erased" = "Zavřeno · místní kopie smazány";
+
+/* agent task card */
 "Permissions requested" = "Požadovaná oprávnění";
 
 /* agent task card */

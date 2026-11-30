@@ -9479,6 +9479,15 @@ alert title */
 "Zero retention · erased automatically after completion" = "Bez przechowywania · usuwane automatycznie po ukończeniu";
 
 /* agent task card */
+"Ephemeral" = "Ulotna";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Ulotna · zniszczona po upływie limitu";
+/* agent task card */
+"Close and erase" = "Zamknij i usuń";
+/* agent task card */
+"Closed · local copies erased" = "Zamknięto · lokalne kopie usunięto";
+
+/* agent task card */
 "Permissions requested" = "Żądane uprawnienia";
 
 /* agent task card */

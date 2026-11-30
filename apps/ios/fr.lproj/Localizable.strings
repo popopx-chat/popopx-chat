@@ -10290,6 +10290,15 @@ alert title */
 "Zero retention · erased automatically after completion" = "Sans rétention · effacée automatiquement après l'achèvement";
 
 /* agent task card */
+"Ephemeral" = "Éphémère";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Éphémère · détruite après un délai";
+/* agent task card */
+"Close and erase" = "Fermer et effacer";
+/* agent task card */
+"Closed · local copies erased" = "Fermée · copies locales effacées";
+
+/* agent task card */
 "Permissions requested" = "Autorisations demandées";
 
 /* agent task card */

@@ -9181,6 +9181,15 @@ server test failure */
 "Zero retention · erased automatically after completion" = "Geen bewaring · wordt na voltooiing automatisch gewist";
 
 /* agent task card */
+"Ephemeral" = "Tijdelijk";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Tijdelijk · vernietigd na een tijdslimiet";
+/* agent task card */
+"Close and erase" = "Sluiten en wissen";
+/* agent task card */
+"Closed · local copies erased" = "Gesloten · lokale kopieën gewist";
+
+/* agent task card */
 "Permissions requested" = "Aangevraagde machtigingen";
 
 /* agent task card */

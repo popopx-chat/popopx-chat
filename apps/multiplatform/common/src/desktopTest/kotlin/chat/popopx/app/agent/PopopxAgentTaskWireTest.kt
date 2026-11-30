@@ -41,12 +41,12 @@ class PopopxAgentTaskWireTest {
       PopopxAgentTask.Step("Verify row counts", PopopxAgentTask.Step.State.PENDING),
     ),
     permissions = listOf("filesystem.read:/exports", "network.egress:smp1.popopx.im"),
-    retentionZero = true,
+    retentionMode = PopopxAgentTask.RetentionMode.ZERO_RETENTION,
     updatedAt = "2026-11-28T09:15:00Z",
   )
 
   private val approvalBody =
-    """{"agent":"ops-agent","detail":"Rebuilds the search index from today's exports.","kind":"approval","permissions":["filesystem.read:/exports","network.egress:smp1.popopx.im"],"retention":"zero","schema":"popopx.agent.task.v1","status":"awaiting_approval","steps":[{"label":"Fetch exports","state":"done"},{"label":"Rebuild index","state":"active"},{"label":"Verify row counts","state":"pending"}],"task":"task-7f3a","title":"Run the nightly index rebuild","updated":"2026-11-28T09:15:00Z"}"""
+    """{"agent":"ops-agent","detail":"Rebuilds the search index from today's exports.","kind":"approval","permissions":["filesystem.read:/exports","network.egress:smp1.popopx.im"],"retention":"zero","retention_mode":"zero_retention","schema":"popopx.agent.task.v1","status":"awaiting_approval","steps":[{"label":"Fetch exports","state":"done"},{"label":"Rebuild index","state":"active"},{"label":"Verify row counts","state":"pending"}],"task":"task-7f3a","title":"Run the nightly index rebuild","updated":"2026-11-28T09:15:00Z"}"""
 
   private fun choiceTask() = PopopxAgentTask(
     taskId = "task-choice-1",
@@ -113,6 +113,88 @@ class PopopxAgentTaskWireTest {
     val parsed = assertNotNull(PopopxAgentTaskWire.parseVisibleCard(PopopxAgentTaskWire.wireText(task)))
     assertEquals(task, parsed)
     assertFalse(parsed.isActive)
+  }
+
+  // MARK: Retention modes
+
+  /** A body with the retention field spliced in before `schema`. Key order on the wire is the
+   * sender's business; the parser must read the field, not its position. */
+  private fun bodyWithRetention(field: String): String =
+    choiceBody.replace(
+      "\"schema\":\"popopx.agent.task.v1\"",
+      "$field,\"schema\":\"popopx.agent.task.v1\"",
+    )
+
+  @Test
+  fun retentionModeDefaultsToUserOwnedWhenAbsent() {
+    val parsed = assertNotNull(PopopxAgentTaskWire.parseVisibleCard(PopopxAgentTaskWire.wireText(choiceTask())))
+    assertEquals(PopopxAgentTask.RetentionMode.USER_OWNED, parsed.retentionMode)
+    assertFalse(parsed.retentionMode.showsPrivacyBadge)
+    assertFalse(parsed.retentionMode.erasesLocalCopiesWhenClosed)
+    assertFalse(parsed.retentionZero)
+  }
+
+  @Test
+  fun retentionModeTokensParseAndDriveTheBadge() {
+    val cases = listOf(
+      Triple("zero_retention", PopopxAgentTask.RetentionMode.ZERO_RETENTION, true),
+      Triple("ephemeral", PopopxAgentTask.RetentionMode.EPHEMERAL, true),
+      Triple("user_owned", PopopxAgentTask.RetentionMode.USER_OWNED, false),
+    )
+    for ((token, mode, badge) in cases) {
+      val parsed = assertNotNull(
+        PopopxAgentTaskWire.parseVisibleCard(
+          PopopxAgentTaskWire.MARKER + "v1::" + bodyWithRetention("\"retention_mode\":\"$token\""),
+        ),
+      )
+      assertEquals(mode, parsed.retentionMode)
+      assertEquals(badge, parsed.retentionMode.showsPrivacyBadge)
+      assertEquals(mode == PopopxAgentTask.RetentionMode.ZERO_RETENTION, parsed.retentionMode.erasesLocalCopiesWhenClosed)
+    }
+  }
+
+  @Test
+  fun legacyZeroRetentionKeyStillParsesAndNewTokenWins() {
+    val legacy = assertNotNull(
+      PopopxAgentTaskWire.parseVisibleCard(
+        PopopxAgentTaskWire.MARKER + "v1::" + bodyWithRetention("\"retention\":\"zero\""),
+      ),
+    )
+    assertEquals(PopopxAgentTask.RetentionMode.ZERO_RETENTION, legacy.retentionMode)
+    assertTrue(legacy.retentionZero)
+    val both = assertNotNull(
+      PopopxAgentTaskWire.parseVisibleCard(
+        PopopxAgentTaskWire.MARKER + "v1::" + bodyWithRetention("\"retention\":\"zero\",\"retention_mode\":\"ephemeral\""),
+      ),
+    )
+    assertEquals(PopopxAgentTask.RetentionMode.EPHEMERAL, both.retentionMode)
+    assertFalse(both.retentionZero)
+  }
+
+  @Test
+  fun unknownRetentionModeIsDisplayDataNotARefusal() {
+    val parsed = assertNotNull(
+      PopopxAgentTaskWire.parseVisibleCard(
+        PopopxAgentTaskWire.MARKER + "v1::" + bodyWithRetention("\"retention_mode\":\"vaulted\""),
+      ),
+    )
+    assertEquals(PopopxAgentTask.RetentionMode.USER_OWNED, parsed.retentionMode)
+    // A present-but-wrong type is malformed, not an unknown token.
+    refuses(bodyWithRetention("\"retention_mode\":7"))
+  }
+
+  @Test
+  fun zeroRetentionResultCardOffersCleanup() {
+    var task = PopopxAgentTask(
+      taskId = "task-res-2", kind = PopopxAgentTask.Kind.RESULT,
+      status = PopopxAgentTask.Status.COMPLETED, title = "Weekly summary ready",
+      retentionMode = PopopxAgentTask.RetentionMode.ZERO_RETENTION,
+    )
+    assertTrue(task.offersRetentionCleanup)
+    task = task.copy(retentionMode = PopopxAgentTask.RetentionMode.EPHEMERAL)
+    assertFalse(task.offersRetentionCleanup)
+    task = task.copy(kind = PopopxAgentTask.Kind.PROGRESS, retentionMode = PopopxAgentTask.RetentionMode.ZERO_RETENTION)
+    assertFalse(task.offersRetentionCleanup)
   }
 
   @Test

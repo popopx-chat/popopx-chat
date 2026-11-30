@@ -6415,6 +6415,15 @@ server test failure */
 "Zero retention · erased automatically after completion" = "Ei säilytystä · poistetaan automaattisesti valmistuttua";
 
 /* agent task card */
+"Ephemeral" = "Hetkellinen";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Hetkellinen · tuhotaan aikarajan jälkeen";
+/* agent task card */
+"Close and erase" = "Sulje ja poista";
+/* agent task card */
+"Closed · local copies erased" = "Suljettu · paikalliset kopiot poistettu";
+
+/* agent task card */
 "Permissions requested" = "Pyydetyt käyttöoikeudet";
 
 /* agent task card */

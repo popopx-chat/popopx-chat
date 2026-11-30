@@ -9426,6 +9426,15 @@ alert title */
 "Zero retention · erased automatically after completion" = "Без збереження · автоматично стирається після завершення";
 
 /* agent task card */
+"Ephemeral" = "Тимчасова";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Тимчасова · знищується після завершення терміну";
+/* agent task card */
+"Close and erase" = "Закрити й стерти";
+/* agent task card */
+"Closed · local copies erased" = "Закрито · локальні копії стерто";
+
+/* agent task card */
 "Permissions requested" = "Запитані дозволи";
 
 /* agent task card */

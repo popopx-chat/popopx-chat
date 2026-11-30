@@ -10231,6 +10231,15 @@ alert title */
 "Zero retention · erased automatically after completion" = "Sin retención · se borra automáticamente al completarse";
 
 /* agent task card */
+"Ephemeral" = "Efímera";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Efímera · destruida tras un límite de tiempo";
+/* agent task card */
+"Close and erase" = "Cerrar y borrar";
+/* agent task card */
+"Closed · local copies erased" = "Cerrada · copias locales borradas";
+
+/* agent task card */
 "Permissions requested" = "Permisos solicitados";
 
 /* agent task card */

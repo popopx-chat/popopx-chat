@@ -3684,6 +3684,10 @@
   <string name="agent_task_spoken">مهمة وكيل</string>
   <string name="agent_task_zero_retention">بدون احتفاظ</string>
   <string name="agent_task_zero_retention_line">بدون احتفاظ · يُمحى تلقائيًا بعد الإكمال</string>
+  <string name="agent_task_ephemeral_retention">مؤقتة</string>
+  <string name="agent_task_ephemeral_retention_line">مؤقتة · تُدمَّر بعد مهلة محددة</string>
+  <string name="agent_task_close_and_erase">إغلاق ومحو</string>
+  <string name="agent_task_closed_erased">مغلق · مُحيت النسخ المحلية</string>
   <string name="agent_task_permissions_requested">الأذونات المطلوبة</string>
   <string name="agent_task_approve">موافقة</string>
   <string name="agent_task_deny">رفض</string>

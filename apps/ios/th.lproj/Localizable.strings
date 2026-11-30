@@ -6331,6 +6331,15 @@ server test failure */
 "Zero retention · erased automatically after completion" = "ไม่เก็บรักษา · ลบอัตโนมัติเมื่อเสร็จสิ้น";
 
 /* agent task card */
+"Ephemeral" = "ชั่วคราว";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "ชั่วคราว · ทำลายหลังหมดเวลา";
+/* agent task card */
+"Close and erase" = "ปิดและลบ";
+/* agent task card */
+"Closed · local copies erased" = "ปิดแล้ว · ลบสำเนาในเครื่องแล้ว";
+
+/* agent task card */
 "Permissions requested" = "สิทธิ์ที่ขอ";
 
 /* agent task card */

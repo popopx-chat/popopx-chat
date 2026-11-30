@@ -9416,6 +9416,15 @@ alert title */
 "Zero retention · erased automatically after completion" = "Sıfır saklama · tamamlandıktan sonra otomatik silinir";
 
 /* agent task card */
+"Ephemeral" = "Geçici";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Geçici · süre sınırından sonra yok edilir";
+/* agent task card */
+"Close and erase" = "Kapat ve sil";
+/* agent task card */
+"Closed · local copies erased" = "Kapatıldı · yerel kopyalar silindi";
+
+/* agent task card */
 "Permissions requested" = "İstenen izinler";
 
 /* agent task card */

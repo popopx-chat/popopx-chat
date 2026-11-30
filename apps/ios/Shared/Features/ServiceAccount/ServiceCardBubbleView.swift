@@ -950,38 +950,13 @@ struct PopopxAgentTaskCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
             header
-            if task.retentionZero {
+            if task.retentionMode.showsPrivacyBadge {
                 retentionLine
             }
-            if let detail = task.detail, !detail.isEmpty {
-                VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                    Text(verbatim: detail)
-                        .font(PopopxType.secondary)
-                        .foregroundStyle(PopopxPalette.labelSecondary)
-                        .lineLimit(detailExpanded ? nil : 6)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if popopxDetailIsLong(detail) {
-                        foldButton(
-                            detailExpanded ? "Show less" : "Show more",
-                            expanded: detailExpanded
-                        ) { detailExpanded.toggle() }
-                    }
-                }
-            }
-            if task.kind == .approval, !task.permissions.isEmpty {
-                permissionsBlock
-            }
-            if let percent = task.percent {
-                progressBlock(percent)
-            }
-            if !task.steps.isEmpty {
-                stepsBlock
-            }
-            if task.kind == .choice, !task.choices.isEmpty {
-                choicesBlock
-            }
-            if let result = task.result, !result.isEmpty {
-                resultBlock(result)
+            // A closed zero-retention card keeps its header and the line that says what was
+            // erased, but stops drawing the content it promised to erase.
+            if recorded != PopopxAgentReceiptJournal.closedRecord {
+                blocks
             }
             statusLine
             actionButtons
@@ -998,6 +973,41 @@ struct PopopxAgentTaskCard: View {
         .popopxAnimation(PopopxSpring.fluid, value: task, reduceMotion: reduceMotion)
         .accessibilityElement(children: .contain)
         .onAppear { recorded = PopopxAgentReceiptJournal.record(forTaskId: task.taskId) }
+    }
+
+    /// Everything below the header, in one child so the closed state can omit it without growing
+    /// the body past the view builder's branch limit.
+    @ViewBuilder private var blocks: some View {
+        if let detail = task.detail, !detail.isEmpty {
+            VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                Text(verbatim: detail)
+                    .font(PopopxType.secondary)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .lineLimit(detailExpanded ? nil : 6)
+                    .fixedSize(horizontal: false, vertical: true)
+                if popopxDetailIsLong(detail) {
+                    foldButton(
+                        detailExpanded ? "Show less" : "Show more",
+                        expanded: detailExpanded
+                    ) { detailExpanded.toggle() }
+                }
+            }
+        }
+        if task.kind == .approval, !task.permissions.isEmpty {
+            permissionsBlock
+        }
+        if let percent = task.percent {
+            progressBlock(percent)
+        }
+        if !task.steps.isEmpty {
+            stepsBlock
+        }
+        if task.kind == .choice, !task.choices.isEmpty {
+            choicesBlock
+        }
+        if let result = task.result, !result.isEmpty {
+            resultBlock(result)
+        }
     }
 
     // MARK: Header
@@ -1018,6 +1028,9 @@ struct PopopxAgentTaskCard: View {
                     .font(PopopxType.emphasis)
                     .foregroundStyle(PopopxPalette.label)
                     .fixedSize(horizontal: false, vertical: true)
+                if task.retentionMode.showsPrivacyBadge {
+                    retentionBadge
+                }
             }
             Spacer(minLength: PopopxMetrics.spaceS)
             if let percent = task.percent {
@@ -1051,11 +1064,27 @@ struct PopopxAgentTaskCard: View {
 
     // MARK: Blocks
 
+    /// The privacy badge in the header: which retention promise this card is drawn under.
+    private var retentionBadge: some View {
+        HStack(spacing: 2) {
+            Image(systemName: task.retentionMode == .ephemeral ? "hourglass" : "lock.fill")
+                .font(.system(size: 9, weight: .semibold))
+            Text(verbatim: PopopxAgentCopy.retentionBadge(task.retentionMode))
+                .font(PopopxType.microTag)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, PopopxMetrics.spaceXS)
+        .padding(.vertical, 2)
+        .background(PopopxPalette.mesh.opacity(0.12), in: .capsule)
+        .foregroundStyle(PopopxPalette.meshInk)
+        .accessibilityLabel(Text(verbatim: PopopxAgentCopy.retentionBadge(task.retentionMode)))
+    }
+
     private var retentionLine: some View {
         HStack(spacing: PopopxMetrics.space2XS) {
-            Image(systemName: "lock.fill")
+            Image(systemName: task.retentionMode == .ephemeral ? "hourglass" : "lock.fill")
                 .font(PopopxType.caption)
-            Text(verbatim: PopopxAgentCopy.zeroRetentionLine)
+            Text(verbatim: PopopxAgentCopy.retentionLine(task.retentionMode))
                 .font(PopopxType.caption)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1300,6 +1329,11 @@ struct PopopxAgentTaskCard: View {
             }
             .disabled(sending)
         }
+        if task.offersRetentionCleanup, recorded == nil {
+            actionButton(PopopxAgentCopy.closeAndErase,
+                         titleWhenBusy: PopopxAgentCopy.closeAndErase,
+                         filled: false, busy: false) { closeAndErase() }
+        }
     }
 
     private func actionButton(
@@ -1339,6 +1373,13 @@ struct PopopxAgentTaskCard: View {
 
     // MARK: Actions
 
+    /// The tap is the user's confirmation; the cleanup is local and never leaves this device.
+    private func closeAndErase() {
+        guard task.offersRetentionCleanup, recorded == nil else { return }
+        PopopxAgentRetentionCleanup.close(taskId: task.taskId)
+        recorded = PopopxAgentReceiptJournal.closedRecord
+    }
+
     private func answer(_ decision: PopopxAgentReceiptWire.Decision, choiceId: String = "") {
         guard offersActions, !sending else { return }
         sending = true
@@ -1370,6 +1411,14 @@ enum PopopxAgentCopy {
     static var zeroRetentionLine: String {
         NSLocalizedString("Zero retention · erased automatically after completion", comment: "agent task card")
     }
+    static var ephemeral: String { NSLocalizedString("Ephemeral", comment: "agent task card") }
+    static var ephemeralLine: String {
+        NSLocalizedString("Ephemeral · destroyed after a time limit", comment: "agent task card")
+    }
+    static var closeAndErase: String { NSLocalizedString("Close and erase", comment: "agent task card") }
+    static var closedErased: String {
+        NSLocalizedString("Closed · local copies erased", comment: "agent task card")
+    }
     static var permissionsRequested: String { NSLocalizedString("Permissions requested", comment: "agent task card") }
     static var approve: String { NSLocalizedString("Approve", comment: "agent task card") }
     static var deny: String { NSLocalizedString("Deny", comment: "agent task card") }
@@ -1399,8 +1448,19 @@ enum PopopxAgentCopy {
         }
     }
 
+    /// The short capsule label for a card that is not drawn under the default policy.
+    static func retentionBadge(_ mode: PopopxAgentTask.RetentionMode) -> String {
+        mode == .ephemeral ? ephemeral : zeroRetention
+    }
+
+    /// The full sentence under the header — what the mode promises, not just its name.
+    static func retentionLine(_ mode: PopopxAgentTask.RetentionMode) -> String {
+        mode == .ephemeral ? ephemeralLine : zeroRetentionLine
+    }
+
     /// The line a spent card shows, from the record written after a successful send.
     static func recordLine(_ record: String) -> String {
+        if record == PopopxAgentReceiptJournal.closedRecord { return closedErased }
         if record == "approve" { return approvalSent }
         if record == "deny" { return denialSent }
         if record == "cancel" { return NSLocalizedString("Stop request sent", comment: "agent task card") }
@@ -1412,8 +1472,8 @@ enum PopopxAgentCopy {
         if let percent = task.percent {
             pieces.append(String(format: progressFormat, percent))
         }
-        if task.retentionZero {
-            pieces.append(zeroRetention)
+        if task.retentionMode.showsPrivacyBadge {
+            pieces.append(retentionBadge(task.retentionMode))
         }
         if let recorded {
             pieces.append(recordLine(recorded))
@@ -1467,6 +1527,10 @@ enum PopopxAgentReceiptSigner {
 /// grow it without limit (the oldest entries fall off first, which only makes an ancient card
 /// answerable again in the UI — the agent side refuses a second receipt for the same task anyway).
 enum PopopxAgentReceiptJournal {
+    /// Not a receipt: the marker a closed zero-retention card persists in place of one, so the
+    /// erased state survives relaunch the same way a sent answer does.
+    static let closedRecord = "closed"
+
     static func record(forTaskId id: String) -> String? { map()[id] }
 
     static func record(_ line: String, forTaskId id: String) {
@@ -1506,7 +1570,7 @@ struct PopopxAgentStatusPill: View {
     var body: some View {
         HStack(spacing: PopopxMetrics.space2XS) {
             pill
-            if showsRetention, task.retentionZero {
+            if showsRetention, task.retentionMode.showsPrivacyBadge {
                 retentionBadge
             }
         }
@@ -1541,9 +1605,9 @@ struct PopopxAgentStatusPill: View {
 
     private var retentionBadge: some View {
         HStack(spacing: 2) {
-            Image(systemName: "lock.fill")
+            Image(systemName: task.retentionMode == .ephemeral ? "hourglass" : "lock.fill")
                 .font(.system(size: 9, weight: .semibold))
-            Text(verbatim: PopopxAgentCopy.zeroRetention)
+            Text(verbatim: PopopxAgentCopy.retentionBadge(task.retentionMode))
                 .font(PopopxType.microTag)
                 .lineLimit(1)
         }
@@ -1575,8 +1639,35 @@ struct PopopxAgentStatusPill: View {
 
     private var accessibilityText: String {
         var pieces = [PopopxAgentCopy.status(task.status)]
-        if showsRetention, task.retentionZero { pieces.append(PopopxAgentCopy.zeroRetention) }
+        if showsRetention, task.retentionMode.showsPrivacyBadge {
+            pieces.append(PopopxAgentCopy.retentionBadge(task.retentionMode))
+        }
         return pieces.joined(separator: "，")
+    }
+}
+
+/// The local side of `zero_retention`: when the user confirms a result card, everything this device
+/// cached for that task goes.
+///
+/// The card itself is a message; erasing the *message* is not this component's call (the transcript
+/// belongs to the user, and the sender's copy is the sender's). What the card promised is narrower
+/// and fully local: the task-scoped temporary attachments directory, the in-memory scan that would
+/// redraw the card from a stale parse, and the "what happened on tap" record. The caller writes
+/// `PopopxAgentReceiptJournal.closedRecord` afterwards so the closed state is what history shows.
+enum PopopxAgentRetentionCleanup {
+    /// `Temporary/PopopxAgentTasks/<taskId>/` — where a received task card's attachments are unpacked.
+    static func directory(forTaskId taskId: String) -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("PopopxAgentTasks", isDirectory: true)
+            .appendingPathComponent(taskId, isDirectory: true)
+    }
+
+    /// Main-actor bound because the scan memory it must also clear is (`PopopxAgentTaskScan`); the
+    /// filesystem work itself does not care which thread runs it.
+    @MainActor
+    static func close(taskId: String) {
+        try? FileManager.default.removeItem(at: directory(forTaskId: taskId))
+        PopopxAgentTaskScan.forget(taskId: taskId)
     }
 }
 

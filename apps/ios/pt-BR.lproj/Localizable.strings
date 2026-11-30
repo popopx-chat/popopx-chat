@@ -4841,6 +4841,15 @@
 "Zero retention · erased automatically after completion" = "Sem retenção · apagada automaticamente após a conclusão";
 
 /* agent task card */
+"Ephemeral" = "Efêmera";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Efêmera · destruída após um limite de tempo";
+/* agent task card */
+"Close and erase" = "Fechar e apagar";
+/* agent task card */
+"Closed · local copies erased" = "Fechada · cópias locais apagadas";
+
+/* agent task card */
 "Permissions requested" = "Permissões solicitadas";
 
 /* agent task card */

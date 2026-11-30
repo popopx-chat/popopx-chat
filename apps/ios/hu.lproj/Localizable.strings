@@ -10301,6 +10301,15 @@ alert title */
 "Zero retention · erased automatically after completion" = "Megőrzés nélkül · a befejezés után automatikusan törlődik";
 
 /* agent task card */
+"Ephemeral" = "Ideiglenes";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Ideiglenes · időkorlát után megsemmisül";
+/* agent task card */
+"Close and erase" = "Bezárás és törlés";
+/* agent task card */
+"Closed · local copies erased" = "Lezárva · helyi másolatok törölve";
+
+/* agent task card */
 "Permissions requested" = "Kért engedélyek";
 
 /* agent task card */

@@ -48,6 +48,7 @@ import chat.popopx.common.agent.PopopxAgentTaskWire
 import chat.popopx.common.eco.PopopxEcoSecrets
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatModel
+import chat.popopx.common.platform.tmpDir
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
@@ -74,6 +75,7 @@ import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
+import java.io.File
 import kotlin.random.Random
 
 // The Android half of the `popopx.agent.task.v1` family, ported from
@@ -121,6 +123,13 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
     }
   }
 
+  // The tap is the user's confirmation; the cleanup is local and never leaves this device.
+  fun closeAndErase() {
+    if (!task.offersRetentionCleanup || recorded != null) return
+    PopopxAgentRetentionCleanup.close(task.taskId)
+    recorded = PopopxAgentReceiptJournal.CLOSED
+  }
+
   val shape = RoundedCornerShape(PopopxRadiusCard)
   Surface(
     Modifier.fillMaxWidth(),
@@ -131,37 +140,43 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
   ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       header(task)
-      if (task.retentionZero) {
-        retentionLine()
+      if (task.retentionMode.showsPrivacyBadge) {
+        retentionLine(task.retentionMode)
       }
-      task.detail?.takeIf { it.isNotEmpty() }?.let { detail ->
-        val foldable = detail.split("\n").size > 6 || detail.length > 240
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Text(
-            detail,
-            fontSize = 15.sp,
-            color = MaterialTheme.colors.secondary,
-            maxLines = if (!foldable || detailExpanded) Int.MAX_VALUE else 6,
-            overflow = TextOverflow.Ellipsis
-          )
-          if (foldable) {
-            FoldText(if (detailExpanded) MR.strings.show_less else MR.strings.show_more) {
-              detailExpanded = !detailExpanded
+      // A closed zero-retention card keeps its header and the line that says what was erased, but
+      // stops drawing the content it promised to erase. Same 12dp rhythm as the outer column.
+      if (recorded != PopopxAgentReceiptJournal.CLOSED) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          task.detail?.takeIf { it.isNotEmpty() }?.let { detail ->
+            val foldable = detail.split("\n").size > 6 || detail.length > 240
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text(
+                detail,
+                fontSize = 15.sp,
+                color = MaterialTheme.colors.secondary,
+                maxLines = if (!foldable || detailExpanded) Int.MAX_VALUE else 6,
+                overflow = TextOverflow.Ellipsis
+              )
+              if (foldable) {
+                FoldText(if (detailExpanded) MR.strings.show_less else MR.strings.show_more) {
+                  detailExpanded = !detailExpanded
+                }
+              }
             }
           }
+          if (task.kind == PopopxAgentTask.Kind.APPROVAL && task.permissions.isNotEmpty()) {
+            permissionsBlock(task.permissions)
+          }
+          task.percent?.let { percentBlock(it) }
+          if (task.steps.isNotEmpty()) {
+            stepsBlock(task, stepsExpanded) { stepsExpanded = !stepsExpanded }
+          }
+          if (task.kind == PopopxAgentTask.Kind.CHOICE && task.choices.isNotEmpty()) {
+            choicesBlock(task, offersActions, recorded, sending) { choice -> answer(PopopxAgentReceiptWire.Decision.CHOOSE, choice.id) }
+          }
+          task.result?.takeIf { it.isNotEmpty() }?.let { resultBlock(it) }
         }
       }
-      if (task.kind == PopopxAgentTask.Kind.APPROVAL && task.permissions.isNotEmpty()) {
-        permissionsBlock(task.permissions)
-      }
-      task.percent?.let { percentBlock(it) }
-      if (task.steps.isNotEmpty()) {
-        stepsBlock(task, stepsExpanded) { stepsExpanded = !stepsExpanded }
-      }
-      if (task.kind == PopopxAgentTask.Kind.CHOICE && task.choices.isNotEmpty()) {
-        choicesBlock(task, offersActions, recorded, sending) { choice -> answer(PopopxAgentReceiptWire.Decision.CHOOSE, choice.id) }
-      }
-      task.result?.takeIf { it.isNotEmpty() }?.let { resultBlock(it) }
       statusLine(task, sending, sendFailed, recorded)
       if (task.kind == PopopxAgentTask.Kind.APPROVAL && offersActions) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -180,6 +195,13 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
             modifier = Modifier.weight(1f)
           ) { answer(PopopxAgentReceiptWire.Decision.DENY) }
         }
+      }
+      if (task.offersRetentionCleanup && recorded == null) {
+        AgentActionButton(
+          generalGetString(MR.strings.agent_task_close_and_erase),
+          filled = false,
+          enabled = true
+        ) { closeAndErase() }
       }
     }
   }
@@ -207,6 +229,9 @@ private fun header(task: PopopxAgentTask) {
         color = MaterialTheme.colors.secondary
       )
       Text(task.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colors.onBackground)
+      if (task.retentionMode.showsPrivacyBadge) {
+        retentionBadge(task.retentionMode)
+      }
     }
     task.percent?.let {
       Text("$it%", fontSize = 13.sp, color = MaterialTheme.colors.secondary)
@@ -221,8 +246,29 @@ private fun symbol(kind: PopopxAgentTask.Kind): ImageResource = when (kind) {
   PopopxAgentTask.Kind.RESULT -> MR.images.ic_check_circle_filled
 }
 
+/** The privacy badge in the header: which retention promise this card is drawn under. */
 @Composable
-private fun retentionLine() {
+private fun retentionBadge(mode: PopopxAgentTask.RetentionMode) {
+  Row(
+    Modifier
+      .clip(CircleShape)
+      .background(PopopxMesh.copy(alpha = 0.12f))
+      .padding(horizontal = 8.dp, vertical = 2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(2.dp)
+  ) {
+    Icon(
+      painterResource(if (mode == PopopxAgentTask.RetentionMode.EPHEMERAL) MR.images.ic_timer else MR.images.ic_lock_filled),
+      null,
+      Modifier.size(9.dp),
+      tint = PopopxMeshInk
+    )
+    Text(PopopxAgentCopy.retentionBadge(mode), fontSize = 12.sp, color = PopopxMeshInk, maxLines = 1)
+  }
+}
+
+@Composable
+private fun retentionLine(mode: PopopxAgentTask.RetentionMode) {
   Row(
     Modifier
       .clip(RoundedCornerShape(PopopxRadiusChip))
@@ -231,9 +277,14 @@ private fun retentionLine() {
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(4.dp)
   ) {
-    Icon(painterResource(MR.images.ic_lock_filled), null, Modifier.size(12.dp), tint = PopopxMeshInk)
+    Icon(
+      painterResource(if (mode == PopopxAgentTask.RetentionMode.EPHEMERAL) MR.images.ic_timer else MR.images.ic_lock_filled),
+      null,
+      Modifier.size(12.dp),
+      tint = PopopxMeshInk
+    )
     Text(
-      generalGetString(MR.strings.agent_task_zero_retention_line),
+      PopopxAgentCopy.retentionLine(mode),
       fontSize = 13.sp,
       color = PopopxMeshInk
     )
@@ -488,12 +539,28 @@ private fun AgentActionButton(
 object PopopxAgentCopy {
   fun spokenPrefix(): String = generalGetString(MR.strings.agent_task_spoken)
   fun zeroRetention(): String = generalGetString(MR.strings.agent_task_zero_retention)
+  fun ephemeral(): String = generalGetString(MR.strings.agent_task_ephemeral_retention)
+  fun closeAndErase(): String = generalGetString(MR.strings.agent_task_close_and_erase)
   fun awaitingCount(count: Int): String = String.format(generalGetString(MR.strings.agent_task_awaiting_count_format), count)
   fun workingPercent(percent: Int): String =
     String.format(generalGetString(MR.strings.agent_task_working_percent_format), percent) + "%"
   fun working(): String = generalGetString(MR.strings.agent_task_working)
   fun groupRunning(): String = generalGetString(MR.strings.agent_task_group_running)
   fun allSettled(): String = generalGetString(MR.strings.agent_task_all_settled)
+
+  /** The short capsule label for a card that is not drawn under the default policy. */
+  fun retentionBadge(mode: PopopxAgentTask.RetentionMode): String =
+    if (mode == PopopxAgentTask.RetentionMode.EPHEMERAL) ephemeral() else zeroRetention()
+
+  /** The full sentence under the header — what the mode promises, not just its name. */
+  fun retentionLine(mode: PopopxAgentTask.RetentionMode): String =
+    generalGetString(
+      if (mode == PopopxAgentTask.RetentionMode.EPHEMERAL) {
+        MR.strings.agent_task_ephemeral_retention_line
+      } else {
+        MR.strings.agent_task_zero_retention_line
+      }
+    )
 
   fun status(status: PopopxAgentTask.Status): String = when (status) {
     PopopxAgentTask.Status.RUNNING -> generalGetString(MR.strings.agent_task_status_running)
@@ -504,6 +571,7 @@ object PopopxAgentCopy {
   }
 
   fun recordLine(record: String): String = when (record) {
+    PopopxAgentReceiptJournal.CLOSED -> generalGetString(MR.strings.agent_task_closed_erased)
     "approve" -> generalGetString(MR.strings.agent_task_approval_sent)
     "deny" -> generalGetString(MR.strings.agent_task_denial_sent)
     "cancel" -> generalGetString(MR.strings.agent_task_stop_sent)
@@ -541,7 +609,7 @@ fun PopopxAgentStatusPill(task: PopopxAgentTask, showsRetention: Boolean = false
       }
       Text(PopopxAgentCopy.status(task.status), fontSize = 12.sp, color = pillInk(task), maxLines = 1)
     }
-    if (showsRetention && task.retentionZero) {
+    if (showsRetention && task.retentionMode.showsPrivacyBadge) {
       Row(
         Modifier
           .clip(CircleShape)
@@ -550,8 +618,13 @@ fun PopopxAgentStatusPill(task: PopopxAgentTask, showsRetention: Boolean = false
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
       ) {
-        Icon(painterResource(MR.images.ic_lock_filled), null, Modifier.size(9.dp), tint = MaterialTheme.colors.secondary)
-        Text(PopopxAgentCopy.zeroRetention(), fontSize = 12.sp, color = MaterialTheme.colors.secondary, maxLines = 1)
+        Icon(
+          painterResource(if (task.retentionMode == PopopxAgentTask.RetentionMode.EPHEMERAL) MR.images.ic_timer else MR.images.ic_lock_filled),
+          null,
+          Modifier.size(9.dp),
+          tint = MaterialTheme.colors.secondary
+        )
+        Text(PopopxAgentCopy.retentionBadge(task.retentionMode), fontSize = 12.sp, color = MaterialTheme.colors.secondary, maxLines = 1)
       }
     }
   }
@@ -636,8 +709,36 @@ object PopopxAgentTaskScan {
     task.status == PopopxAgentTask.Status.AWAITING_APPROVAL &&
       PopopxAgentReceiptJournal.record(task.taskId) != null
 
+  /**
+   * A closed zero-retention task must stop being redrawable from memory — otherwise the card
+   * reappears on the next list update even though its content was erased from disk.
+   */
+  fun forget(taskId: String) {
+    remembered.entries.removeAll { it.value.taskId == taskId }
+  }
+
   private fun key(chat: Chat): String =
     "${ChatModel.currentUser.value?.userId ?: 0L}:${chat.id}"
+}
+
+/**
+ * The local side of `zero_retention`: when the user confirms a result card, everything this device
+ * cached for that task goes.
+ *
+ * The card itself is a message; erasing the *message* is not this component's call (the transcript
+ * belongs to the user, and the sender's copy is the sender's). What the card promised is narrower
+ * and fully local: the task-scoped temporary attachments directory, the in-memory scan that would
+ * redraw the card from a stale parse, and the "what happened on tap" record. The caller writes
+ * `PopopxAgentReceiptJournal.CLOSED` afterwards so the closed state is what history shows.
+ */
+internal object PopopxAgentRetentionCleanup {
+  /** `<tmp>/agent_tasks/<taskId>/` — where a received task card's attachments are unpacked. */
+  fun directory(taskId: String): File = File(File(tmpDir, "agent_tasks"), taskId)
+
+  fun close(taskId: String) {
+    directory(taskId).deleteRecursively()
+    PopopxAgentTaskScan.forget(taskId)
+  }
 }
 
 // MARK: - Agent task store
@@ -722,6 +823,12 @@ internal object PopopxAgentReceiptSigner {
 internal object PopopxAgentReceiptJournal {
   private const val ACCOUNT = "agent.receipt.journal"
   private const val LIMIT = 200
+
+  /**
+   * Not a receipt: the marker a closed zero-retention card persists in place of one, so the erased
+   * state survives relaunch the same way a sent answer does.
+   */
+  const val CLOSED = "closed"
 
   fun record(taskId: String): String? = map()[taskId]
 

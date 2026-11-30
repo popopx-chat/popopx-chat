@@ -37,8 +37,8 @@ data class PopopxAgentTask(
   val percent: Int? = null,
   val steps: List<Step> = emptyList(),
   val permissions: List<String> = emptyList(),
-  /** `retention == "zero"` on the wire. Drives the Zero retention tag; never assumed. */
-  val retentionZero: Boolean = false,
+  /** The producer's stated retention policy; never assumed beyond the wire token. */
+  val retentionMode: RetentionMode = RetentionMode.USER_OWNED,
   val choices: List<Choice> = emptyList(),
   val result: String? = null,
   /** The producer's own clock, carried unvalidated (display data, never ordering). */
@@ -88,7 +88,41 @@ data class PopopxAgentTask(
 
   data class Choice(val id: String, val label: String)
 
+  /**
+   * `retention_mode` on the wire. A card that does not state one is drawn under the default session
+   * policy ([USER_OWNED]); the legacy `"retention":"zero"` key still maps to [ZERO_RETENTION], so
+   * cards from an older producer keep their badge.
+   */
+  enum class RetentionMode(val raw: String) {
+    /** The producer promises to erase its copy; this device erases its local copies on close. */
+    ZERO_RETENTION("zero_retention"),
+
+    /** A temporary session with a time limit enforced by the producer. */
+    EPHEMERAL("ephemeral"),
+
+    /** The default session policy: no extra promise, so no badge. */
+    USER_OWNED("user_owned"),
+    ;
+
+    /** Both non-default policies promise something about this conversation. */
+    val showsPrivacyBadge: Boolean get() = this != USER_OWNED
+
+    /** Only zero retention turns "close the result" into "erase this device's copies". */
+    val erasesLocalCopiesWhenClosed: Boolean get() = this == ZERO_RETENTION
+
+    companion object {
+      fun from(raw: String): RetentionMode? = entries.firstOrNull { it.raw == raw }
+    }
+  }
+
   val isActive: Boolean get() = status.isActive
+
+  /** The legacy `retention == "zero"` view of the mode, for call sites that only ask "zero?". */
+  val retentionZero: Boolean get() = retentionMode == RetentionMode.ZERO_RETENTION
+
+  /** A zero-retention result card offers one local action: close it and erase this device's copies. */
+  val offersRetentionCleanup: Boolean
+    get() = kind == Kind.RESULT && retentionMode.erasesLocalCopiesWhenClosed
 }
 
 object PopopxAgentTaskWire {
@@ -116,7 +150,7 @@ object PopopxAgentTaskWire {
    * producer that drops a display field does not change any other field's bytes. */
   internal val TASK_KEYS = listOf(
     "agent", "choices", "detail", "kind", "percent", "permissions", "result",
-    "retention", "schema", "status", "steps", "task", "title", "updated",
+    "retention", "retention_mode", "schema", "status", "steps", "task", "title", "updated",
   )
 
   /**
@@ -194,8 +228,13 @@ object PopopxAgentTaskWire {
     task.result?.takeIf { it.isNotEmpty() }?.let {
       key("result"); appendQuoted(builder, it)
     }
-    if (task.retentionZero) {
+    if (task.retentionMode == PopopxAgentTask.RetentionMode.ZERO_RETENTION) {
+      // The legacy key stays beside the new one so a receiver built before `retention_mode` keeps
+      // drawing the zero-retention badge for cards from this build.
       key("retention"); appendQuoted(builder, "zero")
+    }
+    if (task.retentionMode != PopopxAgentTask.RetentionMode.USER_OWNED) {
+      key("retention_mode"); appendQuoted(builder, task.retentionMode.raw)
     }
     key("schema"); appendQuoted(builder, SCHEMA_IDENTIFIER)
     key("status"); appendQuoted(builder, task.status.raw)
@@ -295,15 +334,20 @@ object PopopxAgentTaskWire {
       }
     }
 
-    var retentionZero = false
-    root["retention"]?.let { raw ->
+    var retentionMode = PopopxAgentTask.RetentionMode.USER_OWNED
+    root["retention_mode"]?.let { raw ->
+      // Unknown tokens are display data this build does not recognise; the card still draws under
+      // the default policy rather than disappearing. A non-string is malformed and refused.
       val text = raw.strictTextValue() ?: return null
-      retentionZero = text == "zero"
+      retentionMode = PopopxAgentTask.RetentionMode.from(text) ?: PopopxAgentTask.RetentionMode.USER_OWNED
+    } ?: root["retention"]?.let { raw ->
+      val text = raw.strictTextValue() ?: return null
+      if (text == "zero") retentionMode = PopopxAgentTask.RetentionMode.ZERO_RETENTION
     }
 
     return PopopxAgentTask(
       taskId = taskId, kind = kind, status = status, title = title, agent = agent, detail = detail,
-      percent = percent, steps = steps, permissions = permissions, retentionZero = retentionZero,
+      percent = percent, steps = steps, permissions = permissions, retentionMode = retentionMode,
       choices = choices, result = result, updatedAt = updatedAt,
     )
   }

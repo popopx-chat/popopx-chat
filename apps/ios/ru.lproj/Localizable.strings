@@ -10211,6 +10211,15 @@ alert title */
 "Zero retention · erased automatically after completion" = "Без сохранения · автоматически стирается после завершения";
 
 /* agent task card */
+"Ephemeral" = "Временная";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Временная · уничтожается по истечении срока";
+/* agent task card */
+"Close and erase" = "Закрыть и стереть";
+/* agent task card */
+"Closed · local copies erased" = "Закрыто · локальные копии стёрты";
+
+/* agent task card */
 "Permissions requested" = "Запрошенные разрешения";
 
 /* agent task card */

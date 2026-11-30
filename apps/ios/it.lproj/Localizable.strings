@@ -10313,6 +10313,15 @@ alert title */
 "Zero retention · erased automatically after completion" = "Nessuna conservazione · cancellata automaticamente al completamento";
 
 /* agent task card */
+"Ephemeral" = "Effimera";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Effimera · distrutta dopo un limite di tempo";
+/* agent task card */
+"Close and erase" = "Chiudi ed elimina";
+/* agent task card */
+"Closed · local copies erased" = "Chiusa · copie locali eliminate";
+
+/* agent task card */
 "Permissions requested" = "Autorizzazioni richieste";
 
 /* agent task card */

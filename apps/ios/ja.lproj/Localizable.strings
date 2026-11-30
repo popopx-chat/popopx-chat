@@ -6694,6 +6694,15 @@ server test failure */
 "Zero retention · erased automatically after completion" = "ゼロ保持 · 完了後に自動で消去されます";
 
 /* agent task card */
+"Ephemeral" = "一時的";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "一時的 · 期限後に自動破棄";
+/* agent task card */
+"Close and erase" = "閉じて消去";
+/* agent task card */
+"Closed · local copies erased" = "閉じました · ローカルコピーを消去済み";
+
+/* agent task card */
 "Permissions requested" = "要求された権限";
 
 /* agent task card */

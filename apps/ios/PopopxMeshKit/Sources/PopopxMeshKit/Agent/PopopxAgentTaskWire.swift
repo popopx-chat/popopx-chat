@@ -49,6 +49,29 @@ public struct PopopxAgentTask: Equatable, Hashable, Sendable {
         public var isActive: Bool { self == .running || self == .awaitingApproval }
     }
 
+    /// `retention_mode` on the wire. A card that does not state one is drawn under the default
+    /// session policy (`user_owned`); the legacy `"retention":"zero"` key still maps to
+    /// `.zeroRetention`, so cards from an older producer keep their badge.
+    public enum RetentionMode: String, CaseIterable, Sendable {
+        /// The producer promises to erase its copy after the task; this device erases its local
+        /// copies when the result card is closed.
+        case zeroRetention = "zero_retention"
+        /// A temporary session with a time limit enforced by the producer.
+        case ephemeral
+        /// The default session policy: the card makes no extra promise, so it carries no badge.
+        case userOwned = "user_owned"
+
+        /// The policy a card that does not state one is drawn under.
+        public static let `default`: RetentionMode = .userOwned
+
+        /// Both non-default policies promise something about this conversation, so both earn the
+        /// privacy badge in the card header.
+        public var showsPrivacyBadge: Bool { self != .userOwned }
+
+        /// Only zero retention turns "close the result" into "erase this device's copies".
+        public var erasesLocalCopiesWhenClosed: Bool { self == .zeroRetention }
+    }
+
     public struct Step: Equatable, Hashable, Sendable {
         public enum State: String, CaseIterable, Sendable {
             case pending
@@ -86,8 +109,8 @@ public struct PopopxAgentTask: Equatable, Hashable, Sendable {
     public var percent: Int?
     public var steps: [Step]
     public var permissions: [String]
-    /// `retention == "zero"` on the wire. Drives the `Zero retention` tag; never assumed.
-    public var retentionZero: Bool
+    /// The producer's stated retention policy; never assumed beyond the wire token.
+    public var retentionMode: RetentionMode
     public var choices: [Choice]
     public var result: String?
     /// The producer's own clock, carried unvalidated (display data, never ordering).
@@ -103,7 +126,7 @@ public struct PopopxAgentTask: Equatable, Hashable, Sendable {
         percent: Int? = nil,
         steps: [Step] = [],
         permissions: [String] = [],
-        retentionZero: Bool = false,
+        retentionMode: RetentionMode = .default,
         choices: [Choice] = [],
         result: String? = nil,
         updatedAt: String? = nil
@@ -117,13 +140,19 @@ public struct PopopxAgentTask: Equatable, Hashable, Sendable {
         self.percent = percent
         self.steps = steps
         self.permissions = permissions
-        self.retentionZero = retentionZero
+        self.retentionMode = retentionMode
         self.choices = choices
         self.result = result
         self.updatedAt = updatedAt
     }
 
     public var isActive: Bool { status.isActive }
+
+    /// The legacy `retention == "zero"` view of the mode, for call sites that only ask "zero?".
+    public var retentionZero: Bool { retentionMode == .zeroRetention }
+
+    /// A zero-retention result card offers one local action: close it and erase this device's copies.
+    public var offersRetentionCleanup: Bool { kind == .result && retentionMode.erasesLocalCopiesWhenClosed }
 }
 
 // MARK: - Task wire
@@ -175,7 +204,7 @@ public enum PopopxAgentTaskWire {
     /// producer that drops a display field does not change any other field's bytes.
     static let taskKeys = [
         "agent", "choices", "detail", "kind", "percent", "permissions", "result",
-        "retention", "schema", "status", "steps", "task", "title", "updated",
+        "retention", "retention_mode", "schema", "status", "steps", "task", "title", "updated",
     ]
 
     public static func canonicalBody(_ task: PopopxAgentTask) -> Data {
@@ -222,8 +251,13 @@ public enum PopopxAgentTaskWire {
         if let result = task.result, !result.isEmpty {
             key("result"); appendJSONString(result, to: &out)
         }
-        if task.retentionZero {
+        if task.retentionMode == .zeroRetention {
+            // The legacy key stays beside the new one so a receiver built before `retention_mode`
+            // keeps drawing the zero-retention badge for cards from this build.
             key("retention"); appendJSONString("zero", to: &out)
+        }
+        if task.retentionMode != .default {
+            key("retention_mode"); appendJSONString(task.retentionMode.rawValue, to: &out)
         }
         key("schema"); appendJSONString(schemaIdentifier, to: &out)
         key("status"); appendJSONString(task.status.rawValue, to: &out)
@@ -316,15 +350,21 @@ public enum PopopxAgentTaskWire {
             }
         }
 
-        var retentionZero = false
-        if let raw = root["retention"] {
+        var retentionMode: PopopxAgentTask.RetentionMode = .default
+        if let raw = root["retention_mode"] {
+            // Unknown tokens are display data this build does not recognise; the card still draws
+            // under the default policy rather than disappearing. A non-string is malformed JSON
+            // for this field and is refused like every other present-but-wrong type.
             guard let text = raw as? String else { return nil }
-            retentionZero = text == "zero"
+            retentionMode = PopopxAgentTask.RetentionMode(rawValue: text) ?? .default
+        } else if let raw = root["retention"] {
+            guard let text = raw as? String else { return nil }
+            if text == "zero" { retentionMode = .zeroRetention }
         }
 
         return PopopxAgentTask(
             taskId: taskId, kind: kind, status: status, title: title, agent: agent, detail: detail,
-            percent: percent, steps: steps, permissions: permissions, retentionZero: retentionZero,
+            percent: percent, steps: steps, permissions: permissions, retentionMode: retentionMode,
             choices: choices, result: result, updatedAt: updatedAt
         )
     }

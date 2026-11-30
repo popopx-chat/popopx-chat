@@ -20482,6 +20482,26 @@ last received msg: %2$@</target>
         <target>Zero retention · erased automatically after completion</target>
         <note>agent task card</note>
       </trans-unit>
+      <trans-unit id="Ephemeral" xml:space="preserve">
+        <source>Ephemeral</source>
+        <target>Ephemeral</target>
+        <note>agent task card</note>
+      </trans-unit>
+      <trans-unit id="Ephemeral · destroyed after a time limit" xml:space="preserve">
+        <source>Ephemeral · destroyed after a time limit</source>
+        <target>Ephemeral · destroyed after a time limit</target>
+        <note>agent task card</note>
+      </trans-unit>
+      <trans-unit id="Close and erase" xml:space="preserve">
+        <source>Close and erase</source>
+        <target>Close and erase</target>
+        <note>agent task card</note>
+      </trans-unit>
+      <trans-unit id="Closed · local copies erased" xml:space="preserve">
+        <source>Closed · local copies erased</source>
+        <target>Closed · local copies erased</target>
+        <note>agent task card</note>
+      </trans-unit>
       <trans-unit id="Permissions requested" xml:space="preserve">
         <source>Permissions requested</source>
         <target>Permissions requested</target>

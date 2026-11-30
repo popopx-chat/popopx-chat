@@ -1339,6 +1339,12 @@ enum PopopxAgentTaskScan {
     /// parsed live task per chat and fall back to it; keyed by user so profiles cannot collide.
     private static var remembered: [String: PopopxAgentTask] = [:]
 
+    /// A closed zero-retention task must stop being redrawable from memory — otherwise the card
+    /// reappears on the next list update even though its content was erased from disk.
+    static func forget(taskId: String) {
+        remembered = remembered.filter { $0.value.taskId != taskId }
+    }
+
     /// The newest task card in a chat: the preview item when it is a card, otherwise the last live
     /// task seen in that chat. A finished card clears the memory, so a completed task only shows for
     /// as long as its own card is the preview and never lingers behind later messages.

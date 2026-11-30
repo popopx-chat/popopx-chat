@@ -38,12 +38,12 @@ struct PopopxAgentTaskWireTests {
                 .init(label: "Verify row counts", state: .pending),
             ],
             permissions: ["filesystem.read:/exports", "network.egress:smp1.popopx.im"],
-            retentionZero: true,
+            retentionMode: .zeroRetention,
             updatedAt: "2026-11-28T09:15:00Z"
         )
     }
 
-    private static let approvalBody = #"{"agent":"ops-agent","detail":"Rebuilds the search index from today's exports.","kind":"approval","permissions":["filesystem.read:/exports","network.egress:smp1.popopx.im"],"retention":"zero","schema":"popopx.agent.task.v1","status":"awaiting_approval","steps":[{"label":"Fetch exports","state":"done"},{"label":"Rebuild index","state":"active"},{"label":"Verify row counts","state":"pending"}],"task":"task-7f3a","title":"Run the nightly index rebuild","updated":"2026-11-28T09:15:00Z"}"#
+    private static let approvalBody = #"{"agent":"ops-agent","detail":"Rebuilds the search index from today's exports.","kind":"approval","permissions":["filesystem.read:/exports","network.egress:smp1.popopx.im"],"retention":"zero","retention_mode":"zero_retention","schema":"popopx.agent.task.v1","status":"awaiting_approval","steps":[{"label":"Fetch exports","state":"done"},{"label":"Rebuild index","state":"active"},{"label":"Verify row counts","state":"pending"}],"task":"task-7f3a","title":"Run the nightly index rebuild","updated":"2026-11-28T09:15:00Z"}"#
 
     private static func choiceTask() -> PopopxAgentTask {
         PopopxAgentTask(
@@ -109,6 +109,73 @@ struct PopopxAgentTaskWireTests {
         let parsed = try #require(PopopxAgentTaskWire.parseVisibleCard(in: PopopxAgentTaskWire.wireText(for: task)))
         #expect(parsed == task)
         #expect(!parsed.isActive)
+    }
+
+    // MARK: Retention modes
+
+    /// A body with the retention field spliced in before `schema`. Key order on the wire is the
+    /// sender's business; the parser must read the field, not its position.
+    private static func body(withRetention field: String) -> String {
+        choiceBody.replacingOccurrences(
+            of: "\"schema\":\"popopx.agent.task.v1\"",
+            with: field + ",\"schema\":\"popopx.agent.task.v1\"")
+    }
+
+    @Test func retentionModeDefaultsToUserOwnedWhenAbsent() throws {
+        let parsed = try #require(
+            PopopxAgentTaskWire.parseVisibleCard(in: PopopxAgentTaskWire.wireText(for: Self.choiceTask()))
+        )
+        #expect(parsed.retentionMode == .userOwned)
+        #expect(!parsed.retentionMode.showsPrivacyBadge)
+        #expect(!parsed.retentionMode.erasesLocalCopiesWhenClosed)
+        #expect(!parsed.retentionZero)
+    }
+
+    @Test func retentionModeTokensParseAndDriveTheBadge() throws {
+        let cases: [(token: String, mode: PopopxAgentTask.RetentionMode, badge: Bool)] = [
+            ("zero_retention", .zeroRetention, true),
+            ("ephemeral", .ephemeral, true),
+            ("user_owned", .userOwned, false),
+        ]
+        for entry in cases {
+            let parsed = try #require(PopopxAgentTaskWire.parseVisibleCard(
+                in: Self.marker + "v1::" + Self.body(withRetention: "\"retention_mode\":\"\(entry.token)\"")))
+            #expect(parsed.retentionMode == entry.mode)
+            #expect(parsed.retentionMode.showsPrivacyBadge == entry.badge)
+            #expect(parsed.retentionMode.erasesLocalCopiesWhenClosed == (entry.mode == .zeroRetention))
+        }
+    }
+
+    @Test func legacyZeroRetentionKeyStillParsesAndNewTokenWins() throws {
+        let legacy = try #require(PopopxAgentTaskWire.parseVisibleCard(
+            in: Self.marker + "v1::" + Self.body(withRetention: "\"retention\":\"zero\"")))
+        #expect(legacy.retentionMode == .zeroRetention)
+        #expect(legacy.retentionZero)
+        let both = try #require(PopopxAgentTaskWire.parseVisibleCard(
+            in: Self.marker + "v1::" + Self.body(
+                withRetention: "\"retention\":\"zero\",\"retention_mode\":\"ephemeral\"")))
+        #expect(both.retentionMode == .ephemeral)
+        #expect(!both.retentionZero)
+    }
+
+    @Test func unknownRetentionModeIsDisplayDataNotARefusal() throws {
+        let parsed = try #require(PopopxAgentTaskWire.parseVisibleCard(
+            in: Self.marker + "v1::" + Self.body(withRetention: "\"retention_mode\":\"vaulted\"")))
+        #expect(parsed.retentionMode == .userOwned)
+        // A present-but-wrong type is malformed, not an unknown token.
+        Self.refuses(Self.body(withRetention: "\"retention_mode\":7"))
+    }
+
+    @Test func zeroRetentionResultCardOffersCleanup() {
+        var task = PopopxAgentTask(
+            taskId: "task-res-2", kind: .result, status: .completed,
+            title: "Weekly summary ready", retentionMode: .zeroRetention)
+        #expect(task.offersRetentionCleanup)
+        task.retentionMode = .ephemeral
+        #expect(!task.offersRetentionCleanup)
+        task.retentionMode = .zeroRetention
+        task.kind = .progress
+        #expect(!task.offersRetentionCleanup)
     }
 
     @Test func escapesRoundTripAndStayLowercaseHex() throws {

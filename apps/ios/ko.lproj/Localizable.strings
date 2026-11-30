@@ -4841,6 +4841,15 @@
 "Zero retention · erased automatically after completion" = "무보존 · 완료 후 자동으로 삭제됨";
 
 /* agent task card */
+"Ephemeral" = "임시";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "임시 · 제한 시간 후 폐기됨";
+/* agent task card */
+"Close and erase" = "닫고 지우기";
+/* agent task card */
+"Closed · local copies erased" = "닫힘 · 로컬 사본 삭제됨";
+
+/* agent task card */
 "Permissions requested" = "요청된 권한";
 
 /* agent task card */

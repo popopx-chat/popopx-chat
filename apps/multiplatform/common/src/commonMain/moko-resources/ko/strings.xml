@@ -3684,6 +3684,10 @@
   <string name="agent_task_spoken">에이전트 작업</string>
   <string name="agent_task_zero_retention">무보존</string>
   <string name="agent_task_zero_retention_line">무보존 · 완료 후 자동으로 삭제됨</string>
+  <string name="agent_task_ephemeral_retention">임시</string>
+  <string name="agent_task_ephemeral_retention_line">임시 · 제한 시간 후 폐기됨</string>
+  <string name="agent_task_close_and_erase">닫고 지우기</string>
+  <string name="agent_task_closed_erased">닫힘 · 로컬 사본 삭제됨</string>
   <string name="agent_task_permissions_requested">요청된 권한</string>
   <string name="agent_task_approve">승인</string>
   <string name="agent_task_deny">거부</string>

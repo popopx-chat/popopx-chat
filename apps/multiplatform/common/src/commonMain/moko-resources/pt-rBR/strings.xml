@@ -3684,6 +3684,10 @@
   <string name="agent_task_spoken">Tarefa do agente</string>
   <string name="agent_task_zero_retention">Sem retenção</string>
   <string name="agent_task_zero_retention_line">Sem retenção · apagada automaticamente após a conclusão</string>
+  <string name="agent_task_ephemeral_retention">Efêmera</string>
+  <string name="agent_task_ephemeral_retention_line">Efêmera · destruída após um limite de tempo</string>
+  <string name="agent_task_close_and_erase">Fechar e apagar</string>
+  <string name="agent_task_closed_erased">Fechada · cópias locais apagadas</string>
   <string name="agent_task_permissions_requested">Permissões solicitadas</string>
   <string name="agent_task_approve">Aprovar</string>
   <string name="agent_task_deny">Recusar</string>

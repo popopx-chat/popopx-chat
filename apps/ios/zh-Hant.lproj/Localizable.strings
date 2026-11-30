@@ -10232,6 +10232,15 @@ alert title */
 "Zero retention · erased automatically after completion" = "零留存 · 完成後自動擦除";
 
 /* agent task card */
+"Ephemeral" = "臨時會話";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "臨時會話 · 限時銷毀";
+/* agent task card */
+"Close and erase" = "關閉並抹除";
+/* agent task card */
+"Closed · local copies erased" = "已關閉 · 本機副本已抹除";
+
+/* agent task card */
 "Permissions requested" = "要求的權限";
 
 /* agent task card */

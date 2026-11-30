@@ -4018,6 +4018,10 @@
   <string name="agent_task_spoken">Agent task</string>
   <string name="agent_task_zero_retention">Zero retention</string>
   <string name="agent_task_zero_retention_line">Zero retention · erased automatically after completion</string>
+  <string name="agent_task_ephemeral_retention">Ephemeral</string>
+  <string name="agent_task_ephemeral_retention_line">Ephemeral · destroyed after a time limit</string>
+  <string name="agent_task_close_and_erase">Close and erase</string>
+  <string name="agent_task_closed_erased">Closed · local copies erased</string>
   <string name="agent_task_permissions_requested">Permissions requested</string>
   <string name="agent_task_approve">Approve</string>
   <string name="agent_task_deny">Deny</string>

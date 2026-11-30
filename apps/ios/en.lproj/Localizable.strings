@@ -35,6 +35,15 @@
 "Zero retention · erased automatically after completion" = "Zero retention · erased automatically after completion";
 
 /* agent task card */
+"Ephemeral" = "Ephemeral";
+/* agent task card */
+"Ephemeral · destroyed after a time limit" = "Ephemeral · destroyed after a time limit";
+/* agent task card */
+"Close and erase" = "Close and erase";
+/* agent task card */
+"Closed · local copies erased" = "Closed · local copies erased";
+
+/* agent task card */
 "Permissions requested" = "Permissions requested";
 
 /* agent task card */
