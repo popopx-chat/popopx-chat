@@ -1130,7 +1130,7 @@ private struct PopopxProfileHost: View {
 /// `NSLocalizedString`: **the English source sentence is the Key**, the same approach as the onboarding pages and the compute-point ecosystem.
 /// New entries go into the 16 translation directories `bg/cs/de/es/fi/fr/hu/it/ja/nl/pl/ru/th/tr/uk/zh-Hans`,
 /// and `en.lproj` is not written (an unreadable entry falls back to the Key itself, which is English).
-/// Two Keys deliberately reuse existing entries - `"Settings"`, `"SMP end-to-end encrypted"`:
+/// Two Keys deliberately reuse existing entries - `"Settings"`, `"End-to-end encrypted"`:
 /// they already have translations in all 16 directories, and the Chinese values are exactly the sentences this page shows.
 private enum Copy {
     private static func key(_ value: String) -> String {
@@ -1146,7 +1146,7 @@ private enum Copy {
     static let copiedUserID = key("Identity number copied")
     static let manageIdentities = key("Manage identities")
     static let manageIdentitiesHint = key("Opens the identity list on this device")
-    static let smpEncrypted = NSLocalizedString("SMP end-to-end encrypted", comment: "Me: transport segment of the name card status capsule")
+    static let smpEncrypted = NSLocalizedString("End-to-end encrypted", comment: "Me: transport segment of the name card status capsule")
     static let otherIdentities = key("Switch to another identity")
     static let switchHint = key("Continue as this identity")
     static let switchDone = key("Identity switched")
@@ -1164,13 +1164,13 @@ private enum Copy {
     static let groupAssets = key("Assets and node benefits")
     /// 2026-11-20 source sentence replaced: the whole "offline mesh" row that used to sit in this section moved to the Cabin page, so the title saying "offline mesh" again
     /// would be reserving a phrase for someone else. The old Key `"Personal space and offline mesh"` has 0 leftovers in the code.
-    static let groupSpace = key("Encrypted profile and card vault")
+    static let groupSpace = key("Profile and card vault")
     static let groupGeneral = key("Preferences & Settings")
-    static let groupSecurity = key("Privacy and security defences")
+    static let groupSecurity = key("Privacy and security")
 
     // Section 1 · compute points and badges
     static let creditsWallet = key("Compute Credits wallet")
-    static let badgeRow = key("Dynamic privacy node badge")
+    static let badgeRow = key("Privacy badge")
     static let badgeDormant = key("Not activated")
     static let badgeTrialFormat = NSLocalizedString("Trial: %d days left", comment: "Me: badge row value, pioneer trial")
     static let badgeRunningFormat = NSLocalizedString("Running: %d days left", comment: "Me: badge row value, active badge")

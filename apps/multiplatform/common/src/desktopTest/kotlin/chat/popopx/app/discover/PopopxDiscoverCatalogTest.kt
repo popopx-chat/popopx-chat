@@ -114,7 +114,7 @@ class PopopxDiscoverCatalogTest {
   @Test
   fun priceLabelsFollowTheIosFormats() {
     assertEquals("200 Compute Credits / 30 days", PopopxNodeServiceId.ShadowCos.cycleCost.priceLabel)
-    assertEquals("Metered, settled per job", PopopxNodeServiceId.EdgeComputeMesh.cycleCost.priceLabel)
+    assertEquals("Pay per task", PopopxNodeServiceId.EdgeComputeMesh.cycleCost.priceLabel)
   }
 
   @Test
@@ -126,7 +126,7 @@ class PopopxDiscoverCatalogTest {
       PopopxNodeServiceId.PhantomSentinel to "sentinel", // both sentinels share the tail; both must match it
       PopopxNodeServiceId.HealthSentinel to "sentinel",
       PopopxNodeServiceId.ZeroTrustWarroom to "zero trust warroom", // rawValue underscores -> spaces
-      PopopxNodeServiceId.EdgeComputeMesh to "lend idle cycles", // tagline
+      PopopxNodeServiceId.EdgeComputeMesh to "spare computing power", // tagline
       PopopxNodeServiceId.ShadowCos to "knowledge base", // menu title
       PopopxNodeServiceId.ChronoArk to "time capsule",
       PopopxNodeServiceId.MorningTv to "MORNING", // case-insensitive

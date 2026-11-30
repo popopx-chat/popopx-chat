@@ -60,7 +60,7 @@
 "%@ will be removed from this group; this cannot be undone." = "%@ 님이 이 그룹에서 제거돼요. 되돌릴 수 없어요.";
 "%@ · counted from the first open" = "%@ · 처음 연 시점부터 계산";
 "%@ · from the 9th attempt on, 1 hour each" = "%@ · 9번째 시도부터 1시간씩";
-"%@ · local compute online" = "%@ · 로컬 컴퓨팅 온라인";
+"%@ · ready to use" = "%@ · 사용 가능";
 "%@, %@" = "%1$@, %2$@";
 "%@, %@ and %lld members" = "%@, %@ 과 %lld 멤버들";
 "%@, %@ and %lld other members connected" = "%@, %@ 그리고 %lld 다른 멤버들이 연결됨";
@@ -597,7 +597,7 @@
 "Biometric verification did not pass" = "생체 인증을 통과하지 못했어요";
 "Biometrics are not available on this device." = "이 기기에서는 생체 인증을 사용할 수 없습니다.";
 "Black" = "블랙";
-"Blind watermark per copy" = "사본마다 블라인드 워터마크";
+"Hidden watermark in every copy" = "모든 사본에 숨겨진 워터마크";
 "Block" = "차단";
 "Block %@?" = "%@을(를) 차단할까요?";
 "Block for all" = "모두를 위한 차단";
@@ -642,16 +642,16 @@
 "Blur media" = "가려진 미디어";
 "Body of text block %lld" = "텍스트 블록 %lld의 본문";
 "Bond" = "본드";
-"Bond a Mac" = "Mac 연결하기";
-"Bond a Mac node" = "Mac 노드 연결하기";
-"Bond a Mac node to start" = "시작하려면 Mac 노드를 연결하세요";
-"Bond node, accept jobs" = "노드를 연결하고 작업 받기";
-"Bond this Mac" = "이 Mac 본드하기";
-"Bonded Mac" = "본드된 Mac";
-"Bonded to %@" = "%@에 연결됨";
-"Bonded, but no chat to send through" = "본드됨, 하지만 보낼 대화가 없음";
-"Bonded, but no conversation is attached yet" = "연결됐지만 아직 대화가 이어지지 않았어요";
-"Bonded, not responding" = "연결됨, 응답 없음";
+"Connect a Mac" = "Mac 연결";
+"Connect your Mac" = "Mac 연결";
+"Connect your Mac to start" = "Mac을 연결하면 시작할 수 있습니다";
+"Connect your Mac, accept tasks" = "Mac을 연결하고 작업을 받으세요";
+"Connect this Mac" = "이 Mac 연결";
+"Connected Mac" = "연결된 Mac";
+"Connected to %@" = "%@에 연결됨";
+"Connected, but no chat to send through" = "연결되었지만 보낼 채팅이 없습니다";
+"Connected, but no chat is attached yet" = "연결되었지만 아직 채팅이 연결되지 않았습니다";
+"Connected, not responding" = "연결됨, 응답 없음";
 "Bot" = "봇";
 "Both codes are set" = "두 코드가 모두 설정되었어요";
 "Both codes have been written. This screen is the first, and possibly the last, time their mnemonic phrase is shown in full." = "두 코드가 모두 기록되었어요. 이 화면은 니모닉 구문이 전체로 표시되는 처음이자 어쩌면 마지막 화면이에요.";
@@ -904,7 +904,7 @@
 "Compressed" = "압축됨";
 "Compressed to its smallest setting this image is still %1$lld KB, over the %2$lld MB limit for a single image." = "가장 작은 설정으로 압축해도 이 이미지는 %1$lld KB로, 이미지 한 장 기준 %2$lld MB 제한을 넘어요.";
 "Compressing images and converting video…" = "이미지를 압축하고 동영상을 변환하는 중…";
-"Compute & Mesh" = "컴퓨트 & 메시";
+"Computing power & sharing" = "컴퓨팅 성능 및 공유";
 "Compute Credits" = "컴퓨트 크레딧";
 "Compute Credits are added at the exact amount shown. No bonus credits are granted." = "컴퓨트 크레딧은 표시된 금액 그대로 충전돼요. 보너스 크레딧은 지급되지 않아요.";
 "Compute Credits balance" = "컴퓨트 크레딧 잔액";
@@ -1118,7 +1118,7 @@
 "Customize theme" = "테마 사용자 지정";
 "Cycle" = "주기";
 "Cycles paid" = "결제된 주기";
-"Daily local briefing and live meeting prompts" = "매일 제공되는 로컬 브리핑과 실시간 회의 알림";
+"A daily briefing and live meeting hints, all on your Mac" = "일일 브리핑과 회의 중 실시간 힌트, 모두 Mac에서";
 "Dangerous actions" = "위험한 작업";
 "Dark" = "다크";
 "Dark gold QR card skin" = "다크 골드 QR 카드 스킨";
@@ -1315,7 +1315,7 @@
 "Duress passcode" = "협박 패스코드";
 "During this cooldown the keypad, Face ID and the mnemonic phrase are all refused." = "이 대기 시간 동안에는 키패드, Face ID, 니모닉 문구가 모두 거부돼요.";
 "Dynamic SMP relay nodes" = "동적 SMP 릴레이 노드";
-"Dynamic privacy node badge" = "동적 프라이버시 노드 배지";
+"Privacy badge" = "개인정보 배지";
 "Dynamic relays and near-field" = "동적 릴레이와 근거리 연결";
 "E2E encrypted notifications." = "종단 간 암호화된 알림이에요.";
 "Each purchase is valid for %lld days." = "각 구매는 %lld일 동안 유효해요.";
@@ -1325,7 +1325,7 @@
 "Easier to invite your friends 👋" = "친구 초대가 더 쉬워져요 👋";
 "Easier to read." = "더 읽기 쉬워요.";
 "Edge Compute Mesh" = "Edge Compute Mesh";
-"Edge compute" = "엣지 컴퓨팅";
+"Computing power" = "컴퓨팅 성능";
 "Edit" = "수정하기";
 "Edit channel profile" = "채널 프로필 편집";
 "Edit description" = "설명 편집";
@@ -1376,7 +1376,7 @@
 "Encrypted message: keychain error" = "암호화된 메시지: 보안 저장소 오류";
 "Encrypted message: no passphrase" = "암호화된 메시지: 암호 구문 없음";
 "Encrypted message: unexpected error" = "암호화된 메시지: 예상치 못한 오류";
-"Encrypted profile and card vault" = "암호화된 프로필 및 카드 금고";
+"Profile and card vault" = "프로필 및 카드 보관함";
 "Encrypted profile card, %1$@, %2$@" = "암호화된 프로필 카드, %1$@, %2$@";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "암호화 대기열, Bluetooth 메시, 프라이버시 보호막이 준비되었습니다.";
 "Encrypted relay queues" = "암호화된 릴레이 대기열";
@@ -1647,7 +1647,7 @@
 "Force on the anti-peeping camera check" = "엿보기 방지 카메라 검사 강제";
 "Force-compress attachments in large groups and block anything still over 5 MB after compression." = "대규모 그룹에서 첨부 파일을 강제 압축하고, 압축 후에도 5MB를 초과하는 파일은 차단합니다.";
 "Forget" = "잊기";
-"Forget this Mac node on this device?" = "이 기기에서 이 Mac 노드 연결을 해제할까요?";
+"Forget this Mac on this device?" = "이 기기에서 이 Mac을 잊을까요?";
 "Forgot the passcode? Reset with the 12-word mnemonic phrase" = "암호를 잊으셨나요? 12단어 니모닉 구문으로 재설정하세요";
 "Forward" = "전송";
 "Forward %d message(s)?" = "메시지 %d개를 전달할까요?";
@@ -1988,7 +1988,7 @@
 "Let someone connect to you" = "다른 사람이 나에게 연결하도록 허용";
 "Let's talk in POPOPX Chat" = "POPOPX Chat에서 대화해요";
 "Lets you gift a badge card or redeem a code" = "배지 카드를 선물하거나 코드를 사용할 수 있습니다";
-"Life & Sanctuary" = "생활 & 안식처";
+"Home & wellbeing" = "가정 및 건강";
 "Light" = "라이트";
 "Light up" = "빛내기";
 "Light up a badge" = "배지 빛내기";
@@ -2047,7 +2047,7 @@
 "Mac discover content updated" = "Mac 디스커버 콘텐츠가 업데이트되었어요";
 "Mac has version %@ available" = "Mac에 버전 %@ 사용 가능";
 "Mac node" = "Mac 노드";
-"Mac node QR" = "Mac 노드 QR";
+"Mac pairing QR" = "Mac 페어링 QR 코드";
 "Mac update available" = "Mac 업데이트 사용 가능";
 "Main identity connections" = "기본 신원 연결";
 "Make one message disappear" = "메시지 하나 사라지게 하기";
@@ -2151,8 +2151,7 @@
 "Messages, files and calls are protected by **quantum resistant e2e encryption** with perfect forward secrecy, repudiation and break-in recovery." = "메시지, 파일, 통화는 완전 순방향 비밀성, 부인 방지, 침입 복구 기능을 갖춘 **양자 내성 종단 간 암호화**로 보호돼요.";
 "Message…" = "메시지…";
 "Metadata removed" = "메타데이터 제거됨";
-"Metered by the task" = "작업 단위 과금";
-"Metered, settled per job" = "사용량 기반, 작업별 정산";
+"Pay per task" = "작업당 결제";
 "Migrate" = "마이그레이션";
 "Migrate device" = "기기 이전";
 "Migrate here" = "여기로 이전";
@@ -2270,9 +2269,8 @@
 "Nickname" = "닉네임";
 "No" = "아니요";
 "No App Store purchase waiting to be added was found." = "추가를 기다리는 App Store 구매 내역을 찾을 수 없어요.";
-"No Mac node bonded" = "연결된 Mac 노드 없음";
-"No Mac node bonded yet" = "아직 본드된 Mac 노드가 없습니다";
-"No Mac node is bonded, so there is nothing to run this on." = "연결된 Mac 노드가 없어서 이 기능을 실행할 대상이 없어요.";
+"No Mac connected yet" = "아직 연결된 Mac이 없습니다";
+"No Mac is connected, so there is nothing to run this on." = "연결된 Mac이 없어 실행할 수 없습니다.";
 "No account and no central ledger: badges, vouchers and Compute Credits all live in this device's Keychain." = "계정도 중앙 원장도 없어요: 배지, 바우처, 컴퓨트 크레딧은 모두 이 기기의 Keychain에 저장돼요.";
 "No account needed, and no Apple payment." = "계정도 필요 없고, Apple 결제도 없어요.";
 "No account, no collection" = "계정 없음, 수집 없음";
@@ -2341,7 +2339,7 @@
 "No message servers." = "메시지 서버가 없어요.";
 "No messages in this channel yet" = "이 채널에는 아직 메시지가 없습니다";
 "No messages yet" = "아직 메시지가 없습니다";
-"No model in the path" = "경로에 모델 없음";
+"No AI model involved" = "AI 모델을 사용하지 않음";
 "No network connection" = "네트워크 연결 없음";
 "No notes yet" = "아직 메모가 없습니다";
 "No one within Bluetooth range has said anything yet." = "Bluetooth 범위 내에서 아직 아무도 말하지 않았습니다.";
@@ -2485,7 +2483,7 @@
 "Offline report reading and sleep soundscapes" = "오프라인 리포트 낭독과 수면 사운드스케이프";
 "Offline · %d nodes" = "오프라인 · 노드 %d개";
 "Offline Nearby · %d nodes" = "오프라인 근거리 · 노드 %d개";
-"Offline: POPOPX Bluetooth mesh" = "오프라인: POPOPX Bluetooth 메시";
+"Offline: direct Bluetooth between phones" = "오프라인: 휴대폰 간 직접 블루투스";
 "Ok" = "확인";
 "Old database" = "이전 데이터베이스";
 "On" = "켜짐";
@@ -2494,7 +2492,7 @@
 "On your phone, not on servers." = "서버가 아닌 당신의 휴대폰에.";
 "On-device" = "기기 내";
 "On-device assistant · live assistance · data never leaves this device" = "기기 내 어시스턴트 · 실시간 지원 · 데이터는 이 기기를 떠나지 않아요";
-"On-device fingerprint removal and presenter synthesis" = "기기 내 지문 제거 및 발표자 합성";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "사진에 숨겨진 지문을 제거하고 가상 발표자로 바꿀 수 있습니다. 모두 Mac에서";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "켬: 10번째 잘못 입력하면 화면에 아무 경고도 없이 긴급 삭제 패스코드와 똑같은 삭제 및 재구성 절차가 조용히 실행돼요.";
 "On: while a duress code exists, entering it takes the erasure path. Turning this off deletes the duress code record on the spot." = "켬: 협박 코드가 있는 동안 그 코드를 입력하면 삭제 경로로 들어가요. 이 설정을 끄면 협박 코드 기록이 즉시 삭제돼요.";
 "Once claimed, this capsule grows in the top bar and keeps breathing for %lld days." = "한 번 받으면 이 캡슐이 상단 바에서 커지고 %lld일 동안 숨 쉬듯 깜빡여요.";
@@ -2507,7 +2505,7 @@
 "One claim per device." = "기기당 한 번만 받을 수 있어요.";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "한 주기는 30일이에요. 가격은 이미 보유한 컴퓨트 크레딧으로 청구돼요.";
 "One logical line at a time: hold and drag up to move down, release to stop where you are." = "한 번에 논리적 한 줄씩: 길게 눌러 위로 드래그하면 아래로 내려가고, 손을 떼면 그 자리에서 멈춰요.";
-"One tap, one state machine" = "한 번의 탭, 하나의 상태 머신";
+"One tap, and you always see the state" = "한 번 탭하면 상태가 항상 보입니다";
 "One-line summary" = "한 줄 요약";
 "One-tap simulated drill" = "한 번의 탭으로 실행하는 시뮬레이션 훈련";
 "One-time connection link" = "일회용 연결 링크";
@@ -2530,7 +2528,7 @@
 "Online · %@" = "온라인 · %@";
 "Encrypted · %@" = "암호화됨 · %@";
 "Online, full media" = "온라인, 전체 미디어";
-"Online: over an SMP relay" = "온라인: SMP 릴레이 사용";
+"Online: through an encrypted relay" = "온라인: 암호화된 릴레이 경유";
 "Only channel owners can change channel preferences." = "채널 환경설정은 채널 소유자만 변경할 수 있어요.";
 "Only chat owners can change preferences." = "환경설정은 채팅 소유자만 변경할 수 있어요.";
 "Only client devices store user profiles, contacts, groups, and messages." = "사용자 프로필, 연락처, 그룹, 메시지는 클라이언트 기기에만 저장돼요.";
@@ -2580,7 +2578,7 @@
 "Open navigation in Apple Maps" = "Apple 지도에서 길찾기 열기";
 "Open new chat" = "새 채팅 열기";
 "Open service room" = "서비스 룸 열기";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "POPOPX Mac 노드를 열고 마법사 2단계로 이동해 QR 코드를 스캔하세요. 이 코드는 15분 후에 만료되는 일회용 자격 증명이에요.";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "Mac에서 POPOPX를 열고 설정 2단계에서 페어링 QR 코드를 표시하세요. 코드는 한 번만 사용할 수 있으며 15분 후 만료됩니다.";
 "Open the conversation with it" = "그것과의 대화 열기";
 "Open the credit store" = "크레딧 상점 열기";
 "Open the location menu" = "위치 메뉴 열기";
@@ -2739,7 +2737,7 @@
 "Phrase" = "문구";
 "Phrase shown; it disappears as soon as you close this panel" = "문구를 표시했어요. 이 패널을 닫으면 바로 사라져요";
 "Physically isolated team room with blind watermark tracing" = "블라인드 워터마크 추적 기능을 갖춘 물리적으로 격리된 팀 룸";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "노드와 방금 연 채팅을 고르세요. 제어 신호는 그 채팅으로만 전송돼요.";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "Mac에서 연 채팅을 선택하세요. 명령은 그곳으로만 전송됩니다.";
 "Picture-in-picture calls" = "화면 속 화면 통화";
 "Pioneer Node Trial Badge" = "파이오니어 노드 체험 배지";
 "Pioneer Node Trial badge" = "파이오니어 노드 체험 배지";
@@ -2781,7 +2779,7 @@
 "Preview" = "미리보기";
 "Previously connected servers" = "이전에 연결한 서버";
 "Price" = "가격";
-"Privacy and security defences" = "개인정보 및 보안 방어";
+"Privacy and security" = "개인정보 및 보안";
 "Privacy and security settings" = "개인정보 및 보안 설정";
 "Privacy boost" = "개인정보 보호 강화";
 "Privacy for your customers." = "고객을 위한 개인정보 보호.";
@@ -2844,7 +2842,7 @@
 "Public channels - speak freely 🚀" = "공개 채널 - 자유롭게 이야기하세요 🚀";
 "Public names for your channel or business." = "채널이나 비즈니스를 위한 공개 이름.";
 "Publish a compute job" = "컴퓨트 작업 게시";
-"Publish metered jobs, or lend idle cycles for credit" = "사용량 기반 작업을 게시하거나 유휴 사이클을 빌려주고 크레딧을 받아요";
+"Publish paid tasks, or share spare computing power for credit" = "유료 작업을 게시하거나 남는 컴퓨팅 성능을 공유해 크레딧을 받으세요";
 "Publish subscription gate" = "구독 게이트 게시";
 "Publish the threshold" = "기준액 게시";
 "Published" = "게시됨";
@@ -2985,7 +2983,7 @@
 "Relay will be removed from channel - this cannot be undone!" = "채널에서 릴레이가 제거돼요. 되돌릴 수 없어요!";
 "Relayed" = "중계됨";
 "Relays added: %@." = "릴레이 추가됨: %@.";
-"Relays and servers" = "릴레이 및 서버";
+"Message relays" = "메시지 릴레이";
 "Released %@" = "출시일 %@";
 "Reliability: many relays per channel." = "안정성: 채널마다 릴레이를 여러 개 둬요.";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "남은 시간은 지워지지 않아요. 교환 후에는 두 기한 중 더 늦은 쪽이 만료 시점이 돼요.";
@@ -3008,7 +3006,7 @@
 "Remove subscriber?" = "구독자를 제거할까요?";
 "Remove the avatar" = "아바타 제거";
 "Remove this Mac" = "이 Mac 제거";
-"Removes camera fingerprints" = "카메라 지문을 제거해요";
+"Removes hidden photo fingerprints" = "사진에 숨겨진 지문을 제거";
 "Removes messages and blocks members." = "메시지를 삭제하고 멤버를 차단해요.";
 "Removes this device's offline contact bindings, both mesh switches and every file in the mesh cache folder, including the queue waiting for a link and the local nickname. This device's own mesh key stays, so neighbours already paired with it still recognise it." = "이 기기의 오프라인 연락처 바인딩, 메시 스위치 두 개, 메시 캐시 폴더의 모든 파일(링크를 기다리는 대기열과 로컬 닉네임 포함)을 제거합니다. 이 기기의 메시 키는 남으므로 이미 페어링된 이웃은 여전히 이 기기를 인식합니다.";
 "Renaming failed, please try again later" = "이름을 바꾸지 못했어요. 나중에 다시 시도해 주세요.";
@@ -3112,9 +3110,8 @@
 "Running, expires today" = "실행 중, 오늘 만료";
 "Running: %d days left" = "실행 중: %d일 남음";
 "Running: Bluetooth scanning, advertising and relaying are all live on this device." = "실행 중: 이 기기에서 Bluetooth 스캔, 광고, 중계가 모두 작동 중입니다.";
-"Runs on the Mac you bond, over your own encrypted link" = "당신이 본드한 Mac에서 당신의 암호화 링크를 통해 실행됩니다";
+"Runs on the Mac you connected, over your own encrypted link" = "연결한 Mac에서 자체 암호화 링크를 통해 실행됩니다";
 "Runs on your own Mac" = "내 Mac에서 실행돼요";
-"SMP end-to-end encrypted" = "SMP 종단간 암호화됨";
 "SMP online encryption" = "SMP 온라인 암호화";
 "SMP server" = "SMP 서버";
 "SOCKS proxy" = "SOCKS 프록시";
@@ -3164,7 +3161,7 @@
 "Save your profile?" = "프로필을 저장할까요?";
 "Saved" = "저장됨";
 "Saved %@ on this device" = "이 기기에서 %@ 절약";
-"Saved WebRTC ICE servers will be removed" = "저장된 WebRTC ICE 서버가 제거돼요";
+"Saved call connection servers will be removed" = "저장된 통화 연결 서버가 제거됩니다";
 "Saved from" = "저장 출처";
 "Saved message" = "저장된 메시지";
 "Saved on this device" = "이 기기에 저장됨";
@@ -3362,7 +3359,7 @@
 "Sets when messages are deleted automatically on this device." = "이 기기에서 메시지가 자동으로 삭제되는 시점을 설정해요.";
 "Settings" = "설정";
 "Settings were changed." = "설정이 변경되었어요.";
-"Settled per job, 10% protocol fee" = "작업마다 정산, 프로토콜 수수료 10퍼센트";
+"Paid per task, with a 10 percent service fee" = "작업당 결제, 서비스 수수료 10퍼센트";
 "Setup notifications" = "알림 설정";
 "Setup routers" = "라우터 설정";
 "Shadow Chief of Staff" = "Shadow Chief of Staff";
@@ -3606,7 +3603,7 @@
 "Thank you for installing POPOPX Chat!" = "POPOPX Chat을 설치해 주셔서 감사해요!";
 "Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "사용자 여러분께 감사드려요 – [Weblate로 기여하기](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 "Thanks to the users – contribute via Weblate!" = "사용자 여러분께 감사드립니다 – Weblate를 통해 기여하세요!";
-"That code is not a current Mac node credential" = "그 코드는 현재 Mac 노드 자격 증명이 아니에요";
+"That code is not a current Mac pairing code" = "이 코드는 현재 유효한 Mac 페어링 코드가 아닙니다";
 "That did not complete." = "완료되지 않았어요.";
 "That did not complete; no credits were taken." = "완료되지 않았어요. 크레딧은 차감되지 않았어요.";
 "That did not complete; you can try again later." = "완료되지 않았어요. 나중에 다시 시도할 수 있어요.";
@@ -3763,7 +3760,7 @@
 "The new random profile card will be shared." = "새 임의 프로필 카드가 공유돼요.";
 "The next step asks whether to delete only the chat or the contact as well." = "다음 단계에서 채팅만 삭제할지 연락처도 함께 삭제할지 물어봐요.";
 "The nickname was written into this device's mesh sandbox" = "닉네임이 이 기기의 메시 샌드박스에 기록되었습니다";
-"The node keeps its own history; only this device forgets it." = "노드는 자체 기록을 보관하고, 이 기기만 기록을 잊어요.";
+"The Mac keeps its own history; only this device forgets it." = "Mac은 자체 기록을 유지하며, 이 기기에서만 잊습니다.";
 "The normal code opens the door; the duress code opens it and immediately erases the identities on this device. The two codes must be different, otherwise which code you hand over is the same question either way." = "일반 코드는 문을 열고, 협박 코드는 문을 열면서 이 기기의 신원을 즉시 지워요. 두 코드는 달라야 해요. 그렇지 않으면 어느 코드를 건네든 같은 결과예요.";
 "The offline connection failed; please try again later" = "오프라인 연결에 실패했어요. 나중에 다시 시도하세요";
 "The old database was not removed during the migration, it can be deleted." = "마이그레이션 중에 이전 데이터베이스가 제거되지 않았어요. 삭제해도 돼요.";
@@ -3883,7 +3880,7 @@
 "These credits are still recorded in your name; whatever is unclaimed when a packet expires goes back to your balance." = "이 크레딧은 여전히 내 이름으로 기록되어 있어요. 패킷이 만료될 때 청구되지 않은 금액은 잔액으로 돌아와요.";
 "These devices were only heard inside reach and there is no contact behind them yet; tapping a row first sends an offline pairing invitation, then opens the private chat page." = "이 기기들은 범위 내에서 신호만 들렸고 아직 뒤에 연락처가 없습니다. 행을 탭하면 먼저 오프라인 페어링 초대가 전송된 뒤 비공개 대화 페이지가 열립니다.";
 "These readings are what the sensor monitor collected itself: the peaks since this run started, and a conclusion only after a verdict has hit once. They are not the two numbers the drill computes." = "이 수치는 센서 모니터가 직접 수집한 값이에요. 이번 실행이 시작된 이후의 최고값이며, 판정이 한 번 나온 뒤에만 결론이 표시돼요. 훈련이 계산하는 두 숫자와는 달라요.";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "이들은 Mac을 본드한 후 당신의 Mac에서 실행됩니다. 이 미리보기에서는 아무것도 전송되지 않습니다.";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "연결하면 Mac에서 실행됩니다. 이 미리보기에서는 아무것도 전송되지 않습니다.";
 "These settings are for your current profile **%@**." = "이 설정은 현재 프로필 **%@**에 적용돼요.";
 "These two codes exist only as derived values; the plain text is never stored on this device. When you forget the entry passcode the only way out is the 12 English words you copied down by hand, and the mnemonic phrase itself has no recovery channel at all, so this write generates one on the way. Whether you copy it down is your call. That one tap in the confirmation dialog is the last gate on this consequence." = "이 두 코드는 파생 값으로만 존재하며, 평문은 이 기기에 절대 저장되지 않아요. 입장 암호를 잊었을 때 유일한 탈출구는 직접 손으로 적어 둔 12개의 영어 단어이고, 니모닉 문구 자체에는 복구 경로가 전혀 없어서 이번 기록에서 하나를 함께 만들어요. 적어 둘지는 본인이 정하세요. 확인 대화상자의 그 한 번의 탭이 이 결과에 대한 마지막 관문이에요.";
 "They can be overridden in contact and group settings." = "연락처 및 그룹 설정에서 재정의할 수 있어요.";
@@ -3970,7 +3967,10 @@
 "This did not complete." = "완료되지 않았어요.";
 "This did not complete; you can try again later." = "완료되지 않았어요. 나중에 다시 시도할 수 있어요.";
 "This display name is invalid. Please choose another name." = "이 표시 이름은 유효하지 않습니다. 다른 이름을 선택하세요.";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "초안을 다시 작성 중이거나, 전달 중이거나, 라이브 메시지로 녹음 중이거나, 이미 첨부 파일이 있으면 보안 메시지로 표시할 수 없어요.";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "초안을 편집 중이거나, 전달 중이거나, 라이브 메시지로 녹음 중이거나, 보내는 중이면 보안 메시지로 표시할 수 없어요.";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "보안 메시지에는 텍스트나 사진만 담을 수 있어요. 초대 링크, 음성 메시지, 파일, 동영상은 보안 메시지로 표시할 수 없어요.";
+"Turn on the top-secret switch first." = "먼저 보안 메시지 스위치를 켜 주세요.";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "사진은 암호화되어 전송되고, 선택한 시간이 지나면 사라지며, 숨은 메타데이터는 먼저 제거돼요. 사진을 여는 데 생체 인증은 필요하지 않아요.";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "이 교환이 적용되지 않았어요. 컴퓨트 크레딧 %lld이 정확히 환불되었고 잔액은 그대로예요.";
 "This file has text direction characters. The text can be shown in a different order than it is written." = "이 파일에는 텍스트 방향 문자가 있어요. 텍스트가 작성된 순서와 다르게 표시될 수 있어요.";
 "This file is still too large after compression. Use an encrypted link instead." = "이 파일은 압축 후에도 너무 큽니다. 대신 암호화 링크를 사용하세요.";
@@ -4230,7 +4230,7 @@
 "Use SOCKS proxy" = "SOCKS 프록시 사용";
 "Use TCP port %@ when no port is specified." = "포트를 지정하지 않으면 TCP 포트 %@를 사용해요.";
 "Use TCP port 443 for preset servers only." = "미리 설정된 서버에만 TCP 포트 443을 사용해요.";
-"Use a button below. Your Mac answers in this list." = "아래 버튼을 사용하세요. 내 Mac의 응답이 이 목록에 나타나요.";
+"Tap a button below. Your Mac's answers appear here." = "아래 버튼을 탭하세요. Mac의 응답이 여기에 표시됩니다.";
 "Use current profile" = "현재 프로필 사용";
 "Use for files" = "파일에 사용";
 "Use for messages" = "메시지에 사용";
@@ -4331,7 +4331,7 @@
 "Warning: you may lose some data!" = "경고: 일부 데이터가 손실될 수 있어요!";
 "Watchful" = "감시 중";
 "We made connecting simpler for new users." = "새 사용자를 위해 연결을 더 간단하게 만들었어요.";
-"WebRTC ICE servers" = "WebRTC ICE 서버";
+"Call connection servers" = "통화 연결 서버";
 "Webpage code" = "웹페이지 코드";
 "Webpage settings were changed. If you save, the updated settings will be sent to subscribers." = "웹페이지 설정이 변경되었어요. 저장하면 업데이트된 설정이 구독자에게 전송돼요.";
 "Welcome %@!" = "%@ 님, 환영해요!";
@@ -4367,7 +4367,7 @@
 "When this is on the message goes only over online encryption, never relayed by Bluetooth" = "이 기능이 켜져 있으면 메시지는 온라인 암호화로만 전송되고 Bluetooth로 중계되지 않아요";
 "When you are too far apart, or the other device has no near field: hand the link over directly with the system share sheet (AirDrop)" = "거리가 너무 멀거나 상대 기기에 근거리 통신이 없으면 시스템 공유 시트(AirDrop)로 링크를 직접 건네세요";
 "When you share an incognito profile with somebody, this profile will be used for the groups they invite you to." = "익명 프로필 사용 중 초대받은 그룹에 참여하면, 그 그룹에서도 동일한 익명 프로필이 사용되어요.";
-"Which conversation is this Mac?" = "이 Mac은 어느 대화인가요?";
+"Which chat should this Mac use?" = "이 Mac이 사용할 채팅은 무엇인가요?";
 "Which identity to keep" = "유지할 신원";
 "Which tier this code distributes" = "이 코드가 배포하는 등급";
 "Which tier to exchange for" = "교환할 등급";
@@ -4500,7 +4500,7 @@
 "You're using an incognito profile for this group - to prevent sharing your main profile inviting contacts is not allowed" = "이 그룹에서는 익명 프로필을 사용하고 있어요. 기본 프로필이 공유되지 않도록 연락처 초대는 허용되지 않아요";
 "You:" = "나:";
 "Your Compute Credits balance cannot go above %lld. Spend some credits first." = "컴퓨트 크레딧 잔액은 %lld을 넘을 수 없어요. 먼저 크레딧을 사용하세요.";
-"Your ICE servers" = "내 ICE 서버";
+"Your call connection servers" = "내 통화 연결 서버";
 "Your POPOPX address" = "내 POPOPX 주소";
 "Your POPOPX name" = "내 POPOPX 이름";
 "Your badge" = "내 배지";
@@ -5076,9 +5076,9 @@
 "The booking could not be added to the calendar." = "예약을 캘린더에 추가하지 못했어요.";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "내 기기 및 연결 기능";
-"Official & followed services" = "공식 및 팔로우한 서비스";
-"Discover new services & tools" = "새로운 서비스 및 도구 찾기";
+"My devices" = "내 기기";
+"Services you follow" = "팔로우한 서비스";
+"More services and tools" = "더 많은 서비스와 도구";
 "Capabilities" = "기능";
 "Compute sandbox" = "컴퓨트 샌드박스";
 "Smart home" = "스마트 홈";

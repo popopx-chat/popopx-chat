@@ -2918,7 +2918,7 @@ chat item action */
 "Save welcome message?" = "Uložit uvítací zprávu?";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "Uložené servery WebRTC ICE budou odstraněny";
+"Saved call connection servers will be removed" = "Uložené servery pro připojení hovorů budou odstraněny";
 
 /* No comment provided by engineer. */
 "Scan code" = "Skenovat kód";
@@ -3556,7 +3556,7 @@ server test failure */
 "Warning: you may lose some data!" = "Upozornění: můžete ztratit nějaká data!";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "WebRTC servery ICE";
+"Call connection servers" = "Servery pro připojení hovorů";
 
 /* time unit */
 "weeks" = "týdnů";
@@ -3766,7 +3766,7 @@ server test failure */
 "Your current profile" = "Váš současný profil";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "Vaše servery ICE";
+"Your call connection servers" = "Vaše servery pro připojení hovorů";
 
 /* No comment provided by engineer. */
 "Your preferences" = "Vaše preference";
@@ -3921,7 +3921,6 @@ server test failure */
 /* Onboarding: page 1 welcome */
 "Own your network." = "Vaše síť patří vám.";
 "Private messaging with no account and no user IDs." = "Soukromé zprávy bez účtu a bez uživatelských identifikátorů.";
-"SMP end-to-end encrypted" = "SMP šifrováno end-to-end";
 "What POPOPX gives you" = "Co POPOPX dává";
 "No user IDs" = "Žádné uživatelské identifikátory";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "Žádné telefonní číslo, žádný e-mail, žádný globální veřejný klíč. Nic nepropojuje vaše kontakty navzájem a každá anonymní identita zůstává oddělená.";
@@ -4048,9 +4047,9 @@ server test failure */
 "Assets and node benefits" = "Aktiva a výhody uzlu";
 "Personal space and offline mesh" = "Osobní prostor a offline síť";
 "Preferences & Settings" = "Předvolby a nastavení";
-"Privacy and security defences" = "Soukromí a ochrana";
+"Privacy and security" = "Soukromí a zabezpečení";
 "Compute Credits wallet" = "Peněženka Compute Credits";
-"Dynamic privacy node badge" = "Dynamický odznak uzlu soukromí";
+"Privacy badge" = "Odznak soukromí";
 "Not activated" = "Neeaktivován";
 "Trial: %d days left" = "Zkušební doba: zbývá %d dní";
 "Running: %d days left" = "Běží: zbývá %d dní";
@@ -4225,7 +4224,7 @@ server test failure */
 "Trial %@" = "Zkouška %@";
 "You are not in this group" = "Nejste v této skupině";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "iOS si uchovává jazyk každé aplikace zvlášť, v systémovém nastavení; POPOPX si jej neukládá.";
-"Encrypted profile and card vault" = "Šifrovaná stránka profilu a dárkové karty";
+"Profile and card vault" = "Trezor profilu a karet";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "Název nové skupiny";
@@ -5766,7 +5765,7 @@ server test failure */
 "Offline mesh channel" = "Offline mesh kanál";
 "Offline mesh networking" = "Offline mesh síťování";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "Offline zprávy jdou přes relé Bluetooth Mesh, až 7 skoků.";
-"Offline: POPOPX Bluetooth mesh" = "Offline: POPOPX Bluetooth mesh";
+"Offline: direct Bluetooth between phones" = "Offline: přímý Bluetooth mezi telefony";
 "On" = "Zapnuto";
 "On trial" = "Zkušební režim";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "Zapnuto: 10. chybné zadání potichu spustí úplně stejný proces vymazání a obnovení jako heslo nouzového vymazání a nejdřív se na obrazovce neobjeví žádné varování.";
@@ -5785,7 +5784,7 @@ server test failure */
 "Online invitation" = "Online pozvánka";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "Online používáte dynamický cluster relé uzlů SMP. Offline Cabin přejde na Bluetooth Mesh o 1–7 skocích a páruje se tváří v tvář přes UWB nebo klepnutím.";
 "Online, full media" = "Online, celá média";
-"Online: over an SMP relay" = "Online: přes relé SMP";
+"Online: through an encrypted relay" = "Online: přes šifrovaný relay";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "Na řádek se používá jen jedna barva: na první pohled musíte poznat, který pruh to nesl.";
 "Only one identity" = "Pouze jedna identita";
 "Only relays inside the group and takes no part in the chat." = "Pouze přeposílá uvnitř skupiny a chatu se neúčastní.";
@@ -5884,7 +5883,7 @@ server test failure */
 "Regenerate your 12-word recovery mnemonic phrase" = "Znovu vytvořit vaši obnovovací frázi ze 12 slov";
 "Rejected this connection request" = "Žádost o připojení byla odmítnuta";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "Relé uzly jen přenášejí šifru: nevidí obsah chatu a nezískají ani váš seznam kontaktů.";
-"Relays and servers" = "Relé a servery";
+"Message relays" = "Relay pro zprávy";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "Zbylý čas se nikdy nemaže — po výměně platí pozdější z obou dob.";
 "Remove both codes" = "Odstranit oba kódy";
 "Remove both codes?" = "Odstranit oba kódy?";
@@ -6225,7 +6224,10 @@ server test failure */
 "This did not complete, and no credits were taken." = "Nedokončeno a body nebyly strženy.";
 "This did not complete." = "Nedokončeno.";
 "This did not complete; you can try again later." = "Nedokončeno; později to můžete zkusit znovu.";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "Koncept nelze označit jako zabezpečený, zatím se přepisuje, přeposílá, nahrává jako živá zpráva nebo už obsahuje přílohu.";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "Koncept nelze označit jako zabezpečený, zatím se upravuje, přeposílá, nahrává jako živá zpráva nebo odesílá.";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "Zabezpečené zprávy přenášejí jen text nebo fotky. Pozvánky, hlasové zprávy, soubory a videa nelze označit jako zabezpečené.";
+"Turn on the top-secret switch first." = "Nejprve zapněte přepínač zabezpečených zpráv.";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "Fotky se odesílají šifrované, po zvolené době zmizí a skrytá metadata se před odesláním odstraní. Otevření fotky nevyžaduje biometrii.";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "Výměna se neprovedla; %lld výpočetních bodů bylo přesně vráceno a zůstatek zůstává.";
 "This image cannot be read; try another one." = "Tento obrázek nelze přečíst; zkuste jiný.";
 "This is neither a POPOPX link nor an online invitation link" = "Tohle není odkaz POPOPX ani online pozvánkový odkaz";
@@ -6540,7 +6542,7 @@ server test failure */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@ zůstane k dispozici, dokud neuplyne zaplacená doba, pak se zastaví. Nic se nemaže.";
 "%@ is active for 30 days" = "%@ je aktivní 30 dní";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ se účtuje za každý úkol, takže 30denní aktivaci nemusíte kupovat.";
-"%@ · local compute online" = "%@ · místní výpočet online";
+"%@ · ready to use" = "%@ · připraveno k použití";
 "%lld Compute Credits / 30 days" = "%lld výpočetních bodů / 30 dní";
 "%lld cycles" = "%lld cyklů";
 "%lld days left" = "Zbývá %lld dní";
@@ -6556,18 +6558,18 @@ server test failure */
 "Ask the local knowledge base" = "Zeptat se místní znalostní báze";
 "Audit member access" = "Zkontrolovat přístup členů";
 "Billing" = "Platby";
-"Blind watermark per copy" = "Skrytý vodoznak v každé kopii";
+"Hidden watermark in every copy" = "Skrytý vodoznak v každé kopii";
 "Bond" = "Spárovat";
-"Bond a Mac" = "Spárovat Mac";
-"Bond a Mac node" = "Spárovat Mac uzel";
-"Bond a Mac node to start" = "Nejdřív spárujte Mac uzel";
-"Bond node, accept jobs" = "Spárovat uzel, přijímat úlohy";
-"Bond this Mac" = "Spárovat tento Mac";
-"Bonded Mac" = "Spárovaný Mac";
-"Bonded to %@" = "Spárováno s %@";
-"Bonded, but no chat to send through" = "Spárováno, ale žádný chat k odeslání";
-"Bonded, but no conversation is attached yet" = "Spárováno, ale zatím není připojena žádná konverzace";
-"Bonded, not responding" = "Spárováno, bez odezvy";
+"Connect a Mac" = "Připojit Mac";
+"Connect your Mac" = "Připojte svůj Mac";
+"Connect your Mac to start" = "Začněte připojením svého Macu";
+"Connect your Mac, accept tasks" = "Připojte Mac a přijímejte úkoly";
+"Connect this Mac" = "Připojit tento Mac";
+"Connected Mac" = "Připojený Mac";
+"Connected to %@" = "Připojeno k %@";
+"Connected, but no chat to send through" = "Připojeno, ale není žádný chat pro odesílání";
+"Connected, but no chat is attached yet" = "Připojeno, ale zatím není připojena žádná konverzace";
+"Connected, not responding" = "Připojeno, ale neodpovídá";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "Zásuvné moduly mostu, které navíc přeposílají zprávy, vyžadují PPX_BRIDGE_SECRET o alespoň 16 znacích, a relé oprávněné uzamykat zařízení uchovává tento tajný řetězec na Macu.";
 "Build the security brief" = "Vytvořit přehled zabezpečení";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "Přístup ke kameře je vypnutý, kód nelze naskenovat. Vložte ho místo toho.";
@@ -6582,7 +6584,7 @@ server test failure */
 "Command sent to your Mac" = "Příkaz odeslán vašemu Macu";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "Příkazy a účtenky zůstávají na tomto zařízení. Neodstraní je ani odebrání Mac uzlu na obrazovce párování, ani když se obnovení nezdaří.";
 "Compose a sleep soundscape" = "Vytvořit zvukovou krajinu pro spánek";
-"Compute & Mesh" = "Výpočet a mesh";
+"Computing power & sharing" = "Výpočetní výkon a sdílení";
 "Compute credits are not enough" = "Výpočetních bodů není dost";
 "Confirm safety heartbeat" = "Potvrdit bezpečnostní tep";
 "Confirmed by the Mac" = "Potvrzeno Macem";
@@ -6590,42 +6592,40 @@ server test failure */
 "Create isolated room" = "Vytvořit izolovanou místnost";
 "Cycle" = "Cyklus";
 "Cycles paid" = "Zaplacené cykly";
-"Daily local briefing and live meeting prompts" = "Denní místní přehled a tipy pro živé porady";
+"A daily briefing and live meeting hints, all on your Mac" = "Denní přehled a živé tipy při schůzkách, vše na vašem Macu";
 "Deterministic one-tap lockdown and daily security brief" = "Deterministické uzamknutí jedním klepnutím a denní přehled zabezpečení";
 "Distribute to channels" = "Distribuovat do kanálů";
 "Earnings statement" = "Přehled výdělku";
-"Edge compute" = "Výpočet na okraji sítě";
+"Computing power" = "Výpočetní výkon";
 "Encrypted at rest on your Mac" = "Na Macu uloženo šifrovaně";
 "Encrypted family vault with a time-locked capsule" = "Šifrované rodinné úložiště s časovou kapslí";
 "Expires today" = "Končí dnes";
 "Filter services" = "Filtrovat služby";
 "Fires on your own clock" = "Spouští se podle vašich hodin";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "Pro klávesnicí ovládaného hostitele, jako je Linger nebo OpenClaw: oslovte konzoli uzlu přes loopback místo přes chat.";
-"Forget this Mac node on this device?" = "Zapomenout tento Mac uzel na tomto zařízení?";
+"Forget this Mac on this device?" = "Zapomenout tento Mac na tomto zařízení?";
 "From topic to finished clip, unattended" = "Od tématu po hotový střih bez dozoru";
 "Generate support QR" = "Vytvořit podpůrný QR kód";
 "Home" = "Domov";
 "Household trend" = "Trend domácnosti";
 "Keep it running" = "Nechat běžet";
 "Key" = "Klíč";
-"Life & Sanctuary" = "Život a útočiště";
+"Home & wellbeing" = "Domov a pohoda";
 "Linger / OpenClaw" = "Linger / OpenClaw";
 "Live meeting prompts" = "Tipy pro živé porady";
 "Local console bridge" = "Most k místní konzoli";
 "Local services that run on your own Mac" = "Místní služby, které běží na vašem Macu";
 "Lock down the house" = "Uzamknout dům";
 "Mac node" = "Mac uzel";
-"Mac node QR" = "QR Mac uzlu";
+"Mac pairing QR" = "Párovací QR kód pro Mac";
 "Manage trusted contacts" = "Spravovat důvěryhodné kontakty";
 "Menu" = "Nabídka";
-"Metered by the task" = "Platba podle úkolu";
-"Metered, settled per job" = "Měřeno, účtováno za úkol";
+"Pay per task" = "Platba za úkol";
 "New paid channel" = "Nový zpoplatněný kanál";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "Další odečtení: %2$lld výpočetních bodů dne %1$@, pouze z vašeho zůstatku.";
-"No Mac node bonded" = "Žádný Mac uzel není spárován";
-"No Mac node bonded yet" = "Zatím žádný spárovaný Mac uzel";
-"No Mac node is bonded, so there is nothing to run this on." = "Není spárován žádný Mac uzel, takže to není kde spustit.";
-"No model in the path" = "Žádný model ve zpracování";
+"No Mac connected yet" = "Zatím není připojen žádný Mac";
+"No Mac is connected, so there is nothing to run this on." = "Není připojen žádný Mac, takže to není na čem spustit.";
+"No AI model involved" = "Bez zapojení AI modelu";
 "No recommendation feed" = "Žádný kanál doporučení";
 "No service in this shelf" = "V této sekci žádné služby";
 "No service matches that search" = "Hledání neodpovídá žádná služba";
@@ -6634,11 +6634,11 @@ server test failure */
 "Nothing has run yet" = "Zatím nic neběhelo";
 "Offline report reading and sleep soundscapes" = "Offline čtení zpráv a zvukové krajiny pro usínání";
 "On-device" = "Na zařízení";
-"On-device fingerprint removal and presenter synthesis" = "Odstranění otisků fotoaparátu a syntéza moderátora na zařízení";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "Odstraňuje skryté otisky z fotografií a umí nasadit virtuálního moderátora, vše na vašem Macu";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "Jeden cyklus trvá 30 dní. Cena se účtuje ve výpočetních bodech, které už máte.";
-"One tap, one state machine" = "Jedno klepnutí, jeden stavový automat";
+"One tap, and you always see the state" = "Jedno klepnutí a stav vždy vidíte";
 "Open service room" = "Otevřít místnost služby";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "Otevřete Mac uzel POPOPX, přejděte na krok 2 průvodce a naskenujte jeho QR kód. Kód je jednorázové pověření, které vyprší za 15 minut.";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "Na Macu otevřete POPOPX a v kroku 2 nastavení zobrazte párovací QR kód. Kód platí jednou a vyprší po 15 minutách.";
 "Open the conversation with it" = "Otevřít konverzaci s ním";
 "Opens only after the date you set" = "Otevře se až po vámi nastaveném datu";
 "Opens the service details" = "Otevře detaily služby";
@@ -6646,20 +6646,20 @@ server test failure */
 "Paste the code" = "Vložit kód";
 "Paused" = "Pozastaveno";
 "Physically isolated team room with blind watermark tracing" = "Fyzicky izolovaná týmová místnost se sledováním skrytého vodoznaku";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "Vyberte chat s uzlem, který jste právě otevřeli. Řídicí signály se posílají jen tam.";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "Vyberte chat, který jste otevřeli na Macu. Příkazy se odesílají jen tam.";
 "Play today's bulletin" = "Přehrát dnešní vysílání";
 "Price" = "Cena";
 "Productivity" = "Produktivita";
 "Proof" = "Důkaz";
 "Publish a compute job" = "Zveřejnit výpočetní úlohu";
-"Publish metered jobs, or lend idle cycles for credit" = "Zveřejňujte měřené úlohy nebo půjčte nevyužité cykly za body";
+"Publish paid tasks, or share spare computing power for credit" = "Zveřejňujte placené úkoly nebo sdílejte přebytečný výpočetní výkon za kredity";
 "Queues overnight, reports in the morning" = "Fronty přes noc, zprávy ráno";
 "Read a health report" = "Přečíst zdravotní přehled";
 "Reads only the folders you authorise" = "Čte pouze složky, které oprávníte";
 "Ready for the menu buttons below" = "Připraveno na tlačítka nabídky níže";
 "Receipts on this device" = "Účtenky na tomto zařízení";
 "Remove this Mac" = "Odebrat tento Mac";
-"Removes camera fingerprints" = "Odstraní otisky fotoaparátu";
+"Removes hidden photo fingerprints" = "Odstraňuje skryté otisky z fotografií";
 "Renew automatically with Compute Credits" = "Obnovit automaticky pomocí výpočetních bodů";
 "Renewal" = "Obnovení";
 "Renewed %1$@ for %2$lld days from the credit balance" = "%1$@ obnoveno na %2$lld dní ze zůstatku bodů";
@@ -6669,7 +6669,7 @@ server test failure */
 "Running · auto-renew" = "Běží · automatické obnovení";
 "Running, auto-renew on" = "Běží, automatické obnovení zapnuto";
 "Running, expires today" = "Běží, končí dnes";
-"Runs on the Mac you bond, over your own encrypted link" = "Běží na Macu, který spárujete, po vašem vlastním šifrovaném spojení";
+"Runs on the Mac you connected, over your own encrypted link" = "Běží na Macu, který jste připojili, přes vaše vlastní šifrované spojení";
 "Runs on your own Mac" = "Běží na vašem Macu";
 "Sanitise source media" = "Vyčistit zdrojová média";
 "Scan the QR code" = "Naskenovat QR kód";
@@ -6680,19 +6680,19 @@ server test failure */
 "Service room" = "Místnost služby";
 "Service stopped. Your history stays on this device." = "Služba zastavena. Historie zůstává na tomto zařízení.";
 "Set trending keywords" = "Nastavit trendová klíčová slova";
-"Settled per job, 10% protocol fee" = "Účtováno za úkol, 10% poplatek za protokol";
+"Paid per task, with a 10 percent service fee" = "Platba za každý úkol, s 10procentním poplatkem za službu";
 "Stop after this cycle" = "Zastavit po tomto cyklu";
 "Stop renewing" = "Zastavit obnovování";
 "Stop renewing this service?" = "Zastavit obnovování této služby?";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "Práh předplatného, doručení s otiskem a obálky s body";
 "Switch virtual presenter" = "Přepnout virtuálního moderátora";
-"That code is not a current Mac node credential" = "Tento kód není platné pověření Mac uzlu";
+"That code is not a current Mac pairing code" = "Tento kód není aktuální párovací kód pro Mac";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "Kód obsahuje adresu uzlu a veřejný klíč, kterým musí být podepsány jeho odpovědi. Platnost vyprší; spárování adresu nespotřebuje.";
 "The command could not be delivered" = "Příkaz se nepodařilo doručit";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "Konzole při každém spuštění vypíše nový token a přijímá ho buď jako hlavičku X-PPX-Token, nebo jako parametr dotazu t. Token nikdy není zapsán do této aplikace.";
-"The node keeps its own history; only this device forgets it." = "Uzel si ponechává svou historii; pouze toto zařízení na ni zapomene.";
+"The Mac keeps its own history; only this device forgets it." = "Mac si ponechá svou historii; zapomene ho jen toto zařízení.";
 "The paid time ran out. Add Compute Credits to resume." = "Zaplacená doba vypršela. Pro obnovení přidejte výpočetní body.";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "Tyto akce se spustí na Macu až po jeho spárování. Z tohoto náhledu se nic neposílá.";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "Tyto funkce běží na vašem Macu po připojení. Z tohoto náhledu se nic neodesílá.";
 "This Mac is not reachable right now" = "Tento Mac není právě teď dostupný";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "Tato adresa je přímo na Macu. Aplikace ji zobrazuje, aby šlo nastavit tam běžící nástroj; nepřipojuje se k ní.";
 "This device could not rewrite its Discover records. Nothing was charged again." = "Tomuto zařízení se nepodařilo přepsat záznamy v sekci Objevit. Nic nebylo účtováno podruhé.";
@@ -6705,14 +6705,14 @@ server test failure */
 "Token header" = "Hlavička tokenu";
 "Trace a leaked copy" = "Vystopovat unesenou kopii";
 "Try a shorter word." = "Zkuste kratší slovo.";
-"Use a button below. Your Mac answers in this list." = "Použijte tlačítko níže. Váš Mac odpoví v tomto seznamu.";
+"Tap a button below. Your Mac's answers appear here." = "Klepněte na tlačítko níže. Odpovědi vašeho Macu se objeví zde.";
 "Valid until %@ at 00:00" = "Platí do %@ 00:00";
 "Waiting for Compute Credits" = "Čeká na výpočetní body";
 "Waiting for credits" = "Čeká na body";
 "Waiting for the Mac to answer" = "Čekání na odpověď Macu";
 "What it does" = "Co dělá";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "Když do konce cyklu zbývá méně než den, toto zařízení zaplatí dalších 30 dní z bodů, které už máte, a prodlouží platnost. Nákup z App Store nikdy nespustí samo — obnovení, které nelze zaplatit, se prostě zastaví a nastavení zůstane zachováno.";
-"Which conversation is this Mac?" = "Ve které konverzaci je tento Mac?";
+"Which chat should this Mac use?" = "Který chat má tento Mac používat?";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "Pokud je to zapnuté, po skončení aktuálního cyklu se strhne další 30denní cyklus z vašich výpočetních bodů, a jen tehdy, když to zůstatek pokryje.";
 "Work & Productivity" = "Práce a produktivita";
 "Works with no account" = "Funguje bez účtu";
@@ -7023,9 +7023,9 @@ server test failure */
 "The booking could not be added to the calendar." = "Rezervaci nebylo možné přidat do kalendáře.";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "Moje zařízení a možnosti připojení";
-"Official & followed services" = "Oficiální a sledované služby";
-"Discover new services & tools" = "Objevte nové služby a nástroje";
+"My devices" = "Moje zařízení";
+"Services you follow" = "Služby, které sledujete";
+"More services and tools" = "Další služby a nástroje";
 "Capabilities" = "Možnosti";
 "Compute sandbox" = "Výpočetní sandbox";
 "Smart home" = "Chytrá domácnost";

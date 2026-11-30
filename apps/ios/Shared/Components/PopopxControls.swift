@@ -579,30 +579,40 @@ struct PopopxSegmentedControl<Selection: Hashable>: View {
         let title: String
     }
 
-    @Namespace private var pillNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let options: [Option]
     private var title: (Selection) -> String
     @Binding private var selection: Selection
+    private let identifier: String?
+
+    /// Frames of the option labels in the row's coordinate space. A single pill is drawn behind the
+    /// row at the selected option's frame; the old per-option pill used `matchedGeometryEffect` with no
+    /// source in the whole app, so the selected state could render without a visible pill at all.
+    @State private var segmentFrames: [Selection: CGRect] = [:]
 
     init(
         _ options: [Option],
         title: @escaping (Selection) -> String,
-        selection: Binding<Selection>
+        selection: Binding<Selection>,
+        identifier: String? = nil
     ) {
         self.options = options
         self.title = title
         self._selection = selection
+        self.identifier = identifier
     }
 
     var body: some View {
         HStack(spacing: PopopxMetrics.space2XS) {
-            ForEach(options, id: \.selection) { option in
+            ForEach(Array(options.enumerated()), id: \.element.selection) { index, option in
                 Button {
-                    guard selection != option.selection else { return }
+                    // A tap always answers: re-tapping the current option is a legitimate "this one",
+                    // and a silent control is exactly what makes the first option feel dead.
                     PopopxHaptics.selection()
-                    selection = option.selection
+                    if PopopxSegmentSelection.changed(from: selection, to: option.selection) {
+                        selection = option.selection
+                    }
                 } label: {
                     Text(title(option.selection))
                         .font(PopopxType.emphasis)
@@ -613,26 +623,38 @@ struct PopopxSegmentedControl<Selection: Hashable>: View {
                         )
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, minHeight: PopopxMetrics.spaceXL)
-                        .background {
-                            if selection == option.selection {
-                                RoundedRectangle(
-                                    cornerRadius: PopopxMetrics.radiusChip,
-                                    style: .continuous
-                                )
-                                .fill(PopopxPalette.brand)
-                                .matchedGeometryEffect(
-                                    id: "popopx.segment",
-                                    in: pillNamespace,
-                                    isSource: false
+                        .contentShape(Rectangle())
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: PopopxSegmentFrameKey<Selection>.self,
+                                    value: [option.selection: proxy.frame(in: .named(Self.coordinateSpace))]
                                 )
                             }
-                        }
-                        .contentShape(Rectangle())
+                        )
                 }
                 .buttonStyle(PopopxPressButtonStyle(feedback: nil))
                 .accessibilityAddTraits(selection == option.selection ? .isSelected : [])
+                // `isSelected` reads 1 for every element that carries a conditional trait on the iOS 27 simulator
+                // (measured), so the selection also goes out as an accessibilityValue: the one channel UI tests can read.
+                .accessibilityValue(selection == option.selection ? "1" : "0")
+                .accessibilityIdentifier(identifier.map { "\($0).\(index)" } ?? "")
             }
         }
+        .coordinateSpace(name: Self.coordinateSpace)
+        .background(alignment: .topLeading) {
+            if let frame = segmentFrames[selection] {
+                RoundedRectangle(
+                    cornerRadius: PopopxMetrics.radiusChip,
+                    style: .continuous
+                )
+                .fill(PopopxPalette.brand)
+                .frame(width: frame.width, height: frame.height)
+                .offset(x: frame.minX, y: frame.minY)
+                .allowsHitTesting(false)
+            }
+        }
+        .onPreferenceChange(PopopxSegmentFrameKey<Selection>.self) { segmentFrames = $0 }
         .padding(PopopxMetrics.space2XS)
         .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
         .overlay(
@@ -640,6 +662,235 @@ struct PopopxSegmentedControl<Selection: Hashable>: View {
                 .strokeBorder(PopopxPalette.labelHint, lineWidth: PopopxMetrics.divider)
         )
         .popopxAnimation(PopopxSpring.snappy, value: selection, reduceMotion: reduceMotion)
+    }
+
+    private static var coordinateSpace: String { "popopx.segment.frame" }
+}
+
+private struct PopopxSegmentFrameKey<Selection: Hashable>: PreferenceKey {
+    static var defaultValue: [Selection: CGRect] { [:] }
+
+    static func reduce(value: inout [Selection: CGRect], nextValue: () -> [Selection: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
+
+/// The pure half of "did this tap change the selection", kept apart from the view so the
+/// first-option/current-option behaviour can be asserted without rendering.
+enum PopopxSegmentSelection {
+    static func changed<S: Equatable>(from current: S, to tapped: S) -> Bool {
+        current != tapped
+    }
+}
+
+// MARK: - Guidance
+
+/// The prerequisite a feature needs before it can work, and the exact steps that turn it on.
+///
+/// This is a different thing from an error: every case here means the feature is fine and the
+/// *device* is not set up yet, so the card may only offer a way to the setting - never a
+/// "destroy/disable" action, and never a dead end that only says OK.
+enum PopopxGuidanceKind: String, CaseIterable {
+    case biometricsNotSetUp
+    case biometricsLockedOut
+    case devicePasscodeMissing
+    case biometricsUnavailable
+    case cameraAccess
+    case calendarAccess
+}
+
+struct PopopxGuidanceModel: Equatable, Identifiable {
+    let kind: PopopxGuidanceKind
+    let title: String
+    let message: String
+    let actionTitle: String
+    let symbol: String
+    let opensSystemSettings: Bool
+
+    var id: String { kind.rawValue }
+
+    static func make(_ kind: PopopxGuidanceKind) -> PopopxGuidanceModel {
+        let action = NSLocalizedString("Open Settings", comment: "guidance card action")
+        switch kind {
+        case .biometricsNotSetUp:
+            return PopopxGuidanceModel(
+                kind: kind,
+                title: NSLocalizedString("Face ID or Touch ID is not set up", comment: "guidance card title"),
+                message: NSLocalizedString("Top-secret messages open only after a biometric check. Turn on Face ID or Touch ID in Settings → Face ID & Passcode (Touch ID & Passcode on iPad), then try again.", comment: "guidance card message"),
+                actionTitle: action,
+                symbol: "faceid",
+                opensSystemSettings: true
+            )
+        case .biometricsLockedOut:
+            return PopopxGuidanceModel(
+                kind: kind,
+                title: NSLocalizedString("Face ID or Touch ID is locked", comment: "guidance card title"),
+                message: NSLocalizedString("It locked after too many attempts. Unlock the device with its passcode once, or open Settings → Face ID & Passcode, then try again.", comment: "guidance card message"),
+                actionTitle: action,
+                symbol: "faceid",
+                opensSystemSettings: true
+            )
+        case .devicePasscodeMissing:
+            return PopopxGuidanceModel(
+                kind: kind,
+                title: NSLocalizedString("Set a device passcode first", comment: "guidance card title"),
+                message: NSLocalizedString("Face ID and Touch ID need a device passcode. Set one in Settings → Face ID & Passcode, then try again.", comment: "guidance card message"),
+                actionTitle: action,
+                symbol: "key",
+                opensSystemSettings: true
+            )
+        case .biometricsUnavailable:
+            return PopopxGuidanceModel(
+                kind: kind,
+                title: NSLocalizedString("This device cannot do a biometric check", comment: "guidance card title"),
+                message: NSLocalizedString("Top-secret messages open only with Face ID or Touch ID. This device does not offer one, so these messages cannot be opened here.", comment: "guidance card message"),
+                actionTitle: action,
+                symbol: "faceid",
+                opensSystemSettings: true
+            )
+        case .cameraAccess:
+            return PopopxGuidanceModel(
+                kind: kind,
+                title: NSLocalizedString("Camera access is off", comment: "guidance card title"),
+                message: NSLocalizedString("The camera guard hides top-secret content when someone else looks. Allow Camera access in Settings. Without it, only screenshot and screen-recording detection runs.", comment: "guidance card message"),
+                actionTitle: action,
+                symbol: "camera",
+                opensSystemSettings: true
+            )
+        case .calendarAccess:
+            return PopopxGuidanceModel(
+                kind: kind,
+                title: NSLocalizedString("Calendar access is off", comment: "guidance card title"),
+                message: NSLocalizedString("Allow Calendar access in Settings to add agreed times to your calendar. Nothing else on this card is affected.", comment: "guidance card message"),
+                actionTitle: action,
+                symbol: "calendar",
+                opensSystemSettings: true
+            )
+        }
+    }
+}
+
+/// One pending guidance card at a time, hosted by the root view.
+///
+/// A singleton rather than per-call-site `@State`: the trigger can be a row that the list
+/// recycles a moment later (a chat bubble after a failed open), and a card owned by that row
+/// would disappear together with it. Only the newest request is kept - two simultaneous
+/// "turn on a setting" cards would be two different instructions on one screen.
+///
+/// Not `@MainActor`, same as `AlertManager`: SwiftUI already observes it on the main thread,
+/// and every caller is a view or the main-actor window manager; the actor annotation would only
+/// push a Swift 6 warning onto each nonisolated access for no runtime gain.
+final class PopopxGuidanceCenter: ObservableObject {
+    static let shared = PopopxGuidanceCenter()
+
+    @Published private(set) var model: PopopxGuidanceModel?
+
+    private init() {}
+
+    func show(_ kind: PopopxGuidanceKind) {
+        model = .make(kind)
+    }
+
+    func dismiss() {
+        model = nil
+    }
+
+    func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        // `DispatchQueue.main`, matching `ContentView.notificationAlert()`: `UIApplication` is
+        // main-actor-isolated, and this class is deliberately not, so the hop is explicit.
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    func performPrimaryAction() {
+        openSystemSettings()
+        dismiss()
+    }
+}
+
+struct PopopxGuidanceCard: View {
+    let model: PopopxGuidanceModel
+    let onAction: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            HStack(alignment: .top, spacing: PopopxMetrics.spaceS) {
+                Image(systemName: model.symbol)
+                    .font(PopopxType.title)
+                    .foregroundStyle(PopopxPalette.brand)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                    Text(model.title)
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(model.message)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: PopopxMetrics.space2XS)
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PopopxPressButtonStyle(feedback: nil))
+                .accessibilityLabel(NSLocalizedString("Cancel", comment: "guidance card dismiss"))
+            }
+            if model.opensSystemSettings {
+                PopopxButton(model.actionTitle, systemImage: "gearshape") {
+                    onAction()
+                }
+            }
+        }
+        .padding(PopopxMetrics.spaceM)
+        .background(PopopxMaterial.bar, in: .rect(cornerRadius: PopopxMetrics.radiusSheet))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusSheet, style: .continuous)
+                .stroke(PopopxPalette.separator, lineWidth: PopopxMetrics.hairline)
+        )
+        .popopxCardElevation(colorScheme: colorScheme)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("popopx.guidance.card")
+    }
+
+    @Environment(\.colorScheme) private var colorScheme
+}
+
+private struct PopopxGuidanceHost: ViewModifier {
+    @ObservedObject private var center = PopopxGuidanceCenter.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if let model = center.model {
+                    PopopxGuidanceCard(
+                        model: model,
+                        onAction: { center.performPrimaryAction() },
+                        onDismiss: { center.dismiss() }
+                    )
+                    .padding(.horizontal, PopopxMetrics.gutter)
+                    .padding(.bottom, PopopxMetrics.spaceS)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(1)
+                }
+            }
+            .popopxAnimation(PopopxSpring.fluid, value: center.model, reduceMotion: reduceMotion)
+    }
+}
+
+extension View {
+    /// Mounts the one app-wide guidance slot. Applied at the root so a card survives
+    /// the `List` cell that asked for it.
+    func popopxGuidanceHost() -> some View {
+        modifier(PopopxGuidanceHost())
     }
 }
 

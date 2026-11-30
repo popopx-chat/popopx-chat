@@ -85,7 +85,7 @@ enum PopopxOnboardingCopy {
     // Screen 1 · manifesto page
     static let heroTitle = key("Own your network.")
     static let heroNote = key("Private messaging with no account and no user IDs.")
-    static let pillSMP = key("SMP end-to-end encrypted")
+    static let pillSMP = key("End-to-end encrypted")
     static let pillMesh = key("Cabin Bluetooth Mesh relay")
     static let givesYou = key("What POPOPX gives you")
     static let brandPositioning = key("Privacy-First Intelligent Connection Platform")

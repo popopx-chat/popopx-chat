@@ -40,7 +40,7 @@ struct RTCServers: View {
                     .alert(isPresented: $showResetServersAlert) {
                         Alert(
                             title: Text("Use POPOPX Chat servers?"),
-                            message: Text("Saved WebRTC ICE servers will be removed"),
+                            message: Text("Saved call connection servers will be removed"),
                             primaryButton: .destructive(Text("Confirm")) {
                                 resetRTCServers()
                             }, secondaryButton: .cancel() {

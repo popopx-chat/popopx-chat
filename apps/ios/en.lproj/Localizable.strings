@@ -243,9 +243,9 @@
 "Opens this conversation" = "Opens this conversation";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "My devices & connection capabilities";
-"Official & followed services" = "Official & followed services";
-"Discover new services & tools" = "Discover new services & tools";
+"My devices" = "My devices";
+"Services you follow" = "Services you follow";
+"More services and tools" = "More services and tools";
 "Capabilities" = "Capabilities";
 "Compute sandbox" = "Compute sandbox";
 "Smart home" = "Smart home";

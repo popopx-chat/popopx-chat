@@ -102,6 +102,10 @@ struct PopopxComposerContext: Hashable {
     var isDirectContact = false
     /// The draft carries an attachment (image / file / voice / multimedia).
     var hasAttachments = false
+    /// The draft's attachment is only photos (`PopopxSecureRoute.isImage`). The top-secret note under the switch then
+    /// says what actually happens to a photo - encrypted, burns after the chosen time, metadata stripped, and no
+    /// biometrics to open it - instead of the text-only sentence.
+    var carriesImage = false
     /// `composeState.preview != .noPreview` (`ComposeView.swift:1317-1322`): a link preview is part of the message body too.
     var hasLinkPreview = false
     /// `contextItem` is one of the four branches quoted / editing / forwarding / reported (`ComposeView.swift:1323`).
@@ -1156,6 +1160,9 @@ struct PopopxInputBar: View {
                     .buttonStyle(PopopxPressButtonStyle(feedback: .light))
                     .accessibilityLabel(action.title)
                     .accessibilityAddTraits(armed ? .isSelected : [])
+                    // `isSelected` reads 1 for every element that carries a conditional trait on the iOS 27 simulator
+                    // (measured), so the armed state also goes out as an accessibilityValue: the one channel UI tests can read.
+                    .accessibilityValue(armed ? "1" : "0")
                 }
             }
 
@@ -1195,7 +1202,12 @@ struct PopopxInputBar: View {
     @ViewBuilder private var secureBlock: some View {
         PopopxCheckbox(
             NSLocalizedString("Top-secret burn after reading", comment: "composer option"),
-            note: NSLocalizedString("The text is sent as ciphertext; the recipient must pass biometrics to view it. Can be relayed over Bluetooth (relays store ciphertext only)", comment: "composer option"),
+            // Two sentences, because the tier now carries two shapes: the text window is sealed and biometric-gated,
+            // while a photo is an ordinary encrypted attachment with the same burn timer and no biometrics to open it.
+            // Promising the text story over a photo draft would be the one dishonest line in the panel.
+            note: context.carriesImage
+                ? PopopxSecureCopy.imageNote
+                : NSLocalizedString("The text is sent as ciphertext; the recipient must pass biometrics to view it. Can be relayed over Bluetooth (relays store ciphertext only)", comment: "composer option"),
             isOn: secureSwitch
         )
         if let secureTTLSeconds {

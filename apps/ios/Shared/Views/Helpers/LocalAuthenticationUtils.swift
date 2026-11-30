@@ -89,9 +89,16 @@ func laTurnedOnAlert() -> Alert {
 }
 
 func laPasscodeNotSetAlert() -> Alert {
-    mkAlert(
-        title: "POPOPX Lock not enabled!",
-        message: "You can turn on POPOPX Lock via Settings."
+    Alert(
+        title: Text("POPOPX Lock not enabled!"),
+        message: Text("You can turn on POPOPX Lock via Settings."),
+        primaryButton: .default(Text("Open Settings")) {
+            DispatchQueue.main.async {
+                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                UIApplication.shared.open(url)
+            }
+        },
+        secondaryButton: .cancel()
     )
 }
 
@@ -103,9 +110,18 @@ func laFailedAlert() -> Alert {
 }
 
 func laUnavailableInstructionAlert() -> Alert {
-    mkAlert(
-        title: "Authentication unavailable",
-        message: "Device authentication is not enabled. You can turn on POPOPX Lock via Settings, once you enable device authentication."
+    // Same repair-or-cancel shape as the guidance card: the user is told which switch is off
+    // and gets one tap to the system settings, instead of an OK-only dead end.
+    Alert(
+        title: Text("Authentication unavailable"),
+        message: Text("Device authentication is not set up yet. Turn on Face ID or Touch ID (and a device passcode) in Settings, then try again."),
+        primaryButton: .default(Text("Open Settings")) {
+            DispatchQueue.main.async {
+                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                UIApplication.shared.open(url)
+            }
+        },
+        secondaryButton: .cancel()
     )
 }
 

@@ -2413,7 +2413,7 @@ chat item action */
 "Save welcome message?" = "บันทึกข้อความต้อนรับ?";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "เซิร์ฟเวอร์ WebRTC ICE ที่บันทึกไว้จะถูกลบออก";
+"Saved call connection servers will be removed" = "เซิร์ฟเวอร์เชื่อมต่อสำหรับการโทรที่บันทึกไว้จะถูกลบออก";
 
 /* No comment provided by engineer. */
 "Scan code" = "สแกนรหัส";
@@ -3009,7 +3009,7 @@ server test failure */
 "Warning: you may lose some data!" = "คำเตือน: คุณอาจสูญเสียข้อมูลบางส่วน!";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "เซิร์ฟเวอร์ WebRTC ICE";
+"Call connection servers" = "เซิร์ฟเวอร์เชื่อมต่อสำหรับการโทร";
 
 /* time unit */
 "weeks" = "สัปดาห์";
@@ -3210,7 +3210,7 @@ server test failure */
 "Your current profile" = "โปรไฟล์ปัจจุบันของคุณ";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "เซิร์ฟเวอร์ ICE ของคุณ";
+"Your call connection servers" = "เซิร์ฟเวอร์เชื่อมต่อการโทรของคุณ";
 
 /* No comment provided by engineer. */
 "Your preferences" = "การตั้งค่าของคุณ";
@@ -3362,7 +3362,6 @@ server test failure */
 /* Onboarding: page 1 welcome */
 "Own your network." = "เครือข่ายเป็นของคุณ";
 "Private messaging with no account and no user IDs." = "ข้อความส่วนตัวโดยไม่ต้องมีบัญชีและไม่มีรหัสผู้ใช้";
-"SMP end-to-end encrypted" = "SMP เข้ารหัสแบบต้นทางถึงปลายทาง";
 "What POPOPX gives you" = "สิ่งที่ POPOPX มอบให้คุณ";
 "No user IDs" = "ไม่มีรหัสผู้ใช้";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "ไม่มีหมายเลขโทรศัพท์ ไม่มีอีเมล ไม่มีกุญแจสาธารณะส่วนกลาง ไม่มีสิ่งใดเชื่อมโยงผู้ติดต่อของคุณเข้าหากัน และแต่ละตัวตนนิรนามจะแยกจากกันเสมอ";
@@ -3491,9 +3490,9 @@ server test failure */
 "Assets and node benefits" = "สินทรัพย์และสิทธิ์ของโหนด";
 "Personal space and offline mesh" = "พื้นที่ส่วนตัวและเครือข่ายออฟไลน์";
 "Preferences & Settings" = "การกำหนดค่าและการตั้งค่า";
-"Privacy and security defences" = "ความเป็นส่วนตัวและแนวป้องกัน";
+"Privacy and security" = "ความเป็นส่วนตัวและความปลอดภัย";
 "Compute Credits wallet" = "กระเป๋า Compute Credits";
-"Dynamic privacy node badge" = "ป้ายโหนดความเป็นส่วนตัวแบบไดนามิก";
+"Privacy badge" = "ป้ายความเป็นส่วนตัว";
 "Not activated" = "ยังไม่เปิดใช้";
 "Trial: %d days left" = "ทดลองใช้: เหลือ %d วัน";
 "Running: %d days left" = "กำลังทำงาน: เหลือ %d วัน";
@@ -3670,7 +3669,7 @@ server test failure */
 "Trial %@" = "ทดลองใช้ %@";
 "You are not in this group" = "คุณไม่ได้อยู่ในกลุ่มนี้";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "iOS จะเก็บภาษาของแต่ละแอปแยกกันในการตั้งค่าของระบบ ส่วน POPOPX ไม่ได้จัดเก็บข้อมูลนั้นไว้";
-"Encrypted profile and card vault" = "หน้าโปรไฟล์เข้ารหัสและบัตรของขวัญ";
+"Profile and card vault" = "ตู้เซฟโปรไฟล์และนามบัตร";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "ชื่อกลุ่มใหม่";
@@ -5310,7 +5309,7 @@ server test failure */
 "Offline mesh channel" = "ช่อง Mesh ออฟไลน์";
 "Offline mesh networking" = "การเชื่อมต่อเครือข่าย Mesh ออฟไลน์";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "ข้อความออฟไลน์ไปผ่านรีเลย์ Mesh Bluetooth ได้สูงสุด 7 ฮอป";
-"Offline: POPOPX Bluetooth mesh" = "ออฟไลน์: Mesh Bluetooth POPOPX";
+"Offline: direct Bluetooth between phones" = "ออฟไลน์: บลูทูธโดยตรงระหว่างโทรศัพท์";
 "On" = "เปิด";
 "On trial" = "กำลังทดลองใช้";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "เปิด: ตราบใดที่มีรหัสเมื่อถูกบังคับ การกรอกรหัสนั้นจะเข้าสู่เส้นทางลบข้อมูล ปิดข้อนี้เมื่อใดก็ลบบันทึกรหัสเมื่อถูกบังคับทันที";
@@ -5329,7 +5328,7 @@ server test failure */
 "Online invitation" = "คำเชิญออนไลน์";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "เมื่อออนไลน์จะใช้กลุ่มโหนดรีเลย์ SMP แบบไดนามิก เมื่อออฟไลน์ Cabin จะสลับไปใช้ Mesh Bluetooth 1–7 ฮอป และจับคู่แบบเจอหน้ากันผ่าน UWB หรือการแตะ";
 "Online, full media" = "ออนไลน์ สื่อครบ";
-"Online: over an SMP relay" = "ออนไลน์: ผ่านรีเลย์ SMP";
+"Online: through an encrypted relay" = "ออนไลน์: ผ่านรีเลย์ที่เข้ารหัส";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "ใช้สีเดียวต่อแถว คุณต้องเห็นได้ทันทีว่าช่องทางใดเป็นผู้ส่ง";
 "Only one identity" = "มีตัวตนเดียว";
 "Only relays inside the group and takes no part in the chat." = "รีเลย์เฉพาะภายในกลุ่มและไม่มีส่วนร่วมในแชท";
@@ -5428,7 +5427,7 @@ server test failure */
 "Regenerate your 12-word recovery mnemonic phrase" = "สร้างวลีช่วยจำกู้คืน 12 คำของคุณใหม่";
 "Rejected this connection request" = "ปฏิเสธคำขอการเชื่อมต่อนี้แล้ว";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "โหนดรีเลย์แค่เคลื่อนข้อความที่เข้ารหัสแล้ว มองไม่เห็นเนื้อหาแชทและเข้าถึงรายชื่อผู้ติดต่อของคุณไม่ได้";
-"Relays and servers" = "รีเลย์และเซิร์ฟเวอร์";
+"Message relays" = "รีเลย์ข้อความ";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "เวลาที่ยังเหลือจะไม่ถูกลบ หลังแลกวันหมดอายุคือเวลาที่ไกลกว่าจากสองค่า";
 "Remove both codes" = "ลบโค้ดทั้งสอง";
 "Remove both codes?" = "ลบโค้ดทั้งสอง?";
@@ -5769,7 +5768,10 @@ server test failure */
 "This did not complete, and no credits were taken." = "สิ่งนี้ไม่เสร็จสิ้น และไม่ได้หักเครดิต";
 "This did not complete." = "สิ่งนี้ไม่เสร็จสิ้น";
 "This did not complete; you can try again later." = "สิ่งนี้ไม่เสร็จสิ้น ลองอีกครั้งภายหลังได้";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "ทำเครื่องหมายร่างนี้ว่าเป็นข้อความปลอดภัยไม่ได้ระหว่างที่กำลังเขียนใหม่ ส่งต่อ บันทึกเป็นข้อความสด หรือมีไฟล์แนบอยู่แล้ว";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "ทำเครื่องหมายร่างนี้ว่าเป็นข้อความปลอดภัยไม่ได้ระหว่างที่กำลังแก้ไข ส่งต่อ บันทึกเป็นข้อความสด หรือกำลังส่ง";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "ข้อความปลอดภัยส่งได้เฉพาะข้อความหรือรูปภาพ ลิงก์คำเชิญ ข้อความเสียง ไฟล์ และวิดีโอไม่สามารถทำเครื่องหมายเป็นข้อความปลอดภัยได้";
+"Turn on the top-secret switch first." = "เปิดสวิตช์ข้อความปลอดภัยก่อน";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "รูปภาพจะถูกส่งแบบเข้ารหัส หายไปตามเวลาที่เลือก และข้อมูลเมตาที่ซ่อนอยู่จะถูกนำออกก่อน การเปิดดูรูปไม่ต้องใช้ไบโอเมตริก";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "การแลกนี้ไม่มีผล คืนเครดิตการประมวลผลเต็มจำนวน %lld และยอดคงเหลือไม่เปลี่ยน";
 "This image cannot be read; try another one." = "อ่านภาพนี้ไม่ได้ ลองอันอื่น";
 "This is neither a POPOPX link nor an online invitation link" = "นี่ไม่ใช่ลิงก์ POPOPX และไม่ใช่ลิงก์คำเชิญออนไลน์";
@@ -6086,7 +6088,7 @@ server test failure */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@ ใช้ได้จนถึงเวลาที่จ่ายเงินไว้ จากนั้นจะหยุด ไม่มีอะไรถูกลบ";
 "%@ is active for 30 days" = "%@ ใช้งานได้นาน 30 วัน";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ ชำระตามงานแต่ละชิ้น จึงไม่มีการเปิดใช้งาน 30 วันให้ซื้อ";
-"%@ · local compute online" = "%@ · การประมวลผลในเครื่องออนไลน์";
+"%@ · ready to use" = "%@ · พร้อมใช้งาน";
 "%lld Compute Credits / 30 days" = "%lld เครดิตการประมวลผล / 30 วัน";
 "%lld cycles" = "%lld รอบ";
 "%lld days left" = "เหลือ %lld วัน";
@@ -6102,18 +6104,18 @@ server test failure */
 "Ask the local knowledge base" = "ถามฐานความรู้ในเครื่อง";
 "Audit member access" = "ตรวจสอบสิทธิ์การเข้าถึงของสมาชิก";
 "Billing" = "การเรียกเก็บเงิน";
-"Blind watermark per copy" = "ลายน้ำที่มองไม่เห็นบนทุกสำเนา";
+"Hidden watermark in every copy" = "ลายน้ำที่ซ่อนอยู่ในทุกสำเนา";
 "Bond" = "ผูก";
-"Bond a Mac" = "ผูกกับ Mac";
-"Bond a Mac node" = "ผูกโหนด Mac";
-"Bond a Mac node to start" = "ผูกโหนด Mac เพื่อเริ่มต้น";
-"Bond node, accept jobs" = "ผูกโหนด แล้วรับงาน";
-"Bond this Mac" = "ผูก Mac เครื่องนี้";
-"Bonded Mac" = "Mac ที่ผูกแล้ว";
-"Bonded to %@" = "ผูกกับ %@";
-"Bonded, but no chat to send through" = "ผูกแล้ว แต่ยังไม่มีแชทสำหรับส่งผ่าน";
-"Bonded, but no conversation is attached yet" = "ผูกแล้ว แต่ยังไม่ได้แนบการสนทนา";
-"Bonded, not responding" = "ผูกแล้ว แต่ไม่ตอบกลับ";
+"Connect a Mac" = "เชื่อมต่อ Mac";
+"Connect your Mac" = "เชื่อมต่อ Mac ของคุณ";
+"Connect your Mac to start" = "เชื่อมต่อ Mac ของคุณเพื่อเริ่มต้น";
+"Connect your Mac, accept tasks" = "เชื่อมต่อ Mac ของคุณและรับงาน";
+"Connect this Mac" = "เชื่อมต่อ Mac เครื่องนี้";
+"Connected Mac" = "Mac ที่เชื่อมต่อแล้ว";
+"Connected to %@" = "เชื่อมต่อกับ %@ แล้ว";
+"Connected, but no chat to send through" = "เชื่อมต่อแล้วแต่ยังไม่มีแชทสำหรับส่ง";
+"Connected, but no chat is attached yet" = "เชื่อมต่อแล้วแต่ยังไม่ได้ผูกแชท";
+"Connected, not responding" = "เชื่อมต่อแล้วแต่ไม่ตอบสนอง";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "ปลั๊กอินสะพานที่ส่งต่อข้อความด้วย ต้องใช้ PPX_BRIDGE_SECRET อย่างน้อย 16 อักขระ และรีเลย์ที่ได้รับอนุญาตให้ล็อกอุปกรณ์ได้จะเก็บความลับนั้นไว้บน Mac";
 "Build the security brief" = "สร้างรายงานความปลอดภัยฉบับย่อ";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "ปิดสิทธิ์เข้าถึงกล้องอยู่ จึงสแกนโค้ดไม่ได้ ให้วางโค้ดแทน";
@@ -6128,7 +6130,7 @@ server test failure */
 "Command sent to your Mac" = "ส่งคำสั่งไปยัง Mac ของคุณแล้ว";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "คำสั่งและใบเสร็จเก็บอยู่บนเครื่องนี้ การลบโหนด Mac ออกจากหน้าจอการจับคู่ไม่ได้ลบข้อมูลเหล่านี้ และการต่ออายุที่ล้มเหลวก็เช่นกัน";
 "Compose a sleep soundscape" = "แต่งบรรยากาศเสียงสำหรับเข้านอน";
-"Compute & Mesh" = "การประมวลผล & Mesh";
+"Computing power & sharing" = "พลังประมวลผลและการแชร์";
 "Compute credits are not enough" = "เครดิตการประมวลผลไม่เพียงพอ";
 "Confirm safety heartbeat" = "ยืนยันสัญญาณความปลอดภัย";
 "Confirmed by the Mac" = "Mac ยืนยันแล้ว";
@@ -6136,42 +6138,40 @@ server test failure */
 "Create isolated room" = "สร้างห้องแยกส่วน";
 "Cycle" = "รอบ";
 "Cycles paid" = "รอบที่ชำระแล้ว";
-"Daily local briefing and live meeting prompts" = "สรุปรายวันในเครื่อง และตัวช่วยเตือนการประชุมสด";
+"A daily briefing and live meeting hints, all on your Mac" = "สรุปประจำวันและคำแนะนำสดระหว่างประชุม ทั้งหมดบน Mac ของคุณ";
 "Deterministic one-tap lockdown and daily security brief" = "แตะครั้งเดียวล็อกได้ผลแน่นอน พร้อมรายงานความปลอดภัยรายวัน";
 "Distribute to channels" = "กระจายไปยังช่องต่าง ๆ";
 "Earnings statement" = "ใบแจ้งรายได้";
-"Edge compute" = "การประมวลผลในเครื่อง";
+"Computing power" = "พลังประมวลผล";
 "Encrypted at rest on your Mac" = "เข้ารหัสไว้บน Mac ของคุณ";
 "Encrypted family vault with a time-locked capsule" = "ที่เก็บข้อมูลครอบครัวแบบเข้ารหัส พร้อมแคปซูลที่ล็อกตามเวลา";
 "Expires today" = "หมดอายุวันนี้";
 "Filter services" = "กรองบริการ";
 "Fires on your own clock" = "ทำงานตามนาฬิกาของคุณเอง";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "สำหรับโฮสต์ที่ควบคุมด้วยคีย์บอร์ด เช่น Linger หรือ OpenClaw: คุยกับคอนโซลของโหนดนั้นเองผ่าน loopback แทนการคุยผ่านแชท";
-"Forget this Mac node on this device?" = "จะลืมโหนด Mac นี้บนเครื่องนี้หรือไม่?";
+"Forget this Mac on this device?" = "ลืม Mac เครื่องนี้บนอุปกรณ์นี้หรือไม่?";
 "From topic to finished clip, unattended" = "จากหัวข้อจนถึงคลิปที่เสร็จแล้ว โดยไม่ต้องดูแล";
 "Generate support QR" = "สร้างรหัส QR สำหรับความช่วยเหลือ";
 "Home" = "บ้าน";
 "Household trend" = "แนวโน้มของครัวเรือน";
 "Keep it running" = "ให้ทำงานต่อ";
 "Key" = "คีย์";
-"Life & Sanctuary" = "ชีวิตและพื้นที่ส่วนตัว";
+"Home & wellbeing" = "บ้านและสุขภาพ";
 "Linger / OpenClaw" = "Linger / OpenClaw";
 "Live meeting prompts" = "ตัวช่วยเตือนการประชุมสด";
 "Local console bridge" = "สะพานเชื่อมคอนโซลในเครื่อง";
 "Local services that run on your own Mac" = "บริการในเครื่องที่รันบน Mac ของคุณเอง";
 "Lock down the house" = "ล็อกบ้านทั้งหลัง";
 "Mac node" = "โหนด Mac";
-"Mac node QR" = "รหัส QR ของโหนด Mac";
+"Mac pairing QR" = "คิวอาร์โค้ดจับคู่ Mac";
 "Manage trusted contacts" = "จัดการผู้ติดต่อที่เชื่อถือได้";
 "Menu" = "เมนู";
-"Metered by the task" = "คิดค่าบริการตามแต่ละงาน";
-"Metered, settled per job" = "วัดและชำระตามงานแต่ละชิ้น";
+"Pay per task" = "จ่ายตามงาน";
 "New paid channel" = "ช่องเรียกเก็บเงินใหม่";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "จะหักครั้งถัดไป: เครดิตการประมวลผล %2$lld เมื่อวันที่ %1$@ จากยอดคงเหลือของคุณเท่านั้น";
-"No Mac node bonded" = "ไม่ได้ผูกโหนด Mac ไว้";
-"No Mac node bonded yet" = "ยังไม่ได้ผูกโหนด Mac";
-"No Mac node is bonded, so there is nothing to run this on." = "ยังไม่มีโหนด Mac ที่ผูกไว้ จึงไม่มีที่ให้รันสิ่งนี้";
-"No model in the path" = "ไม่มีโมเดลในเส้นทางข้อมูล";
+"No Mac connected yet" = "ยังไม่ได้เชื่อมต่อ Mac";
+"No Mac is connected, so there is nothing to run this on." = "ยังไม่ได้เชื่อมต่อ Mac จึงไม่มีที่ให้รันสิ่งนี้";
+"No AI model involved" = "ไม่ใช้โมเดล AI";
 "No recommendation feed" = "ไม่มีฟีดแนะนำ";
 "No service in this shelf" = "ไม่มีบริการในส่วนนี้";
 "No service matches that search" = "ไม่มีบริการที่ตรงกับการค้นหานี้";
@@ -6180,11 +6180,11 @@ server test failure */
 "Nothing has run yet" = "ยังไม่เคยรันอะไรเลย";
 "Offline report reading and sleep soundscapes" = "อ่านรายงานแบบออฟไลน์ และบรรยากาศเสียงสำหรับเข้านอน";
 "On-device" = "ในเครื่อง";
-"On-device fingerprint removal and presenter synthesis" = "ลบจุดจำเพาะบุคคลในเครื่อง และสังเคราะห์ผู้บรรยาย";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "ลบลายนิ้วมือที่ซ่อนอยู่ในรูปภาพและสลับเป็นพิธีกรเสมือนได้ ทั้งหมดบน Mac ของคุณ";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "หนึ่งรอบคือ 30 วัน ราคาเรียกเก็บเป็นเครดิตการประมวลผลที่คุณมีอยู่แล้ว";
-"One tap, one state machine" = "แตะครั้งเดียว ด้วย state machine ตัวเดียว";
+"One tap, and you always see the state" = "แตะครั้งเดียวแล้วเห็นสถานะได้เสมอ";
 "Open service room" = "เปิดห้องบริการ";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "เปิดโหนด Mac ของ POPOPX ไปที่ขั้นตอนที่ 2 ของตัวช่วยสร้าง แล้วสแกนรหัส QR ของมัน รหัสนี้เป็นข้อมูลใช้ครั้งเดียวที่หมดอายุใน 15 นาที";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "บน Mac เปิด POPOPX แล้วแสดงคิวอาร์โค้ดสำหรับจับคู่ในขั้นตอนที่ 2 ของการตั้งค่า โค้ดใช้ได้ครั้งเดียวและหมดอายุใน 15 นาที";
 "Open the conversation with it" = "เปิดการสนทนากับโหนดนั้น";
 "Opens only after the date you set" = "เปิดได้หลังวันที่คุณกำหนดเท่านั้น";
 "Opens the service details" = "เปิดรายละเอียดบริการ";
@@ -6192,20 +6192,20 @@ server test failure */
 "Paste the code" = "วางโค้ด";
 "Paused" = "หยุดชั่วคราว";
 "Physically isolated team room with blind watermark tracing" = "ห้องทีมที่แยกทางกายภาพ พร้อมแกะรอยด้วยลายน้ำที่ซ่อนอยู่";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "เลือกแชทที่คุณเพิ่งเปิดกับโหนดนี้ สัญญาณควบคุมจะถูกส่งไปที่นั่นเท่านั้น";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "เลือกแชทที่คุณเปิดบน Mac คำสั่งจะถูกส่งไปที่นั่นเท่านั้น";
 "Play today's bulletin" = "เปิดสรุปข่าววันนี้";
 "Price" = "ราคา";
 "Productivity" = "ประสิทธิภาพการทำงาน";
 "Proof" = "การยืนยัน";
 "Publish a compute job" = "ประกาศงานประมวลผล";
-"Publish metered jobs, or lend idle cycles for credit" = "ประกาศงานที่คิดเงิน หรือให้ยืมรอบที่ว่างอยู่เพื่อรับเครดิต";
+"Publish paid tasks, or share spare computing power for credit" = "เผยแพร่งานที่จ่ายเงิน หรือแชร์พลังประมวลผลที่เหลือเพื่อรับเครดิต";
 "Queues overnight, reports in the morning" = "เข้าคิวข้ามคืน รายงานตอนเช้า";
 "Read a health report" = "อ่านรายงานสุขภาพ";
 "Reads only the folders you authorise" = "อ่านเฉพาะโฟลเดอร์ที่คุณอนุญาต";
 "Ready for the menu buttons below" = "พร้อมสำหรับปุ่มเมนูด้านล่าง";
 "Receipts on this device" = "ใบเสร็จบนเครื่องนี้";
 "Remove this Mac" = "ลบ Mac เครื่องนี้";
-"Removes camera fingerprints" = "ลบจุดจำเพาะบุคคลจากกล้อง";
+"Removes hidden photo fingerprints" = "ลบลายนิ้วมือที่ซ่อนอยู่ในรูปภาพ";
 "Renew automatically with Compute Credits" = "ต่ออายุอัตโนมัติด้วยเครดิตการประมวลผล";
 "Renewal" = "การต่ออายุ";
 "Renewed %1$@ for %2$lld days from the credit balance" = "ต่ออายุ %1$@ อีก %2$lld วันจากยอดเครดิตคงเหลือ";
@@ -6215,7 +6215,7 @@ server test failure */
 "Running · auto-renew" = "ทำงานอยู่ · ต่ออายุอัตโนมัติ";
 "Running, auto-renew on" = "ทำงานอยู่ เปิดต่ออายุอัตโนมัติ";
 "Running, expires today" = "ทำงานอยู่ หมดอายุวันนี้";
-"Runs on the Mac you bond, over your own encrypted link" = "รันบน Mac ที่คุณผูก ผ่านการเชื่อมต่อเข้ารหัสของคุณเอง";
+"Runs on the Mac you connected, over your own encrypted link" = "ทำงานบน Mac ที่คุณเชื่อมต่อ ผ่านลิงก์ที่เข้ารหัสของคุณเอง";
 "Runs on your own Mac" = "รันบน Mac ของคุณเอง";
 "Sanitise source media" = "กำจัดข้อมูลอ่อนไหวจากสื่อต้นทาง";
 "Scan the QR code" = "สแกนรหัส QR";
@@ -6226,19 +6226,19 @@ server test failure */
 "Service room" = "ห้องบริการ";
 "Service stopped. Your history stays on this device." = "บริการหยุดทำงานแล้ว ประวัติของคุณยังอยู่บนเครื่องนี้";
 "Set trending keywords" = "กำหนดคีย์เวิร์ดยอดนิยม";
-"Settled per job, 10% protocol fee" = "ชำระตามงานแต่ละชิ้น ค่าธรรมเนียมโปรโตคอล 10%";
+"Paid per task, with a 10 percent service fee" = "จ่ายตามงาน พร้อมค่าบริการ 10 เปอร์เซ็นต์";
 "Stop after this cycle" = "หยุดหลังจบรอบนี้";
 "Stop renewing" = "หยุดต่ออายุ";
 "Stop renewing this service?" = "หยุดต่ออายุบริการนี้หรือไม่?";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "เกณฑ์สมาชิก การประทับจุดจำเพาะทุกสำเนาที่ส่ง และการส่งอั่งเปาเครดิต";
 "Switch virtual presenter" = "เปลี่ยนผู้บรรยายเสมือน";
-"That code is not a current Mac node credential" = "โค้ดนั้นไม่ใช่ข้อมูลยืนยันตัวของโหนด Mac ในปัจจุบัน";
+"That code is not a current Mac pairing code" = "รหัสนี้ไม่ใช่รหัสจับคู่ Mac ที่ใช้ได้ในปัจจุบัน";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "โค้ดมีที่อยู่ของโหนดเอง และคีย์สาธารณะที่ใช้เซ็นตอบกลับ โค้ดจะหมดอายุ ส่วนการผูกไม่ทำให้ที่อยู่หมดลง";
 "The command could not be delivered" = "ส่งคำสั่งไม่สำเร็จ";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "คอนโซลจะพิมพ์โทเคนใหม่ทุกครั้งเมื่อเริ่มทำงาน และรับค่านี้เป็นส่วนหัว X-PPX-Token หรือเป็นพารามิเตอร์ t โทเคนจะไม่ถูกเขียนลงในแอปนี้";
-"The node keeps its own history; only this device forgets it." = "โหนดเก็บประวัติของมันเอง มีแค่เครื่องนี้ที่ลืม";
+"The Mac keeps its own history; only this device forgets it." = "Mac เก็บประวัติของตัวเองไว้ มีเพียงอุปกรณ์นี้เท่านั้นที่ลืม";
 "The paid time ran out. Add Compute Credits to resume." = "เวลาที่จ่ายเงินไว้หมดแล้ว เพิ่มเครดิตการประมวลผลเพื่อใช้งานต่อ";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "สิ่งเหล่านี้รันบน Mac ของคุณหลังผูกแล้ว ไม่มีการส่งอะไรจากตัวดูตัวอย่างนี้";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "สิ่งเหล่านี้ทำงานบน Mac ของคุณหลังเชื่อมต่อ ไม่มีการส่งข้อมูลใด ๆ จากตัวอย่างนี้";
 "This Mac is not reachable right now" = "เข้าถึง Mac เครื่องนี้ไม่ได้ตอนนี้";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "ที่อยู่นี้อยู่บนตัว Mac เอง แอปแสดงไว้เพื่อให้ตั้งค่าเครื่องมือที่รันอยู่ที่นั่นได้ แต่ไม่ได้เชื่อมต่อไปยังที่อยู่นี้";
 "This device could not rewrite its Discover records. Nothing was charged again." = "เครื่องนี้เขียนทับบันทึกในหน้าค้นหาไม่ได้ ไม่ได้เรียกเก็บเงินซ้ำ";
@@ -6251,14 +6251,14 @@ server test failure */
 "Token header" = "ส่วนหัวโทเคน";
 "Trace a leaked copy" = "แกะรอยสำเนาที่รั่วไหล";
 "Try a shorter word." = "ลองใช้คำที่สั้นกว่า";
-"Use a button below. Your Mac answers in this list." = "ใช้ปุ่มด้านล่าง Mac ของคุณจะตอบในรายการนี้";
+"Tap a button below. Your Mac's answers appear here." = "แตะปุ่มด้านล่าง คำตอบจาก Mac ของคุณจะแสดงที่นี่";
 "Valid until %@ at 00:00" = "ใช้ได้ถึง %@ เวลา 00:00";
 "Waiting for Compute Credits" = "รอเครดิตการประมวลผล";
 "Waiting for credits" = "รอเครดิต";
 "Waiting for the Mac to answer" = "รอ Mac ตอบกลับ";
 "What it does" = "ทำอะไรได้บ้าง";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "เมื่อรอบเหลือไม่ถึงหนึ่งวัน เครื่องนี้จะจ่าย 30 วันถัดไปจากเครดิตที่คุณมีอยู่แล้ว และขยายวันหมดอายุออกไป เครื่องจะไม่เริ่มการซื้อใน App Store เอง การต่ออายุที่จ่ายไม่ได้ก็จะหยุดเพียงเท่านั้น และการตั้งค่าของคุณยังอยู่ครบ";
-"Which conversation is this Mac?" = "Mac เครื่องนี้คือการสนทนาไหน?";
+"Which chat should this Mac use?" = "Mac เครื่องนี้ควรใช้แชทไหน?";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "เมื่อเปิดใช้ จะหักเครดิตการประมวลผลหนึ่งรอบ 30 วันเมื่อรอบปัจจุบันจบ และจะหักเฉพาะเมื่อยอดคงเหลือพอเท่านั้น";
 "Work & Productivity" = "งาน & ประสิทธิภาพ";
 "Works with no account" = "ใช้งานได้โดยไม่ต้องมีบัญชี";
@@ -6569,9 +6569,9 @@ server test failure */
 "The booking could not be added to the calendar." = "ไม่สามารถเพิ่มการจองลงปฏิทินได้";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "อุปกรณ์และความสามารถในการเชื่อมต่อของฉัน";
-"Official & followed services" = "บริการอย่างเป็นทางการและที่ติดตาม";
-"Discover new services & tools" = "ค้นพบบริการและเครื่องมือใหม่ ๆ";
+"My devices" = "อุปกรณ์ของฉัน";
+"Services you follow" = "บริการที่คุณติดตาม";
+"More services and tools" = "บริการและเครื่องมือเพิ่มเติม";
 "Capabilities" = "ความสามารถ";
 "Compute sandbox" = "แซนด์บ็อกซ์การประมวลผล";
 "Smart home" = "บ้านอัจฉริยะ";

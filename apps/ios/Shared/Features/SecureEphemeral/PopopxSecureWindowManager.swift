@@ -35,6 +35,16 @@
 //  Merging them into a single flag would immediately produce two bug classes: either the user cannot see the destruction reason, or during the three lingering seconds
 //  a second tap on the card opens a second session (which is why `present` tests `isWindowOpen`, not `isSessionActive`).
 //
+//  ### Camera-class alerts interrupt; they do not destroy
+//  Glare, a second face, the owner leaving the frame and a suspected recorder are all a sensor's guess.
+//  Deleting a message on a guess is the one irreversible thing this feature must not do casually, so those
+//  four alerts mask the sheet and ask: the viewer either continues (after checking the surroundings) or
+//  pauses out. Pausing out closes the window without deleting the record and without sending a receipt -
+//  the card returns to its locked state. Screenshots, screen recording and (by default) leaving the
+//  foreground keep their existing destructive semantics: the capture there is not a guess.
+//  While masked, only the camera channel is stopped; the countdown stays frozen and is re-based on
+//  resume by `PopopxPauseClock`, so the pause is not charged against the TTL.
+//
 //  ### The countdown uses a monotonic clock
 //  `ProcessInfo.processInfo.systemUptime` (counted since boot, includes sleep, changing the system time does not affect it).
 //  With a wall clock, setting the time back one hour would let you read a top-secret message for free — this is the thing in this feature easiest to write wrong casually
@@ -114,6 +124,39 @@ struct PopopxSecureSettings: Hashable, Sendable {
     static let `default` = PopopxSecureSettings()
 }
 
+/// Which prerequisite of the biometric check is missing. Four different repairs, so four
+/// different sentences: "no sensor", "nothing enrolled", "locked after retries" and "no
+/// passcode behind it" send the user to different switches in Settings.
+enum PopopxBiometricBlocker: Hashable, Sendable {
+    case notSetUp
+    case lockedOut
+    case passcodeNotSet
+    case notAvailable
+
+    /// The card that carries the repair steps for this blocker.
+    var guidanceKind: PopopxGuidanceKind {
+        switch self {
+        case .notSetUp: return .biometricsNotSetUp
+        case .lockedOut: return .biometricsLockedOut
+        case .passcodeNotSet: return .devicePasscodeMissing
+        case .notAvailable: return .biometricsUnavailable
+        }
+    }
+
+    var userText: String {
+        switch self {
+        case .notSetUp:
+            return NSLocalizedString("Face ID or Touch ID is not set up, so secure messages cannot be opened", comment: "")
+        case .lockedOut:
+            return NSLocalizedString("Face ID or Touch ID is locked after too many attempts, so secure messages cannot be opened right now", comment: "")
+        case .passcodeNotSet:
+            return NSLocalizedString("No device passcode is set, so Face ID or Touch ID cannot be used", comment: "")
+        case .notAvailable:
+            return NSLocalizedString("This device has no usable biometrics, so secure messages cannot be opened", comment: "")
+        }
+    }
+}
+
 /// Reasons a top-secret message cannot be opened. `present` **returns** it for the card that called it to display,
 /// it must not be just "tapped and nothing happened".
 enum PopopxSecurePresentationFailure: Error, Hashable, Sendable {
@@ -123,8 +166,9 @@ enum PopopxSecurePresentationFailure: Error, Hashable, Sendable {
     case screenCaptured
     /// A debugger attach was detected in a Release build.
     case debuggerAttached
-    /// Biometrics unavailable (nothing enrolled, or the system refused).
-    case biometricsUnavailable
+    /// Biometrics unavailable (nothing enrolled, or the system refused), carrying the one thing
+    /// the user has to change - the card offers the matching setup steps instead of a bare error.
+    case biometricsUnavailable(PopopxBiometricBlocker)
     /// The user cancelled biometrics.
     case biometricsCancelled
     /// Biometrics failed (no match).
@@ -141,7 +185,7 @@ enum PopopxSecurePresentationFailure: Error, Hashable, Sendable {
         case .hostNotInstalled: return NSLocalizedString("The secure module is not ready, so the secure content was refused", comment: "")
         case .screenCaptured: return NSLocalizedString("The screen is being recorded or mirrored, so it was refused", comment: "")
         case .debuggerAttached: return NSLocalizedString("A debugging environment was detected, so the secure content was refused", comment: "")
-        case .biometricsUnavailable: return NSLocalizedString("This device has no usable biometrics, so secure messages cannot be opened", comment: "")
+        case .biometricsUnavailable(let blocker): return blocker.userText
         case .biometricsCancelled: return NSLocalizedString("Verification cancelled", comment: "")
         case .biometricsFailed: return NSLocalizedString("Biometric verification did not pass", comment: "")
         case .payloadDamaged: return PopopxSecureCopy.cardDamaged
@@ -192,6 +236,16 @@ final class PopopxSecureWindowManager {
 
     /// Deadline (`systemUptime` seconds). 0 = no session.
     private var deadlineUptime: Double = 0
+
+    /// When the camera-class interruption began (`systemUptime`). 0 = not interrupted.
+    private var interruptedAtUptime: Double = 0
+    /// Camera alerts before this instant are the guard's warm-up after a resume, not observations.
+    private var cameraGraceUntil: Double = 0
+
+    /// How long a restarted guard's alerts are treated as warm-up. The engine needs a moment to
+    /// focus and establish its baseline; the first frames can otherwise re-trip on the same glare
+    /// that was just negotiated, turning "continue viewing" into a mask the user cannot leave.
+    private static let cameraResumeGraceSeconds: TimeInterval = 1.5
 
     private init() {}
 
@@ -257,7 +311,7 @@ final class PopopxSecureWindowManager {
         switch await verifyBiometrics() {
         case .success: break
         case .cancelled: return .biometricsCancelled
-        case .unavailable: return .biometricsUnavailable
+        case .unavailable(let blocker): return .biometricsUnavailable(blocker)
         case .failed: return .biometricsFailed
         }
 
@@ -286,7 +340,9 @@ final class PopopxSecureWindowManager {
             text: text,
             totalSeconds: payload.ttlSeconds,
             antiPhotoEnabled: settings.antiPhotoEnabled,
-            close: { [weak self] in self?.closeAndBurn() }
+            close: { [weak self] in self?.closeAndBurn() },
+            resume: { [weak self] in self?.resumeAfterCameraInterrupt() },
+            pauseAndExit: { [weak self] in self?.pauseAndExit() }
         )
         sheetModel = model
 
@@ -447,6 +503,8 @@ final class PopopxSecureWindowManager {
         guardEngine = nil
 
         deadlineUptime = 0
+        interruptedAtUptime = 0
+        cameraGraceUntil = 0
         popopxSecureErase(&plaintext)
     }
 
@@ -470,6 +528,12 @@ final class PopopxSecureWindowManager {
     /// Three sources share one entry point: screenshot/screen recording (module four), the camera guard (module three), the countdown reaching zero.
     private func handle(_ alert: PopopxSecurityAlert) {
         guard isSessionActive else { return }
+        // Camera-class alerts are routed before the destruction test: they mask and ask, and the
+        // background-destruction switch plays no part in them (see `PopopxSecurityAlert.classification`).
+        if alert.classification == .cameraInterrupt {
+            interruptCameraAlert(alert)
+            return
+        }
         let destroys = alert.destroysMessage
             || (alert == .leftForeground && settings.destructiveOnBackground)
 
@@ -483,6 +547,56 @@ final class PopopxSecureWindowManager {
         }
         PopopxHaptics.notice(.error)
         burn(reason: alert.reasonText, receipt: alert.receiptText, linger: true)
+    }
+
+    // MARK: Camera interrupt
+
+    /// Masks the sheet and asks the viewer. Only the camera channel is taken down: the countdown
+    /// is frozen by `tick()`'s guard (not by stopping the timer), and the capture monitor and the
+    /// foreground observer keep running, so a screenshot during the pause still destroys exactly
+    /// as it would during reading.
+    private func interruptCameraAlert(_ alert: PopopxSecurityAlert) {
+        guard let model = sheetModel, model.isReading else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        // The guard reports per frame: the same face or glare must not re-enter mid-decision.
+        // And right after a resume the engine is warming up; those first frames are not evidence.
+        guard interruptedAtUptime == 0, now >= cameraGraceUntil else { return }
+        interruptedAtUptime = now
+        guardEngine?.stopMonitoring()
+        guardEngine = nil
+        model.interrupt(reason: alert.reasonText)
+    }
+
+    /// "Continue viewing": move the deadline forward by exactly the time spent masked (the pause
+    /// is not charged against the TTL), restore the reading phase, and restart the camera channel.
+    /// A guard that fails to restart is not silently omitted: `restartCameraGuard` writes the
+    /// failure into `guardNote`, which the sheet displays.
+    private func resumeAfterCameraInterrupt() {
+        guard isSessionActive, isWindowOpen, interruptedAtUptime > 0, let model = sheetModel else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        deadlineUptime = PopopxPauseClock.deadlineAfterResuming(
+            deadlineUptime,
+            pausedAt: interruptedAtUptime,
+            resumedAt: now
+        )
+        interruptedAtUptime = 0
+        cameraGraceUntil = now + Self.cameraResumeGraceSeconds
+        model.resumeReading()
+        restartCameraGuard(model: model)
+        tick()
+        PopopxHaptics.notice(.success)
+    }
+
+    /// "Pause and exit": close the window without burning. No record is deleted and no receipt is
+    /// sent - a camera-class alert is a guess, and a guess must not destroy. The card returns to
+    /// its locked state, so the message can be opened again with biometrics.
+    ///
+    /// `dismissSecureWindow()` is exactly right here because the delete/receipt pair lives only in
+    /// `burn()`; everything this path needs (stop channels, erase plaintext, tear the window down)
+    /// is in that one teardown.
+    private func pauseAndExit() {
+        guard isSessionActive, isWindowOpen else { return }
+        dismissSecureWindow()
     }
 
     // MARK: Side channel
@@ -504,6 +618,12 @@ final class PopopxSecureWindowManager {
             Task { @MainActor in self?.handle(.leftForeground) }
         }
 
+        restartCameraGuard(model: model)
+    }
+
+    /// Creates and starts the camera channel. Shared by the first start and the resume after an
+    /// interruption: the two sites must not drift apart in how a missing leg is reported.
+    private func restartCameraGuard(model: PopopxSecureSheetModel) {
         guard settings.cameraGuardEnabled else {
             model.guardNote = NSLocalizedString("Camera guard is switched off in settings; only screenshot and screen-recording detection is running.", comment: "")
             return
@@ -547,6 +667,9 @@ final class PopopxSecureWindowManager {
 
     private func tick() {
         guard isSessionActive, let model = sheetModel else { return }
+        // While masked the clock is frozen: the deadline is re-based on resume, and burning here
+        // would turn "a glare was seen" into "the message expired".
+        guard interruptedAtUptime == 0 else { return }
         let remaining = deadlineUptime - ProcessInfo.processInfo.systemUptime
         guard remaining > 0 else {
             model.updateRemainingSeconds(0)
@@ -558,7 +681,7 @@ final class PopopxSecureWindowManager {
 
     // MARK: Biometrics
 
-    private enum BiometricResult { case success, cancelled, unavailable, failed }
+    private enum BiometricResult { case success, cancelled, unavailable(PopopxBiometricBlocker), failed }
 
     /// Uses `.deviceOwnerAuthenticationWithBiometrics`, and does **not** reuse the app's existing `systemAuthenticate`:
     /// that one allows the device passcode, and a passcode can be watched being typed by a bystander, which conflicts head-on with "top-secret".
@@ -570,7 +693,7 @@ final class PopopxSecureWindowManager {
         let context = LAContext()
         var statusError: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &statusError) else {
-            return .unavailable
+            return .unavailable(Self.blocker(for: statusError))
         }
         do {
             return try await context.evaluatePolicy(
@@ -584,7 +707,7 @@ final class PopopxSecureWindowManager {
                 return .cancelled
             // This device cannot offer biometrics: no downgrade to a passcode (see the comment above), refuse outright.
             case .biometryNotAvailable, .biometryNotEnrolled, .biometryLockout, .passcodeNotSet:
-                return .unavailable
+                return .unavailable(Self.blocker(for: error.code))
             // The rest (.authenticationFailed / .invalidContext / .notInteractive and anything added later)
             // are all handled as "this time it did not pass", without guessing each one's specific meaning.
             default:
@@ -592,6 +715,24 @@ final class PopopxSecureWindowManager {
             }
         } catch {
             return .failed
+        }
+    }
+
+    /// Maps the system's refusal to the one repair the user has to perform. Unknown codes fall
+    /// back to `.notAvailable`: inventing a specific step for an error we do not recognise could
+    /// send the user to a switch that does not exist on their device.
+    static func blocker(for error: NSError?) -> PopopxBiometricBlocker {
+        guard let error else { return .notAvailable }
+        return blocker(for: LAError.Code(rawValue: error.code) ?? .biometryNotAvailable)
+    }
+
+    static func blocker(for code: LAError.Code) -> PopopxBiometricBlocker {
+        switch code {
+        case .biometryNotEnrolled: return .notSetUp
+        case .biometryLockout: return .lockedOut
+        case .passcodeNotSet: return .passcodeNotSet
+        case .biometryNotAvailable: return .notAvailable
+        default: return .notAvailable
         }
     }
 
@@ -622,6 +763,20 @@ final class PopopxSecureWindowManager {
         scene.keyWindow?.overrideUserInterfaceStyle
             ?? scene.windows.first?.overrideUserInterfaceStyle
             ?? .unspecified
+    }
+}
+
+// MARK: - Interruption clock
+
+/// The countdown arithmetic for camera-class interruptions. Pure `systemUptime` math, kept apart
+/// from the manager so the promise "a pause does not consume the message" is testable without a
+/// camera or a window.
+enum PopopxPauseClock {
+    /// The deadline after a pause that began at `pausedAt` and ended at `resumedAt`: the time spent
+    /// masked is added back. A resumed time earlier than the paused time adds nothing rather than
+    /// shortening the message.
+    static func deadlineAfterResuming(_ deadline: Double, pausedAt: Double, resumedAt: Double) -> Double {
+        deadline + max(0, resumedAt - pausedAt)
     }
 }
 

@@ -5638,7 +5638,7 @@ chat item action */
 "Saved message" = "已保存的訊息";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "已保存的WebRTC ICE服務器將被刪除";
+"Saved call connection servers will be removed" = "儲存的通話連線伺服器將被移除";
 
 /* No comment provided by engineer. */
 "Saving %lld messages" = "正在保存 %lld 條訊息";
@@ -7328,7 +7328,7 @@ alert title */
 "Webpage settings were changed. If you save, the updated settings will be sent to subscribers." = "網頁設置已更改。如果保存，更新後的設置將發送給訂閲者。";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "WebRTC ICE 服務器";
+"Call connection servers" = "通話連線伺服器";
 
 /* time unit */
 "weeks" = "周";
@@ -7763,7 +7763,7 @@ alert title */
 "Your group" = "你的羣";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "您的 ICE 服務器";
+"Your call connection servers" = "你的通話連線伺服器";
 
 /* No comment provided by engineer. */
 "Your legend badge" = "你的傳奇徽章";
@@ -7960,7 +7960,6 @@ alert title */
 /* Onboarding: page 1 welcome */
 "Own your network." = "網絡歸你所有。";
 "Private messaging with no account and no user IDs." = "無賬號、無使用者 ID 的私密通訊。";
-"SMP end-to-end encrypted" = "SMP 端到端加密";
 "What POPOPX gives you" = "POPOPX 給你的";
 "No user IDs" = "零使用者 ID";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "不要手機號、不要郵箱、沒有全局公鑰。任何數據都無法把你的聯繫人彼此關聯，每個匿名身分都相互隔離。";
@@ -8085,9 +8084,9 @@ alert title */
 "Assets and node benefits" = "資產與節點權益";
 "Personal space and offline mesh" = "個人空間與離線網絡";
 "Preferences & Settings" = "偏好與設置";
-"Privacy and security defences" = "隱私與安全防線";
+"Privacy and security" = "隱私與安全";
 "Compute Credits wallet" = "算力點錢包";
-"Dynamic privacy node badge" = "動態隱私節點徽章";
+"Privacy badge" = "隱私徽章";
 "Not activated" = "未激活";
 "Trial: %d days left" = "體驗剩餘 %d 天";
 "Running: %d days left" = "運行中 · 剩餘 %d 天";
@@ -8292,7 +8291,7 @@ alert title */
 "You are not in this group" = "你不在這個羣組裏";
 "Your subscription was restored." = "你的訂閲已恢復。";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "iOS 在系統設置裏為每個 app 單獨保存語言；POPOPX 自己不存。";
-"Encrypted profile and card vault" = "加密個人主頁與卡包";
+"Profile and card vault" = "個人資料與名片庫";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "新羣組名稱";
@@ -9135,7 +9134,7 @@ alert title */
 "Offline mesh channel" = "離線組網頻道";
 "Offline mesh networking" = "離線組網";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "離線訊息經藍牙 Mesh 中繼，最多 7 跳。";
-"Offline: POPOPX Bluetooth mesh" = "離線：POPOPX 藍牙 Mesh";
+"Offline: direct Bluetooth between phones" = "離線：手機之間直連藍牙";
 "On" = "開啓";
 "On trial" = "體驗中";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "開啓：第 10 次輸錯會靜默執行與緊急抹除密碼完全相同的抹除與重建流程，屏幕上不會先出現任何警告。";
@@ -9154,7 +9153,7 @@ alert title */
 "Online invitation" = "在線邀請";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "有網時走動態 SMP 中繼節點集羣；斷網時廂語切換到 1–7 跳藍牙 Mesh，並用 UWB 或輕觸完成面對面建連。";
 "Online, full media" = "在線，完整媒體";
-"Online: over an SMP relay" = "在線：經 SMP 中繼";
+"Online: through an encrypted relay" = "線上：經加密中繼傳輸";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "每行只用一種顏色：你要一眼看出它是哪條通道送來的。";
 "Only one identity" = "僅一個身分";
 "Only relays inside the group and takes no part in the chat." = "只在組內做中繼，不參與聊天。";
@@ -9253,7 +9252,7 @@ alert title */
 "Regenerate your 12-word recovery mnemonic phrase" = "重新生成你的 12 詞恢復助記詞";
 "Rejected this connection request" = "已拒絕這條連接請求";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "中繼節點只搬運密文：看不到聊天內容，也拿不到你的聯繫人列表。";
-"Relays and servers" = "中繼與服務器";
+"Message relays" = "訊息中繼";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "剩餘時長從不清零：兑換後的到期時間取兩者中較晚的那個。";
 "Remove both codes" = "移除兩個密碼";
 "Remove both codes?" = "移除兩個密碼？";
@@ -9594,7 +9593,10 @@ alert title */
 "This did not complete, and no credits were taken." = "這一步沒有完成，也未扣除任何點數。";
 "This did not complete." = "這一步沒有完成。";
 "This did not complete; you can try again later." = "這一步沒有完成，稍後可以再試。";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "草稿正在改寫、轉發、錄製為實時訊息，或已帶附件時，無法把它標記為安全訊息。";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "草稿正在編輯、轉發、錄製為即時訊息或傳送中時，無法標記為安全訊息。";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "機密訊息只能承載文字或圖片。邀請連結、語音訊息、檔案和影片無法標記為機密。";
+"Turn on the top-secret switch first." = "請先開啟機密開關。";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "圖片會加密傳送，依所選時長閱後消失，傳送前會移除隱藏的中繼資料。檢視圖片不要求生物辨識。";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "本次兑換沒有生效；已精確退還 %lld 算力點，餘額未變。";
 "This image cannot be read; try another one." = "無法讀取這張圖片；請換一張。";
 "This is neither a POPOPX link nor an online invitation link" = "這既不是 POPOPX 鏈接，也不是在線邀請鏈接";
@@ -9906,7 +9908,7 @@ alert title */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@ 會一直可用到已付費的時長結束，然後停止，不會刪除任何內容。";
 "%@ is active for 30 days" = "%@ 已激活，有效期 30 天";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ 按任務結算，無需購買 30 天激活。";
-"%@ · local compute online" = "%@ · 本地算力在線";
+"%@ · ready to use" = "%@ · 可以直接使用";
 "%lld Compute Credits / 30 days" = "%lld 算力點 / 30 天";
 "%lld cycles" = "%lld 個週期";
 "%lld days left" = "剩餘 %lld 天";
@@ -9922,18 +9924,18 @@ alert title */
 "Ask the local knowledge base" = "詢問本地知識庫";
 "Audit member access" = "審查成員訪問";
 "Billing" = "計費";
-"Blind watermark per copy" = "每份副本獨立盲水印";
+"Hidden watermark in every copy" = "每份副本都帶隱藏浮水印";
 "Bond" = "綁定";
-"Bond a Mac" = "綁定 Mac";
-"Bond a Mac node" = "綁定 Mac 節點";
-"Bond a Mac node to start" = "先綁定一個 Mac 節點";
-"Bond node, accept jobs" = "綁定節點，接受任務";
-"Bond this Mac" = "綁定此 Mac";
-"Bonded Mac" = "已綁定的 Mac";
-"Bonded to %@" = "已綁定 %@";
-"Bonded, but no chat to send through" = "已綁定，但沒有可發送的聊天";
-"Bonded, but no conversation is attached yet" = "已綁定，但尚未關聯對話";
-"Bonded, not responding" = "已綁定，無響應";
+"Connect a Mac" = "連接一台 Mac";
+"Connect your Mac" = "連線你的 Mac";
+"Connect your Mac to start" = "連接你的 Mac 即可開始";
+"Connect your Mac, accept tasks" = "連接你的 Mac，接收任務";
+"Connect this Mac" = "連接這台 Mac";
+"Connected Mac" = "已連接的 Mac";
+"Connected to %@" = "已連接到 %@";
+"Connected, but no chat to send through" = "已連接，但沒有可用於傳送的聊天";
+"Connected, but no chat is attached yet" = "已連接，但尚未關聯聊天";
+"Connected, not responding" = "已連接，但沒有回應";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "同時轉發訊息的橋接插件需要不少於 16 個字符的 PPX_BRIDGE_SECRET；被允許鎖定設備的中繼會把該密鑰保存在 Mac 上。";
 "Build the security brief" = "生成安全簡報";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "相機權限已關閉，無法掃碼，請改為粘貼配對碼。";
@@ -9948,7 +9950,7 @@ alert title */
 "Command sent to your Mac" = "指令已發送到你的 Mac";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "指令與回執都留在本機。在配對頁面移除 Mac 節點不會刪除它們，續訂失敗也不會。";
 "Compose a sleep soundscape" = "生成助眠聲景";
-"Compute & Mesh" = "算力與 Mesh";
+"Computing power & sharing" = "算力與共享";
 "Compute credits are not enough" = "算力點不足";
 "Confirm safety heartbeat" = "確認安全心跳";
 "Confirmed by the Mac" = "已由 Mac 確認";
@@ -9956,42 +9958,40 @@ alert title */
 "Create isolated room" = "創建隔離房間";
 "Cycle" = "週期";
 "Cycles paid" = "已付費週期";
-"Daily local briefing and live meeting prompts" = "每日本地簡報與實時會議提示";
+"A daily briefing and live meeting hints, all on your Mac" = "每日簡報和會議即時提示，全部在你的 Mac 上完成";
 "Deterministic one-tap lockdown and daily security brief" = "一鍵確定性鎖定，附每日安全簡報";
 "Distribute to channels" = "分發到頻道";
 "Earnings statement" = "收益賬單";
-"Edge compute" = "邊緣算力";
+"Computing power" = "算力";
 "Encrypted at rest on your Mac" = "在你的 Mac 上加密存儲";
 "Encrypted family vault with a time-locked capsule" = "加密的家庭保管庫，帶定時開啓的時間膠囊";
 "Expires today" = "今天到期";
 "Filter services" = "篩選服務";
 "Fires on your own clock" = "按你自己的時鐘觸發";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "對於 Linger、OpenClaw 這類以鍵盤操作為主的宿主程式：請通過迴環地址調用節點自帶的控制枱，而不是走聊天。";
-"Forget this Mac node on this device?" = "在此設備上忘記這個 Mac 節點？";
+"Forget this Mac on this device?" = "在這台裝置上忘記這台 Mac？";
 "From topic to finished clip, unattended" = "從選題到成片，全程無人值守";
 "Generate support QR" = "生成支持用 QR";
 "Home" = "家庭";
 "Household trend" = "家庭趨勢";
 "Keep it running" = "繼續運行";
 "Key" = "密鑰";
-"Life & Sanctuary" = "生活與守護";
+"Home & wellbeing" = "家庭與健康";
 "Linger / OpenClaw" = "Linger / OpenClaw";
 "Live meeting prompts" = "實時會議提示";
 "Local console bridge" = "本地控制枱橋接";
 "Local services that run on your own Mac" = "在你自己的 Mac 上運行的本地服務";
 "Lock down the house" = "鎖定全屋";
 "Mac node" = "Mac 節點";
-"Mac node QR" = "Mac 節點 QR";
+"Mac pairing QR" = "Mac 配對 QR 碼";
 "Manage trusted contacts" = "管理信任的聯繫人";
 "Menu" = "菜單";
-"Metered by the task" = "按任務計量";
-"Metered, settled per job" = "按量計量，按任務結算";
+"Pay per task" = "按任務付費";
 "New paid channel" = "新建付費頻道";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "下次扣費：%1$@ 從你的餘額扣除 %2$lld 算力點，僅此一項。";
-"No Mac node bonded" = "未綁定 Mac 節點";
-"No Mac node bonded yet" = "還沒有綁定 Mac 節點";
-"No Mac node is bonded, so there is nothing to run this on." = "尚未綁定任何 Mac 節點，因此沒有可運行的地方。";
-"No model in the path" = "處理鏈路中沒有模型";
+"No Mac connected yet" = "尚未連接 Mac";
+"No Mac is connected, so there is nothing to run this on." = "尚未連接 Mac，暫時無法執行。";
+"No AI model involved" = "不使用 AI 模型";
 "No recommendation feed" = "沒有推薦信息流";
 "No service in this shelf" = "此分類暫無服務";
 "No service matches that search" = "沒有與搜索匹配的服務";
@@ -10000,11 +10000,11 @@ alert title */
 "Nothing has run yet" = "還沒有運行記錄";
 "Offline report reading and sleep soundscapes" = "離線報告朗讀與助眠聲景";
 "On-device" = "本機運行";
-"On-device fingerprint removal and presenter synthesis" = "在本機抹除相機指紋併合成主講人形象";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "移除照片裡的隱藏指紋，還能換用虛擬主播，全部在你的 Mac 上完成";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "一個週期為 30 天，費用從你已有的算力點中扣除。";
-"One tap, one state machine" = "一次點按，一個狀態機";
+"One tap, and you always see the state" = "一鍵切換，狀態清晰可見";
 "Open service room" = "打開服務房間";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "打開 POPOPX Mac 節點，進入嚮導第 2 步並掃描它的 QR 碼。該碼是一次性憑證，15 分鐘後失效。";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "在 Mac 上開啟 POPOPX，在設定第 2 步顯示配對 QR 碼。該碼只能使用一次，15 分鐘後失效。";
 "Open the conversation with it" = "打開與它的對話";
 "Opens only after the date you set" = "只在你設定的日期之後開啓";
 "Opens the service details" = "打開服務詳情";
@@ -10012,20 +10012,20 @@ alert title */
 "Paste the code" = "粘貼配對碼";
 "Paused" = "已暫停";
 "Physically isolated team room with blind watermark tracing" = "物理隔離的團隊房間，可用盲水印溯源";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "選擇你剛與該節點打開的聊天。控制信號只會發往那裏。";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "選擇你在 Mac 上開啟的那個聊天。指令只會傳送到那裡。";
 "Play today's bulletin" = "播放今日晨報";
 "Price" = "價格";
 "Productivity" = "效率";
 "Proof" = "憑證";
 "Publish a compute job" = "發佈算力任務";
-"Publish metered jobs, or lend idle cycles for credit" = "發佈按量計費的任務，或把空閒的算力時段借出換點";
+"Publish paid tasks, or share spare computing power for credit" = "發布付費任務，或分享閒置算力換取點數";
 "Queues overnight, reports in the morning" = "夜間排隊，早晨出報告";
 "Read a health report" = "朗讀健康報告";
 "Reads only the folders you authorise" = "只讀取你授權的檔案夾";
 "Ready for the menu buttons below" = "已就緒，可使用下方的菜單按鈕";
 "Receipts on this device" = "本機回執";
 "Remove this Mac" = "移除此 Mac";
-"Removes camera fingerprints" = "抹除相機指紋信息";
+"Removes hidden photo fingerprints" = "移除照片裡的隱藏指紋";
 "Renew automatically with Compute Credits" = "用算力點自動續訂";
 "Renewal" = "續訂";
 "Renewed %1$@ for %2$lld days from the credit balance" = "已從算力點餘額為 %1$@ 續訂 %2$lld 天";
@@ -10035,7 +10035,7 @@ alert title */
 "Running · auto-renew" = "運行中 · 自動續訂";
 "Running, auto-renew on" = "運行中，自動續訂已開啓";
 "Running, expires today" = "運行中，今天到期";
-"Runs on the Mac you bond, over your own encrypted link" = "在你綁定的 Mac 上運行，走你自己的加密鏈路";
+"Runs on the Mac you connected, over your own encrypted link" = "在你已連接的 Mac 上執行，經你自己的加密鏈路";
 "Runs on your own Mac" = "在你自己的 Mac 上運行";
 "Sanitise source media" = "清洗源媒體";
 "Scan the QR code" = "掃描 QR 碼";
@@ -10046,19 +10046,19 @@ alert title */
 "Service room" = "服務房間";
 "Service stopped. Your history stays on this device." = "服務已停止。歷史記錄仍保存在本機。";
 "Set trending keywords" = "設置熱門關鍵詞";
-"Settled per job, 10% protocol fee" = "按任務結算，10% 協議費";
+"Paid per task, with a 10 percent service fee" = "按任務結算，服務網路收取 10%";
 "Stop after this cycle" = "本週期後停止";
 "Stop renewing" = "停止續訂";
 "Stop renewing this service?" = "停止續訂此服務？";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "訂閲門檻、帶指紋的送達與算力點紅包";
 "Switch virtual presenter" = "切換虛擬主講人";
-"That code is not a current Mac node credential" = "該配對碼不是當前有效的 Mac 節點憑證";
+"That code is not a current Mac pairing code" = "該碼不是目前可用的 Mac 配對碼";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "該碼包含節點自身的地址，以及它的回覆所用的驗籤公鑰。該碼會過期；綁定並不會消耗這個地址。";
 "The command could not be delivered" = "指令未能送達";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "控制枱每次啓動都會打印新的令牌，並接受它作為 X-PPX-Token 請求頭或 t 查詢項。令牌絕不會寫入本應用。";
-"The node keeps its own history; only this device forgets it." = "節點仍保留自己的歷史，只有本機不再記住它。";
+"The Mac keeps its own history; only this device forgets it." = "Mac 會保留自己的歷史記錄，只有這台裝置會忘記它。";
 "The paid time ran out. Add Compute Credits to resume." = "已付費時長用盡。補充算力點即可恢復。";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "綁定後這些操作會在你的 Mac 上運行。此預覽頁面不會發送任何內容。";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "連接後這些功能會在你的 Mac 上執行，此預覽不會傳送任何內容。";
 "This Mac is not reachable right now" = "此刻無法連接這台 Mac";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "這個地址在 Mac 本機。應用顯示它，是為了讓你配置那台機器上運行的工具；應用本身不會連接它。";
 "This device could not rewrite its Discover records. Nothing was charged again." = "此設備無法重寫發現記錄。沒有重複扣費。";
@@ -10071,14 +10071,14 @@ alert title */
 "Token header" = "令牌請求頭";
 "Trace a leaked copy" = "追溯泄露的副本";
 "Try a shorter word." = "試試更短的關鍵詞。";
-"Use a button below. Your Mac answers in this list." = "請使用下方的按鈕。你的 Mac 會在這個列表裏回應。";
+"Tap a button below. Your Mac's answers appear here." = "點按下方的按鈕，你的 Mac 的回覆會出現在這裡。";
 "Valid until %@ at 00:00" = "有效期至 %@ 00:00";
 "Waiting for Compute Credits" = "等待算力點";
 "Waiting for credits" = "等待算力點到賬";
 "Waiting for the Mac to answer" = "等待 Mac 回應";
 "What it does" = "它能做什麼";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "當週期剩餘不足一天時，本機會用你已有的算力點支付下一個 30 天並延長到期時間。它絕不會自行發起 App Store 購買——無法支付的續訂只會停止，你的設置會保留。";
-"Which conversation is this Mac?" = "這台 Mac 對應哪個對話？";
+"Which chat should this Mac use?" = "這台 Mac 使用哪個聊天？";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "開啓後，當前週期結束時會從你的算力點餘額扣除一個 30 天週期，且僅在餘額足夠時才會扣除。";
 "Work & Productivity" = "工作與效率";
 "Works with no account" = "無需賬號即可使用";
@@ -10467,9 +10467,9 @@ alert title */
 "The booking could not be added to the calendar." = "無法將預約加入日曆。";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "我的裝置與連線能力";
-"Official & followed services" = "官方與已追蹤服務";
-"Discover new services & tools" = "探索新服務與工具";
+"My devices" = "我的裝置";
+"Services you follow" = "你關注的服務";
+"More services and tools" = "更多服務與工具";
 "Capabilities" = "能力";
 "Compute sandbox" = "運算沙盒";
 "Smart home" = "智慧家庭";

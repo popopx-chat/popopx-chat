@@ -2307,6 +2307,9 @@ struct PopopxScheduleCard: View {
                 minutes: slot.minutes
             )
             calendarNote = CalendarNote(outcome: outcome)
+            if case .permissionDenied = outcome {
+                PopopxGuidanceCenter.shared.show(.calendarAccess)
+            }
         }
     }
 
@@ -2437,10 +2440,14 @@ struct PopopxBookingCard: View {
             note = nil
             Task { @MainActor in
                 // The service name is already drawn on this card, so the event title adds no detail.
-                note = await PopopxScheduleCalendarWriter.insert(
+                let outcome = await PopopxScheduleCalendarWriter.insert(
                     title: receipt.service, startUTC: receipt.start, minutes: receipt.minutes
                 )
+                note = outcome
                 busy = false
+                if case .permissionDenied = outcome {
+                    PopopxGuidanceCenter.shared.show(.calendarAccess)
+                }
             }
         } label: {
             HStack(spacing: PopopxMetrics.space2XS) {

@@ -83,7 +83,7 @@ class PopopxNodePairingTest {
     val accept = engine.acceptPastedCode(DiscoverSwiftVectors.WRONG_KEY_OFFER)
     assertEquals(PopopxPairingAccept.Rejected, accept)
     assertEquals(
-      "That code is not a current Mac node credential",
+      "That code is not a current Mac pairing code",
       PopopxDiscoverCopy.GENERIC_PAIRING_NOTICE,
     )
     assertEquals(

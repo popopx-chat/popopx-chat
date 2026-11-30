@@ -18,6 +18,84 @@ enum ComposePreview {
     case filePreview(fileName: String, file: URL)
 }
 
+// MARK: - Top-secret draft routing
+
+/// When the top-secret tier is armed, which landing point the draft takes. The table is read twice - by the "+" panel
+/// cell that arms the tier and by the send key - so the refusal a user sees before arming and the one enforced at send
+/// time cannot disagree.
+///
+/// The tier carries exactly two shapes: plain text (sealed by `PopopxSecurePayload`, biometrics to open) and photos
+/// (the ordinary encrypted media pipeline with the secure duration as the burn timer; opening a photo does **not** ask
+/// for biometrics, and `PopopxSecureCopy.imageNote` says so). Everything else is refused by kind, not by accident.
+enum PopopxSecureRoute: Equatable {
+    /// Plain text; a link preview is part of the text body, so this is still one sealed line.
+    case secureText
+    /// One or more photos: compression → metadata-free re-encode → encrypted attachment, burn timer = the tier's duration.
+    case secureImage
+    /// A draft this tier cannot carry, with the sentence the alert shows.
+    case refused(PopopxSecureRouteRefusal)
+
+    /// The draft facts the table reads. A snapshot rather than `ComposeState`: the table stays pure and testable
+    /// without a view, and the five flags are exactly the ones the old shared `attachmentDisabled` guard folded in.
+    struct Flags: Equatable {
+        var isEditing = false
+        var isForwarding = false
+        var isLive = false
+        var isSending = false
+        var isReporting = false
+
+        var isRewriting: Bool { isEditing || isForwarding || isLive || isSending || isReporting }
+    }
+
+    static func route(preview: ComposePreview, secureTTL: Int?, flags: Flags) -> PopopxSecureRoute {
+        guard secureTTL != nil else { return .refused(.notArmed) }
+        if flags.isRewriting { return .refused(.draftInProgress) }
+        switch preview {
+        case .noPreview, .linkPreview:
+            return .secureText
+        case .chatLinkPreview:
+            // A connection link goes out as its own `.chat` message; sealing it as text would break the invite.
+            return .refused(.notPlainText)
+        case let .mediaPreviews(media):
+            if media.isEmpty { return .secureText }
+            return media.allSatisfy({ isImage($0.1) }) ? .secureImage : .refused(.notPlainText)
+        case .voicePreview, .filePreview:
+            return .refused(.notPlainText)
+        }
+    }
+
+    /// The three `UploadContent` cases that `mediaContent` turns into an `.image` message; anything else - or a
+    /// preview still being prepared (`nil`) - cannot be promised a photo story.
+    static func isImage(_ content: UploadContent?) -> Bool {
+        switch content {
+        case .simpleImage, .imageFile, .animatedImage: return true
+        default: return false
+        }
+    }
+}
+
+/// Why the top-secret tier refused a draft. Split by the sentence the user needs, not by the code path:
+/// a rewriting draft is a "not now", unsupported media is a "not this".
+enum PopopxSecureRouteRefusal: Equatable {
+    /// The table is total; this keeps "not armed" on the same path instead of a separate nil convention.
+    case notArmed
+    /// Editing / forwarding / live / sending / reporting: the send would run through a chain this tier cannot describe.
+    case draftInProgress
+    /// Invite links, voice messages, files and videos: no top-secret story of their own.
+    case notPlainText
+
+    var message: String {
+        switch self {
+        case .notArmed:
+            return NSLocalizedString("Turn on the top-secret switch first.", comment: "POPOPX secure refusal")
+        case .draftInProgress:
+            return NSLocalizedString("This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent.", comment: "POPOPX secure refusal")
+        case .notPlainText:
+            return NSLocalizedString("Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret.", comment: "POPOPX secure refusal")
+        }
+    }
+}
+
 // Spec: spec/client/compose.md#ComposeContextItem
 enum ComposeContextItem: Equatable {
     case noContextItem
@@ -1375,7 +1453,9 @@ struct ComposeView: View {
             ctx = .directContact(contact.contactId)
         }
         switch composeState.preview {
-        case let .mediaPreviews(media): ctx.hasAttachments = !media.isEmpty
+        case let .mediaPreviews(media):
+            ctx.hasAttachments = !media.isEmpty
+            ctx.carriesImage = !media.isEmpty && media.allSatisfy { PopopxSecureRoute.isImage($0.1) }
         case .filePreview, .voicePreview: ctx.hasAttachments = true
         case .linkPreview, .chatLinkPreview: ctx.hasLinkPreview = true
         case .noPreview: break
@@ -1516,12 +1596,26 @@ struct ComposeView: View {
             // while what actually has to go out is the ciphertext line, and the decision table must receive the bytes that will finally be on the wire.
             // So here the plaintext is handed to the payload layer to be recast (`PopopxSecurePayload.make`), then the channel is decided again against the ciphertext
             // - the same shape as `popopxSendLocation`: that one also carries its own text and recomputes dispatch itself.
-            Task {
-                await popopxSendSecure(
-                    plaintext: send.text,
-                    smpTTLSeconds: send.ttlSeconds,
-                    secureTTLSeconds: secureTTL
-                )
+            //
+            // The route is read here and not at arming time: a draft can gain or lose its photo after the tier was armed,
+            // and the decision table must see the draft that is really being sent, not the one the switch saw.
+            switch PopopxSecureRoute.route(
+                preview: composeState.preview,
+                secureTTL: secureTTL,
+                flags: popopxSecureFlags
+            ) {
+            case .secureText:
+                Task {
+                    await popopxSendSecure(
+                        plaintext: send.text,
+                        smpTTLSeconds: send.ttlSeconds,
+                        secureTTLSeconds: secureTTL
+                    )
+                }
+            case .secureImage:
+                popopxSendSecureImage(ttl: secureTTL)
+            case let .refused(refusal):
+                popopxSecureBlocked(refusal)
             }
             return
         }
@@ -1661,10 +1755,13 @@ struct ComposeView: View {
             // The cell in the "+" panel is an **arm switch**, not a picker: it only flips the host's truth cell, and the input bar keeps no copy.
             // The refusal here just says it in human words up front; the real gate is inside `popopxSendSecure`,
             // because the checkbox on that panel writes through another path, and blocking it here would not hold.
-            if composeState.attachmentDisabled {
+            //
+            // The guard is the tier's own table (`PopopxSecureRoute`), not the shared `attachmentDisabled`: that one forbids
+            // every attachment because its other callers rely on the stricter meaning, while this tier now carries photos.
+            if let refusal = popopxSecureRefusal {
                 AlertManager.shared.showAlertMsg(
                     title: "Cannot send a secure message right now",
-                    message: "This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment."
+                    message: "\(refusal.message)"
                 )
             } else if !chat.chatInfo.sendMsgEnabled {
                 AlertManager.shared.showAlertMsg(title: "Chat not ready", message: "This chat does not allow sending messages right now.")
@@ -1835,8 +1932,19 @@ struct ComposeView: View {
     ) async {
         // The gate is here, not in the "+" panel cell: the checkbox on that panel writes through another path,
         // and blocking only the button would leave the silent failure of "can arm, cannot send, and no reason given".
-        guard !composeState.attachmentDisabled else {
-            popopxSecureBlocked()
+        // The route is re-read for the same reason it is read at all: between arming and this line the draft can change.
+        switch PopopxSecureRoute.route(
+            preview: composeState.preview,
+            secureTTL: secureTTLSeconds,
+            flags: popopxSecureFlags
+        ) {
+        case .secureText:
+            break
+        case .secureImage:
+            // The caller picks the photo branch; sealing text over a photo draft would send something other than what is on screen.
+            return
+        case let .refused(refusal):
+            popopxSecureBlocked(refusal)
             return
         }
         guard chat.chatInfo.sendMsgEnabled else {
@@ -1906,10 +2014,50 @@ struct ComposeView: View {
         popopxTTLSeconds = nil
     }
 
-    private func popopxSecureBlocked() {
+    /// The photo branch of an armed top-secret send. It is the ordinary photo chain on purpose: `sendMessageAsync`
+    /// → `popopxCompressedUploads` → `PopopxMediaEngine` re-encode (the encode writes no metadata dictionary, so
+    /// EXIF/GPS/camera entries never reach the wire) → encrypted attachment, with the tier's own duration as the TTL
+    /// so the photo also leaves the server after it. Unlike the text branch this one does clear the draft, because
+    /// `clearState` inside `sendMessageAsync` is exactly what releases the picked media; only the two tier choices are
+    /// cleared here, and only after a message really went out.
+    private func popopxSendSecureImage(ttl: Int) {
+        Task {
+            let sent = await sendMessageAsync(nil, live: false, ttl: ttl)
+            if sent != nil { popopxSecureTTLSeconds = nil }
+            popopxTTLSeconds = nil
+        }
+    }
+
+    /// The refusal shown when the tier cannot carry the current draft, from both the arming cell and the send path.
+    /// `showAlertMsg` takes a `LocalizedStringKey` (ContentView.swift:559), so a sentence that only exists at runtime
+    /// can only land through interpolation - the same reason `popopxSendProfile` interpolates its refusal.
+    private func popopxSecureBlocked(_ refusal: PopopxSecureRouteRefusal) {
         AlertManager.shared.showAlertMsg(
             title: "Cannot send a secure message right now",
-            message: "This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment."
+            message: "\(refusal.message)"
+        )
+    }
+
+    /// The refusal the arming cell shows, or nil when arming would succeed. The question it asks the table is
+    /// "would the tier help this draft at all", so any non-nil duration stands in for the one the toggle will set.
+    private var popopxSecureRefusal: PopopxSecureRouteRefusal? {
+        if case let .refused(reason) = PopopxSecureRoute.route(
+            preview: composeState.preview,
+            secureTTL: PopopxSecureCopy.defaultTTLSeconds,
+            flags: popopxSecureFlags
+        ) { return reason }
+        return nil
+    }
+
+    /// `ComposeState` → `PopopxSecureRoute.Flags`: the five draft states the old shared guard folded into
+    /// `attachmentDisabled`, named once so the arming cell and the send path read the same five.
+    private var popopxSecureFlags: PopopxSecureRoute.Flags {
+        PopopxSecureRoute.Flags(
+            isEditing: composeState.editing,
+            isForwarding: composeState.forwarding,
+            isLive: composeState.liveMessage != nil,
+            isSending: composeState.inProgress,
+            isReporting: composeState.reporting
         )
     }
 

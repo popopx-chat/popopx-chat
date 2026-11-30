@@ -5026,7 +5026,7 @@ chat item action */
 "Saved message" = "Kaydedilmiş mesaj";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "Kaydedilmiş WebRTC ICE sunucuları silinecek";
+"Saved call connection servers will be removed" = "Kaydedilmiş arama bağlantı sunucuları kaldırılacak";
 
 /* No comment provided by engineer. */
 "Saving %lld messages" = "%lld mesajlarını kaydet";
@@ -6517,7 +6517,7 @@ alert title */
 "Warning: you may lose some data!" = "Uyarı: Bazı verileri kaybedebilirsin!";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "WebRTC ICE sunucuları";
+"Call connection servers" = "Arama bağlantı sunucuları";
 
 /* time unit */
 "weeks" = "haftalar";
@@ -6916,7 +6916,7 @@ alert title */
 "Your group" = "Grubunuz";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "ICE sunucularınız";
+"Your call connection servers" = "Arama bağlantı sunucularınız";
 
 /* No comment provided by engineer. */
 "Your legend badge" = "Efsane rozetiniz";
@@ -7095,7 +7095,6 @@ alert title */
 /* Onboarding: page 1 welcome */
 "Own your network." = "Ağın sana ait.";
 "Private messaging with no account and no user IDs." = "Hesap ve kullanıcı kimliği olmadan özel mesajlaşma.";
-"SMP end-to-end encrypted" = "SMP uçtan uca şifreli";
 "What POPOPX gives you" = "POPOPX sana ne veriyor";
 "No user IDs" = "Kullanıcı kimliği yok";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "Telefon numarası yok, e-posta yok, genel bir açık anahtar yok. Hiçbir şey kişilerini birbirine bağlamaz ve her anonim kimlik ayrı kalır.";
@@ -7215,9 +7214,9 @@ alert title */
 "Assets and node benefits" = "Varlıklar ve düğüm ayrıcalıkları";
 "Personal space and offline mesh" = "Kişisel alan ve çevrimdışı ağ";
 "Preferences & Settings" = "Tercihler ve ayarlar";
-"Privacy and security defences" = "Gizlilik ve savunmalar";
+"Privacy and security" = "Gizlilik ve güvenlik";
 "Compute Credits wallet" = "Compute Credits cüzdanı";
-"Dynamic privacy node badge" = "Dinamik gizlilik düğüm rozeti";
+"Privacy badge" = "Gizlilik rozeti";
 "Not activated" = "Etkinleştirilmedi";
 "Trial: %d days left" = "Deneme: %d gün kaldı";
 "Running: %d days left" = "Çalışıyor: %d gün kaldı";
@@ -7392,7 +7391,7 @@ alert title */
 "Trial %@" = "Deneme %@";
 "You are not in this group" = "Bu grupta değilsiniz";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "iOS her uygulamanın dilini sistem ayarlarında ayrı tutar; POPOPX onu saklamaz.";
-"Encrypted profile and card vault" = "Şifreli profil sayfası ve hediye kartları";
+"Profile and card vault" = "Profil ve kart kasası";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "Yeni grup adı";
@@ -8408,7 +8407,7 @@ alert title */
 "Offline mesh channel" = "Çevrimdışı mesh kanalı";
 "Offline mesh networking" = "Çevrimdışı mesh ağı";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "Çevrimdışı mesajlar Bluetooth mesh aktarıcısı üzerinden gider, en fazla 7 atlama.";
-"Offline: POPOPX Bluetooth mesh" = "Çevrimdışı: POPOPX Bluetooth mesh";
+"Offline: direct Bluetooth between phones" = "Çevrimdışı: telefonlar arasında doğrudan Bluetooth";
 "On" = "Açık";
 "On trial" = "Denemede";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "Açık: 10. yanlış giriş, acil silme şifresiyle birebir aynı silme ve yeniden kurma akışını sessizce çalıştırır ve ekranda önceden hiçbir uyarı çıkmaz.";
@@ -8427,7 +8426,7 @@ alert title */
 "Online invitation" = "Çevrim içi davet";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "Çevrim içiyken dinamik SMP röle düğüm kümesini kullanırsın. Çevrimdışeyken Cabin 1–7 atlamalı bir Bluetooth Mesh'e geçer ve UWB ya da dokunuşla yüz yüze eşleşir.";
 "Online, full media" = "Çevrim içi, tüm medya";
-"Online: over an SMP relay" = "Çevrim içi: bir SMP rölesi üzerinden";
+"Online: through an encrypted relay" = "Çevrimiçi: şifreli bir aktarıcı üzerinden";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "Satır başına yalnızca tek bir renk kullanılır: hangi yolun taşıdığını tek bakışta görebilmelisin.";
 "Only one identity" = "Yalnızca bir kimlik";
 "Only relays inside the group and takes no part in the chat." = "Yalnızca aktarma yapar; grupta bulunur ama sohbete hiç katılmaz.";
@@ -8526,7 +8525,7 @@ alert title */
 "Regenerate your 12-word recovery mnemonic phrase" = "12 kelimelik kurtarma hatırlama ifadeni yeniden üret";
 "Rejected this connection request" = "Bu bağlantı isteği reddedildi";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "Aktarıcı düğümler yalnızca şifreli metni taşır: sohbet içeriğini göremez ve kişi listesine ulaşamaz.";
-"Relays and servers" = "Aktarıcılar ve sunucular";
+"Message relays" = "Mesaj aktarıcıları";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "Kalan süre asla silinmez: bir değişimden sonra bitiş tarihi ikisinin geç olanıdır.";
 "Remove both codes" = "İki kodu da kaldır";
 "Remove both codes?" = "İki kod da kaldırılsın mı?";
@@ -8867,7 +8866,10 @@ alert title */
 "This did not complete, and no credits were taken." = "Bu tamamlanmadı ve hiçbir kredi alınmadı.";
 "This did not complete." = "Bu tamamlanmadı.";
 "This did not complete; you can try again later." = "Bu tamamlanmadı; daha sonra tekrar deneyebilirsin.";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "Bu taslak yeniden yazılırken, iletilirken, canlı mesaj olarak kaydedilirken ya da zaten bir eki varken güvenli olarak işaretlenemez.";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "Bu taslak düzenlenirken, iletilirken, canlı mesaj olarak kaydedilirken ya da gönderilirken güvenli olarak işaretlenemez.";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "Güvenli mesajlar yalnızca metin veya fotoğraf taşır. Davet bağlantıları, sesli mesajlar, dosyalar ve videolar güvenli olarak işaretlenemez.";
+"Turn on the top-secret switch first." = "Önce güvenli mesaj anahtarını aç.";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "Fotoğraflar şifreli gönderilir, seçilen süre sonunda kaybolur ve gizli üst veriler önceden kaldırılır. Bir fotoğrafı açmak biyometri gerektirmez.";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "Bu değişim geçerli olmadı; %lld hesaplama kredisi birebir iade edildi ve bakiye değişmedi.";
 "This image cannot be read; try another one." = "Bu görsel okunamıyor; başka bir tane dene.";
 "This is neither a POPOPX link nor an online invitation link" = "Bu ne bir POPOPX bağlantısı ne de çevrim içi bir davet bağlantısı";
@@ -9171,7 +9173,7 @@ alert title */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@, ödenen süre bitene kadar kullanıma açık kalır, sonra durur. Hiçbir şey silinmez.";
 "%@ is active for 30 days" = "%@ 30 gün boyunca etkin";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ iş başına hesaplanır, bu yüzden satın alınacak 30 günlük etkinleştirme yok.";
-"%@ · local compute online" = "%@ · yerel hesaplama çevrimiçi";
+"%@ · ready to use" = "%@ · kullanıma hazır";
 "%lld Compute Credits / 30 days" = "%lld hesaplama kredisi / 30 gün";
 "%lld cycles" = "%lld dönem";
 "%lld days left" = "%lld gün kaldı";
@@ -9187,18 +9189,18 @@ alert title */
 "Ask the local knowledge base" = "Yerel bilgi bankasına sor";
 "Audit member access" = "Üye erişimini denetle";
 "Billing" = "Faturalama";
-"Blind watermark per copy" = "Her kopyada görünmez filigran";
+"Hidden watermark in every copy" = "Her kopyada gizli filigran";
 "Bond" = "Bağla";
-"Bond a Mac" = "Bir Mac bağla";
-"Bond a Mac node" = "Bir Mac düğümü bağla";
-"Bond a Mac node to start" = "Başlamak için bir Mac düğümü bağla";
-"Bond node, accept jobs" = "Düğümü bağla, işleri kabul et";
-"Bond this Mac" = "Bu Mac'i bağla";
-"Bonded Mac" = "Bağlı Mac";
-"Bonded to %@" = "%@ ile bağlandı";
-"Bonded, but no chat to send through" = "Bağlı, ama gönderim için sohbet yok";
-"Bonded, but no conversation is attached yet" = "Bağlı, ama henüz bir sohbet eklenmedi";
-"Bonded, not responding" = "Bağlı, yanıt vermiyor";
+"Connect a Mac" = "Mac bağla";
+"Connect your Mac" = "Mac'inizi bağlayın";
+"Connect your Mac to start" = "Başlamak için Mac'inizi bağlayın";
+"Connect your Mac, accept tasks" = "Mac'inizi bağlayın ve görev alın";
+"Connect this Mac" = "Bu Mac'i bağla";
+"Connected Mac" = "Bağlı Mac";
+"Connected to %@" = "%@ ile bağlı";
+"Connected, but no chat to send through" = "Bağlı, ancak göndermek için sohbet yok";
+"Connected, but no chat is attached yet" = "Bağlı, ancak henüz bir sohbet eklenmedi";
+"Connected, not responding" = "Bağlı, yanıt vermiyor";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "Mesajları da aktaran köprü eklentileri en az 16 karakterlik PPX_BRIDGE_SECRET ister, ve cihazları kilitlemesine izin verilen bir aktarıcı bu sırrı Mac üzerinde tutar.";
 "Build the security brief" = "Güvenlik özetini oluştur";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "Kamera erişimi kapalı, bu yüzden kodu okutamıyoruz. Onun yerine yapıştır.";
@@ -9213,7 +9215,7 @@ alert title */
 "Command sent to your Mac" = "Komut Mac'ine gönderildi";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "Komutlar ve makbuzlar bu cihazda kalır. Mac düğümünü eşleştirme ekranından kaldırmak onları silmez, yenileme başarısızlığı da silmez.";
 "Compose a sleep soundscape" = "Uyku ses manzarası oluştur";
-"Compute & Mesh" = "Hesaplama & Mesh";
+"Computing power & sharing" = "Hesaplama gücü ve paylaşım";
 "Compute credits are not enough" = "Hesaplama kredisi yeterli değil";
 "Confirm safety heartbeat" = "Canlılık sinyalini onayla";
 "Confirmed by the Mac" = "Mac tarafından onaylandı";
@@ -9221,42 +9223,40 @@ alert title */
 "Create isolated room" = "İzole oda oluştur";
 "Cycle" = "Dönem";
 "Cycles paid" = "Ödenen dönemler";
-"Daily local briefing and live meeting prompts" = "Günlük yerel brifing ve canlı toplantı yönergeleri";
+"A daily briefing and live meeting hints, all on your Mac" = "Günlük özet ve toplantılarda canlı ipuçları, hepsi Mac'inizde";
 "Deterministic one-tap lockdown and daily security brief" = "Tek dokunuşla kesin kilitme ve günlük güvenlik özeti";
 "Distribute to channels" = "Kanallara dağıt";
 "Earnings statement" = "Kazanç dökümü";
-"Edge compute" = "Uç hesaplama";
+"Computing power" = "Hesaplama gücü";
 "Encrypted at rest on your Mac" = "Mac'inde saklı halde şifreli";
 "Encrypted family vault with a time-locked capsule" = "Zaman kilitli kapsüllü şifreli aile kasası";
 "Expires today" = "Bugün sona eriyor";
 "Filter services" = "Hizmetleri filtrele";
 "Fires on your own clock" = "Kendi saatine göre tetiklenir";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "Linger veya OpenClaw gibi klavyeyle yönetilen bir ana makine için: sohbet yerine loopback üzerinden düğümün kendi konsoluna yazın";
-"Forget this Mac node on this device?" = "Bu Mac düğümü bu cihazdan unutulsun mu?";
+"Forget this Mac on this device?" = "Bu Mac bu cihazda unutulsun mu?";
 "From topic to finished clip, unattended" = "Konudan hazır klipe, insan gerektirmeden";
 "Generate support QR" = "Destek QR kodu oluştur";
 "Home" = "Ev";
 "Household trend" = "Ev eğilimi";
 "Keep it running" = "Çalışmaya devam etsin";
 "Key" = "Anahtar";
-"Life & Sanctuary" = "Yaşam & Sığınak";
+"Home & wellbeing" = "Ev ve iyi yaşam";
 "Linger / OpenClaw" = "Linger / OpenClaw";
 "Live meeting prompts" = "Canlı toplantı yönergeleri";
 "Local console bridge" = "Yerel konsol köprüsü";
 "Local services that run on your own Mac" = "Kendi Mac'inizde çalışan yerel hizmetler";
 "Lock down the house" = "Evi kilitle";
 "Mac node" = "Mac düğümü";
-"Mac node QR" = "Mac düğümü QR'ı";
+"Mac pairing QR" = "Mac eşleştirme QR kodu";
 "Manage trusted contacts" = "Güvenilen kişileri yönet";
 "Menu" = "Menü";
-"Metered by the task" = "Görev başına ölçülür";
-"Metered, settled per job" = "Ölçümlü, iş başına hesaplanır";
+"Pay per task" = "Görev başına ödeme";
 "New paid channel" = "Yeni ücretli kanal";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "Sonraki kesinti: %1$@ tarihinde, yalnızca bakiyenden %2$lld hesaplama kredisi.";
-"No Mac node bonded" = "Bağlı Mac düğümü yok";
-"No Mac node bonded yet" = "Henüz bağlı Mac düğümü yok";
-"No Mac node is bonded, so there is nothing to run this on." = "Bağlı bir Mac düğümü yok, bu yüzden bunu çalıştıracak bir şey yok.";
-"No model in the path" = "Zincirde model yok";
+"No Mac connected yet" = "Henüz bağlı Mac yok";
+"No Mac is connected, so there is nothing to run this on." = "Bağlı Mac yok, bu yüzden bunu çalıştıracak yer yok.";
+"No AI model involved" = "Yapay zekâ modeli kullanılmaz";
 "No recommendation feed" = "Öneri akışı yok";
 "No service in this shelf" = "Bu rafta hizmet yok";
 "No service matches that search" = "Bu aramaya uyan hizmet yok";
@@ -9265,11 +9265,11 @@ alert title */
 "Nothing has run yet" = "Henüz hiçbir şey çalışmadı";
 "Offline report reading and sleep soundscapes" = "Çevrimdışı rapor okuma ve uyku ses manzaraları";
 "On-device" = "Cihaz üzerinde";
-"On-device fingerprint removal and presenter synthesis" = "Cihaz üzerinde parmak izi silme ve anlatıcı sentezi";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "Fotoğraflardaki gizli parmak izlerini kaldırır ve sanal bir sunucuya geçebilir, hepsi Mac'inizde";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "Bir dönem 30 gündür. Ücret, zaten sahip olduğun hesaplama kredilerinden alınır.";
-"One tap, one state machine" = "Tek dokunuş, tek durum makinesi";
+"One tap, and you always see the state" = "Tek dokunuşla durumu her zaman görürsünüz";
 "Open service room" = "Hizmet odasını aç";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "POPOPX Mac düğümünü aç, sihirbazın 2. adımına git ve QR kodunu okut. Kod, 15 dakikada süresi dolan tek kullanımlık bir erişim bilgisidir.";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "Mac'inizde POPOPX'i açın ve kurulumun 2. adımında eşleştirme QR kodunu gösterin. Kod bir kez çalışır ve 15 dakika sonra sona erer.";
 "Open the conversation with it" = "Onunla olan sohbeti aç";
 "Opens only after the date you set" = "Yalnızca senin belirlediğin tarihten sonra açılır";
 "Opens the service details" = "Hizmet ayrıntılarını açar";
@@ -9277,20 +9277,20 @@ alert title */
 "Paste the code" = "Kodu yapıştır";
 "Paused" = "Duraklatıldı";
 "Physically isolated team room with blind watermark tracing" = "Görünmez filigran takibiyle fiziksel olarak izole takım odası";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "Az önce düğümle açtığın sohbeti seç. Kontrol sinyalleri yalnızca oraya gönderilir.";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "Mac'inizde açtığınız sohbeti seçin. Komutlar yalnızca oraya gönderilir.";
 "Play today's bulletin" = "Bugünkü bülteni oynat";
 "Price" = "Fiyat";
 "Productivity" = "Üretkenlik";
 "Proof" = "Kanıt";
 "Publish a compute job" = "Hesaplama işi yayınla";
-"Publish metered jobs, or lend idle cycles for credit" = "Ölçümlü işler yayınla veya boş dönemleri kredi karşılığında ödünç ver";
+"Publish paid tasks, or share spare computing power for credit" = "Ücretli görevler yayınlayın veya boştaki hesaplama gücünü kredi karşılığında paylaşın";
 "Queues overnight, reports in the morning" = "Gece sıraya alır, sabah raporlar";
 "Read a health report" = "Sağlık raporu oku";
 "Reads only the folders you authorise" = "Yalnızca izin verdiğin klasörleri okur";
 "Ready for the menu buttons below" = "Aşağıdaki menü düğmeleri için hazır";
 "Receipts on this device" = "Bu cihazdaki makbuzlar";
 "Remove this Mac" = "Bu Mac'i kaldır";
-"Removes camera fingerprints" = "Kamera parmak izlerini kaldırır";
+"Removes hidden photo fingerprints" = "Fotoğraflardaki gizli parmak izlerini kaldırır";
 "Renew automatically with Compute Credits" = "Hesaplama kredileriyle otomatik yenile";
 "Renewal" = "Yenileme";
 "Renewed %1$@ for %2$lld days from the credit balance" = "Kredi bakiyesinden %1$@ %2$lld gün yenilendi";
@@ -9300,7 +9300,7 @@ alert title */
 "Running · auto-renew" = "Çalışıyor · otomatik yenileme";
 "Running, auto-renew on" = "Çalışıyor, otomatik yenileme açık";
 "Running, expires today" = "Çalışıyor, bugün sona eriyor";
-"Runs on the Mac you bond, over your own encrypted link" = "Bağladığın Mac üzerinde, kendi şifreli bağlantın üzerinden çalışır";
+"Runs on the Mac you connected, over your own encrypted link" = "Bağladığınız Mac'te, kendi şifreli bağlantınız üzerinden çalışır";
 "Runs on your own Mac" = "Kendi Mac'in üzerinde çalışır";
 "Sanitise source media" = "Kaynak medyayı temizle";
 "Scan the QR code" = "QR kodunu okut";
@@ -9311,19 +9311,19 @@ alert title */
 "Service room" = "Hizmet odası";
 "Service stopped. Your history stays on this device." = "Hizmet durdu. Geçmişin bu cihazda kalır.";
 "Set trending keywords" = "Trend anahtar kelimeleri belirle";
-"Settled per job, 10% protocol fee" = "İş başına hesaplanır, 10% protokol ücreti";
+"Paid per task, with a 10 percent service fee" = "Görev başına ödeme, yüzde 10 hizmet bedeliyle";
 "Stop after this cycle" = "Bu dönemden sonra durdur";
 "Stop renewing" = "Yenilemeyi durdur";
 "Stop renewing this service?" = "Bu hizmetin yenilenmesi durdurulsun mu?";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "Abonelik eşiği, parmak izli teslim ve kredi kırmızı zarfları";
 "Switch virtual presenter" = "Sanal anlatıcıyı değiştir";
-"That code is not a current Mac node credential" = "Bu kod güncel bir Mac düğümü erişim bilgisi değil";
+"That code is not a current Mac pairing code" = "Bu kod geçerli bir Mac eşleştirme kodu değil";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "Kod, düğümün kendi adresini ve yanıtlarının imzalanması gereken genel anahtarı taşır. Süresi dolar; bağlama adresi tüketmez.";
 "The command could not be delivered" = "Komut ulaştırılamadı";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "Konsol her seferinde yeni bir token üretir ve onu ya X-PPX-Token başlığı olarak ya da t sorgu öğesi olarak kabul eder. Token bu uygulamaya asla yazılmaz.";
-"The node keeps its own history; only this device forgets it." = "Düğüm kendi geçmişini tutar; yalnızca bu cihaz unutur.";
+"The Mac keeps its own history; only this device forgets it." = "Mac kendi geçmişini saklar; yalnızca bu cihaz unutur.";
 "The paid time ran out. Add Compute Credits to resume." = "Ödenen süre bitti. Devam etmek için hesaplama kredisi ekle.";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "Bunlar, Mac'ini bağladıktan sonra Mac'in üzerinde çalışır. Bu önizlemeden hiçbir şey gönderilmez.";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "Bunlar Mac'inizi bağladıktan sonra orada çalışır. Bu önizlemeden hiçbir şey gönderilmez.";
 "This Mac is not reachable right now" = "Bu Mac şu anda erişilemiyor";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "Bu adres Mac'in kendisinde. Uygulama onu, orada çalışan bir aracın ayarlanabilmesi için gösterir; ona bağlanmaz.";
 "This device could not rewrite its Discover records. Nothing was charged again." = "Bu cihaz Keşfet kayıtlarını yeniden yazamadı. Tekrar ücret alınmadı.";
@@ -9336,14 +9336,14 @@ alert title */
 "Token header" = "Token başlığı";
 "Trace a leaked copy" = "Sızdırılmış kopyayı takip et";
 "Try a shorter word." = "Daha kısa bir kelime deneyin.";
-"Use a button below. Your Mac answers in this list." = "Aşağıdaki düğmelerden birini kullan. Mac'in bu listede yanıt verir.";
+"Tap a button below. Your Mac's answers appear here." = "Aşağıdaki bir düğmeye dokunun. Mac'inizin yanıtları burada görünür.";
 "Valid until %@ at 00:00" = "%@ tarihinde 00:00'a kadar geçerli";
 "Waiting for Compute Credits" = "Hesaplama kredisi bekleniyor";
 "Waiting for credits" = "Kredi bekleniyor";
 "Waiting for the Mac to answer" = "Mac'in yanıtı bekleniyor";
 "What it does" = "Ne işe yarar";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "Bir dönemin bitmesine bir günden az kaldığında bu cihaz, zaten elindeki kredilerden sonraki 30 günü öder ve sona erme tarihini uzatır. Kendi başına asla bir App Store satın alması başlatmaz, ödenemeyen bir yenileme yalnızca durur ve ayarların korunur.";
-"Which conversation is this Mac?" = "Bu Mac hangi sohbette?";
+"Which chat should this Mac use?" = "Bu Mac hangi sohbeti kullanmalı?";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "Bu açıkken, mevcut dönem bittiğinde tek bir 30 günlük dönem, ancak bakiye yeterse, hesaplama kredilerinden düşülür.";
 "Work & Productivity" = "İş & Üretkenlik";
 "Works with no account" = "Hesap olmadan çalışır";
@@ -9651,9 +9651,9 @@ alert title */
 "The booking could not be added to the calendar." = "Rezervasyon takvime eklenemedi.";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "Cihazlarım ve bağlantı yetenekleri";
-"Official & followed services" = "Resmi ve takip edilen hizmetler";
-"Discover new services & tools" = "Yeni hizmetleri ve araçları keşfedin";
+"My devices" = "Cihazlarım";
+"Services you follow" = "Takip ettiğiniz hizmetler";
+"More services and tools" = "Daha fazla hizmet ve araç";
 "Capabilities" = "Yetenekler";
 "Compute sandbox" = "Hesaplama korumalı alanı";
 "Smart home" = "Akıllı ev";

@@ -11,7 +11,7 @@
 //     a screen recording could infer back from (wherever it is bright, that is where the text is). So the whole surface is permanently dark, and the ink must be permanent too:
 //     see `PopopxSecureSurface.ink`, which spells out why neither the palette's `onBrand` nor its `label` family can be used
 //     (they flip with colorScheme, and in dark mode this surface would end up with a screen of invisible text).
-//  2. **The state machine has only four phases**: `reading` / `locked` / `burned` / `closed`. They add up because "opening refused"
+//  2. **The state machine has only five phases**: `reading` / `interrupted` / `locked` / `burned` / `closed`. They add up because "opening refused"
 //     is a class **not expressed in this view**: `present` returns failure before the window is established, so the feedback must land on the card the user
 //     has just tapped (the bubble shows the toast itself), not on a window that has not appeared yet.
 //  3. **Plaintext enters no persistent surface outside `Text`**: no log writes, no `@State`, no quote preview.
@@ -45,10 +45,15 @@ import SwiftUI
 @MainActor
 @Observable
 final class PopopxSecureSheetModel {
-    /// Four phases, mutually exclusive and covering every visible state.
+    /// Five phases, mutually exclusive and covering every visible state.
     enum Phase: Hashable {
         /// Plaintext is readable, the countdown is running, the frame-by-frame components are running.
         case reading
+        /// A camera-class alert (glare, a second face, the owner gone, a possible recorder) has
+        /// masked the text. The plaintext stays in memory and the countdown is frozen; the viewer
+        /// chooses between continuing after checking the surroundings and pausing out. Exiting this
+        /// way destroys nothing - the record survives and the card can be opened again.
+        case interrupted(reason: String)
         /// A black cover + the reason, with the plaintext still in memory (this is where it stops only when `leftForeground` and destruction is switched off).
         /// This tier has one action only: close and destroy. "Unlock to keep reading" would need another biometric round,
         /// and that one should be started by the user tapping the card again — building another verification flow in the view is building a second state machine.
@@ -82,6 +87,11 @@ final class PopopxSecureSheetModel {
     let sessionIdentifier: String
 
     private let close: () -> Void
+    /// The two exits of the interrupted phase, wired by the manager. They are separate closures
+    /// rather than one closure with a flag, because their consequences differ on the host side:
+    /// `close` burns, `pauseAndExit` must not touch the record at all.
+    private let resume: () -> Void
+    private let pauseAndExit: () -> Void
     /// The disconnection flag. Once `invalidate()` sets it, `requestClose()` becomes a permanent no-op.
     ///
     /// This is the precondition on which "double cleanup" can hold safely: `.onDisappear` and `dismissSecureWindow()` **both** fire,
@@ -116,13 +126,17 @@ final class PopopxSecureSheetModel {
         text: String,
         totalSeconds: Int,
         antiPhotoEnabled: Bool,
-        close: @escaping () -> Void
+        close: @escaping () -> Void,
+        resume: @escaping () -> Void,
+        pauseAndExit: @escaping () -> Void
     ) {
         self.text = text
         self.totalSeconds = totalSeconds
         self.remainingSeconds = totalSeconds
         self.antiPhotoEnabled = antiPhotoEnabled
         self.close = close
+        self.resume = resume
+        self.pauseAndExit = pauseAndExit
         self.sessionIdentifier = UUID().uuidString
     }
 
@@ -170,6 +184,22 @@ final class PopopxSecureSheetModel {
         PopopxHaptics.notice(.warning)
     }
 
+    /// Mask the text after a camera-class alert. The plaintext is **not** erased here: the viewer
+    /// may resume, and only `pauseAndExit`'s host closure takes the window down. A second alert
+    /// while already masked is the same observation repeated per frame, not a new one.
+    func interrupt(reason: String) {
+        guard !isDisconnected else { return }
+        if case .interrupted = phase { return }
+        phase = .interrupted(reason: reason)
+    }
+
+    func resumeReading() {
+        guard !isDisconnected else { return }
+        if case .interrupted = phase {
+            phase = .reading
+        }
+    }
+
     /// Enter the "burned" phase. The plaintext is handed over here, without waiting for the window to be torn down.
     ///
     /// The parameters are given by the **manager** (see `PopopxSecureWindowManager.burn`); the model does not infer the deletion outcome:
@@ -193,6 +223,16 @@ final class PopopxSecureSheetModel {
         // A single exit: whether it comes from the button, `onDisappear`, or the system back gesture, it only takes the host's one destruction path.
         guard !isDisconnected else { return }
         close()
+    }
+
+    func requestResume() {
+        guard !isDisconnected else { return }
+        if case .interrupted = phase { resume() }
+    }
+
+    func requestPauseAndExit() {
+        guard !isDisconnected else { return }
+        if case .interrupted = phase { pauseAndExit() }
     }
 }
 
@@ -229,6 +269,13 @@ struct PopopxSecureSheetView: View {
         switch model.phase {
         case .reading:
             reading
+        case .interrupted(let reason):
+            PopopxSecureInterruptMask(
+                text: reason,
+                footnote: PopopxSecureCopy.interruptFootnote,
+                onResume: { model.requestResume() },
+                onPauseAndExit: { model.requestPauseAndExit() }
+            )
         case .locked(let reason):
             PopopxSecureMask(text: reason, footnote: PopopxSecureCopy.lockFootnote) {
                 model.requestClose()
@@ -340,7 +387,8 @@ struct PopopxSecureSheetView: View {
             PopopxSegmentedControl(
                 PopopxSecureReadMode.allCases.map { PopopxSegmentedControl<PopopxSecureReadMode>.Option(selection: $0, title: $0.title) },
                 title: \.title,
-                selection: $model.readMode
+                selection: $model.readMode,
+                identifier: "popopx.secure.readMode"
             )
             .onChange(of: model.readMode) { _, mode in
                 // Switching modes without saying a word makes users think the rendering broke: the two modes interact completely differently (one follows the finger, one needs press-and-drag).
@@ -431,6 +479,62 @@ private struct PopopxSecureMask: View {
                 .fixedSize(horizontal: false, vertical: true)
             PopopxButton(NSLocalizedString("OK", comment: ""), systemImage: nil, role: .secondary, fullWidth: false) {
                 action()
+            }
+            .padding(.top, PopopxMetrics.space2XS)
+        }
+        .padding(PopopxMetrics.spaceXL)
+        .frame(maxWidth: .infinity)
+        .clipShape(.rect(cornerRadius: PopopxMetrics.radiusSheet))
+        .background(PopopxSecureSurface.cardFill)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+/// The camera-interrupt overlay. Unlike `PopopxSecureMask` it carries **two** actions, because the
+/// evidence behind it is a sensor's guess and a guess must not destroy: continuing is an explicit
+/// decision the viewer makes after checking their surroundings, and pausing closes the window
+/// while keeping the message. The safe action (pause) is the prominent one; continuing is the
+/// deliberate exception and sits in the outline tier.
+private struct PopopxSecureInterruptMask: View {
+    let text: String
+    let footnote: String
+    let onResume: () -> Void
+    let onPauseAndExit: () -> Void
+
+    var body: some View {
+        VStack(spacing: PopopxMetrics.spaceM) {
+            Image(systemName: "eye.slash.fill")
+                .font(.system(size: 40, weight: .semibold))
+                .foregroundStyle(PopopxPalette.brand)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(PopopxType.title)
+                .foregroundStyle(PopopxSecureSurface.ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(footnote)
+                .font(PopopxType.secondary)
+                .foregroundStyle(PopopxSecureSurface.inkSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: PopopxMetrics.spaceS) {
+                PopopxButton(
+                    NSLocalizedString("Pause and exit", comment: "Top secret: leave a camera alert without destroying"),
+                    systemImage: "pause.circle",
+                    role: .primary,
+                    fullWidth: true
+                ) {
+                    onPauseAndExit()
+                }
+                PopopxButton(
+                    NSLocalizedString("Continue viewing", comment: "Top secret: resume after a camera alert"),
+                    systemImage: "eye",
+                    role: .secondary,
+                    fullWidth: true
+                ) {
+                    onResume()
+                }
             }
             .padding(.top, PopopxMetrics.space2XS)
         }
@@ -619,6 +723,9 @@ private extension PopopxSecureCopy {
         return receipts > 0 ? burntWithReceipt(count: receipts) : burntQuietly
     }
     static let antiPhotoNote = NSLocalizedString("Rapid vibration interferes with rolling-shutter re-photography. It also increases power use and heat.", comment: "")
+    /// The camera-interrupt overlay's second line: what each of the two buttons does, without
+    /// implying that continuing is endorsed or that pausing loses the message.
+    static let interruptFootnote = NSLocalizedString("The text is hidden. Check that no one and no camera can see the screen before continuing. Pause and exit destroys nothing: you can open this message again.", comment: "")
     /// The extend button's one-line label. The duration goes through `PopopxSecureCopy.duration`, so if
     /// `PopopxCommerceLimits.extendedSecureWindowSeconds` is later changed to 1800, this automatically becomes "30 minutes".
     static func extendWindowTitle(seconds: Int, cost: Int) -> String {

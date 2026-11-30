@@ -78,15 +78,15 @@ enum class PopopxDiscoverSection(val rawValue: String) {
   val title: String
     get() = when (this) {
       PRODUCTIVITY -> "Work & Productivity"
-      COMPUTE -> "Compute & Mesh"
-      SANCTUARY -> "Life & Sanctuary"
+      COMPUTE -> "Computing power & sharing"
+      SANCTUARY -> "Home & wellbeing"
     }
 
   /** The filter chip, deliberately shorter than the heading (:183-191). */
   val filterTitle: String
     get() = when (this) {
       PRODUCTIVITY -> "Productivity"
-      COMPUTE -> "Edge compute"
+      COMPUTE -> "Computing power"
       SANCTUARY -> "Home"
     }
 
@@ -147,7 +147,7 @@ sealed class PopopxNodeCycleCost {
   val priceLabel: String
     get() = when (this) {
       is Credits -> "$amount Compute Credits / ${PopopxDiscoverLimits.CYCLE_DAYS} days"
-      UsageBased -> "Metered, settled per job"
+      UsageBased -> "Pay per task"
     }
 }
 
@@ -180,7 +180,7 @@ enum class PopopxNodeServiceId(
   ShadowCos(
     rawValue = "shadow_cos",
     nodeDisplayName = "Shadow Chief of Staff",
-    tagline = "Daily local briefing and live meeting prompts",
+    tagline = "A daily briefing and live meeting hints, all on your Mac",
     symbol = "brain.head.profile",
     section = PopopxDiscoverSection.PRODUCTIVITY,
     cycleCost = PopopxNodeCycleCost.Credits(200),
@@ -198,7 +198,7 @@ enum class PopopxNodeServiceId(
   ZerotraceStudio(
     rawValue = "zerotrace_studio",
     nodeDisplayName = "Zero-Trace Studio",
-    tagline = "On-device fingerprint removal and presenter synthesis",
+    tagline = "Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac",
     symbol = "eye.slash",
     section = PopopxDiscoverSection.PRODUCTIVITY,
     cycleCost = PopopxNodeCycleCost.Credits(300),
@@ -225,7 +225,7 @@ enum class PopopxNodeServiceId(
   EdgeComputeMesh(
     rawValue = "edge_compute_mesh",
     nodeDisplayName = "Edge Compute Mesh",
-    tagline = "Publish metered jobs, or lend idle cycles for credit",
+    tagline = "Publish paid tasks, or share spare computing power for credit",
     symbol = "point.3.connected.trianglepath.dotted",
     section = PopopxDiscoverSection.COMPUTE,
     cycleCost = PopopxNodeCycleCost.UsageBased,
@@ -320,7 +320,7 @@ enum class PopopxNodeServiceId(
       EdgeComputeMesh ->
         listOf(
           PopopxNodeMenuAction("Publish a compute job", "offer", this),
-          PopopxNodeMenuAction("Bond node, accept jobs", "enable", this),
+          PopopxNodeMenuAction("Connect your Mac, accept tasks", "enable", this),
           PopopxNodeMenuAction("Earnings statement", "settle", this),
         )
       MorningTv ->
@@ -398,16 +398,16 @@ object PopopxDiscoverHighlight {
   const val RUNS_ON_YOUR_MACHINE = "Runs on your own Mac"
   const val READS_ONLY_AUTHORISED_FOLDERS = "Reads only the folders you authorise"
   const val WORKS_WITH_NO_ACCOUNT = "Works with no account"
-  const val BLIND_WATERMARK_PER_COPY = "Blind watermark per copy"
-  const val REMOVES_CAMERA_FINGERPRINTS = "Removes camera fingerprints"
+  const val BLIND_WATERMARK_PER_COPY = "Hidden watermark in every copy"
+  const val REMOVES_CAMERA_FINGERPRINTS = "Removes hidden photo fingerprints"
   const val QUEUES_OVERNIGHT = "Queues overnight, reports in the morning"
   const val YOU_SET_THE_PRICE = "You set the price per member"
-  const val SETTLED_PER_JOB = "Settled per job, 10% protocol fee"
+  const val SETTLED_PER_JOB = "Paid per task, with a 10 percent service fee"
   const val YOU_DECIDE_WHAT_TO_LEND = "Your machine decides what to lend"
   const val NO_RECOMMENDATION_FEED = "No recommendation feed"
   const val FIRES_ON_YOUR_CLOCK = "Fires on your own clock"
-  const val NO_MODEL_IN_THE_PATH = "No model in the path"
-  const val ONE_TAP_STATE_MACHINE = "One tap, one state machine"
+  const val NO_MODEL_IN_THE_PATH = "No AI model involved"
+  const val ONE_TAP_STATE_MACHINE = "One tap, and you always see the state"
   const val ENCRYPTED_AT_REST = "Encrypted at rest on your Mac"
   const val OPENS_AFTER_YOUR_DATE = "Opens only after the date you set"
   const val REPORTS_PARSED_OFFLINE = "Reports are parsed offline"

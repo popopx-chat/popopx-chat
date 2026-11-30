@@ -1614,12 +1614,19 @@ private struct PopopxSecureBubbleMount: View {
             guard await PopopxBehaviorGuard.shared.authorized(reason: NSLocalizedString("Confirm this is you before opening the top-secret message", comment: "")) else { return }
             if let failure = await PopopxSecureWindowManager.shared.present(payload: payload, target: target) {
                 if failure.marksCardDamaged { damaged = true }
-                // Goes through `Text(verbatim:)`: `showAlertMsg` takes a `LocalizedStringKey`
-                // (ContentView.swift:559), a runtime string does not convert to it, and it should not be looked up in the format table either.
-                AlertManager.shared.showAlert(
-                    Alert(title: Text(verbatim: NSLocalizedString("This top-secret message will not open", comment: "")),
-                          message: Text(verbatim: failure.userText))
-                )
+                if case .biometricsUnavailable(let blocker) = failure {
+                    // A missing device setup is not an error about this message: the card offers
+                    // the exact switch to turn on. The message itself stays untouched and readable
+                    // once the device is ready.
+                    PopopxGuidanceCenter.shared.show(blocker.guidanceKind)
+                } else {
+                    // Goes through `Text(verbatim:)`: `showAlertMsg` takes a `LocalizedStringKey`
+                    // (ContentView.swift:559), a runtime string does not convert to it, and it should not be looked up in the format table either.
+                    AlertManager.shared.showAlert(
+                        Alert(title: Text(verbatim: NSLocalizedString("This top-secret message will not open", comment: "")),
+                              message: Text(verbatim: failure.userText))
+                    )
+                }
             }
         }
     }

@@ -862,10 +862,7 @@ fun laTurnedOnAlert() = AlertManager.shared.showAlertMsg(
   generalGetString(MR.strings.auth_you_will_be_required_to_authenticate_when_you_start_or_resume)
 )
 
-fun laPasscodeNotSetAlert() = AlertManager.shared.showAlertMsg(
-  generalGetString(MR.strings.lock_not_enabled),
-  generalGetString(MR.strings.you_can_turn_on_lock)
-)
+fun laPasscodeNotSetAlert() = showGuidance(PopopxGuidanceKind.PASSCODE_NOT_SET)
 
 fun laFailedAlert() {
   AlertManager.shared.showAlertMsg(
@@ -874,10 +871,7 @@ fun laFailedAlert() {
   )
 }
 
-fun laUnavailableInstructionAlert() = AlertManager.shared.showAlertMsg(
-  generalGetString(MR.strings.auth_unavailable),
-  generalGetString(MR.strings.auth_device_authentication_is_not_enabled_you_can_turn_on_in_settings_once_enabled)
-)
+fun laUnavailableInstructionAlert() = showGuidance(PopopxGuidanceKind.BIOMETRICS_UNAVAILABLE)
 
 fun laUnavailableTurningOffAlert() = AlertManager.shared.showAlertMsg(
   generalGetString(MR.strings.auth_unavailable),

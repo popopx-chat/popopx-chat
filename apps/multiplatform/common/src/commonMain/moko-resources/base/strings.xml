@@ -1084,8 +1084,8 @@
   <string name="using_popopx_chat_servers">Using POPOPX Chat servers.</string>
   <string name="how_to">How to</string>
   <string name="how_to_use_your_servers">How to use your servers</string>
-  <string name="saved_ICE_servers_will_be_removed">Saved WebRTC ICE servers will be removed.</string>
-  <string name="your_ICE_servers">Your ICE servers</string>
+  <string name="saved_ICE_servers_will_be_removed">Saved call connection servers will be removed.</string>
+  <string name="your_ICE_servers">Your call connection servers</string>
   <string name="configure_ICE_servers">Configure ICE servers</string>
   <string name="enter_one_ICE_server_per_line">ICE servers (one per line)</string>
   <string name="error_saving_ICE_servers">Error saving ICE servers</string>
@@ -1440,7 +1440,7 @@
   <string name="accept_call_on_lock_screen">Accept</string>
   <string name="show_call_on_lock_screen">Show</string>
   <string name="no_call_on_lock_screen">Disable</string>
-  <string name="webrtc_ice_servers">WebRTC ICE servers</string>
+  <string name="webrtc_ice_servers">Call connection servers</string>
   <string name="relay_server_protects_ip">Relay server protects your IP address, but it can observe the duration of the call.</string>
   <string name="relay_server_if_necessary">Relay server is only used if necessary. Another party can observe your IP address.</string>
 
@@ -3384,9 +3384,9 @@
   <string name="discover_bridge_title">Local console bridge</string>
   <string name="discover_bridge_address">Address</string>
   <string name="discover_node_heading">Mac node</string>
-  <string name="discover_bond_action">Bond a Mac</string>
-  <string name="discover_pairing_title">Bond a Mac node</string>
-  <string name="discover_pairing_intro">Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes.</string>
+  <string name="discover_bond_action">Connect a Mac</string>
+  <string name="discover_pairing_title">Connect your Mac</string>
+  <string name="discover_pairing_intro">On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes.</string>
   <string name="discover_pairing_scan">Scan the QR code</string>
   <string name="discover_pairing_paste">Paste the code</string>
   <string name="discover_paste_placeholder">Paste the code</string>
@@ -3406,7 +3406,7 @@
   <string name="discover_node_feed_footer">Published by this Mac and checked against its signing key. Nothing here is ranked, recommended or sent anywhere.</string>
   <string name="discover_node_feed_key_changed">A feed arrived under a signing key other than the one this phone stored for your Mac, so it was not shown. Re-pair the Mac to accept the new key.</string>
   <string name="discover_node_feed_updated">Updated %1$s</string>
-  <string name="discover_node_chat_picker_title">Which conversation is this Mac?</string>
+  <string name="discover_node_chat_picker_title">Which chat should this Mac use?</string>
   <string name="discover_node_chat_picker_hint">The node answers on one contact. Until you pick it, this phone cannot send the Mac anything.</string>
   <string name="discover_node_chat_picker_none">No matching contact</string>
   <string name="discover_node_chat_picker_confirm">Use this conversation</string>
@@ -3417,10 +3417,10 @@
   <string name="discover_node_probe_failed">This Mac is not reachable right now</string>
   <!-- The Discover banner (`PopopxDiscoverBanner`, PopopxDiscoverView.swift:181-202): the headline names the
        bonding state, the subline says what the banner can do next. English values match iOS `DiscoverCopy`. -->
-  <string name="discover_banner_no_node">No Mac node bonded</string>
-  <string name="discover_banner_connected_format">%1$s · local compute online</string>
-  <string name="discover_banner_idle">Bonded, not responding</string>
-  <string name="discover_banner_needs_chat">Bonded, but no conversation is attached yet</string>
+  <string name="discover_banner_no_node">No Mac connected yet</string>
+  <string name="discover_banner_connected_format">%1$s · ready to use</string>
+  <string name="discover_banner_idle">Connected, not responding</string>
+  <string name="discover_banner_needs_chat">Connected, but no chat is attached yet</string>
   <string name="discover_banner_ready">Ready for the menu buttons below</string>
   <!-- The card title is iOS `PopopxNodeUpdateCopy.readyTitle` ("Version %@ is ready to install on your Mac");
        the "Mac node" eyebrow above it says whose update this is. -->

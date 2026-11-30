@@ -4820,7 +4820,7 @@ chat item action */
 "Saved message" = "Opgeslagen bericht";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "Opgeslagen WebRTC ICE servers worden verwijderd";
+"Saved call connection servers will be removed" = "Opgeslagen verbindingsservers voor gesprekken worden verwijderd";
 
 /* No comment provided by engineer. */
 "Saving %lld messages" = "%lld berichten opslaan";
@@ -6229,7 +6229,7 @@ server test failure */
 "Warning: you may lose some data!" = "Waarschuwing: u kunt sommige gegevens verliezen!";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "WebRTC ICE servers";
+"Call connection servers" = "Verbindingsservers voor gesprekken";
 
 /* time unit */
 "weeks" = "weken";
@@ -6610,7 +6610,7 @@ server test failure */
 "Your current profile" = "Je huidige profiel";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "Uw ICE servers";
+"Your call connection servers" = "Je verbindingsservers voor gesprekken";
 
 /* No comment provided by engineer. */
 "Your legend badge" = "Uw legende-badge";
@@ -6789,7 +6789,6 @@ server test failure */
 /* Onboarding: page 1 welcome */
 "Own your network." = "Jouw netwerk is van jou.";
 "Private messaging with no account and no user IDs." = "Privé berichten zonder account en zonder gebruikers-ID's.";
-"SMP end-to-end encrypted" = "SMP end-to-end versleuteld";
 "What POPOPX gives you" = "Wat POPOPX je geeft";
 "No user IDs" = "Geen gebruikers-ID's";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "Geen telefoonnummer, geen e-mail, geen globale publieke sleutel. Niets koppelt je contacten aan elkaar, en elke anonieme identiteit blijft gescheiden.";
@@ -6909,9 +6908,9 @@ server test failure */
 "Assets and node benefits" = "Waarden en knoopvoordelen";
 "Personal space and offline mesh" = "Persoonlijke ruimte en offlinenetwerk";
 "Preferences & Settings" = "Voorkeuren en instellingen";
-"Privacy and security defences" = "Privacy en verdediging";
+"Privacy and security" = "Privacy en beveiliging";
 "Compute Credits wallet" = "Compute Credits-portemonnee";
-"Dynamic privacy node badge" = "Dynamische privacyknoopbadge";
+"Privacy badge" = "Privacybadge";
 "Not activated" = "Niet geactiveerd";
 "Trial: %d days left" = "Proef: nog %d dagen";
 "Running: %d days left" = "Actief: nog %d dagen";
@@ -7086,7 +7085,7 @@ server test failure */
 "Trial %@" = "Proef %@";
 "You are not in this group" = "Je zit niet in deze groep";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "iOS bewaart de taal van elke app apart, in de systeeminstellingen; POPOPX slaat die niet op.";
-"Encrypted profile and card vault" = "Versleuteld profiel en cadeaubonnen";
+"Profile and card vault" = "Profiel- en kaartkluis";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "Naam van nieuwe groep";
@@ -8161,7 +8160,7 @@ server test failure */
 "Offline mesh channel" = "Offlinemeshkanaal";
 "Offline mesh networking" = "Offlinemesh-netwerk";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "Offline berichten gaan via de Bluetooth Mesh-relais, tot 7 hops.";
-"Offline: POPOPX Bluetooth mesh" = "Offline: POPOPX Bluetooth mesh";
+"Offline: direct Bluetooth between phones" = "Offline: directe Bluetooth tussen telefoons";
 "On" = "Aan";
 "On trial" = "In proefperiode";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "Aan: de 10e onjuiste invoer voert stipt dezelfde wis- en herbouwweg uit als de code voor noodwissen, zonder vooraf waarschuwing op scherm.";
@@ -8180,7 +8179,7 @@ server test failure */
 "Online invitation" = "Online-uitnodiging";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "Online gebruik je het dynamische cluster van SMP-relaisknooppunten. Offline schakelt Cabin over naar een Bluetooth Mesh van 1–7 hops en koppelt face-to-face via UWB of een tik.";
 "Online, full media" = "Online, volledige media";
-"Online: over an SMP relay" = "Online: via een SMP-relais";
+"Online: through an encrypted relay" = "Online: via een versleutelde relay";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "Per regel maar één kleur: je moet in één oogopslag zien via welk spoor het ging.";
 "Only one identity" = "Maar één identiteit";
 "Only relays inside the group and takes no part in the chat." = "Relaist alleen binnen de groep en doet niet mee in de chat.";
@@ -8279,7 +8278,7 @@ server test failure */
 "Regenerate your 12-word recovery mnemonic phrase" = "De herstel-zin van 12 mnemonische woorden opnieuw genereren";
 "Rejected this connection request" = "Dit verbindingsverzoek geweigerd";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "Relaisknooppunten verplaatsen alleen ciphertext: ze zien geen chatinhoud en krijgen je contactenlijst niet.";
-"Relays and servers" = "Relais en servers";
+"Message relays" = "Berichtrelays";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "Resterende tijd wordt nooit gewist: na een omwisseling is de vervaldatum de latste van beide.";
 "Remove both codes" = "Beide codes verwijderen";
 "Remove both codes?" = "Beide codes verwijderen?";
@@ -8620,7 +8619,10 @@ server test failure */
 "This did not complete, and no credits were taken." = "Dit is niet voltooid en er zijn geen punten afgehaald.";
 "This did not complete." = "Dit is niet voltooid.";
 "This did not complete; you can try again later." = "Dit is niet voltooid; je kunt het later opnieuw proberen.";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "Dit concept kan niet als beveiligd worden gemarkeerd terwijl het wordt herschreven, wordt doorgestuurd, als livebericht wordt opgenomen of al een bijlage heeft.";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "Dit concept kan niet als beveiligd worden gemarkeerd terwijl het wordt bewerkt, doorgestuurd, als livebericht opgenomen of verzonden.";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "Beveiligde berichten dragen alleen tekst of foto's. Uitnodigingslinks, spraakberichten, bestanden en video's kunnen niet als beveiligd worden gemarkeerd.";
+"Turn on the top-secret switch first." = "Zet eerst de schakelaar voor beveiligde berichten aan.";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "Foto's worden versleuteld verzonden, verdwijnen na de gekozen tijd en verborgen metadata wordt vooraf verwijderd. Een foto openen vereist geen biometrie.";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "Deze omwisseling heeft geen effect gehad; er zijn precies %lld rekenpunten terugbetaald en het saldo is onveranderd.";
 "This image cannot be read; try another one." = "Deze afbeelding kan niet worden gelezen; probeer een andere.";
 "This is neither a POPOPX link nor an online invitation link" = "Dit is geen POPOPX-link en geen online-uitnodigingslink";
@@ -8936,7 +8938,7 @@ server test failure */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@ blijft beschikbaar tot de betaalde tijd voorbij is en stopt dan. Er wordt niets verwijderd.";
 "%@ is active for 30 days" = "%@ is 30 dagen actief";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ wordt per taak afgerekend, dus er is geen activering van 30 dagen te kopen.";
-"%@ · local compute online" = "%@ · lokale berekening online";
+"%@ · ready to use" = "%@ · klaar voor gebruik";
 "%lld Compute Credits / 30 days" = "%lld rekenpunten / 30 dagen";
 "%lld cycles" = "%lld cycli";
 "%lld days left" = "nog %lld dagen";
@@ -8952,18 +8954,18 @@ server test failure */
 "Ask the local knowledge base" = "Vraag het aan de lokale kennisbank";
 "Audit member access" = "Lidtoegang controleren";
 "Billing" = "Facturatie";
-"Blind watermark per copy" = "Onzichtbaar watermerk per kopie";
+"Hidden watermark in every copy" = "Verborgen watermerk in elke kopie";
 "Bond" = "Koppelen";
-"Bond a Mac" = "Koppel een Mac";
-"Bond a Mac node" = "Koppel een Mac-knooppunt";
-"Bond a Mac node to start" = "Koppel een Mac-knooppunt om te beginnen";
-"Bond node, accept jobs" = "Knooppunt koppelen, taken aannemen";
-"Bond this Mac" = "Deze Mac koppelen";
-"Bonded Mac" = "Gekoppelde Mac";
-"Bonded to %@" = "Gekoppeld aan %@";
-"Bonded, but no chat to send through" = "Gekoppeld, maar geen chat om door te sturen";
-"Bonded, but no conversation is attached yet" = "Gekoppeld, maar er is nog geen gesprek aan verbonden";
-"Bonded, not responding" = "Gekoppeld, reageert niet";
+"Connect a Mac" = "Mac verbinden";
+"Connect your Mac" = "Verbind je Mac";
+"Connect your Mac to start" = "Verbind je Mac om te beginnen";
+"Connect your Mac, accept tasks" = "Verbind je Mac en accepteer taken";
+"Connect this Mac" = "Deze Mac verbinden";
+"Connected Mac" = "Verbonden Mac";
+"Connected to %@" = "Verbonden met %@";
+"Connected, but no chat to send through" = "Verbonden, maar geen chat om via te versturen";
+"Connected, but no chat is attached yet" = "Verbonden, maar er is nog geen chat gekoppeld";
+"Connected, not responding" = "Verbonden, reageert niet";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "Bridge-plug-ins die ook berichten doorgeven hebben een PPX_BRIDGE_SECRET van minstens 16 tekens nodig, en een relais dat apparaten mag vergrendelen bewaart dat geheim op de Mac.";
 "Build the security brief" = "De beveiligingsbrief opstellen";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "Cameratoegang staat uit, dus de code kan niet worden gescand. Plak hem in plaats daarvan.";
@@ -8978,7 +8980,7 @@ server test failure */
 "Command sent to your Mac" = "Opdracht naar je Mac verzonden";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "Opdrachten en ontvangstbewijzen blijven op dit apparaat. Het Mac-knooppunt van het koppelingscherm verwijderen wist ze niet, en een mislukte verlenging ook niet.";
 "Compose a sleep soundscape" = "Een klanklandschap voor het slapen samenstellen";
-"Compute & Mesh" = "Rekenkracht & mesh";
+"Computing power & sharing" = "Rekenkracht en delen";
 "Compute credits are not enough" = "Niet genoeg rekenpunten";
 "Confirm safety heartbeat" = "Veiligheidshartslag bevestigen";
 "Confirmed by the Mac" = "Bevestigd door de Mac";
@@ -8986,42 +8988,40 @@ server test failure */
 "Create isolated room" = "Geïsoleerde ruimte aanmaken";
 "Cycle" = "Cyclus";
 "Cycles paid" = "Betaalde cycli";
-"Daily local briefing and live meeting prompts" = "Dagelijkse lokale briefing en live vergaderhulp";
+"A daily briefing and live meeting hints, all on your Mac" = "Een dagelijkse briefing en live vergadertips, allemaal op je Mac";
 "Deterministic one-tap lockdown and daily security brief" = "Deterministische vergrendeling met één tik en dagelijkse beveiligingsbrief";
 "Distribute to channels" = "Verspreiden over kanalen";
 "Earnings statement" = "Inkomstenoverzicht";
-"Edge compute" = "Verwerken aan de rand";
+"Computing power" = "Rekenkracht";
 "Encrypted at rest on your Mac" = "Versleuteld opgeslagen op je Mac";
 "Encrypted family vault with a time-locked capsule" = "Versleutelde familiekluis met een tijdvergrendelde capsule";
 "Expires today" = "Verloopt vandaag";
 "Filter services" = "Services filteren";
 "Fires on your own clock" = "Gaat af op jouw eigen klok";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "Voor een toetsenbordgestuurde host zoals Linger of OpenClaw: spreek de console van het knooppunt aan via loopback in plaats van via de chat.";
-"Forget this Mac node on this device?" = "Dit Mac-knooppunt vergeten op dit apparaat?";
+"Forget this Mac on this device?" = "Deze Mac op dit apparaat vergeten?";
 "From topic to finished clip, unattended" = "Van onderwerp tot afgewerkte clip, zonder toezicht";
 "Generate support QR" = "QR-code voor ondersteuning genereren";
 "Home" = "Thuis";
 "Household trend" = "Trend van het huishouden";
 "Keep it running" = "Laat het doorlopen";
 "Key" = "Sleutel";
-"Life & Sanctuary" = "Leven & thuishaven";
+"Home & wellbeing" = "Thuis en welzijn";
 "Linger / OpenClaw" = "Linger of OpenClaw";
 "Live meeting prompts" = "Live-prompts voor vergaderingen";
 "Local console bridge" = "Lokale consolebrug";
 "Local services that run on your own Mac" = "Lokale services die op je eigen Mac draaien";
 "Lock down the house" = "Het huis op slot zetten";
 "Mac node" = "Mac-knooppunt";
-"Mac node QR" = "QR van Mac-knooppunt";
+"Mac pairing QR" = "Mac-koppel-QR-code";
 "Manage trusted contacts" = "Vertrouwde contacten beheren";
 "Menu" = "Dienstmenu";
-"Metered by the task" = "Per taak gemeten";
-"Metered, settled per job" = "Gemeten, per taak afgerekend";
+"Pay per task" = "Betalen per taak";
 "New paid channel" = "Nieuw betaald kanaal";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "Volgende afschrijving: %2$lld rekenpunten op %1$@, alleen van je saldo.";
-"No Mac node bonded" = "Geen Mac-knooppunt gekoppeld";
-"No Mac node bonded yet" = "Nog geen Mac-knooppunt gekoppeld";
-"No Mac node is bonded, so there is nothing to run this on." = "Er is geen Mac-knooppunt gekoppeld, dus er is niets om dit op te laten draaien.";
-"No model in the path" = "Geen model in de keten";
+"No Mac connected yet" = "Nog geen Mac verbonden";
+"No Mac is connected, so there is nothing to run this on." = "Er is geen Mac verbonden, dus dit kan nergens op draaien.";
+"No AI model involved" = "Zonder AI-model";
 "No recommendation feed" = "Geen aanbevelingsfeed";
 "No service in this shelf" = "Geen service in deze rubriek";
 "No service matches that search" = "Geen service gevonden voor die zoekopdracht";
@@ -9030,11 +9030,11 @@ server test failure */
 "Nothing has run yet" = "Er is nog niets uitgevoerd";
 "Offline report reading and sleep soundscapes" = "Offline rapporten voorlezen en slaapklanklandschappen";
 "On-device" = "Op het apparaat";
-"On-device fingerprint removal and presenter synthesis" = "Op het apparaat: vingerafdrukken verwijderen en presentator samenstellen";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "Verwijdert verborgen vingerafdrukken uit foto's en kan een virtuele presentator gebruiken, allemaal op je Mac";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "Een cyclus is 30 dagen. De prijs wordt betaald met rekenpunten die je al hebt.";
-"One tap, one state machine" = "Eén tik, één statusmachine";
+"One tap, and you always see the state" = "Eén tik en je ziet altijd de status";
 "Open service room" = "Serviceruimte openen";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "Open het POPOPX Mac-knooppunt, ga naar stap 2 van de wizard en scan de QR-code ervan. De code is een eenmalige toegangscode die na 15 minuten verloopt.";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "Open POPOPX op je Mac en toon de koppel-QR-code in stap 2 van de installatie. De code werkt één keer en verloopt na 15 minuten.";
 "Open the conversation with it" = "Het gesprek ermee openen";
 "Opens only after the date you set" = "Opent pas na de datum die je instelt";
 "Opens the service details" = "Opent de servicedetails";
@@ -9042,20 +9042,20 @@ server test failure */
 "Paste the code" = "Plak de code";
 "Paused" = "Gepauzeerd";
 "Physically isolated team room with blind watermark tracing" = "Fysiek geïsoleerde teamruimte met tracing via onzichtbare watermerken";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "Kies de chat die je net met het knooppunt hebt geopend. Stuursignalen gaan alleen daarnaartoe.";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "Kies de chat die je op je Mac hebt geopend. Opdrachten gaan alleen daarheen.";
 "Play today's bulletin" = "Speel het bulletin van vandaag af";
 "Price" = "Prijs";
 "Productivity" = "Productiviteit";
 "Proof" = "Bewijs";
 "Publish a compute job" = "Een rekentaak publiceren";
-"Publish metered jobs, or lend idle cycles for credit" = "Publiceer gemeten taken, of leen ongebruikte cycli uit voor rekenpunten";
+"Publish paid tasks, or share spare computing power for credit" = "Publiceer betaalde taken of deel overtollige rekenkracht voor tegoed";
 "Queues overnight, reports in the morning" = "Nachtjes in de wachtrij, rapportages in de ochtend";
 "Read a health report" = "Een gezondheidsrapport lezen";
 "Reads only the folders you authorise" = "Leest alleen de mappen die je toestaat";
 "Ready for the menu buttons below" = "Klaar voor de menuknoppen hieronder";
 "Receipts on this device" = "Ontvangstbewijzen op dit apparaat";
 "Remove this Mac" = "Deze Mac verwijderen";
-"Removes camera fingerprints" = "Verwijdert cameravingerafdrukken";
+"Removes hidden photo fingerprints" = "Verwijdert verborgen vingerafdrukken uit foto's";
 "Renew automatically with Compute Credits" = "Automatisch verlengen met rekenpunten";
 "Renewal" = "Verlenging";
 "Renewed %1$@ for %2$lld days from the credit balance" = "%1$@ met %2$lld dagen verlengd vanuit het saldo rekenpunten";
@@ -9065,7 +9065,7 @@ server test failure */
 "Running · auto-renew" = "Actief · automatisch verlengen";
 "Running, auto-renew on" = "Actief, automatisch verlengen aan";
 "Running, expires today" = "Actief, verloopt vandaag";
-"Runs on the Mac you bond, over your own encrypted link" = "Draait op de Mac die je koppelt, via je eigen versleutelde verbinding";
+"Runs on the Mac you connected, over your own encrypted link" = "Draait op de Mac die je hebt verbonden, via je eigen versleutelde verbinding";
 "Runs on your own Mac" = "Draait op je eigen Mac";
 "Sanitise source media" = "De bronmedia opschonen";
 "Scan the QR code" = "Scan de QR-code";
@@ -9076,19 +9076,19 @@ server test failure */
 "Service room" = "Serviceruimte";
 "Service stopped. Your history stays on this device." = "Service gestopt. Je geschiedenis blijft op dit apparaat.";
 "Set trending keywords" = "Trending trefwoorden instellen";
-"Settled per job, 10% protocol fee" = "Per taak afgerekend, 10% protocolfee";
+"Paid per task, with a 10 percent service fee" = "Betalen per taak, met 10 procent servicekosten";
 "Stop after this cycle" = "Na deze cyclus stoppen";
 "Stop renewing" = "Verlengen stoppen";
 "Stop renewing this service?" = "Deze service niet meer verlengen?";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "Abonnementsdrempel, levering met vingerafdruk en rode enveloppen met punten";
 "Switch virtual presenter" = "Wissel van virtuele presentator";
-"That code is not a current Mac node credential" = "Die code is geen geldige Mac-knooppuntcode";
+"That code is not a current Mac pairing code" = "Deze code is geen geldige Mac-koppelcode";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "De code bevat het eigen adres van het knooppunt en de openbare sleutel waarmee zijn antwoorden ondertekend moeten worden. De code verloopt; bij het koppelen wordt het adres niet opgebruikt.";
 "The command could not be delivered" = "De opdracht kon niet worden afgeleverd";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "De console print bij elke start een nieuw token en accepteert het als X-PPX-Token-header of als query-item t. Een token wordt nooit in deze app geschreven.";
-"The node keeps its own history; only this device forgets it." = "Het knooppunt houdt zijn eigen geschiedenis; alleen dit apparaat vergeet die.";
+"The Mac keeps its own history; only this device forgets it." = "De Mac houdt zijn eigen geschiedenis; alleen dit apparaat vergeet hem.";
 "The paid time ran out. Add Compute Credits to resume." = "De betaalde tijd is op. Voeg rekenpunten toe om verder te gaan.";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "Deze draaien op je Mac nadat je hem hebt gekoppeld. Er wordt vanuit dit voorproefje niets verzonden.";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "Deze functies draaien op je Mac nadat je hem verbindt. Vanuit deze voorbeeldweergave wordt niets verzonden.";
 "This Mac is not reachable right now" = "Deze Mac is nu niet bereikbaar";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "Dit adres staat op de Mac zelf. De app toont het zodat een tool die daar draait geconfigureerd kan worden; de app verbindt er niet mee.";
 "This device could not rewrite its Discover records. Nothing was charged again." = "Dit apparaat kon de records van Ontdekken niet herschrijven. Er werd niets opnieuw in rekening gebracht.";
@@ -9101,14 +9101,14 @@ server test failure */
 "Token header" = "Tokenheader";
 "Trace a leaked copy" = "Een uitgelekte kopie traceren";
 "Try a shorter word." = "Probeer een korter woord.";
-"Use a button below. Your Mac answers in this list." = "Gebruik een knop hieronder. Je Mac antwoordt in deze lijst.";
+"Tap a button below. Your Mac's answers appear here." = "Tik op een knop hieronder. De antwoorden van je Mac verschijnen hier.";
 "Valid until %@ at 00:00" = "Geldig tot %@ om 00:00";
 "Waiting for Compute Credits" = "Wachten op rekenpunten";
 "Waiting for credits" = "Wachten op punten";
 "Waiting for the Mac to answer" = "Wachten tot de Mac antwoordt";
 "What it does" = "Wat het doet";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "Als een cyclus minder dan een dag over heeft, betaalt dit apparaat de volgende 30 dagen uit de punten die je al hebt en schuift de vervaldatum op. Het start nooit zelf een App Store-aankoop — een verlenging die niet betaald kan worden stopt gewoon, en je instellingen blijven.";
-"Which conversation is this Mac?" = "Welk gesprek hoort bij deze Mac?";
+"Which chat should this Mac use?" = "Welke chat moet deze Mac gebruiken?";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "Als dit aanstaat, wordt er bij het einde van de huidige cyclus één cyclus van 30 dagen van je rekenpunten afgeschreven, maar alleen als het saldo dat dekt.";
 "Work & Productivity" = "Werk & productiviteit";
 "Works with no account" = "Werkt zonder account";
@@ -9416,9 +9416,9 @@ server test failure */
 "The booking could not be added to the calendar." = "De boeking kon niet aan de agenda worden toegevoegd.";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "Mijn apparaten en verbindingsmogelijkheden";
-"Official & followed services" = "Officiële en gevolgde diensten";
-"Discover new services & tools" = "Ontdek nieuwe diensten en hulpmiddelen";
+"My devices" = "Mijn apparaten";
+"Services you follow" = "Diensten die je volgt";
+"More services and tools" = "Meer diensten en hulpmiddelen";
 "Capabilities" = "Mogelijkheden";
 "Compute sandbox" = "Reken-sandbox";
 "Smart home" = "Smart home";

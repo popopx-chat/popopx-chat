@@ -73,6 +73,10 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
 
     private var app: XCUIApplication!
 
+    /// Gate controls already tapped by the walk (`tapCommitmentsGate`); see there for why taps are counted, not read.
+    private var gateTapsTaken: Set<String> = []
+    private var lastEnterTap = Date.distantPast
+
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
@@ -185,6 +189,121 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
         assertNoOcclusion(preview, bar, tag: "T4", what: "attachment preview strip")
     }
 
+    // MARK: - T5 Bug 1: the top-secret read-mode picker selects its first option
+
+    /// Needs what T1-T4 need (a 1:1 chat with an active contact) plus two things a bare CI simulator does not
+    /// have: a top-secret message and an enrolled Face ID/Touch ID. The message this test can create itself -
+    /// type, arm the tier, send - but opening it goes through LocalAuthentication, so when the sheet cannot be
+    /// reached the test logs which of the two visible alternatives appeared (the W2 guidance card or a
+    /// biometric prompt that cannot complete) and skips rather than pretending the picker was checked.
+    func testT5SecureReadModePicker() throws {
+        let chat = try openEligibleDirectChat(tag: "T5")
+        let text = "\(markerPrefix)-secure-\(UUID().uuidString.prefix(6))"
+        let field = anchor(Anchor.field)
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "T5 no popopx.inputBar.textField")
+        field.tap()
+        field.typeText(text)
+        let plus = anchor(Anchor.plus)
+        XCTAssertTrue(plus.waitForExistence(timeout: 8), "T5 no popopx.inputBar.plusButton")
+        plus.tap()
+        usleep(1_500_000)
+        guard tapAny(["Top secret", "Top secret"]) != nil else {
+            throw XCTSkip("T5 the '+' panel has no 'Top secret' cell, so no top-secret message could be created")
+        }
+        let send = anchor(Anchor.send)
+        XCTAssertTrue(waitUntil(8) { send.exists && send.isEnabled }, "T5 after arming, the send key is still disabled")
+        send.tap()
+
+        let card = app.descendants(matching: .any).matching(identifier: "popopx.bubble.secure.outgoing").firstMatch
+        guard card.waitForExistence(timeout: 15) else {
+            throw XCTSkip("T5 the top-secret outgoing card never appeared in chat '\(chat)' (the secure text send did not complete on this device), so the read-mode picker was not reached")
+        }
+        XCTAssertTrue(hit(card), "T5 the top-secret card is drawn but not hittable")
+        NSLog("POPREG[T5] secure card=%@ label='%@'", rect(card.frame), card.label)
+        card.tap()
+
+        // The camera permission sheet may come before biometrics on a fresh container; dismiss any system
+        // alert while waiting, then judge by what actually appeared.
+        let first = anchor("popopx.secure.readMode.0")
+        let guidance = anchor("popopx.guidance.card")
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline, !first.exists, !guidance.exists {
+            dismiss(sb, ["Allow", "Don’t Allow", "Don't Allow", "OK", "Cancel"])
+            usleep(500_000)
+        }
+        guard first.exists else {
+            let why = guidance.exists
+                ? "the opening attempt showed the setup guidance card (popopx.guidance.card, '\(guidance.label)') instead of the sheet: this device has no enrolled Face ID/Touch ID, so the read-mode picker assertions did not run"
+                : "tapping the card never produced the read-mode sheet on this device (no enrolled biometrics and no guidance card became visible) - the read-mode picker assertions did not run"
+            NSLog("POPREG[T5] %@", why)
+            throw XCTSkip(why)
+        }
+        let second = anchor("popopx.secure.readMode.1")
+        XCTAssertTrue(first.waitForExistence(timeout: 5), "T5 the read-mode picker did not show its first option")
+        XCTAssertTrue(stateOn(first),
+                      "T5 the picker opens with its first option not selected - the first option looks dead again")
+        XCTAssertFalse(stateOn(second), "T5 both read-mode options claim the selection at open")
+        second.tap()
+        XCTAssertTrue(waitUntil(3) { stateOn(second) }, "T5 tapping the second option did not move the selection")
+        XCTAssertFalse(stateOn(first), "T5 after moving to the second option the first still claims the selection")
+        first.tap()
+        XCTAssertTrue(waitUntil(3) { stateOn(first) },
+                      "T5 tapping the first option did not restore the selection - the reported bug is back")
+        XCTAssertFalse(stateOn(second), "T5 after returning to the first option the second still claims the selection")
+        NSLog("POPREG[T5] read-mode picker went first -> second -> first and the selection followed every tap")
+    }
+
+    // MARK: - T6 Bug 5: a photo draft can be armed top-secret
+
+    /// The old arming guard ran through `attachmentDisabled`, which is true for any attachment - so a photo
+    /// could never be armed, which is exactly the false block the user hit. This leg pins the repaired path on
+    /// a real photo draft: arm -> the panel must show the honest photo story (encrypted, burns after the chosen
+    /// time, metadata stripped, and no biometrics to open), not the text-only sentence; send -> the draft is
+    /// consumed and the tier returns disarmed. What the wire TTL of the sent bubble is cannot be read from the
+    /// accessibility tree (the bubble draws no TTL text), so that half stays covered by `PopopxSecureRouteTests`.
+    func testT6SecureImageArming() throws {
+        _ = try openEligibleDirectChat(tag: "T6")
+        let plus = anchor(Anchor.plus)
+        XCTAssertTrue(plus.waitForExistence(timeout: 8), "T6 no popopx.inputBar.plusButton")
+        plus.tap()
+        usleep(1_500_000)
+        guard pickOnePhoto() else {
+            throw XCTSkip("T6 cannot drive the system photo picker, so the photo-draft arming path did not run")
+        }
+        _ = try waitedOn(attachmentPreview, 10, "T6 no attachment preview above the input bar after picking the photo")
+        plus.tap()
+        usleep(1_500_000)
+        guard tapAny(["Top secret", "Top secret"]) != nil else {
+            throw XCTSkip("T6 the '+' panel has no 'Top secret' cell")
+        }
+        let cell = app.buttons.matching(NSPredicate(format: "label == %@", "Top secret")).firstMatch
+        XCTAssertTrue(waitUntil(3) { cell.exists && stateOn(cell) },
+                      "T6 after tapping 'Top secret' with a photo attached the cell is not armed - the photo draft is refused the tier again")
+        let photoNote = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Opening a photo does not require biometrics")).firstMatch
+        XCTAssertTrue(photoNote.waitForExistence(timeout: 3),
+                      "T6 the armed photo draft does not show the honest photo note; the panel still promises the text-only story")
+        let textNote = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "the recipient must pass biometrics to view it")).firstMatch
+        XCTAssertFalse(textNote.exists,
+                       "T6 both notes are on screen: the text-only sentence was not replaced for a photo draft")
+
+        let send = anchor(Anchor.send)
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "T6 the send anchor is gone after arming")
+        XCTAssertTrue(send.isEnabled, "T6 with an armed photo draft the send key is disabled")
+        send.tap()
+        XCTAssertTrue(waitUntil(25) { attachmentPreview() == nil },
+                      "T6 send did not consume the photo draft: the armed photo draft did not go out")
+        usleep(1_000_000)
+        plus.tap()
+        usleep(1_500_000)
+        XCTAssertTrue(cell.waitForExistence(timeout: 5), "T6 reopening the '+' panel: the 'Top secret' cell is gone")
+        XCTAssertFalse(stateOn(cell),
+                       "T6 after sending, the top-secret tier is still armed - the one-shot tier leaked into the next draft")
+        NSLog("POPREG[T6] photo draft armed with the honest note, sent, and the tier returned disarmed")
+    }
+
     // MARK: - Geometry assertions
 
     /// Finding A asserted directly: the anchors at both ends of the top bar must land wholly inside the window, and the '+' hit area must still be >= 44x44.
@@ -241,6 +360,10 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
             }
             if let hitLabel = tapOnboardingAction(nameTyped: &nameTyped) {
                 stalled = 0
+                // The tap just started a transition; scanning the tree while it moves loses an element
+                // between the count and an index access ("Failed to get matching snapshot at index N"),
+                // which fails the leg for an instrument reason. Let the screen land before every scan below.
+                usleep(800_000)
                 NSLog("POPREG[step %d] tapped '%@' on: %@", step, hitLabel, screenSignature())
                 continue
             }
@@ -282,10 +405,75 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
             usleep(800_000)
             return "profile-name"
         }
+        // At 375pt the identity page's "Next" renders below the fold (measured on popopx-375: the page shows the
+        // header, avatar, fields and privacy card, and the CTA sits under them). `tapAny` only taps what is on
+        // screen, so scroll the page once and take the CTA on the next pass.
+        if let next = app.buttons.matching(NSPredicate(format: "label == %@", "Next")).firstMatch as XCUIElement?,
+           next.exists, !onScreen(next) {
+            app.swipeUp()
+            return "scroll-to-next"
+        }
+        // Screen 4 gates "Agree and enter POPOPX" on three commitment rows and the agreement square. Each control
+        // is a Button that adds the `.isSelected` trait while checked (ChooseServerOperators.swift:209 and :364),
+        // so read the state instead of blind-tapping: a blind re-tap would un-check a row that is already on.
+        if let action = tapCommitmentsGate() { return action }
         return tapAny(["Accept", "Agree", "Accept",
                        "Get started", "Get started",
                        "Skip", "Skip", "Not now", "Later",
                        "Continue", "Next", "Done", "OK"])
+    }
+
+    /// One gate control per call, then the CTA once it enables. The three commitment rows and the agreement square
+    /// are pre-existing controls that toggle on tap and expose no readable state (`isSelected` is stuck at 1 on this
+    /// simulator runtime), so each one is tapped at most once per walk: a blind re-tap would check then un-check it.
+    /// The agreement row sits below the scroll fold, behind the fixed `enterBar` (measured: square y=795 vs bar top
+    /// y=764 on 402x874) — a tap there lands on the bar, so the page is scrolled up first and the CTA tap is
+    /// rate-limited: an in-flight `finishOnboarding()` leaves the CTA enabled, and re-tapping it every step would
+    /// fire the chain again.
+    private func tapCommitmentsGate() -> String? {
+        guard let cta = app.buttons.matching(NSPredicate(format: "label == %@", "Agree and enter POPOPX"))
+            .allElementsBoundByIndex.first(where: { onScreen($0) }) else { return nil }
+        if cta.isEnabled, Date().timeIntervalSince(lastEnterTap) > 20 {
+            lastEnterTap = Date()
+            cta.tap()
+            return "agree-and-enter"
+        }
+        let rows = ["Asynchronous SMP relaying",
+                    "Private routing hides",
+                    "Three taps on the logo"]
+        for prefix in rows where !gateTapsTaken.contains(prefix) {
+            guard let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix))
+                .allElementsBoundByIndex.first(where: { onScreen($0) }) else { continue }
+            row.tap()
+            gateTapsTaken.insert(prefix)
+            return "commitment '\(prefix)'"
+        }
+        if !gateTapsTaken.contains("legal") {
+            if let legal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "I have read and agree"))
+                .allElementsBoundByIndex.first(where: { onScreen($0) }) {
+                if legal.frame.midY > cta.frame.minY {
+                    app.swipeUp()
+                    return "scroll-to-agreement"
+                }
+                legal.tap()
+                gateTapsTaken.insert("legal")
+                return "legal agreement"
+            }
+            // At 375pt the agreement row starts below the fold and is not even in the on-screen AX set, while the
+            // hint already asks for it ("Agree to the privacy policy and terms of use to continue."). Scroll first,
+            // then the branch above finds and taps it.
+            if screenHas(anyOf: ["Agree to the privacy policy and terms of use to continue."]) {
+                app.swipeUp()
+                return "scroll-to-agreement"
+            }
+        }
+        return nil
+    }
+
+    /// The boolean a stateful control publishes through `.accessibilityValue("1"/"0")`. `isSelected` cannot be
+    /// used: every element carrying a conditional trait reports selected on this simulator runtime (measured).
+    private func stateOn(_ element: XCUIElement) -> Bool {
+        (element.value as? String) == "1"
     }
 
     /// Recognise the field only when this screen really is the create-profile page, so the name never goes into some other form.
@@ -308,6 +496,15 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
     }
 
     private func screenSignature() -> String {
+        // Two equal counts 250 ms apart mean the screen has stopped adding and removing elements. Scanning a
+        // still-moving tree can fail on an index that just disappeared; this wait is what makes the scan safe.
+        var previous = (-1, -1)
+        for _ in 0..<8 {
+            let current = (app.buttons.count, app.staticTexts.count)
+            if current == previous { break }
+            previous = current
+            usleep(250_000)
+        }
         let buttons = app.buttons.allElementsBoundByIndex.filter { onScreen($0) }.prefix(10).map { $0.label }
         let texts = app.staticTexts.allElementsBoundByIndex.filter { onScreen($0) }.prefix(8).map { $0.label }
         let fields = app.textFields.allElementsBoundByIndex.filter { onScreen($0) }.prefix(3).map { "field:\($0.label)" }
@@ -319,7 +516,7 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
     private func axDump() -> String {
         let keyboard = app.keyboards.firstMatch.exists ? "keyboard=up" : "keyboard=down"
         let buttons = app.buttons.allElementsBoundByIndex.filter { onScreen($0) }.prefix(12).map { b in
-            "'\(b.label)' en=\(b.isEnabled ? 1 : 0) \(rect(b.frame))"
+            "'\(b.label)' en=\(b.isEnabled ? 1 : 0) val='\((b.value as? String) ?? "")' \(rect(b.frame))"
         }
         let fields = app.textFields.allElementsBoundByIndex.filter { onScreen($0) }.prefix(4).map { f -> String in
             let v = (f.value as? String) ?? "?"
@@ -424,7 +621,17 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
             opened.append(title)
             row.tap()
             usleep(2_500_000)
-            if hit(anchor(Anchor.field)) {
+            // Existence is not readiness: a seeded contact whose invitation was never accepted still draws the bar
+            // around a disabled field ("contact not ready", measured). Wait a bounded while for the composer to
+            // become editable, so a chat that is merely still handshaking is not skipped as if it could never work.
+            let readyDeadline = Date().addingTimeInterval(40)
+            var ready = false
+            while Date() < readyDeadline {
+                let field = anchor(Anchor.field)
+                if hit(field), field.isEnabled { ready = true; break }
+                usleep(1_000_000)
+            }
+            if ready {
                 NSLog("POPREG[%@] eligible 1:1 chat = '%@'", tag, title)
                 return title
             }
@@ -548,38 +755,129 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
 
     /// The '+' panel -> Album -> the first photo in the system picker -> Done/Add. Whichever step it cannot reach returns false and the caller skips.
     private func pickOnePhoto() -> Bool {
-        if tapAny(["Album", "Photo", "Photos"]) == nil { return false }
-        let photo = app.collectionViews.buttons.element(boundBy: 0)
-        let pickerButtons = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Add", "Allow Full Access"]))
-        let deadline = Date().addingTimeInterval(15)
-        while Date() < deadline {
-            if pickerButtons.element(boundBy: 0).exists {
-                let ok = pickerButtons.matching(NSPredicate(format: "label == %@", "Allow Full Access")).element(boundBy: 0)
-                if ok.exists { ok.tap(); usleep(1_500_000); continue }
-                break
-            }
-            if photo.exists, hit(photo) { photo.tap(); usleep(1_500_000) }
-            usleep(500_000)
+        func pickerBar() -> XCUIElement? {
+            if app.buttons["Add"].exists { return app.buttons["Add"] }
+            if app.buttons["Done"].exists { return app.buttons["Done"] }
+            return nil
         }
-        let confirm = app.buttons["Done"].exists ? app.buttons["Done"] : app.buttons["Add"]
-        guard confirm.exists else { return false }
-        confirm.tap()
-        usleep(2_500_000)
-        return true
+        // The plus panel swallows item taps mid-animation (measured on the header menu), and a leftover app element
+        // tapped while the sheet slides in lands on its dimming backdrop and dismisses it (measured: the grid was
+        // never on screen and the tree was the chat again). So each attempt: open until the picker's own bar is up,
+        // let the presentation finish, then pick a thumbnail-sized image only.
+        for attempt in 1...3 {
+            _ = tapAny(["Album", "Photo", "Photos"])
+            usleep(2_000_000)
+            var bar = pickerBar()
+            let openDeadline = Date().addingTimeInterval(20)
+            while Date() < openDeadline, bar == nil {
+                let plus = anchor(Anchor.plus)
+                if plus.exists, hit(plus) { plus.tap(); usleep(1_200_000) }
+                _ = tapAny(["Album", "Photo", "Photos"])
+                usleep(2_000_000)
+                bar = pickerBar()
+            }
+            guard bar != nil else {
+                NSLog("POPREG[photo] picker never came up (attempt %d)", attempt)
+                continue
+            }
+            usleep(2_500_000)
+            // The grid lives in the picker's own process (com.apple.PhotosViewService, measured running with the
+            // sheet up); the host app's tree only carries the bar. Query the service directly when it is up.
+            let pv = XCUIApplication(bundleIdentifier: "com.apple.PhotosViewService")
+            let pvUp = pv.state == .runningForeground || pv.state == .runningBackground
+            NSLog("POPREG[photo] attempt %d: service up=%d cells=%d images=%d", attempt, pvUp ? 1 : 0, pvUp ? pv.cells.count : -1, pvUp ? pv.images.count : -1)
+            var picked = false
+            let cellDeadline = Date().addingTimeInterval(12)
+            while Date() < cellDeadline, !picked {
+                // This picker draws its grid as plain images, not cells or buttons (measured cv=0 cells=0
+                // images=27 with the sheet up). Thumbnails run ~120pt below the bar; anything larger is the chat
+                // background that pokes through during the presentation and must not be tapped.
+                var hosts: [XCUIApplication] = [app]
+                if pvUp { hosts.append(pv) }
+                var candidates: [XCUIElement] = []
+                for h in hosts {
+                    candidates += h.collectionViews.cells.allElementsBoundByIndex
+                    candidates += h.collectionViews.buttons.allElementsBoundByIndex
+                    candidates += h.images.allElementsBoundByIndex
+                }
+                let cells = candidates.filter { (e: XCUIElement) -> Bool in
+                    e.exists && onScreen(e)
+                        && e.frame.width >= 60 && e.frame.width <= 220
+                        && e.frame.height >= 60 && e.frame.height <= 220
+                        && e.frame.minY >= 100
+                }
+                if let cell = cells.first(where: { hit($0) }) {
+                    cell.tap()
+                    usleep(1_500_000)
+                    picked = true
+                } else {
+                    usleep(500_000)
+                }
+            }
+            if !picked {
+                NSLog("POPREG[photo] no grid cell in 12 s (attempt %d): cells=%d buttons=%d images=%d",
+                      attempt, app.cells.count, app.buttons.count, app.images.count)
+                NSLog("POPREG[photo] onscreen images: %@",
+                      app.images.allElementsBoundByIndex.filter { onScreen($0) }.prefix(12).map { rect($0.frame) }.joined(separator: " | "))
+                // The grid is rendered by a view service whose AX is not reachable (state stayed notRunning while
+                // it was visibly up: launchctl shows com.apple.PhotosViewService, XCUIApplication does not attach).
+                // Tap tile centers by geometry instead -- measured from a live screenshot at 402x874pt
+                // (/tmp/popopx-e2e-audit/w6/t6-live8.png): banner ends ~306pt, first tile row ~307..439pt,
+                // second ~452..584pt. The first tap attempt at dy=0.36 landed on the row's top edge, so the
+                // spots are tile centers and each tap is checked against the picker's Done button.
+                let spots: [CGVector] = [CGVector(dx: 0.5, dy: 0.60), CGVector(dx: 0.5, dy: 0.43),
+                                         CGVector(dx: 0.22, dy: 0.72)]
+                if !pvUp {
+                    for spot in spots {
+                        app.windows.firstMatch.coordinate(withNormalizedOffset: spot).tap()
+                        usleep(1_200_000)
+                        let done = app.buttons["Done"]
+                        let doneUp = done.exists && done.isEnabled
+                        NSLog("POPREG[photo] coordinate tap dy=%.2f (attempt %d): Done exists=%d enabled=%d",
+                              spot.dy, attempt, done.exists ? 1 : 0, doneUp ? 1 : 0)
+                        if doneUp { break }
+                    }
+                }
+            }
+            if app.buttons["Add"].exists {
+                app.buttons["Add"].tap()
+                usleep(2_500_000)
+                if attachmentPreview() != nil { return true }
+            } else if app.buttons["Done"].exists {
+                app.buttons["Done"].tap()
+                usleep(2_500_000)
+                if attachmentPreview() != nil { return true }
+            } else if attachmentPreview() != nil {
+                return true
+            }
+            // A tap on the picker's enabled Done commits the selection and closes the sheet; the preview then
+            // sits above the input bar (measured: a ~40x66pt thumbnail flush left with an X remove button).
+            if pickerBar() == nil {
+                NSLog("POPREG[photo] picker closed after the confirm tap (attempt %d); the draft carries the selection", attempt)
+                return true
+            }
+            NSLog("POPREG[photo] attempt %d ended with no attachment (picker bar still up=1)", attempt)
+        }
+        return false
     }
 
-    /// The attachment preview (the thumbnail) above the input bar: recognised by geometry, never by label.
+    /// The attachment preview (thumbnail or its X remove button) above the input bar: recognised by geometry,
+    /// never by label. The thumbnail sits flush left, ~40pt wide (measured at 402x874pt), while chat bubbles
+    /// that could share the strip above the bar are right-aligned -- so only the left quarter of the width counts.
     private func attachmentPreview() -> XCUIElement? {
         let bar = anchor(Anchor.field)
         guard bar.exists else { return nil }
         let w = app.windows.firstMatch.frame
-        return app.images.allElementsBoundByIndex.first { img in
-            onScreen(img)
-                && img.frame.maxY <= bar.frame.minY + 0.5
-                && img.frame.minY > bar.frame.minY - 260
-                && img.frame.midY > 0 && img.frame.midY < w.height
-                && img.frame.width > 40
+        func inPreviewStrip(_ e: XCUIElement) -> Bool {
+            onScreen(e)
+                && e.frame.maxY <= bar.frame.minY + 0.5
+                && e.frame.minY > bar.frame.minY - 260
+                && e.frame.midY > 0 && e.frame.midY < w.height
+                && e.frame.minX < w.width * 0.25
+                && e.frame.width >= 15 && e.frame.width <= 120
         }
+        if let img = app.images.allElementsBoundByIndex.first(where: inPreviewStrip) { return img }
+        return app.buttons.allElementsBoundByIndex.first { inPreviewStrip($0) && $0.frame.height <= 80 }
     }
 
     /// Probe for the legacy input bar: the UITextView near the bottom (`NativeTextEditor`) or its attachments button.
@@ -677,7 +975,12 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
     }
 
     private func dismiss(_ other: XCUIApplication, _ labels: [String]) {
-        for label in labels where other.buttons[label].exists { other.buttons[label].tap(); usleep(600_000) }
+        // The camera TCC alert carries two buttons labeled "Allow" (measured: kTCCServiceCamera-allow-button twice),
+        // so a plain subscript tap throws on multiple matches; any one of them is the same button.
+        for label in labels where other.buttons[label].exists {
+            other.buttons[label].firstMatch.tap()
+            usleep(600_000)
+        }
     }
 
     private func rect(_ frame: CGRect) -> String {

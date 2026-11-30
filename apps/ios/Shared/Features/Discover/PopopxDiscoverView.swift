@@ -223,7 +223,7 @@ struct PopopxDiscoverView: View {
 
             PopopxDiscoverBanner { showsPairing = true }
 
-            if let binding = data.binding {
+            if data.binding != nil {
                 PopopxDiscoverCapabilityCard(
                     deviceLabel: connection.deviceLabel ?? DiscoverCopy.defaultNodeName,
                     connected: connection.isConnected,
@@ -1505,7 +1505,7 @@ extension DiscoverCopy {
     static let officialNotReady = NSLocalizedString("The encrypted service is still starting; entries open as soon as it is ready.", comment: "discover official shelf")
 
     static let bannerReady = NSLocalizedString("Ready for the menu buttons below", comment: "discover banner")
-    static let bannerNeedsChat = NSLocalizedString("Bonded, but no conversation is attached yet", comment: "discover banner")
+    static let bannerNeedsChat = NSLocalizedString("Connected, but no chat is attached yet", comment: "discover banner")
     static let defaultNodeName = NSLocalizedString("Mac node", comment: "discover banner fallback name")
     static let clearSearch = NSLocalizedString("Clear search", comment: "discover search")
     static let filterBarLabel = NSLocalizedString("Filter services", comment: "discover filter bar")

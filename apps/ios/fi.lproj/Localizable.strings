@@ -2485,7 +2485,7 @@ chat item action */
 "Save welcome message?" = "Tallenna tervetuloviesti?";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "Tallennetut WebRTC ICE -palvelimet poistetaan";
+"Saved call connection servers will be removed" = "Tallennetut puheluiden yhteyspalvelimet poistetaan";
 
 /* No comment provided by engineer. */
 "Scan code" = "Skannaa koodi";
@@ -3105,7 +3105,7 @@ server test failure */
 "Warning: you may lose some data!" = "Varoitus: saatat menettää joitain tietoja!";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "WebRTC ICE -palvelimet";
+"Call connection servers" = "Puheluiden yhteyspalvelimet";
 
 /* time unit */
 "weeks" = "viikkoa";
@@ -3309,7 +3309,7 @@ server test failure */
 "Your current profile" = "Nykyinen profiilisi";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "ICE-palvelimesi";
+"Your call connection servers" = "Omat puheluiden yhteyspalvelimesi";
 
 /* No comment provided by engineer. */
 "Your preferences" = "Asetuksesi";
@@ -3464,7 +3464,6 @@ server test failure */
 /* Onboarding: page 1 welcome */
 "Own your network." = "Verkkosi on sinun.";
 "Private messaging with no account and no user IDs." = "Yksityisviestintää ilman tiliä ja ilman käyttäjätunnisteita.";
-"SMP end-to-end encrypted" = "SMP päästä päähän salattu";
 "What POPOPX gives you" = "Mitä POPOPX antaa";
 "No user IDs" = "Ei käyttäjätunnisteita";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "Ei puhelinnumeroa, ei sähköpostia, ei globaalia julkista avainta. Mikään ei liitä kontaktejasi toisiinsa, ja jokainen anonyymi identiteetti pysyy erillään.";
@@ -3593,9 +3592,9 @@ server test failure */
 "Assets and node benefits" = "Varat ja solun edut";
 "Personal space and offline mesh" = "Henkilökohtainen tila ja offline-verkko";
 "Preferences & Settings" = "Mukautukset ja asetukset";
-"Privacy and security defences" = "Yksityisyys ja suojat";
+"Privacy and security" = "Yksityisyys ja turvallisuus";
 "Compute Credits wallet" = "Compute Credits -lompakko";
-"Dynamic privacy node badge" = "Dynaaminen yksityisyyden solumerkki";
+"Privacy badge" = "Yksityisyysmerkki";
 "Not activated" = "Ei otettu käyttöön";
 "Trial: %d days left" = "Kokeilu: %d päivää jäljellä";
 "Running: %d days left" = "Käynnissä: %d päivää jäljellä";
@@ -3772,7 +3771,7 @@ server test failure */
 "Trial %@" = "Kokeilu %@";
 "You are not in this group" = "Et ole tässä ryhmässä";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "iOS säilyttää jokaisen sovelluksen kielen erikseen järjestelmäasetuksissa; POPOPX ei tallenna sitä.";
-"Encrypted profile and card vault" = "Salattu profiilisivu ja lahjakortit";
+"Profile and card vault" = "Profiilin ja korttien holvi";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "Uuden ryhmän nimi";
@@ -5394,7 +5393,7 @@ server test failure */
 "Offline mesh channel" = "Offline-mesh-kanava";
 "Offline mesh networking" = "Offline-mesh-verkottaminen";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "Offline-viestit kulkevat Bluetooth Mesh -välityksen kautta, enintään 7 hyppyä.";
-"Offline: POPOPX Bluetooth mesh" = "Offline: POPOPX Bluetooth -mesh";
+"Offline: direct Bluetooth between phones" = "Offline: suora Bluetooth puhelimien välillä";
 "On" = "Päällä";
 "On trial" = "Kokeilussa";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "Päällä: 10. väärä syöte ajaa hiljaa täsmälleen saman pyhitys- ja uudelleenrakennuspolun kuin hätatyhjennyksen tunnuslause, eikä näkyviin tule ensin mitään varoitusta.";
@@ -5413,7 +5412,7 @@ server test failure */
 "Online invitation" = "Online-kutsu";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "Verkossa käytät dynaamista SMP-välityssolmujen rykelmää. Offline-tilassa Cabin vaihtaa 1–7 hyppy Bluetooth Mesh -verkkoon ja parittaa kasvotusten UWB:llä tai napautuksella.";
 "Online, full media" = "Online, täydet mediat";
-"Online: over an SMP relay" = "Online: SMP-välityssolmun kautta";
+"Online: through an encrypted relay" = "Verkossa: salatun välityspalvelimen kautta";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "Riviä kohden käytetään vain yksi väri: näet yhdellä silmäyksellä, kumpi kaista sen kuljetti.";
 "Only one identity" = "Vain yksi identiteetti";
 "Only relays inside the group and takes no part in the chat." = "Välittää vain ryhmän sisällä eikä osallistu keskusteluun.";
@@ -5512,7 +5511,7 @@ server test failure */
 "Regenerate your 12-word recovery mnemonic phrase" = "Luo 12 sanan palautusmuistilauseesi uudelleen";
 "Rejected this connection request" = "Hylkäsi tämän yhteydenpyynnön";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "Välityssolmut siirtävät vain salatekstiä: ne eivät näe keskustelun sisältoa eivätkä saa yhteystietolistaasi.";
-"Relays and servers" = "Välityssolmut ja palvelimet";
+"Message relays" = "Viestinvälittäjät";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "Jäljellä olevaa aikaa ei koskaan pyyhkäistä pois: vaihdon jälkeen erääntymisaika on näistä kahdesta myöhempi.";
 "Remove both codes" = "Poista molemmat koodit";
 "Remove both codes?" = "Poistetaanko molemmat koodit?";
@@ -5853,7 +5852,10 @@ server test failure */
 "This did not complete, and no credits were taken." = "Tämä ei valmistunut, eikä pisteitä otettu.";
 "This did not complete." = "Tämä ei valmistunut.";
 "This did not complete; you can try again later." = "Tämä ei valmistunut; voit yrittää myöhemmin uudelleen.";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "Tätä luonnosta ei voi merkitä suojatuksi, kun sitä muokataan, se välitetään eteenpäin, sitä nauhoitetaan live-viestinä tai siinä on jo liite.";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "Tätä luonnosta ei voi merkitä suojatuksi, kun sitä muokataan, välitetään eteenpäin, nauhoitetaan live-viestinä tai lähetetään.";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "Suojatut viestit kuljettavat vain tekstiä tai kuvia. Kutsulinkkejä, ääniviestejä, tiedostoja ja videoita ei voi merkitä suojatuiksi.";
+"Turn on the top-secret switch first." = "Kytke ensin suojattu viesti -kytkin päälle.";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "Kuvat lähetetään salattuina, ne katoavat valitun ajan jälkeen ja piilotetut metatiedot poistetaan ensin. Kuvan avaaminen ei vaadi biometriaa.";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "Tämä vaihto ei tullut voimaan; %lld laskentapistettä palautettiin täsmälleen, ja saldo on ennallaan.";
 "This image cannot be read; try another one." = "Tätä kuvaa ei voi lukea; kokeile toista.";
 "This is neither a POPOPX link nor an online invitation link" = "Tämä ei ole POPOPX-linkki eikä online-kutsulinkki";
@@ -6170,7 +6172,7 @@ server test failure */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@ pysyy käytettävissä niin kauan kuin maksettu aika kestää, sitten pysähtyy. Mitään ei poisteta.";
 "%@ is active for 30 days" = "%@ on aktiivinen 30 päivää";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ maksetaan työn mukaan, joten 30 päivän aktivointia ei ole ostettava.";
-"%@ · local compute online" = "%@ · paikallinen laskenta verkossa";
+"%@ · ready to use" = "%@ · käyttövalmis";
 "%lld Compute Credits / 30 days" = "%lld laskentapistettä / 30 päivää";
 "%lld cycles" = "%lld jaksoa";
 "%lld days left" = "%lld päivää jäljellä";
@@ -6186,18 +6188,18 @@ server test failure */
 "Ask the local knowledge base" = "Kysy paikallisesta tietokannasta";
 "Audit member access" = "Tarkista jäsenten pääsy";
 "Billing" = "Laskutus";
-"Blind watermark per copy" = "Näkymätön vesileima jokaisessa kopiossa";
+"Hidden watermark in every copy" = "Piilotettu vesileima jokaisessa kopiossa";
 "Bond" = "Liitä";
-"Bond a Mac" = "Liitä Mac";
-"Bond a Mac node" = "Liitä Mac-solmu";
-"Bond a Mac node to start" = "Liitä Mac-solmu aloittaaksesi";
-"Bond node, accept jobs" = "Liitä solmu, hyväksy työt";
-"Bond this Mac" = "Liitä tämä Mac";
-"Bonded Mac" = "Liitetty Mac";
-"Bonded to %@" = "Liitetty keskusteluun %@";
-"Bonded, but no chat to send through" = "Liitetty, mutta ei keskustelua lähettämistä varten";
-"Bonded, but no conversation is attached yet" = "Liitetty, mutta keskustelua ei vielä liitetty";
-"Bonded, not responding" = "Liitetty, ei vastaa";
+"Connect a Mac" = "Yhdistä Mac";
+"Connect your Mac" = "Yhdistä Macisi";
+"Connect your Mac to start" = "Aloita yhdistämällä Macisi";
+"Connect your Mac, accept tasks" = "Yhdistä Macisi ja vastaanota tehtäviä";
+"Connect this Mac" = "Yhdistä tämä Mac";
+"Connected Mac" = "Yhdistetty Mac";
+"Connected to %@" = "Yhdistetty: %@";
+"Connected, but no chat to send through" = "Yhdistetty, mutta lähetettävää keskustelua ei ole";
+"Connected, but no chat is attached yet" = "Yhdistetty, mutta keskustelua ei ole vielä liitetty";
+"Connected, not responding" = "Yhdistetty, ei vastaa";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "Viestejä myös välittävät silta-liitännäiset tarvitsevat vähintään 16-merkkisen PPX_BRIDGE_SECRET-arvon, ja laitteiden lukitukseen valtuutettu välitys pitää tämän arvon Macissa.";
 "Build the security brief" = "Laati tietoturviayhteenveto";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "Kamera on pois päältä, joten koodia ei voi skannata. Liitä se sen sijaan.";
@@ -6212,7 +6214,7 @@ server test failure */
 "Command sent to your Mac" = "Komento lähetetty Macillesi";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "Komennot ja kuitit pysyvät tällä laitteella. Mac-solmun poistaminen paritusruudusta ei poista niitä, eikä uusinnan epäonnistuminenkaan.";
 "Compose a sleep soundscape" = "Luo unen äänimaisema";
-"Compute & Mesh" = "Laskenta & Mesh";
+"Computing power & sharing" = "Laskentateho ja jakaminen";
 "Compute credits are not enough" = "Laskentapisteitä ei riitä";
 "Confirm safety heartbeat" = "Vahvista turvallisuussyke";
 "Confirmed by the Mac" = "Macin vahvistama";
@@ -6220,42 +6222,40 @@ server test failure */
 "Create isolated room" = "Luo eristetty huone";
 "Cycle" = "Jakso";
 "Cycles paid" = "Maksetut jaksot";
-"Daily local briefing and live meeting prompts" = "Päivittäinen paikallinen katsaus ja live-palaverin kehotteet";
+"A daily briefing and live meeting hints, all on your Mac" = "Päivittäinen katsaus ja reaaliaikaiset kokousvihjeet, kaikki Macillasi";
 "Deterministic one-tap lockdown and daily security brief" = "Varma yhden napautuksen lukitus ja päivittäinen tietoturvakatsaus";
 "Distribute to channels" = "Jaa kanaville";
 "Earnings statement" = "Ansioiden erittely";
-"Edge compute" = "Reunalaskenta";
+"Computing power" = "Laskentateho";
 "Encrypted at rest on your Mac" = "Macissasi tallennettuna salattuna";
 "Encrypted family vault with a time-locked capsule" = "Salattu perheen säilö aikalukollisella kapselilla";
 "Expires today" = "Erääntyy tänään";
 "Filter services" = "Suodata palveluita";
 "Fires on your own clock" = "Laukeaa oman kellosi mukaan";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "Näppäimistöllä ohjattavaan isäntään, kuten Linger tai OpenClaw: keskustelun sijaan puhu solmun omalle konsolille loopbackin yli";
-"Forget this Mac node on this device?" = "Unohetaanko tämä Mac-solmu tällä laitteella?";
+"Forget this Mac on this device?" = "Unohdetaanko tämä Mac tällä laitteella?";
 "From topic to finished clip, unattended" = "Aiheesta valmiiksi klipiksi, ilman valvojaa";
 "Generate support QR" = "Luo tuki-QR-koodi";
 "Home" = "Koti";
 "Household trend" = "Kotitalouden trendi";
 "Keep it running" = "Pidä se käynnissä";
 "Key" = "Avain";
-"Life & Sanctuary" = "Elämä & Turvasuoja";
+"Home & wellbeing" = "Koti ja hyvinvointi";
 "Linger / OpenClaw" = "Linger / OpenClaw";
 "Live meeting prompts" = "Live-palaverin kehotteet";
 "Local console bridge" = "Paikallinen konsolisilta";
 "Local services that run on your own Mac" = "Paikalliset palvelut, jotka toimivat omalla Macillasi";
 "Lock down the house" = "Lukitse koti";
 "Mac node" = "Mac-solmu";
-"Mac node QR" = "Mac-solmun QR";
+"Mac pairing QR" = "Macin pariliitoksen QR-koodi";
 "Manage trusted contacts" = "Hallitse luotettuja yhteystietoja";
 "Menu" = "Valikko";
-"Metered by the task" = "Mittaus tehtävän mukaan";
-"Metered, settled per job" = "Mitattu, maksetaan työn mukaan";
+"Pay per task" = "Maksu tehtävittäin";
 "New paid channel" = "Uusi maksullinen kanava";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "Seuraava vähennys: %2$lld laskentapistettä %1$@, ainoastaan saldostasi.";
-"No Mac node bonded" = "Ei liitettyä Mac-solmua";
-"No Mac node bonded yet" = "Ei vielä liitettyä Mac-solmua";
-"No Mac node is bonded, so there is nothing to run this on." = "Mac-solmua ei ole liitetty, joten tälle ei ole alustaa.";
-"No model in the path" = "Ketjussa ei ole mallia";
+"No Mac connected yet" = "Macia ei ole vielä yhdistetty";
+"No Mac is connected, so there is nothing to run this on." = "Macia ei ole yhdistetty, joten tätä ei voi suorittaa.";
+"No AI model involved" = "Ilman tekoälymallia";
 "No recommendation feed" = "Ei ehdotusvirtaa";
 "No service in this shelf" = "Ei palveluita tässä hyllyssä";
 "No service matches that search" = "Ei hakua vastaavaa palvelua";
@@ -6264,11 +6264,11 @@ server test failure */
 "Nothing has run yet" = "Mitään ei ole vielä ajettu";
 "Offline report reading and sleep soundscapes" = "Offline-raporttien lukeminen ja unen äänimaisemat";
 "On-device" = "Laitteella";
-"On-device fingerprint removal and presenter synthesis" = "Laitteen sisäinen sormenjälkien poisto ja juontajan synteesi";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "Poistaa kuvien piilotetut sormenjäljet ja voi vaihtaa virtuaalisen juontajan, kaikki Macillasi";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "Yksi jakso on 30 päivää. Hinta veloitetaan jo omistamistasi laskentapisteistä.";
-"One tap, one state machine" = "Yksi napautus, yksi tilakone";
+"One tap, and you always see the state" = "Yksi napautus, ja näet tilan aina";
 "Open service room" = "Avaa palveluhuone";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "Avaa POPOPX Mac -solmu, mene asetusohjarin 2. vaiheeseen ja skannaa sen QR-koodi. Koodi on kertakäyttöinen tunnustieto, joka erääntyy 15 minuutissa.";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "Avaa POPOPX Macillasi ja näytä pariliitoksen QR-koodi asetusten vaiheessa 2. Koodi toimii kerran ja vanhenee 15 minuutissa.";
 "Open the conversation with it" = "Avaa siihen liittyvä keskustelu";
 "Opens only after the date you set" = "Avautuu vasta asettamasi päivän jälkeen";
 "Opens the service details" = "Avaa palvelun tiedot";
@@ -6276,20 +6276,20 @@ server test failure */
 "Paste the code" = "Liitä koodi";
 "Paused" = "Keskeytetty";
 "Physically isolated team room with blind watermark tracing" = "Fyysisesti eristetty tiimihuone näkymättömän vesileiman seurannalla";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "Valitse juuri solmun kanssa avaamasi keskustelu. Ohjausviestejä lähetetään vain sinne.";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "Valitse keskustelu, jonka avasit Macillasi. Komennot lähetetään vain sinne.";
 "Play today's bulletin" = "Toista päivän tiedote";
 "Price" = "Hinta";
 "Productivity" = "Tuottavuus";
 "Proof" = "Todiste";
 "Publish a compute job" = "Julkaise laskentatyö";
-"Publish metered jobs, or lend idle cycles for credit" = "Julkaise mitattuja töitä tai lainaa tyhjiä jaksoja pisteitä vastaan";
+"Publish paid tasks, or share spare computing power for credit" = "Julkaise maksettuja tehtäviä tai jaa ylimääräistä laskentatehoa krediittejä vastaan";
 "Queues overnight, reports in the morning" = "Jonottaa yön, raportoi aamulla";
 "Read a health report" = "Lue terveysraportti";
 "Reads only the folders you authorise" = "Lukee vain kansioita, joille valtuutuksen annat";
 "Ready for the menu buttons below" = "Valmiina alla olevia valikkopainikkeita varten";
 "Receipts on this device" = "Kuitit tällä laitteella";
 "Remove this Mac" = "Poista tämä Mac";
-"Removes camera fingerprints" = "Poistaa kameroiden sormenjäljet";
+"Removes hidden photo fingerprints" = "Poistaa kuvien piilotetut sormenjäljet";
 "Renew automatically with Compute Credits" = "Uusi automaattisesti laskentapisteillä";
 "Renewal" = "Uusinta";
 "Renewed %1$@ for %2$lld days from the credit balance" = "%1$@ uusittu %2$lld päiväksi pistesaldosta";
@@ -6299,7 +6299,7 @@ server test failure */
 "Running · auto-renew" = "Käynnissä · automaattinen uusinta";
 "Running, auto-renew on" = "Käynnissä, automaattinen uusinta päällä";
 "Running, expires today" = "Käynnissä, erääntyy tänään";
-"Runs on the Mac you bond, over your own encrypted link" = "Toimii liittämässäsi Macissa oman salatun yhteytesi yli";
+"Runs on the Mac you connected, over your own encrypted link" = "Toimii yhdistetyllä Macillasi oman salatun yhteytesi kautta";
 "Runs on your own Mac" = "Toimii omalla Macillasi";
 "Sanitise source media" = "Puhdista lähdemedia";
 "Scan the QR code" = "Skannaa QR-koodi";
@@ -6310,19 +6310,19 @@ server test failure */
 "Service room" = "Palveluhuone";
 "Service stopped. Your history stays on this device." = "Palvelu on pysäytetty. Historiasi pysyy tällä laitteella.";
 "Set trending keywords" = "Aseta nousevat avainsanat";
-"Settled per job, 10% protocol fee" = "Maksetaan työn mukaan, 10% protokulamaksu";
+"Paid per task, with a 10 percent service fee" = "Maksu tehtäväkohtaisesti, 10 prosentin palvelumaksulla";
 "Stop after this cycle" = "Lopeta tämän jakson jälkeen";
 "Stop renewing" = "Lopeta uusinta";
 "Stop renewing this service?" = "Lopetaanko tämän palvelun uusinta?";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "Tilauskynnys, sormenjäljellä varustettu toimitus ja pisteiden punaiset kirjekuolet";
 "Switch virtual presenter" = "Vaihda virtuaalijuontaja";
-"That code is not a current Mac node credential" = "Tuo koodi ei ole nykyinen Mac-solmun tunnustieto";
+"That code is not a current Mac pairing code" = "Tämä koodi ei ole voimassa oleva Macin pariliitoskoodi";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "Koodi sisältää solmun oman osoitteen ja julkisen avaimen, jolla sen vastaukset on allekirjoitettava. Se erääntyy; liittäminen ei kuluta osoitetta loppuun.";
 "The command could not be delivered" = "Komentoa ei voitu toimittaa";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "Konsoli tulostaa jokaisella käynnistyksellä uuden tokenin ja hyväksyy sen joko X-PPX-Token-otsakkeena tai t-kyselyarvona. Tokenia ei koskaan kirjoiteta tähän sovellukseen.";
-"The node keeps its own history; only this device forgets it." = "Solmu pitää oman historiansa; vain tämä laite unohtaa sen.";
+"The Mac keeps its own history; only this device forgets it." = "Mac säilyttää oman historiansa; vain tämä laite unohtaa sen.";
 "The paid time ran out. Add Compute Credits to resume." = "Maksettu aika loppui. Lisää laskentapisteitä jatkaaksesi.";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "Nämä toimivat Macillasi, kun liität sen. Tästä esikatselusta mitään ei lähetetä.";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "Nämä toimivat Macillasi yhdistämisen jälkeen. Tästä esikatselusta ei lähetetä mitään.";
 "This Mac is not reachable right now" = "Tähän Maciin ei juuri nyt päästä";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "Osoite on Macissa itsessään. Sovellus näyttää sen, jotta siellä toimiva työkalu voidaan määrittää; se ei yhdistä siihen.";
 "This device could not rewrite its Discover records. Nothing was charged again." = "Tämä laite ei voinut kirjoittaa Löydä-tietueitaan uudelleen. Mitään ei veloitettu uudelleen.";
@@ -6335,14 +6335,14 @@ server test failure */
 "Token header" = "Token-otsake";
 "Trace a leaked copy" = "Jäljitä vuodettu kopio";
 "Try a shorter word." = "Kokeile lyhyempää sanaa.";
-"Use a button below. Your Mac answers in this list." = "Käytä alla olevaa painiketta. Macisi vastaa tähän listaan.";
+"Tap a button below. Your Mac's answers appear here." = "Napauta alla olevaa painiketta. Macisi vastaukset näkyvät tässä.";
 "Valid until %@ at 00:00" = "Voimassa %@ 00:00 asti";
 "Waiting for Compute Credits" = "Odottaa laskentapisteitä";
 "Waiting for credits" = "Odottaa pisteitä";
 "Waiting for the Mac to answer" = "Odotetaan Macin vastausta";
 "What it does" = "Mitä se tekee";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "Kun jaksolla on jäljellä alle vuorokausi, tämä laite maksaa seuraavat 30 päivää jo omistamillasi pisteillä ja jatkaa erääntymisaikaa. Se ei koskaan käynnistä itse App Store -ostosta — uusinta, jota ei voida maksaa, yksinkertaisesti pysähtyy, ja asetuksesi säilyvät.";
-"Which conversation is this Mac?" = "Mikä keskustelu tämä Mac on?";
+"Which chat should this Mac use?" = "Mitä keskustelua tämän Macin tulee käyttää?";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "Tämä päällä yksi 30 päivän jakso vähennetään laskentapisteistäsi nykyisen jakson päättyessä, ja vain jos saldo riittää.";
 "Work & Productivity" = "Työ & Tuottavuus";
 "Works with no account" = "Toimii ilman tiliä";
@@ -6653,9 +6653,9 @@ server test failure */
 "The booking could not be added to the calendar." = "Varausta ei voitu lisätä kalenteriin.";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "Omat laitteeni ja yhteydetoiminnot";
-"Official & followed services" = "Viralliset ja seuratut palvelut";
-"Discover new services & tools" = "Löydä uusia palveluita ja työkaluja";
+"My devices" = "Omat laitteeni";
+"Services you follow" = "Seuraamasi palvelut";
+"More services and tools" = "Lisää palveluita ja työkaluja";
 "Capabilities" = "Toiminnot";
 "Compute sandbox" = "Laskennan hiekkalaatikko";
 "Smart home" = "Älykoti";

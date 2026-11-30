@@ -791,7 +791,7 @@ enum PopopxDiscoverError: LocalizedError {
         case .stateLost:
             NSLocalizedString("This device could not rewrite its Discover records. Nothing was charged again.", comment: "discover error")
         case .noNodeBonded:
-            NSLocalizedString("No Mac node is bonded, so there is nothing to run this on.", comment: "discover error")
+            NSLocalizedString("No Mac is connected, so there is nothing to run this on.", comment: "discover error")
         case let .activationNotSupported(serviceTitle):
             String(
                 format: NSLocalizedString("%@ is settled per job, so there is no 30-day activation to buy.", comment: "discover error"),
@@ -902,7 +902,7 @@ final class PopopxConnectionStore {
     }
 
     func sync(
-        with data: DiscoverSubscriptionManager = .shared,
+        with data: DiscoverSubscriptionManager,
         now: Date = Date()
     ) {
         binding = data.binding
@@ -916,7 +916,7 @@ final class PopopxConnectionStore {
 
     /// One-tap revoke: the caller confirms first, then this forgets the node exactly the way the
     /// pairing sheet's slide-to-confirm does — one `unbind`, no second bookkeeping path.
-    func revoke(with data: DiscoverSubscriptionManager = .shared) {
+    func revoke(with data: DiscoverSubscriptionManager) {
         data.unbind()
         binding = nil
         runningCount = 0

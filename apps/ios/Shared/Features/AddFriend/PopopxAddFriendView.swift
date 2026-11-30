@@ -300,8 +300,8 @@ struct PopopxAddFriendView: View {
     @MainActor private func refreshClipboard() {
         clipboardProbe += 1
         let probe = clipboardProbe
-        UIPasteboard.general.detectPatterns(for: [.probableWebURL]) { result in
-            let matchedWebURL = (try? result.get())?.contains(.probableWebURL) ?? false
+        UIPasteboard.general.detectPatterns(for: [\.probableWebURL]) { result in
+            let matchedWebURL = (try? result.get())?.contains(\.probableWebURL) ?? false
             Task { @MainActor in
                 // A newer probe has started (the clipboard changed again): its result is the truth.
                 guard probe == clipboardProbe else { return }

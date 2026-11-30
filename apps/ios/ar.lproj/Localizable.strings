@@ -60,7 +60,7 @@
 "%@ will be removed from this group; this cannot be undone." = "ستتم إزالة %@ من هذه المجموعة؛ لا يمكن التراجع عن ذلك.";
 "%@ · counted from the first open" = "%@ · يُحتسب من أول فتح";
 "%@ · from the 9th attempt on, 1 hour each" = "%@ · بدءًا من المحاولة التاسعة، ساعة لكل محاولة";
-"%@ · local compute online" = "%@ · الحوسبة المحلية متصلة";
+"%@ · ready to use" = "%@ · جاهز للاستخدام";
 "%@, %@" = "%1$@, %2$@";
 "%@, %@ and %lld members" = "%@, %@ و %lld أعضاء";
 "%@, %@ and %lld other members connected" = "%@, %@ و %lld أعضاء آخرين متصلين";
@@ -597,7 +597,7 @@
 "Biometric verification did not pass" = "لم ينجح التحقق الحيوي";
 "Biometrics are not available on this device." = "التحقق الحيوي غير متاح على هذا الجهاز.";
 "Black" = "أسود";
-"Blind watermark per copy" = "علامة مائية مخفية لكل نسخة";
+"Hidden watermark in every copy" = "علامة مائية مخفية في كل نسخة";
 "Block" = "حظر";
 "Block %@?" = "حظر %@؟";
 "Block for all" = "حظر للجميع";
@@ -642,16 +642,16 @@
 "Blur media" = "تمويه الوسائط";
 "Body of text block %lld" = "متن كتلة النص %lld";
 "Bond" = "ربط";
-"Bond a Mac" = "ربط Mac";
-"Bond a Mac node" = "ربط عقدة Mac";
-"Bond a Mac node to start" = "اربط عقدة Mac للبدء";
-"Bond node, accept jobs" = "ربط العقدة وقبول المهام";
-"Bond this Mac" = "اربط هذا Mac";
-"Bonded Mac" = "Mac مربوط";
-"Bonded to %@" = "تم الربط بـ %@";
-"Bonded, but no chat to send through" = "مربوط، لكن لا محادثة للإرسال عبرها";
-"Bonded, but no conversation is attached yet" = "تم الربط، لكن لا توجد محادثة مرتبطة بعد";
-"Bonded, not responding" = "تم الربط، لكن لا استجابة";
+"Connect a Mac" = "اربط جهاز Mac";
+"Connect your Mac" = "اربط جهاز Mac الخاص بك";
+"Connect your Mac to start" = "اربط جهاز Mac الخاص بك للبدء";
+"Connect your Mac, accept tasks" = "اربط جهاز Mac واستقبل المهام";
+"Connect this Mac" = "اربط هذا الـ Mac";
+"Connected Mac" = "Mac متصل";
+"Connected to %@" = "متصل بـ %@";
+"Connected, but no chat to send through" = "متصل، لكن لا توجد محادثة للإرسال عبرها";
+"Connected, but no chat is attached yet" = "متصل، لكن لم يتم إرفاق أي محادثة بعد";
+"Connected, not responding" = "متصل، لكنه لا يستجيب";
 "Bot" = "روبوت";
 "Both codes are set" = "تم تعيين الرمزين";
 "Both codes have been written. This screen is the first, and possibly the last, time their mnemonic phrase is shown in full." = "تم تدوين الرمزين. هذه الشاشة هي المرة الأولى، وربما الأخيرة، التي تُعرض فيها عبارة الاسترداد الخاصة بهما كاملة.";
@@ -904,7 +904,7 @@
 "Compressed" = "مضغوط";
 "Compressed to its smallest setting this image is still %1$lld KB, over the %2$lld MB limit for a single image." = "حتى عند ضغطها إلى أصغر إعداد، لا تزال هذه الصورة بحجم %1$lld KB، وهو يتجاوز حدّ %2$lld MB للصورة الواحدة.";
 "Compressing images and converting video…" = "جارٍ ضغط الصور وتحويل الفيديو…";
-"Compute & Mesh" = "الحوسبة والشبكة المشبكية";
+"Computing power & sharing" = "طاقة الحوسبة والمشاركة";
 "Compute Credits" = "أرصدة الحوسبة";
 "Compute Credits are added at the exact amount shown. No bonus credits are granted." = "تُضاف أرصدة الحوسبة بالمقدار المعروض تمامًا. ولا تُمنح أي أرصدة إضافية.";
 "Compute Credits balance" = "رصيد الحوسبة";
@@ -1118,7 +1118,7 @@
 "Customize theme" = "تخصيص السمة";
 "Cycle" = "دورة";
 "Cycles paid" = "الدورات المدفوعة";
-"Daily local briefing and live meeting prompts" = "موجز يومي محلي وتنبيهات الاجتماعات المباشرة";
+"A daily briefing and live meeting hints, all on your Mac" = "موجز يومي وإرشادات مباشرة للاجتماعات، كل ذلك على جهاز Mac";
 "Dangerous actions" = "إجراءات خطِرة";
 "Dark" = "داكن";
 "Dark gold QR card skin" = "مظهر بطاقة QR ذهبي داكن";
@@ -1315,7 +1315,7 @@
 "Duress passcode" = "رمز الإكراه";
 "During this cooldown the keypad, Face ID and the mnemonic phrase are all refused." = "خلال فترة التهدئة هذه، تُرفض لوحة الأرقام وFace ID والعبارة الاستذكارية.";
 "Dynamic SMP relay nodes" = "عقد مرحّلات SMP الديناميكية";
-"Dynamic privacy node badge" = "شارة عقدة الخصوصية الديناميكية";
+"Privacy badge" = "شارة الخصوصية";
 "Dynamic relays and near-field" = "المرحّلات الديناميكية والاتصال القريب";
 "E2E encrypted notifications." = "إشعارات مُشفرة بين الطرفين E2E";
 "Each purchase is valid for %lld days." = "كل عملية شراء صالحة لمدة %lld يومًا.";
@@ -1325,7 +1325,7 @@
 "Easier to invite your friends 👋" = "أصبح أسهل أن تدعي أصحابك 👋";
 "Easier to read." = "أسهل في القراءة.";
 "Edge Compute Mesh" = "Edge Compute Mesh";
-"Edge compute" = "الحوسبة الطرفية";
+"Computing power" = "طاقة الحوسبة";
 "Edit" = "تحرير";
 "Edit channel profile" = "حرّر ملف تعريف القناة";
 "Edit description" = "حرّر الوصف";
@@ -1376,7 +1376,7 @@
 "Encrypted message: keychain error" = "رسالة مشفرة: خطأ في سلسلة المفاتيح";
 "Encrypted message: no passphrase" = "الرسالة المشفرة: لا توجد عبارة مرور";
 "Encrypted message: unexpected error" = "رسالة مشفرة: خطأ غير متوقع";
-"Encrypted profile and card vault" = "الملف الشخصي والبطاقات المشفّرة";
+"Profile and card vault" = "خزنة الملف الشخصي والبطاقات";
 "Encrypted profile card, %1$@, %2$@" = "بطاقة ملف شخصي مشفّرة، %1$@، %2$@";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "قائمة الانتظار المشفّرة وشبكة Bluetooth Mesh ودرع الخصوصية جاهزة.";
 "Encrypted relay queues" = "قوائم انتظار الترحيل المشفّرة";
@@ -1647,7 +1647,7 @@
 "Force on the anti-peeping camera check" = "فرض فحص الكاميرا ضد التلصص";
 "Force-compress attachments in large groups and block anything still over 5 MB after compression." = "اضغط المرفقات قسريًا في المجموعات الكبيرة وامنع أي ملف يتجاوز 5 MB بعد الضغط.";
 "Forget" = "نسيان";
-"Forget this Mac node on this device?" = "هل تريد نسيان عقدة Mac هذه على هذا الجهاز؟";
+"Forget this Mac on this device?" = "هل تريد نسيان هذا الـ Mac على هذا الجهاز؟";
 "Forgot the passcode? Reset with the 12-word mnemonic phrase" = "هل نسيت رمز المرور؟ أعد التعيين بالعبارة الاستذكارية المكوّنة من 12 كلمة";
 "Forward" = "حوّل";
 "Forward %d message(s)?" = "هل تريد إعادة توجيه %d رسالة؟";
@@ -1988,7 +1988,7 @@
 "Let someone connect to you" = "اجعل شخصًا ما يتواصل معك";
 "Let's talk in POPOPX Chat" = "لنتحدث في POPOPX Chat";
 "Lets you gift a badge card or redeem a code" = "يتيح لك إهداء بطاقة شارة أو استرداد رمز";
-"Life & Sanctuary" = "الحياة والملاذ";
+"Home & wellbeing" = "المنزل والعافية";
 "Light" = "فاتح";
 "Light up" = "إضاءة";
 "Light up a badge" = "إضاءة شارة";
@@ -2047,7 +2047,7 @@
 "Mac discover content updated" = "تم تحديث محتوى اكتشاف Mac";
 "Mac has version %@ available" = "يتوفر لدى Mac الإصدار %@";
 "Mac node" = "عقدة Mac";
-"Mac node QR" = "رمز QR لعقدة Mac";
+"Mac pairing QR" = "رمز QR لإقران الـ Mac";
 "Mac update available" = "يتوفر تحديث لـ Mac";
 "Main identity connections" = "اتصالات الهوية الرئيسية";
 "Make one message disappear" = "اجعل رسالة واحدة تختفي";
@@ -2151,8 +2151,7 @@
 "Messages, files and calls are protected by **quantum resistant e2e encryption** with perfect forward secrecy, repudiation and break-in recovery." = "الرسائل والملفات والمكالمات محمية بـ**تشفير من الطرف إلى الطرف مقاوم للحوسبة الكمومية** مع السرية التامة المستقبلية والإنكار والتعافي بعد الاختراق.";
 "Message…" = "أرسل رسالة…";
 "Metadata removed" = "أُزيلت البيانات الوصفية";
-"Metered by the task" = "محاسبة بحسب المهمة";
-"Metered, settled per job" = "محسوب بالاستخدام، وتُسوَّى لكل مهمة";
+"Pay per task" = "الدفع مقابل كل مهمة";
 "Migrate" = "ترحيل";
 "Migrate device" = "رحّل الجهاز";
 "Migrate here" = "رحّل هنا";
@@ -2270,9 +2269,8 @@
 "Nickname" = "اللقب";
 "No" = "لا";
 "No App Store purchase waiting to be added was found." = "لم يُعثر على أي عملية شراء من App Store بانتظار الإضافة.";
-"No Mac node bonded" = "لا توجد عقدة Mac مرتبطة";
-"No Mac node bonded yet" = "لم يتم ربط أي عقدة Mac بعد";
-"No Mac node is bonded, so there is nothing to run this on." = "لا توجد عقدة Mac مرتبطة، لذا لا يوجد ما يمكن تشغيل هذا عليه.";
+"No Mac connected yet" = "لم يتم ربط أي Mac بعد";
+"No Mac is connected, so there is nothing to run this on." = "لا يوجد Mac متصل، لذا لا يوجد ما يشغّل هذا.";
 "No account and no central ledger: badges, vouchers and Compute Credits all live in this device's Keychain." = "لا حساب ولا سجل مركزي: الشارات والقسائم وأرصدة الحوسبة كلها في سلسلة مفاتيح هذا الجهاز.";
 "No account needed, and no Apple payment." = "لا حاجة إلى حساب، ولا دفع عبر Apple.";
 "No account, no collection" = "بلا حساب، بلا جمع بيانات";
@@ -2341,7 +2339,7 @@
 "No message servers." = "لا يوجد خوادم رسائل.";
 "No messages in this channel yet" = "لا توجد رسائل في هذه القناة بعد";
 "No messages yet" = "لا رسائل بعد";
-"No model in the path" = "لا يوجد نموذج في المسار";
+"No AI model involved" = "بدون أي نموذج ذكاء اصطناعي";
 "No network connection" = "لا إتصال شبكة";
 "No notes yet" = "لا ملاحظات بعد";
 "No one within Bluetooth range has said anything yet." = "لم يقل أحد ضمن مدى Bluetooth شيئًا بعد.";
@@ -2485,7 +2483,7 @@
 "Offline report reading and sleep soundscapes" = "قراءة التقارير دون اتصال ومناظر صوتية للنوم";
 "Offline · %d nodes" = "دون اتصال · %d عقدة";
 "Offline Nearby · %d nodes" = "قريب دون اتصال · %d عقدة";
-"Offline: POPOPX Bluetooth mesh" = "دون اتصال: شبكة POPOPX Bluetooth Mesh";
+"Offline: direct Bluetooth between phones" = "دون اتصال: بلوتوث مباشر بين الهواتف";
 "Ok" = "حسنًا";
 "Old database" = "قاعدة البيانات القديمة";
 "On" = "مفعّل";
@@ -2494,7 +2492,7 @@
 "On your phone, not on servers." = "على هاتفك، لا على الخوادم.";
 "On-device" = "على الجهاز";
 "On-device assistant · live assistance · data never leaves this device" = "مساعد على الجهاز · مساعدة مباشرة · لا تغادر البيانات هذا الجهاز";
-"On-device fingerprint removal and presenter synthesis" = "إزالة البصمة وتوليف صوت المقدّم على الجهاز";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "يزيل البصمات المخفية في الصور ويمكنه تبديل مقدّم افتراضي، كل ذلك على جهاز Mac";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "تشغيل: يُنفّذ الإدخال الخاطئ العاشر بصمت نفس مسار المحو وإعادة البناء الذي ينفّذه رمز المسح الطارئ، دون ظهور أي تحذير على الشاشة أولًا.";
 "On: while a duress code exists, entering it takes the erasure path. Turning this off deletes the duress code record on the spot." = "تشغيل: ما دام رمز الإكراه موجودًا، فإن إدخاله يسلك مسار المحو. وإيقاف هذا يحذف سجل رمز الإكراه في الحال.";
 "Once claimed, this capsule grows in the top bar and keeps breathing for %lld days." = "بعد المطالبة به، تنمو هذه الكبسولة في الشريط العلوي وتظل نابضة لمدة %lld يومًا.";
@@ -2507,7 +2505,7 @@
 "One claim per device." = "مطالبة واحدة لكل جهاز.";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "الدورة الواحدة 30 يومًا. يُخصم السعر من أرصدة الحوسبة التي تملكها بالفعل.";
 "One logical line at a time: hold and drag up to move down, release to stop where you are." = "سطر منطقي واحد في كل مرة: اضغط مع السحب لأعلى لتتحرك لأسفل، واترك لتتوقف حيث أنت.";
-"One tap, one state machine" = "نقرة واحدة، آلة حالة واحدة";
+"One tap, and you always see the state" = "نقرة واحدة، وترى الحالة دائمًا";
 "One-line summary" = "ملخّص من سطر واحد";
 "One-tap simulated drill" = "تدريب محاكى بنقرة واحدة";
 "One-time connection link" = "رابط اتصال لمرة واحدة";
@@ -2530,7 +2528,7 @@
 "Online · %@" = "عبر الإنترنت · %@";
 "Encrypted · %@" = "مشفّر · %@";
 "Online, full media" = "متصل، وسائط كاملة";
-"Online: over an SMP relay" = "متصل: عبر مُرحّل SMP";
+"Online: through an encrypted relay" = "عبر الإنترنت: من خلال مرحّل مشفّر";
 "Only channel owners can change channel preferences." = "يمكن لمالكي القنوات فقط تغيير تفضيلات القناة.";
 "Only chat owners can change preferences." = "فقط مالكي الدردشة يمكنهم تغيير التفضيلات.";
 "Only client devices store user profiles, contacts, groups, and messages." = "لا تخزّن سوى أجهزة العميل ملفات المستخدمين وجهات الاتصال والمجموعات والرسائل.";
@@ -2580,7 +2578,7 @@
 "Open navigation in Apple Maps" = "فتح الاتجاهات في Apple Maps";
 "Open new chat" = "افتح دردشة جديدة";
 "Open service room" = "افتح غرفة الخدمة";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "افتح عقدة POPOPX Mac، وانتقل إلى الخطوة 2 في المعالج وامسح رمز QR الخاص بها. الرمز بيانات اعتماد تُستخدم مرة واحدة وتنتهي صلاحيتها بعد 15 دقيقة.";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "على جهاز Mac، افتح POPOPX واعرض رمز QR للإقران في الخطوة 2 من الإعداد. يعمل الرمز مرة واحدة وتنتهي صلاحيته بعد 15 دقيقة.";
 "Open the conversation with it" = "افتح المحادثة معه";
 "Open the credit store" = "افتح متجر الأرصدة";
 "Open the location menu" = "فتح قائمة الموقع";
@@ -2739,7 +2737,7 @@
 "Phrase" = "العبارة";
 "Phrase shown; it disappears as soon as you close this panel" = "تم عرض العبارة؛ ستختفي فور إغلاق هذه اللوحة";
 "Physically isolated team room with blind watermark tracing" = "غرفة فريق معزولة ماديًا مع تتبع العلامات المائية العمياء";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "اختر المحادثة التي فتحتها للتو مع العقدة. تُرسل إشارات التحكم هناك فقط.";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "اختر المحادثة التي فتحتها مع جهاز Mac. تُرسل الأوامر إلى هناك فقط.";
 "Picture-in-picture calls" = "مكالمات صورة في صورة";
 "Pioneer Node Trial Badge" = "شارة تجربة عقدة الروّاد";
 "Pioneer Node Trial badge" = "شارة تجربة عقدة الروّاد";
@@ -2781,7 +2779,7 @@
 "Preview" = "معاينة";
 "Previously connected servers" = "الخوادم المتصلة سابقًا";
 "Price" = "السعر";
-"Privacy and security defences" = "دفاعات الخصوصية والأمان";
+"Privacy and security" = "الخصوصية والأمان";
 "Privacy and security settings" = "إعدادات الخصوصية والأمان";
 "Privacy boost" = "تعزيز الخصوصية";
 "Privacy for your customers." = "الخصوصية لعملائك.";
@@ -2844,7 +2842,7 @@
 "Public channels - speak freely 🚀" = "قنوات عامة - تحدث بحرية 🚀";
 "Public names for your channel or business." = "الأسماء العامة لقناتك أو لشركتك.";
 "Publish a compute job" = "نشر مهمة حوسبة";
-"Publish metered jobs, or lend idle cycles for credit" = "انشر مهام محسوبة، أو أعر دُورات خاملة مقابل رصيد";
+"Publish paid tasks, or share spare computing power for credit" = "انشر مهام مدفوعة، أو شارك طاقة الحوسبة الفائضة مقابل رصيد";
 "Publish subscription gate" = "نشر بوابة الاشتراك";
 "Publish the threshold" = "نشر الحد";
 "Published" = "منشور";
@@ -2985,7 +2983,7 @@
 "Relay will be removed from channel - this cannot be undone!" = "سيُزيل المُرحل من القناة - لا يمكن التراجع عن هذا الإجراء!";
 "Relayed" = "عبر مرحّل";
 "Relays added: %@." = "تمت إضافة المُرحّلات: %@.";
-"Relays and servers" = "المُرحّلات والخوادم";
+"Message relays" = "مرحّلات الرسائل";
 "Released %@" = "تم إصدار %@";
 "Reliability: many relays per channel." = "الموثوقية: عِدّة مُرحلات لكل قناة.";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "لا يُمحى الوقت المتبقي أبدًا: بعد أي تبادل يكون تاريخ الانتهاء هو الأبعد بين التاريخين.";
@@ -3008,7 +3006,7 @@
 "Remove subscriber?" = "إزالة المشترك؟";
 "Remove the avatar" = "إزالة الصورة الرمزية";
 "Remove this Mac" = "إزالة هذا Mac";
-"Removes camera fingerprints" = "يزيل بصمات الكاميرا";
+"Removes hidden photo fingerprints" = "يزيل البصمات المخفية في الصور";
 "Removes messages and blocks members." = "يزيل الرسائل ويحظر الأعضاء.";
 "Removes this device's offline contact bindings, both mesh switches and every file in the mesh cache folder, including the queue waiting for a link and the local nickname. This device's own mesh key stays, so neighbours already paired with it still recognise it." = "يزيل روابط جهات الاتصال دون اتصال على هذا الجهاز، ومفتاحي الشبكة، وكل ملف في مجلد ذاكرة الشبكة المؤقتة، بما في ذلك قائمة الانتظار بانتظار الرابط واللقب المحلي. يبقى مفتاح الشبكة الخاص بهذا الجهاز، لذا لا يزال الجيران المقترنون به يتعرفون عليه.";
 "Renaming failed, please try again later" = "فشلت إعادة التسمية، يرجى المحاولة لاحقًا";
@@ -3112,9 +3110,8 @@
 "Running, expires today" = "قيد التشغيل، تنتهي اليوم";
 "Running: %d days left" = "قيد التشغيل: بقي %d أيام";
 "Running: Bluetooth scanning, advertising and relaying are all live on this device." = "قيد التشغيل: مسح Bluetooth والبث وإعادة الترحيل كلها تعمل على هذا الجهاز.";
-"Runs on the Mac you bond, over your own encrypted link" = "يعمل على Mac الذي تربطه، عبر رابطك المشفّر الخاص";
+"Runs on the Mac you connected, over your own encrypted link" = "يعمل على الـ Mac الذي ربطته، عبر رابطك المشفّر";
 "Runs on your own Mac" = "يعمل على Mac الخاص بك";
-"SMP end-to-end encrypted" = "SMP مشفّر من طرف إلى طرف";
 "SMP online encryption" = "تشفير SMP أثناء الاتصال";
 "SMP server" = "خادم SMP";
 "SOCKS proxy" = "وسيط SOCKS";
@@ -3164,7 +3161,7 @@
 "Save your profile?" = "هل تريد حفظ ملفك التعريفي؟";
 "Saved" = "حُفظت";
 "Saved %@ on this device" = "وفّر %@ على هذا الجهاز";
-"Saved WebRTC ICE servers will be removed" = "ستُزال خوادم WebRTC ICE المحفوظة";
+"Saved call connection servers will be removed" = "ستُزال خوادم اتصال المكالمات المحفوظة";
 "Saved from" = "حُفظت مِن";
 "Saved message" = "رسالة محفوظة";
 "Saved on this device" = "محفوظ على هذا الجهاز";
@@ -3362,7 +3359,7 @@
 "Sets when messages are deleted automatically on this device." = "يحدد متى تُحذف الرسائل تلقائيًا على هذا الجهاز.";
 "Settings" = "الإعدادات";
 "Settings were changed." = "تم تغيير الإعدادات.";
-"Settled per job, 10% protocol fee" = "تُسوّى لكل مهمة، برسوم بروتوكول 10٪";
+"Paid per task, with a 10 percent service fee" = "الدفع مقابل كل مهمة، مع رسوم خدمة بنسبة 10 بالمئة";
 "Setup notifications" = "إعداد الإشعارات";
 "Setup routers" = "إعداد الموجّهات";
 "Shadow Chief of Staff" = "Shadow Chief of Staff";
@@ -3606,7 +3603,7 @@
 "Thank you for installing POPOPX Chat!" = "شكرًا لك على تثبيت POPOPX Chat!";
 "Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "شكرًا للمستخدمين – [ساهم عبر Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 "Thanks to the users – contribute via Weblate!" = "بفضل المستخدمين - ساهِم عبر Weblate!";
-"That code is not a current Mac node credential" = "هذا الرمز ليس بيانات اعتماد حالية لعقدة Mac";
+"That code is not a current Mac pairing code" = "هذا الرمز ليس رمز إقران Mac صالحًا حاليًا";
 "That did not complete." = "لم يكتمل ذلك.";
 "That did not complete; no credits were taken." = "لم يكتمل ذلك؛ لم تُخصم أي أرصدة.";
 "That did not complete; you can try again later." = "لم يكتمل ذلك؛ يمكنك المحاولة لاحقًا.";
@@ -3763,7 +3760,7 @@
 "The new random profile card will be shared." = "ستُشارك بطاقة الملف الشخصي العشوائية الجديدة.";
 "The next step asks whether to delete only the chat or the contact as well." = "تسأل الخطوة التالية عمّا إذا كان الحذف للدردشة فقط أم لجهة الاتصال أيضًا.";
 "The nickname was written into this device's mesh sandbox" = "كُتب اللقب في مجلد الشبكة المؤقت لهذا الجهاز";
-"The node keeps its own history; only this device forgets it." = "تحتفظ العقدة بسجلها الخاص؛ هذا الجهاز وحده هو من ينساه.";
+"The Mac keeps its own history; only this device forgets it." = "يحتفظ الـ Mac بسجله الخاص؛ هذا الجهاز فقط ينساه.";
 "The normal code opens the door; the duress code opens it and immediately erases the identities on this device. The two codes must be different, otherwise which code you hand over is the same question either way." = "الرمز العادي يفتح الباب؛ ورمز الإكراه يفتحه ويمحو الهويات على هذا الجهاز فورًا. ويجب أن يكون الرمزان مختلفين، وإلا فإن أي رمز تسلّمه يصبح السؤال نفسه في الحالتين.";
 "The offline connection failed; please try again later" = "فشل الاتصال دون اتصال بالإنترنت؛ يُرجى المحاولة لاحقًا";
 "The old database was not removed during the migration, it can be deleted." = "لم تُحذف قاعدة البيانات القديمة أثناء الترحيل، ويمكن حذفها.";
@@ -3883,7 +3880,7 @@
 "These credits are still recorded in your name; whatever is unclaimed when a packet expires goes back to your balance." = "لا تزال هذه الأرصدة مسجّلة باسمك؛ وكل ما لم يُطالَب به عند انتهاء صلاحية المظروف يعود إلى رصيدك.";
 "These devices were only heard inside reach and there is no contact behind them yet; tapping a row first sends an offline pairing invitation, then opens the private chat page." = "هذه الأجهزة سُمعت فقط ضمن المدى وليس خلفها جهة اتصال بعد؛ الضغط على صف يرسل أولًا دعوة اقتران دون اتصال، ثم يفتح صفحة المحادثة الخاصة.";
 "These readings are what the sensor monitor collected itself: the peaks since this run started, and a conclusion only after a verdict has hit once. They are not the two numbers the drill computes." = "هذه القراءات هي ما جمعه مراقب المستشعر بنفسه: القمم منذ بدء هذا التشغيل، واستنتاج لا يظهر إلا بعد تحقق حكم مرة واحدة. وهي ليست الرقمين اللذين يحسبهما التمرين.";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "تعمل هذه على Mac الخاص بك بعد ربطه. لا يُرسل شيء من هذه المعاينة.";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "تعمل هذه على جهاز Mac بعد ربطه. لا يُرسل أي شيء من هذه المعاينة.";
 "These settings are for your current profile **%@**." = "هذه الإعدادات تخص ملفك الشخصي الحالي **%@**.";
 "These two codes exist only as derived values; the plain text is never stored on this device. When you forget the entry passcode the only way out is the 12 English words you copied down by hand, and the mnemonic phrase itself has no recovery channel at all, so this write generates one on the way. Whether you copy it down is your call. That one tap in the confirmation dialog is the last gate on this consequence." = "هذان الرمزان موجودان كقيم مشتقة فقط؛ ولا يُخزَّن النص الصريح على هذا الجهاز أبدًا. وعند نسيان رمز الدخول، فإن المخرج الوحيد هو الكلمات الإنجليزية الـ12 التي نسختها بخط يدك، والعبارة الاستذكارية نفسها لا تملك أي قناة استرداد على الإطلاق، لذا تولّد هذه الكتابة عبارة أثناء ذلك. وأما نسخها فهو قرارك. وتلك النقرة الواحدة في مربع التأكيد هي البوابة الأخيرة أمام هذه النتيجة.";
 "They can be overridden in contact and group settings." = "يمكن تجاوزها في إعدادات الاتصال والمجموعة.";
@@ -3970,7 +3967,10 @@
 "This did not complete." = "لم يكتمل ذلك.";
 "This did not complete; you can try again later." = "لم يكتمل ذلك؛ يمكنك المحاولة لاحقًا.";
 "This display name is invalid. Please choose another name." = "اسم العرض هذا غير صالح. الرجاء اختيار اسم آخر.";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "لا يمكن تعليم هذه المسودة كآمنة أثناء إعادة كتابتها أو إعادة توجيهها أو تسجيلها كرسالة مباشرة أو إذا كانت تحتوي مرفقًا بالفعل.";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "لا يمكن تعليم هذه المسودة كآمنة أثناء تحريرها أو إعادة توجيهها أو تسجيلها كرسالة مباشرة أو إرسالها.";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "الرسائل السرية تحمل نصًا أو صورًا فقط. لا يمكن تعليم روابط الدعوة أو الرسائل الصوتية أو الملفات أو مقاطع الفيديو كسرية.";
+"Turn on the top-secret switch first." = "شغّل مفتاح السرية أولًا.";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "تُرسل الصور مشفّرة، وتختفي بعد المدة المختارة، وتُزال البيانات الوصفية المخفية قبل الإرسال. عرض الصورة لا يتطلب التحقق البيومتري.";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "لم يسري هذا التبادل؛ وأُعيد %lld من أرصدة الحوسبة بالضبط، والرصيد دون تغيير.";
 "This file has text direction characters. The text can be shown in a different order than it is written." = "يحتوي هذا الملف على محارف اتجاه النص. وقد يُعرض النص بترتيب مختلف عن ترتيب كتابته.";
 "This file is still too large after compression. Use an encrypted link instead." = "هذا الملف ما زال كبيرًا جدًا بعد الضغط. استخدم رابطًا مشفّرًا بدلًا من ذلك.";
@@ -4230,7 +4230,7 @@
 "Use SOCKS proxy" = "استخدم وسيط SOCKS";
 "Use TCP port %@ when no port is specified." = "استخدم منفذ TCP %@ عند عدم تحديد منفذ.";
 "Use TCP port 443 for preset servers only." = "استخدم منفذ TCP 443 للخوادم المُعدة مسبقًا فقط.";
-"Use a button below. Your Mac answers in this list." = "استخدم زرًا أدناه. ويجيب Mac الخاص بك في هذه القائمة.";
+"Tap a button below. Your Mac's answers appear here." = "اضغط على زر أدناه. ستظهر ردود جهاز Mac هنا.";
 "Use current profile" = "استخدم ملف التعريف الحالي";
 "Use for files" = "استخدم للملفات";
 "Use for messages" = "استخدم للرسائل";
@@ -4331,7 +4331,7 @@
 "Warning: you may lose some data!" = "تحذير: قد تفقد بعض البيانات!";
 "Watchful" = "متيقّظ";
 "We made connecting simpler for new users." = "جعلنا عملية الاتصال أكثر بساطة للمستخدمين الجدد.";
-"WebRTC ICE servers" = "خوادم WebRTC ICE";
+"Call connection servers" = "خوادم اتصال المكالمات";
 "Webpage code" = "رمز صفحة الويب";
 "Webpage settings were changed. If you save, the updated settings will be sent to subscribers." = "تم تغيير إعدادات الصفحة. وإذا حفظت، ستُرسل الإعدادات المحدّثة إلى المشتركين.";
 "Welcome %@!" = "مرحبًا %@!";
@@ -4367,7 +4367,7 @@
 "When this is on the message goes only over online encryption, never relayed by Bluetooth" = "عند تفعيل هذا، تمرّ الرسالة فقط عبر التشفير على الإنترنت، ولا تُرحَّل عبر Bluetooth أبدًا";
 "When you are too far apart, or the other device has no near field: hand the link over directly with the system share sheet (AirDrop)" = "عندما تكون المسافة كبيرة جدًا، أو لا يملك الجهاز الآخر مجالًا قريبًا: سلّم الرابط مباشرة عبر ورقة المشاركة النظامية (AirDrop)";
 "When you share an incognito profile with somebody, this profile will be used for the groups they invite you to." = "عندما تشارك ملف تعريف متخفي مع شخص ما، فسيتم استخدام هذا الملف التعريفي للمجموعات التي يدعوك إليها.";
-"Which conversation is this Mac?" = "أي محادثة يخصّها هذا Mac؟";
+"Which chat should this Mac use?" = "أي محادثة يجب أن يستخدمها هذا الـ Mac؟";
 "Which identity to keep" = "أي هوية تُحفظ";
 "Which tier this code distributes" = "أي فئة يوزّعها هذا الرمز";
 "Which tier to exchange for" = "أي فئة تُستبدل بها";
@@ -4500,7 +4500,7 @@
 "You're using an incognito profile for this group - to prevent sharing your main profile inviting contacts is not allowed" = "أنت تستخدم ملفًا شخصيًا متخفيًا لهذه المجموعة - وللحيلولة دون مشاركة ملفك الرئيسي، لا يُسمح بدعوة جهات الاتصال";
 "You:" = "أنت:";
 "Your Compute Credits balance cannot go above %lld. Spend some credits first." = "لا يمكن أن يتجاوز رصيد الحوسبة لديك %lld. أنفق بعض الأرصدة أولًا.";
-"Your ICE servers" = "خوادم ICE الخاصة بك";
+"Your call connection servers" = "خوادم اتصال المكالمات الخاصة بك";
 "Your POPOPX address" = "عنوان POPOPX الخاص بك";
 "Your POPOPX name" = "اسم POPOPX الخاص بك";
 "Your badge" = "شارتك";
@@ -5076,9 +5076,9 @@
 "The booking could not be added to the calendar." = "تعذّرت إضافة الحجز إلى التقويم.";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "أجهزتي وقدرات الاتصال";
-"Official & followed services" = "الخدمات الرسمية والخدمات المتابَعة";
-"Discover new services & tools" = "اكتشف خدمات وأدوات جديدة";
+"My devices" = "أجهزتي";
+"Services you follow" = "الخدمات التي تتابعها";
+"More services and tools" = "المزيد من الخدمات والأدوات";
 "Capabilities" = "القدرات";
 "Compute sandbox" = "بيئة حوسبة معزولة";
 "Smart home" = "المنزل الذكي";

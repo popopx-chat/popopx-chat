@@ -255,9 +255,9 @@
         <target>%@ · from the 9th attempt on, 1 hour each</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="%@ · local compute online" xml:space="preserve">
-        <source>%@ · local compute online</source>
-        <target>%@ · local compute online</target>
+      <trans-unit id="%@ · ready to use" xml:space="preserve">
+        <source>%@ · ready to use</source>
+        <target>%@ · ready to use</target>
         <note>discover pairing banner</note>
       </trans-unit>
       <trans-unit id="%@, %@" xml:space="preserve">
@@ -2523,9 +2523,9 @@ swipe action</note>
         <target>Black</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Blind watermark per copy" xml:space="preserve">
-        <source>Blind watermark per copy</source>
-        <target>Blind watermark per copy</target>
+      <trans-unit id="Hidden watermark in every copy" xml:space="preserve">
+        <source>Hidden watermark in every copy</source>
+        <target>Hidden watermark in every copy</target>
         <note>discover feature highlight</note>
       </trans-unit>
       <trans-unit id="Block" xml:space="preserve">
@@ -2643,39 +2643,39 @@ swipe action</note>
         <target>Body of text block %lld</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Bond a Mac" xml:space="preserve">
-        <source>Bond a Mac</source>
-        <target>Bond a Mac</target>
+      <trans-unit id="Connect a Mac" xml:space="preserve">
+        <source>Connect a Mac</source>
+        <target>Connect a Mac</target>
         <note>discover pairing banner button</note>
       </trans-unit>
-      <trans-unit id="Bond a Mac node" xml:space="preserve">
-        <source>Bond a Mac node</source>
-        <target>Bond a Mac node</target>
+      <trans-unit id="Connect your Mac" xml:space="preserve">
+        <source>Connect your Mac</source>
+        <target>Connect your Mac</target>
         <note>pairing sheet title</note>
       </trans-unit>
-      <trans-unit id="Bond a Mac node to start" xml:space="preserve">
-        <source>Bond a Mac node to start</source>
-        <target>Bond a Mac node to start</target>
+      <trans-unit id="Connect your Mac to start" xml:space="preserve">
+        <source>Connect your Mac to start</source>
+        <target>Connect your Mac to start</target>
         <note>discover primary action, mesh node</note>
       </trans-unit>
-      <trans-unit id="Bond node, accept jobs" xml:space="preserve">
-        <source>Bond node, accept jobs</source>
-        <target>Bond node, accept jobs</target>
+      <trans-unit id="Connect your Mac, accept tasks" xml:space="preserve">
+        <source>Connect your Mac, accept tasks</source>
+        <target>Connect your Mac, accept tasks</target>
         <note>discover menu action</note>
       </trans-unit>
-      <trans-unit id="Bonded to %@" xml:space="preserve">
-        <source>Bonded to %@</source>
-        <target>Bonded to %@</target>
+      <trans-unit id="Connected to %@" xml:space="preserve">
+        <source>Connected to %@</source>
+        <target>Connected to %@</target>
         <note>pairing success toast</note>
       </trans-unit>
-      <trans-unit id="Bonded, but no conversation is attached yet" xml:space="preserve">
-        <source>Bonded, but no conversation is attached yet</source>
-        <target>Bonded, but no conversation is attached yet</target>
+      <trans-unit id="Connected, but no chat is attached yet" xml:space="preserve">
+        <source>Connected, but no chat is attached yet</source>
+        <target>Connected, but no chat is attached yet</target>
         <note>discover banner</note>
       </trans-unit>
-      <trans-unit id="Bonded, not responding" xml:space="preserve">
-        <source>Bonded, not responding</source>
-        <target>Bonded, not responding</target>
+      <trans-unit id="Connected, not responding" xml:space="preserve">
+        <source>Connected, not responding</source>
+        <target>Connected, not responding</target>
         <note>discover pairing banner</note>
       </trans-unit>
       <trans-unit id="Bot" xml:space="preserve">
@@ -3745,9 +3745,9 @@ reader close button</note>
         <target>Compressing images and converting video…</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Compute &amp; Mesh" xml:space="preserve">
-        <source>Compute &amp; Mesh</source>
-        <target>Compute &amp; Mesh</target>
+      <trans-unit id="Computing power &amp; sharing" xml:space="preserve">
+        <source>Computing power &amp; sharing</source>
+        <target>Computing power &amp; sharing</target>
         <note>discover section</note>
       </trans-unit>
       <trans-unit id="Compute Credits" xml:space="preserve">
@@ -4673,9 +4673,9 @@ copy toast</note>
         <target>Customize theme</target>
         <note>POPOPX settings tree</note>
       </trans-unit>
-      <trans-unit id="Daily local briefing and live meeting prompts" xml:space="preserve">
-        <source>Daily local briefing and live meeting prompts</source>
-        <target>Daily local briefing and live meeting prompts</target>
+      <trans-unit id="A daily briefing and live meeting hints, all on your Mac" xml:space="preserve">
+        <source>A daily briefing and live meeting hints, all on your Mac</source>
+        <target>A daily briefing and live meeting hints, all on your Mac</target>
         <note>discover service tagline</note>
       </trans-unit>
       <trans-unit id="Dangerous actions" xml:space="preserve">
@@ -5645,9 +5645,9 @@ chat item action</note>
         <target>Easier to read.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Edge compute" xml:space="preserve">
-        <source>Edge compute</source>
-        <target>Edge compute</target>
+      <trans-unit id="Computing power" xml:space="preserve">
+        <source>Computing power</source>
+        <target>Computing power</target>
         <note>discover filter chip</note>
       </trans-unit>
       <trans-unit id="Edit" xml:space="preserve">
@@ -7140,9 +7140,9 @@ servers warning</note>
         <target>Force on the anti-peeping camera check</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Forget this Mac node on this device?" xml:space="preserve">
-        <source>Forget this Mac node on this device?</source>
-        <target>Forget this Mac node on this device?</target>
+      <trans-unit id="Forget this Mac on this device?" xml:space="preserve">
+        <source>Forget this Mac on this device?</source>
+        <target>Forget this Mac on this device?</target>
         <note>pairing removal title</note>
       </trans-unit>
       <trans-unit id="Forgot the passcode? Reset with the 12-word mnemonic phrase" xml:space="preserve">
@@ -8531,9 +8531,9 @@ This is your link for group %@!</target>
         <target>Let's talk in POPOPX Chat</target>
         <note>email subject</note>
       </trans-unit>
-      <trans-unit id="Life &amp; Sanctuary" xml:space="preserve">
-        <source>Life &amp; Sanctuary</source>
-        <target>Life &amp; Sanctuary</target>
+      <trans-unit id="Home &amp; wellbeing" xml:space="preserve">
+        <source>Home &amp; wellbeing</source>
+        <target>Home &amp; wellbeing</target>
         <note>discover section</note>
       </trans-unit>
       <trans-unit id="Light" xml:space="preserve">
@@ -8782,9 +8782,9 @@ This is your link for group %@!</target>
         <note>discover banner fallback name
 node update card</note>
       </trans-unit>
-      <trans-unit id="Mac node QR" xml:space="preserve">
-        <source>Mac node QR</source>
-        <target>Mac node QR</target>
+      <trans-unit id="Mac pairing QR" xml:space="preserve">
+        <source>Mac pairing QR</source>
+        <target>Mac pairing QR</target>
         <note>pairing mode segment</note>
       </trans-unit>
       <trans-unit id="Mac update available" xml:space="preserve">
@@ -9208,9 +9208,9 @@ POPOPX gift card</note>
         <target>Messages, files and calls are protected by **quantum resistant e2e encryption** with perfect forward secrecy, repudiation and break-in recovery.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Metered, settled per job" xml:space="preserve">
-        <source>Metered, settled per job</source>
-        <target>Metered, settled per job</target>
+      <trans-unit id="Pay per task" xml:space="preserve">
+        <source>Pay per task</source>
+        <target>Pay per task</target>
         <note>discover price chip for the mesh node</note>
       </trans-unit>
       <trans-unit id="Migrate device" xml:space="preserve">
@@ -9683,14 +9683,14 @@ POPOPX gift card</note>
         <target>No App Store purchase waiting to be added was found.</target>
         <note>alert message</note>
       </trans-unit>
-      <trans-unit id="No Mac node bonded" xml:space="preserve">
-        <source>No Mac node bonded</source>
-        <target>No Mac node bonded</target>
+      <trans-unit id="No Mac connected yet" xml:space="preserve">
+        <source>No Mac connected yet</source>
+        <target>No Mac connected yet</target>
         <note>discover pairing banner, unbound</note>
       </trans-unit>
-      <trans-unit id="No Mac node is bonded, so there is nothing to run this on." xml:space="preserve">
-        <source>No Mac node is bonded, so there is nothing to run this on.</source>
-        <target>No Mac node is bonded, so there is nothing to run this on.</target>
+      <trans-unit id="No Mac is connected, so there is nothing to run this on." xml:space="preserve">
+        <source>No Mac is connected, so there is nothing to run this on.</source>
+        <target>No Mac is connected, so there is nothing to run this on.</target>
         <note>discover error</note>
       </trans-unit>
       <trans-unit id="No account and no central ledger: badges, vouchers and Compute Credits all live in this device's Keychain." xml:space="preserve">
@@ -9893,9 +9893,9 @@ POPOPX gift card</note>
         <target>No message servers.</target>
         <note>servers error</note>
       </trans-unit>
-      <trans-unit id="No model in the path" xml:space="preserve">
-        <source>No model in the path</source>
-        <target>No model in the path</target>
+      <trans-unit id="No AI model involved" xml:space="preserve">
+        <source>No AI model involved</source>
+        <target>No AI model involved</target>
         <note>discover feature highlight</note>
       </trans-unit>
       <trans-unit id="No network connection" xml:space="preserve">
@@ -10365,9 +10365,9 @@ alert button</note>
         <target>Offline report reading and sleep soundscapes</target>
         <note>discover service tagline</note>
       </trans-unit>
-      <trans-unit id="Offline: POPOPX Bluetooth mesh" xml:space="preserve">
-        <source>Offline: POPOPX Bluetooth mesh</source>
-        <target>Offline: POPOPX Bluetooth mesh</target>
+      <trans-unit id="Offline: direct Bluetooth between phones" xml:space="preserve">
+        <source>Offline: direct Bluetooth between phones</source>
+        <target>Offline: direct Bluetooth between phones</target>
         <note>POPOPX settings tree</note>
       </trans-unit>
       <trans-unit id="Ok" xml:space="preserve">
@@ -10397,9 +10397,9 @@ new chat action</note>
         <target>On-device assistant · live assistance · data never leaves this device</target>
         <note>copilot live indicator</note>
       </trans-unit>
-      <trans-unit id="On-device fingerprint removal and presenter synthesis" xml:space="preserve">
-        <source>On-device fingerprint removal and presenter synthesis</source>
-        <target>On-device fingerprint removal and presenter synthesis</target>
+      <trans-unit id="Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" xml:space="preserve">
+        <source>Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac</source>
+        <target>Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac</target>
         <note>discover service tagline</note>
       </trans-unit>
       <trans-unit id="On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." xml:space="preserve">
@@ -10457,9 +10457,9 @@ new chat action</note>
         <target>One logical line at a time: hold and drag up to move down, release to stop where you are.</target>
         <note>secure read mode</note>
       </trans-unit>
-      <trans-unit id="One tap, one state machine" xml:space="preserve">
-        <source>One tap, one state machine</source>
-        <target>One tap, one state machine</target>
+      <trans-unit id="One tap, and you always see the state" xml:space="preserve">
+        <source>One tap, and you always see the state</source>
+        <target>One tap, and you always see the state</target>
         <note>discover feature highlight</note>
       </trans-unit>
       <trans-unit id="One-line summary" xml:space="preserve">
@@ -10531,9 +10531,9 @@ Requires compatible VPN.</target>
         <target>Online, full media</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Online: over an SMP relay" xml:space="preserve">
-        <source>Online: over an SMP relay</source>
-        <target>Online: over an SMP relay</target>
+      <trans-unit id="Online: through an encrypted relay" xml:space="preserve">
+        <source>Online: through an encrypted relay</source>
+        <target>Online: through an encrypted relay</target>
         <note>POPOPX settings tree</note>
       </trans-unit>
       <trans-unit id="Only channel owners can change channel preferences." xml:space="preserve">
@@ -10769,9 +10769,9 @@ alert button</note>
         <target>Open new chat</target>
         <note>new chat action</note>
       </trans-unit>
-      <trans-unit id="Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." xml:space="preserve">
-        <source>Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes.</source>
-        <target>Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes.</target>
+      <trans-unit id="On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." xml:space="preserve">
+        <source>On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes.</source>
+        <target>On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes.</target>
         <note>pairing sheet intro</note>
       </trans-unit>
       <trans-unit id="Open the location menu" xml:space="preserve">
@@ -11331,9 +11331,9 @@ alert button</note>
         <target>Physically isolated team room with blind watermark tracing</target>
         <note>discover service tagline</note>
       </trans-unit>
-      <trans-unit id="Pick the chat you just opened with the node. Control signals are sent only there." xml:space="preserve">
-        <source>Pick the chat you just opened with the node. Control signals are sent only there.</source>
-        <target>Pick the chat you just opened with the node. Control signals are sent only there.</target>
+      <trans-unit id="Pick the chat you opened with your Mac. Commands are sent only there." xml:space="preserve">
+        <source>Pick the chat you opened with your Mac. Commands are sent only there.</source>
+        <target>Pick the chat you opened with your Mac. Commands are sent only there.</target>
         <note>pairing chat picker footnote</note>
       </trans-unit>
       <trans-unit id="Picture-in-picture calls" xml:space="preserve">
@@ -11768,9 +11768,9 @@ Enable in *Network &amp; servers* settings.</target>
         <target>Publish a compute job</target>
         <note>discover menu action</note>
       </trans-unit>
-      <trans-unit id="Publish metered jobs, or lend idle cycles for credit" xml:space="preserve">
-        <source>Publish metered jobs, or lend idle cycles for credit</source>
-        <target>Publish metered jobs, or lend idle cycles for credit</target>
+      <trans-unit id="Publish paid tasks, or share spare computing power for credit" xml:space="preserve">
+        <source>Publish paid tasks, or share spare computing power for credit</source>
+        <target>Publish paid tasks, or share spare computing power for credit</target>
         <note>discover service tagline</note>
       </trans-unit>
       <trans-unit id="Publish subscription gate" xml:space="preserve">
@@ -12380,9 +12380,9 @@ swipe action</note>
         <target>Relays added: %@.</target>
         <note>alert message</note>
       </trans-unit>
-      <trans-unit id="Relays and servers" xml:space="preserve">
-        <source>Relays and servers</source>
-        <target>Relays and servers</target>
+      <trans-unit id="Message relays" xml:space="preserve">
+        <source>Message relays</source>
+        <target>Message relays</target>
         <note>POPOPX settings tree</note>
       </trans-unit>
       <trans-unit id="Released %@" xml:space="preserve">
@@ -12496,9 +12496,9 @@ node update card</note>
         <target>Remove this Mac</target>
         <note>pairing remove action</note>
       </trans-unit>
-      <trans-unit id="Removes camera fingerprints" xml:space="preserve">
-        <source>Removes camera fingerprints</source>
-        <target>Removes camera fingerprints</target>
+      <trans-unit id="Removes hidden photo fingerprints" xml:space="preserve">
+        <source>Removes hidden photo fingerprints</source>
+        <target>Removes hidden photo fingerprints</target>
         <note>discover feature highlight</note>
       </trans-unit>
       <trans-unit id="Removes messages and blocks members." xml:space="preserve">
@@ -12936,9 +12936,9 @@ node update card</note>
         <target>Runs on your own Mac</target>
         <note>discover feature highlight</note>
       </trans-unit>
-      <trans-unit id="SMP end-to-end encrypted" xml:space="preserve">
-        <source>SMP end-to-end encrypted</source>
-        <target>SMP end-to-end encrypted</target>
+      <trans-unit id="End-to-end encrypted" xml:space="preserve">
+        <source>End-to-end encrypted</source>
+        <target>End-to-end encrypted</target>
         <note>Me: transport segment of the name card status capsule</note>
       </trans-unit>
       <trans-unit id="SMP online encryption" xml:space="preserve">
@@ -13173,9 +13173,9 @@ chat item action</note>
         <target>Saved</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Saved WebRTC ICE servers will be removed" xml:space="preserve">
-        <source>Saved WebRTC ICE servers will be removed</source>
-        <target>Saved WebRTC ICE servers will be removed</target>
+      <trans-unit id="Saved call connection servers will be removed" xml:space="preserve">
+        <source>Saved call connection servers will be removed</source>
+        <target>Saved call connection servers will be removed</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Saved from" xml:space="preserve">
@@ -14059,9 +14059,9 @@ POPOPX settings tree</note>
         <target>Settings were changed.</target>
         <note>alert message</note>
       </trans-unit>
-      <trans-unit id="Settled per job, 10% protocol fee" xml:space="preserve">
-        <source>Settled per job, 10% protocol fee</source>
-        <target>Settled per job, 10% protocol fee</target>
+      <trans-unit id="Paid per task, with a 10 percent service fee" xml:space="preserve">
+        <source>Paid per task, with a 10 percent service fee</source>
+        <target>Paid per task, with a 10 percent service fee</target>
         <note>discover feature highlight</note>
       </trans-unit>
       <trans-unit id="Shape profile images" xml:space="preserve">
@@ -15095,9 +15095,9 @@ server test failure</note>
         <target>Thanks to the users – contribute via Weblate!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="That code is not a current Mac node credential" xml:space="preserve">
-        <source>That code is not a current Mac node credential</source>
-        <target>That code is not a current Mac node credential</target>
+      <trans-unit id="That code is not a current Mac pairing code" xml:space="preserve">
+        <source>That code is not a current Mac pairing code</source>
+        <target>That code is not a current Mac pairing code</target>
         <note>pairing rejection</note>
       </trans-unit>
       <trans-unit id="That did not complete." xml:space="preserve">
@@ -15662,9 +15662,9 @@ It can happen because of some bug or when the connection is compromised.</target
         <target>The next step asks whether to delete only the chat or the contact as well.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="The node keeps its own history; only this device forgets it." xml:space="preserve">
-        <source>The node keeps its own history; only this device forgets it.</source>
-        <target>The node keeps its own history; only this device forgets it.</target>
+      <trans-unit id="The Mac keeps its own history; only this device forgets it." xml:space="preserve">
+        <source>The Mac keeps its own history; only this device forgets it.</source>
+        <target>The Mac keeps its own history; only this device forgets it.</target>
         <note>pairing removal footnote</note>
       </trans-unit>
       <trans-unit id="The normal code opens the door; the duress code opens it and immediately erases the identities on this device. The two codes must be different, otherwise which code you hand over is the same question either way." xml:space="preserve">
@@ -16522,9 +16522,24 @@ It can happen because of some bug or when the connection is compromised.</target
         <target>This display name is invalid. Please choose another name.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." xml:space="preserve">
-        <source>This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment.</source>
-        <target>This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment.</target>
+      <trans-unit id="This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." xml:space="preserve">
+        <source>This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent.</source>
+        <target>This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." xml:space="preserve">
+        <source>Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret.</source>
+        <target>Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Turn on the top-secret switch first." xml:space="preserve">
+        <source>Turn on the top-secret switch first.</source>
+        <target>Turn on the top-secret switch first.</target>
+        <note>No comment provided by engineer.</note>
+      </trans-unit>
+      <trans-unit id="Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." xml:space="preserve">
+        <source>Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics.</source>
+        <target>Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." xml:space="preserve">
@@ -17633,9 +17648,9 @@ alert title</note>
         <target>Use TCP port 443 for preset servers only.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Use a button below. Your Mac answers in this list." xml:space="preserve">
-        <source>Use a button below. Your Mac answers in this list.</source>
-        <target>Use a button below. Your Mac answers in this list.</target>
+      <trans-unit id="Tap a button below. Your Mac's answers appear here." xml:space="preserve">
+        <source>Tap a button below. Your Mac's answers appear here.</source>
+        <target>Tap a button below. Your Mac's answers appear here.</target>
         <note>discover empty service room hint</note>
       </trans-unit>
       <trans-unit id="Use current profile" xml:space="preserve">
@@ -18093,9 +18108,9 @@ alert title</note>
         <target>We made connecting simpler for new users.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="WebRTC ICE servers" xml:space="preserve">
-        <source>WebRTC ICE servers</source>
-        <target>WebRTC ICE servers</target>
+      <trans-unit id="Call connection servers" xml:space="preserve">
+        <source>Call connection servers</source>
+        <target>Call connection servers</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Webpage code" xml:space="preserve">
@@ -18238,9 +18253,9 @@ alert title</note>
         <target>When you share an incognito profile with somebody, this profile will be used for the groups they invite you to.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Which conversation is this Mac?" xml:space="preserve">
-        <source>Which conversation is this Mac?</source>
-        <target>Which conversation is this Mac?</target>
+      <trans-unit id="Which chat should this Mac use?" xml:space="preserve">
+        <source>Which chat should this Mac use?</source>
+        <target>Which chat should this Mac use?</target>
         <note>pairing chat picker</note>
       </trans-unit>
       <trans-unit id="Which identity to keep" xml:space="preserve">
@@ -18852,9 +18867,9 @@ Repeat connection request?</target>
         <target>Your Compute Credits balance cannot go above %lld. Spend some credits first.</target>
         <note>error</note>
       </trans-unit>
-      <trans-unit id="Your ICE servers" xml:space="preserve">
-        <source>Your ICE servers</source>
-        <target>Your ICE servers</target>
+      <trans-unit id="Your call connection servers" xml:space="preserve">
+        <source>Your call connection servers</source>
+        <target>Your call connection servers</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Your POPOPX address" xml:space="preserve">

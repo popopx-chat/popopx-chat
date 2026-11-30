@@ -5795,7 +5795,7 @@ chat item action */
 "Saved message" = "Messaggio salvato";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "I server WebRTC ICE salvati verranno rimossi";
+"Saved call connection servers will be removed" = "I server di connessione per le chiamate salvati verranno rimossi";
 
 /* No comment provided by engineer. */
 "Saving %lld messages" = "Salvataggio di %lld messaggi";
@@ -7537,7 +7537,7 @@ alert title */
 "Webpage settings were changed. If you save, the updated settings will be sent to subscribers." = "Le impostazioni della pagina web sono state cambiate. Se salvi, le impostazioni aggiornate verranno inviate agli iscritti.";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "Server WebRTC ICE";
+"Call connection servers" = "Server di connessione per le chiamate";
 
 /* time unit */
 "weeks" = "settimane";
@@ -7975,7 +7975,7 @@ alert title */
 "Your group" = "Il tuo gruppo";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "I tuoi server ICE";
+"Your call connection servers" = "I tuoi server di connessione per le chiamate";
 
 /* No comment provided by engineer. */
 "Your legend badge" = "Il tuo distintivo leggenda";
@@ -8172,7 +8172,6 @@ alert title */
 /* Onboarding: page 1 welcome */
 "Own your network." = "La tua rete è tua.";
 "Private messaging with no account and no user IDs." = "Messaggistica privata senza account e senza ID utente.";
-"SMP end-to-end encrypted" = "SMP cifrato end-to-end";
 "What POPOPX gives you" = "Cosa ti dà POPOPX";
 "No user IDs" = "Nessun ID utente";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "Niente numero di telefono, niente email, nessuna chiave pubblica globale. Nulla collega i tuoi contatti tra loro, e ogni identità anonima resta separata.";
@@ -8292,9 +8291,9 @@ alert title */
 "Assets and node benefits" = "Patrimonio e vantaggi del nodo";
 "Personal space and offline mesh" = "Spazio personale e rete offline";
 "Preferences & Settings" = "Preferenze e impostazioni";
-"Privacy and security defences" = "Privacy e difese di sicurezza";
+"Privacy and security" = "Privacy e sicurezza";
 "Compute Credits wallet" = "Portafoglio Compute Credits";
-"Dynamic privacy node badge" = "Distintivo del nodo per la privacy dinamica";
+"Privacy badge" = "Distintivo della privacy";
 "Not activated" = "Non attivo";
 "Trial: %d days left" = "Prova: %d giorni rimasti";
 "Running: %d days left" = "In funzione: %d giorni rimasti";
@@ -8469,7 +8468,7 @@ alert title */
 "Trial %@" = "Prova %@";
 "You are not in this group" = "Non sei in questo gruppo";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "iOS conserva la lingua di ogni app separatamente, nelle impostazioni di sistema; POPOPX non la salva.";
-"Encrypted profile and card vault" = "Profilo cifrato e carte regalo";
+"Profile and card vault" = "Cassaforte di profilo e biglietti";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "Nome del nuovo gruppo";
@@ -9296,7 +9295,7 @@ alert title */
 "Offline mesh channel" = "Canale mesh offline";
 "Offline mesh networking" = "Rete mesh offline";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "I messaggi offline passano dal relay Bluetooth mesh, fino a 7 hop.";
-"Offline: POPOPX Bluetooth mesh" = "Offline: mesh Bluetooth POPOPX";
+"Offline: direct Bluetooth between phones" = "Offline: Bluetooth diretto tra telefoni";
 "On" = "Attivo";
 "On trial" = "In prova";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "Attivo: il 10º inserimento errato esegue in silenzio esattamente lo stesso flusso di cancellazione e ricostruzione del codice di cancellazione d'emergenza, senza alcun avviso a schermo prima.";
@@ -9315,7 +9314,7 @@ alert title */
 "Online invitation" = "Invito online";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "Online usi il cluster dinamico di nodi relay SMP. Offline, Cabin passa a una mesh Bluetooth da 1 a 7 hop e si accoppia di persona via UWB o con un tocco.";
 "Online, full media" = "Online, media completi";
-"Online: over an SMP relay" = "Online: tramite un relay SMP";
+"Online: through an encrypted relay" = "Online: tramite un relay cifrato";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "Per riga si usa un solo colore: devi capire al volo quale corsia lo ha trasportato.";
 "Only one identity" = "Una sola identità";
 "Only relays inside the group and takes no part in the chat." = "Usa solo i relay dentro il gruppo e non partecipa alla chat.";
@@ -9414,7 +9413,7 @@ alert title */
 "Regenerate your 12-word recovery mnemonic phrase" = "Rigenera la frase mnemonica di recupero a 12 parole";
 "Rejected this connection request" = "Questa richiesta di connessione è stata rifiutata";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "I nodi relay spostano solo testo cifrato: non vedono il contenuto delle chat e non possono ottenere il tuo elenco di contatti.";
-"Relays and servers" = "Relay e server";
+"Message relays" = "Relay dei messaggi";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "Il tempo residuo non viene mai azzerato: dopo uno scambio la scadenza è la più lontana delle due.";
 "Remove both codes" = "Rimuovi entrambi i codici";
 "Remove both codes?" = "Rimuovere entrambi i codici?";
@@ -9755,7 +9754,10 @@ alert title */
 "This did not complete, and no credits were taken." = "Non si è completato e non è stato preso alcun credito.";
 "This did not complete." = "Non si è completato.";
 "This did not complete; you can try again later." = "Non si è completato; puoi riprovare più tardi.";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "Questa bozza non può essere marcata come sicura mentre viene riscritta, inoltrata, registrata come messaggio in diretta o ha già un allegato.";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "Questa bozza non può essere marcata come sicura mentre viene modificata, inoltrata, registrata come messaggio in diretta o inviata.";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "I messaggi sicuri trasportano solo testo o foto. Inviti, messaggi vocali, file e video non possono essere marcati come sicuri.";
+"Turn on the top-secret switch first." = "Attiva prima l'interruttore dei messaggi sicuri.";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "Le foto vengono inviate crittografate, spariscono dopo il tempo scelto e i metadati nascosti vengono rimossi prima. Aprire una foto non richiede la biometria.";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "Questo scambio non ha avuto effetto; %lld Compute Credits sono stati rimborsati esattamente e il saldo è invariato.";
 "This image cannot be read; try another one." = "Questa immagine non è leggibile; provane un'altra.";
 "This is neither a POPOPX link nor an online invitation link" = "Non è un link POPOPX né un link di invito online";
@@ -10068,7 +10070,7 @@ alert title */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@ resta disponibile fino alla scadenza del tempo pagato, poi si ferma. Non viene eliminato nulla.";
 "%@ is active for 30 days" = "%@ in funzione per 30 giorni";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ si regola per attività, quindi non c'è un'attivazione da 30 giorni da acquistare.";
-"%@ · local compute online" = "%@ · calcolo locale online";
+"%@ · ready to use" = "%@ · pronto all'uso";
 "%lld Compute Credits / 30 days" = "%lld Compute Credits / 30 giorni";
 "%lld cycles" = "%lld cicli";
 "%lld days left" = "%lld giorni rimanenti";
@@ -10084,18 +10086,18 @@ alert title */
 "Ask the local knowledge base" = "Interroga la base di conoscenza locale";
 "Audit member access" = "Controlla gli accessi dei membri";
 "Billing" = "Fatturazione";
-"Blind watermark per copy" = "Filigrana invisibile su ogni copia";
+"Hidden watermark in every copy" = "Filigrana nascosta in ogni copia";
 "Bond" = "Associa";
-"Bond a Mac" = "Associa un Mac";
-"Bond a Mac node" = "Associa un nodo Mac";
-"Bond a Mac node to start" = "Associa un nodo Mac per iniziare";
-"Bond node, accept jobs" = "Associa il nodo, accetta attività";
-"Bond this Mac" = "Associa questo Mac";
-"Bonded Mac" = "Mac associato";
-"Bonded to %@" = "Associato a %@";
-"Bonded, but no chat to send through" = "Associato, ma nessuna chat su cui inviare";
-"Bonded, but no conversation is attached yet" = "Associato, ma nessuna conversazione è ancora collegata";
-"Bonded, not responding" = "Associato, non risponde";
+"Connect a Mac" = "Collega un Mac";
+"Connect your Mac" = "Collega il tuo Mac";
+"Connect your Mac to start" = "Collega il tuo Mac per iniziare";
+"Connect your Mac, accept tasks" = "Collega il tuo Mac e accetta attività";
+"Connect this Mac" = "Collega questo Mac";
+"Connected Mac" = "Mac connesso";
+"Connected to %@" = "Connesso a %@";
+"Connected, but no chat to send through" = "Connesso, ma nessuna chat su cui inviare";
+"Connected, but no chat is attached yet" = "Connesso, ma nessuna chat è ancora collegata";
+"Connected, not responding" = "Connesso, non risponde";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "I plugin bridge che inoltrano anche i messaggi richiedono un PPX_BRIDGE_SECRET di almeno 16 caratteri; un relay che può bloccare i dispositivi conserva quel segreto sul Mac.";
 "Build the security brief" = "Crea il riepilogo di sicurezza";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "L'accesso alla camera è disattivato, quindi il codice non si può scansionare. Incollalo al suo posto.";
@@ -10110,7 +10112,7 @@ alert title */
 "Command sent to your Mac" = "Comando inviato al tuo Mac";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "Comandi e ricevute restano su questo dispositivo. Rimuovere il nodo Mac dalla schermata di abbinamento non li elimina, e nemmeno un rinnovo fallito.";
 "Compose a sleep soundscape" = "Componi un paesaggio sonoro per il sonno";
-"Compute & Mesh" = "Calcolo e Mesh";
+"Computing power & sharing" = "Potenza di calcolo e condivisione";
 "Compute credits are not enough" = "Compute Credits insufficienti";
 "Confirm safety heartbeat" = "Conferma il battito di sicurezza";
 "Confirmed by the Mac" = "Confermato dal Mac";
@@ -10118,42 +10120,40 @@ alert title */
 "Create isolated room" = "Crea sala isolata";
 "Cycle" = "Ciclo";
 "Cycles paid" = "Cicli pagati";
-"Daily local briefing and live meeting prompts" = "Riepilogo locale quotidiano e suggerimenti per riunioni dal vivo";
+"A daily briefing and live meeting hints, all on your Mac" = "Un riepilogo quotidiano e suggerimenti live per le riunioni, tutto sul tuo Mac";
 "Deterministic one-tap lockdown and daily security brief" = "Blocco deterministico con un tocco e riepilogo di sicurezza quotidiano";
 "Distribute to channels" = "Distribuisci nei canali";
 "Earnings statement" = "Rendiconto dei guadagni";
-"Edge compute" = "Calcolo sul dispositivo";
+"Computing power" = "Potenza di calcolo";
 "Encrypted at rest on your Mac" = "Cifrato a riposo sul tuo Mac";
 "Encrypted family vault with a time-locked capsule" = "Archivio familiare cifrato con una capsula a blocco temporale";
 "Expires today" = "Scade oggi";
 "Filter services" = "Filtra servizi";
 "Fires on your own clock" = "Scatta con il tuo orologio";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "Per un host gestito da tastiera come Linger o OpenClaw: parla con la console del nodo stesso tramite loopback invece che tramite la chat.";
-"Forget this Mac node on this device?" = "Dimenticare questo nodo Mac su questo dispositivo?";
+"Forget this Mac on this device?" = "Dimenticare questo Mac su questo dispositivo?";
 "From topic to finished clip, unattended" = "Dall'argomento alla clip finita, senza supervisione";
 "Generate support QR" = "Genera QR di assistenza";
 "Home" = "Casa";
 "Household trend" = "Tendenza domestica";
 "Keep it running" = "Mantieni attivo";
 "Key" = "Chiave";
-"Life & Sanctuary" = "Vita e rifugio";
+"Home & wellbeing" = "Casa e benessere";
 "Linger / OpenClaw" = "Bridge Linger / OpenClaw";
 "Live meeting prompts" = "Suggerimenti per riunioni dal vivo";
 "Local console bridge" = "Bridge con console locale";
 "Local services that run on your own Mac" = "Servizi locali che vengono eseguiti sul tuo Mac";
 "Lock down the house" = "Blocca la casa";
 "Mac node" = "Nodo Mac";
-"Mac node QR" = "QR del nodo Mac";
+"Mac pairing QR" = "QR code di accoppiamento del Mac";
 "Manage trusted contacts" = "Gestisci i contatti fidati";
 "Menu" = "Menù";
-"Metered by the task" = "Misurato per attività";
-"Metered, settled per job" = "A consumo, regolato per attività";
+"Pay per task" = "Pagamento per attività";
 "New paid channel" = "Nuovo canale a pagamento";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "Prossimo addebito: %2$lld Compute Credits il %1$@, solo dal saldo.";
-"No Mac node bonded" = "Nessun nodo Mac associato";
-"No Mac node bonded yet" = "Non hai ancora associato un nodo Mac";
-"No Mac node is bonded, so there is nothing to run this on." = "Non c'è alcun nodo Mac associato, quindi non c'è nulla su cui eseguirlo.";
-"No model in the path" = "Nessun modello nel percorso";
+"No Mac connected yet" = "Nessun Mac collegato";
+"No Mac is connected, so there is nothing to run this on." = "Nessun Mac è collegato, quindi non c'è dove eseguirlo.";
+"No AI model involved" = "Nessun modello di IA";
 "No recommendation feed" = "Nessun feed di suggerimenti";
 "No service in this shelf" = "Nessun servizio in questa sezione";
 "No service matches that search" = "Nessun servizio corrisponde a questa ricerca";
@@ -10162,11 +10162,11 @@ alert title */
 "Nothing has run yet" = "Non è ancora stato eseguito nulla";
 "Offline report reading and sleep soundscapes" = "Lettura di referti offline e paesaggi sonori per il sonno";
 "On-device" = "Sul dispositivo";
-"On-device fingerprint removal and presenter synthesis" = "Rimozione delle impronte e sintesi del presentatore, sul dispositivo";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "Rimuove le impronte nascoste dalle foto e può usare un presentatore virtuale, tutto sul tuo Mac";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "Un ciclo dura 30 giorni. Il prezzo è addebitato in Compute Credits che possiedi già.";
-"One tap, one state machine" = "Un tocco, una macchina a stati";
+"One tap, and you always see the state" = "Un tocco e lo stato è sempre visibile";
 "Open service room" = "Apri la sala del servizio";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "Apri il nodo Mac di POPOPX, vai al passaggio 2 della procedura guidata e scansiona il suo codice QR. Il codice è una credenziale monouso che scade dopo 15 minuti.";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "Sul tuo Mac, apri POPOPX e mostra il QR code di accoppiamento al passaggio 2 della configurazione. Il codice vale una sola volta e scade dopo 15 minuti.";
 "Open the conversation with it" = "Apri la conversazione con il nodo";
 "Opens only after the date you set" = "Si apre solo dopo la data che imposti";
 "Opens the service details" = "Apre i dettagli del servizio";
@@ -10174,20 +10174,20 @@ alert title */
 "Paste the code" = "Incolla il codice";
 "Paused" = "In pausa";
 "Physically isolated team room with blind watermark tracing" = "Sala del team isolata fisicamente con tracciamento via filigrana invisibile";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "Scegli la chat che hai appena aperto con il nodo. I segnali di controllo vengono inviati solo lì.";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "Scegli la chat aperta con il tuo Mac. I comandi vengono inviati solo lì.";
 "Play today's bulletin" = "Riproduci il bollettino di oggi";
 "Price" = "Prezzo";
 "Productivity" = "Produttività";
 "Proof" = "Prova";
 "Publish a compute job" = "Pubblica un'attività di calcolo";
-"Publish metered jobs, or lend idle cycles for credit" = "Pubblica attività a consumo oppure presta i cicli inattivi in cambio di crediti";
+"Publish paid tasks, or share spare computing power for credit" = "Pubblica attività retribuite o condividi la potenza di calcolo in eccesso in cambio di crediti";
 "Queues overnight, reports in the morning" = "In coda di notte, report al mattino";
 "Read a health report" = "Leggi un referto sanitario";
 "Reads only the folders you authorise" = "Legge solo le cartelle che autorizzi";
 "Ready for the menu buttons below" = "Pronto per i pulsanti del menu qui sotto";
 "Receipts on this device" = "Ricevute su questo dispositivo";
 "Remove this Mac" = "Rimuovi questo Mac";
-"Removes camera fingerprints" = "Rimuove le impronte della fotocamera";
+"Removes hidden photo fingerprints" = "Rimuove le impronte nascoste dalle foto";
 "Renew automatically with Compute Credits" = "Rinnovo automatico con Compute Credits";
 "Renewal" = "Rinnovo";
 "Renewed %1$@ for %2$lld days from the credit balance" = "%1$@ rinnovato per %2$lld giorni dal saldo crediti";
@@ -10197,7 +10197,7 @@ alert title */
 "Running · auto-renew" = "In funzione · rinnovo automatico";
 "Running, auto-renew on" = "In funzione, rinnovo automatico attivo";
 "Running, expires today" = "In funzione, scade oggi";
-"Runs on the Mac you bond, over your own encrypted link" = "Viene eseguito sul Mac che associ, tramite il tuo collegamento cifrato";
+"Runs on the Mac you connected, over your own encrypted link" = "Funziona sul Mac collegato, tramite il tuo collegamento cifrato";
 "Runs on your own Mac" = "In esecuzione sul tuo Mac";
 "Sanitise source media" = "Sanifica i file sorgente";
 "Scan the QR code" = "Scansiona il codice QR";
@@ -10208,19 +10208,19 @@ alert title */
 "Service room" = "Sala del servizio";
 "Service stopped. Your history stays on this device." = "Servizio fermato. La tua cronologia resta su questo dispositivo.";
 "Set trending keywords" = "Imposta le parole chiave di tendenza";
-"Settled per job, 10% protocol fee" = "Regolata per attività, 10% di commissione di protocollo";
+"Paid per task, with a 10 percent service fee" = "Pagamento per attività, con il 10 per cento di commissione";
 "Stop after this cycle" = "Ferma dopo questo ciclo";
 "Stop renewing" = "Interrompi il rinnovo";
 "Stop renewing this service?" = "Interrompere il rinnovo di questo servizio?";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "Soglia di abbonamento, consegna con impronta e buste rosse di crediti";
 "Switch virtual presenter" = "Cambia presentatore virtuale";
-"That code is not a current Mac node credential" = "Questo codice non è una credenziale valida di un nodo Mac";
+"That code is not a current Mac pairing code" = "Questo codice non è un codice di accoppiamento Mac valido";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "Il codice contiene l'indirizzo del nodo stesso e la chiave pubblica con cui devono essere firmate le sue risposte. Scade; associare non consuma l'indirizzo.";
 "The command could not be delivered" = "Impossibile consegnare il comando";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "La console stampa un token nuovo a ogni avvio e lo accetta come header X-PPX-Token o come parametro di query t. Un token non viene mai scritto in questa app.";
-"The node keeps its own history; only this device forgets it." = "Il nodo conserva la propria cronologia; solo questo dispositivo la dimentica.";
+"The Mac keeps its own history; only this device forgets it." = "Il Mac conserva la propria cronologia; solo questo dispositivo la dimentica.";
 "The paid time ran out. Add Compute Credits to resume." = "Il tempo pagato è terminato. Aggiungi Compute Credits per riprendere.";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "Questi vengono eseguiti sul tuo Mac dopo averlo associato. Da questa anteprima non viene inviato nulla.";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "Queste funzioni girano sul tuo Mac dopo il collegamento. Nulla viene inviato da questa anteprima.";
 "This Mac is not reachable right now" = "Questo Mac non è raggiungibile in questo momento";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "Questo indirizzo è sul Mac stesso. L'app lo mostra per consentire di configurare un tool che vi viene eseguito; non si collega a quell'indirizzo.";
 "This device could not rewrite its Discover records. Nothing was charged again." = "Questo dispositivo non ha potuto riscrivere i propri record di Scopri. Non è stato addebitato nulla una seconda volta.";
@@ -10233,14 +10233,14 @@ alert title */
 "Token header" = "Header del token";
 "Trace a leaked copy" = "Traccia una copia trapelata";
 "Try a shorter word." = "Prova con una parola più corta.";
-"Use a button below. Your Mac answers in this list." = "Usa un pulsante qui sotto. Il Mac risponde in questo elenco.";
+"Tap a button below. Your Mac's answers appear here." = "Tocca un pulsante qui sotto. Le risposte del tuo Mac compaiono qui.";
 "Valid until %@ at 00:00" = "Valido fino al %@ alle 00:00";
 "Waiting for Compute Credits" = "In attesa di Compute Credits";
 "Waiting for credits" = "In attesa di crediti";
 "Waiting for the Mac to answer" = "In attesa che il Mac risponda";
 "What it does" = "Cosa fa";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "Quando a un ciclo resta meno di un giorno, questo dispositivo paga i 30 giorni successivi con i crediti che hai già e prolunga la scadenza. Non avvia mai da solo un acquisto su App Store: un rinnovo che non può essere pagato semplicemente si ferma, e le tue impostazioni restano.";
-"Which conversation is this Mac?" = "In quale conversazione c'è questo Mac?";
+"Which chat should this Mac use?" = "Quale chat deve usare questo Mac?";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "Se è attivo, alla fine del ciclo corrente viene detratto un ciclo da 30 giorni dai tuoi Compute Credits, ma solo se il saldo lo copre.";
 "Work & Productivity" = "Lavoro e produttività";
 "Works with no account" = "Funziona senza account";
@@ -10548,9 +10548,9 @@ alert title */
 "The booking could not be added to the calendar." = "Non è stato possibile aggiungere la prenotazione al calendario.";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "I miei dispositivi e le capacità di connessione";
-"Official & followed services" = "Servizi ufficiali e seguiti";
-"Discover new services & tools" = "Scopri nuovi servizi e strumenti";
+"My devices" = "I miei dispositivi";
+"Services you follow" = "Servizi che segui";
+"More services and tools" = "Altri servizi e strumenti";
 "Capabilities" = "Capacità";
 "Compute sandbox" = "Sandbox di calcolo";
 "Smart home" = "Casa intelligente";

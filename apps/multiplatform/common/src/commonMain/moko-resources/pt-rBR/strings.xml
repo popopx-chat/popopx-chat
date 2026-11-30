@@ -466,7 +466,7 @@
     <string name="v4_5_italian_interface">Interface italiana</string>
     <string name="periodic_notifications">Notificações periódicas</string>
     <string name="use_camera_button">Câmera</string>
-    <string name="your_ICE_servers">Seus servidores ICE</string>
+    <string name="your_ICE_servers">Seus servidores de conexão para chamadas</string>
     <string name="your_privacy">Privacidade</string>
     <string name="join_group_question">Entrar no grupo?</string>
     <string name="leave_group_button">Sair</string>
@@ -544,7 +544,7 @@
     <string name="one_time_link">Link de convite de uso único</string>
     <string name="chat_with_the_founder">Enviar perguntas e ideias</string>
     <string name="smp_servers_invalid_address">Endereço de servidor inválido!</string>
-    <string name="saved_ICE_servers_will_be_removed">Os servidores WebRTC ICE salvos serão removidos.</string>
+    <string name="saved_ICE_servers_will_be_removed">Os servidores de conexão para chamadas salvos serão removidos.</string>
     <string name="save_and_notify_contacts">Salvar e notificar contatos</string>
     <string name="your_profile_is_stored_on_your_device">Seu perfil, contatos e mensagens entregues ficam armazenados no seu dispositivo.</string>
     <string name="enter_correct_current_passphrase">Por favor, digite a senha correta.</string>
@@ -851,7 +851,7 @@
     <string name="share_link">Compartilhar link</string>
     <string name="icon_descr_video_call">chamada de vídeo</string>
     <string name="show_call_on_lock_screen">Mostrar</string>
-    <string name="webrtc_ice_servers">Servidores ICE WebRTC</string>
+    <string name="webrtc_ice_servers">Servidores de conexão para chamadas</string>
     <string name="settings_section_title_themes">Temas</string>
     <string name="update_database">Atualizar</string>
     <string name="periodic_notifications_desc">O aplicativo busca novas mensagens periodicamente — ele usa alguns por cento da bateria por dia. O aplicativo não usa notificações por push — os dados do seu dispositivo não são enviados para os servidores.</string>
@@ -3084,9 +3084,9 @@
     <string name="discover_bridge_title">Ponte de console local</string>
     <string name="discover_bridge_address">Endereço</string>
     <string name="discover_node_heading">Nó Mac</string>
-    <string name="discover_bond_action">Vincular um Mac</string>
-    <string name="discover_pairing_title">Vincular um nó Mac</string>
-    <string name="discover_pairing_intro">Abra o nó Mac do POPOPX, vá para a etapa 2 do assistente e escaneie o QR code dele. O código é uma credencial de uso único que expira em 15 minutos.</string>
+    <string name="discover_bond_action">Conectar um Mac</string>
+    <string name="discover_pairing_title">Conecte seu Mac</string>
+    <string name="discover_pairing_intro">No seu Mac, abra o POPOPX e mostre o QR code de pareamento na etapa 2 da configuração. O código funciona uma vez e expira em 15 minutos.</string>
     <string name="discover_paste_placeholder">Cole o código</string>
     <string name="release_to_cancel">Solte para cancelar</string>
     <string name="discover_pairing_window">A credencial é válida por 15 minutos a partir do momento em que o Mac a imprimiu.</string>
@@ -3101,7 +3101,7 @@
     <string name="discover_node_feed_footer">Publicado por este Mac e verificado com a chave de assinatura dele. Nada aqui é classificado, recomendado ou enviado a lugar algum.</string>
     <string name="discover_node_feed_key_changed">Chegou um feed com uma chave de assinatura diferente da que este celular armazenou para o seu Mac, então ele não foi exibido. Faça o pareamento do Mac novamente para aceitar a nova chave.</string>
     <string name="discover_node_feed_updated">Atualizado %1$s</string>
-    <string name="discover_node_chat_picker_title">Qual conversa é este Mac?</string>
+    <string name="discover_node_chat_picker_title">Qual chat este Mac deve usar?</string>
     <string name="discover_node_chat_picker_hint">O nó responde em um contato. Até você escolhê-lo, este celular não consegue enviar nada ao Mac.</string>
     <string name="discover_node_chat_picker_none">Nenhum contato correspondente</string>
     <string name="discover_node_chat_picker_confirm">Usar esta conversa</string>
@@ -3109,10 +3109,10 @@
     <string name="discover_node_probe_sending">Pedindo ao seu Mac para confirmar…</string>
     <string name="discover_node_probe_confirmed">Seu Mac confirmou esta conversa.</string>
     <string name="discover_node_probe_failed">Não é possível alcançar este Mac agora</string>
-    <string name="discover_banner_no_node">Nenhum nó Mac vinculado</string>
-    <string name="discover_banner_connected_format">%1$s · computação local on-line</string>
-    <string name="discover_banner_idle">Vinculado, sem resposta</string>
-    <string name="discover_banner_needs_chat">Vinculado, mas nenhuma conversa foi anexada ainda</string>
+    <string name="discover_banner_no_node">Nenhum Mac conectado ainda</string>
+    <string name="discover_banner_connected_format">%1$s · pronto para usar</string>
+    <string name="discover_banner_idle">Conectado, não responde</string>
+    <string name="discover_banner_needs_chat">Conectado, mas nenhum chat anexado ainda</string>
     <string name="discover_banner_ready">Pronto para os botões do menu abaixo</string>
     <string name="node_update_ready_format">A versão %1$s está pronta para instalar no seu Mac</string>
     <string name="node_update_build_format">Compilação %1$s</string>

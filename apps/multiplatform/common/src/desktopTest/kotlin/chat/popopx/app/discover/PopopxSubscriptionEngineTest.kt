@@ -54,7 +54,7 @@ class PopopxSubscriptionEngineTest {
     val result = h.engine.activate(PopopxNodeServiceId.EdgeComputeMesh)
     assertTrue(result is PopopxActivationResult.ActivationNotSupported)
     assertEquals(
-      "Edge Compute Mesh is settled per job, so there is no 30-day activation to buy.",
+      "Edge Compute Mesh is paid per task, so there is no 30-day plan to buy.",
       (result as PopopxActivationResult.ActivationNotSupported).notice,
     )
     assertEquals(0, h.ledger.chargeAttempts, "refused IMMEDIATELY — the wallet is never touched (:276-281)")
@@ -381,7 +381,7 @@ class PopopxSubscriptionEngineTest {
     assertEquals(PopopxDiscoverServiceStatus.NotActivated, h.engine.statusFor(PopopxNodeServiceId.ShadowCos))
     assertEquals("Not activated", h.engine.statusFor(PopopxNodeServiceId.ShadowCos).label)
     assertEquals(PopopxDiscoverServiceStatus.Metered, h.engine.statusFor(PopopxNodeServiceId.EdgeComputeMesh))
-    assertEquals("Metered, settled per job", h.engine.statusFor(PopopxNodeServiceId.EdgeComputeMesh).label)
+    assertEquals("Pay per task", h.engine.statusFor(PopopxNodeServiceId.EdgeComputeMesh).label)
     assertTrue(h.engine.statusFor(PopopxNodeServiceId.EdgeComputeMesh).isUsable)
 
     h.engine.activate(PopopxNodeServiceId.ShadowCos)

@@ -5047,7 +5047,7 @@ chat item action */
 "Saved message" = "Збережене повідомлення";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "Збережені сервери WebRTC ICE буде видалено";
+"Saved call connection servers will be removed" = "Збережені сервери підключення для дзвінків буде видалено";
 
 /* No comment provided by engineer. */
 "Saving %lld messages" = "Збереження повідомлень %lld";
@@ -6532,7 +6532,7 @@ alert title */
 "Warning: you may lose some data!" = "Попередження: ви можете втратити деякі дані!";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "Сервери WebRTC ICE";
+"Call connection servers" = "Сервери підключення для дзвінків";
 
 /* time unit */
 "weeks" = "тижнів";
@@ -6931,7 +6931,7 @@ alert title */
 "Your group" = "Ваша група";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "Ваші сервери ICE";
+"Your call connection servers" = "Ваші сервери підключення для дзвінків";
 
 /* No comment provided by engineer. */
 "Your legend badge" = "Ваш значок «Легенда»";
@@ -7110,7 +7110,6 @@ alert title */
 /* Onboarding: page 1 welcome */
 "Own your network." = "Ваша мережа належить вам.";
 "Private messaging with no account and no user IDs." = "Приватні повідомлення без акаунта і без ідентифікаторів користувачів.";
-"SMP end-to-end encrypted" = "SMP із наскрізним шифруванням";
 "What POPOPX gives you" = "Що дає POPOPX";
 "No user IDs" = "Без ідентифікаторів користувачів";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "Ні номера телефону, ні електронної пошти, ні глобального відкритого ключа. Ніщо не пов'язує ваші контакти між собою, і кожна анонімна ідентичність залишається окремою.";
@@ -7230,9 +7229,9 @@ alert title */
 "Assets and node benefits" = "Активи та переваги вузла";
 "Personal space and offline mesh" = "Особистий простір і офлайн-мережа";
 "Preferences & Settings" = "Параметри та налаштування";
-"Privacy and security defences" = "Приватність і захист";
+"Privacy and security" = "Конфіденційність і безпека";
 "Compute Credits wallet" = "Гаманець Compute Credits";
-"Dynamic privacy node badge" = "Динамічний значок вузла приватності";
+"Privacy badge" = "Значок конфіденційності";
 "Not activated" = "Не активовано";
 "Trial: %d days left" = "Пробний період: залишилось %d дн.";
 "Running: %d days left" = "Працює: залишилось %d дн.";
@@ -7407,7 +7406,7 @@ alert title */
 "Trial %@" = "Пробний %@";
 "You are not in this group" = "Вас немає в цій групі";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "iOS зберігає мову кожного застосунку окремо, у системних налаштуваннях; POPOPX її не зберігає.";
-"Encrypted profile and card vault" = "Шифрована сторінка профілю та подарункові картки";
+"Profile and card vault" = "Сховище профілю та карток";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "Назва нової групи";
@@ -8417,7 +8416,7 @@ alert title */
 "Offline mesh channel" = "Офлайн-канал mesh-мережі";
 "Offline mesh networking" = "Офлайн mesh-мережа";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "Офлайн-повідомлення йдуть ретранслятором Bluetooth mesh, до 7 стрибків.";
-"Offline: POPOPX Bluetooth mesh" = "Офлайн: POPOPX Bluetooth mesh";
+"Offline: direct Bluetooth between phones" = "Офлайн: прямий Bluetooth між телефонами";
 "On" = "Увімк.";
 "On trial" = "На пробному періоді";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "Увімкнено: 10-та неправильна спроба мовчки виконує рівно той самий процес стирання й перебудови, що й код аварійного стирання, і жодного попередження на екрані спершу не з’являється.";
@@ -8436,7 +8435,7 @@ alert title */
 "Online invitation" = "Онлайн-запрошення";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "У мережі ви використовуєте динамічний кластер SMP-ретрансляційних вузлів. Без мережі Cabin переходить на Bluetooth Mesh із 1–7 стрибками та з’єднується віч-на-віч через UWB або дотиком.";
 "Online, full media" = "Онлайн, усе медіа";
-"Online: over an SMP relay" = "Онлайн: через SMP-ретранслятор";
+"Online: through an encrypted relay" = "Онлайн: через зашифрований релей";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "На рядок — лише один колір: з одного погляду має бути видно, яким каналом він прийшов.";
 "Only one identity" = "Лише одна ідентичність";
 "Only relays inside the group and takes no part in the chat." = "Лише ретранслює в межах групи й не бере участі в чаті.";
@@ -8535,7 +8534,7 @@ alert title */
 "Regenerate your 12-word recovery mnemonic phrase" = "Перегенерувати мнемонічну фразу відновлення з 12 слів";
 "Rejected this connection request" = "Цей запит на з’єднання відхилено";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "Вузли ретрансляції лише переміщують шифртекст: вони не бачать вмісту чату й не мають вашого списку контактів.";
-"Relays and servers" = "Ретранслятори та сервери";
+"Message relays" = "Релеї повідомлень";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "Невикористаний час ніколи не зникає: після обміну дата закінчення — пізніша з двох.";
 "Remove both codes" = "Прибрати обидва коди";
 "Remove both codes?" = "Прибрати обидва коди?";
@@ -8876,7 +8875,10 @@ alert title */
 "This did not complete, and no credits were taken." = "Це не завершилося, і бали не взято.";
 "This did not complete." = "Це не завершилося.";
 "This did not complete; you can try again later." = "Це не завершилося; можна спробувати знову пізніше.";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "Цю чернетку не можна позначити захищеною, якщо її переписують, пересилають, записують як живе повідомлення або до неї вже є вкладення.";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "Цю чернетку не можна позначити захищеною, якщо її редагують, пересилають, записують як живе повідомлення або надсилають.";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "Захищені повідомлення несуть лише текст або фото. Запрошення, голосові повідомлення, файли й відео не можна позначити як захищені.";
+"Turn on the top-secret switch first." = "Спершу ввімкніть перемикач захищених повідомлень.";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "Фото надсилаються зашифрованими, зникають через обраний час, а приховані метадані видаляються заздалегідь. Для перегляду фото біометрія не потрібна.";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "Цей обмін не набув чинності; рівно %lld обчислювальних балів повернуто, баланс не змінено.";
 "This image cannot be read; try another one." = "Це зображення не читається; спробуйте інше.";
 "This is neither a POPOPX link nor an online invitation link" = "Це не посилання POPOPX і не онлайн-посилання-запрошення";
@@ -9181,7 +9183,7 @@ alert title */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@ лишається доступним до кінця оплаченого строку, потім зупиняється. Нічого не видаляється.";
 "%@ is active for 30 days" = "%@ активний на 30 днів";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ розраховується за кожне завдання, тому активація на 30 днів не потрібна.";
-"%@ · local compute online" = "%@ · локальні обчислення в мережі";
+"%@ · ready to use" = "%@ · готово до використання";
 "%lld Compute Credits / 30 days" = "%lld обчислювальних балів / 30 днів";
 "%lld cycles" = "%lld циклів";
 "%lld days left" = "Залишилося %lld днів";
@@ -9197,18 +9199,18 @@ alert title */
 "Ask the local knowledge base" = "Запитати локальну базу знань";
 "Audit member access" = "Перевірити доступ учасників";
 "Billing" = "Оплата";
-"Blind watermark per copy" = "Прихований водяний знак на кожній копії";
+"Hidden watermark in every copy" = "Прихований водяний знак у кожній копії";
 "Bond" = "Спряження";
-"Bond a Mac" = "Спряження з Mac";
-"Bond a Mac node" = "Спряження вузла Mac";
-"Bond a Mac node to start" = "Спряжте вузол Mac, щоб почати";
-"Bond node, accept jobs" = "Спряження вузла, прийом завдань";
-"Bond this Mac" = "Спряження цього Mac";
-"Bonded Mac" = "Спряжений Mac";
-"Bonded to %@" = "Спряжено з %@";
-"Bonded, but no chat to send through" = "Спряжено, але чату для надсилання немає";
-"Bonded, but no conversation is attached yet" = "Спряжено, але розмову ще не прикріплено";
-"Bonded, not responding" = "Спряжено, не відповідає";
+"Connect a Mac" = "Підключити Mac";
+"Connect your Mac" = "Підключіть ваш Mac";
+"Connect your Mac to start" = "Підключіть ваш Mac, щоб почати";
+"Connect your Mac, accept tasks" = "Підключіть ваш Mac і приймайте завдання";
+"Connect this Mac" = "Підключити цей Mac";
+"Connected Mac" = "Підключений Mac";
+"Connected to %@" = "Підключено до %@";
+"Connected, but no chat to send through" = "Підключено, але немає чату для надсилання";
+"Connected, but no chat is attached yet" = "Підключено, але чат ще не прив’язано";
+"Connected, not responding" = "Підключено, але немає відповіді";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "Мостові плагіни, які також ретранслюють повідомлення, потребують PPX_BRIDGE_SECRET щонайменше 16 символів, а ретранслятор, якому дозволено блокувати пристрої, зберігає цей секрет на Mac.";
 "Build the security brief" = "Зібрати зведення з безпеки";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "Доступ до камери вимкнено, тому код не вдається відсканувати. Вставте його вручну.";
@@ -9223,7 +9225,7 @@ alert title */
 "Command sent to your Mac" = "Команду надіслано на ваш Mac";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "Команди й квитанції залишаються на цьому пристрої. Видалення вузла Mac на екрані спряження їх не стирає, як і невдале поновлення.";
 "Compose a sleep soundscape" = "Скласти звучання для сну";
-"Compute & Mesh" = "Обчислення й Mesh";
+"Computing power & sharing" = "Обчислювальна потужність і спільний доступ";
 "Compute credits are not enough" = "Обчислювальних балів не вистачає";
 "Confirm safety heartbeat" = "Підтвердити контрольний сигнал безпеки";
 "Confirmed by the Mac" = "Підтверджено Mac";
@@ -9231,42 +9233,40 @@ alert title */
 "Create isolated room" = "Створити ізольовану кімнату";
 "Cycle" = "Цикл";
 "Cycles paid" = "Сплачено циклів";
-"Daily local briefing and live meeting prompts" = "Щоденне локальне зведення й підказки для живих зустрічей";
+"A daily briefing and live meeting hints, all on your Mac" = "Щоденний брифінг і підказки під час зустрічей — усе на вашому Mac";
 "Deterministic one-tap lockdown and daily security brief" = "Детерміноване блокування одним дотиком і щоденне зведення з безпеки";
 "Distribute to channels" = "Розіслати каналами";
 "Earnings statement" = "Звіт про доходи";
-"Edge compute" = "Граничні обчислення";
+"Computing power" = "Обчислювальна потужність";
 "Encrypted at rest on your Mac" = "Зашифровано під час зберігання на вашому Mac";
 "Encrypted family vault with a time-locked capsule" = "Зашифроване сімейне сховище з капсулою, що відкривається за строком";
 "Expires today" = "Термін спливає сьогодні";
 "Filter services" = "Фільтр сервісів";
 "Fires on your own clock" = "Спрацьовує за вашим годинником";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "Для клавіатурного хоста на кшталт Linger чи OpenClaw: говоріть з консоллю самого вузла через loopback, а не через чат.";
-"Forget this Mac node on this device?" = "Забути цей вузол Mac на цьому пристрої?";
+"Forget this Mac on this device?" = "Забути цей Mac на цьому пристрої?";
 "From topic to finished clip, unattended" = "Від теми до готового ролика — без втручання";
 "Generate support QR" = "Створити QR-код підтримки";
 "Home" = "Дім";
 "Household trend" = "Домашня динаміка";
 "Keep it running" = "Продовжити роботу";
 "Key" = "Ключ";
-"Life & Sanctuary" = "Життя й затишок";
+"Home & wellbeing" = "Дім і добробут";
 "Linger / OpenClaw" = "Linger або OpenClaw";
 "Live meeting prompts" = "Підказки для живих зустрічей";
 "Local console bridge" = "Міст до локальної консолі";
 "Local services that run on your own Mac" = "Локальні сервіси, які працюють на вашому Mac";
 "Lock down the house" = "Заблокувати дім";
 "Mac node" = "Вузол Mac";
-"Mac node QR" = "QR-код вузла Mac";
+"Mac pairing QR" = "QR-код спарювання з Mac";
 "Manage trusted contacts" = "Керування довіреними контактами";
 "Menu" = "Меню";
-"Metered by the task" = "Оплата за завдання";
-"Metered, settled per job" = "Облік за завданнями, розрахунок за кожне";
+"Pay per task" = "Оплата за завдання";
 "New paid channel" = "Новий платний канал";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "Наступне списання: %2$lld обчислювальних балів %1$@, лише з вашого балансу.";
-"No Mac node bonded" = "Вузол Mac не спряжено";
-"No Mac node bonded yet" = "Вузол Mac ще не спряжено";
-"No Mac node is bonded, so there is nothing to run this on." = "Вузол Mac не спряжено, тому його ніде запустити.";
-"No model in the path" = "Без моделі в ланцюзі";
+"No Mac connected yet" = "Mac ще не підключено";
+"No Mac is connected, so there is nothing to run this on." = "Mac не підключено, тому це ніде запускати.";
+"No AI model involved" = "Без використання ШІ-моделі";
 "No recommendation feed" = "Немає стрічки рекомендацій";
 "No service in this shelf" = "У цьому розділі немає сервісів";
 "No service matches that search" = "Жоден сервіс не відповідає запиту";
@@ -9275,11 +9275,11 @@ alert title */
 "Nothing has run yet" = "Ще нічого не виконувалося";
 "Offline report reading and sleep soundscapes" = "Читання звітів офлайн і звучання для сну";
 "On-device" = "На пристрої";
-"On-device fingerprint removal and presenter synthesis" = "Локальне видалення відбитків і синтез ведучого";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "Видаляє приховані відбитки з фотографій і може замінити ведучого на віртуального — усе на вашому Mac";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "Один цикл — 30 днів. Ціна списується з уже наявних обчислювальних балів.";
-"One tap, one state machine" = "Один дотик — один автомат станів";
+"One tap, and you always see the state" = "Одне торкання, і стан завжди видно";
 "Open service room" = "Відкрити кімнату сервісу";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "Відкрийте вузол POPOPX Mac, перейдіть до кроку 2 майстра і відскануйте його QR-код. Це одноразовий ключ доступу, який спливає через 15 хвилин.";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "На Mac відкрийте POPOPX і покажіть QR-код спарювання на кроці 2 налаштування. Код діє один раз і спливає через 15 хвилин.";
 "Open the conversation with it" = "Відкрити розмову з ним";
 "Opens only after the date you set" = "Відкривається лише після зазначеної дати";
 "Opens the service details" = "Відкриває відомості про сервіс";
@@ -9287,20 +9287,20 @@ alert title */
 "Paste the code" = "Вставити код";
 "Paused" = "Призупинено";
 "Physically isolated team room with blind watermark tracing" = "Фізично ізольована командна кімната з пошуком за прихованими водяними знаками";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "Виберіть чат, щойно відкритий з вузлом. Командні сигнали надсилаються лише в нього.";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "Виберіть чат, який ви відкрили на Mac. Команди надсилаються лише туди.";
 "Play today's bulletin" = "Увімкнути сьогоднішній випуск";
 "Price" = "Ціна";
 "Productivity" = "Продуктивність";
 "Proof" = "Підтвердження";
 "Publish a compute job" = "Опублікувати обчислювальне завдання";
-"Publish metered jobs, or lend idle cycles for credit" = "Публікуйте завдання з оплатою за використання або надайте вільні цикли за бали";
+"Publish paid tasks, or share spare computing power for credit" = "Публікуйте платні завдання або діліться вільною обчислювальною потужністю за кредити";
 "Queues overnight, reports in the morning" = "Черга на ніч, звіт уранці";
 "Read a health report" = "Прочитати звіт про здоров'я";
 "Reads only the folders you authorise" = "Читає лише ті папки, які ви дозволили";
 "Ready for the menu buttons below" = "Можна натискати кнопки меню нижче";
 "Receipts on this device" = "Квитанції на цьому пристрої";
 "Remove this Mac" = "Видалити цей Mac";
-"Removes camera fingerprints" = "Видаляє відбитки камери";
+"Removes hidden photo fingerprints" = "Видаляє приховані відбитки з фотографій";
 "Renew automatically with Compute Credits" = "Автоматичне продовження обчислювальними балами";
 "Renewal" = "Продовження";
 "Renewed %1$@ for %2$lld days from the credit balance" = "Продовжено %1$@ на %2$lld днів з балансу балів";
@@ -9310,7 +9310,7 @@ alert title */
 "Running · auto-renew" = "Працює · автопродовження";
 "Running, auto-renew on" = "Працює, автопродовження ввімкнено";
 "Running, expires today" = "Працює, термін спливає сьогодні";
-"Runs on the Mac you bond, over your own encrypted link" = "Працює на спряженому вами Mac через ваш власний зашифрований канал";
+"Runs on the Mac you connected, over your own encrypted link" = "Працює на підключеному Mac через ваше власне зашифроване з'єднання";
 "Runs on your own Mac" = "Працює на вашому Mac";
 "Sanitise source media" = "Очистити вихідні матеріали";
 "Scan the QR code" = "Відсканувати QR-код";
@@ -9321,19 +9321,19 @@ alert title */
 "Service room" = "Кімната сервісу";
 "Service stopped. Your history stays on this device." = "Сервіс зупинено. Історія залишається на цьому пристрої.";
 "Set trending keywords" = "Задати трендові ключові слова";
-"Settled per job, 10% protocol fee" = "Розрахунок за кожне завдання, комісія протоколу 10%";
+"Paid per task, with a 10 percent service fee" = "Оплата за завдання з комісією 10 відсотків";
 "Stop after this cycle" = "Зупинити після цього циклу";
 "Stop renewing" = "Припинити продовження";
 "Stop renewing this service?" = "Припинити продовження цього сервісу?";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "Поріг підписки, доставка з відбитками та червоні конверти з балами";
 "Switch virtual presenter" = "Перемкнути віртуального ведучого";
-"That code is not a current Mac node credential" = "Цей код не є чинним ключем вузла Mac";
+"That code is not a current Mac pairing code" = "Цей код не є чинним кодом спарювання з Mac";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "Код містить адресу самого вузла та відкритий ключ, яким мають підписуватися його відповіді. Він спливає; спряження не вичерпує адресу.";
 "The command could not be delivered" = "Команду не вдалося доставити";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "Консоль друкує новий токен щозапуску й приймає його або як заголовок X-PPX-Token, або як параметр запиту t. Токен ніколи не записується в цей застосунок.";
-"The node keeps its own history; only this device forgets it." = "Вузол зберігає власну історію; лише цей пристрій її забуває.";
+"The Mac keeps its own history; only this device forgets it." = "Mac збереже власну історію; забуде її лише цей пристрій.";
 "The paid time ran out. Add Compute Credits to resume." = "Оплачений строк закінчився. Додайте обчислювальні бали, щоб продовжити.";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "Вони працюють на вашому Mac після спряження. З цього перегляду нічого не надсилається.";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "Вони працюють на вашому Mac після підключення. З цього перегляду нічого не надсилається.";
 "This Mac is not reachable right now" = "Цей Mac зараз недоступний";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "Ця адреса на самому Mac. Додаток показує її, щоб можна було налаштувати інструмент, який там працює; сам додаток до неї не під'єднується.";
 "This device could not rewrite its Discover records. Nothing was charged again." = "Цей пристрій не зміг перезаписати власні записи в «Знайти». Нічого не стягнуто повторно.";
@@ -9346,14 +9346,14 @@ alert title */
 "Token header" = "Заголовок токена";
 "Trace a leaked copy" = "Відстежити витік копії";
 "Try a shorter word." = "Спробуйте коротше слово.";
-"Use a button below. Your Mac answers in this list." = "Використайте кнопку нижче. Ваш Mac відповість у цьому списку.";
+"Tap a button below. Your Mac's answers appear here." = "Торкніться кнопки нижче. Відповіді вашого Mac з’являться тут.";
 "Valid until %@ at 00:00" = "Дійсний до %@ 00:00";
 "Waiting for Compute Credits" = "Очікування обчислювальних балів";
 "Waiting for credits" = "Очікування балів";
 "Waiting for the Mac to answer" = "Очікування відповіді Mac";
 "What it does" = "Що робить";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "Коли до кінця циклу лишається менше доби, цей пристрій сплачує наступні 30 днів з уже наявних балів і подовжує строк. Покупку в App Store він ніколи не розпочинає сам — якщо продовження не вдалося оплатити, воно просто зупиняється, а ваші налаштування зберігаються.";
-"Which conversation is this Mac?" = "У якій розмові цей Mac?";
+"Which chat should this Mac use?" = "Який чат має використовувати цей Mac?";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "Якщо це ввімкнено, після закінчення поточного циклу списується один цикл на 30 днів з ваших обчислювальних балів — і лише якщо балансу вистачає.";
 "Work & Productivity" = "Робота й продуктивність";
 "Works with no account" = "Працює без акаунта";
@@ -9661,9 +9661,9 @@ alert title */
 "The booking could not be added to the calendar." = "Бронювання не вдалося додати до календаря.";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "Мої пристрої та можливості підключення";
-"Official & followed services" = "Офіційні та відстежувані сервіси";
-"Discover new services & tools" = "Відкривайте нові сервіси й інструменти";
+"My devices" = "Мої пристрої";
+"Services you follow" = "Сервіси, на які ви підписані";
+"More services and tools" = "Інші сервіси та інструменти";
 "Capabilities" = "Можливості";
 "Compute sandbox" = "Пісочниця обчислень";
 "Smart home" = "Розумний дім";

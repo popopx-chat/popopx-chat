@@ -154,6 +154,10 @@ struct POPOPXApp: App {
                 // `PopopxMeshPanicWipeMount`'s overlay puts nothing in it (not even the 44pt corner is a hit area),
                 // and `bootstrap()` does not build any Bluetooth object either - see the end of Shared/Model/POPOPXAPI.swift.
                 .modifier(PopopxMeshPanicWipeMount())
+                // One app-wide guidance slot for "this needs a device setting first" cards
+                // (biometrics, camera, calendar). Mounted at the root because the requester
+                // can be a list row that is recycled before the user taps the button.
+                .popopxGuidanceHost()
                 .task {
                     await PopopxMeshRuntime.shared.bootstrap()
                     // The touch heartbeat: supplies real interaction timestamps for "how long without movement before locking". The window handle is stored by SceneDelegate

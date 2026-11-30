@@ -221,7 +221,6 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(BadgesCheckOrderView_Previews.self),
         SnapshotScene(BadgesHowItWorksView_Previews.self),
         SnapshotScene(BadgesHowLongView_Previews.self),
-        SnapshotScene(BadgesRedeemCodeView_Previews.self, device: true),
         SnapshotScene(BadgesSupportPopopxView_Previews.self, device: true),
         SnapshotScene(CallSettings_Previews.self, device: true),
         SnapshotScene(ChannelMembersView_Previews.self),
@@ -2413,5 +2412,257 @@ final class PopopxServerConfigTests: XCTestCase {
             PopopxServerConfigSignalHandler.judge(rows: [row("smp1.popopx.chat.our", connected: 0, errors: 3)], uri: uri),
             .inconclusive
         )
+    }
+}
+
+// MARK: - The pure logic behind the five repairs
+
+/// Bug 1's pure half. The old control returned early on a tap that landed on the current option, so the
+/// first option (the default) answered nothing at all; the repair answers every tap and only writes the
+/// binding on a real change. These assertions are the arithmetic of that sentence.
+final class PopopxSegmentSelectionTests: XCTestCase {
+    private enum ReadMode: Hashable {
+        case spotlight
+        case lineByLine
+    }
+
+    func testReTappingTheCurrentOptionIsNotAChange() {
+        XCTAssertFalse(PopopxSegmentSelection.changed(from: ReadMode.spotlight, to: .spotlight))
+        XCTAssertFalse(PopopxSegmentSelection.changed(from: ReadMode.lineByLine, to: .lineByLine))
+    }
+
+    func testTheFirstOptionIsSelectableFromTheSecond() {
+        // The reported bug: with the first option selected by default, tapping it did nothing and tapping
+        // the second one back did nothing either - the first option was unreachable. Both directions must
+        // be changes so the control can land on the first option from anywhere.
+        XCTAssertTrue(PopopxSegmentSelection.changed(from: ReadMode.lineByLine, to: .spotlight))
+        XCTAssertTrue(PopopxSegmentSelection.changed(from: ReadMode.spotlight, to: .lineByLine))
+    }
+
+    func testTheHelperWorksForTheStringTypedCallSites() {
+        XCTAssertTrue(PopopxSegmentSelection.changed(from: "a", to: "b"))
+        XCTAssertFalse(PopopxSegmentSelection.changed(from: "a", to: "a"))
+    }
+}
+
+/// Bug 2's pure half: every prerequisite a feature can be missing maps to its own explanation plus one
+/// actionable way to the switch. The card is a different thing from an error - a dead end that only says
+/// OK is exactly what the repair removed - so the invariants here are "own words" and "always an action".
+final class PopopxGuidanceModelTests: XCTestCase {
+    func testEveryKindHasItsOwnWordsAndOneWayToTheSetting() {
+        var titles = Set<String>()
+        var messages = Set<String>()
+        for kind in PopopxGuidanceKind.allCases {
+            let model = PopopxGuidanceModel.make(kind)
+            XCTAssertEqual(model.kind, kind)
+            XCTAssertEqual(model.id, kind.rawValue)
+            XCTAssertFalse(model.title.isEmpty, "\(kind) has no title")
+            XCTAssertFalse(model.message.isEmpty, "\(kind) has no message")
+            XCTAssertFalse(model.actionTitle.isEmpty, "\(kind) has no action title")
+            XCTAssertTrue(model.opensSystemSettings,
+                          "\(kind) must offer the setting; an OK-only alert is the dead end this repair removes")
+            XCTAssertFalse(model.symbol.isEmpty, "\(kind) has no SF Symbol")
+            XCTAssertTrue(titles.insert(model.title).inserted, "two kinds share the title '\(model.title)'")
+            XCTAssertTrue(messages.insert(model.message).inserted, "two kinds share one message")
+        }
+    }
+
+    func testTheSymbolNamesTheSettingThatIsMissing() {
+        XCTAssertEqual(PopopxGuidanceModel.make(.biometricsNotSetUp).symbol, "faceid")
+        XCTAssertEqual(PopopxGuidanceModel.make(.biometricsLockedOut).symbol, "faceid")
+        XCTAssertEqual(PopopxGuidanceModel.make(.devicePasscodeMissing).symbol, "key")
+        XCTAssertEqual(PopopxGuidanceModel.make(.cameraAccess).symbol, "camera")
+        XCTAssertEqual(PopopxGuidanceModel.make(.calendarAccess).symbol, "calendar")
+    }
+}
+
+/// Bug 3's pure half: what each alert class is allowed to do to the message. The destruction boundary was
+/// ruled as "camera-class anomalies interrupt, captures keep destroying", and this table is the whole rule.
+final class PopopxSecurityAlertClassificationTests: XCTestCase {
+    func testCapturesStillDestroy() {
+        for alert in [PopopxSecurityAlert.screenshotTaken, .screenCaptured] {
+            XCTAssertEqual(alert.classification, .captureDestructive)
+            XCTAssertTrue(alert.destroysMessage,
+                          "\(alert) must keep destroying: a screenshot or recording is a copy the app cannot stop, not a sensor guess")
+        }
+    }
+
+    func testLeavingTheForegroundStaysNegotiableThroughTheSettingsSwitch() {
+        XCTAssertEqual(PopopxSecurityAlert.leftForeground.classification, .backgroundNegotiable)
+        XCTAssertFalse(PopopxSecurityAlert.leftForeground.destroysMessage,
+                       "leftForeground is decided by destructiveOnBackground at the call site; the alert itself must not pre-empt it")
+    }
+
+    func testEveryCameraClassAlertInterruptsInsteadOfDestroying() {
+        let alerts: [PopopxSecurityAlert] = [
+            .secondaryFaceDetected,
+            .primaryViewerLost,
+            .lensGlareDetected,
+            .recordingDevice(.cellPhone),
+            .recordingDevice(.laptop),
+        ]
+        for alert in alerts {
+            XCTAssertEqual(alert.classification, .cameraInterrupt, "\(alert)")
+            XCTAssertFalse(alert.destroysMessage,
+                           "\(alert) must mask and ask, never delete: an imperfect sensor is not evidence enough to destroy a message")
+        }
+    }
+
+    func testOnlyTheCaptureClassEverDestroys() {
+        let census: [PopopxSecurityAlert] = [
+            .screenshotTaken, .screenCaptured, .leftForeground,
+            .secondaryFaceDetected, .primaryViewerLost, .lensGlareDetected,
+            .recordingDevice(.camera),
+        ]
+        XCTAssertEqual(census.filter { $0.destroysMessage }.count, 2,
+                       "exactly the two capture cases may destroy; a new camera-class case defaulting to destruction is the bug this pins")
+    }
+}
+
+/// Bug 3's clock: a camera-class pause is not charged against the burn timer. Both the manager and this
+/// type work in monotonic `systemUptime` seconds, so the arithmetic is plain addition.
+final class PopopxPauseClockTests: XCTestCase {
+    func testTheMaskedTimeIsAddedBack() {
+        XCTAssertEqual(PopopxPauseClock.deadlineAfterResuming(1_000, pausedAt: 100, resumedAt: 160), 1_060)
+    }
+
+    func testResumingAtThePauseInstantChangesNothing() {
+        XCTAssertEqual(PopopxPauseClock.deadlineAfterResuming(1_000, pausedAt: 100, resumedAt: 100), 1_000)
+    }
+
+    func testAnOutOfOrderResumeNeverShortensTheMessage() {
+        // A resumed timestamp earlier than the paused one can only come from bad input; shortening the
+        // window there would hand a free read to exactly the path that is supposed to be careful.
+        XCTAssertEqual(PopopxPauseClock.deadlineAfterResuming(1_000, pausedAt: 100, resumedAt: 40), 1_000)
+    }
+
+    func testTheRemainingTimeIsTheSameOnBothSidesOfThePause() {
+        let deadline = 1_000.0
+        let pausedAt = 400.0
+        let resumedAt = 655.0
+        let remainingBefore = deadline - pausedAt
+        let after = PopopxPauseClock.deadlineAfterResuming(deadline, pausedAt: pausedAt, resumedAt: resumedAt)
+        XCTAssertEqual(after - resumedAt, remainingBefore, accuracy: 1e-9,
+                       "pausing for 255 s must add exactly 255 s, so the viewer loses none of the chosen duration")
+    }
+}
+
+/// Bug 5's routing table: what the armed top-secret tier does with each draft shape. It is read by both the
+/// "+" panel arming cell and the send key, so this is the one place "a photo can be armed" and "an invite
+/// link cannot" are defined; the old shared `attachmentDisabled` guard is what refused every photo draft.
+final class PopopxSecureRouteTests: XCTestCase {
+    private func photo(_ color: UIColor = .systemTeal) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 4, height: 3)).image { context in
+            color.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 4, height: 3))
+        }
+    }
+
+    private func photoPreview(_ name: String = "photo.jpg", _ content: UploadContent? = nil) -> ComposePreview {
+        .mediaPreviews(mediaPreviews: [(name, content ?? .simpleImage(image: photo()))])
+    }
+
+    private func route(_ preview: ComposePreview, armed: Int? = PopopxSecureCopy.defaultTTLSeconds,
+                       flags: PopopxSecureRoute.Flags = PopopxSecureRoute.Flags()) -> PopopxSecureRoute {
+        PopopxSecureRoute.route(preview: preview, secureTTL: armed, flags: flags)
+    }
+
+    func testAnUnarmedComposerRefusesBeforeItLooksAtTheDraft() {
+        // Precedence is pinned: "not armed" must win over "not plain text", or the user would be told the
+        // wrong thing about a draft they never armed.
+        let previews: [ComposePreview] = [
+            .noPreview,
+            photoPreview(),
+            .voicePreview(recordingFileName: "voice.m4a", duration: 4),
+        ]
+        for preview in previews {
+            XCTAssertEqual(route(preview, armed: nil), .refused(.notArmed))
+        }
+    }
+
+    func testPlainTextStaysOnTheTextTier() {
+        XCTAssertEqual(route(.noPreview), .secureText)
+        XCTAssertEqual(route(.linkPreview(linkPreview: nil)), .secureText,
+                       "a link preview is part of the text body, still one sealed line")
+        XCTAssertEqual(route(.mediaPreviews(mediaPreviews: [])), .secureText,
+                       "an empty media list is an empty draft, not a refusal")
+    }
+
+    func testAPhotoDraftTakesTheImageTier() {
+        // Bug 5: this line failed under the old guard (every attachment was "already has an attachment").
+        XCTAssertEqual(route(photoPreview()), .secureImage)
+        XCTAssertEqual(route(.mediaPreviews(mediaPreviews: [
+            ("b.png", .imageFile(image: photo(), url: URL(fileURLWithPath: "/tmp/b.png"))),
+        ])), .secureImage)
+        XCTAssertEqual(route(.mediaPreviews(mediaPreviews: [
+            ("c.gif", .animatedImage(image: photo())),
+        ])), .secureImage)
+        XCTAssertEqual(route(.mediaPreviews(mediaPreviews: [
+            ("a.jpg", .simpleImage(image: photo())),
+            ("b.jpg", .simpleImage(image: photo())),
+        ])), .secureImage, "several photos are still one photo story")
+    }
+
+    func testARewritingDraftIsRefusedEvenWhenItsShapeWouldOtherwiseFit() {
+        let cases: [(String, PopopxSecureRoute.Flags)] = [
+            ("editing", PopopxSecureRoute.Flags(isEditing: true)),
+            ("forwarding", PopopxSecureRoute.Flags(isForwarding: true)),
+            ("live", PopopxSecureRoute.Flags(isLive: true)),
+            ("sending", PopopxSecureRoute.Flags(isSending: true)),
+            ("reporting", PopopxSecureRoute.Flags(isReporting: true)),
+        ]
+        for (name, flags) in cases {
+            XCTAssertTrue(flags.isRewriting, "\(name) must count as rewriting")
+            XCTAssertEqual(route(.noPreview, flags: flags), .refused(.draftInProgress))
+            XCTAssertEqual(route(photoPreview(), flags: flags), .refused(.draftInProgress),
+                           "the rewriting refusal outranks the photo story")
+        }
+        XCTAssertFalse(PopopxSecureRoute.Flags().isRewriting)
+    }
+
+    func testWhatTheTierCannotCarryIsRefusedByKind() {
+        XCTAssertEqual(route(.mediaPreviews(mediaPreviews: [
+            ("v.mov", .video(image: photo(), url: URL(fileURLWithPath: "/tmp/v.mov"), duration: 3)),
+        ])), .refused(.notPlainText))
+        XCTAssertEqual(route(.mediaPreviews(mediaPreviews: [("pending", nil)])), .refused(.notPlainText),
+                       "a preview still being prepared cannot be promised a photo story")
+        XCTAssertEqual(route(.voicePreview(recordingFileName: "voice.m4a", duration: 4)), .refused(.notPlainText))
+        XCTAssertEqual(route(.filePreview(fileName: "notes.pdf", file: URL(fileURLWithPath: "/tmp/notes.pdf"))), .refused(.notPlainText))
+        XCTAssertEqual(route(.chatLinkPreview(
+            chatLink: MsgChatLink.contact(
+                connLink: "smp://example",
+                profile: Profile(displayName: "Peer", fullName: ""),
+                business: false
+            ),
+            ownerSig: nil
+        )), .refused(.notPlainText), "an invite link goes out as its own message; sealing it as text would break the invite")
+    }
+
+    func testTheDraftInProgressSentenceNoLongerBlamesTheAttachment() {
+        // The English source is the localisation key; this containment check is only meaningful in English,
+        // which is the language the test host runs in. The false clause was "or already has an attachment".
+        let draft = PopopxSecureRouteRefusal.draftInProgress.message
+        XCTAssertFalse(draft.isEmpty)
+        XCTAssertFalse(draft.localizedCaseInsensitiveContains("already has an attachment"),
+                       "the old sentence refused a photo draft for 'already has an attachment' - that false clause is exactly bug 5")
+        XCTAssertFalse(PopopxSecureRouteRefusal.notPlainText.message.isEmpty)
+        XCTAssertFalse(PopopxSecureRouteRefusal.notArmed.message.isEmpty)
+    }
+
+    func testThePhotoNoteSaysBiometricsAreNotAskedFor() {
+        // The honest boundary of the ruling: photos are encrypted attachments with a burn timer; the
+        // biometric gate belongs to the text window only. Promising otherwise would be the one dishonest line.
+        XCTAssertFalse(PopopxSecureCopy.imageNote.isEmpty)
+        XCTAssertTrue(PopopxSecureCopy.imageNote.localizedCaseInsensitiveContains("biometric"),
+                      "the photo note must state that opening a photo does not require biometrics")
+        XCTAssertTrue(PopopxSecureCopy.imageNote.localizedCaseInsensitiveContains("encrypted"))
+    }
+
+    func testIsImageMatchesExactlyTheThreePhotoShapes() {
+        XCTAssertTrue(PopopxSecureRoute.isImage(.simpleImage(image: photo())))
+        XCTAssertTrue(PopopxSecureRoute.isImage(.imageFile(image: photo(), url: URL(fileURLWithPath: "/tmp/b.png"))))
+        XCTAssertTrue(PopopxSecureRoute.isImage(.animatedImage(image: photo())))
+        XCTAssertFalse(PopopxSecureRoute.isImage(.video(image: photo(), url: URL(fileURLWithPath: "/tmp/v.mov"), duration: 1)))
+        XCTAssertFalse(PopopxSecureRoute.isImage(nil))
     }
 }

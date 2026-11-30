@@ -460,7 +460,7 @@ extension DiscoverCopy {
     }
 
     static let detailHighlightsTitle = key("What it does")
-    static let detailRunsOnNode = key("Runs on the Mac you bond, over your own encrypted link")
+    static let detailRunsOnNode = key("Runs on the Mac you connected, over your own encrypted link")
     static let detailBillingTitle = key("Billing")
     static let detailPriceLabel = key("Price")
     static let detailCycleLabel = key("Cycle")
@@ -480,7 +480,7 @@ extension DiscoverCopy {
     static let detailHistoryHint = key(
         "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure."
     )
-    static let detailMenuHint = key("These run on your Mac after you bond it. Nothing is sent from this preview.")
+    static let detailMenuHint = key("These run on your Mac after you connect it. Nothing is sent from this preview.")
     static let detailOpenRoom = key("Open service room")
     static let stopAction = key("Stop renewing")
     static let keepAction = key("Keep it running")

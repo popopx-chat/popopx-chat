@@ -2839,7 +2839,7 @@ chat item action */
 "Save welcome message?" = "ウェルカムメッセージを保存しますか？";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "保存されたWebRTC ICEサーバは削除されます";
+"Saved call connection servers will be removed" = "保存された通話接続サーバーは削除されます";
 
 /* No comment provided by engineer. */
 "Scan code" = "コードを読み込む";
@@ -3438,7 +3438,7 @@ server test failure */
 "Warning: you may lose some data!" = "警告: 一部のデータが失われる可能性があります!";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "WebRTC ICEサーバ";
+"Call connection servers" = "通話接続サーバー";
 
 /* time unit */
 "weeks" = "週";
@@ -3645,7 +3645,7 @@ server test failure */
 "Your current profile" = "現在のプロフィール";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "あなたのICEサーバ";
+"Your call connection servers" = "通話接続サーバー（自分用）";
 
 /* No comment provided by engineer. */
 "Your preferences" = "あなたの設定";
@@ -3800,7 +3800,6 @@ server test failure */
 /* Onboarding: page 1 welcome */
 "Own your network." = "ネットワークはあなたのもの。";
 "Private messaging with no account and no user IDs." = "アカウントもユーザーIDも不要のプライベートメッセージ。";
-"SMP end-to-end encrypted" = "SMP エンドツーエンド暗号化";
 "What POPOPX gives you" = "POPOPX が提供するもの";
 "No user IDs" = "ユーザーIDなし";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "電話番号もメールもグローバルな公開鍵もありません。連絡先どうしが結ばれることはなく、匿名のアイデンティティはそれぞれ分離されたままです。";
@@ -3927,9 +3926,9 @@ server test failure */
 "Assets and node benefits" = "資産とノード特典";
 "Personal space and offline mesh" = "パーソナルスペースとオフラインネットワーク";
 "Preferences & Settings" = "一般設定と詳細設定";
-"Privacy and security defences" = "プライバシーとセキュリティの備え";
+"Privacy and security" = "プライバシーとセキュリティ";
 "Compute Credits wallet" = "計算力ポイントウォレット";
-"Dynamic privacy node badge" = "動的プライバシーノードバッジ";
+"Privacy badge" = "プライバシーバッジ";
 "Not activated" = "未有効";
 "Trial: %d days left" = "お試し 残り %d 日";
 "Running: %d days left" = "稼働中 · 残り %d 日";
@@ -4105,7 +4104,7 @@ server test failure */
 "Trial %@" = "体験版 %@";
 "You are not in this group" = "あなたはこのグループに所属していません";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "iOS はアプリごとの言語をシステム設定で個別に保持しており、POPOPX はそれを保存しません。";
-"Encrypted profile and card vault" = "暗号化パーソナルページとバッジカード";
+"Profile and card vault" = "プロフィールとカードの保管庫";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "新しいグループ名";
@@ -5667,7 +5666,7 @@ server test failure */
 "Offline mesh channel" = "オフライン Mesh チャンネル";
 "Offline mesh networking" = "オフライン Mesh ネットワーク";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "オフラインのメッセージは Bluetooth Mesh リレー経由で、最大 7 ホップまで届けられます。";
-"Offline: POPOPX Bluetooth mesh" = "オフライン：POPOPX Bluetooth Mesh";
+"Offline: direct Bluetooth between phones" = "オフライン：スマートフォン同士の直接 Bluetooth";
 "On" = "オン";
 "On trial" = "お試し中";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "オン：10 回目の誤入力で、緊急消去パスコードと同じ消去と再構築の流れが黙って実行され、事前に画面へ警告も出ません。";
@@ -5686,7 +5685,7 @@ server test failure */
 "Online invitation" = "オンライン招待";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "オンラインでは動的な SMP リレーノードクラスタを利用します。オフラインでは Cabin が 1〜7 ホップの Bluetooth Mesh に切り替わり、UWB またはタップで対面のペアリングを行います。";
 "Online, full media" = "オンライン、メディアフル";
-"Online: over an SMP relay" = "オンライン：SMP リレー経由";
+"Online: through an encrypted relay" = "オンライン：暗号化されたリレー経由";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "1 行に使う色は 1 つだけです。どの経路が運んだかを一見で分かっていただくためです。";
 "Only one identity" = "アイデンティティは 1 つのみ";
 "Only relays inside the group and takes no part in the chat." = "グループ内でリレーするだけで、チャットには参加しません。";
@@ -5785,7 +5784,7 @@ server test failure */
 "Regenerate your 12-word recovery mnemonic phrase" = "12 ワードの復元フレーズを再生成";
 "Rejected this connection request" = "この接続要求を拒否しました";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "リレーノードは暗号文を運ぶだけで、チャットの内容も見ず、連絡先一覧も取得できません。";
-"Relays and servers" = "リレーとサーバー";
+"Message relays" = "メッセージリレー";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "残余期間は消えません。交換後の期限は、2 つのうち遅い方になります。";
 "Remove both codes" = "両方のコードを削除";
 "Remove both codes?" = "両方のコードを削除しますか？";
@@ -6126,7 +6125,10 @@ server test failure */
 "This did not complete, and no credits were taken." = "完了せず、クレジットは引き落としていません。";
 "This did not complete." = "完了しませんでした。";
 "This did not complete; you can try again later." = "完了しませんでした。あとで再試行できます。";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "下書きは、書き換え中・転送中・ライブメッセージとして記録中・すでに添付ファイルがある状態では、機密に設定できません。";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "下書きは、編集・転送・ライブメッセージとしての記録・送信の途中では、機密に設定できません。";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "機密メッセージに載せられるのはテキストか写真だけです。招待リンク・音声メッセージ・ファイル・動画は機密に設定できません。";
+"Turn on the top-secret switch first." = "先に機密メッセージのスイッチをオンにしてください。";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "写真は暗号化して送信され、選んだ時間が過ぎると消え、隠れたメタデータは送信前に取り除かれます。写真を開くのに生体認証は不要です。";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "この交換は反映されず、%lld 計算クレジットをぴったり返金したため、残高は変わっていません。";
 "This image cannot be read; try another one." = "この画像は読み取れません。別の画像をお試しください。";
 "This is neither a POPOPX link nor an online invitation link" = "これは POPOPX のリンクでも、オンライン招待リンクでもありません";
@@ -6449,7 +6451,7 @@ server test failure */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@ は支払い済みの期間が終わるまで引き続き利用でき、その後停止します。何も削除されません。";
 "%@ is active for 30 days" = "%@ は 30 日間有効です";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ はジョブごとに精算するため、30 日間の有効化を購入する必要はありません。";
-"%@ · local compute online" = "%@ · ローカル計算 稼働中";
+"%@ · ready to use" = "%@ · 使用できます";
 "%lld Compute Credits / 30 days" = "%lld 計算クレジット / 30 日間";
 "%lld cycles" = "%lld サイクル";
 "%lld days left" = "残り %lld 日";
@@ -6465,18 +6467,18 @@ server test failure */
 "Ask the local knowledge base" = "ローカルのナレッジベースに質問";
 "Audit member access" = "メンバーのアクセスを監査";
 "Billing" = "課金";
-"Blind watermark per copy" = "コピーごとに不可視の透かし";
+"Hidden watermark in every copy" = "すべてのコピーに隠し透かし";
 "Bond" = "紐付け";
-"Bond a Mac" = "Mac を紐付ける";
-"Bond a Mac node" = "Mac ノードを紐付ける";
-"Bond a Mac node to start" = "Mac ノードを紐付けて開始";
-"Bond node, accept jobs" = "ノードを紐付けてジョブを受ける";
-"Bond this Mac" = "この Mac を紐付ける";
-"Bonded Mac" = "紐付けた Mac";
-"Bonded to %@" = "%@ に紐付け済み";
-"Bonded, but no chat to send through" = "紐付け済みですが、送信先のチャットがありません";
-"Bonded, but no conversation is attached yet" = "紐付け済みですが、会話はまだ関連付けられていません";
-"Bonded, not responding" = "紐付け済み・応答なし";
+"Connect a Mac" = "Mac を接続";
+"Connect your Mac" = "Mac を接続";
+"Connect your Mac to start" = "Mac を接続して開始";
+"Connect your Mac, accept tasks" = "Mac を接続してタスクを受ける";
+"Connect this Mac" = "この Mac を接続";
+"Connected Mac" = "接続済みの Mac";
+"Connected to %@" = "%@ に接続済み";
+"Connected, but no chat to send through" = "接続済みですが、送信に使うチャットがありません";
+"Connected, but no chat is attached yet" = "接続済みですが、まだチャットが紐づいていません";
+"Connected, not responding" = "接続済みですが応答がありません";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "メッセージの中継も行うブリッジプラグインには 16 文字以上の PPX_BRIDGE_SECRET が必要で、デバイスのロックを許可されたリレーはそのシークレットを Mac 側に保持します。";
 "Build the security brief" = "セキュリティブリーフを作成";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "カメラへのアクセスがオフのため、コードをスキャンできません。代わりに貼り付けてください。";
@@ -6491,7 +6493,7 @@ server test failure */
 "Command sent to your Mac" = "コマンドをお使いの Mac に送信しました";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "コマンドと受領記録はこの端末に保存されます。ペアリング画面から Mac ノードを取り除いても消えず、更新に失敗しても同じです。";
 "Compose a sleep soundscape" = "入眠用のサウンドスケープを作る";
-"Compute & Mesh" = "計算と Mesh";
+"Computing power & sharing" = "計算パワーと共有";
 "Compute credits are not enough" = "計算クレジットが不足しています";
 "Confirm safety heartbeat" = "安全ハートビートを確認";
 "Confirmed by the Mac" = "Mac が確認済み";
@@ -6499,42 +6501,40 @@ server test failure */
 "Create isolated room" = "隔離ルームを作成";
 "Cycle" = "サイクル";
 "Cycles paid" = "支払い済みサイクル";
-"Daily local briefing and live meeting prompts" = "毎日のローカルブリーフィングと会議中のリアルタイムプロンプト";
+"A daily briefing and live meeting hints, all on your Mac" = "毎日のブリーフィングと会議中のリアルタイムのヒントを、すべて Mac 上で";
 "Deterministic one-tap lockdown and daily security brief" = "ワンタップで確定的にロック、毎日のセキュリティブリーフ";
 "Distribute to channels" = "チャンネルに配信";
 "Earnings statement" = "収益明細";
-"Edge compute" = "エッジ計算";
+"Computing power" = "計算パワー";
 "Encrypted at rest on your Mac" = "お使いの Mac 上で暗号化して保存";
 "Encrypted family vault with a time-locked capsule" = "時間経過で開くカプセル付きの家族用暗号化保管庫";
 "Expires today" = "今日で期限切れ";
 "Filter services" = "サービスを絞り込む";
 "Fires on your own clock" = "あなた自身の時計で起動";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "Linger や OpenClaw のようなキーボード操作のホストでは、チャットではなくループバック経由でノード自身のコンソールを呼び出してください。";
-"Forget this Mac node on this device?" = "この端末でこの Mac ノードを削除しますか？";
+"Forget this Mac on this device?" = "このデバイスでこの Mac を忘れますか？";
 "From topic to finished clip, unattended" = "企画から完成クリップまで無人で";
 "Generate support QR" = "サポート用 QR を生成";
 "Home" = "家庭";
 "Household trend" = "家庭の推移";
 "Keep it running" = "稼働を続ける";
 "Key" = "鍵";
-"Life & Sanctuary" = "暮らしと安心";
+"Home & wellbeing" = "家庭と健康";
 "Linger / OpenClaw" = "Linger / OpenClaw";
 "Live meeting prompts" = "会議中のリアルタイムプロンプト";
 "Local console bridge" = "ローカルコンソールブリッジ";
 "Local services that run on your own Mac" = "あなた自身の Mac 上で動くローカルサービス";
 "Lock down the house" = "自宅全体をロック";
 "Mac node" = "Mac ノード";
-"Mac node QR" = "Mac ノード QR";
+"Mac pairing QR" = "Mac ペアリング用 QR コード";
 "Manage trusted contacts" = "信頼できる連絡先を管理";
 "Menu" = "メニュー";
-"Metered by the task" = "タスク単位で従量測定";
-"Metered, settled per job" = "従量測定・ジョブごとに精算";
+"Pay per task" = "タスクごとに支払い";
 "New paid channel" = "新しい有料チャンネル";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "次の差し引き：%1$@、残高からのみ %2$lld 計算クレジットを差し引きます。";
-"No Mac node bonded" = "Mac ノードが未紐付け";
-"No Mac node bonded yet" = "まだ Mac ノードが紐付けられていません";
-"No Mac node is bonded, so there is nothing to run this on." = "Mac ノードが紐付けられていないため、実行する先がありません。";
-"No model in the path" = "処理経路はモデルを通りません";
+"No Mac connected yet" = "Mac はまだ接続されていません";
+"No Mac is connected, so there is nothing to run this on." = "Mac が接続されていないため、実行できません。";
+"No AI model involved" = "AI モデルは使いません";
 "No recommendation feed" = "おすすめフィードなし";
 "No service in this shelf" = "このカテゴリにサービスがありません";
 "No service matches that search" = "検索に一致するサービスはありません";
@@ -6543,11 +6543,11 @@ server test failure */
 "Nothing has run yet" = "まだ何も実行されていません";
 "Offline report reading and sleep soundscapes" = "オフラインでのレポート読み上げと入眠サウンドスケープ";
 "On-device" = "オンデバイス";
-"On-device fingerprint removal and presenter synthesis" = "端末内でカメラ固有情報を除去しプレゼンターを合成";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "写真に隠れた指紋を除去し、バーチャルプレゼンターに切り替えられます。すべて Mac 上で";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "1 サイクルは 30 日間です。料金は既にお持ちの計算クレジットで支払われます。";
-"One tap, one state machine" = "ワンタップ、ひとつの状態機械";
+"One tap, and you always see the state" = "ワンタップで状態がいつでも見えます";
 "Open service room" = "サービスルームを開く";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "POPOPX Mac ノードを開き、ウィザードのステップ 2 で QR コードをスキャンしてください。コードは一度きりの資格情報で、15 分で失効します。";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "Mac で POPOPX を開き、設定のステップ 2 でペアリング用 QR コードを表示します。コードは一度だけ使え、15 分で失効します。";
 "Open the conversation with it" = "相手との会話を開く";
 "Opens only after the date you set" = "設定した日付を過ぎないと開きません";
 "Opens the service details" = "サービス詳細を開きます";
@@ -6555,20 +6555,20 @@ server test failure */
 "Paste the code" = "コードを貼り付け";
 "Paused" = "一時停止";
 "Physically isolated team room with blind watermark tracing" = "物理的に隔離されたチームルーム、不可視の透かしで追跡";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "ノードと今開いたチャットを選択してください。制御信号はそこにだけ送信されます。";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "Mac で開いたチャットを選択してください。コマンドはそこにのみ送信されます。";
 "Play today's bulletin" = "今日のブリーフィングを再生";
 "Price" = "料金";
 "Productivity" = "効率";
 "Proof" = "証明";
 "Publish a compute job" = "計算ジョブを公開";
-"Publish metered jobs, or lend idle cycles for credit" = "従量ジョブを公開、またはアイドルのサイクルを貸してクレジットを得る";
+"Publish paid tasks, or share spare computing power for credit" = "有料タスクを公開するか、余った計算パワーを共有してクレジットを獲得";
 "Queues overnight, reports in the morning" = "夜間にキュー、朝にレポート";
 "Read a health report" = "健康レポートを読み上げ";
 "Reads only the folders you authorise" = "許可したフォルダだけを読み取ります";
 "Ready for the menu buttons below" = "準備完了。下のメニューボタンをご利用ください";
 "Receipts on this device" = "この端末の受領記録";
 "Remove this Mac" = "この Mac を削除";
-"Removes camera fingerprints" = "カメラ固有情報を除去";
+"Removes hidden photo fingerprints" = "写真に隠れた指紋を除去";
 "Renew automatically with Compute Credits" = "計算クレジットで自動更新";
 "Renewal" = "更新";
 "Renewed %1$@ for %2$lld days from the credit balance" = "残高から %1$@ を %2$lld 日間更新しました";
@@ -6578,7 +6578,7 @@ server test failure */
 "Running · auto-renew" = "稼働中 · 自動更新";
 "Running, auto-renew on" = "稼働中・自動更新オン";
 "Running, expires today" = "稼働中・今日期限切れ";
-"Runs on the Mac you bond, over your own encrypted link" = "あなたが紐づけた Mac 上で、自分自身の暗号化リンク経由で動作";
+"Runs on the Mac you connected, over your own encrypted link" = "接続した Mac 上で、自分の暗号化リンク経由で動作します";
 "Runs on your own Mac" = "あなた自身の Mac 上で動作";
 "Sanitise source media" = "ソースメディアをクリーニング";
 "Scan the QR code" = "QR コードをスキャン";
@@ -6589,19 +6589,19 @@ server test failure */
 "Service room" = "サービスルーム";
 "Service stopped. Your history stays on this device." = "サービスが停止しました。履歴はこの端末に残ります。";
 "Set trending keywords" = "トレンドキーワードを設定";
-"Settled per job, 10% protocol fee" = "ジョブごとに精算、10% プロトコル手数料";
+"Paid per task, with a 10 percent service fee" = "タスクごとの支払い、サービス料は10パーセント";
 "Stop after this cycle" = "このサイクルで停止";
 "Stop renewing" = "更新を停止";
 "Stop renewing this service?" = "このサービスの更新を停止しますか？";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "購読の基準額、指紋付きの配信、計算クレジットの紅包";
 "Switch virtual presenter" = "仮想プレゼンターを切り替え";
-"That code is not a current Mac node credential" = "そのコードは現在の Mac ノードの資格情報ではありません";
+"That code is not a current Mac pairing code" = "このコードは現在有効な Mac ペアリングコードではありません";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "このコードにはノード自身のアドレスと、その応答の署名検証に使う公開鍵が含まれます。コードは失効しますが、紐付けでアドレスが消費されることはありません。";
 "The command could not be delivered" = "コマンドを配送できませんでした";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "コンソールは起動のたびに新しいトークンを出力し、X-PPX-Token ヘッダーまたは t クエリ項目として受け付けます。トークンをこのアプリに書き込むことはありません。";
-"The node keeps its own history; only this device forgets it." = "ノードは自身の履歴を保持します。忘れるのはこの端末だけです。";
+"The Mac keeps its own history; only this device forgets it." = "Mac 側の履歴はそのまま残り、忘れるのはこのデバイスだけです。";
 "The paid time ran out. Add Compute Credits to resume." = "支払い済みの期間が終わりました。計算クレジットを追加すると再開できます。";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "紐付ければ、これらはあなたの Mac 上で実行されます。このプレビューから何も送信されません。";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "接続後は Mac 上で動作します。このプレビューからは何も送信されません。";
 "This Mac is not reachable right now" = "現在この Mac に到達できません";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "このアドレスは Mac 側にあります。その上のツールを設定できるようアプリが表示するだけで、アプリは接続しません。";
 "This device could not rewrite its Discover records. Nothing was charged again." = "この端末で発見の記録を書き換えられませんでした。二重には請求していません。";
@@ -6614,14 +6614,14 @@ server test failure */
 "Token header" = "トークンヘッダー";
 "Trace a leaked copy" = "漏えいしたコピーを追跡";
 "Try a shorter word." = "もう少し短い語で試してください。";
-"Use a button below. Your Mac answers in this list." = "下のボタンを押してください。Mac の応答はこの一覧に出ます。";
+"Tap a button below. Your Mac's answers appear here." = "下のボタンをタップしてください。Mac からの返信がここに表示されます。";
 "Valid until %@ at 00:00" = "%@ 00:00 まで有効";
 "Waiting for Compute Credits" = "計算クレジット待ち";
 "Waiting for credits" = "クレジット待ち";
 "Waiting for the Mac to answer" = "Mac の応答を待っています";
 "What it does" = "できること";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "サイクルの残りが 1 日未満になると、この端末は既にお持ちのクレジットで次の 30 日分を支払って有効期限を延長します。アプリが独りでに App Store での購入を開始することはありません。支払えない更新は単に停止し、設定は残ります。";
-"Which conversation is this Mac?" = "この Mac はどの会話ですか？";
+"Which chat should this Mac use?" = "この Mac はどのチャットを使いますか？";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "オンにすると、現在のサイクルが終わる際に、残高が十分であれば 30 日間 1 サイクル分を計算クレジットから差し引きます。";
 "Work & Productivity" = "仕事と効率";
 "Works with no account" = "アカウントなしで動作";
@@ -6929,9 +6929,9 @@ server test failure */
 "The booking could not be added to the calendar." = "予約をカレンダーに追加できませんでした。";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "デバイスと接続機能";
-"Official & followed services" = "公式サービスとフォロー中のサービス";
-"Discover new services & tools" = "新しいサービスとツールを見つける";
+"My devices" = "マイデバイス";
+"Services you follow" = "フォロー中のサービス";
+"More services and tools" = "その他のサービスとツール";
 "Capabilities" = "機能";
 "Compute sandbox" = "コンピュートサンドボックス";
 "Smart home" = "スマートホーム";

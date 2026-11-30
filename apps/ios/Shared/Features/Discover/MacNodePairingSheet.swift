@@ -751,7 +751,7 @@ extension DiscoverCopy {
     }
 
     static let pairingCodeLabel = key("Pairing code")
-    static let pairingConfirmTitle = key("Bond this Mac")
+    static let pairingConfirmTitle = key("Connect this Mac")
     static let pairingConfirmHint = key(
         "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up."
     )
@@ -763,7 +763,7 @@ extension DiscoverCopy {
     static let pairingProofLabel = key("Proof")
     static let pairingProofConfirmed = key("Confirmed by the Mac")
     static let pairingProofWaiting = key("Waiting for the Mac to answer")
-    static let pairingBoundTitle = key("Bonded Mac")
+    static let pairingBoundTitle = key("Connected Mac")
     static let pairingOpenChatAction = key("Open the conversation with it")
     static let pairingPickChatAction = key("Choose the conversation")
     static let pairingRetryAction = key("Ask the Mac to confirm")

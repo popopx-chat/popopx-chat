@@ -871,8 +871,8 @@ private enum Copy {
     static let openHint = NSLocalizedString("Open", comment: "POPOPX settings tree")
 
     // Top
-    static let legendOnline = NSLocalizedString("Online: over an SMP relay", comment: "POPOPX settings tree")
-    static let legendMesh = NSLocalizedString("Offline: POPOPX Bluetooth mesh", comment: "POPOPX settings tree")
+    static let legendOnline = NSLocalizedString("Online: through an encrypted relay", comment: "POPOPX settings tree")
+    static let legendMesh = NSLocalizedString("Offline: direct Bluetooth between phones", comment: "POPOPX settings tree")
     static let legendNote = NSLocalizedString("Only one colour is used per row: you must be able to see at a glance which lane carried it.", comment: "POPOPX settings tree")
 
     // Appearance -- this group's card name and its two row phrasings came back to this page from the 'Me' tab on 2026-11-20 and switched to the English source sentence as Key
@@ -903,7 +903,7 @@ private enum Copy {
 
     // Network and advanced -- `groupNetwork` and the old long `networkFootnote` left this table in the
     // UX streamline round: the card is now a single row named by `PopopxNetworkAdvancedCopy` below.
-    static let serversRow = NSLocalizedString("Relays and servers", comment: "POPOPX settings tree")
+    static let serversRow = NSLocalizedString("Message relays", comment: "POPOPX settings tree")
 
     // Data and migration
     static let groupData = NSLocalizedString("Data and migration", comment: "POPOPX settings tree")
@@ -955,8 +955,8 @@ private enum PopopxNetworkAdvancedCopy {
     static let title = key("Network and advanced")
     static let footnote = key("Relays, calls and diagnostics.")
     /// The row wording of `CallSettings`'s existing entry, so the page keeps one name everywhere.
-    static let iceRow = NSLocalizedString("WebRTC ICE servers", comment: "POPOPX settings tree")
-    static let iceTitle = NSLocalizedString("Your ICE servers", comment: "POPOPX settings tree")
+    static let iceRow = NSLocalizedString("Call connection servers", comment: "POPOPX settings tree")
+    static let iceTitle = NSLocalizedString("Your call connection servers", comment: "POPOPX settings tree")
 }
 
 // MARK: - New copy for the 'Network and servers' card (the English source sentence is the Key)

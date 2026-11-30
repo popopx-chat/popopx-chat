@@ -3528,7 +3528,7 @@ chat item action */
 "Saved message" = "Запазено съобщение";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "Запазените WebRTC ICE сървъри ще бъдат премахнати";
+"Saved call connection servers will be removed" = "Запазените сървъри за връзка при разговори ще бъдат премахнати";
 
 /* No comment provided by engineer. */
 "Scan code" = "Сканирай код";
@@ -4328,7 +4328,7 @@ server test failure */
 "Warning: you may lose some data!" = "Предупреждение: Може да загубите някои данни!";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "WebRTC ICE сървъри";
+"Call connection servers" = "Сървъри за връзка при разговори";
 
 /* time unit */
 "weeks" = "седмици";
@@ -4598,7 +4598,7 @@ server test failure */
 "Your current profile" = "Вашият текущ профил";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "Вашите ICE сървъри";
+"Your call connection servers" = "Вашите сървъри за връзка при разговори";
 
 /* No comment provided by engineer. */
 "Your preferences" = "Вашите настройки";
@@ -4756,7 +4756,6 @@ server test failure */
 /* Onboarding: page 1 welcome */
 "Own your network." = "Мрежата е твоя.";
 "Private messaging with no account and no user IDs." = "Лични съобщения без акаунт и без потребителски идентификатори.";
-"SMP end-to-end encrypted" = "SMP с крайно криптиране";
 "What POPOPX gives you" = "Какво ти дава POPOPX";
 "No user IDs" = "Без потребителски идентификатори";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "Няма телефонен номер, няма имейл, няма глобален обществен ключ. Нищо не свързва контактите ти един с друг, а всяка анонимна идентичност остава отделна.";
@@ -4881,9 +4880,9 @@ server test failure */
 "Assets and node benefits" = "Имущество и ползи на възела";
 "Personal space and offline mesh" = "Лично пространство и офлайн мрежа";
 "Preferences & Settings" = "Предпочитания и настройки";
-"Privacy and security defences" = "Поверителност и защита";
+"Privacy and security" = "Поверителност и сигурност";
 "Compute Credits wallet" = "Портфейл с Compute Credits";
-"Dynamic privacy node badge" = "Динамична значка на възел за поверителност";
+"Privacy badge" = "Значка за поверителност";
 "Not activated" = "Не е активирана";
 "Trial: %d days left" = "Пробен период: остават %d дни";
 "Running: %d days left" = "Работи: остават %d дни";
@@ -5058,7 +5057,7 @@ server test failure */
 "Trial %@" = "Пробен %@";
 "You are not in this group" = "Не си в тази група";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "iOS пази езика на всяко приложение поотделно, в системните настройки; POPOPX не го съхранява.";
-"Encrypted profile and card vault" = "Криптирана профилна страница и подаръчни карти";
+"Profile and card vault" = "Сейф за профил и карти";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "Име на нова група";
@@ -6477,7 +6476,7 @@ server test failure */
 "Offline mesh channel" = "Канал на офлайн mesh мрежата";
 "Offline mesh networking" = "Мрежова работа през офлайн mesh";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "Офлайн съобщенията минават през Bluetooth mesh релето, до 7 прескока.";
-"Offline: POPOPX Bluetooth mesh" = "Офлайн: POPOPX Bluetooth mesh";
+"Offline: direct Bluetooth between phones" = "Офлайн: директен Bluetooth между телефони";
 "On" = "Включено";
 "On trial" = "В пробен период";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "Включено: при десетото грешно въвеждане тихо се изпълнява същият поток на изтриване и преизграждане като при кода за спешно изтриване, без предупреждение по екрана.";
@@ -6496,7 +6495,7 @@ server test failure */
 "Online invitation" = "Онлайн покана";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "Онлайн използваш динамичния клъстер от SMP релейни възли. Офлайн Cabin превключва към Bluetooth Mesh с 1–7 прескока и сдвоява лице в лице чрез UWB или допир.";
 "Online, full media" = "Онлайн, пълни медии";
-"Online: over an SMP relay" = "Онлайн: през SMP реле";
+"Online: through an encrypted relay" = "Онлайн: през криптиран релей";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "На всеки ред се използва само един цвят: на пръв поглед трябва да се вижда коя пътечка го е пронесла.";
 "Only one identity" = "Само една идентичност";
 "Only relays inside the group and takes no part in the chat." = "Релетата са само вътре в групата и не участват в чата.";
@@ -6595,7 +6594,7 @@ server test failure */
 "Regenerate your 12-word recovery mnemonic phrase" = "Пресъздай мнемоничната фраза за възстановяване от 12 думи";
 "Rejected this connection request" = "Тази заявка за връзка е отхвърлена";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "Релейните възли само преместват шифротекста: те не виждат съдържанието на чата и не могат да получат списъка ти с контакти.";
-"Relays and servers" = "Релета и сървъри";
+"Message relays" = "Релеи за съобщения";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "Оставащото време никога не се изтрива: след изменението датата на изтичане е по-късната от двете.";
 "Remove both codes" = "Премахни и двата кода";
 "Remove both codes?" = "Да се премахнат ли и двата кода?";
@@ -6936,7 +6935,10 @@ server test failure */
 "This did not complete, and no credits were taken." = "Това не завърши и не бяха взети точки.";
 "This did not complete." = "Това не завърши.";
 "This did not complete; you can try again later." = "Това не завърши; можеш да опиташ отново по-късно.";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "Тази чернова не може да се отбележи като защитена, докато се презаписва, препраща, записва като съобщение на живо или вече има прикачен файл.";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "Тази чернова не може да се отбележи като защитена, докато се редактира, препраща, записва като съобщение на живо или се изпраща.";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "Защитените съобщения пренасят само текст или снимки. Покани, гласови съобщения, файлове и видеа не могат да бъдат отбелязани като защитени.";
+"Turn on the top-secret switch first." = "Първо включете превключвателя за защитени съобщения.";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "Снимките се изпращат шифровани, изчезват след избраното време и скритите метаданни се премахват предварително. Отварянето на снимка не изисква биометрия.";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "Това изменение не влезе в сила; %lld изчислителни точки бяха върнати точно, а балансът е непроменен.";
 "This image cannot be read; try another one." = "Това изображение не се чете; опитай с друго.";
 "This is neither a POPOPX link nor an online invitation link" = "Това не е нито POPOPX линк, нито линк за онлайн покана";
@@ -7246,7 +7248,7 @@ server test failure */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@ остава достъпно до края на платеното време, после спира. Нищо не се изтрива.";
 "%@ is active for 30 days" = "%@ е активно за 30 дни";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ се разплаща на задача, затова няма 30-дневна активация за купуване.";
-"%@ · local compute online" = "%@ · локални изчисления онлайн";
+"%@ · ready to use" = "%@ · готово за употреба";
 "%lld Compute Credits / 30 days" = "%lld Изчислителни точки / 30 дни";
 "%lld cycles" = "%lld цикъла";
 "%lld days left" = "Остават %lld дни";
@@ -7262,18 +7264,18 @@ server test failure */
 "Ask the local knowledge base" = "Попитайте локалната база знания";
 "Audit member access" = "Проверка на достъпа на членовете";
 "Billing" = "Фактуриране";
-"Blind watermark per copy" = "Скрит воден знак за всяко копие";
+"Hidden watermark in every copy" = "Скрит воден знак във всяко копие";
 "Bond" = "Сдвои";
-"Bond a Mac" = "Сдвоете Mac";
-"Bond a Mac node" = "Сдвоете Mac възел";
-"Bond a Mac node to start" = "Сдвоете Mac възел, за да започнете";
-"Bond node, accept jobs" = "Сдвоете възела, приемайте задачи";
-"Bond this Mac" = "Сдвоете този Mac";
-"Bonded Mac" = "Сдвоен Mac";
-"Bonded to %@" = "Сдвоен с %@";
-"Bonded, but no chat to send through" = "Сдвоено, но няма чат, през който да се изпраща";
-"Bonded, but no conversation is attached yet" = "Сдвоено, но все още не е обвързан разговор";
-"Bonded, not responding" = "Сдвоено, не отговаря";
+"Connect a Mac" = "Свържете Mac";
+"Connect your Mac" = "Свържете вашия Mac";
+"Connect your Mac to start" = "Свържете вашия Mac, за да започнете";
+"Connect your Mac, accept tasks" = "Свържете вашия Mac и приемайте задачи";
+"Connect this Mac" = "Свържете този Mac";
+"Connected Mac" = "Свързан Mac";
+"Connected to %@" = "Свързан с %@";
+"Connected, but no chat to send through" = "Свързан, но няма чат, през който да се изпраща";
+"Connected, but no chat is attached yet" = "Свързан, но все още няма прикачен чат";
+"Connected, not responding" = "Свързан, но не отговаря";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "Приставките-мостове, които също пренасят съобщения, изискват PPX_BRIDGE_SECRET от поне 16 знака, а реле, което може да заключва устройства, пази тази тайна на Mac.";
 "Build the security brief" = "Създайте краткия доклад за сигурност";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "Достъпът до камерата е изключен, затова кодът не може да се сканира. Вместо това го поставете.";
@@ -7288,7 +7290,7 @@ server test failure */
 "Command sent to your Mac" = "Командата е изпратена до вашия Mac";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "Командите и разписките остават на това устройство. Премахването на Mac възела от екрана за сдвояване не ги изтрива, нито пък неуспешното подновяване.";
 "Compose a sleep soundscape" = "Съставете звукова среда за сън";
-"Compute & Mesh" = "Изчисления и Mesh";
+"Computing power & sharing" = "Изчислителна мощ и споделяне";
 "Compute credits are not enough" = "Изчислителните точки не достигат";
 "Confirm safety heartbeat" = "Потвърдете импулса за безопасност";
 "Confirmed by the Mac" = "Потвърдено от Mac";
@@ -7296,42 +7298,40 @@ server test failure */
 "Create isolated room" = "Създайте изолирана стая";
 "Cycle" = "Цикъл";
 "Cycles paid" = "Платени цикли";
-"Daily local briefing and live meeting prompts" = "Ежедневен локален брифинг и подсказки за срещи на живо";
+"A daily briefing and live meeting hints, all on your Mac" = "Ежедневен брифинг и подсказки по време на срещи, всичко на вашия Mac";
 "Deterministic one-tap lockdown and daily security brief" = "Предвидимо заключване с едно докосване и ежедневно резюме за сигурността";
 "Distribute to channels" = "Разпределете по канали";
 "Earnings statement" = "Отчет за приходите";
-"Edge compute" = "Локални изчисления";
+"Computing power" = "Изчислителна мощ";
 "Encrypted at rest on your Mac" = "Криптирано при съхранение на вашия Mac";
 "Encrypted family vault with a time-locked capsule" = "Криптиран семейен архив с капсула, заключена по време";
 "Expires today" = "Изтича днес";
 "Filter services" = "Филтриране на услугите";
 "Fires on your own clock" = "Стартира по вашия собствен часовник";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "За хост, управляван от клавиатура, като Linger или OpenClaw: разговаряйте с конзолата на самия възел през loopback, вместо през чата.";
-"Forget this Mac node on this device?" = "Да се забрави ли този Mac възел на това устройство?";
+"Forget this Mac on this device?" = "Да се забрави ли този Mac на това устройство?";
 "From topic to finished clip, unattended" = "От темата до готовия клип, без намеса";
 "Generate support QR" = "Създайте QR код за поддръжка";
 "Home" = "Дом";
 "Household trend" = "Тренд в домакинството";
 "Keep it running" = "Оставете го активно";
 "Key" = "Ключ";
-"Life & Sanctuary" = "Живот и убежище";
+"Home & wellbeing" = "Дом и благополучие";
 "Linger / OpenClaw" = "Linger или OpenClaw";
 "Live meeting prompts" = "Подсказки за срещи на живо";
 "Local console bridge" = "Локален конзолен мост";
 "Local services that run on your own Mac" = "Локални услуги, които работят на вашия собствен Mac";
 "Lock down the house" = "Заключете дома";
 "Mac node" = "Mac възел";
-"Mac node QR" = "QR код на Mac възел";
+"Mac pairing QR" = "QR код за сдвояване с Mac";
 "Manage trusted contacts" = "Управление на доверените контакти";
 "Menu" = "Меню";
-"Metered by the task" = "Таксуване според всяка задача";
-"Metered, settled per job" = "Таксува се и се разплаща на задача";
+"Pay per task" = "Плащане за задача";
 "New paid channel" = "Нов платен канал";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "Следващо приспадане: %2$lld Изчислителни точки на %1$@, само от баланса ви.";
-"No Mac node bonded" = "Няма сдвоен Mac възел";
-"No Mac node bonded yet" = "Все още няма сдвоен Mac възел";
-"No Mac node is bonded, so there is nothing to run this on." = "Няма сдвоен Mac възел, затова няма къде да се изпълни.";
-"No model in the path" = "Няма модел по пътя на данните";
+"No Mac connected yet" = "Все още няма свързан Mac";
+"No Mac is connected, so there is nothing to run this on." = "Няма свързан Mac, така че няма на какво да се изпълни това.";
+"No AI model involved" = "Без участието на AI модел";
 "No recommendation feed" = "Няма емисия с препоръки";
 "No service in this shelf" = "Няма услуга в този раздел";
 "No service matches that search" = "Няма услуга, съответстваща на това търсене";
@@ -7340,11 +7340,11 @@ server test failure */
 "Nothing has run yet" = "Все още нищо не е изпълнено";
 "Offline report reading and sleep soundscapes" = "Четене на отчети офлайн и звукови среди за сън";
 "On-device" = "На устройството";
-"On-device fingerprint removal and presenter synthesis" = "Премахване на идентифициращи белези на самото устройство и синтезиране на водещ";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "Премахва скритите отпечатъци в снимките и може да смени с виртуален водещ, всичко на вашия Mac";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "Един цикъл е 30 дни. Цената се таксува с Изчислителни точки, които вече притежавате.";
-"One tap, one state machine" = "Едно докосване, една машина на състоянията";
+"One tap, and you always see the state" = "Едно докосване и винаги виждате състоянието";
 "Open service room" = "Отворете стаята на услугата";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "Отворете POPOPX Mac възела, отидете на стъпка 2 от съветника и сканирайте QR кода му. Кодът е еднократен ключ за достъп, който изтича след 15 минути.";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "На вашия Mac отворете POPOPX и покажете QR кода за сдвояване в стъпка 2 от настройката. Кодът работи веднъж и изтича след 15 минути.";
 "Open the conversation with it" = "Отворете разговора с него";
 "Opens only after the date you set" = "Отваря се чак след зададената от вас дата";
 "Opens the service details" = "Отваря детайлите за услугата";
@@ -7352,20 +7352,20 @@ server test failure */
 "Paste the code" = "Поставете кода";
 "Paused" = "На пауза";
 "Physically isolated team room with blind watermark tracing" = "Физически отделена екипна стая с проследяване чрез скрит воден знак";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "Изберете чата, който току-що отворихте с възела. Командните сигнали се изпращат само там.";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "Изберете чата, който отворихте с вашия Mac. Командите се изпращат само там.";
 "Play today's bulletin" = "Пуснете днешния бюлетин";
 "Price" = "Цена";
 "Productivity" = "Продуктивност";
 "Proof" = "Потвърждение";
 "Publish a compute job" = "Публикувайте изчислителна задача";
-"Publish metered jobs, or lend idle cycles for credit" = "Публикувайте задачи с такса или дайте назаем неизползвани цикли за точки";
+"Publish paid tasks, or share spare computing power for credit" = "Публикувайте платени задачи или споделяйте излишна изчислителна мощ срещу кредити";
 "Queues overnight, reports in the morning" = "На опашка през нощта, отчети сутринта";
 "Read a health report" = "Прочетете здравен отчет";
 "Reads only the folders you authorise" = "Чете само папките, които разрешите";
 "Ready for the menu buttons below" = "Готово за бутоните на менюто по-долу";
 "Receipts on this device" = "Разписки на това устройство";
 "Remove this Mac" = "Премахнете този Mac";
-"Removes camera fingerprints" = "Премахва идентифициращи белези от камерата";
+"Removes hidden photo fingerprints" = "Премахва скритите отпечатъци в снимките";
 "Renew automatically with Compute Credits" = "Автоматично подновяване с Изчислителни точки";
 "Renewal" = "Подновяване";
 "Renewed %1$@ for %2$lld days from the credit balance" = "%1$@ е подновено за %2$lld дни от баланса с точки";
@@ -7375,7 +7375,7 @@ server test failure */
 "Running · auto-renew" = "Работи · автоматично подновяване";
 "Running, auto-renew on" = "Работи, автоматичното подновяване е включено";
 "Running, expires today" = "Работи, изтича днес";
-"Runs on the Mac you bond, over your own encrypted link" = "Работи на Mac, който сдвоите, през ваша собствена криптирана връзка";
+"Runs on the Mac you connected, over your own encrypted link" = "Работи на свързания от вас Mac, през ваша собствена криптирана връзка";
 "Runs on your own Mac" = "Работи на вашия собствен Mac";
 "Sanitise source media" = "Премахнете чувствителните данни от изходните медии";
 "Scan the QR code" = "Сканирайте QR кода";
@@ -7386,19 +7386,19 @@ server test failure */
 "Service room" = "Стая на услугата";
 "Service stopped. Your history stays on this device." = "Услугата спряна. Историята ви остава на това устройство.";
 "Set trending keywords" = "Задайте трендовите ключови думи";
-"Settled per job, 10% protocol fee" = "Разплащане на задача, такса от 10% за протокола";
+"Paid per task, with a 10 percent service fee" = "Плащане за всяка задача, с 10 процента такса за услуга";
 "Stop after this cycle" = "Спрете след този цикъл";
 "Stop renewing" = "Спрете подновяването";
 "Stop renewing this service?" = "Да се спре ли подновяването на тази услуга?";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "Праг за абонамент, доставка с белег по всяко копие и червени кесии с точки";
 "Switch virtual presenter" = "Сменете виртуалния водещ";
-"That code is not a current Mac node credential" = "Този код не е текущият ключ за достъп на Mac възела";
+"That code is not a current Mac pairing code" = "Този код не е актуален код за сдвояване с Mac";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "Кодът носи собствения адрес на възела и отворения ключ, с който отговорите му трябва да се подписват. Той изтича; сдвояването не изразходва адреса.";
 "The command could not be delivered" = "Командата не можа да бъде доставена";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "Конзолата извежда нов токен при всяко стартиране и го приема или като заглавка X-PPX-Token, или като параметър t в адреса. Токен никога не се записва в това приложение.";
-"The node keeps its own history; only this device forgets it." = "Възелът си пази собствената история; само това устройство я забравя.";
+"The Mac keeps its own history; only this device forgets it." = "Mac пази собствената си история; само това устройство го забравя.";
 "The paid time ran out. Add Compute Credits to resume." = "Платеното време изтече. Добавете Изчислителни точки, за да продължи.";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "Те работят на вашия Mac, след като го сдвоите. От този преглед нищо не се изпраща.";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "Тези функции работят на вашия Mac след свързване. Нищо не се изпраща от този преглед.";
 "This Mac is not reachable right now" = "Този Mac не е достъпен в момента";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "Този адрес е на самия Mac. Приложението го показва, за да може работещ там инструмент да бъде настроен; то не се свързва с него.";
 "This device could not rewrite its Discover records. Nothing was charged again." = "Това устройство не можа да презапише записите си в „Открий“. Нищо не беше таксувано повторно.";
@@ -7411,14 +7411,14 @@ server test failure */
 "Token header" = "Заглавка на токен";
 "Trace a leaked copy" = "Проследете изтекло копие";
 "Try a shorter word." = "Опитайте с по-къса дума.";
-"Use a button below. Your Mac answers in this list." = "Използвайте бутон по-долу. Mac ви отговаря в този списък.";
+"Tap a button below. Your Mac's answers appear here." = "Натиснете бутон по-долу. Отговорите на вашия Mac се появяват тук.";
 "Valid until %@ at 00:00" = "Валидно до %@ (00:00 ч.)";
 "Waiting for Compute Credits" = "Изчаква Изчислителни точки";
 "Waiting for credits" = "Изчаква точки";
 "Waiting for the Mac to answer" = "Изчаква Mac да отговори";
 "What it does" = "Какво прави";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "Когато на цикъла остават по-малко от ден, това устройство плаща следващите 30 дни от точките, които вече имате, и удължава срока на валидност. То никога само не стартира покупка от App Store — подновяване, което не може да бъде платено, просто спира, а настройките ви се запазват.";
-"Which conversation is this Mac?" = "Кой разговор е този Mac?";
+"Which chat should this Mac use?" = "Кой чат да използва този Mac?";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "Ако е включено, един 30-дневен цикъл се приспада от Изчислителните ви точки, когато текущият приключи, и само ако балансът стига за него.";
 "Work & Productivity" = "Работа и продуктивност";
 "Works with no account" = "Работи без акаунт";
@@ -7726,9 +7726,9 @@ server test failure */
 "The booking could not be added to the calendar." = "Резервацията не можа да бъде добавена в календара.";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "Моите устройства и възможности за връзка";
-"Official & followed services" = "Официални и следвани услуги";
-"Discover new services & tools" = "Открийте нови услуги и инструменти";
+"My devices" = "Моите устройства";
+"Services you follow" = "Услуги, които следвате";
+"More services and tools" = "Още услуги и инструменти";
 "Capabilities" = "Възможности";
 "Compute sandbox" = "Изолирана среда за изчисления";
 "Smart home" = "Умен дом";

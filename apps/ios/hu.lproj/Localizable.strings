@@ -5795,7 +5795,7 @@ chat item action */
 "Saved message" = "Mentett üzenet";
 
 /* No comment provided by engineer. */
-"Saved WebRTC ICE servers will be removed" = "A mentett WebRTC ICE-kiszolgálók el lesznek távolítva";
+"Saved call connection servers will be removed" = "A mentett hívási kapcsolatszerverek el lesznek távolítva";
 
 /* No comment provided by engineer. */
 "Saving %lld messages" = "%lld üzenet mentése";
@@ -7537,7 +7537,7 @@ alert title */
 "Webpage settings were changed. If you save, the updated settings will be sent to subscribers." = "A weboldal beállításai módosultak. Ha menti a módosításokat, a frissített beállítások el lesznek küldve a feliratkozóknak.";
 
 /* No comment provided by engineer. */
-"WebRTC ICE servers" = "WebRTC ICE-kiszolgálók";
+"Call connection servers" = "Hívási kapcsolatszerverek";
 
 /* time unit */
 "weeks" = "hét";
@@ -7975,7 +7975,7 @@ alert title */
 "Your group" = "Saját csoport";
 
 /* No comment provided by engineer. */
-"Your ICE servers" = "Saját ICE-kiszolgálók";
+"Your call connection servers" = "Saját hívási kapcsolatszervereid";
 
 /* No comment provided by engineer. */
 "Your legend badge" = "Saját legendás kitűző";
@@ -8172,7 +8172,6 @@ alert title */
 /* Onboarding: page 1 welcome */
 "Own your network." = "A háló a tiéd.";
 "Private messaging with no account and no user IDs." = "Privát üzenetküldés fiók és felhasználói azonosítók nélkül.";
-"SMP end-to-end encrypted" = "SMP végpontok között titkosítva";
 "What POPOPX gives you" = "Mit ad a POPOPX";
 "No user IDs" = "Nincsenek felhasználói azonosítók";
 "No phone number, no email, no global public key. Nothing links your contacts to each other, and each anonymous identity stays separate." = "Nincs telefonszám, nincs e-mail, nincs globális nyilvános kulcs. Semmi nem kapcsolja össze a névjegyeidet, és minden névtelen identitás külön marad.";
@@ -8292,9 +8291,9 @@ alert title */
 "Assets and node benefits" = "Javak és csomóelőnyök";
 "Personal space and offline mesh" = "Személyes tér és offline hálózat";
 "Preferences & Settings" = "Preferenciák és beállítások";
-"Privacy and security defences" = "Adatvédelem és védelmek";
+"Privacy and security" = "Adatvédelem és biztonság";
 "Compute Credits wallet" = "Compute Credits tárca";
-"Dynamic privacy node badge" = "Dinamikus adatvédelmi csomójelvény";
+"Privacy badge" = "Adatvédelmi jelvény";
 "Not activated" = "Nincs aktiválva";
 "Trial: %d days left" = "Próba: még %d nap";
 "Running: %d days left" = "Fut: még %d nap";
@@ -8469,7 +8468,7 @@ alert title */
 "Trial %@" = "Próba %@";
 "You are not in this group" = "Nem vagy tagja ennek a csoportnak";
 "iOS keeps the language of each app separately, in the system settings; POPOPX does not store it." = "Az iOS eszközönként külön állítja be az alkalmazások nyelvét a rendszer beállításaiban; a POPOPX ezt nem tárolja.";
-"Encrypted profile and card vault" = "Titkosított profiloldal és ajándékkártyák";
+"Profile and card vault" = "Profil- és kártyaszelence";
 
 /* Offline groups: create, roster and composer chrome */
 "New group name" = "Új csoport neve";
@@ -9296,7 +9295,7 @@ alert title */
 "Offline mesh channel" = "Offline Mesh csatorna";
 "Offline mesh networking" = "Offline Mesh hálózat";
 "Offline messages go over the Bluetooth mesh relay, up to 7 hops." = "Az offline üzenetek a Bluetooth Mesh átjátszón mennek, legfeljebb 7 ugrásnyit.";
-"Offline: POPOPX Bluetooth mesh" = "Offline: POPOPX Bluetooth Mesh";
+"Offline: direct Bluetooth between phones" = "Offline: közvetlen Bluetooth a telefonok között";
 "On" = "Be";
 "On trial" = "Próbaidőszakon";
 "On: the 10th wrong entry silently runs the exact same wipe and rebuild flow as the emergency erase passcode, and no warning appears on screen first." = "Be: a 10. hibás bevitel csendben ugyanazt a törlési és újjáépítési folyamatot futtatja le, mint a vésztörlési kód, és előtte a képernyőn nincs figyelmeztetés.";
@@ -9315,7 +9314,7 @@ alert title */
 "Online invitation" = "Online meghívó";
 "Online you use the dynamic SMP relay node cluster. Offline, Cabin switches to a 1–7 hop Bluetooth Mesh and pairs face to face over UWB or a tap." = "Online a dinamikus SMP átjátszó csomópont klasztert használod. Offline a Cabin 1–7 ugrásos Bluetooth Mesh-re vált, és szemtől szemben párosít UWB-vel vagy érintéssel.";
 "Online, full media" = "Online, teljes média";
-"Online: over an SMP relay" = "Online: SMP átjátszón keresztül";
+"Online: through an encrypted relay" = "Online: titkosított relayen keresztül";
 "Only one colour is used per row: you must be able to see at a glance which lane carried it." = "Soranként csak egy szín: egy pillantással látnod kell, melyik sáv vitte.";
 "Only one identity" = "Csak egy személyazonosság";
 "Only relays inside the group and takes no part in the chat." = "Csak a csoporton belüli átjátszókat használja, és nem vesz részt a csevegésben.";
@@ -9414,7 +9413,7 @@ alert title */
 "Regenerate your 12-word recovery mnemonic phrase" = "A 12 szavas visszaállító kifejezés újragenerálása";
 "Rejected this connection request" = "Ezt a kapcsolatkérelmet elutasítottad";
 "Relay nodes only move ciphertext: they cannot see chat content and cannot get your contact list." = "Az átjátszó csomópontok csak rejtjelezett forgalmat visznek: a csevegés tartalmát nem látják, és a névjegylistához sem férnek hozzá.";
-"Relays and servers" = "Átjátszók és szerverek";
+"Message relays" = "Üzenetrelay-k";
 "Remaining time is never erased: after an exchange the expiry is the later of the two." = "A hátralévő idő soha nem vész el: beváltás után a lejárat a kettő közül a későbbi.";
 "Remove both codes" = "Mindkét kód eltávolítása";
 "Remove both codes?" = "Eltávolítja mindkét kódot?";
@@ -9755,7 +9754,10 @@ alert title */
 "This did not complete, and no credits were taken." = "Ez nem zárult le, és kreditet nem vettünk.";
 "This did not complete." = "Ez nem zárult le.";
 "This did not complete; you can try again later." = "Ez nem zárult le; később újra próbálhatod.";
-"This draft cannot be marked secure while it is being rewritten, forwarded, recorded as a live message or already has an attachment." = "A puffer nem jelölhető védettnek, amíg újrafogalmazás alatt áll, továbbítás alatt van, élő üzenetként rögzül, vagy már van csatolmánya.";
+"This draft cannot be marked secure while it is being edited, forwarded, recorded as a live message or sent." = "A puffer nem jelölhető védettnek, amíg szerkesztés alatt áll, továbbítás alatt van, élő üzenetként rögzül vagy éppen küldés alatt áll.";
+"Top-secret carries text or photos. Invite links, voice messages, files and videos cannot be marked top-secret." = "A védett üzenet csak szöveget vagy fotót hordoz. Meghívólinkeket, hangüzeneteket, fájlokat és videókat nem lehet védettnek jelölni.";
+"Turn on the top-secret switch first." = "Előbb kapcsold be a védett üzenet kapcsolót.";
+"Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics." = "A fotók titkosítva mennek, a választott idő után eltűnnek, és a rejtett metaadatokat előbb eltávolítjuk. A fotó megnyitása nem kér biometriát.";
 "This exchange did not take effect; %lld Compute Credits were refunded exactly, and the balance is unchanged." = "Ez a csere nem lépett életbe; %lld számítási kredit pontosan visszautalva, az egyenleg változatlan.";
 "This image cannot be read; try another one." = "Ezt a képet nem lehet beolvasni; próbálj másik.";
 "This is neither a POPOPX link nor an online invitation link" = "Ez nem POPOPX hivatkozás és nem online meghívási hivatkozás";
@@ -10056,7 +10058,7 @@ alert title */
 "%1$@ stays available until the paid time ends, then stops. Nothing is deleted." = "%1$@ a fizetett idő lejáratig elérhető marad, majd leáll. Semmi sem törlődik.";
 "%@ is active for 30 days" = "%@ 30 napra aktiválva";
 "%@ is settled per job, so there is no 30-day activation to buy." = "%@ feladatonként kerül elszámolásra, így nem kell 30 napos aktivációt vásárolnod.";
-"%@ · local compute online" = "%@ · helyi számítás online";
+"%@ · ready to use" = "%@ · használatra kész";
 "%lld Compute Credits / 30 days" = "%lld számítási kredit / 30 nap";
 "%lld cycles" = "%lld ciklus";
 "%lld days left" = "Még %lld nap";
@@ -10072,18 +10074,18 @@ alert title */
 "Ask the local knowledge base" = "Helyi tudásbázis megkérdezése";
 "Audit member access" = "Tagi hozzáférés ellenőrzése";
 "Billing" = "Számlázás";
-"Blind watermark per copy" = "Rejtett vízjel minden másolaton";
+"Hidden watermark in every copy" = "Rejtett vízjel minden példányban";
 "Bond" = "Párosítás";
-"Bond a Mac" = "Mac párosítása";
-"Bond a Mac node" = "Mac csomópont párosítása";
-"Bond a Mac node to start" = "Kezdésként párosíts egy Mac csomópontot";
-"Bond node, accept jobs" = "Csomópont párosítása, feladatok vállalása";
-"Bond this Mac" = "Ennek a Macnek a párosítása";
-"Bonded Mac" = "Párosított Mac";
-"Bonded to %@" = "Párosítva: %@";
-"Bonded, but no chat to send through" = "Párosítva, de nincs chat a küldéshez";
-"Bonded, but no conversation is attached yet" = "Párosítva, de még nincs hozzárendelve beszélgetés";
-"Bonded, not responding" = "Párosítva, nem válaszol";
+"Connect a Mac" = "Mac csatlakoztatása";
+"Connect your Mac" = "Mac csatlakoztatása";
+"Connect your Mac to start" = "Kezdéshez csatlakoztasd a Macet";
+"Connect your Mac, accept tasks" = "Csatlakoztasd a Macet, és fogadj el feladatokat";
+"Connect this Mac" = "Ennek a Macnek a csatlakoztatása";
+"Connected Mac" = "Csatlakoztatott Mac";
+"Connected to %@" = "Csatlakoztatva: %@";
+"Connected, but no chat to send through" = "Csatlakoztatva, de nincs küldésre használható csevegés";
+"Connected, but no chat is attached yet" = "Csatlakoztatva, de még nincs hozzárendelt csevegés";
+"Connected, not responding" = "Csatlakoztatva, de nem válaszol";
 "Bridge plugins that also relay messages need PPX_BRIDGE_SECRET of at least 16 characters, and a relay that is allowed to lock devices keeps that secret on the Mac." = "A híd olyan bővítményei, amelyek üzeneteket is továbbítanak, legalább 16 karakter hosszú PPX_BRIDGE_SECRET értéket igényelnek, és az eszközök zárolására jogosult közvetítő ezt az értéket a Macen tartja.";
 "Build the security brief" = "Biztonsági összefoglaló készítése";
 "Camera access is off, so the code cannot be scanned. Paste it instead." = "A kamera-hozzáférés ki van kapcsolva, ezért a kód nem beolvasható. Inkább illeszd be.";
@@ -10098,7 +10100,7 @@ alert title */
 "Command sent to your Mac" = "Parancs elküldve a Macednek";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "A parancsok és a nyugták ezen az eszközön maradnak. Nem törli őket sem a Mac csomópont eltávolítása a párosítás képernyőn, sem egy sikertelen megújítás.";
 "Compose a sleep soundscape" = "Altató hangtáj létrehozása";
-"Compute & Mesh" = "Számítás és mesh";
+"Computing power & sharing" = "Számítási kapacitás és megosztás";
 "Compute credits are not enough" = "Nincs elég számítási kredit";
 "Confirm safety heartbeat" = "Biztonsági életjel megerősítése";
 "Confirmed by the Mac" = "Mac által megerősítve";
@@ -10106,42 +10108,40 @@ alert title */
 "Create isolated room" = "Elkülönített szoba létrehozása";
 "Cycle" = "Ciklus";
 "Cycles paid" = "Fizetett ciklusok";
-"Daily local briefing and live meeting prompts" = "Napi helyi eligazítás és élő megbeszélésekhez súgók";
+"A daily briefing and live meeting hints, all on your Mac" = "Napi összefoglaló és élő megbeszélés-tippek, mindez a Macen";
 "Deterministic one-tap lockdown and daily security brief" = "Determinisztikus lezárás egy koppintással, napi biztonsági összefoglaló";
 "Distribute to channels" = "Közzététel csatornákon";
 "Earnings statement" = "Bevételek kimutatása";
-"Edge compute" = "Peremszámítás";
+"Computing power" = "Számítási kapacitás";
 "Encrypted at rest on your Mac" = "A Macen titkosítva tárolva";
 "Encrypted family vault with a time-locked capsule" = "Titkosított családi tár időre lezárt kapszulával";
 "Expires today" = "Ma jár le";
 "Filter services" = "Szolgáltatások szűrése";
 "Fires on your own clock" = "Saját órád szerint indul el";
 "For a keyboard-driven host such as Linger or OpenClaw: talk to the node's own console over loopback instead of over the chat." = "Billentyűzettel vezérelt host esetén, például Linger vagy OpenClaw: a chat helyett szólítsd meg a csomópont saját konzolját loopback üzerinden.";
-"Forget this Mac node on this device?" = "Elfelejted ezt a Mac csomópontot ezen az eszközön?";
+"Forget this Mac on this device?" = "Elfelejted ezt a Macet ezen az eszközön?";
 "From topic to finished clip, unattended" = "Témától a kész klipig, felügyelet nélkül";
 "Generate support QR" = "Támogatási QR-kód létrehozása";
 "Home" = "Otthon";
 "Household trend" = "Háztartás alakulása";
 "Keep it running" = "Futtatás folytatása";
 "Key" = "Kulcs";
-"Life & Sanctuary" = "Élet és menedék";
+"Home & wellbeing" = "Otthon és jóllét";
 "Linger / OpenClaw" = "Linger / OpenClaw";
 "Live meeting prompts" = "Súgók élő megbeszélésekhez";
 "Local console bridge" = "Híd a helyi konzolhoz";
 "Local services that run on your own Mac" = "Helyi szolgáltatások, amelyek a saját Maceden futnak";
 "Lock down the house" = "Lakás lezárása";
 "Mac node" = "Mac csomópont";
-"Mac node QR" = "Mac csomópont QR-kódja";
+"Mac pairing QR" = "Mac-párosítási QR-kód";
 "Manage trusted contacts" = "Megbízható névjegyek kezelése";
 "Menu" = "Menü";
-"Metered by the task" = "Feladat szerint mérve";
-"Metered, settled per job" = "Mérve, feladatonként elszámolva";
+"Pay per task" = "Fizetés feladatonként";
 "New paid channel" = "Új fizetős csatorna";
 "Next deduction: %2$lld Compute Credits on %1$@, from your balance only." = "Következő levonás: %2$lld számítási kredit ekkor: %1$@, kizárólag az egyenlegedből.";
-"No Mac node bonded" = "Nincs párosított Mac csomópont";
-"No Mac node bonded yet" = "Még nincs párosított Mac csomópont";
-"No Mac node is bonded, so there is nothing to run this on." = "Nincs párosított Mac csomópont, így nincs hol futtatni.";
-"No model in the path" = "Nincs modell a folyamatban";
+"No Mac connected yet" = "Még nincs csatlakoztatott Mac";
+"No Mac is connected, so there is nothing to run this on." = "Nincs csatlakoztatott Mac, így ezt nem lehet futtatni.";
+"No AI model involved" = "AI-modell nélkül";
 "No recommendation feed" = "Nincs ajánlási csatorna";
 "No service in this shelf" = "Ebben a szekcióban nincs szolgáltatás";
 "No service matches that search" = "Nincs a keresésnek megfelelő szolgáltatás";
@@ -10150,11 +10150,11 @@ alert title */
 "Nothing has run yet" = "Még semmi nem futott";
 "Offline report reading and sleep soundscapes" = "Offline jelentésolvasás és altató hangtájak";
 "On-device" = "Az eszközön";
-"On-device fingerprint removal and presenter synthesis" = "Kamera-ujjlenyomatok törlése és műsorvezető-szintézis az eszközön";
+"Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac" = "Eltávolítja a fotók rejtett ujjlenyomatait, és virtuális előadóra válthat, mindez a Macen";
 "One cycle is 30 days. The price is charged in Compute Credits you already own." = "Egy ciklus 30 nap. Az ár a már meglévő számítási kreditekből kerül levonásra.";
-"One tap, one state machine" = "Egy koppintás, egyetlen állapotgép";
+"One tap, and you always see the state" = "Egy koppintás, és mindig látod az állapotot";
 "Open service room" = "Szolgáltatás szobájának megnyitása";
-"Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes." = "Nyisd meg a POPOPX Mac csomópontot, lépj a varázsló 2. lépésére, és olvasd be a QR-kódját. A kód egyszeri használatos hitelesítő adat, 15 percig érvényes.";
+"On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes." = "A Macen nyisd meg a POPOPX-et, és a beállítás 2. lépésében mutasd meg a párosítási QR-kódot. A kód egyszer használható, és 15 perc után lejár.";
 "Open the conversation with it" = "Beszélgetés megnyitása vele";
 "Opens only after the date you set" = "Csak a beállított dátum után nyílik meg";
 "Opens the service details" = "Megnyitja a szolgáltatás részleteit";
@@ -10162,20 +10162,20 @@ alert title */
 "Paste the code" = "Kód beillesztése";
 "Paused" = "Szünetel";
 "Physically isolated team room with blind watermark tracing" = "Fizikailag elkülönített csapatoszoba rejtett vízjel-követéssel";
-"Pick the chat you just opened with the node. Control signals are sent only there." = "Válaszd ki a chatet, amelyet most nyitottál a csomóponttal. A vezérlő jelek csak oda kerülnek.";
+"Pick the chat you opened with your Mac. Commands are sent only there." = "Válaszd ki a Macen megnyitott csevegést. A parancsok csak oda mennek.";
 "Play today's bulletin" = "Mai híradó lejátszása";
 "Price" = "Ár";
 "Productivity" = "Hatékonyság";
 "Proof" = "Bizonyíték";
 "Publish a compute job" = "Számítási feladat közzététele";
-"Publish metered jobs, or lend idle cycles for credit" = "Mért feladatok közzététele, vagy üres ciklusok kölcsönadása kreditért";
+"Publish paid tasks, or share spare computing power for credit" = "Tegyél közzé fizetett feladatokat, vagy ossz meg felesleges számítási kapacitást kreditért";
 "Queues overnight, reports in the morning" = "Éjszakai sor, reggeli jelentések";
 "Read a health report" = "Egészségügyi jelentés olvasása";
 "Reads only the folders you authorise" = "Csak az általad engedélyezett mappákat olvassa";
 "Ready for the menu buttons below" = "Készen áll az alábbi menü gombjaira";
 "Receipts on this device" = "Nyugták ezen az eszközön";
 "Remove this Mac" = "Ennek a Macnek az eltávolítása";
-"Removes camera fingerprints" = "Eltávolítja a kamera-ujjlenyomatokat";
+"Removes hidden photo fingerprints" = "Eltávolítja a fotók rejtett ujjlenyomatait";
 "Renew automatically with Compute Credits" = "Automatikus megújítás számítási kreditekkel";
 "Renewal" = "Megújítás";
 "Renewed %1$@ for %2$lld days from the credit balance" = "%1$@ megújítva %2$lld napra a kredit-egyenlegből";
@@ -10185,7 +10185,7 @@ alert title */
 "Running · auto-renew" = "Fut · automatikus megújítás";
 "Running, auto-renew on" = "Fut, automatikus megújítás bekapcsolva";
 "Running, expires today" = "Fut, ma jár le";
-"Runs on the Mac you bond, over your own encrypted link" = "A párosított Macen fut, a saját titkosított kapcsolatodon keresztül";
+"Runs on the Mac you connected, over your own encrypted link" = "A csatlakoztatott Macen fut, a saját titkosított kapcsolatodon";
 "Runs on your own Mac" = "A saját Maceden fut";
 "Sanitise source media" = "Forrásanyagok megtisztítása";
 "Scan the QR code" = "QR-kód beolvasása";
@@ -10196,19 +10196,19 @@ alert title */
 "Service room" = "Szolgáltatás szobája";
 "Service stopped. Your history stays on this device." = "Szolgáltatás leállt. Az előzmények ezen az eszközön maradnak.";
 "Set trending keywords" = "Trendelő kulcsszavak beállítása";
-"Settled per job, 10% protocol fee" = "Feladatonként elszámolva, 10% protokoll díj";
+"Paid per task, with a 10 percent service fee" = "Feladatonkénti fizetés, 10 százalékos szolgáltatási díjjal";
 "Stop after this cycle" = "Leállítás a ciklus lejárta után";
 "Stop renewing" = "Megújítás leállítása";
 "Stop renewing this service?" = "Leállítod a szolgáltatás megújítását?";
 "Subscription threshold, fingerprinted delivery and credit red packets" = "Előfizetési küszöb, ujjlenyomatos kézbesítés és kredit piros borítékok";
 "Switch virtual presenter" = "Virtuális műsorvezető váltása";
-"That code is not a current Mac node credential" = "Ez a kód nem érvényes Mac csomópont hitelesítő adat";
+"That code is not a current Mac pairing code" = "Ez a kód nem érvényes Mac-párosítási kód";
 "The code carries the node's own address and the public key its replies must be signed with. It expires; bonding does not use the address up." = "A kód tartalmazza a csomópont saját címét és azt a nyilvános kulcsot, amivel a válaszainak aláírása történik. Lejár; a párosítás nem használja fel a címet.";
 "The command could not be delivered" = "A parancsot nem sikerült kézbesíteni";
 "The console prints a fresh token on every start and accepts it either as the X-PPX-Token header or as the t query item. A token is never written into this app." = "A konzol minden indításkor új tokent ír ki, és elfogadja azt X-PPX-Token fejlécként vagy t lekérdezési paraméterként. A token sosem kerül be az alkalmazásba.";
-"The node keeps its own history; only this device forgets it." = "A csomópont megőrzi a saját előzményeit; csak ez az eszköz felejti el őket.";
+"The Mac keeps its own history; only this device forgets it." = "A Mac megtartja a saját előzményeit; csak ez az eszköz felejti el.";
 "The paid time ran out. Add Compute Credits to resume." = "A fizetett idő letelt. A folytatáshoz adj hozzá számítási krediteket.";
-"These run on your Mac after you bond it. Nothing is sent from this preview." = "Ezek a párosítás után a Maceden futnak. Erről az előnézetből semmi sem kerül elküldésre.";
+"These run on your Mac after you connect it. Nothing is sent from this preview." = "Ezek a Mac csatlakoztatása után futnak. Ebből az előnézetből semmi nem kerül elküldésre.";
 "This Mac is not reachable right now" = "Ez a Mac most nem érhető el";
 "This address is on the Mac itself. The app shows it so a tool running there can be configured; it does not connect to it." = "Ez a cím magán a Macen van. Az alkalmazás csak azért mutatja, hogy a Macen futó eszközt be lehessen állítani; nem csatlakozik hozzá.";
 "This device could not rewrite its Discover records. Nothing was charged again." = "Ez az eszköz nem tudta felülírni a Felfedezés bejegyzéseit. Semmit nem számoltak fel újra.";
@@ -10221,14 +10221,14 @@ alert title */
 "Token header" = "Token fejléc";
 "Trace a leaked copy" = "Kiszivárgott másolat nyomon követése";
 "Try a shorter word." = "Próbálj rövidebb szót.";
-"Use a button below. Your Mac answers in this list." = "Használj egy gombot lent. A Maced ebben a listában válaszol.";
+"Tap a button below. Your Mac's answers appear here." = "Koppints az alábbi gombra. A Mac válaszai itt jelennek meg.";
 "Valid until %@ at 00:00" = "Érvényes %@ 00:00-ig";
 "Waiting for Compute Credits" = "Számítási kreditekre vár";
 "Waiting for credits" = "Kreditekre vár";
 "Waiting for the Mac to answer" = "Várakozás a Mac válaszára";
 "What it does" = "Mit csinál";
 "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept." = "Ha egy ciklusnak kevesebb mint egy napja van hátra, az eszköz a következő 30 napot a már meglévő kreditekből fizeti, és meghosszabbítja az érvényességet. Magától sosem indít App Store vásárlást – ha a megújítás nem fizethető ki, egyszerűen leáll, és a beállításaid megmaradnak.";
-"Which conversation is this Mac?" = "Melyik beszélgetés ez a Mac?";
+"Which chat should this Mac use?" = "Melyik csevegést használja ez a Mac?";
 "With this on, one 30-day cycle is deducted from your Compute Credits when the current one ends, and only if the balance covers it." = "Ha ez be van kapcsolva, az aktuális ciklus végén egy 30 napos ciklus levonásra kerül a számítási krediteidből, méghozzá csak akkor, ha az egyenleg fedi.";
 "Work & Productivity" = "Munka és hatékonyság";
 "Works with no account" = "Működik fiók nélkül";
@@ -10536,9 +10536,9 @@ alert title */
 "The booking could not be added to the calendar." = "A foglalást nem sikerült hozzáadni a naptárhoz.";
 
 /* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
-"My devices & connection capabilities" = "Eszközeim és kapcsolati képességek";
-"Official & followed services" = "Hivatalos és követett szolgáltatások";
-"Discover new services & tools" = "Fedezz fel új szolgáltatásokat és eszközöket";
+"My devices" = "Saját eszközeim";
+"Services you follow" = "Követett szolgáltatások";
+"More services and tools" = "További szolgáltatások és eszközök";
 "Capabilities" = "Képességek";
 "Compute sandbox" = "Számítási homokozó";
 "Smart home" = "Okosotthon";

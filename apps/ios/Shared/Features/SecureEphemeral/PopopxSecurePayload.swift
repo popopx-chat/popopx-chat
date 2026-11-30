@@ -283,14 +283,37 @@ enum PopopxSecurityAlert: Hashable, Sendable {
         }
     }
 
-    /// Whether the message gets destroyed. Of the three tiers, `leftForeground` is the only negotiable one:
-    /// it destroys by default (with `PopopxSecureSettings.destructiveOnBackground` on), and once switched off it only locks the screen instead of destroying.
-    var destroysMessage: Bool {
+    /// What the alert asks of the message. The split is by *cause*, because the causes differ in what
+    /// destroying would prove:
+    ///
+    /// - `captureDestructive` - the screen is already being copied by a mechanism the app cannot stop
+    ///   (screenshot, screen recording). The only protection left is to destroy.
+    /// - `backgroundNegotiable` - leaving the foreground is sometimes innocent (checking a detail the
+    ///   sender mentioned); the user's switch decides, and destroying is the default.
+    /// - `cameraInterrupt` - an imperfect sensor saw something suspicious (glare, a second face, the
+    ///   owner gone, a possible camera). Destroying on this evidence would guess, and a guess must not
+    ///   delete a message: the sheet masks the text and asks the viewer.
+    var classification: PopopxSecurityAlertClass {
         switch self {
-        case .leftForeground: return false
-        default: return true
+        case .screenshotTaken, .screenCaptured: return .captureDestructive
+        case .leftForeground: return .backgroundNegotiable
+        case .secondaryFaceDetected, .primaryViewerLost, .lensGlareDetected, .recordingDevice:
+            return .cameraInterrupt
         }
     }
+
+    /// Whether the message gets destroyed. Only the capture class destroys unconditionally;
+    /// `leftForeground` is negotiable through `PopopxSecureSettings.destructiveOnBackground`, and
+    /// `cameraInterrupt` never destroys - it interrupts.
+    var destroysMessage: Bool {
+        classification == .captureDestructive
+    }
+}
+
+enum PopopxSecurityAlertClass: Hashable, Sendable {
+    case captureDestructive
+    case backgroundNegotiable
+    case cameraInterrupt
 }
 
 /// Object classification on the CoreML path. The mapping from category names to this enum is written in `PopopxCameraGuardEngine`;
@@ -385,6 +408,11 @@ enum PopopxSecureCopy {
     static let cardDestroyed = NSLocalizedString("Destroyed", comment: "POPOPX top-secret card")
     static let cardDamaged = NSLocalizedString("The payload is damaged and cannot be opened", comment: "POPOPX top-secret card")
     static let biometricReason = NSLocalizedString("View the top-secret message", comment: "POPOPX top-secret card")
+
+    /// What a photo gets from this tier, in one sentence: encrypted, gone after the chosen duration, metadata stripped.
+    /// The last clause is load-bearing honesty: photos travel as ordinary encrypted attachments, so unlike the sealed
+    /// text window, opening one does **not** require biometrics, and the note must not imply otherwise.
+    static let imageNote = NSLocalizedString("Photos are sent encrypted, disappear after the chosen time, and hidden metadata is removed first. Opening a photo does not require biometrics.", comment: "POPOPX top-secret photo")
 }
 
 /// Top-secret duration tiers. A standalone type rather than reusing the composer's tiers; the reason is in the comment above.

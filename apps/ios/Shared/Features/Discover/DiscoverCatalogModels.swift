@@ -179,8 +179,8 @@ enum PopopxDiscoverSection: String, Codable, CaseIterable, Identifiable, Sendabl
     var title: String {
         switch self {
         case .productivity: NSLocalizedString("Work & Productivity", comment: "discover section")
-        case .compute: NSLocalizedString("Compute & Mesh", comment: "discover section")
-        case .sanctuary: NSLocalizedString("Life & Sanctuary", comment: "discover section")
+        case .compute: NSLocalizedString("Computing power & sharing", comment: "discover section")
+        case .sanctuary: NSLocalizedString("Home & wellbeing", comment: "discover section")
         }
     }
 
@@ -189,7 +189,7 @@ enum PopopxDiscoverSection: String, Codable, CaseIterable, Identifiable, Sendabl
     var filterTitle: String {
         switch self {
         case .productivity: NSLocalizedString("Productivity", comment: "discover filter chip")
-        case .compute: NSLocalizedString("Edge compute", comment: "discover filter chip")
+        case .compute: NSLocalizedString("Computing power", comment: "discover filter chip")
         case .sanctuary: NSLocalizedString("Home", comment: "discover filter chip")
         }
     }
@@ -273,12 +273,12 @@ enum PopopxNodeServiceId: String, Codable, CaseIterable, Identifiable, Sendable 
 
     var tagline: String {
         switch self {
-        case .shadowCos: NSLocalizedString("Daily local briefing and live meeting prompts", comment: "discover service tagline")
+        case .shadowCos: NSLocalizedString("A daily briefing and live meeting hints, all on your Mac", comment: "discover service tagline")
         case .zeroTrustWarroom: NSLocalizedString("Physically isolated team room with blind watermark tracing", comment: "discover service tagline")
-        case .zerotraceStudio: NSLocalizedString("On-device fingerprint removal and presenter synthesis", comment: "discover service tagline")
+        case .zerotraceStudio: NSLocalizedString("Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac", comment: "discover service tagline")
         case .soloAutopilot: NSLocalizedString("From topic to finished clip, unattended", comment: "discover service tagline")
         case .creatorPaywallHub: NSLocalizedString("Subscription threshold, fingerprinted delivery and credit red packets", comment: "discover service tagline")
-        case .edgeComputeMesh: NSLocalizedString("Publish metered jobs, or lend idle cycles for credit", comment: "discover service tagline")
+        case .edgeComputeMesh: NSLocalizedString("Publish paid tasks, or share spare computing power for credit", comment: "discover service tagline")
         case .morningTv: NSLocalizedString("A five-minute private morning bulletin, no tracking", comment: "discover service tagline")
         case .phantomSentinel: NSLocalizedString("Deterministic one-tap lockdown and daily security brief", comment: "discover service tagline")
         case .chronoArk: NSLocalizedString("Encrypted family vault with a time-locked capsule", comment: "discover service tagline")
@@ -366,7 +366,7 @@ enum PopopxNodeServiceId: String, Codable, CaseIterable, Identifiable, Sendable 
         case .edgeComputeMesh:
             [
                 PopopxNodeMenuAction(title: NSLocalizedString("Publish a compute job", comment: "discover menu action"), action: "offer", serviceId: .edgeComputeMesh),
-                PopopxNodeMenuAction(title: NSLocalizedString("Bond node, accept jobs", comment: "discover menu action"), action: "enable", serviceId: .edgeComputeMesh),
+                PopopxNodeMenuAction(title: NSLocalizedString("Connect your Mac, accept tasks", comment: "discover menu action"), action: "enable", serviceId: .edgeComputeMesh),
                 PopopxNodeMenuAction(title: NSLocalizedString("Earnings statement", comment: "discover menu action"), action: "settle", serviceId: .edgeComputeMesh)
             ]
         case .morningTv:
@@ -763,7 +763,7 @@ enum DiscoverCopy {
     static let noResultsHint = NSLocalizedString("Try a shorter word.", comment: "discover empty search hint")
 
     static let cyclePriceFormat = NSLocalizedString("%lld Compute Credits / 30 days", comment: "discover price chip")
-    static let usageBasedPrice = NSLocalizedString("Metered, settled per job", comment: "discover price chip for the mesh node")
+    static let usageBasedPrice = NSLocalizedString("Pay per task", comment: "discover price chip for the mesh node")
     static let cycleDays = 30
 
     static var cyclePriceSentence: String {
@@ -804,7 +804,7 @@ enum DiscoverCopy {
         String(format: NSLocalizedString("Activate now for %lld Compute Credits", comment: "discover primary action"), credits)
     }
 
-    static let activateMetered = NSLocalizedString("Bond a Mac node to start", comment: "discover primary action, mesh node")
+    static let activateMetered = NSLocalizedString("Connect your Mac to start", comment: "discover primary action, mesh node")
     static let goToTopUp = NSLocalizedString("Add Compute Credits", comment: "discover balance shortcut")
     static let activatedFormat = NSLocalizedString("%@ is active for 30 days", comment: "discover activation toast")
     static let deactivatedNotice = NSLocalizedString("Service stopped. Your history stays on this device.", comment: "discover stop toast")
@@ -813,46 +813,46 @@ enum DiscoverCopy {
 
     static let roomTitle = NSLocalizedString("Service room", comment: "discover service room")
     static let roomEmptyTitle = NSLocalizedString("Nothing has run yet", comment: "discover empty service room")
-    static let roomEmptyHint = NSLocalizedString("Use a button below. Your Mac answers in this list.", comment: "discover empty service room hint")
+    static let roomEmptyHint = NSLocalizedString("Tap a button below. Your Mac's answers appear here.", comment: "discover empty service room hint")
     static let menuHeader = NSLocalizedString("Menu", comment: "discover service room menu header")
     static let sendFailed = NSLocalizedString("This Mac is not reachable right now", comment: "discover send failure")
-    static let noNodeTitle = NSLocalizedString("No Mac node bonded", comment: "discover pairing banner, unbound")
-    static let noNodeAction = NSLocalizedString("Bond a Mac", comment: "discover pairing banner button")
+    static let noNodeTitle = NSLocalizedString("No Mac connected yet", comment: "discover pairing banner, unbound")
+    static let noNodeAction = NSLocalizedString("Connect a Mac", comment: "discover pairing banner button")
     static func nodeConnected(_ label: String) -> String {
-        String(format: NSLocalizedString("%@ · local compute online", comment: "discover pairing banner"), label)
+        String(format: NSLocalizedString("%@ · ready to use", comment: "discover pairing banner"), label)
     }
-    static let nodeIdle = NSLocalizedString("Bonded, not responding", comment: "discover pairing banner")
+    static let nodeIdle = NSLocalizedString("Connected, not responding", comment: "discover pairing banner")
 
     // Three-tier organisation of the plaza. The headers are the only new nouns; every card,
     // shelf and sheet below them is the component that shipped before, mounted one tier lower.
-    static let tierDevicesTitle = NSLocalizedString("My devices & connection capabilities", comment: "discover tier 1")
-    static let tierOfficialTitle = NSLocalizedString("Official & followed services", comment: "discover tier 2")
-    static let tierDirectoryTitle = NSLocalizedString("Discover new services & tools", comment: "discover tier 3")
+    static let tierDevicesTitle = NSLocalizedString("My devices", comment: "discover tier 1")
+    static let tierOfficialTitle = NSLocalizedString("Services you follow", comment: "discover tier 2")
+    static let tierDirectoryTitle = NSLocalizedString("More services and tools", comment: "discover tier 3")
     static let capabilitiesLabel = NSLocalizedString("Capabilities", comment: "discover capability summary label")
     static let manageAction = NSLocalizedString("Manage", comment: "discover capability summary action")
     static let followedEmpty = NSLocalizedString("No services followed yet", comment: "discover followed subtier empty")
     static let followsBadge = NSLocalizedString("Followed", comment: "discover followed subtier badge")
 
-    static let pairingTitle = NSLocalizedString("Bond a Mac node", comment: "pairing sheet title")
+    static let pairingTitle = NSLocalizedString("Connect your Mac", comment: "pairing sheet title")
     static let pairingIntro = NSLocalizedString(
-        "Open the POPOPX Mac node, go to wizard step 2 and scan its QR code. The code is a one-time credential that expires in 15 minutes.",
+        "On your Mac, open POPOPX and show the pairing QR code in step 2 of the setup. The code works once and expires after 15 minutes.",
         comment: "pairing sheet intro"
     )
     static let scanAction = NSLocalizedString("Scan the QR code", comment: "pairing scan button")
     static let pasteAction = NSLocalizedString("Paste the code", comment: "pairing paste button")
     static let bridgeSegment = NSLocalizedString("Linger / OpenClaw", comment: "pairing mode segment")
-    static let officialSegment = NSLocalizedString("Mac node QR", comment: "pairing mode segment")
-    static let pairingFailed = NSLocalizedString("That code is not a current Mac node credential", comment: "pairing rejection")
-    static let pairingSucceededFormat = NSLocalizedString("Bonded to %@", comment: "pairing success toast")
-    static let chooseChatTitle = NSLocalizedString("Which conversation is this Mac?", comment: "pairing chat picker")
+    static let officialSegment = NSLocalizedString("Mac pairing QR", comment: "pairing mode segment")
+    static let pairingFailed = NSLocalizedString("That code is not a current Mac pairing code", comment: "pairing rejection")
+    static let pairingSucceededFormat = NSLocalizedString("Connected to %@", comment: "pairing success toast")
+    static let chooseChatTitle = NSLocalizedString("Which chat should this Mac use?", comment: "pairing chat picker")
     static let chooseChatHint = NSLocalizedString(
-        "Pick the chat you just opened with the node. Control signals are sent only there.",
+        "Pick the chat you opened with your Mac. Commands are sent only there.",
         comment: "pairing chat picker footnote"
     )
     static let skipPicker = NSLocalizedString("Do it later", comment: "pairing picker skip")
     static let unbond = NSLocalizedString("Remove this Mac", comment: "pairing remove action")
-    static let confirmUnbond = NSLocalizedString("Forget this Mac node on this device?", comment: "pairing removal title")
-    static let unbondNotice = NSLocalizedString("The node keeps its own history; only this device forgets it.", comment: "pairing removal footnote")
+    static let confirmUnbond = NSLocalizedString("Forget this Mac on this device?", comment: "pairing removal title")
+    static let unbondNotice = NSLocalizedString("The Mac keeps its own history; only this device forgets it.", comment: "pairing removal footnote")
     static let cameraDenied = NSLocalizedString("Camera access is off, so the code cannot be scanned. Paste it instead.", comment: "pairing camera denial")
 
     static let bridgeTitle = NSLocalizedString("Local console bridge", comment: "bridge guide title")
@@ -876,16 +876,16 @@ enum DiscoverCopy {
     static let highlightRunsOnYourMachine = NSLocalizedString("Runs on your own Mac", comment: "discover feature highlight")
     static let highlightNeverUploadsNotes = NSLocalizedString("Reads only the folders you authorise", comment: "discover feature highlight")
     static let highlightWorksOffline = NSLocalizedString("Works with no account", comment: "discover feature highlight")
-    static let highlightBlindWatermark = NSLocalizedString("Blind watermark per copy", comment: "discover feature highlight")
-    static let highlightStripsMetadata = NSLocalizedString("Removes camera fingerprints", comment: "discover feature highlight")
+    static let highlightBlindWatermark = NSLocalizedString("Hidden watermark in every copy", comment: "discover feature highlight")
+    static let highlightStripsMetadata = NSLocalizedString("Removes hidden photo fingerprints", comment: "discover feature highlight")
     static let highlightUnattendedQueue = NSLocalizedString("Queues overnight, reports in the morning", comment: "discover feature highlight")
     static let highlightYouSetTheThreshold = NSLocalizedString("You set the price per member", comment: "discover feature highlight")
-    static let highlightMeteredSettlement = NSLocalizedString("Settled per job, 10% protocol fee", comment: "discover feature highlight")
+    static let highlightMeteredSettlement = NSLocalizedString("Paid per task, with a 10 percent service fee", comment: "discover feature highlight")
     static let highlightYouKeepYourCycles = NSLocalizedString("Your machine decides what to lend", comment: "discover feature highlight")
     static let highlightNoTracking = NSLocalizedString("No recommendation feed", comment: "discover feature highlight")
     static let highlightScheduledLocally = NSLocalizedString("Fires on your own clock", comment: "discover feature highlight")
-    static let highlightDeterministic = NSLocalizedString("No model in the path", comment: "discover feature highlight")
-    static let highlightNoModelInPath = NSLocalizedString("One tap, one state machine", comment: "discover feature highlight")
+    static let highlightDeterministic = NSLocalizedString("No AI model involved", comment: "discover feature highlight")
+    static let highlightNoModelInPath = NSLocalizedString("One tap, and you always see the state", comment: "discover feature highlight")
     static let highlightEncryptedAtRest = NSLocalizedString("Encrypted at rest on your Mac", comment: "discover feature highlight")
     static let highlightTimeLocked = NSLocalizedString("Opens only after the date you set", comment: "discover feature highlight")
     static let highlightReportsStayLocal = NSLocalizedString("Reports are parsed offline", comment: "discover feature highlight")

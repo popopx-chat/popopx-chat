@@ -730,7 +730,7 @@
     <string name="remove_member_confirmation">강퇴하기</string>
     <string name="scan_code">코드 스캔하기</string>
     <string name="scan_code_from_contacts_app">대화 상대의 앱에서 보안 코드를 스캔해 주세요.</string>
-    <string name="saved_ICE_servers_will_be_removed">저장된 WebRTC ICE 서버가 제거될 거예요.</string>
+    <string name="saved_ICE_servers_will_be_removed">저장된 통화 연결 서버가 제거될 거예요.</string>
     <string name="save_passphrase_and_open_chat">암호를 저장하고 채팅 열기</string>
     <string name="role_in_group">역할</string>
     <string name="save_preferences_question">설정을 저장할까요?</string>
@@ -1938,7 +1938,7 @@
     <string name="reset_all_hints">모든 힌트 재설정</string>
     <string name="use_popopx_chat_servers__question">POPOPX Chat 서버를 사용할까요?</string>
     <string name="using_popopx_chat_servers">POPOPX Chat 서버를 사용하는 중이에요.</string>
-    <string name="your_ICE_servers">내 ICE 서버</string>
+    <string name="your_ICE_servers">내 통화 연결 서버</string>
     <string name="network_socks_proxy">SOCKS 프록시</string>
     <string name="network_socks_proxy_settings">SOCKS 프록시 설정</string>
     <string name="network_socks_toggle_use_socks_proxy">SOCKS 프록시 사용</string>
@@ -2085,7 +2085,7 @@
     <string name="call_desktop_permission_denied_title">통화하려면 마이크 사용을 허용해 주세요. 통화를 종료하고 다시 시도하세요.</string>
     <string name="call_desktop_permission_denied_safari">Safari 설정 / 웹사이트 / 마이크를 연 다음 localhost에 대해 허용을 선택하세요.</string>
     <string name="your_calls">내 통화</string>
-    <string name="webrtc_ice_servers">WebRTC ICE 서버</string>
+    <string name="webrtc_ice_servers">통화 연결 서버</string>
     <string name="open_external_link_title">외부 링크를 열까요?</string>
     <string name="call_not_encrypted_title">통화가 암호화되지 않았어요</string>
     <string name="call_not_encrypted_desc">%s 님이 종단간 암호화 없이 통화를 받았어요.</string>
@@ -3085,8 +3085,8 @@
     <string name="discover_bridge_address">주소</string>
     <string name="discover_node_heading">Mac 노드</string>
     <string name="discover_bond_action">Mac 연결하기</string>
-    <string name="discover_pairing_title">Mac 노드 연결하기</string>
-    <string name="discover_pairing_intro">POPOPX Mac 노드를 열고 마법사 2단계로 이동해 QR 코드를 스캔하세요. 이 코드는 15분 후에 만료되는 일회용 자격 증명이에요.</string>
+    <string name="discover_pairing_title">Mac 연결</string>
+    <string name="discover_pairing_intro">Mac에서 POPOPX를 열고 설정 2단계에서 페어링 QR 코드를 표시하세요. 코드는 한 번만 사용할 수 있으며 15분 후 만료됩니다.</string>
     <string name="discover_paste_placeholder">코드 붙여넣기</string>
     <string name="release_to_cancel">손을 떼면 취소해요</string>
     <string name="discover_pairing_window">자격 증명은 Mac이 출력한 시점부터 15분 동안 유효해요.</string>
@@ -3101,7 +3101,7 @@
     <string name="discover_node_feed_footer">이 Mac이 게시하고 서명 키로 검증했어요. 여기 있는 것은 순위가 매겨지거나 추천되거나 어디로도 전송되지 않아요.</string>
     <string name="discover_node_feed_key_changed">이 휴대폰에 저장된 Mac 서명 키와 다른 키로 피드가 도착해서 표시하지 않았어요. 새 키를 받아들이려면 Mac을 다시 페어링하세요.</string>
     <string name="discover_node_feed_updated">%1$s 업데이트됨</string>
-    <string name="discover_node_chat_picker_title">이 Mac은 어느 대화인가요?</string>
+    <string name="discover_node_chat_picker_title">이 Mac이 사용할 채팅은 무엇인가요?</string>
     <string name="discover_node_chat_picker_hint">노드는 하나의 연락처에서 응답해요. 연락처를 선택할 때까지 이 휴대폰은 Mac으로 아무것도 보낼 수 없어요.</string>
     <string name="discover_node_chat_picker_none">일치하는 연락처 없음</string>
     <string name="discover_node_chat_picker_confirm">이 대화 사용</string>
@@ -3109,10 +3109,10 @@
     <string name="discover_node_probe_sending">Mac에 확인을 요청하는 중…</string>
     <string name="discover_node_probe_confirmed">Mac이 이 대화를 확인했어요.</string>
     <string name="discover_node_probe_failed">지금은 이 Mac에 연결할 수 없어요</string>
-    <string name="discover_banner_no_node">연결된 Mac 노드 없음</string>
-    <string name="discover_banner_connected_format">%1$s · 로컬 컴퓨팅 온라인</string>
+    <string name="discover_banner_no_node">아직 연결된 Mac이 없습니다</string>
+    <string name="discover_banner_connected_format">%1$s · 사용 가능</string>
     <string name="discover_banner_idle">연결됨, 응답 없음</string>
-    <string name="discover_banner_needs_chat">연결되었지만 아직 대화가 연결되지 않았어요</string>
+    <string name="discover_banner_needs_chat">연결되었지만 아직 채팅이 연결되지 않았습니다</string>
     <string name="discover_banner_ready">아래 메뉴 버튼을 사용할 수 있어요</string>
     <string name="node_update_ready_format">%1$s 버전을 Mac에 설치할 준비가 되었어요</string>
     <string name="node_update_build_format">빌드 %1$s</string>

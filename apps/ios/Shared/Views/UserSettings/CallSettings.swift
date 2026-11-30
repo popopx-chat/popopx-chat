@@ -23,10 +23,10 @@ struct CallSettings: View {
                 Section {
                     NavigationLink {
                         RTCServers()
-                            .navigationTitle("Your ICE servers")
+                            .navigationTitle("Your call connection servers")
                             .modifier(ThemedBackground(grouped: true))
                     } label: {
-                        Text("WebRTC ICE servers")
+                        Text("Call connection servers")
                     }
                     Toggle("Always use relay", isOn: $webrtcPolicyRelay)
                 } header: {

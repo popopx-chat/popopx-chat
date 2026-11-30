@@ -999,7 +999,7 @@ sealed class PopopxPairingAccept {
  */
 object PopopxDiscoverCopy {
   /** `DiscoverCopy.pairingFailed` (DiscoverCatalogModels.swift:766): the ONLY public answer to any pairing failure. */
-  const val GENERIC_PAIRING_NOTICE = "That code is not a current Mac node credential"
+  const val GENERIC_PAIRING_NOTICE = "That code is not a current Mac pairing code"
 
   const val STATUS_RUNNING = "Running"
   const val STATUS_RUNNING_AUTO_RENEW = "Running · auto-renew"
@@ -1007,13 +1007,13 @@ object PopopxDiscoverCopy {
   const val STATUS_EXPIRING_SOON = "Expires today"
   const val STATUS_NOT_SUBSCRIBED = "Not activated"
   const val STATUS_NEEDS_BALANCE = "Waiting for credits"
-  const val USAGE_BASED_PRICE = "Metered, settled per job"
+  const val USAGE_BASED_PRICE = "Pay per task"
 
   /** `PopopxDiscoverError.persistenceFailed` (DiscoverSubscriptionManager.swift:598). */
   const val PERSISTENCE_FAILED_NOTICE =
     "This device could not store the activation. The credits were not spent twice; reopen Discover."
 
-  const val NO_NODE_BONDED_NOTICE = "No Mac node is bonded, so there is nothing to run this on."
+  const val NO_NODE_BONDED_NOTICE = "No Mac is connected, so there is nothing to run this on."
 
   const val SHORTFALL_TITLE = "Compute credits are not enough"
 
@@ -1026,7 +1026,7 @@ object PopopxDiscoverCopy {
     "$serviceTitle renews in less than a day and costs $required credits. This wallet holds $balance."
 
   fun activationNotSupportedNotice(serviceTitle: String): String =
-    "$serviceTitle is settled per job, so there is no 30-day activation to buy."
+    "$serviceTitle is paid per task, so there is no 30-day plan to buy."
 
   fun insufficientCreditsNotice(serviceTitle: String, required: Int, balance: Int): String =
     "$serviceTitle costs $required Compute Credits and this wallet holds $balance."
