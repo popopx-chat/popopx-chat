@@ -10537,3 +10537,25 @@ alert title */
 "Agreed — the time could not be added to the calendar." = "Accettato — non è stato possibile aggiungere l’orario al calendario.";
 "No writable calendar on this device — the booking was not added." = "Su questo dispositivo non c’è un calendario scrivibile — la prenotazione non è stata aggiunta.";
 "The booking could not be added to the calendar." = "Non è stato possibile aggiungere la prenotazione al calendario.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "I miei dispositivi e le capacità di connessione";
+"Official & followed services" = "Servizi ufficiali e seguiti";
+"Discover new services & tools" = "Scopri nuovi servizi e strumenti";
+"Capabilities" = "Capacità";
+"Compute sandbox" = "Sandbox di calcolo";
+"Smart home" = "Casa intelligente";
+"Calendar" = "Calendario";
+"Visual security" = "Sicurezza visiva";
+"External IM bridge" = "Ponte IM esterno";
+"Manage" = "Gestisci";
+"No services followed yet" = "Nessun servizio seguito per ora";
+"Followed" = "Seguito";
+"In progress" = "In corso";
+"All agent tasks settled" = "Tutte le attività dell'agente completate";
+"Welcome to Cabin" = "Benvenuto in Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "I dispositivi vicini si connettono direttamente via Bluetooth, senza server in mezzo.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Quando internet è disponibile, Cabin passa automaticamente al canale online.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Trovare i dispositivi vicini li scansiona soltanto; un canale è pronto quando indica che la connessione è stabilita.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Una quota di risorse per servizi a pagamento e rinnovi — non è un distintivo da sostenitore.";
+"Identity and supporter benefits — not your compute balance." = "Identità e vantaggi da sostenitore — non è il tuo saldo di calcolo.";

@@ -6642,3 +6642,25 @@ server test failure */
 "Agreed — the time could not be added to the calendar." = "Hyväksytty — aikaa ei voitu lisätä kalenteriin.";
 "No writable calendar on this device — the booking was not added." = "Tällä laitteella ei ole kirjoitettavaa kalenteria — varausta ei lisätty.";
 "The booking could not be added to the calendar." = "Varausta ei voitu lisätä kalenteriin.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Omat laitteeni ja yhteydetoiminnot";
+"Official & followed services" = "Viralliset ja seuratut palvelut";
+"Discover new services & tools" = "Löydä uusia palveluita ja työkaluja";
+"Capabilities" = "Toiminnot";
+"Compute sandbox" = "Laskennan hiekkalaatikko";
+"Smart home" = "Älykoti";
+"Calendar" = "Kalenteri";
+"Visual security" = "Visuaalinen turvallisuus";
+"External IM bridge" = "Ulkoisen IM:n silta";
+"Manage" = "Hallitse";
+"No services followed yet" = "Ei vielä seurattuja palveluita";
+"Followed" = "Seurattu";
+"In progress" = "Käynnissä";
+"All agent tasks settled" = "Kaikki agentin tehtävät valmiina";
+"Welcome to Cabin" = "Tervetuloa Cabin-tilaan";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Lähellä olevat laitteet yhdistyvät suoraan Bluetoothin kautta ilman palvelinta välissä.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Kun internet on käytettävissä, Cabin siirtyy automaattisesti verkkokanavaan.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Lähellä olevien laitteiden etsintä vain skannaa niitä; kanava on valmis, kun se ilmoittaa yhteyden muodostetuksi.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Resurssikiintiö maksullisille palveluille ja uudistuksille — ei tukijan merkki.";
+"Identity and supporter benefits — not your compute balance." = "Identiteetti ja tukijoiden edut — ei laskentasaldo.";

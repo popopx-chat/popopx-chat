@@ -9405,3 +9405,25 @@ server test failure */
 "Agreed — the time could not be added to the calendar." = "Akkoord — de tijd kon niet aan de agenda worden toegevoegd.";
 "No writable calendar on this device — the booking was not added." = "Er is geen beschrijfbare agenda op dit apparaat — de boeking is niet toegevoegd.";
 "The booking could not be added to the calendar." = "De boeking kon niet aan de agenda worden toegevoegd.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Mijn apparaten en verbindingsmogelijkheden";
+"Official & followed services" = "Officiële en gevolgde diensten";
+"Discover new services & tools" = "Ontdek nieuwe diensten en hulpmiddelen";
+"Capabilities" = "Mogelijkheden";
+"Compute sandbox" = "Reken-sandbox";
+"Smart home" = "Smart home";
+"Calendar" = "Agenda";
+"Visual security" = "Visuele beveiliging";
+"External IM bridge" = "Externe IM-brug";
+"Manage" = "Beheren";
+"No services followed yet" = "Nog geen gevolgde diensten";
+"Followed" = "Gevolgd";
+"In progress" = "Bezig";
+"All agent tasks settled" = "Alle agenttaken afgerond";
+"Welcome to Cabin" = "Welkom in Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Apparaten in de buurt verbinden rechtstreeks via Bluetooth, zonder server ertussen.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Als internet beschikbaar is, schakelt Cabin automatisch over naar het onlinekanaal.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Apparaten in de buurt zoeken scant ze alleen; een kanaal is klaar zodra het meldt dat de verbinding tot stand is gebracht.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Een resourcequotum voor betaalde diensten en verlengingen — geen supporterbadge.";
+"Identity and supporter benefits — not your compute balance." = "Identiteit en supportervoordelen — niet je reken-saldo.";

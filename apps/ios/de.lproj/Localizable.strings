@@ -10514,3 +10514,25 @@ alert title */
 "Agreed — the time could not be added to the calendar." = "Zugestimmt — die Zeit konnte nicht zum Kalender hinzugefügt werden.";
 "No writable calendar on this device — the booking was not added." = "Auf diesem Gerät gibt es keinen beschreibbaren Kalender — die Buchung wurde nicht hinzugefügt.";
 "The booking could not be added to the calendar." = "Die Buchung konnte nicht zum Kalender hinzugefügt werden.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Meine Geräte und Verbindungsfunktionen";
+"Official & followed services" = "Offizielle und gefolgte Dienste";
+"Discover new services & tools" = "Neue Dienste und Werkzeuge entdecken";
+"Capabilities" = "Funktionen";
+"Compute sandbox" = "Compute-Sandbox";
+"Smart home" = "Smart Home";
+"Calendar" = "Kalender";
+"Visual security" = "Visuelle Sicherheit";
+"External IM bridge" = "Externe IM-Brücke";
+"Manage" = "Verwalten";
+"No services followed yet" = "Noch keine Dienste gefolgt";
+"Followed" = "Gefolgt";
+"In progress" = "Läuft";
+"All agent tasks settled" = "Alle Agentenaufgaben abgeschlossen";
+"Welcome to Cabin" = "Willkommen in Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Geräte in der Nähe verbinden sich direkt über Bluetooth, ohne Server dazwischen.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Wenn das Internet verfügbar ist, wechselt Cabin automatisch auf den Online-Kanal.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Geräte in der Nähe zu finden sucht sie nur; ein Kanal ist bereit, sobald er eine hergestellte Verbindung meldet.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Ein Ressourcenkontingent für kostenpflichtige Dienste und Verlängerungen — kein Unterstützer-Abzeichen.";
+"Identity and supporter benefits — not your compute balance." = "Identität und Unterstützer-Vorteile — nicht dein Compute-Guthaben.";

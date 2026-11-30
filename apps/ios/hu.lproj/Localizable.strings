@@ -10525,3 +10525,25 @@ alert title */
 "Agreed — the time could not be added to the calendar." = "Elfogadva — az időpontot nem sikerült hozzáadni a naptárhoz.";
 "No writable calendar on this device — the booking was not added." = "Ezen az eszközön nincs írható naptár — a foglalás nem került hozzáadásra.";
 "The booking could not be added to the calendar." = "A foglalást nem sikerült hozzáadni a naptárhoz.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Eszközeim és kapcsolati képességek";
+"Official & followed services" = "Hivatalos és követett szolgáltatások";
+"Discover new services & tools" = "Fedezz fel új szolgáltatásokat és eszközöket";
+"Capabilities" = "Képességek";
+"Compute sandbox" = "Számítási homokozó";
+"Smart home" = "Okosotthon";
+"Calendar" = "Naptár";
+"Visual security" = "Vizuális biztonság";
+"External IM bridge" = "Külső IM-híd";
+"Manage" = "Kezelés";
+"No services followed yet" = "Még nincs követett szolgáltatás";
+"Followed" = "Követve";
+"In progress" = "Folyamatban";
+"All agent tasks settled" = "Minden ügynökfeladat befejeződött";
+"Welcome to Cabin" = "Üdvözlünk a Cabinban";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "A közeli eszközök közvetlenül Bluetooth-on keresztül kapcsolódnak, szerver nélkül.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Ha elérhető az internet, a Cabin automatikusan átvált az online csatornára.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "A közeli eszközök keresése csak felderíti őket; egy csatorna akkor kész, amikor jelzi, hogy a kapcsolat létrejött.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Erőforrás-keret fizetős szolgáltatásokhoz és megújításokhoz — nem támogatói jelvény.";
+"Identity and supporter benefits — not your compute balance." = "Identitás és támogatói előnyök — nem a számítási egyenleged.";

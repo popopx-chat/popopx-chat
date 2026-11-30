@@ -492,6 +492,8 @@ object PopopxAgentCopy {
   fun workingPercent(percent: Int): String =
     String.format(generalGetString(MR.strings.agent_task_working_percent_format), percent) + "%"
   fun working(): String = generalGetString(MR.strings.agent_task_working)
+  fun groupRunning(): String = generalGetString(MR.strings.agent_task_group_running)
+  fun allSettled(): String = generalGetString(MR.strings.agent_task_all_settled)
 
   fun status(status: PopopxAgentTask.Status): String = when (status) {
     PopopxAgentTask.Status.RUNNING -> generalGetString(MR.strings.agent_task_status_running)
@@ -630,12 +632,54 @@ object PopopxAgentTaskScan {
    * An awaiting task the user has already answered is no longer waiting on them, even though the
    * card keeps saying `awaiting_approval` until the agent sends its next update.
    */
-  private fun answered(task: PopopxAgentTask): Boolean =
+  internal fun answered(task: PopopxAgentTask): Boolean =
     task.status == PopopxAgentTask.Status.AWAITING_APPROVAL &&
       PopopxAgentReceiptJournal.record(task.taskId) != null
 
   private fun key(chat: Chat): String =
     "${ChatModel.currentUser.value?.userId ?: 0L}:${chat.id}"
+}
+
+// MARK: - Agent task store
+
+/**
+ * The task centre's index: the newest agent task of every chat, grouped by what the user can do
+ * about it. Running first (work is moving), then awaiting approval (the user's turn), then
+ * completed (receipts). Failed and cancelled tasks are not work, so they are not indexed.
+ */
+data class PopopxAgentTaskIndex(
+  val running: List<PopopxAgentChatTask> = emptyList(),
+  val awaiting: List<PopopxAgentChatTask> = emptyList(),
+  val completed: List<PopopxAgentChatTask> = emptyList(),
+) {
+  val isEmpty: Boolean get() = running.isEmpty() && awaiting.isEmpty() && completed.isEmpty()
+}
+
+/**
+ * A separate lightweight store rather than more surface on `ChatModel`: it owns the global task
+ * index derived from the chats the model already publishes. The derivation is pure, so the list
+ * can call it during composition exactly the way the previous active-only scan was called,
+ * without a second copy of task state that could fall out of date.
+ */
+object PopopxAgentTaskStore {
+  fun index(chats: List<Chat>): PopopxAgentTaskIndex {
+    val running = mutableListOf<PopopxAgentChatTask>()
+    val awaiting = mutableListOf<PopopxAgentChatTask>()
+    val completed = mutableListOf<PopopxAgentChatTask>()
+    chats.forEach { chat ->
+      val task = PopopxAgentTaskScan.latestTask(chat) ?: return@forEach
+      val entry = PopopxAgentChatTask(chat, task)
+      when (task.status) {
+        PopopxAgentTask.Status.RUNNING -> running += entry
+        // An answered card is the agent's turn again, not the user's.
+        PopopxAgentTask.Status.AWAITING_APPROVAL ->
+          if (PopopxAgentTaskScan.answered(task)) running += entry else awaiting += entry
+        PopopxAgentTask.Status.COMPLETED -> completed += entry
+        else -> Unit
+      }
+    }
+    return PopopxAgentTaskIndex(running, awaiting, completed)
+  }
 }
 
 // MARK: - Receipt signer and journal
@@ -728,12 +772,12 @@ object PopopxAgentReceiptResponder {
 
 /**
  * The collapsible bar above the conversation list. Collapsed it states the most urgent fact — how many
- * tasks wait on the user, or how far the running one has got; expanded it lists every chat with work in
- * flight and each row opens that conversation, where the full card offers its buttons. Hidden entirely
- * when nothing is active: the list only inserts it when the derived task list is non-empty.
+ * tasks wait on the user, how far the running one has got, or that everything is settled; expanded it is
+ * the task centre: every indexed task in three groups, and each row opens that conversation, where the
+ * full card offers its buttons. Hidden entirely when the index is empty.
  */
 @Composable
-fun PopopxActiveAgentBar(tasks: List<PopopxAgentChatTask>, onOpen: (Chat) -> Unit) {
+fun PopopxActiveAgentBar(index: PopopxAgentTaskIndex, onOpen: (Chat) -> Unit) {
   var expanded by remember { mutableStateOf(false) }
   val shape = RoundedCornerShape(PopopxRadiusCard)
   Column(
@@ -754,7 +798,7 @@ fun PopopxActiveAgentBar(tasks: List<PopopxAgentChatTask>, onOpen: (Chat) -> Uni
     ) {
       Icon(painterResource(MR.images.ic_bolt_filled), null, Modifier.size(14.dp), tint = PopopxBrand)
       Text(
-        summary(tasks),
+        summary(index),
         fontSize = 13.sp,
         color = MaterialTheme.colors.onBackground,
         maxLines = 1,
@@ -769,52 +813,80 @@ fun PopopxActiveAgentBar(tasks: List<PopopxAgentChatTask>, onOpen: (Chat) -> Uni
       )
     }
     if (expanded) {
-      tasks.forEach { entry ->
-        Divider(color = PopopxSeparator, thickness = 0.5.dp)
-        Row(
-          Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clickable { onOpen(entry.chat) }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-              entry.chat.chatInfo.displayName,
-              fontSize = 13.sp,
-              color = MaterialTheme.colors.onBackground,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-            Text(
-              entry.task.title,
-              fontSize = 12.sp,
-              color = MaterialTheme.colors.secondary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
-          PopopxAgentStatusPill(entry.task)
-          Icon(
-            painterResource(MR.images.ic_arrow_forward_ios),
-            null,
-            Modifier.size(12.dp),
-            tint = MaterialTheme.colors.secondary
-          )
-        }
+      agentBarGroup(PopopxAgentCopy.groupRunning(), index.running, onOpen)
+      agentBarGroup(PopopxAgentCopy.status(PopopxAgentTask.Status.AWAITING_APPROVAL), index.awaiting, onOpen)
+      agentBarGroup(PopopxAgentCopy.status(PopopxAgentTask.Status.COMPLETED), index.completed, onOpen)
+    }
+  }
+}
+
+/** One group of the expanded task centre. An empty group draws nothing — a heading over no rows
+ * would read as a section that failed to load. */
+@Composable
+private fun agentBarGroup(title: String, entries: List<PopopxAgentChatTask>, onOpen: (Chat) -> Unit) {
+  if (entries.isEmpty()) return
+  Divider(color = PopopxSeparator, thickness = 0.5.dp)
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 16.dp)
+      .padding(top = 8.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(
+      title.uppercase(),
+      fontSize = 11.sp,
+      color = MaterialTheme.colors.secondary,
+      maxLines = 1,
+      modifier = Modifier.weight(1f)
+    )
+    Text("${entries.size}", fontSize = 11.sp, color = MaterialTheme.colors.secondary)
+  }
+  entries.forEach { entry ->
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .heightIn(min = 44.dp)
+        .clickable { onOpen(entry.chat) }
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+          entry.chat.chatInfo.displayName,
+          fontSize = 13.sp,
+          color = MaterialTheme.colors.onBackground,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        Text(
+          entry.task.title,
+          fontSize = 12.sp,
+          color = MaterialTheme.colors.secondary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
       }
+      PopopxAgentStatusPill(entry.task)
+      Icon(
+        painterResource(MR.images.ic_arrow_forward_ios),
+        null,
+        Modifier.size(12.dp),
+        tint = MaterialTheme.colors.secondary
+      )
     }
   }
 }
 
 /** One line, most urgent fact first: approvals outrank a percentage, because a task waiting on the user
- * is the only one that cannot finish without them. */
-private fun summary(tasks: List<PopopxAgentChatTask>): String {
-  val awaiting = tasks.count { it.task.status == PopopxAgentTask.Status.AWAITING_APPROVAL }
+ * is the only one that cannot finish without them. With nothing in flight the bar still reports the
+ * centre is there — it is now the entry to completed receipts too. */
+private fun summary(index: PopopxAgentTaskIndex): String {
+  val awaiting = index.awaiting.size
   if (awaiting == 1) return PopopxAgentCopy.status(PopopxAgentTask.Status.AWAITING_APPROVAL)
   if (awaiting > 1) return PopopxAgentCopy.awaitingCount(awaiting)
-  tasks.firstNotNullOfOrNull { it.task.percent }?.let { return PopopxAgentCopy.workingPercent(it) }
-  return PopopxAgentCopy.working()
+  index.running.firstNotNullOfOrNull { it.task.percent }?.let { return PopopxAgentCopy.workingPercent(it) }
+  if (index.running.isNotEmpty()) return PopopxAgentCopy.working()
+  return PopopxAgentCopy.allSettled()
 }

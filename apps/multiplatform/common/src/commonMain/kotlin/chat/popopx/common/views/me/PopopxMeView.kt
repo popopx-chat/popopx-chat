@@ -401,6 +401,15 @@ private fun MeAssetsCard() {
       tint = if (active) PopopxSuccess else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
       onClick = { showBadges() }
     )
+    // The caption that keeps "badge" and "balance" from reading as the same concept
+    // (PopopxMeView.swift:293, badgeCaption). Android's Me page carries no credits row by design,
+    // so only this half of the pair exists here.
+    Text(
+      stringResource(MR.strings.me_badge_caption),
+      style = PopopxTypeScale.caption,
+      color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      modifier = Modifier.padding(start = PopopxSpace.xxs, top = PopopxSpace.xxs, end = PopopxSpace.xxs)
+    )
     Spacer(Modifier.height(PopopxSpace.xs))
     PopopxPrimaryButton(stringResource(if (active) MR.strings.me_badge_renew else MR.strings.me_badge_buy), onClick = {
       showBadges()

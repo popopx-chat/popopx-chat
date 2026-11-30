@@ -3765,4 +3765,25 @@
   <string name="booking_calendar_denied">الوصول إلى التقويم متوقف، لذا لم تُكتب أي بيانات.</string>
   <string name="booking_calendar_no_calendar">لا يوجد تقويم قابل للكتابة على هذا الجهاز، لذا لم تُكتب أي بيانات.</string>
   <string name="booking_calendar_failed">تعذّرت كتابة الحجز إلى التقويم.</string>
+  <string name="discover_tier_devices_title">أجهزتي وقدرات الاتصال</string>
+  <string name="discover_tier_official_title">الخدمات الرسمية والخدمات المتابَعة</string>
+  <string name="discover_tier_directory_title">اكتشف خدمات وأدوات جديدة</string>
+  <string name="discover_capabilities_label">القدرات</string>
+  <string name="discover_capability_compute">بيئة حوسبة معزولة</string>
+  <string name="discover_capability_smarthome">المنزل الذكي</string>
+  <string name="discover_capability_calendar">التقويم</string>
+  <string name="discover_capability_security">الأمان البصري</string>
+  <string name="discover_capability_imbridge">جسر تطبيقات المراسلة الخارجية</string>
+  <string name="discover_manage_action">إدارة</string>
+  <string name="discover_followed_empty">لا توجد خدمات متابَعة بعد</string>
+  <string name="discover_follows_badge">متابَعة</string>
+  <string name="agent_task_group_running">قيد التنفيذ</string>
+  <string name="agent_task_all_settled">اكتملت جميع مهام الوكيل</string>
+  <string name="cabin_guide_title">مرحبًا بك في Cabin</string>
+  <string name="cabin_guide_offline">تتصل الأجهزة القريبة مباشرةً عبر Bluetooth، دون خادم بينها.</string>
+  <string name="cabin_guide_switch">عند توفر الإنترنت، تنتقل Cabin تلقائيًا إلى القناة عبر الإنترنت.</string>
+  <string name="cabin_guide_distinction">البحث عن الأجهزة القريبة يكتفي بمسحها؛ وتكون القناة جاهزة عندما تظهر رسالة تأكيد الاتصال.</string>
+  <string name="cabin_guide_got_it">فهمت</string>
+  <string name="me_credits_caption">حصة موارد للخدمات المدفوعة والتجديدات — وليست شارة دعم.</string>
+  <string name="me_badge_caption">الهوية ومزايا الداعمين — وليست رصيد الحوسبة الخاص بك.</string>
 </resources>

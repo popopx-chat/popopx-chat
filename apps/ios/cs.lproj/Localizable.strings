@@ -7012,3 +7012,25 @@ server test failure */
 "Agreed — the time could not be added to the calendar." = "Souhlas — čas nebylo možné přidat do kalendáře.";
 "No writable calendar on this device — the booking was not added." = "Na tomto zařízení není žádný zapisovatelný kalendář — rezervace nebyla přidána.";
 "The booking could not be added to the calendar." = "Rezervaci nebylo možné přidat do kalendáře.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Moje zařízení a možnosti připojení";
+"Official & followed services" = "Oficiální a sledované služby";
+"Discover new services & tools" = "Objevte nové služby a nástroje";
+"Capabilities" = "Možnosti";
+"Compute sandbox" = "Výpočetní sandbox";
+"Smart home" = "Chytrá domácnost";
+"Calendar" = "Kalendář";
+"Visual security" = "Vizuální zabezpečení";
+"External IM bridge" = "Most k externím IM";
+"Manage" = "Spravovat";
+"No services followed yet" = "Zatím žádné sledované služby";
+"Followed" = "Sledováno";
+"In progress" = "Probíhá";
+"All agent tasks settled" = "Všechny úlohy agenta dokončeny";
+"Welcome to Cabin" = "Vítejte v Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Zařízení v okolí se propojují přímo přes Bluetooth, bez serveru mezi nimi.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Když je dostupný internet, Cabin se automaticky přepne na online kanál.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Hledání zařízení v okolí je pouze skenuje; kanál je připraven, až když hlásí navázané spojení.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Kvóta prostředků pro placené služby a obnovení — není odznakem podporovatele.";
+"Identity and supporter benefits — not your compute balance." = "Identita a výhody podporovatele — není to váš zůstatek výpočtů.";

@@ -836,3 +836,91 @@ extension DiscoverCopy {
         comment: "discover local notice body"
     )
 }
+
+// MARK: - Connection store
+
+/// The devices tier's own state: what the bonded Mac can do for this user right now, and the one
+/// destructive entry that forgets it.
+///
+/// Deliberately a separate lightweight store rather than more surface on
+/// `DiscoverSubscriptionManager` or `ChatModel`: the manager persists subscription cycles, while
+/// this object answers a single derived question — the union of capabilities behind the services
+/// whose cycle is actually running. A lapsed (`expired`) or credit-starved (`awaitingBalance`)
+/// subscription is not a mounted capability, because the host will refuse the job.
+@MainActor
+@Observable
+final class PopopxConnectionStore {
+    static let shared = PopopxConnectionStore()
+
+    private(set) var binding: PopopxMacNodeBinding?
+    private(set) var mounted: [PopopxNodeCapability] = []
+    private(set) var runningCount = 0
+    private var syncedSignature = ""
+
+    var isPaired: Bool { binding != nil }
+
+    var isConnected: Bool { binding?.handshakeConfirmed == true && binding?.contactId != nil }
+
+    var deviceLabel: String? {
+        guard let binding else { return nil }
+        if !binding.deviceLabel.isEmpty { return binding.deviceLabel }
+        if let name = binding.contactDisplayName, !name.isEmpty { return name }
+        return DiscoverCopy.defaultNodeName
+    }
+
+    /// The service ids the capability summary unions over. `.metered` counts: the mesh node has
+    /// no cycle to lapse, but a bonded engine is a live capability.
+    static func runningServiceIds(
+        in data: DiscoverSubscriptionManager,
+        now: Date = Date()
+    ) -> Set<PopopxNodeServiceId> {
+        var ids: Set<PopopxNodeServiceId> = []
+        for service in PopopxNodeServiceId.allCases {
+            switch data.status(for: service, now: now) {
+            case .active, .expiringToday, .metered: ids.insert(service)
+            case .notActivated, .expired, .awaitingBalance: break
+            }
+        }
+        return ids
+    }
+
+    /// Cheap change detector for `.task(id:)`; the view hands the same string back to `sync`, so
+    /// a binding edit, a fresh activation or a day rolling over each re-derive exactly once.
+    static func signature(
+        of data: DiscoverSubscriptionManager,
+        now: Date = Date()
+    ) -> String {
+        let binding = data.binding
+        let ids = runningServiceIds(in: data, now: now).map(\.rawValue).sorted().joined(separator: ",")
+        return [
+            binding?.nodeId ?? "-",
+            binding?.handshakeConfirmed == true ? "1" : "0",
+            binding?.contactId.map(String.init) ?? "-",
+            binding?.deviceLabel ?? "-",
+            ids
+        ].joined(separator: "|")
+    }
+
+    func sync(
+        with data: DiscoverSubscriptionManager = .shared,
+        now: Date = Date()
+    ) {
+        binding = data.binding
+        let signature = Self.signature(of: data, now: now)
+        guard signature != syncedSignature else { return }
+        syncedSignature = signature
+        let running = Self.runningServiceIds(in: data, now: now)
+        runningCount = running.count
+        mounted = PopopxNodeCapability.mounted(running: running)
+    }
+
+    /// One-tap revoke: the caller confirms first, then this forgets the node exactly the way the
+    /// pairing sheet's slide-to-confirm does — one `unbind`, no second bookkeeping path.
+    func revoke(with data: DiscoverSubscriptionManager = .shared) {
+        data.unbind()
+        binding = nil
+        runningCount = 0
+        mounted = []
+        syncedSignature = ""
+    }
+}

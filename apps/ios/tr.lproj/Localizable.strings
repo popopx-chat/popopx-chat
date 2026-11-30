@@ -9640,3 +9640,25 @@ alert title */
 "Agreed — the time could not be added to the calendar." = "Kabul edildi — saat takvime eklenemedi.";
 "No writable calendar on this device — the booking was not added." = "Bu cihazda yazılabilir takvim yok — rezervasyon eklenmedi.";
 "The booking could not be added to the calendar." = "Rezervasyon takvime eklenemedi.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Cihazlarım ve bağlantı yetenekleri";
+"Official & followed services" = "Resmi ve takip edilen hizmetler";
+"Discover new services & tools" = "Yeni hizmetleri ve araçları keşfedin";
+"Capabilities" = "Yetenekler";
+"Compute sandbox" = "Hesaplama korumalı alanı";
+"Smart home" = "Akıllı ev";
+"Calendar" = "Takvim";
+"Visual security" = "Görsel güvenlik";
+"External IM bridge" = "Harici IM köprüsü";
+"Manage" = "Yönet";
+"No services followed yet" = "Henüz takip edilen hizmet yok";
+"Followed" = "Takip ediliyor";
+"In progress" = "Sürüyor";
+"All agent tasks settled" = "Tüm ajan görevleri tamamlandı";
+"Welcome to Cabin" = "Cabin'e hoş geldiniz";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Yakındaki cihazlar arada sunucu olmadan doğrudan Bluetooth üzerinden bağlanır.";
+"When the internet is available, Cabin switches to the online channel automatically." = "İnternet kullanılabilir olduğunda Cabin otomatik olarak çevrimiçi kanala geçer.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Yakındaki cihazları bulmak yalnızca onları tarar; bir kanal, bağlantı kurulduğunu bildirdiğinde hazır olur.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Ücretli hizmetler ve yenilemeler için bir kaynak kotası — destekçi rozeti değildir.";
+"Identity and supporter benefits — not your compute balance." = "Kimlik ve destekçi avantajları — hesaplama bakiyeniz değildir.";

@@ -355,6 +355,44 @@ enum class PopopxNodeServiceId(
   }
 }
 
+/**
+ * The five capability buckets the devices tier summarises (DiscoverCatalogModels.swift:432-484).
+ * Each paid engine belongs to exactly one bucket, so "what can this Mac do for me" is a set union
+ * over the services the user runs, not a second catalogue that could drift. [coverage] is the
+ * invariant a future engine must keep: every service id appears in exactly one bucket.
+ */
+enum class PopopxNodeCapability(val rawValue: String) {
+  COMPUTE_SANDBOX("computeSandbox"),
+  SMART_HOME("smartHome"),
+  CALENDAR("calendar"),
+  VISUAL_SECURITY("visualSecurity"),
+  IM_BRIDGE("imBridge"),
+  ;
+
+  val id: String get() = rawValue
+
+  /** The engines that mount this capability. */
+  val services: Set<PopopxNodeServiceId>
+    get() =
+      when (this) {
+        COMPUTE_SANDBOX ->
+          setOf(PopopxNodeServiceId.EdgeComputeMesh, PopopxNodeServiceId.SoloAutopilot, PopopxNodeServiceId.ZerotraceStudio)
+        SMART_HOME -> setOf(PopopxNodeServiceId.MorningTv, PopopxNodeServiceId.HealthSentinel)
+        CALENDAR -> setOf(PopopxNodeServiceId.ShadowCos, PopopxNodeServiceId.ChronoArk)
+        VISUAL_SECURITY -> setOf(PopopxNodeServiceId.PhantomSentinel, PopopxNodeServiceId.ZeroTrustWarroom)
+        IM_BRIDGE -> setOf(PopopxNodeServiceId.CreatorPaywallHub)
+      }
+
+  companion object {
+    /** Capabilities mounted by any of `running`, in declaration order. */
+    fun mounted(running: Set<PopopxNodeServiceId>): List<PopopxNodeCapability> =
+      entries.filter { capability -> capability.services.any { it in running } }
+
+    /** Every service id across all five buckets; the union the summary is built on. */
+    val coverage: Set<PopopxNodeServiceId> get() = entries.flatMap { it.services }.toSet()
+  }
+}
+
 /** The 15 selling-point sentences, one constant each (DiscoverCatalogModels.swift:797-812). */
 object PopopxDiscoverHighlight {
   const val RUNS_ON_YOUR_MACHINE = "Runs on your own Mac"

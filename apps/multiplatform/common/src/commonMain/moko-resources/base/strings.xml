@@ -4099,4 +4099,25 @@
   <string name="booking_calendar_denied">Calendar access is off, so nothing was written.</string>
   <string name="booking_calendar_no_calendar">No writable calendar on this device, so nothing was written.</string>
   <string name="booking_calendar_failed">The booking could not be written to the calendar.</string>
+  <string name="discover_tier_devices_title">My devices &amp; connection capabilities</string>
+  <string name="discover_tier_official_title">Official &amp; followed services</string>
+  <string name="discover_tier_directory_title">Discover new services &amp; tools</string>
+  <string name="discover_capabilities_label">Capabilities</string>
+  <string name="discover_capability_compute">Compute sandbox</string>
+  <string name="discover_capability_smarthome">Smart home</string>
+  <string name="discover_capability_calendar">Calendar</string>
+  <string name="discover_capability_security">Visual security</string>
+  <string name="discover_capability_imbridge">External IM bridge</string>
+  <string name="discover_manage_action">Manage</string>
+  <string name="discover_followed_empty">No services followed yet</string>
+  <string name="discover_follows_badge">Followed</string>
+  <string name="agent_task_group_running">In progress</string>
+  <string name="agent_task_all_settled">All agent tasks settled</string>
+  <string name="cabin_guide_title">Welcome to Cabin</string>
+  <string name="cabin_guide_offline">Nearby devices connect directly over Bluetooth, with no server in between.</string>
+  <string name="cabin_guide_switch">When the internet is available, Cabin switches to the online channel automatically.</string>
+  <string name="cabin_guide_distinction">Finding nearby devices only scans for them; a channel is ready once it says connection established.</string>
+  <string name="cabin_guide_got_it">Got it</string>
+  <string name="me_credits_caption">A resource quota for paid services and renewals — not a supporter badge.</string>
+  <string name="me_badge_caption">Identity and supporter benefits — not your compute balance.</string>
 </resources>

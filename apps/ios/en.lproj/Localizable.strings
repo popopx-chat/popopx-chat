@@ -232,3 +232,26 @@
 "The encrypted service is still starting; entries open as soon as it is ready." = "The encrypted service is still starting; entries open as soon as it is ready.";
 "Recent" = "Recent";
 "Opens this conversation" = "Opens this conversation";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "My devices & connection capabilities";
+"Official & followed services" = "Official & followed services";
+"Discover new services & tools" = "Discover new services & tools";
+"Capabilities" = "Capabilities";
+"Compute sandbox" = "Compute sandbox";
+"Smart home" = "Smart home";
+"Calendar" = "Calendar";
+"Visual security" = "Visual security";
+"External IM bridge" = "External IM bridge";
+"Manage" = "Manage";
+"No services followed yet" = "No services followed yet";
+"Followed" = "Followed";
+"In progress" = "In progress";
+"All agent tasks settled" = "All agent tasks settled";
+"Welcome to Cabin" = "Welcome to Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Nearby devices connect directly over Bluetooth, with no server in between.";
+"When the internet is available, Cabin switches to the online channel automatically." = "When the internet is available, Cabin switches to the online channel automatically.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Finding nearby devices only scans for them; a channel is ready once it says connection established.";
+"A resource quota for paid services and renewals — not a supporter badge." = "A resource quota for paid services and renewals — not a supporter badge.";
+"Identity and supporter benefits — not your compute balance." = "Identity and supporter benefits — not your compute balance.";
+"Got it" = "Got it";

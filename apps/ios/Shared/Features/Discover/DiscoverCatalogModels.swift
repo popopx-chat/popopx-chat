@@ -427,6 +427,62 @@ enum PopopxNodeServiceId: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 }
 
+// MARK: - Capabilities
+
+/// The five capability buckets the devices tier summarises. Each paid engine belongs to exactly
+/// one bucket, so "what can this Mac do for me" is a set union over the services the user runs,
+/// not a second catalogue that could drift. `coverage` is the invariant a future engine must keep:
+/// every service id appears in exactly one bucket.
+enum PopopxNodeCapability: String, CaseIterable, Identifiable, Sendable {
+    case computeSandbox
+    case smartHome
+    case calendar
+    case visualSecurity
+    case imBridge
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .computeSandbox: NSLocalizedString("Compute sandbox", comment: "discover capability")
+        case .smartHome: NSLocalizedString("Smart home", comment: "discover capability")
+        case .calendar: NSLocalizedString("Calendar", comment: "discover capability")
+        case .visualSecurity: NSLocalizedString("Visual security", comment: "discover capability")
+        case .imBridge: NSLocalizedString("External IM bridge", comment: "discover capability")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .computeSandbox: "cpu"
+        case .smartHome: "house"
+        case .calendar: "calendar"
+        case .visualSecurity: "video.badge.checkmark"
+        case .imBridge: "arrow.left.arrow.right"
+        }
+    }
+
+    /// The engines that mount this capability.
+    var services: Set<PopopxNodeServiceId> {
+        switch self {
+        case .computeSandbox: [.edgeComputeMesh, .soloAutopilot, .zerotraceStudio]
+        case .smartHome: [.morningTv, .healthSentinel]
+        case .calendar: [.shadowCos, .chronoArk]
+        case .visualSecurity: [.phantomSentinel, .zeroTrustWarroom]
+        case .imBridge: [.creatorPaywallHub]
+        }
+    }
+
+    /// Capabilities mounted by any of `running`, in declaration order.
+    static func mounted(running: Set<PopopxNodeServiceId>) -> [PopopxNodeCapability] {
+        allCases.filter { !$0.services.isDisjoint(with: running) }
+    }
+
+    static var coverage: Set<PopopxNodeServiceId> {
+        Set(allCases.flatMap(\.services))
+    }
+}
+
 /// One button of a service's bottom menu: the label the user reads, the token the node accepts.
 struct PopopxNodeMenuAction: Hashable, Identifiable, Sendable {
     let title: String
@@ -766,6 +822,16 @@ enum DiscoverCopy {
         String(format: NSLocalizedString("%@ · local compute online", comment: "discover pairing banner"), label)
     }
     static let nodeIdle = NSLocalizedString("Bonded, not responding", comment: "discover pairing banner")
+
+    // Three-tier organisation of the plaza. The headers are the only new nouns; every card,
+    // shelf and sheet below them is the component that shipped before, mounted one tier lower.
+    static let tierDevicesTitle = NSLocalizedString("My devices & connection capabilities", comment: "discover tier 1")
+    static let tierOfficialTitle = NSLocalizedString("Official & followed services", comment: "discover tier 2")
+    static let tierDirectoryTitle = NSLocalizedString("Discover new services & tools", comment: "discover tier 3")
+    static let capabilitiesLabel = NSLocalizedString("Capabilities", comment: "discover capability summary label")
+    static let manageAction = NSLocalizedString("Manage", comment: "discover capability summary action")
+    static let followedEmpty = NSLocalizedString("No services followed yet", comment: "discover followed subtier empty")
+    static let followsBadge = NSLocalizedString("Followed", comment: "discover followed subtier badge")
 
     static let pairingTitle = NSLocalizedString("Bond a Mac node", comment: "pairing sheet title")
     static let pairingIntro = NSLocalizedString(

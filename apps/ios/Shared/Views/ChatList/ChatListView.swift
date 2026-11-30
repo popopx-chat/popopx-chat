@@ -477,11 +477,11 @@ struct ChatListView: View {
         }
     }
 
-    /// Every chat whose newest agent task is still running or awaiting approval. Derived per render
-    /// from the chats the model already holds; no additional state, so a task that completes while the
-    /// list is on screen drops the bar on the next publish instead of lingering.
-    private var activeAgentTasks: [PopopxAgentChatTask] {
-        PopopxAgentTaskScan.activeTasks(in: chatModel.chats)
+    /// The task centre index over the chats the model already holds. Derived per render through the
+    /// store; no additional state, so a task that settles while the list is on screen re-groups on the
+    /// next publish instead of lingering in the wrong section.
+    private var agentTaskIndex: PopopxAgentTaskIndex {
+        PopopxAgentTaskStore.index(in: chatModel.chats)
     }
 
     private var chatListContent: some View {
@@ -505,11 +505,11 @@ struct ChatListView: View {
                         .padding(.top, oneHandUI ? 8 : 0)
                         .id("searchBar")
                     }
-                    // The active agent bar sits above every promo slot: it reports work in flight, not
+                    // The agent task centre sits above every promo slot: it reports real work, not
                     // an offer, so it is not subject to the one-banner-slot arbitration below.
-                    if !activeAgentTasks.isEmpty {
+                    if !agentTaskIndex.isEmpty {
                         PopopxActiveAgentBar(
-                            tasks: activeAgentTasks,
+                            index: agentTaskIndex,
                             expanded: $agentBarExpanded,
                             onOpen: { chat in chatModel.chatId = chat.chatInfo.id }
                         )
@@ -1377,7 +1377,7 @@ enum PopopxAgentTaskScan {
 
     /// An awaiting task the user has already answered is no longer waiting on them, even though
     /// the card keeps saying `awaiting_approval` until the agent sends its next update.
-    private static func answered(_ task: PopopxAgentTask) -> Bool {
+    fileprivate static func answered(_ task: PopopxAgentTask) -> Bool {
         task.status == .awaitingApproval && PopopxAgentReceiptJournal.record(forTaskId: task.taskId) != nil
     }
 
@@ -1386,12 +1386,58 @@ enum PopopxAgentTaskScan {
     }
 }
 
+// MARK: - Agent task store
+
+/// The task centre's index: the newest agent task of every chat, grouped by what the user can
+/// do about it. Running first (work is moving), then awaiting approval (the user's turn), then
+/// completed (receipts). Failed and cancelled tasks are not work, so they are not indexed.
+struct PopopxAgentTaskIndex {
+    var running: [PopopxAgentChatTask] = []
+    var awaiting: [PopopxAgentChatTask] = []
+    var completed: [PopopxAgentChatTask] = []
+
+    var isEmpty: Bool { running.isEmpty && awaiting.isEmpty && completed.isEmpty }
+    var total: Int { running.count + awaiting.count + completed.count }
+}
+
+/// A separate lightweight store rather than more surface on `ChatModel`: it owns the global
+/// task index derived from the chats the model already publishes. The derivation is pure, so
+/// the list can call it during a body render exactly the way the previous active-only scan was
+/// called, without a second copy of task state that could fall out of date.
+@MainActor
+enum PopopxAgentTaskStore {
+    static func index(in chats: [Chat]) -> PopopxAgentTaskIndex {
+        var index = PopopxAgentTaskIndex()
+        for chat in chats {
+            guard let task = PopopxAgentTaskScan.latestTask(in: chat) else { continue }
+            let entry = PopopxAgentChatTask(chat: chat, task: task)
+            switch task.status {
+            case .running:
+                index.running.append(entry)
+            case .awaitingApproval:
+                // An answered card is the agent's turn again, not the user's.
+                if PopopxAgentTaskScan.answered(task) {
+                    index.running.append(entry)
+                } else {
+                    index.awaiting.append(entry)
+                }
+            case .completed:
+                index.completed.append(entry)
+            case .failed, .cancelled:
+                break
+            }
+        }
+        return index
+    }
+}
+
 /// The collapsible bar above the conversation list. Collapsed it states the most urgent fact —
-/// how many tasks wait on the user, or how far the running one has got; expanded it lists every chat
-/// with work in flight and each row opens that conversation, where the full card offers its buttons.
-/// Hidden entirely when nothing is active: `ChatListView` only inserts it when the list is non-empty.
+/// how many tasks wait on the user, how far the running one has got, or that everything is
+/// settled; expanded it is the task centre: every indexed task in three groups, and each row
+/// opens that conversation, where the full card offers its buttons.
+/// Hidden entirely when the index is empty: the list only inserts it when a task exists.
 struct PopopxActiveAgentBar: View {
-    let tasks: [PopopxAgentChatTask]
+    let index: PopopxAgentTaskIndex
     @Binding var expanded: Bool
     let onOpen: (Chat) -> Void
 
@@ -1431,11 +1477,9 @@ struct PopopxActiveAgentBar: View {
 
             if expanded {
                 VStack(spacing: 0) {
-                    ForEach(tasks) { entry in
-                        Divider()
-                            .overlay(PopopxPalette.separator)
-                        row(entry)
-                    }
+                    group(title: PopopxAgentCopy.groupRunning, entries: index.running)
+                    group(title: PopopxAgentCopy.status(.awaitingApproval), entries: index.awaiting)
+                    group(title: PopopxAgentCopy.status(.completed), entries: index.completed)
                 }
             }
         }
@@ -1446,6 +1490,32 @@ struct PopopxActiveAgentBar: View {
                 .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
         )
         .popopxCardElevation(colorScheme: colorScheme)
+    }
+
+    /// One group of the expanded task centre. An empty group draws nothing — a heading over no
+    /// rows would read as a section that failed to load.
+    @ViewBuilder
+    private func group(title: String, entries: [PopopxAgentChatTask]) -> some View {
+        if !entries.isEmpty {
+            Divider()
+                .overlay(PopopxPalette.separator)
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                Text(verbatim: title)
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.labelHint)
+                    .textCase(.uppercase)
+                Spacer(minLength: 0)
+                Text(verbatim: "\(entries.count)")
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.labelHint)
+            }
+            .padding(.horizontal, PopopxMetrics.spaceM)
+            .padding(.top, PopopxMetrics.spaceXS)
+            .accessibilityHidden(true)
+            ForEach(entries) { entry in
+                row(entry)
+            }
+        }
     }
 
     private func row(_ entry: PopopxAgentChatTask) -> some View {
@@ -1480,18 +1550,21 @@ struct PopopxActiveAgentBar: View {
     }
 
     /// One line, most urgent fact first: approvals outrank a percentage, because a task waiting on
-    /// the user is the only one that cannot finish without them.
+    /// the user is the only one that cannot finish without them. With nothing in flight the bar
+    /// still reports the centre is there — it is now the entry to completed receipts too.
     private var summary: String {
-        let awaiting = tasks.filter { $0.task.status == .awaitingApproval }.count
-        if awaiting == 1 {
+        if index.awaiting.count == 1 {
             return PopopxAgentCopy.status(.awaitingApproval)
         }
-        if awaiting > 1 {
-            return String(format: PopopxAgentCopy.awaitingCountFormat, awaiting)
+        if index.awaiting.count > 1 {
+            return String(format: PopopxAgentCopy.awaitingCountFormat, index.awaiting.count)
         }
-        if let percent = tasks.compactMap(\.task.percent).first {
+        if let percent = index.running.compactMap(\.task.percent).first {
             return String(format: PopopxAgentCopy.workingPercentFormat, percent)
         }
-        return PopopxAgentCopy.working
+        if !index.running.isEmpty {
+            return PopopxAgentCopy.working
+        }
+        return PopopxAgentCopy.allSettled
     }
 }

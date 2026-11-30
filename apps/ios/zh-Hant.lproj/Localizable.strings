@@ -10456,3 +10456,25 @@ alert title */
 "Agreed — the time could not be added to the calendar." = "已同意——無法將時間加入日曆。";
 "No writable calendar on this device — the booking was not added." = "此裝置上沒有可寫入的日曆——預約未加入日曆。";
 "The booking could not be added to the calendar." = "無法將預約加入日曆。";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "我的裝置與連線能力";
+"Official & followed services" = "官方與已追蹤服務";
+"Discover new services & tools" = "探索新服務與工具";
+"Capabilities" = "能力";
+"Compute sandbox" = "運算沙盒";
+"Smart home" = "智慧家庭";
+"Calendar" = "行事曆";
+"Visual security" = "視覺安全";
+"External IM bridge" = "外部 IM 橋接";
+"Manage" = "管理";
+"No services followed yet" = "尚未追蹤任何服務";
+"Followed" = "已追蹤";
+"In progress" = "進行中";
+"All agent tasks settled" = "所有 Agent 任務已處理完畢";
+"Welcome to Cabin" = "歡迎來到 Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "鄰近裝置透過藍牙直接連線，中間沒有伺服器。";
+"When the internet is available, Cabin switches to the online channel automatically." = "有網路時，Cabin 會自動切換到線上頻道。";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "「尋找鄰近裝置」只是掃描；當介面顯示「已建立加密連線」時，頻道才真正就緒。";
+"A resource quota for paid services and renewals — not a supporter badge." = "付費服務與續訂的資源額度——不是支持者徽章。";
+"Identity and supporter benefits — not your compute balance." = "身分與支持者權益——不是你的算力餘額。";

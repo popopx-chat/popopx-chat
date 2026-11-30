@@ -274,10 +274,11 @@ struct ChatsListView: View {
         )
     }
 
-    /// Every chat whose newest agent task is still running or awaiting approval, across the unfiltered list:
-    /// the bar reports work in flight, not a slice of the current filter.
-    private var activeAgentTasks: [PopopxAgentChatTask] {
-        PopopxAgentTaskScan.activeTasks(in: chatModel.chats)
+    /// The task centre index over the unfiltered list: every chat whose newest agent task is
+    /// running, awaiting the user, or completed. Derived per render through the store, so a task
+    /// that settles on the next publish re-groups instead of lingering in the wrong section.
+    private var agentTaskIndex: PopopxAgentTaskIndex {
+        PopopxAgentTaskStore.index(in: chatModel.chats)
     }
 
     @ViewBuilder private var chatList: some View {
@@ -290,9 +291,9 @@ struct ChatsListView: View {
             filter.matches($0.channel, isChannel: $0.isChannel) && matchesList($0, listFilter)
         }
         List {
-            if !activeAgentTasks.isEmpty {
+            if !agentTaskIndex.isEmpty {
                 PopopxActiveAgentBar(
-                    tasks: activeAgentTasks,
+                    index: agentTaskIndex,
                     expanded: $agentBarExpanded,
                     onOpen: { chat in chatModel.chatId = chat.chatInfo.id }
                 )

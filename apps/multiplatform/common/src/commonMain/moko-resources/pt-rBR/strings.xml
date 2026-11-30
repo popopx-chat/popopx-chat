@@ -3765,4 +3765,25 @@
   <string name="booking_calendar_denied">O acesso ao calendário está desativado, então nada foi gravado.</string>
   <string name="booking_calendar_no_calendar">Não há um calendário gravável neste dispositivo, então nada foi gravado.</string>
   <string name="booking_calendar_failed">Não foi possível gravar a reserva no calendário.</string>
+  <string name="discover_tier_devices_title">Meus dispositivos e capacidades de conexão</string>
+  <string name="discover_tier_official_title">Serviços oficiais e seguidos</string>
+  <string name="discover_tier_directory_title">Descubra novos serviços e ferramentas</string>
+  <string name="discover_capabilities_label">Capacidades</string>
+  <string name="discover_capability_compute">Sandbox de computação</string>
+  <string name="discover_capability_smarthome">Casa inteligente</string>
+  <string name="discover_capability_calendar">Calendário</string>
+  <string name="discover_capability_security">Segurança visual</string>
+  <string name="discover_capability_imbridge">Ponte de IM externo</string>
+  <string name="discover_manage_action">Gerenciar</string>
+  <string name="discover_followed_empty">Nenhum serviço seguido ainda</string>
+  <string name="discover_follows_badge">Seguido</string>
+  <string name="agent_task_group_running">Em andamento</string>
+  <string name="agent_task_all_settled">Todas as tarefas do agente foram concluídas</string>
+  <string name="cabin_guide_title">Boas-vindas ao Cabin</string>
+  <string name="cabin_guide_offline">Dispositivos próximos se conectam diretamente por Bluetooth, sem servidor no meio.</string>
+  <string name="cabin_guide_switch">Quando a internet está disponível, o Cabin muda automaticamente para o canal online.</string>
+  <string name="cabin_guide_distinction">Encontrar dispositivos próximos apenas os procura; um canal está pronto quando aparece a confirmação de conexão.</string>
+  <string name="cabin_guide_got_it">Entendi</string>
+  <string name="me_credits_caption">Uma cota de recursos para serviços pagos e renovações — não é um selo de apoiador.</string>
+  <string name="me_badge_caption">Identidade e benefícios de apoiador — não é o seu saldo de computação.</string>
 </resources>

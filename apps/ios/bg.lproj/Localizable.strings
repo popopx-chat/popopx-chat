@@ -7715,3 +7715,25 @@ server test failure */
 "Agreed — the time could not be added to the calendar." = "Съгласени — часът не можа да бъде добавен в календара.";
 "No writable calendar on this device — the booking was not added." = "Няма календар с права за запис на това устройство — резервацията не беше добавена.";
 "The booking could not be added to the calendar." = "Резервацията не можа да бъде добавена в календара.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Моите устройства и възможности за връзка";
+"Official & followed services" = "Официални и следвани услуги";
+"Discover new services & tools" = "Открийте нови услуги и инструменти";
+"Capabilities" = "Възможности";
+"Compute sandbox" = "Изолирана среда за изчисления";
+"Smart home" = "Умен дом";
+"Calendar" = "Календар";
+"Visual security" = "Визуална сигурност";
+"External IM bridge" = "Мост към външни IM приложения";
+"Manage" = "Управление";
+"No services followed yet" = "Все още няма следвани услуги";
+"Followed" = "Следвана";
+"In progress" = "В ход";
+"All agent tasks settled" = "Всички задачи на агента са приключени";
+"Welcome to Cabin" = "Добре дошли в Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Устройствата наблизо се свързват директно през Bluetooth, без сървър помежду им.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Когато интернет е наличен, Cabin преминава автоматично към онлайн канала.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Откриването на устройства наблизо само ги сканира; каналът е готов, когато покаже, че връзката е установена.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Квота за ресурси за платени услуги и подновявания — не е значка за поддръжник.";
+"Identity and supporter benefits — not your compute balance." = "Идентичност и предимства за поддръжници — не е вашият баланс за изчисления.";

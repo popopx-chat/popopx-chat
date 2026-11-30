@@ -6558,3 +6558,25 @@ server test failure */
 "Agreed — the time could not be added to the calendar." = "ตกลงแล้ว — ไม่สามารถเพิ่มเวลาลงปฏิทินได้";
 "No writable calendar on this device — the booking was not added." = "อุปกรณ์นี้ไม่มีปฏิทินที่เขียนได้ — การจองไม่ถูกเพิ่ม";
 "The booking could not be added to the calendar." = "ไม่สามารถเพิ่มการจองลงปฏิทินได้";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "อุปกรณ์และความสามารถในการเชื่อมต่อของฉัน";
+"Official & followed services" = "บริการอย่างเป็นทางการและที่ติดตาม";
+"Discover new services & tools" = "ค้นพบบริการและเครื่องมือใหม่ ๆ";
+"Capabilities" = "ความสามารถ";
+"Compute sandbox" = "แซนด์บ็อกซ์การประมวลผล";
+"Smart home" = "บ้านอัจฉริยะ";
+"Calendar" = "ปฏิทิน";
+"Visual security" = "ความปลอดภัยด้านภาพ";
+"External IM bridge" = "บริดจ์ IM ภายนอก";
+"Manage" = "จัดการ";
+"No services followed yet" = "ยังไม่มีบริการที่ติดตาม";
+"Followed" = "ติดตามอยู่";
+"In progress" = "กำลังดำเนินการ";
+"All agent tasks settled" = "งานของเอเจนต์ทั้งหมดเสร็จสิ้นแล้ว";
+"Welcome to Cabin" = "ยินดีต้อนรับสู่ Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "อุปกรณ์ใกล้เคียงเชื่อมต่อกันโดยตรงผ่าน Bluetooth โดยไม่มีเซิร์ฟเวอร์อยู่ระหว่างกลาง";
+"When the internet is available, Cabin switches to the online channel automatically." = "เมื่อมีอินเทอร์เน็ต Cabin จะสลับไปยังช่องทางออนไลน์โดยอัตโนมัติ";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "การค้นหาอุปกรณ์ใกล้เคียงเป็นเพียงการสแกนหา ช่องทางจะพร้อมเมื่อแสดงว่าการเชื่อมต่อถูกสร้างขึ้นแล้ว";
+"A resource quota for paid services and renewals — not a supporter badge." = "โควตาทรัพยากรสำหรับบริการแบบชำระเงินและการต่ออายุ ไม่ใช่ป้ายผู้สนับสนุน";
+"Identity and supporter benefits — not your compute balance." = "ตัวตนและสิทธิประโยชน์ผู้สนับสนุน ไม่ใช่ยอดคงเหลือการประมวลผลของคุณ";

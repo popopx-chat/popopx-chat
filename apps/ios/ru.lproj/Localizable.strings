@@ -10435,3 +10435,25 @@ alert title */
 "Agreed — the time could not be added to the calendar." = "Согласовано — время не удалось добавить в календарь.";
 "No writable calendar on this device — the booking was not added." = "На этом устройстве нет календаря с правом записи — бронь не добавлена.";
 "The booking could not be added to the calendar." = "Бронь не удалось добавить в календарь.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Мои устройства и возможности подключения";
+"Official & followed services" = "Официальные и отслеживаемые сервисы";
+"Discover new services & tools" = "Открывайте новые сервисы и инструменты";
+"Capabilities" = "Возможности";
+"Compute sandbox" = "Песочница вычислений";
+"Smart home" = "Умный дом";
+"Calendar" = "Календарь";
+"Visual security" = "Визуальная безопасность";
+"External IM bridge" = "Мост к внешним мессенджерам";
+"Manage" = "Управление";
+"No services followed yet" = "Пока нет отслеживаемых сервисов";
+"Followed" = "Отслеживается";
+"In progress" = "В процессе";
+"All agent tasks settled" = "Все задачи агента завершены";
+"Welcome to Cabin" = "Добро пожаловать в Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Устройства поблизости подключаются напрямую по Bluetooth, без сервера между ними.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Когда интернет доступен, Cabin автоматически переключается на онлайн-канал.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Поиск устройств поблизости только сканирует их; канал готов, когда появляется сообщение об установленном соединении.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Квота ресурсов для платных сервисов и продлений — это не значок сторонника.";
+"Identity and supporter benefits — not your compute balance." = "Личность и преимущества сторонника — это не ваш баланс вычислений.";

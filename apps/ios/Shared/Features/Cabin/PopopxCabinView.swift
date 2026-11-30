@@ -558,6 +558,9 @@ struct PopopxMeshPlazaRootView: View {
 
     /// The old Cabin panel's full-height drawer (default detent = full screen, covering the bottom four capsules).
     @State private var showsCabinPanel = false
+    /// First-use guide on the plaza root. Persisted so it appears once per install, not once per
+    /// launch; the key is this screen's own, it is a preference rather than a credential.
+    @AppStorage("popopx.cabin.guide.v1") private var cabinGuideSeen = false
     /// The "Cabin offline mesh settings centre": the top-right capsule places this sheet directly on this screen, with the drawer no longer in between.
     @State private var showsMeshSettings = false
     // The nine numeric cells in the sheet. When the presenter moved to this screen, the reader moved to this screen with it — the duplicate entry in the drawer's top bar and its set of
@@ -658,6 +661,18 @@ struct PopopxMeshPlazaRootView: View {
             // right in RTL (the native mirror), and the destination + haptic are the back capsule's own.
             // `simultaneousGesture` keeps the plaza's scrolling and taps untouched.
             .simultaneousGesture(cabinBackSwipe)
+            // First-use guide: one dismissible card on the plaza's own content layer, below the
+            // toolbar so the four capsules stay reachable. Persisted after "Got it".
+            .overlay(alignment: .top) {
+                if !cabinGuideSeen {
+                    PopopxCabinGuideCard {
+                        withAnimation(.easeOut(duration: 0.2)) { cabinGuideSeen = true }
+                    }
+                    .padding(.horizontal, PopopxMetrics.gutter)
+                    .padding(.top, PopopxMetrics.spaceXS)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
             .toolbar {
                 // Three segments: left = Discover (nearby offline groups) + back to "Chat", middle = the old Cabin panel (the nearby-node radar and the offline
                 // group chats are both on that screen), right = the offline mesh settings centre. Toolbar items still belong only to the content layer that declares them, and the drawer
@@ -3186,3 +3201,89 @@ struct PopopxCabinChannelsView_Previews: PreviewProvider {
     }
 }
 #endif
+
+// MARK: - First-use guide
+
+/// What a first visit to Cabin has to explain before the plaza means anything: the offline
+/// near-field channel, its automatic relationship with the online channel, and the difference
+/// between spotting a nearby device and holding an encrypted channel with it.
+enum PopopxCabinGuideCopy {
+    static let title = NSLocalizedString("Welcome to Cabin", comment: "cabin first-use guide")
+    static let offlineLine = NSLocalizedString(
+        "Nearby devices connect directly over Bluetooth, with no server in between.",
+        comment: "cabin first-use guide"
+    )
+    static let switchLine = NSLocalizedString(
+        "When the internet is available, Cabin switches to the online channel automatically.",
+        comment: "cabin first-use guide"
+    )
+    static let distinctionLine = NSLocalizedString(
+        "Finding nearby devices only scans for them; a channel is ready once it says connection established.",
+        comment: "cabin first-use guide"
+    )
+    static let gotIt = NSLocalizedString("Got it", comment: "cabin first-use guide dismiss")
+}
+
+/// The dismissible card itself. A card rather than a sheet: the plaza is the thing being
+/// explained, and a modal would hide it.
+struct PopopxCabinGuideCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let dismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(PopopxPalette.meshInk)
+                    .accessibilityHidden(true)
+                Text(PopopxCabinGuideCopy.title)
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(PopopxPalette.label)
+                Spacer(minLength: 0)
+            }
+
+            line(icon: "wifi.slash", text: PopopxCabinGuideCopy.offlineLine)
+            line(icon: "arrow.triangle.2.circlepath", text: PopopxCabinGuideCopy.switchLine)
+            line(icon: "lock.shield", text: PopopxCabinGuideCopy.distinctionLine)
+
+            HStack {
+                Spacer(minLength: 0)
+                Button(action: dismiss) {
+                    Text(PopopxCabinGuideCopy.gotIt)
+                        .font(PopopxType.meta)
+                        .foregroundStyle(PopopxPalette.onBrand)
+                        .padding(.horizontal, PopopxMetrics.spaceM)
+                        .frame(height: 34)
+                        .background(PopopxPalette.brand, in: .capsule)
+                }
+                .buttonStyle(PopopxPressButtonStyle(feedback: .light))
+            }
+        }
+        .padding(PopopxMetrics.spaceS)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        )
+        .popopxCardElevation(colorScheme: colorScheme)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("popopx.cabin.firstUseGuide")
+    }
+
+    private func line(icon: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .frame(width: 14)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

@@ -9703,3 +9703,25 @@ alert title */
 "Agreed — the time could not be added to the calendar." = "Zaakceptowano — nie udało się dodać terminu do kalendarza.";
 "No writable calendar on this device — the booking was not added." = "Na tym urządzeniu nie ma zapisywalnego kalendarza — rezerwacja nie została dodana.";
 "The booking could not be added to the calendar." = "Nie udało się dodać rezerwacji do kalendarza.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Moje urządzenia i możliwości połączeń";
+"Official & followed services" = "Usługi oficjalne i obserwowane";
+"Discover new services & tools" = "Odkrywaj nowe usługi i narzędzia";
+"Capabilities" = "Możliwości";
+"Compute sandbox" = "Piaskownica obliczeniowa";
+"Smart home" = "Inteligentny dom";
+"Calendar" = "Kalendarz";
+"Visual security" = "Bezpieczeństwo wizualne";
+"External IM bridge" = "Most do zewnętrznych komunikatorów";
+"Manage" = "Zarządzaj";
+"No services followed yet" = "Brak obserwowanych usług";
+"Followed" = "Obserwowane";
+"In progress" = "W toku";
+"All agent tasks settled" = "Wszystkie zadania agenta zakończone";
+"Welcome to Cabin" = "Witamy w Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Urządzenia w pobliżu łączą się bezpośrednio przez Bluetooth, bez serwera pomiędzy.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Gdy internet jest dostępny, Cabin automatycznie przełącza się na kanał online.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Wyszukiwanie urządzeń w pobliżu tylko je skanuje; kanał jest gotowy, gdy zgłosi nawiązane połączenie.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Limit zasobów na płatne usługi i odnowienia — to nie odznaka wspierającego.";
+"Identity and supporter benefits — not your compute balance." = "Tożsamość i korzyści wspierającego — to nie twoje saldo obliczeń.";

@@ -1385,6 +1385,8 @@ enum PopopxAgentCopy {
     static var awaitingCountFormat: String { NSLocalizedString("%lld tasks awaiting approval", comment: "active agent bar") }
     static var workingPercentFormat: String { NSLocalizedString("Agent is working · %lld%%", comment: "active agent bar") }
     static var working: String { NSLocalizedString("Agent is working", comment: "active agent bar") }
+    static var allSettled: String { NSLocalizedString("All agent tasks settled", comment: "active agent bar") }
+    static var groupRunning: String { NSLocalizedString("In progress", comment: "task centre group") }
     static var barAccessibilityTitle: String { NSLocalizedString("Active agent tasks", comment: "active agent bar") }
 
     static func status(_ status: PopopxAgentTask.Status) -> String {

@@ -282,6 +282,7 @@ struct PopopxMeView: View {
                 PopopxHaptics.selection()
                 showsCreditsStore = true
             }
+            assetCaption(Copy.creditsCaption)
             PopopxMeDivider()
             PopopxPickerRow(Copy.badgeRow, value: badgeRowValue,
                             systemImage: "checkmark.shield.fill", tint: badge.phase.isLit ? .success : .neutral) {
@@ -289,6 +290,7 @@ struct PopopxMeView: View {
                 routeBadge()
             }
             .accessibilityIdentifier("popopx.me.badge")
+            assetCaption(Copy.badgeCaption)
             // The capsule that reaches the purchase page directly in one step. Why it is not merged into the row above: `PopopxPickerRow` has no trailing slot
             // (the shared atomic library is a red-line file, and the icon base inside it, `PopopxIconBadge`, is still file-private,
             // `PopopxControls.swift:315`), so assembling a row by hand means redrawing an atom, which shows as soon as a title stretches across 16 languages.
@@ -312,6 +314,19 @@ struct PopopxMeView: View {
             }
             .accessibilityIdentifier("popopx.me.paywall")
         }
+    }
+
+    /// A subtitle line under an asset row. `PopopxPickerRow` has no subtitle slot (shared atom,
+    /// red-line file), so the explanation sits under the row instead of inside it.
+    private func assetCaption(_ text: String) -> some View {
+        Text(text)
+            .font(PopopxType.microTag)
+            .foregroundStyle(PopopxPalette.labelHint)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, PopopxMetrics.space2XS)
+            .padding(.bottom, PopopxMetrics.spaceXS)
+            .padding(.leading, 2)
     }
 
     /// The badge slot tells the truth for all three tiers: dormant does not write "0 days", and trial and formal do not share the word "remaining" (wording same as
@@ -1217,6 +1232,10 @@ private enum Copy {
     static let presenceReasonPrivacy = key("Confirm this is you before opening privacy and security settings")
     static let presenceReasonSettings = key("Confirm this is you before opening settings")
     static let commerceFootnote = key("Credits and badges live only in this device's keychain: no server keeps the ledger, and neither side can change it remotely.")
+    /// One caption under each asset row, so "badge" and "balance" can never be read as the same
+    /// concept: the badge is identity and supporter benefits, the balance is a resource quota.
+    static let creditsCaption = key("A resource quota for paid services and renewals — not a supporter badge.")
+    static let badgeCaption = key("Identity and supporter benefits — not your compute balance.")
 
     // Dangerous row
     static let panicRow = key("Erase offline mesh data now")

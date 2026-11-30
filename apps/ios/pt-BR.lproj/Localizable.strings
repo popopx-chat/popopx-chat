@@ -5065,3 +5065,25 @@
 "Agreed — the time could not be added to the calendar." = "Concordado — não foi possível adicionar o horário ao calendário.";
 "No writable calendar on this device — the booking was not added." = "Não há um calendário gravável neste dispositivo — a reserva não foi adicionada.";
 "The booking could not be added to the calendar." = "Não foi possível adicionar a reserva ao calendário.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Meus dispositivos e capacidades de conexão";
+"Official & followed services" = "Serviços oficiais e seguidos";
+"Discover new services & tools" = "Descubra novos serviços e ferramentas";
+"Capabilities" = "Capacidades";
+"Compute sandbox" = "Sandbox de computação";
+"Smart home" = "Casa inteligente";
+"Calendar" = "Calendário";
+"Visual security" = "Segurança visual";
+"External IM bridge" = "Ponte de IM externo";
+"Manage" = "Gerenciar";
+"No services followed yet" = "Nenhum serviço seguido ainda";
+"Followed" = "Seguido";
+"In progress" = "Em andamento";
+"All agent tasks settled" = "Todas as tarefas do agente foram concluídas";
+"Welcome to Cabin" = "Boas-vindas ao Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Dispositivos próximos se conectam diretamente por Bluetooth, sem servidor no meio.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Quando a internet está disponível, o Cabin muda automaticamente para o canal online.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Encontrar dispositivos próximos apenas os procura; um canal está pronto quando aparece a confirmação de conexão.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Uma cota de recursos para serviços pagos e renovações — não é um selo de apoiador.";
+"Identity and supporter benefits — not your compute balance." = "Identidade e benefícios de apoiador — não é o seu saldo de computação.";

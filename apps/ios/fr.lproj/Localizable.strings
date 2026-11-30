@@ -10514,3 +10514,25 @@ alert title */
 "Agreed — the time could not be added to the calendar." = "Accepté — l’horaire n’a pas pu être ajouté au calendrier.";
 "No writable calendar on this device — the booking was not added." = "Aucun calendrier modifiable sur cet appareil — la réservation n’a pas été ajoutée.";
 "The booking could not be added to the calendar." = "La réservation n’a pas pu être ajoutée au calendrier.";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "Mes appareils et capacités de connexion";
+"Official & followed services" = "Services officiels et suivis";
+"Discover new services & tools" = "Découvrir de nouveaux services et outils";
+"Capabilities" = "Capacités";
+"Compute sandbox" = "Bac à sable de calcul";
+"Smart home" = "Maison connectée";
+"Calendar" = "Calendrier";
+"Visual security" = "Sécurité visuelle";
+"External IM bridge" = "Passerelle IM externe";
+"Manage" = "Gérer";
+"No services followed yet" = "Aucun service suivi pour l'instant";
+"Followed" = "Suivi";
+"In progress" = "En cours";
+"All agent tasks settled" = "Toutes les tâches de l'agent sont terminées";
+"Welcome to Cabin" = "Bienvenue dans Cabin";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "Les appareils à proximité se connectent directement via Bluetooth, sans serveur entre eux.";
+"When the internet is available, Cabin switches to the online channel automatically." = "Lorsque l'internet est disponible, Cabin bascule automatiquement vers le canal en ligne.";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "La recherche d'appareils à proximité ne fait que les détecter ; un canal est prêt lorsqu'il indique que la connexion est établie.";
+"A resource quota for paid services and renewals — not a supporter badge." = "Un quota de ressources pour les services payants et les renouvellements — pas un badge de soutien.";
+"Identity and supporter benefits — not your compute balance." = "Identité et avantages de soutien — pas votre solde de calcul.";

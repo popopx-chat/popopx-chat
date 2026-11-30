@@ -6918,3 +6918,25 @@ server test failure */
 "Agreed — the time could not be added to the calendar." = "同意済み — 時間をカレンダーに追加できませんでした。";
 "No writable calendar on this device — the booking was not added." = "このデバイスに書き込み可能なカレンダーがありません — 予約は追加されませんでした。";
 "The booking could not be added to the calendar." = "予約をカレンダーに追加できませんでした。";
+
+/* architecture polish 2026-11-30: Discover tiers, task centre, Cabin guide, Me captions */
+"My devices & connection capabilities" = "デバイスと接続機能";
+"Official & followed services" = "公式サービスとフォロー中のサービス";
+"Discover new services & tools" = "新しいサービスとツールを見つける";
+"Capabilities" = "機能";
+"Compute sandbox" = "コンピュートサンドボックス";
+"Smart home" = "スマートホーム";
+"Calendar" = "カレンダー";
+"Visual security" = "ビジュアルセキュリティ";
+"External IM bridge" = "外部IMブリッジ";
+"Manage" = "管理";
+"No services followed yet" = "フォロー中のサービスはまだありません";
+"Followed" = "フォロー中";
+"In progress" = "進行中";
+"All agent tasks settled" = "すべてのエージェントタスクが完了しました";
+"Welcome to Cabin" = "Cabinへようこそ";
+"Nearby devices connect directly over Bluetooth, with no server in between." = "近くのデバイスはサーバーを介さず、Bluetoothで直接接続します。";
+"When the internet is available, Cabin switches to the online channel automatically." = "インターネットが利用できると、Cabinは自動的にオンラインチャネルに切り替わります。";
+"Finding nearby devices only scans for them; a channel is ready once it says connection established." = "近くのデバイスの検索はスキャンするだけで、接続済みと表示されて初めてチャネルの準備が整います。";
+"A resource quota for paid services and renewals — not a supporter badge." = "有料サービスと更新のためのリソース割り当てです。サポーターバッジではありません。";
+"Identity and supporter benefits — not your compute balance." = "身元とサポーター特典です。コンピュート残高ではありません。";

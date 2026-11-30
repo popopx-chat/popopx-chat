@@ -52,7 +52,9 @@ import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshPeer
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
+import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.ColumnWithScrollBarNoAppBar
+import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxIconBadge
 import chat.popopx.common.ui.components.PopopxPickerRow
@@ -62,19 +64,25 @@ import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.components.PopopxSwitch
 import chat.popopx.common.ui.theme.PopopxAlpha
+import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxDuration
 import chat.popopx.common.ui.theme.PopopxHairlineStrong
 import chat.popopx.common.ui.theme.PopopxMesh
 import chat.popopx.common.ui.theme.PopopxMeshInk
+import chat.popopx.common.ui.theme.PopopxOnBrand
 import chat.popopx.common.ui.theme.PopopxOnMesh
+import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxRadiusControl
 import chat.popopx.common.ui.theme.PopopxSize
+import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
+import chat.popopx.common.ui.theme.isInDarkTheme
 import chat.popopx.common.ui.theme.popopxReducedMotion
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.AutoMirroredIcon
 import chat.popopx.res.*
+import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.CoroutineScope
@@ -434,6 +442,12 @@ fun PopopxCabinView(onBack: () -> Unit) {
     ) {
       AppBarTitle(stringResource(MR.strings.cabin_title), withPadding = false)
       CabinHeader(enabled, onBack)
+      // The first-use guide (PopopxCabinView.swift:3206-3289). iOS mounts it as a floating
+      // overlay; here it is an in-flow card at the top of the page so it cannot cover the back
+      // capsule or swallow taps near the tab bar. Dismissed once, remembered per device.
+      if (!appPrefs.popopxCabinGuideSeen.state.value) {
+        PopopxCabinGuideCard { appPrefs.popopxCabinGuideSeen.set(true) }
+      }
 
       PopopxCabinStatusCard(
         radio = radio,
@@ -464,6 +478,68 @@ fun PopopxCabinView(onBack: () -> Unit) {
         onRescan = { uiScope.launch { fuse.engine()?.let { store.seed(it) } } },
       )
     }
+  }
+}
+
+// MARK: - first-use guide
+
+/**
+ * The dismissible first-use card: what the near-field channel is, how it stands to the online
+ * channel, and what "finding nearby devices" does not yet mean (PopopxCabinView.swift:3229-3289).
+ * A card rather than a sheet, because the plaza is the thing being explained.
+ */
+@Composable
+private fun PopopxCabinGuideCard(onDismiss: () -> Unit) {
+  PopopxCard {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+    ) {
+      Icon(painterResource(MR.images.ic_wifi_tethering), null, Modifier.size(PopopxSize.iconM), tint = PopopxMeshInk)
+      Text(
+        stringResource(MR.strings.cabin_guide_title),
+        style = PopopxTypeScale.headline,
+        color = MaterialTheme.colors.onBackground
+      )
+    }
+    Spacer(Modifier.height(PopopxSpace.s))
+    PopopxCabinGuideLine(MR.images.ic_wifi_off, stringResource(MR.strings.cabin_guide_offline))
+    Spacer(Modifier.height(PopopxSpace.xs))
+    PopopxCabinGuideLine(MR.images.ic_swap_horizontal_circle, stringResource(MR.strings.cabin_guide_switch))
+    Spacer(Modifier.height(PopopxSpace.xs))
+    PopopxCabinGuideLine(MR.images.ic_shield, stringResource(MR.strings.cabin_guide_distinction))
+    Spacer(Modifier.height(PopopxSpace.s))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+      Box(
+        Modifier
+          .heightIn(min = PopopxSize.control)
+          .clip(RoundedCornerShape(PopopxRadiusChip))
+          .background(PopopxBrand)
+          .clickable(onClick = onDismiss)
+          .padding(horizontal = PopopxSpace.m),
+        contentAlignment = Alignment.Center
+      ) {
+        Text(stringResource(MR.strings.cabin_guide_got_it), style = PopopxTypeScale.callout, color = PopopxOnBrand)
+      }
+    }
+  }
+}
+
+@Composable
+private fun PopopxCabinGuideLine(icon: ImageResource, text: String) {
+  Row(verticalAlignment = Alignment.Top) {
+    Icon(
+      painterResource(icon),
+      null,
+      Modifier.padding(top = 2.dp).size(PopopxSize.iconS),
+      tint = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+    )
+    Spacer(Modifier.width(PopopxSpace.xs))
+    Text(
+      text,
+      style = PopopxTypeScale.caption,
+      color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+    )
   }
 }
 

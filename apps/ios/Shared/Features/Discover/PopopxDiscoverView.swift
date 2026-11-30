@@ -32,12 +32,24 @@ import PopopxMeshKit
 
 // MARK: - Plaza
 
+/// The directory tier's own state — the category chip and the search line. Split out of the
+/// view so the two tiers above (which read the node and the subscriptions) can be reasoned
+/// about, and later moved, without carrying this page's transient state along.
+@MainActor
+@Observable
+final class PopopxDiscoverDirectoryStore {
+    static let shared = PopopxDiscoverDirectoryStore()
+
+    var filter: PopopxDiscoverFilter = .all
+    var search = ""
+}
+
 struct PopopxDiscoverView: View {
     @EnvironmentObject private var chatModel: ChatModel
     @State private var data = DiscoverSubscriptionManager.shared
     @State private var credits = PopopxCreditsManager.shared
-    @State private var filter: PopopxDiscoverFilter = .all
-    @State private var search = ""
+    @State private var connection = PopopxConnectionStore.shared
+    @State private var directory = PopopxDiscoverDirectoryStore.shared
     @State private var detailService: PopopxNodeServiceId?
     @State private var showsPairing = false
     /// The local private-tools sheet shared with the Messages icebreaker card.
@@ -48,6 +60,8 @@ struct PopopxDiscoverView: View {
     @State private var pendingPairingAfterGuide = false
     @State private var showsGuide = false
     @State private var showsAssistant = false
+    /// The one-tap revoke in the devices tier confirms here before it forgets the node.
+    @State private var showsRevokeConfirm = false
     @FocusState private var searchFocused: Bool
 
     private let columns = [
@@ -58,55 +72,9 @@ struct PopopxDiscoverView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
-                // Pinned first: the three official entries answer "who do I talk to" before the
-                // page asks "what do I run on a Mac".
-                PopopxDiscoverOfficialShelf(
-                    serviceReady: chatModel.chatRunning == true,
-                    onGuide: { ChatModel.shared.appOpenUrl = popopxTeamURL },
-                    onTools: { showsPrivateTools = true },
-                    onChannel: {
-                        if let url = URL(string: PopopxOfficialConfigLinks.officialConfigChannelURI) {
-                            ChatModel.shared.appOpenUrl = url
-                        }
-                    }
-                )
-
-                PopopxDiscoverBanner { showsPairing = true }
-
-                // Directly under the node banner: when nothing is bonded, the question the banner
-                // raises ("how do I get one?") is answered here, before the catalogue begins.
-                PopopxDiscoverGuideEntry { showsGuide = true }
-
-                PopopxDiscoverAssistantEntry { showsAssistant = true }
-
-                // Between the assistant entry and the catalogue for the same reason the assistant is
-                // where it is: this is the user's own content, not one of the paid services below.
-                PopopxDiscoverNodeFeed()
-
-                PopopxDiscoverSearchField(text: $search, focused: $searchFocused)
-
-                PopopxDiscoverFilterBar(selection: $filter, counts: data.activeCountByFilter)
-
-                if visibleSections.isEmpty {
-                    PopopxDiscoverEmptyState(searching: !search.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .padding(.top, PopopxMetrics.spaceXL)
-                } else {
-                    ForEach(visibleSections) { shelf in
-                        PopopxDiscoverShelf(
-                            section: shelf.section,
-                            services: shelf.services,
-                            columns: columns
-                        ) { service in
-                            detailService = service
-                        }
-                    }
-                    Text(DiscoverCopy.serviceSectionFooter)
-                        .font(PopopxType.caption)
-                        .foregroundStyle(PopopxPalette.labelHint)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, PopopxMetrics.gutter)
-                        .padding(.top, PopopxMetrics.space2XS)
-                }
+                devicesTier
+                officialTier
+                directoryTier
             }
             .padding(.bottom, PopopxMetrics.spaceXL)
         }
@@ -135,23 +103,330 @@ struct PopopxDiscoverView: View {
         .sheet(isPresented: $showsPrivateTools) {
             PopopxPrivateToolsSheet()
         }
+        .confirmationDialog(DiscoverCopy.confirmUnbond, isPresented: $showsRevokeConfirm, titleVisibility: .visible) {
+            Button(DiscoverCopy.unbond, role: .destructive) {
+                connection.revoke(with: data)
+            }
+            Button("Cancel", role: .cancel) { }
+        }
         .onAppear {
             credits.loadIfNeeded()
             data.loadIfNeeded()
+            connection.sync(with: data)
         }
+        // Re-derive the capability summary whenever the binding or a running cycle changes.
+        // `.task(id:)` keeps a body render from mutating the store mid-update.
+        .task(id: PopopxConnectionStore.signature(of: data)) {
+            connection.sync(with: data)
+        }
+    }
+
+    // MARK: Tier 1 · devices and capabilities
+
+    private var devicesTier: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            PopopxDiscoverTierHeader(index: "01", title: DiscoverCopy.tierDevicesTitle)
+
+            PopopxDiscoverBanner { showsPairing = true }
+
+            if let binding = data.binding {
+                PopopxDiscoverCapabilityCard(
+                    deviceLabel: connection.deviceLabel ?? DiscoverCopy.defaultNodeName,
+                    connected: connection.isConnected,
+                    mounted: connection.mounted,
+                    onManage: { showsPairing = true },
+                    onRevoke: { showsRevokeConfirm = true }
+                )
+            }
+
+            // Directly under the node banner: when nothing is bonded, the question the banner
+            // raises ("how do I get one?") is answered here, before the catalogue begins.
+            // Bonded, the same entry collapses to its compact "usage guide" face.
+            PopopxDiscoverGuideEntry { showsGuide = true }
+
+            // The user's own content, published by the bonded Mac — not part of the paid
+            // catalogue below, which is why it stays in the devices tier.
+            PopopxDiscoverNodeFeed()
+        }
+    }
+
+    // MARK: Tier 2 · official and followed services
+
+    private var officialTier: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            PopopxDiscoverTierHeader(index: "02", title: DiscoverCopy.tierOfficialTitle)
+
+            PopopxDiscoverOfficialShelf(
+                serviceReady: chatModel.chatRunning == true,
+                onGuide: { ChatModel.shared.appOpenUrl = popopxTeamURL },
+                onTools: { showsPrivateTools = true },
+                onChannel: {
+                    if let url = URL(string: PopopxOfficialConfigLinks.officialConfigChannelURI) {
+                        ChatModel.shared.appOpenUrl = url
+                    }
+                }
+            )
+
+            // "Followed" is the set of services this device holds an activated cycle for: the
+            // catalogue has no separate subscribe/follow gesture, and activation is the only
+            // persistent relationship the engine records.
+            PopopxDiscoverFollowedStrip { service in
+                detailService = service
+            }
+        }
+    }
+
+    // MARK: Tier 3 · new services and tools
+
+    private var directoryTier: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            PopopxDiscoverTierHeader(index: "03", title: DiscoverCopy.tierDirectoryTitle)
+
+            PopopxDiscoverAssistantEntry { showsAssistant = true }
+
+            PopopxDiscoverSearchField(text: searchBinding, focused: $searchFocused)
+
+            PopopxDiscoverFilterBar(selection: filterBinding, counts: data.activeCountByFilter)
+
+            if visibleSections.isEmpty {
+                PopopxDiscoverEmptyState(searching: !directory.search.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .padding(.top, PopopxMetrics.spaceXL)
+            } else {
+                ForEach(visibleSections) { shelf in
+                    PopopxDiscoverShelf(
+                        section: shelf.section,
+                        services: shelf.services,
+                        columns: columns
+                    ) { service in
+                        detailService = service
+                    }
+                }
+                Text(DiscoverCopy.serviceSectionFooter)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelHint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, PopopxMetrics.gutter)
+                    .padding(.top, PopopxMetrics.space2XS)
+            }
+        }
+    }
+
+    private var searchBinding: Binding<String> {
+        Binding(get: { directory.search }, set: { directory.search = $0 })
+    }
+
+    private var filterBinding: Binding<PopopxDiscoverFilter> {
+        Binding(get: { directory.filter }, set: { directory.filter = $0 })
     }
 
     /// Sections that still hold something after the filter and the search. An empty shelf
     /// would print a heading over nothing, which reads as a bug in the catalogue.
     private var visibleSections: [PopopxDiscoverShelfModel] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = directory.search.trimmingCharacters(in: .whitespacesAndNewlines)
         return PopopxDiscoverSection.allCases.compactMap { section in
-            guard filter.matches(section) else { return nil }
+            guard directory.filter.matches(section) else { return nil }
             let services = PopopxNodeServiceId.grouped(section).filter { service in
                 query.isEmpty || service.matchesSearch(query)
             }
             return services.isEmpty ? nil : PopopxDiscoverShelfModel(section: section, services: services)
         }
+    }
+}
+
+// MARK: - Tier header
+
+/// The numbered eyebrow over each of the three tiers. Numbers are Latin with a fixed reading
+/// order, so they stay verbatim; only the title localizes.
+struct PopopxDiscoverTierHeader: View {
+    let index: String
+    let title: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceXS) {
+            Text(verbatim: index)
+                .font(PopopxType.metricSmall)
+                .foregroundStyle(PopopxPalette.brand)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(PopopxType.sectionHeader)
+                .foregroundStyle(PopopxPalette.label)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, PopopxMetrics.gutter)
+        .padding(.top, PopopxMetrics.spaceXS)
+    }
+}
+
+// MARK: - Capability summary (tier 1)
+
+/// What the bonded Mac can do right now: the five capability buckets, lit when at least one
+/// running service mounts them, plus the two management entries — open the pairing sheet, or
+/// revoke in one tap behind a confirmation.
+struct PopopxDiscoverCapabilityCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let deviceLabel: String
+    let connected: Bool
+    let mounted: [PopopxNodeCapability]
+    let onManage: () -> Void
+    let onRevoke: () -> Void
+
+    private let columns = [GridItem(.adaptive(minimum: 104), spacing: PopopxMetrics.spaceXS)]
+
+    private var mountedSet: Set<PopopxNodeCapability> { Set(mounted) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(deviceLabel)
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                        .lineLimit(1)
+                    Text(DiscoverCopy.capabilitiesLabel)
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                }
+                Spacer(minLength: PopopxMetrics.spaceXS)
+                Circle()
+                    .fill(connected ? PopopxPalette.success : PopopxPalette.labelHint)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+            }
+
+            LazyVGrid(columns: columns, alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                ForEach(PopopxNodeCapability.allCases) { capability in
+                    chip(capability)
+                }
+            }
+
+            HStack(spacing: PopopxMetrics.spaceS) {
+                Spacer(minLength: 0)
+                Button(DiscoverCopy.manageAction, action: onManage)
+                    .font(PopopxType.meta)
+                    .foregroundStyle(PopopxPalette.brand)
+                    .frame(minHeight: PopopxMetrics.minHitTarget)
+                Button(DiscoverCopy.unbond, role: .destructive, action: onRevoke)
+                    .font(PopopxType.meta)
+                    .foregroundStyle(PopopxPalette.dangerInk)
+                    .frame(minHeight: PopopxMetrics.minHitTarget)
+            }
+        }
+        .padding(PopopxMetrics.spaceS)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        )
+        .popopxCardElevation(colorScheme: colorScheme)
+        .padding(.horizontal, PopopxMetrics.gutter)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("popopx.discover.capabilities")
+    }
+
+    private func chip(_ capability: PopopxNodeCapability) -> some View {
+        let on = mountedSet.contains(capability)
+        return HStack(spacing: 5) {
+            Image(systemName: capability.symbol)
+                .font(.system(size: 11, weight: .semibold))
+            Text(capability.title)
+                .font(PopopxType.microTag)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(on ? PopopxPalette.brand : PopopxPalette.labelHint)
+        .padding(.horizontal, PopopxMetrics.spaceXS)
+        .frame(maxWidth: .infinity, minHeight: 28)
+        .background(
+            (on ? PopopxPalette.brand : PopopxPalette.labelHint).opacity(on ? 0.12 : 0.06),
+            in: .capsule
+        )
+        .overlay(Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline))
+        .accessibilityLabel(Text(verbatim: capability.title))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// MARK: - Followed services (tier 2)
+
+/// The services this device holds an activated cycle for. Activation is the catalogue's only
+/// persistent relationship, so this strip is exactly the subscription records, not a second
+/// "following" concept invented here.
+struct PopopxDiscoverFollowedStrip: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var data = DiscoverSubscriptionManager.shared
+
+    let open: (PopopxNodeServiceId) -> Void
+
+    private var followed: [PopopxNodeServiceId] {
+        PopopxNodeServiceId.allCases.filter { service in
+            if case .notActivated = data.status(for: service) { return false }
+            return true
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+            if followed.isEmpty {
+                Text(DiscoverCopy.followedEmpty)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelHint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, PopopxMetrics.gutter)
+            } else {
+                ForEach(followed) { service in
+                    row(service)
+                }
+            }
+        }
+        .accessibilityIdentifier("popopx.discover.followed")
+    }
+
+    private func row(_ service: PopopxNodeServiceId) -> some View {
+        let status = data.status(for: service)
+        return Button {
+            open(service)
+        } label: {
+            HStack(spacing: PopopxMetrics.spaceS) {
+                Image(systemName: service.symbol)
+                    .font(.system(size: 16, weight: .regular))
+                    .foregroundStyle(PopopxPalette.brand)
+                    .frame(width: 34, height: 34)
+                    .background(PopopxPalette.brand.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(service.title)
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                        .lineLimit(1)
+                    Text(status.label)
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: PopopxMetrics.spaceXS)
+                Text(DiscoverCopy.followsBadge)
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.brand)
+                    .padding(.horizontal, PopopxMetrics.spaceXS)
+                    .padding(.vertical, 2)
+                    .background(PopopxPalette.brand.opacity(0.12), in: .capsule)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PopopxPalette.labelHint)
+            }
+            .padding(PopopxMetrics.spaceXS)
+            .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            .overlay(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                    .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+            )
+            .popopxCardElevation(colorScheme: colorScheme)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .padding(.horizontal, PopopxMetrics.gutter)
     }
 }
 
