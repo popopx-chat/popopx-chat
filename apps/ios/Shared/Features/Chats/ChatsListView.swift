@@ -180,6 +180,9 @@ private let popopxIcebreakerDismissedKey = "popopx.onboarding.icebreakerDismisse
 @MainActor
 struct ChatsListView: View {
     @EnvironmentObject private var chatModel: ChatModel
+    /// Window metrics: regular width shows the conversation list beside the open chat, everything
+    /// narrower keeps the single-column push exactly as it shipped.
+    @Environment(\.popopxAdaptiveLayout) private var adaptive
 
     /// The source of truth for the "Lists" capsule, which **must be attached to the page** rather than only to the chat rows.
     ///
@@ -257,10 +260,52 @@ struct ChatsListView: View {
     }
 
     var body: some View {
-        NavigationStack(path: chatPath) {
-            chatList
+        Group {
+            if adaptive.showsTwoColumn {
+                splitLayout
+            } else {
+                NavigationStack(path: chatPath) {
+                    chatList
+                }
+            }
         }
         .background(PopopxPalette.base)
+    }
+
+    /// Unfolded / wide window: the conversation list becomes a sidebar and the open chat lives in
+    /// the detail column. Selection and the unsent draft are the *same* single truth in both
+    /// layouts — `chatModel.chatId` and `chatModel.draft`, written by `ChatPreviewView` and
+    /// `ComposeView.saveCurrentDraft` — so collapsing or expanding the window mid-conversation
+    /// keeps both, with no second copy stored here.
+    private var splitLayout: some View {
+        NavigationSplitView {
+            chatList
+                .navigationSplitViewColumnWidth(
+                    min: PopopxAdaptiveLayout.sidebarMinWidth,
+                    ideal: PopopxAdaptiveLayout.sidebarIdealWidth,
+                    max: PopopxAdaptiveLayout.sidebarMaxWidth
+                )
+        } detail: {
+            if let chatId = chatModel.chatId {
+                PopopxChatRoomDestination(chatId: chatId)
+                    // One identity per conversation: tapping another row reseeds ChatView's own
+                    // state (and runs ComposeView's save-draft / restore-draft path) instead of
+                    // reusing the previous conversation's `@State`.
+                    .id(chatId)
+            } else {
+                PopopxSplitPlaceholder(
+                    systemImage: "lock.shield.fill",
+                    // An existing catalogue key, not a new one: the same sentence the Mac Node
+                    // chat picker shows when it asks which conversation to use.
+                    title: NSLocalizedString("Choose the conversation", comment: "chats split view empty state"),
+                    note: NSLocalizedString(
+                        "All messages and files are sent **end-to-end encrypted**, with post-quantum security in direct messages.",
+                        comment: "chats split view empty state"
+                    )
+                )
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
     }
 
     /// `ChatModel.chatId` (Shared/Model/ChatModel.swift:411) -> the stack path. Shape and semantics copied from the old
@@ -469,7 +514,10 @@ struct ChatsListView: View {
                 onCreateChannel: { showsCreateChannel = true },
                 onScan: { showsScan = true },
                 onMyQR: { showsMyAddressQR = true },
-                onStatusTap: { showsConnectivity = true }
+                onStatusTap: { showsConnectivity = true },
+                // In the split sidebar the same chrome is 330-360pt wide instead of the phone's
+                // 440; the identity capsule drops its name text there (the menu is unchanged).
+                compactIdentity: adaptive.showsTwoColumn
             )
             if showsSearchRow {
                 PopopxChatSearchRow(text: $searchText, onClose: closeSearchRow)

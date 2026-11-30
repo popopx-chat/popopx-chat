@@ -123,6 +123,137 @@ final class PopopxSettingsNavTrack {
     var path = NavigationPath()
 }
 
+// MARK: - Adaptive layout
+
+/// Window-driven layout metrics for foldables, Split View and Stage Manager.
+///
+/// Everything here derives from the two size classes and the measured window width. The device
+/// idiom and the physical screen are deliberately never consulted: a foldable's outer screen, its
+/// unfolded inner screen and a resized window all come through the same door, and the layout
+/// answers the window it is actually in rather than the hardware it happens to run on.
+///
+/// Folding this type into `MainTabView.swift` (rather than adding `PopopxAdaptiveLayout.swift`)
+/// keeps `project.pbxproj` untouched, the same precedent as `PopopxSettingsNavTrack` above.
+struct PopopxAdaptiveLayout: Equatable {
+    /// The widest a message bubble (and every task card drawn inside one) may get.
+    static let maxMessageWidth: CGFloat = 560
+    /// The centred column the conversation and its composer live in on wide windows.
+    static let readingColumnWidth: CGFloat = 760
+    /// A sidebar narrower than this cannot hold a chat row *and* the telemetry top row (the
+    /// sidebar's header runs the compact identity capsule, whose fixed cluster needs ~326pt);
+    /// wider than that wastes the detail pane.
+    static let sidebarMinWidth: CGFloat = 330
+    static let sidebarIdealWidth: CGFloat = 320
+    static let sidebarMaxWidth: CGFloat = 360
+    /// The least width a detail pane must keep before two columns are worth showing at all.
+    static let detailMinWidth: CGFloat = 480
+
+    var horizontalSizeClass: UserInterfaceSizeClass? = nil
+    var verticalSizeClass: UserInterfaceSizeClass? = nil
+    var windowWidth: CGFloat = 0
+
+    var isRegularWidth: Bool { horizontalSizeClass == .regular }
+    var isLandscapePhone: Bool { horizontalSizeClass == .regular && verticalSizeClass == .compact }
+
+    /// Regular width alone is not enough: a genuinely narrow window (Split View at the minimum,
+    /// a foldable outer screen that happens to report regular) must keep the single-column flow,
+    /// or the detail pane would fall under the width its rows were designed for.
+    var showsTwoColumn: Bool {
+        isRegularWidth && windowWidth >= Self.sidebarMinWidth + Self.detailMinWidth
+    }
+
+    /// 30% of the window, clamped to the list's own budget.
+    var sidebarWidth: CGFloat {
+        guard windowWidth > 0 else { return Self.sidebarIdealWidth }
+        return min(Self.sidebarMaxWidth, max(Self.sidebarMinWidth, windowWidth * 0.3))
+    }
+
+    /// The catalogue grid: three tiles per row once the window can actually seat them, and
+    /// strictly two below that — a narrow window never gets a squeezed third column.
+    var discoverGridColumnCount: Int {
+        showsTwoColumn && windowWidth >= 900 ? 3 : 2
+    }
+
+    /// Caps content at the reading column; never grows a narrow window.
+    func cappedContentWidth(_ available: CGFloat) -> CGFloat {
+        min(available, Self.readingColumnWidth)
+    }
+}
+
+private struct PopopxAdaptiveLayoutKey: EnvironmentKey {
+    static let defaultValue = PopopxAdaptiveLayout()
+}
+
+extension EnvironmentValues {
+    /// The window's adaptive metrics, injected once at the shell root.
+    var popopxAdaptiveLayout: PopopxAdaptiveLayout {
+        get { self[PopopxAdaptiveLayoutKey.self] }
+        set { self[PopopxAdaptiveLayoutKey.self] = newValue }
+    }
+}
+
+private struct PopopxWindowWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// Measures the window and injects `PopopxAdaptiveLayout` into the whole shell.
+struct PopopxAdaptiveLayoutHost: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var windowWidth: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(
+                \.popopxAdaptiveLayout,
+                PopopxAdaptiveLayout(
+                    horizontalSizeClass: horizontalSizeClass,
+                    verticalSizeClass: verticalSizeClass,
+                    windowWidth: windowWidth
+                )
+            )
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: PopopxWindowWidthKey.self, value: proxy.size.width)
+                }
+            }
+            .onPreferenceChange(PopopxWindowWidthKey.self) { windowWidth = $0 }
+    }
+}
+
+/// The resting state of an empty detail pane: centred, width-capped, and it respects the safe
+/// area so a fold's hinge inset or a keyboard never cuts through the card.
+struct PopopxSplitPlaceholder: View {
+    let systemImage: String
+    let title: String
+    let note: String
+
+    var body: some View {
+        VStack(spacing: PopopxMetrics.spaceS) {
+            Image(systemName: systemImage)
+                .font(.system(size: 34, weight: .regular))
+                .foregroundStyle(PopopxPalette.labelHint)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(PopopxType.title)
+                .foregroundStyle(PopopxPalette.label)
+            Text(note)
+                .font(PopopxType.secondary)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(.center)
+        .padding(PopopxMetrics.spaceXL)
+        .frame(maxWidth: PopopxAdaptiveLayout.maxMessageWidth)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PopopxPalette.base)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Five-tab shell
 
 @MainActor
@@ -208,6 +339,9 @@ struct MainTabView: View {
         .toolbarBackground(PopopxMaterial.bar, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .popopxTabBarKept()
+        // The one injection point: every tab below reads `\.popopxAdaptiveLayout` and answers the
+        // window, not the device — folding, unfolding and a resized Split View all land here.
+        .modifier(PopopxAdaptiveLayoutHost())
         .onChange(of: selection) { _, _ in
             PopopxHaptics.selection()
         }

@@ -265,6 +265,10 @@ struct ChatView: View {
                     )
                 }
             }
+            // Wide windows read in a centred 760pt column: messages, task cards and the composer
+            // keep that measure, while the wallpaper stays full-bleed behind them. The cap never
+            // grows a phone-sized window.
+            .frame(maxWidth: PopopxAdaptiveLayout.readingColumnWidth)
             if im.showLoadingProgress == chat.id {
                 ProgressView().scaleEffect(2)
             }
@@ -1038,7 +1042,10 @@ struct ChatView: View {
                         // too — otherwise the reserved avatar inset would leave a gap on the right
                         let channelReceivedNoAvatar = channelReceived && !shouldShowAvatar(mergedItem.newest().item, mergedItem.oldest().nextItem)
                         let avatarColumn = scaledMemberImageSize(userFont) + 8
-                        let maxWidth = cInfo.chatType == .group
+                        // The percentage stays row-relative; the hard ceiling is what keeps bubbles and
+                        // every task card drawn inside one (progress / approval / choice / result) from
+                        // stretching without bound once the window stops being a phone.
+                        let rowWidth = cInfo.chatType == .group
                         ? channelReceivedNoAvatar
                         ? g.size.width - 26
                         : voiceNoFrame || channelReceived
@@ -1047,6 +1054,7 @@ struct ChatView: View {
                         : voiceNoFrame
                         ? (g.size.width - 32)
                         : (g.size.width - 32) * 0.84
+                        let maxWidth = min(rowWidth, PopopxAdaptiveLayout.maxMessageWidth)
                         ChatItemWithMenu(
                             im: im,
                             chat: chat,

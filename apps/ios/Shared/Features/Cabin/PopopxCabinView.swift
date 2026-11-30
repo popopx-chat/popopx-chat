@@ -668,6 +668,9 @@ struct PopopxMeshPlazaRootView: View {
                     PopopxCabinGuideCard {
                         withAnimation(.easeOut(duration: 0.2)) { cabinGuideSeen = true }
                     }
+                    // Capped like every other reading surface: on a wide window the first-use card
+                    // keeps a phone's measure instead of becoming a full-bleed strip.
+                    .frame(maxWidth: PopopxAdaptiveLayout.maxMessageWidth)
                     .padding(.horizontal, PopopxMetrics.gutter)
                     .padding(.top, PopopxMetrics.spaceXS)
                     .transition(.move(edge: .top).combined(with: .opacity))

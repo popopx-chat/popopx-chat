@@ -127,6 +127,13 @@ struct PopopxContactsView: View {
     @ObservedObject private var meshRuntime: PopopxMeshRuntime
     @ObservedObject private var meshBanner: PopopxMeshBannerModel
 
+    /// Window metrics: regular width seats a detail pane beside the address book; narrower windows
+    /// keep the single-column list untouched.
+    @Environment(\.popopxAdaptiveLayout) private var adaptive
+    /// The contact shown in the detail pane. It is a selection, not a navigation event: opening the
+    /// conversation still goes through `loadOpenChat`, the app's only chat entry.
+    @State private var splitSelection: ChatId?
+
     @State private var toast = PopopxToastModel()
     @State private var searchText = ""
     @State private var showsIdentitySheet = false
@@ -139,6 +146,25 @@ struct PopopxContactsView: View {
     }
 
     var body: some View {
+        Group {
+            if adaptive.showsTwoColumn {
+                HStack(alignment: .top, spacing: 0) {
+                    contactsListPane
+                        .frame(width: adaptive.sidebarWidth)
+                    Divider()
+                    splitDetailPane
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                contactsListPane
+            }
+        }
+        .popopxToast(toast)
+    }
+
+    /// The existing single-column address book. Both layouts reuse this one view — the split view
+    /// only changes what a row tap means and what sits beside it.
+    private var contactsListPane: some View {
         // `ScrollViewReader` wraps the outermost layer: the dense index strip on the right and the navigation bar's "jump by letter" menu share the same reader object
         // and the same set of keys, so the two entry points cannot behave differently when jumping.
         ScrollViewReader { proxy in
@@ -219,7 +245,34 @@ struct PopopxContactsView: View {
             }
             .task { await refreshMeshPending() }
         }
-        .popopxToast(toast)
+    }
+
+    /// What a row tap means in the current layout. Two-column: select into the detail pane, so the
+    /// address book stays visible. Single-column: the pre-existing "open the conversation" flow,
+    /// unchanged, through the app's only chat entry.
+    private func openContact(_ chat: Chat) {
+        if adaptive.showsTwoColumn {
+            splitSelection = chat.id
+            PopopxHaptics.selection()
+        } else {
+            dismissAllSheets(animated: true) {
+                ItemsModel.shared.loadOpenChat(chat.id)
+            }
+        }
+    }
+
+    @ViewBuilder private var splitDetailPane: some View {
+        if let id = splitSelection, let chat = chatModel.getChat(id) {
+            PopopxContactSplitDetail(chat: chat, onShowMyQR: { showsMyAddressQR = true })
+                .id(id)
+        } else {
+            PopopxSplitPlaceholder(
+                systemImage: "person.crop.rectangle",
+                // The tab's own name, then an existing encryption sentence: no new keys.
+                title: Copy.pageTitle,
+                note: NSLocalizedString("Messages are protected by **end-to-end encryption**.", comment: "contacts split view empty state")
+            )
+        }
     }
 
     @ViewBuilder private var listBody: some View {
@@ -228,7 +281,7 @@ struct PopopxContactsView: View {
                 let recents = PopopxRecentContacts.top(contactChats)
                 if !recents.isEmpty {
                     PopopxRecentContactsStrip(chats: recents) { chat in
-                        dismissAllSheets(animated: true) { ItemsModel.shared.loadOpenChat(chat.id) }
+                        openContact(chat)
                     }
                 }
             }
@@ -262,9 +315,7 @@ struct PopopxContactsView: View {
                             ) {
                                 // The same move as the old Contacts (Shared/Views/Contacts/ContactListNavLink.swift:56):
                                 // dismiss the full-screen sheet first, then hand the chat to be opened to the existing tab-switch entry.
-                                dismissAllSheets(animated: true) {
-                                    ItemsModel.shared.loadOpenChat(chat.id)
-                                }
+                                openContact(chat)
                             }
                             if chat.id != section.chats.last?.id {
                                 PopopxRowSeparator(inset: avatarSize + PopopxMetrics.spaceS)
@@ -1954,6 +2005,181 @@ private enum Copy {
     static let identitySwitchFailedToast = key("Switching identity failed — try again later")
 }
 
+// MARK: - Split detail pane
+
+/// The regular-width contact detail: identity, actions and connection state for the row selected
+/// in the address book. It reads the same `Chat` object the list does, so a rename or a verified
+/// code appears here on the next publish without a second copy of the contact.
+private struct PopopxContactSplitDetail: View {
+    @ObservedObject var chat: Chat
+    var onShowMyQR: () -> Void
+
+    @State private var connectionCode: String? = nil
+    @State private var showsVerify = false
+
+    private var contact: Contact? { chat.chatInfo.contact }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
+                headerCard
+                actionsCard
+                if contact != nil {
+                    securityCard
+                }
+            }
+            .padding(.top, PopopxMetrics.spaceS)
+            .padding(.bottom, PopopxMetrics.space2XL)
+            .frame(maxWidth: PopopxAdaptiveLayout.maxMessageWidth)
+            .frame(maxWidth: .infinity)
+        }
+        .background(PopopxPalette.base)
+        .task(id: chat.id) { await loadConnectionCode() }
+        .sheet(isPresented: $showsVerify) {
+            NavigationStack {
+                VerifyCodeView(
+                    displayName: chat.chatInfo.chatViewName,
+                    connectionCode: connectionCode,
+                    connectionVerified: contact?.verified ?? false,
+                    verify: { code in verifyConnectionCode(code) }
+                )
+                .navigationTitle(NSLocalizedString("Security code", comment: "contact split detail verify title"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(NSLocalizedString("Close", comment: "contact split detail verify close")) {
+                            showsVerify = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var headerCard: some View {
+        PopopxSectionCard {
+            VStack(spacing: PopopxMetrics.spaceS) {
+                PopopxAvatar(chat: chat, size: PopopxMetrics.space2XL * 2)
+                VStack(spacing: PopopxMetrics.space2XS) {
+                    HStack(spacing: PopopxMetrics.space2XS) {
+                        Text(chat.chatInfo.chatViewName)
+                            .font(PopopxType.title)
+                            .foregroundStyle(PopopxPalette.label)
+                            .multilineTextAlignment(.center)
+                        if contact?.verified == true {
+                            Image(systemName: "checkmark.seal.fill")
+                                .foregroundStyle(PopopxPalette.brand)
+                                .accessibilityLabel(NSLocalizedString("Verified", comment: "contact split detail"))
+                        }
+                    }
+                    let fullName = chat.chatInfo.fullName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !fullName.isEmpty && fullName != chat.chatInfo.chatViewName {
+                        Text(chat.chatInfo.fullName)
+                            .font(PopopxType.secondary)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    if let descr = chat.chatInfo.shortDescr, !descr.isEmpty {
+                        Text(descr)
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.labelHint)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if chat.chatInfo.incognito {
+                        Label(Copy.anonymousTag, systemImage: "eye.slash")
+                            .font(PopopxType.microTag)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var actionsCard: some View {
+        PopopxSectionCard {
+            VStack(spacing: PopopxMetrics.spaceS) {
+                PopopxButton(
+                    NSLocalizedString("Message", comment: "contact split detail action"),
+                    systemImage: "bubble.left.fill",
+                    role: .primary
+                ) {
+                    dismissAllSheets(animated: true) {
+                        ItemsModel.shared.loadOpenChat(chat.id)
+                    }
+                }
+                if contact != nil {
+                    PopopxButton(
+                        contact?.verified == true
+                            ? NSLocalizedString("Security code", comment: "contact split detail action")
+                            : NSLocalizedString("Verify", comment: "contact split detail action"),
+                        systemImage: contact?.verified == true ? "checkmark.shield.fill" : "shield.lefthalf.filled",
+                        role: .secondary
+                    ) {
+                        showsVerify = true
+                    }
+                    .disabled(connectionCode == nil)
+                }
+                PopopxButton(
+                    PopopxTelemetryCopy.myQRCode,
+                    systemImage: "qrcode",
+                    role: .secondary
+                ) {
+                    onShowMyQR()
+                }
+            }
+        }
+    }
+
+    private var securityCard: some View {
+        PopopxSectionCard(NSLocalizedString("Security code", comment: "contact split detail section")) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                Label(
+                    contact?.verified == true
+                        ? NSLocalizedString("Verified", comment: "contact split detail status")
+                        : NSLocalizedString("Not verified", comment: "contact split detail status"),
+                    systemImage: contact?.verified == true ? "checkmark.shield.fill" : "shield.lefthalf.filled"
+                )
+                .font(PopopxType.secondary)
+                .foregroundStyle(contact?.verified == true ? PopopxPalette.brand : PopopxPalette.labelSecondary)
+
+                Label(
+                    NSLocalizedString("e2e encrypted", comment: "contact split detail status"),
+                    systemImage: "lock.shield.fill"
+                )
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func loadConnectionCode() async {
+        guard contact != nil else { return }
+        do {
+            let (latestContact, code) = try await apiGetContactCode(chat.chatInfo.apiId)
+            connectionCode = code
+            if chat.chatInfo.contact?.activeConn?.connectionCode != latestContact.activeConn?.connectionCode {
+                chat.chatInfo = .direct(contact: latestContact)
+            }
+        } catch let error {
+            logger.error("contact split detail apiGetContactCode error: \(responseError(error))")
+        }
+    }
+
+    private func verifyConnectionCode(_ code: String?) -> (Bool, String)? {
+        guard let result = apiVerifyContact(chat.chatInfo.apiId, connectionCode: code),
+              var contact = chat.chatInfo.contact else { return nil }
+        contact.activeConn?.connectionCode = result.0
+            ? SecurityCode(securityCode: result.1, verifiedAt: .now)
+            : nil
+        chat.chatInfo = .direct(contact: contact)
+        connectionCode = result.1
+        return result
+    }
+}
+
 // MARK: - Preview
 
 #if DEBUG
@@ -1986,4 +2212,5 @@ struct PopopxGroupsPage_Previews: PreviewProvider {
         .environmentObject(AppTheme.shared)
     }
 }
+
 #endif

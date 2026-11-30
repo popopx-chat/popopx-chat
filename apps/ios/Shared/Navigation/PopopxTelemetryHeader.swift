@@ -211,8 +211,29 @@ final class PopopxTelemetryModel {
 struct PopopxIdentitySwitcher: View {
     @Binding var userId: Int64?
     var identities: [User] = []
+    /// The split-column variant: a sidebar's top row hands the identity capsule only ~50pt, and
+    /// a menu label that gets less than one character wraps into a vertical column (the round-9
+    /// note below describes the same failure). The compact tier keeps the symbol, the menu and the
+    /// spoken name, and drops only the visible name text - never the feature.
+    var compact = false
 
     var body: some View {
+        // The compact tier is a `Menu`, not a compressed `Picker`: the menu-picker label is laid
+        // out on the UIKit side, and at sidebar width it kept painting the selection text as a
+        // vertical column even after the SwiftUI label went icon-only (measured 44×215pt,
+        // StaticText 4×202pt at 330pt column). The `Menu` label is pure SwiftUI and stays a pill.
+        if compact {
+            Menu {
+                ForEach(identities) { user in
+                    Button(user.displayName) { userId = user.userId }
+                }
+            } label: {
+                compactLabel
+            }
+            .menuIndicator(.hidden)
+            .accessibilityLabel(PopopxTelemetryCopy.switchIdentity)
+            .accessibilityValue(currentName)
+        } else {
         Picker(selection: $userId) {
             ForEach(identities) { user in
                 Text(verbatim: user.displayName)
@@ -259,6 +280,23 @@ struct PopopxIdentitySwitcher: View {
         .pickerStyle(.menu)
         .accessibilityLabel(PopopxTelemetryCopy.switchIdentity)
         .accessibilityValue(currentName)
+        }
+    }
+
+    /// The icon-only capsule of the compact tier: same 48pt row height and stroke as the full
+    /// tier, 50pt wide so a 330pt sidebar row keeps ~56pt of slack.
+    private var compactLabel: some View {
+        Image(systemName: "person.crop.circle")
+            .font(PopopxType.secondary)
+            .fixedSize()
+            .foregroundStyle(PopopxPalette.label)
+            .padding(.horizontal, PopopxMetrics.spaceM)
+            .frame(height: PopopxMetrics.space2XL)
+            .background(PopopxPalette.card, in: .capsule)
+            .overlay {
+                Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+            }
+            .contentShape(.capsule)
     }
 
     private var currentName: String {
@@ -587,6 +625,9 @@ struct PopopxTelemetryHeader: View {
     var onMyQR: (() -> Void)? = nil
     /// Opens the plain-language connectivity explainer. The capsule stays a static fact when nil.
     var onStatusTap: (() -> Void)? = nil
+    /// Split-column hosts set this: the sidebar's top row is 330-360pt wide, under this row's
+    /// 380pt portrait budget, so the identity capsule runs its compact (symbol-only) tier.
+    var compactIdentity: Bool = false
 
     var body: some View {
         HStack(spacing: PopopxMetrics.space2XS) {
@@ -598,7 +639,7 @@ struct PopopxTelemetryHeader: View {
             // Priority 0 = an explicit "this is the item in the row that must yield": the identity name truncates itself (`lineLimit(1)` +
             // trailing ellipsis + no letter-spacing tightening), so it shrinks first; the previous version gave it the priority, and at 375pt the whole row overflowed with
             // both ends pushed out of the safe area, see corollary 2 above.
-            PopopxIdentitySwitcher(userId: $currentUserId, identities: identities)
+            PopopxIdentitySwitcher(userId: $currentUserId, identities: identities, compact: compactIdentity)
                 .frame(maxWidth: PopopxMetrics.headerIdentityMaxWidth, alignment: .leading)
                 .layoutPriority(0)
                 .accessibilityIdentifier("popopx.header.identity")

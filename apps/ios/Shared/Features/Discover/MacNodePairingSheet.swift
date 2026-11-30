@@ -44,31 +44,26 @@ struct MacNodePairingSheet: View {
     @State private var showsUnbondSheet = false
     @State private var handshakeRunning = false
     @State private var notice: String?
+    /// The console's own width, measured rather than inherited: on iPad the sheet is a page and
+    /// seats two columns, while the same code in a phone sheet keeps the single-column order.
+    @State private var consoleWidth: CGFloat = 0
+
+    private var showsTwoColumn: Bool {
+        consoleWidth >= PopopxAdaptiveLayout.sidebarMinWidth + PopopxAdaptiveLayout.detailMinWidth
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
-                    Picker(DiscoverCopy.pairingTitle, selection: $mode) {
-                        Text(DiscoverCopy.officialSegment).tag(PopopxPairingMode.official)
-                        Text(DiscoverCopy.bridgeSegment).tag(PopopxPairingMode.bridge)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .padding(.horizontal, PopopxMetrics.gutter)
-                    .padding(.top, PopopxMetrics.spaceXS)
-
-                    switch mode {
-                    case .official: officialPane
-                    case .bridge: PopopxDiscoverBridgePane()
-                    }
-
-                    if let notice {
-                        Text(notice)
-                            .font(PopopxType.caption)
-                            .foregroundStyle(PopopxPalette.dangerInk)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, PopopxMetrics.gutter)
+                Group {
+                    if showsTwoColumn {
+                        HStack(alignment: .top, spacing: PopopxMetrics.spaceL) {
+                            engineStatusRail
+                                .frame(width: PopopxAdaptiveLayout.sidebarMinWidth)
+                            pairingColumn
+                        }
+                    } else {
+                        pairingColumn
                     }
                 }
                 // This SDK's SwiftUI has no `accessibilityLiveRegion`, and a notice that appears without
@@ -80,6 +75,13 @@ struct MacNodePairingSheet: View {
                 .padding(.bottom, PopopxMetrics.space2XL)
             }
             .background(PopopxPalette.base)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { consoleWidth = proxy.size.width }
+                        .onChange(of: proxy.size.width) { _, width in consoleWidth = width }
+                }
+            }
             .navigationTitle(DiscoverCopy.pairingTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -115,6 +117,77 @@ struct MacNodePairingSheet: View {
             .presentationDetents([.height(300)])
         }
         .onAppear { data.loadIfNeeded() }
+    }
+
+    /// The pairing and control controls themselves — the same pane the phone sheet shows.
+    private var pairingColumn: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            Picker(DiscoverCopy.pairingTitle, selection: $mode) {
+                Text(DiscoverCopy.officialSegment).tag(PopopxPairingMode.official)
+                Text(DiscoverCopy.bridgeSegment).tag(PopopxPairingMode.bridge)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, PopopxMetrics.gutter)
+            .padding(.top, PopopxMetrics.spaceXS)
+
+            switch mode {
+            case .official: officialPane
+            case .bridge: PopopxDiscoverBridgePane()
+            }
+
+            if let notice {
+                Text(notice)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.dangerInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, PopopxMetrics.gutter)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The wide console's left rail: the engine and its binding, before any control is touched.
+    /// Every line is read from the same store the right column acts on.
+    private var engineStatusRail: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            Text(DiscoverCopy.tierDevicesTitle)
+                .font(PopopxType.sectionHeader)
+                .foregroundStyle(PopopxPalette.label)
+            PopopxSectionCard {
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                    Label(
+                        data.binding?.deviceLabel ?? DiscoverCopy.defaultNodeName,
+                        systemImage: PopopxMacNodeVisual.bondedSymbol
+                    )
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(PopopxPalette.label)
+
+                    Text(
+                        data.binding == nil
+                        ? DiscoverCopy.pairingIntro
+                        : (data.binding?.handshakeConfirmed == true ? DiscoverCopy.bannerReady : DiscoverCopy.bannerNeedsChat)
+                    )
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    if handshakeRunning {
+                        HStack(spacing: PopopxMetrics.spaceXS) {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(PopopxPalette.brand)
+                            Text(NSLocalizedString("Connecting", comment: "mac node engine status"))
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.labelSecondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.leading, PopopxMetrics.gutter)
+        .padding(.top, PopopxMetrics.spaceXS)
     }
 
     // MARK: Official pane

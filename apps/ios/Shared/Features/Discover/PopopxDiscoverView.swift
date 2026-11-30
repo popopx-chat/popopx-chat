@@ -64,30 +64,41 @@ struct PopopxDiscoverView: View {
     @State private var showsRevokeConfirm = false
     @FocusState private var searchFocused: Bool
 
-    private let columns = [
-        GridItem(.flexible(), spacing: PopopxMetrics.spaceS),
-        GridItem(.flexible(), spacing: PopopxMetrics.spaceS)
-    ]
+    /// Window metrics: regular width moves categories and the bonded device into a left rail and
+    /// lets the service grid seat a third tile per row. Narrower windows keep today's one column
+    /// and strictly two tiles.
+    @Environment(\.popopxAdaptiveLayout) private var adaptive
+
+    private var columns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: PopopxMetrics.spaceS),
+            count: adaptive.discoverGridColumnCount
+        )
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
-                devicesTier
-                officialTier
-                directoryTier
+        Group {
+            if adaptive.showsTwoColumn {
+                HStack(alignment: .top, spacing: 0) {
+                    discoverSidebar
+                        .frame(width: adaptive.sidebarWidth)
+                    Divider()
+                    discoverContent
+                }
+            } else {
+                discoverContent
             }
-            .padding(.bottom, PopopxMetrics.spaceXL)
         }
         .background(PopopxPalette.base)
         .navigationTitle(DiscoverCopy.plazaTitle)
         .navigationBarTitleDisplayMode(.large)
         .toolbarTitleDisplayMode(.large)
-        .refreshable { data.sweep() }
         .sheet(item: $detailService) { service in
             DiscoverServiceDetailSheet(serviceId: service)
         }
         .sheet(isPresented: $showsPairing) {
             MacNodePairingSheet()
+                .popopxWideSheet()
         }
         .sheet(isPresented: $showsGuide, onDismiss: {
             if pendingPairingAfterGuide {
@@ -119,6 +130,89 @@ struct PopopxDiscoverView: View {
         .task(id: PopopxConnectionStore.signature(of: data)) {
             connection.sync(with: data)
         }
+    }
+
+    private var discoverContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
+                devicesTier
+                officialTier
+                directoryTier
+            }
+            .padding(.bottom, PopopxMetrics.spaceXL)
+        }
+        .refreshable { data.sweep() }
+    }
+
+    /// The wide window's left rail: category navigation and the bonded device at a glance. Every
+    /// control writes the same `directory.filter` / `showsPairing` state the right column reads,
+    /// so the two columns cannot disagree.
+    private var discoverSidebar: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                    Text(DiscoverCopy.filterBarLabel)
+                        .font(PopopxType.sectionHeader)
+                        .foregroundStyle(PopopxPalette.label)
+                    ForEach(PopopxDiscoverFilter.allCases) { filter in
+                        PopopxDiscoverSidebarRow(
+                            title: filter.title,
+                            count: data.activeCountByFilter[filter],
+                            selected: directory.filter == filter
+                        ) {
+                            PopopxHaptics.selection()
+                            directory.filter = filter
+                        }
+                    }
+                }
+                .padding(.top, PopopxMetrics.spaceS)
+
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                    Text(DiscoverCopy.tierDevicesTitle)
+                        .font(PopopxType.sectionHeader)
+                        .foregroundStyle(PopopxPalette.label)
+                    discoverSidebarDeviceCard
+                }
+            }
+            .padding(.horizontal, PopopxMetrics.gutter)
+            .padding(.bottom, PopopxMetrics.spaceXL)
+        }
+        .background(PopopxPalette.base)
+    }
+
+    @ViewBuilder private var discoverSidebarDeviceCard: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+            if data.binding != nil {
+                Label(
+                    connection.deviceLabel ?? DiscoverCopy.defaultNodeName,
+                    systemImage: PopopxMacNodeVisual.bondedSymbol
+                )
+                .font(PopopxType.emphasis)
+                .foregroundStyle(PopopxPalette.label)
+                Text(connection.isConnected ? DiscoverCopy.bannerReady : DiscoverCopy.bannerNeedsChat)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                PopopxButton(DiscoverCopy.manageAction, systemImage: "slider.horizontal.3", role: .secondary) {
+                    showsPairing = true
+                }
+            } else {
+                Text(DiscoverCopy.guideCardSubtitle)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                PopopxButton(DiscoverCopy.pairNow, systemImage: PopopxMacNodeVisual.symbol, role: .primary) {
+                    showsPairing = true
+                }
+            }
+        }
+        .padding(PopopxMetrics.spaceS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard, style: .continuous)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        )
     }
 
     // MARK: Tier 1 · devices and capabilities
@@ -229,6 +323,49 @@ struct PopopxDiscoverView: View {
                 query.isEmpty || service.matchesSearch(query)
             }
             return services.isEmpty ? nil : PopopxDiscoverShelfModel(section: section, services: services)
+        }
+    }
+}
+
+/// One category row of the wide window's left rail. Same selection truth as the chip bar.
+private struct PopopxDiscoverSidebarRow: View {
+    let title: String
+    let count: Int?
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                Text(title)
+                    .font(PopopxType.emphasis)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let count {
+                    Text("\(count)")
+                        .font(PopopxType.metricSmall)
+                }
+            }
+            .foregroundStyle(selected ? PopopxPalette.onBrand : PopopxPalette.labelSecondary)
+            .padding(.horizontal, PopopxMetrics.spaceS)
+            .frame(minHeight: PopopxMetrics.minHitTarget)
+            .background(
+                selected ? PopopxPalette.brand : PopopxPalette.card,
+                in: .rect(cornerRadius: PopopxMetrics.radiusControl)
+            )
+        }
+        .buttonStyle(PopopxPressButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension View {
+    /// The pairing console needs the whole page on a wide window; iOS 17 keeps the system form.
+    @ViewBuilder func popopxWideSheet() -> some View {
+        if #available(iOS 18.0, *) {
+            self.presentationSizing(.page)
+        } else {
+            self
         }
     }
 }

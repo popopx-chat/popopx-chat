@@ -250,6 +250,9 @@ struct POPOPXApp: App {
                 // and the App's body does not read the lock state, so raising the lock never re-runs that `!authenticationExpired()` above.
                 .popopxAppLockOverlay()
         }
+        // iPhone ignores a default window size; on iPadOS multi-window the app opens wide enough
+        // for the two-column layout instead of a phone-sized 390pt window.
+        .defaultSize(width: 1000, height: 1250)
     }
 
     private func setDbContainer() {
