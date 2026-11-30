@@ -54,6 +54,7 @@ EXCLUDED = {
     "PopopxSendRedPacketSheetDark_Previews",
     "PopopxSendRedPacketSheetLight_Previews",
     "PopopxSettingsView_Previews",
+    "PopopxSlideToConfirm_Previews",
     "PopopxTelemetryHeaderBluetoothOff_Previews",
     "PopopxTelemetryHeaderCellular_Previews",
     "PopopxTelemetryHeaderOnline_Previews",

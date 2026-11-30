@@ -32,8 +32,11 @@ RUN sed -i -E "s#http://(archive|security|ports)\.ubuntu\.com/ubuntu(-ports)?/?#
     apt-get -o Acquire::https::Verify-Peer=false install -y ca-certificates
 
 # Install curl, git and and popopx-chat dependencies
-RUN apt-get update --error-on=any && \
-    apt-get install -y curl \
+# Acquire::Retries rides out snapshot.ubuntu.com's transient 503s. The `|| :` fallback is scoped to
+# the fusermount symlink alone: when it covered the whole && chain (2026-11-30), an apt failure left
+# a half-provisioned layer that "succeeded" and the next layer died with `curl: not found`.
+RUN apt-get -o Acquire::Retries=3 update --error-on=any && \
+    apt-get -o Acquire::Retries=3 install -y curl \
                        libpq-dev \
                        git \
                        strip-nondeterminism \
@@ -61,8 +64,8 @@ RUN apt-get update --error-on=any && \
                        python3 \
                        python3-venv \
                        xz-utils \
-                       unzip &&\
-    ln -s /bin/fusermount /bin/fusermount3 || :
+                       unzip && \
+    (ln -s /bin/fusermount /bin/fusermount3 || :)
 
 # Install Java Coretto
 # Required, because official Java in Ubuntu
