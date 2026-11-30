@@ -1195,6 +1195,13 @@ struct ChatsListView: View {
         if DiscoverSubscriptionManager.shared.nodeArtifactRow(chat.chatInfo, item) { return Copy.macDiscoverUpdated }
         if let notice = PopopxNodeUpdateWire.parseVisibleCard(in: text) { return Copy.macVersionAvailable(notice.version) }
         if let agentTask = PopopxAgentTaskWire.parseVisibleCard(in: text) { return agentTask.title }
+        // The two schedule-family cards report the conversation the same way: the spoken summary (times
+        // in the reader's own zone), never the frame — mirrors ChatPreviewView.kt:265-276 and the legacy
+        // ChatPreviewView.swift, which the new list does not use for its rows.
+        if let schedule = PopopxScheduleWire.parseVisibleCard(in: text) { return PopopxScheduleCopy.spoken(schedule) }
+        if let booking = PopopxBookingWire.parseVisibleCard(in: text) {
+            return "\(PopopxBookingCopy.spokenPrefix) · \(PopopxBookingCopy.state(booking.state))"
+        }
         return text.isEmpty ? Copy.noTextContent : text
     }
 }

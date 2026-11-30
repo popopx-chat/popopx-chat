@@ -11,16 +11,21 @@ import dev.icerock.moko.resources.compose.stringResource
 
 @Composable
 actual fun ChooseAttachmentButtons(attachmentOption: MutableState<AttachmentOption?>, hide: () -> Unit) {
-  ActionButton(Modifier.fillMaxWidth(0.33f), null, stringResource(MR.strings.gallery_image_button), icon = painterResource(MR.images.ic_add_photo)) {
+  // Fractions of the Row's remaining width, tuned to four equal slots (1/4, 1/3, 1/2, all).
+  ActionButton(Modifier.fillMaxWidth(0.25f), null, stringResource(MR.strings.gallery_image_button), icon = painterResource(MR.images.ic_add_photo)) {
     attachmentOption.value = AttachmentOption.GalleryImage
     hide()
   }
-  ActionButton(Modifier.fillMaxWidth(0.5f), null, stringResource(MR.strings.gallery_video_button), icon = painterResource(MR.images.ic_smart_display)) {
+  ActionButton(Modifier.fillMaxWidth(0.33f), null, stringResource(MR.strings.gallery_video_button), icon = painterResource(MR.images.ic_smart_display)) {
     attachmentOption.value = AttachmentOption.GalleryVideo
     hide()
   }
-  ActionButton(Modifier.fillMaxWidth(1f), null, stringResource(MR.strings.choose_file), icon = painterResource(MR.images.ic_note_add)) {
+  ActionButton(Modifier.fillMaxWidth(0.5f), null, stringResource(MR.strings.choose_file), icon = painterResource(MR.images.ic_note_add)) {
     attachmentOption.value = AttachmentOption.File
+    hide()
+  }
+  ActionButton(Modifier.fillMaxWidth(1f), null, stringResource(MR.strings.schedule_action), icon = painterResource(MR.images.ic_calendar)) {
+    attachmentOption.value = AttachmentOption.Schedule
     hide()
   }
 }

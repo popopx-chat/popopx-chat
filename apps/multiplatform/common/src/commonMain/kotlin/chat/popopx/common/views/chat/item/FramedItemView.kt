@@ -32,9 +32,13 @@ import chat.popopx.common.views.commerce.PopopxCommerceContent
 import chat.popopx.common.views.eco.PopopxEcoCardView
 import chat.popopx.common.views.eco.PopopxNodeUpdateCardView
 import chat.popopx.common.discover.PopopxNodeUpdateWire
+import chat.popopx.common.schedule.PopopxBookingWire
+import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.chatlist.openChat
 import chat.popopx.common.views.newchat.planAndConnect
+import chat.popopx.common.views.schedule.PopopxBookingCardView
+import chat.popopx.common.views.schedule.PopopxScheduleCardView
 import chat.popopx.res.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -557,6 +561,16 @@ fun CIMarkdownText(
   val agentCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
     remember(text) { PopopxAgentTaskWire.parseVisibleCard(text) } else null
 
+  // The schedule negotiation card and the booking receipt, mounted after the agent card and before the
+  // ECO fallback — the same order iOS uses in `msgBody` (agentTask :1114, schedule :1121, booking :1124,
+  // eco :1131). Both render the sender's own copy too: the person who proposed must see their card, and
+  // the agreement half lives in the receipt journal, not in this row. Direct chats only, like the agent
+  // card above: "agree" signs a receipt and sends it to the chat's contact.
+  val scheduleCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
+    remember(text) { PopopxScheduleWire.parseVisibleCard(text) } else null
+  val bookingCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
+    remember(text) { PopopxBookingWire.parseVisibleCard(text) } else null
+
   if (commerceFirst) {
     PopopxCommerceCard(
       commerce!!,
@@ -579,6 +593,10 @@ fun CIMarkdownText(
     )
   } else if (agentCard != null) {
     PopopxAgentTaskCardView(agentCard, incoming = !ci.chatDir.sent, contactId = (chatInfo as? ChatInfo.Direct)?.apiId)
+  } else if (scheduleCard != null) {
+    PopopxScheduleCardView(scheduleCard, (chatInfo as? ChatInfo.Direct)?.apiId)
+  } else if (bookingCard != null) {
+    PopopxBookingCardView(bookingCard)
   } else if (ecoCard != null) {
     PopopxEcoCardView(ecoCard, chatInfo.apiId)
   } else if (updateCard != null) {

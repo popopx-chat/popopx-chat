@@ -8,6 +8,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
+import chat.popopx.common.views.schedule.PopopxCalendarInsert
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.TimeZone
@@ -123,17 +124,29 @@ class PopopxAndroidCalendar(private val context: Context) : PopopxEcoCalendarAcc
     if (!permissionsGranted()) return false
     return withContext(Dispatchers.IO) {
       when (write) {
-        is PopopxCalendarWrite.Insert -> insert(write)
+        is PopopxCalendarWrite.Insert -> insert(write) == PopopxCalendarInsert.ADDED
         is PopopxCalendarWrite.Update -> update(write)
         is PopopxCalendarWrite.Delete -> delete(write)
       }
     }
   }
 
+  /**
+   * The schedule feature's insert, with the reason attached. `apply` stays a Bool for the copilot,
+   * but a card that says "calendar access is off" when the grant exists and the device simply has
+   * no writable calendar would be lying — this is the same write, told apart.
+   */
+  suspend fun insertOutcome(title: String, startEpochMinutes: Long, endEpochMinutes: Long): PopopxCalendarInsert {
+    if (!permissionsGranted()) return PopopxCalendarInsert.PERMISSION_DENIED
+    return withContext(Dispatchers.IO) {
+      insert(PopopxCalendarWrite.Insert(title, startEpochMinutes, endEpochMinutes))
+    }
+  }
+
   // --- writes -------------------------------------------------------------------------------------
 
-  private fun insert(write: PopopxCalendarWrite.Insert): Boolean {
-    val calendar = writableCalendar() ?: return false
+  private fun insert(write: PopopxCalendarWrite.Insert): PopopxCalendarInsert {
+    val calendar = writableCalendar() ?: return PopopxCalendarInsert.NO_WRITABLE_CALENDAR
     val zone = TimeZone.getDefault().id
     val values = android.content.ContentValues().apply {
       put(CalendarContract.Events.CALENDAR_ID, calendar)
@@ -146,7 +159,7 @@ class PopopxAndroidCalendar(private val context: Context) : PopopxEcoCalendarAcc
       put(CalendarContract.Events.ACCESS_LEVEL, CalendarContract.Events.ACCESS_DEFAULT)
     }
     val uri = runCatching { context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values) }.getOrNull()
-    return uri != null
+    return if (uri != null) PopopxCalendarInsert.ADDED else PopopxCalendarInsert.FAILED
   }
 
   private fun update(write: PopopxCalendarWrite.Update): Boolean {

@@ -38,6 +38,7 @@
 //  wording for one chip.
 //
 
+import Combine
 import SwiftUI
 import PopopxMeshKit
 
@@ -1592,5 +1593,785 @@ enum PopopxAgentReceiptResponder {
         return await PopopxSilentSignalingRouter.shared.sendAgentReceipt(
             PopopxAgentReceiptWire.wireText(for: receipt), toContactId: toContactId
         )
+    }
+}
+
+// MARK: - Schedule negotiation (popopx.schedule.negotiate.v1)
+
+/// Display formatting for a wire slot. The wire carries UTC epoch seconds only; every string a
+/// person reads is derived here, in the reader's own time zone and locale, from that one number.
+enum PopopxScheduleTime {
+    static func dayText(_ startUTC: Int) -> String {
+        Date(timeIntervalSince1970: TimeInterval(startUTC))
+            .formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
+    static func timeText(_ instantUTC: Int) -> String {
+        Date(timeIntervalSince1970: TimeInterval(instantUTC))
+            .formatted(date: .omitted, time: .shortened)
+    }
+
+    static func rangeText(start: Int, minutes: Int) -> String {
+        "\(timeText(start))–\(timeText(start + minutes * 60))"
+    }
+
+    static func durationText(_ minutes: Int) -> String {
+        String(format: PopopxScheduleCopy.durationFormat, minutes)
+    }
+}
+
+enum PopopxScheduleCopy {
+    static var spokenPrefix: String { NSLocalizedString("Schedule negotiation", comment: "schedule card") }
+    static var counterBadge: String { NSLocalizedString("Counter-proposal", comment: "schedule card") }
+    static var privacyLine: String {
+        NSLocalizedString("Only free time ranges are shared — event details never leave this device.", comment: "schedule card privacy")
+    }
+    static var roundFormat: String { NSLocalizedString("Round %lld", comment: "schedule card round") }
+    static var agree: String { NSLocalizedString("Agree & add to calendar", comment: "schedule card action") }
+    static var counter: String { NSLocalizedString("Suggest another time", comment: "schedule card action") }
+    static var sending: String { NSLocalizedString("Sending your confirmation…", comment: "schedule card state") }
+    static var sendFailed: String { NSLocalizedString("Your confirmation could not be sent. Try again.", comment: "schedule card state") }
+    static var counterFailed: String { NSLocalizedString("Your counter-proposal could not be sent. Try again.", comment: "schedule card state") }
+    static var mineOnly: String { NSLocalizedString("You agreed · waiting for the other side", comment: "schedule card state") }
+    static var peerOnly: String { NSLocalizedString("The other side agreed · tap a time and confirm", comment: "schedule card state") }
+    static var bothAgreed: String { NSLocalizedString("Both sides confirmed", comment: "schedule card state") }
+    static var peerDifferentFormat: String {
+        NSLocalizedString("The other side picked a different time: %@", comment: "schedule card state")
+    }
+    static var addedToCalendar: String { NSLocalizedString("Added to your calendar.", comment: "schedule card state") }
+    static var calendarDenied: String {
+        NSLocalizedString("Agreed — calendar access is off, so the time was not added.", comment: "schedule card state")
+    }
+    static var calendarUnavailable: String {
+        NSLocalizedString("Agreed — no writable calendar on this device, so the time was not added.", comment: "schedule card state")
+    }
+    static var calendarFailed: String {
+        NSLocalizedString("Agreed — the time could not be added to the calendar.", comment: "schedule card state")
+    }
+    static var youChip: String { NSLocalizedString("You", comment: "schedule card slot chip") }
+    static var peerChip: String { NSLocalizedString("Peer", comment: "schedule card slot chip") }
+    static var durationFormat: String { NSLocalizedString("%lld min", comment: "schedule card duration") }
+
+    static func spoken(_ proposal: PopopxScheduleProposal) -> String {
+        var pieces = [proposal.state == .counter ? counterBadge : spokenPrefix,
+                      String(format: roundFormat, proposal.round)]
+        pieces.append(contentsOf: proposal.slots.map {
+            "\(PopopxScheduleTime.dayText($0.start)) \(PopopxScheduleTime.rangeText(start: $0.start, minutes: $0.minutes))"
+        })
+        if proposal.retentionZero { pieces.append(privacyLine) }
+        return pieces.joined(separator: "，")
+    }
+}
+
+enum PopopxBookingCopy {
+    static var spokenPrefix: String { NSLocalizedString("Booking confirmation", comment: "booking card") }
+    static var confirmed: String { NSLocalizedString("Confirmed", comment: "booking card state") }
+    static var pending: String { NSLocalizedString("Pending", comment: "booking card state") }
+    static var cancelled: String { NSLocalizedString("Cancelled", comment: "booking card state") }
+    static var addToCalendar: String { NSLocalizedString("Add to calendar", comment: "booking card action") }
+    static var addedToCalendar: String { NSLocalizedString("Added to your calendar.", comment: "booking card state") }
+    static var calendarDenied: String {
+        NSLocalizedString("Calendar access is off — the booking was not added.", comment: "booking card state")
+    }
+    static var calendarUnavailable: String {
+        NSLocalizedString("No writable calendar on this device — the booking was not added.", comment: "booking card state")
+    }
+    static var calendarFailed: String {
+        NSLocalizedString("The booking could not be added to the calendar.", comment: "booking card state")
+    }
+
+    static func state(_ state: PopopxBookingReceipt.State) -> String {
+        switch state {
+        case .confirmed: confirmed
+        case .pending: pending
+        case .cancelled: cancelled
+        }
+    }
+
+    static func spoken(_ receipt: PopopxBookingReceipt) -> String {
+        "\(spokenPrefix)，\(receipt.service)，\(PopopxScheduleTime.dayText(receipt.start)) \(PopopxScheduleTime.rangeText(start: receipt.start, minutes: receipt.minutes))"
+    }
+}
+
+/// Mints one `popopx.schedule.receipt.v1` envelope. The seed is the same device receipt key the
+/// agent cards use (one identity, one wipe), and a missing keychain slot yields nil rather than a
+/// throwaway key that would make the next launch unable to vouch for its own agreement.
+enum PopopxScheduleReceiptSigner {
+    static func make(threadId: String, round: Int, slot: PopopxScheduleSlot) -> PopopxScheduleReceipt? {
+        guard let seed = seed(), let at = timestamp() else { return nil }
+        return PopopxScheduleReceiptWire.make(threadId: threadId, round: round, slot: slot, at: at, seed: seed)
+    }
+
+    private static func seed() -> Data? {
+        if let stored = PopopxCommerceKeychain.read(.agentReceiptKey), stored.count == 32 {
+            return stored
+        }
+        var bytes = Data(count: 32)
+        let status = bytes.withUnsafeMutableBytes { buffer -> OSStatus in
+            guard let base = buffer.baseAddress else { return errSecAllocate }
+            return SecRandomCopyBytes(kSecRandomDefault, 32, base)
+        }
+        guard status == errSecSuccess else { return nil }
+        guard PopopxCommerceKeychain.write(bytes, .agentReceiptKey) else { return nil }
+        return bytes
+    }
+
+    private static func timestamp() -> String? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter.string(from: Date())
+    }
+}
+
+/// The two signed receipts of one negotiation round, keyed by `thread#round` and persisted so a
+/// card re-read from history still shows the double-signed state. Only **verified** receipts are
+/// ever stored; an incoming frame is absorbed before the row that carried it is hidden.
+@MainActor
+enum PopopxScheduleReceiptJournal {
+    static let didChange = Notification.Name("popopx.schedule.receipts.changed")
+
+    struct Pair {
+        var mine: PopopxScheduleReceipt?
+        var peer: PopopxScheduleReceipt?
+    }
+
+    private static var cache: [String: [String: String]]?
+    private static var absorbed: Set<String> = []
+
+    static func pair(threadId: String, round: Int) -> Pair {
+        let entry = map()[key(threadId, round)] ?? [:]
+        return Pair(mine: verified(entry["mine"]), peer: verified(entry["peer"]))
+    }
+
+    static func recordMine(_ receipt: PopopxScheduleReceipt) {
+        store(PopopxScheduleReceiptWire.wireText(for: receipt), side: "mine", of: receipt)
+        NotificationCenter.default.post(name: didChange, object: nil)
+    }
+
+    /// Called from the one row filter that hides machine frames: a schedule receipt is unreadable
+    /// to the user but is the half that turns "you agreed" into "both sides confirmed".
+    static func absorbPeer(text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix(PopopxScheduleReceiptWire.marker), !absorbed.contains(trimmed) else { return }
+        guard let receipt = PopopxScheduleReceiptWire.parseReceipt(in: trimmed),
+              PopopxScheduleReceiptWire.verify(receipt)
+        else { return }
+        absorbed.insert(trimmed)
+        store(trimmed, side: "peer", of: receipt)
+        NotificationCenter.default.post(name: didChange, object: nil)
+    }
+
+    private static func store(_ wire: String, side: String, of receipt: PopopxScheduleReceipt) {
+        var all = map()
+        let entryKey = key(receipt.threadId, receipt.round)
+        var entry = all[entryKey] ?? [:]
+        guard entry[side] != wire else { return }
+        entry[side] = wire
+        all[entryKey] = entry
+        if all.count > 200 {
+            all = Dictionary(uniqueKeysWithValues: all.suffix(200))
+        }
+        cache = all
+        _ = PopopxCommerceKeychain.encode(all, .scheduleReceipts)
+    }
+
+    private static func map() -> [String: [String: String]] {
+        if let cache { return cache }
+        let stored = PopopxCommerceKeychain.decode([String: [String: String]].self, .scheduleReceipts) ?? [:]
+        cache = stored
+        return stored
+    }
+
+    private static func verified(_ wire: String?) -> PopopxScheduleReceipt? {
+        guard let wire,
+              let receipt = PopopxScheduleReceiptWire.parseReceipt(in: wire),
+              PopopxScheduleReceiptWire.verify(receipt)
+        else { return nil }
+        return receipt
+    }
+
+    private static func key(_ threadId: String, _ round: Int) -> String { "\(threadId)#\(round)" }
+}
+
+@MainActor
+enum PopopxScheduleReceiptResponder {
+    static func send(_ receipt: PopopxScheduleReceipt, toContactId contactId: Int64) async -> Bool {
+        await PopopxSilentSignalingRouter.shared.sendScheduleReceipt(
+            PopopxScheduleReceiptWire.wireText(for: receipt), toContactId: contactId
+        )
+    }
+
+    static func sendProposal(_ proposal: PopopxScheduleProposal, toContactId contactId: Int64) async -> Bool {
+        await PopopxSilentSignalingRouter.shared.sendScheduleProposal(
+            PopopxScheduleWire.wireText(for: proposal), toContactId: contactId
+        )
+    }
+}
+
+/// Why an agreed-slot write did or did not land. The card names the cause, because "calendar access
+/// is off" is false when the grant exists but the device has no writable calendar — a fresh iPhone
+/// with no added account is exactly that case.
+enum PopopxCalendarInsertOutcome {
+    case added
+    case permissionDenied
+    case noWritableCalendar
+    case failed
+
+    var isFailure: Bool { self != .added }
+}
+
+/// One calendar write behind the existing privacy seam. The event title is generated **here**,
+/// locally, and never comes from the negotiation: the wire carries numbers only, and the event
+/// this device writes must not become the first place a detail lands — the booking card passes the
+/// service name that is already drawn on the card itself.
+@MainActor
+enum PopopxScheduleCalendarWriter {
+    static var eventTitle: String {
+        NSLocalizedString("Agreed time", comment: "schedule calendar event title")
+    }
+
+    static func insert(title: String, startUTC: Int, minutes: Int) async -> PopopxCalendarInsertOutcome {
+        let calendar = PopopxEventKitCalendar()
+        var granted = calendar.permissionsGranted()
+        if !granted { granted = await calendar.requestPermissions() }
+        guard granted else { return .permissionDenied }
+        let start = localMinutes(startUTC)
+        return calendar.insertOutcome(
+            title: title,
+            startEpochMinutes: start,
+            endEpochMinutes: start + Int64(max(1, minutes))
+        )
+    }
+
+    /// UTC epoch seconds → local civil minutes, using the offset in force on that date (same
+    /// conversion `PopopxEventKitCalendar` documents on its own side of the seam).
+    static func localMinutes(_ utcSeconds: Int) -> Int64 {
+        let date = Date(timeIntervalSince1970: TimeInterval(utcSeconds))
+        let shifted = date.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: date))
+        return Int64((shifted / 60).rounded(.down))
+    }
+
+    static func date(fromLocalMinutes minutes: Int64) -> Date {
+        let rough = Double(minutes * 60) - Double(TimeZone.current.secondsFromGMT())
+        let guess = Date(timeIntervalSince1970: rough)
+        let refined = Double(minutes * 60) - Double(TimeZone.current.secondsFromGMT(for: guess))
+        return Date(timeIntervalSince1970: refined)
+    }
+}
+
+/// The slot card. Both sides answer with the same signed receipt, so a **sent** proposal keeps its
+/// buttons: the proposer confirms here once the other side has picked a time. The card reads the
+/// journal instead of the conversation, because the receipts themselves are hidden machine rows.
+struct PopopxScheduleCard: View {
+    let proposal: PopopxScheduleProposal
+    let incoming: Bool
+    let contactId: Int64
+
+    private enum CalendarNote {
+        case added
+        case permissionDenied
+        case noWritableCalendar
+        case failed
+
+        init(outcome: PopopxCalendarInsertOutcome) {
+            switch outcome {
+            case .added: self = .added
+            case .permissionDenied: self = .permissionDenied
+            case .noWritableCalendar: self = .noWritableCalendar
+            case .failed: self = .failed
+            }
+        }
+
+        var isFailure: Bool { self != .added }
+
+        var text: String {
+            switch self {
+            case .added: PopopxScheduleCopy.addedToCalendar
+            case .permissionDenied: PopopxScheduleCopy.calendarDenied
+            case .noWritableCalendar: PopopxScheduleCopy.calendarUnavailable
+            case .failed: PopopxScheduleCopy.calendarFailed
+            }
+        }
+    }
+
+    @State private var mine: PopopxScheduleReceipt?
+    @State private var peer: PopopxScheduleReceipt?
+    @State private var selectedSlotId: String?
+    @State private var sending = false
+    @State private var sendFailed = false
+    @State private var counterFailed = false
+    @State private var calendarNote: CalendarNote?
+    @State private var showsCounter = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            header
+            if proposal.retentionZero { privacyLine }
+            slotsBlock
+            if let status = statusLine {
+                HStack(spacing: PopopxMetrics.space2XS) {
+                    Image(systemName: status.symbol)
+                        .font(PopopxType.caption)
+                    Text(verbatim: status.text)
+                        .font(PopopxType.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(status.ink)
+                .accessibilityHidden(true)
+            }
+            actionButtons
+        }
+        .padding(PopopxMetrics.spaceM)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        )
+        .popopxCardElevation(colorScheme: colorScheme)
+        .popopxAnimation(PopopxSpring.fluid, value: proposal, reduceMotion: reduceMotion)
+        .accessibilityElement(children: .contain)
+        .onAppear { reload() }
+        .onReceive(NotificationCenter.default.publisher(for: PopopxScheduleReceiptJournal.didChange)) { _ in
+            reload()
+        }
+        .sheet(isPresented: $showsCounter) {
+            PopopxScheduleComposerSheet(counterOf: proposal) { counter in
+                showsCounter = false
+                sendCounter(counter)
+            }
+            .presentationDetents([.large])
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+            Image(systemName: "calendar.badge.clock")
+                .font(PopopxType.emphasis)
+                .foregroundStyle(PopopxPalette.brand)
+                .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
+                .background(PopopxPalette.brand.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusChip))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                Text(verbatim: proposal.state == .counter
+                     ? PopopxScheduleCopy.counterBadge
+                     : PopopxScheduleCopy.spokenPrefix)
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                // The chip rides beside the round title, not at the row's trailing edge: the card's
+                // content column is narrower than title + chip side by side, and a trailing chip both
+                // truncated itself and squeezed the title into a character-per-line column.
+                HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+                    Text(verbatim: String(format: PopopxScheduleCopy.roundFormat, proposal.round))
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                        // Without this the round title and the fixed-size chip split the row like two
+                        // equal springs and "Round 1" broke between the word and the digit.
+                        .layoutPriority(1)
+                        // Even with priority the title still broke after "Round" at the card's width;
+                        // one line plus a small shrink keeps the pair intact in every locale.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    if let mine, let peer, mine.slotId == peer.slotId,
+                       mine.start == peer.start, mine.minutes == peer.minutes {
+                        chip(PopopxScheduleCopy.bothAgreed, filled: true)
+                    }
+                }
+            }
+            // The title column takes the whole remainder instead of sharing it with a trailing Spacer:
+            // a Spacer is just as flexible as Text, so HStack split the row half-and-half and the
+            // round title kept breaking mid-word.
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: PopopxScheduleCopy.spoken(proposal)))
+    }
+
+    private var privacyLine: some View {
+        HStack(spacing: PopopxMetrics.space2XS) {
+            Image(systemName: "lock.fill")
+                .font(PopopxType.caption)
+            Text(verbatim: PopopxScheduleCopy.privacyLine)
+                .font(PopopxType.caption)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(PopopxPalette.meshInk)
+        .padding(.horizontal, PopopxMetrics.spaceXS)
+        .padding(.vertical, PopopxMetrics.space2XS)
+        .background(PopopxPalette.mesh.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusChip))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var slotsBlock: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+            ForEach(proposal.slots) { slot in
+                slotRow(slot)
+            }
+        }
+    }
+
+    private func slotRow(_ slot: PopopxScheduleSlot) -> some View {
+        let isMine = mine?.slotId == slot.id
+        let isPeer = peer?.slotId == slot.id
+        let selected = selectedSlotId == slot.id || isMine
+        let actionable = contactId > 0 && mine == nil
+        return Button {
+            guard actionable else { return }
+            selectedSlotId = slot.id
+            PopopxHaptics.impact(.light)
+        } label: {
+            HStack(alignment: .center, spacing: PopopxMetrics.spaceS) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(selected ? PopopxPalette.brand : PopopxPalette.labelHint)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                    Text(verbatim: PopopxScheduleTime.dayText(slot.start))
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                    Text(verbatim: "\(PopopxScheduleTime.rangeText(start: slot.start, minutes: slot.minutes)) · \(PopopxScheduleTime.durationText(slot.minutes))")
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                }
+                Spacer(minLength: PopopxMetrics.space2XS)
+                if isMine || isPeer {
+                    HStack(spacing: PopopxMetrics.space2XS) {
+                        if isMine { chip(PopopxScheduleCopy.youChip, filled: true) }
+                        if isPeer { chip(PopopxScheduleCopy.peerChip, filled: false) }
+                    }
+                }
+            }
+            .padding(PopopxMetrics.spaceS)
+            .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget, alignment: .leading)
+            .background(selected ? PopopxPalette.brand.opacity(0.08) : PopopxPalette.base,
+                        in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            .overlay(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                    .strokeBorder(selected ? PopopxPalette.brand.opacity(0.7) : PopopxPalette.hairlineInner,
+                                  lineWidth: PopopxMetrics.divider)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl))
+        }
+        .buttonStyle(PopopxPressButtonStyle(feedback: .light))
+        .disabled(!actionable)
+        .accessibilityLabel(Text(verbatim: "\(PopopxScheduleTime.dayText(slot.start)) \(PopopxScheduleTime.rangeText(start: slot.start, minutes: slot.minutes))"))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func chip(_ text: String, filled: Bool) -> some View {
+        Text(verbatim: text)
+            .font(PopopxType.microTag)
+            .lineLimit(1)
+            // A chip squeezed by the header's round title truncates to "Both sides con…"; it is one
+            // short tag and keeps its width while the title yields.
+            .fixedSize()
+            .padding(.horizontal, PopopxMetrics.spaceXS)
+            .padding(.vertical, 2)
+            .background(filled ? PopopxPalette.brand.opacity(0.14) : PopopxPalette.separator, in: .capsule)
+            .foregroundStyle(filled ? PopopxPalette.brand : PopopxPalette.labelSecondary)
+    }
+
+    private var statusLine: (text: String, symbol: String, ink: Color)? {
+        if sending {
+            return (PopopxScheduleCopy.sending, "arrow.up.circle", PopopxPalette.labelSecondary)
+        }
+        if sendFailed {
+            return (PopopxScheduleCopy.sendFailed, "exclamationmark.triangle", PopopxPalette.dangerInk)
+        }
+        if counterFailed {
+            return (PopopxScheduleCopy.counterFailed, "exclamationmark.triangle", PopopxPalette.dangerInk)
+        }
+        if let mine, let peer {
+            if mine.slotId == peer.slotId, mine.start == peer.start, mine.minutes == peer.minutes {
+                let note = calendarNoteText.map { " · \($0)" } ?? ""
+                return (PopopxScheduleCopy.bothAgreed + note,
+                        calendarNote?.isFailure == true ? "checkmark.seal" : "checkmark.seal.fill",
+                        calendarNote?.isFailure == true ? PopopxPalette.labelSecondary : PopopxPalette.successInk)
+            }
+            return (String(format: PopopxScheduleCopy.peerDifferentFormat,
+                           PopopxScheduleTime.rangeText(start: peer.start, minutes: peer.minutes)),
+                    "arrow.triangle.branch", PopopxPalette.brand)
+        }
+        if mine != nil {
+            let note = calendarNoteText.map { " · \($0)" } ?? ""
+            return (PopopxScheduleCopy.mineOnly + note,
+                    calendarNote?.isFailure == true ? "clock.badge.exclamationmark" : "clock",
+                    calendarNote?.isFailure == true ? PopopxPalette.labelSecondary : PopopxPalette.brand)
+        }
+        if peer != nil {
+            return (PopopxScheduleCopy.peerOnly, "person.crop.circle.badge.checkmark", PopopxPalette.brand)
+        }
+        return nil
+    }
+
+    private var calendarNoteText: String? {
+        calendarNote?.text
+    }
+
+    /// Answering needs the row's own contact (a group row carries 0) and a not-yet-signed round.
+    private var offersAgreement: Bool { contactId > 0 && mine == nil }
+
+    @ViewBuilder private var actionButtons: some View {
+        if offersAgreement {
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                actionButton(
+                    PopopxScheduleCopy.agree,
+                    titleWhenBusy: PopopxScheduleCopy.sending,
+                    filled: true,
+                    busy: sending,
+                    enabled: selectedSlotId != nil && !sending
+                ) { agree() }
+                actionButton(
+                    PopopxScheduleCopy.counter,
+                    titleWhenBusy: PopopxScheduleCopy.counter,
+                    filled: false,
+                    busy: false,
+                    enabled: !sending
+                ) { showsCounter = true }
+            }
+            .disabled(sending)
+        }
+    }
+
+    private func actionButton(
+        _ title: String,
+        titleWhenBusy: String,
+        filled: Bool,
+        busy: Bool,
+        enabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: PopopxMetrics.space2XS) {
+                if busy {
+                    ProgressView().controlSize(.small)
+                }
+                Text(verbatim: busy ? titleWhenBusy : title)
+                    .font(PopopxType.emphasis)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.75)
+            }
+            .padding(.horizontal, PopopxMetrics.spaceM)
+            .padding(.vertical, PopopxMetrics.spaceS)
+            .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
+            .background(filled ? PopopxPalette.brand : PopopxPalette.card,
+                        in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            .overlay {
+                if !filled {
+                    RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                        .strokeBorder(PopopxPalette.labelHint, lineWidth: PopopxMetrics.divider)
+                }
+            }
+            .foregroundStyle(filled ? PopopxPalette.onBrand : PopopxPalette.label)
+            .contentShape(RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl))
+        }
+        .buttonStyle(PopopxPressButtonStyle(feedback: filled ? .medium : .light))
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.55)
+        .accessibilityLabel(Text(verbatim: title))
+    }
+
+    // MARK: Actions
+
+    private func reload() {
+        let pair = PopopxScheduleReceiptJournal.pair(threadId: proposal.threadId, round: proposal.round)
+        mine = pair.mine
+        peer = pair.peer
+        if let slotId = pair.mine?.slotId, proposal.slots.contains(where: { $0.id == slotId }) {
+            selectedSlotId = slotId
+        }
+    }
+
+    private func agree() {
+        guard let slot = proposal.slots.first(where: { $0.id == selectedSlotId }),
+              contactId > 0, !sending
+        else { return }
+        sending = true
+        sendFailed = false
+        Task { @MainActor in
+            guard let receipt = PopopxScheduleReceiptSigner.make(
+                threadId: proposal.threadId, round: proposal.round, slot: slot
+            ) else {
+                sending = false
+                sendFailed = true
+                return
+            }
+            let delivered = await PopopxScheduleReceiptResponder.send(receipt, toContactId: contactId)
+            sending = false
+            guard delivered else {
+                sendFailed = true
+                return
+            }
+            PopopxScheduleReceiptJournal.recordMine(receipt)
+            mine = receipt
+            let outcome = await PopopxScheduleCalendarWriter.insert(
+                title: PopopxScheduleCalendarWriter.eventTitle,
+                startUTC: slot.start,
+                minutes: slot.minutes
+            )
+            calendarNote = CalendarNote(outcome: outcome)
+        }
+    }
+
+    private func sendCounter(_ counter: PopopxScheduleProposal) {
+        guard contactId > 0 else { return }
+        counterFailed = false
+        Task { @MainActor in
+            let delivered = await PopopxScheduleReceiptResponder.sendProposal(counter, toContactId: contactId)
+            if !delivered { counterFailed = true }
+        }
+    }
+}
+
+// MARK: - Booking receipt (popopx.booking.receipt.v1)
+
+/// A booking service's confirmation, rendered from numbers only. The one action is the same
+/// local calendar write the schedule card performs; nothing is sent back and no detail exists.
+struct PopopxBookingCard: View {
+    let receipt: PopopxBookingReceipt
+
+    @State private var note: PopopxCalendarInsertOutcome?
+    @State private var busy = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var added: Bool { note == .added }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            header
+            HStack(spacing: PopopxMetrics.space2XS) {
+                Image(systemName: "clock")
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .accessibilityHidden(true)
+                Text(verbatim: "\(PopopxScheduleTime.dayText(receipt.start)) · \(PopopxScheduleTime.rangeText(start: receipt.start, minutes: receipt.minutes)) · \(PopopxScheduleTime.durationText(receipt.minutes))")
+                    .font(PopopxType.secondary)
+                    .foregroundStyle(PopopxPalette.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if receipt.state != .cancelled {
+                addButton
+            }
+            if let note, note.isFailure {
+                Text(verbatim: failureText(note))
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(PopopxMetrics.spaceM)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        )
+        .popopxCardElevation(colorScheme: colorScheme)
+        .popopxAnimation(PopopxSpring.fluid, value: receipt, reduceMotion: reduceMotion)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+            Image(systemName: "calendar.badge.checkmark")
+                .font(PopopxType.emphasis)
+                .foregroundStyle(stateInk)
+                .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
+                .background(stateFill, in: .rect(cornerRadius: PopopxMetrics.radiusChip))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                Text(verbatim: PopopxBookingCopy.spokenPrefix)
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                Text(verbatim: receipt.service)
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(PopopxPalette.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: PopopxMetrics.spaceS)
+            Text(verbatim: stateText)
+                .font(PopopxType.microTag)
+                .padding(.horizontal, PopopxMetrics.spaceXS)
+                .padding(.vertical, 2)
+                .background(stateFill, in: .capsule)
+                .foregroundStyle(stateInk)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(PopopxBookingCopy.spoken(receipt))，\(stateText)"))
+    }
+
+    private var stateText: String {
+        switch receipt.state {
+        case .confirmed: PopopxBookingCopy.confirmed
+        case .pending: PopopxBookingCopy.pending
+        case .cancelled: PopopxBookingCopy.cancelled
+        }
+    }
+
+    private var stateFill: Color {
+        switch receipt.state {
+        case .confirmed: PopopxPalette.success.opacity(0.14)
+        case .pending: PopopxPalette.brand.opacity(0.12)
+        case .cancelled: PopopxPalette.separator
+        }
+    }
+
+    private var stateInk: Color {
+        switch receipt.state {
+        case .confirmed: PopopxPalette.successInk
+        case .pending: PopopxPalette.brand
+        case .cancelled: PopopxPalette.labelSecondary
+        }
+    }
+
+    private func failureText(_ outcome: PopopxCalendarInsertOutcome) -> String {
+        switch outcome {
+        case .permissionDenied: PopopxBookingCopy.calendarDenied
+        case .noWritableCalendar: PopopxBookingCopy.calendarUnavailable
+        default: PopopxBookingCopy.calendarFailed
+        }
+    }
+
+    private var addButton: some View {
+        Button {
+            guard !busy, !added else { return }
+            busy = true
+            note = nil
+            Task { @MainActor in
+                // The service name is already drawn on this card, so the event title adds no detail.
+                note = await PopopxScheduleCalendarWriter.insert(
+                    title: receipt.service, startUTC: receipt.start, minutes: receipt.minutes
+                )
+                busy = false
+            }
+        } label: {
+            HStack(spacing: PopopxMetrics.space2XS) {
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: added ? "checkmark.circle.fill" : "calendar.badge.plus")
+                        .font(PopopxType.emphasis)
+                }
+                Text(verbatim: added ? PopopxBookingCopy.addedToCalendar : PopopxBookingCopy.addToCalendar)
+                    .font(PopopxType.emphasis)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .padding(.horizontal, PopopxMetrics.spaceM)
+            .padding(.vertical, PopopxMetrics.spaceS)
+            .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
+            .background(added ? PopopxPalette.success.opacity(0.14) : PopopxPalette.brand,
+                        in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            .foregroundStyle(added ? PopopxPalette.successInk : PopopxPalette.onBrand)
+            .contentShape(RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl))
+        }
+        .buttonStyle(PopopxPressButtonStyle(feedback: .medium))
+        .disabled(busy || added)
+        .accessibilityLabel(Text(verbatim: added ? PopopxBookingCopy.addedToCalendar : PopopxBookingCopy.addToCalendar))
     }
 }

@@ -218,6 +218,14 @@ enum PopopxBubbleBody: Hashable {
     /// decision journal, so `Hashable` survives an in-place update of the same task id. Direct chats
     /// only — the approval buttons mint a receipt addressed to the chat's contact.
     case agentTask(PopopxAgentTask)
+    /// A schedule negotiation card (`::POPOPX_SCHEDULE::v1`): candidate slots, a counter-proposal,
+    /// and the double-signed agreement that follows. Same family as `.agentTask` — direct chats
+    /// only, because the agreement is a receipt signed for the conversation's own contact and the
+    /// calendar write is local to this device.
+    case schedule(PopopxScheduleProposal)
+    /// A booking service's confirmation (`::POPOPX_BOOKING::v1`). One-tap calendar insertion;
+    /// carries no title, detail or location beyond the service's own display name.
+    case booking(PopopxBookingReceipt)
 
     /// The body sentence VoiceOver should say. `.event` is routed by `PopopxMessageBubble.body` to `eventLine`,
     /// and gets no bubble fill — the predicate is written only in that one routing place.
@@ -247,6 +255,8 @@ enum PopopxBubbleBody: Hashable {
         case let .nodeUpdate(notice): "\(PopopxNodeUpdateCopy.spokenPrefix)，\(notice.version)"
         // Wording lives on the card (`PopopxAgentCopy`), same rule as the two families above.
         case let .agentTask(task): PopopxAgentCopy.spoken(task: task, recorded: nil)
+        case let .schedule(proposal): PopopxScheduleCopy.spoken(proposal)
+        case let .booking(receipt): PopopxBookingCopy.spoken(receipt)
         }
     }
 }
@@ -503,6 +513,13 @@ struct PopopxMessageBubble: View {
             // so the row's `contactId` is exactly what the card needs; a group row leaves it 0 and the
             // card renders read-only rather than guessing a destination.
             PopopxAgentTaskCard(task: task, incoming: item.side == .received, contactId: item.contactId ?? 0)
+        case let .schedule(proposal):
+            // Both sides answer a negotiation — the proposer confirms with the same signed
+            // receipt the responder does — so unlike the agent card this one offers its actions
+            // on sent rows too. The row's own `contactId` is still the only destination.
+            PopopxScheduleCard(proposal: proposal, incoming: item.side == .received, contactId: item.contactId ?? 0)
+        case let .booking(receipt):
+            PopopxBookingCard(receipt: receipt)
         }
     }
 
@@ -1097,6 +1114,16 @@ enum PopopxBubbleMount {
             if let task = PopopxAgentTaskWire.parseVisibleCard(in: mc.text) {
                 return .agentTask(task)
             }
+            // The schedule negotiation and the booking receipt follow the same rule and for the
+            // same reason: their JSON can carry a service name or a peer's sentence, and the live
+            // app would linkify it before this row ever became a card. Both markers are distinct
+            // from every branch above, so the order among them does not change what parses.
+            if let proposal = PopopxScheduleWire.parseVisibleCard(in: mc.text) {
+                return .schedule(proposal)
+            }
+            if let booking = PopopxBookingWire.parseVisibleCard(in: mc.text) {
+                return .booking(booking)
+            }
             // Service-account cards are the sixth family, and they must also outrank the three guards below for the same reason:
             // the `::POPOPX_ECO::` line is a JSON blob whose `u` field may carry a URL that the live app's `formattedText` would
             // turn into a link, and the whole line would then render as a plain-text URL instead of a card. `parseVisibleCard` only
@@ -1145,7 +1172,8 @@ enum PopopxBubbleMount {
         let tucked: Bool
         switch content {
         case .withdrawn, .unavailable, .event: tucked = false
-        case .text, .media, .location, .secure, .profile, .commerce, .serviceCard, .nodeUpdate, .agentTask: tucked = tailVisible
+        case .text, .media, .location, .secure, .profile, .commerce, .serviceCard, .nodeUpdate, .agentTask,
+             .schedule, .booking: tucked = tailVisible
         }
         // The secure slot has to be able to answer "which row to delete after it closes". Both ids are read off live-app objects verbatim only, never built, never guessed:
         // `chat.chatInfo.id` = `ChatInfo.id` (generated per case at ChatTypes.swift:2104-2112), `ci.id` = the message id.

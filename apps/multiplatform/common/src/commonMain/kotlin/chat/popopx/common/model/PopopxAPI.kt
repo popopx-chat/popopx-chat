@@ -3127,6 +3127,7 @@ object ChatController {
                 cItem.id,
                 (cItem.chatDir as? CIDirection.GroupRcv)?.groupMember?.groupMemberId,
                 machineText,
+                cItem.chatDir.sent,
               )
             }
           }

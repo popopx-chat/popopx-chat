@@ -332,6 +332,14 @@ struct ChatPreviewView: View {
         if let agentTask = PopopxAgentTaskWire.parseVisibleCard(in: cItem.content.msgContent?.text ?? "") {
             return (Text(agentTask.title), false)
         }
+        // Same rule for the two schedule-family cards: the preview is the spoken summary (times in
+        // the reader's own zone), never the frame (ChatPreviewView.kt:265-276).
+        if let schedule = PopopxScheduleWire.parseVisibleCard(in: cItem.content.msgContent?.text ?? "") {
+            return (Text(PopopxScheduleCopy.spoken(schedule)), false)
+        }
+        if let booking = PopopxBookingWire.parseVisibleCard(in: cItem.content.msgContent?.text ?? "") {
+            return (Text("\(PopopxBookingCopy.spokenPrefix) · \(PopopxBookingCopy.state(booking.state))"), false)
+        }
         let (itemText, itemFormattedText) = chatItemPreviewText(cItem)
         let r = messageText(itemText, itemFormattedText, markdownBlocks: itemFormattedText == nil ? nil : cItem.markdownBlocks, sender: cItem.meta.showGroupAsSender ? nil : cItem.memberDisplayName, preview: true, mentions: cItem.mentions, userMemberId: chat.chatInfo.groupInfo?.membership.memberId, showSecrets: nil, backgroundColor: UIColor(theme.colors.background), prefix: prefix())
         return (Text(AttributedString(r.string)), r.hasSecrets)

@@ -28,10 +28,14 @@ import chat.popopx.common.eco.popopxEcoSuppressesText
 import chat.popopx.common.eco.popopxNodeArtifact
 import chat.popopx.common.discover.PopopxNodeUpdateWire
 import chat.popopx.common.agent.PopopxAgentTaskWire
+import chat.popopx.common.schedule.PopopxBookingWire
+import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.agent.PopopxAgentStatusPill
 import chat.popopx.common.views.agent.PopopxAgentTaskScan
 import chat.popopx.common.views.helpers.*
+import chat.popopx.common.views.schedule.PopopxBookingCopy
+import chat.popopx.common.views.schedule.PopopxScheduleCopy
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.GroupInfo
@@ -256,6 +260,18 @@ fun ChatPreviewView(
       val agentTask = (ci.content.msgContent as? MsgContent.MCText)?.text?.let { PopopxAgentTaskWire.parseVisibleCard(it) }
       if (agentTask != null) {
         Text(agentTask.title, color = previewColor)
+        return
+      }
+      // Same rule for the two schedule-family cards: the preview is the spoken summary (times in the
+      // reader's zone), never the frame.
+      val schedule = (ci.content.msgContent as? MsgContent.MCText)?.text?.let { PopopxScheduleWire.parseVisibleCard(it) }
+      if (schedule != null) {
+        Text(PopopxScheduleCopy.spoken(schedule), color = previewColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        return
+      }
+      val booking = (ci.content.msgContent as? MsgContent.MCText)?.text?.let { PopopxBookingWire.parseVisibleCard(it) }
+      if (booking != null) {
+        Text("${PopopxBookingCopy.spokenPrefix()} · ${PopopxBookingCopy.state(booking.state)}", color = previewColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         return
       }
     }

@@ -33,6 +33,9 @@ actual fun AttachmentSelection(
       AttachmentOption.File -> {
         filesLauncher.launch("*/*")
       }
+      // No platform picker exists for this one: the shared chat view opens the schedule composer
+      // itself and is the only place allowed to clear the selection, so both effects cannot race.
+      AttachmentOption.Schedule -> return@LaunchedEffect
       else -> {}
     }
     attachmentOption.value = null

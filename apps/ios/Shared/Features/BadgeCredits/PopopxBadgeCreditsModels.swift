@@ -1203,9 +1203,15 @@ enum PopopxSysMarker {
     /// The fifth term is a signed agent receipt (`::POPOPX_AGENT_RCPT::v1::…`). It is the answer this device
     /// sends to an agent, so it must never come back as a bubble looking like something the user typed; the
     /// whole-string prefix test lives in `PopopxAgentReceiptWire.isReceiptText`.
+    ///
+    /// The sixth term is a signed schedule receipt (`::POPOPX_SCHEDULE_RCPT::v1::…`), hidden by the same
+    /// whole-string rule. Its bytes are not lost: the row filter in `ChatView` hands each incoming one to
+    /// `PopopxScheduleReceiptJournal` before hiding it, which is how the negotiation card learns that the
+    /// other side has agreed.
     static func isSignalText(_ text: String) -> Bool {
         parse(wholeText: text) != nil || PopopxEcoMarker.isControlText(text) || PopopxEcoUplink.isUplinkText(text)
             || PopopxServerConfigWire.isControlText(text) || PopopxAgentReceiptWire.isReceiptText(text)
+            || PopopxScheduleReceiptWire.isReceiptText(text)
     }
 }
 
@@ -1469,6 +1475,12 @@ enum PopopxCommerceKeychainSlot: String, CaseIterable, Sendable {
     /// what the user approved is exactly what must not survive it.
     case agentReceiptKey = "popopx.commerce.agent-receipt-key"
     case agentReceipts = "popopx.commerce.agent-receipts"
+    /// The two signed halves of each schedule negotiation round (`mine` / `peer`, keyed by
+    /// `thread#round`). Its own slot, not `agentReceipts`: that map is keyed by task id and holds a
+    /// single line per task, while a negotiation keeps two envelopes per round. Being a case of this
+    /// enum also puts it behind `removeAll()` — an agreed time is exactly the kind of record a
+    /// duress wipe must take with it.
+    case scheduleReceipts = "popopx.commerce.schedule-receipts"
 }
 
 /// Keychain reads and writes.

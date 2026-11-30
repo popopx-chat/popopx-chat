@@ -375,6 +375,31 @@ class PopopxSilentSignalingRouter(
     )
 
   /**
+   * One `popopx.schedule.receipt.v1` envelope minted by the schedule card. Same rule as the agent
+   * receipt one screen up: the card signs the canonical body and hands the finished wire line here,
+   * because a body rebuilt inside the router would no longer be the bytes the peer verifies.
+   */
+  suspend fun sendScheduleReceipt(text: String, contactId: Long): Boolean =
+    transport.send(
+      contactId,
+      isGroup = false,
+      text,
+      live = PopopxSignalLimits.SIGNAL_IS_NEVER_LIVE,
+    )
+
+  /**
+   * One `popopx.schedule.negotiate.v1` card. Unsigned by design — a proposal is display data; only
+   * the agreement is signed — and non-live so the card is a normal chat row the renderer replaces.
+   */
+  suspend fun sendScheduleProposal(text: String, contactId: Long): Boolean =
+    transport.send(
+      contactId,
+      isGroup = false,
+      text,
+      live = PopopxSignalLimits.SIGNAL_IS_NEVER_LIVE,
+    )
+
+  /**
    * The bond-time pairing probe.
    *
    * DIVERGENCE, ported as measured rather than as documented (task item 6): the requirement names

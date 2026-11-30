@@ -16,6 +16,7 @@ import chat.popopx.common.model.MsgContent
 import chat.popopx.common.model.readCryptoFile
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.getAppFilePath
+import chat.popopx.common.schedule.PopopxScheduleReceiptWire
 import chat.popopx.common.signal.PopopxRenderSuppression
 import chat.popopx.common.signal.PopopxSignalChatKind
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
@@ -24,6 +25,7 @@ import chat.popopx.common.views.chatlist.openDirectChat
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.withBGApi
 import chat.popopx.common.views.newchat.planAndConnect
+import chat.popopx.common.views.schedule.PopopxScheduleReceiptJournal
 import java.io.File
 
 // The host side of the machine-line protocols: the singletons, the inbound mount, and the link mount.
@@ -70,7 +72,7 @@ object PopopxEcoRuntime {
  * second read of the same line at the render site — is what lets the two disagree about a message that arrives
  * while the app is scrolling.
  */
-fun popopxEcoObserveIncoming(chatType: ChatType, chatId: Long, itemId: Long, memberId: Long?, text: String) {
+fun popopxEcoObserveIncoming(chatType: ChatType, chatId: Long, itemId: Long, memberId: Long?, text: String, sent: Boolean) {
   if (!appPlatform.isAndroid) return
   val kind = when (chatType) {
     ChatType.Direct -> PopopxSignalChatKind.DIRECT
@@ -81,6 +83,10 @@ fun popopxEcoObserveIncoming(chatType: ChatType, chatId: Long, itemId: Long, mem
     PopopxSilentSignalingRouter.shared.observeIncoming(kind, chatId, itemId, text, memberId)
     PopopxEcoRuntime.router.observeIncoming(chatType, chatId, itemId, text)
     PopopxServerConfigSignalHandler.shared.observeIncoming(chatType, chatId, itemId, text)
+    // The row carrying a signed schedule receipt is hidden by the suppression union, so this mount is
+    // the last place that can read it — the same hand-off iOS makes in its own row gate. Incoming
+    // only: this device's own receipt was journalled when it was sent.
+    if (!sent) PopopxScheduleReceiptJournal.absorbPeer(text)
   }
 }
 
@@ -101,7 +107,7 @@ fun popopxEcoObserveIncoming(chatType: ChatType, chatId: Long, itemId: Long, mem
  */
 private val popopxEcoSuppression: PopopxRenderSuppression = popopxSysSignalSuppression {
   PopopxEcoMarker.isControlText(it) || PopopxEcoUplink.isUplinkText(it) || PopopxServerConfigWire.isControlText(it) ||
-    PopopxAgentReceiptWire.isReceiptText(it)
+    PopopxAgentReceiptWire.isReceiptText(it) || PopopxScheduleReceiptWire.isReceiptText(it)
 }
 
 /**

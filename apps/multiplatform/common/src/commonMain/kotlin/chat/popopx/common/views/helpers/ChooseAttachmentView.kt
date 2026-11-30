@@ -12,6 +12,8 @@ sealed class AttachmentOption {
   object GalleryImage: AttachmentOption()
   object GalleryVideo: AttachmentOption()
   object File: AttachmentOption()
+  // Consumed by the chat view itself, not by the platform pickers: it opens the schedule composer.
+  object Schedule: AttachmentOption()
 }
 
 @Composable

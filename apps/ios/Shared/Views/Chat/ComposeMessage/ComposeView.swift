@@ -410,6 +410,9 @@ struct ComposeView: View {
     /// leaving the device are the same ones the label describes.
     @State private var popopxPreparedMedia: [URL: PopopxOutgoingAttachment] = [:]
     @State private var showLocationPicker = false
+    /// The schedule negotiation form shown after pressing "Schedule" in the "+" panel. Direct
+    /// chats only: a negotiation needs exactly one counterpart.
+    @State private var showScheduleSheet = false
     /// The this-send confirmation form shown after pressing "Personal profile" in the "+" panel (mode + duration apply to this one send only).
     @State private var showProfileSendSheet = false
     // The switches for the red packet and gift card cells in the "+" panel.
@@ -749,6 +752,16 @@ struct ComposeView: View {
                 Task { await popopxSendLocation(payload) }
             }
             .presentationDetents([.fraction(0.8)])
+        }
+        .sheet(isPresented: $showScheduleSheet) {
+            // The form only picks numbers; the message it becomes is one plain text frame on the
+            // same path every standalone message here takes (`popopxSendPlainViaSMP`), so the draft
+            // in the box is never consumed and no link preview is ever built from it.
+            PopopxScheduleComposerSheet(counterOf: nil) { proposal in
+                showScheduleSheet = false
+                Task { await popopxSendPlainViaSMP(PopopxScheduleWire.wireText(for: proposal), ttl: nil) }
+            }
+            .presentationDetents([.large])
         }
         .sheet(isPresented: $showProfileSendSheet) {
             // The form only decides "how to send this time" (mode + duration); it does not change a single word of the saved profile draft;
@@ -1587,6 +1600,9 @@ struct ComposeView: View {
             // The gift card's redemption receipt has only one destination, `PopopxCommerceTarget.contact` (the router has no group branch),
             // so this cell appears only in one-to-one chats; in a group, if you want the badge, have the peer copy their code over to the other side, or go straight to Me - Redemption code.
             case .giftCard, .creditsGiftCard: chat.chatInfo.contact != nil && chat.chatInfo.sendMsgEnabled
+            // A negotiation needs exactly one counterpart to sign with; in a group or channel the
+            // receipt would have no single destination, so the cell is not offered there.
+            case .schedule: chat.chatInfo.contact != nil && chat.chatInfo.sendMsgEnabled
             case .photo, .camera, .file, .location, .secure, .personalProfile: true
             }
         }
@@ -1673,6 +1689,19 @@ struct ComposeView: View {
             guard let contactId = chat.chatInfo.contact?.contactId else { return }
             giftCardContactId = contactId
             showCreditsGiftSheet = true
+        case .schedule:
+            // The cell is filtered to direct chats already; this branch only backs the narrow
+            // window where the chat changed while the panel was open.
+            if composeState.attachmentDisabled {
+                AlertManager.shared.showAlertMsg(
+                    title: "Cannot propose a time right now",
+                    message: "A schedule card cannot be sent while the draft is being rewritten, forwarded, recorded as a live message or already has an attachment."
+                )
+            } else if !chat.chatInfo.sendMsgEnabled {
+                AlertManager.shared.showAlertMsg(title: "Chat not ready", message: "This chat does not allow sending messages right now.")
+            } else if chat.chatInfo.contact != nil {
+                showScheduleSheet = true
+            }
         case .photo, .camera, .file:
             if im.secondaryIMFilter == nil, !chat.chatInfo.featureEnabled(.files) {
                 AlertManager.shared.showAlertMsg(
@@ -1687,7 +1716,7 @@ struct ComposeView: View {
                 // These cells are unreachable in the `.photo/.camera/.file` branch: the outer switch has already split them off.
                 // Writing `break` instead of deleting them keeps this switch exhaustive - when a new cell is added
                 // this fails to compile, which reminds you that both places need changing.
-                case .location, .secure, .personalProfile, .redPacket, .giftCard, .creditsGiftCard: break
+                case .location, .secure, .personalProfile, .redPacket, .giftCard, .creditsGiftCard, .schedule: break
                 }
             }
         }

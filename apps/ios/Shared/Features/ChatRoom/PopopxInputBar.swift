@@ -548,6 +548,12 @@ enum PopopxPlusAction: String, CaseIterable, Identifiable {
     /// It opens the credits page instead of a dedicated picker on purpose: the unused-card list, the mint and the code face all already
     /// live there, and a second picker would be a second place that has to keep agreeing with `PopopxP2PVoucherVault` about which cards exist.
     case creditsGiftCard
+    /// The schedule-negotiation cell. Pressing it closes the panel and the host presents
+    /// `PopopxScheduleComposerSheet`: the user picks 2–4 candidate times (or asks for free windows
+    /// from the local calendar — numbers only) and one `popopx.schedule.negotiate.v1` card goes out.
+    /// **Direct chats only**, for the same reason as the two gift cells: the signed agreement is a
+    /// receipt addressed to one contact, and a group row has no single destination.
+    case schedule
 
     var id: String { rawValue }
 
@@ -564,6 +570,7 @@ enum PopopxPlusAction: String, CaseIterable, Identifiable {
         case .redPacket: return "Red packet"
         case .giftCard: return "Gift card"
         case .creditsGiftCard: return "Credits gift card"
+        case .schedule: return "Schedule"
         }
     }
 
@@ -580,6 +587,7 @@ enum PopopxPlusAction: String, CaseIterable, Identifiable {
         // The outline twin of the badge card's filled glyph: two gift cards, one family filled and one outlined, so the panel
         // reads as "the same kind of thing, two kinds of value" without inventing a third metaphor.
         case .creditsGiftCard: return "giftcard"
+        case .schedule: return "calendar.badge.clock"
         }
     }
 }
@@ -1476,6 +1484,20 @@ final class PopopxEventKitCalendar: PopopxEcoCalendarAccess {
         }
     }
 
+    /// The schedule feature's insert, with the reason attached. `apply(_:)` stays a Bool for the
+    /// copilot; a card that says "calendar access is off" when the grant exists but the device has
+    /// no default calendar would be lying, and the two causes need different sentences.
+    func insertOutcome(title: String, startEpochMinutes: Int64, endEpochMinutes: Int64) -> PopopxCalendarInsertOutcome {
+        guard permissionsGranted() else { return .permissionDenied }
+        guard let target = store.defaultCalendarForNewEvents else { return .noWritableCalendar }
+        let event = EKEvent(eventStore: store)
+        event.title = title
+        event.startDate = date(fromLocalEpochMinutes: startEpochMinutes)
+        event.endDate = date(fromLocalEpochMinutes: max(endEpochMinutes, startEpochMinutes + 1))
+        event.calendar = target
+        return (try? store.save(event, span: .thisEvent)) != nil ? .added : .failed
+    }
+
     // MARK: Permission
 
     /// Whether EventKit will answer at all, right now.
@@ -2030,3 +2052,302 @@ struct PopopxCopilotAssistantView: View {
     }
 }
 
+
+// MARK: - Schedule composer
+
+enum PopopxScheduleComposerCopy {
+    static var title: String { NSLocalizedString("Schedule a time", comment: "schedule composer") }
+    static var counterTitle: String { NSLocalizedString("Suggest another time", comment: "schedule composer") }
+    static var hint: String {
+        NSLocalizedString("Pick 2–4 times that could work; the other side picks one.", comment: "schedule composer")
+    }
+    static var addSlot: String { NSLocalizedString("Add a time", comment: "schedule composer") }
+    static var removeSlot: String { NSLocalizedString("Remove time", comment: "schedule composer") }
+    static var suggest: String { NSLocalizedString("Suggest free times from my calendar", comment: "schedule composer") }
+    static var suggestionEmpty: String {
+        NSLocalizedString("No free windows in the next three days — pick times by hand.", comment: "schedule composer")
+    }
+    static var suggestionDenied: String {
+        NSLocalizedString("Calendar access is off — pick times by hand.", comment: "schedule composer")
+    }
+    static var sendFormat: String { NSLocalizedString("Send %lld times", comment: "schedule composer action") }
+    static var cancel: String { NSLocalizedString("Cancel", comment: "schedule composer action") }
+}
+
+/// The form behind the "+" panel's Schedule cell and the card's counter button. It only builds a
+/// `popopx.schedule.negotiate.v1` value — sending is the caller's business (the composer sends on
+/// the plain-message path, the card on the signalling path). The "suggest" button reads free/busy
+/// windows through `PopopxEventKitCalendar.freeSlots`, which is numbers-only by construction.
+struct PopopxScheduleComposerSheet: View {
+    let counterOf: PopopxScheduleProposal?
+    let onSend: (PopopxScheduleProposal) -> Void
+
+    private struct DraftSlot: Identifiable {
+        let id = UUID()
+        var start: Date
+        var minutes: Int
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draftSlots: [DraftSlot] = []
+    @State private var suggesting = false
+    @State private var suggestionNote: String?
+
+    private var isCounter: Bool { counterOf != nil }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
+                    privacyCard
+                    Text(verbatim: PopopxScheduleComposerCopy.hint)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach($draftSlots) { $slot in
+                        slotRow($slot)
+                    }
+                    if draftSlots.count < 4 {
+                        Button {
+                            addSlot()
+                        } label: {
+                            HStack(spacing: PopopxMetrics.space2XS) {
+                                Image(systemName: "plus.circle")
+                                Text(verbatim: PopopxScheduleComposerCopy.addSlot)
+                            }
+                            .font(PopopxType.emphasis)
+                            .foregroundStyle(PopopxPalette.brand)
+                            .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    suggestBlock
+                }
+                .padding(.horizontal, PopopxMetrics.gutter)
+                .padding(.vertical, PopopxMetrics.spaceM)
+            }
+            .background(PopopxPalette.base)
+            .navigationTitle(isCounter ? PopopxScheduleComposerCopy.counterTitle : PopopxScheduleComposerCopy.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(verbatim: PopopxScheduleComposerCopy.cancel)
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) { sendBar }
+        }
+        .onAppear(perform: seed)
+    }
+
+    private var privacyCard: some View {
+        HStack(spacing: PopopxMetrics.space2XS) {
+            Image(systemName: "lock.fill")
+                .font(PopopxType.caption)
+            Text(verbatim: PopopxScheduleCopy.privacyLine)
+                .font(PopopxType.caption)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(PopopxPalette.meshInk)
+        .padding(PopopxMetrics.spaceS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PopopxPalette.mesh.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func slotRow(_ slot: Binding<DraftSlot>) -> some View {
+        HStack(spacing: PopopxMetrics.spaceS) {
+            DatePicker(
+                "",
+                selection: slot.start,
+                in: Date()...,
+                displayedComponents: [.date, .hourAndMinute]
+            )
+            .labelsHidden()
+            .datePickerStyle(.compact)
+            Picker("", selection: slot.minutes) {
+                ForEach([15, 30, 45, 60, 90], id: \.self) { value in
+                    Text(verbatim: PopopxScheduleTime.durationText(value)).tag(value)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            // The menu compresses character-by-character when the DatePicker claims the row, so the
+            // duration keeps its intrinsic width and the date picker absorbs the squeeze.
+            .fixedSize()
+            if draftSlots.count > 2 {
+                Button {
+                    let id = slot.wrappedValue.id
+                    draftSlots.removeAll { $0.id == id }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.labelHint)
+                        .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: PopopxScheduleComposerCopy.removeSlot))
+            }
+        }
+        .padding(PopopxMetrics.spaceS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        )
+    }
+
+    private var suggestBlock: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+            Button {
+                Task { await suggestFreeTimes() }
+            } label: {
+                HStack(spacing: PopopxMetrics.space2XS) {
+                    if suggesting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "sparkles")
+                    }
+                    Text(verbatim: PopopxScheduleComposerCopy.suggest)
+                }
+                .font(PopopxType.emphasis)
+                .foregroundStyle(PopopxPalette.brand)
+                .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(suggesting)
+            if let suggestionNote {
+                Text(verbatim: suggestionNote)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var sendBar: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(PopopxPalette.hairlineInner)
+                .frame(height: PopopxMetrics.hairline)
+            Button {
+                send()
+            } label: {
+                Text(verbatim: String(format: PopopxScheduleComposerCopy.sendFormat, draftSlots.count))
+                    .font(PopopxType.emphasis)
+                    .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
+                    .background(PopopxPalette.brand, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                    .foregroundStyle(PopopxPalette.onBrand)
+                    .contentShape(RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl))
+            }
+            .buttonStyle(PopopxPressButtonStyle(feedback: .medium))
+            .disabled(!canSend)
+            .opacity(canSend ? 1 : 0.55)
+            .padding(.horizontal, PopopxMetrics.gutter)
+            .padding(.vertical, PopopxMetrics.spaceS)
+        }
+        .background(PopopxPalette.base)
+    }
+
+    private var canSend: Bool {
+        (2...4).contains(draftSlots.count)
+    }
+
+    private func seed() {
+        guard draftSlots.isEmpty else { return }
+        let calendar = Calendar.current
+        let now = Date()
+        var components = calendar.dateComponents([.year, .month, .day, .hour], from: now.addingTimeInterval(3_600))
+        components.minute = 0
+        let first = calendar.date(from: components) ?? now.addingTimeInterval(3_600)
+        let second = calendar.date(byAdding: .day, value: 1, to: first) ?? first.addingTimeInterval(86_400)
+        draftSlots = [
+            DraftSlot(start: first, minutes: 30),
+            DraftSlot(start: second, minutes: 30),
+        ]
+    }
+
+    private func addSlot() {
+        guard draftSlots.count < 4 else { return }
+        let base = draftSlots.last?.start ?? Date().addingTimeInterval(3_600)
+        let next = Calendar.current.date(byAdding: .hour, value: 2, to: base) ?? base.addingTimeInterval(7_200)
+        draftSlots.append(DraftSlot(start: next, minutes: 30))
+    }
+
+    private func suggestFreeTimes() async {
+        suggesting = true
+        suggestionNote = nil
+        defer { suggesting = false }
+        let calendar = PopopxEventKitCalendar()
+        var granted = calendar.permissionsGranted()
+        if !granted { granted = await calendar.requestPermissions() }
+        guard granted else {
+            suggestionNote = PopopxScheduleComposerCopy.suggestionDenied
+            return
+        }
+        let nowMinutes = PopopxScheduleCalendarWriter.localMinutes(Int(Date().timeIntervalSince1970))
+        let windows = await calendar.freeSlots(
+            windowStartEpochMinutes: nowMinutes,
+            windowEndEpochMinutes: nowMinutes + 3 * 24 * 60
+        )
+        var drafts: [DraftSlot] = []
+        for window in windows {
+            guard drafts.count < 4, window.durationMinutes >= 15 else { continue }
+            // Snap to the next half hour so the suggestion is a time a person would have typed.
+            var start = window.startEpochMinutes
+            let remainder = start % 30
+            if remainder != 0 { start += 30 - remainder }
+            let available = window.endEpochMinutes - start
+            guard available >= 15 else { continue }
+            let minutes = available >= 45 ? 45 : (available >= 30 ? 30 : 15)
+            drafts.append(
+                DraftSlot(start: PopopxScheduleCalendarWriter.date(fromLocalMinutes: start), minutes: minutes)
+            )
+        }
+        if drafts.isEmpty {
+            suggestionNote = PopopxScheduleComposerCopy.suggestionEmpty
+        } else {
+            draftSlots = drafts
+        }
+    }
+
+    private func send() {
+        guard canSend else { return }
+        let prefix = isCounter ? "c" : "s"
+        let slots = draftSlots.enumerated().map { index, draft in
+            PopopxScheduleSlot(
+                id: "\(prefix)\(index + 1)",
+                start: Int((draft.start.timeIntervalSince1970 / 60).rounded(.down)) * 60,
+                minutes: draft.minutes
+            )
+        }
+        let proposal = PopopxScheduleProposal(
+            threadId: counterOf?.threadId ?? Self.newThreadId(),
+            round: (counterOf?.round ?? 0) + 1,
+            state: isCounter ? .counter : .propose,
+            slots: slots,
+            updatedAt: Self.timestamp()
+        )
+        // The receiver's parser is the same code; a value it would refuse must not leave here.
+        guard PopopxScheduleWire.isValid(proposal) else { return }
+        onSend(proposal)
+    }
+
+    private static func newThreadId() -> String {
+        "sched-" + UUID().uuidString.prefix(8).lowercased()
+    }
+
+    private static func timestamp() -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter.string(from: Date())
+    }
+}

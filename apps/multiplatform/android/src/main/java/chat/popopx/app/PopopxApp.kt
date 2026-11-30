@@ -38,6 +38,7 @@ import chat.popopx.common.views.badges.BadgeStore
 import chat.popopx.common.views.badges.BadgeStoreProductId
 import chat.popopx.common.views.badges.BadgeStoreReceipt
 import chat.popopx.common.views.call.*
+import chat.popopx.common.views.schedule.installPopopxScheduleCalendar
 import chat.popopx.common.views.database.deleteOldChatArchive
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.onboarding.OnboardingStage
@@ -98,6 +99,9 @@ class PopopxApp: Application(), LifecycleEventObserver {
     // ledger uses: commonMain holds the UI and the turn machine, and this is where the Android calendar
     // and its runtime-permission prompt are handed to it. See PopopxEcoGlue.android.kt.
     installPopopxEcoCopilot(this)
+    // The schedule cards and the composer reach the same calendar through their own seam; installed
+    // beside the copilot so a permission grant observed here is the grant those surfaces use.
+    installPopopxScheduleCalendar(this)
     ProcessLifecycleOwner.get().lifecycle.addObserver(this@PopopxApp)
   }
 

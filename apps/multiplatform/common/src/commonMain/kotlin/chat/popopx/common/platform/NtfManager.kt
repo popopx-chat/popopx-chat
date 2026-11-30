@@ -1,14 +1,19 @@
 package chat.popopx.common.platform
 
 import chat.popopx.common.AppLock
+import chat.popopx.common.agent.PopopxAgentTaskWire
 import chat.popopx.common.eco.popopxEcoSuppressesText
 import chat.popopx.common.eco.popopxNodeUpdatesNotifications
 import chat.popopx.common.model.*
+import chat.popopx.common.schedule.PopopxBookingWire
+import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.views.call.RcvCallInvitation
 import chat.popopx.common.views.chatlist.acceptContactRequest
 import chat.popopx.common.views.chatlist.openChat
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.onboarding.OnboardingStage
+import chat.popopx.common.views.schedule.PopopxBookingCopy
+import chat.popopx.common.views.schedule.PopopxScheduleCopy
 import chat.popopx.res.*
 import kotlinx.coroutines.delay
 
@@ -56,7 +61,7 @@ abstract class NtfManager {
               chatModel.chatId.value != cInfo.id ||
               chatModel.remoteHostId() != rhId)
     ) {
-      displayNotification(user = user, chatId = cInfo.id, displayName = cInfo.displayName, msgText = hideSecrets(cItem, cInfo.isChannel))
+      displayNotification(user = user, chatId = cInfo.id, displayName = cInfo.displayName, msgText = hideMachineFrames(cItem, cInfo.isChannel))
     }
   }
 
@@ -140,6 +145,25 @@ abstract class NtfManager {
         delay(step)
       }
     }
+  }
+
+  /**
+   * The banner's text: a machine card describes itself, everything else is the ordinary preview.
+   *
+   * The chat row replaces these frames with the same summaries (ChatPreviewView.kt:260-276), but the
+   * banner fires before the row is drawn and was reading the raw marker — `::POPOPX_SCHEDULE::v1::{…}`
+   * in a notification. The parse functions are marker-gated, so ordinary text falls through untouched.
+   */
+  private fun hideMachineFrames(cItem: ChatItem, isChannel: Boolean): String {
+    val text = (cItem.content.msgContent as? MsgContent.MCText)?.text
+    if (text != null) {
+      PopopxAgentTaskWire.parseVisibleCard(text)?.let { return it.title }
+      PopopxScheduleWire.parseVisibleCard(text)?.let { return PopopxScheduleCopy.spoken(it) }
+      PopopxBookingWire.parseVisibleCard(text)?.let {
+        return "${PopopxBookingCopy.spokenPrefix()} · ${PopopxBookingCopy.state(it.state)}"
+      }
+    }
+    return hideSecrets(cItem, isChannel)
   }
 
   private fun hideSecrets(cItem: ChatItem, isChannel: Boolean = false): String {

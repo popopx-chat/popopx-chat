@@ -2384,6 +2384,13 @@ struct ChatView: View {
         func chatItemWithMenu(_ ci: ChatItem, _ range: ClosedRange<Int>?, _ maxWidth: CGFloat, _ itemSeparation: ItemSeparation) -> some View {
             if PopopxSysMarker.isSignalText(ci.content.msgContent?.text ?? "")
                 || DiscoverSubscriptionManager.shared.nodeArtifactRow(chat.chatInfo, ci) {
+                // One hidden-family payload is not thrown away: a signed schedule receipt is the
+                // half that turns "you agreed" into "both sides confirmed", so the row filter hands
+                // it to the journal before dropping the row. Incoming only — this device's own
+                // receipt was recorded when it was sent. The journal is idempotent per frame.
+                if !ci.chatDir.sent, let text = ci.content.msgContent?.text {
+                    let _ = PopopxScheduleReceiptJournal.absorbPeer(text: text)
+                }
                 Color.clear.frame(height: 0)
             } else {
                 chatItemBody(ci, range, maxWidth, itemSeparation)

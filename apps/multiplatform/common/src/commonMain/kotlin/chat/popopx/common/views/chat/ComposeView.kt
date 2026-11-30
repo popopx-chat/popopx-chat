@@ -36,6 +36,7 @@ import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.ChatModel.filesToDelete
 import chat.popopx.common.platform.*
+import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.agent.PopopxAgentReceiptJournal
 import chat.popopx.common.views.agent.PopopxAgentReceiptResponder
@@ -45,6 +46,7 @@ import chat.popopx.common.views.chat.group.hostFromRelayLink
 import chat.popopx.common.views.chat.group.relayConnStatus
 import chat.popopx.common.views.chat.item.*
 import chat.popopx.common.views.helpers.*
+import chat.popopx.common.views.schedule.PopopxScheduleComposerView
 import chat.popopx.common.views.newchat.RelayProgressIndicator
 import chat.popopx.common.views.newchat.RelayStatusIndicator
 import chat.popopx.common.views.newchat.noShownBadge
@@ -1046,6 +1048,27 @@ fun ComposeView(
       }
     }
     return sent
+  }
+
+  // The `Schedule` entry in the attachment panel. The platform pickers deliberately do not consume
+  // this option, so this is the only effect that clears it. The finished card travels as one ordinary
+  // non-live message through the same gate as every other send; a Direct chat without a contact can
+  // reach neither the composer nor the peer, so the entry is inert there.
+  LaunchedEffect(attachmentOption.value) {
+    if (attachmentOption.value != AttachmentOption.Schedule) return@LaunchedEffect
+    attachmentOption.value = null
+    val contactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId
+    if (contactId == null || contactId <= 0) return@LaunchedEffect
+    ModalManager.center.showCustomModal { close ->
+      PopopxScheduleComposerView(close = close, counterOf = null) { proposal ->
+        close()
+        if (PopopxScheduleWire.isValid(proposal)) {
+          withLongRunningApi(slow = 60_000) {
+            sendMessageAsync(PopopxScheduleWire.wireText(proposal), live = false, ttl = null)
+          }
+        }
+      }
+    }
   }
 
   // toChat and composed are for the chat switch, which hands the compose state over to the chat it opened; passing

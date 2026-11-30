@@ -675,6 +675,21 @@ final class PopopxSilentSignalingRouter {
         return delivered
     }
 
+    /// Sends one signed schedule receipt (`::POPOPX_SCHEDULE_RCPT::v1::…`) through the same gate.
+    func sendScheduleReceipt(_ text: String, toContactId contactId: Int64) async -> Bool {
+        let delivered = await send(text: text, to: .contact(contactId))
+        if !delivered { log.info("signaling: schedule receipt not delivered") }
+        return delivered
+    }
+
+    /// Sends one visible schedule proposal or counter-proposal. It is ordinary conversation
+    /// content, so it takes the same outbound path every plain message here takes.
+    func sendScheduleProposal(_ text: String, toContactId contactId: Int64) async -> Bool {
+        let delivered = await send(text: text, to: .contact(contactId))
+        if !delivered { log.info("signaling: schedule proposal not delivered") }
+        return delivered
+    }
+
     // MARK: Send / receive primitives
 
     /// One SMP text message. The call shape follows `ProfileAutoSender.sendViaSMP`
