@@ -2,11 +2,13 @@
 //  PopopxTelemetryHeader.swift
 //  POPOPX (iOS)
 //
-//  [Phase 3 · 1] The three-segment top bar navigation.
+//  [Phase 3 · 1] The Messages top bar: identity + "+".
 //
 //  Left: identity switcher capsule + brand mark (triple-tap = the second entry point of the panic wipe).
-//  Center: the network / Bluetooth dual-mode status capsule.
 //  Right: a WeChat-style "+" menu — add friend, start a group chat or encrypted channel, create a public channel, scan, generate a one-time connection link.
+//  2026-12-01: the node badge and the network / Bluetooth status capsule moved out of this row into the
+//  "Encrypted" status row under the filters (`PopopxHomeStatusRow`, same file) — the row was budgeted to
+//  the last point and the two clusters read as squeezed symbols there.
 //
 //  This layer only renders and dispatches: the real clearing, connection setup, and URL planning all live inside the callees, and this file touches none of them.
 //  Design values come uniformly from Shared/Theme/PopopxTheme.swift (PopopxPalette / PopopxMetrics / PopopxType /
@@ -583,50 +585,27 @@ struct PopopxPanicWipeTrigger: View {
 
 // MARK: - Three-section header
 
-/// The three-section top navigation. Use it inside the host's `NavigationStack` (or in any toolbar position).
+/// The Messages top bar. Use it inside the host's `NavigationStack` (or in any toolbar position).
 ///
-/// 2026-11-20 real-device round 2: this row is the messages page's **first row** (the "Messages" title that used to take a whole row and
-/// the `.searchable` drawer were both withdrawn with it, see `chrome` in `ChatsListView.swift`), so the width was computed item by item against iPhone 15 Pro's
-/// 393pt, with the rule "take each item's minimum tier, and count the longest identity name as 3 Chinese characters":
-/// insets 16×2 = 32, mark 44, identity 104 (`headerIdentityMaxWidth` 115 is a cap, not a footprint),
-/// badge 48 (the `compact` tier = 12+24+12, the symbol chip itself 24), dual-mode capsules 76 (the two-dot tier 32 + inner gap 12),
-/// "+" 44, six row gaps 4×6 = 24, two `Spacer(minLength: 4)` = 8 - **380 in total, leaving 13pt of slack**.
-/// Real-device round 5 recomputed these three figures for the worst case: with the name filling its 115 cap (the previous version used 120) the row's minimum sum is
-/// 391, so 393 still has 2pt left - the previous version's figure for this tier was 396, negative 3pt, and those overflowing 3pt were spread over the whole row, which is exactly
-/// the step that deformed long nicknames. The dot tier changed from a 32×48 capsule into a 32×32 true circle (its width footprint is unchanged, so this budget needs no recompute).
-///
-/// Three corollaries, all deliberate design in this version rather than compromises:
-/// 1. The top bar's first row **cannot fit any status wording at all**: carrying the word "Online" would need another +65 (445), a labelled badge another +96 (476),
-///    and 393pt is not enough for either. So status always travels on the four cues "symbol + colour + stroke + glow", and the words live on the detail page it opens;
-///    on wide screens (iPad / landscape) `ViewThatFits` automatically steps back up to the labelled tiers, and this downgrade is exactly the badge's two tiers.
-/// 2. The only compressible item is the identity name (it has `lineLimit(1)` + trailing truncation + no letter-spacing tightening), so its
-///    `.layoutPriority` is explicitly written as 0, while the mark, the badge, the dual-mode capsules and the "+" all get 2: the order of yielding is
-///    declared here rather than decided by accident of width. The previous version gave the priority to the identity, and at 375pt the whole row overflowed with
-///    both ends pushed out of the safe area at once (`PopopxDualStatusCapsule`'s comment records the same kind of blow-up at T0).
-/// 3. Row gaps drop from `spaceS`(12) to `space2XS`(4), page margins tighten from `spaceL`(24) to `gutter`(16),
-///    and the floor of the two `Spacer`s comes down to 4 as well: these three together free 76pt, exactly paying for the 52pt of the newly added brand mark
-///    (by the same measure the previous version's row without the mark was 404: 393 was never enough, and the gap was swallowed by the identity name's truncation, so it stayed invisible).
-///    16 also happens to line up with the filter bar's `gutter` below, so the first row no longer sits 8pt inside the list content.
+/// 2026-12-01: two segments only — brand mark + identity on the left, "+" on the right. The node
+/// badge and the dual-mode status capsule this row used to carry moved into `PopopxHomeStatusRow`
+/// below the filter bar: with six items the row's minimum sum at 393pt was 391, so every status
+/// label was already forced down to a symbol or a dot, and the row only held together by the
+/// identity name truncating first. What remains keeps that deliberate order of yielding:
+/// 1. The identity name is the compressible item (`lineLimit(1)` + trailing truncation + no
+///    letter-spacing tightening) and carries `layoutPriority(0)`; the mark and the "+" keep 2.
+/// 2. Margins stay at `gutter`(16) to line up with the filter bar below, and the 48pt row height
+///    keeps the two 44pt hit targets from being clamped.
 struct PopopxTelemetryHeader: View {
     @Binding var currentUserId: Int64?
     var identities: [User] = []
-    /// When `telemetry` is supplied it drives everything; `network`/`radio` are the explicit entry points for unit tests and previews without the runtime.
-    var telemetry: PopopxTelemetryModel? = nil
-    var network: PopopxHeaderSignal = .unknown
-    var radio: PopopxBluetoothState = .unknown
-    /// The presentation binding for the top-bar badge sheet always comes in from the host page (the messages page passes its own `$badgeSheet`).
-    /// No `@State` here: the host already mounts `.popopxBadgeSheets`, and mounting another copy on the top bar would be two sheets on the same chain,
-    /// so writing `.detail` while the trial dialog is up gets dropped by the system - the root cause of real-device round 9's "tapping 'Badge details' did nothing".
-    @Binding var badgeSheet: PopopxBadgeSheet?
     var onAddFriend: (() -> Void)? = nil
     var onStartGroupChat: (() -> Void)? = nil
     var onCreateChannel: (() -> Void)? = nil
     var onScan: (() -> Void)? = nil
     var onMyQR: (() -> Void)? = nil
-    /// Opens the plain-language connectivity explainer. The capsule stays a static fact when nil.
-    var onStatusTap: (() -> Void)? = nil
     /// Split-column hosts set this: the sidebar's top row is 330-360pt wide, under this row's
-    /// 380pt portrait budget, so the identity capsule runs its compact (symbol-only) tier.
+    /// portrait budget, so the identity capsule runs its compact (symbol-only) tier.
     var compactIdentity: Bool = false
 
     var body: some View {
@@ -637,55 +616,118 @@ struct PopopxTelemetryHeader: View {
                 .layoutPriority(2)
                 .accessibilityIdentifier("popopx.header.mark")
             // Priority 0 = an explicit "this is the item in the row that must yield": the identity name truncates itself (`lineLimit(1)` +
-            // trailing ellipsis + no letter-spacing tightening), so it shrinks first; the previous version gave it the priority, and at 375pt the whole row overflowed with
-            // both ends pushed out of the safe area, see corollary 2 above.
+            // trailing ellipsis + no letter-spacing tightening), so it shrinks first.
             PopopxIdentitySwitcher(userId: $currentUserId, identities: identities, compact: compactIdentity)
                 .frame(maxWidth: PopopxMetrics.headerIdentityMaxWidth, alignment: .leading)
                 .layoutPriority(0)
                 .accessibilityIdentifier("popopx.header.identity")
-            Spacer(minLength: PopopxMetrics.space2XS)
-            // The middle cluster as a whole is not fixedSize: only when the remaining width really reaches both capsules do their tiers have something to choose between.
-            // The badge's two tiers: the labelled one needs 144 (even shortened to "trial 3d 4h"), which 393pt cannot hold, so on iPhone it always
-            // falls back to the symbol-only 48; iPad / landscape steps back up to the labelled tier automatically. The status meaning is carried by the solid colour chip + stroke + glow,
-            // see the `PopopxBadgeCapsuleView.swift` file header.
-            // The tier is chosen here (`ViewThatFits` picks between the two tiers), the sheet presentation is not: `sheet` is passed up to
-            // the host page's single `.popopxBadgeSheets`, and the top bar no longer mounts a second sheet of its own.
-            // The previous version got both places wrong: a wrapper carrying its own `.sheet` was staged as two candidates, so each tier had its own presentation layer;
-            // and keeping only one still coexisted with the host page's, so two sheets sat on the same chain and tapping "Badge details" inside the trial dialog was silently dropped.
-            // Real-device round 9's "tapping 'Badge details' did nothing" was exactly this second case.
-            PopopxBadgeHeaderEntry(sheet: $badgeSheet)
-                .layoutPriority(2)
-                .accessibilityIdentifier("popopx.header.badge")
-            if let onStatusTap {
-                Button(action: onStatusTap) {
-                    PopopxDualStatusCapsule(network: signal, radio: radioState)
-                }
-                .buttonStyle(.plain)
-                .layoutPriority(2)
-                .accessibilityHint(PopopxTelemetryCopy.statusHint)
-            } else {
-                PopopxDualStatusCapsule(network: signal, radio: radioState)
-                    .layoutPriority(2)
-            }
             Spacer(minLength: PopopxMetrics.space2XS)
             PopopxPlusMenu(onAddFriend: onAddFriend, onStartGroupChat: onStartGroupChat, onCreateChannel: onCreateChannel, onScan: onScan, onMyQR: onMyQR)
                 .fixedSize()
                 .layoutPriority(2)
                 .accessibilityIdentifier("popopx.header.plus")
         }
-        // 16 rather than 24: lines up with the filter bar's `gutter` below and hands 8pt back to the status cluster.
+        // 16 rather than 24: lines up with the filter bar's `gutter` below.
         .padding(.horizontal, PopopxMetrics.gutter)
-        // The two capsules want 48 themselves: clamping them at 44 left only 34 on screen, and the tap targets shrank with it.
+        // The capsules want 48 themselves: clamping them at 44 left only 34 on screen, and the tap targets shrank with it.
         .frame(height: PopopxMetrics.space2XL)
         .background(PopopxMaterial.bar)
         .accessibilityElement(children: .contain)
     }
+}
 
-    private var signal: PopopxHeaderSignal { telemetry?.signal ?? network }
+// MARK: - Messages home: the "Encrypted" status row
 
-    private var radioState: PopopxBluetoothState {
-        guard let telemetry else { return radio }
-        return telemetry.radioState
+/// The row under the filter bar: the "Encrypted" capsule states the connection in words, and the
+/// right end carries the two connection icons and the node badge.
+///
+/// 2026-12-01: the badge and the dual status capsule used to live in the top bar. They moved here
+/// with the words — the top bar had no width left to state anything. The caps are explicit so no
+/// locale, direction or font size can deform the row:
+/// - the capsule text is `lineLimit(1)` + `minimumScaleFactor(0.85)`: it shrinks 15% first, then
+///   truncates — it never wraps and never pushes the right cluster;
+/// - the icon cluster and the badge are rigid (`PopopxStatusPill` / `PopopxBadgeCapsule` both lock
+///   their width), so the only elastic gap is `Spacer(minLength: spaceXS)` — the two ends cannot
+///   overlap, in LTR or RTL;
+/// - the badge keeps the host-owned sheet: the page still mounts exactly one `.popopxBadgeSheets`
+///   (`ChatsListView`), and this row only writes into it — the device-round-9 rule below holds.
+struct PopopxHomeStatusRow: View {
+    @State private var model = PopopxTelemetryModel.shared
+    @Binding var badgeSheet: PopopxBadgeSheet?
+    var onStatusTap: () -> Void
+
+    var body: some View {
+        HStack(spacing: PopopxMetrics.spaceXS) {
+            Button(action: onStatusTap) {
+                HStack(spacing: PopopxMetrics.space2XS) {
+                    Circle()
+                        .fill(model.signal.tint)
+                        .frame(width: PopopxMetrics.spaceXS, height: PopopxMetrics.spaceXS)
+                        .opacity(model.signal.isBreathing ? 0.7 : 1)
+                        .fixedSize()
+                    Image(systemName: capsuleSymbol)
+                        .font(.system(size: 10, weight: .medium))
+                        .fixedSize()
+                    Text(verbatim: model.signal.label)
+                        .font(PopopxType.microTag)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                .foregroundStyle(model.signal.tint)
+                .padding(.horizontal, PopopxMetrics.spaceS)
+                .frame(height: PopopxMetrics.spaceXL)
+                .background(PopopxPalette.card, in: .capsule)
+                .overlay {
+                    Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+                }
+                .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(0)
+            .accessibilityLabel(PopopxTelemetryCopy.networkSpoken(model.signal.label))
+            .accessibilityHint(PopopxTelemetryCopy.statusHint)
+            .accessibilityIdentifier("popopx.home.encryptedCapsule")
+
+            Spacer(minLength: PopopxMetrics.spaceXS)
+
+            // The two connection icons: the same dot tier and the same spoken labels the top bar
+            // used, now a fixed 76pt cluster that only the spacer beside it can push, never squeeze.
+            Button(action: onStatusTap) {
+                HStack(spacing: PopopxMetrics.spaceS) {
+                    PopopxStatusPill(symbol: model.signal.symbol, text: "", tint: model.signal.tint,
+                                     pulsing: model.signal.isBreathing)
+                        .accessibilityLabel(PopopxTelemetryCopy.networkSpoken(model.signal.label))
+                    PopopxStatusPill(symbol: bluetoothSymbol, text: "", tint: bluetoothTint)
+                        .accessibilityLabel(PopopxTelemetryCopy.bluetoothSpoken(bluetoothWords))
+                }
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(2)
+            .accessibilityHint(PopopxTelemetryCopy.statusHint)
+
+            PopopxBadgeHeaderEntry(sheet: $badgeSheet)
+                .layoutPriority(2)
+        }
+        .padding(.vertical, PopopxMetrics.space2XS)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("popopx.home.statusRow")
+    }
+
+    /// Online states read as the lock (what protects the message), the others keep the signal's own
+    /// symbol; the wording is the same table the top bar used (`PopopxHeaderSignal.label`).
+    private var capsuleSymbol: String {
+        switch model.signal {
+        case .online, .degraded: "lock.shield.fill"
+        default: model.signal.symbol
+        }
+    }
+
+    private var bluetoothWords: String { PopopxDualStatusCapsule.words(for: model.radioState) }
+    private var bluetoothSymbol: String {
+        model.radioState.isUsable ? "radiowaves.right" : "antenna.radiowaves.left.and.right.slash"
+    }
+    private var bluetoothTint: Color {
+        model.radioState.isUsable ? PopopxPalette.meshInk : PopopxPalette.labelHint
     }
 }
 
@@ -954,56 +996,23 @@ struct PopopxChatConnectivityStrip: View {
 
 // MARK: - Previews
 
-struct PopopxTelemetryHeaderOnline_Previews: PreviewProvider {
+// 2026-12-01: the four state previews (online / cellular / proximity / Bluetooth off) all
+// exercised the status capsule, which now lives in `PopopxHomeStatusRow` and reads the shared
+// telemetry singleton — a preview cannot pin that state. The two left here pin what this file
+// still renders: the identity + "+" row, light and dark.
+struct PopopxTelemetryHeaderLight_Previews: PreviewProvider {
     static var previews: some View {
-        PopopxTelemetryHeader(
-            currentUserId: .constant(1),
-            network: .online,
-            radio: .poweredOn,
-            badgeSheet: .constant(nil)
-        )
-        .padding(.vertical, PopopxMetrics.spaceS)
-        .background(PopopxPalette.base)
-        .preferredColorScheme(.dark)
+        PopopxTelemetryHeader(currentUserId: .constant(1))
+            .padding(.vertical, PopopxMetrics.spaceS)
+            .background(PopopxPalette.base)
     }
 }
 
-struct PopopxTelemetryHeaderCellular_Previews: PreviewProvider {
+struct PopopxTelemetryHeaderDark_Previews: PreviewProvider {
     static var previews: some View {
-        PopopxTelemetryHeader(
-            currentUserId: .constant(1),
-            network: .resolve(proximityActive: false, directPeerCount: 0,
-                              path: PopopxNetworkPath(isConnected: true, interface: .cellular, isExpensive: true)),
-            radio: .poweredOn,
-            badgeSheet: .constant(nil)
-        )
-        .padding(.vertical, PopopxMetrics.spaceS)
-        .background(PopopxPalette.base)
-    }
-}
-
-struct PopopxTelemetryHeaderProximityOnly_Previews: PreviewProvider {
-    static var previews: some View {
-        PopopxTelemetryHeader(
-            currentUserId: .constant(1),
-            network: .resolve(proximityActive: true, directPeerCount: 2, path: .unknown),
-            radio: .poweredOn,
-            badgeSheet: .constant(nil)
-        )
-        .padding(.vertical, PopopxMetrics.spaceS)
-        .background(PopopxPalette.base)
-    }
-}
-
-struct PopopxTelemetryHeaderBluetoothOff_Previews: PreviewProvider {
-    static var previews: some View {
-        PopopxTelemetryHeader(
-            currentUserId: .constant(1),
-            network: .offline,
-            radio: .unauthorized,
-            badgeSheet: .constant(nil)
-        )
-        .padding(.vertical, PopopxMetrics.spaceS)
-        .background(PopopxPalette.base)
+        PopopxTelemetryHeader(currentUserId: .constant(1))
+            .padding(.vertical, PopopxMetrics.spaceS)
+            .background(PopopxPalette.base)
+            .preferredColorScheme(.dark)
     }
 }

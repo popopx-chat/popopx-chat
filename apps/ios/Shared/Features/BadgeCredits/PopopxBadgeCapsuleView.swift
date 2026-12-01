@@ -301,7 +301,10 @@ struct PopopxBadgeCapsule: View {
 
 // MARK: - Mounting components
 
-/// The one in the top bar: the two visual tiers are still chosen by `ViewThatFits`, while the tier and the sheet carrier are attached **outside** the candidates.
+/// The one on the Messages home: since 2026-12-01 it sits in the "Encrypted" status row
+/// (`PopopxHomeStatusRow`), which always gives it the symbol-only 48pt tier — the row's width
+/// goes to the words and the two connection icons, so the `ViewThatFits` fallback is gone and
+/// the compact capsule is the only candidate. The sheet carrier stays outside, as before.
 ///
 /// Device round 9's "tap the header badge, then tap 'see badge details' with no response" had two layers of causes:
 /// 1. The previous version put the wrapper carrying its own `.popopxBadgeSheets` (`PopopxBadgeCapsuleView`, deleted this round) entirely inside
@@ -316,17 +319,10 @@ struct PopopxBadgeHeaderEntry: View {
     @Binding var sheet: PopopxBadgeSheet?
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            capsule(compact: false)
-            capsule(compact: true)
-        }
-    }
-
-    private func capsule(compact: Bool) -> some View {
         PopopxBadgeCapsule(
             phase: badge.phase,
             rotationIndex: badge.record?.rotationIndex ?? 0,
-            compact: compact,
+            compact: true,
             buyAction: { sheet = .paywall }
         ) {
             sheet = PopopxBadgeSheet.entry(for: badge.phase.capsuleState)

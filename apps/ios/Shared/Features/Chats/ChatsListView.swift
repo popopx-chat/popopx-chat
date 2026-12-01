@@ -4,8 +4,10 @@
 //
 //  [Phase four - Tab 1 Chats] The new chat list.
 //
-//  Three-section structure: the top embeds the third phase's `PopopxTelemetryHeader` (identity switch / dual-mode status / "+" menu),
-//  the middle is the four capsule filters All - Encrypted online - Cabin offline - Channels, below them the chat list with one card per row.
+//  Three-section structure: the top embeds the third phase's `PopopxTelemetryHeader` (identity switch / "+" menu),
+//  the middle is the four capsule filters All - Encrypted online - Cabin offline - Channels, and under them the
+//  `PopopxHomeStatusRow` (the "Encrypted" capsule with the two connection icons and the node badge, moved out of
+//  the top bar on 2026-12-01), below them the chat list with one card per row.
 //
 //  Stack ownership (this follows the **landed** `Shared/Navigation/MainTabView.swift`, not the task brief's assumption):
 //  MainTabView.swift:14-20 and :76-79 decide explicitly that the Chats tab carries its own NavigationStack and only the other three tabs are wrapped by the shell.
@@ -476,8 +478,9 @@ struct ChatsListView: View {
         // so this layer only decides "should we ask this time" and does not claim on its behalf.
         // The three badge panels share one carrier: tapping "view badge detail" inside the dialog has to switch to the detail page,
         // and swapping `item` is enough - no second sheet needs to be attached at this layer.
-        // The top bar's badge does not attach its own sheet either; it uses the same one handed down through `$badgeSheet` (`PopopxTelemetryHeader.badgeSheet`):
-        // what the second investigation of "tapping 'view badge detail' does nothing" in real device round 9 turned up was exactly two sheets, this one plus the top bar's, attached on one chain.
+        // The badge in the home status row does not attach its own sheet either; it uses the same one handed down through
+        // `$badgeSheet` (`PopopxHomeStatusRow`): what the second investigation of "tapping 'view badge detail' does nothing"
+        // in real device round 9 turned up was exactly two sheets, this one plus the badge's, attached on one chain.
         .popopxBadgeSheets($badgeSheet)
         .popopxToast(toast)
         .task { await startTelemetry() }
@@ -507,14 +510,11 @@ struct ChatsListView: View {
             PopopxTelemetryHeader(
                 currentUserId: $currentUserId,
                 identities: switchableIdentities,
-                telemetry: telemetry,
-                badgeSheet: $badgeSheet,
                 onAddFriend: { showsAddFriend = true },
                 onStartGroupChat: { showsCreateGroup = true },
                 onCreateChannel: { showsCreateChannel = true },
                 onScan: { showsScan = true },
                 onMyQR: { showsMyAddressQR = true },
-                onStatusTap: { showsConnectivity = true },
                 // In the split sidebar the same chrome is 330-360pt wide instead of the phone's
                 // 440; the identity capsule drops its name text there (the menu is unchanged).
                 compactIdentity: adaptive.showsTwoColumn
@@ -535,9 +535,10 @@ struct ChatsListView: View {
             Rectangle()
                 .fill(PopopxPalette.separator)
                 .frame(height: PopopxMetrics.divider)
-            // The plain-words connection tier, the same capsule the chat page mounts: on a 375pt phone the
-            // header's status pill falls back to a dot, so the home page states the words here instead.
-            PopopxChatConnectivityStrip()
+            // 2026-12-01: the top bar's node badge and the two connection icons moved into this row.
+            // It states the connection in words (which the top bar's dot tier never could) on the
+            // left and carries the icon cluster + badge on the right; see `PopopxHomeStatusRow`.
+            PopopxHomeStatusRow(badgeSheet: $badgeSheet, onStatusTap: { showsConnectivity = true })
                 .padding(.horizontal, PopopxMetrics.gutter)
         }
         .background(PopopxMaterial.bar)

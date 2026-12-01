@@ -1099,9 +1099,11 @@ final class PopopxOnboardingFitTests: XCTestCase {
 /// - the identity capsule's height is `.frame(height: PopopxMetrics.space2XL)` = 48 (`PopopxTelemetryHeader.swift:239`),
 ///   wrapping cannot move that number structurally, so "measured 48" is the evidence of a single line; the width ceiling is
 ///   `PopopxMetrics.headerIdentityMaxWidth` = 115 (`PopopxTheme.swift:189`).
-/// - this round the outer ring of the dot tier is locked to a 32x32 square (`.frame(width: spaceXL, height: spaceXL)` + `.circle`),
-///   the previous build used a "width 32 + height 48" capsule, so besides counting the circles it asserts on its own that tall 32x48 ovals in the band are 0.
-/// - the row does not overflow: the mark at the left end and the '+' at the right end must both be inside the window (the worst budget at the 393pt tier is 391).
+/// - 2026-12-01: the two 32x32 connection circles and the badge moved out of the top bar into
+///   `PopopxHomeStatusRow` (`popopx.home.statusRow`); the circles are therefore counted in that
+///   row's band, not the identity's. The dot tier is still locked to a 32x32 square
+///   (`.frame(width: spaceXL, height: spaceXL)` + `.circle`), and tall 32-wide ovals must be 0 there.
+/// - the top bar does not overflow: the mark at the left end and the '+' at the right end must both be inside the window.
 /// Two phases: measure the current identity first, then pick the longest name out of the identity switcher and measure it again. When there is no longer name
 /// the second phase skips itself and says so -- a skip is a conclusion too, not a green light.
 final class PopopxHeaderR15Tests: XCTestCase {
@@ -1176,9 +1178,21 @@ final class PopopxHeaderR15Tests: XCTestCase {
         XCTAssertGreaterThanOrEqual(pf.width, 44, "H1[\(tag)] the '+' hit area \(Int(pf.width))x\(Int(pf.height)) is under 44 wide")
         XCTAssertGreaterThanOrEqual(pf.height, 44, "H1[\(tag)] the '+' hit area \(Int(pf.width))x\(Int(pf.height)) is under 44 tall")
 
+        // 2026-12-01: the badge and the two connection dots left the top bar for the home status
+        // row; the top bar band now only carries the mark / identity / '+', so the circles are
+        // counted in the status row's own band.
+        let row = any("popopx.home.statusRow")
+        XCTAssertTrue(row.waitForExistence(timeout: 8),
+                      "H1[\(tag)] no popopx.home.statusRow -- the status row never mounted, so the two connection dots have no band to be judged in")
+        let rf = row.frame
+        XCTAssertGreaterThanOrEqual(rf.minX, window.minX - 0.5,
+                                    "H1[\(tag)] the status row starts past the left edge: \(rect(rf)) window=\(rect(window))")
+        XCTAssertLessThanOrEqual(rf.maxX, window.maxX + 0.5,
+                                 "H1[\(tag)] the status row's right edge \(Int(rf.maxX)) is past the window's right edge \(Int(window.maxX)) -- the row overflowed")
+
         var rounds: [String] = []
         var ovals: [String] = []
-        for element in headerBand(around: idf) {
+        for element in band(around: rf) {
             let f = element.frame
             if abs(f.width - 32) <= 1.5 && abs(f.height - 32) <= 1.5 {
                 rounds.append("\(element.elementType.rawValue) '\(clip(element.label))' \(rect(f))")
@@ -1187,11 +1201,17 @@ final class PopopxHeaderR15Tests: XCTestCase {
             }
         }
         XCTAssertGreaterThanOrEqual(rounds.count, 2,
-                                    "H1[\(tag)] the top bar band measured only \(rounds.count) of the 32x32 circles (network + Bluetooth, both expected): \(rounds)")
+                                    "H1[\(tag)] the status row band measured only \(rounds.count) of the 32x32 circles (network + Bluetooth, both expected): \(rounds)")
         XCTAssertTrue(ovals.isEmpty,
-                      "H1[\(tag)] the top bar band still holds tall ovals 32 wide x >=46 high (the shape of the previous tier): \(ovals)")
+                      "H1[\(tag)] the status row band still holds tall ovals 32 wide x >=46 high (the shape of the previous tier): \(ovals)")
+        let badge = any("popopx.header.badge")
+        XCTAssertTrue(badge.waitForExistence(timeout: 8),
+                      "H1[\(tag)] popopx.header.badge is nowhere on the page after the badge moved into the status row")
+        let bf = badge.frame
+        XCTAssertTrue(bf.midY >= rf.minY - 8 && bf.midY <= rf.maxY + 8,
+                      "H1[\(tag)] the badge at \(rect(bf)) is not inside the status row \(rect(rf))")
         NSLog("%@", "POPHDR[R15][\(tag)] name='\(name)'(\(name.count)) window=\(rect(window)) "
-                    + "identity=\(rect(idf)) mark=\(rect(mf)) badge=\(rect(any("popopx.header.badge").frame)) "
+                    + "identity=\(rect(idf)) mark=\(rect(mf)) row=\(rect(rf)) badge=\(rect(bf)) "
                     + "plus=\(rect(pf)) rounds=\(rounds.count) [\(rounds.joined(separator: " ; "))] "
                     + "ovals=\(ovals.count) [\(ovals.joined(separator: " ; "))]")
 
@@ -1201,8 +1221,8 @@ final class PopopxHeaderR15Tests: XCTestCase {
         add(attachment)
     }
 
-    /// The horizontal top bar band: 8pt above and below the identity capsule's edges, keeping only elements that fall inside the band and really drew.
-    private func headerBand(around idf: CGRect) -> [XCUIElement] {
+    /// A horizontal band around a row's frame: 8pt above and below its edges, keeping only elements that fall inside the band and really drew.
+    private func band(around idf: CGRect) -> [XCUIElement] {
         var seen: [XCUIElement] = []
         for query in [app.otherElements, app.buttons, app.groups, app.images] {
             for element in query.allElementsBoundByIndex {
