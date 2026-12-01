@@ -67,14 +67,17 @@ struct PopopxBadgeDetailSheet: View {
 
     // MARK: State
 
+    /// Stacked, never side by side: the capsule carries `.fixedSize(horizontal: true)`, so sharing a row lets it take
+    /// nearly the whole card width and crushes the text beside it into one-letter columns (reported on device).
     private var statusCard: some View {
-        HStack(spacing: PopopxMetrics.spaceS) {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
             PopopxBadgeCapsule(phase: badge.phase, rotationIndex: badge.record?.rotationIndex ?? 0) {}
                 .allowsHitTesting(false)
             VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
                 Text(verbatim: Copy.stateTitle(badge.phase.capsuleState))
                     .font(PopopxType.emphasis)
                     .foregroundStyle(PopopxPalette.label)
+                    .lineLimit(1)
                 if let description = badge.remainingDescription {
                     Text(verbatim: description)
                         .font(PopopxType.caption)
@@ -82,7 +85,7 @@ struct PopopxBadgeDetailSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: PopopxMetrics.spaceS)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(PopopxMetrics.spaceM)
         .frame(maxWidth: .infinity, alignment: .leading)
