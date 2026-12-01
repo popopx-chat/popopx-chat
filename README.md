@@ -178,40 +178,29 @@ Two distinct features, because they destroy different things:
 ### Calls
 
 Voice and video calls run over WebRTC with the local rendering and signaling in this repository. The
-ICE configuration that ships is STUN-only: `stun:stun1.popopx.im:5349`
-(`apps/ios/Shared/Views/Call/WebRTCClient.swift:93`, `packages/popopx-chat-webrtc/src/call.ts:355`).
-POPOPX also operates a TURN relay at `turn1.popopx.im:5349`, but no credential for it lives in this
-repository: iOS reads `POPOPX_TURN_USERNAME` / `POPOPX_TURN_CREDENTIAL` from its `Info.plist`, whose
-values come from the git-ignored `apps/ios/Local.xcconfig`, and the app deliberately falls back to
-STUN-only rather than offering a relay it cannot authenticate
-(`apps/ios/Shared/Views/Call/WebRTCClient.swift:113-130`). iOS prefers a direct path and uses the relay
-only when one is configured and needed; the parser has always accepted `turn:` / `turns:` entries, so a
-server you add in settings — or a self-hosted TURN — is used the same way
-(`Shared/Views/Call/WebRTC.swift:469-487`).
+ICE configuration that ships is STUN-only; TURN credentials are not in this repository at all: iOS
+reads `POPOPX_TURN_USERNAME` / `POPOPX_TURN_CREDENTIAL` from its `Info.plist`, whose values come from
+the git-ignored `apps/ios/Local.xcconfig`, and the app deliberately falls back to STUN-only rather than
+offering a relay it cannot authenticate (`apps/ios/Shared/Views/Call/WebRTCClient.swift`). iOS prefers a
+direct path and uses the relay only when one is configured and needed; the parser has always accepted
+`turn:` / `turns:` entries, so a server you add in settings — or a self-hosted TURN — is used the same
+way (`Shared/Views/Call/WebRTC.swift`).
 
-## The infrastructure
+## The relay cluster
 
-Fifteen relay endpoints, each written as a public host **and** a paired V3 onion address in the same
-entry, plus one STUN host and one TURN host:
+The default relay cluster is built into the client presets: message queues, file transfer and push
+notification endpoints are all configured in advance, and every one of them can be replaced with a
+self-hosted server in Settings without a rebuild. The public README does not enumerate the internal
+host topology — hostnames, ports and the source lines behind them are an operations detail, not a
+published contract. What you can rely on is the shape: unidirectional queues, ciphertext only, and a
+`popopx.im` suffix on the defaults that this project operates.
 
-| Role | Hosts | Port | Source |
-|---|---|---|---|
-| SMP message queues | `smp1..8.popopx.im` | 5223 (port-less addresses) | `Operators/Presets.hs:69-76` |
-| Chat relay | `relay1.popopx.im` | 5227 | `Operators/Presets.hs:105,115` |
-| XFTP file transfer | `xftp1`, `xftp6`, `xftp8.popopx.im` | 8443 | `Operators/Presets.hs:91-93` |
-| NTF push notification | `ntf1..3.popopx.im` | 5226 | `Library/Commands.hs:164-169` |
-| STUN | `stun1.popopx.im` | 5349 | `Shared/Views/Call/WebRTC.swift:469` |
-| TURN | `turn1.popopx.im` | 5349 | `apps/ios/Shared/Views/Call/WebRTCClient.swift:98` — host only; the credentials are injected at build time and are not in this repository |
+The app also seeds two official POPOPX subscriptions — a read-only configuration channel and a service
+account — without a dialog on first launch. Their complete addresses are client configuration, read
+from `apps/ios/Shared/Features/ServerConfigSync/PopopxServerConfigSignalHandler.swift` and visible in
+the app; they are deliberately not republished in this README.
 
-The ports are load-bearing, not cosmetic: a port-less SMP address is dialled on the native port (5223),
-while a port-less XFTP address would be dialled on 443 — and 443 on this cluster is the web server, not
-the file transfer service. `.popopx.im` is deliberately absent from `presetDomains` for the same reason.
-
-**On dual-stack:** every endpoint above carries both a public DNS host and a V3 `.onion` host, measured
-2026-11-25. None of them carries an IPv6 `AAAA` record — `dig +short AAAA popopx.chat smp1.popopx.im`
-is empty for every host in this project. The second channel is Tor, not IPv6.
-
-### Public sites
+## Public sites
 
 Measured 2026-11-25 with `dig` and an HTTP status probe. All four resolve to `43.129.40.33` and answer
 `200` at the site root:
@@ -232,17 +221,6 @@ direct egress — `curl --noproxy '*'` — because the local proxy drops some of
 [`LICENSE`](./LICENSE), and the policies are the files in this tree, not pages. `/node`, `/docs/simplex.html`,
 `/docs/upstream-disclaimer.html` and every other `/docs/…` path still answer **404**, and `popopx.chat`
 publishes **no MX record** (measured the same day).
-
-### Official POPOPX addresses
-
-These are the two preset official subscriptions the app joins silently; they are the same values the
-client reads (`apps/ios/Shared/Features/ServerConfigSync/PopopxServerConfigSignalHandler.swift:919-929`).
-Both are published here as complete SMP addresses, because a host without its key and path is not dialable:
-
-- **Configuration channel** (read-only; the server pins members to `observer`):
-  `https://smp2.popopx.im/g#AbX7ZWizYxULjL-QpOGJLJm7C33BcXIsLc61IVOa8zM?c=4bJjC-wqSpviWwuDnkhSKTD4V8mYxpLqj4aiCUSfGfA`
-- **POPOPX service account** (1:1, silent delivery, and where update receipts go):
-  `https://smp6.popopx.im/a#ZwDniscH42Q2di4Ti-2MJns_ow7OasGL1BwoDoVBnis?c=2bIUdRa7VJeB2tx9W3gwaOJ2Sv72fH8Pc_uM9l9r4hM`
 
 ## Tor and proxies
 

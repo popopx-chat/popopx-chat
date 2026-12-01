@@ -160,38 +160,26 @@ POPOPX 商店服务：代码自己就这么写——*"要把一项 entitlement �
 
 ### 通话
 
-语音与视频通话跑在 WebRTC 上，本地渲染与信令都在本仓库。随包发布的 ICE 配置是纯 STUN：
-`stun:stun1.popopx.im:5349`（`apps/ios/Shared/Views/Call/WebRTCClient.swift:93`，
-`packages/popopx-chat-webrtc/src/call.ts:355`）。POPOPX 另外运营一个 TURN 中继
-`turn1.popopx.im:5349`，但它的凭据不在本仓库里：iOS 从 `Info.plist` 读取
-`POPOPX_TURN_USERNAME` / `POPOPX_TURN_CREDENTIAL`，这两个值来自被 git 忽略的 `apps/ios/Local.xcconfig`；
-缺少该文件时应用宁可退回纯 STUN，也不会挂出一个无法认证的中继
-（`apps/ios/Shared/Views/Call/WebRTCClient.swift:113-130`）。iOS 优先走直连路径，只有在配置了中继且直连
-失败时才用它；解析器一直都接受 `turn:` / `turns:` 条目，所以你在设置里自己添加的服务器——或者自建
-TURN——会以同样的方式生效（`Shared/Views/Call/WebRTC.swift:469-487`）。
+语音与视频通话跑在 WebRTC 上，本地渲染与信令都在本仓库。随包发布的 ICE 配置是纯 STUN；TURN 凭据不在本
+仓库里：iOS 从 `Info.plist` 读取 `POPOPX_TURN_USERNAME` / `POPOPX_TURN_CREDENTIAL`，这两个值来自被 git
+忽略的 `apps/ios/Local.xcconfig`；缺少该文件时应用宁可退回纯 STUN，也不会挂出一个无法认证的中继
+（`apps/ios/Shared/Views/Call/WebRTCClient.swift`）。iOS 优先走直连路径，只有在配置了中继且直连失败时才用
+它；解析器一直都接受 `turn:` / `turns:` 条目，所以你在设置里自己添加的服务器——或者自建 TURN——会以同样的
+方式生效（`Shared/Views/Call/WebRTC.swift`）。
 
-## 基础设施
+## 中继集群
 
-十五个中继端点，每一个都在同一条记录里写成公网主机**加**配对的 V3 onion 地址，另加一个 STUN 主机和一个
-TURN 主机：
+默认中继集群内置于客户端预设：消息队列、文件传输与推送通知端点都已预先配置，且每一台都能在设置中替换为
+自托管服务器而无需重新构建。公开 README 不再枚举内部主机拓扑——主机名、端口与它们背后的源码行属于运维
+细节，不是对外发布的契约。你可以依赖的是它的形状：单向队列、只有密文，以及本项目自己运营的默认端点所使用
+的 `popopx.im` 后缀。
 
-| 角色 | 主机 | 端口 | 来源 |
-|---|---|---|---|
-| SMP 消息队列 | `smp1..8.popopx.im` | 5223（不带端口的地址） | `Operators/Presets.hs:69-76` |
-| 聊天中继 | `relay1.popopx.im` | 5227 | `Operators/Presets.hs:105,115` |
-| XFTP 文件传输 | `xftp1`、`xftp6`、`xftp8.popopx.im` | 8443 | `Operators/Presets.hs:91-93` |
-| NTF 推送通知 | `ntf1..3.popopx.im` | 5226 | `Library/Commands.hs:164-169` |
-| STUN | `stun1.popopx.im` | 5349 | `Shared/Views/Call/WebRTC.swift:469` |
+应用还会在首次启动时不经弹窗地种下两个 POPOPX 官方订阅——一个只读配置频道和一个服务账号。它们的完整地址
+属于客户端配置，见
+`apps/ios/Shared/Features/ServerConfigSync/PopopxServerConfigSignalHandler.swift`，并可在应用内看到；
+本 README 有意不再转载。
 
-这些端口是承重结构，不是装饰：不带端口的 SMP 地址拨向原生端口（5223），而不带端口的 XFTP 地址会被拨向
-443——而这个集群上的 443 是 web 服务器，不是文件传输服务。`.popopx.im` 不出现在 `presetDomains` 里正是
-同一个原因。
-
-**关于双栈：**上面每个端点都同时带有公网 DNS 主机与 V3 `.onion` 主机，测量于 2026-11-25。它们其中没有一个
-带有 IPv6 `AAAA` 记录——对本项目的每个主机执行 `dig +short AAAA popopx.chat smp1.popopx.im` 结果都是空的。
-第二条通道是 Tor，不是 IPv6。
-
-### 公开站点
+## 公开站点
 
 2026-11-25 用 `dig` 与 HTTP 状态探测测量。四个站点都解析到 `43.129.40.33`，并在站点根路径返回 `200`：
 
@@ -210,17 +198,6 @@ TURN 主机：
 **301 → `https://github.com/`**，而那里不提供任何条款文本：许可证就是本仓库自己的
 [`LICENSE`](./LICENSE)，政策就是本目录树里的这些文件，而不是网页。`/node`、
 `/docs/upstream-disclaimer.html` 以及其余每个 `/docs/…` 路径仍返回 **404**，并且 `popopx.chat` **不发布 MX 记录**（同日测量）。
-
-### POPOPX 官方地址
-
-以下是应用静默加入的两个官方预设订阅，其取值与客户端读到的完全一致
-（`apps/ios/Shared/Features/ServerConfigSync/PopopxServerConfigSignalHandler.swift:919-929`）。
-两者都以完整 SMP 地址发布在这里，因为没有密钥和路径的主机是拨不通的：
-
-- **配置频道**（只读；服务器把成员固定为 `observer`）：
-  `https://smp2.popopx.im/g#AbX7ZWizYxULjL-QpOGJLJm7C33BcXIsLc61IVOa8zM?c=4bJjC-wqSpviWwuDnkhSKTD4V8mYxpLqj4aiCUSfGfA`
-- **POPOPX 服务账号**（1:1、静默投递，更新凭证发往此处）：
-  `https://smp6.popopx.im/a#ZwDniscH42Q2di4Ti-2MJns_ow7OasGL1BwoDoVBnis?c=2bIUdRa7VJeB2tx9W3gwaOJ2Sv72fH8Pc_uM9l9r4hM`
 
 ## Tor 与代理
 
