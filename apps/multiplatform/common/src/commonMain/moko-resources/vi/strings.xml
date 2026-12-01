@@ -2684,4 +2684,5 @@
   <string name="network_and_advanced">Mạng và nâng cao</string>
   <string name="me_protect_note">Ẩn trò chuyện trong trình chuyển ứng dụng và ảnh chụp màn hình.</string>
   <string name="me_sanitize_note">Xóa mã theo dõi khỏi liên kết bạn gửi.</string>
+  <string name="in_progress">Đang xử lý</string>
 </resources>

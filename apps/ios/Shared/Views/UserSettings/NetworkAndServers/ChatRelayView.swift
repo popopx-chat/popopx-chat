@@ -219,14 +219,20 @@ struct ChatRelayView: View {
         Section(header: Text("Use relay").foregroundColor(theme.colors.secondary)) {
             HStack {
                 Button("Test relay") {
+                    guard !testing else { return }
                     testing = true
                     relayToEdit.tested = nil
-                    Task {
-                        if let f = await testRelayConnection(relay: $relayToEdit) {
+                    Task { @MainActor in
+                        // Released on return, on throw and at the 15 s ceiling: a relay that
+                        // never answers cannot leave the test spinner up.
+                        defer { testing = false }
+                        if let f = await PopopxAsyncActionGate.raceValue(
+                            { await testRelayConnection(relay: $relayToEdit) },
+                            timeout: PopopxAsyncActionGate.defaultTimeout
+                        ) ?? nil {
                             showTestFailure = true
                             testFailure = f
                         }
-                        await MainActor.run { testing = false }
                     }
                 }
                 .disabled(!valid || testing)

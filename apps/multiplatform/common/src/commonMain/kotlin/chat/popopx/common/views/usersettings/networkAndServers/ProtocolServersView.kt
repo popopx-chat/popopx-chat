@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.*
 import androidx.compose.ui.platform.LocalUriHandler
 import dev.icerock.moko.resources.compose.painterResource
@@ -29,6 +30,7 @@ import chat.popopx.common.views.usersettings.SettingsActionItem
 import chat.popopx.res.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun ModalData.YourServersView(
@@ -267,8 +269,20 @@ fun TestServersButton(
 
   SectionItemView(
     {
-      scope.launch {
-        testServers(testing, smpServers, xftpServers, chatRelays, chatModel, onUpdate, onUpdateRelays)
+      // The row's disable follows the tap by a frame; claim synchronously so a same-frame
+      // second tap cannot start a second scan, and release on every exit including a failing
+      // probe. The 15 s ceiling releases the UI even if a server hangs.
+      if (!testing.value) {
+        testing.value = true
+        scope.launch {
+          try {
+            withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+              testServers(smpServers, xftpServers, chatRelays, chatModel, onUpdate, onUpdateRelays)
+            }
+          } finally {
+            testing.value = false
+          }
+        }
       }
     },
     disabled = disabled.value
@@ -382,7 +396,6 @@ fun InvalidServer() {
 }
 
 private suspend fun testServers(
-  testing: MutableState<Boolean>,
   smpServers: List<UserServer>,
   xftpServers: List<UserServer>,
   chatRelays: List<UserChatRelay>,
@@ -396,11 +409,9 @@ private suspend fun testServers(
   onUpdate(ServerProtocol.SMP, smpResetStatus)
   val xftpResetStatus = resetTestStatus(xftpServers)
   onUpdate(ServerProtocol.XFTP, xftpResetStatus)
-  testing.value = true
   val relayFailures = runRelaysTest(relaysResetStatus) { onUpdateRelays?.invoke(it) }
   val smpFailures = runServersTest(smpResetStatus, m) { onUpdate(ServerProtocol.SMP, it) }
   val xftpFailures = runServersTest(xftpResetStatus, m) { onUpdate(ServerProtocol.XFTP, it) }
-  testing.value = false
   val failures = mutableListOf<String>()
   failures += relayFailures.map { (name, f) -> "$name: ${f.localizedDescription}" }
   failures += smpFailures.map { (srv, f) -> "$srv: ${f.localizedDescription}" }

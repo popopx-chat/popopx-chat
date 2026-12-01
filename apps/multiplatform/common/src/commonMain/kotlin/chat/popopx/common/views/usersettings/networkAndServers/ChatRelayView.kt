@@ -19,6 +19,7 @@ import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.*
 import chat.popopx.common.views.helpers.*
@@ -26,6 +27,7 @@ import chat.popopx.common.views.usersettings.PreferenceToggle
 import chat.popopx.res.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun ShowRelayTestStatus(relay: UserChatRelay, modifier: Modifier = Modifier) =
@@ -286,17 +288,25 @@ private fun UseRelaySection(
   SectionView(stringResource(MR.strings.use_relay)) {
     SectionItemViewSpaceBetween(
       click = {
-        testing.value = true
-        relay.value = relay.value.copy(tested = null)
-        scope.launch {
-          val f = testRelayConnection(relay)
-          if (f != null) {
-            AlertManager.shared.showAlertMsg(
-              title = generalGetString(MR.strings.relay_test_failed_alert),
-              text = f.localizedDescription
-            )
+        // The recomposition that disables the row follows the tap by a frame; this check makes
+        // a same-frame second tap a no-op, and the finally releases on error so the row cannot
+        // stay stuck on "testing".
+        if (!testing.value) {
+          testing.value = true
+          relay.value = relay.value.copy(tested = null)
+          scope.launch {
+            try {
+              val f = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) { testRelayConnection(relay) }
+              if (f != null) {
+                AlertManager.shared.showAlertMsg(
+                  title = generalGetString(MR.strings.relay_test_failed_alert),
+                  text = f.localizedDescription
+                )
+              }
+            } finally {
+              testing.value = false
+            }
           }
-          testing.value = false
         }
       },
       disabled = !valid || testing.value

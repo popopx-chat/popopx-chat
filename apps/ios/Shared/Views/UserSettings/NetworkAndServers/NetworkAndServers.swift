@@ -40,6 +40,7 @@ struct NetworkAndServers: View {
     @State private var sheetItem: NetworkAndServersSheet? = nil
     @State private var justOpened = true
     @State private var showSaveDialog = false
+    @State private var saving = false
 
     var body: some View {
         VStack {
@@ -96,8 +97,23 @@ struct NetworkAndServers: View {
                 }
 
                 Section {
-                    Button("Save servers", action: { saveServers($ss.servers.currUserServers, $ss.servers.userServers) })
-                        .disabled(!serversCanBeSaved(ss.servers.currUserServers, ss.servers.userServers, ss.servers.serverErrors))
+                    Button(action: {
+                        guard !saving else { return }
+                        saving = true
+                        Task {
+                            defer { saving = false }
+                            await saveServersNow($ss.servers.currUserServers, $ss.servers.userServers)
+                        }
+                    }) {
+                        HStack {
+                            Text("Save servers")
+                            if saving {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(!serversCanBeSaved(ss.servers.currUserServers, ss.servers.userServers, ss.servers.serverErrors) || saving)
                 } footer: {
                     let errs = globalServersErrors(ss.servers.serverErrors)
                     if !errs.isEmpty {
@@ -490,8 +506,38 @@ func findDuplicateRelayAddresses(_ serverErrors: [UserServersError]) -> Set<Stri
 
 
 func saveServers(_ currUserServers: Binding<[UserOperatorServers]>, _ userServers: Binding<[UserOperatorServers]>) {
-    let userServersToSave = userServers.wrappedValue
-    Task {
+    Task { await saveServersNow(currUserServers, userServers) }
+}
+
+/// One save in flight at a time, whichever surface asked (settings row, back dialog or the
+/// chat-list banner). The 15 s ceiling releases the claim; a late save still finishes.
+private final class PopopxSaveServersGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var busy = false
+
+    func begin() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if busy { return false }
+        busy = true
+        return true
+    }
+
+    func end() {
+        lock.lock()
+        busy = false
+        lock.unlock()
+    }
+}
+
+private let saveServersGate = PopopxSaveServersGate()
+
+@discardableResult
+func saveServersNow(_ currUserServers: Binding<[UserOperatorServers]>, _ userServers: Binding<[UserOperatorServers]>) async -> Bool {
+    guard saveServersGate.begin() else { return false }
+    defer { saveServersGate.end() }
+    return await PopopxAsyncActionGate.raceValue({
+        let userServersToSave = userServers.wrappedValue
         do {
             try await setUserServers(userServers: userServersToSave)
             // Get updated servers to learn new server ids (otherwise it messes up delete of newly added and saved servers)
@@ -509,6 +555,7 @@ func saveServers(_ currUserServers: Binding<[UserOperatorServers]>, _ userServer
                     currUserServers.wrappedValue = userServersToSave
                 }
             }
+            return true
         } catch let error {
             logger.error("saveServers setUserServers error: \(responseError(error))")
             await MainActor.run {
@@ -517,8 +564,9 @@ func saveServers(_ currUserServers: Binding<[UserOperatorServers]>, _ userServer
                     message: responseError(error)
                 )
             }
+            return false
         }
-    }
+    }, timeout: PopopxAsyncActionGate.defaultTimeout) ?? false
 }
 
 func updateOperatorsConditionsAcceptance(_ usvs: Binding<[UserOperatorServers]>, _ updatedOperators: [ServerOperator]) {

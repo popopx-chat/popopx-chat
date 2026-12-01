@@ -3104,4 +3104,5 @@
   <string name="network_and_advanced">Сеть и дополнительные настройки</string>
   <string name="me_protect_note">Скрывает чаты в переключателе приложений и на скриншотах.</string>
   <string name="me_sanitize_note">Удаляет коды отслеживания из отправляемых вами ссылок.</string>
+  <string name="in_progress">Выполняется</string>
 </resources>

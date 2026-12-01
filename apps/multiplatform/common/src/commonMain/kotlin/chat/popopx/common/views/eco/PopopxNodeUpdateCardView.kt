@@ -39,6 +39,7 @@ import chat.popopx.common.discover.PopopxNodeUpdateWire
 import chat.popopx.common.discover.PopopxSubscriptionEngine
 import chat.popopx.common.discover.popopxNodeReceiptKey
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxMeshInk
@@ -56,6 +57,7 @@ import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // The phone's half of the Mac Node's upgrade notice, ported from
 // apps/ios/Shared/Features/ServiceAccount/ServiceCardBubbleView.swift (`PopopxNodeUpdateCard`, :699-860).
@@ -119,19 +121,28 @@ fun PopopxNodeUpdateCardView(notice: PopopxNodeUpdateWire.Notice, contactId: Lon
 
   fun answer(decision: PopopxNodeUpdateDecision) {
     if (!bonded || sending != null) return
+    val target = contactId ?: return
+    // The claim happens at the tap (the status line reads `sending` reactively), the finally
+    // releases every exit, and a timed-out send has no verdict: neither a recorded decision
+    // nor a failure claim. The 15 s ceiling mirrors iOS's `PopopxAsyncActionGate`.
+    failed = false
+    sending = decision
     scope.launch {
-      failed = false
-      sending = decision
-      val delivered = contactId != null && PopopxSilentSignalingRouter.shared.sendNodeText(
-        if (decision == PopopxNodeUpdateDecision.APPROVED) notice.approveCommand else notice.snoozeCommand,
-        contactId
-      )
-      sending = null
-      if (delivered) {
-        engine.recordNodeUpdateDecision(receiptKey, decision)
-        answered = decision
-      } else {
-        failed = true
+      try {
+        val delivered = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+          PopopxSilentSignalingRouter.shared.sendNodeText(
+            if (decision == PopopxNodeUpdateDecision.APPROVED) notice.approveCommand else notice.snoozeCommand,
+            target
+          )
+        }
+        if (delivered == true) {
+          engine.recordNodeUpdateDecision(receiptKey, decision)
+          answered = decision
+        } else if (delivered == false) {
+          failed = true
+        }
+      } finally {
+        sending = null
       }
     }
   }

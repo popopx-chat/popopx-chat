@@ -1817,53 +1817,86 @@ func networkErrorAlert<R>(_ res: APIResult<R>) -> (title: String, message: Strin
     }
 }
 
-func acceptContactRequest(incognito: Bool, contactRequestId: Int64, inProgress: Binding<Bool>? = nil) async {
-    await MainActor.run { inProgress?.wrappedValue = true }
-    if let contact = await apiAcceptContactRequest(incognito: incognito, contactReqId: contactRequestId) {
-        let chat = Chat(chatInfo: ChatInfo.direct(contact: contact), chatItems: [])
-        await MainActor.run {
-            if contact.contactRequestId != nil { // means contact request was initially created with contact, so we don't need to replace it
-                ChatModel.shared.updateContact(contact)
-            } else {
-                ChatModel.shared.replaceChat(contactRequestChatId(contactRequestId), chat)
-            }
-            inProgress?.wrappedValue = false
-        }
-        if contact.sndReady {
-            let chatId = chat.id
-            DispatchQueue.main.async {
-                dismissAllSheets(animated: true) {
-                    ItemsModel.shared.loadOpenChat(chatId)
-                }
-            }
-        }
-    } else {
-        await MainActor.run { inProgress?.wrappedValue = false }
+/// One decision per request id, whichever surface tapped: a swipe, the in-chat banner and
+/// the contact row all call the same accept/reject functions, so the claim lives here rather
+/// than in each button.
+private final class PopopxDecidedRequestIDs: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ids: Set<Int64> = []
+
+    func claim(_ id: Int64) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return ids.insert(id).inserted
+    }
+
+    func release(_ id: Int64) {
+        lock.lock()
+        ids.remove(id)
+        lock.unlock()
     }
 }
 
-func rejectContactRequest(_ contactRequestId: Int64, dismissToChatList: Bool = false) async {
-    do {
-        let contact_ = try await apiRejectContactRequest(contactReqId: contactRequestId)
-        await MainActor.run {
-            if let contact = contact_ { // means contact request was initially created with contact, so we need to remove contact chat
-                ChatModel.shared.removeChat(contact.id)
-            } else {
-                ChatModel.shared.removeChat(contactRequestChatId(contactRequestId))
-            }
-            if dismissToChatList {
-                ChatModel.shared.chatId = nil
-            }
-        }
-    } catch let error {
-        logger.error("rejectContactRequest: \(responseError(error))")
-        await MainActor.run {
-            showAlert(
-                NSLocalizedString("Error rejecting contact request", comment: "alert title"),
-                message: responseError(error)
-            )
-        }
+private let contactRequestAcceptInFlight = PopopxDecidedRequestIDs()
+private let contactRequestRejectInFlight = PopopxDecidedRequestIDs()
+
+func acceptContactRequest(incognito: Bool, contactRequestId: Int64, inProgress: Binding<Bool>? = nil) async {
+    guard contactRequestAcceptInFlight.claim(contactRequestId) else { return }
+    await MainActor.run { inProgress?.wrappedValue = true }
+    defer {
+        contactRequestAcceptInFlight.release(contactRequestId)
+        Task { @MainActor in inProgress?.wrappedValue = false }
     }
+    // The 15 s ceiling releases the row; a late success still lands in the chat list below,
+    // because the action keeps running after the UI's claim expires.
+    await PopopxAsyncActionGate.race({
+        if let contact = await apiAcceptContactRequest(incognito: incognito, contactReqId: contactRequestId) {
+            let chat = Chat(chatInfo: ChatInfo.direct(contact: contact), chatItems: [])
+            await MainActor.run {
+                if contact.contactRequestId != nil { // means contact request was initially created with contact, so we don't need to replace it
+                    ChatModel.shared.updateContact(contact)
+                } else {
+                    ChatModel.shared.replaceChat(contactRequestChatId(contactRequestId), chat)
+                }
+            }
+            if contact.sndReady {
+                let chatId = chat.id
+                DispatchQueue.main.async {
+                    dismissAllSheets(animated: true) {
+                        ItemsModel.shared.loadOpenChat(chatId)
+                    }
+                }
+            }
+        }
+    }, timeout: PopopxAsyncActionGate.defaultTimeout)
+}
+
+func rejectContactRequest(_ contactRequestId: Int64, dismissToChatList: Bool = false) async {
+    guard contactRequestRejectInFlight.claim(contactRequestId) else { return }
+    defer { contactRequestRejectInFlight.release(contactRequestId) }
+    await PopopxAsyncActionGate.race({
+        do {
+            let contact_ = try await apiRejectContactRequest(contactReqId: contactRequestId)
+            await MainActor.run {
+                if let contact = contact_ { // means contact request was initially created with contact, so we need to remove contact chat
+                    ChatModel.shared.removeChat(contact.id)
+                } else {
+                    ChatModel.shared.removeChat(contactRequestChatId(contactRequestId))
+                }
+                if dismissToChatList {
+                    ChatModel.shared.chatId = nil
+                }
+            }
+        } catch let error {
+            logger.error("rejectContactRequest: \(responseError(error))")
+            await MainActor.run {
+                showAlert(
+                    NSLocalizedString("Error rejecting contact request", comment: "alert title"),
+                    message: responseError(error)
+                )
+            }
+        }
+    }, timeout: PopopxAsyncActionGate.defaultTimeout)
 }
 
 func apiSendCallInvitation(_ contact: Contact, _ callType: CallType) async throws {

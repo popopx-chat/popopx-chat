@@ -3074,4 +3074,5 @@
   <string name="network_and_advanced">Rete e impostazioni avanzate</string>
   <string name="me_protect_note">Nasconde le chat nel selettore app e negli screenshot.</string>
   <string name="me_sanitize_note">Rimuove i codici di tracciamento dai link che invii.</string>
+  <string name="in_progress">In corso</string>
 </resources>

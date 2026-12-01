@@ -105,10 +105,16 @@ struct DiscoverServiceRoomView: View {
     /// toast only says what this device could observe about the line, because "sent" and "done"
     /// are two different claims and conflating them is how a console ends up lying.
     private func send(_ action: PopopxNodeMenuAction) async {
+        guard runningAction == nil else { return }
         PopopxHaptics.impact(.light)
         runningAction = action.id
-        let outcome = await data.dispatch(action)
-        runningAction = nil
+        // The menu unlocks on return, on throw, and after the 15 s ceiling: a send that
+        // stalls on a reconnecting Mac cannot leave every service button disabled.
+        defer { runningAction = nil }
+        guard let outcome = await PopopxAsyncActionGate.raceValue(
+            { await data.dispatch(action) },
+            timeout: PopopxAsyncActionGate.defaultTimeout
+        ) else { return }
         switch outcome {
         case .delivered:
             toast.show(DiscoverCopy.commandSent, kind: .encrypted)

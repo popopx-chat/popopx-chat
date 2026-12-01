@@ -2701,4 +2701,5 @@
   <string name="network_and_advanced">Sieć i ustawienia zaawansowane</string>
   <string name="me_protect_note">Ukrywa czaty w przełączniku aplikacji i na zrzutach ekranu.</string>
   <string name="me_sanitize_note">Usuwa kody śledzące z wysyłanych linków.</string>
+  <string name="in_progress">W toku</string>
 </resources>

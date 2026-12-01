@@ -37,6 +37,7 @@ import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.platform.*
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.item.CIFileViewScope
 import chat.popopx.common.views.chat.topPaddingToContent
@@ -883,18 +884,32 @@ private fun createInvitation(
   if (connLinkInvitation.connFullLink.isNotEmpty() || contactConnection.value != null || creatingConnReq.value) return
   creatingConnReq.value = true
   withBGApi {
-    val (r, alert) = controller.apiAddContact(rhId, incognito = controller.appPrefs.incognito.get())
-    if (r != null) {
-      withContext(Dispatchers.Main) {
-        chatModel.chatsContext.updateContactConnection(rhId, r.second)
-        chatModel.showingInvitation.value = ShowingInvitation(connId = r.second.id, connLink = r.first, connChatUsed = false, conn = r.second)
-        contactConnection.value = r.second
+    try {
+      // The 15 s ceiling releases the create button even when the request never answers,
+      // the same fallback as the iOS `PopopxAsyncActionGate`.
+      val outcome = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+        controller.apiAddContact(rhId, incognito = controller.appPrefs.incognito.get())
       }
-    } else {
+      if (outcome == null) {
+        creatingConnReq.value = false
+        return@withBGApi
+      }
+      val (r, alert) = outcome
+      if (r != null) {
+        withContext(Dispatchers.Main) {
+          chatModel.chatsContext.updateContactConnection(rhId, r.second)
+          chatModel.showingInvitation.value = ShowingInvitation(connId = r.second.id, connLink = r.first, connChatUsed = false, conn = r.second)
+          contactConnection.value = r.second
+        }
+      } else {
+        creatingConnReq.value = false
+        if (alert != null) {
+          alert()
+        }
+      }
+    } catch (e: Throwable) {
       creatingConnReq.value = false
-      if (alert != null) {
-        alert()
-      }
+      throw e
     }
   }
 }

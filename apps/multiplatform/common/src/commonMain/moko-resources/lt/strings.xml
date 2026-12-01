@@ -1716,4 +1716,5 @@
   <string name="network_and_advanced">Tinklas ir išplėstiniai nustatymai</string>
   <string name="me_protect_note">Paslepia pokalbius programų perjungiklyje ir ekrano kopijose.</string>
   <string name="me_sanitize_note">Pašalina sekimo kodus iš siunčiamų nuorodų.</string>
+  <string name="in_progress">Vykdoma</string>
 </resources>

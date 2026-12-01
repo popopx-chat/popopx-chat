@@ -58,6 +58,7 @@ import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.views.chatlist.connectIfOpenedViaUri
 import chat.popopx.common.views.chatlist.showPopopxPrivateToolsSheet
 import chat.popopx.common.ui.components.LocalPopopxToast
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxChip
 import chat.popopx.common.ui.components.PopopxDivider
@@ -98,6 +99,7 @@ import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // The Discover tab: the local edge-service shelf. Ported from
 // apps/ios/Shared/Features/Discover/PopopxDiscoverView.swift and DiscoverServiceDetailSheet.swift,
@@ -1241,15 +1243,24 @@ private fun PopopxNodeContactPicker(binding: PopopxMacNodeBinding) {
         if (index > 0) PopopxDivider()
         SectionItemView(
           {
+            if (probe == NodeProbeState.SENDING) return@SectionItemView
             engine.attach(contact.contactId, contact.displayName)
             probe = NodeProbeState.SENDING
             // The probe IS the handshake: `sendPairingProbe` emits the same `edge_compute_mesh::status` pairing
             // line the engine's `sendHandshake` documents, and only a delivered one may confirm the binding —
             // otherwise the sheet would carry a confirmation the node never saw.
             scope.launch {
-              val delivered = PopopxSilentSignalingRouter.shared.sendPairingProbe(contact.contactId)
-              if (delivered) engine.confirmHandshake()
-              probe = if (delivered) NodeProbeState.CONFIRMED else NodeProbeState.FAILED
+              val delivered = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+                PopopxSilentSignalingRouter.shared.sendPairingProbe(contact.contactId)
+              }
+              if (delivered == true) engine.confirmHandshake()
+              // A timed-out probe has no verdict: back to idle so the pick can be retried,
+              // instead of leaving the sheet stuck on "sending".
+              probe = when (delivered) {
+                true -> NodeProbeState.CONFIRMED
+                false -> NodeProbeState.FAILED
+                null -> NodeProbeState.IDLE
+              }
             }
           },
           padding = PaddingValues(horizontal = PopopxSpace.s, vertical = PopopxSpace.xs)

@@ -3154,4 +3154,5 @@
   <string name="network_and_advanced">Netzwerk und Erweitert</string>
   <string name="me_protect_note">Verbirgt Chats im App-Umschalter und in Screenshots.</string>
   <string name="me_sanitize_note">Entfernt Tracking-Codes aus gesendeten Links.</string>
+  <string name="in_progress">Läuft</string>
 </resources>

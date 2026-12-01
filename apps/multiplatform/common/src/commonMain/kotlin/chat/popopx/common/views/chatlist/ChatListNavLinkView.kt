@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.platform.*
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.*
 import chat.popopx.common.views.chat.group.*
@@ -751,6 +752,15 @@ fun contactRequestAlertDialog(rhId: Long?, contactRequest: ChatInfo.ContactReque
   )
 }
 
+/** One accept/reject per request id at a time, across every surface (menu, banner, alert). */
+private object ContactRequestClaims {
+  private val lock = Any()
+  private val inflight = mutableSetOf<Long>()
+
+  fun claim(id: Long): Boolean = synchronized(lock) { inflight.add(id) }
+  fun release(id: Long) = synchronized(lock) { inflight.remove(id) }
+}
+
 fun acceptContactRequest(
   rhId: Long?,
   incognito: Boolean,
@@ -760,38 +770,55 @@ fun acceptContactRequest(
   close: ((chat: Chat) -> Unit)? = null,
   inProgress: MutableState<Boolean>? = null
 ) {
+  // The claim is synchronous, so a second tap - on the same menu or another surface - cannot
+  // start a second request before the coroutine body runs. The finally releases it on every
+  // exit, and the 15 s ceiling is the same as the iOS `PopopxAsyncActionGate`.
+  if (!ContactRequestClaims.claim(contactRequestId)) return
+  inProgress?.value = true
   withBGApi {
-    inProgress?.value = true
-    val contact = chatModel.controller.apiAcceptContactRequest(rhId, incognito, contactRequestId)
-    if (contact != null && isCurrentUser) {
-      val chat = Chat(remoteHostId = rhId, ChatInfo.Direct(contact), listOf())
-      withContext(Dispatchers.Main) {
-        if (contact.contactRequestId != null) { // means contact request was initially created with contact, so we don't need to replace it
-          chatModel.chatsContext.updateContact(rhId, contact)
-        } else {
-          chatModel.chatsContext.replaceChat(rhId, contactRequestChatId(contactRequestId), chat)
-        }
-        inProgress?.value = false
+    try {
+      val contact = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+        chatModel.controller.apiAcceptContactRequest(rhId, incognito, contactRequestId)
       }
-      close?.invoke(chat)
-    } else {
+      if (contact != null && isCurrentUser) {
+        val chat = Chat(remoteHostId = rhId, ChatInfo.Direct(contact), listOf())
+        withContext(Dispatchers.Main) {
+          if (contact.contactRequestId != null) { // means contact request was initially created with contact, so we don't need to replace it
+            chatModel.chatsContext.updateContact(rhId, contact)
+          } else {
+            chatModel.chatsContext.replaceChat(rhId, contactRequestChatId(contactRequestId), chat)
+          }
+        }
+        close?.invoke(chat)
+      }
+    } finally {
+      ContactRequestClaims.release(contactRequestId)
       inProgress?.value = false
     }
   }
 }
 
 fun rejectContactRequest(rhId: Long?, contactRequestId: Long, chatModel: ChatModel, dismissToChatList: Boolean = false) {
+  if (!ContactRequestClaims.claim(contactRequestId)) return
   withBGApi {
-    val contact_ = chatModel.controller.apiRejectContactRequest(rhId, contactRequestId)
-    withContext(Dispatchers.Main) {
-      if (contact_ != null) { // means contact request was initially created with contact, so we need to remove contact chat
-        chatModel.chatsContext.removeChat(rhId, contact_.id)
-      } else {
-        chatModel.chatsContext.removeChat(rhId, contactRequestChatId(contactRequestId))
+    try {
+      var completed = false
+      val contact_ = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+        chatModel.controller.apiRejectContactRequest(rhId, contactRequestId).also { completed = true }
       }
-      if (dismissToChatList) {
-        chatModel.chatId.value = null
+      // A timed-out call has no verdict, so the row is left alone rather than claiming a reject.
+      if (completed) withContext(Dispatchers.Main) {
+        if (contact_ != null) { // means contact request was initially created with contact, so we need to remove contact chat
+          chatModel.chatsContext.removeChat(rhId, contact_.id)
+        } else {
+          chatModel.chatsContext.removeChat(rhId, contactRequestChatId(contactRequestId))
+        }
+        if (dismissToChatList) {
+          chatModel.chatId.value = null
+        }
       }
+    } finally {
+      ContactRequestClaims.release(contactRequestId)
     }
   }
 }

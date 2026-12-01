@@ -218,7 +218,7 @@ struct MacNodePairingSheet: View {
                 binding: data.binding!,
                 onOpenConnect: { showsConnectSheet = true },
                 onPickChat: { showsChatPicker = true },
-                onHandshake: { Task { await runHandshake() } },
+                onHandshake: runHandshake,
                 handshakeRunning: handshakeRunning,
                 onUnbond: { showsUnbondSheet = true }
             )
@@ -287,10 +287,20 @@ struct MacNodePairingSheet: View {
     /// sent it. `sendHandshake` only marks the binding confirmed when the SMP send succeeded,
     /// so a failure here says "not confirmed" instead of leaving a green tick behind.
     private func runHandshake() async {
+        guard !handshakeRunning else { return }
         handshakeRunning = true
-        let confirmed = await data.sendHandshake()
-        handshakeRunning = false
-        notice = confirmed ? nil : DiscoverCopy.sendFailed
+        // Released on every exit, including the 15 s ceiling: the chat picker and the retry
+        // button both call this, and a probe that never answers must not leave it "Connecting".
+        defer { handshakeRunning = false }
+        let confirmed = await PopopxAsyncActionGate.raceValue(
+            { await data.sendHandshake() },
+            timeout: PopopxAsyncActionGate.defaultTimeout
+        )
+        if confirmed == true {
+            notice = nil
+        } else if confirmed == false {
+            notice = DiscoverCopy.sendFailed
+        }
     }
 }
 
@@ -368,7 +378,7 @@ struct PopopxNodeBoundCard: View {
     let binding: PopopxMacNodeBinding
     let onOpenConnect: () -> Void
     let onPickChat: () -> Void
-    let onHandshake: () -> Void
+    let onHandshake: () async -> Void
     let handshakeRunning: Bool
     let onUnbond: () -> Void
 
@@ -405,7 +415,7 @@ struct PopopxNodeBoundCard: View {
                         role: .secondary,
                         isLoading: handshakeRunning
                     ) {
-                        onHandshake()
+                        await onHandshake()
                     }
                     PopopxButton(DiscoverCopy.pairingPickChatAction, systemImage: "list.bullet", role: .ghost) {
                         onPickChat()

@@ -2992,4 +2992,5 @@
   <string name="network_and_advanced">Ağ ve gelişmiş</string>
   <string name="me_protect_note">Sohbetleri uygulama değiştiricide ve ekran görüntülerinde gizler.</string>
   <string name="me_sanitize_note">Gönderdiğiniz bağlantılardan izleme kodlarını kaldırır.</string>
+  <string name="in_progress">Sürüyor</string>
 </resources>

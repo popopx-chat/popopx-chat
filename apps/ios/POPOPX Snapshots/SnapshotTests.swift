@@ -2682,3 +2682,64 @@ final class PopopxSecureRouteTests: XCTestCase {
         XCTAssertFalse(PopopxSecureRoute.isImage(nil))
     }
 }
+
+/// The async action gate behind every network button: one tap at a time, and every exit
+/// path (return, thrown error, 15 s fallback) releases the lock. These assert the two
+/// boundary behaviours the double-tap defects came from, not the button's pixels.
+final class PopopxAsyncActionGateTests: XCTestCase {
+    func testConcurrentTapsOnlyTheFirstTakesTheLock() {
+        let gate = PopopxAsyncActionGate()
+        let first = gate.begin()
+        XCTAssertNotNil(first, "the first tap owns the lock")
+        XCTAssertNil(gate.begin(), "a second tap while the first request is in flight must do nothing")
+        XCTAssertTrue(gate.isRunning)
+        gate.finish(first!)
+        XCTAssertFalse(gate.isRunning)
+        XCTAssertNotNil(gate.begin(), "the button must be tappable again after the response")
+    }
+
+    func testAThrownActionReleasesTheLock() async {
+        struct Boom: Error {}
+        let gate = PopopxAsyncActionGate()
+        var runs = 0
+        await gate.run {
+            runs += 1
+            throw Boom()
+        }
+        XCTAssertEqual(runs, 1)
+        XCTAssertFalse(gate.isRunning, "a thrown error must not strand the button")
+        await gate.run { runs += 1 }
+        XCTAssertEqual(runs, 2, "the next tap after a failure must still run")
+    }
+
+    func testAStalledActionIsReleasedByTheTimeout() async {
+        let gate = PopopxAsyncActionGate(timeout: .milliseconds(50))
+        let started = Date()
+        await gate.run {
+            try await Task.sleep(for: .seconds(5))
+        }
+        XCTAssertFalse(gate.isRunning, "the 15 s fallback (shortened here) must unlock the button")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+    }
+
+    func testASecondRunWhileTheFirstIsSuspendedExecutesNothing() async {
+        let gate = PopopxAsyncActionGate()
+        var runs = 0
+        let started = expectation(description: "first run started")
+        let (stream, streamContinuation) = AsyncStream<Void>.makeStream()
+        let first = Task { @MainActor in
+            await gate.run {
+                runs += 1
+                started.fulfill()
+                for await _ in stream { break }
+            }
+        }
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertTrue(gate.isRunning)
+        await gate.run { runs += 1 }
+        XCTAssertEqual(runs, 1, "the concurrent tap must not execute the action a second time")
+        streamContinuation.finish()
+        _ = await first.value
+        XCTAssertFalse(gate.isRunning)
+    }
+}

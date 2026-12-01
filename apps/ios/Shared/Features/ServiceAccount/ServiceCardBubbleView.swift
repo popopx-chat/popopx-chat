@@ -66,6 +66,7 @@ struct ServiceCardBubbleView: View {
 
     @State private var outcome: ServiceCardOutcome?
     @State private var pendingConfirmation: PopopxEcoAction?
+    @State private var firingAction: String?
     @State private var expiredNow = false
     @State private var issuerVerified: Bool?
     @State private var showsStore = false
@@ -137,7 +138,7 @@ struct ServiceCardBubbleView: View {
             presenting: pendingConfirmation
         ) { action in
             Button(PopopxEcoCopy.cardConfirmSend) {
-                Task { @MainActor in await fire(action) }
+                start(action)
             }
             Button(PopopxEcoCopy.cardConfirmCancel, role: .cancel) {
                 pendingConfirmation = nil
@@ -411,13 +412,13 @@ struct ServiceCardBubbleView: View {
             if action.requiresConfirmation {
                 pendingConfirmation = action
             } else {
-                Task { @MainActor in await fire(action) }
+                start(action)
             }
         } label: {
-            actionLabel(action, isLocked: isLocked, showSecurityBadge: unverifiedPayBlocked)
+            actionLabel(action, isLocked: isLocked, showSecurityBadge: unverifiedPayBlocked, isFiring: firingAction == action.id)
         }
         .buttonStyle(PopopxPressButtonStyle(feedback: role == .destructive ? .medium : .light))
-        .disabled(isLocked || cardIsInert || unverifiedPayBlocked)
+        .disabled(isLocked || cardIsInert || unverifiedPayBlocked || firingAction != nil)
         .opacity(isLocked || cardIsInert || unverifiedPayBlocked ? 0.45 : 1)
         .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: PopopxMetrics.minHitTarget)
         .accessibilityLabel(Text(verbatim: action.title))
@@ -425,9 +426,13 @@ struct ServiceCardBubbleView: View {
     }
 
     @ViewBuilder
-    private func actionLabel(_ action: PopopxEcoAction, isLocked: Bool, showSecurityBadge: Bool) -> some View {
+    private func actionLabel(_ action: PopopxEcoAction, isLocked: Bool, showSecurityBadge: Bool, isFiring: Bool) -> some View {
         HStack(spacing: PopopxMetrics.spaceXS) {
-            if isLocked {
+            if isFiring {
+                ProgressView()
+                    .controlSize(.mini)
+                    .accessibilityHidden(true)
+            } else if isLocked {
                 Image(systemName: "lock")
                     .font(PopopxType.meta)
                     .accessibilityHidden(true)
@@ -494,6 +499,22 @@ struct ServiceCardBubbleView: View {
     }
 
     // MARK: Action dispatch
+
+    /// Synchronously takes the card's action slot, then releases it on return, on throw, and
+    /// at the 15 s ceiling. A double-tap on two different buttons of one card therefore
+    /// cannot run two commands.
+    private func start(_ action: PopopxEcoAction) {
+        guard firingAction == nil else { return }
+        firingAction = action.id
+        pendingConfirmation = nil
+        Task { @MainActor in
+            defer { firingAction = nil }
+            await PopopxAsyncActionGate.race(
+                { await fire(action) },
+                timeout: PopopxAsyncActionGate.defaultTimeout
+            )
+        }
+    }
 
     @MainActor
     private func fire(_ action: PopopxEcoAction) async {
@@ -856,12 +877,20 @@ struct PopopxNodeUpdateCard: View {
     }
 
     private func answer(_ decision: PopopxNodeUpdateDecision) {
+        guard sending == nil else { return }
         sending = decision
         sendFailed = false
         Task { @MainActor in
-            let delivered = await subscriptions.answerUpdate(decision, notice: notice)
+            // One card-local answer at a time; the ceiling releases the buttons even when the
+            // Mac never answers, and the decision token keeps a late answer from clearing a
+            // newer one.
+            let delivered = await PopopxAsyncActionGate.raceValue(
+                { await subscriptions.answerUpdate(decision, notice: notice) },
+                timeout: PopopxAsyncActionGate.defaultTimeout
+            )
+            guard sending == decision else { return }
             sending = nil
-            sendFailed = !delivered
+            if delivered == false { sendFailed = true }
         }
     }
 }
@@ -1386,16 +1415,23 @@ struct PopopxAgentTaskCard: View {
         sendingDecision = decision
         sendFailed = false
         Task { @MainActor in
-            let delivered = await PopopxAgentReceiptResponder.send(
-                taskId: task.taskId, decision: decision, choiceId: choiceId, toContactId: contactId
+            // The approval is the card's one high-risk tap: a re-tap is refused synchronously
+            // above, and the 15 s ceiling puts the buttons back on a Mac that never answers.
+            let delivered = await PopopxAsyncActionGate.raceValue(
+                {
+                    await PopopxAgentReceiptResponder.send(
+                        taskId: task.taskId, decision: decision, choiceId: choiceId, toContactId: contactId
+                    )
+                },
+                timeout: PopopxAsyncActionGate.defaultTimeout
             )
             sending = false
             sendingDecision = nil
-            if delivered {
+            if delivered == true {
                 let line = PopopxAgentReceiptJournal.line(decision: decision, choiceId: choiceId)
                 PopopxAgentReceiptJournal.record(line, forTaskId: task.taskId)
                 recorded = line
-            } else {
+            } else if delivered == false {
                 sendFailed = true
             }
         }
@@ -1993,6 +2029,7 @@ struct PopopxScheduleCard: View {
     @State private var selectedSlotId: String?
     @State private var sending = false
     @State private var sendFailed = false
+    @State private var counterSending = false
     @State private var counterFailed = false
     @State private var calendarNote: CalendarNote?
     @State private var showsCounter = false
@@ -2221,11 +2258,11 @@ struct PopopxScheduleCard: View {
                     PopopxScheduleCopy.counter,
                     titleWhenBusy: PopopxScheduleCopy.counter,
                     filled: false,
-                    busy: false,
-                    enabled: !sending
+                    busy: counterSending,
+                    enabled: !sending && !counterSending
                 ) { showsCounter = true }
             }
-            .disabled(sending)
+            .disabled(sending || counterSending)
         }
     }
 
@@ -2286,17 +2323,19 @@ struct PopopxScheduleCard: View {
         sending = true
         sendFailed = false
         Task { @MainActor in
+            defer { sending = false }
             guard let receipt = PopopxScheduleReceiptSigner.make(
                 threadId: proposal.threadId, round: proposal.round, slot: slot
             ) else {
-                sending = false
                 sendFailed = true
                 return
             }
-            let delivered = await PopopxScheduleReceiptResponder.send(receipt, toContactId: contactId)
-            sending = false
-            guard delivered else {
-                sendFailed = true
+            let delivered = await PopopxAsyncActionGate.raceValue(
+                { await PopopxScheduleReceiptResponder.send(receipt, toContactId: contactId) },
+                timeout: PopopxAsyncActionGate.defaultTimeout
+            )
+            guard delivered == true else {
+                if delivered == false { sendFailed = true }
                 return
             }
             PopopxScheduleReceiptJournal.recordMine(receipt)
@@ -2314,11 +2353,16 @@ struct PopopxScheduleCard: View {
     }
 
     private func sendCounter(_ counter: PopopxScheduleProposal) {
-        guard contactId > 0 else { return }
+        guard contactId > 0, !counterSending else { return }
+        counterSending = true
         counterFailed = false
         Task { @MainActor in
-            let delivered = await PopopxScheduleReceiptResponder.sendProposal(counter, toContactId: contactId)
-            if !delivered { counterFailed = true }
+            defer { counterSending = false }
+            let delivered = await PopopxAsyncActionGate.raceValue(
+                { await PopopxScheduleReceiptResponder.sendProposal(counter, toContactId: contactId) },
+                timeout: PopopxAsyncActionGate.defaultTimeout
+            )
+            if delivered == false { counterFailed = true }
         }
     }
 }

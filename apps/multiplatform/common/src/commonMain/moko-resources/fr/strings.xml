@@ -3070,4 +3070,5 @@
   <string name="network_and_advanced">Réseau et options avancées</string>
   <string name="me_protect_note">Masque les discussions dans le sélecteur d'applications et les captures d'écran.</string>
   <string name="me_sanitize_note">Supprime les codes de suivi des liens que vous envoyez.</string>
+  <string name="in_progress">En cours</string>
 </resources>

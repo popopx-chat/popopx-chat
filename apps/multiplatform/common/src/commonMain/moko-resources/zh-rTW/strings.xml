@@ -2988,4 +2988,5 @@
     <string name="copilot_permission_body">查詢空閒時段與寫入已確認的行程都需要日曆權限。</string>
     <string name="copilot_permission_action">允許</string>
     <string name="copilot_permission_settings">開啟應用程式設定</string>
+  <string name="in_progress">進行中</string>
 </resources>

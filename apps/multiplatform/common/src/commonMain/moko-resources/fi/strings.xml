@@ -1456,4 +1456,5 @@
   <string name="network_and_advanced">Verkko ja lisäasetukset</string>
   <string name="me_protect_note">Piilottaa keskustelut sovellusvaihtajassa ja kuvakaappauksissa.</string>
   <string name="me_sanitize_note">Poistaa seurantakoodit lähettämistäsi linkeistä.</string>
+  <string name="in_progress">Käynnissä</string>
 </resources>

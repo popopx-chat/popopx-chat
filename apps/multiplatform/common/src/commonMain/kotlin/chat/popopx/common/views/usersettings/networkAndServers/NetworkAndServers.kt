@@ -38,6 +38,7 @@ import chat.popopx.common.model.ChatController.getUserServers
 import chat.popopx.common.model.ChatController.setUserServers
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.platform.*
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.onboarding.OnboardingActionButton
@@ -66,7 +67,7 @@ fun ModalData.NetworkAndServersView(closeNetworkAndServers: () -> Unit) {
     showUnsavedChangesAlert(
       {
         CoroutineScope(Dispatchers.Default).launch {
-          saveServers(currentRemoteHost?.remoteHostId, currUserServers, userServers)
+          saveServersNow(currentRemoteHost?.remoteHostId, currUserServers, userServers)
           chatModel.centerPanelBackgroundClickHandler = null
           close()
         }
@@ -273,7 +274,7 @@ fun ModalData.NetworkAndServersView(closeNetworkAndServers: () -> Unit) {
     SectionView {
       val saveDisabled = !serversCanBeSaved(currUserServers.value, userServers.value, serverErrors.value)
       SectionItemView(
-        { scope.launch { saveServers(rhId = currentRemoteHost?.remoteHostId, currUserServers, userServers) } },
+        { scope.launch { saveServersNow(rhId = currentRemoteHost?.remoteHostId, currUserServers, userServers) } },
         disabled = saveDisabled,
       ) {
         Text(stringResource(MR.strings.smp_servers_save), color = if (!saveDisabled) MaterialTheme.colors.onBackground else MaterialTheme.colors.secondary)
@@ -992,6 +993,38 @@ fun findDuplicateHosts(serverErrors: List<UserServersError>): Set<String> {
 
 fun findDuplicateRelayAddresses(serverErrors: List<UserServersError>): Set<String> =
   serverErrors.mapNotNull { (it as? UserServersError.DuplicateChatRelayAddress)?.duplicateAddress }.toSet()
+
+/**
+ * One save in flight at a time, whichever surface asked (the save row or the unsaved-changes
+ * dialog). The 15 s ceiling releases the claim for the UI; a save that outlives it still
+ * finishes on the background scope.
+ */
+private object PopopxSaveServersGate {
+  private val lock = Any()
+  private var busy = false
+
+  fun begin(): Boolean = synchronized(lock) {
+    if (busy) false else {
+      busy = true
+      true
+    }
+  }
+
+  fun end() = synchronized(lock) { busy = false }
+}
+
+private suspend fun saveServersNow(
+  rhId: Long?,
+  currUserServers: MutableState<List<UserOperatorServers>>,
+  userServers: MutableState<List<UserOperatorServers>>
+) {
+  if (!PopopxSaveServersGate.begin()) return
+  try {
+    withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) { saveServers(rhId, currUserServers, userServers) }
+  } finally {
+    PopopxSaveServersGate.end()
+  }
+}
 
 private suspend fun saveServers(
   rhId: Long?,

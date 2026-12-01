@@ -348,6 +348,7 @@ private fun PopopxChannelAccessCard(payload: PopopxChannelAccessPayload, context
   val router = PopopxSilentSignalingRouter.shared
   val scope = rememberCoroutineScope()
   var confirming by remember(context.chatId) { mutableStateOf(false) }
+  var subscribing by remember(context.chatId) { mutableStateOf(false) }
   var failed by remember(context.chatId) { mutableStateOf(false) }
   var refresh by remember(context.chatId) { mutableStateOf(0) }
   LaunchedEffect(Unit) { credits.loadIfNeeded() }
@@ -421,33 +422,41 @@ private fun PopopxChannelAccessCard(payload: PopopxChannelAccessPayload, context
         // note is written once into the entry and never re-read, so capturing it here is what iOS's sheet does.
         val subscribeNote = stringResource(MR.strings.commerce_channel_headline)
         TextButton(onClick = {
+          // Claimed synchronously: the dialog closes on this tap, and a second tap landing
+          // during the dismissal must not deduct the subscription price twice.
+          if (subscribing) return@TextButton
+          subscribing = true
           confirming = false
           scope.launch {
-            val settled = try {
-              val ticket = credits.subscribeToChannel(
-                channelId = context.chatId,
-                channelTitle = context.chatTitle,
-                price = payload.price,
-                issuerPublicKeyBase64URL = payload.issuerPublicKeyBase64URL,
-                note = subscribeNote,
-              )
-              // The publisher gets the paid receipt; a missing target means nobody to tell, which is not a
-              // reason to hold back the local ticket.
-              val groupId = (context.target as? PopopxSignalTarget.Group)?.chatId
-              if (groupId != null) {
-                router.sendChannelPaymentReceipt(
-                  channelId = groupId,
-                  credits = payload.price,
-                  txHash = ticket.transactionId,
-                  target = context.target,
+            try {
+              val settled = try {
+                val ticket = credits.subscribeToChannel(
+                  channelId = context.chatId,
+                  channelTitle = context.chatTitle,
+                  price = payload.price,
+                  issuerPublicKeyBase64URL = payload.issuerPublicKeyBase64URL,
+                  note = subscribeNote,
                 )
+                // The publisher gets the paid receipt; a missing target means nobody to tell, which is not a
+                // reason to hold back the local ticket.
+                val groupId = (context.target as? PopopxSignalTarget.Group)?.chatId
+                if (groupId != null) {
+                  router.sendChannelPaymentReceipt(
+                    channelId = groupId,
+                    credits = payload.price,
+                    txHash = ticket.transactionId,
+                    target = context.target,
+                  )
+                }
+                true
+              } catch (e: PopopxBadgeCreditsError) {
+                false
               }
-              true
-            } catch (e: PopopxBadgeCreditsError) {
-              false
+              failed = !settled
+              refresh += 1
+            } finally {
+              subscribing = false
             }
-            failed = !settled
-            refresh += 1
           }
         }) { Text(stringResource(MR.strings.confirm_verb)) }
       },
@@ -523,6 +532,10 @@ private fun CommerceAmount(amount: Int) {
 @Composable
 private fun CommerceActionButton(label: String, loading: Boolean, primary: Boolean = false, onTap: suspend () -> Unit) {
   val scope = rememberCoroutineScope()
+  // The claim is taken synchronously at the tap: `loading` is the caller's state and only flips
+  // once the coroutine runs, so without this a same-frame second tap would spend or send twice.
+  var firing by remember { mutableStateOf(false) }
+  val busy = loading || firing
   val shape = RoundedCornerShape(12.dp)
   val fill = if (primary) MaterialTheme.colors.primary else MaterialTheme.colors.surface
   val ink = if (primary) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSurface
@@ -535,13 +548,22 @@ private fun CommerceActionButton(label: String, loading: Boolean, primary: Boole
       .clip(shape)
       .background(fill)
       .then(if (primary) Modifier else Modifier.border(1.dp, PopopxLabelHint, shape))
-      .then(if (loading) Modifier else Modifier.clickable { scope.launch { onTap() } })
-      .alpha(if (loading) 0.45f else 1f)
+      .then(if (busy) Modifier else Modifier.clickable {
+        firing = true
+        scope.launch {
+          try {
+            onTap()
+          } finally {
+            firing = false
+          }
+        }
+      })
+      .alpha(if (busy) 0.45f else 1f)
       .padding(horizontal = 16.dp, vertical = 12.dp),
     horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically
   ) {
-    if (loading) {
+    if (busy) {
       CircularProgressIndicator(
         modifier = Modifier.size(14.dp),
         strokeWidth = 2.dp,
@@ -550,7 +572,7 @@ private fun CommerceActionButton(label: String, loading: Boolean, primary: Boole
       Spacer(Modifier.width(6.dp))
     }
     Text(
-      if (loading) stringResource(MR.strings.loading_signing_sending) else label,
+      if (busy) stringResource(MR.strings.loading_signing_sending) else label,
       fontSize = 16.sp,
       fontWeight = FontWeight.SemiBold,
       color = ink,

@@ -2695,4 +2695,5 @@
   <string name="network_and_advanced">Síť a pokročilá nastavení</string>
   <string name="me_protect_note">Skryje chaty v přepínači aplikací a na snímcích obrazovky.</string>
   <string name="me_sanitize_note">Odstraňuje sledovací kódy z odesílaných odkazů.</string>
+  <string name="in_progress">Probíhá</string>
 </resources>

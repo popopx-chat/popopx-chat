@@ -41,6 +41,7 @@ import chat.popopx.common.schedule.PopopxScheduleReceiptWire
 import chat.popopx.common.schedule.PopopxScheduleSlot
 import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
 import chat.popopx.common.ui.theme.PopopxHairlineInner
@@ -61,6 +62,7 @@ import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import java.text.SimpleDateFormat
@@ -367,6 +369,7 @@ fun PopopxScheduleCardView(proposal: PopopxScheduleProposal, contactId: Long?) {
   }
   var selectedSlotId by remember(proposal.threadId, proposal.round) { mutableStateOf<String?>(null) }
   var sending by remember(proposal.threadId, proposal.round) { mutableStateOf(false) }
+  var counterSending by remember(proposal.threadId, proposal.round) { mutableStateOf(false) }
   var sendFailed by remember(proposal.threadId, proposal.round) { mutableStateOf(false) }
   var counterFailed by remember(proposal.threadId, proposal.round) { mutableStateOf(false) }
   var calendarNote by remember(proposal.threadId, proposal.round) { mutableStateOf<PopopxCalendarInsert?>(null) }
@@ -383,35 +386,54 @@ fun PopopxScheduleCardView(proposal: PopopxScheduleProposal, contactId: Long?) {
   fun agree() {
     val slot = proposal.slots.firstOrNull { it.id == selectedSlotId } ?: return
     if (!offersAgreement || sending) return
+    // The claim happens at the tap, so a second tap cannot sign and send a second receipt;
+    // the finally releases every exit. A timed-out send has no verdict: no receipt is
+    // recorded, no calendar write happens, and no failure is claimed.
+    sendFailed = false
+    sending = true
     scope.launch {
-      sendFailed = false
-      sending = true
-      val receipt = PopopxScheduleReceiptSigner.make(proposal.threadId, proposal.round, slot)
-      if (receipt == null) {
+      try {
+        val receipt = PopopxScheduleReceiptSigner.make(proposal.threadId, proposal.round, slot)
+        if (receipt == null) {
+          sendFailed = true
+          return@launch
+        }
+        val delivered = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+          PopopxScheduleReceiptResponder.send(receipt, target)
+        }
+        when (delivered) {
+          true -> {
+            PopopxScheduleReceiptJournal.recordMine(receipt)
+            calendarNote = PopopxScheduleCalendarWriter.insert(slot.start, slot.minutes, PopopxScheduleCalendarWriter.eventTitle())
+            calendarGranted = PopopxScheduleCalendarHost.bridge?.permissionsGranted() ?: false
+          }
+          false -> sendFailed = true
+          null -> Unit
+        }
+      } finally {
         sending = false
-        sendFailed = true
-        return@launch
       }
-      val delivered = PopopxScheduleReceiptResponder.send(receipt, target)
-      sending = false
-      if (!delivered) {
-        sendFailed = true
-        return@launch
-      }
-      PopopxScheduleReceiptJournal.recordMine(receipt)
-      calendarNote = PopopxScheduleCalendarWriter.insert(slot.start, slot.minutes, PopopxScheduleCalendarWriter.eventTitle())
-      calendarGranted = PopopxScheduleCalendarHost.bridge?.permissionsGranted() ?: false
     }
   }
 
   fun suggestCounter() {
-    if (target <= 0) return
+    if (target <= 0 || counterSending) return
     chat.popopx.common.views.helpers.ModalManager.center.showCustomModal { close ->
       PopopxScheduleComposerView(close = close, counterOf = proposal) { counter ->
         close()
-        scope.launch {
-          counterFailed = false
-          if (!PopopxScheduleReceiptResponder.sendProposal(counter, target)) counterFailed = true
+        if (!counterSending) {
+          counterSending = true
+          scope.launch {
+            try {
+              counterFailed = false
+              val delivered = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+                PopopxScheduleReceiptResponder.sendProposal(counter, target)
+              }
+              if (delivered == false) counterFailed = true
+            } finally {
+              counterSending = false
+            }
+          }
         }
       }
     }
@@ -464,9 +486,9 @@ fun PopopxScheduleCardView(proposal: PopopxScheduleProposal, contactId: Long?) {
           ScheduleActionButton(
             PopopxScheduleCopy.counter(),
             filled = false,
-            enabled = !sending,
-            loading = false,
-            loadingTitle = PopopxScheduleCopy.counter(),
+            enabled = !sending && !counterSending,
+            loading = counterSending,
+            loadingTitle = PopopxScheduleCopy.sending(),
             modifier = Modifier.weight(1f)
           ) { suggestCounter() }
         }

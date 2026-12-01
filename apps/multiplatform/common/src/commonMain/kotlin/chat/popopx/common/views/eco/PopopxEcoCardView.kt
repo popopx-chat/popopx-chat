@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
@@ -30,6 +31,7 @@ import chat.popopx.common.eco.PopopxServiceCard
 import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxMesh
 import chat.popopx.common.ui.theme.PopopxOnMesh
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.views.helpers.AlertManager
 import chat.popopx.common.views.helpers.generalGetString
@@ -39,6 +41,7 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // The service account's dynamic card, ported from
 // apps/ios/Shared/Features/ServiceAccount/ServiceCardBubbleView.swift. It replaces the plain text of the
@@ -83,6 +86,7 @@ fun PopopxEcoCardView(card: PopopxServiceCard, contactId: Long) {
   // A card the peer changed invalidates whatever this device reported about the previous tap (iOS:156-159), which
   // is what keying this state on `updatedAtMs` does: a new key means a fresh slot.
   var feedback by remember(shown.updatedAtMs) { mutableStateOf<EcoActionFeedback?>(null) }
+  var firingAction by remember(shown.updatedAtMs) { mutableStateOf<String?>(null) }
 
   val live = shown.isLive(System.currentTimeMillis()) && !expiredNow
   val shape = RoundedCornerShape(16.dp)
@@ -120,13 +124,27 @@ fun PopopxEcoCardView(card: PopopxServiceCard, contactId: Long) {
     if (live) {
       val liveActions = shown.actions.filter { it.isLive }
       if (liveActions.isNotEmpty()) {
+        // The claim is synchronous at the tap, so two quick taps cannot run the runner twice - for
+        // `pay_credits` that would be two payments. The finally releases every exit, and a timed-out
+        // run has no verdict: no feedback is recorded for it.
         val onFire: (PopopxEcoAction) -> Unit = { action ->
-          scope.launch {
-            val result = PopopxEcoActionRunner.run(action, shown, contactId, PopopxEcoRuntime.router)
-            // The runner says this device holds no pairwise identity for this issuer, so the card cannot be
-            // tied to one. iOS flips the same local flag (iOS:515-517).
-            if (result == PopopxEcoActionResult.NO_SESSION) issuerVerified = false
-            feedback = EcoActionFeedback(result, action)
+          if (firingAction == null) {
+            firingAction = action.id
+            scope.launch {
+              try {
+                val result = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+                  PopopxEcoActionRunner.run(action, shown, contactId, PopopxEcoRuntime.router)
+                }
+                if (result != null) {
+                  // The runner says this device holds no pairwise identity for this issuer, so the card cannot be
+                  // tied to one. iOS flips the same local flag (iOS:515-517).
+                  if (result == PopopxEcoActionResult.NO_SESSION) issuerVerified = false
+                  feedback = EcoActionFeedback(result, action)
+                }
+              } finally {
+                firingAction = null
+              }
+            }
           }
         }
         // One action is a full-width bar; two sit side by side; three or four stack (iOS :378-400), because at
@@ -138,6 +156,8 @@ fun PopopxEcoCardView(card: PopopxServiceCard, contactId: Long) {
                 action = action,
                 locked = store.isActionLocked(shown.cardId, action.id),
                 unverifiedPayBlocked = action.kind == PopopxEcoAction.Kind.PAY_CREDITS && issuerVerified == false,
+                firing = firingAction == action.id,
+                otherBusy = firingAction != null,
                 modifier = Modifier.weight(1f),
                 onFire = { onFire(action) },
               )
@@ -150,6 +170,8 @@ fun PopopxEcoCardView(card: PopopxServiceCard, contactId: Long) {
                 action = action,
                 locked = store.isActionLocked(shown.cardId, action.id),
                 unverifiedPayBlocked = action.kind == PopopxEcoAction.Kind.PAY_CREDITS && issuerVerified == false,
+                firing = firingAction == action.id,
+                otherBusy = firingAction != null,
                 modifier = Modifier.fillMaxWidth(),
                 onFire = { onFire(action) },
               )
@@ -283,10 +305,12 @@ private fun PopopxEcoCardActionButton(
   action: PopopxEcoAction,
   locked: Boolean,
   unverifiedPayBlocked: Boolean,
+  firing: Boolean,
+  otherBusy: Boolean,
   modifier: Modifier = Modifier,
   onFire: () -> Unit,
 ) {
-  val enabled = !locked && !unverifiedPayBlocked
+  val enabled = !locked && !unverifiedPayBlocked && !firing && !otherBusy
   val shape = RoundedCornerShape(12.dp)
   val fill = when (action.visual) {
     PopopxEcoAction.Visual.PRIMARY -> MaterialTheme.colors.primary
@@ -314,11 +338,16 @@ private fun PopopxEcoCardActionButton(
           if (action.requiresConfirmation) confirmEcoCardAction(action, onFire) else onFire()
         } else Modifier
       )
-      .alpha(if (enabled) 1f else 0.45f)
+      .alpha(if (enabled || firing) 1f else 0.45f)
       .padding(horizontal = 16.dp, vertical = 12.dp),
     horizontalArrangement = Arrangement.Center,
     verticalAlignment = Alignment.CenterVertically
   ) {
+    if (firing) {
+      // The label yields to a 16dp spinner while this action runs, the way iOS's actionLabel does.
+      CircularProgressIndicator(Modifier.size(16.dp), color = ink, strokeWidth = 2.dp)
+      Spacer(Modifier.width(8.dp))
+    }
     if (locked) {
       Icon(painterResource(MR.images.ic_lock), null, Modifier.size(16.dp), tint = ink)
       Spacer(Modifier.width(8.dp))
@@ -327,7 +356,9 @@ private fun PopopxEcoCardActionButton(
       Icon(painterResource(MR.images.ic_shield), null, Modifier.size(16.dp), tint = ink)
       Spacer(Modifier.width(8.dp))
     }
-    Text(action.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ink)
+    if (!firing) {
+      Text(action.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ink)
+    }
     val amount = action.amount
     if (action.kind == PopopxEcoAction.Kind.PAY_CREDITS && amount != null) {
       Spacer(Modifier.width(8.dp))

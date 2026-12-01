@@ -1617,7 +1617,13 @@ struct ComposeView: View {
                 flags: popopxSecureFlags
             ) {
             case .secureText:
+                // This branch is the one composer path that never entered `sendMessageAsync`, so
+                // nothing claimed the composer for it: two quick taps sealed the same draft twice.
+                // The claim is synchronous and the defer releases it on every exit, sealed or not.
+                guard !composeState.inProgress else { return }
+                composeState.inProgress = true
                 Task {
+                    defer { composeState.inProgress = false }
                     await popopxSendSecure(
                         plaintext: send.text,
                         smpTTLSeconds: send.ttlSeconds,
@@ -2039,6 +2045,10 @@ struct ComposeView: View {
     /// the wire is now the combination rule `PopopxSecureRoute.imageTTLSeconds`, and both toggles clear only on
     /// success - the same one-send-one-choice rule as `popopxAfterSecureSend`.
     private func popopxSendSecureImage(smpTTLSeconds: Int?, secureTTLSeconds: Int) {
+        // Same synchronous claim as `sendMessage`: the photo that goes out is the picker's current
+        // media, and a second tap before `sendMessageAsync` runs would seal and send it again.
+        guard !composeState.inProgress else { return }
+        composeState.inProgress = true
         Task {
             let sent = await sendMessageAsync(
                 nil,
@@ -2636,6 +2646,11 @@ struct ComposeView: View {
     // Spec: spec/client/compose.md#sendMessage
     private func sendMessage(ttl: Int?, sign: Bool = false) {
         logger.debug("ChatView sendMessage")
+        // The claim is synchronous, so a second tap in the same frame cannot start a second send
+        // before the Task body runs; `sendMessageAsync` re-asserts the flag and every one of its
+        // exit paths (including the refused-attachment ones) releases it.
+        guard !composeState.inProgress else { return }
+        composeState.inProgress = true
         Task {
             logger.debug("ChatView sendMessage: in Task")
             _ = await sendMessageAsync(nil, live: false, ttl: ttl, sign: sign)

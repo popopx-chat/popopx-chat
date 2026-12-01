@@ -186,6 +186,11 @@ struct BotMenuBarView: View {
             tap(item)
         } label: {
             HStack(spacing: PopopxMetrics.space2XS) {
+                if busy {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                }
                 Text(verbatim: item.title)
                     .font(PopopxType.meta)
                     .foregroundStyle(PopopxPalette.label)
@@ -287,18 +292,27 @@ struct BotMenuBarView: View {
         guard !inflightIDs.contains(itemID) else { return }
         inflightIDs.insert(itemID)
         Task { @MainActor in
-            let outcome = callback
-                ? await PopopxEcoRouter.shared.sendCallback(payload: text, toContactId: contactId)
-                : await PopopxEcoRouter.shared.send(text, toContactId: contactId)
-            inflightIDs.remove(itemID)
+            // Released on return, on throw and at the 15 s ceiling; a late outcome after the
+            // ceiling is not turned into a receipt this device cannot vouch for.
+            defer { inflightIDs.remove(itemID) }
+            let outcome = await PopopxAsyncActionGate.raceValue(
+                {
+                    callback
+                        ? await PopopxEcoRouter.shared.sendCallback(payload: text, toContactId: contactId)
+                        : await PopopxEcoRouter.shared.send(text, toContactId: contactId)
+                },
+                timeout: PopopxAsyncActionGate.defaultTimeout
+            )
             switch outcome {
-            case .sent:
+            case .sent?:
                 receipt(PopopxEcoCopy.cardSent, .success)
-            case .queuedOffline:
+            case .queuedOffline?:
                 receipt(PopopxEcoCopy.cardWaiting, .mesh)
-            case .failed:
+            case .failed?:
                 receipt(PopopxEcoCopy.cardFailed, .danger)
                 PopopxHaptics.notice(.error)
+            case nil:
+                break
             }
         }
     }

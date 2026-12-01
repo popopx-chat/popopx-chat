@@ -2698,4 +2698,5 @@
   <string name="network_and_advanced">Rețea și avansat</string>
   <string name="me_protect_note">Ascunde conversațiile în comutatorul de aplicații și în capturile de ecran.</string>
   <string name="me_sanitize_note">Elimină codurile de urmărire din linkurile pe care le trimiți.</string>
+  <string name="in_progress">În curs</string>
 </resources>

@@ -2087,4 +2087,5 @@
   <string name="network_and_advanced">רשת ומתקדם</string>
   <string name="me_protect_note">מסתיר צ׳אטים בבורר האפליקציות ובצילומי מסך.</string>
   <string name="me_sanitize_note">מסיר קודי מעקב מקישורים שאתה שולח.</string>
+  <string name="in_progress">בתהליך</string>
 </resources>

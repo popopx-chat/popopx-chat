@@ -3074,4 +3074,5 @@
   <string name="network_and_advanced">Hálózat és speciális beállítások</string>
   <string name="me_protect_note">Elrejti a csevegéseket az alkalmazásváltóban és a képernyőképeken.</string>
   <string name="me_sanitize_note">Eltávolítja a követőkódokat az elküldött hivatkozásokból.</string>
+  <string name="in_progress">Folyamatban</string>
 </resources>

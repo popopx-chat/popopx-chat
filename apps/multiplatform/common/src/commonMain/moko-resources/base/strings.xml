@@ -4126,4 +4126,5 @@
   <string name="cabin_guide_got_it">Got it</string>
   <string name="me_credits_caption">A resource quota for paid services and renewals — not a supporter badge.</string>
   <string name="me_badge_caption">Identity and supporter benefits — not your compute balance.</string>
+  <string name="in_progress">In progress</string>
 </resources>

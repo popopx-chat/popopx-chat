@@ -80,14 +80,20 @@ struct NewServerView: View {
         Section(header: Text("Use server").foregroundColor(theme.colors.secondary)) {
             HStack {
                 Button("Test server") {
+                    guard !testing else { return }
                     testing = true
                     serverToEdit.tested = nil
-                    Task {
-                        if let f = await testServerConnection(server: $serverToEdit) {
+                    Task { @MainActor in
+                        // Released on return, on throw and at the 15 s ceiling, so a server
+                        // that never answers cannot leave the test spinner up.
+                        defer { testing = false }
+                        if let f = await PopopxAsyncActionGate.raceValue(
+                            { await testServerConnection(server: $serverToEdit) },
+                            timeout: PopopxAsyncActionGate.defaultTimeout
+                        ) ?? nil {
                             showTestFailure = true
                             testFailure = f
                         }
-                        await MainActor.run { testing = false }
                     }
                 }
                 .disabled(!valid || testing)

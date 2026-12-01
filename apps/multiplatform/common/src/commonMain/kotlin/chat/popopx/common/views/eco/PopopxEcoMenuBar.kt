@@ -27,13 +27,16 @@ import chat.popopx.common.eco.PopopxEcoUplink
 import chat.popopx.common.eco.PopopxChannelPublicURI
 import chat.popopx.common.eco.PopopxH5Launcher
 import chat.popopx.common.eco.PopopxH5OpenOutcome
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.ImageResource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // The service account's two-level bottom menu, ported from
 // apps/ios/Shared/Features/ServiceAccount/BotMenuBarView.swift. At most three top-level keys
@@ -76,12 +79,16 @@ fun PopopxEcoMenuBar(contactId: Long, onHideKeyboard: () -> Unit) {
   LaunchedEffect(menu) { openParentId = null }
 
   // One closure owns the in-flight set and the receipt line, so no path can fire without locking its own key.
+  // The `key in inflight` test reads the live state at tap time, not a composition-time copy: two taps in
+  // the same frame both see the set after the first claim.
   val fireItem: (PopopxEcoMenu.Item) -> Unit = { item ->
     val key = item.id
-    inflight = inflight + key
-    performEcoMenuItem(item, contactId, scope) { text ->
-      inflight = inflight - key
-      receipt = text.ifBlank { null }
+    if (key !in inflight) {
+      inflight = inflight + key
+      performEcoMenuItem(item, contactId, scope) { text ->
+        inflight = inflight - key
+        receipt = text.ifBlank { null }
+      }
     }
   }
 
@@ -334,8 +341,20 @@ private fun performEcoMenuItem(item: PopopxEcoMenu.Item, contactId: Long, scope:
     EcoMenuFiring.SEND, EcoMenuFiring.CALLBACK -> {
       val callback = fire.firing == EcoMenuFiring.CALLBACK
       scope.launch {
-        val outcome = if (callback) router.sendCallback(fire.text, contactId) else router.send(fire.text, contactId)
-        onReceipt(ecoMenuSendReceipt(outcome))
+        // The receipt always arrives - success, failure, thrown error, or the 15 s ceiling -
+        // so the key's in-flight state cannot strand. A timed-out send has no verdict and
+        // leaves only an empty receipt (release), never a failure claim.
+        val receiptText = try {
+          val outcome = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+            if (callback) router.sendCallback(fire.text, contactId) else router.send(fire.text, contactId)
+          }
+          outcome?.let { ecoMenuSendReceipt(it) } ?: ""
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (_: Throwable) {
+          ""
+        }
+        onReceipt(receiptText)
       }
     }
 

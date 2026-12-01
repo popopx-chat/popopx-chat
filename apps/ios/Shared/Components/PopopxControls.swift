@@ -179,8 +179,10 @@ struct PopopxButton: View {
         guard canFire else { return }
         isRunning = true
         Task { @MainActor in
-            await action()
-            isRunning = false
+            // The button must come back even when the request never does: the same
+            // 15 s ceiling as `PopopxAsyncActionButton`, and `defer` owns the release.
+            defer { isRunning = false }
+            await PopopxAsyncActionGate.race(action, timeout: PopopxAsyncActionGate.defaultTimeout)
         }
     }
 
@@ -190,6 +192,249 @@ struct PopopxButton: View {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(700))
             showsSuccess = false
+        }
+    }
+}
+
+// MARK: - Async action guard
+
+/// One network action at a time, with a hard release.
+///
+/// The guard is the non-visual half of `PopopxAsyncActionButton`. A tap that finds it
+/// busy does nothing; every exit path (return, thrown error, or the 15 s fallback) goes
+/// through the same `finish`, so a stalled request cannot strand the button or its screen.
+/// The token makes a late completion harmless after the fallback has already unlocked.
+@Observable
+final class PopopxAsyncActionGate {
+    static let defaultTimeout: Duration = .seconds(15)
+
+    private(set) var isRunning = false
+    @ObservationIgnored private var generation: UInt = 0
+    @ObservationIgnored private let timeout: Duration
+
+    init(timeout: Duration = PopopxAsyncActionGate.defaultTimeout) {
+        self.timeout = timeout
+    }
+
+    /// Synchronously takes the lock. `nil` means another tap is already in flight.
+    func begin() -> UInt? {
+        guard !isRunning else { return nil }
+        generation &+= 1
+        isRunning = true
+        return generation
+    }
+
+    func finish(_ token: UInt) {
+        guard isRunning, token == generation else { return }
+        isRunning = false
+    }
+
+    /// Runs `action` under the guard. The timeout is a UI fallback, not a claim that the
+    /// request finished: the button comes back while the network call may still be running.
+    func run(_ action: @escaping () async throws -> Void) async {
+        guard let token = begin() else { return }
+        defer { finish(token) }
+        await Self.race(action, timeout: timeout)
+    }
+
+    /// First of action / timeout wins; the loser's resume is discarded by the once flag.
+    static func race(_ action: @escaping () async throws -> Void, timeout: Duration) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let once = PopopxOnceFlag()
+            Task {
+                _ = try? await action()
+                once.fire { continuation.resume() }
+            }
+            Task {
+                try? await Task.sleep(for: timeout)
+                once.fire { continuation.resume() }
+            }
+        }
+    }
+
+    /// The value-returning form: a screen that already owns a busy flag and a result type
+    /// keeps both, and only the release is put on the clock. `nil` means the deadline passed
+    /// before the action answered; the action itself is not cancelled, so a late answer can
+    /// still land in the screen's own state.
+    static func raceValue<T>(_ action: @escaping () async -> T, timeout: Duration) async -> T? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+            let once = PopopxOnceFlag()
+            let box = PopopxValueBox<T>()
+            Task {
+                box.store(await action())
+                once.fire { continuation.resume(returning: box.value) }
+            }
+            Task {
+                try? await Task.sleep(for: timeout)
+                once.fire { continuation.resume(returning: box.value) }
+            }
+        }
+    }
+}
+
+/// Carries the action's answer across the first-wins race; the lock also makes a store that
+/// lands just after the deadline safe to read or discard.
+private final class PopopxValueBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: T?
+
+    func store(_ value: T) {
+        lock.lock()
+        stored = value
+        lock.unlock()
+    }
+
+    var value: T? {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
+}
+
+/// A continuation may only be resumed once; the action and the fallback race to be first.
+private final class PopopxOnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+
+    func fire(_ body: () -> Void) {
+        lock.lock()
+        if fired {
+            lock.unlock()
+            return
+        }
+        fired = true
+        lock.unlock()
+        body()
+    }
+}
+
+/// A custom-label button that runs one async action and cannot be double-fired.
+///
+/// Two clocks run together: the action itself, and a 15 s fallback that releases the
+/// button even if the action never returns. The label stays in place, faded, while a
+/// miniature `ProgressView` and the in-progress phrase take its place, so the row cannot
+/// jump under the user's finger mid-request. All copy comes from the caller (the default
+/// "In progress" is an existing key in all 21 catalogs), and the horizontal stack mirrors
+/// itself under RTL because it uses leading/trailing order rather than absolute offsets.
+struct PopopxAsyncActionButton<Label: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    @State private var gate = PopopxAsyncActionGate()
+    @State private var externalGeneration: UInt = 0
+    @State private var externalTimedOut = false
+
+    private let mode: Mode
+    private let loadingText: String
+    private let role: ButtonRole?
+    @ViewBuilder private let label: () -> Label
+
+    private enum Mode {
+        case async(() async throws -> Void)
+        case bound(Binding<Bool>, () -> Void)
+    }
+
+    init(
+        loadingText: String = NSLocalizedString("In progress", comment: "async button in-progress phrase"),
+        role: ButtonRole? = nil,
+        action: @escaping () async throws -> Void,
+        @ViewBuilder label: @escaping () -> Label
+    ) {
+        self.loadingText = loadingText
+        self.role = role
+        self.mode = .async(action)
+        self.label = label
+    }
+
+    /// The screen already owns the busy flag: the button only mirrors it (and still
+    /// releases itself after 15 s, so a stuck flag cannot freeze the control forever).
+    init(
+        loadingText: String = NSLocalizedString("In progress", comment: "async button in-progress phrase"),
+        role: ButtonRole? = nil,
+        isLoading: Binding<Bool>,
+        action: @escaping () -> Void,
+        @ViewBuilder label: @escaping () -> Label
+    ) {
+        self.loadingText = loadingText
+        self.role = role
+        self.mode = .bound(isLoading, action)
+        self.label = label
+    }
+
+    private var externalLoading: Bool {
+        if case let .bound(isLoading, _) = mode { return isLoading.wrappedValue }
+        return false
+    }
+
+    private var isBusy: Bool {
+        if case .bound = mode { return (externalLoading && !externalTimedOut) || gate.isRunning }
+        return gate.isRunning
+    }
+
+    var body: some View {
+        Button(role: role, action: fire) {
+            ZStack {
+                label()
+                    .opacity(isBusy ? 0.25 : 1)
+                    .allowsHitTesting(false)
+
+                if isBusy {
+                    HStack(spacing: PopopxMetrics.spaceXS) {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text(loadingText)
+                            .font(PopopxType.meta)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PopopxPressButtonStyle(feedback: nil))
+        .disabled(!isEnabled || isBusy)
+        .opacity(isEnabled ? (isBusy ? 0.55 : 1) : 0.45)
+        .animation(.easeInOut(duration: 0.2), value: isBusy)
+        .task(id: externalLoading) {
+            // Bound mode's clock: a busy flag that stays up for 15 s is treated as stuck
+            // and the control is released. A flag that goes down resets the next window.
+            guard externalLoading else {
+                externalGeneration &+= 1
+                externalTimedOut = false
+                return
+            }
+            externalGeneration &+= 1
+            let token = externalGeneration
+            externalTimedOut = false
+            try? await Task.sleep(for: PopopxAsyncActionGate.defaultTimeout)
+            guard !Task.isCancelled, token == externalGeneration else { return }
+            externalTimedOut = true
+        }
+        .accessibilityValue(isBusy ? loadingText : "")
+    }
+
+    @MainActor private func fire() {
+        guard isEnabled, !isBusy else { return }
+        switch mode {
+        case let .async(action):
+            guard let token = gate.begin() else { return }
+            PopopxHaptics.impact(.light)
+            Task { @MainActor in
+                defer { gate.finish(token) }
+                await PopopxAsyncActionGate.race(action, timeout: PopopxAsyncActionGate.defaultTimeout)
+            }
+        case let .bound(_, action):
+            guard let token = gate.begin() else { return }
+            PopopxHaptics.impact(.light)
+            action()
+            // Hand the lock to the caller's flag on the next turn: a well-behaved action
+            // sets it synchronously, this only closes the same-runloop double-tap window.
+            Task { @MainActor in
+                await Task.yield()
+                gate.finish(token)
+            }
         }
     }
 }

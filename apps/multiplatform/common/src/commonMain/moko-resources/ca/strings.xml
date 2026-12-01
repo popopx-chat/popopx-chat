@@ -2677,4 +2677,5 @@
   <string name="network_and_advanced">Xarxa i opcions avançades</string>
   <string name="me_protect_note">Amaga els xats al commutador d'aplicacions i a les captures de pantalla.</string>
   <string name="me_sanitize_note">Elimina els codis de seguiment dels enllaços que envies.</string>
+  <string name="in_progress">En curs</string>
 </resources>

@@ -1074,6 +1074,15 @@ fun ComposeView(
   // toChat and composed are for the chat switch, which hands the compose state over to the chat it opened; passing
   // toChat without doing that leaves the sent message in the input
   fun sendMessage(ttl: Int?, sign: Boolean = false, toChat: Chat = chat, composed: ComposeState? = null) {
+    // Composer taps claim the state synchronously, before the coroutine is scheduled:
+    // `sending()` inside sendMessageAsync runs only once its coroutine starts, so a second tap
+    // in that window would send the same draft twice. composeState is shared with the chat
+    // switch (which always passes `composed`), so only taps for the open chat claim here; every
+    // exit path of sendMessageAsync releases the flag again (clearState or the failed draft).
+    if (composed == null && toChat.id == chat.id) {
+      if (composeState.value.inProgress) return
+      composeState.value = composeState.value.copy(inProgress = true)
+    }
     withLongRunningApi(slow = 120_000) {
       sendMessageAsync(null, false, ttl, sign, toChat, composed ?: composeState.value)
     }

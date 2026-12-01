@@ -2439,4 +2439,5 @@
   <string name="network_and_advanced">Мрежа и разширени настройки</string>
   <string name="me_protect_note">Скрива чатовете в превключвателя на приложения и в снимките на екрана.</string>
   <string name="me_sanitize_note">Премахва кодове за проследяване от изпращаните от вас връзки.</string>
+  <string name="in_progress">В ход</string>
 </resources>

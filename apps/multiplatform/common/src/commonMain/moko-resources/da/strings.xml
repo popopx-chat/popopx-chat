@@ -917,4 +917,5 @@
     <string name="error_deleting_message">Fejl ved sletning af meddelelse</string>
     <string name="save_popopx_name_question">Gem POPOPX-navn?</string>
     <string name="get_popopx_name_beta">Anskaf POPOPX-navn (BETA)</string>
+  <string name="in_progress">I gang</string>
 </resources>

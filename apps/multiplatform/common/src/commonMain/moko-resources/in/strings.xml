@@ -2878,4 +2878,5 @@
   <string name="network_and_advanced">Jaringan dan lanjutan</string>
   <string name="me_protect_note">Menyembunyikan chat di pengalih aplikasi dan tangkapan layar.</string>
   <string name="me_sanitize_note">Menghapus kode pelacak dari tautan yang Anda kirim.</string>
+  <string name="in_progress">Sedang berlangsung</string>
 </resources>

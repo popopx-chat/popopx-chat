@@ -2106,6 +2106,7 @@ struct PopopxScheduleComposerSheet: View {
     @State private var draftSlots: [DraftSlot] = []
     @State private var suggesting = false
     @State private var suggestionNote: String?
+    @State private var sending = false
 
     private var isCounter: Bool { counterOf != nil }
 
@@ -2220,6 +2221,8 @@ struct PopopxScheduleComposerSheet: View {
     private var suggestBlock: some View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
             Button {
+                guard !suggesting else { return }
+                suggesting = true
                 Task { await suggestFreeTimes() }
             } label: {
                 HStack(spacing: PopopxMetrics.space2XS) {
@@ -2254,16 +2257,23 @@ struct PopopxScheduleComposerSheet: View {
             Button {
                 send()
             } label: {
-                Text(verbatim: String(format: PopopxScheduleComposerCopy.sendFormat, draftSlots.count))
-                    .font(PopopxType.emphasis)
-                    .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
-                    .background(PopopxPalette.brand, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
-                    .foregroundStyle(PopopxPalette.onBrand)
-                    .contentShape(RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl))
+                HStack(spacing: PopopxMetrics.space2XS) {
+                    if sending {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(PopopxPalette.onBrand)
+                    }
+                    Text(verbatim: String(format: PopopxScheduleComposerCopy.sendFormat, draftSlots.count))
+                }
+                .font(PopopxType.emphasis)
+                .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
+                .background(PopopxPalette.brand, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                .foregroundStyle(PopopxPalette.onBrand)
+                .contentShape(RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl))
             }
             .buttonStyle(PopopxPressButtonStyle(feedback: .medium))
-            .disabled(!canSend)
-            .opacity(canSend ? 1 : 0.55)
+            .disabled(!canSend || sending)
+            .opacity(canSend && !sending ? 1 : 0.55)
             .padding(.horizontal, PopopxMetrics.gutter)
             .padding(.vertical, PopopxMetrics.spaceS)
         }
@@ -2333,7 +2343,7 @@ struct PopopxScheduleComposerSheet: View {
     }
 
     private func send() {
-        guard canSend else { return }
+        guard canSend, !sending else { return }
         let prefix = isCounter ? "c" : "s"
         let slots = draftSlots.enumerated().map { index, draft in
             PopopxScheduleSlot(
@@ -2351,6 +2361,9 @@ struct PopopxScheduleComposerSheet: View {
         )
         // The receiver's parser is the same code; a value it would refuse must not leave here.
         guard PopopxScheduleWire.isValid(proposal) else { return }
+        // Claimed synchronously right before handing over: the sheet dismisses on `onSend`, and a
+        // second tap landing during the dismissal must not hand the same draft over twice.
+        sending = true
         onSend(proposal)
     }
 

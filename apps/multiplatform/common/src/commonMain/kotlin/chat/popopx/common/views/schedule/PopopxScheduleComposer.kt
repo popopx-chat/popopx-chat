@@ -142,6 +142,7 @@ fun ModalData.PopopxScheduleComposerView(
   var suggesting by remember { mutableStateOf(false) }
   var suggestEmpty by remember { mutableStateOf(false) }
   var suggestDenied by remember { mutableStateOf(false) }
+  var sending by remember { mutableStateOf(false) }
 
   fun suggest() {
     val calendar = bridge ?: return
@@ -149,24 +150,30 @@ fun ModalData.PopopxScheduleComposerView(
       suggestDenied = true
       return
     }
+    // The claim is synchronous: a second tap before the coroutine runs must not start an
+    // overlapping calendar scan, and the flag is the button's loading state.
+    if (suggesting) return
+    suggesting = true
     scope.launch {
-      suggesting = true
-      suggestDenied = false
-      suggestEmpty = false
-      val now = nowLocalMinutes()
-      val free = calendar.freeWindows(now, now + 3L * 24L * 60L)
-      suggesting = false
-      val picked = pickCandidates(free, now)
-      if (picked.isEmpty()) {
-        suggestEmpty = true
-      } else {
-        drafts = picked
+      try {
+        suggestDenied = false
+        suggestEmpty = false
+        val now = nowLocalMinutes()
+        val free = calendar.freeWindows(now, now + 3L * 24L * 60L)
+        val picked = pickCandidates(free, now)
+        if (picked.isEmpty()) {
+          suggestEmpty = true
+        } else {
+          drafts = picked
+        }
+      } finally {
+        suggesting = false
       }
     }
   }
 
   fun send() {
-    if (drafts.isEmpty()) return
+    if (drafts.isEmpty() || sending) return
     val slots = drafts.take(MAX_DRAFT_SLOTS).mapIndexed { index, draft ->
       PopopxScheduleSlot(
         id = "${if (isCounter) "c" else "s"}${index + 1}",
@@ -182,7 +189,13 @@ fun ModalData.PopopxScheduleComposerView(
       updatedAt = Instant.fromEpochSeconds(Clock.System.now().epochSeconds).toString(),
       retentionZero = true,
     )
-    if (PopopxScheduleWire.isValid(proposal)) onSend(proposal)
+    // Claimed synchronously right before handing over: the callers dismiss this sheet on
+    // `onSend`, and a second tap landing during the dismissal must not hand it over twice.
+    // The claim sits after wire validation so an invalid draft cannot strand the button.
+    if (PopopxScheduleWire.isValid(proposal)) {
+      sending = true
+      onSend(proposal)
+    }
   }
 
   fun replaceDraft(index: Int, updated: ScheduleDraft) {
@@ -249,7 +262,9 @@ fun ModalData.PopopxScheduleComposerView(
       PopopxPrimaryButton(
         text = PopopxScheduleComposerCopy.send(drafts.size),
         onClick = { send() },
-        enabled = drafts.isNotEmpty(),
+        enabled = drafts.isNotEmpty() && !sending,
+        loading = sending,
+        loadingText = PopopxScheduleComposerCopy.send(drafts.size),
         icon = MR.images.ic_schedule,
       )
       Spacer(Modifier.height(DEFAULT_PADDING_HALF))

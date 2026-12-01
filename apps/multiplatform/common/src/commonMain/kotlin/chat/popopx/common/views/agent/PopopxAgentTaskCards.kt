@@ -57,6 +57,7 @@ import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxMesh
 import chat.popopx.common.ui.theme.PopopxMeshInk
 import chat.popopx.common.ui.theme.PopopxOnBrand
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.PopopxRadiusCard
 import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxRadiusControl
@@ -73,6 +74,7 @@ import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import java.io.File
@@ -106,19 +108,28 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
   fun answer(decision: PopopxAgentReceiptWire.Decision, choiceId: String = "") {
     val target = contactId
     if (!offersActions || sending || target == null) return
+    // The claim happens at the tap, not inside the coroutine: a second tap in the same frame
+    // must not get past this guard. The finally releases every exit and the 15 s ceiling
+    // matches iOS's `PopopxAsyncActionGate`; a timed-out send has no verdict, so it neither
+    // records a receipt nor claims a failure.
+    sendFailed = false
+    sending = true
+    sendingDecision = decision
     scope.launch {
-      sendFailed = false
-      sending = true
-      sendingDecision = decision
-      val delivered = PopopxAgentReceiptResponder.send(task.taskId, decision, choiceId, target)
-      sending = false
-      sendingDecision = null
-      if (delivered) {
-        val line = PopopxAgentReceiptJournal.line(decision, choiceId)
-        PopopxAgentReceiptJournal.put(line, task.taskId)
-        recorded = line
-      } else {
-        sendFailed = true
+      try {
+        val delivered = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+          PopopxAgentReceiptResponder.send(task.taskId, decision, choiceId, target)
+        }
+        if (delivered == true) {
+          val line = PopopxAgentReceiptJournal.line(decision, choiceId)
+          PopopxAgentReceiptJournal.put(line, task.taskId)
+          recorded = line
+        } else if (delivered == false) {
+          sendFailed = true
+        }
+      } finally {
+        sending = false
+        sendingDecision = null
       }
     }
   }

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ServerAddress.Companion.parseServerAddress
+import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.newchat.QRCode
@@ -92,18 +93,25 @@ fun ProtocolServerView(
         userServers,
         testing.value,
         testServer = {
-          testing.value = true
-          withLongRunningApi {
-            val res = testServerConnection(draftServer.value, m)
-            if (isActive) {
-              draftServer.value = res.first
-              testing.value = false
-              val failure = res.second
-              if (failure != null) {
-                AlertManager.shared.showAlertMsg(
-                  title = generalGetString(MR.strings.smp_servers_test_failed),
-                  text = failure.localizedDescription
-                )
+          // Claimed synchronously at the tap; the finally releases on error and the 15 s
+          // ceiling releases a hung probe, so the row cannot stay stuck on "testing".
+          if (!testing.value) {
+            testing.value = true
+            withLongRunningApi {
+              try {
+                val res = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) { testServerConnection(draftServer.value, m) }
+                if (res != null) {
+                  draftServer.value = res.first
+                  val failure = res.second
+                  if (failure != null) {
+                    AlertManager.shared.showAlertMsg(
+                      title = generalGetString(MR.strings.smp_servers_test_failed),
+                      text = failure.localizedDescription
+                    )
+                  }
+                }
+              } finally {
+                testing.value = false
               }
             }
           }

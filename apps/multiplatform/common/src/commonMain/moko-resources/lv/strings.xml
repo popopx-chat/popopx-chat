@@ -2637,4 +2637,5 @@
     <string name="v7_1_channels_descr">Pievienojiet moderatorus un parakstiet katru ziņu.</string>
     <string name="v7_1_flat_layout">Plakans izkārtojums un Markdown</string>
     <string name="v7_1_flat_layout_descr">Iespējojiet Izskata iestatījumos.</string>
+  <string name="in_progress">Notiek</string>
 </resources>

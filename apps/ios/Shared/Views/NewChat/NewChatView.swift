@@ -206,7 +206,13 @@ struct NewChatView: View {
             creatingConnReq = true
             Task {
                 _ = try? await Task.sleep(nanoseconds: 250_000000)
-                if let (connLink, pcc) = await apiAddContact(incognito: incognitoGroupDefault.get()) {
+                // The 15 s ceiling is the retry affordance's guarantee: a request the core
+                // never answers puts the button back instead of leaving "Creating link…" up.
+                let created = await PopopxAsyncActionGate.raceValue(
+                    { await apiAddContact(incognito: incognitoGroupDefault.get()) },
+                    timeout: PopopxAsyncActionGate.defaultTimeout
+                ) ?? nil
+                if let (connLink, pcc) = created {
                     await MainActor.run {
                         m.updateContactConnection(pcc)
                         m.showingInvitation = ShowingInvitation(pcc: pcc, connChatUsed: false)
@@ -746,6 +752,10 @@ private struct ConnectView: View {
     }
 
     private func connect(_ link: String) {
+        // Paste, scan and link tap all land here. The progress manager is the screen's own
+        // in-flight flag, so a second delivery is dropped synchronously rather than opening
+        // a second connect plan under the first.
+        guard !ConnectProgressManager.shared.isInProgress else { return }
         scannerPaused = true
         planAndConnect(
             link,

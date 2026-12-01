@@ -431,13 +431,18 @@ struct TestServersButton: View {
     }
 
     private func testServers() {
+        guard !testing else { return }
         resetTestStatus()
         testing = true
-        Task {
-            let rfs = await runRelaysTest()
-            let sfs = await runServersTest()
-            await MainActor.run {
-                testing = false
+        Task { @MainActor in
+            // The sweep is two sequential probes; the ceiling releases the button even when
+            // one server never answers, and the button's own guard refuses a re-entry.
+            defer { testing = false }
+            if let results = await PopopxAsyncActionGate.raceValue(
+                { (await runRelaysTest(), await runServersTest()) },
+                timeout: PopopxAsyncActionGate.defaultTimeout
+            ) {
+                let (rfs, sfs) = results
                 var failures: [String] = []
                 failures += rfs.map { (name, f) in "\(name): \(f.localizedDescription)" }
                 failures += sfs.map { (srv, f) in "\(srv): \(f.localizedDescription)" }

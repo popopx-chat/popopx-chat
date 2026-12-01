@@ -3792,4 +3792,5 @@
   <string name="cabin_guide_got_it">확인</string>
   <string name="me_credits_caption">유료 서비스와 갱신을 위한 리소스 할당량이며 서포터 배지가 아닙니다.</string>
   <string name="me_badge_caption">신원 및 서포터 혜택이며 컴퓨트 잔액이 아닙니다.</string>
+  <string name="in_progress">진행 중</string>
 </resources>

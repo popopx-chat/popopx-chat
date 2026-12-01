@@ -1443,4 +1443,5 @@
     <string name="migrate_from_another_device">Migriraj sa drugog uređaja</string>
     <string name="only_you_can_send_voice">Samo vi možete slati glasovne poruke</string>
     <string name="only_your_contact_can_add_message_reactions">Samo vi možete stavljati reakcije na poruke.</string>
+  <string name="in_progress">U tijeku</string>
 </resources>
