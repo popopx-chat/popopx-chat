@@ -27,13 +27,10 @@ struct ChatItemForwardingView: View {
     @State private var alert: SomeAlert?
     private var chatsToForwardTo: [Chat] {
         // System config chats for the current user, to be hidden from forward/share selectors —
-        // matched by kind and id, because contact and group ids are independent sequences.
+        // the shared gate matches typed refs and the channel's name marker.
         let systemConfigRefs = chatModel.systemConfigChatRefs()
         return filterChatsToForwardTo(chats: ChatModel.shared.chats, includeLocal: includeLocal)
-            .filter { chat in
-                guard let ref = PopopxSystemChatRef(chatType: chat.chatInfo.chatType, apiId: chat.chatInfo.apiId) else { return true }
-                return !systemConfigRefs.contains(ref)
-            }
+            .filter { !PopopxSystemChatFilter.hides($0.chatInfo, refs: systemConfigRefs) }
     }
 
     var body: some View {

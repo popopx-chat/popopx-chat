@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import UIKit
 import AVFoundation
+import CryptoKit
 @testable import POPOPX
 @testable import POPOPXChat
 
@@ -2881,5 +2882,146 @@ final class PopopxChatListsBarTests: XCTestCase {
             return true
         }
         return ok ? (data, cg.width, cg.height) : nil
+    }
+}
+
+// The internal configuration channel's identity, and the one gate every user-facing list and counter
+// asks before showing a conversation.
+//
+// Before this round the hiding was typed refs alone, and a ref is written only after a successful
+// silencing join: a failed settings write, a `.known`/`.ownLink` plan path, or a rebuilt profile left
+// the channel visible and counting. These legs are the first evidence that a conversation *named*
+// like the channel is hidden with no stored ref at all — the state those paths leave behind.
+final class PopopxSystemConfigChannelTests: XCTestCase {
+    // MARK: - ① The channel never reaches a user-facing surface
+
+    private func channelContact(alias: String = "") -> ChatInfo {
+        var contact = Contact.sampleData
+        contact.profile.displayName = PopopxSystemConfigChannel.displayName
+        contact.profile.fullName = PopopxSystemConfigChannel.displayName
+        contact.profile.localAlias = alias
+        return .direct(contact: contact)
+    }
+
+    private func channelGroup(alias: String = "") -> ChatInfo {
+        var groupInfo = GroupInfo.sampleData
+        groupInfo.groupProfile.displayName = PopopxSystemConfigChannel.displayName
+        groupInfo.groupProfile.fullName = PopopxSystemConfigChannel.displayName
+        groupInfo.localAlias = alias
+        return .group(groupInfo: groupInfo, groupChatScope: nil)
+    }
+
+    private func plainContact() -> ChatInfo {
+        var contact = Contact.sampleData
+        contact.profile.displayName = "Alice"
+        contact.profile.fullName = "Alice"
+        return .direct(contact: contact)
+    }
+
+    private func plainGroup() -> ChatInfo {
+        var groupInfo = GroupInfo.sampleData
+        groupInfo.groupProfile.displayName = "Team"
+        groupInfo.groupProfile.fullName = "Team"
+        return .group(groupInfo: groupInfo, groupChatScope: nil)
+    }
+
+    func testTheChannelNameMarkerRecognizesTheDeployedSpellings() {
+        XCTAssertTrue(PopopxSystemConfigChannel.matches(name: "popopx-sys-cfg"))
+        XCTAssertTrue(PopopxSystemConfigChannel.matches(name: "POPOPX-SYS-CFG"))
+        XCTAssertTrue(PopopxSystemConfigChannel.matches(name: "POPOPX System Config"))
+        XCTAssertTrue(PopopxSystemConfigChannel.matches(name: "  POPOPX System Config\n"))
+        XCTAssertTrue(PopopxSystemConfigChannel.matches(name: "popopx-sys-cfg · announcements"))
+        // Controls: names that are only near the deployed ones must not be swept in.
+        XCTAssertFalse(PopopxSystemConfigChannel.matches(name: "Alice"))
+        XCTAssertFalse(PopopxSystemConfigChannel.matches(name: "System Config"))
+        XCTAssertFalse(PopopxSystemConfigChannel.matches(name: "POPOPX System Config 2"))
+        XCTAssertFalse(PopopxSystemConfigChannel.matches(name: ""))
+    }
+
+    func testTheChannelIsHiddenInEveryConversationShapeWithoutAnyStoredRef() {
+        // The ref list is empty on purpose: this is the state a failed settings write leaves, and the
+        // case the typed-ref check alone could not hide. All four surfaces — Messages list, Lists
+        // filters, search results, Contacts lists — and both unread counters (tab badge and app icon)
+        // ask this one gate, so each shape below stands for all of them.
+        let none: Set<PopopxSystemChatRef> = []
+        XCTAssertTrue(PopopxSystemChatFilter.hides(channelContact(), refs: none))
+        XCTAssertTrue(PopopxSystemChatFilter.hides(channelGroup(), refs: none))
+        // A local alias renames what the row shows; the profile name underneath is the witness.
+        XCTAssertTrue(PopopxSystemChatFilter.hides(channelContact(alias: "cfg"), refs: none))
+        XCTAssertTrue(PopopxSystemChatFilter.hides(channelGroup(alias: "cfg"), refs: none))
+        // The identifier spelling, which the operator also deploys.
+        var byIdentifier = Contact.sampleData
+        byIdentifier.profile.displayName = "popopx-sys-cfg"
+        byIdentifier.profile.fullName = "popopx-sys-cfg"
+        XCTAssertTrue(PopopxSystemChatFilter.hides(.direct(contact: byIdentifier), refs: none))
+    }
+
+    func testTheGateLeavesOrdinaryConversationsAlone() {
+        let none: Set<PopopxSystemChatRef> = []
+        XCTAssertFalse(PopopxSystemChatFilter.hides(plainContact(), refs: none))
+        XCTAssertFalse(PopopxSystemChatFilter.hides(plainGroup(), refs: none))
+        XCTAssertFalse(PopopxSystemChatFilter.hides(.local(noteFolder: NoteFolder.sampleData), refs: none))
+        // A user's own "System Config" group stays: only the exact deployed display name matches.
+        var ownGroup = GroupInfo.sampleData
+        ownGroup.groupProfile.displayName = "My System Config"
+        ownGroup.groupProfile.fullName = "My System Config"
+        XCTAssertFalse(PopopxSystemChatFilter.hides(.group(groupInfo: ownGroup, groupChatScope: nil), refs: none))
+    }
+
+    func testAStoredRefHidesOnlyItsOwnChatKind() throws {
+        // Contact id 1 and group id 1 collide across the two sequences; a bare id would hide both.
+        let contactRef = try XCTUnwrap(PopopxSystemChatRef(chatType: .direct, apiId: 1))
+        let groupRef = try XCTUnwrap(PopopxSystemChatRef(chatType: .group, apiId: 1))
+        XCTAssertTrue(PopopxSystemChatFilter.hides(plainContact(), refs: [contactRef]))
+        XCTAssertFalse(PopopxSystemChatFilter.hides(plainGroup(), refs: [contactRef]))
+        XCTAssertTrue(PopopxSystemChatFilter.hides(plainGroup(), refs: [groupRef]))
+        XCTAssertFalse(PopopxSystemChatFilter.hides(plainContact(), refs: [groupRef]))
+    }
+
+    // MARK: - ② The signed update path still verifies real signatures
+
+    func testAnEphemeralKeySignatureOverTheDomainBoundBodyVerifies() throws {
+        // The production private key deliberately lives outside this repository, so the anchor path can
+        // only be proven by refusal. The rule `decodeConfigFrame` applies is the same one exercised
+        // here with the key list injected: sign `signatureDomain + compressed`, expect the accepting
+        // key's index — the value the payload's `kid` is checked against.
+        let key = Curve25519.Signing.PrivateKey()
+        let compressed = try XCTUnwrap(Data(base64Encoded: Cfg.canonicalDeflate))
+        let message = PopopxServerConfigTrust.signatureDomain + compressed
+        let signature = try key.signature(for: message)
+        XCTAssertEqual(signature.count, PopopxServerConfigLimits.signatureByteCount)
+
+        XCTAssertEqual(PopopxServerConfigTrust.verify(signature: signature, message: message, keys: [key.publicKey]), 0)
+        // Second position answers with its own index.
+        let other = Curve25519.Signing.PrivateKey()
+        XCTAssertEqual(
+            PopopxServerConfigTrust.verify(signature: signature, message: message, keys: [other.publicKey, key.publicKey]),
+            1
+        )
+
+        // A tampered body fails.
+        var tampered = message
+        tampered[tampered.count - 1] ^= 0xff
+        XCTAssertNil(PopopxServerConfigTrust.verify(signature: signature, message: tampered, keys: [key.publicKey]))
+
+        // The domain is part of the signed bytes: the same body without the prefix is a different message.
+        XCTAssertNil(PopopxServerConfigTrust.verify(signature: signature, message: compressed, keys: [key.publicKey]))
+
+        // Wrong key.
+        XCTAssertNil(PopopxServerConfigTrust.verify(signature: signature, message: message, keys: [other.publicKey]))
+
+        // Wrong length is refused before any key is consulted.
+        let short = Data(signature.dropLast())
+        XCTAssertNil(PopopxServerConfigTrust.verify(signature: short, message: message, keys: [key.publicKey]))
+    }
+
+    func testThePinnedAnchorStillRefusesAnyKeyItDidNotIssue() throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let compressed = try XCTUnwrap(Data(base64Encoded: Cfg.canonicalDeflate))
+        let message = PopopxServerConfigTrust.signatureDomain + compressed
+        let signature = try key.signature(for: message)
+        XCTAssertNil(PopopxServerConfigTrust.verify(signature: signature, message: message))
+        // The seam's empty list verifies nothing — fail-closed, as the anchor path reads a corrupted build.
+        XCTAssertNil(PopopxServerConfigTrust.verify(signature: signature, message: message, keys: []))
     }
 }

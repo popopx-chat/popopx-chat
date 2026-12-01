@@ -624,7 +624,8 @@ struct ChatsListView: View {
     /// The same exclusion rule as the old list (Shared/Views/ChatList/ChatListView.swift:665).
     private func searchedEntries() -> [PopopxChatEntry] {
         let query = searchText.trimmed.localizedLowercase
-        // System config chats for the current user, to be hidden from UI — matched by kind and id.
+        // System config chats for the current user, to be hidden from UI — the shared gate
+        // matches typed refs and the channel's name marker.
         let systemConfigRefs = chatModel.systemConfigChatRefs()
         var entries: [PopopxChatEntry] = []
         entries.reserveCapacity(chatModel.chats.count)
@@ -632,8 +633,7 @@ struct ChatsListView: View {
             let info = chat.chatInfo
             guard !info.chatDeleted, !info.contactCard else { continue }
             // Hide system config chats from the list.
-            if let ref = PopopxSystemChatRef(chatType: info.chatType, apiId: info.apiId),
-               systemConfigRefs.contains(ref) { continue }
+            if PopopxSystemChatFilter.hides(info, refs: systemConfigRefs) { continue }
             if !query.isEmpty, !info.chatViewName.localizedLowercase.contains(query) { continue }
             entries.append(PopopxChatEntry(
                 chat: chat,

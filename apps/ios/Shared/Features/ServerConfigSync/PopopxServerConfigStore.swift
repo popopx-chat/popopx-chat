@@ -204,6 +204,61 @@ enum PopopxSystemChatRef: Hashable {
     }
 }
 
+/// The internal configuration channel's identity, as deployed.
+///
+/// The typed refs above recognize only the conversations *this device joined itself*: a ref is
+/// written after `silenceOfficialChat` ran, so a join whose settings write failed, or a conversation
+/// reached by another route, would stay visible. This predicate is the second, independent witness —
+/// the channel's name marker. Matching is deliberately narrow (the exact identifier, the identifier
+/// as a substring for decorated variants, and the exact display name; case- and
+/// whitespace-insensitive) so a user's own "System Config" conversation is not swept in.
+enum PopopxSystemConfigChannel {
+    /// The channel's internal identifier, matched inside a name.
+    static let identifier = "popopx-sys-cfg"
+    /// The display name the operator deploys on the wire.
+    static let displayName = "POPOPX System Config"
+
+    static func matches(name: String) -> Bool {
+        let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return false }
+        return normalized == identifier
+            || normalized.contains(identifier)
+            || normalized == displayName.lowercased()
+    }
+
+    /// Every name a conversation can present: the visible chat name (which prefers a local alias),
+    /// the profile names underneath it, and the group profile's own name.
+    static func matches(info: ChatInfo) -> Bool {
+        if matches(name: info.chatViewName) || matches(name: info.displayName) || matches(name: info.fullName) {
+            return true
+        }
+        switch info {
+        case let .direct(contact):
+            return matches(name: contact.profile.displayName) || matches(name: contact.profile.fullName)
+        case let .group(groupInfo, _):
+            return matches(name: groupInfo.groupProfile.displayName)
+                || matches(name: groupInfo.groupProfile.fullName)
+        default:
+            return false
+        }
+    }
+}
+
+/// The one gate every user-facing list and counter asks before showing a conversation.
+///
+/// Callers pass `ChatModel.systemConfigChatRefs()`; hiding by the channel's name as well is the
+/// product rule — the configuration channel is infrastructure and must never surface, not even while
+/// its ref is unwritten (a failed settings write) or was lost. The trade-off is the rare user
+/// conversation renamed to the channel's exact name; that direction was chosen over ever exposing the
+/// channel.
+enum PopopxSystemChatFilter {
+    static func hides(_ info: ChatInfo, refs: Set<PopopxSystemChatRef>) -> Bool {
+        if PopopxSystemConfigChannel.matches(info: info) { return true }
+        guard let ref = PopopxSystemChatRef(chatType: info.chatType, apiId: info.apiId) else { return false }
+        return refs.contains(ref)
+    }
+}
+
 // MARK: - Store
 
 /// All state for the configuration mechanism. Static, nonisolated, and cheap: the file reads happen on

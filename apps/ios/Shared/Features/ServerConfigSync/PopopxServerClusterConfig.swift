@@ -410,8 +410,16 @@ enum PopopxServerConfigTrust {
     /// Fail-closed at every step: an empty list verifies nothing, which is the correct reading of a
     /// build whose anchor constant was removed or corrupted.
     static func verify(signature: Data, message: Data) -> Int? {
+        verify(signature: signature, message: message, keys: signingPublicKeys)
+    }
+
+    /// The verification seam, separated from the pinned anchor so a test can sign with an ephemeral key:
+    /// the production private half is deliberately outside this repository, which leaves the anchor
+    /// path only provable by refusal. The rule under test — index of the accepting key, nil for
+    /// anything else — is the same one the anchor path uses.
+    static func verify(signature: Data, message: Data, keys: [Curve25519.Signing.PublicKey]) -> Int? {
         guard signature.count == PopopxServerConfigLimits.signatureByteCount else { return nil }
-        for (index, key) in signingPublicKeys.enumerated() where key.isValidSignature(signature, for: message) {
+        for (index, key) in keys.enumerated() where key.isValidSignature(signature, for: message) {
             return index
         }
         return nil

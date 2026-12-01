@@ -1208,9 +1208,9 @@ final class ChatModel: ObservableObject {
         // System config chats for the current user, to be excluded from badge count.
         let systemConfigRefs = systemConfigChatRefs()
         for chat in chats {
-            // Skip system config chats, matched by kind and id — the two id sequences collide.
-            if let ref = PopopxSystemChatRef(chatType: chat.chatInfo.chatType, apiId: chat.chatInfo.apiId),
-               systemConfigRefs.contains(ref) { continue }
+            // Skip system config chats — the shared gate also catches the channel's name marker,
+            // so an unsilenced or re-joined channel never counts toward the badge.
+            if PopopxSystemChatFilter.hides(chat.chatInfo, refs: systemConfigRefs) { continue }
             switch chat.chatInfo.chatSettings?.enableNtfs {
             case .all: unread += chat.chatStats.unreadCount
             case .mentions: unread += chat.chatStats.unreadMentions
