@@ -342,9 +342,10 @@ struct PopopxSecureSheetView: View {
         model.remainingSeconds <= 5 ? PopopxPalette.danger : PopopxSecureSurface.ink
     }
 
-    /// The body area. Three things are stacked here: the reading-mode view, the anti rolling-shutter layer, the blind watermark.
-    /// The order is **from inside outwards**: the watermark sits above the reading layer (what it must cover is "the final pixels on the screen"),
-    /// and the anti-photo layer sits above the watermark (what it must interrupt is the rolling shutter sampling any row at all, including the watermark dots).
+    /// The body area. Three things are stacked here: the reading-mode view, the blind watermark, the anti rolling-shutter layer.
+    /// The watermark is an **opaque near-black surface** (see `PopopxBlindWatermarkOverlay`'s own contract), so it is drawn *under* the body:
+    /// above the body it washes the whole card into near black and the message cannot be read at all. The anti-photo layer stays on top of both,
+    /// because what it must interrupt is the rolling shutter sampling any row - the watermark dots included.
     private var readerArea: some View {
         Group {
             if let text = model.text {
@@ -356,11 +357,11 @@ struct PopopxSecureSheetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(.rect(cornerRadius: PopopxMetrics.radiusCard))
-        .overlay {
+        .background {
             PopopxBlindWatermarkOverlay(sessionIdentifier: model.sessionIdentifier)
                 .allowsHitTesting(false)
         }
+        .clipShape(.rect(cornerRadius: PopopxMetrics.radiusCard))
         .overlay {
             PopopxAntiPhotoRenderView(isEnabled: model.antiPhotoEnabled)
                 .allowsHitTesting(false)
