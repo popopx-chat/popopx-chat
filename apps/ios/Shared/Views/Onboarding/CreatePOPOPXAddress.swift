@@ -76,6 +76,7 @@ struct CreatePOPOPXAddress: View {
     private func createAddressButton() -> some View {
         VStack(spacing: 8) {
             Button {
+                if progressIndicator { return }
                 progressIndicator = true
                 Task {
                     do {
@@ -89,13 +90,21 @@ struct CreatePOPOPXAddress: View {
                         logger.error("CreatePOPOPXAddress create address: \(responseError(error))")
                         await MainActor.run {
                             progressIndicator = false
-                            showErrorAlert(error, NSLocalizedString("Error creating address", comment: ""))
+                            showAlert(NSLocalizedString("Error creating address", comment: "alert title"), message: PopopxCreationFailover.failureMessage)
                         }
                     }
                 }
             } label: {
-                Text("Create POPOPX address").font(.title)
+                if progressIndicator {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Creating link…").font(.title)
+                    }
+                } else {
+                    Text("Create POPOPX address").font(.title)
+                }
             }
+            .disabled(progressIndicator)
             Text("You can make it visible to your POPOPX contacts via Settings.")
                 .multilineTextAlignment(.center)
                 .font(.footnote)

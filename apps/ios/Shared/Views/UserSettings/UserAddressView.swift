@@ -299,11 +299,20 @@ struct UserAddressView: View {
         Button {
             createAddress()
         } label: {
-            Label("Create POPOPX address", systemImage: "qrcode")
+            if progressIndicator {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Creating link…")
+                }
+            } else {
+                Label("Create POPOPX address", systemImage: "qrcode")
+            }
         }
+        .disabled(progressIndicator)
     }
 
     private func createAddress() {
+        if progressIndicator { return }
         progressIndicator = true
         Task {
             do {
@@ -332,7 +341,7 @@ struct UserAddressView: View {
                 logger.error("UserAddressView apiCreateUserAddress: \(responseError(error))")
                 await MainActor.run {
                     progressIndicator = false
-                    showErrorAlert(error, NSLocalizedString("Error creating address", comment: ""))
+                    showAlert(NSLocalizedString("Error creating address", comment: "alert title"), message: PopopxCreationFailover.failureMessage)
                 }
             }
         }
@@ -540,6 +549,7 @@ func shareMyAddress(_ destChat: Chat, composeState: Binding<ComposeState>? = nil
 }
 
 private func addShortLink(progressIndicator: Binding<Bool>, shareOnCompletion: Bool = false, onComplete: (() -> Void)? = nil) {
+    if progressIndicator.wrappedValue { return }
     progressIndicator.wrappedValue = true
     Task {
         do {
@@ -554,8 +564,10 @@ private func addShortLink(progressIndicator: Binding<Bool>, shareOnCompletion: B
             }
         } catch let error {
             logger.error("apiAddMyAddressShortLink: \(responseError(error))")
-            showAlert("Error adding short link", message: responseError(error))
-            await MainActor.run { progressIndicator.wrappedValue = false }
+            await MainActor.run {
+                progressIndicator.wrappedValue = false
+                showAlert(NSLocalizedString("Error adding short link", comment: "alert title"), message: PopopxCreationFailover.failureMessage)
+            }
         }
     }
 }

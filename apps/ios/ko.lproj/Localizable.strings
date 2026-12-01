@@ -5134,3 +5134,4 @@
 "Copy the ticket and open email" = "티켓 복사 후 이메일 열기";
 "Ticket copied. Send the email to finish." = "티켓이 복사되었습니다. 이메일을 보내면 완료됩니다.";
 "The reference is made on this device; no account is involved." = "참조 번호는 이 기기에서 생성되며 계정이 필요하지 않습니다.";
+"Unable to create link right now. Please check your network connection and try again." = "지금은 링크를 만들 수 없습니다. 네트워크 연결을 확인한 후 다시 시도하세요.";

@@ -238,6 +238,63 @@ func proxyDestinationErrorAlertMessage(proxyServer: String, destServer: String) 
     String.localizedStringWithFormat(NSLocalizedString("Forwarding server %@ failed to connect to destination server %@. Please try later.", comment: "alert message"), serverHostname(proxyServer), serverHostname(destServer))
 }
 
+/// Address and 1-time link creation fail over between relays without a per-attempt dialog.
+///
+/// `chatApiSendCmdWithRetry` asks the user after *every* retryable network error and its copy names
+/// the server that failed, which is both noise and an infrastructure leak when the user only asked
+/// for a link. These flows run the command silently instead, re-issue it while the error stays a
+/// retryable network error, and surface one generic sentence once every attempt has failed.
+enum PopopxCreationFailover {
+    /// Three attempts covers a transient single-relay failure without keeping the spinner up for long.
+    static let maximumAttempts = 3
+    /// Long enough to let the core settle the previous attempt, short enough to keep the 15 s
+    /// creation ceiling in `NewChatView` meaningful.
+    static let pauseNanoseconds: UInt64 = 500_000_000
+
+    /// The one sentence every creation failure shows. Deliberately free of any host, domain, onion
+    /// address, IP or port — those belong in the log, not in a dialog.
+    static var failureMessage: String {
+        NSLocalizedString("Unable to create link right now. Please check your network connection and try again.", comment: "alert message")
+    }
+
+    /// The attempt policy, separated from the chat core so a test can drive it with a fake error.
+    static func run<R>(
+        attempts: Int = PopopxCreationFailover.maximumAttempts,
+        pauseNanoseconds: UInt64 = PopopxCreationFailover.pauseNanoseconds,
+        isRetryable: (Error) -> Bool,
+        operation: () async -> Result<R, Error>
+    ) async -> Result<R, Error> {
+        var attempt = 0
+        while true {
+            attempt += 1
+            let result = await operation()
+            if case let .failure(error) = result,
+               attempt < max(1, attempts),
+               isRetryable(error) {
+                if pauseNanoseconds > 0 {
+                    try? await Task.sleep(nanoseconds: pauseNanoseconds)
+                }
+                continue
+            }
+            return result
+        }
+    }
+
+    /// Production wrapper over the chat core: no dialog per attempt, one final answer.
+    static func runCommand<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true) async -> APIResult<R> {
+        var attempt = 0
+        while true {
+            attempt += 1
+            let r: APIResult<R> = await chatApiSendCmd(cmd, bgTask: bgTask)
+            if case let .error(e) = r, attempt < maximumAttempts, retryableNetworkErrorAlert(e) != nil {
+                try? await Task.sleep(nanoseconds: pauseNanoseconds)
+                continue
+            }
+            return r
+        }
+    }
+}
+
 // Spec: spec/api.md#chatApiSendCmd
 @inline(__always)
 func chatApiSendCmd<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDelay: Double? = nil, ctrl: chat_ctrl? = nil, retryNum: Int32 = 0, log: Bool = true) async -> APIResult<R> {
@@ -1052,9 +1109,16 @@ func apiAddContact(incognito: Bool) async -> (CreatedConnLink, PendingContactCon
         logger.error("apiAddContact: no current user")
         return nil
     }
-    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiAddContact(userId: userId, incognito: incognito), bgTask: false)
+    // Silent relay failover; the per-attempt retry dialog is deliberately not used here.
+    let r: APIResult<ChatResponse1> = await PopopxCreationFailover.runCommand(.apiAddContact(userId: userId, incognito: incognito), bgTask: false)
     if case let .result(.invitation(_, connLinkInv, connection)) = r { return (connLinkInv, connection) }
-    if let r { await MainActor.run { showAlert(connectionErrorAlert(r)) } }
+    // One popup, after every attempt failed, with copy that names no server.
+    await MainActor.run {
+        showAlert(
+            NSLocalizedString("Connection error", comment: "alert title"),
+            message: PopopxCreationFailover.failureMessage
+        )
+    }
     return nil
 }
 
@@ -1497,13 +1561,14 @@ func apiSetChatUIThemes(chatId: ChatId, themes: ThemeModeOverrides?) async -> Bo
 
 func apiCreateUserAddress() async throws -> CreatedConnLink? {
     let userId = try currentUserId("apiCreateUserAddress")
-    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiCreateMyAddress(userId: userId))
+    // Silent relay failover; the per-attempt retry dialog is deliberately not used here.
+    let r: APIResult<ChatResponse1> = await PopopxCreationFailover.runCommand(.apiCreateMyAddress(userId: userId))
     if case let .result(.userContactLinkCreated(_, connLink)) = r { return connLink }
     if case let .error(.errorAgent(.NOTICE(server, preset, expires))) = r {
         showClientNotice(server, preset, expires)
         return nil
     }
-    if let r { throw r.unexpected } else { return nil }
+    throw r.unexpected
 }
 
 func apiDeleteUserAddress() async throws -> User? {
@@ -1533,9 +1598,10 @@ private func userAddressResponse(_ r: APIResult<ChatResponse1>) throws -> UserCo
 
 func apiAddMyAddressShortLink() async throws -> UserContactLink? {
     let userId = try currentUserId("apiAddMyAddressShortLink")
-    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiAddMyAddressShortLink(userId: userId))
+    // Silent relay failover; the per-attempt retry dialog is deliberately not used here.
+    let r: APIResult<ChatResponse1> = await PopopxCreationFailover.runCommand(.apiAddMyAddressShortLink(userId: userId))
     if case let .result(.userContactLink(_, contactLink)) = r { return contactLink }
-    if let r { throw r.unexpected } else { return nil }
+    throw r.unexpected
 }
 
 func apiSetUserAddressSettings(_ settings: AddressSettings) async throws -> UserContactLink? {

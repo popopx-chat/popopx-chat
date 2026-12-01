@@ -3025,3 +3025,103 @@ final class PopopxSystemConfigChannelTests: XCTestCase {
         XCTAssertNil(PopopxServerConfigTrust.verify(signature: signature, message: message, keys: []))
     }
 }
+
+final class PopopxCreationFailoverTests: XCTestCase {
+    private enum FakeError: Error { case transient }
+
+    private final class Calls {
+        var count = 0
+    }
+
+    func testSuccessDoesNotRetry() async {
+        let calls = Calls()
+        let result: Result<Int, Error> = await PopopxCreationFailover.run(
+            attempts: 3,
+            pauseNanoseconds: 0,
+            isRetryable: { _ in true },
+            operation: { () async -> Result<Int, Error> in
+                calls.count += 1
+                return .success(7)
+            }
+        )
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(try? result.get(), 7)
+    }
+
+    func testRetryableFailureRetriesUntilSuccess() async {
+        let calls = Calls()
+        let result: Result<Int, Error> = await PopopxCreationFailover.run(
+            attempts: 3,
+            pauseNanoseconds: 0,
+            isRetryable: { _ in true },
+            operation: { () async -> Result<Int, Error> in
+                calls.count += 1
+                return calls.count < 3 ? .failure(FakeError.transient) : .success(calls.count)
+            }
+        )
+        XCTAssertEqual(calls.count, 3)
+        XCTAssertEqual(try? result.get(), 3)
+    }
+
+    func testEveryAttemptFailingEndsAfterMaximumAttempts() async {
+        let calls = Calls()
+        let result: Result<Int, Error> = await PopopxCreationFailover.run(
+            attempts: PopopxCreationFailover.maximumAttempts,
+            pauseNanoseconds: 0,
+            isRetryable: { _ in true },
+            operation: { () async -> Result<Int, Error> in
+                calls.count += 1
+                return .failure(FakeError.transient)
+            }
+        )
+        XCTAssertEqual(PopopxCreationFailover.maximumAttempts, 3)
+        XCTAssertEqual(calls.count, 3)
+        if case .success = result { XCTFail("attempts exhausted must return the last failure") }
+    }
+
+    func testNonRetryableFailureStopsAtOnce() async {
+        let calls = Calls()
+        let result: Result<Int, Error> = await PopopxCreationFailover.run(
+            attempts: 3,
+            pauseNanoseconds: 0,
+            isRetryable: { _ in false },
+            operation: { () async -> Result<Int, Error> in
+                calls.count += 1
+                return .failure(FakeError.transient)
+            }
+        )
+        XCTAssertEqual(calls.count, 1)
+        if case .success = result { XCTFail("a non-retryable error must not be retried") }
+    }
+
+    func testSingleAttemptNeverRetries() async {
+        let calls = Calls()
+        _ = await PopopxCreationFailover.run(
+            attempts: 1,
+            pauseNanoseconds: 0,
+            isRetryable: { _ in true },
+            operation: { () async -> Result<Int, Error> in
+                calls.count += 1
+                return .failure(FakeError.transient)
+            }
+        )
+        XCTAssertEqual(calls.count, 1)
+    }
+
+    func testFailureMessageIsTheGenericRedactedSentence() {
+        XCTAssertEqual(
+            PopopxCreationFailover.failureMessage,
+            "Unable to create link right now. Please check your network connection and try again."
+        )
+    }
+
+    func testFailureMessageNamesNoServerDestination() {
+        let message = PopopxCreationFailover.failureMessage
+        XCTAssertFalse(message.contains("://"))
+        XCTAssertFalse(message.lowercased().contains("onion"))
+        XCTAssertFalse(message.lowercased().contains("smp"))
+        XCTAssertNil(message.range(of: #"\b\d{1,3}(\.\d{1,3}){3}\b"#, options: .regularExpression), "no IPv4 literal")
+        XCTAssertNil(message.range(of: #"\b[a-z0-9-]+\.(im|chat|com|net|org|io)\b"#, options: .regularExpression), "no hostname or domain")
+        XCTAssertNil(message.range(of: #":\d{2,5}\b"#, options: .regularExpression), "no port")
+    }
+}

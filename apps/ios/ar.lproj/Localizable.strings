@@ -5134,3 +5134,4 @@
 "Copy the ticket and open email" = "نسخ التذكرة وفتح البريد";
 "Ticket copied. Send the email to finish." = "تم نسخ التذكرة. أرسل البريد لإتمام الطلب.";
 "The reference is made on this device; no account is involved." = "يُنشأ المرجع على هذا الجهاز؛ لا حاجة إلى حساب.";
+"Unable to create link right now. Please check your network connection and try again." = "تعذّر إنشاء الرابط الآن. يرجى التحقق من اتصالك بالشبكة والمحاولة مرة أخرى.";

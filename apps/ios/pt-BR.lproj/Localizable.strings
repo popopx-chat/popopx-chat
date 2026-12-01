@@ -5134,3 +5134,4 @@
 "Copy the ticket and open email" = "Copiar o protocolo e abrir o e-mail";
 "Ticket copied. Send the email to finish." = "Protocolo copiado. Envie o e-mail para concluir.";
 "The reference is made on this device; no account is involved." = "A referência é gerada neste aparelho; nenhuma conta é necessária.";
+"Unable to create link right now. Please check your network connection and try again." = "Não foi possível criar o link agora. Verifique sua conexão de rede e tente novamente.";
