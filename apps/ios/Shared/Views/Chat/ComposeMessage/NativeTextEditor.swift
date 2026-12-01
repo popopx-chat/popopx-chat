@@ -59,6 +59,15 @@ struct NativeTextEditor: UIViewRepresentable {
     }
     
     func updateUIView(_ field: CustomUITextField, context: Context) {
+        // The UIKit mutations below fire UITextViewDelegate callbacks synchronously. Writing the
+        // bindings back from inside those callbacks is "modifying state during view update", so the
+        // delegate stands down while this flag is up; anything it would have written is applied by
+        // reconcileSelectionAfterSwiftUIUpdate once the update call has returned.
+        field.isUpdatingFromSwiftUI = true
+        defer {
+            field.isUpdatingFromSwiftUI = false
+            field.reconcileSelectionAfterSwiftUIUpdate()
+        }
         if field.markedTextRange == nil && field.text != text {
             field.text = text
             field.textAlignment = alignment(text)
@@ -69,7 +78,8 @@ struct NativeTextEditor: UIViewRepresentable {
         if field.placeholder != placeholder {
             field.placeholder = text.isEmpty ? placeholder : ""
         }
-        if field.selectedRange != selectedRange {
+        // Never move the caret while an input method (pinyin/candidate composition) owns the text.
+        if field.markedTextRange == nil && field.selectedRange != selectedRange {
             field.selectedRange = selectedRange
         }
 // This block causes delays in closing keyboard when navigating from chat view to chat list.
@@ -96,6 +106,8 @@ class CustomUITextField: UITextView, UITextViewDelegate {
     var newHeight: CGFloat = 0
     var onTextChanged: (String, [UploadContent]) -> Void = { newText, image in }
     var onFocusChanged: (Bool) -> Void = { focused in }
+    /// Set while SwiftUI runs `updateUIView`; the delegate must not write bindings back during it.
+    var isUpdatingFromSwiftUI = false
 
     private let placeholderLabel: UILabel = UILabel()
 
@@ -129,11 +141,14 @@ class CustomUITextField: UITextView, UITextViewDelegate {
         if self.newHeight != newHeight {
             frame.size = CGSizeMake(frame.size.width, newHeight)
             invalidateIntrinsicContentHeight(newHeight)
-            if updateBindingNow {
+            if updateBindingNow && !isUpdatingFromSwiftUI {
                 self.height.wrappedValue = newHeight
             } else {
                 DispatchQueue.main.async {
-                    self.height.wrappedValue = newHeight
+                    // Drop the write when a newer height has landed since this one was queued.
+                    if self.newHeight == newHeight {
+                        self.height.wrappedValue = newHeight
+                    }
                 }
             }
         }
@@ -272,8 +287,23 @@ class CustomUITextField: UITextView, UITextViewDelegate {
     }
     
     private func updateSelectedRange(_ textView: UITextView) {
+        if isUpdatingFromSwiftUI { return }
         if parent?.selectedRange != textView.selectedRange {
             parent?.selectedRange = textView.selectedRange
+        }
+    }
+
+    /// UIKit clamps a selection the new text can no longer hold (external clear, draft injection),
+    /// and the delegate's write-back was suppressed by `isUpdatingFromSwiftUI`. Adopt what UIKit
+    /// actually applied - deferred, so the binding write never lands inside the update cycle, and
+    /// only while nothing newer has moved the caret or the binding since.
+    func reconcileSelectionAfterSwiftUIUpdate() {
+        let actual = selectedRange
+        guard let parent = parent, parent.selectedRange != actual else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.selectedRange == actual,
+                  let parent = self.parent, parent.selectedRange != actual else { return }
+            parent.selectedRange = actual
         }
     }
 }

@@ -3161,3 +3161,206 @@ final class PopopxCreationFailoverTests: XCTestCase {
         XCTAssertNil(message.range(of: #":\d{2,5}\b"#, options: .regularExpression), "no port")
     }
 }
+
+// MARK: - NativeTextEditor reentrancy guard
+
+/// Pins the 2026-12-01 fix for "Modifying state during view update, this will cause undefined
+/// behavior" (NativeTextEditor.swift:271): `updateUIView` mutates the UITextView, UIKit fires the
+/// `UITextViewDelegate` callbacks synchronously, and the delegate used to write the `selectedRange`
+/// and `height` bindings back while SwiftUI was still updating. The seam is the
+/// `isUpdatingFromSwiftUI` flag. The first three legs drive the delegate at that boundary directly;
+/// the hosted leg pins the user-facing sync (external clear / draft injection / caret injection) so
+/// the guard cannot be satisfied by silencing the write-back altogether.
+final class PopopxNativeTextEditorReentrancyTests: XCTestCase {
+
+    private final class Recorder<T> {
+        var value: T
+        var writes: [T] = []
+        init(_ value: T) { self.value = value }
+        var binding: Binding<T> {
+            Binding(get: { self.value }, set: { self.writes.append($0); self.value = $0 })
+        }
+    }
+
+    private struct Inputs {
+        let text = Recorder("hello")
+        let height = Recorder<CGFloat>(0)
+        let range = Recorder(NSRange(location: 0, length: 0))
+        let placeholder = Recorder<String?>(nil)
+    }
+
+    private func makeEditor(_ i: Inputs) -> NativeTextEditor {
+        NativeTextEditor(
+            text: i.text.binding,
+            disableEditing: .constant(false),
+            height: i.height.binding,
+            focused: .constant(false),
+            lastUnfocusedDate: .constant(Date()),
+            placeholder: i.placeholder.binding,
+            selectedRange: i.range.binding,
+            onImagesAdded: { _ in }
+        )
+    }
+
+    /// The same wiring `makeUIView` performs: the field is its own delegate and its parent carries
+    /// the bindings.
+    private func makeField(_ i: Inputs) -> CustomUITextField {
+        let field = CustomUITextField(parent: makeEditor(i), height: i.height.binding)
+        field.frame = CGRect(x: 0, y: 0, width: 320, height: NativeTextEditor.minHeight)
+        field.delegate = field
+        field.updateFont()
+        field.text = "hello"
+        field.selectedRange = NSRange(location: 5, length: 0)
+        i.range.writes.removeAll()
+        i.height.writes.removeAll()
+        return field
+    }
+
+    private func pump() {
+        let deadline = Date().addingTimeInterval(0.3)
+        while Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+    }
+
+    func testDelegateWriteBackIsSuppressedInsideTheUpdateCycle() {
+        let i = Inputs()
+        let field = makeField(i)
+
+        field.isUpdatingFromSwiftUI = true
+        field.text = "hey"
+        field.textViewDidChangeSelection(field)   // what UIKit fires synchronously during updateUIView
+        XCTAssertTrue(i.range.writes.isEmpty,
+                      "the delegate wrote selectedRange back while SwiftUI was updating: \(i.range.writes)")
+        field.isUpdatingFromSwiftUI = false
+
+        i.range.value = NSRange(location: 99, length: 0)
+        field.textViewDidChangeSelection(field)
+        XCTAssertEqual(i.range.value, field.selectedRange,
+                       "outside the update the caret must still sync into the binding")
+    }
+
+    func testClampedSelectionReconcilesAfterTheUpdateCycle() {
+        let i = Inputs()
+        let field = makeField(i)
+        i.range.value = NSRange(location: 5, length: 0)
+
+        field.isUpdatingFromSwiftUI = true
+        field.text = "abc"
+        field.selectedRange = NSRange(location: 3, length: 0)
+        field.textViewDidChangeSelection(field)   // the write-back the old code did mid-update
+        field.isUpdatingFromSwiftUI = false
+        XCTAssertEqual(i.range.value, NSRange(location: 5, length: 0),
+                       "the guard must leave the binding untouched during the update")
+
+        field.reconcileSelectionAfterSwiftUIUpdate()
+        pump()
+        XCTAssertEqual(i.range.value, NSRange(location: 3, length: 0),
+                       "after the update the binding must adopt the clamped caret")
+
+        let writes = i.range.writes.count
+        field.reconcileSelectionAfterSwiftUIUpdate()
+        pump()
+        XCTAssertEqual(i.range.writes.count, writes, "no second write when there is no divergence")
+    }
+
+    func testHeightWriteIsDeferredInsideTheUpdateCycle() {
+        let i = Inputs()
+        let field = makeField(i)
+
+        field.isUpdatingFromSwiftUI = true
+        field.updateHeight()
+        XCTAssertTrue(i.height.writes.isEmpty,
+                      "height was written while SwiftUI was updating: \(i.height.writes)")
+        field.isUpdatingFromSwiftUI = false
+
+        pump()
+        XCTAssertFalse(i.height.writes.isEmpty, "the deferred height never arrived")
+        XCTAssertEqual(i.height.value, field.newHeight)
+    }
+
+    func testStaleDeferredHeightWriteIsDropped() {
+        let i = Inputs()
+        let field = makeField(i)
+
+        field.isUpdatingFromSwiftUI = true
+        field.updateHeight()   // queues the first height
+        field.isUpdatingFromSwiftUI = false
+        XCTAssertTrue(i.height.writes.isEmpty)
+
+        field.text = String(repeating: "a longer line of text\n", count: 3)
+        field.updateHeight()   // typing-time path: synchronous write, before the queue drains
+        XCTAssertFalse(i.height.writes.isEmpty, "typing-time height sync must stay synchronous")
+        let fresh = i.height.value
+
+        pump()   // the queued stale height fires now; it must not overwrite the newer one
+        XCTAssertEqual(i.height.value, fresh, "a queued stale height overwrote the newer one")
+        XCTAssertEqual(field.newHeight, fresh)
+    }
+
+    @MainActor
+    func testHostedEditorFollowsExternalClearAndCaretInjection() throws {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let state = HostedState()
+        let host = UIHostingController(rootView: HostedEditor(state: state))
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = host
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 300)
+        window.isHidden = false
+        settle()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let field = try XCTUnwrap(textView(in: host.view))
+        XCTAssertEqual(field.text, "draft")
+        XCTAssertGreaterThan(state.height, 0, "makeUIView's deferred height never landed")
+
+        state.text = ""   // external clear: updateUIView clamps the caret, the write-back must stay outside the update
+        settle()
+        XCTAssertEqual(field.text, "")
+        XCTAssertEqual(state.selectedRange, field.selectedRange,
+                       "after an external clear the binding must carry the clamped caret, not the stale (5,0)")
+
+        state.text = "injected draft"   // draft injection
+        settle()
+        XCTAssertEqual(field.text, "injected draft")
+
+        state.selectedRange = NSRange(location: 6, length: 2)   // caret injection from the host
+        settle()
+        XCTAssertEqual(field.selectedRange, NSRange(location: 6, length: 2))
+    }
+
+    private final class HostedState: ObservableObject {
+        @Published var text = "draft"
+        @Published var selectedRange = NSRange(location: 5, length: 0)
+        @Published var height: CGFloat = 0
+        @Published var focused = false
+        @Published var lastUnfocusedDate = Date.distantPast
+    }
+
+    private struct HostedEditor: View {
+        @ObservedObject var state: HostedState
+
+        var body: some View {
+            NativeTextEditor(
+                text: $state.text,
+                disableEditing: .constant(false),
+                height: $state.height,
+                focused: $state.focused,
+                lastUnfocusedDate: $state.lastUnfocusedDate,
+                placeholder: .constant("Message"),
+                selectedRange: $state.selectedRange,
+                onImagesAdded: { _ in }
+            )
+        }
+    }
+
+    private func textView(in view: UIView) -> UITextView? {
+        if let tv = view as? UITextView { return tv }
+        for sub in view.subviews {
+            if let found = textView(in: sub) { return found }
+        }
+        return nil
+    }
+}
