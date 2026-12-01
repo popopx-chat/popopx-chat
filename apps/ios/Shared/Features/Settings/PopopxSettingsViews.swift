@@ -676,6 +676,9 @@ struct PopopxHelpView: View {
     /// The switch for the full privacy policy. Its type, Sheet, body text and onboarding screen 4 are verbatim the same one: `PopopxLegalDocumentSheet`
     /// is an offline built-in document; no web page is loaded here and no second copy of the body text is made.
     @State private var document: PopopxLegalDocumentSheet.Document?
+    /// Which of the two App Store guideline 1.2 sheets is open. One item covers both, so the page
+    /// never runs two boolean `.sheet`s that could race each other.
+    @State private var helpSheet: PopopxHelpSheet?
 
     /// The repository address is a fact, not copy: this string enters no translation, and both places use the same constant.
     private static let repositoryURLString = "https://github.com/popopx-chat/popopx-chat"
@@ -728,6 +731,26 @@ struct PopopxHelpView: View {
                     PopopxSettingsDivider()
                     repositoryRow
                     PopopxSettingsDivider()
+                    // Guideline 1.2 asks for support and a complaints route inside the app, at the same level
+                    // as the source code and privacy rows: both open native sheets, so neither draws a chevron.
+                    PopopxSettingsActionButton(
+                        PopopxHelpCopy.supportRow,
+                        note: PopopxHelpCopy.supportNote,
+                        systemImage: "questionmark.bubble"
+                    ) {
+                        PopopxHaptics.selection()
+                        helpSheet = .support
+                    }
+                    PopopxSettingsDivider()
+                    PopopxSettingsActionButton(
+                        PopopxHelpCopy.appealsRow,
+                        note: PopopxHelpCopy.appealsNote,
+                        systemImage: "exclamationmark.bubble"
+                    ) {
+                        PopopxHaptics.selection()
+                        helpSheet = .appeals
+                    }
+                    PopopxSettingsDivider()
                     // The privacy policy is a document, not a page, so this row draws no chevron: opening it shows a Sheet.
                     PopopxSettingsActionButton(
                         PopopxOnboardingCopy.privacyPolicy,
@@ -748,6 +771,16 @@ struct PopopxHelpView: View {
         .sheet(item: $document) { doc in
             PopopxLegalDocumentSheet(document: doc)
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $helpSheet) { sheet in
+            switch sheet {
+            case .support:
+                PopopxHelpSupportSheet()
+                    .presentationDetents([.medium, .large])
+            case .appeals:
+                PopopxHelpAppealsSheet()
+                    .presentationDetents([.large])
+            }
         }
         .popopxToast(toast)
     }
@@ -814,6 +847,278 @@ struct PopopxHelpView: View {
         dismiss()
         DispatchQueue.main.async {
             chatModel.appOpenUrl = popopxTeamURL
+        }
+    }
+}
+
+// MARK: - Support and appeals (App Store guideline 1.2: reachable inside the app)
+
+/// The two sheets the help page can present. One enum rather than two booleans: the page has a
+/// single `.sheet(item:)`, so a rapid tap cannot queue two presentations.
+private enum PopopxHelpSheet: String, Identifiable {
+    case support
+    case appeals
+
+    var id: String { rawValue }
+}
+
+/// Support: answers first, then the website and one address. Nothing loads a web view inside the
+/// app; the site opens in the system browser, the same convention as the source-code row above.
+struct PopopxHelpSupportSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var toast = PopopxToastModel()
+
+    private static let siteURL = URL(string: "https://popopx.chat")!
+    private static let address = "support@popopx.chat"
+
+    var body: some View {
+        PopopxSheetContainer(PopopxHelpSupportCopy.title, subtitle: PopopxHelpSupportCopy.subtitle) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
+                    PopopxSectionCard(PopopxHelpSupportCopy.questionsTitle) {
+                        VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
+                            question(PopopxHelpSupportCopy.q1, PopopxHelpSupportCopy.a1)
+                            question(PopopxHelpSupportCopy.q2, PopopxHelpSupportCopy.a2)
+                            question(PopopxHelpSupportCopy.q3, PopopxHelpSupportCopy.a3)
+                        }
+                    }
+                    PopopxSectionCard(PopopxHelpSupportCopy.writeTitle) {
+                        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                            Text(verbatim: Self.address)
+                                .font(PopopxType.emphasis)
+                                .foregroundStyle(PopopxPalette.brand)
+                                .textSelection(.enabled)
+                            PopopxButton(PopopxHelpSupportCopy.copyAddress, systemImage: "doc.on.doc", role: .secondary) {
+                                copyAddress()
+                            }
+                            PopopxButton(PopopxHelpSupportCopy.openSite, systemImage: "safari", role: .secondary) {
+                                openSite()
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, PopopxMetrics.spaceL)
+            }
+        } footer: {
+            PopopxButton(PopopxHelpSupportCopy.close, role: .ghost) { dismiss() }
+                .padding(PopopxMetrics.spaceM)
+        }
+        .popopxToast(toast)
+    }
+
+    private func question(_ title: String, _ answer: String) -> some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+            Text(title)
+                .font(PopopxType.emphasis)
+                .foregroundStyle(PopopxPalette.label)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(answer)
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func copyAddress() {
+        UIPasteboard.general.string = Self.address
+        PopopxHaptics.impact(.light)
+        toast.show(PopopxHelpSupportCopy.copiedAddress, kind: .success)
+    }
+
+    private func openSite() {
+        PopopxHaptics.impact(.light)
+        UIApplication.shared.open(Self.siteURL)
+    }
+}
+
+/// The four request kinds, in page order. The English titles are the Keys.
+private enum PopopxAppealKind: String, CaseIterable, Identifiable {
+    case content, restriction, abuse, privacy
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .content: PopopxHelpAppealsCopy.typeContent
+        case .restriction: PopopxHelpAppealsCopy.typeRestriction
+        case .abuse: PopopxHelpAppealsCopy.typeAbuse
+        case .privacy: PopopxHelpAppealsCopy.typePrivacy
+        }
+    }
+}
+
+/// Appeals & complaints, guideline 1.2's structured complaints route. The ticket reference is
+/// minted on this device (date + random suffix) because there is no central account to mint one;
+/// delivery is email, so the sheet's receipt says plainly what will happen and the fallback copies
+/// the whole ticket and opens the mail client in one tap.
+struct PopopxHelpAppealsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var toast = PopopxToastModel()
+    @State private var kind: PopopxAppealKind?
+    @State private var details = ""
+    @State private var reference = ""
+    @State private var ticket: String?
+
+    private static let appealsAddress = "appeals@popopx.chat"
+    private static let supportAddress = "support@popopx.chat"
+
+    private var canSubmit: Bool {
+        kind != nil && !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        PopopxSheetContainer(PopopxHelpAppealsCopy.title, subtitle: PopopxHelpAppealsCopy.subtitle) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
+                    if let ticket {
+                        receiptCard(ticket)
+                    } else {
+                        kindCard
+                        detailsCard
+                        referenceCard
+                        Text(PopopxHelpAppealsCopy.localNote)
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.bottom, PopopxMetrics.spaceL)
+            }
+        } footer: {
+            footer
+        }
+        .popopxToast(toast)
+    }
+
+    private var kindCard: some View {
+        PopopxSectionCard(PopopxHelpAppealsCopy.kindTitle) {
+            VStack(spacing: 0) {
+                ForEach(Array(PopopxAppealKind.allCases.enumerated()), id: \.element.id) { index, option in
+                    if index > 0 { PopopxSettingsDivider() }
+                    PopopxRadioRow(option.title, selected: kind == option) {
+                        PopopxHaptics.selection()
+                        kind = option
+                    }
+                }
+            }
+        }
+    }
+
+    private var detailsCard: some View {
+        PopopxSectionCard(PopopxHelpAppealsCopy.detailsTitle) {
+            PopopxTextArea(
+                PopopxHelpAppealsCopy.detailsTitle,
+                prompt: PopopxHelpAppealsCopy.detailsPrompt,
+                text: $details
+            )
+        }
+    }
+
+    private var referenceCard: some View {
+        PopopxSectionCard(PopopxHelpAppealsCopy.referenceTitle) {
+            PopopxTextField(
+                PopopxHelpAppealsCopy.referenceTitle,
+                prompt: PopopxHelpAppealsCopy.referencePrompt,
+                text: $reference
+            )
+        }
+    }
+
+    private func receiptCard(_ ticket: String) -> some View {
+        PopopxSectionCard {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceXS) {
+                    Image(systemName: "checkmark.seal")
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.successInk)
+                    Text(String(format: PopopxHelpAppealsCopy.ticketCreatedFormat, ticket))
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(PopopxHelpAppealsCopy.receiptNote)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: "\(Self.appealsAddress) · \(Self.supportAddress)")
+                    .font(PopopxType.meta)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        VStack(spacing: PopopxMetrics.spaceXS) {
+            if ticket == nil {
+                // The double-tap guard and the in-place loading state come from the shared async
+                // button; minting the reference itself is local and immediate, so no timer is faked.
+                PopopxAsyncActionButton(loadingText: PopopxHelpAppealsCopy.preparing) {
+                    await generateTicket()
+                } label: {
+                    HStack(spacing: PopopxMetrics.spaceXS) {
+                        Image(systemName: "ticket")
+                        Text(PopopxHelpAppealsCopy.generate)
+                    }
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(PopopxPalette.onBrand)
+                    .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
+                    .background(PopopxPalette.brand, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                }
+                .disabled(!canSubmit)
+            } else {
+                PopopxButton(PopopxHelpAppealsCopy.copyAndEmail, systemImage: "envelope", role: .primary) {
+                    copyAndEmail()
+                }
+            }
+            PopopxButton(PopopxHelpAppealsCopy.close, role: .ghost) { dismiss() }
+        }
+        .padding(PopopxMetrics.spaceM)
+    }
+
+    @MainActor private func generateTicket() async {
+        guard canSubmit, ticket == nil else { return }
+        ticket = Self.makeTicket()
+        PopopxHaptics.notice(.success)
+    }
+
+    private static func makeTicket() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd"
+        // No 0/O/1/I: the reference is read aloud and retyped.
+        let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        let suffix = String((0..<6).compactMap { _ in alphabet.randomElement() })
+        return "PX-\(formatter.string(from: Date()))-\(suffix)"
+    }
+
+    private func composeEmail() -> String {
+        var lines = [
+            "To: \(Self.appealsAddress)",
+            "Cc: \(Self.supportAddress)",
+            "Ticket: \(ticket ?? "-")",
+            "Kind: \(kind?.title ?? "-")",
+            "",
+            details.trimmingCharacters(in: .whitespacesAndNewlines),
+        ]
+        let linked = reference.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !linked.isEmpty {
+            lines.append("")
+            lines.append("Reference: \(linked)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func copyAndEmail() {
+        guard let ticket else { return }
+        UIPasteboard.general.string = composeEmail()
+        PopopxHaptics.impact(.light)
+        toast.show(PopopxHelpAppealsCopy.copiedTicket, kind: .success)
+        let subject = "POPOPX \(ticket)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "POPOPX"
+        if let url = URL(string: "mailto:\(Self.appealsAddress)?cc=\(Self.supportAddress)&subject=\(subject)") {
+            UIApplication.shared.open(url)
         }
     }
 }
@@ -1003,6 +1308,62 @@ private enum PopopxHelpCopy {
     static let openInBrowserHint = key("Opens in your browser")
     static let copyAddress = key("Copy address")
     static let copiedAddress = key("Repository address copied")
+    /// Guideline 1.2's two entries. Both present sheets, so they use the action row and no chevron.
+    static let supportRow = key("Support")
+    static let supportNote = key("Answers, the support site, and one address to write to.")
+    static let appealsRow = key("Appeals and complaints")
+    static let appealsNote = key("Report content or appeal a decision. The reference is made on this device.")
+}
+
+/// The copy of the Support sheet, on the same Key convention. The two addresses and the site URL
+/// are facts, not copy: they live in the view as literals and never enter a translation.
+private enum PopopxHelpSupportCopy {
+    private static func key(_ value: String) -> String {
+        NSLocalizedString(value, comment: "POPOPX support")
+    }
+
+    static let title = key("Support")
+    static let subtitle = key("Quick answers, the website, and a person to write to.")
+    static let questionsTitle = key("Common questions")
+    static let q1 = key("Can anyone at POPOPX read my messages?")
+    static let a1 = key("No. Chats are end-to-end encrypted between the two devices; the relays only carry ciphertext.")
+    static let q2 = key("Is there a cloud backup?")
+    static let a2 = key("No. Your identity and chats live on this device, so keep your own encrypted backup: a lost device without one cannot be restored.")
+    static let q3 = key("Where do I write?")
+    static let a3 = key("support@popopx.chat — include the version shown in About popopx; we reply within 7 days.")
+    static let writeTitle = key("Write to us")
+    static let copyAddress = key("Copy the support address")
+    static let copiedAddress = key("Support address copied")
+    static let openSite = key("Open the support site")
+    static let close = NSLocalizedString("Close", comment: "Support: reuses the existing all-catalog term")
+}
+
+/// The copy of the Appeals sheet, on the same Key convention. The copied email keeps English
+/// scaffolding (`To:`/`Ticket:`/`Reference:`) on purpose: the mailbox on the other end is read in English.
+private enum PopopxHelpAppealsCopy {
+    private static func key(_ value: String) -> String {
+        NSLocalizedString(value, comment: "POPOPX appeals")
+    }
+
+    static let title = key("Appeals and complaints")
+    static let subtitle = key("Report content, appeal a decision, or raise a privacy concern.")
+    static let kindTitle = key("What is this about?")
+    static let typeContent = key("Report content or behaviour")
+    static let typeRestriction = key("Appeal a restriction")
+    static let typeAbuse = key("Report service account abuse")
+    static let typePrivacy = key("Privacy or security issue")
+    static let detailsTitle = key("What happened?")
+    static let detailsPrompt = key("Dates, who was involved, and what you have already tried.")
+    static let referenceTitle = key("Related reference (optional)")
+    static let referencePrompt = key("A contact, group or message reference")
+    static let generate = key("Generate a ticket")
+    static let preparing = key("Making the ticket")
+    static let ticketCreatedFormat = key("Ticket %@ created")
+    static let receiptNote = key("Keep this reference. We reply within 7 days to the address you write from.")
+    static let copyAndEmail = key("Copy the ticket and open email")
+    static let copiedTicket = key("Ticket copied. Send the email to finish.")
+    static let localNote = key("The reference is made on this device; no account is involved.")
+    static let close = NSLocalizedString("Close", comment: "Appeals: reuses the existing all-catalog term")
 }
 
 /// The copy of `PopopxDisplayLanguageView`, on the same Key convention.
