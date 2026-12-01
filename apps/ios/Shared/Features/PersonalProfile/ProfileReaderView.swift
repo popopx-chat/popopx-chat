@@ -843,18 +843,16 @@ struct ProfileReaderView: View {
     var body: some View {
         ZStack(alignment: .top) {
             backdrop
-            columns
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay {
-            // The blind watermark. Here it is **stacked on the topmost layer**: its own comment (PopopxAntiPhotoRenderView.swift:817-821)
-            // says it should be drawn under the body, but the real shipped usage covers it from above with `.overlay`
-            // (PopopxSecureSheetView.swift:299-302), so the real usage is followed rather than the comment.
+            // The blind watermark is an opaque near-black surface (PopopxAntiPhotoRenderView.swift:817-821), so it must sit
+            // under the reading content or it washes the whole screen into near black. It cannot be the ZStack's `.background`:
+            // the privacy backdrop is opaque black itself and would hide the watermark entirely, forfeiting the forensic layer.
             if model.privacyRead {
                 PopopxBlindWatermarkOverlay(sessionIdentifier: model.sessionIdentifier)
                     .allowsHitTesting(false)
             }
+            columns
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { await model.loadMissingMedia() }
     }
 
