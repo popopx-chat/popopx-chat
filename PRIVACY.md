@@ -166,8 +166,10 @@ nothing mixes, records or stores call media.
 
 ## 7. Purchases and the node badge
 
-Badge purchases are StoreKit 2 products (`com.popopx.badge.node.*`, 13 SKUs —
-`Shared/Features/BadgeCredits/PopopxStoreKitManager.swift:197-272`, `PopopxBadgeCreditsModels.swift:171-191`).
+Badge purchases are StoreKit 2 products — 7 SKUs (2 auto-renewable subscriptions, 5 consumables):
+`com.popopx.badge.node.annual` / `.monthly`, `com.popopx.gift.node.annual` / `.monthly`, and the
+`com.popopx.credits.100` / `.500` / `.2000` top-ups
+(`Shared/Features/BadgeCredits/PopopxBadgeCreditsModels.swift:149-172`, `PopopxStoreKitManager.swift:185-224`).
 The ledger this app consults is **on your device, in the Keychain** (`PopopxBadgeManager.swift:69,136,215`),
 and there is no POPOPX store service: *"taking an entitlement back across devices would need a server,
 and this feature has none"* (`PopopxCreditsManager.swift:285`). Therefore:
@@ -176,7 +178,7 @@ and this feature has none"* (`PopopxCreditsManager.swift:285`). Therefore:
 - **Apple sees the purchase**, under its own privacy policy, as the store operator — the payment record,
   your Apple account and the tax receipt are Apple's to hold, not ours.
 - **Entitlements do not sync between your devices**, and a badge cannot be revoked by us or remotely
-  transferred. Restoring is a reconciliation with Apple (`PopopxStoreKitManager.swift:456`).
+  transferred. Restoring is a reconciliation with Apple (`PopopxStoreKitManager.swift:423`).
 - Because there is no server, the upstream policy's store-side retention (order keys held by a store
   service) does not describe this build, and the "7 or 21 days for files sent with a badge" behaviour
   that depends on a server credential is not what this app ships.
@@ -231,3 +233,10 @@ report travels unencrypted unless you bring a key. For a non-security privacy qu
 the [issue tracker](https://github.com/popopx-chat/popopx-chat/issues) — but never for an unreleased
 vulnerability. The gap between "we have an address" and "we have a confidential reporting path" is
 recorded in [PRIVACY-POPOPX.md](./PRIVACY-POPOPX.md) and is open work, not a solved problem.
+
+## 13. Children
+
+POPOPX is not directed at children. The App Store lists it with a **16+** age rating, there is no
+Kids-category variant, no advertising, and no account, profile or age field: the app collects no
+identity at all (section 1), so it holds nothing that could identify a child. The rating is enforced
+by the App Store listing; the software itself has no age gate, and none is claimed here.

@@ -25,9 +25,7 @@
 //
 //  ### Three things that must be said clearly, none of them allowed to be vague
 //  1. **Auto-renewal**: `PopopxCommerceCopy.renewalStatement` (the full 3.1.2(c) wording) appears only on subscription tiers,
-//     attached as the tier footnote, not stuffed under the CTA as decoration. One-time duration tiers give, in the **same slot**,
-//     `PopopxCommerceCopy.oneTimePurchaseStatement` (paid once, never auto-renews): these two payment paths have
-//     opposite renewal facts, so each must say its own or they read as one and the same thing; that is why the "POPOPX badge" section also groups by these two.
+//     attached as the tier footnote, not stuffed under the CTA as decoration — the one payment path on this page that charges again must say so where the price is.
 //  2. **Zero bonuses**: `PopopxCommerceCopy.noGiftBackStatement` now lives permanently in the **compute-points page**'s top-up card footnote
 //     (see `PopopxCreditsStoreView`); this page no longer has a top-up tier to attach it to, and there is no "get X extra compute points" text anywhere
 //     (the prompt's "pure top-up" red line).
@@ -45,22 +43,6 @@
 //  and be covered by the gate together with it. It sits in the **secondary action** slot: it is the exit for "spending an existing balance",
 //  not the entry for "new revenue", and presenting it as the main CTA would mislead users into thinking compute points can be gained out of thin air.
 //
-//  ### The Debug settlement (no second button anywhere on this screen)
-//  The `.storekit` configuration file is injected only through Xcode's scheme; a package installed onto a real device with `xcrun devicectl device install app`
-//  and launched from the home screen does not carry it, so `Product.products(for:)` hits the real store. Measured on device: 7 of the 12 SKUs
-//  `PopopxNodeBadgeSku` declares come back, the 5 newest ones (the two one-time passes and the three credit gift cards) do not exist in App Store Connect yet,
-//  and their tiers answered the main CTA with "this product is temporarily unavailable (…)".
-//  To walk the commercial main path on a real device — pay → light up → land in Keychain → still present after a restart —
-//  **the tier's own buy button** goes through `PopopxStoreKitManager.purchase(_:)`, which under `#if DEBUG` settles a SKU the store does not
-//  carry by `purchaseSimulated(_:)`: a locally minted receipt → the **same** `settle` → the same `grantPass → PopopxBadgeManager.activate`.
-//  There was once a dashed "Sandbox purchase" button under each card; it is deleted on purpose, because a side button means the tested tap
-//  and the shipped tap are two different pieces of code. The whole block is wrapped in `#if DEBUG`,
-//  so in the Release archive these symbols do not exist at all (only `Debug.xcconfig` has `SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG`)
-//  and `.productNotFound` is the answer again.
-//  What Release and Debug share character for character: the tier copy, the price line, the CTA's own slot and label, and the whole booking path
-//  after the result comes back. Two things differ, both by one line: `canPurchase` lets the button through in Debug even when the store answered
-//  nothing, and the toast says "this charge was not real" — read from the minted receipt (`PopopxStoreReceipt.isSimulatedSettlement`),
-//  never volunteered by the caller.
 //
 //  ⚠️ Xcode project integration: this file must be dragged into the POPOPX (iOS) target by hand. The red line forbids scripts from modifying project.pbxproj.
 
@@ -77,10 +59,6 @@ import POPOPXChat
 struct PopopxPaywallSection: Identifiable, Hashable {
     enum Kind: Hashable {
         case subscription(PopopxNodeBadgePeriod)
-        /// One-time duration pack: pay once, get `period.days` days, **never auto-renews**.
-        /// It is a separate case from `.subscription` (rather than a bool on the subscription) because these two families'
-        /// renewal wording, restore semantics and accounting paths all differ — only distinguishing them by type makes a missing branch a compile error.
-        case oneTimePass(PopopxNodeBadgePeriod)
         case giftCard(PopopxNodeBadgePeriod)
     }
 
@@ -95,19 +73,15 @@ struct PopopxPaywallSection: Identifiable, Hashable {
     var period: PopopxNodeBadgePeriod? {
         switch kind {
         case let .subscription(period): period
-        case let .oneTimePass(period): period
         case let .giftCard(period): period
         }
     }
 
-    /// The button verb is chosen per tier: subscription is "light up", the pass is "buy one duration", the gift is "buy one voucher".
-    /// Three actions are three different things for the user, and sharing one "buy now" would make "buy for someone else" read as "buy for yourself".
-    /// The pass slot goes through a localization key: it is a **new payment path**, and cannot borrow any of the Chinese constants above
-    /// (those three are this page's existing copy; closing them off into keys would mean touching all 16 directories, beyond this round's scope).
+    /// The button verb is chosen per tier: subscription is "light up", the gift is "buy one voucher".
+    /// Two actions are two different things for the user, and sharing one "buy now" would make "buy for someone else" read as "buy for yourself".
     var actionTitle: String {
         switch kind {
         case .subscription: NSLocalizedString("Light up", comment: "")
-        case .oneTimePass: PopopxCommerceCopy.passActionTitle
         case .giftCard: NSLocalizedString("Buy gift voucher", comment: "")
         }
     }
@@ -148,15 +122,6 @@ enum PopopxPaywallPlan {
                                                             note: NSLocalizedString("One annual tier; renew any time before it expires", comment: ""),
                                                             badge: nil,
                                                             sku: .subscriptionAnnual)
-                                   ]),
-                // Second group: the two tiers that end after one payment. Its title is the opposite of the first group's, and so is the card footnote (see `tierCard`).
-                // The durations share the subscription group's cycle (30/365 days) and the prices are the same tiers $6.99 / $49.99 —
-                // the two paths differ only in "will it charge again", not in what you get.
-                PopopxPaywallGroup(id: "oneTime",
-                                   title: PopopxCommerceCopy.paywallOneTimeGroupTitle,
-                                   sections: [
-                                       passSection(.monthly, .pass30Days),
-                                       passSection(.annual, .pass365Days)
                                    ])
             ]
         case .giftCard:
@@ -175,16 +140,6 @@ enum PopopxPaywallPlan {
                 ])
             ]
         }
-    }
-
-    /// The pass tier card: the title is generated from a localized format string ("30-day pass" / "365-day pass"),
-    /// and the day count has only one source, `PopopxNodeBadgePeriod`, so what the row writes and what is actually granted cannot diverge.
-    private static func passSection(_ period: PopopxNodeBadgePeriod, _ sku: PopopxNodeBadgeSku) -> PopopxPaywallSection {
-        PopopxPaywallSection(kind: .oneTimePass(period),
-                             title: String(format: PopopxCommerceCopy.passTierTitleFormat, period.days),
-                             note: nil,
-                             badge: nil,
-                             sku: sku)
     }
 
     static func sections(tab: PopopxPaywallTab) -> [PopopxPaywallSection] {
@@ -263,12 +218,6 @@ struct PopopxBadgePaywallView: View {
                     storeUnavailableNote
                 }
 
-                #if DEBUG
-                if showsSandboxStrip {
-                    sandboxStrip
-                }
-                #endif
-
                 ForEach(PopopxPaywallPlan.groups(tab: tab)) { group in
                     if let title = group.title {
                         groupHeader(title)
@@ -301,15 +250,9 @@ struct PopopxBadgePaywallView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// Whether a tier's buy button may be tapped. Release asks the store, and an unloaded store greys the CTA out — that is the honest answer.
-    /// Debug additionally accepts "the store has nothing, but `purchase(_:)` can still settle it locally": a build installed without a
-    /// `.storekit` configuration would otherwise disable exactly the buttons that still have a working path behind them.
-    /// Turning the settlement off with the environment variable puts the button back under the same rule as Release, which is the point of the switch.
+    /// Whether a tier's buy button may be tapped: the store's answer, and an unloaded store greys the CTA out — that is the honest answer.
     private var canPurchase: Bool {
-        #if DEBUG
-        if PopopxStoreKitManager.simulatedSettlementEnabled { return true }
-        #endif
-        return store.isStoreReady
+        store.isStoreReady
     }
 
     private func tierCard(_ section: PopopxPaywallSection) -> some View {
@@ -377,7 +320,6 @@ struct PopopxBadgePaywallView: View {
     private func renewalStatement(for section: PopopxPaywallSection) -> String? {
         switch section.kind {
         case .subscription: PopopxCommerceCopy.renewalStatement
-        case .oneTimePass: PopopxCommerceCopy.oneTimePurchaseStatement
         case .giftCard: nil
         }
     }
@@ -385,14 +327,10 @@ struct PopopxBadgePaywallView: View {
     /// The discount badge. The annual tier's "save X%" is **computed from two live prices**, not a fixed number:
     /// once prices change, a fixed "33%" immediately becomes a false statement (the current configuration 6.99×12 vs 49.99 is actually 40%),
     /// and "how much is saved" is a statement that both review and advertising check. While prices have not been read the badge is simply not shown — missing rather than false.
-    /// The subscription annual tier and the **pass annual tier** go through the same algorithm (see `percentSaved`): both families are
-    /// "twelve monthly buys" against "one buy covering a whole year", the baseline is the same, so the badge's wording must be the same too.
     private func savingBadge(for section: PopopxPaywallSection) -> String? {
         switch section.kind {
         case .subscription(.annual):
             percentSaved(monthly: .subscriptionMonthly, annual: .subscriptionAnnual)
-        case .oneTimePass(.annual):
-            percentSaved(monthly: .pass30Days, annual: .pass365Days)
         default:
             section.badge
         }
@@ -458,62 +396,6 @@ struct PopopxBadgePaywallView: View {
 
     // MARK: Debug settlement note (only Debug builds compile this whole section)
 
-    #if DEBUG
-    /// The explanation line at the top, drawn when at least one tier of the segment on screen has no product.
-    /// It is a **note, not an entry point**: since `purchase(_:)` took over the local settlement there is nothing extra to tap here,
-    /// and the sentence exists so that the tap the user already makes is not read as an Apple transaction.
-    /// Judged over the current segment's tiers: this line appears if any item in either family failed to come back — it explains "why the products cannot be read",
-    /// which is independent of which particular item; explaining item by item would turn this segment into a log dump.
-    /// The CTA's own enablement does **not** read this (`canPurchase` answers that), and the two are deliberately out of step for one moment:
-    /// while the first product load is still in flight the button is already live in Debug and the note is not yet on screen.
-    /// Tying the button to the note would put the tap behind a label; tying the label to the button would hide the explanation exactly when
-    /// the store is slowest to answer, which is the case the sentence exists for.
-    private var showsSandboxStrip: Bool {
-        PopopxPaywallPlan.sections(tab: tab).contains { store.isMissingFromStore($0.sku) }
-    }
-
-    private var sandboxStrip: some View {
-        VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-            HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
-                Image(systemName: "hammer.fill")
-                    .font(PopopxType.secondary)
-                    .foregroundStyle(PopopxPalette.meshInk)
-                Text(PopopxCommerceCopy.sandboxPaywallNote)
-                    .font(PopopxType.caption)
-                    .foregroundStyle(PopopxPalette.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // The diagnostic line is not copy, it is an identifier for whoever is troubleshooting, so it renders verbatim, goes into no directory,
-            // and allows long-press select and copy — pasting it into a ticket is far more useful than restating "temporarily unavailable".
-            Text(verbatim: storeDiagnostics)
-                .font(PopopxType.metricSmall)
-                .foregroundStyle(PopopxPalette.labelHint)
-                .textSelection(.enabled)
-                .accessibilityHidden(true)
-        }
-        .padding(PopopxMetrics.spaceS)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
-        .overlay {
-            RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
-                .strokeBorder(PopopxPalette.meshInk.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-        }
-    }
-
-    /// The conclusion of this product load, spread verbatim on screen. The three causes must be tellable apart face to face on a real device:
-    /// `0/12 loaded` = the store gave nothing for the whole batch (no configuration file attached, offline), `7/12 · missing: …pass.30d, …pass.365d`
-    /// = only some families failed to come back (those identifiers do not exist in ASC yet), `load error: …` = Apple threw an error.
-    /// The denominator is read from `PopopxNodeBadgeSku.productIds`, so adding a SKU cannot leave this line claiming a different total than the app asked for.
-    /// Troubleshooting from `missingProductIDs` alone (that one log line) needs Console, which is unrealistic on a real device.
-    private var storeDiagnostics: String {
-        if let error = store.lastLoadError { return "load error: \(error)" }
-        var line = "\(store.products.count)/\(PopopxNodeBadgeSku.productIds.count) loaded"
-        let missing = store.missingProductIDs
-        if !missing.isEmpty { line += " · missing: \(missing.joined(separator: ", "))" }
-        return line
-    }
-    #endif
-
     // MARK: Secondary actions
 
     private var footer: some View {
@@ -553,10 +435,8 @@ struct PopopxBadgePaywallView: View {
 
     // MARK: Actions
 
-    /// The tier's one and only buy path, in Debug and in Release alike: hand the SKU to `PopopxStoreKitManager.purchase(_:)` and settle whatever comes back.
-    /// This page asks nothing about whether the store carries that product — who answers (Apple, or the Debug local settlement) is the manager's decision.
-    /// There used to be a second entry point here for the sandbox; it is gone on purpose, because a side button means the tap tested on a device
-    /// is not the tap that ships.
+    /// The tier's one and only buy path: hand the SKU to `PopopxStoreKitManager.purchase(_:)` and settle whatever comes back.
+    /// This page asks nothing about whether the store carries that product — who answers is the manager's decision.
     private func buy(_ sku: PopopxNodeBadgeSku) async {
         guard busySkuId == nil else { return }
         busySkuId = sku.productId
@@ -565,36 +445,15 @@ struct PopopxBadgePaywallView: View {
         await settle(result, for: sku)
     }
 
-    /// The on-screen close-off of one purchase (a real one, or the Debug settlement of a SKU the store does not carry).
+    /// The on-screen close-off of one purchase.
     ///
-    /// How the credit line is said is read from the **receipt** (`isSimulatedSettlement`), not from an argument: "this charge was not real"
-    /// is a money fact, and a fact that depends on every caller volunteering it correctly is one that goes missing at the first call site added in a hurry.
-    /// Letting a tester read a local simulation on a real device as an Apple transaction is worse than reading nothing at all.
-    /// The three steps of accounting, haptic, and jumping to the gift queue after success are the same code for both sources.
+    /// The three steps of accounting, haptic, and jumping to the gift queue after success are the same code for every tier.
     private func settle(_ result: Result<PopopxStorePurchaseOutcome, PopopxBadgeCreditsError>,
                         for sku: PopopxNodeBadgeSku) async {
         switch result {
-        case let .success(.purchased(receipt)):
-            // The one-time duration pack **must be lit on this transaction's return path, in the moment**. The criterion is this family's delivery path itself:
-            // neither of the manager's two accounting legs accepts it (`PopopxBadgeManager.apply(storeReceipt:)` filters by
-            // `isSubscription`, and `PopopxCreditsManager.apply(storeReceipt:)` returns directly for `.oneTimePass`),
-            // and the restore flow also excludes it from re-granting (Apple gives no "restore" semantics for non-renewing subscriptions,
-            // and re-granting by duration would simply give a period away). In other words: once this money is paid, nothing but here will light it.
-            // Waiting for a callback that does not exist = the user paid for nothing, and that is this module's original sin, reviewed three times.
-            // Lighting up still goes only through the single entry `PopopxBadgeManager.activate`; here the job is only to compute the expiry moment (see `grantPass`).
-            if let period = sku.oneTimePassPeriod, await grantPass(period, receipt: receipt) == false {
-                return
-            }
+        case .success(.purchased):
             PopopxHaptics.notice(.success)
-            #if DEBUG
-            if receipt.isSimulatedSettlement {
-                toast.show(Copy.sandboxPurchased(sku), kind: .encrypted)
-            } else {
-                toast.show(Copy.purchased(sku), kind: .encrypted)
-            }
-            #else
             toast.show(Copy.purchased(sku), kind: .encrypted)
-            #endif
             if case let .giftCard(period) = sku.kind {
                 // The gift tier: the voucher is minted in the delivery callback, and this page takes the user directly to the page where it can be seen.
                 giftQueuePeriod = period
@@ -608,33 +467,6 @@ struct PopopxBadgePaywallView: View {
             // Cancellation is not an error: no haptic, no red marking; only a real failure says `PopopxBadgeCreditsError`'s sentence exactly as it is.
             toast.show(error.errorDescription ?? Copy.genericFailure, kind: .danger)
         }
-    }
-
-    /// The duration pack's accounting. **The only entry writing `.badgeRecord` remains `PopopxBadgeManager.activate`**;
-    /// this layer is responsible only for the expiry moment: `badge.stackedExpiryMs(period:)` = `max(now, this device's current expiry) + period.days`.
-    /// Taking `max(now, current expiry)` instead of starting from `now` is so that a pass always **stacks** on top of the remaining time —
-    /// with 200 days left on the badge, buying a 30-day pass expires at 230 days, not at 30.
-    /// This formula exists exactly once in the project: the pass, the compute-point exchange and the gift voucher legs all call it
-    /// (`PopopxBadgeManager.stackedExpiryMs`), and the UI's "add N days" and the accounting use the same number.
-    /// (the merge semantics of the `max(incoming, existing)` line inside `activate` are not changed by a word; what is passed here is an already computed moment,
-    /// so two maxes stacked can only yield the same result and never count the time twice.)
-    /// The order is this module's only defence against "money paid but nothing happened": **light up first, then `finish`**.
-    /// If lighting up fails there is no finish, the transaction stays on Apple's side, and the user can get it again next time.
-    private func grantPass(_ period: PopopxNodeBadgePeriod, receipt: PopopxStoreReceipt) async -> Bool {
-        do {
-            try badge.activate(period: period, source: .storePass,
-                               expiresAtMs: badge.stackedExpiryMs(period: period),
-                               receiptDigest: receipt.digest)
-        } catch {
-            // Say the truth exactly as it is (Keychain cannot be written, and the clock was set to the past, are two different sentences).
-            // The `catch` binding is `any Error`, so `errorDescription` can only be reached through `LocalizedError`;
-            // the two `case let .failure(error)` places above need no such detour because Result's failure type is already concrete.
-            PopopxHaptics.notice(.error)
-            toast.show((error as? LocalizedError)?.errorDescription ?? Copy.genericFailure, kind: .danger)
-            return false
-        }
-        await store.finish(receipt)
-        return true
     }
 
     private func restore() async {
@@ -689,16 +521,6 @@ private extension PopopxBadgePaywallView {
                 String(format: PopopxCommerceCopy.creditsTopUpGrantedFormat, amount)
             }
         }
-        #if DEBUG
-        /// The sandbox credit line. **Every sentence carries "no money was charged"**: this toast slot looks exactly like a real transaction,
-        /// and the sentence itself is the only thing that separates the two, so it must not be shortened to "purchased".
-        /// The pass sentence carries the day count (the same source as `purchased(_:)`: `PopopxNodeBadgePeriod.days`),
-        /// while the other two families do not credit "days", so they only say "a test purchase was recorded on this device".
-        static func sandboxPurchased(_ sku: PopopxNodeBadgeSku) -> String {
-            guard let period = sku.oneTimePassPeriod else { return PopopxCommerceCopy.sandboxPurchaseGranted }
-            return String(format: PopopxCommerceCopy.sandboxPassGrantedFormat, period.days)
-        }
-        #endif
     }
 }
 

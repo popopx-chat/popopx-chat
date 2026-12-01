@@ -121,7 +121,7 @@ actor PopopxP2PVoucherVault {
     /// which is the point: one voucher id can only ever be flipped once no matter which family it belongs to, so a code cannot be
     /// redeemed twice by trying it first as a badge and then as credits.
     ///
-    /// `creditsAmount` is a pack face value (`PopopxCreditPlan.giftPacks`), never a number typed by a user: a freely typed amount
+    /// `creditsAmount` is a fixed denomination (`PopopxCreditPlan.giftTiers`), never a number typed by a user: a freely typed amount
     /// would turn a gift card into a money-transfer instrument, which is exactly the 3.1.1 line the red packet feature stays under.
     func mintCredit(creditsAmount: Int, quantity: Int, source: PopopxVoucherSource) throws -> [PopopxNodeVoucher] {
         loadIfNeeded()

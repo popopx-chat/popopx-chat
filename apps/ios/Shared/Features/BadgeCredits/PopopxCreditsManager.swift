@@ -331,13 +331,12 @@ final class PopopxCreditsManager {
     /// gets exactly 500. Any other ratio would make the gift card either a discount or a markup on the Apple price of the same
     /// denomination, and "the same thing costs two amounts depending which page you are on" is the sentence Apple's 3.1.1 review is written to catch.
     ///
-    /// It takes a `PopopxCreditPack` rather than an `Int` on purpose: the only values that can reach this function are the three gift-card
-    /// denominations, so there is no "free-typed amount" path left open for a future caller. That is the same 3.1.1 rule the red packets
-    /// obey with `PopopxCommerceLimits.redPacketAmounts`, enforced in the signature instead of in a runtime check that can be forgotten.
+    /// `amount` comes from the page's fixed `PopopxCreditPlan.giftTiers` table, so there is no "free-typed amount" path left open for a
+    /// future caller. That is the same 3.1.1 rule the red packets obey with `PopopxCommerceLimits.redPacketAmounts`, kept in the caller's
+    /// table rather than in a runtime check that can be forgotten.
     /// The mint happens only after the deduction, and a failed mint refunds it — the same order as the badge leg, for the same reason.
-    func exchangeCreditsForCreditVoucher(pack: PopopxCreditPack, quantity: Int) async throws -> [PopopxNodeVoucher] {
+    func exchangeCreditsForCreditVoucher(amount: Int, quantity: Int) async throws -> [PopopxNodeVoucher] {
         loadIfNeeded()
-        let amount = pack.amount
         let total = amount * max(1, quantity)
         let entry = try debit(total, kind: .creditGiftSent, note: PopopxCreditsCopy.creditVoucherExchange(amount: amount, quantity: quantity))
         do {

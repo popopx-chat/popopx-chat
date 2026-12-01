@@ -143,25 +143,17 @@ enum PopopxNodeBadgeSkuKind: Hashable, Sendable {
     case creditGiftCard(Int)
 }
 
-/// The 13 in-app purchase products. `productId` is the only source of truth, and `PopopxStoreKit.storekit` and App Store Connect
-/// both have to match these 13 strings character for character.
+/// The 7 in-app purchase products: 2 auto-renewable subscriptions and 5 consumables.
+/// `productId` is the only source of truth, and `PopopxStoreKit.storekit` and App Store Connect
+/// both have to match these 7 strings character for character.
 enum PopopxNodeBadgeSku: String, CaseIterable, Identifiable, Sendable {
     case subscriptionAnnual
     case subscriptionMonthly
-    case pass30Days
-    case pass365Days
     case giftAnnual
     case giftMonthly
     case credits100
     case credits500
     case credits2000
-    /// The fourth, flagship top-up tier (`disvcove_notes.md`, part one.2). Same rules as the other three: a consumable,
-    /// a pure face value with no bonus, and the same list price on its gift-card twin — which does not exist for this tier,
-    /// because the brief asks for a top-up pack and a card minting the same number would be a second product to keep in sync.
-    case credits5000
-    case creditsGift100
-    case creditsGift500
-    case creditsGift2000
 
     var id: String { rawValue }
 
@@ -169,17 +161,11 @@ enum PopopxNodeBadgeSku: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .subscriptionAnnual: "com.popopx.badge.node.annual"
         case .subscriptionMonthly: "com.popopx.badge.node.monthly"
-        case .pass30Days: "com.popopx.badge.node.pass.30d"
-        case .pass365Days: "com.popopx.badge.node.pass.365d"
         case .giftAnnual: "com.popopx.gift.node.annual"
         case .giftMonthly: "com.popopx.gift.node.monthly"
         case .credits100: "com.popopx.credits.100"
         case .credits500: "com.popopx.credits.500"
         case .credits2000: "com.popopx.credits.2000"
-        case .credits5000: "com.popopx.credits.5000"
-        case .creditsGift100: "com.popopx.credits.gift.100"
-        case .creditsGift500: "com.popopx.credits.gift.500"
-        case .creditsGift2000: "com.popopx.credits.gift.2000"
         }
     }
 
@@ -193,17 +179,11 @@ enum PopopxNodeBadgeSku: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .subscriptionAnnual: .subscription(.annual)
         case .subscriptionMonthly: .subscription(.monthly)
-        case .pass30Days: .oneTimePass(.monthly)
-        case .pass365Days: .oneTimePass(.annual)
         case .giftAnnual: .giftCard(.annual)
         case .giftMonthly: .giftCard(.monthly)
         case .credits100: .credits(100)
         case .credits500: .credits(500)
         case .credits2000: .credits(2_000)
-        case .credits5000: .credits(5_000)
-        case .creditsGift100: .creditGiftCard(100)
-        case .creditsGift500: .creditGiftCard(500)
-        case .creditsGift2000: .creditGiftCard(2_000)
         }
     }
 
@@ -239,16 +219,13 @@ enum PopopxNodeBadgeSku: String, CaseIterable, Identifiable, Sendable {
 
     /// Fallback price copy. StoreKit's `displayPrice` is the authority (regional currencies differ);
     /// this only holds the place while `Product.products(for:)` has failed or not returned yet, and during that period "Buy now" is not shown.
-    /// A pass and the subscription for the same period are **priced the same**: two payment paths for the same thing (a 30-day badge) should not carry two list prices,
-    /// the only difference being "will this path charge again".
     var fallbackPriceText: String {
         switch self {
-        case .subscriptionAnnual, .pass365Days, .giftAnnual: "$49.99"
-        case .subscriptionMonthly, .pass30Days, .giftMonthly: "$6.99"
-        case .credits100, .creditsGift100: "$1.99"
-        case .credits500, .creditsGift500: "$8.99"
-        case .credits2000, .creditsGift2000: "$29.99"
-        case .credits5000: "$69.99"
+        case .subscriptionAnnual, .giftAnnual: "$49.99"
+        case .subscriptionMonthly, .giftMonthly: "$6.99"
+        case .credits100: "$1.99"
+        case .credits500: "$8.99"
+        case .credits2000: "$29.99"
         }
     }
 }
@@ -269,9 +246,8 @@ struct PopopxCreditPack: Identifiable, Hashable, Sendable {
     let amount: Int
 
     /// Only the amount the SKU itself reports is accepted: pass in something that is not a credit tier and the row cannot be built at all (rather than yielding a "0 credit" tier).
-    /// It reads both the top-up and the gift-card amount because one row table serves both pages; which SKU is offered **where** stays in `PopopxCreditPlan`.
     init?(sku: PopopxNodeBadgeSku) {
-        guard let amount = sku.creditedAmount ?? sku.giftCreditAmount else { return nil }
+        guard let amount = sku.creditedAmount else { return nil }
         self.sku = sku
         self.amount = amount
     }
@@ -283,16 +259,25 @@ struct PopopxCreditPack: Identifiable, Hashable, Sendable {
     var title: String { String(format: PopopxCommerceCopy.creditsAmountFormat, amount) }
 }
 
+/// One denomination of a compute-credit gift card cut from this device's balance.
+/// There is no SKU behind these rows: they spend credits that were already paid for, so they are a fixed table of amounts, not a store product.
+struct PopopxCreditGiftTier: Identifiable, Hashable, Sendable {
+    let amount: Int
+
+    var id: Int { amount }
+
+    /// Same format string as `PopopxCreditPack.title`, so a card's face value has one spelling whichever half of the page it came from.
+    var title: String { String(format: PopopxCommerceCopy.creditsAmountFormat, amount) }
+}
+
 enum PopopxCreditPlan {
-    /// Four cash-pack tiers, smallest first. The order is a layout fact and lives on this line; the amounts are product facts and live in the SKU.
+    /// The three cash-pack tiers, smallest first. The order is a layout fact and lives on this line; the amounts are product facts and live in the SKU.
     /// `compactMap` is not error tolerance: if the SKU ever changes category, this tier disappears from the page instead of drawing a fake number.
     static let packs: [PopopxCreditPack] =
-        [PopopxNodeBadgeSku.credits100, .credits500, .credits2000, .credits5000].compactMap(PopopxCreditPack.init)
+        [PopopxNodeBadgeSku.credits100, .credits500, .credits2000].compactMap(PopopxCreditPack.init)
 
-    /// The three gift-card tiers. Same face values and the same prices as `packs` — the product differs only in who receives the credits,
-    /// and a gift card bought for someone else must not look like a discount on buying them for yourself.
-    static let giftPacks: [PopopxCreditPack] =
-        [PopopxNodeBadgeSku.creditsGift100, .creditsGift500, .creditsGift2000].compactMap(PopopxCreditPack.init)
+    /// The three denominations the pay-with-credits gift card can carry. Same face values as `packs`, but no SKU: nothing here is bought from Apple.
+    static let giftTiers: [PopopxCreditGiftTier] = [100, 500, 2_000].map(PopopxCreditGiftTier.init)
 }
 
 // MARK: - Badge state
@@ -400,7 +385,7 @@ struct PopopxNodeVoucher: Codable, Hashable, Identifiable, Sendable {
     /// Set only for a badge voucher. Optional **because a credit voucher has no period at all** — and the optionality is what
     /// stops a credit voucher from being turned into a badge code: every badge path has to unwrap it, and the unwrap fails there.
     var period: PopopxNodeBadgePeriod?
-    /// Set only for a compute-credit gift card, and always to a pack face value (`PopopxCreditPlan.giftPacks`).
+    /// Set only for a compute-credit gift card, and always to a fixed face value (`PopopxCreditPlan.giftTiers`).
     /// The two value fields are mutually exclusive by construction in the vault (`mint` fills one, `mintCredit` the other);
     /// nothing infers the kind from `period == nil`, it is read from `isCreditVoucher` so a half-filled row cannot pose as either.
     var creditsAmount: Int?
@@ -1836,41 +1821,6 @@ enum PopopxCommerceCopy {
     static let channelSubscriptionPeriodFormat = NSLocalizedString("Each purchase is valid for %lld days.", comment: "channel subscription period")
     static let channelSubscriptionStackFormat = NSLocalizedString("Subscribing again adds %lld days to the time you already have.", comment: "renewal is cumulative, money promise")
 
-    // MARK: Debug settlement (only Debug builds can ever put these sentences on screen)
-    //
-    // Why these exist: a StoreKit test configuration is only read when something **tells the process to read it** — Xcode's scheme does that through
-    // the `StoreKitConfigurationFileReference` of `POPOPX (iOS).xcscheme`. The `.storekit` file sits in the app's Resources build phase, so a package
-    // installed onto a real device with `xcrun devicectl device install app` carries the bytes, but nothing points at them. Launched from the
-    // home-screen icon `Product.products(for:)` hits the real store instead. Measured on device: of the 12 SKUs this enum declares, the 5 newest ones
-    // (the two one-time passes and the three compute-credit gift cards) are not in App Store Connect yet, so they come back missing
-    // while the older seven still load — the tier that reads as "this product is unavailable" is the tier the user just paid attention to,
-    // and the tier that reads as a price with a dead button is worse.
-    // The answer is that `PopopxStoreKitManager.purchase(_:)` itself settles such a SKU locally in Debug, so **the buy button on the tier** walks
-    // the commercial main path "payment → lit up → written to Keychain → still there after restart"; there is deliberately no second, Debug-only
-    // button anywhere (there was: a dashed "Sandbox purchase" row under each card, deleted because a side button tests a path Release does not contain).
-    //
-    // These sentences still go into the 16 catalogues and are not skipped because they "only appear in Debug": real-device screenshots get used as troubleshooting evidence,
-    // and a card showing untranslated English is harder to explain than no card at all; while "this charge never really took money" is **a factual statement about money**,
-    // which by the dividing line at the top of this enum (whether it can appear in payment/refund evidence) belongs here anyway.
-    //
-    // The whole block is wrapped in `#if DEBUG`, the same gate as the code it serves: a Release archive has not only no such path,
-    // it should not even keep the wording that "a sandbox path exists" — a sentence lying in the binary that nobody can ever trigger,
-    // "Sandbox purchase", is the hardest kind of residue to explain in the next compliance enquiry.
-    // The catalogues are unaffected: the keys of `.strings` are determined by the source strings themselves, and this repo's 16 catalogues are hand-written.
-    // That is also why dropping the "Sandbox purchase" action label above moved no catalogue line — `POPOPXChat/ChatTypes.swift:488` asks for that same
-    // source text for the same fact about the same kind of purchase, and is the only reason those 16 entries are not residue either.
-    #if DEBUG
-    /// Debug delivery of a one-off pass. The day count is passed in by the caller from `PopopxNodeBadgePeriod.days`,
-    /// the same source as the real delivery sentence (`passGrantedFormat`), so 30/365 is not written a second time.
-    static let sandboxPassGrantedFormat = NSLocalizedString("Sandbox purchase: the badge was lit for %lld more days on this device. No payment was taken.", comment: "DEBUG-only purchase result")
-    /// Debug delivery for the remaining tiers (auto-renewing subscriptions, gift vouchers, compute-credit packs). Those families do not deliver "days"
-    /// on the real path, so this promises no concrete entitlement at all and only says "a test purchase was recorded on this device, no money charged".
-    static let sandboxPurchaseGranted = NSLocalizedString("Sandbox purchase recorded on this device. No payment was taken by Apple.", comment: "DEBUG-only purchase result")
-    /// The note at the top of a price screen: why a product line did not come back, and that the button above it now settles on the device.
-    /// It speaks only the condition ("the store did not return every item here"), never a button of its own — the sentence has to stay true
-    /// now that the tier's own CTA is the sandbox entry, and it would be a lie if it pointed at a second control.
-    static let sandboxPaywallNote = NSLocalizedString("This build is not running with a StoreKit configuration, so the App Store did not return every item here. A sandbox purchase is minted on this device and runs the same delivery code as a real purchase. No payment is taken.", comment: "DEBUG-only paywall note")
-    #endif
 
     static let errorStoreUnavailable = NSLocalizedString("The store is not available right now.", comment: "error")
     static let errorProductUnavailableFormat = NSLocalizedString("This item is not available (%@).", comment: "error")

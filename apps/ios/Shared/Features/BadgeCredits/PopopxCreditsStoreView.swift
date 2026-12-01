@@ -3,7 +3,7 @@
 //  [Phase 6 · 1] Compute Credits hub: balance, cash-pack top-up, uses table, ledger — plus the gift-card segment (buy / mint / hold).
 //
 //  ### This page has exactly one product: POPOPX compute credits themselves (real-device round 8 · task 3)
-//  On screen are four things — **balance**, **the four cash-pack tiers 100 / 500 / 2000 / 5000**, **where credits can be spent**, **the ledger**.
+//  On screen are four things — **balance**, **the three cash-pack tiers 100 / 500 / 2000**, **where credits can be spent**, **the ledger**.
 //  Badge subscriptions, one-off passes and gift badge vouchers are all off this page (they belong to `PopopxBadgePaywallView`,
 //  and that page in turn no longer draws any top-up price list). Before this, each of the two screens showed both the "membership" and "credits" products at the same time,
 //  a user reading them in one list would buy the wrong thing: that is a monetisation P0, not a layout preference.
@@ -14,7 +14,7 @@
 //  ### Two segments, still one product
 //  `PopopxCreditsStoreTab` splits the page by **who receives the credits**, not by product: `Recharge` puts them on this device,
 //  `Gift Credits` cuts the same three denominations into transferable cards. The tiers, the face values and the list prices are the same
-//  table on both sides (`PopopxCreditPlan.packs` / `.giftPacks`), so the "one page, one product" rule above is untouched — what moved is the
+//  table on both sides (`PopopxCreditPlan.packs` / `.giftTiers`), so the "one page, one product" rule above is untouched — what moved is the
 //  sentence that says where the money goes, which is precisely the sentence that must never be shared between the two halves.
 //  The gift half is kept off the badge paywall for the same reason the cash packs were: the paywall page owns badge time, this page owns credits.
 //  The two halves differ in their witness of "did my purchase land": a top-up is verified by the balance moving, a gift card by a new row
@@ -161,20 +161,12 @@ struct PopopxCreditsStoreView: View {
                     selection: $tab
                 )
 
-                #if DEBUG
-                if showsSandboxStrip {
-                    sandboxStrip()
-                }
-                #endif
-
                 if tab == .recharge {
                     topUpCard
 
                     usesCard
                 } else {
                     giftNoteField
-
-                    giftBuyCard
 
                     giftExchangeCard
 
@@ -234,18 +226,13 @@ struct PopopxCreditsStoreView: View {
 
     // // MARK: Top-up (compute-credit cash packs)
 
-    /// Whether the two purchase tiers may be tapped, and whether the "store is not available" line belongs on screen.
-    /// Release asks the store; Debug additionally accepts "the store has nothing, but `purchase(_:)` can still settle it locally" —
-    /// a Debug build installed without a `.storekit` configuration would otherwise disable exactly the buttons that still have a working path behind them.
+    /// Whether the purchase tiers may be tapped, and whether the "store is not available" line belongs on screen.
     /// The same rule drives both the button and that sentence, so the page can never show "unavailable" over a live buy button.
     private var canPurchase: Bool {
-        #if DEBUG
-        if PopopxStoreKitManager.simulatedSettlementEnabled { return true }
-        #endif
-        return store.isStoreReady
+        store.isStoreReady
     }
 
-    /// Four cash-pack tiers: 100 / 500 / 2000 / 5000. This card is the only place on the page that takes money, and it sells exactly one thing —
+    /// Three cash-pack tiers: 100 / 500 / 2000. This card is the only place on the page that takes money, and it sells exactly one thing —
     /// compute credits themselves. The rows are `PopopxCreditPlan.packs` in a `ForEach`, so a tier added to that table draws itself here;
     /// there is no second list of denominations on this page to forget. The tier table is `PopopxCreditPlan` (face value derived from the SKU's `creditedAmount`),
     /// and prices come from StoreKit, so between "the face value written on the row" and "the face value actually booked" there is no third place that can say something different.
@@ -313,15 +300,14 @@ struct PopopxCreditsStoreView: View {
         busySkuId = pack.sku.productId
         defer { busySkuId = nil }
         let before = credits.balance
-        // One call for both worlds: `purchase(_:)` asks Apple when the store carries the SKU and, in Debug only, settles it locally when it does not.
-        // Everything after the result — booking, verifying, phrasing — is the same code either way, so a sandbox walk cannot pass on a path the real one lacks.
+        // Everything after the result — booking, verifying, phrasing — is this one code path, whoever sold the product.
         let result = await store.purchase(pack.sku)
         switch result {
         case let .success(.purchased(receipt)):
             await credits.apply(storeReceipt: receipt)
             if credits.balance != before {
                 PopopxHaptics.notice(.success)
-                spendNote = withSettlementNote(String(format: PopopxCommerceCopy.creditsTopUpGrantedFormat, pack.amount), receipt: receipt)
+                spendNote = String(format: PopopxCommerceCopy.creditsTopUpGrantedFormat, pack.amount)
             } else {
                 // Payment succeeded but nothing was written on this device (Keychain write failed, or the balance was already at the cap and got blocked).
                 // This must be said out loud rather than left silent: the transaction was not finished, and the next re-delivery will add the credits.
@@ -341,24 +327,7 @@ struct PopopxCreditsStoreView: View {
         }
     }
 
-    /// A result line that has to say when the charge was not real.
-    ///
-    /// The money fact rides the **receipt**, not a page-top note: the note only appears once a product load has answered
-    /// (`isMissingFromStore`), while this line is on screen at the moment the entitlement appears. It is also the reason the Debug settlement
-    /// needs no button of its own — a second button was one way to say "not a real purchase", and this sentence says it wherever the
-    /// real-looking result line appears.
-    ///
-    /// Compiles to a passthrough in Release: no receipt Apple handed over can carry the mark, and the mark's own definition is Debug-only.
-    private func withSettlementNote(_ text: String?, receipt: PopopxStoreReceipt) -> String? {
-        #if DEBUG
-        if receipt.isSimulatedSettlement, let text {
-            return "\(text) · \(PopopxCommerceCopy.sandboxPurchaseGranted)"
-        }
-        #endif
-        return text
-    }
-
-    // // MARK: Gift segment · buying a credit gift card with Apple
+    // // MARK: Gift segment · the message that goes with a card
 
     /// The message that goes with a card made on this half of the page. One field, both ways of getting a card, because a text that
     /// only existed under one of the two strips would be a card whose message depends on which button was pressed.
@@ -386,108 +355,13 @@ struct PopopxCreditsStoreView: View {
         openCard = PopopxMintedGiftCard(voucher: first, note: giftNote)
     }
 
-    /// The three gift-card tiers. Same face values and the same list prices as the top-up tiers above — only the receiver differs,
-    /// and the row says so in its footnote: **nothing lands on this balance**. That sentence is the whole reason this segment exists
-    /// separately from `topUpCard`; a tier table that silently credits someone else would be the most expensive misreading on this page.
-    /// Booking goes through the same `PopopxCreditsManager.apply(storeReceipt:)` entry, which for a `.creditGiftCard` receipt mints
-    /// exactly one voucher into the vault instead of adding to the balance — the two outcomes are chosen by the SKU's own `kind`,
-    /// so this page cannot turn a gift into a top-up by forgetting an argument.
-    private var giftBuyCard: some View {
-        PopopxSectionCard(PopopxCommerceCopy.creditsGiftAction,
-                          footnote: PopopxCommerceCopy.creditsGiftPackFootnote) {
-            VStack(spacing: 0) {
-                if !canPurchase {
-                    Text(PopopxCommerceCopy.errorStoreUnavailable)
-                        .font(PopopxType.caption)
-                        .foregroundStyle(PopopxPalette.labelSecondary)
-                        .padding(.bottom, PopopxMetrics.spaceXS)
-                }
-                ForEach(Array(PopopxCreditPlan.giftPacks.enumerated()), id: \.element.id) { index, pack in
-                    if index > 0 { divider }
-                    giftPackRow(pack)
-                }
-            }
-        }
-    }
-
-    /// A gift row carries the price in the title column and the action word in the button, which is the opposite of a top-up row:
-    /// there, the button *is* the price. A gift is not "spend X to get X" for the person tapping it, so the button has to say who it is for.
-    private func giftPackRow(_ pack: PopopxCreditPack) -> some View {
-        HStack(spacing: PopopxMetrics.spaceS) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: pack.title)
-                    .font(PopopxType.emphasis)
-                    .foregroundStyle(PopopxPalette.label)
-                Text(verbatim: store.priceText(for: pack.sku, periodSuffix: false))
-                    .font(PopopxType.microTag)
-                    .foregroundStyle(PopopxPalette.labelHint)
-            }
-            Spacer(minLength: PopopxMetrics.spaceS)
-            Button {
-                Task { await buyGift(pack) }
-            } label: {
-                HStack(spacing: PopopxMetrics.space2XS) {
-                    if busySkuId == pack.sku.productId {
-                        ProgressView()
-                    } else {
-                        Text(verbatim: PopopxCommerceCopy.creditsGiftAction)
-                        Image(systemName: "chevron.right")
-                    }
-                }
-                .font(PopopxType.secondary)
-                .foregroundStyle(PopopxPalette.brand)
-                .frame(minHeight: PopopxMetrics.minHitTarget)
-            }
-            .disabled(!canPurchase || busySkuId != nil)
-            .opacity(canPurchase ? 1 : 0.5)
-            .accessibilityLabel(Text(verbatim: pack.title))
-            .accessibilityValue(Text(verbatim: store.priceText(for: pack.sku, periodSuffix: false)))
-        }
-        .padding(.vertical, PopopxMetrics.spaceXS)
-    }
-
-    /// Buy one gift-card tier. **The verification is not the top-up's**: the balance does not move here, so `credits.balance != before`
-    /// would answer "not created" for every successful purchase. The honest witness is a voucher id the vault did not have a moment ago,
-    /// read back through `loadGiftCards()` — the ids, not their count, because the card that just appeared is also the card to open.
-    /// Same book-first rule as `buy(_:)` above, and the same reason: `purchase(_:)` already marked this id as settled for the session,
-    /// so the background `Transaction.updates` leg will not come, and if nothing happens here the payment has no second party to make it up.
-    private func buyGift(_ pack: PopopxCreditPack) async {
-        guard busySkuId == nil else { return }
-        busySkuId = pack.sku.productId
-        defer { busySkuId = nil }
-        let before = Set(giftCards.map(\.voucherId))
-        let result = await store.purchase(pack.sku)
-        switch result {
-        case let .success(.purchased(receipt)):
-            await credits.apply(storeReceipt: receipt)
-            await loadGiftCards()
-            let fresh = giftCards.filter { !before.contains($0.voucherId) }
-            if !fresh.isEmpty {
-                PopopxHaptics.notice(.success)
-                spendNote = withSettlementNote(PopopxCommerceCopy.creditsGiftCreated(pack.amount), receipt: receipt)
-                await attachNoteAndOpen(fresh)
-            } else {
-                // Paid, and no card in the vault. The transaction was not finished, so `Transaction.unfinished` will mint it next launch.
-                PopopxHaptics.notice(.error)
-                spendNote = PopopxCommerceCopy.creditsGiftNotCreated
-            }
-        case .success(.pending):
-            spendNote = PopopxCommerceCopy.creditsGiftPending
-        case .success(.cancelled):
-            break
-        case let .failure(error):
-            PopopxHaptics.notice(.error)
-            spendNote = error.errorDescription ?? PopopxCommerceCopy.errorStoreUnavailable
-        }
-    }
-
     // // MARK: Gift segment · minting a card from the balance
 
     /// The credit twin of the badge gift sheet's "two sources, one wallet": a card can be bought with Apple **or** cut from credits
     /// already paid for. Without this section `exchangeCreditsForCreditVoucher` has no caller at all, and with it the user who already
     /// holds 2,000 credits does not have to pay Apple a second time to hand part of them to somebody else.
-    /// The three denominations are drawn from `PopopxCreditPlan.giftPacks`, which is the same table the Apple rows above use, so a
-    /// card's face value cannot be anything that is not also purchasable — there is no free-typed amount anywhere in this family.
+    /// The three denominations are drawn from `PopopxCreditPlan.giftTiers` — a fixed table with no SKU behind it, so a card's face value
+    /// cannot be anything outside that table — there is no free-typed amount anywhere in this family.
     private var giftExchangeCard: some View {
         PopopxSectionCard(PopopxCommerceCopy.creditsGiftFromBalanceTitle,
                           footnote: PopopxCommerceCopy.noGiftBackStatement) {
@@ -508,29 +382,29 @@ struct PopopxCreditsStoreView: View {
                 }
                 .padding(.vertical, PopopxMetrics.spaceXS)
                 Divider().overlay(PopopxPalette.separator)
-                ForEach(Array(PopopxCreditPlan.giftPacks.enumerated()), id: \.element.id) { index, pack in
+                ForEach(Array(PopopxCreditPlan.giftTiers.enumerated()), id: \.element.id) { index, tier in
                     if index > 0 { divider }
-                    giftExchangeRow(pack)
+                    giftExchangeRow(tier)
                 }
             }
         }
     }
 
-    private func giftExchangeRow(_ pack: PopopxCreditPack) -> some View {
-        let cost = pack.amount * giftQuantity
+    private func giftExchangeRow(_ tier: PopopxCreditGiftTier) -> some View {
+        let cost = tier.amount * giftQuantity
         return HStack(spacing: PopopxMetrics.spaceS) {
-            Text(verbatim: pack.title)
+            Text(verbatim: tier.title)
                 .font(PopopxType.emphasis)
                 .foregroundStyle(PopopxPalette.label)
             Spacer(minLength: PopopxMetrics.spaceS)
             Button {
-                Task { await exchange(pack) }
+                Task { await exchange(tier) }
             } label: {
                 HStack(spacing: PopopxMetrics.space2XS) {
                     if exchanging {
                         ProgressView()
                     } else {
-                        Text(verbatim: PopopxCommerceCopy.creditsGiftFromBalance(giftQuantity, pack.amount, cost))
+                        Text(verbatim: PopopxCommerceCopy.creditsGiftFromBalance(giftQuantity, tier.amount, cost))
                         Image(systemName: "chevron.right")
                     }
                 }
@@ -543,28 +417,28 @@ struct PopopxCreditsStoreView: View {
             // and a button that only ever answers "not enough credits" is the same anti-pattern as the already-owned cosmetic row.
             .disabled(credits.balance < cost || exchanging)
             .opacity(credits.balance < cost ? 0.5 : 1)
-            .accessibilityLabel(Text(verbatim: pack.title))
-            .accessibilityValue(Text(verbatim: PopopxCommerceCopy.creditsGiftFromBalance(giftQuantity, pack.amount, cost)))
+            .accessibilityLabel(Text(verbatim: tier.title))
+            .accessibilityValue(Text(verbatim: PopopxCommerceCopy.creditsGiftFromBalance(giftQuantity, tier.amount, cost)))
         }
         .padding(.vertical, PopopxMetrics.spaceXS)
     }
 
     /// Cut gift cards out of the balance. The debit, the refund-on-failed-mint and the ledger row all live in
-    /// `PopopxCreditsManager.exchangeCreditsForCreditVoucher(pack:quantity:)`; this page only reloads the vault list afterwards
+    /// `PopopxCreditsManager.exchangeCreditsForCreditVoucher(amount:quantity:)`; this page only reloads the vault list afterwards
     /// and then hands the minted rows to `attachNoteAndOpen`, so a batch bought here with credits behaves like the Apple one:
     /// message stored for every card in it, and the first card face-up on the screen.
     /// A thrown error is passed on as its own sentence — `insufficientCredits` already carries both numbers, so nothing is appended here.
-    private func exchange(_ pack: PopopxCreditPack) async {
+    private func exchange(_ tier: PopopxCreditGiftTier) async {
         guard exchanging == false else { return }
         exchanging = true
         defer { exchanging = false }
         let before = giftCards.count
         do {
-            let minted = try await credits.exchangeCreditsForCreditVoucher(pack: pack, quantity: giftQuantity)
+            let minted = try await credits.exchangeCreditsForCreditVoucher(amount: tier.amount, quantity: giftQuantity)
             await loadGiftCards()
             if giftCards.count > before {
                 PopopxHaptics.notice(.success)
-                spendNote = PopopxCommerceCopy.creditsGiftFromBalanceCreated(giftQuantity, pack.amount)
+                spendNote = PopopxCommerceCopy.creditsGiftFromBalanceCreated(giftQuantity, tier.amount)
                 await attachNoteAndOpen(minted)
             } else {
                 // The balance moved and no card appeared. Same class of incident as `creditsGiftNotCreated`, and it must be said out loud.
@@ -636,57 +510,6 @@ struct PopopxCreditsStoreView: View {
     private func loadGiftCards() async {
         giftCards = await PopopxP2PVoucherVault.shared.creditVouchers(state: .unused)
     }
-
-    // // MARK: Debug settlement note (only Debug builds compile this whole section)
-
-    #if DEBUG
-    /// Why this page shows the paywall's Debug note too: the `.storekit` configuration is injected only by Xcode's scheme, so a Debug build
-    /// installed with `devicectl` receives the products App Store Connect carries and nothing else. On the top-up half that used to mean
-    /// "cannot buy here"; on the gift half it meant the whole family was unwalkable — a card that cannot be purchased never reaches the vault,
-    /// never grows a code face, and therefore can never be sent into a chat or redeemed.
-    ///
-    /// The walk now runs on the tiers' own buttons (`purchase(_:)` settles a missing SKU locally in Debug), so this strip carries no button at all:
-    /// it says why a tap may settle on the device, and prints the load verdict verbatim.
-    /// Kept as one strip rather than a line inside each row so the reviewed rows stay byte-for-byte what Release draws.
-    private var showsSandboxStrip: Bool {
-        (PopopxCreditPlan.packs + PopopxCreditPlan.giftPacks).contains { store.isMissingFromStore($0.sku) }
-    }
-
-    private func sandboxStrip() -> some View {
-        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
-            HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
-                Image(systemName: "hammer.fill")
-                    .font(PopopxType.secondary)
-                    .foregroundStyle(PopopxPalette.meshInk)
-                Text(PopopxCommerceCopy.sandboxPaywallNote)
-                    .font(PopopxType.caption)
-                    .foregroundStyle(PopopxPalette.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // Verbatim troubleshooting line, no catalogue, selectable: pasting "3/12 loaded · missing: …" into a ticket beats restating "temporarily unavailable".
-            Text(verbatim: storeDiagnostics)
-                .font(PopopxType.metricSmall)
-                .foregroundStyle(PopopxPalette.labelHint)
-                .textSelection(.enabled)
-                .accessibilityHidden(true)
-        }
-        .padding(PopopxMetrics.spaceS)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
-        .overlay {
-            RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
-                .strokeBorder(PopopxPalette.meshInk.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-        }
-    }
-
-    private var storeDiagnostics: String {
-        if let error = store.lastLoadError { return "load error: \(error)" }
-        var line = "\(store.products.count)/\(PopopxNodeBadgeSku.productIds.count) loaded"
-        let missing = store.missingProductIDs
-        if !missing.isEmpty { line += " · missing: \(missing.joined(separator: ", "))" }
-        return line
-    }
-    #endif
 
     // // MARK: Uses table
 

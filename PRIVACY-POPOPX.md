@@ -119,3 +119,8 @@ creates.
 If POPOPX later operates a proxy, a distribution endpoint or any other service that receives a user
 identifier, each one needs a section here describing what it stores and for how long — before it is
 enabled in the app.
+
+## Age rating
+
+The App Store listing for this app carries a **16+** age rating, set in App Store Connect and mirrored
+in [PRIVACY.md](./PRIVACY.md) section 13. No other age figure appears in either document.

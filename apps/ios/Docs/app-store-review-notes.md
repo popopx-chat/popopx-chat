@@ -12,7 +12,7 @@
 - 本特性落地的代码在 `Shared/Features/BadgeCredits/`：**17 个 Swift 文件、10 797 行**，2026-11-21 第 14 轮复测 `wc -l Shared/Features/BadgeCredits/*.swift | tail -1`。上一版记的 10 812 行是同一天第 13 轮的读数，本轮净 **−15**（`git show 71a8f27fe --numstat` = 180/195：删掉两处旁路按钮连同它们的文案）。另外上一版把「8 768 → 10 812」写成"本轮 +157"，算术对不上（8 768 + 157 = 8 925），两次读数之间真实的差是 **+2 044**。第 3、4 节的 110/112 是更早一轮的读数。
 - 最后核对 / Last verified: 2026-11-19（本轮：口径收口 + `CHANNEL_SUB_ACK` 核销回执 + 频道卡片防冒充，门禁 `build/gate_bc5.log`（失败，见第 10 节）与 `gate_bc6.log`，读数见第 10 节）；2026-11-21 第 14 轮把本文件的**每一处 `file:NNN` 引用与每一个计数**重跑了一遍，改过的行都带"第 14 轮复测/实测"字样，未带字样的读数属于各自那一轮的历史记录，故意不追改。**2026-11-21 第 15 轮**再把全部 `file:NNN` 重推了一遍（按内容重推，不是统一 ±N：26 条引用里 20 条是我改动造成的位移、6 条是上一版就已存在的错位，见第 12 节末），SKU 计数 12 → 13，新增第 12 节（发现页服务号 + 30 天周期计费）。
 - 商店配置文件 / StoreKit config: `apps/ios/Shared/Features/BadgeCredits/PopopxStoreKit.storekit`
-- 商店配置文件是 `Shared/Features/BadgeCredits/PopopxStoreKit.storekit`（与代码同目录，不是仓库根的那份）。它**定义了 13 个产品标识符**（第 15 轮 +1）：`products` 9 个（4 个算力点直购 credits.100/500/2000/5000 + 3 个算力点礼品卡 credits.gift.* + 2 个徽章礼品卡 gift.node.annual/monthly）+ `nonRenewingSubscriptions` 2 个（badge.node.pass.30d/365d）+ `subscriptionGroups[0].subscriptions` 2 个（badge.node.annual/monthly，就是那两条自动续订）；上一版写"9 个：5 消耗型 + 2 自动续订 + 2 非续订"，少算了 3 个，正是后补的三张算力点礼品卡；第 15 轮再加 `com.popopx.credits.5000`（12 → 13）：这一条在代码侧早已存在（Models `case credits5000` :160、identifier :178、回退价 :250），缺的是 `.storekit` 里的条目——补之前附录那条双向差集命令实测报 `code_only=['com.popopx.credits.5000']`，补之后两个方向都是空集；至于"消耗型"，那是业务口径不是文件字段——`products` 里九条都没有 `consumableStatus`；
+- 商店配置文件是 `Shared/Features/BadgeCredits/PopopxStoreKit.storekit`（与代码同目录，不是仓库根的那份）。2026-12-01 第 16 轮起它**定义了 7 个产品标识符**，与 App Store Connect 后台在售清单逐字一致：`products` 5 个（2 个徽章礼品卡 gift.node.annual/monthly + 3 个算力点自用包 credits.100/500/2000）+ `subscriptionGroups[0].subscriptions` 2 个（badge.node.annual/monthly，两条自动续订）；`nonRenewingSubscriptions` 键已整段删除。此前「13 个」时代的 2 个一次性通行证、`credits.5000` 与 3 张算力点礼品卡均为后台不存在的幻影 SKU，裁剪记录见第 13 节；至于「消耗型」，那是业务口径不是文件字段——`products` 里五条都没有 `consumableStatus`；
   订阅那两条同属一个订阅组 `3020000001`（`annual` / `monthly`）；配置 `version` = major 4）。
   工程引用的就是这一份，且**现在只有这一份**（`project.pbxproj:693` 的 fileRef 挂在 `path = BadgeCredits`
   的 group 下，:1880 进 `POPOPX (iOS)` 的 Resources 阶段）。
@@ -92,47 +92,43 @@ Node Badge** and an in-app virtual currency, **Compute Credits**.
 
 ## 2. 内购清单 / IAP inventory
 
-`PopopxNodeBadgeSku`（`PopopxBadgeCreditsModels.swift:147`、13 个 case :148-163、`productId` 整表 :167-183（13 条字面量 :169-181）、价格回退 :243-252）与
-`PopopxStoreKit.storekit` 的 13 个 identifier 已交叉核对，双向一致、无多无少
+`PopopxNodeBadgeSku`（`PopopxBadgeCreditsModels.swift:149`、7 个 case :150-156、`productId` 整表 :159-169（7 条字面量 :161-167）、价格回退 :222-229）与
+`PopopxStoreKit.storekit` 的 **7 个 identifier**（2 个自动续订 + 5 个消耗型，与 App Store Connect 后台在售清单一致）已交叉核对，双向一致、无多无少
 （核对脚本：解析 storekit JSON 取 products + nonRenewingSubscriptions + subscriptionGroups 三张表的 productID 全集，
-与代码里 13 条 `"com.popopx.*"` 字面量做双向差集，两个方向都必须是空集；
+与代码里 7 条 `"com.popopx.*"` 字面量做双向差集，两个方向都必须是空集；
 核对用的是**工程引用的那一份** = `Shared/Features/BadgeCredits/PopopxStoreKit.storekit`；
-2026-11-19 裁定后根目录那份逐字节重复副本已删除，仓库里只剩这一份，见文件头）。
+2026-11-19 裁定后根目录那份逐字节重复副本已删除，仓库里只剩这一份，见文件头。
+2026-12-01 第 16 轮把清单从 13 收敛到后台真实在售的 7 个：删掉 2 个一次性通行证、`credits.5000` 与 3 张算力点礼品卡，见第 13 节）。
 
 | # | Product ID | 类型 / Type | 回退价 / Fallback | 交付内容 / Delivers |
 |---|---|---|---|---|
 | 1 | `com.popopx.badge.node.monthly` | Auto-renewable subscription（P1M） | $6.99 | 徽章 30 天 / badge 30 days |
 | 2 | `com.popopx.badge.node.annual` | Auto-renewable subscription（P1Y） | $49.99 | 徽章 365 天 / badge 365 days |
-| 3 | `com.popopx.badge.node.pass.30d` | **Non-renewing** subscription（一次性通行证） | $6.99 | 购买起点亮 30 天，不自动续订 / 30-day pass, never renews |
-| 4 | `com.popopx.badge.node.pass.365d` | **Non-renewing** subscription（一次性通行证） | $49.99 | 购买起点亮 365 天，不自动续订 / 365-day pass, never renews |
-| 5 | `com.popopx.gift.node.monthly` | Consumable（礼品卡/一次性券） | $6.99 | 一张可转赠的 30 天徽章券 / transferable 30-day voucher |
-| 6 | `com.popopx.gift.node.annual` | Consumable | $49.99 | 365 天徽章券 / 365-day voucher |
-| 7 | `com.popopx.credits.100` | Consumable | $1.99 | **正好** 100 算力点 / exactly 100 credits |
-| 8 | `com.popopx.credits.500` | Consumable | $8.99 | 正好 500 / exactly 500 |
-| 9 | `com.popopx.credits.2000` | Consumable | $29.99 | 正好 2000 / exactly 2000 |
-| 10 | `com.popopx.credits.5000` | Consumable | $69.99 | 正好 5000 / exactly 5000（第 15 轮新增，纯面额，无礼品卡孪生） |
-| 11 | `com.popopx.credits.gift.100` | Consumable（礼品卡/一次性券） | $1.99 | 一张可转赠的 100 点算力点礼品卡 / transferable card worth exactly 100 credits |
-| 12 | `com.popopx.credits.gift.500` | Consumable（礼品卡/一次性券） | $8.99 | 正好 500 点礼品卡 / exactly 500 |
-| 13 | `com.popopx.credits.gift.2000` | Consumable（礼品卡/一次性券） | $29.99 | 正好 2000 点礼品卡 / exactly 2000 |
+| 3 | `com.popopx.gift.node.monthly` | Consumable（礼品卡/一次性券） | $6.99 | 一张可转赠的 30 天徽章券 / transferable 30-day voucher |
+| 4 | `com.popopx.gift.node.annual` | Consumable | $49.99 | 365 天徽章券 / 365-day voucher |
+| 5 | `com.popopx.credits.100` | Consumable | $1.99 | **正好** 100 算力点 / exactly 100 credits |
+| 6 | `com.popopx.credits.500` | Consumable | $8.99 | 正好 500 / exactly 500 |
+| 7 | `com.popopx.credits.2000` | Consumable | $29.99 | 正好 2000 / exactly 2000 |
 
 **【审核可粘贴 · EN】** Both subscriptions belong to a single subscription group
-(`3020000001`, "POPOPX Dynamic Privacy Node Badge"). Only those two products auto-renew; the two
-`pass` products are **non-renewing** subscriptions (bought once, never renewed, no further payment),
-and everything else in the list is a consumable. Five of those consumables are **gift cards**
-(`com.popopx.gift.*`, `com.popopx.credits.gift.*`): buying one mints a single-use card on this device
-that the owner then sends to another user, and the recipient redeems it inside their own chat — the
-purchase price is the same as the identical self-use product, and no gift card grants anything to the
-buyer's own balance. Restore Purchases calls StoreKit's `AppStore.sync()`
-(`PopopxStoreKitManager.swift:554`) — we do not implement our own restore or refund flow, and the
+(`3020000001`, "POPOPX Dynamic Privacy Node Badge"). Only those two products auto-renew; everything
+else in the list is a consumable. Two of the consumables are badge **gift vouchers**
+(`com.popopx.gift.*`): buying one mints a single-use voucher on this device that the owner then sends
+to another user, and the recipient redeems it inside their own chat — the price matches the identical
+self-use subscription tier, and a voucher grants nothing to the buyer's own badge. Restore Purchases
+calls StoreKit's `AppStore.sync()`
+(`PopopxStoreKitManager.swift:423`) — we do not implement our own restore or refund flow, and the
 in-app UI sends users to App Store settings to manage or cancel.
 
 **【内部 · 3.1.2(c) 披露】** 自动续订说明全文走 `NSLocalizedString("Payment will be charged to your Apple
 Account at confirmation of purchase. …")`，已进全部 16 个翻译目录（见第 6 节）。付费墙在订阅档下方直接展示
 该句；取消/管理入口不自建。
 
-**【内部 · 纯净充值】** 七个点数产品（4 个自用包 + 3 个算力点礼品卡）"到账 = 面额"，代码里没有"赠送/bonus"这条通路；
-礼品卡面值与自用包逐档相同（100 / 500 / 2000）；第 15 轮的 5000 档只有自用包、**没有**对应的礼品卡 SKU，所以它在 `fallbackPriceText` 里单独成一臂（:250）而不是并臂，买卡的人自己**不得**点数，收款人兑换到的也正是标定面额，
-所以同一件商品不存在两个价；`PopopxCommerceCopy` 里那句 "Compute Credits are added at the exact amount shown. No bonus credits
+**【内部 · 纯净充值】** 三个点数产品（`credits.100/500/2000`）"到账 = 面额"，代码里没有"赠送/bonus"这条通路；
+余额换礼品卡仍保留 3 档（100 / 500 / 2000），但只花已购点数、不再产生 Apple 交易：
+`PopopxCreditPlan.giftTiers`（`PopopxBadgeCreditsModels.swift:280`）是无 SKU 的固定面额表，
+`PopopxCreditsManager.exchangeCreditsForCreditVoucher(amount:quantity:)` 只接受这张表里的值；
+`PopopxCommerceCopy` 里那句 "Compute Credits are added at the exact amount shown. No bonus credits
 are granted." 是审核读的证据句，全 16 语种都有。
 
 ---
@@ -1362,3 +1358,36 @@ grep -E '^/Users.*warning: ' $L | sed -E 's|^.*/apps/ios/||' | sort -u
 printf 'SwiftCompile=%s Ld=%s CopyStringsFile=%s\n' "$(grep -c '^SwiftCompile ' $L)" "$(grep -c '^Ld ' $L)" "$(grep -c '^CopyStringsFile ' $L)"
 for f in Shared/Features/Discover/*.swift; do n=$(basename "$f"); printf "%s=%s " "${n%.swift}" "$(grep -c "$n" $L)"; done; echo
 ```
+
+## 13. 第 16 轮：SKU 收敛为后台 7 个真实商品 / Round 16 — the catalog trimmed to the 7 live products (2026-12-01)
+
+本轮把代码与 `.storekit` 对齐到 App Store Connect **真实在售的 7 个商品**（2 个自动续期订阅 + 5 个消耗型），
+并整段删除 DEBUG 模拟购买。历史章节（第 11、12 节）里"12 / 13 个 SKU"的读数是各自那一轮的记录，按本文件惯例不改写；
+**当前口径只认第 2 节表格与本节**。
+
+### 13.1 删除的 6 个幻影 SKU（后台不存在）
+
+- 2 个一次性通行证 `com.popopx.badge.node.pass.30d` / `.365d`（`nonRenewingSubscriptions`）；
+- `com.popopx.credits.5000`（第 15 轮加入的第 4 个自用包）；
+- 3 张算力点礼品卡 `com.popopx.credits.gift.100/500/2000`。
+  付费墙的一次性通行证分组（`PopopxPaywallSection.Kind.oneTimePass` 与 `passSection`）随之删除；
+  算力点商店的 5000 档与"用 Apple 买点数礼品卡"整段（`giftBuyCard` / `giftPackRow` / `buyGift`）随之删除；
+  **余额换礼品卡保留**，改为无 SKU 的固定面额表 `PopopxCreditPlan.giftTiers`（Models :280）。
+
+### 13.2 代码与文件（本机实测，2026-12-01）
+
+- `PopopxNodeBadgeSku` 7 个 case（Models :150-156）、`productId` :159-169、`kind` :178-186、`fallbackPriceText` :222-229；
+  `PopopxCreditPlan.packs` 3 档（Models :276-277）。
+- `PopopxStoreKit.storekit`：`products` 5 条 + `subscriptionGroups[0].subscriptions` 2 条 = 7 个 identifier，
+  `nonRenewingSubscriptions` 键已删除；`version` major 4 不变。
+- 双向差集（附录命令的当前版本，三张表全集 vs 代码字面量）：`storekit=7 code=7 storekit_only=[] code_only=[]`。
+
+### 13.3 模拟购买整段删除（2.1 / 2.5.19 相关的残留面）
+
+- 删除：`PopopxStoreReceipt.simulatedReceiptPrefix` / `isSimulatedSettlement`、
+  `PopopxStoreKitManager.purchaseSimulated` / `simulatedSettlementEnabled`（含环境开关
+  `POPOPX_DISABLE_SANDBOX_SETTLEMENT`）/ `isMissingFromStore`、付费墙与算力点商店的沙盒横幅和"no payment was taken"文案、
+  `withSettlementNote`、`grantPass`。
+- 现在的唯一购买路径：`Product.products(for:)` → `product.purchase()` → JWS 校验 → 本地入账 → `finish`。
+  全仓 `grep -rn "simulatedSettlement\|purchaseSimulated\|isSimulatedSettlement\|POPOPX_DISABLE_SANDBOX_SETTLEMENT\|POPOPX-SANDBOX"` 为 0 命中（排除 `apps/ios/build/`）。
+- 证据：`xcodebuild -project POPOPX.xcodeproj -scheme "POPOPX (iOS)" -destination 'platform=iOS Simulator,id=<arm64 模拟器>' build` 结果 `BUILD SUCCEEDED`（日志 `/tmp/xcb-sku3.log`）。

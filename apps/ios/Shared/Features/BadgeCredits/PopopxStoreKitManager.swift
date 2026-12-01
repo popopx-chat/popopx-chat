@@ -1,6 +1,6 @@
 //  PopopxStoreKitManager.swift
 //
-//  StoreKit 2 engine: loading the 9 SKUs, purchase, background renewal listening, entitlement reconciliation and restoring purchases.
+//  StoreKit 2 engine: loading the 7 SKUs, purchase, background renewal listening, entitlement reconciliation and restoring purchases.
 //
 //  The division of labour with `Shared/Views/Badges/BadgeStore.swift` (the upstream supporter badges) must be spelled out,
 //  because both use StoreKit inside the same app yet mean the opposite:
@@ -43,17 +43,6 @@ struct PopopxStoreReceipt: Hashable, Sendable {
 
     var digest: String { PopopxCommerceSignature.shortDigest(jwsRepresentation) }
 
-    #if DEBUG
-    /// The mark every locally minted receipt carries at its head. One definition, because the two ends of it — minting and judging —
-    /// disagreeing is how a test purchase starts reporting itself as an Apple one.
-    static let simulatedReceiptPrefix = "POPOPX-SANDBOX|"
-
-    /// Whether this receipt was minted on this device instead of handed over by Apple, read **from the receipt itself**.
-    /// A caller does not volunteer it: since the buy button took over the Debug settlement, by the time the result comes back
-    /// the page no longer knows which end answered, and "this charge was not real" is a money fact that cannot depend on
-    /// remembering to pass a flag. The transaction id's top nibble (`0xF`) says the same thing; this is the readable version.
-    var isSimulatedSettlement: Bool { jwsRepresentation.hasPrefix(Self.simulatedReceiptPrefix) }
-    #endif
 }
 
 /// The result of one `purchase` call. `.pending` is Ask to Buy or a family-purchase approval still waiting,
@@ -103,7 +92,7 @@ final class PopopxStoreKitManager {
     /// Product ids that were requested but Apple never returned (only meaningful when the most recent fetch **succeeded**).
     ///
     /// This difference set is what turns the "temporarily unavailable" toast into diagnosable information: an empty batch = the store is unreachable /
-    /// the configuration file is not attached; only `com.popopx.badge.node.pass.30d` missing = that identifier does not exist at all
+    /// the configuration file is not attached; only `com.popopx.credits.100` missing = that identifier does not exist at all
     /// in App Store Connect (or in the `.storekit` file). The two diseases read as the same sentence in the UI,
     /// only here can they be told apart, so it has to be recorded and said out loud in the log.
     private(set) var missingProductIDs: [String] = []
@@ -124,9 +113,8 @@ final class PopopxStoreKitManager {
 
     // MARK: Loading
 
-    /// Fetch all 9 SKUs dynamically (including the two non-renewing passes: one `Product.products(for:)` call
-    /// passing consumable / autoRenewable / nonRenewable ids together is a usage Apple supports,
-    /// the passes do **not** need a separate extra fetch — when something really breaks, "which ids were missing" is in `missingProductIDs`).
+    /// Fetch all 7 SKUs dynamically (two auto-renewable subscriptions and five consumables in one `Product.products(for:)` call;
+    /// when something really breaks, "which ids were missing" is in `missingProductIDs`).
     /// Price always follows `displayPrice` (the local currency is Apple's decision),
     /// and `PopopxNodeBadgeSku.fallbackPriceText` only stands in when the fetch fails.
     func loadProducts(force: Bool = false) async {
@@ -197,28 +185,13 @@ final class PopopxStoreKitManager {
     func purchase(_ sku: PopopxNodeBadgeSku) async -> Result<PopopxStorePurchaseOutcome, PopopxBadgeCreditsError> {
         if product(for: sku) == nil { await loadProducts(force: true) }
         guard let reloaded = product(for: sku) else {
-            // Three diseases need three sentences, otherwise the line "this item is temporarily unavailable (com.popopx.badge.node.pass.30d)"
+            // Three diseases need three sentences, otherwise the line "this item is temporarily unavailable (com.popopx.credits.100)"
             // can never be traced down on a real device: whole batch not fetched / fetch threw / only this one is missing.
             // `lastLoadError != nil` takes precedence over `productsLoadFailed`: if the forced refetch threw,
             // what is left in the table may be last time's stale goods, and then "the product does not exist" would be a lie.
             let loadBroke = productsLoadFailed || lastLoadError != nil
             let missing = self.missingProductIDs.joined(separator: " ")
             log.error("storekit: purchase refused for \(sku.productId, privacy: .public); loadBroke=\(loadBroke, privacy: .public) lastLoadError=\(self.lastLoadError ?? "none", privacy: .public) missing=[\(missing, privacy: .public)]")
-            #if DEBUG
-            // Debug only, and it answers the **same tap** the user already made: rather than refusing and waiting for a second,
-            // Debug-only button to appear, the buy button itself settles locally. The reason is the one this line used to argue the other way with:
-            // a side button leaves the tier's real CTA on a path the tester never walks, so what passes on the device is not the code that ships.
-            // The safety of that reversal rests on three things, all kept here:
-            // **one**, the gate is compile-time `#if DEBUG` plus the runtime opt-out below, so a Release archive cannot reach this line;
-            // **two**, it only takes over the "Apple gave no product" case; anything that can go wrong later — the purchase sheet failing,
-            // a receipt that will not verify — is still reported by `purchaseResolved` as itself, unfaked and undiverted;
-            // **three**, "no money was actually charged" does not depend on the caller volunteering it — the locally minted receipt carries that itself
-            // (see `PopopxStoreReceipt.isSimulatedSettlement`), and the page says it in its own words.
-            if Self.simulatedSettlementEnabled {
-                log.notice("storekit: DEBUG settlement for \(sku.productId, privacy: .public) instead of a refusal; loadBroke=\(loadBroke, privacy: .public)")
-                return await purchaseSimulated(sku)
-            }
-            #endif
             return .failure(loadBroke ? .storeUnavailable : .productNotFound(sku.productId))
         }
         return await purchaseResolved(reloaded)
@@ -248,108 +221,6 @@ final class PopopxStoreKitManager {
             return .failure(.purchaseFailed(error.localizedDescription))
         }
     }
-
-    // MARK: Sandbox purchases (only Debug builds compile this whole section)
-
-    #if DEBUG
-    /// Identifier prefix for simulated transactions: the top 4 bits are always `0xF`, so it is necessarily larger than any real Apple transaction id
-    /// (live transaction ids do not exceed 2^61). Collision avoidance comes from the `UUID` below, not from this nibble —
-    /// its purpose is that a user recognises at a glance in the Console, in `settledTransactionIds`, at a breakpoint:
-    /// "this one was minted on this device, it does not exist on Apple's side at all", instead of having to reverse-engineer a digest to classify it.
-    private static let simulatedTransactionPrefix: UInt64 = 0xF000_0000_0000_0000
-
-    /// Whether a Debug build may settle a SKU the store does not carry (`purchase(_:)` takes the local leg, and the pages
-    /// put the explanation on screen). Default is **on**, and the only way to turn it off is to launch with the
-    /// `POPOPX_DISABLE_SANDBOX_SETTLEMENT` environment variable set — a runtime switch rather than a code edit because the thing
-    /// worth reproducing is exactly the shape a device shows when nobody is watching: no local settlement, and then the real
-    /// `.productNotFound` sentence, the one that used to be all a tester got.
-    ///
-    /// A `static var` rather than a `let`: `ProcessInfo.environment` is only meaningful once the process has started, and a `let`
-    /// of a global-actor-isolated type initialises lazily anyway — saying it out loud is cheaper than letting whoever reads this guess.
-    static var simulatedSettlementEnabled: Bool {
-        ProcessInfo.processInfo.environment["POPOPX_DISABLE_SANDBOX_SETTLEMENT"] == nil
-    }
-
-    /// "The store really does not have this item" and "we have not asked the store yet" are two different things; confusing them costs the paywall
-    /// a flash of the sandbox note on entry, gone 0.3 seconds later.
-    ///
-    /// `lastLoadError != nil` also counts as "asked": `lastLoadAt` is only assigned on the **success** branch, so
-    /// the "whole batch threw" shape (common on a real device with no configuration file attached: the store just answers with an internal Store error)
-    /// would never show that note if only `lastLoadAt` were trusted, and that is exactly the moment it is needed most.
-    /// Since the buy button took over the local settlement, this function has one job left: deciding whether those two sentences belong on screen.
-    /// It is deliberately **not** the criterion for whether a tap is settled locally — that answer lives in `purchase(_:)`, and a page
-    /// that judged it too would put the same branch in two places that can disagree.
-    func isMissingFromStore(_ sku: PopopxNodeBadgeSku) -> Bool {
-        guard !isLoadingProducts else { return false }
-        guard lastLoadAt != nil || lastLoadError != nil else { return false }
-        return product(for: sku) == nil
-    }
-
-    /// The Debug settlement behind the buy button: **mint a receipt on this device**, and the booking code is not one line longer.
-    ///
-    /// Why it exists (a disease measured on a real device, not hypothetical): the `.storekit` configuration file is only injected at launch
-    /// by the Xcode scheme; the package installed onto a device with `xcrun devicectl device install app` does not carry it,
-    /// so `Product.products(for:)` hits the real store and answers for the seven SKUs App Store Connect knows about, while the five
-    /// newest ones (the two one-time passes and the three credit gift cards) come back missing and their tiers were dead buttons —
-    /// the whole commercial main path cannot be tested one step further on a real device.
-    ///
-    /// `purchase(_:)` calls this for the missing case; a caller should not pick it directly, because a page that offers it as its own
-    /// button tests a path the shipped build does not contain.
-    ///
-    /// Aligned with the real path item by item (that is the entire reason this function exists, and any deviation must be written above it):
-    /// - **Same receipt shape**: exactly the same field semantics as `receipt(of:)`. `expiresAtMs` also follows the same family of rules —
-    ///   subscriptions get the expiry moment (on the real path Apple fills that one), non-renewing passes and consumables get `nil`
-    ///   (Apple does not compute any expiry for non-renewing subscriptions at all; "how many days" was always this module's own fact).
-    /// - **Same booking code**: the pass is lit on the spot by the caller (the paywall's `grantPass`), the same leg as a real purchase;
-    ///   subscriptions and gift vouchers are booked on the real path by `Transaction.updates → deliver`, and the simulated path has no Apple stream,
-    ///   so this place calls **the same** `deliver` once: the delivery callbacks are still `PopopxBadgeManager.apply(storeReceipt:)`
-    ///   and `PopopxCreditsManager.apply(storeReceipt:)`, duration stacking (`stackedExpiryMs`),
-    ///   Keychain writes (`.badgeRecord` / `.wallet` / `.vouchers`), the anti-redelivery gate, the haptic on success — not one of them missing.
-    /// - **The pass family is not re-delivered**: the paywall already lit it once on the spot. `applyPass`'s digest gate would block a second pass,
-    ///   but "caught by the gate" and "never delivered in the first place" are two orderings; the former makes Debug's booking order differ from the real path — not delivering is more honest.
-    /// - **`finish` is a no-op**: the caller still calls `finish(receipt)`, which looks in the real transaction sequence for that id whose top nibble is
-    ///   `0xF`, finds nothing and does nothing. There is no "pretend an Apple transaction was finished".
-    ///
-    /// Nothing irreversible is touched: no writes to `Transaction.*` (a locally minted receipt cannot enter Apple's ledger,
-    /// so the three cold-start legs `recoverUnsettledPasses` / `reconcileWithStore` / `restorePurchases`
-    /// never see it), so a restart neither gives away a second block of duration nor produces a "restored" ghost transaction;
-    /// and the badge that does get lit is the real `.badgeRecord` cell, so it survives a restart — what is tested is exactly the state that ships.
-    func purchaseSimulated(_ sku: PopopxNodeBadgeSku) async -> Result<PopopxStorePurchaseOutcome, PopopxBadgeCreditsError> {
-        let mintedAtMs = Int64(Date().timeIntervalSince1970 * 1_000)
-        // A fresh code every time. The digest (`PopopxStoreReceipt.digest` = a short digest of the raw JWS) is exactly the anti-redelivery key on both the pass and the voucher
-        // legs: reusing the same digest = the second sandbox purchase gets eaten by the gate, and the test ends up with
-        // the illusion "money was added but no duration was", and that illusion looks a lot like a real bug.
-        let nonce = UUID().uuidString
-        let transactionId = Self.simulatedTransactionPrefix | UInt64.random(in: 0 ..< Self.simulatedTransactionPrefix)
-        let expiresAtMs: Int64? = switch sku.kind {
-        case let .subscription(period): mintedAtMs + Int64(period.days) * 86_400_000
-        case .oneTimePass, .giftCard, .credits, .creditGiftCard: nil
-        }
-        let receipt = PopopxStoreReceipt(
-            transactionId: transactionId,
-            originalTransactionId: transactionId,
-            productId: sku.productId,
-            jwsRepresentation: "\(PopopxStoreReceipt.simulatedReceiptPrefix)\(sku.productId)|\(nonce)|\(mintedAtMs)",
-            purchasedAtMs: mintedAtMs,
-            expiresAtMs: expiresAtMs,
-            isRevoked: false
-        )
-        // The same dedup table as the real path, but the **order** must not be copied from `purchaseResolved`: see the comments in the if/else below.
-        if sku.oneTimePassPeriod == nil {
-            // Subscriptions and gift vouchers: go through `deliver`, the very same entry `Transaction.updates` uses,
-            // and let it dedup itself (`guard settledTransactionIds.insert(...).inserted else { return }`) before delivering.
-            // If we registered first here, `deliver`'s own gate would lock it out — the symptom is "tapped sandbox,
-            // nothing arrived", and this leg is precisely the only booking place these two families have on the real path; nobody would ever patch it.
-            await deliver(receipt, sku: sku)
-        } else {
-            // Passes: on the real path the paywall lights them up on the spot (`grantPass`); this function does not deliver,
-            // it only performs the registration step equivalent to `purchaseResolved`, so the dedup semantics do not fork between the two sources.
-            settledTransactionIds.insert(transactionId)
-        }
-        log.notice("storekit: SANDBOX purchase minted on device for \(sku.productId, privacy: .public); no Apple transaction exists")
-        return .success(.purchased(receipt))
-    }
-    #endif
 
     /// Booking: mark the transaction as finished. **Called only after the local write succeeded**,
     /// this is the only dividing line between "a consumable is not redeemed twice" and "money paid, nothing happened".
