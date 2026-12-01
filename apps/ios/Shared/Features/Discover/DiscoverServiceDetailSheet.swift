@@ -442,6 +442,9 @@ struct PopopxDiscoverDetailMenuCard: View {
                             .lineLimit(1)
                     }
                     .accessibilityElement(children: .combine)
+                    // These rows only preview the commands; nothing here is tappable, so the
+                    // element must not be announced as a button.
+                    .accessibilityRemoveTraits(.isButton)
                 }
                 Text(DiscoverCopy.detailMenuHint)
                     .font(PopopxType.caption)

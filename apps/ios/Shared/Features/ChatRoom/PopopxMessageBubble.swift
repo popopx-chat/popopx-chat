@@ -226,6 +226,12 @@ enum PopopxBubbleBody: Hashable {
     /// A booking service's confirmation (`::POPOPX_BOOKING::v1`). One-tap calendar insertion;
     /// carries no title, detail or location beyond the service's own display name.
     case booking(PopopxBookingReceipt)
+    /// A result receipt from the bonded Mac — `✅ <engine> · <headline> · <ms>`, **unmarked**.
+    /// Unlike every tier above, this line has no marker of its own: the shape test in
+    /// `PopopxNodeResultCard.detect` only runs for the one contact the user bonded, so a
+    /// stranger typing the same words keeps their ordinary text bubble. Informational only —
+    /// the row is the node's answer to something already sent, so it offers no buttons.
+    case nodeResult(PopopxNodeResultCard)
 
     /// The body sentence VoiceOver should say. `.event` is routed by `PopopxMessageBubble.body` to `eventLine`,
     /// and gets no bubble fill — the predicate is written only in that one routing place.
@@ -257,6 +263,7 @@ enum PopopxBubbleBody: Hashable {
         case let .agentTask(task): PopopxAgentCopy.spoken(task: task, recorded: nil)
         case let .schedule(proposal): PopopxScheduleCopy.spoken(proposal)
         case let .booking(receipt): PopopxBookingCopy.spoken(receipt)
+        case let .nodeResult(card): PopopxNodeResultCopy.spoken(card)
         }
     }
 }
@@ -520,6 +527,11 @@ struct PopopxMessageBubble: View {
             PopopxScheduleCard(proposal: proposal, incoming: item.side == .received, contactId: item.contactId ?? 0)
         case let .booking(receipt):
             PopopxBookingCard(receipt: receipt)
+        case let .nodeResult(card):
+            // The card consumes `ink` (unlike the secure/profile family): this is conversation
+            // content, not a vault door, so it must read as the same row family as the text
+            // around it — same body ink for the headline, meta ink for the receipt line.
+            PopopxNodeResultCardBubble(card: card, ink: ink)
         }
     }
 
@@ -1023,7 +1035,7 @@ enum PopopxBubbleMount {
         let isChannel = chat.chatInfo.isChannel
         switch ci.content {
         case let .sndMsgContent(mc), let .rcvMsgContent(mc):
-            return msgBody(mc, ci: ci)
+            return msgBody(mc, ci: ci, chat: chat)
         case .sndDeleted, .rcvDeleted, .sndModerated, .rcvModerated, .rcvBlocked:
             return .withdrawn(ci.text(isChannel: isChannel))
         case .rcvIntegrityError, .rcvDecryptionError, .rcvMsgError, .invalidJSON:
@@ -1075,7 +1087,7 @@ enum PopopxBubbleMount {
     }
 
     /// Content rows. The 7 `MsgContent` tiers other than text all have dedicated live-app controls; not one is taken over.
-    private static func msgBody(_ mc: MsgContent, ci: ChatItem) -> PopopxBubbleBody? {
+    private static func msgBody(_ mc: MsgContent, ci: ChatItem, chat: Chat) -> PopopxBubbleBody? {
         switch mc {
         case .text:
             // Location cards are listed first, and they must outrank the three guards below: the payload carries `popopx://loc`,
@@ -1140,6 +1152,18 @@ enum PopopxBubbleMount {
             if let notice = PopopxNodeUpdateWire.parseVisibleCard(in: mc.text) {
                 return .nodeUpdate(notice)
             }
+            // The eighth family: the bonded Mac's result receipts. This one has no marker at all —
+            // the host emits `✅ <engine> · <headline> · <ms>` as plain text — so the first gate is
+            // **who sent it**, not what it says: only incoming rows from the one bonded contact can
+            // reach this tier, and the same words from anybody else stay an ordinary text bubble.
+            // Mounted before the three guards for the same reason as the seven above: the headline
+            // is free prose and the live app would linkify whatever it contains. `itemTs` keeps the
+            // card's id stable across re-renders of the same row.
+            if !ci.chatDir.sent,
+               DiscoverSubscriptionManager.shared.nodeFeedSenderBound(contactId: chat.chatInfo.apiId),
+               let card = PopopxNodeResultCard.detect(text: mc.text, fromPairedNode: true, now: ci.meta.itemTs) {
+                return .nodeResult(card)
+            }
             // Rows with rich text/mentions/markdown go to the live app: the bubble only draws plain `Text`, so links and @ would no longer be tappable.
             guard ci.formattedText == nil, ci.mentions == nil, ci.markdownBlocks == nil else { return nil }
             // Quoted reply bars and attachments are both outside the 6 tiers of `PopopxBubbleBody`.
@@ -1173,7 +1197,7 @@ enum PopopxBubbleMount {
         switch content {
         case .withdrawn, .unavailable, .event: tucked = false
         case .text, .media, .location, .secure, .profile, .commerce, .serviceCard, .nodeUpdate, .agentTask,
-             .schedule, .booking: tucked = tailVisible
+             .schedule, .booking, .nodeResult: tucked = tailVisible
         }
         // The secure slot has to be able to answer "which row to delete after it closes". Both ids are read off live-app objects verbatim only, never built, never guessed:
         // `chat.chatInfo.id` = `ChatInfo.id` (generated per case at ChatTypes.swift:2104-2112), `ci.id` = the message id.
@@ -1629,6 +1653,68 @@ private struct PopopxSecureBubbleMount: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Node result card
+
+/// Rendering of one result receipt from the bonded Mac (`PopopxNodeResultCard`).
+///
+/// Informational, not actionable: the row is the node's *answer* to a command that already left
+/// this device, so it carries no buttons — offering one here would be a second, unconfirmed path
+/// to the same command. The seal/triangle glyph is the whole status vocabulary; the engine name
+/// and the duration sit on one caption line so the headline stays the thing the eye lands on.
+/// Unlike the secure/profile family it consumes `ink`: a receipt is conversation content and must
+/// read as the same row family as the text around it.
+private struct PopopxNodeResultCardBubble: View {
+    let card: PopopxNodeResultCard
+    let ink: PopopxBubbleInk
+
+    private var statusInk: Color {
+        card.status == .succeeded ? ink.text : ink.caution
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+            HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceXS) {
+                Image(systemName: card.status.symbol)
+                    .font(PopopxType.meta)
+                    .foregroundStyle(statusInk)
+                    .accessibilityHidden(true)
+                Text(verbatim: card.serviceId.nodeDisplayName)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(ink.meta)
+                    .lineLimit(1)
+                if let ms = card.durationMilliseconds {
+                    Text(verbatim: String(format: DiscoverCopy.durationFormat, ms))
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(ink.meta)
+                }
+            }
+            Text(card.headline)
+                .font(PopopxType.body)
+                .foregroundStyle(ink.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if !card.detail.isEmpty {
+                Text(card.detail)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(ink.meta)
+                    .lineLimit(4)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(PopopxNodeResultCopy.spoken(card))
+    }
+}
+
+private enum PopopxNodeResultCopy {
+    static func spoken(_ card: PopopxNodeResultCard) -> String {
+        String(
+            format: card.status == .succeeded
+                ? NSLocalizedString("Mac Node result, %@", comment: "spoken node result card")
+                : NSLocalizedString("Mac Node result (degraded), %@", comment: "spoken node result card"),
+            card.headline
+        )
     }
 }
 

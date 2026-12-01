@@ -102,18 +102,26 @@ struct DiscoverServiceRoomView: View {
     }
 
     /// Sends, then reports. The receipt is the Mac's own answer, recorded in the room; the
-    /// toast only says that SMP accepted the command, because "sent" and "done" are two
-    /// different claims and conflating them is how a console ends up lying.
+    /// toast only says what this device could observe about the line, because "sent" and "done"
+    /// are two different claims and conflating them is how a console ends up lying.
     private func send(_ action: PopopxNodeMenuAction) async {
         PopopxHaptics.impact(.light)
         runningAction = action.id
-        let delivered = await data.dispatch(action)
+        let outcome = await data.dispatch(action)
         runningAction = nil
-        toast.show(
-            delivered ? DiscoverCopy.commandSent : DiscoverCopy.commandNotDelivered,
-            kind: delivered ? .encrypted : .danger
-        )
-        PopopxHaptics.notice(delivered ? .success : .error)
+        switch outcome {
+        case .delivered:
+            toast.show(DiscoverCopy.commandSent, kind: .encrypted)
+            PopopxHaptics.notice(.success)
+        case .queued:
+            // The Mac's connection is down: the line waits in memory and leaves when core
+            // reports the contact send-ready. Saying "sent" here is exactly the QA lie.
+            toast.show(DiscoverCopy.commandQueued, kind: .mesh)
+            PopopxHaptics.notice(.warning)
+        case .notDelivered:
+            toast.show(DiscoverCopy.commandNotDelivered, kind: .danger)
+            PopopxHaptics.notice(.error)
+        }
     }
 }
 
@@ -452,6 +460,7 @@ extension DiscoverCopy {
     static let closeRoom = key("Close")
     static let durationFormat = key("%lld ms")
     static let commandSent = key("Command sent to your Mac")
+    static let commandQueued = key("Mac offline — the command will send when it reconnects")
     static let commandNotDelivered = key("The command could not be delivered")
     static let menuButtonHint = key("Sends this request to your paired Mac")
     static let roomNeedsBonding = key("No Mac connected yet")

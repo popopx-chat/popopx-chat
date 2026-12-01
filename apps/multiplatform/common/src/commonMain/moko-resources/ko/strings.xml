@@ -290,6 +290,8 @@
     <string name="ttl_h">%d시</string>
     <string name="ttl_mth">%d개월</string>
     <string name="ttl_w">%d주</string>
+    <string name="ttl_starts_on_open">열면 시작됩니다</string>
+    <string name="ttl_message_destroyed">사라지는 메시지가 소멸되었습니다</string>
     <string name="ttl_weeks">%d 주</string>
     <string name="confirm_database_upgrades">데이터베이스 업그레이드 확인</string>
     <string name="auth_device_authentication_is_not_enabled_you_can_turn_on_in_settings_once_enabled">기기 인증을 하고 있지 않아요. 기기 인증을 켜면 설정에서 POPOPX 잠금 기능을 사용할 수 있어요.</string>

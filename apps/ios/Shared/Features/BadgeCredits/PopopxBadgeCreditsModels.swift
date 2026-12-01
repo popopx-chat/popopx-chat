@@ -1208,10 +1208,18 @@ enum PopopxSysMarker {
     /// whole-string rule. Its bytes are not lost: the row filter in `ChatView` hands each incoming one to
     /// `PopopxScheduleReceiptJournal` before hiding it, which is how the negotiation card learns that the
     /// other side has agreed.
+    ///
+    /// The seventh term is a **failed** parse of our own marker: anything that trims to start with
+    /// `::popopx_sys::` is a protocol frame, valid or not, and a malformed one (an unknown kind, a
+    /// missing body separator, an over-long payload) must never render as a bubble that looks like
+    /// someone typed wire syntax. Suppression-only — `parse` keeps its whole-string meaning, because
+    /// a sentence that merely *quotes* the marker mid-text still has to stay visible (QA D7: a
+    /// NODE_CMD variant that missed the kind table surfaced as raw protocol text in the row).
     static func isSignalText(_ text: String) -> Bool {
         parse(wholeText: text) != nil || PopopxEcoMarker.isControlText(text) || PopopxEcoUplink.isUplinkText(text)
             || PopopxServerConfigWire.isControlText(text) || PopopxAgentReceiptWire.isReceiptText(text)
             || PopopxScheduleReceiptWire.isReceiptText(text)
+            || text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(PopopxSysMarker.marker)
     }
 }
 

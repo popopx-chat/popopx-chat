@@ -821,13 +821,33 @@ fun ChatView(
             markChatRead = {
               withBGApi {
                 withContext(Dispatchers.Main) {
-                  chatModel.chatsContext.markChatItemsRead(chatRh, chatInfo.id)
                   ntfManager.cancelNotificationsForChat(chatInfo.id)
-                  chatModel.controller.apiChatRead(
-                    chatRh,
-                    chatInfo.chatType,
-                    chatInfo.apiId
-                  )
+                  // A chat-level read starts every timed item's countdown on the server, which would
+                  // destroy the ones the recipient never saw. When such items are loaded, mark the
+                  // rest item by item and leave the timed ones to the visible-row read.
+                  val timedAwareIds = unreadIdsExcludingTimed(chatModel.chatsContext.chatItems.value)
+                  if (timedAwareIds != null) {
+                    chatModel.chatsContext.markChatItemsRead(chatRh, chatInfo.id, timedAwareIds)
+                    if (timedAwareIds.isNotEmpty()) {
+                      val updatedChatInfo = chatModel.controller.apiChatItemsRead(
+                        chatRh,
+                        chatInfo.chatType,
+                        chatInfo.apiId,
+                        chatInfo.groupChatScope(),
+                        timedAwareIds
+                      )
+                      if (updatedChatInfo != null) {
+                        chatModel.chatsContext.updateChatInfo(chatRh, updatedChatInfo)
+                      }
+                    }
+                  } else {
+                    chatModel.chatsContext.markChatItemsRead(chatRh, chatInfo.id)
+                    chatModel.controller.apiChatRead(
+                      chatRh,
+                      chatInfo.chatType,
+                      chatInfo.apiId
+                    )
+                  }
                 }
                 withContext(Dispatchers.Main) {
                   chatModel.secondaryChatsContext.value?.markChatItemsRead(chatRh, chatInfo.id)

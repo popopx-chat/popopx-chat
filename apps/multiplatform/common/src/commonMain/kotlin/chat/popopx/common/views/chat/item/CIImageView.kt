@@ -1,5 +1,7 @@
 package chat.popopx.common.views.chat.item
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,16 +12,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.font.FontWeight
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
@@ -51,6 +56,42 @@ fun CIImageView(
     )
   }
 
+  /**
+   * The upload stage of a sending photo: a filling ring with the percentage in the middle, over the local
+   * preview. The core reports transferred/total bytes on the item itself (`sndFileProgressXFTP` keeps
+   * `fileStatus` at [CIFileStatus.SndTransfer] and only moves the counters), so this is the determinate
+   * form of the old spinner - no extra dictionary. The ring is animated so a quiet transfer still reads
+   * as movement, and completion swaps to the sent icon in [loadingIndicator].
+   */
+  @Composable
+  fun transferProgress(progress: Long, total: Long) {
+    if (total <= 0L) {
+      progressIndicator()
+      return
+    }
+    val target = (progress.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    val fraction by animateFloatAsState(target, animationSpec = tween(durationMillis = 250))
+    val side = if (smallView) 26.dp else 34.dp
+    Box(Modifier.size(side), contentAlignment = Alignment.Center) {
+      Canvas(Modifier.fillMaxSize()) {
+        drawCircle(Color.Black.copy(alpha = 0.35f))
+        drawArc(
+          color = Color.White,
+          startAngle = -90f,
+          sweepAngle = 360f * fraction,
+          useCenter = false,
+          style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+        )
+      }
+      Text(
+        "${(fraction * 100).roundToInt()}%",
+        color = Color.White,
+        fontSize = if (smallView) 9.sp else 10.sp,
+        fontWeight = FontWeight.SemiBold
+      )
+    }
+  }
+
   @Composable
   fun fileIcon(icon: Painter, stringId: StringResource) {
     Icon(
@@ -64,37 +105,47 @@ fun CIImageView(
   @Composable
   fun loadingIndicator() {
     if (file != null) {
-      Box(
-        Modifier
-          .padding(if (smallView) 0.dp else 8.dp)
-          .size(20.dp),
-        contentAlignment = Alignment.Center
-      ) {
-        when (file.fileStatus) {
-          is CIFileStatus.SndStored ->
-            when (file.fileProtocol) {
-              FileProtocol.XFTP -> progressIndicator()
-              FileProtocol.SMP -> {}
-              FileProtocol.LOCAL -> {}
-            }
-          is CIFileStatus.SndTransfer -> progressIndicator()
-          is CIFileStatus.SndComplete -> fileIcon(painterResource(MR.images.ic_check_filled), MR.strings.icon_descr_image_snd_complete)
-          is CIFileStatus.SndCancelled -> fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
-          is CIFileStatus.SndError -> fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
-          is CIFileStatus.SndWarning -> fileIcon(painterResource(MR.images.ic_warning_filled), MR.strings.icon_descr_file)
-          is CIFileStatus.RcvInvitation ->
-            if (file.expired && fileSizeValid(file))
-              fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
-            else
-              fileIcon(painterResource(MR.images.ic_arrow_downward), MR.strings.icon_descr_asked_to_receive)
-          is CIFileStatus.RcvAccepted -> fileIcon(painterResource(MR.images.ic_more_horiz), MR.strings.icon_descr_waiting_for_image)
-          is CIFileStatus.RcvTransfer -> progressIndicator()
-          is CIFileStatus.RcvComplete -> {}
-          is CIFileStatus.RcvAborted -> fileIcon(painterResource(MR.images.ic_sync_problem), MR.strings.icon_descr_file)
-          is CIFileStatus.RcvCancelled -> fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
-          is CIFileStatus.RcvError -> fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
-          is CIFileStatus.RcvWarning -> fileIcon(painterResource(MR.images.ic_warning_filled), MR.strings.icon_descr_file)
-          is CIFileStatus.Invalid -> fileIcon(painterResource(MR.images.ic_question_mark), MR.strings.icon_descr_file)
+      val status = file.fileStatus
+      // XFTP with real byte counters takes the determinate ring; everything else keeps the 20dp badge.
+      if (status is CIFileStatus.SndTransfer && file.fileProtocol == FileProtocol.XFTP && status.sndTotal > 0L) {
+        Box(Modifier.padding(if (smallView) 0.dp else 8.dp)) {
+          transferProgress(status.sndProgress, status.sndTotal)
+        }
+      } else {
+        Box(
+          Modifier
+            .padding(if (smallView) 0.dp else 8.dp)
+            .size(20.dp),
+          contentAlignment = Alignment.Center
+        ) {
+          when (status) {
+            is CIFileStatus.SndStored ->
+              when (file.fileProtocol) {
+                FileProtocol.XFTP -> progressIndicator()
+                FileProtocol.SMP -> {}
+                FileProtocol.LOCAL -> {}
+              }
+            // SMP carries no byte counters, so that protocol keeps the spinner and the XFTP leg
+            // with totals was already taken by the ring above.
+            is CIFileStatus.SndTransfer -> progressIndicator()
+            is CIFileStatus.SndComplete -> fileIcon(painterResource(MR.images.ic_check_filled), MR.strings.icon_descr_image_snd_complete)
+            is CIFileStatus.SndCancelled -> fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
+            is CIFileStatus.SndError -> fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
+            is CIFileStatus.SndWarning -> fileIcon(painterResource(MR.images.ic_warning_filled), MR.strings.icon_descr_file)
+            is CIFileStatus.RcvInvitation ->
+              if (file.expired && fileSizeValid(file))
+                fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
+              else
+                fileIcon(painterResource(MR.images.ic_arrow_downward), MR.strings.icon_descr_asked_to_receive)
+            is CIFileStatus.RcvAccepted -> fileIcon(painterResource(MR.images.ic_more_horiz), MR.strings.icon_descr_waiting_for_image)
+            is CIFileStatus.RcvTransfer -> progressIndicator()
+            is CIFileStatus.RcvComplete -> {}
+            is CIFileStatus.RcvAborted -> fileIcon(painterResource(MR.images.ic_sync_problem), MR.strings.icon_descr_file)
+            is CIFileStatus.RcvCancelled -> fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
+            is CIFileStatus.RcvError -> fileIcon(painterResource(MR.images.ic_close), MR.strings.icon_descr_file)
+            is CIFileStatus.RcvWarning -> fileIcon(painterResource(MR.images.ic_warning_filled), MR.strings.icon_descr_file)
+            is CIFileStatus.Invalid -> fileIcon(painterResource(MR.images.ic_question_mark), MR.strings.icon_descr_file)
+          }
         }
       }
     }

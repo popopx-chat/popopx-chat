@@ -29,6 +29,7 @@ import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.appPreferences
 import chat.popopx.common.ui.theme.isInDarkTheme
 import chat.popopx.common.views.helpers.AutoMirroredIcon
+import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 
 @Composable
@@ -112,6 +113,11 @@ private fun CIMetaText(
     if (ttl != chatTTL) {
       Text(shortTimeText(ttl), color = color, fontSize = 12.sp, style = timeStyle)
     }
+  } else if (meta.ttlNotStarted) {
+    // Received and not opened yet: the countdown has not begun, so promising a duration here would
+    // be a countdown that never runs. The words say when it will start instead.
+    StatusIconText(painterResource(MR.images.ic_timer), color)
+    Text(generalGetString(MR.strings.ttl_starts_on_open), color = color, fontSize = 12.sp, style = timeStyle)
   }
   if (showViaProxy && meta.sentViaProxy == true) {
     Spacer(Modifier.width(4.dp))
@@ -203,7 +209,9 @@ private fun reserveSpaceForMeta(
   if (meta.itemTimed != null) {
     spaces(iconSpace)
     val ttl = meta.itemTimed.ttl
-    if (ttl != chatTTL) {
+    if (meta.ttlNotStarted) {
+      text(generalGetString(MR.strings.ttl_starts_on_open))
+    } else if (ttl != chatTTL) {
       text(shortTimeText(ttl))
     }
     space = whiteSpace

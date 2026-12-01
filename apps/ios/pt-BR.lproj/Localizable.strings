@@ -891,6 +891,9 @@
 "Color chats with the new themes." = "Dê cor às conversas com os novos temas.";
 "Color mode" = "Modo de cor";
 "Command sent to your Mac" = "Comando enviado ao seu Mac";
+"Mac offline — the command will send when it reconnects" = "Mac offline — o comando será enviado quando ele se reconectar";
+"Mac Node result, %@" = "Resultado do Mac Node, %@";
+"Mac Node result (degraded), %@" = "Resultado do Mac Node (degradado), %@";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "Comandos e recibos ficam neste dispositivo. Remover o nó Mac da tela de pareamento não os exclui, e uma falha de renovação também não.";
 "Commitments & launch" = "Compromissos e lançamento";
 "Community guidelines violation" = "Violação das diretrizes da comunidade";
@@ -5096,3 +5099,5 @@
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Encontrar dispositivos próximos apenas os procura; um canal está pronto quando aparece a confirmação de conexão.";
 "A resource quota for paid services and renewals — not a supporter badge." = "Uma cota de recursos para serviços pagos e renovações — não é um selo de apoiador.";
 "Identity and supporter benefits — not your compute balance." = "Identidade e benefícios de apoiador — não é o seu saldo de computação.";
+"Starts on open" = "Começa ao abrir";
+"Disappearing message destroyed" = "Mensagem temporária destruída";

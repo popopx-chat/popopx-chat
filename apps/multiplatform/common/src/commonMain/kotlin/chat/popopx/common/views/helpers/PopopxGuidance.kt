@@ -26,6 +26,11 @@ enum class PopopxGuidanceKind(
     MR.strings.you_can_turn_on_lock,
     MR.strings.permissions_open_settings,
   ),
+  BLUETOOTH_UNAUTHORIZED(
+    MR.strings.status_bluetooth_not_allowed,
+    MR.strings.cabin_settings_radio_unauthorized,
+    MR.strings.permissions_open_settings,
+  ),
 }
 
 /** Shows the guidance dialog for [kind]; its only button opens this app's system settings page. */

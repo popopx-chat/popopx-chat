@@ -73,6 +73,7 @@ struct ContactConnectionInfo: View {
                         PopopxOriginalLinkFold(form: form)
                         incognitoEnabled()
                         shareLinkButton(form)
+                        copyLinkButton(form)
                         oneTimeLinkLearnMoreButton()
                     } else {
                         incognitoEnabled()
@@ -181,6 +182,16 @@ private func shareLinkButton(_ form: PopopxInviteShareForm) -> some View {
         showShareSheet(items: [form.display])
     } label: {
         Label("Share 1-time link", systemImage: "square.and.arrow.up")
+    }
+}
+
+/// One tap puts the same code the QR encodes on the pasteboard (Android's `ShareLinkButton` copies
+/// the identical `shareForm.display`, ContactConnectionInfoView.kt:168-180).
+private func copyLinkButton(_ form: PopopxInviteShareForm) -> some View {
+    Button {
+        UIPasteboard.general.string = form.display
+    } label: {
+        Label("Copy link", systemImage: "doc.on.doc")
     }
 }
 

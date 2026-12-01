@@ -30,8 +30,11 @@ import chat.popopx.common.views.commerce.PopopxCommerceCard
 import chat.popopx.common.views.commerce.PopopxCommerceCardContext
 import chat.popopx.common.views.commerce.PopopxCommerceContent
 import chat.popopx.common.views.eco.PopopxEcoCardView
+import chat.popopx.common.views.eco.PopopxNodeResultCardView
 import chat.popopx.common.views.eco.PopopxNodeUpdateCardView
+import chat.popopx.common.discover.PopopxNodeResultCard
 import chat.popopx.common.discover.PopopxNodeUpdateWire
+import chat.popopx.common.discover.PopopxSubscriptionEngine
 import chat.popopx.common.schedule.PopopxBookingWire
 import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.views.helpers.*
@@ -551,6 +554,16 @@ fun CIMarkdownText(
   val updateCard = if (appPlatform.isAndroid && !ci.chatDir.sent && chatInfo is ChatInfo.Direct)
     remember(text) { PopopxNodeUpdateWire.parseVisibleCard(text) } else null
 
+  // The bonded Mac's result receipt (`✅ <engine> · <headline> · <ms>`) — the one card whose line has no
+  // marker at all, so the first gate is WHO sent it, not what it says: only a received line from the one
+  // contact this device bonded may become a card, and the same words from anybody else keep their ordinary
+  // text bubble. `recordInboundText` already ran at arrival (`popopxEcoObserveIncoming`), so this detection
+  // row is display-only and a recomposition cannot duplicate an inbox row. No buttons: the receipt answers
+  // something already sent, and offering a second one here would be an unconfirmed duplicate path.
+  val nodeResultCard = if (appPlatform.isAndroid && !ci.chatDir.sent &&
+    (chatInfo as? ChatInfo.Direct)?.apiId == PopopxSubscriptionEngine.shared.nodeContactId
+  ) remember(text) { PopopxNodeResultCard.detect(text, fromPairedNode = true, nowMs = ci.meta.itemTs.toEpochMilliseconds()) } else null
+
   // The agent task card, mounted in the same place as the two cards above: it must outrank the plain-text
   // branch (its `detail` may carry a URL the live app would linkify), and it is Direct only — the approval
   // buttons mint a receipt and send it to the chat's contact, and a group row has no single contact to
@@ -601,6 +614,8 @@ fun CIMarkdownText(
     PopopxEcoCardView(ecoCard, chatInfo.apiId)
   } else if (updateCard != null) {
     PopopxNodeUpdateCardView(updateCard, (chatInfo as? ChatInfo.Direct)?.apiId)
+  } else if (nodeResultCard != null) {
+    PopopxNodeResultCardView(nodeResultCard)
   } else {
   Box(
     Modifier

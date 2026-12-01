@@ -4,10 +4,12 @@ import chat.popopx.common.discover.PopopxNodeCommand
 import chat.popopx.common.discover.PopopxNodeResultCard
 import chat.popopx.common.discover.PopopxNodeResultStatus
 import chat.popopx.common.discover.PopopxNodeServiceId
+import chat.popopx.common.signal.PopopxSysMarker
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -141,5 +143,33 @@ class PopopxNodeResultCardTest {
     // A missing required field drops it too.
     val missingHeadline = JsonObject(json.toMutableMap().also { it.remove("headline") })
     assertNull(PopopxNodeResultCard.fromJson(missingHeadline))
+  }
+}
+
+// The suppression criterion (`PopopxSysMarker.isSignalText`) gained a second, marker-only term this
+// round (QA D7): a line that trims to start with `::popopx_sys::` must never render as a bubble even
+// when it fails to parse — an unknown kind, a missing separator, an over-long body. The mid-text
+// quote stays visible: suppression is a boundary test, not a `contains`, so a person quoting the
+// marker in a sentence keeps their ordinary text bubble.
+class PopopxSysMarkerSuppressionTest {
+  @Test
+  fun everyMarkerPrefixedVariantIsSuppressedEvenWhenItCannotParse() {
+    assertTrue(PopopxSysMarker.isSignalText("::popopx_sys::NODE_CMD::shadow_cos::briefing::{\"scope\":\"day\"}"))
+    assertTrue(PopopxSysMarker.isSignalText("  ::popopx_sys::NODE_CMD::shadow_cos::briefing::{...}\n"))
+    assertTrue(PopopxSysMarker.isSignalText("::popopx_sys::NOT_A_KIND::payload")) // unknown kind
+    assertTrue(PopopxSysMarker.isSignalText("::popopx_sys::NODE_CMD")) // missing body separator
+    assertTrue(PopopxSysMarker.isSignalText("::popopx_sys::")) // bare marker
+    assertTrue(PopopxSysMarker.isSignalText("::popopx_sys::NODE_CMD::" + "x".repeat(2_000))) // oversize body
+    // The valid frame keeps parsing too — the first term of the union still covers it.
+    assertNotNull(PopopxSysMarker.parse("::popopx_sys::NODE_CMD::shadow_cos::briefing::{}"))
+  }
+
+  @Test
+  fun aSentenceThatQuotesTheMarkerMidTextStaysVisible() {
+    assertTrue(!PopopxSysMarker.isSignalText("look at this screenshot of ::popopx_sys::"))
+    assertTrue(!PopopxSysMarker.isSignalText("the node wrote: ::popopx_sys::NODE_CMD::shadow_cos::briefing::{}"))
+    // Same pair stated the other way: quoting is neither a parse nor a suppression.
+    assertNull(PopopxSysMarker.parse("the node wrote: ::popopx_sys::NODE_CMD::shadow_cos::briefing::{}"))
+    assertTrue(!PopopxSysMarker.isSignalText("ordinary message"))
   }
 }

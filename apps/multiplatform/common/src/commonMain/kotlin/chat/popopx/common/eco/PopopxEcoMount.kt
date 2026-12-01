@@ -87,6 +87,13 @@ fun popopxEcoObserveIncoming(chatType: ChatType, chatId: Long, itemId: Long, mem
     // the last place that can read it — the same hand-off iOS makes in its own row gate. Incoming
     // only: this device's own receipt was journalled when it was sent.
     if (!sent) PopopxScheduleReceiptJournal.absorbPeer(text)
+    // The bonded Mac's unmarked result receipts (`✅ <engine> · <headline> · <ms>`). Recorded once,
+    // here at arrival: the row renderer only *detects* the shape, so a recomposition can never
+    // duplicate an inbox row. iOS mounts the same call at its `.newChatItems` block; the bond test
+    // is what keeps a stranger typing the same shape out of this device's result list.
+    if (!sent && chatType == ChatType.Direct && PopopxSubscriptionEngine.shared.nodeContactId == chatId) {
+      PopopxSubscriptionEngine.shared.recordInboundText(text, fromPairedNode = true)
+    }
   }
 }
 

@@ -3180,6 +3180,11 @@ object ChatController {
             // Stop voice playback only inside a chat, allow to play in a chat list
             AudioPlayer.stop(cItem)
           }
+          if (toChatItem == null && !r.byUser && cItem.meta.itemTimed != null && chatModel.chatId.value == cInfo.id) {
+            // The timer of a disappearing message ran out while its chat is open - say so, the
+            // message vanishing on its own otherwise looks like a glitch.
+            showToast(generalGetString(MR.strings.ttl_message_destroyed))
+          }
           val isLastChatItem = chatModel.getChat(cInfo.id)?.chatItems?.lastOrNull()?.id == cItem.id
           if (isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
             ntfManager.cancelNotificationsForChat(cInfo.id)

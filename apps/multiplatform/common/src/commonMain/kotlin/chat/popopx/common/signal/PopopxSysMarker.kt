@@ -84,8 +84,15 @@ object PopopxSysMarker {
    * eco control frame, the eco uplinks, and the server-config pair). Only the marker this package
    * owns is judged here; the app layer composes the union via [popopxSysSignalSuppression] so one
    * site carries all four and they cannot drift apart.
+   *
+   * The second term is a **failed** parse of our own marker — anything that trims to start with it
+   * is a protocol frame, valid or not, and a malformed one (an unknown kind, a missing body
+   * separator, an over-long payload) must never render as a bubble that looks like someone typed
+   * wire syntax. Suppression-only, exactly as on iOS: [parse] keeps its whole-string meaning, so a
+   * sentence that merely quotes the marker mid-text still stays visible.
    */
-  fun isSignalText(text: String): Boolean = parse(text) != null
+  fun isSignalText(text: String): Boolean =
+    parse(text) != null || text.trim { it.isWhitespace() }.startsWith(MARKER)
 }
 
 /**

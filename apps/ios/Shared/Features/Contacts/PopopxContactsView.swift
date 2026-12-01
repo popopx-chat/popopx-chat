@@ -1013,6 +1013,9 @@ private struct PopopxNewConnectionsPage: View {
     @ObservedObject private var meshBanner: PopopxMeshBannerModel
 
     @State private var toast = PopopxToastModel()
+    /// The pending connection whose details are open; non-nil presents the same info page the chat
+    /// list's connection row opens, so an invited link can be re-shared or copied from here.
+    @State private var pendingConnectionInfo: PendingContactConnection? = nil
 
     @MainActor init() {
         _meshRuntime = ObservedObject(wrappedValue: PopopxMeshRuntime.shared)
@@ -1055,22 +1058,34 @@ private struct PopopxNewConnectionsPage: View {
                         PopopxEmptyRow(title: Copy.pendingEmptyTitle, note: Copy.pendingEmptyNote)
                     } else {
                         ForEach(pendingConnections) { chat in
-                            HStack(spacing: PopopxMetrics.spaceS) {
-                                PopopxAvatar(chat: chat, size: PopopxMetrics.minHitTarget, tint: PopopxPalette.labelSecondary)
-                                VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                                    Text(chat.chatInfo.localAlias.isEmpty
-                                         ? Copy.pendingUnnamedConnection
-                                         : chat.chatInfo.localAlias)
-                                        .font(PopopxType.sectionHeader)
-                                        .foregroundStyle(PopopxPalette.label)
-                                    Text(Copy.pendingConnectionNote)
+                            Button {
+                                guard case let .contactConnection(conn) = chat.chatInfo else { return }
+                                PopopxHaptics.selection()
+                                pendingConnectionInfo = conn
+                            } label: {
+                                HStack(spacing: PopopxMetrics.spaceS) {
+                                    PopopxAvatar(chat: chat, size: PopopxMetrics.minHitTarget, tint: PopopxPalette.labelSecondary)
+                                    VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                                        Text(chat.chatInfo.localAlias.isEmpty
+                                             ? Copy.pendingUnnamedConnection
+                                             : chat.chatInfo.localAlias)
+                                            .font(PopopxType.sectionHeader)
+                                            .foregroundStyle(PopopxPalette.label)
+                                        Text(Copy.pendingConnectionNote)
+                                            .font(PopopxType.caption)
+                                            .foregroundStyle(PopopxPalette.labelSecondary)
+                                    }
+                                    Spacer(minLength: PopopxMetrics.spaceXS)
+                                    Image(systemName: "chevron.right")
                                         .font(PopopxType.caption)
                                         .foregroundStyle(PopopxPalette.labelSecondary)
+                                        .accessibilityHidden(true)
                                 }
-                                Spacer(minLength: PopopxMetrics.spaceXS)
+                                .padding(.vertical, PopopxMetrics.spaceS)
+                                .frame(minHeight: PopopxMetrics.minHitTarget)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.vertical, PopopxMetrics.spaceS)
-                            .frame(minHeight: PopopxMetrics.minHitTarget)
+                            .buttonStyle(PopopxPressButtonStyle(feedback: nil))
                             .accessibilityElement(children: .combine)
                             if chat.id != pendingConnections.last?.id {
                                 PopopxRowSeparator(inset: 0)
@@ -1086,6 +1101,15 @@ private struct PopopxNewConnectionsPage: View {
         .navigationTitle(Copy.newConnectionsTitle)
         .task { await refresh() }
         .popopxToast(toast)
+        .appSheet(isPresented: Binding(
+            get: { pendingConnectionInfo != nil },
+            set: { presented in if !presented { pendingConnectionInfo = nil } }
+        )) {
+            if let conn = pendingConnectionInfo {
+                ContactConnectionInfo(contactConnection: conn)
+                    .modifier(ThemedBackground(grouped: true))
+            }
+        }
     }
 
     private var requests: [Chat] {
@@ -1097,7 +1121,8 @@ private struct PopopxNewConnectionsPage: View {
     }
 
     /// Connections being established. Their names come from the core (`PendingContactConnection.displayName` is a localised English
-    /// phrase), this page does not translate them, so they are presented only with a state this device can state, and are not tappable (the chat does not exist yet).
+    /// phrase), this page does not translate them; a tap opens the connection details — the same `ContactConnectionInfo` page the chat
+    /// list's row opens — where the invitation link can be shown, shared or copied again while the other side has not joined.
     private var pendingConnections: [Chat] {
         chatModel.chats.filter { $0.chatInfo.chatType == .contactConnection }
     }

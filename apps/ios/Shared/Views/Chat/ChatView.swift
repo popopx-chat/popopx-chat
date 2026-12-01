@@ -53,6 +53,19 @@ private struct PopopxBubbleTableKey: Equatable {
     var radio: PopopxMeshStreamState
 }
 
+/// Mounts the destruction receipt: the timer may end while the chat is open, and the message
+/// vanishing on its own must say why. It must be a `View` extension because the call sites chain
+/// it onto the body; an instance method on `ChatView` does not resolve on a `some View` receiver.
+private extension View {
+    func popopxTimedDestroyedToast(_ model: PopopxToastModel) -> some View {
+        self
+            .popopxToast(model)
+            .onReceive(NotificationCenter.default.publisher(for: .popopxTimedMessageDestroyed)) { _ in
+                model.show(NSLocalizedString("Disappearing message destroyed", comment: "chat toast"), kind: .danger)
+            }
+    }
+}
+
 // Spec: spec/client/chat-view.md#ChatView
 struct ChatView: View {
     @EnvironmentObject var chatModel: ChatModel
@@ -114,6 +127,7 @@ struct ChatView: View {
     @ObservedObject private var popopxMeshStateSource = PopopxMeshStateSource.shared
     @ObservedObject private var popopxMeshTimelineModel = PopopxMeshRuntime.shared.timelineModel
     @State private var popopxBubbleTable = PopopxBubbleChannelTable(channels: [:])
+    @State private var popopxTimedToast = PopopxToastModel()
 
     @AppStorage(DEFAULT_TOOLBAR_MATERIAL) private var toolbarMaterial = ToolbarMaterial.defaultMaterial
 
@@ -168,6 +182,7 @@ struct ChatView: View {
                 .task(id: popopxBubbleTableKey) {
                     await refreshPopopxBubbleTable()
                 }
+                .popopxTimedDestroyedToast(popopxTimedToast)
         } else {
             viewBody
                 .popopxMergedTimeline(
@@ -179,6 +194,7 @@ struct ChatView: View {
                 .task(id: popopxBubbleTableKey) {
                     await refreshPopopxBubbleTable()
                 }
+                .popopxTimedDestroyedToast(popopxTimedToast)
         }
     }
 

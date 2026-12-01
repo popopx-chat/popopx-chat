@@ -891,6 +891,9 @@
 "Color chats with the new themes." = "محادثات ملونة مع السمات الجديدة.";
 "Color mode" = "وضع اللون";
 "Command sent to your Mac" = "تم إرسال الأمر إلى Mac";
+"Mac offline — the command will send when it reconnects" = "Mac غير متصل — سيُرسل الأمر عند إعادة الاتصال";
+"Mac Node result, %@" = "نتيجة Mac Node، %@";
+"Mac Node result (degraded), %@" = "نتيجة Mac Node (مخفّضة)، %@";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "تبقى الأوامر والإيصالات على هذا الجهاز. إزالة عقدة Mac من شاشة الاقتران لا تحذفها، ولا يفعل ذلك فشل تجديد.";
 "Commitments & launch" = "التعهدات والإطلاق";
 "Community guidelines violation" = "انتهاك إرشادات المجتمع";
@@ -5096,3 +5099,5 @@
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "البحث عن الأجهزة القريبة يكتفي بمسحها؛ وتكون القناة جاهزة عندما تظهر رسالة تأكيد الاتصال.";
 "A resource quota for paid services and renewals — not a supporter badge." = "حصة موارد للخدمات المدفوعة والتجديدات — وليست شارة دعم.";
 "Identity and supporter benefits — not your compute balance." = "الهوية ومزايا الداعمين — وليست رصيد الحوسبة الخاص بك.";
+"Starts on open" = "يبدأ العد عند الفتح";
+"Disappearing message destroyed" = "أُتلفت رسالة الاختفاء";

@@ -922,7 +922,10 @@ object ChatModel {
         val markedReadIds = mutableSetOf<Long>()
         while (i >= 0) {
           val item = items[i]
-          if (item.meta.itemStatus is CIStatus.RcvNew && (itemIds == null || itemIdsFromRange.contains(item.id))) {
+          // A timed item only starts its countdown when the recipient actually views it, so it is
+          // read only when its id is passed explicitly (the visible-row path). Bulk reads skip it -
+          // otherwise a chat-level "read" would destroy offscreen messages that were never opened.
+          if (item.meta.itemStatus is CIStatus.RcvNew && (if (itemIds != null) itemIdsFromRange.contains(item.id) else !item.isUnreadTimed)) {
             val newItem = item.withStatus(CIStatus.RcvRead())
             items[i] = newItem
             if (newItem.meta.itemLive != true && newItem.meta.itemTimed?.ttl != null) {
@@ -4051,6 +4054,9 @@ data class CIMeta (
   val isLive: Boolean get() = itemLive == true
   val disappearing: Boolean get() = !isRcvNew && itemTimed?.deleteAt != null
 
+  /** A received timed message whose countdown has not started yet: the recipient has not opened it. */
+  val ttlNotStarted: Boolean get() = isRcvNew && itemLive != true && itemTimed?.ttl != null && itemTimed?.deleteAt == null
+
   val isRcvNew: Boolean get() = itemStatus is CIStatus.RcvNew
 
   fun statusIcon(
@@ -4113,6 +4119,25 @@ data class CITimed(
   val ttl: Int,
   val deleteAt: Instant?
 )
+
+/** A timed message the recipient has not opened: it stays unread through bulk reads and only the visible-row read starts its timer. */
+val ChatItem.isUnreadTimed: Boolean get() = isRcvNew && meta.ttlNotStarted
+
+/**
+ * The ids an explicit "mark chat read" may send for bulk marking: when a loaded unread timed item
+ * exists, returns the unread ids of everything else so the timed one keeps waiting for its row;
+ * returns null when the plain chat-level read is safe.
+ */
+fun unreadIdsExcludingTimed(items: List<ChatItem>): List<Long>? {
+  var anyTimed = false
+  val ids = ArrayList<Long>()
+  for (item in items) {
+    if (item.isRcvNew) {
+      if (item.isUnreadTimed) anyTimed = true else ids.add(item.id)
+    }
+  }
+  return if (anyTimed) ids else null
+}
 
 fun getTimestampDateText(t: Instant): String {
   val tz = TimeZone.currentSystemDefault()

@@ -574,6 +574,8 @@
     <string name="ttl_m">%d شهر</string>
     <string name="ttl_weeks">%d أسابيع</string>
     <string name="ttl_w">%d أسبوع</string>
+    <string name="ttl_starts_on_open">يبدأ العد عند الفتح</string>
+    <string name="ttl_message_destroyed">أُتلفت رسالة الاختفاء</string>
     <string name="v4_4_disappearing_messages">رسائل تختفي</string>
     <string name="failed_to_create_user_duplicate_title">اسم العرض مكرر!</string>
     <string name="smp_server_test_disconnect">قطع الاتصال</string>

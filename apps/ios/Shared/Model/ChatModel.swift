@@ -1011,6 +1011,21 @@ final class ChatModel: ObservableObject {
             im.chatState.itemsRead(nil, im.reversedChatItems.reversed())
         }
     }
+
+    /// When a loaded unread timed item exists, the ids an explicit "mark chat read" may send for
+    /// bulk marking - the timed one keeps waiting for its row. nil when the chat-level read is safe.
+    static func unreadIdsExcludingTimed(_ items: [ChatItem]) -> [ChatItem.ID]? {
+        var anyTimed = false
+        var ids: [ChatItem.ID] = []
+        for item in items where item.isRcvNew {
+            if item.isUnreadTimed {
+                anyTimed = true
+            } else {
+                ids.append(item.id)
+            }
+        }
+        return anyTimed ? ids : nil
+    }
     func markChatUnread(_ cInfo: ChatInfo, unreadChat: Bool = true) {
         _updateChat(cInfo.id) { chat in
             let wasUnread = chat.unreadTag

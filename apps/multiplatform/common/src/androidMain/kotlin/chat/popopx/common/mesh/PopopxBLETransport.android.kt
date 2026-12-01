@@ -646,7 +646,10 @@ private class PopopxBLETransportAndroid(
       return PopopxBluetoothState.UNSUPPORTED
     }
     if (missingPermissions() != null) return PopopxBluetoothState.UNAUTHORIZED
-    return when (guarded { adapter.state } ?: BluetoothAdapter.STATE_OFF) {
+    // `guarded` yields null here only after a SecurityException; defaulting that to STATE_OFF is how a
+    // missing manifest permission used to surface as "Bluetooth off" instead of "not allowed".
+    val state = guarded { adapter.state } ?: return PopopxBluetoothState.UNAUTHORIZED
+    return when (state) {
       BluetoothAdapter.STATE_ON -> PopopxBluetoothState.POWERED_ON
       BluetoothAdapter.STATE_OFF -> PopopxBluetoothState.POWERED_OFF
       BluetoothAdapter.STATE_TURNING_ON, BluetoothAdapter.STATE_TURNING_OFF -> PopopxBluetoothState.RESETTING

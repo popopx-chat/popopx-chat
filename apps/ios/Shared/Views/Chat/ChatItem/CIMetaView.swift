@@ -138,6 +138,12 @@ func ciMetaText(
             r = r + colored(Text(shortTimeText(ttl)), resolved)
         }
         space = separator
+    } else if meta.ttlNotStarted {
+        // Received and not opened yet: the countdown has not begun, so promising a duration here
+        // would be a countdown that never runs. The words say when it will start instead.
+        r = r + statusIconText("timer", resolved).font(.caption2) + joiner
+        r = r + colored(Text(NSLocalizedString("Starts on open", comment: "disappearing message meta")), resolved)
+        space = separator
     }
     if showViaProxy, meta.sentViaProxy == true {
         appendSpace()

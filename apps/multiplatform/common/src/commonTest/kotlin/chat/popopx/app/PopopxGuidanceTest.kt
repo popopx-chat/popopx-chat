@@ -31,9 +31,18 @@ class PopopxGuidanceTest {
   }
 
   @Test
+  fun bluetoothUnauthorizedUsesItsOwnWordsAndTheSameSettingsButton() {
+    val bluetooth = PopopxGuidanceKind.BLUETOOTH_UNAUTHORIZED
+    val others = PopopxGuidanceKind.values().filter { it != bluetooth }
+    assertTrue(others.all { it.title != bluetooth.title })
+    assertTrue(others.all { it.body != bluetooth.body })
+    assertEquals(PopopxGuidanceKind.BIOMETRICS_UNAVAILABLE.action, bluetooth.action)
+  }
+
+  @Test
   fun everyKindHasItsOwnTitleAndEndsWithOneSettingsAction() {
     val kinds = PopopxGuidanceKind.values()
-    assertTrue(kinds.size >= 2)
+    assertTrue(kinds.size >= 3)
     assertEquals(kinds.size, kinds.map { it.title }.toSet().size)
     assertEquals(1, kinds.map { it.action }.toSet().size)
     assertTrue(kinds.all { it.title != it.body })

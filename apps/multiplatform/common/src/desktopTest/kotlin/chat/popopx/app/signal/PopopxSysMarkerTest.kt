@@ -87,7 +87,13 @@ class PopopxSysMarkerTest {
       assertEquals(expected, actual, "outcome of [$text]")
       assertIs<PopopxSignalParseResult.NotSignal>(actual)
       assertNull(PopopxSysMarker.parse(text))
-      assertFalse(PopopxSysMarker.isSignalText(text))
+      // Suppression is the SECOND criterion and deliberately wider than parse (QA D7): any line that
+      // trims to start with the marker is a protocol frame, valid or not, and must never render.
+      assertEquals(
+        text.trim { it.isWhitespace() }.startsWith(PopopxSysMarker.MARKER),
+        PopopxSysMarker.isSignalText(text),
+        "suppression of [$text]",
+      )
     }
   }
 
@@ -131,15 +137,20 @@ class PopopxSysMarkerTest {
   }
 
   @Test
-  fun isSignalTextAndParseShareOneCriterion() {
-    // The three UI suppression gates read this one function (router header:10-12); the router reads
-    // the other. They must never disagree, so they must be the same computation.
+  fun isSignalTextIsTheMarkerPrefixSupersetOfParse() {
+    // The three UI suppression gates read isSignalText (router header:10-12); the router reads
+    // parse. Suppression is deliberately WIDER than parsing (QA D7): a malformed marker frame must
+    // never render as a bubble, while `parse` stays a strict whole-string equality so a quoted
+    // marker in prose is neither executed nor hidden.
     for (kind in PopopxSignalKind.entries) {
       val wire = signalWire(kind, "body")
-      assertEquals(PopopxSysMarker.parse(wire) != null, PopopxSysMarker.isSignalText(wire))
-      assertTrue(PopopxSysMarker.isSignalText(wire))
+      assertTrue(PopopxSysMarker.parse(wire) != null && PopopxSysMarker.isSignalText(wire))
     }
-    assertFalse(PopopxSysMarker.isSignalText("::popopx_sys::NODE_CMD::"))
+    // The superset direction: marker-prefixed but unparseable -> suppressed, not parsed.
+    assertTrue(PopopxSysMarker.isSignalText("::popopx_sys::NODE_CMD::"))
+    assertNull(PopopxSysMarker.parse("::popopx_sys::NODE_CMD::"))
+    // A must-be-false control: ordinary prose quoting the marker mid-sentence stays visible.
+    assertFalse(PopopxSysMarker.isSignalText("the marker ::popopx_sys:: quoted mid-sentence"))
   }
 
   @Test

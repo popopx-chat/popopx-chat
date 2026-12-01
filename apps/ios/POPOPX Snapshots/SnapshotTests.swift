@@ -2603,6 +2603,22 @@ final class PopopxSecureRouteTests: XCTestCase {
         ])), .secureImage, "several photos are still one photo story")
     }
 
+    func testASecurePhotoWithTheBurnTierCarriesTheShorterPromise() {
+        // The reported combination: top secret and burn-after-reading armed on one photo draft. The table must
+        // keep taking the photo branch (the tiers are independent and the combination is legitimate - the old
+        // defect was not a refusal here but the send body dropping the burn duration), and the single SMP TTL
+        // that goes on the wire must never outlive either promise.
+        XCTAssertEqual(route(photoPreview()), .secureImage,
+                       "with both tiers armed the photo draft must still route to the image tier")
+        XCTAssertEqual(PopopxSecureRoute.imageTTLSeconds(smpTTL: 30, secureTTL: 60), 30,
+                       "burn 30s + secure 60s: the old body sent the 60s dwell and dropped the chosen 30s burn")
+        XCTAssertEqual(PopopxSecureRoute.imageTTLSeconds(smpTTL: 300, secureTTL: 15), 15,
+                       "burn 300s + secure 15s: the photo must not outlive the stricter secure promise")
+        XCTAssertEqual(PopopxSecureRoute.imageTTLSeconds(smpTTL: nil, secureTTL: 60), 60,
+                       "secure only: the dwell is the photo's burn timer, unchanged")
+        XCTAssertEqual(PopopxSecureRoute.imageTTLSeconds(smpTTL: 45, secureTTL: 45), 45)
+    }
+
     func testARewritingDraftIsRefusedEvenWhenItsShapeWouldOtherwiseFit() {
         let cases: [(String, PopopxSecureRoute.Flags)] = [
             ("editing", PopopxSecureRoute.Flags(isEditing: true)),

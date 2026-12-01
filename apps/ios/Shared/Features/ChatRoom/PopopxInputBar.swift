@@ -1597,7 +1597,9 @@ final class PopopxCopilotModel: ObservableObject {
             },
             send: { command in
                 guard let contactId = DiscoverSubscriptionManager.shared.nodeContactId else { return false }
-                return await PopopxSilentSignalingRouter.shared.sendNodeCommand(command, toContactId: contactId)
+                // "Accepted" for the dispatcher's `queued` result means the transport took it,
+                // which includes the in-memory lane: only a definite failure is a refusal.
+                return await PopopxSilentSignalingRouter.shared.sendNodeCommand(command, toContactId: contactId) != .notDelivered
             }
         )
         // Released when the app leaves the foreground; nothing is re-established when it comes back. The

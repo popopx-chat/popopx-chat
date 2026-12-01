@@ -137,29 +137,75 @@ struct CIImageView: View {
 
     @ViewBuilder private func loadingIndicator() -> some View {
         if let file = chatItem.file {
-            switch file.fileStatus {
-            case .sndStored:
-                switch file.fileProtocol {
-                case .xftp: progressView()
-                case .smp: EmptyView()
-                case .local: EmptyView()
+            Group {
+                switch file.fileStatus {
+                case .sndStored:
+                    switch file.fileProtocol {
+                    case .xftp: progressView()
+                    case .smp: EmptyView()
+                    case .local: EmptyView()
+                    }
+                case let .sndTransfer(sndProgress, sndTotal):
+                    switch file.fileProtocol {
+                    case .xftp: transferProgress(sndProgress, sndTotal)
+                    case .smp: progressView()
+                    case .local: EmptyView()
+                    }
+                case .sndComplete: fileIcon("checkmark", 10, 13)
+                case .sndCancelled: fileIcon("xmark", 10, 13)
+                case .sndError: fileIcon("xmark", 10, 13)
+                case .sndWarning: fileIcon("exclamationmark.triangle.fill", 10, 13)
+                case .rcvInvitation: fileIcon(file.expired && fileSizeValid(file) ? "xmark" : "arrow.down", 10, 13)
+                case .rcvAccepted: fileIcon("ellipsis", 14, 11)
+                case .rcvTransfer: progressView()
+                case .rcvAborted: fileIcon("exclamationmark.arrow.circlepath", 14, 11)
+                case .rcvComplete: EmptyView()
+                case .rcvCancelled: fileIcon("xmark", 10, 13)
+                case .rcvError: fileIcon("xmark", 10, 13)
+                case .rcvWarning: fileIcon("exclamationmark.triangle.fill", 10, 13)
+                case .invalid: fileIcon("questionmark", 10, 13)
                 }
-            case .sndTransfer: progressView()
-            case .sndComplete: fileIcon("checkmark", 10, 13)
-            case .sndCancelled: fileIcon("xmark", 10, 13)
-            case .sndError: fileIcon("xmark", 10, 13)
-            case .sndWarning: fileIcon("exclamationmark.triangle.fill", 10, 13)
-            case .rcvInvitation: fileIcon(file.expired && fileSizeValid(file) ? "xmark" : "arrow.down", 10, 13)
-            case .rcvAccepted: fileIcon("ellipsis", 14, 11)
-            case .rcvTransfer: progressView()
-            case .rcvAborted: fileIcon("exclamationmark.arrow.circlepath", 14, 11)
-            case .rcvComplete: EmptyView()
-            case .rcvCancelled: fileIcon("xmark", 10, 13)
-            case .rcvError: fileIcon("xmark", 10, 13)
-            case .rcvWarning: fileIcon("exclamationmark.triangle.fill", 10, 13)
-            case .invalid: fileIcon("questionmark", 10, 13)
+            }
+            // Percent ticks and the final swap to the sent checkmark are both model-driven; this makes
+            // the swap a crossfade instead of a cut (the container keys on the status enum, which is
+            // Equatable, and the ring/percent carry their own finer-grained animation).
+            .transition(.opacity)
+            .animation(.easeInOut(duration: 0.25), value: file.fileStatus)
+        }
+    }
+
+    /// The upload stage of a sending photo: a filling ring with the percentage in the middle, drawn over
+    /// the local preview. The core reports transferred/total bytes on the item itself (`sndFileProgressXFTP`
+    /// keeps `fileStatus` at `.sndTransfer` and only moves the counters), so this is the determinate form of
+    /// the old spinner - no extra progress store. A zero total (an older server, no counters yet) falls back
+    /// to the same spinner.
+    private func transferProgress(_ sndProgress: Int64, _ sndTotal: Int64) -> some View {
+        let side: CGFloat = smallView ? 26 : 34
+        let fraction = sndTotal > 0
+            ? min(max(Double(sndProgress) / Double(sndTotal), 0), 1)
+            : nil
+        return ZStack {
+            Circle().fill(.black.opacity(0.35))
+            if let fraction {
+                Circle()
+                    .trim(from: 0, to: fraction)
+                    .stroke(.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.easeOut(duration: 0.3), value: fraction)
+                Text(verbatim: "\(Int((fraction * 100).rounded()))%")
+                    .font(.system(size: smallView ? 9 : 10, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText())
+                    .animation(.easeOut(duration: 0.3), value: fraction)
+            } else {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .tint(.white)
             }
         }
+        .frame(width: side, height: side)
+        .padding(smallView ? 0 : 4)
     }
 
     private func fileIcon(_ icon: String, _ size: CGFloat, _ padding: CGFloat) -> some View {

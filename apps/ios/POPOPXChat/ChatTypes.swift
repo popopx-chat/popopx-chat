@@ -3992,6 +3992,9 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
 
     public var isRcvNew: Bool { meta.isRcvNew }
 
+    /// A timed message the recipient has not opened: bulk reads skip it, only the per-row read starts its timer.
+    public var isUnreadTimed: Bool { isRcvNew && meta.ttlNotStarted }
+
     public var isDeletedContent: Bool {
         switch content {
         case .sndDeleted: return true
@@ -4474,6 +4477,9 @@ public struct CIMeta: Decodable, Hashable {
     public var recent: Bool { updatedAt + 10 > .now }
     public var isLive: Bool { itemLive == true }
     public var disappearing: Bool { !isRcvNew && itemTimed?.deleteAt != nil }
+
+    /// A timed message whose countdown has not started yet: the recipient has not opened it.
+    public var ttlNotStarted: Bool { isRcvNew && itemLive != true && itemTimed?.ttl != nil && itemTimed?.deleteAt == nil }
 
     public var isRcvNew: Bool {
         if case .rcvNew = itemStatus { return true }

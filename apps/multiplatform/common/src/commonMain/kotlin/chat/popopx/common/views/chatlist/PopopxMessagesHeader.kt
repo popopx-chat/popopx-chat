@@ -41,8 +41,10 @@ import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.isInDarkTheme
 import chat.popopx.common.views.helpers.AppBarHeight
+import chat.popopx.common.views.helpers.PopopxGuidanceKind
 import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.common.views.helpers.showGuidance
 import chat.popopx.common.views.localauth.PopopxPanicWipeUiState
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
@@ -281,11 +283,21 @@ private fun PopopxMessagesStatusCluster() {
       )
     }
     val radio = popopxRadioPill(status.radio)
+    // The unauthorized pill is the door to the only fix - granting the missing permission - so it
+    // reuses the same one-tap settings guidance as the lock and biometric prompts.
+    val radioModifier = if (status.radio == PopopxBluetoothState.UNAUTHORIZED) {
+      Modifier.clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = LocalIndication.current,
+        onClickLabel = stringResource(MR.strings.permissions_open_settings),
+      ) { showGuidance(PopopxGuidanceKind.BLUETOOTH_UNAUTHORIZED) }
+    } else Modifier
     PopopxStatusPill(
       icon = radio.icon,
       tint = radio.tint,
       text = if (labelled) radio.text else null,
-      spoken = stringResource(MR.strings.status_bluetooth_spoken, radio.text)
+      spoken = stringResource(MR.strings.status_bluetooth_spoken, radio.text),
+      modifier = radioModifier
     )
   }
 }

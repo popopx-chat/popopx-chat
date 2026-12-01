@@ -649,6 +649,11 @@ private struct ConnectView: View {
                 ScannerInView(showQRCodeScanner: $showQRCodeScanner, scannerPaused: $scannerPaused, processQRCode: processQRCode)
             }
         }
+        .onAppear {
+            // The pasteboard can change while this page sits in a tab or returns from the scanner,
+            // so the "paste" affordance is re-read every time the page appears.
+            pasteboardHasStrings = UIPasteboard.general.hasStrings
+        }
         .onDisappear {
             connectProgressManager.cancelConnectProgress()
         }

@@ -72,6 +72,18 @@ enum PopopxSecureRoute: Equatable {
         default: return false
         }
     }
+
+    /// The one SMP TTL an armed-photo send carries. The two tiers are independent values and a photo draft can
+    /// carry both at once (burn after reading and top secret are a legitimate combination): `smpTTL` is the
+    /// message-level burn duration the user picked, and `secureTTL` is the top-secret dwell, which for photos is
+    /// what makes the image disappear at all - `PopopxSecureCopy.imageNote` promises "disappear after the chosen
+    /// time", because a photo is an ordinary encrypted attachment with no sealed payload of its own to expire.
+    /// With both armed the shorter one wins: the photo must never outlive either promise (deleting earlier is a
+    /// stronger privacy guarantee, deleting later is the bug this rule replaces - the secure dwell used to
+    /// overwrite the chosen burn duration). With only the secure tier armed the dwell alone is the burn timer.
+    static func imageTTLSeconds(smpTTL: Int?, secureTTL: Int) -> Int {
+        smpTTL.map { min($0, secureTTL) } ?? secureTTL
+    }
 }
 
 /// Why the top-secret tier refused a draft. Split by the sentence the user needs, not by the code path:
@@ -1613,7 +1625,7 @@ struct ComposeView: View {
                     )
                 }
             case .secureImage:
-                popopxSendSecureImage(ttl: secureTTL)
+                popopxSendSecureImage(smpTTLSeconds: send.ttlSeconds, secureTTLSeconds: secureTTL)
             case let .refused(refusal):
                 popopxSecureBlocked(refusal)
             }
@@ -2020,11 +2032,23 @@ struct ComposeView: View {
     /// so the photo also leaves the server after it. Unlike the text branch this one does clear the draft, because
     /// `clearState` inside `sendMessageAsync` is exactly what releases the picked media; only the two tier choices are
     /// cleared here, and only after a message really went out.
-    private func popopxSendSecureImage(ttl: Int) {
+    ///
+    /// Both tiers can be armed at once, and the old body dropped `send.ttlSeconds` on this branch: the burn duration
+    /// the user chose never reached the wire (the photo left the server on the secure dwell instead), and the burn
+    /// toggle was cleared even when the send failed, so a retry went out without the armed burn promise. The TTL on
+    /// the wire is now the combination rule `PopopxSecureRoute.imageTTLSeconds`, and both toggles clear only on
+    /// success - the same one-send-one-choice rule as `popopxAfterSecureSend`.
+    private func popopxSendSecureImage(smpTTLSeconds: Int?, secureTTLSeconds: Int) {
         Task {
-            let sent = await sendMessageAsync(nil, live: false, ttl: ttl)
-            if sent != nil { popopxSecureTTLSeconds = nil }
-            popopxTTLSeconds = nil
+            let sent = await sendMessageAsync(
+                nil,
+                live: false,
+                ttl: PopopxSecureRoute.imageTTLSeconds(smpTTL: smpTTLSeconds, secureTTL: secureTTLSeconds)
+            )
+            if sent != nil {
+                popopxSecureTTLSeconds = nil
+                popopxTTLSeconds = nil
+            }
         }
     }
 

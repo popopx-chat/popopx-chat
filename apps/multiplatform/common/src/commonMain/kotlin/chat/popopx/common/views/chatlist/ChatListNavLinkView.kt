@@ -644,17 +644,41 @@ fun markChatRead(c: Chat) {
   var chat = c
   withApi {
     if (chat.chatStats.unreadCount > 0) {
-      withContext(Dispatchers.Main) {
-        chatModel.chatsContext.markChatItemsRead(chat.remoteHostId, chat.chatInfo.id)
+      // A chat-level read starts the countdown of every timed item on the server, destroying the
+      // ones never opened. When the previews show such an item, clear the other previewed unread
+      // items one by one and leave the timed ones until their chat is opened.
+      val timedAwareIds = unreadIdsExcludingTimed(chat.chatItems)
+      if (timedAwareIds != null) {
+        withContext(Dispatchers.Main) {
+          chatModel.chatsContext.markChatItemsRead(chat.remoteHostId, chat.chatInfo.id, timedAwareIds)
+        }
+        if (timedAwareIds.isNotEmpty()) {
+          val updatedChatInfo = chatModel.controller.apiChatItemsRead(
+            chat.remoteHostId,
+            chat.chatInfo.chatType,
+            chat.chatInfo.apiId,
+            chat.chatInfo.groupChatScope(),
+            timedAwareIds
+          )
+          if (updatedChatInfo != null) {
+            withContext(Dispatchers.Main) {
+              chatModel.chatsContext.updateChatInfo(chat.remoteHostId, updatedChatInfo)
+            }
+          }
+        }
+      } else {
+        withContext(Dispatchers.Main) {
+          chatModel.chatsContext.markChatItemsRead(chat.remoteHostId, chat.chatInfo.id)
+        }
+        chatModel.controller.apiChatRead(
+          chat.remoteHostId,
+          chat.chatInfo.chatType,
+          chat.chatInfo.apiId
+        )
       }
       withContext(Dispatchers.Main) {
         chatModel.secondaryChatsContext.value?.markChatItemsRead(chat.remoteHostId, chat.chatInfo.id)
       }
-      chatModel.controller.apiChatRead(
-        chat.remoteHostId,
-        chat.chatInfo.chatType,
-        chat.chatInfo.apiId
-      )
       chat = chatModel.getChat(chat.id) ?: return@withApi
     }
     if (chat.chatStats.unreadChat) {

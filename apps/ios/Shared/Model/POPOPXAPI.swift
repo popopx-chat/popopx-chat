@@ -1914,13 +1914,29 @@ func apiCallStatus(_ contact: Contact, _ status: String) async throws {
     }
 }
 
+extension Notification.Name {
+    /// Posted on the main queue when a disappearing message in the open chat is destroyed by its timer.
+    static let popopxTimedMessageDestroyed = Notification.Name("chat.popopx.timedMessageDestroyed")
+}
+
 func markChatRead(_ im: ItemsModel, _ chat: Chat) async {
     do {
         if chat.chatStats.unreadCount > 0 {
             let cInfo = chat.chatInfo
-            try await apiChatRead(type: cInfo.chatType, id: cInfo.apiId)
-            await MainActor.run {
-                withAnimation { ChatModel.shared.markAllChatItemsRead(im, cInfo) }
+            // A chat-level read starts every timed item's countdown on the server, which would
+            // destroy the ones the recipient never saw. When such an item is loaded, mark the rest
+            // item by item and leave the timed ones to the per-row onAppear read.
+            let loadedItems = ChatModel.shared.chatId == chat.id ? im.reversedChatItems : chat.chatItems
+            if let timedAwareIds = ChatModel.unreadIdsExcludingTimed(loadedItems) {
+                if !timedAwareIds.isEmpty {
+                    let mentions = loadedItems.filter { timedAwareIds.contains($0.id) && $0.meta.userMention }.count
+                    await apiMarkChatItemsRead(im, cInfo, timedAwareIds, mentionsRead: mentions)
+                }
+            } else {
+                try await apiChatRead(type: cInfo.chatType, id: cInfo.apiId)
+                await MainActor.run {
+                    withAnimation { ChatModel.shared.markAllChatItemsRead(im, cInfo) }
+                }
             }
         }
         if chat.chatStats.unreadChat {
@@ -2694,6 +2710,12 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     m.removeChat(conn.id)
                 }
             }
+            // The bond just became able to carry a message: node-directed lines queued while it
+            // could not leave now (the QA D3 fix — nothing used to flush them, on either side).
+            let readyContactId = contact.contactId
+            Task { @MainActor in
+                PopopxSilentSignalingRouter.shared.flushQueuedNodeWires(contactId: readyContactId)
+            }
             // The second edge of module 6: the first message landing on the public network = this offline pairing is already a real contact.
             PopopxMeshRuntime.feedSessionEvent(kind: .contactSndReady, user: user, contact: contact)
         }
@@ -2796,6 +2818,7 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 let signalChatId = cInfo.apiId
                 let signalItemId = cItem.id
                 let signalMemberId = cItem.chatDir.groupMemberId
+                let signalIncoming = !cItem.chatDir.sent
                 Task { @MainActor in
                     PopopxSilentSignalingRouter.shared.observeIncoming(
                         chatType: signalChatType, chatId: signalChatId, itemId: signalItemId,
@@ -2815,6 +2838,13 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     await PopopxServerConfigSignalHandler.shared.observeIncoming(
                         chatType: signalChatType, chatId: signalChatId, itemId: signalItemId, text: text
                     )
+                    // The Mac node's result receipts (unmarked `✅ <engine> · <headline> · <ms>` lines)
+                    // land in the room's result list exactly once, here at arrival — the bubble tier
+                    // only ever *detects* the shape, so a re-render can never duplicate a row. The bond
+                    // gate lives inside the manager: a stranger sending the same shape is refused there.
+                    if signalIncoming && signalChatType == .direct {
+                        DiscoverSubscriptionManager.shared.observeIncomingReceipt(contactId: signalChatId, text: text)
+                    }
                 }
             }
             if cItem.showNotification {
@@ -2841,6 +2871,23 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 case .invalid: ()
                 }
             }
+            // The node-delivery lane (`sendTrackedNodeWire`) watches its own rows through this
+            // event: `sndSent`/`sndRcvd` resolves the attempt as delivered, a transport error
+            // resolves it as failed (which the lane retries exactly once), and everything else
+            // leaves it to the 8 s deadline. `CIStatus` is not Sendable, so only the Sendable
+            // phase crosses the hop.
+            let nodePhase: PopopxNodeWirePhase?
+            switch cItem.meta.itemStatus {
+            case .sndSent, .sndRcvd, .sndWarning: nodePhase = .delivered
+            case .sndError, .sndErrorAuth, .invalid: nodePhase = .failed
+            default: nodePhase = nil
+            }
+            if let nodePhase {
+                let statusItemId = cItem.id
+                Task { @MainActor in
+                    PopopxSilentSignalingRouter.shared.noteNodeDelivery(itemId: statusItemId, phase: nodePhase)
+                }
+            }
         }
     case let .chatItemUpdated(user, aChatItem):
         await chatItemSimpleUpdate(user, aChatItem)
@@ -2850,7 +2897,7 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 m.updateChatItem(r.chatInfo, r.chatReaction.chatItem)
             }
         }
-    case let .chatItemsDeleted(user, items, _):
+    case let .chatItemsDeleted(user, items, byUser):
         if !active(user) {
             for item in items {
                 let d = item.deletedChatItem
@@ -2864,7 +2911,15 @@ func processReceivedMsg(_ res: ChatEvent) async {
         }
 
         await MainActor.run {
+            var timedDestroyed = false
             for item in items {
+                let deleted = item.deletedChatItem
+                if item.toChatItem == nil, !byUser, deleted.chatItem.meta.itemTimed != nil,
+                   ChatModel.shared.chatId == deleted.chatInfo.id {
+                    // The timer ran out while this chat is open - say so, otherwise the message
+                    // vanishing on its own looks like a glitch.
+                    timedDestroyed = true
+                }
                 if let toChatItem = item.toChatItem {
                     _ = m.upsertChatItem(toChatItem.chatInfo, toChatItem.chatItem)
                 } else {
@@ -2876,6 +2931,9 @@ func processReceivedMsg(_ res: ChatEvent) async {
             }
             if let updatedChatInfo = items.last?.deletedChatItem.chatInfo {
                 m.updateChatInfo(updatedChatInfo)
+            }
+            if timedDestroyed {
+                NotificationCenter.default.post(name: .popopxTimedMessageDestroyed, object: nil)
             }
         }
     case let .groupChatItemsDeleted(user, groupInfo, chatItemIDs, _, member_):

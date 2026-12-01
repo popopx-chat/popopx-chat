@@ -1233,6 +1233,12 @@ struct ChatsListView: View {
 
     private var preview: String {
         guard showsPreview else { return Copy.previewHidden }
+        // A pending connection has no messages; its row reports the state the same way the legacy
+        // row did (`ContactConnectionView` prints `PendingContactConnection.description`), so a
+        // freshly created one-time link reads "you shared one-time link" while it waits.
+        if case let .contactConnection(conn) = chat.chatInfo {
+            return conn.description
+        }
         guard let item = chat.chatItems.last else {
             return chat.chatInfo.chatType == .local ? Copy.noNotesYet : Copy.noMessagesYet
         }
@@ -1504,20 +1510,31 @@ struct ChatsListView: View {
         }
     }
 
-    /// Connecting: delete this connection, plus open its details (upstream's `showContactConnectionInfo` 'Name' button).
-    /// The sheet hangs on this branch rather than on `body`: only this kind of chat needs it, at the same position as upstream `:543`.
+    /// Connecting: the chat of a not-yet-accepted connection has no messages, so a tap opens the same
+    /// details the swipe 'Name' button opens (the legacy list taps straight into it at
+    /// ChatListNavLink.swift:550-553; Android's ChatView routes this chat type to the same page at
+    /// ChatView.kt:883-886) instead of a blank chat page.
     private func contactConnectionRow(_ cConn: PendingContactConnection) -> some View {
-        rowCard
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                deleteContactConnectionButton(cConn)
-                contactConnectionNameButton()
+        Button {
+            guard openable else { return }
+            PopopxHaptics.selection()
+            showContactConnectionInfo = true
+        } label: {
+            PopopxChatRow(chat: chat, channel: channel, showsPreview: showsPreview)
+        }
+        .buttonStyle(PopopxPressButtonStyle(feedback: nil))
+        .disabled(!openable)
+        .opacity(openable ? 1 : 0.5)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            deleteContactConnectionButton(cConn)
+            contactConnectionNameButton()
+        }
+        .appSheet(isPresented: $showContactConnectionInfo) {
+            if case let .contactConnection(contactConnection) = chat.chatInfo {
+                ContactConnectionInfo(contactConnection: contactConnection)
+                    .modifier(ThemedBackground(grouped: true))
             }
-            .appSheet(isPresented: $showContactConnectionInfo) {
-                if case let .contactConnection(contactConnection) = chat.chatInfo {
-                    ContactConnectionInfo(contactConnection: contactConnection)
-                        .modifier(ThemedBackground(grouped: true))
-                }
-            }
+        }
     }
 
     // MARK: Read / pin / mute

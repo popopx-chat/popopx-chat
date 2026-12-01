@@ -107,6 +107,33 @@ enum PopopxRedemptionOutcome: Hashable, Sendable {
     }
 }
 
+// MARK: - Node delivery
+
+/// What a node-directed line actually did, as far as this device can observe it.
+///
+/// Exists because the old answer — `send(text:to:)`'s Bool — only meant "core accepted the message
+/// locally", and the QA run showed exactly how wrong that can be: five lines accepted locally and
+/// never put on the wire (`sndNew` forever), with the UI toasting success each time. The three
+/// cases below are the three things a caller may honestly tell the user.
+enum PopopxNodeDelivery: Sendable, Equatable {
+    /// A transport status (`sndSent`/`sndRcvd`) came back for the row that carried the line.
+    case delivered
+    /// The bonded contact was not send-ready; the line waits in memory and leaves when core
+    /// reports `.contactSndReady` for that contact.
+    case queued
+    /// Core refused the send, the transport errored (after the one bounded retry), or no status
+    /// arrived before the deadline. Never show success for this one.
+    case notDelivered
+}
+
+/// What `.chatItemsStatusesUpdated` reported for a send this router is watching. Sendable on
+/// purpose: the event loop hands this across the hop onto the main actor, and `CIStatus` is not
+/// Sendable itself.
+enum PopopxNodeWirePhase: Sendable {
+    case delivered
+    case failed
+}
+
 // MARK: - Router
 
 @MainActor
@@ -143,6 +170,22 @@ final class PopopxSilentSignalingRouter {
     /// contactId → the entry whose REQ has been sent and is waiting for the ACK. `deletesContactAfterAck` separates two kinds of redemption:
     /// the one-time link one has to delete the contact along with it (no trace left), while the in-conversation gift card one must never delete it — that is the friend itself.
     private var awaitingAcks: [Int64: PopopxInflightRedeem] = [:]
+
+    /// item id → the node-directed send still waiting for its first transport status. Populated only
+    /// by `sendTrackedNodeWire`; for every ordinary message this stays a dictionary miss.
+    private var nodeAttempts: [Int64: CheckedContinuation<PopopxNodeWireAttempt, Never>] = [:]
+    /// Lines that could not leave because the bonded contact was not send-ready yet. Memory only:
+    /// a node instruction is a request for *now*, and a stale command replayed after a restart is
+    /// worse than one the user re-taps.
+    private var queuedNodeWires: [PopopxQueuedNodeWire] = []
+    private var flushingNodeWires = false
+
+    /// How long core may sit on `sndNew` before the send is reported as not delivered: long enough
+    /// for a slow relay handshake, far shorter than a user's patience.
+    private static let nodeDeliveryDeadline: Duration = .seconds(8)
+    /// The queue is bounded: past this many waiting lines the oldest is dropped with a log entry,
+    /// rather than growing forever behind a Mac that never comes back.
+    private static let maximumQueuedNodeWires = 16
 
     private var loaded = false
     private let log = Logger(subsystem: "com.popopxchat.popopx", category: "signaling")
@@ -631,24 +674,24 @@ final class PopopxSilentSignalingRouter {
         return delivered
     }
 
-    /// Sends one Mac node command and reports whether SMP accepted it.
+    /// Sends one Mac node command and reports what actually happened to it.
     ///
     /// Public because Discover is its only caller and the command must leave through the same
-    /// gate every other control signal uses: `send(text:to:)` is the one place that builds an
+    /// gate every other control signal uses: `sendItems(text:to:)` is the one place that builds an
     /// `apiSendMessages` call, and routing around it would put a second outbound path in the app
     /// — the path by which a `NODE_CMD` ends up visible in a bubble.
-    /// The receipt is the node's answer arriving later through `observeIncoming`, not this Bool:
-    /// "accepted by SMP" and "done on the Mac" are two claims, and callers here show the user only
-    /// the first one.
-    func sendNodeCommand(_ command: PopopxNodeCmd, toContactId contactId: Int64) async -> Bool {
-        let delivered = await send(
-            text: PopopxSysMarker.wireString(for: PopopxCommerceSignal(kind: .nodeCmd, payload: command.signalPayload)),
-            to: .contact(contactId)
+    /// The answer is NOT "done on the Mac" — that is the receipt arriving later through
+    /// `observeIncoming` and landing in the room's result list. It is only what this device could
+    /// observe about the line itself, which is the most it may promise.
+    func sendNodeCommand(_ command: PopopxNodeCmd, toContactId contactId: Int64) async -> PopopxNodeDelivery {
+        let outcome = await sendNodeWire(
+            PopopxSysMarker.wireString(for: PopopxCommerceSignal(kind: .nodeCmd, payload: command.signalPayload)),
+            toContactId: contactId
         )
-        if !delivered {
+        if outcome == .notDelivered {
             log.info("signaling: node command \(command.serviceId.rawValue, privacy: .public) not delivered")
         }
-        return delivered
+        return outcome
     }
 
     /// Sends one **verbatim** node signal — a receipt the node minted itself and handed to us in a
@@ -657,13 +700,107 @@ final class PopopxSilentSignalingRouter {
     /// Deliberately not `sendNodeCommand`: that path rebuilds `::popopx_sys::NODE_CMD::<service>::
     /// <action>::<json>` out of structured fields, and this payload's exact bytes are the value the
     /// node HMACed. Re-encoding it here would let a key order or an escaping difference turn a valid
-    /// receipt into a rejection the user cannot explain. What this adds over a bare `send` is only
-    /// what every other control signal already gets: the same SMP path, the same suppression, and a
-    /// Bool that means "SMP took it" and nothing more.
-    func sendNodeText(_ text: String, toContactId contactId: Int64) async -> Bool {
-        let delivered = await send(text: text, to: .contact(contactId))
-        if !delivered { log.info("signaling: verbatim node signal not delivered") }
-        return delivered
+    /// receipt into a rejection the user cannot explain. It does take the full node-delivery lane:
+    /// the same readiness queue, the same status watch, the same honest three-state answer.
+    func sendNodeText(_ text: String, toContactId contactId: Int64) async -> PopopxNodeDelivery {
+        let outcome = await sendNodeWire(text, toContactId: contactId)
+        if outcome == .notDelivered { log.info("signaling: verbatim node signal not delivered") }
+        return outcome
+    }
+
+    // MARK: Node delivery lane
+
+    /// Fed by `POPOPXAPI`'s `.chatItemsStatusesUpdated` loop. A dictionary miss (and an immediate
+    /// return) for every message this router is not watching.
+    func noteNodeDelivery(itemId: Int64, phase: PopopxNodeWirePhase) {
+        switch phase {
+        case .delivered: resolveNodeAttempt(itemId: itemId, outcome: .delivered)
+        case .failed: resolveNodeAttempt(itemId: itemId, outcome: .errored)
+        }
+    }
+
+    /// Fed by `POPOPXAPI`'s `.contactSndReady` branch — the moment the bonded Mac's connection can
+    /// actually carry a message. Lines queued while it could not leave now, in their original order.
+    func flushQueuedNodeWires(contactId: Int64) {
+        guard !flushingNodeWires else { return }
+        let queued = queuedNodeWires.filter { $0.contactId == contactId }
+        guard !queued.isEmpty else { return }
+        queuedNodeWires.removeAll { $0.contactId == contactId }
+        flushingNodeWires = true
+        Task { @MainActor in
+            defer { self.flushingNodeWires = false }
+            for wire in queued {
+                if await self.sendTrackedNodeWire(wire.text, contactId: wire.contactId) == .notDelivered {
+                    self.log.info("signaling: queued node line could not be sent after the connection became ready")
+                }
+            }
+        }
+    }
+
+    /// The one door for a node-directed line: readiness first, then the tracked send.
+    ///
+    /// The readiness gate is the QA fix: a line handed to core while the SMP connection was not
+    /// send-ready sat at `sndNew` and nothing ever flushed it, on either side. Queueing behind
+    /// `sndReady` turns "Mac offline for a minute" into "delivered late", and returning `.queued`
+    /// keeps the caller honest about what it saw.
+    private func sendNodeWire(_ text: String, toContactId contactId: Int64) async -> PopopxNodeDelivery {
+        guard let chat = ChatModel.shared.getContactChat(contactId) else {
+            log.error("signaling: node contact :\(contactId, privacy: .public) has no chat")
+            return .notDelivered
+        }
+        guard chat.chatInfo.contact?.sndReady == true else {
+            enqueueNodeWire(text, contactId: contactId)
+            return .queued
+        }
+        return await sendTrackedNodeWire(text, contactId: contactId)
+    }
+
+    private func enqueueNodeWire(_ text: String, contactId: Int64) {
+        if queuedNodeWires.count >= Self.maximumQueuedNodeWires {
+            queuedNodeWires.removeFirst()
+            log.error("signaling: node queue full — oldest waiting line dropped")
+        }
+        queuedNodeWires.append(PopopxQueuedNodeWire(contactId: contactId, text: text))
+    }
+
+    /// One or two attempts. A definitive `sndError` retries once — that status means the line did
+    /// not reach the server, and each attempt is its own row. A timeout does not retry (the first
+    /// line may still be in flight; a second would double-execute a command), and a local refusal
+    /// is final.
+    private func sendTrackedNodeWire(_ text: String, contactId: Int64) async -> PopopxNodeDelivery {
+        for attempt in 1...2 {
+            guard let items = await sendItems(text: text, to: .contact(contactId)),
+                  let item = items.last
+            else { return .notDelivered }
+            switch await awaitNodeAttempt(itemId: item.id) {
+            case .delivered:
+                return .delivered
+            case .timedOut:
+                log.error("signaling: node line still at sndNew after the deadline; reporting not delivered")
+                return .notDelivered
+            case .errored:
+                if attempt == 2 { return .notDelivered }
+                log.info("signaling: node line errored on the transport; retrying once")
+            }
+        }
+        return .notDelivered
+    }
+
+    private func awaitNodeAttempt(itemId: Int64) async -> PopopxNodeWireAttempt {
+        await withCheckedContinuation { (continuation: CheckedContinuation<PopopxNodeWireAttempt, Never>) in
+            nodeAttempts[itemId] = continuation
+            // Resumed by `noteNodeDelivery` or by this deadline, whichever comes first; the
+            // dictionary removal makes the other one a no-op, and both run on the main actor.
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: Self.nodeDeliveryDeadline)
+                self?.resolveNodeAttempt(itemId: itemId, outcome: .timedOut)
+            }
+        }
+    }
+
+    private func resolveNodeAttempt(itemId: Int64, outcome: PopopxNodeWireAttempt) {
+        guard let continuation = nodeAttempts.removeValue(forKey: itemId) else { return }
+        continuation.resume(returning: outcome)
     }
 
     /// Sends one signed agent receipt (`::POPOPX_AGENT_RCPT::v1::…`). Same gate as every other control
@@ -697,6 +834,13 @@ final class PopopxSilentSignalingRouter {
     /// `apiSendMessages` does not throw itself and the failure pops a prompt at the app layer, so "nil or an empty array returned" is treated as a failure here —
     /// signalling has no other receipt, and the caller must know it did not go out, otherwise you get the deadlock of "the UI thinks it sent and the peer never received".
     private func send(text: String, to target: PopopxCommerceTarget) async -> Bool {
+        await sendItems(text: text, to: target) != nil
+    }
+
+    /// The one `apiSendMessages` call in this file; `send` and the node-delivery lane both come
+    /// through it, so the outbound path stays single. Returns the created items so the node lane
+    /// can watch their transport status by id.
+    private func sendItems(text: String, to target: PopopxCommerceTarget) async -> [ChatItem]? {
         let chat: Chat?
         switch target {
         case let .contact(id): chat = ChatModel.shared.getContactChat(id)
@@ -704,7 +848,7 @@ final class PopopxSilentSignalingRouter {
         }
         guard let chat else {
             log.error("signaling: chat :\(target.chatId, privacy: .public) not found")
-            return false
+            return nil
         }
         let items = await apiSendMessages(
             type: chat.chatInfo.chatType,
@@ -718,12 +862,12 @@ final class PopopxSilentSignalingRouter {
         )
         guard let items, !items.isEmpty else {
             log.error("signaling: send returned no chat item")
-            return false
+            return nil
         }
         for item in items {
             ChatModel.shared.addChatItem(chat.chatInfo, item)
         }
-        return true
+        return items
     }
 
     /// Deletes this device's row of signalling. `.cidmInternal` is the only correct tier:
@@ -809,6 +953,19 @@ struct PopopxPendingRedeem: Codable, Hashable, Sendable {
 struct PopopxInflightRedeem: Hashable, Sendable {
     let voucherId: String
     let deletesContactAfterAck: Bool
+}
+
+/// One attempt inside `sendTrackedNodeWire`; the three ways its continuation resumes.
+private enum PopopxNodeWireAttempt {
+    case delivered
+    case errored
+    case timedOut
+}
+
+/// One node-directed line waiting for the bond's connection to become send-ready.
+private struct PopopxQueuedNodeWire: Sendable {
+    let contactId: Int64
+    let text: String
 }
 
 private enum PopopxSignalingCopy {

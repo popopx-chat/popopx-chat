@@ -484,6 +484,16 @@ final class DiscoverSubscriptionManager {
         return store(PopopxNodeResultCard.decode(command: command, now: now))
     }
 
+    /// Records an unmarked result receipt (`✅ <engine> · <headline> · <ms>`) that arrived from
+    /// the wire. Called once at message arrival (`POPOPXAPI`'s `.newChatItems` mount); the bubble
+    /// tier only detects the shape, so a re-render can never duplicate a row. The bond test runs
+    /// here as well as at the call site: a stranger sending the same shape must not write into
+    /// this device's result list.
+    func observeIncomingReceipt(contactId: Int64, text: String) {
+        guard nodeFeedSenderBound(contactId: contactId) else { return }
+        recordInbound(text: text, fromPairedNode: true)
+    }
+
     private func store(_ card: PopopxNodeResultCard) -> PopopxNodeResultCard {
         var rows = inbox[card.serviceId.rawValue] ?? []
         rows.insert(card, at: 0)
@@ -636,15 +646,18 @@ final class DiscoverSubscriptionManager {
         loadIfNeeded()
         guard updateDecisions[notice.version] == nil, let contactId = nodeContactId else { return false }
         recordUpdateDecision(decision, version: notice.version)
-        let delivered = await PopopxSilentSignalingRouter.shared.sendNodeText(
+        let outcome = await PopopxSilentSignalingRouter.shared.sendNodeText(
             decision == .approved ? notice.approveCommand : notice.snoozeCommand,
             toContactId: contactId
         )
-        if !delivered {
+        if outcome == .notDelivered {
             updateDecisions[notice.version] = nil
             saveUpdateDecisions()
         }
-        return delivered
+        // A queued receipt counts as answered: it is in the delivery lane and leaves when the
+        // bond's connection comes up, and flipping the card back to "Update now" meanwhile would
+        // invite exactly the duplicate the receipt forbids.
+        return outcome != .notDelivered
     }
 
     private func saveUpdateDecisions() {
@@ -670,16 +683,16 @@ final class DiscoverSubscriptionManager {
     /// check is not defensive padding: `PopopxNodeCmd` can be built by anything, and a
     /// command the host answers with `unsupported(...)` is a bug the user would have to
     /// discover by reading a card in another language.
-    func dispatch(_ action: PopopxNodeMenuAction, now: Date = Date()) async -> Bool {
+    func dispatch(_ action: PopopxNodeMenuAction, now: Date = Date()) async -> PopopxNodeDelivery {
         loadIfNeeded()
         let command = action.command
-        guard command.isAcceptedByNode, let contactId = nodeContactId else { return false }
+        guard command.isAcceptedByNode, let contactId = nodeContactId else { return .notDelivered }
         if action.serviceId.cycleCost.renewalCredits != nil, !status(for: action.serviceId, now: now).isUsable {
-            return false
+            return .notDelivered
         }
-        let delivered = await PopopxSilentSignalingRouter.shared.sendNodeCommand(command, toContactId: contactId)
-        if delivered { confirmHandshake() }
-        return delivered
+        let outcome = await PopopxSilentSignalingRouter.shared.sendNodeCommand(command, toContactId: contactId)
+        if outcome == .delivered { confirmHandshake() }
+        return outcome
     }
 
     /// The bond-time probe: an accepted, model-free command whose answer proves the Mac is
@@ -691,12 +704,14 @@ final class DiscoverSubscriptionManager {
     func sendHandshake(now: Date = Date()) async -> Bool {
         loadIfNeeded()
         guard let contactId = nodeContactId else { return false }
-        let delivered = await PopopxSilentSignalingRouter.shared.sendNodeCommand(
+        let outcome = await PopopxSilentSignalingRouter.shared.sendNodeCommand(
             PopopxNodeCmd(serviceId: .edgeComputeMesh, action: "status", payload: "{\"probe\":\"pairing\"}"),
             toContactId: contactId
         )
-        if delivered { confirmHandshake() }
-        return delivered
+        if outcome == .delivered { confirmHandshake() }
+        // Queued counts as sent: the probe is in the delivery lane and will produce its receipt
+        // when the connection comes up. Only a definite failure is reported as one.
+        return outcome != .notDelivered
     }
 
     // MARK: Bonding

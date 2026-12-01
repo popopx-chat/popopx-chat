@@ -891,6 +891,9 @@
 "Color chats with the new themes." = "새로운 테마로 채팅을 색칠하세요.";
 "Color mode" = "색깔 모드";
 "Command sent to your Mac" = "Mac으로 명령을 보냈어요";
+"Mac offline — the command will send when it reconnects" = "Mac 오프라인 — 다시 연결되면 명령이 전송됩니다";
+"Mac Node result, %@" = "Mac Node 결과, %@";
+"Mac Node result (degraded), %@" = "Mac Node 결과(저하됨), %@";
 "Commands and receipts stay on this device. Removing the Mac node from the pairing screen does not delete them, and neither does a renewal failure." = "명령과 영수증은 이 기기에 남습니다. 페어링 화면에서 Mac 노드를 제거해도 삭제되지 않으며, 갱신 실패도 마찬가지입니다.";
 "Commitments & launch" = "약속 및 시작";
 "Community guidelines violation" = "커뮤니티 지침 위반";
@@ -5096,3 +5099,5 @@
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "주변 기기 찾기는 기기를 검색할 뿐이며, 연결이 설정되었다고 표시되어야 채널이 준비된 것입니다.";
 "A resource quota for paid services and renewals — not a supporter badge." = "유료 서비스와 갱신을 위한 리소스 할당량이며 서포터 배지가 아닙니다.";
 "Identity and supporter benefits — not your compute balance." = "신원 및 서포터 혜택이며 컴퓨트 잔액이 아닙니다.";
+"Starts on open" = "열면 시작됩니다";
+"Disappearing message destroyed" = "사라지는 메시지가 소멸되었습니다";
