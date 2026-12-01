@@ -152,13 +152,11 @@ struct NewChatView: View {
         }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                if !onboarding {
-                    InfoSheetButton {
-                        AddContactLearnMore(showTitle: true)
-                    }
-                } else {
-                    Image(systemName: "info.circle").opacity(0)
-                }
+                // The "i" that opened `AddContactLearnMore` from this screen was removed on 2026-12-01:
+                // the same explanation is reachable from the connect page and the message tab, and a
+                // top-right info button here read as decoration over the creation flow. The invisible
+                // icon keeps the bar's height stable on the onboarding copy of this screen.
+                Image(systemName: "info.circle").opacity(0)
             }
         }
         .if(onboarding) { $0.navigationBarTitleDisplayMode(.inline) }
@@ -671,6 +669,9 @@ private struct ConnectView: View {
                 Button {
                     if let str = UIPasteboard.general.string {
                         let pasted = str.trimmingCharacters(in: .whitespaces)
+                        // A paste is a hand-off from the camera, valid or not: release the scanner
+                        // before the link is even classified, so a rejected code leaves no camera running.
+                        showQRCodeScanner = false
                         // Same order as the scanner: the sealed form is tried before the classifier,
                         // which only knows the plain shapes, and `planAndConnect` opens the envelope.
                         if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(pasted) {
@@ -757,6 +758,9 @@ private struct ConnectView: View {
         // a second connect plan under the first.
         guard !ConnectProgressManager.shared.isInProgress else { return }
         scannerPaused = true
+        // Once a code is in hand the camera has done its job: dropping the scanner view releases
+        // the capture session instead of decoding the same QR for the whole connect attempt.
+        showQRCodeScanner = false
         planAndConnect(
             link,
             theme: theme,
@@ -939,25 +943,6 @@ struct PopopxOriginalLinkFold: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-struct InfoSheetButton<Content: View>: View {
-    @ViewBuilder let content: Content
-    @State private var showInfoSheet = false
-
-    var body: some View {
-        Button {
-            showInfoSheet = true
-        } label: {
-            Image(systemName: "info.circle")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 24, height: 24)
-        }
-        .sheet(isPresented: $showInfoSheet) {
-            content
         }
     }
 }

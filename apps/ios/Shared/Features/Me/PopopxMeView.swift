@@ -553,15 +553,43 @@ struct PopopxMeView: View {
     }
 
     /// The only red row (§1.1 danger = system red): the emergency wipe. It does not raise its own confirmation.
+    /// Hand-assembled rather than `PopopxPickerRow`: that atom holds the value on the trailing edge, and this
+    /// 33-character title then wraps word-by-word beside it (the 2026-12-01 demo showed "Erase / offline / mesh /
+    /// data / now" in a one-word column). Title and state now share one leading column — bold title on at most
+    /// two lines, the state line underneath in its own status colour — so the row reads as a sentence even at 375pt.
     private var panicWipeRow: some View {
-        PopopxPickerRow(
-            Copy.panicRow,
-            value: panicValue,
-            systemImage: "exclamationmark.triangle.fill",
-            tint: .danger
-        ) {
-            armPanicWipe()
+        Button(action: armPanicWipe) {
+            HStack(alignment: .center, spacing: PopopxMetrics.spaceS) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(PopopxType.microTag)
+                    .imageScale(.medium)
+                    .foregroundStyle(PopopxPalette.onDanger)
+                    .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
+                    .background(PopopxPalette.dangerFill, in: .rect(cornerRadius: PopopxMetrics.radiusChip))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                    Text(Copy.panicRow)
+                        .font(PopopxType.sectionHeader)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(PopopxPalette.label)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(panicValue)
+                        .font(PopopxType.meta)
+                        .foregroundStyle(panicValueTint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: PopopxMetrics.spaceXS)
+                Image(systemName: "chevron.right")
+                    .font(PopopxType.microTag)
+                    .imageScale(.medium)
+                    .foregroundStyle(PopopxPalette.labelHint)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, PopopxMetrics.spaceXS)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(PopopxPressButtonStyle())
         .disabled(!meshRuntime.isFuseOn)
         .opacity(meshRuntime.isFuseOn ? 1 : 0.45)
         .accessibilityHint(Text(verbatim: Copy.panicRowHint))
@@ -623,6 +651,14 @@ struct PopopxMeView: View {
         if !meshRuntime.isFuseOn { return Copy.panicDisabled }
         let taps = panicArming.tapCount
         return taps > 0 ? String(format: Copy.panicTapsFormat, taps) : Copy.panicReady
+    }
+
+    /// The state line is coloured by its state, not by the row's role: armed or erasing is the danger colour,
+    /// while the closed fuse and the untouched instruction stay secondary so the title keeps the row's weight.
+    private var panicValueTint: Color {
+        if panicWipe.isWiping || panicArming.isAwaitingConfirmation { return PopopxPalette.danger }
+        if !meshRuntime.isFuseOn { return PopopxPalette.labelSecondary }
+        return panicArming.tapCount > 0 ? PopopxPalette.danger : PopopxPalette.labelSecondary
     }
 }
 

@@ -99,10 +99,6 @@ struct UserAddressView: View {
                     Text("Or to share privately")
                         .foregroundColor(theme.colors.secondary)
                 }
-
-                Section {
-                    learnMoreButton()
-                }
             }
         }
         .alert(item: $alert) { alert in
@@ -195,46 +191,10 @@ struct UserAddressView: View {
         }
 
         Section {
-            NavigationLink {
-                let popopxName = if let d = chatModel.currentUser?.profile.contactDomain?.domain { "@\(d)" } else { "" }
-                SetPopopxDomainView(
-                    title: "Your POPOPX name",
-                    footer: "Let people connect to you via name registered with your POPOPX address.",
-                    prompt: "@yourname.testing",
-                    popopxName: popopxName,
-                    broadcastWarning: NSLocalizedString("Profile update will be sent to your POPOPX contacts.", comment: "alert title"),
-                    save: { popopxDomain in
-                        do {
-                            let u = try await apiSetUserDomain(popopxDomain)
-                            await MainActor.run { chatModel.updateUser(u) }
-                            return true
-                        } catch {
-                            return false
-                        }
-                    }
-                )
-            } label: {
-                if let d = chatModel.currentUser?.profile.contactDomain?.domain {
-                    Label("\(d)", systemImage: "at")
-                } else {
-                    Label("Get POPOPX name (BETA)", systemImage: "at")
-                }
-            }
-        } header: {
-            if chatModel.currentUser?.profile.contactDomain?.domain != nil {
-                Text("Your POPOPX name").foregroundColor(theme.colors.secondary)
-            }
-        }
-
-        Section {
             createOneTimeLinkButton()
         } header: {
             Text("Or to share privately")
                 .foregroundColor(theme.colors.secondary)
-        }
-
-        Section {
-            learnMoreButton()
         }
 
         Section {
@@ -459,19 +419,6 @@ struct UserAddressView: View {
                 .modifier(ThemedBackground(grouped: true))
         } label: {
             Text("Address settings")
-        }
-    }
-
-    private func learnMoreButton() -> some View {
-        NavigationLink {
-            UserAddressLearnMore()
-                .navigationTitle("Address or 1-time link?")
-                .modifier(ThemedBackground(grouped: true))
-                .navigationBarTitleDisplayMode(.inline)
-        } label: {
-            settingsRow("info.circle", color: theme.colors.secondary) {
-                Text("POPOPX address or 1-time link?")
-            }
         }
     }
 }

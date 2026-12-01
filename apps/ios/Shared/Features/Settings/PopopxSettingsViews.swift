@@ -697,15 +697,16 @@ struct PopopxHelpView: View {
                             .navigationBarTitle(PopopxHelpCopy.aboutRow, displayMode: .inline)
                     }
                     PopopxSettingsDivider()
-                    PopopxSettingsRowLink(
-                        PopopxHelpCopy.versionRow,
+                    // A read-only reading, not an entry: the installed version is a fact this page can
+                    // state in place, and pushing `VersionView` only to repeat it added a chevron and a
+                    // page whose only content was this same line. No NavigationLink, no openURL.
+                    PopopxSettingsRowLabel(
+                        title: PopopxHelpCopy.versionRow,
                         value: appVersion.map { "v\($0)" },
                         systemImage: "number",
-                        hint: PopopxHelpCopy.openHint
-                    ) {
-                        VersionView()
-                            .navigationTitle(PopopxHelpCopy.versionRow)
-                    }
+                        showsChevron: false
+                    )
+                    .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget, alignment: .leading)
                     PopopxSettingsDivider()
                     // 'How to use' and 'Recently updated' were deleted as rows on 2026-11-20: what the former pushes, `ChatHelp`, and what the latter pushes,
                     // `WhatsNewView`, are both still mounted on the old track (the message tab and the first-launch flow); this copy in the settings tree was a second entry,
