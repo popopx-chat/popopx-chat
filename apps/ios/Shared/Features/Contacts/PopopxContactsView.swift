@@ -95,6 +95,10 @@ private enum PopopxContactsRoute: Hashable {
     /// `ChatsListView.swift:270-275`). A channel link still goes through the app's existing `planAndConnect` →
     /// `apiConnectPlan` → `.groupLink` real path (`NewChatView.swift:1320`, `:1522`).
     case joinChannel
+    /// "Create an encrypted group", pushed from `PopopxGroupsPage`. It is a value rather than a nested
+    /// `.navigationDestination(isPresented:)` because its completion has to pop back to the address book
+    /// (`PopopxContactsNavTrack.reset()`): only value pushes live in the shell's bound path, so only they can be popped from outside.
+    case createGroup
 }
 
 /// The actual definition of "group by anonymous identity": whether the chat itself is an anonymous connection (`ChatInfo.incognito`) or a direct connection on the main identity.
@@ -218,6 +222,12 @@ struct PopopxContactsView: View {
                     PopopxChannelsPage()
                 case .serviceAccounts:
                     PopopxServiceAccountsPage()
+                case .createGroup:
+                    // The same page and the same mounting as the old `PopopxGroupsPage` push, unchanged except that it now
+                    // rides the shell's bound path (see `PopopxContactsRoute.createGroup`).
+                    PopopxCreateGroupView()
+                        .navigationTitle(Copy.createGroupEntry)
+                        .modifier(ThemedBackground(grouped: true))
                 case .joinChannel:
                     // The same page and the same mounting style as the "scan" item in the Messages tab's + menu (`ChatsListView.swift:270-275`),
                     // differing only in the title: this one is here to "join a channel with a link or a QR code", and the title must make both things clear.
@@ -1323,10 +1333,6 @@ private struct PopopxMeshPairingRow: View {
 private struct PopopxGroupsPage: View {
     @EnvironmentObject private var chatModel: ChatModel
 
-    /// Where the top-right "create encrypted group" goes: the same page and the same destination as the one in the Messages tab's top-right corner
-    /// (`ChatsListView`'s `showsCreateGroup`), and the mounting style copies `NewChatMenuButton.swift:89-93` verbatim.
-    @State private var showsCreateGroup = false
-
     private struct Row {
         let chat: Chat
         let isOwner: Bool
@@ -1356,21 +1362,15 @@ private struct PopopxGroupsPage: View {
         // Real-device feedback: this page only had "existing groups", with not one entry to create a group, so you had to go back up a level and look in the Messages tab's +.
         // The empty-state row originally said exactly that (`groupsEmptyNote`), so this button brings that path right in front of the user,
         // and the empty-state copy was changed along with it into wording that no longer points elsewhere.
+        // It is a value link into the shell's bound path, not a nested `navigationDestination(isPresented:)`: the create flow finishes by
+        // jumping to the new conversation, and its completion has to pop this stack back to the address book (`PopopxContactsNavTrack.reset()`).
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    PopopxHaptics.impact(.light)
-                    showsCreateGroup = true
-                } label: {
+                NavigationLink(value: PopopxContactsRoute.createGroup) {
                     Label(Copy.createGroupEntry, systemImage: "plus.circle.fill")
                 }
                 .accessibilityIdentifier("popopx.contacts.createGroup")
             }
-        }
-        .navigationDestination(isPresented: $showsCreateGroup) {
-            PopopxCreateGroupView()
-                .navigationTitle(Copy.createGroupEntry)
-                .modifier(ThemedBackground(grouped: true))
         }
     }
 

@@ -82,6 +82,13 @@ struct PopopxCreateGroupView: View {
     @EnvironmentObject private var m: ChatModel
     @AppStorage(GROUP_DEFAULT_INCOGNITO, store: groupDefaults) private var incognitoDefault = false
 
+    /// The Contacts tab's stack, present only under the mount in `PopopxGroupsPage` (a push on the shell's
+    /// bound path). Absent under the Chats tab's sheet mount (`NewChatMenuButton`) and in previews, where
+    /// `dismissAllSheets` is the dismissal. When present, finishing the flow pops it back to the address book —
+    /// without that pop the page stays on the stack after the jump to the new conversation, and switching back
+    /// to the Contacts tab lands on the finished create-group page instead of the contacts list.
+    @Environment(PopopxContactsNavTrack.self) private var contactsTrack: PopopxContactsNavTrack?
+
     /// Both must be non-nil to reach the second stage; the condition is the same as the old page :32.
     @State private var chat: Chat?
     @State private var groupInfo: GroupInfo?
@@ -142,7 +149,9 @@ struct PopopxCreateGroupView: View {
     }
 
     /// The wrap-up of the old page :40-45 / :55-60, not one word changed: 0.5 second delay → dismiss all sheets → open this group.
+    /// One addition: pop the Contacts-tab stack first. This page is a *push* there, and sheet dismissal does not pop pushes.
     @MainActor private func finishCreating(_ groupInfo: GroupInfo) {
+        contactsTrack?.reset()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             dismissAllSheets(animated: true) {
                 ItemsModel.shared.loadOpenChat(groupInfo.id)

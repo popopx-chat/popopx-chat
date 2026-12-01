@@ -2743,3 +2743,30 @@ final class PopopxAsyncActionGateTests: XCTestCase {
         XCTAssertFalse(gate.isRunning)
     }
 }
+
+/// The create-group flow finishes from a page that was *pushed* onto the Contacts tab's stack and hands the
+/// user over to the new conversation in the Chats tab. `dismissAllSheets` only dismisses sheets, so the stack
+/// reset (`PopopxContactsNavTrack.reset()`) is what keeps a later switch back to Contacts landing on the
+/// address book instead of the finished create-group page. These pin that reset seam.
+@MainActor
+final class PopopxContactsNavTrackTests: XCTestCase {
+    func testResetPopsTheWholeCreateGroupStack() {
+        let track = PopopxContactsNavTrack()
+        track.path.append("groups")
+        track.path.append("createGroup")
+        XCTAssertEqual(track.path.count, 2)
+
+        track.reset()
+
+        XCTAssertTrue(track.path.isEmpty, "the create-group page and the groups page must both be popped")
+    }
+
+    func testResetOnAnAlreadyCleanStackIsANoOpAndTheTrackStaysUsable() {
+        let track = PopopxContactsNavTrack()
+        track.reset()
+        XCTAssertEqual(track.path.count, 0)
+
+        track.path.append("groups")
+        XCTAssertEqual(track.path.count, 1, "a reset must not leave the path in an unpushable state")
+    }
+}

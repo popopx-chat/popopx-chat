@@ -96,6 +96,8 @@
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Share your location in chats or custom map coordinates. Location data travels only over end-to-end encrypted channels.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>POPOPX uses motion sensing only for anti-peek and anti-theft protection: noticing a sudden movement of the device, or that it was picked up. Motion data is processed on this device and is never sent anywhere.</string>
 	<key>NSNearbyInteractionUsageDescription</key>
 	<string>POPOPX uses nearby interaction to measure the distance to a device you are meeting in person, so that adding a friend only happens when you are within arm's reach. No location is read or stored.</string>
 	<key>NSBonjourServices</key>

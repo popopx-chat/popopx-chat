@@ -22,8 +22,9 @@
 //     opening attachments (ChatModel.swift:1303) and creating a new contact (CIMemberCreatedContactView.swift:29).
 //     And the only place in the whole project that turns that field into pushing one page is the old ChatListView's stack-path binding
 //     (ChatListView.swift:210-217). That binding must stay inside the Chats page, or the shell would cut off opening a conversation from a notification.
-//     Of the five tabs: Contacts (:150), Discover (:179) and Me (:185) are wrapped by the shell's NavigationStack, the first and the last
-//     carrying only inline Sheets, Discover because its service tiles open detail sheets that need a bar to present from. Chats (:145) and Cabin
+//     Of the five tabs: Contacts (:150), Discover (:179) and Me (:185) are wrapped by the shell's NavigationStack, the middle
+//     carrying only inline Sheets while Contacts and Me each carry an explicit path (`PopopxContactsNavTrack` / `PopopxSettingsNavTrack`)
+//     so a page inside them can pop the stack when a flow finishes, Discover because its service tiles open detail sheets that need a bar to present from. Chats (:145) and Cabin
 //     hold their own `NavigationStack(path:)` — Cabin has since 2026-11-20, and from this round the root of that tab is `PopopxMeshPlazaRootView`
 //     (with its own root stack, landing on the full-screen plaza inside the package, `PopopxCabinView.swift:353`), and the old panel became its full-height drawer,
 //     so the shell here still hosts only the bare page (:172): the `path` that async push binds to belongs to the page inside the drawer itself.
@@ -121,6 +122,22 @@ enum PopopxTab: String, Hashable, CaseIterable {
 @Observable
 final class PopopxSettingsNavTrack {
     var path = NavigationPath()
+}
+
+/// The path of the Contacts tab's stack, held at the shell for the same reason as `PopopxSettingsNavTrack`:
+/// the stack is created here, so a page deep inside it has no way to pop it on its own. The one caller is the
+/// create-group flow (`PopopxCreateGroupView.finishCreating`): it finishes by opening the new conversation in the
+/// Chats tab, and the page it finishes from was *pushed* onto this stack — `dismissAllSheets` only dismisses sheets,
+/// so without this reset switching back to Contacts landed on the finished create-group page instead of the address book.
+@MainActor
+@Observable
+final class PopopxContactsNavTrack {
+    var path = NavigationPath()
+
+    /// Pops the tab back to the address book. A no-op when the stack is already at its root.
+    func reset() {
+        path = NavigationPath()
+    }
 }
 
 // MARK: - Adaptive layout
@@ -270,6 +287,9 @@ struct MainTabView: View {
     /// The path of the Me tab's stack: it carries the only value-based stretch (the three server pages), see `PopopxSettingsNavTrack`.
     @State private var meTrack = PopopxSettingsNavTrack()
 
+    /// The path of the Contacts tab's stack, see `PopopxContactsNavTrack`.
+    @State private var contactsTrack = PopopxContactsNavTrack()
+
     var body: some View {
         TabView(selection: $selection) {
             // Chats: brings its own NavigationStack (see decision 1 in the file header).
@@ -278,9 +298,10 @@ struct MainTabView: View {
                 .tag(PopopxTab.chats)
                 .badge(unreadCount)
 
-            NavigationStack {
+            NavigationStack(path: $contactsTrack.path) {
                 PopopxContactsView()
             }
+            .environment(contactsTrack)
             .tabItem { tabLabel(.contacts) }
             .tag(PopopxTab.contacts)
 
