@@ -125,6 +125,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     private func prepareForLaunch() {
         try? FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
         excludeAppDataFromBackup()
+        protectAppDataDirectory()
     }
 
     static func keepScreenOn(_ on: Bool) {

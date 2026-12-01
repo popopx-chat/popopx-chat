@@ -103,9 +103,10 @@ it. Where push is used — iOS only — it is a wake-up, not a transport:
   the local core (`:414-430`, `apiGetNtfConns`), and only then fetches the conversation.
 - No message text, sender name or conversation title is in the payload that Apple's service carries, and
   the text you see on the lock screen is produced locally after that decryption.
-- The notification relays that make this possible, `ntf1..3.popopx.im:5226`
-  (`src/Popopx/Chat/Library/Commands.hs:164-169`), are operated by POPOPX. They hold an encrypted
-  subscription token and a nonce-carrying ciphertext, not a message.
+- The notification relays that make this possible are operated by POPOPX
+  (`src/Popopx/Chat/Library/Commands.hs:164-169`); the cluster's hostnames are deployment details and
+  are not published here. They hold an encrypted subscription token and a nonce-carrying ciphertext,
+  not a message.
 - **Android uses no push provider.** Background delivery is a foreground service or periodic
   WorkManager work (`spec/services/notifications.md:27`), so there is no Google-side hop at all.
 
@@ -126,13 +127,17 @@ choice you still have to make.
 
 ## 6. Calls
 
-Calls are WebRTC. Every client that ships a bundled ICE list presets one entry, STUN only:
-`stun:stun1.popopx.im:5349` (`apps/ios/Shared/Views/Call/WebRTCClient.swift:92-94`,
+Calls are WebRTC. Every client that ships a bundled ICE list presets one entry, STUN only: a
+POPOPX-operated STUN endpoint, compiled in as a build-time constant
+(`apps/ios/Shared/Views/Call/WebRTCClient.swift:92-94`,
 `packages/popopx-chat-webrtc/src/call.ts:355`,
-`apps/multiplatform/common/src/commonMain/resources/assets/www/call.js:70`).
+`apps/multiplatform/common/src/commonMain/resources/assets/www/call.js:70`). The cluster's hostnames are
+deployment details and are not published in this document.
 
-A relay exists and POPOPX operates it — `turn1.popopx.im:5349` — but its credentials are **not in this
-repository**, and no build made from this source tree reaches it unless someone supplies them. iOS reads
+A TURN relay exists and POPOPX operates it. Its hostname is compiled in as a constant
+(`apps/ios/Shared/Views/Call/WebRTCClient.swift:98`), but its **credentials are not in this
+repository**, and no build made from this source tree can authenticate to the relay unless someone
+supplies them. iOS reads
 `POPOPX_TURN_USERNAME` / `POPOPX_TURN_CREDENTIAL` from its `Info.plist`
 (`apps/ios/POPOPX--iOS--Info.plist`), and those values come from `apps/ios/Local.xcconfig` — a file this
 repository ignores (`apps/ios/.gitignore:74`), optionally included by `Debug.xcconfig` and
@@ -151,7 +156,7 @@ call. **The other clients do not share this default yet** — the core's `defaul
 (`apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/model/PopopxAPI.kt:122`) both still
 select relay-only, which alongside a STUN-only preset means a call that cannot go direct simply fails.
 
-Some disclosure applies to every route: a STUN request tells `stun1.popopx.im` your public address, and
+Some disclosure applies to every route: a STUN request tells the STUN endpoint your public address, and
 ICE candidates exchange your private and public addresses **with the peer** — a party you chose to talk
 to, not a third party. A relay forwards packets and never holds the media keys: media is encrypted between
 the peers, and where both sides negotiated the per-call key each frame is encrypted before it reaches the

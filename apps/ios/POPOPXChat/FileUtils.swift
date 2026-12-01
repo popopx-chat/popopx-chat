@@ -116,6 +116,44 @@ private func exclude(_ directory: URL, values: URLResourceValues, includingRoot:
     }
 }
 
+/// Marks the directory that holds the chat databases with `FileProtectionType.completeUnlessOpen`, so
+/// the database, its `-wal`/`-shm` siblings and the `.bak`/`.exported` copies stay unreadable while
+/// the device is locked — while a database the app already opened keeps working until it is closed.
+/// The class goes on the directory because new files inherit their directory's class; the files that
+/// already exist are listed explicitly, since protection set on a directory does not retroactively
+/// change files inside it.
+public func protectAppDataDirectory() {
+    let attributes: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUnlessOpen]
+
+    let directory = getAppDirectory()
+    do {
+        try FileManager.default.setAttributes(attributes, ofItemAtPath: directory.path)
+    } catch {
+        // The group container root is the sandbox's, not ours — the same permission shape as backup
+        // exclusion above. The explicit list below still covers the databases that already exist.
+        logger.error("FileUtils.protectAppDataDirectory error on root: \(error.localizedDescription)")
+    }
+
+    let items: [URL]
+    do {
+        items = try FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+    } catch {
+        logger.error("FileUtils.protectAppDataDirectory listing error: \(error.localizedDescription)")
+        return
+    }
+    for item in items where item.lastPathComponent.hasPrefix(DB_FILE_PREFIX) {
+        do {
+            try FileManager.default.setAttributes(attributes, ofItemAtPath: item.path)
+        } catch {
+            logger.error("FileUtils.protectAppDataDirectory error for \(item.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
+}
+
 // Spec: spec/database.md#DB_FILE_PREFIX
 let DB_FILE_PREFIX = "popopx_v1"
 

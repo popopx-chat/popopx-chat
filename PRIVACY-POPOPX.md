@@ -9,17 +9,21 @@
 
 ## Who operates what
 
-**POPOPX** — the distributor of this fork — operates the entire cluster the app presets. Security and
-privacy contact: **chat@popopx.chat**.
+**POPOPX** — the distributor of this fork — operates the entire cluster the app presets. Security
+contact: **security@popopx.chat**; privacy contact: **chat@popopx.chat**.
+
+Hostnames and ports are deployment details: they are visible to a client that dials the cluster, but they
+are not published as an inventory in this repository. The operator statement does not depend on them —
+each row below says what the component is and where in the source its preset lives.
 
 | Component | Operator | Evidence |
 |---|---|---|
-| SMP queues `smp1..8.popopx.im:5223` | POPOPX | `src/Popopx/Chat/Operators/Presets.hs:69-76` |
-| Chat relay `relay1.popopx.im:5227` | POPOPX | `Presets.hs:105,115` |
-| XFTP files `xftp1/xftp6/xftp8.popopx.im:8443` | POPOPX | `Presets.hs:91-93` |
-| Notifications `ntf1..3.popopx.im:5226` | POPOPX | `src/Popopx/Chat/Library/Commands.hs:164-169` |
-| STUN `stun1.popopx.im:5349` | POPOPX | `apps/ios/Shared/Views/Call/WebRTCClient.swift:93` |
-| TURN `turn1.popopx.im:5349` | POPOPX | the host is a build-time constant (`apps/ios/Shared/Views/Call/WebRTCClient.swift:98`); the credentials are injected at build time from `apps/ios/Local.xcconfig`, which this repository ignores, so **no credential is shipped here** and a build without that file resolves to STUN only (`WebRTCClient.swift:113-130`) — the ICE parser has always accepted `turn:`/`turns:` (`Shared/Views/Call/WebRTC.swift:469-487`) |
+| SMP queue relays (eight hosts) | POPOPX | `src/Popopx/Chat/Operators/Presets.hs:69-76` |
+| Chat relay (one host) | POPOPX | `Presets.hs:105,115` |
+| File relays (three hosts) | POPOPX | `Presets.hs:91-93` |
+| Notification relays (three hosts) | POPOPX | `src/Popopx/Chat/Library/Commands.hs:164-169` |
+| STUN endpoint (one host) | POPOPX | `apps/ios/Shared/Views/Call/WebRTCClient.swift:93` |
+| TURN relay (one host) | POPOPX | the host is a build-time constant (`apps/ios/Shared/Views/Call/WebRTCClient.swift:98`); the credentials are injected at build time from `apps/ios/Local.xcconfig`, which this repository ignores, so **no credential is shipped here** and a build without that file resolves to STUN only (`WebRTCClient.swift:113-130`) — the ICE parser has always accepted `turn:`/`turns:` (`Shared/Views/Call/WebRTC.swift:469-487`) |
 | Apple App Store, APNs, StoreKit 2 | Apple | platform services, outside this fork's control |
 | Google Play | Google | distribution only — Android has no Firebase/FCM in the message path |
 
@@ -49,31 +53,35 @@ answered `404`; that is superseded below, and the `404`s that remain are the one
 | The sites answer | `curl -o /dev/null -w '%{http_code}'` → `200` at each site root; `https://node.popopx.chat/badge` → `200` |
 | Policy pages are **redirects into this repository**, not site content | `curl -s -o /dev/null --noproxy '*' -w '%{http_code} -> %{redirect_url}' https://popopx.chat<path>` measured 2026-11-25: `/privacy`, `/privacy/`, `/security`, `/security/` → **301 → `https://github.com/popopx-chat/popopx-chat/blob/master/PRIVACY.md`**; `/terms`, `/terms/` → **301 → `https://github.com/`** (the GitHub front page — no terms text is served anywhere, so the license is this repository's `LICENSE`); `/node`, `/docs/simplex.html`, `/docs/upstream-disclaimer.html`, `/docs`, `/.well-known/security.txt` → **404**. The policies are the files in this repository |
 | No mail is accepted for the domain | `dig +short MX popopx.chat` → empty, while the domain resolves and the site answers `200` |
-| "Dual-stack" means public host + onion, not IPv6 | `dig +short AAAA popopx.chat smp1.popopx.im` → empty for every host; the `.onion` half of each address is the second channel (`Presets.hs:69-76,91-93,115`, `Commands.hs:164-169`) |
-| The relay hosts are separate machines | `dig +short A smp1.popopx.im` → `43.156.118.222`, `relay1.popopx.im` → `43.156.154.228` |
+| "Dual-stack" means public host + onion, not IPv6 | the `.onion` half of each preset address is the second channel (`Presets.hs:69-76,91-93,115`, `Commands.hs:164-169`); relay hostnames and A records are deployment details and are not published |
 
-The earlier version of this file recorded `43.129.4.33` and marked the `/security/` and `/docs/…` pages
-`200`. Both measurements are superseded by the rows above.
+The earlier version of this file recorded relay-host DNS readings and a superseded site address, and
+marked the `/security/` and `/docs/…` pages `200`. Those readings are withdrawn with the hostname
+inventory; the rows above are the measurements that remain, and the policy-page redirects they cite
+were re-measured on 2026-11-25.
 
 ## Reporting: what exists and what does not
 
-A security report has to reach an operator confidentially. Right now this fork has **an address and no
-verified route to it**:
+A security report has to reach an operator confidentially. The disclosure process is written down in
+[SECURITY.md](./SECURITY.md): supported versions, the private channel, what a report should contain,
+and the 48-hour acknowledgement / 7-day assessment targets. Two pieces of infrastructure behind it are
+still being stood up, and this file says so rather than implying otherwise:
 
-- **No MX record** is published for `popopx.chat`, so delivery to **chat@popopx.chat** is unverified —
-  mail may simply never arrive, with no bounce to tell the sender.
-- **No OpenPGP key** is published for that address, so a report travels unencrypted unless the reporter
-  brings a key from elsewhere.
-- **There is no `security.txt`** at `popopx.chat/.well-known/security.txt` (measured 404), and there is
-  no `SECURITY.md` in this repository, so no policy page describes a disclosure process. The sentences in
-  earlier drafts that pointed at `popopx.chat/security/` pointed at a page that no longer exists; they
-  are removed here rather than re-worded around a dead link.
+- **No MX record** is published for `popopx.chat` (re-measured empty on 2026-12-01), so delivery to
+  **security@popopx.chat** is unverified — mail may never arrive, with no bounce to tell the sender.
+  If no acknowledgement arrives within 48 hours, assume the message was lost and retry.
+- **No OpenPGP key** is published yet, so a report travels unencrypted unless the reporter brings a key
+  from elsewhere; SECURITY.md explains how to ask for an encrypted channel before sending details.
+- **`security.txt` is not deployed**: `popopx.chat/.well-known/security.txt` answered `404` when
+  re-measured on 2026-12-01. A ready-to-publish RFC 9116 template lives in
+  [`docs/security.txt`](./docs/security.txt); it goes live with the site, not with this file.
 
-Closing the gap is **a working mail route, a published key and a written disclosure process** — three
-pieces of infrastructure, not more wording. Until then: send to the address, and if nothing comes back
-and the matter is not a vulnerability, the [issue tracker](https://github.com/popopx-chat/popopx-chat/issues)
-is the fallback. `chat@simplex.chat`, which upstream's texts name, must never be presented as this fork's
-contact: it reaches SimpleX Chat Ltd, a company that does not distribute these builds.
+Closing the gap is **a working mail route, a published key and a deployed `security.txt`** — three
+pieces of infrastructure, not more wording. Until then: send to security@popopx.chat, and if nothing
+comes back and the matter is not a vulnerability, the
+[issue tracker](https://github.com/popopx-chat/popopx-chat/issues) is the fallback.
+`chat@simplex.chat`, which upstream's texts name, must never be presented as this fork's contact: it
+reaches SimpleX Chat Ltd, a company that does not distribute these builds.
 
 ## What remains upstream's
 

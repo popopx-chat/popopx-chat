@@ -1450,6 +1450,48 @@ any pair that drifted into a generated artifact, and any brand host a shipped ar
 that no source mentions. Keys that base64-decode to readable text are test vectors, and are excluded
 by value rather than by path, so the encoder tests in the dependency do not read as broken pairs.
 
+## Staged architecture evolution
+
+The fork moves in stages, each one shippable on its own, so that a failure in one stage never blocks
+the release of another. In order:
+
+1. **Import and rebrand** (`db0768c21`, 2026-11-11). The upstream tree arrives as a single import;
+   identifiers, artwork and the wire-visible names are then swept in tiers — core library, wire tags,
+   presets, docs — with the tiers that must move together kept together. This stage changes no
+   behaviour; it is the base the later stages diff against.
+
+2. **Release line and languages** (`f2b37d7a2`, `b0f3202df`, 2026-11-27). The product version
+   decouples from upstream's 7.1.x (it is now `1.2.0`), the `/i/v1/` opaque link form closes end to
+   end, and Arabic (RTL), Korean and Brazilian Portuguese join iOS (21 locales) and Android (27).
+
+3. **Interface architecture** — the Discover three-tier layout with the task centre and the Cabin guide
+   (`9d456a893`, 2026-11-30), the adaptive multi-window and foldable layout built on
+   `NavigationSplitView` (`1c973616b`, 2026-11-30), retention badges and zero-retention cleanup
+   (`110af4eb9`, 2026-11-30), and the offline BLE mesh that keeps 1:1 conversations and friend
+   requests working without a relay (`34a6fc7d4`, 2026-11-26). These stages touch presentation and
+   local transports; the relay protocol and the database schema do not move.
+
+4. **Interaction hardening** — unified async guards and loading indicators on network actions
+   (`cecb5397e`, 2026-12-01), transparent header artwork, and the Support & Appeals entries the App
+   Store review guideline 1.2 asks for (`79fae6cee`, 2026-12-01).
+
+5. **Release and security hardening** (2026-12-01). The build-time relay configuration is isolated from
+   the tree: `apps/ios/Local.xcconfig` stays untracked and ignored, and
+   `scripts/ios/verify-release-readiness.sh` fails the build if it is ever tracked, if the TURN
+   credentials are missing or unexpanded, if a credential is committed, or if the version settings
+   disagree between Debug and Release. The vulnerability channel is written down (`SECURITY.md` and
+   the RFC 9116 template in `docs/security.txt`). The call stack states in its log — and in the
+   readable `WebRTCClient.turnConfiguration` — whether this binary carries a TURN relay, and why not
+   when it does not. The chat database directory and the database files already created take
+   `FileProtectionType.completeUnlessOpen`, so they stay unreadable while the device is locked while an
+   open database keeps working. The policy documents stop publishing an inventory of cluster
+   hostnames.
+
+Still ahead, in no particular order: the App Store submission of 1.2.0; a per-build TURN credential
+supply a release engineer can audit without reading the tree; and the disclosure infrastructure the
+policy documents now describe as not yet deployed — a working mail route, a published key, and a live
+`security.txt`.
+
 ## Obtaining the source
 
 The complete source code for this program, including everything needed to generate the

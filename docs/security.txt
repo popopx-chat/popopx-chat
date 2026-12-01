@@ -1,0 +1,12 @@
+# RFC 9116 security.txt — template, not yet deployed.
+# As of 2026-12-01 https://popopx.chat/.well-known/security.txt answers 404.
+# To publish: serve this file at https://popopx.chat/.well-known/security.txt
+# (text/plain) after confirming that mail to the Contact address is delivered.
+# The Expires value below must be less than a year after publication — bump it
+# on every deploy.
+
+Contact: mailto:security@popopx.chat
+Expires: 2027-11-30T00:00:00.000Z
+Preferred-Languages: en, zh
+Canonical: https://popopx.chat/.well-known/security.txt
+Policy: https://github.com/popopx-chat/popopx-chat/blob/master/SECURITY.md

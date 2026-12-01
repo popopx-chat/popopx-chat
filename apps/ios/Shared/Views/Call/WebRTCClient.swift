@@ -104,6 +104,38 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
     static let turnUsernameKey = "POPOPX_TURN_USERNAME"
     static let turnCredentialKey = "POPOPX_TURN_CREDENTIAL"
 
+    /// Whether this binary can use the TURN relay, in words a reader can act on. Readable without
+    /// placing a call (a diagnostic screen can show `summary`), and logged at the start of every call,
+    /// so a call that fails on a restrictive network arrives with its cause attached.
+    enum TurnConfiguration: Equatable {
+        case configured
+        case notConfigured(String)
+
+        var summary: String {
+            switch self {
+            case .configured:
+                return "TURN relay configured from the build (turn/turns over tcp to \(WebRTCClient.turnHost):\(WebRTCClient.turnPort))"
+            case .notConfigured(let reason):
+                return "TURN relay not configured: \(reason). Calls use STUN only and cannot connect on networks that block direct peer traffic."
+            }
+        }
+    }
+
+    static let turnConfiguration: TurnConfiguration = {
+        let username = WebRTCClient.infoPlistSecret(turnUsernameKey)
+        let credential = WebRTCClient.infoPlistSecret(turnCredentialKey)
+        switch (username != nil, credential != nil) {
+        case (true, true):
+            return .configured
+        case (false, false):
+            return .notConfigured("this build has no TURN credentials — POPOPX_TURN_USERNAME and POPOPX_TURN_CREDENTIAL are unset, empty or unexpanded in Info.plist")
+        case (true, false):
+            return .notConfigured("this build has a TURN username but no credential; a relay that cannot authenticate is refused")
+        case (false, true):
+            return .notConfigured("this build has a TURN credential but no username; a relay that cannot authenticate is refused")
+        }
+    }()
+
     /// TURN servers from the build configuration, or nil when this binary carries no credentials.
     ///
     /// A half-configured relay is worse than none: under `iceTransportPolicy = .relay` a TURN server
@@ -112,8 +144,8 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
     /// the literal `$(POPOPX_TURN_USERNAME)` — either way it authenticates as garbage. So both values have
     /// to be present, non-empty and expanded, and an entry is never built from a missing credential.
     private func injectedTurnIceServers() -> [WebRTC.RTCIceServer]? {
-        guard let username = infoPlistSecret(Self.turnUsernameKey),
-              let credential = infoPlistSecret(Self.turnCredentialKey) else { return nil }
+        guard let username = Self.infoPlistSecret(Self.turnUsernameKey),
+              let credential = Self.infoPlistSecret(Self.turnCredentialKey) else { return nil }
         // Endpoints only in `urls`: native WebRTC does not accept `user:password@host` inside an ICE URL,
         // the way `parseRTCIceServer` (`WebRTC.swift:469`) splits a hand-entered server. The transport is
         // named explicitly because 5349 is the only port this deployment listens on for both.
@@ -130,11 +162,16 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
         return defaultIceServers + [relay]
     }
 
-    private func infoPlistSecret(_ key: String) -> String? {
+    private static func infoPlistSecret(_ key: String) -> String? {
         guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.hasPrefix("$(") else { return nil }
         return trimmed
+    }
+
+    /// The URLs of the chosen ICE servers, without any credential material, for the log line.
+    private static func describeIceServers(_ servers: [WebRTC.RTCIceServer]) -> String {
+        servers.map { $0.urlStrings.joined(separator: " ") }.joined(separator: ", ")
     }
 
     // Spec: spec/services/calls.md#initializeCall
@@ -142,7 +179,15 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
         // The order is the priority: the servers the peer offers, then the ones entered in settings, then
         // the relay this build was configured with, then STUN. A manually set server must outrank the
         // injected one, or the setting could not override what ships.
-        let connection = createPeerConnection(iceServers ?? getWebRTCIceServers() ?? injectedTurnIceServers() ?? defaultIceServers, relay)
+        let chosenIceServers = iceServers ?? getWebRTCIceServers() ?? injectedTurnIceServers() ?? defaultIceServers
+        logger.debug("WebRTCClient: ICE servers for this call: \(Self.describeIceServers(chosenIceServers), privacy: .public). \(Self.turnConfiguration.summary, privacy: .public)")
+        let hasTurnRelay = chosenIceServers.contains { server in
+            server.urlStrings.contains { $0.hasPrefix("turn:") || $0.hasPrefix("turns:") }
+        }
+        if relay == true && !hasTurnRelay {
+            logger.error("WebRTCClient: relay-only transport was requested for this call, but no TURN relay is among its ICE servers, so media cannot connect on a network that blocks direct paths. \(Self.turnConfiguration.summary, privacy: .public)")
+        }
+        let connection = createPeerConnection(chosenIceServers, relay)
         connection.delegate = self
         let device = notConnectedCall?.device ?? .front
         var localCamera: RTCVideoCapturer? = nil
