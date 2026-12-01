@@ -150,15 +150,6 @@ struct NewChatView: View {
                 including: onboarding ? .subviews : .all
             )
         }
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                // The "i" that opened `AddContactLearnMore` from this screen was removed on 2026-12-01:
-                // the same explanation is reachable from the connect page and the message tab, and a
-                // top-right info button here read as decoration over the creation flow. The invisible
-                // icon keeps the bar's height stable on the onboarding copy of this screen.
-                Image(systemName: "info.circle").opacity(0)
-            }
-        }
         .if(onboarding) { $0.navigationBarTitleDisplayMode(.inline) }
         .modifier(ThemedBackground(grouped: true))
         .onChange(of: invitationUsed) { _, used in
@@ -267,7 +258,6 @@ private struct InviteView: View {
         List {
             Section(header: sectionHeader) {
                 shareLinkView()
-                PopopxOriginalLinkFold(form: shareForm)
             }
             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 10))
 
@@ -905,45 +895,6 @@ enum PopopxInviteSealCache {
         let sealed = PopopxOpaqueInviteCodec.link(forURI: uri)
         seals[uri] = sealed
         return sealed
-    }
-}
-
-/// The 「显示原始 smp:// 协议链接」 fold. Revealing the original is opt-in: some users verify a link by
-/// its host, and a recipient on a build without this codec needs the plain form.
-struct PopopxOriginalLinkFold: View {
-    @EnvironmentObject var theme: AppTheme
-    var form: PopopxInviteShareForm
-    @State private var showingOriginal = false
-
-    var body: some View {
-        if form.sealed {
-            VStack(alignment: .leading, spacing: 4) {
-                Button {
-                    showingOriginal.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(showingOriginal ? "Hide the original server link" : "Show the original server link")
-                        Image(systemName: showingOriginal ? "chevron.up" : "chevron.down")
-                    }
-                    .font(.caption)
-                    .foregroundColor(theme.colors.secondary)
-                }
-                if showingOriginal {
-                    HStack(spacing: 8) {
-                        linkTextView(form.original)
-                        Button {
-                            UIPasteboard.general.string = form.original
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                        }
-                    }
-                    Text("This is the same invitation with the server address visible. The shareable link above hides it; neither form is encrypted, so treat either as public.")
-                        .font(.caption)
-                        .foregroundColor(theme.colors.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 }
 

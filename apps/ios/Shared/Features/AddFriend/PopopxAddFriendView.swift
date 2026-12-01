@@ -200,7 +200,7 @@ struct PopopxAddFriendView: View {
         }
         .sheet(isPresented: $showsQRCard, onDismiss: { qrInvite = nil }) {
             if let invite = qrInvite {
-                PopopxQRCardSheet(uri: invite.uri, identityName: identityName, originalURI: invite.original)
+                PopopxQRCardSheet(uri: invite.uri, identityName: identityName)
             }
         }
         .onAppear { refreshClipboard() }

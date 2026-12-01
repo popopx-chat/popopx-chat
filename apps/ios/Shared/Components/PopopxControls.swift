@@ -718,7 +718,12 @@ struct PopopxCheckboxToggleStyle: ToggleStyle {
     }
 }
 
+/// One option in a single-choice group, drawn as its own card since 2026-12-01: the selected row
+/// carries a solid brand checkmark, a light brand-tinted fill and a 1.5pt brand border; every other
+/// row carries a clear gray border on a clear fill. Applied app-wide through this one component, so
+/// a tier picker, a role picker and a timeout picker cannot drift apart.
 struct PopopxRadioRow: View {
+    @Environment(\.colorScheme) private var colorScheme
     private let title: String
     private let note: String?
     private let isSelected: Bool
@@ -741,21 +746,36 @@ struct PopopxRadioRow: View {
             HStack(spacing: PopopxMetrics.spaceS) {
                 PopopxRowLabel(title: title, note: note)
                 Spacer(minLength: PopopxMetrics.spaceXS)
-                ZStack {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(PopopxPalette.brand)
+                        .frame(width: PopopxMetrics.spaceM, height: PopopxMetrics.spaceM)
+                        .accessibilityHidden(true)
+                } else {
+                    // The empty ring keeps the radio affordance; it is decoration only, so the
+                    // button's label and selected trait carry the state.
                     Circle()
-                        .strokeBorder(
-                            isSelected ? PopopxPalette.brand : PopopxPalette.labelHint,
-                            lineWidth: PopopxMetrics.stroke
-                        )
-                    if isSelected {
-                        Circle()
-                            .fill(PopopxPalette.brand)
-                            .padding(PopopxMetrics.spaceXS)
-                    }
+                        .strokeBorder(PopopxPalette.labelHint, lineWidth: PopopxMetrics.stroke)
+                        .frame(width: PopopxMetrics.spaceM, height: PopopxMetrics.spaceM)
+                        .accessibilityHidden(true)
                 }
-                .frame(width: PopopxMetrics.spaceM, height: PopopxMetrics.spaceM)
             }
-            .padding(.vertical, PopopxMetrics.spaceXS)
+            .padding(.vertical, PopopxMetrics.spaceS)
+            .padding(.horizontal, PopopxMetrics.spaceM)
+            .background(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl, style: .continuous)
+                    .fill(isSelected
+                          ? PopopxPalette.brand.opacity(colorScheme == .dark ? 0.18 : 0.08)
+                          : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? PopopxPalette.brand : PopopxPalette.labelHint,
+                        lineWidth: isSelected ? PopopxMetrics.stroke : PopopxMetrics.divider
+                    )
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(PopopxPressButtonStyle())
@@ -769,6 +789,7 @@ struct PopopxPickerRow: View {
     private let title: String
     private let value: String?
     private let badge: (String, PopopxIconTint)?
+    private let stacked: Bool
     private let action: () -> Void
 
     init(
@@ -776,11 +797,13 @@ struct PopopxPickerRow: View {
         value: String? = nil,
         systemImage: String? = nil,
         tint: PopopxIconTint = .neutral,
+        stacked: Bool = false,
         action: @escaping () -> Void
     ) {
         self.title = title
         self.value = value
         self.badge = systemImage.map { ($0, tint) }
+        self.stacked = stacked
         self.action = action
     }
 
@@ -790,21 +813,42 @@ struct PopopxPickerRow: View {
                 if let badge {
                     PopopxIconBadge(systemName: badge.0, tint: badge.1)
                 }
-                Text(title)
-                    .font(PopopxType.sectionHeader)
-                    .foregroundStyle(PopopxPalette.label)
-                Spacer(minLength: PopopxMetrics.spaceXS)
-                if let value {
-                    // Two lines instead of an ellipsis: the value is a whole phrase ("0 Compute Credits",
-                    // "Trial: 3 days left"), and lopping its tail off changes what it says. Wrapping also
-                    // survives the accessibility text sizes where a single line cannot fit at any width.
-                    Text(value)
-                        .font(PopopxType.meta)
-                        .foregroundStyle(PopopxPalette.labelSecondary)
-                        .multilineTextAlignment(.trailing)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .layoutPriority(1)
+                if stacked {
+                    // The title keeps the whole first line and the value sits under it, left-aligned:
+                    // for a long title plus a long balance on a narrow screen, side-by-side split the
+                    // title into one word per line ("Com- / pute / Credits / wallet").
+                    VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                        Text(title)
+                            .font(PopopxType.sectionHeader)
+                            .foregroundStyle(PopopxPalette.label)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let value {
+                            Text(value)
+                                .font(PopopxType.meta)
+                                .foregroundStyle(PopopxPalette.labelSecondary)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: PopopxMetrics.spaceXS)
+                } else {
+                    Text(title)
+                        .font(PopopxType.sectionHeader)
+                        .foregroundStyle(PopopxPalette.label)
+                    Spacer(minLength: PopopxMetrics.spaceXS)
+                    if let value {
+                        // Two lines instead of an ellipsis: the value is a whole phrase ("0 Compute Credits",
+                        // "Trial: 3 days left"), and lopping its tail off changes what it says. Wrapping also
+                        // survives the accessibility text sizes where a single line cannot fit at any width.
+                        Text(value)
+                            .font(PopopxType.meta)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .multilineTextAlignment(.trailing)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .layoutPriority(1)
+                    }
                 }
                 Image(systemName: "chevron.right")
                     .font(PopopxType.microTag)

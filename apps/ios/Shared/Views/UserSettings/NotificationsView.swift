@@ -64,10 +64,6 @@ struct NotificationsView: View {
                     }
                 }
 
-                if let server = m.notificationServer {
-                    smpServers("Push server", [server], theme.colors.secondary)
-                    testTokenButton(server)
-                }
             } header: {
                 Text("Push notifications")
                     .foregroundColor(theme.colors.secondary)

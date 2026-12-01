@@ -46,6 +46,11 @@ struct PopopxBadgeCapsule: View {
     var rotationIndex: Int = 0
     /// Falls back to "symbol only" when the top bar lacks width, criterion same as `PopopxDualStatusCapsule`'s three `ViewThatFits` tiers.
     var compact: Bool = false
+    /// Compact tier only: carry the remaining days (`2332 d`, the localized `%d d` entry) on the
+    /// capsule instead of a bare symbol. The Messages status row has the width for one short number,
+    /// and the remaining days are the one fact a badge in the home row exists to state. Dormant stays
+    /// symbol-only — there is no expiry to count.
+    var showsDays: Bool = false
     /// The second exit: the "buy / renew" segment on the capsule's right. **Its declaration must come before `action`, this is a hard constraint**:
     /// every existing call site is written as `PopopxBadgeCapsule(phase: …) { … }`, and the trailing closure binds to the last function-typed parameter,
     /// so putting `buyAction` after `action` would silently wire "open details / trial explanation" to "buy" at those call sites.
@@ -78,6 +83,11 @@ struct PopopxBadgeCapsule: View {
                 symbol
                 if !compact {
                     Text(verbatim: label)
+                        .font(PopopxType.secondary.weight(isLive ? .semibold : .regular))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                } else if showsDays, let days = compactDaysLabel {
+                    Text(verbatim: days)
                         .font(PopopxType.secondary.weight(isLive ? .semibold : .regular))
                         .lineLimit(1)
                         .layoutPriority(1)
@@ -253,6 +263,19 @@ struct PopopxBadgeCapsule: View {
         }
     }
 
+    /// The compact tier's one datum. Same rounding as the wide label: with 1 minute left you cannot
+    /// say "0 days", that reads as if it already expired. 2332 d comes out of the same entry the wide
+    /// tier uses, so no new string exists for this tier.
+    private var compactDaysLabel: String? {
+        switch phase {
+        case .dormant:
+            return nil
+        case let .trial(expiresAt), let .active(_, expiresAt):
+            let days = max(1, Int(ceil(max(0, expiresAt.timeIntervalSinceNow) / 86_400)))
+            return PopopxBadgeCapsuleCopy.daysClock(days)
+        }
+    }
+
     private var accessibilityText: String {
         switch phase {
         case .dormant: PopopxBadgeCapsuleCopy.a11yDormant
@@ -302,9 +325,10 @@ struct PopopxBadgeCapsule: View {
 // MARK: - Mounting components
 
 /// The one on the Messages home: since 2026-12-01 it sits in the "Encrypted" status row
-/// (`PopopxHomeStatusRow`), which always gives it the symbol-only 48pt tier — the row's width
-/// goes to the words and the two connection icons, so the `ViewThatFits` fallback is gone and
-/// the compact capsule is the only candidate. The sheet carrier stays outside, as before.
+/// (`PopopxHomeStatusRow`), which gives it the compact tier — now carrying the remaining days
+/// (`showsDays`) — because the row's width goes to the words and the two connection icons, so the
+/// `ViewThatFits` fallback is gone and the compact capsule is the only candidate. The sheet
+/// carrier stays outside, as before.
 ///
 /// Device round 9's "tap the header badge, then tap 'see badge details' with no response" had two layers of causes:
 /// 1. The previous version put the wrapper carrying its own `.popopxBadgeSheets` (`PopopxBadgeCapsuleView`, deleted this round) entirely inside
@@ -323,6 +347,7 @@ struct PopopxBadgeHeaderEntry: View {
             phase: badge.phase,
             rotationIndex: badge.record?.rotationIndex ?? 0,
             compact: true,
+            showsDays: true,
             buyAction: { sheet = .paywall }
         ) {
             sheet = PopopxBadgeSheet.entry(for: badge.phase.capsuleState)

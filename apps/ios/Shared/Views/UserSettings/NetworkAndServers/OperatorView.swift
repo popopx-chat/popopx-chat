@@ -42,7 +42,6 @@ struct OperatorView: View {
 
     private func operatorView() -> some View {
         let duplicateHosts = findDuplicateHosts(serverErrors)
-        let duplicateRelayAddresses = findDuplicateRelayAddresses(serverErrors)
         return VStack {
             List {
                 Section {
@@ -79,23 +78,6 @@ struct OperatorView: View {
                 }
 
                 if userServers[operatorIndex].operator_.enabled {
-                    if !userServers[operatorIndex].chatRelays.filter({ !$0.deleted }).isEmpty {
-                        Section {
-                            ForEach(bindingForChatRelays($userServers, operatorIndex)) { relay in
-                                if !relay.wrappedValue.deleted {
-                                    ChatRelayViewLink(
-                                        relay: relay,
-                                        duplicateRelayAddresses: duplicateRelayAddresses
-                                    )
-                                } else { EmptyView() }
-                            }
-                        } header: {
-                            Text("Chat relays").foregroundColor(theme.colors.secondary)
-                        } footer: {
-                            Text("Chat relays forward messages in channels you create.").foregroundColor(theme.colors.secondary)
-                        }
-                    }
-
                     if !userServers[operatorIndex].smpServers.filter({ !$0.deleted }).isEmpty {
                         Section {
                             Toggle("To receive", isOn: $userServers[operatorIndex].operator_.smpRoles.storage)
@@ -116,34 +98,6 @@ struct OperatorView: View {
                         } footer: {
                             if let errStr = globalSMPServersError(serverErrors) {
                                 ServersErrorView(errStr: errStr)
-                            }
-                        }
-                    }
-
-                    // Preset servers can't be deleted
-                    if !userServers[operatorIndex].smpServers.filter({ $0.preset }).isEmpty {
-                        Section {
-                            ForEach($userServers[operatorIndex].smpServers) { srv in
-                                if srv.wrappedValue.preset {
-                                    ProtocolServerViewLink(
-                                        duplicateHosts: duplicateHosts,
-                                        server: srv,
-                                        serverProtocol: .smp
-                                    )
-                                } else {
-                                    EmptyView()
-                                }
-                            }
-                        } header: {
-                            Text("Message servers")
-                                .foregroundColor(theme.colors.secondary)
-                        } footer: {
-                            if let errStr = globalSMPServersError(serverErrors) {
-                                ServersErrorView(errStr: errStr)
-                            } else {
-                                Text("The servers for new connections of your current chat profile **\(ChatModel.shared.currentUser?.displayName ?? "")**.")
-                                    .foregroundColor(theme.colors.secondary)
-                                    .lineLimit(10)
                             }
                         }
                     }
@@ -187,34 +141,6 @@ struct OperatorView: View {
                         }
                     }
 
-                    // Preset servers can't be deleted
-                    if !userServers[operatorIndex].xftpServers.filter({ $0.preset }).isEmpty {
-                        Section {
-                            ForEach($userServers[operatorIndex].xftpServers) { srv in
-                                if srv.wrappedValue.preset {
-                                    ProtocolServerViewLink(
-                                        duplicateHosts: duplicateHosts,
-                                        server: srv,
-                                        serverProtocol: .xftp
-                                    )
-                                } else {
-                                    EmptyView()
-                                }
-                            }
-                        } header: {
-                            Text("Media & file servers")
-                                .foregroundColor(theme.colors.secondary)
-                        } footer: {
-                            if let errStr = globalXFTPServersError(serverErrors) {
-                                ServersErrorView(errStr: errStr)
-                            } else {
-                                Text("The servers for new files of your current chat profile **\(ChatModel.shared.currentUser?.displayName ?? "")**.")
-                                    .foregroundColor(theme.colors.secondary)
-                                    .lineLimit(10)
-                            }
-                        }
-                    }
-
                     if !userServers[operatorIndex].xftpServers.filter({ !$0.preset && !$0.deleted }).isEmpty {
                         Section {
                             ForEach($userServers[operatorIndex].xftpServers) { srv in
@@ -236,15 +162,6 @@ struct OperatorView: View {
                             Text("Added media & file servers")
                                 .foregroundColor(theme.colors.secondary)
                         }
-                    }
-
-                    Section {
-                        TestServersButton(
-                            smpServers: $userServers[operatorIndex].smpServers,
-                            xftpServers: $userServers[operatorIndex].xftpServers,
-                            chatRelays: $userServers[operatorIndex].chatRelays,
-                            testing: $testing
-                        )
                     }
                 }
             }
@@ -379,7 +296,7 @@ struct ConditionsTextView: View {
                 do {
                     let conditions = try await getUsageConditions()
                     let conditionsText = conditions.1
-                    let parentLink =  "https://github.com/simplex-chat/simplex-chat/blob/\(conditions.0.conditionsCommit)"
+                    let parentLink =  "https://github.com/popopx-chat/popopx-chat/blob/\(conditions.0.conditionsCommit)"
                     let preparedText: String?
                     if let conditionsText {
                         let prepared = prepareMarkdown(conditionsText.trimmingCharacters(in: .whitespacesAndNewlines), parentLink)
@@ -431,7 +348,14 @@ struct ConditionsTextView: View {
     private func prepareMarkdown(_ text: String, _ parentLink: String) -> String {
         let localLinkRegex = try! NSRegularExpression(pattern: "\\[([^\\(]*)\\]\\(#.*\\)")
         let h1Regex = try! NSRegularExpression(pattern: "^# ")
-        var text = localLinkRegex.stringByReplacingMatches(in: text, options: [], range: NSRange(location: 0, length: text.utf16.count), withTemplate: "$1")
+        // The conditions text is the repository's PRIVACY.md, embedded when the core was built, so the
+        // page cannot rely on its wording. Concrete relay hostnames are deployment detail, not policy:
+        // every host under the service's own domain (with or without a port) is replaced by the brand
+        // name, which keeps the sentences grammatical ("the POPOPX relays it presets", "connect to
+        // POPOPX hosts") without publishing the endpoint map.
+        let hostRegex = try! NSRegularExpression(pattern: "(?i)(?:[a-z0-9-]+\\.)*popopx\\.im(?::[0-9]+)?")
+        var text = hostRegex.stringByReplacingMatches(in: text, options: [], range: NSRange(location: 0, length: text.utf16.count), withTemplate: "POPOPX")
+        text = localLinkRegex.stringByReplacingMatches(in: text, options: [], range: NSRange(location: 0, length: text.utf16.count), withTemplate: "$1")
         text = h1Regex.stringByReplacingMatches(in: text, options: [], range: NSRange(location: 0, length: text.utf16.count), withTemplate: "")
         return text
             .replacingOccurrences(of: "](/", with: "](\(parentLink)/")
@@ -503,13 +427,9 @@ struct SingleOperatorUsageConditionsView: View {
     }
 
     private func viewHeader() -> some View {
-        HStack {
-            Text("Use \(userServers[operatorIndex].operator_.tradeName)").font(.largeTitle).bold()
-            Spacer()
-            conditionsLinkButton()
-        }
-        .padding(.top)
-        .padding(.top)
+        Text("Use \(userServers[operatorIndex].operator_.tradeName)").font(.largeTitle).bold()
+            .padding(.top)
+            .padding(.top)
     }
 
     @ViewBuilder private func conditionsAppliedToOtherOperatorsText() -> some View {
@@ -568,33 +488,10 @@ struct SingleOperatorUsageConditionsView: View {
                 .padding()
                 .navigationTitle("Conditions of use")
                 .navigationBarTitleDisplayMode(.large)
-                .toolbar { ToolbarItem(placement: .navigationBarTrailing, content: conditionsLinkButton) }
                 .modifier(ThemedBackground(grouped: true))
         }
         .font(.callout)
         .frame(maxWidth: .infinity, alignment: .center)
-    }
-}
-
-func conditionsLinkButton() -> some View {
-    let commit = ChatModel.shared.conditions.currentConditions.conditionsCommit
-    let mdUrl = URL(string: "https://github.com/popopx-chat/popopx-chat/blob/\(commit)/PRIVACY.md") ?? popopxPrivacyURL
-    return Menu {
-        ExternalLink(destination: mdUrl) {
-            Label("Open conditions", systemImage: "doc")
-        }
-        if let commitUrl = URL(string: "https://github.com/popopx-chat/popopx-chat/commit/\(commit)") {
-            ExternalLink(destination: commitUrl) {
-                Label("Open changes", systemImage: "ellipsis")
-            }
-        }
-    } label: {
-        Image(systemName: "arrow.up.right.circle")
-            .resizable()
-            .scaledToFit()
-            .frame(width: 20)
-            .padding(2)
-            .contentShape(Circle())
     }
 }
 

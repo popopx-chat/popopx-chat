@@ -193,11 +193,14 @@ enum PopopxMetrics {
     /// HIG minimum, enforced rather than assumed.
     static let minHitTarget: CGFloat = 44
 
-    /// Width cap of the top bar identity pill: it leaves the share for the status pills and the "+", so even a 375pt narrow screen does not push either end out of the safe area.
-    /// 115 was set from the worst case - with the name filling the cap, the top bar row's minimum sum is 391, and 393 leaves 2pt;
-    /// the previous 120 tier came to 396, and the negative 3pt was spread over the whole row: that is how a long nickname squeezed the two status pills out of shape
-    /// (per-item details in the file head of `Shared/Navigation/PopopxTelemetryHeader.swift`).
-    static let headerIdentityMaxWidth: CGFloat = 115
+    /// Width cap of the top bar identity pill. 2026-12-01: the status pills and the node badge moved
+    /// down into `PopopxHomeStatusRow`, so the top bar is only mark + identity + "+", and the pill may
+    /// take the freed space: at 375pt the row's fixed items (two gutters 32, mark 44, "+" 44, two 4pt
+    /// gaps, 4pt minimum spacer = 128) leave 247, and 240 keeps 7pt of slack, so the longest nickname
+    /// is truncated later and the capsule still never pushes either end out of the safe area.
+    /// The 115 this replaces was set while six items shared the row (history in the file head of
+    /// `Shared/Navigation/PopopxTelemetryHeader.swift`).
+    static let headerIdentityMaxWidth: CGFloat = 240
 }
 
 // MARK: - Typography

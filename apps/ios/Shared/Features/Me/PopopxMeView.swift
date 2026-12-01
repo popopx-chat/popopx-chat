@@ -277,8 +277,10 @@ struct PopopxMeView: View {
 
     private var assetEntries: some View {
         PopopxSectionCard(Copy.groupAssets, footnote: Copy.commerceFootnote) {
+            // Stacked: "Compute Credits wallet" keeps its full first line and the balance sits below it
+            // (the side-by-side row broke the title into one word per line on narrow screens).
             PopopxPickerRow(Copy.creditsWallet, value: creditsBalanceTitle,
-                            systemImage: "wallet.pass.fill", tint: .brand) {
+                            systemImage: "wallet.pass.fill", tint: .brand, stacked: true) {
                 PopopxHaptics.selection()
                 showsCreditsStore = true
             }

@@ -643,13 +643,12 @@ private struct PopopxCreateGroupForm: View {
     private var roleSheet: some View {
         PopopxSheetContainer(Copy.roleSheetTitle, subtitle: Copy.roleSheetSubtitle) {
             PopopxSectionCard {
-                ForEach(Array(GroupMemberRole.supportedRoles.enumerated()), id: \.element) { index, role in
-                    if index > 0 {
-                        PopopxFormDivider()
-                    }
-                    PopopxRadioRow(roleLabel(role), note: roleNote(role), selected: selectedRole == role) {
-                        selectedRole = role
-                        showsRolePicker = false
+                VStack(spacing: PopopxMetrics.spaceXS) {
+                    ForEach(Array(GroupMemberRole.supportedRoles.enumerated()), id: \.element) { _, role in
+                        PopopxRadioRow(roleLabel(role), note: roleNote(role), selected: selectedRole == role) {
+                            selectedRole = role
+                            showsRolePicker = false
+                        }
                     }
                 }
             }

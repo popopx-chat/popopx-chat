@@ -70,14 +70,11 @@ struct ContactConnectionInfo: View {
                         let form = PopopxInviteShareForm.make(from: connLinkInv, short: showShortLink)
                         POPOPXCreatedLinkQRCode(link: connLinkInv, short: $showShortLink, encodedURI: form.display)
                             .id("popopx-invitation-qrcode-\(form.display)")
-                        PopopxOriginalLinkFold(form: form)
                         incognitoEnabled()
                         shareLinkButton(form)
                         copyLinkButton(form)
-                        oneTimeLinkLearnMoreButton()
                     } else {
                         incognitoEnabled()
-                        oneTimeLinkLearnMoreButton()
                     }
                 } header: {
                     if let connLinkInv = contactConnection.connLinkInv, connLinkInv.connShortLink != nil {
@@ -192,17 +189,6 @@ private func copyLinkButton(_ form: PopopxInviteShareForm) -> some View {
         UIPasteboard.general.string = form.display
     } label: {
         Label("Copy link", systemImage: "doc.on.doc")
-    }
-}
-
-private func oneTimeLinkLearnMoreButton() -> some View {
-    NavigationLink {
-        AddContactLearnMore(showTitle: false)
-            .navigationTitle("One-time invitation link")
-            .modifier(ThemedBackground())
-            .navigationBarTitleDisplayMode(.large)
-    } label: {
-        Label("Learn more", systemImage: "info.circle")
     }
 }
 

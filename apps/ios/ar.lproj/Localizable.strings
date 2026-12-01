@@ -5112,7 +5112,8 @@
 "Is there a cloud backup?" = "هل توجد نسخة احتياطية سحابية؟";
 "No. Your identity and chats live on this device, so keep your own encrypted backup: a lost device without one cannot be restored." = "لا. هويتك ودردشاتك موجودة على هذا الجهاز فقط، لذا احتفظ بنسخة احتياطية مشفّرة خاصة بك: الجهاز المفقود دون نسخة احتياطية لا يمكن استعادته.";
 "Where do I write?" = "إلى أين أكتب؟";
-"support@popopx.chat — include the version shown in About popopx; we reply within 7 days." = "support@popopx.chat — أرفق الإصدار الظاهر في «حول popopx»؛ نرد خلال 7 أيام.";
+"chat@popopx.chat — include the version shown in About popopx; we reply within 7 days." = "chat@popopx.chat — أرفق الإصدار الظاهر في «حول popopx»؛ نرد خلال 7 أيام.";
+"Once the ticket is generated, email chat@popopx.chat with that Ticket ID to follow up on its progress." = "بعد إنشاء التذكرة، أرسل بريدًا إلكترونيًا إلى chat@popopx.chat مع ذكر Ticket ID نفسه لمتابعة تقدمها.";
 "Write to us" = "راسلنا";
 "Copy the support address" = "نسخ عنوان الدعم";
 "Support address copied" = "تم نسخ عنوان الدعم";

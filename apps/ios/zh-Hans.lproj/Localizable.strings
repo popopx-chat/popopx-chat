@@ -10503,7 +10503,8 @@ alert title */
 "Is there a cloud backup?" = "有云端备份吗？";
 "No. Your identity and chats live on this device, so keep your own encrypted backup: a lost device without one cannot be restored." = "没有。身份与聊天记录只保存在这台设备上，请自行保留加密备份：没有备份的丢失设备无法恢复。";
 "Where do I write?" = "我该写到哪里？";
-"support@popopx.chat — include the version shown in About popopx; we reply within 7 days." = "support@popopx.chat——请附上「关于 popopx」里显示的版本号，我们会在 7 天内回复。";
+"chat@popopx.chat — include the version shown in About popopx; we reply within 7 days." = "chat@popopx.chat——请附上「关于 popopx」里显示的版本号，我们会在 7 天内回复。";
+"Once the ticket is generated, email chat@popopx.chat with that Ticket ID to follow up on its progress." = "工单生成后请通过发送邮件至 chat@popopx.chat 并附带该 Ticket ID 跟进查询进度。";
 "Write to us" = "写信给我们";
 "Copy the support address" = "复制支持邮箱";
 "Support address copied" = "支持邮箱已复制";

@@ -5112,7 +5112,8 @@
 "Is there a cloud backup?" = "Existe backup na nuvem?";
 "No. Your identity and chats live on this device, so keep your own encrypted backup: a lost device without one cannot be restored." = "Não. Sua identidade e conversas ficam neste aparelho, então mantenha seu próprio backup criptografado: um aparelho perdido sem backup não pode ser restaurado.";
 "Where do I write?" = "Para onde eu escrevo?";
-"support@popopx.chat — include the version shown in About popopx; we reply within 7 days." = "support@popopx.chat — inclua a versão mostrada em Sobre o popopx; respondemos em até 7 dias.";
+"chat@popopx.chat — include the version shown in About popopx; we reply within 7 days." = "chat@popopx.chat — inclua a versão mostrada em Sobre o popopx; respondemos em até 7 dias.";
+"Once the ticket is generated, email chat@popopx.chat with that Ticket ID to follow up on its progress." = "Depois que o ticket for gerado, envie um e-mail para chat@popopx.chat com esse Ticket ID para acompanhar o andamento.";
 "Write to us" = "Escreva para nós";
 "Copy the support address" = "Copiar o endereço de suporte";
 "Support address copied" = "Endereço de suporte copiado";

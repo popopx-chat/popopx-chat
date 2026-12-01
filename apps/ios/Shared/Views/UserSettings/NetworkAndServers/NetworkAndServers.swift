@@ -301,10 +301,6 @@ struct UsageConditionsView: View {
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.horizontal, 32)
-                        conditionsDiffButton(.footnote)
-                    } else {
-                        conditionsDiffButton()
-                            .padding(.top)
                     }
                 }
                 .padding(.bottom)
@@ -356,26 +352,10 @@ struct UsageConditionsView: View {
         }
     }
 
-    @ViewBuilder private func conditionsDiffButton(_ font: Font? = nil) -> some View {
-        let commit = ChatModel.shared.conditions.currentConditions.conditionsCommit
-        if let commitUrl = URL(string: "https://github.com/popopx-chat/popopx-chat/commit/\(commit)") {
-            ExternalLink(destination: commitUrl) {
-                HStack {
-                    Text("Open changes")
-                    Image(systemName: "arrow.up.right.circle")
-                }
-                .font(font)
-            }
-        }
-    }
 }
 
 private func regularConditionsHeader() -> some View {
-    HStack {
-        Text("Conditions of use").font(.largeTitle).bold()
-        Spacer()
-        conditionsLinkButton()
-    }
+    Text("Conditions of use").font(.largeTitle).bold()
 }
 
 

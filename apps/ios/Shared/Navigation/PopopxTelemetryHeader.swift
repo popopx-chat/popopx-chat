@@ -254,16 +254,16 @@ struct PopopxIdentitySwitcher: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     // No letter-spacing tightening, no font-size reduction: a long name may only be truncated. From real-device round 5 onwards this element's footprint in the top bar
-                    // is capped by `headerIdentityMaxWidth` (115); the trio is written out in full so that "wrapping" is impossible
+                    // is capped by `headerIdentityMaxWidth` (240 since the status pills moved out of the row); the trio is written out in full so that "wrapping" is impossible
                     // structurally at this layer, instead of depending on the width the outer layer hands out.
                     .allowsTightening(false)
                     // Real-device round 9: a cap alone does not stop wrapping. The label of `Picker(.menu)` is laid out on the UIKit side,
-                    // so once the outer clamp of 115 reaches the `HStack` it still has to be shared with the symbol and the chevron, and by the time the proposal reaches the text it is already
+                    // so once the outer clamp reaches the `HStack` it still has to be shared with the symbol and the chevron, and by the time the proposal reaches the text it is already
                     // narrower than the name, while `lineLimit(1)` does not stop line breaks inside a menu label. Here the text's own width is clamped hard:
-                    // 115 minus the left/right insets 16×2, the person symbol 18, the chevron 11, two gaps 4×2 = 46pt,
+                    // the cap minus the left/right insets 16×2, the person symbol 18, the chevron 11, two gaps 4×2 = 69pt (240 - 69 = 171),
                     // then pinning `fixedSize(horizontal: false, vertical: true)` - vertically it may occupy only one line height,
-                    // and any name beyond 46pt is truncated instead of ever making this row taller.
-                    .frame(maxWidth: 46, alignment: .leading)
+                    // and any name beyond that is truncated instead of ever making this row taller.
+                    .frame(maxWidth: PopopxMetrics.headerIdentityMaxWidth - 69, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.down")
                     .font(PopopxType.microTag)
@@ -526,7 +526,7 @@ struct PopopxPlusMenu: View {
         .accessibilityLabel(PopopxTelemetryCopy.moreActions)
         .sheet(isPresented: $showsInvite, onDismiss: { invite = nil }) {
             if let invite {
-                PopopxQRCardSheet(uri: invite.uri, identityName: PopopxTelemetryCopy.oneTimeLink, originalURI: invite.original)
+                PopopxQRCardSheet(uri: invite.uri, identityName: PopopxTelemetryCopy.oneTimeLink)
             }
         }
         .alert(PopopxTelemetryCopy.mintFailedTitle, isPresented: $showsFailure) {

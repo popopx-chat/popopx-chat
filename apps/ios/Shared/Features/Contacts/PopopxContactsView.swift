@@ -1387,7 +1387,11 @@ private struct PopopxGroupsPage: View {
     }
 
     private var groups: [Row] {
-        chatModel.chats.compactMap { chat in
+        // System config chats for the current user, to be hidden from UI — shared gate.
+        let systemConfigRefs = chatModel.systemConfigChatRefs()
+        return chatModel.chats.compactMap { chat in
+            // Hide system config chats from the groups page.
+            if PopopxSystemChatFilter.hides(chat.chatInfo, refs: systemConfigRefs) { return nil }
             guard case let .group(groupInfo, _) = chat.chatInfo,
                   groupInfo.businessChat == nil,
                   !groupInfo.isChannel,
@@ -1780,11 +1784,15 @@ private struct PopopxIdentitySheet: View {
     /// No second counting scheme is started here, otherwise the numbers in the sheet would contradict the badge and the icon badge.
     private func unread(for info: UserInfo) -> Int {
         guard info.user.activeUser else { return info.unreadCount }
+        // Same gate as every list: the configuration channel must not surface through a count either —
+        // this sheet has no per-chat rows, so a leaked unread here would be a number with no visible chat.
+        let systemConfigRefs = chatModel.systemConfigChatRefs()
         return chatModel.chats.reduce(0) { total, chat in
+            if PopopxSystemChatFilter.hides(chat.chatInfo, refs: systemConfigRefs) { return total }
             switch chat.chatInfo.chatSettings?.enableNtfs {
-            case .all: total + chat.chatStats.unreadCount
-            case .mentions: total + chat.chatStats.unreadMentions
-            default: total
+            case .all: return total + chat.chatStats.unreadCount
+            case .mentions: return total + chat.chatStats.unreadMentions
+            default: return total
             }
         }
     }

@@ -871,7 +871,7 @@ struct PopopxHelpSupportSheet: View {
     @State private var toast = PopopxToastModel()
 
     private static let siteURL = URL(string: "https://popopx.chat")!
-    private static let address = "support@popopx.chat"
+    private static let address = "chat@popopx.chat"
 
     var body: some View {
         PopopxSheetContainer(PopopxHelpSupportCopy.title, subtitle: PopopxHelpSupportCopy.subtitle) {
@@ -962,8 +962,9 @@ struct PopopxHelpAppealsSheet: View {
     @State private var reference = ""
     @State private var ticket: String?
 
-    private static let appealsAddress = "appeals@popopx.chat"
-    private static let supportAddress = "support@popopx.chat"
+    /// One inbox for both sheets, as ruled on 2026-12-01: the second address is gone, so a
+    /// complaint and a support question queue the same way and the receipt names one target.
+    private static let address = "chat@popopx.chat"
 
     private var canSubmit: Bool {
         kind != nil && !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -984,6 +985,10 @@ struct PopopxHelpAppealsSheet: View {
                             .foregroundStyle(PopopxPalette.labelSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    Text(PopopxHelpAppealsCopy.followUpNote)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.bottom, PopopxMetrics.spaceL)
             }
@@ -995,9 +1000,8 @@ struct PopopxHelpAppealsSheet: View {
 
     private var kindCard: some View {
         PopopxSectionCard(PopopxHelpAppealsCopy.kindTitle) {
-            VStack(spacing: 0) {
-                ForEach(Array(PopopxAppealKind.allCases.enumerated()), id: \.element.id) { index, option in
-                    if index > 0 { PopopxSettingsDivider() }
+            VStack(spacing: PopopxMetrics.spaceXS) {
+                ForEach(Array(PopopxAppealKind.allCases.enumerated()), id: \.element.id) { _, option in
                     PopopxRadioRow(option.title, selected: kind == option) {
                         PopopxHaptics.selection()
                         kind = option
@@ -1043,7 +1047,7 @@ struct PopopxHelpAppealsSheet: View {
                     .font(PopopxType.caption)
                     .foregroundStyle(PopopxPalette.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(verbatim: "\(Self.appealsAddress) · \(Self.supportAddress)")
+                Text(verbatim: Self.address)
                     .font(PopopxType.meta)
                     .foregroundStyle(PopopxPalette.labelSecondary)
                     .textSelection(.enabled)
@@ -1097,8 +1101,7 @@ struct PopopxHelpAppealsSheet: View {
 
     private func composeEmail() -> String {
         var lines = [
-            "To: \(Self.appealsAddress)",
-            "Cc: \(Self.supportAddress)",
+            "To: \(Self.address)",
             "Ticket: \(ticket ?? "-")",
             "Kind: \(kind?.title ?? "-")",
             "",
@@ -1118,7 +1121,7 @@ struct PopopxHelpAppealsSheet: View {
         PopopxHaptics.impact(.light)
         toast.show(PopopxHelpAppealsCopy.copiedTicket, kind: .success)
         let subject = "POPOPX \(ticket)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "POPOPX"
-        if let url = URL(string: "mailto:\(Self.appealsAddress)?cc=\(Self.supportAddress)&subject=\(subject)") {
+        if let url = URL(string: "mailto:\(Self.address)?subject=\(subject)") {
             UIApplication.shared.open(url)
         }
     }
@@ -1331,7 +1334,7 @@ private enum PopopxHelpSupportCopy {
     static let q2 = key("Is there a cloud backup?")
     static let a2 = key("No. Your identity and chats live on this device, so keep your own encrypted backup: a lost device without one cannot be restored.")
     static let q3 = key("Where do I write?")
-    static let a3 = key("support@popopx.chat — include the version shown in About popopx; we reply within 7 days.")
+    static let a3 = key("chat@popopx.chat — include the version shown in About popopx; we reply within 7 days.")
     static let writeTitle = key("Write to us")
     static let copyAddress = key("Copy the support address")
     static let copiedAddress = key("Support address copied")
@@ -1364,6 +1367,9 @@ private enum PopopxHelpAppealsCopy {
     static let copyAndEmail = key("Copy the ticket and open email")
     static let copiedTicket = key("Ticket copied. Send the email to finish.")
     static let localNote = key("The reference is made on this device; no account is involved.")
+    /// The follow-up route, said once at the page bottom in both states: quoting the ticket number is
+    /// what lets one inbox match a later email to the complaint that already exists.
+    static let followUpNote = key("Once the ticket is generated, email chat@popopx.chat with that Ticket ID to follow up on its progress.")
     static let close = NSLocalizedString("Close", comment: "Appeals: reuses the existing all-catalog term")
 }
 

@@ -57,13 +57,12 @@ struct PopopxBadgeCreditExchangeSheet: View {
                 balanceCard
 
                 PopopxSectionCard(Copy.tiersTitle, footnote: Copy.stackFootnote) {
-                    VStack(spacing: 0) {
+                    VStack(spacing: PopopxMetrics.spaceXS) {
                         PopopxRadioRow(Copy.tierTitle(period: .monthly),
                                        note: Copy.tierNote(period: .monthly),
                                        selected: period == .monthly) {
                             choose(.monthly)
                         }
-                        Divider().overlay(PopopxPalette.separator)
                         PopopxRadioRow(Copy.tierTitle(period: .annual),
                                        note: Copy.tierNote(period: .annual),
                                        selected: period == .annual) {

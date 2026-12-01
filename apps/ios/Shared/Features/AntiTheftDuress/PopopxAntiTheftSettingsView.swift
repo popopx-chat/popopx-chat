@@ -506,18 +506,17 @@ struct PopopxAntiTheftSettingsView: View {
         NavigationStack {
             PopopxSheetContainer(Copy.timeoutSheetTitle, subtitle: Copy.timeoutSheetSubtitle) {
                 PopopxSectionCard {
-                    ForEach(Array(PopopxInactivityTimeout.allCases.enumerated()), id: \.element) { index, timeout in
-                        if index > 0 {
-                            AntiTheftDivider()
-                        }
-                        PopopxRadioRow(
-                            timeout.label,
-                            note: timeoutNote(timeout),
-                            selected: motion.inactivityTimeout == timeout
-                        ) {
-                            PopopxHaptics.selection()
-                            motion.inactivityTimeout = timeout
-                            showsTimeoutSheet = false
+                    VStack(spacing: PopopxMetrics.spaceXS) {
+                        ForEach(Array(PopopxInactivityTimeout.allCases.enumerated()), id: \.element) { _, timeout in
+                            PopopxRadioRow(
+                                timeout.label,
+                                note: timeoutNote(timeout),
+                                selected: motion.inactivityTimeout == timeout
+                            ) {
+                                PopopxHaptics.selection()
+                                motion.inactivityTimeout = timeout
+                                showsTimeoutSheet = false
+                            }
                         }
                     }
                 }
@@ -1482,21 +1481,20 @@ struct PopopxAntiTheftSettingsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, PopopxMetrics.spaceXS)
                     } else {
-                        ForEach(Array(retainCandidates.enumerated()), id: \.element.id) { index, candidate in
-                            if index > 0 {
-                                AntiTheftDivider()
-                            }
-                            PopopxRadioRow(
-                                candidate.name,
-                                selected: duress.retentionStrategy.isRetainExisting
-                                    && duress.retentionStrategy.retainedProfileId == candidate.id
-                            ) {
-                                PopopxHaptics.selection()
-                                duress.retentionStrategy = .retainExistingProfile(
-                                    profileId: candidate.id,
-                                    displayName: candidate.name
-                                )
-                                showsRetainSheet = false
+                        VStack(spacing: PopopxMetrics.spaceXS) {
+                            ForEach(Array(retainCandidates.enumerated()), id: \.element.id) { _, candidate in
+                                PopopxRadioRow(
+                                    candidate.name,
+                                    selected: duress.retentionStrategy.isRetainExisting
+                                        && duress.retentionStrategy.retainedProfileId == candidate.id
+                                ) {
+                                    PopopxHaptics.selection()
+                                    duress.retentionStrategy = .retainExistingProfile(
+                                        profileId: candidate.id,
+                                        displayName: candidate.name
+                                    )
+                                    showsRetainSheet = false
+                                }
                             }
                         }
                     }

@@ -21,13 +21,6 @@ struct CallSettings: View {
         VStack {
             List {
                 Section {
-                    NavigationLink {
-                        RTCServers()
-                            .navigationTitle("Your call connection servers")
-                            .modifier(ThemedBackground(grouped: true))
-                    } label: {
-                        Text("Call connection servers")
-                    }
                     Toggle("Always use relay", isOn: $webrtcPolicyRelay)
                 } header: {
                     Text("Settings")

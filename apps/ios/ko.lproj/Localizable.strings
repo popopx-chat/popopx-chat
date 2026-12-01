@@ -5112,7 +5112,8 @@
 "Is there a cloud backup?" = "클라우드 백업이 있나요?";
 "No. Your identity and chats live on this device, so keep your own encrypted backup: a lost device without one cannot be restored." = "없습니다. 신원과 채팅은 이 기기에만 있으므로 암호화된 백업을 직접 보관하세요. 백업 없이 기기를 잃으면 복구할 수 없습니다.";
 "Where do I write?" = "어디로 연락하나요?";
-"support@popopx.chat — include the version shown in About popopx; we reply within 7 days." = "support@popopx.chat — 'popopx 정보'에 표시된 버전을 포함해 주세요. 7일 이내에 답변드립니다.";
+"chat@popopx.chat — include the version shown in About popopx; we reply within 7 days." = "chat@popopx.chat — 'popopx 정보'에 표시된 버전을 포함해 주세요. 7일 이내에 답변드립니다.";
+"Once the ticket is generated, email chat@popopx.chat with that Ticket ID to follow up on its progress." = "티켓이 생성되면 해당 Ticket ID를 포함해 chat@popopx.chat으로 이메일을 보내 진행 상황을 확인해 주세요.";
 "Write to us" = "문의하기";
 "Copy the support address" = "지원 주소 복사";
 "Support address copied" = "지원 주소가 복사되었습니다";

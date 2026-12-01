@@ -184,6 +184,9 @@ struct PopopxBadgePaywallView: View {
     @State private var showsRedeem = false
     @State private var showsCreditExchange = false
     @State private var showsWallet = false
+    /// The legal documents open in English here, on every device: the marketing site serves only a
+    /// Chinese page, and the purchase sheet must cite the same English text the app was reviewed with.
+    @State private var legalDocument: PopopxLegalDocumentSheet.Document? = nil
     /// The page the gift tier automatically goes to after purchase, plus the tier that page should prefill (so the user need not choose again).
     @State private var showsGiftQueue = false
     @State private var giftQueuePeriod: PopopxNodeBadgePeriod = .monthly
@@ -200,6 +203,7 @@ struct PopopxBadgePaywallView: View {
         .sheet(isPresented: $showsRedeem) { PopopxVoucherRedeemSheet() }
         .sheet(isPresented: $showsCreditExchange) { PopopxBadgeCreditExchangeSheet() }
         .sheet(isPresented: $showsWallet) { PopopxCreditsStoreView() }
+        .sheet(item: $legalDocument) { PopopxLegalDocumentSheet(document: $0, english: true) }
         .sheet(isPresented: $showsGiftQueue) { PopopxGiftBadgeCardSheet(period: giftQueuePeriod) }
         .task { await store.loadProducts() }
     }
@@ -411,8 +415,8 @@ struct PopopxBadgePaywallView: View {
                 }
             }
             HStack(spacing: PopopxMetrics.spaceL) {
-                Link(Copy.privacyPolicy, destination: URL(string: "https://popopx.chat/privacy")!)
-                Link(Copy.termsOfUse, destination: URL(string: "https://popopx.chat/terms")!)
+                Button(Copy.privacyPolicy) { legalDocument = .privacy }
+                Button(Copy.termsOfUse) { legalDocument = .terms }
             }
             .font(PopopxType.caption)
             .foregroundStyle(PopopxPalette.labelSecondary)

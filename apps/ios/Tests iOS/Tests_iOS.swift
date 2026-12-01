@@ -1098,7 +1098,7 @@ final class PopopxOnboardingFitTests: XCTestCase {
 /// Every criterion comes from the three numbers hard-coded in the code, trusting neither locale nor screenshots:
 /// - the identity capsule's height is `.frame(height: PopopxMetrics.space2XL)` = 48 (`PopopxTelemetryHeader.swift:239`),
 ///   wrapping cannot move that number structurally, so "measured 48" is the evidence of a single line; the width ceiling is
-///   `PopopxMetrics.headerIdentityMaxWidth` = 115 (`PopopxTheme.swift:189`).
+///   `PopopxMetrics.headerIdentityMaxWidth` = 240 (`PopopxTheme.swift:200`).
 /// - 2026-12-01: the two 32x32 connection circles and the badge moved out of the top bar into
 ///   `PopopxHomeStatusRow` (`popopx.home.statusRow`); the circles are therefore counted in that
 ///   row's band, not the identity's. The dot tier is still locked to a 32x32 square
@@ -1133,7 +1133,7 @@ final class PopopxHeaderR15Tests: XCTestCase {
         guard let longest = names.max(by: { $0.count < $1.count }), longest.count > current.count else {
             NSLog("%@", "POPHDR[R15] LONG-SKIP the switcher has no identity name longer than the current one (now '\(current)' "
                         + "\(current.count) characters, candidates=\(names.prefix(6).joined(separator: " / ")))"
-                        + " -- the longest-name tier was never walked on real hardware, leaving only the structural evidence above: the 115 ceiling and the fixed 48 height")
+                        + " -- the longest-name tier was never walked on real hardware, leaving only the structural evidence above: the 240 ceiling and the fixed 48 height")
             return
         }
         app.descendants(matching: .button).matching(NSPredicate(format: "label == %@", longest)).firstMatch.tap()
@@ -1161,8 +1161,8 @@ final class PopopxHeaderR15Tests: XCTestCase {
         XCTAssertGreaterThanOrEqual(idf.height, 46, "H1[\(tag)] the identity capsule is \(Int(idf.height)) tall < 46: the 48 tier got pushed out of true")
         XCTAssertLessThanOrEqual(idf.height, 50,
                                 "H1[\(tag)] the identity capsule is \(Int(idf.height)) tall > 50: beyond the fixed height 48 only wrapping can move this")
-        XCTAssertLessThanOrEqual(idf.width, 116,
-                                 "H1[\(tag)] the identity capsule is \(Int(idf.width)) wide, past the ceiling 115 -- "
+        XCTAssertLessThanOrEqual(idf.width, 241,
+                                 "H1[\(tag)] the identity capsule is \(Int(idf.width)) wide, past the ceiling 240 -- "
                                  + "the name '\(name)' (\(name.count) characters) was not truncated")
         XCTAssertGreaterThanOrEqual(idf.minX, window.minX, "H1[\(tag)] the identity capsule is past the window's left edge: \(rect(idf)) window=\(rect(window))")
 

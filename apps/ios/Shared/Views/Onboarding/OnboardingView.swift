@@ -179,8 +179,12 @@ enum PopopxOnboardingCopy {
     static let biometricNote = key("POPOPX asks for biometrics before it opens. The database stays locked until then.")
     static let biometricUnavailable = key("Biometrics are not available on this device.")
     static let legalCard = key("Privacy policy and terms of use")
-    static let privacyPolicy = key("POPOPX Privacy Policy")
-    static let termsOfUse = key("POPOPX Terms of Use")
+    /// Source constants: the English sentence is also the NSLocalizedString key, and
+    /// `PopopxLegalDocumentSheet(english: true)` must render it without going through the locale.
+    static let privacyPolicySource = "POPOPX Privacy Policy"
+    static let privacyPolicy = key(privacyPolicySource)
+    static let termsOfUseSource = "POPOPX Terms of Use"
+    static let termsOfUse = key(termsOfUseSource)
     static let legalReadableOffline = key("Read offline, any time")
     static let legalAgreement = key(
         "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use."
@@ -191,7 +195,8 @@ enum PopopxOnboardingCopy {
     /// articles, so verbatim containment fails and the link silently drops back to plain text; the remaining 9 translations were built by replacing the titles into
     /// the original sentence. `legalAgreement` is kept as the accessibility label.
     static let legalAgreementLinks = key("I have read and agree to %1$@ and %2$@.")
-    static let readAndClose = key("I have read it")
+    static let readAndCloseSource = "I have read it"
+    static let readAndClose = key(readAndCloseSource)
     static let agreeAndEnter = key("Agree and enter POPOPX")
     static let commitmentsRequired = key("Confirm the three commitments above.")
     static let legalRequired = key("Agree to the privacy policy and terms of use to continue.")
@@ -199,57 +204,47 @@ enum PopopxOnboardingCopy {
     static let badgeToast = key("The 3-Day Pioneer Node Trial Badge is active.")
 
     // Shared by the reader
-    static let legalEffective = key("Effective: November 2026")
-    static let legalPublished = key("The full published statement is at popopx.chat/privacy.")
+    static let legalEffectiveSource = "Effective: November 2026"
+    static let legalEffective = key(legalEffectiveSource)
+    static let legalPublishedSource = "The full published statement is at popopx.chat/privacy."
+    static let legalPublished = key(legalPublishedSource)
 
-    // Privacy policy body text
+    // Privacy policy body text. Stored as the English source, not the resolved translation: the
+    // reader localizes at render time (`PopopxLegalDocumentSheet`), so the same array can also be
+    // shown in English on demand — the paywall's legal links always open the English original.
     static let privacySections: [(String, String)] = [
-        (key("No account, no collection"), key(
-            "POPOPX creates no accounts. Your profiles, contacts, groups, messages and settings exist only in the encrypted database on this device, and nothing here links who talks to whom."
-        )),
-        (key("Encrypted relay queues"), key(
-            "Online messages travel through the dynamic SMP relay node cluster. Queues are encrypted end to end, so a relay node sees neither message content nor both ends of a conversation, and it keeps no history of delivered messages."
-        )),
-        (key("No analytics in this build"), key(
-            "This build bundles no analytics or crash-reporting SDK and no telemetry collector. The status you see in the header describes the nodes your own device is talking to, not you."
-        )),
-        (key("Credentials stay on device"), key(
-            "Identity keys, the POPOPX Compute Credits balance and privacy node badges are kept in this device's Keychain and local encrypted store. They are never uploaded, only you can move them, and a reinstall without a backup loses them."
-        )),
-        (key("Push token and replay protection"), key(
-            "Push delivery uses an Apple device token bound to the notification mode you chose. The token carries no message content, is reissued when you change server or mode, and is used once so a captured token cannot be replayed."
-        )),
-        (key("The camera guard stays local"), key(
-            "The anti-peeping guard switches the front camera on only while a top-secret sheet is open, at the lowest resolution, processes every frame on this device and stops the stream when the sheet closes. Nothing is written to disk and nothing is uploaded."
-        )),
-        (key("Screenshots, recordings and offline hops"), key(
-            "Protected screens are blocked from screenshots and screen recording by the system itself. In Cabin mode messages hop over Bluetooth between nearby devices and never reach the public internet."
-        )),
-        (key("Your controls"), key(
-            "You can export or delete any identity, erase the local database or trigger Panic Wipe at any time. Deletion is irreversible because no server holds a copy."
-        ))
+        ("No account, no collection",
+         "POPOPX creates no accounts. Your profiles, contacts, groups, messages and settings exist only in the encrypted database on this device, and nothing here links who talks to whom."),
+        ("Encrypted relay queues",
+         "Online messages travel through the dynamic SMP relay node cluster. Queues are encrypted end to end, so a relay node sees neither message content nor both ends of a conversation, and it keeps no history of delivered messages."),
+        ("No analytics in this build",
+         "This build bundles no analytics or crash-reporting SDK and no telemetry collector. The status you see in the header describes the nodes your own device is talking to, not you."),
+        ("Credentials stay on device",
+         "Identity keys, the POPOPX Compute Credits balance and privacy node badges are kept in this device's Keychain and local encrypted store. They are never uploaded, only you can move them, and a reinstall without a backup loses them."),
+        ("Push token and replay protection",
+         "Push delivery uses an Apple device token bound to the notification mode you chose. The token carries no message content, is reissued when you change server or mode, and is used once so a captured token cannot be replayed."),
+        ("The camera guard stays local",
+         "The anti-peeping guard switches the front camera on only while a top-secret sheet is open, at the lowest resolution, processes every frame on this device and stops the stream when the sheet closes. Nothing is written to disk and nothing is uploaded."),
+        ("Screenshots, recordings and offline hops",
+         "Protected screens are blocked from screenshots and screen recording by the system itself. In Cabin mode messages hop over Bluetooth between nearby devices and never reach the public internet."),
+        ("Your controls",
+         "You can export or delete any identity, erase the local database or trigger Panic Wipe at any time. Deletion is irreversible because no server holds a copy.")
     ]
 
-    // Terms of use body text
+    // Terms of use body text. Same convention as `privacySections`: English source, localized on render.
     static let termsSections: [(String, String)] = [
-        (key("Acceptable use"), key(
-            "Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users."
-        )),
-        (key("Your keys, your responsibility"), key(
-            "Your mnemonic phrase, identity keys, badges and POPOPX Compute Credits exist only on this device. If the device or the phrase is lost, they cannot be recovered, frozen or reissued by anyone."
-        )),
-        (key("No guarantee of availability"), key(
-            "Relay nodes, push queues and Bluetooth Mesh hops are provided as they are. Offline delivery depends on nearby devices being present and switched on, so it cannot be guaranteed."
-        )),
-        (key("Panic Wipe disclaimer"), key(
-            "Tapping the logo three times erases local data irreversibly to protect you under coercion. Messages already waiting in a relay queue cannot be erased from this device and are not recovered for you."
-        )),
-        (key("Operator conditions"), key(
-            "Relay operators set their own conditions for the servers they run. When an operator requires acceptance, the app shows that operator's conditions and records your acceptance before using them."
-        )),
-        (key("Names and changes"), key(
-            "POPOPX and the POPOPX logo are the names of this build. These terms and the privacy statement may change; the app always shows the version you agreed to, and continuing to use POPOPX means you accept the change."
-        ))
+        ("Acceptable use",
+         "Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users."),
+        ("Your keys, your responsibility",
+         "Your mnemonic phrase, identity keys, badges and POPOPX Compute Credits exist only on this device. If the device or the phrase is lost, they cannot be recovered, frozen or reissued by anyone."),
+        ("No guarantee of availability",
+         "Relay nodes, push queues and Bluetooth Mesh hops are provided as they are. Offline delivery depends on nearby devices being present and switched on, so it cannot be guaranteed."),
+        ("Panic Wipe disclaimer",
+         "Tapping the logo three times erases local data irreversibly to protect you under coercion. Messages already waiting in a relay queue cannot be erased from this device and are not recovered for you."),
+        ("Operator conditions",
+         "Relay operators set their own conditions for the servers they run. When an operator requires acceptance, the app shows that operator's conditions and records your acceptance before using them."),
+        ("Names and changes",
+         "POPOPX and the POPOPX logo are the names of this build. These terms and the privacy statement may change; the app always shows the version you agreed to, and continuing to use POPOPX means you accept the change.")
     ]
 }
 
@@ -397,22 +392,35 @@ struct PopopxLegalDocumentSheet: View {
         var sections: [(String, String)] {
             self == .privacy ? PopopxOnboardingCopy.privacySections : PopopxOnboardingCopy.termsSections
         }
+
+        /// The English source of `title`. `title` is already resolved for the current locale, so an
+        /// English-only reader cannot start from it; these are the same NSLocalizedString keys verbatim.
+        var sourceTitle: String {
+            self == .privacy ? PopopxOnboardingCopy.privacyPolicySource : PopopxOnboardingCopy.termsOfUseSource
+        }
     }
 
     @Environment(\.dismiss) private var dismiss
 
     let document: Document
+    /// The purchase sheet's legal links open the English original on every device: the marketing
+    /// site has no English variant, and its Chinese page is not what a purchase screen should cite.
+    var english: Bool = false
+
+    private func t(_ value: String) -> String {
+        english ? value : NSLocalizedString(value, comment: "POPOPX legal document")
+    }
 
     var body: some View {
-        PopopxSheetContainer(document.title, subtitle: PopopxOnboardingCopy.legalEffective) {
+        PopopxSheetContainer(t(document.sourceTitle), subtitle: t(PopopxOnboardingCopy.legalEffectiveSource)) {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
                 ForEach(Array(document.sections.enumerated()), id: \.offset) { _, section in
                     VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                        Text(section.0)
+                        Text(t(section.0))
                             .font(PopopxType.sectionHeader)
                             .foregroundStyle(PopopxPalette.label)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(section.1)
+                        Text(t(section.1))
                             .font(PopopxType.body)
                             .foregroundStyle(PopopxPalette.labelSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -421,13 +429,13 @@ struct PopopxLegalDocumentSheet: View {
 
                 PopopxOnboardingHairline()
 
-                Text(PopopxOnboardingCopy.legalPublished)
+                Text(t(PopopxOnboardingCopy.legalPublishedSource))
                     .font(PopopxType.caption)
                     .foregroundStyle(PopopxPalette.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         } footer: {
-            PopopxButton(PopopxOnboardingCopy.readAndClose, systemImage: "checkmark", role: .secondary) {
+            PopopxButton(t(PopopxOnboardingCopy.readAndCloseSource), systemImage: "checkmark", role: .secondary) {
                 dismiss()
             }
             .padding(PopopxMetrics.spaceM)
