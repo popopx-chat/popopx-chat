@@ -16,7 +16,8 @@
 //  (the four capsules at the bottom of this tab gave way to it, it is the only exit, and the action writes the selected tab of `MainTabView`
 //  through the `tabSelection` binding passed in by the host); `.principal` = the teal capsule of the old Cabin panel that used to stand in the top-left corner (the nearby-node radar and the offline group chats are both
 //  inside it); `.topBarTrailing` = the offline mesh settings centre, position unchanged, round 10 shortened the label to "Settings" (the width accounting is in
-//  the paragraph above `meshDiscoveryEntry`). The drawer and every page it pushes, their top bars,
+//  `backToChatsEntry`'s doc). The 2026-12-01 round removed the extra top-left "Groups" capsule (its offline groups are one tap away inside the Cabin panel).
+//  The drawer and every page it pushes, their top bars,
 //  are all left alone. The 49pt give-way of the bottom bar is declared by the root screen's own content with `.toolbar(.hidden, for: .tabBar)`, see
 //  the two reasons given in that section of `PopopxMeshPlazaRootView.body`.
 //
@@ -489,15 +490,13 @@ enum PopopxCabinAuthor {
     }
 }
 
-/// The three hops on the root stack: the top-left "Groups" capsule → nearby Bluetooth Mesh groups; the
-/// "pairing records" row in the settings centre → the package's pairing-records and offline-binding page;
-/// and a tap on a plaza speaker's name → the package's 1:1 private chat for that peer's public key.
+/// The hops on the root stack: the "pairing records" row in the settings centre → the package's pairing-records and
+/// offline-binding page; and a tap on a plaza speaker's name → the package's 1:1 private chat for that peer's public key.
 ///
 /// Deliberately does not reuse `PopopxCabinRoute`: the page inside the drawer must keep holding its own `path` (see criterion 4 of the view below —
 /// the private-chat hop pushes a page after the offline connection invitation has been sent, the action is async, and only a path bound to its own stack can still push after that).
 /// The root stack registers only these cells it actually goes to, and does not drag in the semantics of the drawer's five cases.
 private enum PopopxMeshPlazaRoute: Hashable {
-    case nearbyGroups
     case privacyRecords
     case privateChat(peerMeshPublicKeyHex: String)
 }
@@ -527,9 +526,9 @@ private enum PopopxMeshPlazaRoute: Hashable {
 ///    and it is on the fuse with them. The three dependencies are still given verbatim as
 ///    `PopopxMeshRuntime`'s real objects, and not one default value is used anywhere — the default value is
 ///    `PopopxMeshEngine.shared`, which would build out the engine and the radio even while the master switch is closed (the red line in the file header).
-/// 3. No title is set: this bar's four slots are already standing full (two in the top-left + the teal capsule in the middle + one on the right), and on 393pt (iPhone 15
+/// 3. No title is set: this bar's three slots are already standing full (the back key in the leading slot + the teal capsule in the middle + one on the right), and on 393pt (iPhone 15
 ///    Pro) stacking a centred title on top of that is where truncation begins — the middle slot is this round's title position, occupied by the old Cabin panel's capsule.
-///    The width accounting is written entry by entry above `meshDiscoveryEntry` (all four counted). This screen's name is stated by the bottom bar's "Cabin" and the list section header
+///    The width accounting is written above `backToChatsEntry` (all three counted). This screen's name is stated by the bottom bar's "Cabin" and the list section header
 ///    `#mesh`; `Copy.plazaTitle` continues to be used at the `.plaza` site, so the two can never be two different screens.
 /// 4. The page inside the drawer holds its own `NavigationStack(path:)` (decision 4 in the file header), so the whole block sits outside the root stack: mounted as a page of the root stack
 ///    it would either show two navigation bars, or make that file's four `path.append` calls all miss — the private-chat hop pushes a page after the offline
@@ -677,25 +676,17 @@ struct PopopxMeshPlazaRootView: View {
                 }
             }
             .toolbar {
-                // Three segments: left = Discover (nearby offline groups) + back to "Chat", middle = the old Cabin panel (the nearby-node radar and the offline
-                // group chats are both on that screen), right = the offline mesh settings centre. Toolbar items still belong only to the content layer that declares them, and the drawer
-                // and every page it pushes have their own bars. The four capsules' width accounting is written entry by entry in the paragraph above `meshDiscoveryEntry`.
-                ToolbarItem(placement: .topBarLeading) { meshDiscoveryEntry }
+                // Two segments: leading = back to "Chat", middle = the old Cabin panel (the nearby-node radar and the offline
+                // group chats are both on that screen), trailing = the offline mesh settings centre. The former top-left "Groups"
+                // capsule was removed in the 2026-12-01 round: those groups are already one tap away inside the Cabin panel, and the
+                // bar keeps its remaining width for the three capsules below (accounting in `backToChatsEntry`'s doc). Toolbar items
+                // still belong only to the content layer that declares them, and the drawer and every page it pushes have their own bars.
                 ToolbarItem(placement: .topBarLeading) { backToChatsEntry }
                 ToolbarItem(placement: .principal) { cabinPanelEntry }
                 ToolbarItem(placement: .topBarTrailing) { meshSettingsEntry }
             }
             .navigationDestination(for: PopopxMeshPlazaRoute.self) { route in
                 switch route {
-                case .nearbyGroups:
-                    // Verbatim identical to the drawer's `.groups` site (the registration of `PopopxCabinRoute.groups` in this file):
-                    // the same `MeshGroupsView`, the same single model, the same title Key. Two entries cannot produce
-                    // two different screens. The model comes from the runtime rather than being built here because this
-                    // closure is a `navigationDestination` builder — building a model in it makes the parent's body recompute
-                    // throw away the list and the subscription every couple of seconds.
-                    MeshGroupsView(model: meshRuntime.groupsModel, keepsRunningWhenHidden: true)
-                    .navigationTitle(Copy.groupsRow)
-
                 case .privacyRecords:
                     // The destination of the settings centre's "pairing records" row: the package's one and only pairing-records and offline-binding page. All three objects
                     // come from the runtime, exactly the same set the drawer screen used to hand it; it carries no stack of its own, so it is wrapped
@@ -831,8 +822,15 @@ struct PopopxMeshPlazaRootView: View {
     /// content) with the house 0.5pt `hairlineInner` edge, so the fill lifts off both the light and the dark canvas without painting an opaque card onto it. The label colour is
     /// `PopopxPalette.label`, the palette's highest-contrast ink, rather than the mesh teal: this is navigation, not a mesh entry. `chevron.backward` (not `.left`) is the
     /// direction word that mirrors itself in RTL — with the word "Back" localised straight from the catalogue, the Arabic capsule reads arrow-then-رجوع in its own order.
-    /// Width: the capsule costs ≈65pt (accounting above `meshDiscoveryEntry`); the word is the deliberate trade for glanceability, and VoiceOver still reads the full
+    /// Width: the capsule costs ≈65pt (padding 8×2 = 16 + `chevron.backward` ≈ 11 + gap 4 + "Back" 33.7, measured string by string with CoreText on
+    /// SF 15pt = `PopopxType.meta`, the same method as the old four-capsule round); the word is the deliberate trade for glanceability, and VoiceOver still reads the full
     /// `.accessibilityLabel` sentence.
+    ///
+    /// The bar's width accounting after the 2026-12-01 removal of the old top-left "Groups" capsule (its offline groups live one tap away inside the Cabin panel):
+    /// available width on 393pt (iPhone 15 Pro, default font size) = 393 − the navigation bar's left/right margins 16×2 = **361pt** for the three capsules, and the old
+    /// entry-by-entry numbers still hold for each: back ≈65pt + `cabinPanelEntry` ≈73pt (16 + icon ≈ 13 + gap 4 + "Cabin" 39.5) + `meshSettingsEntry` ≈112pt
+    /// (padding 12×2 = 24 + icon ≈ 15 + gap 4 + dot 8 + gap 4 + "Settings" 56.6) = **250pt ⇒ 111pt of slack**. The removed capsule's ≈90pt is simply gone from the sum;
+    /// every capsule still carries `lineLimit(1)` + `minimumScaleFactor(0.85)`, so large Dynamic Type shrinks the words first and only then gives way left and right.
     private var backToChatsEntry: some View {
         Button {
             PopopxHaptics.impact(.light)
@@ -864,79 +862,9 @@ struct PopopxMeshPlazaRootView: View {
         .accessibilityIdentifier("popopx.cabin.backToChats")
     }
 
-    /// The first capsule in the top-left: nearby Bluetooth Mesh groups.
-    ///
-    /// "Add friend → more ways → enter Cabin discovery, nearby groups/channels (BLE Mesh)" pushes the package's `MeshPlazaView`
-    /// (`PopopxAddFriendView.swift:118-128`), and the root of this tab already is that screen (criterion 3), so pushing it once more from the root
-    /// means pushing this very screen onto itself. So this capsule picks up the other half that entry lacks — groups: the same package
-    /// `MeshGroupsView`, the same `Copy.groupsRow` title, the same three real dependencies as the row inside the drawer.
-    ///
-    /// Drawing: the same skeleton as this bar's other two capsules (`PopopxMetrics.radiusControl` background, `PopopxPressButtonStyle`,
-    /// `contentShape`, `lineLimit(1)` + `minimumScaleFactor` + `PopopxMetrics.minHitTarget`), with the background swapped to
-    /// the fainter teal `mesh.opacity(0.12)` + `meshInk` text (§"mesh must not carry text naked on its own": `mesh` on a white card
-    /// is only 2.98:1, `meshInk` is 6.03:1). Deliberately not the middle capsule's solid teal — two identical teal capsules in one bar
-    /// cannot be told apart at a glance as to which is the panel and which is the groups; the faint background drops it to the "secondary entry" tier, and the icon stays `person.3.fill`,
-    /// the same mark and the same destination as the drawer content area's "offline group chat" row.
-    ///
-    /// This bar's width accounting (iPhone 15 Pro 393pt, default font size; the English word widths are typographic bounds measured string by string with CoreText on SF 15pt (= `PopopxType.meta`
-    /// = `.subheadline`), the same font face on macOS/iOS, rounded; icons are estimated at
-    /// `.caption` 12pt + `imageScale(.medium)`, with the tier between 11–20pt. The English tier = the worst of the four capsules).
-    /// Available width = 393 − the navigation bar's left/right margins 16×2 = **361pt**, minus the ≈8pt gap between the two capsules of the same group
-    /// ⇒ the ceiling for all four combined **≈353pt**:
-    /// · this capsule: padding 8×2 = 16 + icon ≈ 20 + gap 4 + "Groups" 49.9 = **≈ 90pt**
-    ///   (the zh tier of this Key already has a value in the catalogue: "Groups" 14.9 → ≈ 55pt);
-    /// · `backToChatsEntry`: padding 8×2 = 16 + `chevron.backward` ≈ 11 + gap 4 + "Back" 33.7 (measured, same CoreText run as the words below)
-    ///   = **≈ 65pt** (the zh tier "Back" 29.8 → ≈ 61pt);
-    /// · `cabinPanelEntry` (`.principal`): padding 8×2 = 16 + icon ≈ 13 + gap 4 + "Cabin" 39.5 = **≈ 73pt**
-    ///   (the zh tier "Cabin" 29.8 → ≈ 63pt);
-    /// · `meshSettingsEntry`: padding 12×2 = 24 + icon ≈ 15 + gap 4 + dot 8 + gap 4 + "Settings" 56.6
-    ///   = **≈ 112pt** (the zh tier of this Key already has a value in the catalogue: "Settings" 29.8 → ≈ 85pt);
-    /// · total 90 + 65 + 73 + 112 = **340pt**, plus that 8pt gap in the same group = **348 ≤ 361 ⇒ 13pt of slack (3.7%)**.
-    ///   The back capsule's word widened the bar by 30pt from the icon-only tier; that is the price of the one glanceable exit, and it is the last width this bar has —
-    ///   one font size larger (about +20%) already crosses the line, which is exactly why every one of the four capsules carries
-    ///   `lineLimit(1)` + `minimumScaleFactor(0.85)` — shrink the text first, then give way.
-    /// The right-hand capsule was shortened this round from the offline mesh settings label (with "Offline mesh settings" measured at 145.8pt, that capsule alone would need 201pt) to
-    /// "Settings": the whole bar was already eating 389pt, and without that change this top-left capsule's icon + word had nowhere to be placed.
-    /// Not one word of the full statement is lost — a short word on the screen, and VoiceOver reads the complete
-    /// "Offline mesh settings" sentence from `.accessibilityLabel`, while the sheet header `PopopxSheetContainer` still states the full sentence.
-    /// `.fixedSize()` makes this capsule hold its intrinsic width when squeezed and lets `minimumScaleFactor` shrink the text first,
-    /// and only when it cannot shrink further do the left and right give way; the destination has its own `.accessibilityHint`.
-    private var meshDiscoveryEntry: some View {
-        Button {
-            PopopxHaptics.impact(.light)
-            rootPath.append(.nearbyGroups)
-        } label: {
-            HStack(spacing: PopopxMetrics.space2XS) {
-                Image(systemName: "person.3.fill")
-                    .font(PopopxType.microTag)
-                    .imageScale(.medium)
-                    .accessibilityHidden(true)
-                Text(Copy.groupsPill)
-                    .font(PopopxType.meta)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-            .foregroundStyle(PopopxPalette.meshInk)
-            .padding(.horizontal, PopopxMetrics.spaceXS)
-            .frame(minHeight: PopopxMetrics.minHitTarget)
-            .background(
-                PopopxPalette.mesh.opacity(PopopxCabinBar.softTintOpacity),
-                in: .rect(cornerRadius: PopopxMetrics.radiusControl)
-            )
-            .contentShape(.rect(cornerRadius: PopopxMetrics.radiusControl))
-            .fixedSize()
-        }
-        .buttonStyle(PopopxPressButtonStyle())
-        // What VoiceOver reads is the destination (`Copy.groupsRow` = the title of the screen being pushed itself), not the one short word on screen:
-        // the capsule has only "Groups" left, so putting the full statement in the label keeps Apple's rule "the label must begin with the visible text" true as well.
-        .accessibilityLabel(Text(Copy.groupsRow))
-        .accessibilityHint(Text(Copy.meshGroupsHint))
-        .accessibilityIdentifier("popopx.cabin.discovery")
-    }
-
     /// Middle (`.principal`): the old Cabin panel — the nearby-node radar and the offline group chats are both on that screen. It used to stand in the top-left corner,
     /// and device round 8 gave the top-left to the back key and moved it to the middle, changing neither the teal nor the icon (the same entry changing place, not identity).
-    /// This slot is this bar's "title position": the width accounting for all four capsules is written entry by entry above `meshDiscoveryEntry`, and this one takes 73pt.
+    /// This slot is this bar's "title position": the width accounting for all three capsules is written above `backToChatsEntry`, and this one takes 73pt.
     /// `.fixedSize()` makes it **shrink itself** rather than get snapped when squeezed: it holds its intrinsic width, and
     /// `minimumScaleFactor(0.85)` covers another layer (at large font sizes shrink the text first, and only then give way left and right).
     /// The full statement lives in `.accessibilityHint`, so VoiceOver does not have to squeeze it into this one word.
@@ -969,7 +897,7 @@ struct PopopxMeshPlazaRootView: View {
 
     /// Top-right: the offline mesh settings centre — this screen places `PopopxCabinMeshSettingsSheet` directly, without going through the drawer.
     /// That dot is runtime state, not decoration: while the fuse is closed it switches to the neutral colour, saying the same thing as the first card in the sheet.
-    /// On screen there is only the one word "Settings" (width accounting above `meshDiscoveryEntry`); the full statement is in
+    /// On screen there is only the one word "Settings" (width accounting above `backToChatsEntry`); the full statement is in
     /// `.accessibilityLabel`, so VoiceOver and the sheet header both read the complete sentence.
     private var meshSettingsEntry: some View {
         Button {
@@ -3066,12 +2994,10 @@ private enum Copy {
     /// The same Key as `PopopxAddFriendView.swift:718`: the titles of the two entries are therefore necessarily the same sentence.
     static let plazaTitle = key("Nearby mesh plaza")
     static let meshSettingsEntry = key("Offline mesh settings")
-    /// The short words on the faces of the two top-bar capsules. Both are **existing Keys** (`Groups` and `Settings` already have
+    /// The short word on the face of the top-right settings capsule. It is an **existing Key** (`Settings` already has
     /// translations in the 16 catalogues, with the same convention as that "Settings" in `PopopxMeView.swift`), so this round adds no new entry: the capsule fits only one word,
-    /// and the full statement is in VoiceOver — the left one reads `.accessibilityLabel(meshGroupsHint)` and the right one reads
-    /// `.accessibilityLabel(meshSettingsEntry)`, while the settings-centre header is still the full sentence. The width accounting is in
-    /// the paragraph above `meshDiscoveryEntry`.
-    static let groupsPill = key("Groups")
+    /// and the full statement is in VoiceOver — the capsule reads `.accessibilityLabel(meshSettingsEntry)`, while the settings-centre header is still the full sentence.
+    /// The width accounting is in `backToChatsEntry`'s doc.
     static let meshSettingsPill = key("Settings")
     static let meshRowOn = key("Fuse is open")
     static let meshRowFusedOff = key("Closed by the fuse")
@@ -3079,8 +3005,6 @@ private enum Copy {
     static let discoveryMode = key("Discovery mode")
     static let discoveryHint = key("Shows or hides the nearby radar and its node list above the hall")
     static let groupsRow = key("Offline groups")
-    /// The accessibility hint of the top-left "Discover" capsule: make clear that what this opens is nearby Bluetooth Mesh groups, not public-internet channels.
-    static let meshGroupsHint = key("Discover nearby groups and channels over the Bluetooth mesh")
     static func groupsValue(_ groups: Int) -> String { String(format: key("%lld groups"), groups) }
     /// Reusing existing entries: both Keys already have translations in the 16 catalogues (the "Me" page's row of switches uses precisely them).
     static let switchOn = key("Turned on")
