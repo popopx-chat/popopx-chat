@@ -2638,6 +2638,42 @@ final class PopopxSecureRouteTests: XCTestCase {
         XCTAssertFalse(PopopxSecureRoute.Flags().isRewriting)
     }
 
+    func testAnArmedSendIsNotRefusedByItsOwnInProgressClaim() {
+        // The regression this pins: `popopxComposerSend` claims `composeState.inProgress` synchronously
+        // (the double-tap guard) and only then awaits `popopxSendSecure`, whose re-read of the table saw
+        // `isSending` and refused every top-secret text send as `.draftInProgress` - arm, send, alert.
+        let claimed = PopopxSecureRoute.Flags(isSending: true)
+        XCTAssertEqual(route(.noPreview, flags: claimed), .refused(.draftInProgress),
+                       "a draft another send is holding must still be refused")
+        XCTAssertEqual(route(.noPreview, flags: claimed.ignoringOwnSendClaim(true)), .secureText,
+                       "the claim this send took itself must not read back as a competing draft")
+        XCTAssertEqual(route(.linkPreview(linkPreview: nil), flags: claimed.ignoringOwnSendClaim(true)), .secureText,
+                       "a text draft with a link preview is still one sealed line after the claim")
+    }
+
+    func testTheOwnSendClaimExemptionDropsOnlyTheSendingBit() {
+        let released = PopopxSecureRoute.Flags(isSending: true).ignoringOwnSendClaim(true)
+        XCTAssertFalse(released.isSending)
+        XCTAssertEqual(released, PopopxSecureRoute.Flags(),
+                       "the exemption may not leave any other draft state behind")
+        let stillRefused: [(String, PopopxSecureRoute.Flags)] = [
+            ("editing", PopopxSecureRoute.Flags(isEditing: true, isSending: true)),
+            ("forwarding", PopopxSecureRoute.Flags(isForwarding: true, isSending: true)),
+            ("live", PopopxSecureRoute.Flags(isLive: true, isSending: true)),
+            ("reporting", PopopxSecureRoute.Flags(isSending: true, isReporting: true)),
+        ]
+        for (name, flags) in stillRefused {
+            XCTAssertEqual(route(.noPreview, flags: flags.ignoringOwnSendClaim(true)), .refused(.draftInProgress),
+                           "\(name) must stay refused even when the send claim is the caller's own")
+        }
+        XCTAssertEqual(route(.noPreview, flags: PopopxSecureRoute.Flags(isSending: true).ignoringOwnSendClaim(false)),
+                       .refused(.draftInProgress),
+                       "without the own-claim marker the concurrent-send refusal is unchanged")
+        XCTAssertEqual(route(photoPreview(), flags: PopopxSecureRoute.Flags(isSending: true).ignoringOwnSendClaim(true)),
+                       .secureImage,
+                       "the exemption must not change what shape an armed photo draft takes")
+    }
+
     func testWhatTheTierCannotCarryIsRefusedByKind() {
         XCTAssertEqual(route(.mediaPreviews(mediaPreviews: [
             ("v.mov", .video(image: photo(), url: URL(fileURLWithPath: "/tmp/v.mov"), duration: 3)),

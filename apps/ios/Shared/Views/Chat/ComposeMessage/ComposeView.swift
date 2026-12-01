@@ -45,6 +45,19 @@ enum PopopxSecureRoute: Equatable {
         var isReporting = false
 
         var isRewriting: Bool { isEditing || isForwarding || isLive || isSending || isReporting }
+
+        /// The send-time re-read of the table runs **after** `popopxComposerSend` has already claimed
+        /// `isSending` for this very send (the synchronous claim that stops a second tap). That claim is
+        /// not a competing draft: dropping exactly the one bit it set keeps the send from refusing
+        /// itself, while the other four states stay refused, and a genuinely concurrent tap never gets
+        /// this far - it is stopped by the claim's own `guard`. Pass `true` only where the claim is the
+        /// caller's own.
+        func ignoringOwnSendClaim(_ own: Bool) -> Flags {
+            guard own else { return self }
+            var flags = self
+            flags.isSending = false
+            return flags
+        }
     }
 
     static func route(preview: ComposePreview, secureTTL: Int?, flags: Flags) -> PopopxSecureRoute {
@@ -1624,10 +1637,14 @@ struct ComposeView: View {
                 composeState.inProgress = true
                 Task {
                     defer { composeState.inProgress = false }
+                    // The re-read inside `popopxSendSecure` would otherwise see the claim taken just
+                    // above (`isSending`) and refuse every top-secret text send as `.draftInProgress`.
+                    // `ownSendClaim` tells it that this one bit is the caller's own, not a competing draft.
                     await popopxSendSecure(
                         plaintext: send.text,
                         smpTTLSeconds: send.ttlSeconds,
-                        secureTTLSeconds: secureTTL
+                        secureTTLSeconds: secureTTL,
+                        ownSendClaim: true
                     )
                 }
             case .secureImage:
@@ -1946,15 +1963,18 @@ struct ComposeView: View {
     @MainActor private func popopxSendSecure(
         plaintext: String,
         smpTTLSeconds: Int?,
-        secureTTLSeconds: Int
+        secureTTLSeconds: Int,
+        ownSendClaim: Bool = false
     ) async {
         // The gate is here, not in the "+" panel cell: the checkbox on that panel writes through another path,
         // and blocking only the button would leave the silent failure of "can arm, cannot send, and no reason given".
         // The route is re-read for the same reason it is read at all: between arming and this line the draft can change.
+        // `ownSendClaim` drops the single `isSending` bit the caller's synchronous claim set: without it this
+        // re-read reads that claim back as a competing draft and refuses every top-secret text send.
         switch PopopxSecureRoute.route(
             preview: composeState.preview,
             secureTTL: secureTTLSeconds,
-            flags: popopxSecureFlags
+            flags: popopxSecureFlags.ignoringOwnSendClaim(ownSendClaim)
         ) {
         case .secureText:
             break
