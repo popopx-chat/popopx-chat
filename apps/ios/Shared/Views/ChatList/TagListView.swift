@@ -361,6 +361,7 @@ struct TagListEditor: View {
                             }
                         }
                         TextField("List name...", text: $newName)
+                            .accessibilityIdentifier("popopx.lists.editor.name")
                     }
                     
                     Button {
@@ -378,6 +379,7 @@ struct TagListEditor: View {
                         )
                     }
                     .disabled(saving != nil || (trimmedName == name && newEmoji == emoji) || trimmedName.isEmpty || isDuplicateEmojiOrName)
+                    .accessibilityIdentifier("popopx.lists.editor.save")
                 } footer: {
                     if isDuplicateEmojiOrName && saving != false { // if not saved already, to prevent flickering
                         HStack {

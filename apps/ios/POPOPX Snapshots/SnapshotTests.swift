@@ -323,6 +323,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(SetDeliveryReceiptsView_Previews.self),
         SnapshotScene(SettingsView_Previews.self, device: true),
         SnapshotScene(POPOPXInfo_Previews.self, device: true),
+        SnapshotScene(PopopxChatFilterBar_Previews.self),
         SnapshotScene(SmallLinkPreview_Previews.self),
         SnapshotScene(SupportPOPOPXBanner_Previews.self),
         SnapshotScene(TerminalAvatars_Previews.self, allSizes: true),
@@ -2768,5 +2769,117 @@ final class PopopxContactsNavTrackTests: XCTestCase {
 
         track.path.append("groups")
         XCTAssertEqual(track.path.count, 1, "a reset must not leave the path in an unpushable state")
+    }
+}
+
+// MARK: - Lists bar create entry
+
+/// Pins the restored create entry of the Messages filter bar (`PopopxChatFilterBar`).
+///
+/// The 2026-12-01 regression: the redesigned page had kept list creation only inside a chat's swipe panel,
+/// so the Lists bar itself offered no way to create a list. This contract is checkable in-process: the bar
+/// with `onCreateList` wired must draw the trailing `+` capsule, the bar with it nil must not, and neither
+/// variant may leave the single-capsule height at 375pt (the row scrolls, it never wraps).
+///
+/// The tap-through half of the regression - tap `+`, name the list, save, the list appears on the bar and
+/// filters - needs a live app, so it lives in `Tests iOS` (`PopopxListsCreateRegressionTests`).
+@MainActor
+final class PopopxChatListsBarTests: XCTestCase {
+    func testListsCreateEntryRenders() throws {
+        CurrentColors = snapshotTheme(false)
+        // The bar is a horizontal `ScrollView`, so `sizeThatFits` only echoes whatever height it is
+        // offered - the row's real height is read off the render instead: the vertical extent of
+        // non-background ink (one capsule row ~52pt; a wrapped second line would be ~104pt).
+        let plain = try renderBar(createWired: false, width: 800)
+        let wired = try renderBar(createWired: true, width: 800)
+        let diff = try XCTUnwrap(differingPixels(plain, wired))
+        XCTAssertGreaterThan(diff, 120,
+                             "a wired bar must draw the trailing + capsule (diff was \(diff) px)")
+        let height = try XCTUnwrap(inkExtent(of: wired))
+        XCTAssertGreaterThan(height, 40, "the filter row must actually draw")
+        XCTAssertLessThanOrEqual(height, 60,
+                                 "the filter bar must stay one capsule row high (drew \(height)pt)")
+        // Narrow phone: the entry sits at the end of the row's horizontal scroll, so at scroll
+        // position 0 it starts beyond the right edge (by design - the row scrolls, it never wraps).
+        // What must hold at 375pt is that the row still renders one capsule high.
+        let narrowPlain = try renderBar(createWired: false, width: 375)
+        let narrowWired = try renderBar(createWired: true, width: 375)
+        XCTAssertEqual(try XCTUnwrap(inkExtent(of: narrowPlain)), height, accuracy: 0.5,
+                       "narrow width must not change the row height for the plain bar")
+        let narrowHeight = try XCTUnwrap(inkExtent(of: narrowWired))
+        XCTAssertEqual(narrowHeight, height, accuracy: 0.5,
+                       "narrow width must not change the row height (drew \(narrowHeight)pt)")
+    }
+
+    private func renderBar(createWired: Bool, width: CGFloat) throws -> UIImage {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let bar = PopopxChatFilterBar(
+            selection: .constant(.all),
+            counts: [:],
+            lists: [PopopxListOption(filter: nil, title: "All", emoji: nil, count: 0)],
+            listSelection: nil,
+            onSelectList: { _ in },
+            onCreateList: createWired ? {} : nil
+        )
+        let host = UIHostingController(rootView: bar)
+        let window = UIWindow(windowScene: windowScene)
+        window.overrideUserInterfaceStyle = .light
+        window.backgroundColor = .white
+        window.rootViewController = host
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 200)
+        window.isHidden = false
+        settle()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        return windowImage(window)
+    }
+
+    /// The vertical extent, in points, of everything that is not the white window background.
+    private func inkExtent(of image: UIImage) -> CGFloat? {
+        guard let (data, width, height) = rgbaPixels(image) else { return nil }
+        var first = -1
+        var last = -1
+        for y in 0..<height {
+            let row = y * width * 4
+            for x in 0..<width {
+                let i = row + x * 4
+                if data[i] < 240 || data[i + 1] < 240 || data[i + 2] < 240 {
+                    if first < 0 { first = y }
+                    last = y
+                    break
+                }
+            }
+        }
+        guard first >= 0 else { return nil }
+        return CGFloat(last - first + 1) / image.scale
+    }
+
+    private func differingPixels(_ lhs: UIImage, _ rhs: UIImage) -> Int? {
+        guard let (lp, lw, lh) = rgbaPixels(lhs), let (rp, rw, rh) = rgbaPixels(rhs),
+              lw == rw, lh == rh else { return nil }
+        var count = 0
+        for i in stride(from: 0, to: lp.count, by: 4) where
+            lp[i] != rp[i] || lp[i + 1] != rp[i + 1] || lp[i + 2] != rp[i + 2] {
+            count += 1
+        }
+        return count
+    }
+
+    private func rgbaPixels(_ image: UIImage) -> (data: [UInt8], width: Int, height: Int)? {
+        guard let cg = image.cgImage else { return nil }
+        var data = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        let ok = data.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(
+                data: buffer.baseAddress, width: cg.width, height: cg.height,
+                bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            return true
+        }
+        return ok ? (data, cg.width, cg.height) : nil
     }
 }

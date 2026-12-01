@@ -242,6 +242,9 @@ struct ChatsListView: View {
     @AppStorage(popopxIcebreakerDismissedKey) private var icebreakerDismissed = false
     @State private var showsPrivateTools = false
     @State private var showsConnectivity = false
+    /// The Lists bar's own create entry (the `+` at the end of the filter row): the redesigned page had kept
+    /// creating a list only inside a chat's swipe panel, which is exactly the regression the `+` restores.
+    @State private var showsCreateList = false
 
     // `fileprivate` rather than `private`: besides this page's verdict, `maxMeshHops` is also referenced by
     // `PopopxChatFilterBar` and `PopopxChatsEmptyState` in the same file, and Swift's `private` covers only
@@ -473,6 +476,17 @@ struct ChatsListView: View {
         .sheet(isPresented: $showsConnectivity) {
             PopopxConnectivityExplainerSheet()
         }
+        // The creation flow is the app's existing `TagSheetRoot` editor (the same one the old screen opened
+        // from its "Add list"): naming + saving writes `ChatTagsModel.userTags`, this page observes that
+        // model, and `listOptions` recomputes - so the new list is on the bar in the same render, and
+        // selecting it there filters immediately. Assigning chats to a list stays where it always was:
+        // the per-chat "List" swipe action.
+        .sheet(isPresented: $showsCreateList) {
+            TagSheetRoot(chat: nil, editorAsRoot: true)
+                .environmentObject(chatTagsModel)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         // The pioneer trial badge notice dialog. Hung on this page rather than on the `POPOPXApp` layer: the chat stack already exists here,
         // so the sheet has something to attach to; `PopopxTrialWelcomeModal` carries its own "claim" button and its failure reasons,
         // so this layer only decides "should we ask this time" and does not claim on its behalf.
@@ -529,7 +543,8 @@ struct ChatsListView: View {
                     lists: listOptions(of: entriesForListCounts),
                     listSelection: active,
                     onSelectList: { selectList($0) },
-                    onSearch: { popopxToggleSearch(open: true) }
+                    onSearch: { popopxToggleSearch(open: true) },
+                    onCreateList: { showsCreateList = true }
                 )
             }
             Rectangle()
@@ -847,7 +862,7 @@ struct ChatsListView: View {
 
 // MARK: - Capsule filter
 
-@MainActor private struct PopopxChatFilterBar: View {
+@MainActor struct PopopxChatFilterBar: View {
     @Binding var selection: PopopxChatFilter
     let counts: [PopopxChatFilter: Int]
     /// The setting of the 'List' menu capsule (`All` . `Unread` . each user list), recomputed by the page every frame.
@@ -858,6 +873,9 @@ struct ChatsListView: View {
     /// The search entry pinned at the end of the row, not drawn when nil. Deliberately kept out of the horizontal scroll area: it sits at the far right of the whole row,
     /// so it is reachable whatever filter capsule is scrolled to (device round 2 ruled: magnifier + collapsible search row).
     var onSearch: (() -> Void)? = nil
+    /// The create entry at the end of the Lists group bar, not drawn when nil: the old screen's "Add list"
+    /// was lost in the redesign, and without it the only way to create a list was a chat's swipe panel.
+    var onCreateList: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -893,6 +911,9 @@ struct ChatsListView: View {
                         capsule(option)
                     }
                     listsMenu()
+                    if let onCreateList {
+                        createListButton(onCreateList)
+                    }
                 }
                 .padding(.leading, PopopxMetrics.gutter)
                 .padding(.trailing, onSearch == nil ? PopopxMetrics.gutter : PopopxMetrics.spaceXS)
@@ -919,6 +940,9 @@ struct ChatsListView: View {
                     )
                 }
             }
+            // The scroll area's own handle: the create entry sits at the end of this row, and the UI test has to
+            // scroll the row itself to reach it (a lane-wide swipe would drag the chat list instead).
+            .accessibilityIdentifier("popopx.chats.filterScroll")
             if let onSearch {
                 Button(action: onSearch) {
                     Image(systemName: "magnifyingglass")
@@ -1050,6 +1074,32 @@ struct ChatsListView: View {
         .accessibilityValue(Text(verbatim: active?.count.map { "\($0)" } ?? ""))
         .accessibilityAddTraits(active == nil ? [] : .isSelected)
         .accessibilityIdentifier("popopx.chats.listsFilter")
+    }
+
+    /// The create entry: a `+` capsule at the very end of the scroll row, right after the Lists menu.
+    /// The pre-redesign screen kept exactly this entry at the end of its tag row (ChatListView.swift:1124-1139,
+    /// "Add list" while no list exists, a bare `+` afterwards); the redesign moved list creation into the
+    /// per-chat swipe panel only, which stranded first-time users on a menu that could only explain itself.
+    /// Icon-only and a fixed 44pt square: the symbol needs no translation, and a fixed width cannot overflow
+    /// at 375pt or in any locale - the row's own horizontal scroll gives it room whatever precedes it.
+    private func createListButton(_ action: @escaping () -> Void) -> some View {
+        Button {
+            PopopxHaptics.selection()
+            action()
+        } label: {
+            Image(systemName: "plus")
+                .font(PopopxType.emphasis)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                .background(PopopxPalette.card, in: .capsule)
+                .overlay {
+                    Capsule().strokeBorder(PopopxPalette.labelHint, lineWidth: PopopxMetrics.divider)
+                }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(PopopxPressButtonStyle(feedback: nil))
+        .accessibilityLabel(Copy.createList)
+        .accessibilityIdentifier("popopx.chats.createList")
     }
 
     /// A row in the menu: the selected row swaps its icon for `checkmark`, an unselected list shows its own emoji,
@@ -2433,6 +2483,9 @@ private enum Copy {
     static let listsUnread = key("Unread")
     /// The honest line in the menu when not a single list exists yet: it says there is none and also where to create one.
     static let listsEmptyHint = key("No lists yet. Choose List from a chat's swipe actions to create one.")
+    /// The filter row's create entry. Reuses `TagListView`'s existing "Create list" Key, which every
+    /// shipped catalog already translates - the two entry points cannot word the same action differently.
+    static let createList = key("Create list")
     /// The empty-state sentence 'this setting is empty to begin with' (kept separate from the four channel settings' own explanations).
     static let emptyListDetail = key("This list has no chats yet.")
 
@@ -2581,6 +2634,25 @@ struct ChatsListViewDark_Previews: PreviewProvider {
             .environmentObject(ChatModel.shared)
             .environmentObject(AppTheme.shared)
             .preferredColorScheme(.dark)
+    }
+}
+
+/// The filter row with the Lists create entry wired, and its fixture is the moment the regression was
+/// about: not a single user list exists, so the menus can only explain themselves - the `+` is the way out.
+struct PopopxChatFilterBar_Previews: PreviewProvider {
+    static var previews: some View {
+        PopopxChatFilterBar(
+            selection: .constant(.all),
+            counts: [.all: 2, .online: 1, .meshOffline: 1, .channel: 0],
+            lists: [
+                PopopxListOption(filter: nil, title: "All", emoji: nil, count: 2),
+                PopopxListOption(filter: .unread, title: "Unread", emoji: nil, count: 1),
+            ],
+            listSelection: nil,
+            onSelectList: { _ in },
+            onCreateList: {}
+        )
+        .background(PopopxPalette.base)
     }
 }
 #endif

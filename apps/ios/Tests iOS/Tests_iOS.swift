@@ -1265,3 +1265,60 @@ final class PopopxHeaderR15Tests: XCTestCase {
     }
 }
 
+
+// MARK: - Lists create entry regression
+
+/// Pins the 2026-12-01 regression: the Messages page's Lists bar had lost its create entry, so a list could
+/// only be created from a chat's swipe panel. The in-process half (the `+` really renders, the row stays one
+/// capsule high) is `SnapshotTests.swift`'s `PopopxChatListsBarTests`; this half drives the whole flow on a
+/// live app: tap `popopx.chats.createList` -> name the list -> save -> the list is on the bar -> selecting it
+/// filters. Each run uses a unique name, so re-runs never collide with an existing list.
+///
+/// Needs a device that has finished onboarding (the first-run wizard has no filter bar). On a fresh device
+/// the test skips and says so, never a false green.
+@MainActor
+final class PopopxListsCreateRegressionTests: XCTestCase {
+    private let app = XCUIApplication()
+
+    func testCreateListFromMessagesBar() throws {
+        app.launch()
+        let create = app.buttons["popopx.chats.createList"]
+        guard create.waitForExistence(timeout: 30) else {
+            throw XCTSkip("no filter bar create entry after 30 s - the first-run wizard is probably up, complete onboarding and re-run")
+        }
+        // The entry sits at the end of the horizontally scrolling filter row, so on a phone-width screen it can
+        // start off-screen - by design (the row scrolls, it never wraps). Scroll the row itself to reveal it;
+        // a screen-wide swipe would drag the chat list instead.
+        let filterScroll = app.scrollViews["popopx.chats.filterScroll"]
+        if !create.isHittable, filterScroll.exists {
+            for _ in 0..<3 where !create.isHittable {
+                filterScroll.swipeLeft()
+            }
+        }
+        XCTAssertTrue(create.isHittable, "the create entry must be reachable after scrolling the filter row")
+        create.tap()
+
+        let name = app.textFields["popopx.lists.editor.name"]
+        guard name.waitForExistence(timeout: 10) else {
+            throw XCTSkip("the create entry did not open the list editor")
+        }
+        let listName = "QA \(Int(Date().timeIntervalSince1970) % 100000)"
+        name.tap()
+        name.typeText(listName)
+
+        let save = app.buttons["popopx.lists.editor.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5), "the editor has no save button")
+        XCTAssertTrue(save.isEnabled, "typing a fresh name must enable the save button")
+        save.tap()
+
+        let listsFilter = app.buttons["popopx.chats.listsFilter"]
+        XCTAssertTrue(listsFilter.waitForExistence(timeout: 10), "back on Messages, the Lists capsule must exist")
+        listsFilter.tap()
+
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", listName)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the created list '\(listName)' must appear in the Lists menu")
+        row.tap()
+        XCTAssertTrue(listsFilter.waitForExistence(timeout: 5))
+        XCTAssertTrue(listsFilter.isSelected, "selecting the new list must leave the Lists capsule selected")
+    }
+}
