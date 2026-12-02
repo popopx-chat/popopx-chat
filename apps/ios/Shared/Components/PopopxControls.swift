@@ -911,6 +911,9 @@ struct PopopxSegmentedControl<Selection: Hashable>: View {
                                 : PopopxPalette.labelSecondary
                         )
                         .lineLimit(1)
+                        // Half a row at 393pt cannot fit the longest labels even at 13pt; shrinking to
+                        // 80% keeps a whole word rather than cutting it ("Cabin · offline tex…").
+                        .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, minHeight: PopopxMetrics.spaceXL)
                         .contentShape(Rectangle())
                         .background(

@@ -3234,7 +3234,7 @@ alert button */
 "Prohibit message reactions." = "Забрани реакциите на съобщенията.";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "Забрани реакциите на съобщенията.";
+"Prohibit message reactions." = "Забрани реакциите на съобщенията.";
 
 /* No comment provided by engineer. */
 "Prohibit sending direct messages to members." = "Забрани изпращането на лични съобщения до членовете.";
@@ -7746,3 +7746,12 @@ server test failure */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Откриването на устройства наблизо само ги сканира; каналът е готов, когато покаже, че връзката е установена.";
 "A resource quota for paid services and renewals — not a supporter badge." = "Квота за ресурси за платени услуги и подновявания — не е значка за поддръжник.";
 "Identity and supporter benefits — not your compute balance." = "Идентичност и предимства за поддръжници — не е вашият баланс за изчисления.";
+"Deleted conversations stay here until you message them again" = "Изтритите разговори остават тук, докато не им изпратиш съобщение отново.";
+"Cabin · offline" = "Cabin · офлайн";
+"%d hop · ≈%d m" = "%d скок · ≈%d м";
+"%d hops · ≈%d m" = "%d скока · ≈%d м";
+"%d hops · ≈%.1f km" = "%d скока · ≈%.1f км";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d съседа · радиус на излъчване %d скока · ≈%d м";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d съседа · радиус на излъчване %d скока · ≈%.1f км";
+"#Cabin Hall · 1 post" = "#Зала на Cabin · 1 публикация";
+"1 cycle" = "1 цикъл";

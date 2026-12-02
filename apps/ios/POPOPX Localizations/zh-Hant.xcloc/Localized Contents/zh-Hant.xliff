@@ -5655,8 +5655,8 @@ It can happen because of some bug or when the connection is compromised.</source
         <target state="translated">互動...</target>
         <note>chat item menu</note>
       </trans-unit>
-      <trans-unit id="Prohibit messages reactions." xml:space="preserve" approved="no">
-        <source>Prohibit messages reactions.</source>
+      <trans-unit id="Prohibit message reactions." xml:space="preserve" approved="no">
+        <source>Prohibit message reactions.</source>
         <target state="translated">禁止訊息互動。</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>

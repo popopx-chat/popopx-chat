@@ -4293,7 +4293,7 @@ alert button */
 "Prohibit message reactions." = "Bericht reacties verbieden.";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "Berichten reacties verbieden.";
+"Prohibit message reactions." = "Berichten reacties verbieden.";
 
 /* No comment provided by engineer. */
 "Prohibit reporting messages to moderators." = "Het melden van berichten aan moderators is niet toegestaan.";
@@ -9436,3 +9436,12 @@ server test failure */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Apparaten in de buurt zoeken scant ze alleen; een kanaal is klaar zodra het meldt dat de verbinding tot stand is gebracht.";
 "A resource quota for paid services and renewals — not a supporter badge." = "Een resourcequotum voor betaalde diensten en verlengingen — geen supporterbadge.";
 "Identity and supporter benefits — not your compute balance." = "Identiteit en supportervoordelen — niet je reken-saldo.";
+"Deleted conversations stay here until you message them again" = "Verwijderde gesprekken blijven hier tot je ze weer een bericht stuurt.";
+"Cabin · offline" = "Cabin · offline";
+"%d hop · ≈%d m" = "%d hop · ≈%d m";
+"%d hops · ≈%d m" = "%d hops · ≈%d m";
+"%d hops · ≈%.1f km" = "%d hops · ≈%.1f km";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d buren · zendradius %d hops · ≈%d m";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d buren · zendradius %d hops · ≈%.1f km";
+"#Cabin Hall · 1 post" = "#Cabin-hal · 1 bericht";
+"1 cycle" = "1 cyclus";

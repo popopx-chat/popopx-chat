@@ -2822,7 +2822,7 @@
 "Prohibit chats with admins." = "Proibir conversas com administradores.";
 "Prohibit irreversible message deletion." = "Proibir a exclusão irreversível de mensagens.";
 "Prohibit message reactions." = "Proibir reações.";
-"Prohibit messages reactions." = "Proibir reações.";
+"Prohibit message reactions." = "Proibir reações.";
 "Prohibit reporting messages to moderators." = "Proibir a denúncia de mensagens aos moderadores.";
 "Prohibit sending POPOPX links." = "Proibir o envio de links do POPOPX.";
 "Prohibit sending direct messages to members." = "Proibir o envio de DMs para membros.";
@@ -5136,3 +5136,12 @@
 "Ticket copied. Send the email to finish." = "Protocolo copiado. Envie o e-mail para concluir.";
 "The reference is made on this device; no account is involved." = "A referência é gerada neste aparelho; nenhuma conta é necessária.";
 "Unable to create link right now. Please check your network connection and try again." = "Não foi possível criar o link agora. Verifique sua conexão de rede e tente novamente.";
+"Deleted conversations stay here until you message them again" = "Conversas excluídas ficam aqui até você enviar uma mensagem para elas novamente.";
+"Cabin · offline" = "Cabin · offline";
+"%d hop · ≈%d m" = "%d salto · ≈%d m";
+"%d hops · ≈%d m" = "%d saltos · ≈%d m";
+"%d hops · ≈%.1f km" = "%d saltos · ≈%.1f km";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d vizinhos · raio de transmissão %d saltos · ≈%d m";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d vizinhos · raio de transmissão %d saltos · ≈%.1f km";
+"#Cabin Hall · 1 post" = "#Cabin Hall · 1 publicação";
+"1 cycle" = "1 ciclo";

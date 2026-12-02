@@ -5054,7 +5054,7 @@ alert title */
 "Prohibit message reactions." = "Запретить реакции на сообщения.";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "Запретить реакции на сообщения.";
+"Prohibit message reactions." = "Запретить реакции на сообщения.";
 
 /* No comment provided by engineer. */
 "Prohibit reporting messages to moderators." = "Запретить жаловаться модераторам группы.";
@@ -10466,3 +10466,12 @@ alert title */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Поиск устройств поблизости только сканирует их; канал готов, когда появляется сообщение об установленном соединении.";
 "A resource quota for paid services and renewals — not a supporter badge." = "Квота ресурсов для платных сервисов и продлений — это не значок сторонника.";
 "Identity and supporter benefits — not your compute balance." = "Личность и преимущества сторонника — это не ваш баланс вычислений.";
+"Deleted conversations stay here until you message them again" = "Удалённые беседы остаются здесь, пока вы не отправите в них сообщение снова.";
+"Cabin · offline" = "Cabin · офлайн";
+"%d hop · ≈%d m" = "%d прыжок · ≈%d м";
+"%d hops · ≈%d m" = "%d прыжков · ≈%d м";
+"%d hops · ≈%.1f km" = "%d прыжков · ≈%.1f км";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d соседей · радиус трансляции %d прыжков · ≈%d м";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d соседей · радиус трансляции %d прыжков · ≈%.1f км";
+"#Cabin Hall · 1 post" = "#Зал Cabin · трансляций: 1";
+"1 cycle" = "1 цикл";

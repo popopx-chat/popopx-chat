@@ -1512,7 +1512,7 @@ public enum GroupFeature: String, Decodable, Feature, Hashable {
             case .reactions:
                 switch enabled {
                 case .on: return "Allow message reactions."
-                case .off: return "Prohibit messages reactions."
+                case .off: return "Prohibit message reactions."
                 }
             case .voice:
                 switch enabled {

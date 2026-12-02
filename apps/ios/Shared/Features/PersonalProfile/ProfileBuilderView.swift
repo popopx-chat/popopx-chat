@@ -806,12 +806,13 @@ struct ProfileBuilderView: View {
             PopopxSectionCard(Copy.previewDeliveryGroup) {
                 PopopxSegmentedControl(
                     [PopopxProfileDelivery.fullMedia, .meshTextOnly].map {
-                        PopopxSegmentedControl<PopopxProfileDelivery>.Option(selection: $0, title: $0.badgeLabel)
+                        PopopxSegmentedControl<PopopxProfileDelivery>.Option(selection: $0, title: $0.segmentLabel)
                     },
-                    title: \.badgeLabel,
+                    title: \.segmentLabel,
                     selection: $previewDelivery
                 )
                 .accessibilityIdentifier("popopx.profile.builder.previewDelivery")
+                // The caption keeps the full sentence; only the control's line is shortened.
                 Text(payload.manifest.deliveryMode.badgeLabel)
                     .font(PopopxType.caption)
                     .foregroundStyle(PopopxPalette.labelSecondary)

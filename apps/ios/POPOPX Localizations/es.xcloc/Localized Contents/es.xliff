@@ -7657,8 +7657,8 @@ alert title</note>
         <target>No se permiten reacciones a los mensajes.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Prohibit messages reactions." xml:space="preserve">
-        <source>Prohibit messages reactions.</source>
+      <trans-unit id="Prohibit message reactions." xml:space="preserve">
+        <source>Prohibit message reactions.</source>
         <target>No se permiten reacciones a los mensajes.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>

@@ -503,7 +503,9 @@ extension DiscoverCopy {
     }
 
     static func cyclesPaid(_ cycles: Int) -> String {
-        String(format: key("%lld cycles"), Int64(cycles))
+        cycles == 1
+            ? key("1 cycle")
+            : String(format: key("%lld cycles"), Int64(cycles))
     }
 
     static func entryCount(_ count: Int) -> String {

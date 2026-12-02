@@ -11661,9 +11661,9 @@ alert title</note>
         <target>Prohibit message reactions.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Prohibit messages reactions." xml:space="preserve">
-        <source>Prohibit messages reactions.</source>
-        <target>Prohibit messages reactions.</target>
+      <trans-unit id="Prohibit message reactions." xml:space="preserve">
+        <source>Prohibit message reactions.</source>
+        <target>Prohibit message reactions.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Prohibit reporting messages to moderators." xml:space="preserve">

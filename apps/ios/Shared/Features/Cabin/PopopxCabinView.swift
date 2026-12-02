@@ -2816,7 +2816,11 @@ private enum Copy {
     static let privateChatTitle = key("Bluetooth private chat")
 
     // The hall screen
-    static func hallChannel(_ posts: Int) -> String { String(format: key("#Cabin Hall · %lld posts"), posts) }
+    static func hallChannel(_ posts: Int) -> String {
+        posts == 1
+            ? key("#Cabin Hall · 1 post")
+            : String(format: key("#Cabin Hall · %lld posts"), posts)
+    }
     static let hallFootnote = key("The flood is not encrypted and not acknowledged, and it never leaves Bluetooth reach; the same text relayed by several devices is still shown once.")
     static let hallEmptyHeadline = key("Nobody has spoken inside this reach yet.")
     static let hallEmptyDetail = key("Anything sent here floods only to devices on the same mesh. It does not go through a server and it never stays on the public internet.")

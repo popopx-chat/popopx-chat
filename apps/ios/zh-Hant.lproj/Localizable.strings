@@ -5006,7 +5006,7 @@ alert title */
 "Prohibit message reactions." = "禁止訊息回應。";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "禁止訊息回應。";
+"Prohibit message reactions." = "禁止訊息回應。";
 
 /* No comment provided by engineer. */
 "Prohibit reporting messages to moderators." = "禁止向 協管 舉報訊息。";
@@ -10487,3 +10487,12 @@ alert title */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "「尋找鄰近裝置」只是掃描；當介面顯示「已建立加密連線」時，頻道才真正就緒。";
 "A resource quota for paid services and renewals — not a supporter badge." = "付費服務與續訂的資源額度——不是支持者徽章。";
 "Identity and supporter benefits — not your compute balance." = "身分與支持者權益——不是你的算力餘額。";
+"Deleted conversations stay here until you message them again" = "已刪除的對話會保留在這裡，直到你再次給它傳訊息。";
+"Cabin · offline" = "厢语 · 離線";
+"%d hop · ≈%d m" = "%d 跳 · ≈%d 公尺";
+"%d hops · ≈%d m" = "%d 跳 · ≈%d 公尺";
+"%d hops · ≈%.1f km" = "%d 跳 · ≈%.1f 公里";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d 個鄰居 · 廣播半徑 %d 跳 · ≈%d 公尺";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d 個鄰居 · 廣播半徑 %d 跳 · ≈%.1f 公里";
+"#Cabin Hall · 1 post" = "#廂語大廳 · 1 條發言";
+"1 cycle" = "1 個週期";

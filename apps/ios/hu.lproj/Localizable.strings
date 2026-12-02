@@ -5151,7 +5151,7 @@ alert title */
 "Prohibit message reactions." = "A reakciók hozzáadása az üzenethez le van tiltva.";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "A reakciók hozzáadása az üzenetekhez le van tiltva.";
+"Prohibit message reactions." = "A reakciók hozzáadása az üzenetekhez le van tiltva.";
 
 /* No comment provided by engineer. */
 "Prohibit reporting messages to moderators." = "Az üzenetek jelentése a moderátorok felé le van tiltva.";
@@ -10556,3 +10556,12 @@ alert title */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "A közeli eszközök keresése csak felderíti őket; egy csatorna akkor kész, amikor jelzi, hogy a kapcsolat létrejött.";
 "A resource quota for paid services and renewals — not a supporter badge." = "Erőforrás-keret fizetős szolgáltatásokhoz és megújításokhoz — nem támogatói jelvény.";
 "Identity and supporter benefits — not your compute balance." = "Identitás és támogatói előnyök — nem a számítási egyenleged.";
+"Deleted conversations stay here until you message them again" = "A törölt beszélgetések itt maradnak, amíg újra nem üzensz nekik.";
+"Cabin · offline" = "Cabin · offline";
+"%d hop · ≈%d m" = "%d ugrás · ≈%d m";
+"%d hops · ≈%d m" = "%d ugrás · ≈%d m";
+"%d hops · ≈%.1f km" = "%d ugrás · ≈%.1f km";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d szomszéd · küldési sugár %d ugrás · ≈%d m";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d szomszéd · küldési sugár %d ugrás · ≈%.1f km";
+"#Cabin Hall · 1 post" = "#Cabin terem · 1 bejegyzés";
+"1 cycle" = "1 ciklus";

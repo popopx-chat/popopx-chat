@@ -245,6 +245,9 @@ struct ChatsListView: View {
     /// The Lists bar's own create entry (the `+` at the end of the filter row): the redesigned page had kept
     /// creating a list only inside a chat's swipe panel, which is exactly the regression the `+` restores.
     @State private var showsCreateList = false
+    /// "Archived contacts" from the "+": the restore page must be reachable after "Only delete
+    /// conversation", otherwise the archived chat exists with no way back into it.
+    @State private var showsArchivedContacts = false
 
     // `fileprivate` rather than `private`: besides this page's verdict, `maxMeshHops` is also referenced by
     // `PopopxChatFilterBar` and `PopopxChatsEmptyState` in the same file, and Swift's `private` covers only
@@ -445,6 +448,12 @@ struct ChatsListView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(.hidden, for: .tabBar)
         }
+        // The restore page the "+" menu gains while the archive is non-empty: `DeletedChats` is exactly
+        // the list the old "New chat" menu pushed (`NewChatMenuButton.swift:485`), unchanged.
+        .navigationDestination(isPresented: $showsArchivedContacts) {
+            DeletedChats()
+                .toolbar(.hidden, for: .tabBar)
+        }
         // Create channel: the same `AddChannelView` (the one in the old "New chat" menu, :97-101), with the mounting copied from
         // the `showsCreateGroup` site above - the same push, the same `ThemedBackground`, the same collapsed bottom bar.
         // Its internal "Configure relays" row is pushed by `ServersDestination` value (AddChannelView.swift:85),
@@ -529,6 +538,9 @@ struct ChatsListView: View {
                 onCreateChannel: { showsCreateChannel = true },
                 onScan: { showsScan = true },
                 onMyQR: { showsMyAddressQR = true },
+                // Gated on a non-empty archive (the closure stays nil otherwise and the menu row is
+                // absent rather than dead); `DeletedChats` is the same page the old menu opened.
+                onArchivedContacts: chatModel.hasArchivedContacts ? { showsArchivedContacts = true } : nil,
                 // In the split sidebar the same chrome is 330-360pt wide instead of the phone's
                 // 440; the identity capsule drops its name text there (the menu is unchanged).
                 compactIdentity: adaptive.showsTwoColumn

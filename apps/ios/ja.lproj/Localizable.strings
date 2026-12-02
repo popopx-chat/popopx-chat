@@ -2601,7 +2601,7 @@ alert button */
 "Prohibit message reactions." = "メッセージへのリアクションは禁止されています。";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "メッセージへのリアクションは禁止されています。";
+"Prohibit message reactions." = "メッセージへのリアクションは禁止されています。";
 
 /* No comment provided by engineer. */
 "Prohibit sending direct messages to members." = "メンバー間のダイレクトメッセージを使用禁止にする。";
@@ -6949,3 +6949,12 @@ server test failure */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "近くのデバイスの検索はスキャンするだけで、接続済みと表示されて初めてチャネルの準備が整います。";
 "A resource quota for paid services and renewals — not a supporter badge." = "有料サービスと更新のためのリソース割り当てです。サポーターバッジではありません。";
 "Identity and supporter benefits — not your compute balance." = "身元とサポーター特典です。コンピュート残高ではありません。";
+"Deleted conversations stay here until you message them again" = "削除した会話は、もう一度メッセージを送るまでここに残ります。";
+"Cabin · offline" = "Cabin · オフライン";
+"%d hop · ≈%d m" = "%dホップ · 約%d m";
+"%d hops · ≈%d m" = "%dホップ · 約%d m";
+"%d hops · ≈%.1f km" = "%dホップ · 約%.1f km";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "近隣 %d台 · ブロードキャスト半径 %dホップ · 約%d m";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "近隣 %d台 · ブロードキャスト半径 %dホップ · 約%.1f km";
+"#Cabin Hall · 1 post" = "#Cabin ホール · 投稿 1 件";
+"1 cycle" = "1 サイクル";

@@ -5006,7 +5006,7 @@ alert title */
 "Prohibit message reactions." = "禁止消息回应。";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "禁止消息回应。";
+"Prohibit message reactions." = "禁止消息回应。";
 
 /* No comment provided by engineer. */
 "Prohibit reporting messages to moderators." = "禁止向 协管 举报消息。";
@@ -10527,3 +10527,12 @@ alert title */
 "Ticket copied. Send the email to finish." = "工单号已复制，发送邮件即可完成。";
 "The reference is made on this device; no account is involved." = "工单号在本机生成，不需要账号。";
 "Unable to create link right now. Please check your network connection and try again." = "暂时无法创建链接。请检查网络连接后重试。";
+"Deleted conversations stay here until you message them again" = "已删除的对话会保留在这里，直到你再次给它发消息。";
+"Cabin · offline" = "厢语 · 离线";
+"%d hop · ≈%d m" = "%d 跳 · ≈%d 米";
+"%d hops · ≈%d m" = "%d 跳 · ≈%d 米";
+"%d hops · ≈%.1f km" = "%d 跳 · ≈%.1f 公里";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d 个邻居 · 广播半径 %d 跳 · ≈%d 米";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d 个邻居 · 广播半径 %d 跳 · ≈%.1f 公里";
+"#Cabin Hall · 1 post" = "#厢语大厅 · 1 条发言";
+"1 cycle" = "1 个周期";

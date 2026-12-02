@@ -4495,7 +4495,7 @@ alert button */
 "Prohibit message reactions." = "Zabroń reakcje wiadomości.";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "Zabroń reakcje wiadomości.";
+"Prohibit message reactions." = "Zabroń reakcje wiadomości.";
 
 /* No comment provided by engineer. */
 "Prohibit reporting messages to moderators." = "Zabroń raportowania wiadomości moderatorom.";
@@ -9734,3 +9734,12 @@ alert title */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Wyszukiwanie urządzeń w pobliżu tylko je skanuje; kanał jest gotowy, gdy zgłosi nawiązane połączenie.";
 "A resource quota for paid services and renewals — not a supporter badge." = "Limit zasobów na płatne usługi i odnowienia — to nie odznaka wspierającego.";
 "Identity and supporter benefits — not your compute balance." = "Tożsamość i korzyści wspierającego — to nie twoje saldo obliczeń.";
+"Deleted conversations stay here until you message them again" = "Usunięte rozmowy pozostają tutaj, dopóki nie wyślesz do nich ponownie wiadomości.";
+"Cabin · offline" = "Cabin · offline";
+"%d hop · ≈%d m" = "%d skok · ≈%d m";
+"%d hops · ≈%d m" = "%d skoków · ≈%d m";
+"%d hops · ≈%.1f km" = "%d skoków · ≈%.1f km";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d sąsiadów · zasięg nadawania %d skoków · ≈%d m";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d sąsiadów · zasięg nadawania %d skoków · ≈%.1f km";
+"#Cabin Hall · 1 post" = "#Sala Cabin · 1 wpis";
+"1 cycle" = "1 cykl";

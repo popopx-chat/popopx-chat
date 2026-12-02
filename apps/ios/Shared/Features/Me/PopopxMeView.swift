@@ -372,7 +372,7 @@ struct PopopxMeView: View {
             // (the convention of the layer at `ProfileBuilderView.swift:434`), so pushing it gets the ready-made back button for free.
             // The `value` slot is this machine's current home-page tier; reading the disk is an actor hop, so it lives in `.task`
             // and is not read synchronously in the body, otherwise every rearrangement of these cards would ask the disk once.
-            PopopxMeRowLink(Copy.personalProfile, value: profileStatusValue, systemImage: "person.text.rectangle.fill", tint: .brand) {
+            PopopxMeRowLink(Copy.personalProfile, value: profileStatusValue, systemImage: "person.text.rectangle.fill", tint: .brand, stacked: true) {
                 ProfileBuilderView()
                     .navigationTitle(Copy.personalProfile)
             }
@@ -1102,6 +1102,7 @@ private struct PopopxMeRowLink<Destination: View>: View {
     private let value: String?
     private let systemImage: String?
     private let tint: PopopxIconTint
+    private let stacked: Bool
     private let destination: () -> Destination
 
     init(
@@ -1109,12 +1110,14 @@ private struct PopopxMeRowLink<Destination: View>: View {
         value: String? = nil,
         systemImage: String? = nil,
         tint: PopopxIconTint = .neutral,
+        stacked: Bool = false,
         @ViewBuilder destination: @escaping () -> Destination
     ) {
         self.title = title
         self.value = value
         self.systemImage = systemImage
         self.tint = tint
+        self.stacked = stacked
         self.destination = destination
     }
 
@@ -1126,7 +1129,7 @@ private struct PopopxMeRowLink<Destination: View>: View {
             destination()
                 .toolbar(.visible, for: .navigationBar)
         } label: {
-            PopopxPickerRow(title, value: value, systemImage: systemImage, tint: tint) { }
+            PopopxPickerRow(title, value: value, systemImage: systemImage, tint: tint, stacked: stacked) { }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
                 .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget, alignment: .leading)

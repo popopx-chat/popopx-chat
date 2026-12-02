@@ -215,5 +215,12 @@ struct PopopxMeshPlazaModelTests {
         #expect(PopopxMeshReachEstimate.metres(hops: 7) == 7 * PopopxMeshReachEstimate.metresPerHop)
         #expect(PopopxMeshReachEstimate.radius(hops: 34) == "1.0 km")
         #expect(PopopxMeshReachEstimate.radius(hops: 1) == "30 m")
+        // The HUD sentences are localized (key fallback here, since this bundle has no strings).
+        // Singular and plural hop arms, plus the km arm, so a regression to "1 hops" is caught.
+        #expect(PopopxMeshReachEstimate.description(hops: 1) == "1 hop · ≈30 m")
+        #expect(PopopxMeshReachEstimate.description(hops: 2) == "2 hops · ≈60 m")
+        #expect(PopopxMeshReachEstimate.description(hops: 34) == "34 hops · ≈1.0 km")
+        #expect(PopopxMeshReachEstimate.neighbourhood(neighbours: 3, hops: 2)
+                == "3 neighbour(s) · broadcast radius 2 hops · ≈60 m")
     }
 }

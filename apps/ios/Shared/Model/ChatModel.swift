@@ -1579,3 +1579,10 @@ enum UIRemoteCtrlSessionState {
     case pendingConfirmation(remoteCtrl_: RemoteCtrlInfo?, sessionCode: String)
     case connected(remoteCtrl: RemoteCtrlInfo, sessionCode: String)
 }
+
+extension ChatModel {
+    /// Archived-contacts reachability: `true` while at least one contact has its chat archived via
+    /// "Only delete conversation". Gates the "Archived contacts" entries so neither the "+" menu nor
+    /// the Contacts page grows a dead row on an empty archive.
+    var hasArchivedContacts: Bool { chats.contains { $0.chatInfo.contact?.chatDeleted == true } }
+}

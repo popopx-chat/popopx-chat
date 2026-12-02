@@ -139,8 +139,36 @@ public enum PopopxMeshReachEstimate {
             : "\(metres) m"
     }
 
+    /// The plaza's scope line: how far a broadcast this device sends can travel. The English sentence
+    /// is the key (the app's HUD convention): each language orders and inflects the numbers itself
+    /// instead of receiving a preassembled "1 hop(s) · ≈30 m" with English grammar inside.
     public static func description(hops: Int) -> String {
-        "\(hops) hop\(hops == 1 ? "" : "s") · ≈\(radius(hops: hops))"
+        let hops = max(0, hops)
+        let metres = Self.metres(hops: hops)
+        if metres >= 1_000 {
+            return String(format: NSLocalizedString("%d hops · ≈%.1f km", comment: "POPOPX mesh reach"), hops, Double(metres) / 1_000)
+        }
+        if hops == 1 {
+            return String(format: NSLocalizedString("%d hop · ≈%d m", comment: "POPOPX mesh reach"), hops, metres)
+        }
+        return String(format: NSLocalizedString("%d hops · ≈%d m", comment: "POPOPX mesh reach"), hops, metres)
+    }
+
+    /// The plaza footer: neighbour count plus the broadcast radius, as one sentence with three
+    /// placeholders so no language has to paste the reach figure into a sentence it cannot inflect.
+    public static func neighbourhood(neighbours: Int, hops: Int) -> String {
+        let hops = max(0, hops)
+        let metres = Self.metres(hops: hops)
+        if metres >= 1_000 {
+            return String(
+                format: NSLocalizedString("%d neighbour(s) · broadcast radius %d hops · ≈%.1f km", comment: "POPOPX mesh reach"),
+                neighbours, hops, Double(metres) / 1_000
+            )
+        }
+        return String(
+            format: NSLocalizedString("%d neighbour(s) · broadcast radius %d hops · ≈%d m", comment: "POPOPX mesh reach"),
+            neighbours, hops, metres
+        )
     }
 }
 
@@ -196,6 +224,10 @@ public final class PopopxMeshPlazaModel: ObservableObject, PopopxMeshSwitchable 
     public var scopeDescription: String {
         PopopxMeshReachEstimate.description(hops: ttlHops)
     }
+
+    /// The hop cap the footer's sentence names, exposed so the footer can build the whole
+    /// "neighbours · radius · reach" line in one localisable sentence.
+    public var scopeHops: Int { ttlHops }
 
     public var neighbourCount: Int { peers.count }
 
@@ -557,7 +589,7 @@ public struct MeshPlazaView: View {
                 .foregroundStyle(model.radioState.isUsable ? .orange : .gray)
             Text(
                 model.radioState.isUsable
-                    ? "\(model.neighbourCount) neighbour(s) · broadcast radius \(model.scopeDescription)"
+                    ? PopopxMeshReachEstimate.neighbourhood(neighbours: model.neighbourCount, hops: model.scopeHops)
                     : PopopxMeshBannerModel.radioTitle(model.radioState)
             )
             .font(.caption)

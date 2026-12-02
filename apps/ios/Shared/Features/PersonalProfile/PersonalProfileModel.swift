@@ -102,6 +102,16 @@ enum PopopxProfileDelivery: String, Codable, Hashable, Sendable, CaseIterable {
         case .meshTextOnly: return NSLocalizedString("Cabin · offline text only", comment: "")
         }
     }
+
+    /// The segmented control's one-line wording. The badge sentence above is too long for half a row at
+    /// 393pt ("Cabin · offline tex…"), so the control gets short labels and the caption below it keeps the
+    /// full sentence. "Online" reuses the existing translation; the short Cabin form is its own key.
+    var segmentLabel: String {
+        switch self {
+        case .fullMedia: return NSLocalizedString("Online", comment: "")
+        case .meshTextOnly: return NSLocalizedString("Cabin · offline", comment: "")
+        }
+    }
 }
 
 // MARK: - Media block

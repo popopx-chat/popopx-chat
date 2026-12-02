@@ -2822,7 +2822,7 @@
 "Prohibit chats with admins." = "관리자와의 채팅을 금지해요.";
 "Prohibit irreversible message deletion." = "메시지 영구 삭제 허용되지 않음.";
 "Prohibit message reactions." = "메시지 반응을 금지해요.";
-"Prohibit messages reactions." = "메시지 반응을 금지해요.";
+"Prohibit message reactions." = "메시지 반응을 금지해요.";
 "Prohibit reporting messages to moderators." = "중재자에게 메시지를 신고하는 것을 금지해요.";
 "Prohibit sending POPOPX links." = "POPOPX 링크 보내기를 금지해요.";
 "Prohibit sending direct messages to members." = "멤버들 간의 다이렉트 메시지가 허용되지 않음.";
@@ -5136,3 +5136,12 @@
 "Ticket copied. Send the email to finish." = "티켓이 복사되었습니다. 이메일을 보내면 완료됩니다.";
 "The reference is made on this device; no account is involved." = "참조 번호는 이 기기에서 생성되며 계정이 필요하지 않습니다.";
 "Unable to create link right now. Please check your network connection and try again." = "지금은 링크를 만들 수 없습니다. 네트워크 연결을 확인한 후 다시 시도하세요.";
+"Deleted conversations stay here until you message them again" = "삭제된 대화는 다시 메시지를 보낼 때까지 여기에 남아 있어요.";
+"Cabin · offline" = "Cabin · 오프라인";
+"%d hop · ≈%d m" = "%d홉 · ≈%d m";
+"%d hops · ≈%d m" = "%d홉 · ≈%d m";
+"%d hops · ≈%.1f km" = "%d홉 · ≈%.1f km";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "이웃 %d대 · 브로드캐스트 반경 %d홉 · ≈%d m";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "이웃 %d대 · 브로드캐스트 반경 %d홉 · ≈%.1f km";
+"#Cabin Hall · 1 post" = "#Cabin Hall · 게시물 1개";
+"1 cycle" = "주기 1개";

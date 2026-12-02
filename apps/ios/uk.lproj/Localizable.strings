@@ -4502,7 +4502,7 @@ alert button */
 "Prohibit message reactions." = "Заборонити реакцію на повідомлення.";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "Заборонити реакції на повідомлення.";
+"Prohibit message reactions." = "Заборонити реакції на повідомлення.";
 
 /* No comment provided by engineer. */
 "Prohibit reporting messages to moderators." = "Заборонити повідомлення модераторам.";
@@ -9681,3 +9681,12 @@ alert title */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Пошук пристроїв поблизу лише сканує їх; канал готовий, коли з'являється повідомлення про встановлене з'єднання.";
 "A resource quota for paid services and renewals — not a supporter badge." = "Квота ресурсів для платних сервісів і поновлень — це не значок прихильника.";
 "Identity and supporter benefits — not your compute balance." = "Особистість і переваги прихильника — це не ваш баланс обчислень.";
+"Deleted conversations stay here until you message them again" = "Видалені розмови залишаються тут, доки ви не надішлете в них повідомлення знову.";
+"Cabin · offline" = "Cabin · офлайн";
+"%d hop · ≈%d m" = "%d стрибок · ≈%d м";
+"%d hops · ≈%d m" = "%d стрибків · ≈%d м";
+"%d hops · ≈%.1f km" = "%d стрибків · ≈%.1f км";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d сусідів · радіус трансляції %d стрибків · ≈%d м";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d сусідів · радіус трансляції %d стрибків · ≈%.1f км";
+"#Cabin Hall · 1 post" = "#Зал Cabin · трансляцій: 1";
+"1 cycle" = "1 цикл";

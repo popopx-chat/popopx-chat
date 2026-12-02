@@ -3128,8 +3128,8 @@ Requires compatible VPN.</source>
         <target>ห้ามแสดงปฏิกิริยาต่อข้อความ</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Prohibit messages reactions." xml:space="preserve">
-        <source>Prohibit messages reactions.</source>
+      <trans-unit id="Prohibit message reactions." xml:space="preserve">
+        <source>Prohibit message reactions.</source>
         <target>ห้ามแสดงปฏิกิริยาต่อข้อความ</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>

@@ -6787,8 +6787,8 @@ Error: %@</source>
         <target>Заборонити реакцію на повідомлення.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Prohibit messages reactions." xml:space="preserve">
-        <source>Prohibit messages reactions.</source>
+      <trans-unit id="Prohibit message reactions." xml:space="preserve">
+        <source>Prohibit message reactions.</source>
         <target>Заборонити реакції на повідомлення.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>

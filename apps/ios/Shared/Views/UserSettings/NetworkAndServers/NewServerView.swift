@@ -56,12 +56,23 @@ struct NewServerView: View {
                         .frame(height: 144)
                         .padding(-6)
                 } header: {
-                    HStack {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("Your server address")
                             .foregroundColor(theme.colors.secondary)
-                        if !valid {
-                            Spacer()
-                            Image(systemName: "exclamationmark.circle").foregroundColor(.red)
+                        // Inline validation beside the red icon: the bare exclamation mark told sighted
+                        // users something was wrong but not what. Only after the field has content -
+                        // the pristine empty field is "not filled in yet", not an error.
+                        // Reuses the alert's existing translated sentence ("Invalid server address!").
+                        if !valid && !serverToEdit.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Spacer(minLength: 8)
+                            Label {
+                                Text(NSLocalizedString("Invalid server address!", comment: "inline validation"))
+                            } icon: {
+                                Image(systemName: "exclamationmark.circle")
+                            }
+                            .font(.caption)
+                            .foregroundColor(.red)
+                            .labelStyle(.titleAndIcon)
                         }
                     }
                 }

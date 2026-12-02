@@ -380,8 +380,19 @@ enum PopopxGuardObject: String, Hashable, Sendable, CaseIterable {
 enum PopopxSecureCopy {
     static func duration(_ seconds: Int) -> String {
         if seconds % 86_400 == 0 { return String(format: NSLocalizedString("%lld days", comment: "secure duration"), seconds / 86_400) }
-        if seconds % 3_600 == 0 { return String(format: NSLocalizedString("%lld hours", comment: "secure duration"), seconds / 3_600) }
-        if seconds % 60 == 0 { return String(format: NSLocalizedString("%lld minutes", comment: "secure duration"), seconds / 60) }
+        if seconds % 3_600 == 0 {
+            // "1 hours" was the English bug; the singular reuses the existing "1 hour" entry
+            // (already translated in every locale). Days keep the plural key on purpose: "1 day"
+            // exists only as a date-context phrase ("Älter als ein Tag"), which would mistranslate.
+            return seconds == 3_600
+                ? NSLocalizedString("1 hour", comment: "secure duration")
+                : String(format: NSLocalizedString("%lld hours", comment: "secure duration"), seconds / 3_600)
+        }
+        if seconds % 60 == 0 {
+            return seconds == 60
+                ? NSLocalizedString("1 minute", comment: "secure duration")
+                : String(format: NSLocalizedString("%lld minutes", comment: "secure duration"), seconds / 60)
+        }
         return String(format: NSLocalizedString("%lld seconds", comment: "secure duration"), seconds)
     }
 

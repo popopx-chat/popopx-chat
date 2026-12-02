@@ -2244,7 +2244,7 @@ new chat action */
 "Prohibit message reactions." = "Estä viestireaktiot.";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "Estä viestireaktiot.";
+"Prohibit message reactions." = "Estä viestireaktiot.";
 
 /* No comment provided by engineer. */
 "Prohibit sending direct messages to members." = "Estä suorien viestien lähettäminen jäsenille.";
@@ -6673,3 +6673,13 @@ server test failure */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Lähellä olevien laitteiden etsintä vain skannaa niitä; kanava on valmis, kun se ilmoittaa yhteyden muodostetuksi.";
 "A resource quota for paid services and renewals — not a supporter badge." = "Resurssikiintiö maksullisille palveluille ja uudistuksille — ei tukijan merkki.";
 "Identity and supporter benefits — not your compute balance." = "Identiteetti ja tukijoiden edut — ei laskentasaldo.";
+"Deleted conversations stay here until you message them again" = "Poistetut keskustelut pysyvät täällä, kunnes lähetät niihin uudelleen viestin.";
+"Cabin · offline" = "Cabin · offline";
+"%d hop · ≈%d m" = "%d hyppy · ≈%d m";
+"%d hops · ≈%d m" = "%d hyppyä · ≈%d m";
+"%d hops · ≈%.1f km" = "%d hyppyä · ≈%.1f km";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d naapuria · lähetyssäde %d hyppyä · ≈%d m";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d naapuria · lähetyssäde %d hyppyä · ≈%.1f km";
+"#Cabin Hall · 1 post" = "#Cabin aula · 1 julkaisu";
+"1 cycle" = "1 jakso";
+"Private notes" = "Yksityiset muistiinpanot";

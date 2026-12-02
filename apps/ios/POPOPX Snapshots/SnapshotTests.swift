@@ -2846,6 +2846,17 @@ final class PopopxChatListsBarTests: XCTestCase {
         let narrowHeight = try XCTUnwrap(inkExtent(of: narrowWired))
         XCTAssertEqual(narrowHeight, height, accuracy: 0.5,
                        "narrow width must not change the row height (drew \(narrowHeight)pt)")
+        // The QA device width (iPhone 15 Pro, 393pt): the row is a horizontal `ScrollView`, so the
+        // overflow must be absorbed by scrolling, never by wrapping or by widening the parent.
+        // (At scroll position 0 the create capsule can sit past the right edge - the wired render
+        // then matches the plain one; the height is what proves containment.)
+        let phonePlain = try renderBar(createWired: false, width: 393)
+        let phoneWired = try renderBar(createWired: true, width: 393)
+        let phoneHeight = try XCTUnwrap(inkExtent(of: phoneWired))
+        XCTAssertEqual(phoneHeight, height, accuracy: 0.5,
+                       "393pt must keep the filter bar one capsule row high (drew \(phoneHeight)pt)")
+        XCTAssertEqual(try XCTUnwrap(inkExtent(of: phonePlain)), height, accuracy: 0.5,
+                       "393pt must keep the plain bar one capsule row high")
     }
 
     private func renderBar(createWired: Bool, width: CGFloat) throws -> UIImage {
@@ -2918,6 +2929,114 @@ final class PopopxChatListsBarTests: XCTestCase {
             return true
         }
         return ok ? (data, cg.width, cg.height) : nil
+    }
+}
+
+// "Only delete conversation" leaves the contact with `chatDeleted = true`; only "Delete contact"
+// removes it whole. Both entries that surface the archive — the Messages `+` menu row and the
+// Contacts page row — gate on `ChatModel.hasArchivedContacts`, so a regression there makes a
+// "conversation-only" deletion unrecoverable. These legs pin the predicate and both transitions.
+final class PopopxArchivedContactsTests: XCTestCase {
+    private func chat(_ contact: Contact) -> Chat {
+        Chat(chatInfo: .direct(contact: contact))
+    }
+
+    private func contact(chatDeleted: Bool, id: Int64 = 1) -> Contact {
+        var contact = Contact.sampleData
+        contact.contactId = id
+        contact.chatDeleted = chatDeleted
+        return contact
+    }
+
+    func testAnEmptyListHasNoArchiveEntry() {
+        XCTAssertFalse(ChatModel().hasArchivedContacts)
+    }
+
+    func testOnlyDeleteConversationOpensTheArchiveEntry() {
+        let model = ChatModel()
+        model.replaceChat("@1", chat(contact(chatDeleted: true)))
+        XCTAssertTrue(model.hasArchivedContacts)
+    }
+
+    func testMessagingAgainClosesTheArchiveEntry() {
+        let model = ChatModel()
+        model.replaceChat("@1", chat(contact(chatDeleted: true)))
+        XCTAssertTrue(model.hasArchivedContacts)
+        // Sending a message auto-un-archives by writing `chatDeleted = false` back into the list.
+        model.replaceChat("@1", chat(contact(chatDeleted: false)))
+        XCTAssertFalse(model.hasArchivedContacts)
+    }
+
+    func testOrdinaryContactsGroupsAndNotesAreNotArchived() {
+        let model = ChatModel()
+        model.replaceChat("@1", chat(contact(chatDeleted: false)))
+        model.replaceChat("group", Chat(chatInfo: .group(groupInfo: .sampleData, groupChatScope: nil)))
+        model.replaceChat("local", Chat(chatInfo: .local(noteFolder: .sampleData)))
+        XCTAssertFalse(model.hasArchivedContacts)
+    }
+}
+
+// The POPOPX Lock toggle may only reach the group default the share extension reads
+// (`ShareModel`) after local authentication succeeds. A cancelled or failed Face ID / passcode
+// check rolls the switch back; the stored value must still be the pre-toggle one, or the
+// extension would gate on a lock the app itself refused to confirm.
+final class PopopxLockPersistenceTests: XCTestCase {
+    private var original: Any?
+
+    override func setUp() {
+        super.setUp()
+        original = groupDefaults.object(forKey: GROUP_DEFAULT_APP_LOCAL_AUTH_ENABLED)
+    }
+
+    override func tearDown() {
+        if let original {
+            groupDefaults.set(original, forKey: GROUP_DEFAULT_APP_LOCAL_AUTH_ENABLED)
+        } else {
+            groupDefaults.removeObject(forKey: GROUP_DEFAULT_APP_LOCAL_AUTH_ENABLED)
+        }
+        super.tearDown()
+    }
+
+    func testAnUnauthenticatedChangeNeverWritesTheGroupDefault() {
+        appLocalAuthEnabledGroupDefault.set(false)
+        PopopxLockPersistence.lockDidChange(enabled: true, authenticated: false)
+        XCTAssertFalse(appLocalAuthEnabledGroupDefault.get(),
+                       "a cancelled Face ID check must not enable the lock")
+    }
+
+    func testARollbackLeavesTheStoredValueUntouched() {
+        appLocalAuthEnabledGroupDefault.set(true)
+        PopopxLockPersistence.lockDidChange(enabled: false, authenticated: false)
+        XCTAssertTrue(appLocalAuthEnabledGroupDefault.get(),
+                      "a refused disable must leave the lock enabled")
+    }
+
+    func testAnAuthenticatedChangeWritesBothDirections() {
+        appLocalAuthEnabledGroupDefault.set(true)
+        PopopxLockPersistence.lockDidChange(enabled: false, authenticated: true)
+        XCTAssertFalse(appLocalAuthEnabledGroupDefault.get())
+        PopopxLockPersistence.lockDidChange(enabled: true, authenticated: true)
+        XCTAssertTrue(appLocalAuthEnabledGroupDefault.get())
+    }
+}
+
+// The English plural bugs from the QA report: "1 minutes / 1 hours / 1 posts / 1 cycles".
+// The formatter must select the dedicated singular entries; asserting against the resolved
+// translations keeps these legs valid on every test-host language.
+final class PopopxSecureDurationTests: XCTestCase {
+    func testOneMinuteAndOneHourUseTheSingularArms() {
+        XCTAssertEqual(PopopxSecureCopy.duration(60), NSLocalizedString("1 minute", comment: ""))
+        XCTAssertEqual(PopopxSecureCopy.duration(3_600), NSLocalizedString("1 hour", comment: ""))
+        XCTAssertNotEqual(PopopxSecureCopy.duration(3_600),
+                          String(format: NSLocalizedString("%lld hours", comment: ""), 1),
+                          "the old \"1 hours\" bug must stay gone")
+    }
+
+    func testLongerDurationsKeepThePluralArms() {
+        XCTAssertEqual(PopopxSecureCopy.duration(120),
+                       String(format: NSLocalizedString("%lld minutes", comment: ""), 2))
+        XCTAssertEqual(PopopxSecureCopy.duration(7_200),
+                       String(format: NSLocalizedString("%lld hours", comment: ""), 2))
     }
 }
 

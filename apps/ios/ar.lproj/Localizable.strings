@@ -2822,7 +2822,7 @@
 "Prohibit chats with admins." = "منع الدردشات مع المُدراء.";
 "Prohibit irreversible message deletion." = "امنع حذف الرسائل التي لا رجعة فيها.";
 "Prohibit message reactions." = "امنع ردود فعل الرسالة.";
-"Prohibit messages reactions." = "امنع ردود فعل الرسائل.";
+"Prohibit message reactions." = "امنع ردود فعل الرسائل.";
 "Prohibit reporting messages to moderators." = "امنع الإبلاغ عن الرسائل للمُشرفين.";
 "Prohibit sending POPOPX links." = "منع إرسال روابط POPOPX.";
 "Prohibit sending direct messages to members." = "امنع إرسال رسائل مباشرة إلى الأعضاء.";
@@ -5136,3 +5136,12 @@
 "Ticket copied. Send the email to finish." = "تم نسخ التذكرة. أرسل البريد لإتمام الطلب.";
 "The reference is made on this device; no account is involved." = "يُنشأ المرجع على هذا الجهاز؛ لا حاجة إلى حساب.";
 "Unable to create link right now. Please check your network connection and try again." = "تعذّر إنشاء الرابط الآن. يرجى التحقق من اتصالك بالشبكة والمحاولة مرة أخرى.";
+"Deleted conversations stay here until you message them again" = "تبقى المحادثات المحذوفة هنا حتى ترسل رسالة فيها مرة أخرى.";
+"Cabin · offline" = "Cabin · دون اتصال";
+"%d hop · ≈%d m" = "%d قفزة · ≈%d م";
+"%d hops · ≈%d m" = "%d قفزات · ≈%d م";
+"%d hops · ≈%.1f km" = "%d قفزات · ≈%.1f كم";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d من الجيران · نصف قطر البث %d قفزات · ≈%d م";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d من الجيران · نصف قطر البث %d قفزات · ≈%.1f كم";
+"#Cabin Hall · 1 post" = "#Cabin Hall · منشور واحد";
+"1 cycle" = "دورة واحدة";

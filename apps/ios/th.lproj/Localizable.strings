@@ -2184,7 +2184,7 @@ new chat action */
 "Prohibit message reactions." = "ห้ามแสดงปฏิกิริยาต่อข้อความ";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "ห้ามแสดงปฏิกิริยาต่อข้อความ";
+"Prohibit message reactions." = "ห้ามแสดงปฏิกิริยาต่อข้อความ";
 
 /* No comment provided by engineer. */
 "Prohibit sending direct messages to members." = "ห้ามส่งข้อความโดยตรงถึงสมาชิก";
@@ -6589,3 +6589,13 @@ server test failure */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "การค้นหาอุปกรณ์ใกล้เคียงเป็นเพียงการสแกนหา ช่องทางจะพร้อมเมื่อแสดงว่าการเชื่อมต่อถูกสร้างขึ้นแล้ว";
 "A resource quota for paid services and renewals — not a supporter badge." = "โควตาทรัพยากรสำหรับบริการแบบชำระเงินและการต่ออายุ ไม่ใช่ป้ายผู้สนับสนุน";
 "Identity and supporter benefits — not your compute balance." = "ตัวตนและสิทธิประโยชน์ผู้สนับสนุน ไม่ใช่ยอดคงเหลือการประมวลผลของคุณ";
+"Deleted conversations stay here until you message them again" = "บทสนทนาที่ลบแล้วจะอยู่ที่นี่จนกว่าคุณจะส่งข้อความไปอีกครั้ง";
+"Cabin · offline" = "Cabin · ออฟไลน์";
+"%d hop · ≈%d m" = "%d ฮอป · ≈%d ม.";
+"%d hops · ≈%d m" = "%d ฮอป · ≈%d ม.";
+"%d hops · ≈%.1f km" = "%d ฮอป · ≈%.1f กม.";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "เพื่อนบ้าน %d ราย · รัศมีการกระจาย %d ฮอป · ≈%d ม.";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "เพื่อนบ้าน %d ราย · รัศมีการกระจาย %d ฮอป · ≈%.1f กม.";
+"#Cabin Hall · 1 post" = "#ห้องโถง Cabin · 1 โพสต์";
+"1 cycle" = "1 รอบ";
+"Private notes" = "บันทึกส่วนตัว";

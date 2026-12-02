@@ -66,35 +66,36 @@ struct PopopxVoucherRedeemSheet: View {
 
     // // MARK: Layout
 
+    /// No `ScrollView` of its own: `PopopxSheetContainer` already scrolls its content, and the nested
+    /// scroll view let the result card slide under the pinned footer (the redeem error was clipped by
+    /// the Redeem button). One scroll view, one owner.
     private var content: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
-                PopopxSectionCard(Copy.inputTitle, footnote: Copy.inputFootnote) {
-                    VStack(spacing: PopopxMetrics.spaceXS) {
-                        PopopxTextField(Copy.codeLabel, prompt: Copy.codePrompt, text: $codeText,
-                                        keyboard: .default)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled(true)
-                        HStack(spacing: PopopxMetrics.spaceS) {
-                            PopopxButton(Copy.paste, systemImage: "doc.on.clipboard",
-                                         role: .secondary, fullWidth: true) {
-                        pasteFromClipboard()
-                            }
-                            PopopxButton(Copy.scan, systemImage: "qrcode.viewfinder",
-                                         role: .secondary, fullWidth: true) {
-                                showsScanner = true
-                            }
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
+            PopopxSectionCard(Copy.inputTitle, footnote: Copy.inputFootnote) {
+                VStack(spacing: PopopxMetrics.spaceXS) {
+                    PopopxTextField(Copy.codeLabel, prompt: Copy.codePrompt, text: $codeText,
+                                    keyboard: .default)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                    HStack(spacing: PopopxMetrics.spaceS) {
+                        PopopxButton(Copy.paste, systemImage: "doc.on.clipboard",
+                                     role: .secondary, fullWidth: true) {
+                    pasteFromClipboard()
+                        }
+                        PopopxButton(Copy.scan, systemImage: "qrcode.viewfinder",
+                                     role: .secondary, fullWidth: true) {
+                            showsScanner = true
                         }
                     }
                 }
-
-                statusCard
-
-                boundaries
             }
-            .padding(.horizontal, PopopxMetrics.gutter)
-            .padding(.bottom, PopopxMetrics.spaceL)
+
+            statusCard
+
+            boundaries
         }
+        .padding(.horizontal, PopopxMetrics.gutter)
+        .padding(.bottom, PopopxMetrics.spaceL)
     }
 
     @ViewBuilder private var statusCard: some View {
@@ -198,6 +199,11 @@ struct PopopxVoucherRedeemSheet: View {
                 dismiss()
             }
         }
+        // The footer used to sit flush against the scroll's edge: the last line of a result or a
+        // validation sentence rendered directly underneath the Redeem button and read as clipped.
+        .padding(.horizontal, PopopxMetrics.gutter)
+        .padding(.top, PopopxMetrics.spaceS)
+        .padding(.bottom, PopopxMetrics.spaceS)
     }
 
     // // MARK: Actions
@@ -214,6 +220,9 @@ struct PopopxVoucherRedeemSheet: View {
             codeText = ""
             return
         }
+        // The old sheet kept the keyboard up through the whole redeem: it shrank the scroll port so the
+        // result card landed exactly under the pinned footer.
+        hideKeyboard()
         stage = .busy
         // The prefix picks the leg, and only the leg: `decodeCredit` rejects a badge body and `decode` rejects a credit one,
         // so a code of the wrong family is refused outright instead of being redeemed as the other kind.

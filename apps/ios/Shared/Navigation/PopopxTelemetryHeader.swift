@@ -478,14 +478,18 @@ enum PopopxInviteLink {
     }
 }
 
-/// The "+" menu. All five items are real: the four that need host context are injected as closures and are **disabled** while unwired,
-/// rather than an empty button that looks tappable; the fifth item (the one-time connection link) works on its own and carries no closure.
+/// The "+" menu. The every-state items are injected as closures and are **disabled** while unwired,
+/// rather than an empty button that looks tappable; the archive row is absent instead (see `onArchivedContacts`).
+/// The one-time connection link works on its own and carries no closure.
 struct PopopxPlusMenu: View {
     var onAddFriend: (() -> Void)? = nil
     var onStartGroupChat: (() -> Void)? = nil
     var onCreateChannel: (() -> Void)? = nil
     var onScan: (() -> Void)? = nil
     var onMyQR: (() -> Void)? = nil
+    /// Archived contacts. Unlike the five above this item is **absent** (not disabled) while the host passes nil:
+    /// the host only passes a closure when `ChatModel.hasArchivedContacts` is true, so an empty archive adds no entry.
+    var onArchivedContacts: (() -> Void)? = nil
 
     @State private var invite: PopopxMintedInvite?
     @State private var showsInvite = false
@@ -504,6 +508,9 @@ struct PopopxPlusMenu: View {
                 .disabled(onScan == nil)
             Button(PopopxTelemetryCopy.myQRCode, systemImage: "qrcode") { onMyQR?() }
                 .disabled(onMyQR == nil)
+            if let onArchivedContacts {
+                Button(PopopxTelemetryCopy.archivedContacts, systemImage: "archivebox") { onArchivedContacts() }
+            }
             Divider()
             Button {
                 Task { await mint() }
@@ -604,6 +611,9 @@ struct PopopxTelemetryHeader: View {
     var onCreateChannel: (() -> Void)? = nil
     var onScan: (() -> Void)? = nil
     var onMyQR: (() -> Void)? = nil
+    /// Passed only while the archive is non-empty (see `PopopxPlusMenu.onArchivedContacts`): the
+    /// "+" gains an "Archived contacts" row exactly when there is something to restore.
+    var onArchivedContacts: (() -> Void)? = nil
     /// Split-column hosts set this: the sidebar's top row is 330-360pt wide, under this row's
     /// portrait budget, so the identity capsule runs its compact (symbol-only) tier.
     var compactIdentity: Bool = false
@@ -622,7 +632,7 @@ struct PopopxTelemetryHeader: View {
                 .layoutPriority(0)
                 .accessibilityIdentifier("popopx.header.identity")
             Spacer(minLength: PopopxMetrics.space2XS)
-            PopopxPlusMenu(onAddFriend: onAddFriend, onStartGroupChat: onStartGroupChat, onCreateChannel: onCreateChannel, onScan: onScan, onMyQR: onMyQR)
+            PopopxPlusMenu(onAddFriend: onAddFriend, onStartGroupChat: onStartGroupChat, onCreateChannel: onCreateChannel, onScan: onScan, onMyQR: onMyQR, onArchivedContacts: onArchivedContacts)
                 .fixedSize()
                 .layoutPriority(2)
                 .accessibilityIdentifier("popopx.header.plus")
@@ -784,7 +794,9 @@ enum PopopxTelemetryCopy {
     static let radioUnknown = key("Bluetooth unknown")
 
     static func networkSpoken(_ label: String) -> String { fmt("Network: %@", label) }
-    static func bluetoothSpoken(_ label: String) -> String { fmt("Bluetooth: %@", label) }
+    /// The powered-on wording is the word "Bluetooth" itself, and reading "Bluetooth: Bluetooth"
+    /// added nothing; every other tier names a state, so those keep the prefix.
+    static func bluetoothSpoken(_ label: String) -> String { label == radioOn ? label : fmt("Bluetooth: %@", label) }
 
     static let switchIdentity = key("Switch identity")
     static let noIdentity = key("No identity selected")
@@ -797,6 +809,9 @@ enum PopopxTelemetryCopy {
     static let createChannel = key("Create public channel")
     static let scan = key("Scan")
     static let myQRCode = key("My QR Code")
+    /// Reuses an existing entry: `"Archived contacts"` already has a translation in every locale (the
+    /// `DeletedChats` page title uses it), so the menu item stays reachable in the user's language.
+    static let archivedContacts = key("Archived contacts")
     static let minting = key("Generating…")
     static let mintLink = key("Create a one-time connection link")
     static let oneTimeLink = key("One-time connection link")

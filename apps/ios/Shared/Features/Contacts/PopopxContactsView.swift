@@ -99,6 +99,9 @@ private enum PopopxContactsRoute: Hashable {
     /// `.navigationDestination(isPresented:)` because its completion has to pop back to the address book
     /// (`PopopxContactsNavTrack.reset()`): only value pushes live in the shell's bound path, so only they can be popped from outside.
     case createGroup
+    /// The archive reached by "Only delete conversation". Its row only exists while `ChatModel.hasArchivedContacts`
+    /// is true; the destination is the same `DeletedChats` page the old New-chat menu opened.
+    case archivedContacts
 }
 
 /// The actual definition of "group by anonymous identity": whether the chat itself is an anonymous connection (`ChatInfo.incognito`) or a direct connection on the main identity.
@@ -235,6 +238,8 @@ struct PopopxContactsView: View {
                         .navigationTitle(Copy.joinChannelPageTitle)
                         .modifier(ThemedBackground(grouped: true))
                         .navigationBarTitleDisplayMode(.inline)
+                case .archivedContacts:
+                    DeletedChats()
                 }
             }
             .sheet(isPresented: $showsMyAddressQR) {
@@ -293,6 +298,24 @@ struct PopopxContactsView: View {
                     PopopxRecentContactsStrip(chats: recents) { chat in
                         openContact(chat)
                     }
+                }
+            }
+
+            // The archive entry: present exactly while at least one contact ran "Only delete conversation"
+            // (the notice in `ChatInfoView` points here by name, so this row is the promise kept).
+            if !searching && chatModel.hasArchivedContacts {
+                PopopxSectionCard {
+                    NavigationLink(value: PopopxContactsRoute.archivedContacts) {
+                        PopopxFunctionRowLabel(
+                            title: Copy.archivedContactsTitle,
+                            note: Copy.archivedContactsNote,
+                            systemImage: "archivebox.fill"
+                        ) {
+                            EmptyView()
+                        }
+                    }
+                    .buttonStyle(PopopxPressButtonStyle())
+                    .accessibilityElement(children: .combine)
                 }
             }
 
@@ -1944,6 +1967,10 @@ private enum Copy {
     static let emptyNote = key("Paste an invitation link, scan a code, or come close to the other person in Add friends to get your first encrypted connection.")
     static let noMatchTitle = key("No matching people")
     static let noMatchNote = key("Try a different part of a name; groups and contacts are searched together.")
+
+    /// Reuses the page title's existing entry for the row title; the note is a new sentence (all locales).
+    static let archivedContactsTitle = key("Archived contacts")
+    static let archivedContactsNote = key("Deleted conversations stay here until you message them again")
 
     // // The new encrypted connection page
     static let onlineSectionTitle = key("Online encrypted connection requests")

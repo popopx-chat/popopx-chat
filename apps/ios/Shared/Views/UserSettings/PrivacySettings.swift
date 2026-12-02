@@ -614,7 +614,9 @@ struct PopopxLockView: View {
             }
         }
         .onChange(of: performLA) { _, performLAToggle in
-            appLocalAuthEnabledGroupDefault.set(performLAToggle)
+            // The stored lock flag (what the share extension reads) is written only on the authenticated
+            // outcome inside enableLA/disableLA and their passcode/unavailable paths - never here, where
+            // the toggle change has not been authorised yet.
             prefLANoticeShown = true
             if performLAToggleReset {
                 performLAToggleReset = false
@@ -666,11 +668,15 @@ struct PopopxLockView: View {
                     m.contentViewAccessAuthenticated = true
                     laLockDelay = 30
                     prefPerformLA = true
+                    PopopxLockPersistence.lockDidChange(enabled: true, authenticated: true)
                     showChangePassword = true
                     showLAAlert(.laPasscodeSetAlert)
                 } cancel: {
                     resetLAEnabled(false)
                 }
+                // Swiping the sheet down bypasses `cancel`, which is the rollback of the switch;
+                // the user must choose Cancel or set the passcode.
+                .interactiveDismissDisabled()
             case .toggleMode:
                 SetAppPasscodeView {
                     laLockDelay = 30
@@ -827,6 +833,7 @@ struct PopopxLockView: View {
             case .success:
                 m.contentViewAccessAuthenticated = true
                 prefPerformLA = true
+                PopopxLockPersistence.lockDidChange(enabled: true, authenticated: true)
                 laAlert = .laTurnedOnAlert
             case .failed:
                 resetLAEnabled(false)
@@ -841,6 +848,9 @@ struct PopopxLockView: View {
         resetLAEnabled(false)
         laMode = .system
         updateLAMode()
+        // Authentication is impossible on this device, so the lock is forced off; recorded so the
+        // share extension cannot keep gating on a flag the UI has already dropped.
+        PopopxLockPersistence.lockDidChange(enabled: false, authenticated: true)
         laAlert = .laUnavailableInstructionAlert
     }
 
@@ -849,12 +859,14 @@ struct PopopxLockView: View {
             switch (laResult) {
             case .success:
                 prefPerformLA = false
+                PopopxLockPersistence.lockDidChange(enabled: false, authenticated: true)
                 resetLA()
             case .failed:
                 resetLAEnabled(true)
                 laAlert = .laFailedAlert
             case .unavailable:
                 prefPerformLA = false
+                PopopxLockPersistence.lockDidChange(enabled: false, authenticated: true)
                 laAlert = .laUnavailableTurningOffAlert
             }
         }
@@ -905,6 +917,19 @@ struct PopopxLockView: View {
 
     private func selfDestructPasscodeAlert(_ title: LocalizedStringKey) -> Alert {
         mkAlert(title: title, message: "If you enter this passcode when opening the app, all app data will be irreversibly removed!")
+    }
+}
+
+/// The one write path for the lock flag the share extension reads (`ShareModel.swift:78`).
+///
+/// The toggle's `.onChange` used to mirror itself into this group default before any authentication ran,
+/// so a cancelled or failed Face ID / passcode check still flipped the value the extension gates on.
+/// Now the write happens only from an authorised outcome, and an unauthenticated call is a no-op that
+/// leaves the previous value in place - which is exactly the value the rolled-back switch shows.
+enum PopopxLockPersistence {
+    static func lockDidChange(enabled: Bool, authenticated: Bool) {
+        guard authenticated else { return }
+        appLocalAuthEnabledGroupDefault.set(enabled)
     }
 }
 

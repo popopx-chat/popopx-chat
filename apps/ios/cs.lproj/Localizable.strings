@@ -2677,7 +2677,7 @@ alert button */
 "Prohibit message reactions." = "Zakázat reakce na zprávy.";
 
 /* No comment provided by engineer. */
-"Prohibit messages reactions." = "Zakázat reakce na zprávy.";
+"Prohibit message reactions." = "Zakázat reakce na zprávy.";
 
 /* No comment provided by engineer. */
 "Prohibit sending direct messages to members." = "Zakázat odesílání přímých zpráv členům.";
@@ -7043,3 +7043,13 @@ server test failure */
 "Finding nearby devices only scans for them; a channel is ready once it says connection established." = "Hledání zařízení v okolí je pouze skenuje; kanál je připraven, až když hlásí navázané spojení.";
 "A resource quota for paid services and renewals — not a supporter badge." = "Kvóta prostředků pro placené služby a obnovení — není odznakem podporovatele.";
 "Identity and supporter benefits — not your compute balance." = "Identita a výhody podporovatele — není to váš zůstatek výpočtů.";
+"Deleted conversations stay here until you message them again" = "Smazané konverzace zůstávají zde, dokud jim znovu nepošlete zprávu.";
+"Cabin · offline" = "Cabin · offline";
+"%d hop · ≈%d m" = "%d skok · ≈%d m";
+"%d hops · ≈%d m" = "%d skoků · ≈%d m";
+"%d hops · ≈%.1f km" = "%d skoků · ≈%.1f km";
+"%d neighbour(s) · broadcast radius %d hops · ≈%d m" = "%d sousedů · dosah vysílání %d skoků · ≈%d m";
+"%d neighbour(s) · broadcast radius %d hops · ≈%.1f km" = "%d sousedů · dosah vysílání %d skoků · ≈%.1f km";
+"#Cabin Hall · 1 post" = "#Síň Cabin · 1 příspěvek";
+"1 cycle" = "1 cyklus";
+"Private notes" = "Soukromé poznámky";
