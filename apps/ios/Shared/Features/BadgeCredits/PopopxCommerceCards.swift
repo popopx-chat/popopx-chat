@@ -179,6 +179,8 @@ struct PopopxGiftCardBubble: View {
     /// It holds only the 'fails on the spot' kinds (signature check fails, cannot be sent out). When the request starts successfully it is nil,
     /// so the final state always comes from `outcomesByVoucher`, and the two sources never cover each other up.
     @State private var immediate: PopopxRedemptionOutcome?
+    /// Set by the redeem button, consumed by Confirm: `redeemInChat` cannot start the one-time exchange before this dialog is answered.
+    @State private var confirmRedeem = false
 
     var body: some View {
         PopopxCommerceCardSurface {
@@ -190,6 +192,12 @@ struct PopopxGiftCardBubble: View {
             )
             Divider().overlay(PopopxPalette.separator)
             state
+        }
+        .alert(Copy.confirmTitle, isPresented: $confirmRedeem) {
+            Button(Copy.confirmAction) { Task { await redeem() } }
+            Button(Copy.cancelAction, role: .cancel) {}
+        } message: {
+            Text(verbatim: Copy.confirmBody)
         }
         .onAppear { credits.loadIfNeeded() }
     }
@@ -234,7 +242,7 @@ struct PopopxGiftCardBubble: View {
                          role: .secondary,
                          fullWidth: true,
                          isLoading: opening) {
-                await redeem()
+                confirmRedeem = true
             }
         }
     }
@@ -279,6 +287,8 @@ struct PopopxCreditGiftBubble: View {
     @State private var router = PopopxSilentSignalingRouter.shared
     @State private var opening = false
     @State private var immediate: PopopxRedemptionOutcome?
+    /// Set by the redeem button, consumed by Confirm: `redeemCreditInChat` cannot start the one-time exchange before this dialog is answered.
+    @State private var confirmRedeem = false
 
     var body: some View {
         PopopxCommerceCardSurface {
@@ -291,6 +301,12 @@ struct PopopxCreditGiftBubble: View {
             amountLine
             Divider().overlay(PopopxPalette.separator)
             state
+        }
+        .alert(Copy.confirmTitle, isPresented: $confirmRedeem) {
+            Button(Copy.confirmAction) { Task { await redeem() } }
+            Button(Copy.cancelAction, role: .cancel) {}
+        } message: {
+            Text(verbatim: Copy.confirmBody)
         }
         .onAppear { credits.loadIfNeeded() }
     }
@@ -341,7 +357,7 @@ struct PopopxCreditGiftBubble: View {
                          role: .secondary,
                          fullWidth: true,
                          isLoading: opening) {
-                await redeem()
+                confirmRedeem = true
             }
         }
     }
@@ -613,6 +629,10 @@ private enum Copy {
     static let caption = NSLocalizedString("A badge voucher sent by the other person", comment: "POPOPX gift card bubble")
     static func note(_ text: String) -> String { String(format: NSLocalizedString("Message: %@", comment: "POPOPX commerce card note"), text) }
     static let redeem = NSLocalizedString("Redeem", comment: "POPOPX gift card bubble")
+    static let confirmTitle = NSLocalizedString("Confirm redemption", comment: "POPOPX gift card consent title")
+    static let confirmBody = NSLocalizedString("Redeem this code? A gift code can only be redeemed once, and the redemption cannot be undone.", comment: "POPOPX gift card consent body")
+    static let confirmAction = NSLocalizedString("Confirm", comment: "")
+    static let cancelAction = NSLocalizedString("Cancel", comment: "")
     static let sending = NSLocalizedString("Waiting for the other side…", comment: "POPOPX gift card bubble")
     static let redeemedHere = NSLocalizedString("This voucher has already been redeemed on this device.", comment: "POPOPX gift card bubble")
     static let sentByYou = NSLocalizedString("This is the one you sent.", comment: "POPOPX commerce card")

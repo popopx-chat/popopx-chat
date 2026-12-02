@@ -2881,6 +2881,61 @@ final class PopopxAsyncActionGateTests: XCTestCase {
     }
 }
 
+/// The badge exchange page spends only after an explicit confirmation: the main button merely records the
+/// tier, Cancel moves nothing, and Confirm executes exactly once. These pin the `PopopxExplicitConfirmation`
+/// transitions and the sentence the dialog shows (amount + badge name + days).
+final class PopopxBadgeExchangeConfirmationTests: XCTestCase {
+    func testRequestOnlyRecordsTheTier() {
+        var confirmation = PopopxExplicitConfirmation<PopopxNodeBadgePeriod>()
+        var debits: [PopopxNodeBadgePeriod] = []
+        confirmation.request(.monthly)
+        XCTAssertEqual(confirmation.pending, .monthly)
+        XCTAssertTrue(confirmation.isPresented)
+        XCTAssertEqual(confirmation.executedCount, 0)
+        XCTAssertTrue(debits.isEmpty, "opening the dialog must not touch the debit path")
+    }
+
+    func testCancelLeavesTheBalanceAlone() {
+        var confirmation = PopopxExplicitConfirmation<PopopxNodeBadgePeriod>()
+        var debits = 0
+        confirmation.request(.annual)
+        confirmation.cancel()
+        XCTAssertNil(confirmation.pending)
+        XCTAssertFalse(confirmation.isPresented)
+        XCTAssertFalse(confirmation.confirm { _ in debits += 1 })
+        XCTAssertEqual(debits, 0, "a cancelled request must never execute later")
+    }
+
+    func testConfirmExecutesTheChosenTierExactlyOnce() {
+        var confirmation = PopopxExplicitConfirmation<PopopxNodeBadgePeriod>()
+        var debits: [PopopxNodeBadgePeriod] = []
+        confirmation.request(.annual)
+        XCTAssertTrue(confirmation.confirm { debits.append($0) })
+        XCTAssertEqual(debits, [.annual])
+        XCTAssertNil(confirmation.pending)
+        XCTAssertFalse(confirmation.confirm { debits.append($0) })
+        XCTAssertEqual(debits.count, 1, "a second confirm without a new request must not debit again")
+        XCTAssertEqual(confirmation.executedCount, 1)
+    }
+
+    func testANewRequestReplacesAnUnansweredTier() {
+        var confirmation = PopopxExplicitConfirmation<PopopxNodeBadgePeriod>()
+        confirmation.request(.monthly)
+        confirmation.request(.annual)
+        XCTAssertEqual(confirmation.pending, .annual)
+        XCTAssertEqual(confirmation.executedCount, 0)
+    }
+
+    func testConsentMessageNamesTheAmountTheBadgeAndTheDays() {
+        for period in PopopxNodeBadgePeriod.allCases {
+            let message = PopopxBadgeExchangeConsent.message(period: period)
+            XCTAssertTrue(message.contains("\(period.creditsCost)"), "amount missing for \(period)")
+            XCTAssertTrue(message.contains(PopopxCommerceCopy.badgeProductName), "badge name missing for \(period)")
+            XCTAssertTrue(message.contains("\(period.days)"), "day count missing for \(period)")
+        }
+    }
+}
+
 /// The create-group flow finishes from a page that was *pushed* onto the Contacts tab's stack and hands the
 /// user over to the new conversation in the Chats tab. `dismissAllSheets` only dismisses sheets, so the stack
 /// reset (`PopopxContactsNavTrack.reset()`) is what keeps a later switch back to Contacts landing on the

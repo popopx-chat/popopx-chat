@@ -84,6 +84,14 @@ struct PopopxPacketDestination: Hashable, Identifiable {
 
 // MARK: - Panel
 
+/// The exact order the consent dialog shows, captured at request time: Confirm sends these numbers,
+/// not a later re-read of the pickers behind the dialog.
+private struct PopopxRedPacketIntent: Equatable {
+    let amount: Int
+    let recipients: Int
+    let note: String
+}
+
 struct PopopxSendRedPacketSheet: View {
     let destination: PopopxPacketDestination
 
@@ -95,12 +103,30 @@ struct PopopxSendRedPacketSheet: View {
     @State private var recipients = 1
     @State private var note = ""
     @State private var stage: PopopxPacketStage = .idle
+    /// Opened by the send button, consumed by Confirm: `sendRedPacket` cannot run before this dialog is answered.
+    @State private var confirmation = PopopxExplicitConfirmation<PopopxRedPacketIntent>()
 
     var body: some View {
         PopopxSheetContainer(PopopxCommerceCopy.redPacketTitle, subtitle: Copy.subtitle(destination.displayName)) {
             content
         } footer: {
             footer
+        }
+        .alert(Copy.confirmTitle,
+               isPresented: confirmPrompt,
+               presenting: confirmation.pending) { intent in
+            Button(Copy.confirmAction) {
+                confirmation.confirm { confirmed in
+                    Task { await send(confirmed) }
+                }
+            }
+            Button(Copy.cancelAction, role: .cancel) {
+                confirmation.cancel()
+            }
+        } message: { intent in
+            Text(verbatim: Copy.confirmBody(amount: intent.amount,
+                                            recipients: intent.recipients,
+                                            destination: destination.displayName))
         }
         .task { credits.loadIfNeeded() }
     }
@@ -271,7 +297,7 @@ struct PopopxSendRedPacketSheet: View {
                 PopopxButton(Copy.send(total), systemImage: "giftcard.fill",
                              isLoading: stage == .busy,
                              loadingTitle: NSLocalizedString("Signing and sending…", comment: "red packet in-flight")) {
-                    await send()
+                    requestSend()
                 }
                 .disabled(!canSend)
             }
@@ -287,12 +313,28 @@ struct PopopxSendRedPacketSheet: View {
         stage != .busy && credits.balance >= amount && recipientOptions.contains(recipients)
     }
 
-    private func send() async {
+    /// On/off state derives only from `confirmation.pending`, so the dialog and the recorded order cannot disagree.
+    private var confirmPrompt: Binding<Bool> {
+        Binding(
+            get: { confirmation.pending != nil },
+            set: { shown in if !shown { confirmation.cancel() } }
+        )
+    }
+
+    /// What the send button does: record the order and open the dialog. No debit happens here.
+    private func requestSend() {
         guard canSend else { return }
+        confirmation.request(PopopxRedPacketIntent(amount: amount, recipients: recipients, note: note))
+    }
+
+    private func send(_ intent: PopopxRedPacketIntent) async {
+        guard stage != .busy,
+              credits.balance >= intent.amount,
+              destination.recipientOptions(for: intent.amount).contains(intent.recipients) else { return }
         stage = .busy
         let packet: PopopxPendingRedPacket
         do {
-            packet = try credits.sendRedPacket(amount: amount, recipientCount: recipients, note: note)
+            packet = try credits.sendRedPacket(amount: intent.amount, recipientCount: intent.recipients, note: intent.note)
         } catch let error as PopopxBadgeCreditsError {
             stage = .refused(error)
             PopopxHaptics.notice(.error)
@@ -390,6 +432,27 @@ private extension PopopxSendRedPacketSheet {
         static let close = NSLocalizedString("Close", comment: "")
         static let again = NSLocalizedString("Send another", comment: "")
         static let retry = NSLocalizedString("Send again", comment: "")
+        static let confirmTitle = NSLocalizedString("Confirm sending this red packet", comment: "POPOPX red packet consent title")
+        static let confirmAction = NSLocalizedString("Confirm", comment: "")
+        static let cancelAction = NSLocalizedString("Cancel", comment: "")
+        static func confirmBody(amount: Int, recipients: Int, destination: String) -> String {
+            if recipients > 1 {
+                return String(
+                    format: NSLocalizedString(
+                        "Send a red packet of %1$lld Compute Credits split into %2$lld parts to %3$@. The amount leaves your balance when you confirm.",
+                        comment: "POPOPX red packet consent body, split"
+                    ),
+                    amount, recipients, destination
+                )
+            }
+            return String(
+                format: NSLocalizedString(
+                    "Send a red packet of %1$lld Compute Credits to %2$@. The amount leaves your balance when you confirm.",
+                    comment: "POPOPX red packet consent body, single part"
+                ),
+                amount, destination
+            )
+        }
         static func send(_ value: Int) -> String { String(format: NSLocalizedString("Send a red packet of %lld credits", comment: ""), value) }
         static func sentHeadline(_ value: Int, _ count: Int) -> String { String(format: NSLocalizedString("Sent %1$lld credits · %2$lld parts", comment: ""), value, count) }
         static func sentDetail(_ count: Int, _ claimed: Int) -> String {

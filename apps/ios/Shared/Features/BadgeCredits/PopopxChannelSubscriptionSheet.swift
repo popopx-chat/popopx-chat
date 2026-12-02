@@ -60,12 +60,30 @@ struct PopopxChannelSubscriptionSheet: View {
     /// Read once when loading, and replaced with the new ticket after a successful subscription. Not queried every frame: `ticket(forChannelId:)` needs `loadIfNeeded` each time.
     @State private var ticket: PopopxChannelSubscriptionTicket?
     @State private var stage: PopopxSubscriptionStage = .idle
+    /// Opened by the subscribe button, consumed by Confirm: `subscribeToChannel` cannot run before this dialog is answered.
+    @State private var confirmation = PopopxExplicitConfirmation<Int>()
 
     var body: some View {
         PopopxSheetContainer(PopopxCommerceCopy.channelSubscriptionTitle, subtitle: Copy.subtitle(channelTitle)) {
             content
         } footer: {
             footer
+        }
+        .alert(Copy.confirmTitle,
+               isPresented: confirmPrompt,
+               presenting: confirmation.pending) { price in
+            Button(Copy.confirmAction) {
+                confirmation.confirm { _ in
+                    Task { await subscribe() }
+                }
+            }
+            Button(Copy.cancelAction, role: .cancel) {
+                confirmation.cancel()
+            }
+        } message: { price in
+            Text(verbatim: Copy.confirmBody(price: price,
+                                            channel: channelTitle,
+                                            days: PopopxCommerceLimits.channelTicketSeconds / 86_400))
         }
         .task {
             credits.loadIfNeeded()
@@ -230,7 +248,7 @@ struct PopopxChannelSubscriptionSheet: View {
                 PopopxButton(Copy.subscribe(price), systemImage: "checkmark.seal",
                              isLoading: stage == .busy,
                              loadingTitle: NSLocalizedString("Signing and sending…", comment: "channel subscribe in-flight")) {
-                    await subscribe()
+                    requestSubscribe()
                 }
                 .disabled(!canSubscribe)
                 if credits.balance < price {
@@ -247,6 +265,20 @@ struct PopopxChannelSubscriptionSheet: View {
 
     private var canSubscribe: Bool {
         price > 0 && stage != .busy && credits.balance >= price
+    }
+
+    /// On/off state derives only from `confirmation.pending`, so the dialog and the recorded price cannot disagree.
+    private var confirmPrompt: Binding<Bool> {
+        Binding(
+            get: { confirmation.pending != nil },
+            set: { shown in if !shown { confirmation.cancel() } }
+        )
+    }
+
+    /// What the subscribe button does: record the price and open the dialog. No debit happens here.
+    private func requestSubscribe() {
+        guard canSubscribe else { return }
+        confirmation.request(price)
     }
 
     private func subscribe() async {
@@ -318,6 +350,18 @@ private extension PopopxChannelSubscriptionSheet {
         static let boundaryTwo = NSLocalizedString("A successful subscription posts a silent redemption receipt into the channel: it is not displayed, prompts nothing, and no credits reach the channel owner's balance.", comment: "")
         static let boundaryThree = NSLocalizedString("The threshold guards admission on this device only; it does not change who the channel itself can broadcast to.", comment: "")
         static func subscribe(_ value: Int) -> String { String(format: NSLocalizedString("Subscribe · spend %lld Compute Credits", comment: ""), value) }
+        static let confirmTitle = NSLocalizedString("Confirm subscription", comment: "POPOPX channel subscription consent title")
+        static let confirmAction = NSLocalizedString("Confirm", comment: "")
+        static let cancelAction = NSLocalizedString("Cancel", comment: "")
+        static func confirmBody(price: Int, channel: String, days: Int) -> String {
+            String(
+                format: NSLocalizedString(
+                    "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days.",
+                    comment: "POPOPX channel subscription consent body"
+                ),
+                price, channel, days
+            )
+        }
         static let topUp = NSLocalizedString("Go to top up", comment: "")
         static let close = NSLocalizedString("Close", comment: "")
         static let refusedHeadline = NSLocalizedString("The subscription did not go through", comment: "")

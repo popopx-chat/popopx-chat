@@ -409,7 +409,9 @@ struct ServiceCardBubbleView: View {
         let unverifiedPayBlocked = requiresVerification && issuerVerified == false
         let role = buttonRole(for: action.visual)
         Button {
-            if action.requiresConfirmation {
+            // The wire's `confirm` flag is peer-supplied, so a payCredits button could arrive without it and debit on
+            // the first tap. Spending is always confirmed locally, whatever the card says.
+            if action.requiresConfirmation || action.kind == .payCredits {
                 pendingConfirmation = action
             } else {
                 start(action)
@@ -726,6 +728,8 @@ struct PopopxNodeUpdateCard: View {
     /// "SMP carried it" — the record exists either way, and only the send result is still unknown.
     @State private var sending: PopopxNodeUpdateDecision?
     @State private var sendFailed = false
+    /// Set by "Update now", consumed by Confirm: the approval signal cannot leave before this dialog is answered.
+    @State private var pendingDecision: PopopxNodeUpdateDecision?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -792,6 +796,22 @@ struct PopopxNodeUpdateCard: View {
         .popopxCardElevation(colorScheme: colorScheme)
         .popopxAnimation(PopopxSpring.fluid, value: notice.version, reduceMotion: reduceMotion)
         .accessibilityElement(children: .contain)
+        .alert(PopopxNodeUpdateCopy.confirmTitle, isPresented: updatePrompt, presenting: pendingDecision) { decision in
+            Button(PopopxNodeUpdateCopy.confirmAction) {
+                answer(decision)
+            }
+            Button(PopopxNodeUpdateCopy.cancelAction, role: .cancel) {}
+        } message: { _ in
+            Text(verbatim: PopopxNodeUpdateCopy.confirmBody(version: notice.version))
+        }
+    }
+
+    /// On/off state derives only from `pendingDecision`, so the dialog and the recorded choice cannot disagree.
+    private var updatePrompt: Binding<Bool> {
+        Binding(
+            get: { pendingDecision != nil },
+            set: { shown in if !shown { pendingDecision = nil } }
+        )
     }
 
     // MARK: State
@@ -852,7 +872,11 @@ struct PopopxNodeUpdateCard: View {
 
     private func button(_ title: String, decision: PopopxNodeUpdateDecision, filled: Bool) -> some View {
         Button {
-            answer(decision)
+            if decision == .approved {
+                pendingDecision = .approved
+            } else {
+                answer(decision)
+            }
         } label: {
             Text(verbatim: title)
                 .font(PopopxType.emphasis)
@@ -905,6 +929,18 @@ enum PopopxNodeUpdateCopy {
     static var eyebrow: String { NSLocalizedString("Mac node", comment: "node update card") }
     static var updateNow: String { NSLocalizedString("Update now", comment: "node update card") }
     static var remindLater: String { NSLocalizedString("Remind me later", comment: "node update card") }
+    static let confirmTitle = NSLocalizedString("Approve this node update?", comment: "node update consent title")
+    static let confirmAction = NSLocalizedString("Confirm", comment: "")
+    static let cancelAction = NSLocalizedString("Cancel", comment: "")
+    static func confirmBody(version: String) -> String {
+        String(
+            format: NSLocalizedString(
+                "Your bonded Mac will install version %@ and restart its services.",
+                comment: "node update consent body"
+            ),
+            version
+        )
+    }
     static var spokenPrefix: String { NSLocalizedString("Mac update available", comment: "node update card") }
     static var approvedLine: String { NSLocalizedString("Command sent to your Mac", comment: "node update card") }
     static var snoozedLine: String { NSLocalizedString("You asked to be reminded later", comment: "node update card") }

@@ -45,6 +45,9 @@ struct PopopxVoucherRedeemSheet: View {
     @State private var codeText = ""
     @State private var showsScanner = false
     @State private var stage: PopopxRedeemStage = .idle
+    /// Set by the redeem button (or a scan) once the text decodes as a voucher, consumed by Confirm:
+    /// `submit` cannot start the one-time exchange before this dialog is answered.
+    @State private var confirmRedeem = false
 
     var body: some View {
         PopopxSheetContainer(Copy.title, subtitle: Copy.subtitle) {
@@ -55,8 +58,14 @@ struct PopopxVoucherRedeemSheet: View {
         .sheet(isPresented: $showsScanner) {
             PopopxRedeemScanner { scanned in
                 codeText = scanned
-                Task { await submit() }
+                requestRedeem(text: scanned)
             }
+        }
+        .alert(Copy.confirmTitle, isPresented: $confirmRedeem) {
+            Button(Copy.confirmAction) { Task { await submit() } }
+            Button(Copy.confirmCancel, role: .cancel) {}
+        } message: {
+            Text(verbatim: Copy.confirmBody)
         }
         // The final state is written asynchronously by the router: here we only follow it, never infer it.
         .onChange(of: router.lastOutcome) { _, outcome in
@@ -192,7 +201,7 @@ struct PopopxVoucherRedeemSheet: View {
     private var footer: some View {
         VStack(spacing: PopopxMetrics.spaceXS) {
             PopopxButton(Copy.redeem, systemImage: "sparkles", isLoading: stage == .busy) {
-                await submit()
+                requestRedeem()
             }
             .disabled(!stage.canSubmit)
             PopopxButton(Copy.close, role: .ghost) {
@@ -207,6 +216,19 @@ struct PopopxVoucherRedeemSheet: View {
     }
 
     // // MARK: Actions
+
+    /// A redeem tap opens the confirmation only when the text really decodes as one of the two voucher families;
+    /// anything else falls through to `submit`, which owns the local "not a code" notes and the eco-link intercept.
+    private func requestRedeem(text: String? = nil) {
+        guard stage != .busy else { return }
+        let code = PopopxRedeemCode.normalized(text ?? codeText)
+        guard !code.isEmpty else { return }
+        if PopopxRedeemCode.decode(code) != nil || PopopxRedeemCode.decodeCredit(code) != nil {
+            confirmRedeem = true
+        } else {
+            Task { await submit() }
+        }
+    }
 
     private func submit() async {
         // Normalising here is load-bearing, not cosmetic: `decode` normalises internally, so a lowercase `ppxc1-` used to reach the badge leg
@@ -550,6 +572,10 @@ private extension PopopxVoucherRedeemSheet {
         static let paste = NSLocalizedString("Paste", comment: "")
         static let scan = NSLocalizedString("Scan", comment: "")
         static let redeem = NSLocalizedString("Redeem", comment: "")
+        static let confirmTitle = NSLocalizedString("Confirm redemption", comment: "POPOPX voucher redeem consent title")
+        static let confirmBody = NSLocalizedString("Redeem this code? A gift code can only be redeemed once, and the redemption cannot be undone.", comment: "POPOPX voucher redeem consent body")
+        static let confirmAction = NSLocalizedString("Confirm", comment: "")
+        static let confirmCancel = NSLocalizedString("Cancel", comment: "")
         static let close = NSLocalizedString("Close", comment: "")
         static let howTitle = NSLocalizedString("What happens", comment: "")
         static let howOne = NSLocalizedString("This device first verifies the signature inside the code, then connects to the gifter's device and sends the redemption request.", comment: "")

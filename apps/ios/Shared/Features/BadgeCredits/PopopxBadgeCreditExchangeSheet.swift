@@ -13,6 +13,12 @@
 //  and never calls `debit` itself: with two places each writing their own copy you could get "points spent, badge not lit" or "badge lit, points not debited".
 //  The view here does only three things: supply the chosen tier, call that one function, and state the result truthfully.
 //
+//  ### The main button never spends on its own
+//  It records the chosen tier and opens a system alert that names the credit amount, the badge and the day count;
+//  only Confirm reaches `exchangeCreditsForBadge(period:)`. That dialog state is `PopopxExplicitConfirmation`,
+//  whose request / cancel / confirm transitions the unit tests pin: request moves nothing, cancel changes nothing,
+//  and confirm executes exactly once.
+//
 //  ### The stacking semantics must be written next to the button
 //  `PopopxBadgeManager.activate` takes "the later expiry" rather than "the later issue date": redeeming a year while 200 days remain
 //  does not wipe those 200 days. If this sentence is not written where the decision happens, the user can only find out by trial.
@@ -38,6 +44,8 @@ struct PopopxBadgeCreditExchangeSheet: View {
     @State private var result: PopopxCreditExchangeResult?
     /// The paywall this mounts for itself when the points are not enough; see the comment on the `Copy.topUp` branch in the footer for the reason.
     @State private var showsPaywall = false
+    /// Set by the main button, consumed by Confirm: the debit cannot run before this dialog is answered.
+    @State private var confirmation = PopopxExplicitConfirmation<PopopxNodeBadgePeriod>()
 
     var body: some View {
         PopopxSheetContainer(Copy.title, subtitle: Copy.subtitle) {
@@ -46,6 +54,20 @@ struct PopopxBadgeCreditExchangeSheet: View {
             footer
         }
         .sheet(isPresented: $showsPaywall) { PopopxBadgePaywallView() }
+        .alert(PopopxBadgeExchangeConsent.title,
+               isPresented: confirmPrompt,
+               presenting: confirmation.pending) { period in
+            Button(PopopxBadgeExchangeConsent.confirmAction) {
+                confirmation.confirm { chosen in
+                    Task { await exchange(chosen) }
+                }
+            }
+            Button(PopopxBadgeExchangeConsent.cancelAction, role: .cancel) {
+                confirmation.cancel()
+            }
+        } message: { period in
+            Text(verbatim: PopopxBadgeExchangeConsent.message(period: period))
+        }
         .task { credits.loadIfNeeded() }
     }
 
@@ -165,7 +187,7 @@ struct PopopxBadgeCreditExchangeSheet: View {
             PopopxButton(Copy.exchange(period: period, cost: period.creditsCost),
                          systemImage: "sparkles",
                          isLoading: busy) {
-                await exchange()
+                requestExchange()
             }
             .disabled(busy)
 
@@ -193,6 +215,15 @@ struct PopopxBadgeCreditExchangeSheet: View {
         affordable ? nil : period.creditsCost - credits.balance
     }
 
+    /// On/off state derives only from `confirmation.pending`, the same single-source shape the cosmetic unlock
+    /// dialog uses: a separate `showsAlert` boolean would let the dialog and the intent disagree.
+    private var confirmPrompt: Binding<Bool> {
+        Binding(
+            get: { confirmation.pending != nil },
+            set: { shown in if !shown { confirmation.cancel() } }
+        )
+    }
+
     // MARK: Actions
 
     private func choose(_ next: PopopxNodeBadgePeriod) {
@@ -202,33 +233,38 @@ struct PopopxBadgeCreditExchangeSheet: View {
         PopopxHaptics.selection()
     }
 
-    private func exchange() async {
+    /// What the main button does: record the tier and open the dialog. No debit happens here.
+    private func requestExchange() {
+        guard !busy else { return }
+        confirmation.request(period)
+    }
+
+    private func exchange(_ period: PopopxNodeBadgePeriod) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
-        let chosen = period
         do {
-            try credits.exchangeCreditsForBadge(period: chosen)
+            try credits.exchangeCreditsForBadge(period: period)
             PopopxHaptics.notice(.success)
             // The expiry time takes the post-exchange value rather than "today + N days": with existing remainder the two differ.
             result = PopopxCreditExchangeResult(
                 success: true,
-                headline: Copy.exchanged(chosen),
-                detail: badge.remainingDescription ?? Copy.exchangedDetail(chosen)
+                headline: Copy.exchanged(period),
+                detail: badge.remainingDescription ?? Copy.exchangedDetail(period)
             )
         } catch let error as PopopxBadgeCreditsError {
             PopopxHaptics.notice(.error)
             result = PopopxCreditExchangeResult(
                 success: false,
                 headline: error.errorDescription ?? Copy.genericFailure,
-                detail: Copy.reversedDetail(chosen)
+                detail: Copy.reversedDetail(period)
             )
         } catch {
             PopopxHaptics.notice(.error)
             result = PopopxCreditExchangeResult(
                 success: false,
                 headline: PopopxBadgeCreditsError.keychainUnavailable.errorDescription ?? Copy.genericFailure,
-                detail: Copy.reversedDetail(chosen)
+                detail: Copy.reversedDetail(period)
             )
         }
     }
@@ -280,6 +316,28 @@ private extension PopopxBadgeCreditExchangeSheet {
         static let boundaryOne = NSLocalizedString("Compute Credits can only be spent inside this app — they cannot be gifted, cashed out or moved to another device.", comment: "")
         static let boundaryTwo = NSLocalizedString("Credits are not refundable once exchanged; if lighting up fails, the code refunds the full amount, and this page never charges a second time on its own.", comment: "")
         static let boundaryThree = NSLocalizedString("When a badge expires you only fall back to the free public relay: contacts, conversation history, groups and channels are all kept.", comment: "")
+    }
+}
+
+// MARK: - Consent copy
+
+/// The confirmation dialog's one table of sentences. Internal rather than private so the unit tests read the
+/// same amount, badge name and day count the dialog shows instead of re-writing them.
+enum PopopxBadgeExchangeConsent {
+    static let title = NSLocalizedString("Confirm badge exchange", comment: "POPOPX badge exchange consent title")
+    static let confirmAction = NSLocalizedString("Confirm", comment: "")
+    static let cancelAction = NSLocalizedString("Cancel", comment: "")
+
+    static func message(period: PopopxNodeBadgePeriod) -> String {
+        String(
+            format: NSLocalizedString(
+                "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately.",
+                comment: "POPOPX badge exchange consent body"
+            ),
+            period.creditsCost,
+            PopopxCommerceCopy.badgeProductName,
+            period.days
+        )
     }
 }
 

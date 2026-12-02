@@ -105,6 +105,9 @@ struct PopopxCreditsStoreView: View {
     /// The cosmetic tier awaiting confirmation. The dialog's visibility derives from it (the Binding below), so there is no
     /// "dialog still open but nobody is being confirmed" intermediate frame — same shape as the profile-card unlock elsewhere.
     @State private var pendingCosmetic: PopopxCosmetic?
+    /// The gift tier awaiting confirmation. Attached to the gift-exchange card, not the page root, because the page already
+    /// hosts one alert (`unlockPrompt`) and two alerts on the same view can shadow each other.
+    @State private var pendingGiftTier: PopopxCreditGiftTier?
     /// The result of the last credit action (top-up or cosmetic unlock), one sentence only. It is not called a "toast" and it does not auto-dismiss: this page is a ledger page,
     /// the user needs to see "those 150 credits really were booked" and "the 500 credits just bought really did arrive", and a sentence that removes itself equals no sentence at all.
     @State private var spendNote: String?
@@ -388,6 +391,24 @@ struct PopopxCreditsStoreView: View {
                 }
             }
         }
+        .alert(Copy.giftExchangeTitle, isPresented: giftExchangePrompt, presenting: pendingGiftTier) { tier in
+            Button(Copy.giftExchangeConfirm) {
+                Task { await exchange(tier) }
+            }
+            Button(Copy.unlockCancel, role: .cancel) { pendingGiftTier = nil }
+        } message: { tier in
+            Text(verbatim: Copy.giftExchangeMessage(quantity: giftQuantity,
+                                                    face: tier.amount,
+                                                    cost: tier.amount * giftQuantity))
+        }
+    }
+
+    /// On/off state derives only from `pendingGiftTier`, the same single-source shape as `unlockPrompt`.
+    private var giftExchangePrompt: Binding<Bool> {
+        Binding(
+            get: { pendingGiftTier != nil },
+            set: { shown in if !shown { pendingGiftTier = nil } }
+        )
     }
 
     private func giftExchangeRow(_ tier: PopopxCreditGiftTier) -> some View {
@@ -398,7 +419,7 @@ struct PopopxCreditsStoreView: View {
                 .foregroundStyle(PopopxPalette.label)
             Spacer(minLength: PopopxMetrics.spaceS)
             Button {
-                Task { await exchange(tier) }
+                pendingGiftTier = tier
             } label: {
                 HStack(spacing: PopopxMetrics.space2XS) {
                     if exchanging {
@@ -798,6 +819,17 @@ private extension PopopxCreditsStoreView {
         static let unlockTitle = NSLocalizedString("Unlock this look", comment: "credits store")
         static func unlockConfirm(_ cosmetic: PopopxCosmetic) -> String { String(format: NSLocalizedString("Spend %lld Compute Credits", comment: "credits store unlock button"), cosmetic.cost) }
         static let unlockCancel = NSLocalizedString("Cancel", comment: "credits store")
+        static let giftExchangeTitle = NSLocalizedString("Confirm gift card exchange", comment: "POPOPX credit gift card consent title")
+        static let giftExchangeConfirm = NSLocalizedString("Confirm", comment: "")
+        static func giftExchangeMessage(quantity: Int, face: Int, cost: Int) -> String {
+            String(
+                format: NSLocalizedString(
+                    "Spend %1$lld Compute Credits for %2$lld gift cards of %3$lld Compute Credits each.",
+                    comment: "POPOPX credit gift card consent body"
+                ),
+                cost, quantity, face
+            )
+        }
         /// Price, balance and effect are said in one row, because this is the only chance to explain before "spend" is pressed.
         /// `effectNote` comes from the private extension below ("takes effect on this device, never uploaded"), the same sentence as the one in the list.
         static func unlockMessage(cosmetic: PopopxCosmetic, balance: Int) -> String {

@@ -35,6 +35,13 @@ import CoreImage.CIFilterBuiltins
 import UIKit
 import POPOPXChat
 
+/// The exact batch the consent dialog shows, captured at request time: Confirm mints the tier and quantity
+/// that were on screen when the button was pressed.
+private struct PopopxGiftBadgeIntent: Equatable {
+    let period: PopopxNodeBadgePeriod
+    let quantity: Int
+}
+
 struct PopopxGiftBadgeCardSheet: View {
     /// The tier prefilled when coming in after buying a gift tier from the paywall; coming straight from the voucher wallet it is only a default value.
     var period: PopopxNodeBadgePeriod = .monthly
@@ -54,6 +61,8 @@ struct PopopxGiftBadgeCardSheet: View {
     @State private var notice: String?
     @State private var failure: String?
     @State private var card: PopopxMintedGiftCard?
+    /// Opened by the mint button, consumed by Confirm: `exchangeCreditsForVoucher` cannot run before this dialog is answered.
+    @State private var confirmation = PopopxExplicitConfirmation<PopopxGiftBadgeIntent>()
 
     var body: some View {
         PopopxSheetContainer(PopopxGiftBadgeCardSheet.Copy.title,
@@ -64,6 +73,22 @@ struct PopopxGiftBadgeCardSheet: View {
         }
         .sheet(item: $card) { minted in
             PopopxGiftCardPresenter(card: minted, contactId: contactId)
+        }
+        .alert(PopopxGiftBadgeCardSheet.Copy.confirmTitle,
+               isPresented: confirmPrompt,
+               presenting: confirmation.pending) { intent in
+            Button(PopopxGiftBadgeCardSheet.Copy.confirmAction) {
+                confirmation.confirm { confirmed in
+                    Task { await mintWithCredits(confirmed) }
+                }
+            }
+            Button(PopopxGiftBadgeCardSheet.Copy.cancelAction, role: .cancel) {
+                confirmation.cancel()
+            }
+        } message: { intent in
+            Text(verbatim: PopopxGiftBadgeCardSheet.Copy.confirmBody(quantity: intent.quantity,
+                                                                     days: intent.period.days,
+                                                                     cost: intent.period.creditsCost * intent.quantity))
         }
         .task { await load() }
     }
@@ -157,6 +182,20 @@ struct PopopxGiftBadgeCardSheet: View {
 
     private var affordable: Bool { credits.balance >= totalCost }
 
+    /// On/off state derives only from `confirmation.pending`, so the dialog and the recorded batch cannot disagree.
+    private var confirmPrompt: Binding<Bool> {
+        Binding(
+            get: { confirmation.pending != nil },
+            set: { shown in if !shown { confirmation.cancel() } }
+        )
+    }
+
+    /// What the mint button does: record the batch and open the dialog. No debit happens here.
+    private func requestMint() {
+        guard affordable, busy == nil else { return }
+        confirmation.request(PopopxGiftBadgeIntent(period: period, quantity: quantity))
+    }
+
     private var mintButtons: some View {
         VStack(spacing: PopopxMetrics.spaceXS) {
             PopopxButton(PopopxGiftBadgeCardSheet.Copy.mintWithCredits(period: period,
@@ -164,7 +203,7 @@ struct PopopxGiftBadgeCardSheet: View {
                                                                        cost: totalCost),
                          systemImage: "sparkles",
                          isLoading: busy == .credits) {
-                await mintWithCredits()
+                requestMint()
             }
             .disabled(!affordable || busy != nil)
 
@@ -280,13 +319,13 @@ struct PopopxGiftBadgeCardSheet: View {
         pendingVouchers = await vault.badgeVouchers(state: .unused).filter { $0.period == period }
     }
 
-    private func mintWithCredits() async {
+    private func mintWithCredits(_ intent: PopopxGiftBadgeIntent) async {
         busy = .credits
         defer { busy = nil }
         notice = nil
         failure = nil
         do {
-            let minted = try await credits.exchangeCreditsForVoucher(period: period, quantity: quantity)
+            let minted = try await credits.exchangeCreditsForVoucher(period: intent.period, quantity: intent.quantity)
             PopopxHaptics.notice(.success)
             await reloadVouchers()
             // The whole batch carries the one message typed above, and it is stored for every id now: only the first card opens this
@@ -641,6 +680,18 @@ extension PopopxGiftBadgeCardSheet {
         static let noteHint = NSLocalizedString("The message is up to 60 characters; anything longer is cut off.", comment: "POPOPX gift badge sheet")
         static func mintWithCredits(period: PopopxNodeBadgePeriod, quantity: Int, cost: Int) -> String {
             String(format: NSLocalizedString("Redeem with Compute Credits · %1$lld vouchers · %2$lld days each · %3$lld credits", comment: "POPOPX gift badge sheet"), quantity, period.days, cost)
+        }
+        static let confirmTitle = NSLocalizedString("Confirm gift badge exchange", comment: "POPOPX gift badge consent title")
+        static let confirmAction = NSLocalizedString("Confirm", comment: "")
+        static let cancelAction = NSLocalizedString("Cancel", comment: "")
+        static func confirmBody(quantity: Int, days: Int, cost: Int) -> String {
+            String(
+                format: NSLocalizedString(
+                    "Spend %1$lld Compute Credits for %2$lld gift cards of %3$lld days each.",
+                    comment: "POPOPX gift badge consent body"
+                ),
+                cost, quantity, days
+            )
         }
         static func buyWithApple(price: String) -> String { String(format: NSLocalizedString("Buy a gift voucher with Apple · %@", comment: "POPOPX gift badge sheet"), price) }
         static func pendingTitle(quantity: Int) -> String { String(format: NSLocalizedString("Vouchers waiting for a code · %lld", comment: "POPOPX gift badge sheet"), quantity) }

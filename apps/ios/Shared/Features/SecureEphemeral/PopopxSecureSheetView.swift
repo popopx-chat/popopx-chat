@@ -244,6 +244,8 @@ struct PopopxSecureSheetView: View {
     @Bindable private var model: PopopxSecureSheetModel
     /// The toast model belongs privately to this view: the top-secret window belongs to no chat page, so it cannot get the one the host injects.
     @State private var toastModel = PopopxToastModel()
+    /// Set by the extend button, consumed by Confirm: the credit deduction in `extendViewingWindow()` cannot run before this dialog is answered.
+    @State private var confirmExtend = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(model: PopopxSecureSheetModel) {
@@ -258,6 +260,17 @@ struct PopopxSecureSheetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .popopxToast(toastModel)
+        .alert(PopopxSecureCopy.extendWindowConfirmTitle, isPresented: $confirmExtend) {
+            Button(PopopxSecureCopy.extendWindowConfirmAction) {
+                extendWindow()
+            }
+            Button(PopopxSecureCopy.extendWindowCancel, role: .cancel) {}
+        } message: {
+            Text(verbatim: PopopxSecureCopy.extendWindowConfirmBody(
+                seconds: PopopxCommerceLimits.extendedSecureWindowSeconds,
+                cost: PopopxCommerceLimits.extendedSecureWindowCost
+            ))
+        }
         // When the window is torn down by outside forces (system gesture, scene switch) it must also take the same destruction path.
         // The double cleanup with `dismissSecureWindow()` is safe precisely because of `PopopxSecureSheetModel.isDisconnected`.
         .onDisappear { model.requestClose() }
@@ -432,11 +445,8 @@ struct PopopxSecureSheetView: View {
                 role: .secondary,
                 fullWidth: true
             ) {
-                // A failure must always be said out loud: the insufficient-points sentence comes from the ledger, "no session available to extend" comes from the manager.
-                // A silent payment button is the ugliest thing in this family — all the user knows is that pressing it did nothing.
-                if let failure = PopopxSecureWindowManager.shared.extendViewingWindow() {
-                    toastModel.show(failure, kind: .danger)
-                }
+                // The button only opens the confirmation; the debit happens in `extendWindow()` from Confirm.
+                confirmExtend = true
             }
 
             PopopxButton(
@@ -447,6 +457,14 @@ struct PopopxSecureSheetView: View {
             ) {
                 model.requestClose()
             }
+        }
+    }
+
+    /// The confirmed extension: deduct, move the clock, and say a failure out loud. The insufficient-points sentence
+    /// comes from the ledger, "no session available to extend" comes from the manager.
+    private func extendWindow() {
+        if let failure = PopopxSecureWindowManager.shared.extendViewingWindow() {
+            toastModel.show(failure, kind: .danger)
         }
     }
 }
@@ -731,6 +749,18 @@ private extension PopopxSecureCopy {
     /// `PopopxCommerceLimits.extendedSecureWindowSeconds` is later changed to 1800, this automatically becomes "30 minutes".
     static func extendWindowTitle(seconds: Int, cost: Int) -> String {
         String(format: NSLocalizedString("Extend by %1$@ · %2$lld Compute Credits", comment: ""), duration(seconds), cost)
+    }
+    static let extendWindowConfirmTitle = NSLocalizedString("Confirm extending the viewing window", comment: "POPOPX secure window consent title")
+    static let extendWindowConfirmAction = NSLocalizedString("Confirm", comment: "")
+    static let extendWindowCancel = NSLocalizedString("Cancel", comment: "")
+    static func extendWindowConfirmBody(seconds: Int, cost: Int) -> String {
+        String(
+            format: NSLocalizedString(
+                "Spend %1$lld Compute Credits to extend the anti-rephoto window by %2$lld minutes on this device.",
+                comment: "POPOPX secure window consent body"
+            ),
+            cost, seconds / 60
+        )
     }
 }
 

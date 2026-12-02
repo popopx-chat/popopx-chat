@@ -1837,3 +1837,32 @@ enum PopopxCommerceCopy {
     static let errorExpiryInPast = NSLocalizedString("This badge has already expired.", comment: "error")
     static let errorCreditBalanceTooHighFormat = NSLocalizedString("Your Compute Credits balance cannot go above %lld. Spend some credits first.", comment: "error")
 }
+
+// MARK: - Explicit consent
+
+/// The state behind every credit-spend confirmation dialog: `request` only opens the dialog and moves
+/// nothing, `cancel` drops the request without any effect, and `confirm` consumes the request and runs
+/// the action at most once per request — a second confirm after the first (or after a cancel) is a no-op.
+struct PopopxExplicitConfirmation<Intent: Equatable>: Equatable {
+    private(set) var pending: Intent?
+    private(set) var executedCount = 0
+
+    var isPresented: Bool { pending != nil }
+
+    mutating func request(_ intent: Intent) {
+        pending = intent
+    }
+
+    mutating func cancel() {
+        pending = nil
+    }
+
+    @discardableResult
+    mutating func confirm(_ perform: (Intent) -> Void) -> Bool {
+        guard let intent = pending else { return false }
+        pending = nil
+        executedCount += 1
+        perform(intent)
+        return true
+    }
+}

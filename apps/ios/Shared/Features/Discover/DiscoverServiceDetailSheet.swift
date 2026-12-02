@@ -36,6 +36,11 @@ struct DiscoverServiceDetailSheet: View {
     @State private var showsRoom = false
     @State private var showsStopConfirmation = false
     @State private var activating = false
+    /// Set by the activate button, consumed by Confirm: `activate` cannot deduct before this dialog is answered.
+    @State private var showsActivationConfirmation = false
+    /// Set when the toggle is flipped on, consumed by Confirm: automatic renewal only turns on after the user has
+    /// seen the per-cycle amount and accepted it.
+    @State private var pendingAutoRenewOn = false
 
     var body: some View {
         NavigationStack {
@@ -204,6 +209,15 @@ struct DiscoverServiceDetailSheet: View {
                 }
             }
         }
+        .alert(DiscoverCopy.autoRenewConfirmTitle, isPresented: $pendingAutoRenewOn) {
+            Button(DiscoverCopy.confirmAction) {
+                data.setAutoRenew(true, for: serviceId)
+            }
+            Button(DiscoverCopy.cancelAction, role: .cancel) {}
+        } message: {
+            Text(verbatim: DiscoverCopy.autoRenewConfirmBody(days: DiscoverCopy.cycleDays,
+                                                             credits: creditsRequired))
+        }
     }
 
     private var historyCard: some View {
@@ -240,9 +254,10 @@ struct DiscoverServiceDetailSheet: View {
                         DiscoverCopy.activate(amount),
                         systemImage: "checkmark.circle",
                         role: .primary,
-                        isLoading: activating,
-                        action: activate
-                    )
+                        isLoading: activating
+                    ) {
+                        showsActivationConfirmation = true
+                    }
                     if credits.balance < amount {
                         PopopxButton(DiscoverCopy.goToTopUp, systemImage: "plus", role: .secondary) {
                             showsTopUp = true
@@ -265,6 +280,16 @@ struct DiscoverServiceDetailSheet: View {
         }
         .padding(.horizontal, PopopxMetrics.gutter)
         .padding(.top, PopopxMetrics.spaceXS)
+        .alert(DiscoverCopy.activationConfirmTitle, isPresented: $showsActivationConfirmation) {
+            Button(DiscoverCopy.confirmAction) {
+                Task { await activate() }
+            }
+            Button(DiscoverCopy.cancelAction, role: .cancel) {}
+        } message: {
+            Text(verbatim: DiscoverCopy.activationConfirmBody(title: serviceId.title,
+                                                              days: DiscoverCopy.cycleDays,
+                                                              credits: creditsRequired))
+        }
     }
 
     private var divider: some View {
@@ -278,7 +303,15 @@ struct DiscoverServiceDetailSheet: View {
     private var autoRenewBinding: Binding<Bool> {
         Binding(
             get: { subscription?.autoRenew ?? false },
-            set: { data.setAutoRenew($0, for: serviceId) }
+            set: { enabled in
+                if enabled {
+                    // Turning automatic renewal ON is consent to future debits, so it is the one direction that asks first.
+                    guard subscription?.autoRenew != true else { return }
+                    pendingAutoRenewOn = true
+                } else {
+                    data.setAutoRenew(false, for: serviceId)
+                }
+            }
         )
     }
 

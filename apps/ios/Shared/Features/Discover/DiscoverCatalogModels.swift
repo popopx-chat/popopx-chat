@@ -791,6 +791,28 @@ enum DiscoverCopy {
     }
 
     static let autoRenewTitle = NSLocalizedString("Renew automatically with Compute Credits", comment: "discover renewal switch")
+    static let confirmAction = NSLocalizedString("Confirm", comment: "discover consent button")
+    static let cancelAction = NSLocalizedString("Cancel", comment: "discover consent button")
+    static let activationConfirmTitle = NSLocalizedString("Confirm activating this service", comment: "discover activation consent title")
+    static func activationConfirmBody(title: String, days: Int, credits: Int) -> String {
+        String(
+            format: NSLocalizedString(
+                "Activate %1$@ for %2$lld days with %3$lld Compute Credits. The credits are deducted when you confirm; automatic renewal continues at %3$lld Compute Credits every %2$lld days until you turn it off on this page.",
+                comment: "discover activation consent body"
+            ),
+            title, days, credits
+        )
+    }
+    static let autoRenewConfirmTitle = NSLocalizedString("Turn on automatic renewal?", comment: "discover renewal consent title")
+    static func autoRenewConfirmBody(days: Int, credits: Int) -> String {
+        String(
+            format: NSLocalizedString(
+                "At the end of each %1$lld-day cycle, %2$lld Compute Credits are deducted automatically as long as the balance covers it.",
+                comment: "discover renewal consent body"
+            ),
+            days, credits
+        )
+    }
     static let autoRenewExplanation = NSLocalizedString(
         "When a cycle has less than a day left, this device pays the next 30 days from the credits you already hold and extends the expiry. It never starts an App Store purchase on its own — a renewal that could not be paid simply stops, and your settings are kept.",
         comment: "discover renewal switch footnote"
