@@ -9,9 +9,11 @@
 
 import SwiftUI
 import POPOPXChat
+import PopopxMeshKit
 
 struct AddChannelView: View {
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var m: ChatModel
     @EnvironmentObject var theme: AppTheme
     @StateObject private var channelRelaysModel = ChannelRelaysModel.shared
@@ -25,9 +27,15 @@ struct AddChannelView: View {
     @State private var groupInfo: GroupInfo? = nil
     @State private var groupLink: GroupLink? = nil
     @State private var groupRelays: [GroupRelay] = []
-    @State private var creationInProgress = false
+    @State private var creation = PopopxChannelCreationState()
     @State private var showLinkStep = false
     @State private var relayListExpanded = false
+    @State private var relaysStalled = false
+    @State private var relayProgressEpoch = 0
+    @State private var relayRetryInFlight = false
+
+    private var isCreatingChannel: Bool { creation.status == .creating }
+    private var creationFailed: Bool { creation.status == .failed }
 
     var body: some View {
         Group {
@@ -88,11 +96,21 @@ struct AddChannelView: View {
                         Text("Configure relays").foregroundColor(color)
                     }
                 }
-                let canCreate = canCreateProfile() && hasRelays && !creationInProgress
+                let canCreate = canCreateProfile() && hasRelays && !isCreatingChannel
                 Button(action: createChannel) {
                     settingsRow("checkmark", color: canCreate ? theme.colors.primary : theme.colors.secondary) { Text("Create public channel") }
                 }
                 .disabled(!canCreate)
+                if isCreatingChannel {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Creating channel")
+                            .foregroundColor(theme.colors.secondary)
+                    }
+                    Button("Cancel", role: .cancel) {
+                        cancelCreateRequest()
+                    }
+                }
             } footer: {
                 if !hasRelays {
                     ServersWarningView(warnStr: NSLocalizedString("Enable at least one chat relay in Network & Servers.", comment: "channel creation warning"))
@@ -103,6 +121,20 @@ struct AddChannelView: View {
                 }
             }
             .compactSectionSpacing()
+
+            if creationFailed {
+                Section {
+                    // One redacted sentence: no relay name, host, port or raw error code reaches
+                    // this screen. The retry is the only action that names the next step.
+                    Text(Self.channelCreationFailureMessage)
+                        .foregroundColor(theme.colors.secondary)
+                    Button {
+                        createChannel()
+                    } label: {
+                        Label("Retry", systemImage: "arrow.clockwise")
+                    }
+                }
+            }
         }
         .onAppear {
             Task { hasRelays = await checkHasRelays() }
@@ -135,6 +167,11 @@ struct AddChannelView: View {
                 await MainActor.run { profile.image = resized }
             }
         }
+        .onDisappear {
+            // Leaving the screen makes every in-flight attempt stale: a late success is deleted
+            // instead of attaching a channel to a page the user has already left.
+            creation.cancel()
+        }
         .modifier(ThemedBackground(grouped: true))
     }
 
@@ -165,67 +202,117 @@ struct AddChannelView: View {
         return name != "" && validDisplayName(name)
     }
 
+    private static let channelCreationFailureMessage = NSLocalizedString(
+        "Unable to create the channel right now. Please check your network connection and try again.",
+        comment: "channel creation failure"
+    )
+
     private func createChannel() {
+        guard !isCreatingChannel else { return }
         focusDisplayName = false
         profile.displayName = profile.displayName.trimmingCharacters(in: .whitespaces)
         profile.groupPreferences = GroupPreferences(
             history: GroupPreference(enable: .on),
             support: GroupPreference(enable: .off)
         )
-        creationInProgress = true
-        Task {
+        let attempt = creation.begin()
+        let profile = self.profile
+        Task { @MainActor in
+            // The whole core chain (server read, TLS probes, group creation) is a blocking FFI,
+            // so it runs in a utility task: the screen keeps drawing and Cancel stays tappable
+            // even when a relay never answers.
+            let outcome = await Task.detached(priority: .utility) {
+                await Self.createChannelCore(profile: profile)
+            }.value
+            guard creation.accepts(attempt) else {
+                Self.discardLateChannel(outcome)
+                return
+            }
+            switch outcome {
+            case let .created(gInfo, gLink, gRelays):
+                guard creation.settle(attempt) else {
+                    Self.discardLateChannel(outcome)
+                    return
+                }
+                applyCreatedChannel(gInfo, gLink, gRelays)
+            case .failed:
+                // A failure that lands after the deadline or after Cancel stays silent: the
+                // screen has already left the creating state and the user got its answer.
+                _ = creation.fail(attempt)
+            case .noRelays:
+                if creation.settle(attempt) { hasRelays = false }
+            }
+        }
+        Task { @MainActor in
+            // The 15 s fallback is the cancel affordance's guarantee: a core call that never
+            // converges puts the retry surface up instead of leaving "Creating channel" forever.
+            try? await Task.sleep(for: PopopxAsyncActionGate.defaultTimeout)
+            creation.expire(attempt)
+        }
+    }
+
+    /// The heavy half, away from every actor: pure FFI and network, no view state to mutate.
+    private nonisolated static func createChannelCore(profile: GroupProfile) async -> ChannelCreationOutcome {
+        do {
+            let relays = try await chooseRelays()
+            let relayIds = relays.compactMap { $0.chatRelayId }
+            guard !relayIds.isEmpty else { return .noRelays }
+            // `apiNewPublicGroup` retries transient network failures silently; it shows no
+            // per-relay dialog and names no server, so a slow relay cannot block the UI.
+            switch try await apiNewPublicGroup(incognito: false, relayIds: relayIds, groupProfile: profile) {
+            case let .created(gInfo, gLink, gRelays):
+                return .created(gInfo, gLink, gRelays)
+            case .creationFailed:
+                return .failed
+            }
+        } catch {
+            logger.error("createChannelCore: \(responseError(error))")
+            return .failed
+        }
+    }
+
+    /// A channel created by an attempt the screen has already abandoned must not linger in the
+    /// chat list: the user never saw it and would otherwise have two after retrying.
+    private nonisolated static func discardLateChannel(_ outcome: ChannelCreationOutcome) {
+        guard case let .created(gInfo, _, _) = outcome else { return }
+        Task.detached(priority: .utility) {
             do {
-                let enabledRelays = try await chooseRandomRelays()
-                let relayIds = enabledRelays.compactMap { $0.chatRelayId }
-                guard !relayIds.isEmpty else {
-                    await MainActor.run {
-                        creationInProgress = false
-                        hasRelays = false
-                    }
-                    return
-                }
-                guard let result = try await apiNewPublicGroup(
-                    incognito: false, relayIds: relayIds, groupProfile: profile
-                ) else {
-                    await MainActor.run { creationInProgress = false }
-                    return
-                }
-                switch result {
-                case let .created(gInfo, gLink, gRelays):
-                    await MainActor.run {
-                        m.updateGroup(gInfo)
-                        m.creatingChannelId = gInfo.id
-                        groupInfo = gInfo
-                        groupLink = gLink
-                        groupRelays = gRelays.sorted { relayDisplayName($0) < relayDisplayName($1) }
-                        channelRelaysModel.set(groupId: gInfo.groupId, groupRelays: gRelays)
-                        creationInProgress = false
-                    }
-                case let .creationFailed(relayResults):
-                    await MainActor.run {
-                        creationInProgress = false
-                        showAlert(
-                            NSLocalizedString("Error creating channel", comment: "alert title"),
-                            message: NSLocalizedString("Relay results:", comment: "alert message") + "\n" +
-                                relayResults.map { "\(chatRelayDisplayName($0.relay)): \($0.relayError.map { connErrorText($0) } ?? "ok")" }.joined(separator: "\n")
-                        )
-                    }
-                }
+                try await apiDeleteChat(type: .group, id: gInfo.apiId)
+                // The delete is persistent, but the chat list only drops the row when the
+                // model is told: without this the abandoned channel stays visible until relaunch.
+                await MainActor.run { ChatModel.shared.removeChat(gInfo.id) }
             } catch {
-                await MainActor.run {
-                    creationInProgress = false
-                    showAlert(
-                        NSLocalizedString("Error creating channel", comment: "alert title"),
-                        message: responseError(error)
-                    )
-                }
+                logger.error("createChannel late cleanup: \(responseError(error))")
             }
         }
     }
 
-    private let maxRelays = 3
+    private func applyCreatedChannel(_ gInfo: GroupInfo, _ gLink: GroupLink, _ gRelays: [GroupRelay]) {
+        m.updateGroup(gInfo)
+        m.creatingChannelId = gInfo.id
+        groupInfo = gInfo
+        groupLink = gLink
+        groupRelays = gRelays.sorted { relayDisplayName($0) < relayDisplayName($1) }
+        channelRelaysModel.set(groupId: gInfo.groupId, groupRelays: gRelays)
+    }
 
-    private func chooseRandomRelays() async throws -> [UserChatRelay] {
+    private func cancelCreateRequest() {
+        creation.cancel()
+    }
+
+    private enum ChannelCreationOutcome {
+        case created(GroupInfo, GroupLink, [GroupRelay])
+        case failed
+        case noRelays
+    }
+
+    private nonisolated static let maxRelays = 3
+
+    /// The candidate order inside one operator: a fresh TLS probe first, then the app's last
+    /// "Test relay" verdict, then untested, then known-bad, then measured-unreachable. The
+    /// caller's shuffle is kept inside every tier, so health breaks ties without turning the
+    /// choice deterministic.
+    private nonisolated static func chooseRelays() async throws -> [UserChatRelay] {
         let servers = try await getUserServers()
         // Operator relays are grouped per operator; custom relays (nil operator)
         // are treated independently to maximize trust distribution.
@@ -241,6 +328,17 @@ struct AddChannelView: View {
                 customRelays = relays.shuffled()
             }
         }
+        let allowed = relayProbingAllowed()
+        let probedHosts = Set((operatorGroups.flatMap { $0 } + customRelays)
+            .map { hostFromRelayLink($0.address) }
+            .filter { !$0.isEmpty && !$0.contains("/") && !$0.contains(":") })
+        let probes = await PopopxRelayLatency.shared.refresh(hosts: Array(probedHosts), probingAllowed: allowed)
+        let now = PopopxRelaySelector.nowMs()
+        func byHealth(_ relays: [UserChatRelay]) -> [UserChatRelay] {
+            PopopxChannelRelayOrder.ordered(relays, probes: probes, nowMs: now, probingAllowed: allowed)
+        }
+        operatorGroups = operatorGroups.map(byHealth)
+        customRelays = byHealth(customRelays)
         var selected: [UserChatRelay] = []
         // Prefer at least one custom relay when available -
         // user's own infrastructure for trust distribution.
@@ -249,7 +347,7 @@ struct AddChannelView: View {
             customRelays.removeFirst()
             if selected.count >= maxRelays { return selected }
         }
-        // Round-robin across shuffled groups to distribute relays across operators.
+        // Round-robin across the ordered groups to distribute relays across operators.
         var groups = operatorGroups + customRelays.map { [$0] }
         groups.shuffle()
         let maxDepth = groups.map(\.count).max() ?? 0
@@ -332,6 +430,19 @@ struct AddChannelView: View {
             }
             .compactSectionSpacing()
 
+            if relaysStalled {
+                Section {
+                    Text("Relays are taking longer than usual to connect. You can wait, retry, or cancel.")
+                        .foregroundColor(theme.colors.secondary)
+                    Button {
+                        retryRelayProgress(gInfo)
+                    } label: {
+                        Label("Retry", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(relayRetryInFlight)
+                }
+            }
+
             Section {
                 Button("Cancel and delete channel", role: .destructive) {
                     showCancelChannelAlert(gInfo)
@@ -363,6 +474,25 @@ struct AddChannelView: View {
         }
         .navigationTitle("Creating channel")
         .navigationBarBackButtonHidden(true)
+        .toolbar {
+            // The navigation bar keeps a Cancel for the whole step, so leaving never depends on
+            // scrolling to the destructive row at the bottom of the list.
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel", role: .cancel) { showCancelChannelAlert(gInfo) }
+            }
+        }
+        .task(id: relayProgressEpoch) {
+            // The progress page must not become a dead end when no relay ever reports in: after
+            // 15 s with nothing connected it names the state and offers Retry beside Cancel.
+            relaysStalled = false
+            try? await Task.sleep(for: PopopxAsyncActionGate.defaultTimeout)
+            guard !Task.isCancelled else { return }
+            let connected = groupRelays.contains { $0.relayStatus == .active && relayMemberConnFailed($0) == nil }
+            if !connected { relaysStalled = true }
+        }
+        .onChange(of: groupRelays) { _, _ in
+            relayProgressEpoch &+= 1
+        }
         .onDisappear {
             if !showLinkStep && m.creatingChannelId == gInfo.id {
                 showCancelChannelAlert(gInfo)
@@ -381,6 +511,26 @@ struct AddChannelView: View {
     private func relayMemberConnFailed(_ relay: GroupRelay) -> String? {
         m.groupMembers.first(where: { $0.wrapped.groupMemberId == relay.groupMemberId })?
             .wrapped.activeConn?.connFailedErr
+    }
+
+    private func retryRelayProgress(_ gInfo: GroupInfo) {
+        guard !relayRetryInFlight else { return }
+        relayRetryInFlight = true
+        relaysStalled = false
+        Task { @MainActor in
+            // The relay read is a blocking FFI; it runs off the main actor like every other
+            // core call this screen makes.
+            let relays = await Self.fetchGroupRelays(gInfo.groupId)
+            relayRetryInFlight = false
+            if !relays.isEmpty {
+                groupRelays = relays.sorted { relayDisplayName($0) < relayDisplayName($1) }
+            }
+            relayProgressEpoch &+= 1
+        }
+    }
+
+    private nonisolated static func fetchGroupRelays(_ groupId: Int64) async -> [GroupRelay] {
+        await apiGetGroupRelays(groupId)
     }
 
     private func relayRow(_ relay: GroupRelay, connFailed: Bool) -> some View {
@@ -417,6 +567,13 @@ struct AddChannelView: View {
         m.creatingChannelId = nil
         channelRelaysModel.reset()
         dismissAllSheets(animated: true)
+        // This screen is pushed with `navigationDestination`, which `dismissAllSheets` does not
+        // pop: without the reset + dismiss the cancelled channel leaves the user on a ghost page.
+        groupInfo = nil
+        groupLink = nil
+        groupRelays = []
+        showLinkStep = false
+        dismiss()
         Task {
             do {
                 try await apiDeleteChat(type: .group, id: gInfo.apiId)
@@ -465,6 +622,106 @@ struct AddChannelView: View {
         }
     }
 
+}
+
+/// The create-channel screen's state machine, kept apart from the view so the 15 s deadline,
+/// the cancel path and late answers are provable without a UI.
+///
+/// Every attempt gets a generation. `expire` only ends the attempt that is still current, and
+/// `settle`/`fail` only accept an answer for that same attempt — so a core call that finishes
+/// after the deadline (or after Cancel) can neither resurrect the spinner nor navigate a page
+/// the user has already left.
+struct PopopxChannelCreationState: Equatable {
+    enum Status: Equatable {
+        case idle
+        case creating
+        case failed
+    }
+
+    private(set) var status: Status = .idle
+    private(set) var generation: UInt = 0
+
+    mutating func begin() -> UInt {
+        generation &+= 1
+        status = .creating
+        return generation
+    }
+
+    /// The 15 s fallback: the loading state ends even when the core never answers.
+    mutating func expire(_ attempt: UInt) {
+        guard attempt == generation, status == .creating else { return }
+        status = .failed
+    }
+
+    /// Cancel or leaving the screen: every in-flight attempt becomes stale.
+    mutating func cancel() {
+        generation &+= 1
+        status = .idle
+    }
+
+    /// An answer is actionable only while its attempt is current and still loading. A late
+    /// success after the deadline is rejected here, so the screen the user already saw fail
+    /// stays exactly as it is.
+    func accepts(_ attempt: UInt) -> Bool { attempt == generation && status == .creating }
+
+    /// An answer that arrived while the attempt was still the current one.
+    mutating func settle(_ attempt: UInt) -> Bool {
+        guard attempt == generation, status == .creating else { return false }
+        status = .idle
+        return true
+    }
+
+    /// A failure that finished before the deadline keeps the failure surface up.
+    mutating func fail(_ attempt: UInt) -> Bool {
+        guard attempt == generation, status == .creating else { return false }
+        status = .failed
+        return true
+    }
+}
+
+/// Orders one operator's relays by measured health, preserving the caller's shuffle inside a
+/// tier. The probe is the same zero-metadata TLS handshake the settings badge uses; the
+/// `tested` flag is the app's last "Test relay" verdict, used when no fresh probe exists.
+enum PopopxChannelRelayOrder {
+    static func ordered(
+        _ relays: [UserChatRelay],
+        probes: [String: PopopxRelayProbe],
+        nowMs: Int64,
+        probingAllowed: Bool
+    ) -> [UserChatRelay] {
+        let fresh = probingAllowed ? PopopxRelaySelector.fresh(probes, nowMs: nowMs) : [:]
+        func probe(_ relay: UserChatRelay) -> PopopxRelayProbe? {
+            fresh[hostFromRelayLink(relay.address)]
+        }
+        func latency(_ relay: UserChatRelay) -> Int? { probe(relay)?.latencyMs }
+        func tier(_ relay: UserChatRelay) -> Int {
+            if latency(relay) != nil { return 0 }
+            if relay.tested == true { return 1 }
+            if relay.tested == nil { return 2 }
+            if relay.tested == false { return 3 }
+            return 3
+        }
+        // A fresh probe that came back empty-handed is direct evidence, so it sinks last even
+        // when the stale `tested` flag still says true.
+        func knownUnreachable(_ relay: UserChatRelay) -> Bool {
+            guard let probe = probe(relay) else { return false }
+            return probe.latencyMs == nil
+        }
+        return relays.enumerated().sorted { a, b in
+            let unreachableA = knownUnreachable(a.element)
+            let unreachableB = knownUnreachable(b.element)
+            if unreachableA != unreachableB { return unreachableB }
+            let ta = tier(a.element)
+            let tb = tier(b.element)
+            if ta != tb { return ta < tb }
+            if ta == 0 {
+                let la = latency(a.element) ?? Int.max
+                let lb = latency(b.element) ?? Int.max
+                if la != lb { return la < lb }
+            }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
 }
 
 func relayDisplayName(_ relay: GroupRelay) -> String {

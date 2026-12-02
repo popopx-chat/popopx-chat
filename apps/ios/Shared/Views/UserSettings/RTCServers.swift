@@ -9,8 +9,6 @@
 
 import SwiftUI
 
-private let howToUrl = URL(string: "https://popopx.chat/docs/webrtc.html#configure-mobile-apps")!
-
 let serversFont = Font.custom("Menlo", size: 14)
 
 struct RTCServers: View {
@@ -96,14 +94,10 @@ struct RTCServers: View {
                             .alert(isPresented: $showBadServersAlert) {
                                 Alert(title: Text("Error saving ICE servers"), message: Text("Make sure WebRTC ICE server addresses are in correct format, line separated and are not duplicated."))
                             }
-                            Spacer()
-                            howToButton()
                         } else {
                             Button("Edit") {
                                 editRTCServers = true
                             }
-                            Spacer()
-                            howToButton()
                         }
                     }
                     .font(.body)
@@ -135,17 +129,6 @@ struct RTCServers: View {
             editRTCServers = false
         } else {
             showBadServersAlert = true
-        }
-    }
-
-    func howToButton() -> some View {
-        Button {
-            openExternalLink(howToUrl)
-        } label: {
-            HStack{
-                Text("How to")
-                Image(systemName: "arrow.up.right.circle")
-            }
         }
     }
 }

@@ -10557,3 +10557,5 @@ alert title */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "将消耗 %1$lld 算力点，为 %2$@ 点亮 %3$lld 天。算力点会立即扣除。";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "将消耗 %1$lld 算力点订阅 %2$@ %3$lld 天。";
 "Your bonded Mac will install version %@ and restart its services." = "你绑定的 Mac 将安装版本 %@ 并重新启动服务。";
+"Unable to create the channel right now. Please check your network connection and try again." = "暂时无法创建频道。请检查网络连接后重试。";
+"Relays are taking longer than usual to connect. You can wait, retry, or cancel." = "中继连接时间比平时更长。你可以等待、重试或取消。";

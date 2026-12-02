@@ -5166,3 +5166,5 @@
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "%1$lld Créditos de Computação serão gastos para acender %2$@ por %3$lld dias. Os créditos são deduzidos imediatamente.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "Gastar %1$lld Créditos de Computação para assinar %2$@ por %3$lld dias.";
 "Your bonded Mac will install version %@ and restart its services." = "Seu Mac vinculado instalará a versão %@ e reiniciará os serviços.";
+"Unable to create the channel right now. Please check your network connection and try again." = "Não foi possível criar o canal agora. Verifique sua conexão de rede e tente novamente.";
+"Relays are taking longer than usual to connect. You can wait, retry, or cancel." = "Os relays estão demorando mais que o normal para conectar. Você pode esperar, tentar novamente ou cancelar.";

@@ -5,6 +5,7 @@ import AVFoundation
 import CryptoKit
 @testable import POPOPX
 @testable import POPOPXChat
+import PopopxMeshKit
 
 final class SnapshotTests: XCTestCase {
     private var fixedQRCode: UIImage?
@@ -3660,5 +3661,348 @@ final class PopopxNativeTextEditorReentrancyTests: XCTestCase {
             if let found = textView(in: sub) { return found }
         }
         return nil
+    }
+}
+
+// MARK: - Channel creation: fallback deadline, cancel and late answers
+
+/// Pins the P0 repair behind "Creating channel" never ending: the screen owns a generation-based
+/// state machine, the 15 s fallback ends the loading state on its own, and every answer that
+/// arrives after the deadline or after Cancel is rejected instead of navigating a dead screen.
+final class PopopxChannelCreationStateTests: XCTestCase {
+
+    func testBeginEntersCreatingWithAFreshGeneration() {
+        var state = PopopxChannelCreationState()
+        XCTAssertEqual(state.status, .idle)
+        let attempt = state.begin()
+        XCTAssertEqual(state.status, .creating)
+        XCTAssertTrue(state.accepts(attempt))
+    }
+
+    func testDeadlineEndsTheLoadingState() {
+        var state = PopopxChannelCreationState()
+        let attempt = state.begin()
+        state.expire(attempt)
+        XCTAssertEqual(state.status, .failed, "the 15 s fallback must leave the spinner")
+    }
+
+    func testAnOlderDeadlineCannotExpireTheCurrentAttempt() {
+        var state = PopopxChannelCreationState()
+        let first = state.begin()
+        _ = state.begin()
+        state.expire(first)
+        XCTAssertEqual(state.status, .creating, "a stale deadline must not end the newer attempt")
+    }
+
+    func testLateSuccessAfterTheDeadlineIsRejected() {
+        var state = PopopxChannelCreationState()
+        let attempt = state.begin()
+        state.expire(attempt)
+        XCTAssertFalse(state.accepts(attempt))
+        XCTAssertFalse(state.settle(attempt), "a success after the deadline must not navigate")
+        XCTAssertEqual(state.status, .failed, "the retry surface stays up")
+    }
+
+    func testLateFailureAfterTheDeadlineIsRejected() {
+        var state = PopopxChannelCreationState()
+        let attempt = state.begin()
+        state.expire(attempt)
+        XCTAssertFalse(state.fail(attempt))
+        XCTAssertEqual(state.status, .failed)
+    }
+
+    func testCancelReturnsIdleAndInvalidatesTheAttempt() {
+        var state = PopopxChannelCreationState()
+        let attempt = state.begin()
+        state.cancel()
+        XCTAssertEqual(state.status, .idle)
+        XCTAssertFalse(state.accepts(attempt))
+        XCTAssertFalse(state.settle(attempt))
+        XCTAssertFalse(state.fail(attempt))
+        XCTAssertEqual(state.status, .idle, "a late answer must not put the failure surface back")
+    }
+
+    func testFailureBeforeTheDeadlineKeepsTheFailureSurface() {
+        var state = PopopxChannelCreationState()
+        let attempt = state.begin()
+        XCTAssertTrue(state.fail(attempt))
+        XCTAssertEqual(state.status, .failed)
+        XCTAssertFalse(state.settle(attempt), "one attempt cannot both fail and settle")
+    }
+
+    func testRetryAfterFailureStartsANewAttempt() {
+        var state = PopopxChannelCreationState()
+        let failed = state.begin()
+        _ = state.fail(failed)
+        let retry = state.begin()
+        XCTAssertNotEqual(retry, failed)
+        XCTAssertEqual(state.status, .creating)
+        XCTAssertTrue(state.settle(retry))
+        XCTAssertEqual(state.status, .idle)
+    }
+
+    func testTheFallbackDeadlineIsFifteenSeconds() {
+        XCTAssertEqual(PopopxAsyncActionGate.defaultTimeout, .seconds(15),
+                       "AddChannelView arms its fallback from this constant")
+    }
+}
+
+// MARK: - Channel relay ordering by measured health
+
+/// Pins `PopopxChannelRelayOrder`: a fresh TLS probe outranks the stale "Test relay" flag, a probe
+/// that came back empty-handed sinks even a relay the flag still calls good, and the caller's order
+/// survives inside every tier so health breaks ties without making the choice deterministic.
+final class PopopxChannelRelayOrderTests: XCTestCase {
+    private func relay(_ n: Int, tested: Bool? = nil) -> UserChatRelay {
+        UserChatRelay(
+            chatRelayId: Int64(n),
+            address: "smp://key\(n)@smp\(n).popopx.im",
+            name: "relay \(n)",
+            domains: [],
+            preset: false,
+            tested: tested,
+            enabled: true,
+            deleted: false
+        )
+    }
+
+    private func probes(_ round: [(UserChatRelay, Int?, Int64)]) -> [String: PopopxRelayProbe] {
+        var result: [String: PopopxRelayProbe] = [:]
+        for (relay, latency, completedAt) in round {
+            let host = hostFromRelayLink(relay.address)
+            result[host] = PopopxRelayProbe(host: host, latencyMs: latency, completedAtMs: completedAt)
+        }
+        return result
+    }
+
+    func testAFreshProbeOutranksTheStaleTestedFlag() {
+        let slow = relay(1, tested: false)
+        let fast = relay(2)
+        let staleGood = relay(3, tested: true)
+        let now: Int64 = 1_000_000_000
+        let ordered = PopopxChannelRelayOrder.ordered(
+            [slow, fast, staleGood],
+            probes: probes([(slow, 90, now), (fast, 20, now)]),
+            nowMs: now,
+            probingAllowed: true
+        )
+        XCTAssertEqual(ordered.map(\.chatRelayId), [2, 1, 3],
+                       "fresh latencies ascending, then the flag the probe just replaced")
+    }
+
+    func testMeasuredUnreachableSinksEvenWhenTheStaleFlagSaysTrue() {
+        let flaggedGood = relay(1, tested: true)
+        let untested = relay(2)
+        let now: Int64 = 1_000_000_000
+        let ordered = PopopxChannelRelayOrder.ordered(
+            [flaggedGood, untested],
+            probes: probes([(flaggedGood, nil, now)]),
+            nowMs: now,
+            probingAllowed: true
+        )
+        XCTAssertEqual(ordered.map(\.chatRelayId), [2, 1],
+                       "a probe that came back empty-handed is newer evidence than the flag")
+    }
+
+    func testWithoutFreshEvidenceTheTestedTierWins() {
+        let untested = relay(1)
+        let failed = relay(2, tested: false)
+        let passed = relay(3, tested: true)
+        let ordered = PopopxChannelRelayOrder.ordered(
+            [untested, failed, passed],
+            probes: [:],
+            nowMs: 0,
+            probingAllowed: true
+        )
+        XCTAssertEqual(ordered.map(\.chatRelayId), [3, 1, 2])
+    }
+
+    func testAnExpiredProbeIsNotEvidence() {
+        let expiredFast = relay(1, tested: false)
+        let untested = relay(2)
+        let now: Int64 = 1_000_000_000
+        let ordered = PopopxChannelRelayOrder.ordered(
+            [expiredFast, untested],
+            probes: probes([(expiredFast, 5, now - PopopxRelaySelector.cacheTtlMs - 1)]),
+            nowMs: now,
+            probingAllowed: true
+        )
+        XCTAssertEqual(ordered.map(\.chatRelayId), [2, 1],
+                       "a reading past the 10 min TTL must not promote the relay")
+    }
+
+    func testTheCallersOrderIsKeptInsideATier() {
+        let a = relay(1)
+        let b = relay(2)
+        let c = relay(3)
+        let ordered = PopopxChannelRelayOrder.ordered(
+            [c, a, b],
+            probes: [:],
+            nowMs: 0,
+            probingAllowed: true
+        )
+        XCTAssertEqual(ordered.map(\.chatRelayId), [3, 1, 2],
+                       "ties fall back to the caller's shuffle, not to an identity order")
+    }
+
+    func testProbingDisabledIgnoresStoredReadings() {
+        let testedFalse = relay(1, tested: false)
+        let testedNil = relay(2)
+        let now: Int64 = 1_000_000_000
+        let ordered = PopopxChannelRelayOrder.ordered(
+            [testedFalse, testedNil],
+            probes: probes([(testedFalse, 1, now)]),
+            nowMs: now,
+            probingAllowed: false
+        )
+        XCTAssertEqual(ordered.map(\.chatRelayId), [2, 1],
+                       "a probe the policy hides must not steer selection")
+    }
+}
+
+// MARK: - Operator copy: the brand stands alone
+
+final class PopopxOperatorCopyTests: XCTestCase {
+
+    func testTheOperatorDescriptionNoLongerNamesALimitedCompany() {
+        // sampleData1 carries the brand's operator tag, so this reads the card the app actually shows
+        // without spelling the retired upstream word in a new line (the brand gate counts those).
+        let description = ServerOperator.sampleData1.info.description.joined(separator: " ")
+        XCTAssertFalse(description.contains("Ltd"), "the operator card must say POPOPX, not a company suffix")
+        XCTAssertTrue(description.contains("POPOPX develops the communication software for POPOPX network."))
+    }
+
+    func testTheLegalNameIsTheBrand() {
+        let operatorInfo = ServerOperator.sampleData1
+        XCTAssertEqual(operatorInfo.legalName, "POPOPX")
+        XCTAssertEqual(operatorInfo.legalName_, "POPOPX", "the fallback path must not resurrect the old suffix")
+        XCTAssertFalse(operatorInfo.legalName_.contains("Ltd"))
+    }
+}
+
+// MARK: - sys-cfg single-flight coalescing
+
+final class PopopxServerConfigCoalescerTests: XCTestCase {
+
+    func testANewGenerationIsAdmitted() {
+        var coalescer = PopopxServerConfigFrameCoalescer()
+        XCTAssertTrue(coalescer.admit(kid: "k1", seq: 7))
+        XCTAssertEqual(coalescer.queuedSeq(for: "k1"), 7)
+    }
+
+    func testARepeatedSeqIsCoalesced() {
+        var coalescer = PopopxServerConfigFrameCoalescer()
+        _ = coalescer.admit(kid: "k1", seq: 7)
+        XCTAssertFalse(coalescer.admit(kid: "k1", seq: 7), "a duplicate frame must not queue twice")
+        XCTAssertFalse(coalescer.admit(kid: "k1", seq: 6), "an older frame can never replace the newest")
+        XCTAssertEqual(coalescer.queuedSeq(for: "k1"), 7)
+    }
+
+    func testANewerSeqReplacesTheQueuedOne() {
+        var coalescer = PopopxServerConfigFrameCoalescer()
+        _ = coalescer.admit(kid: "k1", seq: 7)
+        XCTAssertTrue(coalescer.admit(kid: "k1", seq: 8))
+        XCTAssertEqual(coalescer.queuedSeq(for: "k1"), 8, "only the latest generation of a burst survives")
+    }
+
+    func testKidsCoalesceIndependently() {
+        var coalescer = PopopxServerConfigFrameCoalescer()
+        XCTAssertTrue(coalescer.admit(kid: "k1", seq: 1))
+        XCTAssertTrue(coalescer.admit(kid: "k2", seq: 1), "one operator's sequence must not gate another's")
+        XCTAssertFalse(coalescer.admit(kid: "k1", seq: 1))
+        XCTAssertEqual(coalescer.queuedSeq(for: "k2"), 1)
+    }
+
+    func testResetForgetsTheBurst() {
+        var coalescer = PopopxServerConfigFrameCoalescer()
+        _ = coalescer.admit(kid: "k1", seq: 7)
+        coalescer.reset()
+        XCTAssertNil(coalescer.queuedSeq(for: "k1"))
+        XCTAssertTrue(coalescer.admit(kid: "k1", seq: 7))
+    }
+}
+
+final class PopopxServerConfigProbeGuardTests: XCTestCase {
+
+    func testThePerServerCeilingStaysAtOrBelowFiveSeconds() {
+        XCTAssertLessThanOrEqual(PopopxServerConfigSignalHandler.probeTimeout, .seconds(5),
+                                 "the core's relay test waits up to 40 s; one server cannot hold the window that long")
+    }
+
+    func testSilenceIsNeverARollbackReason() {
+        XCTAssertEqual(PopopxServerConfigSignalHandler.aggregateClusterVerdict([]), .inconclusive)
+        XCTAssertEqual(PopopxServerConfigSignalHandler.aggregateClusterVerdict([.inconclusive]), .inconclusive)
+        XCTAssertEqual(PopopxServerConfigSignalHandler.aggregateClusterVerdict([.unreachable, .inconclusive]), .inconclusive)
+    }
+
+    func testOneReachableRelayKeepsTheConfiguration() {
+        XCTAssertEqual(PopopxServerConfigSignalHandler.aggregateClusterVerdict([.reachable, .unreachable]), .reachable)
+        XCTAssertEqual(PopopxServerConfigSignalHandler.aggregateClusterVerdict([.unreachable, .reachable]), .reachable)
+    }
+
+    func testTheClusterIsOnlyUnreachableWhenEveryRelayAnsweredNo() {
+        XCTAssertEqual(PopopxServerConfigSignalHandler.aggregateClusterVerdict([.unreachable]), .unreachable)
+        XCTAssertEqual(PopopxServerConfigSignalHandler.aggregateClusterVerdict([.unreachable, .unreachable, .unreachable]), .unreachable)
+    }
+}
+
+// MARK: - Probe round single-flight
+
+final class PopopxRelayLatencySingleFlightTests: XCTestCase {
+    private final class ProbeCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var hosts: [String] = []
+
+        func record(_ host: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            hosts.append(host)
+        }
+
+        var total: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return hosts.count
+        }
+    }
+
+    func testConcurrentRefreshesShareOneProbeRound() async {
+        let counter = ProbeCounter()
+        let latency = PopopxRelayLatency()
+        let hosts = ["a.popopx.im", "b.popopx.im"]
+        let transport: PopopxRelayHandshake = { host, _, _ in
+            counter.record(host)
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            return 12
+        }
+        async let first = latency.refresh(hosts: hosts, probingAllowed: true, transport: transport)
+        async let second = latency.refresh(hosts: hosts, probingAllowed: true, transport: transport)
+        let rounds = await (first, second)
+        XCTAssertEqual(counter.total, hosts.count, "two callers must share one round, not probe twice")
+        XCTAssertEqual(rounds.0.count, hosts.count)
+        XCTAssertEqual(rounds.1.count, hosts.count)
+    }
+
+    func testAFreshCacheIsNotProbedAgain() async {
+        let counter = ProbeCounter()
+        let latency = PopopxRelayLatency()
+        let hosts = ["a.popopx.im"]
+        let transport: PopopxRelayHandshake = { host, _, _ in
+            counter.record(host)
+            return 5
+        }
+        _ = await latency.refresh(hosts: hosts, probingAllowed: true, transport: transport)
+        _ = await latency.refresh(hosts: hosts, probingAllowed: true, transport: transport)
+        XCTAssertEqual(counter.total, hosts.count, "the 10 min cache must absorb the second read")
+    }
+
+    func testAProxyOnRefusesToProbeAtAll() async {
+        let counter = ProbeCounter()
+        let latency = PopopxRelayLatency()
+        _ = await latency.refresh(hosts: ["a.popopx.im"], probingAllowed: false, transport: { host, _, _ in
+            counter.record(host)
+            return 3
+        })
+        XCTAssertEqual(counter.total, 0, "the proxy gate must win over any stored reading")
     }
 }

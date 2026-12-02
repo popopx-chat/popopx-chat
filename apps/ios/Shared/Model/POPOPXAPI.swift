@@ -2108,15 +2108,19 @@ enum PublicGroupCreationResult {
     case creationFailed([AddRelayResult])
 }
 
-func apiNewPublicGroup(incognito: Bool, relayIds: [Int64], groupProfile: GroupProfile) async throws -> PublicGroupCreationResult? {
+func apiNewPublicGroup(incognito: Bool, relayIds: [Int64], groupProfile: GroupProfile) async throws -> PublicGroupCreationResult {
     let userId = try currentUserId("apiNewPublicGroup")
-    let r: APIResult<ChatResponse2>? = await chatApiSendCmdWithRetry(.apiNewPublicGroup(userId: userId, incognito: incognito, relayIds: relayIds, groupProfile: groupProfile))
+    // Silent failover instead of the per-attempt Retry alert: this call runs while a creation
+    // screen is up, and a dialog that names the failed relay both leaks the infrastructure and
+    // turns one tap into as many modal dead ends as there are attempts.
+    let r: APIResult<ChatResponse2> = await PopopxCreationFailover.runCommand(.apiNewPublicGroup(userId: userId, incognito: incognito, relayIds: relayIds, groupProfile: groupProfile))
     switch r {
     case let .result(.publicGroupCreated(_, groupInfo, groupLink, groupRelays)):
         return .created(groupInfo, groupLink, groupRelays)
     case let .result(.publicGroupCreationFailed(_, addRelayResults)):
         return .creationFailed(addRelayResults)
-    default: if let r { throw r.unexpected } else { return nil }
+    default:
+        throw r.unexpected
     }
 }
 

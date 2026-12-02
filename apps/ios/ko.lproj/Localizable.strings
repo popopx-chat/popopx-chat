@@ -5166,3 +5166,5 @@
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "%1$lld 컴퓨트 크레딧을 사용하여 %2$@ 배지를 %3$lld일 동안 켭니다. 크레딧은 즉시 차감됩니다.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "%1$lld 컴퓨트 크레딧을 사용하여 %2$@을(를) %3$lld일 동안 구독합니다.";
 "Your bonded Mac will install version %@ and restart its services." = "연결된 Mac이 버전 %@을(를) 설치하고 서비스를 다시 시작합니다.";
+"Unable to create the channel right now. Please check your network connection and try again." = "지금은 채널을 만들 수 없습니다. 네트워크 연결을 확인한 후 다시 시도하세요.";
+"Relays are taking longer than usual to connect. You can wait, retry, or cancel." = "릴레이 연결이 평소보다 오래 걸리고 있습니다. 기다리거나, 다시 시도하거나, 취소할 수 있습니다.";

@@ -5166,3 +5166,5 @@
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "سيُستهلك %1$lld من أرصدة الحوسبة لإضاءة %2$@ لمدة %3$lld يومًا. تُخصم الأرصدة فورًا.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "استهلاك %1$lld من أرصدة الحوسبة للاشتراك في %2$@ لمدة %3$lld يومًا.";
 "Your bonded Mac will install version %@ and restart its services." = "سيثبّت Mac المقترن بك الإصدار %@ ويعيد تشغيل خدماته.";
+"Unable to create the channel right now. Please check your network connection and try again." = "تعذّر إنشاء القناة الآن. يرجى التحقق من اتصالك بالشبكة والمحاولة مرة أخرى.";
+"Relays are taking longer than usual to connect. You can wait, retry, or cancel." = "يستغرق اتصال الوكلاء وقتًا أطول من المعتاد. يمكنك الانتظار أو إعادة المحاولة أو الإلغاء.";

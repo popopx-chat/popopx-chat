@@ -1791,7 +1791,7 @@ let operatorsInfo: Dictionary<OperatorTag, ServerOperatorInfo> = [
     .simplex: ServerOperatorInfo(
         description: [
             "POPOPX Chat is the first communication network that has no user profile IDs of any kind, not even random numbers or identity keys.",
-            "POPOPX Chat Ltd develops the communication software for POPOPX network."
+            "POPOPX develops the communication software for POPOPX network."
         ],
         website: URL(string: "https://popopx.chat")!,
         logo: "popopx_app_icon",
@@ -1912,7 +1912,7 @@ struct ServerOperator: Identifiable, Equatable, Codable {
         operatorId: 1,
         operatorTag: .simplex,
         tradeName: "POPOPX Chat",
-        legalName: "POPOPX Chat Ltd",
+        legalName: "POPOPX",
         serverDomains: ["popopx.im"],
         conditionsAcceptance: .accepted(acceptedAt: nil, autoAccepted: false),
         enabled: true,

@@ -12,15 +12,13 @@ import SwiftUI
 import POPOPXChat
 import PopopxMeshKit
 
-private let howToUrl = URL(string: "https://popopx.chat/docs/server.html")!
-
 /// Whether a direct latency probe may be sent at all.
 ///
 /// The app's SOCKS5/Tor proxy is opened inside the agent, so an app-layer socket does not traverse it:
 /// probing while the proxy (or onion host addressing) is on would reveal the public address the proxy
 /// exists to hide. Ruled 2026-11-26 — the probe is paused, not routed, and the badge says 不可测.
 /// The expression is the one `ServersSummaryView.swift:416` already uses for the same fact.
-private func relayProbingAllowed() -> Bool {
+func relayProbingAllowed() -> Bool {
     networkUseOnionHostsGroupDefault.get() == .no
         && groupDefaults.string(forKey: GROUP_DEFAULT_NETWORK_SOCKS_PROXY) == nil
 }
@@ -191,7 +189,6 @@ struct YourServersView: View {
                     probes: $latencyProbes,
                     probing: $latencyProbing
                 )
-                howToButton()
             }
         }
         .toolbar {
@@ -227,17 +224,6 @@ struct YourServersView: View {
         .navigationTitle("New server")
         .navigationBarTitleDisplayMode(.large)
         .modifier(ThemedBackground(grouped: true))
-    }
-
-    func howToButton() -> some View {
-        Button {
-            openExternalLink(howToUrl)
-        } label: {
-            HStack {
-                Text("How to use your servers")
-                Image(systemName: "arrow.up.right.circle")
-            }
-        }
     }
 }
 

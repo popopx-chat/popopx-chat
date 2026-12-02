@@ -48,6 +48,74 @@ import os
 import POPOPXChat
 import UIKit
 
+/// Every call into the core, moved off the main actor.
+///
+/// `chatSendCmd` is a checked continuation around a synchronous FFI call, so a command issued from
+/// the main actor would run its blocking half inside a UI frame even though the wrapper reads as
+/// `async`. Each helper starts a detached utility task for that reason and hands back only the
+/// value the apply path needs; the caller never touches a core type on the main actor.
+private enum PopopxServerConfigCore {
+    static func readServers() async -> [UserOperatorServers]? {
+        await Task.detached(priority: .utility) {
+            try? await getUserServers()
+        }.value
+    }
+
+    /// Validation errors, or nil when the core refused the question itself.
+    static func validateTable(_ servers: [UserOperatorServers]) async -> [UserServersError]? {
+        await Task.detached(priority: .utility) {
+            try? await validateServers(userServers: servers)
+        }.value?.0
+    }
+
+    static func writeServers(_ servers: [UserOperatorServers]) async -> Error? {
+        await Task.detached(priority: .utility) {
+            do {
+                try await setUserServers(userServers: servers)
+                return nil
+            } catch {
+                return error
+            }
+        }.value
+    }
+
+    static func resetStats() async {
+        _ = await Task.detached(priority: .utility) {
+            try? await resetAgentServersStats()
+        }.value
+    }
+}
+
+/// Keeps one burst of frames from becoming one install per copy.
+///
+/// Only the newest generation per key can be installed, so while an update or a settle is in
+/// flight the older arrivals are duplicates of work already queued. The marker is in-memory on
+/// purpose: it absorbs one burst and is cleared when the burst ends, so a later redelivery is
+/// judged by the persisted floor again rather than by a memory this process happens to hold.
+struct PopopxServerConfigFrameCoalescer: Sendable {
+    private var queued: [String: Int] = [:]
+
+    func queuedSeq(for kid: String) -> Int? { queued[kid] }
+
+    /// Records `seq` as the newest queued generation for `kid` and answers whether the frame is
+    /// newer than everything already queued for that key.
+    mutating func admit(kid: String, seq: Int) -> Bool {
+        if let seen = queued[kid], seq <= seen { return false }
+        queued[kid] = seq
+        return true
+    }
+
+    mutating func reset() { queued.removeAll() }
+}
+
+/// What one probe window concluded, as a value the main actor can apply.
+enum PopopxServerConfigProbeWindowOutcome: Sendable {
+    case verified
+    case restore
+    case leaveOpen
+    case cancelled
+}
+
 /// What this device already knows, as data rather than as a call into the store.
 ///
 /// A file-scope type on purpose: `decide` is `nonisolated` and reads these members, and a type nested in the
@@ -86,6 +154,11 @@ struct PopopxServerConfigDecisionState: Sendable {
     }
 }
 
+/// Thread model: this class is the main-actor coordinator, and nothing that can block runs on it.
+/// Ed25519 verification, every core command behind the apply/restore path, the probe window and the
+/// direct server test all execute in detached utility tasks; the main actor only sequences decisions
+/// and applies their results. A frame that arrives while the interface is scrolling therefore does
+/// the same work as one that arrives while it is idle — off the thread that is drawing.
 @MainActor
 final class PopopxServerConfigSignalHandler {
     static let shared = PopopxServerConfigSignalHandler()
@@ -96,15 +169,32 @@ final class PopopxServerConfigSignalHandler {
     /// the same table could roll back a configuration the later one proved good.
     private var probeTask: Task<Void, Never>?
 
-    /// Keeps a second frame from being applied while the first is still in flight, which would otherwise
-    /// snapshot a table that is already mid-change.
-    private var applying = false
+    /// Identifies the table a window is judging. A verdict that arrives after the table moved on is
+    /// discarded instead of applied to a configuration it never measured.
+    private var probeEpoch: UInt = 0
+
+    /// Keeps a second update, or an update behind a launch-time settle, from running at the same
+    /// time: one of them would snapshot a table that is already mid-change.
+    private var busy = false
+
+    /// True while a launch-time settle is judging an interrupted window. Frames stage instead of
+    /// applying, and are promoted once the settle finishes.
+    private var settling = false
+
+    /// Newest generations of the current burst, per key. Cleared when the burst ends.
+    private var burst = PopopxServerConfigFrameCoalescer()
+
+    /// Per-server ceiling for the direct test. The Haskell side gives the same test 40 s
+    /// (`Commands.hs:1767`), which across a cluster would hold the window open for minutes; a
+    /// server that cannot answer in five seconds is "no verdict", never "unreachable".
+    nonisolated static let probeTimeout: Duration = .seconds(5)
 
     /// Probe offsets: three seconds after the replacement, then ten — the brief's ten seconds, and
     /// roughly the point by which an unreachable host has failed to connect and a healthy one has
     /// finished. The counters read are `ServerSessions` (`AppAPITypes.swift:2543-2554`).
-    private static let firstProbeNanoseconds: UInt64 = 3_000_000_000
-    private static let secondProbeNanoseconds: UInt64 = 7_000_000_000
+    /// `nonisolated` because the window runs on a utility task, off this actor.
+    private nonisolated static let firstProbeNanoseconds: UInt64 = 3_000_000_000
+    private nonisolated static let secondProbeNanoseconds: UInt64 = 7_000_000_000
 
     /// The persisted state a decision is made against, injected so the arithmetic can be exercised without
     /// a store, a chat, or a device — including states a real device would take a key rotation to reach.
@@ -149,11 +239,13 @@ final class PopopxServerConfigSignalHandler {
     func observeIncoming(chatType: ChatType, chatId: Int64, itemId: Int64, text: String) async {
         guard PopopxServerConfigWire.isControlText(text) else { return }
         let source = Source(chatType: chatType == .direct ? .direct : .group, chatId: chatId)
-        switch Self.decide(
-            text: text,
-            now: Int(Date().timeIntervalSince1970),
-            state: State.current()
-        ) {
+        let now = Int(Date().timeIntervalSince1970)
+        // Verification is an Ed25519 check over the frame: CPU work that would otherwise run inside
+        // the touch or scroll that delivered the message. The store reads it needs go with it.
+        let verdict = await Task.detached(priority: .utility) {
+            Self.decide(text: text, now: now, state: State.current())
+        }.value
+        switch verdict {
         case let .refused(reason):
             // No receipt for a refusal, for the two independent reasons at the top of this file: the
             // grammar cannot express one, and naming the check that caught a forgery hands the attacker an
@@ -177,24 +269,41 @@ final class PopopxServerConfigSignalHandler {
             }
         case let .frame(frame):
             applyRevocation(frame: frame)
-            if applying || UIApplication.shared.applicationState != .active {
+            if busy || settling || UIApplication.shared.applicationState != .active {
                 // Not now: keep the received line and apply when the device can watch the result. The
                 // staged frame is re-verified and re-decided on promotion, so this is a delay and not a
                 // concession.
-                if PopopxServerConfigStore.stage(PopopxServerConfigStagedFrame(
-                    segment: text,
-                    chatType: source.chatType,
-                    chatId: source.chatId
-                )) {
-                    log.info("server config: frame staged for a session that can watch the result")
-                } else {
-                    log.error("server config: frame could not be staged, dropped")
-                }
+                stage(frame: frame, text: text, source: source)
             } else {
                 await apply(frame: frame, source: source)
             }
         }
+        if !busy && !settling, UIApplication.shared.applicationState == .active {
+            // A frame that arrived during the last job is waiting in the slot; apply it now so the
+            // burst drains in order instead of waiting for the next launch. A frame staged because
+            // the app was not active stays staged: that is the window it was waiting for.
+            await drainStagedFrames()
+            burst.reset()
+        }
         await deleteRow(chatId: chatId, itemId: itemId)
+    }
+
+    /// Stages one frame unless the burst already holds a newer generation from the same key.
+    private func stage(frame: PopopxServerConfigFrame, text: String, source: Source) {
+        let payload = frame.payload
+        guard burst.admit(kid: payload.keyId, seq: payload.seq) else {
+            log.info("server config: generation \(payload.seq, privacy: .public) coalesced into the queued burst")
+            return
+        }
+        if PopopxServerConfigStore.stage(PopopxServerConfigStagedFrame(
+            segment: text,
+            chatType: source.chatType,
+            chatId: source.chatId
+        )) {
+            log.info("server config: frame staged for a session that can watch the result")
+        } else {
+            log.error("server config: frame could not be staged, dropped")
+        }
     }
 
     // MARK: - Decision
@@ -264,12 +373,18 @@ final class PopopxServerConfigSignalHandler {
     // MARK: - Apply
 
     private func apply(frame: PopopxServerConfigFrame, source: Source) async {
-        applying = true
-        defer { applying = false }
+        // Taken synchronously at entry, so two entry points that both passed their own check before a
+        // suspension cannot install two tables at once.
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
 
         let payload = frame.payload
         let kid = payload.keyId
         let seq = payload.seq
+        // The applying generation is part of the burst too: a duplicate that arrives while this
+        // install is in flight must coalesce into it rather than stage a second copy.
+        _ = burst.admit(kid: kid, seq: seq)
         guard ChatModel.shared.currentUser != nil else {
             log.error("server config: no signed-in user, nothing applied")
             return
@@ -294,7 +409,7 @@ final class PopopxServerConfigSignalHandler {
             return
         }
 
-        guard let current = try? await getUserServers() else {
+        guard let current = await PopopxServerConfigCore.readServers() else {
             log.error("server config: the server table could not be read")
             return
         }
@@ -323,28 +438,34 @@ final class PopopxServerConfigSignalHandler {
             return
         }
 
-        if let validation = try? await validateServers(userServers: merge.servers), !validation.0.isEmpty {
+        if let errors = await PopopxServerConfigCore.validateTable(merge.servers), !errors.isEmpty {
             // Errors only. The warnings this app can raise for a server table (no chat relays, no name
             // servers) are not caused by adding an SMP row, and refusing on one would blame the operator's
             // cluster for the device's own configuration.
-            log.error("server config: the core refused the merged table, \(validation.0.count, privacy: .public) validation errors")
+            log.error("server config: the core refused the merged table, \(errors.count, privacy: .public) validation errors")
             return
         }
 
-        guard PopopxServerConfigStore.writeRollback(PopopxServerConfigSnapshot(
+        // From here the live table is about to change: any verdict still in flight measured the old one.
+        probeEpoch &+= 1
+        probeTask?.cancel()
+
+        let snapshot = PopopxServerConfigSnapshot(
             kid: kid,
             seq: seq,
             introducedURIs: owned,
             servers: current
-        )) else {
+        )
+        let wroteSnapshot = await Task.detached(priority: .utility) {
+            PopopxServerConfigStore.writeRollback(snapshot)
+        }.value
+        guard wroteSnapshot else {
             log.error("server config: no rollback slot could be written, refusing to apply")
             return
         }
         let newlyOwned = Self.ownedURIs(after: merge, requested: uris, previouslyOwned: owned)
         PopopxServerConfigStore.markAccepted(kid: kid, seq: seq, introducedURIs: newlyOwned)
-        do {
-            try await setUserServers(userServers: merge.servers)
-        } catch {
+        if await PopopxServerConfigCore.writeServers(merge.servers) != nil {
             // The replacement never landed, so the live table is still the one in the snapshot: no restore
             // call is needed, only a burned generation. A core that rejects this table will reject it every
             // time it is offered.
@@ -356,12 +477,8 @@ final class PopopxServerConfigSignalHandler {
         // Re-read so the core's ids for the new rows are known to the device. Skipping this is what breaks
         // deleting a newly added server later, which the manual save flow calls out in as many words
         // (`NetworkAndServers.swift:495-497`).
-        _ = try? await getUserServers()
-        do {
-            try await resetAgentServersStats()
-        } catch {
-            log.error("server config: session stats not reset, the window will rely on the direct test")
-        }
+        _ = await PopopxServerConfigCore.readServers()
+        await PopopxServerConfigCore.resetStats()
         if Self.owesReceipt(policy: payload.policy, source: source) {
             // Durable, not in-memory: the verdict at the end of the window is exactly the thing a
             // backgrounded process interrupts, and the rollback is the outcome the operator most needs to
@@ -496,33 +613,51 @@ final class PopopxServerConfigSignalHandler {
 
     private func beginProbeWindow(uris: [String]) {
         probeTask?.cancel()
-        probeTask = Task { [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(nanoseconds: Self.firstProbeNanoseconds)
-            guard !Task.isCancelled else { return }
-            // Early success is decisive and worth taking; early failure proves nothing yet, so the first
-            // look can only end the window positively.
-            if await self.clusterVerdict(uris: uris) == .reachable {
-                await self.finishVerified()
-                return
-            }
-            try? await Task.sleep(nanoseconds: Self.secondProbeNanoseconds)
-            guard !Task.isCancelled else { return }
-            guard UIApplication.shared.applicationState == .active else {
-                // Backgrounded inside the window: decide nothing. iOS leaves about thirty seconds, which is
-                // not enough to distinguish a slow network from a dead one, and `settlePendingWindow`
-                // finishes the job on the next foreground.
-                self.log.info("server config: probe window left open, application is not active")
-                return
-            }
-            switch await self.clusterVerdict(uris: uris) {
-            case .reachable:
-                await self.finishVerified()
-            case .unreachable:
-                await restore()
-            case .inconclusive:
-                self.log.info("server config: probe inconclusive, the window stays open")
-            }
+        let epoch = probeEpoch
+        probeTask = Task.detached(priority: .utility) { [weak self] in
+            let outcome = await Self.runProbeWindow(uris: uris)
+            await self?.finishProbeWindow(outcome, epoch: epoch)
+        }
+    }
+
+    /// The window itself: sleeps and network probes, all on a utility task.
+    private nonisolated static func runProbeWindow(uris: [String]) async -> PopopxServerConfigProbeWindowOutcome {
+        try? await Task.sleep(nanoseconds: firstProbeNanoseconds)
+        guard !Task.isCancelled else { return .cancelled }
+        // Early success is decisive and worth taking; early failure proves nothing yet, so the first
+        // look can only end the window positively.
+        if await clusterVerdict(uris: uris) == .reachable {
+            return .verified
+        }
+        try? await Task.sleep(nanoseconds: secondProbeNanoseconds)
+        guard !Task.isCancelled else { return .cancelled }
+        let applicationIsActive = await MainActor.run { UIApplication.shared.applicationState == .active }
+        guard applicationIsActive else {
+            // Backgrounded inside the window: decide nothing. iOS leaves about thirty seconds, which is
+            // not enough to distinguish a slow network from a dead one, and `settlePendingWindow`
+            // finishes the job on the next foreground.
+            PopopxServerConfigLog.log.info("server config: probe window left open, application is not active")
+            return .leaveOpen
+        }
+        switch await clusterVerdict(uris: uris) {
+        case .reachable:
+            return .verified
+        case .unreachable:
+            return .restore
+        case .inconclusive:
+            PopopxServerConfigLog.log.info("server config: probe inconclusive, the window stays open")
+            return .leaveOpen
+        }
+    }
+
+    /// Applies a window's outcome, unless the table moved on while the window was judging it.
+    private func finishProbeWindow(_ outcome: PopopxServerConfigProbeWindowOutcome, epoch: UInt) async {
+        guard epoch == probeEpoch else { return }
+        guard !busy, !settling else { return }
+        switch outcome {
+        case .verified: await finishVerified()
+        case .restore: await restore()
+        case .leaveOpen, .cancelled: break
         }
     }
 
@@ -533,42 +668,65 @@ final class PopopxServerConfigSignalHandler {
     /// answer being negative: a roster with one dead address and five unknown ones is not evidence that
     /// the cluster does not work, and rolling back on that would let a single broken machine retire a
     /// whole generation.
-    private func clusterVerdict(uris: [String]) async -> PopopxServerConfigProbeVerdict {
-        var verdicts: [PopopxServerConfigProbeVerdict] = []
-        for uri in uris {
-            let verdict = await probeVerdict(uri: uri)
-            if verdict == .reachable { return .reachable }
-            verdicts.append(verdict)
+    ///
+    /// The addresses are looked at concurrently: the per-server ceiling is five seconds, and a serial
+    /// walk would multiply it by the roster size while the window waits for a verdict that one fast
+    /// server could already have given.
+    nonisolated static func clusterVerdict(uris: [String]) async -> PopopxServerConfigProbeVerdict {
+        guard !uris.isEmpty else { return .inconclusive }
+        return await withTaskGroup(of: PopopxServerConfigProbeVerdict.self) { group in
+            for uri in uris {
+                group.addTask { await probeVerdict(uri: uri) }
+            }
+            var verdicts: [PopopxServerConfigProbeVerdict] = []
+            for await verdict in group {
+                if verdict == .reachable {
+                    group.cancelAll()
+                    return .reachable
+                }
+                verdicts.append(verdict)
+            }
+            return aggregateClusterVerdict(verdicts)
         }
-        guard !verdicts.isEmpty, verdicts.allSatisfy({ $0 == .unreachable }) else { return .inconclusive }
-        return .unreachable
+    }
+
+    /// The rule that ends a window, over answers already collected.
+    nonisolated static func aggregateClusterVerdict(_ verdicts: [PopopxServerConfigProbeVerdict]) -> PopopxServerConfigProbeVerdict {
+        guard !verdicts.isEmpty else { return .inconclusive }
+        if verdicts.contains(.reachable) { return .reachable }
+        return verdicts.allSatisfy({ $0 == .unreachable }) ? .unreachable : .inconclusive
     }
 
     /// One look at one address: session counters first, a direct test when they are silent.
-    private func probeVerdict(uri: String) async -> PopopxServerConfigProbeVerdict {
-        // The summary call is a synchronous core round-trip. The servers sheet reads it from a one second
-        // timer on the main actor (`Shared/Views/ChatList/ServersSummaryView.swift:67-73`), so a handful of
-        // reads per applied update is inside a pattern the app already accepts. A detached hop would need
-        // `PresentedServersSummary` to be `Sendable`, which these generated Codable types are not, and
-        // inventing a conformance to satisfy the compiler is not the same as proving one. The counters
-        // cover every server the device has, so in practice the first pass answers for the whole cluster.
-        if let summary = try? getAgentServersSummary() {
-            let verdict = Self.judge(summary: summary, uri: uri)
-            if verdict != .inconclusive { return verdict }
-        }
-        guard let result = try? await testProtoServer(server: uri) else {
-            // A thrown error means the test itself did not run, which the manual test flow also treats as
-            // "no verdict" rather than "failed" (`ProtocolServerView.swift:226-231`).
-            return .inconclusive
-        }
-        switch result {
-        case .success: return .reachable
-        case let .failure(failure):
-            // Any recorded failure is decisive here, including `.AUTH` and a certificate mismatch: all of
-            // them mean this device cannot use this address, which is what a rollback is for.
-            log.error("server config: direct test failed at \(String(describing: failure.testStep), privacy: .public)")
-            return .unreachable
-        }
+    ///
+    /// The whole look runs in a detached utility task, including the synchronous summary read: the
+    /// summary never leaves that task, only the verdict does, so no core type has to cross an isolation
+    /// boundary for this to be safe. The direct test is given `probeTimeout`, after which it answers
+    /// "no verdict" and the window stays open rather than treating a slow server as a dead one.
+    nonisolated static func probeVerdict(uri: String) async -> PopopxServerConfigProbeVerdict {
+        await Task.detached(priority: .utility) {
+            if let summary = try? getAgentServersSummary() {
+                let verdict = judge(summary: summary, uri: uri)
+                if verdict != .inconclusive { return verdict }
+            }
+            let test: Result<(), ProtocolTestFailure>?? = await PopopxAsyncActionGate.raceValue(
+                { try? await testProtoServer(server: uri) },
+                timeout: probeTimeout
+            )
+            guard let result = test ?? nil else {
+                // Deadline passed, or the test itself did not run - which the manual test flow also
+                // treats as "no verdict" rather than "failed" (`ProtocolServerView.swift:226-231`).
+                return .inconclusive
+            }
+            switch result {
+            case .success: return .reachable
+            case let .failure(failure):
+                // Any recorded failure is decisive here, including `.AUTH` and a certificate mismatch: all
+                // of them mean this device cannot use this address, which is what a rollback is for.
+                PopopxServerConfigLog.log.error("server config: direct test failed at \(String(describing: failure.testStep), privacy: .public)")
+                return .unreachable
+            }
+        }.value
     }
 
     /// Reads the session counters for the introduced cluster.
@@ -628,10 +786,18 @@ final class PopopxServerConfigSignalHandler {
             log.error("server config: the probe failed with no snapshot held, the table is left as it is")
             return
         }
+        // Single-flight with the apply path: a restore that overlapped a new install would put back a
+        // table that install was already replacing. The snapshot stays pending, and the next launch
+        // runs this again.
+        guard !busy else {
+            log.error("server config: an update is in flight, the restore waits for the next launch")
+            return
+        }
+        busy = true
+        defer { busy = false }
+        probeEpoch &+= 1
         probeTask?.cancel()
-        do {
-            try await setUserServers(userServers: snapshot.servers)
-        } catch {
+        if await PopopxServerConfigCore.writeServers(snapshot.servers) != nil {
             // The old table did not go back, so the device is still running the cluster that failed to prove
             // itself. Nothing is burned and nothing is cleared: the window stays pending, and the next launch
             // runs this restore again. A rollback recorded as done while the live table says otherwise is the
@@ -639,7 +805,7 @@ final class PopopxServerConfigSignalHandler {
             log.error("server config: the previous table could not be restored, the snapshot is kept")
             return
         }
-        _ = try? await getUserServers()
+        _ = await PopopxServerConfigCore.readServers()
         // Ownership goes back with the table: the rows the failed update added are gone, and the rows it
         // would have removed are present again and still ours.
         PopopxServerConfigStore.setIntroducedURIs(snapshot.introducedURIs)
@@ -657,11 +823,28 @@ final class PopopxServerConfigSignalHandler {
     /// staged half needs the chat list loaded before it can deliver the promised receipt.
     func promoteStagedIfNeeded() async {
         guard ChatModel.shared.currentUser != nil else { return }
+        settling = true
         await settlePendingWindow()
+        settling = false
+        await promoteStagedFrame()
+        await drainStagedFrames()
+        burst.reset()
+    }
+
+    /// Applies the one staged frame, if any, after re-verifying it.
+    ///
+    /// Single-flight: does nothing while an update or a settle is running, so a promotion is deferred,
+    /// never concurrent. A frame that loses the race after it was taken is put back rather than
+    /// dropped — the slot is the operator's only copy on this device.
+    private func promoteStagedFrame() async {
+        guard ChatModel.shared.currentUser != nil, !busy, !settling else { return }
         guard let staged = PopopxServerConfigStore.takeStaged() else { return }
         let source = Source(chatType: staged.chatType, chatId: staged.chatId)
         let now = Int(Date().timeIntervalSince1970)
-        switch Self.decide(text: staged.segment, now: now, state: State.current()) {
+        let verdict = await Task.detached(priority: .utility) {
+            Self.decide(text: staged.segment, now: now, state: State.current())
+        }.value
+        switch verdict {
         case let .refused(reason):
             // Staged bytes that no longer verify are discarded, not retried: the only honest reading is
             // that they were never valid. An expiry that passed while the frame waited lands here too,
@@ -688,8 +871,24 @@ final class PopopxServerConfigSignalHandler {
                 log.error("server config: staged frame outlived its install window")
                 return
             }
+            guard !busy, !settling else {
+                // A job started while these bytes were being re-verified: put the frame back and let
+                // that job's drain promote it.
+                _ = PopopxServerConfigStore.stage(staged)
+                return
+            }
             log.info("server config: promoting a staged frame")
             await apply(frame: frame, source: source)
+        }
+    }
+
+    /// Applies whatever was staged while a job was busy, so a burst drains in arrival order instead
+    /// of waiting for the next launch. Bounded: the slot holds one frame, and two promotions per call
+    /// keep a frame that stages another from turning the drain into an open-ended loop.
+    private func drainStagedFrames() async {
+        for _ in 0..<2 {
+            guard PopopxServerConfigStore.hasStagedFrame else { return }
+            await promoteStagedFrame()
         }
     }
 
@@ -707,7 +906,7 @@ final class PopopxServerConfigSignalHandler {
             await settleReceipt()
             return
         }
-        switch await clusterVerdict(uris: PopopxServerConfigStore.introducedURIs) {
+        switch await Self.clusterVerdict(uris: PopopxServerConfigStore.introducedURIs) {
         case .reachable:
             await finishVerified()
         case .unreachable:
