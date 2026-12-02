@@ -2301,6 +2301,105 @@ final class PopopxServerConfigTests: XCTestCase {
         )
     }
 
+    // MARK: - Merge, hostname half
+
+    /// The generator's own compact roster (`cluster.json`: six hostname-only SMP entries, padded keys)
+    /// against the same machines as the core ships them (`Presets.hs:69-74`: the same keys plus each
+    /// server's onion mirror). String equality appended six rows the core then refused as duplicate
+    /// servers; the host comparison must keep the shipped rows and introduce nothing.
+    private var shippedCluster: [(host: String, key: String, onion: String)] {
+        [
+            ("smp1.popopx.im", "f2X5hAgHZW9-SVkhMou0sUFg3AHUi2pE3kSw46AiGjY=", "quheabd5hdghpztkw53fho6fki722npoytgvkutnbh3gtpgrlna5ukad.onion"),
+            ("smp2.popopx.im", "4bJjC-wqSpviWwuDnkhSKTD4V8mYxpLqj4aiCUSfGfA=", "e2ox73tvq54iv6z46c2rsxo7qc3ngrb26rx54qctuxoornn6w4l2uxyd.onion"),
+            ("smp3.popopx.im", "_djpBHNn7-6BqzY2mv2kbU6dKOp9PX451wX12Q2DQbE=", "7vlsoq342gvphpdpb74vhqtb5ohe25ymvck2uhta4sxo6nvyowu3fuad.onion"),
+            ("smp4.popopx.im", "u2anmYvY5dhqHTdFsLGS0AvPqd9yZcmBWAcB4DIgI8U=", "mwanxalavtfkr4536re33hax5yrifuewftqu3r6edn4c6ewonfqgcmad.onion"),
+            ("smp5.popopx.im", "J8rBEqmx3aN9tdk1HVf1gQ3nBGogF_nEHKc2ZTKzf8s=", "mmjxftmk36uzbmd3lfaw55cqr6fwxzzvdtedajpohfyicm32q3uosnqd.onion"),
+            ("smp6.popopx.im", "2bIUdRa7VJeB2tx9W3gwaOJ2Sv72fH8Pc_uM9l9r4hM=", "vby2g42jivku4xcd24z56tmwxm5uxfm3t56ou7itulps4lfhdnr3zwid.onion"),
+        ]
+    }
+
+    func testTheShippedCompactRosterMergesIntoThePresetTableWithoutDuplicates() throws {
+        let presetRow = UserOperatorServers(
+            operator: nil,
+            smpServers: shippedCluster.map { entry in
+                UserServer(server: "smp://\(entry.key)@\(entry.host),\(entry.onion)",
+                           preset: true, tested: nil, enabled: true, deleted: false)
+            },
+            xftpServers: [],
+            chatRelays: []
+        )
+        let compact = shippedCluster.map { "smp://\($0.key)@\($0.host)" }
+        let merge = try XCTUnwrap(
+            PopopxServerConfigSignalHandler.mergedServers([presetRow], adding: compact, replacingOwned: [])
+        )
+        XCTAssertEqual(merge.introduced, [], "the compact spelling names servers the table already has")
+        XCTAssertEqual(merge.servers, [presetRow], "the full preset rows stay in place, nothing is appended")
+        // The refusal the core raised was "one machine named twice". Its structural form: no two rows
+        // in the merged table share a clearnet host.
+        let hostSets = merge.servers.flatMap { $0.smpServers }.map {
+            PopopxServerConfigSignalHandler.clearnetHostnames($0.server)
+        }
+        XCTAssertEqual(hostSets.count, shippedCluster.count)
+        for i in hostSets.indices {
+            for j in hostSets.indices where j > i {
+                XCTAssertTrue(hostSets[i].isDisjoint(with: hostSets[j]),
+                              "rows \(i) and \(j) name the same clearnet host")
+            }
+        }
+    }
+
+    func testTheHostComparisonIgnoresKeyPortCaseAndOnionMirror() {
+        let uri = { (suffix: String) in "smp://\(self.keyHash)@\(suffix)" }
+        XCTAssertEqual(PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.popopx.im")),
+                       ["smp1.popopx.im"])
+        XCTAssertEqual(PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.popopx.im,\(Cfg.onion):5227")),
+                       ["smp1.popopx.im"], "the onion mirror and any appended port are not part of the name")
+        XCTAssertEqual(PopopxServerConfigSignalHandler.clearnetHostnames(uri("SMP1.POPOPX.IM,ABC.ONION")),
+                       ["smp1.popopx.im"], "DNS case is not an identity")
+        // Control: distinct machines stay distinct, and the same machine keeps agreeing across spellings.
+        XCTAssertTrue(
+            PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.popopx.im"))
+                .isDisjoint(with: PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp2.popopx.im")))
+        )
+        XCTAssertFalse(
+            PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.popopx.im"))
+                .isDisjoint(with: PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.popopx.im,\(Cfg.onion)")))
+        )
+    }
+
+    func testTheShippedCompactRosterFitsTheWireAndParses() throws {
+        // The exact roster the signing service broadcasts as `entry`: six SMP, two XFTP, two NTF and
+        // one TURN entry. The body is the larger side of the compressed pair, so a body inside the
+        // segment ceiling is the half this process can measure without a compressor; the signed frame
+        // of this same roster measured 967 characters on the wire in the Phase-1 acceptance run.
+        let roster = { (entries: [(String, String)]) in
+            "[" + entries.map { "[\(Cfg.pair($0.0, key: $0.1))]" }.joined(separator: ",") + "]"
+        }
+        let body = Cfg.body(
+            ("smp", roster(shippedCluster.map { ($0.host, $0.key) })),
+            ("xftp", roster([
+                ("xftp1.popopx.im", "OtONXJLyqB9g3QFSuOSfvBBoH5AdgccTbNbKCdaSWtw="),
+                ("xftp6.popopx.im", "B4WH5g5SRl7ioZx3gK9ruwkgv3lJGSQJ6QKIoV1JZMk="),
+            ])),
+            ("ntf", roster([
+                ("ntf1.popopx.im", "kU1Sx0RlMihJX-qvuj_h0tGihdMm2BM5EmXEeAUJyUg="),
+                ("ntf2.popopx.im", "n9pgnXPxqH2KGZHBkAZu2DokNzLpdr2AOMSgMUSK_QQ="),
+            ])),
+            // The generator's TURN credential is standard base64 of twenty bytes; `Cfg.credential` is the
+            // sixteen-byte fixture the ICE legs below use, so the exact shape is spelled out here.
+            ("ice", "[" + iceEntry(("t", "\"turn\""), ("h", "\"turn1.popopx.im\""), ("p", "5349"),
+                                   ("u", "\"\(Cfg.iat):abcd\""), ("c", "\"AAAAAAAAAAAAAAAAAAAAAAAAAAA=\""),
+                                   ("tr", "\"udp\"")) + "]")
+        )
+        let parsed = try frame(body)
+        XCTAssertEqual(parsed.payload.smpServers.map(\.host), shippedCluster.map(\.host))
+        XCTAssertEqual(parsed.payload.xftpServers.count, 2)
+        XCTAssertEqual(parsed.payload.notificationServers.count, 2)
+        XCTAssertEqual(parsed.payload.iceServers.first?.host, "turn1.popopx.im")
+        XCTAssertLessThanOrEqual(body.utf8.count, PopopxServerConfigLimits.maximumSegmentCharacters,
+                                 "the compact roster has to fit the wire budget")
+    }
+
     func testAFrameFromTheShippedClusterNamesServersThisDeviceAdmits() throws {
         // The alignment this round exists because the allowlist and the published cluster disagreed: were the
         // admitted suffixes still missing `.simplex.im`, every name below would come back
@@ -3131,6 +3230,31 @@ final class PopopxSystemConfigChannelTests: XCTestCase {
         XCTAssertFalse(PopopxSystemChatFilter.hides(plainGroup(), refs: [contactRef]))
         XCTAssertTrue(PopopxSystemChatFilter.hides(plainGroup(), refs: [groupRef]))
         XCTAssertFalse(PopopxSystemChatFilter.hides(plainContact(), refs: [groupRef]))
+    }
+
+    // MARK: - ② The badge paths answer to the same gate
+
+    func testTheChannelNeverRaisesTheAppBadge() {
+        // Hiding a conversation from every list is not the same as keeping it out of the counters: the
+        // unread collector reaches `NtfManager.changeNtfBadgeCount` once per delivered line, and a hidden
+        // chat whose messages still increment that number surfaces as an app-icon badge nobody can
+        // explain. This leg pins the incremental half; `totalUnreadCountForAllUsers` is the recomputed half.
+        let model = ChatModel()
+        model.currentUser = User.sampleData
+        model.replaceChat("@1", Chat(chatInfo: plainContact()))
+        model.replaceChat("@2", Chat(chatInfo: channelContact()))
+        // `replaceChat` inserts at the head, so index 0 is the channel and index 1 the ordinary chat.
+        let before = ntfBadgeCountGroupDefault.get()
+        defer { ntfBadgeCountGroupDefault.set(before) }
+
+        model.changeUnreadCounter(0, by: 1, unreadMentions: 0)
+        XCTAssertEqual(model.chats[0].chatStats.unreadCount, 0, "the hidden chat does not even count internally")
+        XCTAssertEqual(ntfBadgeCountGroupDefault.get(), before, "no app-icon increment for the hidden channel")
+
+        // Control: the same call for an ordinary conversation is the increment the gate lets through.
+        model.changeUnreadCounter(1, by: 1, unreadMentions: 0)
+        XCTAssertEqual(model.chats[1].chatStats.unreadCount, 1)
+        XCTAssertEqual(ntfBadgeCountGroupDefault.get(), before + 1)
     }
 
     // MARK: - ② The signed update path still verifies real signatures

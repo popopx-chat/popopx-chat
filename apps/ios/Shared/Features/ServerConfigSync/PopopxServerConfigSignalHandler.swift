@@ -424,10 +424,32 @@ final class PopopxServerConfigSignalHandler {
         }
     }
 
+    /// The clearnet names a server URI reaches: the host list after the key's `@`, lowercased, with any
+    /// appended `:port` and every `*.onion` mirror dropped. This is the identity the core itself uses —
+    /// it refuses a table that names one machine twice — so two spellings of the same server have to
+    /// agree here, not on the full string.
+    nonisolated static func clearnetHostnames(_ uri: String) -> Set<String> {
+        let pieces = uri.components(separatedBy: "@")
+        guard pieces.count > 1, let hostList = pieces.last else { return [] }
+        var hosts: Set<String> = []
+        for host in hostList.components(separatedBy: ",") {
+            let name = (host.components(separatedBy: ":").first ?? "").lowercased()
+            if !name.isEmpty && !name.hasSuffix(".onion") { hosts.insert(name) }
+        }
+        return hosts
+    }
+
     /// Merges a cluster into the table without touching anything the mechanism did not introduce.
     ///
     /// Nil means "there is no correct place for one of these rows", which the caller must treat as a
     /// refusal — returning the input unchanged would be mistaken for "nothing to do".
+    ///
+    /// A roster entry counts as already installed when the table holds a row naming the same clearnet
+    /// host, not merely the same string: the broadcast roster is written compact (one host per entry)
+    /// while the shipped defaults for those machines also carry an onion mirror, and an exact-string
+    /// test appends a second row that the core refuses as a duplicate server. Keeping the shipped row
+    /// is also the only legal answer for a preset — the roster's key must not rewrite a row this
+    /// mechanism does not own.
     ///
     /// Removal is bounded by the owned-URI list, never by `preset` and never by protocol: the user's own
     /// servers, the shipped defaults, XFTP rows and chat relays are copied through untouched. `preset` is
@@ -451,8 +473,11 @@ final class PopopxServerConfigSignalHandler {
         }
         var introduced: [String] = []
         for uri in uris {
+            let hosts = clearnetHostnames(uri)
             let alreadyPresent = merged.contains { group in
-                group.smpServers.contains { row in row.server == uri }
+                group.smpServers.contains { row in
+                    row.server == uri || !clearnetHostnames(row.server).isDisjoint(with: hosts)
+                }
             }
             if alreadyPresent { continue }
             let row = UserServer(server: uri, preset: false, tested: nil, enabled: true, deleted: false)

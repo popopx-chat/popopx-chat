@@ -1172,6 +1172,10 @@ final class ChatModel: ObservableObject {
     }
 
     func changeUnreadCounter(_ chatIndex: Int, by count: Int, unreadMentions: Int) {
+        // The hidden operator channel never raises a red dot: every list filters it, so an increment
+        // here would surface only as an app-icon badge nobody can explain. The recomputed total
+        // (`totalUnreadCountForAllUsers`) already skips the same chats; this gate is the incremental half.
+        if PopopxSystemChatFilter.hides(chats[chatIndex].chatInfo, refs: systemConfigChatRefs()) { return }
         let wasUnread = chats[chatIndex].unreadTag
         let stats = chats[chatIndex].chatStats
         chats[chatIndex].chatStats.unreadCount = stats.unreadCount + count
