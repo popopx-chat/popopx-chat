@@ -1907,6 +1907,10 @@ private let contactRequestAcceptInFlight = PopopxDecidedRequestIDs()
 private let contactRequestRejectInFlight = PopopxDecidedRequestIDs()
 
 func acceptContactRequest(incognito: Bool, contactRequestId: Int64, inProgress: Binding<Bool>? = nil) async {
+    // Accepting is a connection operation, so it carries the membership gate — and the check sits
+    // **before** the in-flight claim: a blocked attempt must not consume this request id's one
+    // decision, or the same row could never be accepted after the user subscribes.
+    guard PopopxMembershipGate.shared.allows(.connect) else { return }
     guard contactRequestAcceptInFlight.claim(contactRequestId) else { return }
     await MainActor.run { inProgress?.wrappedValue = true }
     defer {

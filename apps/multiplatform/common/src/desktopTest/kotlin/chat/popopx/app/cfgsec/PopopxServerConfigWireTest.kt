@@ -28,7 +28,7 @@ import kotlin.test.fail
 // an attacker can talk to.
 
 private const val B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-private const val SMP_KEY = "QqYUUR-FYesxbsSt3w2zhmKHHbxSkmwLtuX0T3gATmI"
+private const val SMP_KEY = "qhmcPBOr8x6fv9apb24u02YGelqsiDSazqzCmBCsW5w"
 
 private fun accepted(text: String, at: Long = NOW, keys: List<ByteArray> = FIXTURE_KEYS): PopopxServerConfigFrame =
   (PopopxServerConfigWire.decodeConfigFrame(text, at, keys) as? PopopxServerConfigDecode.Accepted)?.frame
@@ -118,13 +118,13 @@ class PopopxServerConfigWireTest {
     val payload = frame.payload
     assertEquals(FIXTURE_KEY_ID, payload.keyId)
     assertEquals(1L, payload.seq)
-    assertEquals(1_795_614_945L, payload.issuedAt)
+    assertEquals(1_796_281_230L, payload.issuedAt)
     assertEquals(EXPIRES_AT, payload.expiresAt)
     assertEquals(0, frame.trustedKeyIndex)
-    assertEquals(253, frame.body.size)
+    assertEquals(259, frame.body.size)
     // The generator's own report, quoted back. A hash that disagrees means the body this device reconstructed
     // is not the body that was signed, which is precisely the property a receipt depends on.
-    assertEquals("09bf5d6ba8a7754e", frame.bodyHash)
+    assertEquals("3e1176eaab12b3c0", frame.bodyHash)
     assertEquals(
       listOf(PopopxServerEntry(SMP_KEY, "smp11.example.invalid", null)),
       payload.smpServers,
@@ -145,8 +145,8 @@ class PopopxServerConfigWireTest {
     val frame = accepted(FULL_FRAME)
     val payload = frame.payload
     assertEquals(7L, payload.seq)
-    assertEquals(639, frame.body.size)
-    assertEquals("06a413cfe750c6e2", frame.bodyHash)
+    assertEquals(679, frame.body.size)
+    assertEquals("d5f33f6ba33491b7", frame.bodyHash)
     assertEquals(2, payload.smpServers.size)
     assertEquals(listOf("smp11.example.invalid", "smp12.example.invalid"), payload.smpServers.map { it.host })
     assertEquals("xftp4.example.invalid", payload.xftpServers.single().host)
@@ -160,17 +160,17 @@ class PopopxServerConfigWireTest {
     // the parts. An implementation that reused the server reader would swap them and never say so.
     val relay = payload.relays.single()
     assertEquals("relay7.example.invalid", relay.host)
-    assertEquals("b0NNz2FODWtHjYGo4LU9p4aMCChepv5wyCbKmiKUQeY", relay.key)
+    assertEquals("xMO1LyC-bdSJcpVooDY_9VvHDVDwrwime8_unonZv0g", relay.key)
 
     val ice = payload.iceServers.single()
     assertEquals("turns", ice.scheme)
     assertEquals("turn.example.invalid", ice.host)
     assertEquals(443, ice.port)
     assertEquals("tcp", ice.transport)
-    assertEquals("1798206943:cfg-7d", ice.username)
+    assertEquals("1798009229:cfg-2314ba", ice.username)
     // The credential stays in its published, padded form: 20 raw bytes of HMAC-SHA1 under standard base64.
-    assertEquals("L+Q1QONMKBLJva5uf4ErxrGm7Xc=", ice.credential)
-    assertEquals(1_798_206_943L, ice.expiresAt)
+    assertEquals("XZ46jmnQDAmVl0JwDhFJ1+2HNwM=", ice.credential)
+    assertEquals(1_798_009_229L, ice.expiresAt)
   }
 
   @Test
@@ -178,8 +178,8 @@ class PopopxServerConfigWireTest {
     val frame = accepted(ROTATED_FRAME)
     assertEquals(12L, frame.payload.seq)
     assertEquals(FIXTURE_KEY_ID, frame.payload.keyId)
-    assertEquals("f1f04e8630821940", frame.bodyHash)
-    assertEquals(319, frame.body.size)
+    assertEquals("24f7bf413e706e5a", frame.bodyHash)
+    assertEquals(331, frame.body.size)
     assertEquals("smp13.example.invalid", frame.payload.smpServers.single().host)
     // The rotation the anti-downgrade floor exists for: same `kid`, higher `seq`, one host that was not there
     // in generation 7.
@@ -531,7 +531,7 @@ class PopopxServerConfigWireTest {
     assertNull(PopopxServerConfigHost.fingerprint(SMP_KEY.dropLast(1)))
     // The `+` belongs to standard base64, which is what a copied key arrives as, and it is the one
     // substitution that must not survive into a roster.
-    assertNull(PopopxServerConfigHost.fingerprint(SMP_KEY.replace("-", "+")))
+    assertNull(PopopxServerConfigHost.fingerprint(SMP_KEY.dropLast(1) + "+"))
     assertEquals(SMP_KEY, PopopxServerConfigHost.fingerprint(SMP_KEY))
     assertEquals(PopopxServerConfigRejection.ENTRY_HOST_INVALID, bodyRefusal(body("smp" to """[["$SMP_KEY","SMP11.example.invalid"]]""")))
     assertEquals(PopopxServerConfigRejection.ENTRY_HOST_INVALID, bodyRefusal(body("smp" to """[["$SMP_KEY","smp11..example.invalid"]]""")))
@@ -541,10 +541,10 @@ class PopopxServerConfigWireTest {
     assertEquals(PopopxServerConfigRejection.ENTRY_HOST_INVALID, bodyRefusal(body("smp" to """[["$SMP_KEY","smp11_example.invalid"]]""")))
     assertEquals(PopopxServerConfigRejection.ENTRY_HOST_UNADMITTED, bodyRefusal(body("smp" to """[["$SMP_KEY","smp11.example.com"]]""")))
     // The host a 254-character name reaches: the ceiling is on the whole name, not on a label.
-    val long = "a".repeat(247) + ".example.invalid"
-    assertEquals(257, long.length)
+    val long = "a".repeat(238) + ".example.invalid"
+    assertEquals(254, long.length)
     assertEquals(PopopxServerConfigRejection.ENTRY_HOST_INVALID, bodyRefusal(body("smp" to """[["$SMP_KEY","$long"]]""")))
-    assertNull(PopopxServerConfigHost.rejection("a".repeat(243) + ".example.invalid"))
+    assertNull(PopopxServerConfigHost.rejection("a".repeat(237) + ".example.invalid"))
   }
 
   @Test
@@ -569,7 +569,7 @@ class PopopxServerConfigWireTest {
 
   @Test
   fun theRelayRosterChecksItsHostBeforeItsKey() {
-    val relay = "b0NNz2FODWtHjYGo4LU9p4aMCChepv5wyCbKmiKUQeY"
+    val relay = "xMO1LyC-bdSJcpVooDY_9VvHDVDwrwime8_unonZv0g"
     assertEquals(PopopxServerConfigRejection.RELAY_ENTRY_SHAPE_INVALID, bodyRefusal(body("relay" to """[["relay7.example.invalid"]]""")))
     assertEquals(PopopxServerConfigRejection.RELAY_ENTRY_SHAPE_INVALID, bodyRefusal(body("relay" to """[["relay7.example.invalid","$relay","x"]]""")))
     assertEquals(PopopxServerConfigRejection.RELAY_KEY_INVALID, bodyRefusal(body("relay" to """[["relay7.example.invalid","short"]]""")))
@@ -584,8 +584,8 @@ class PopopxServerConfigWireTest {
 
   @Test
   fun iceEntriesAreObjectsWithTheirOwnCredentialRules() {
-    val credential = "L+Q1QONMKBLJva5uf4ErxrGm7Xc="
-    val turn = """{"t":"turns","h":"turn.example.invalid","p":443,"tr":"tcp","u":"1798206943:cfg-7","c":"$credential","x":1798206943}"""
+    val credential = "XZ46jmnQDAmVl0JwDhFJ1+2HNwM="
+    val turn = """{"t":"turns","h":"turn.example.invalid","p":443,"tr":"tcp","u":"1798009229:cfg-7","c":"$credential","x":1798009229}"""
     val parsed = parseBody(body("ice" to "[$turn]")).payload.iceServers.single()
     assertEquals(443, parsed.port)
     assertEquals(credential, parsed.credential)
@@ -604,16 +604,16 @@ class PopopxServerConfigWireTest {
     assertEquals(PopopxServerConfigRejection.ICE_TRANSPORT_UNKNOWN, bodyRefusal(body("ice" to """[{"t":"stun","h":"s.example.invalid","p":3478,"tr":"sctp"}]""")))
     assertEquals(PopopxServerConfigRejection.ICE_CREDENTIALS_NOT_ALLOWED, bodyRefusal(body("ice" to """[{"t":"stun","h":"s.example.invalid","p":3478,"c":"$credential"}]""")))
     assertEquals(PopopxServerConfigRejection.ICE_CREDENTIALS_MISSING, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478}]""")))
-    assertEquals(PopopxServerConfigRejection.ICE_USERNAME_MALFORMED, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"cfg-7","c":"$credential","x":1798206943}]""")))
-    assertEquals(PopopxServerConfigRejection.ICE_USERNAME_MALFORMED, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798206943:cfg-7:extra","c":"$credential","x":1798206943}]""")))
-    assertEquals(PopopxServerConfigRejection.ICE_CREDENTIAL_MALFORMED, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798206943:cfg-7","c":"short","x":1798206943}]""")))
+    assertEquals(PopopxServerConfigRejection.ICE_USERNAME_MALFORMED, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"cfg-7","c":"$credential","x":1798009229}]""")))
+    assertEquals(PopopxServerConfigRejection.ICE_USERNAME_MALFORMED, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798009229:cfg-7:extra","c":"$credential","x":1798009229}]""")))
+    assertEquals(PopopxServerConfigRejection.ICE_CREDENTIAL_MALFORMED, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798009229:cfg-7","c":"short","x":1798009229}]""")))
     // Twenty raw bytes spelled with the *url-safe* alphabet is the wrong agreement: coturn emits `+/` and the
     // padding, and the credential is recomputed by a third party.
-    assertEquals(PopopxServerConfigRejection.ICE_CREDENTIAL_MALFORMED, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798206943:cfg-7","c":"________________________","x":1798206943}]""")))
+    assertEquals(PopopxServerConfigRejection.ICE_CREDENTIAL_MALFORMED, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798009229:cfg-7","c":"________________________","x":1798009229}]""")))
     // Sixteen characters of base64 is 12 raw bytes, which is not HMAC-SHA1.
-    assertEquals(PopopxServerConfigRejection.ICE_CREDENTIAL_MALFORMED, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798206943:cfg-7","c":"AAAAAAAAAAAAAAAA","x":1798206943}]""")))
-    assertEquals(PopopxServerConfigRejection.ICE_EXPIRY_INVALID, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798206943:cfg-7","c":"$credential","x":0}]""")))
-    assertEquals(PopopxServerConfigRejection.ICE_EXPIRY_INVALID, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798206943:cfg-7","c":"$credential","x":true}]""")))
+    assertEquals(PopopxServerConfigRejection.ICE_CREDENTIAL_MALFORMED, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798009229:cfg-7","c":"AAAAAAAAAAAAAAAA","x":1798009229}]""")))
+    assertEquals(PopopxServerConfigRejection.ICE_EXPIRY_INVALID, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798009229:cfg-7","c":"$credential","x":0}]""")))
+    assertEquals(PopopxServerConfigRejection.ICE_EXPIRY_INVALID, bodyRefusal(body("ice" to """[{"t":"turn","h":"s.example.invalid","p":3478,"u":"1798009229:cfg-7","c":"$credential","x":true}]""")))
     // An expiry is a claim about a clock, so it is read for `stun` too, and a zero one is refused there as well.
     assertEquals(PopopxServerConfigRejection.ICE_EXPIRY_INVALID, bodyRefusal(body("ice" to """[{"t":"stun","h":"s.example.invalid","p":3478,"x":0}]""")))
     assertEquals(
@@ -731,6 +731,6 @@ class PopopxServerConfigWireTest {
     assertTrue(PopopxServerConfigWire.bodyHash("x".encodeToByteArray()).all { PopopxServerConfigField.isHex(it.toString()) })
     // And the same function reproduces the hash the generator reported for the full fixture body, which is the
     // half that says the two implementations hash the *same* bytes.
-    assertEquals("06a413cfe750c6e2", PopopxServerConfigWire.bodyHash(accepted(FULL_FRAME).body))
+    assertEquals("d5f33f6ba33491b7", PopopxServerConfigWire.bodyHash(accepted(FULL_FRAME).body))
   }
 }

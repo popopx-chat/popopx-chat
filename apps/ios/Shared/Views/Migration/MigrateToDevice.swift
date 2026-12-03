@@ -196,6 +196,20 @@ struct MigrateToDevice: View {
             }
         }
         .interactiveDismissDisabled(backDisabled)
+        // A sheet with no visible exit is a dead end for anyone who taps the import entry by mistake.
+        // The button mirrors interactive dismissal — enabled exactly when leaving is safe — and both
+        // call sites present this view inside a NavigationStack, so the toolbar has a bar to live in.
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .disabled(backDisabled)
+                .accessibilityLabel(Text("Close"))
+            }
+        }
     }
 
     private func pasteOrScanLinkView() -> some View {

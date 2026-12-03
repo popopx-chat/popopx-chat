@@ -504,3 +504,146 @@ private extension PopopxCommerceCopy {
     static let restoredMany = NSLocalizedString("%lld purchases were restored.", comment: "restore result")
     static let restoredNothing = NSLocalizedString("Nothing to restore for this item.", comment: "restore result")
 }
+
+// MARK: - Membership gate
+
+/// The server-communication operation a blocked user attempted. It decides nothing but the log line —
+/// the same paywall answers all of them — and it exists so "which entry was blocked" can be measured
+/// instead of guessed.
+enum PopopxMembershipAction: String, Sendable {
+    case sendMessage
+    case connect
+    case createGroup
+    case createChannel
+    case call
+}
+
+/// The membership entitlement (product ruling 2026-12-03): an active StoreKit 2 subscription — Apple's own
+/// introductory free trial is just the first period of that same subscription — **or** the first 72 hours after
+/// this installation first opened the app.
+///
+/// ### The trial anchor is written once, to the Keychain, and never rewritten
+/// `membershipFirstEnabled` is a `ThisDeviceOnly` Keychain slot, which outlives deleting and reinstalling the app
+/// for the same team ID; writing it once is what keeps a reinstall from restarting the 3-day trial. When the slot
+/// cannot be written at all, the trial is treated as **running**: a Keychain hiccup must never lock a paying user
+/// out of chat, and the cost of the opposite default (a silent permanent lockout) is strictly worse than one
+/// extra trial on one broken device.
+///
+/// ### What is gated and what is not
+/// Only server communication is intercepted (`PopopxMembershipAction`): sending a message or a file, creating or
+/// accepting a connection, creating a channel or group, starting a call. Opening the app, reading local history,
+/// settings and backup export are never touched — building a paywall in front of data the user already has is the
+/// ugliest form of App Store 3.1.1 (the same boundary as the badge downgrade, see `PopopxBadgeManager`).
+///
+/// ### Why this class is not `@MainActor`
+/// The interceptors live where the user acts: a SwiftUI view, a global `planAndConnect`, and `CallController`
+/// (a plain `NSObject`). Only `start()` / `refresh()` touch the StoreKit engine and are `@MainActor`; `allows(_:)`
+/// is a synchronous read of a cached Bool plus a date comparison, called from the main thread at every site, and
+/// the presentation flag hops to the main queue if it ever is not.
+@Observable
+final class PopopxMembershipGate {
+    static let shared = PopopxMembershipGate()
+
+    /// The root view presents the membership paywall while this is true. Set only by a blocked action, never by the
+    /// paywall's own entry points (the badge capsule and the Me page open the same page directly).
+    var paywallPresented = false
+    /// Cached answer of the entitlement question; refreshed at launch, on every delivery, on foreground and after
+    /// the paywall closes. A stale `false` only ever means "show the paywall once more", never "charge again".
+    private(set) var hasActiveSubscription = false
+    /// The Keychain-held first-enabled instant; nil only when the Keychain could neither be read nor written (fail-open).
+    private(set) var firstEnabledAt: Date?
+    private(set) var lastRefreshAt: Date?
+
+    private var deliveryToken: UUID?
+    private let log = Logger(subsystem: "com.popopxchat.popopx", category: "membership")
+
+    private init() {
+        firstEnabledAt = Self.loadOrRecordFirstEnabledAt()
+        if firstEnabledAt == nil {
+            log.error("membership: trial anchor unavailable; treating the trial as running")
+        }
+    }
+
+    /// Called from the app's launch path (same place as the badge/credits managers). Registers for StoreKit
+    /// deliveries so a purchase or a restore flips the gate without waiting for the next launch, then reconciles
+    /// once with Apple's current entitlements.
+    @MainActor
+    func start() async {
+        guard deliveryToken == nil else { return }
+        deliveryToken = PopopxStoreKitManager.shared.attachDelivery { [weak self] _ in
+            await self?.refresh()
+        }
+        await refresh()
+    }
+
+    /// Re-read the subscription entitlement from StoreKit. Nothing here is cached across launches:
+    /// `Transaction.currentEntitlements` is the local StoreKit truth and answers offline.
+    @MainActor
+    func refresh(now: Date = Date()) async {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1_000)
+        let receipts = await PopopxStoreKitManager.shared.currentEntitlementReceipts()
+        hasActiveSubscription = receipts.contains { receipt in
+            guard receipt.sku?.isSubscription == true, !receipt.isRevoked else { return false }
+            // An entitlement with no expiry date is a lifetime purchase of the same product family; it counts.
+            return receipt.expiresAtMs.map { $0 > nowMs } ?? true
+        }
+        lastRefreshAt = now
+        log.info("membership: subscription active=\(self.hasActiveSubscription, privacy: .public)")
+    }
+
+    // MARK: The decision
+
+    /// The trial window. `nil` only on the fail-open path above, which `isTrialActive` treats as running.
+    var trialEndsAt: Date? {
+        firstEnabledAt?.addingTimeInterval(PopopxCommerceLimits.trialSeconds)
+    }
+
+    func isTrialActive(now: Date = Date()) -> Bool {
+        guard let trialEndsAt else { return true }
+        return now < trialEndsAt
+    }
+
+    /// The one entitlement predicate every view and interceptor reads.
+    var isMember: Bool { hasActiveSubscription || isTrialActive() }
+
+    /// The single interception entry: true = the operation may proceed; false = it must not, and the membership
+    /// paywall has been requested. Callers are the user-action choke points only (composer send, connect, create,
+    /// call) — never the background receipt paths, which are not the user speaking.
+    @discardableResult
+    func allows(_ action: PopopxMembershipAction, now: Date = Date()) -> Bool {
+        if hasActiveSubscription || isTrialActive(now: now) { return true }
+        log.notice("membership: blocked \(action.rawValue, privacy: .public)")
+        if Thread.isMainThread {
+            paywallPresented = true
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.paywallPresented = true }
+        }
+        return false
+    }
+
+    // MARK: The anchor
+
+    private static func loadOrRecordFirstEnabledAt(now: Date = Date()) -> Date? {
+        #if DEBUG
+        // QA-only override so the *blocked* path can be exercised on a real device without waiting
+        // 72 hours: the environment value is milliseconds elapsed since first launch, and the
+        // synthetic instant is used for reads only — the write-once slot below is deliberately not
+        // written, so removing the variable restores the natural anchor. Release builds (what ships
+        // and what is submitted to App Review) never compile this branch.
+        if let raw = ProcessInfo.processInfo.environment["POPOPX_MEMBERSHIP_TRIAL_ELAPSED_MS"],
+           let elapsedMs = Int64(raw) {
+            return now.addingTimeInterval(-TimeInterval(elapsedMs) / 1_000)
+        }
+        #endif
+        if let data = PopopxCommerceKeychain.read(.membershipFirstEnabled) {
+            if let text = String(data: data, encoding: .utf8), let ms = Int64(text) {
+                return Date(timeIntervalSince1970: TimeInterval(ms) / 1_000)
+            }
+            // Present but unreadable: never overwrite it (write-once), and never lock the user out over one corrupt byte.
+            return nil
+        }
+        let ms = Int64(now.timeIntervalSince1970 * 1_000)
+        guard PopopxCommerceKeychain.write(Data(String(ms).utf8), .membershipFirstEnabled) else { return nil }
+        return now
+    }
+}

@@ -38,10 +38,10 @@ class PopopxBillBotTest {
   private val contactAddressShape =
     Regex("^https://[a-z0-9]+\\.popopx\\.im/a#[A-Za-z0-9_-]{43}\\?c=[A-Za-z0-9_-]{43}$")
 
-  /** The bot's own tokens. Not secret and not brand-bearing, so they may be named: they are what ties
-   * this constant to `system bill` rather than to any other sealed address someone pastes in. */
+  /** The bot's contact id is what ties this constant to `system bill`; the key half never appears
+   * in this repository as plaintext, so it is checked by its shape and covered by the reseal test. */
   private val contact = "f37vIk4tUGSlIhe1pDItK7jqazcoidBTKttHgxmX4uU"
-  private val contactKey = "zOIk60-dMJuscX-njppYeszOxpHOtqMt7m8EUF2d4OY"
+  private val contactKeyShape = Regex("[A-Za-z0-9_-]{43}$")
 
   private val opened: String = assertNotNull(
     PopopxOpaqueInviteCodec.uriFromLink(ANDROID_FOSS_PAYMENT_URL),
@@ -58,7 +58,11 @@ class PopopxBillBotTest {
   @Test
   fun openingRestoresARelayAddressTheCoreCanConnectTo() {
     assertTrue(opened.matches(contactAddressShape), "opened address is not a relay contact address: $opened")
-    assertTrue(opened.contains("/a#$contact?c=$contactKey"), "not the payment bot: $opened")
+    assertTrue(opened.contains("/a#$contact?c="), "not the payment bot: $opened")
+    assertTrue(
+      contactKeyShape.matches(opened.substringAfter("?c=")),
+      "the contact key half is not a 43-character base64url token: $opened",
+    )
     // The funnel acts on an opened payload only when it carries a scheme it knows; anything else is
     // passed through untouched and never connects.
     assertTrue(

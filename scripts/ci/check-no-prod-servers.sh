@@ -39,6 +39,7 @@ if [ -f "$manifest" ]; then
     n="$(git grep -F -o -e "$literal" -- . 2>/dev/null | wc -l | tr -d ' ' || true)"
     if [ "${n:-0}" -gt 0 ]; then
       leaked=$((leaked + 1))
+      fail=1
       echo "check-no-prod-servers: FAIL - a production literal from the private manifest is still tracked ($n occurrence(s); value withheld)" >&2
     fi
   done <"$manifest"

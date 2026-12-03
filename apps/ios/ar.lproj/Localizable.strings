@@ -99,6 +99,7 @@
 "%d unread" = "%d غير مقروءة";
 "%d weeks" = "%d أسابيع";
 "%d/%d relays active" = "%1$d/%2$d مُرحلات نشطة";
+"Connecting to relay nodes…" = "Connecting to relay nodes…";
 "%d/%d relays active, %d errors" = "%1$d/%2$d مِن المُرحلات نشطة، و%3$d أخطاء";
 "%d/%d relays active, %d failed" = "%1$d/%2$d مُرحلات نشطة، %3$d فشلت";
 "%d/%d relays active, %d removed" = "%1$d/%2$d مِن المُرحلات نشطة، وأُزيل %3$d";
@@ -5168,3 +5169,8 @@
 "Your bonded Mac will install version %@ and restart its services." = "سيثبّت Mac المقترن بك الإصدار %@ ويعيد تشغيل خدماته.";
 "Unable to create the channel right now. Please check your network connection and try again." = "تعذّر إنشاء القناة الآن. يرجى التحقق من اتصالك بالشبكة والمحاولة مرة أخرى.";
 "Relays are taking longer than usual to connect. You can wait, retry, or cancel." = "يستغرق اتصال الوكلاء وقتًا أطول من المعتاد. يمكنك الانتظار أو إعادة المحاولة أو الإلغاء.";
+"POPOPX Membership" = "عضوية POPOPX";
+"Full communication on the POPOPX encrypted server network: send messages and files, create channels and groups, and start calls." = "تواصل كامل عبر شبكة خوادم POPOPX المشفّرة: إرسال الرسائل والملفات، وإنشاء القنوات والمجموعات، وبدء المكالمات.";
+"An exclusive POPOPX membership badge that shows your member status in the app." = "شارة عضوية POPOPX حصرية تُظهر حالة عضويتك في التطبيق.";
+"Includes a 3-day free trial. After the trial ends, an active subscription is required to keep using server communication." = "تتضمن تجربة مجانية لمدة 3 أيام. بعد انتهاء التجربة، يلزم اشتراك نشط لمواصلة استخدام الاتصال عبر الخوادم.";
+"Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups." = "انتهت تجربتك المجانية لمدة 3 أيام. اشترك لمواصلة إرسال الرسائل وإنشاء القنوات أو المجموعات.";

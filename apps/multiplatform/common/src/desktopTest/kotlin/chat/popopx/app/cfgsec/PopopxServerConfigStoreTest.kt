@@ -19,14 +19,14 @@ import kotlin.test.assertTrue
 // is allowed to move. Every case goes through a settings bag that lives in the test, because the app-wide
 // `settings` writes real preference files on each put — and a floor raised by one test would then decide the next.
 
-private const val KEY_A = "k-c88d4fd35d"
+private const val KEY_A = "k-3cefe359c4"
 private const val KEY_B = "k-ad1dc5463a"
 
 private class Cfg(val defaults: Settings = cfgSettings()) {
   val store = PopopxServerConfigStore(defaults)
 }
 
-private fun ack(seq: Long = 7, hash: String? = "06a413cfe750c6e2", chatApiId: Long = 4L) =
+private fun ack(seq: Long = 7, hash: String? = "d5f33f6ba33491b7", chatApiId: Long = 4L) =
   PopopxServerConfigPendingAck.of(KEY_A, seq, hash, PopopxServerConfigSourceChat.DIRECT, chatApiId)
 
 private fun snapshot(seq: Long) =

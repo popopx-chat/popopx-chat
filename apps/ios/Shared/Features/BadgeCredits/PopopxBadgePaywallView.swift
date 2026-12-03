@@ -173,6 +173,10 @@ enum PopopxPaywallTab: String, CaseIterable, Hashable {
 struct PopopxBadgePaywallView: View {
     @Environment(\.dismiss) private var dismiss
 
+    /// True only when the membership gate raised this page because a server operation was blocked.
+    /// It adds one sentence at the top saying why the page is here; the tiers, benefits and restore button are the same page either way.
+    var showsMembershipNotice: Bool = false
+
     @State private var store = PopopxStoreKitManager.shared
     /// The pass accounting needs it (`activate` is the entry that is "the single place writing `.badgeRecord`"),
     /// and it also lets this page read the new phase immediately after lighting up — the read side of `@Observable` is this page itself.
@@ -216,6 +220,14 @@ struct PopopxBadgePaywallView: View {
                     title: { $0.label },
                     selection: $tab
                 )
+
+                if showsMembershipNotice {
+                    membershipNotice
+                }
+
+                if tab == .badge {
+                    membershipCard
+                }
 
                 if !canPurchase {
                     // The same rule as the CTA's: this sentence and a live buy button must not appear together.
@@ -382,6 +394,38 @@ struct PopopxBadgePaywallView: View {
                 .font(PopopxType.secondary)
                 .foregroundStyle(PopopxPalette.label)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Membership framing
+
+    /// Why this page is on screen, shown only when the gate raised it: the trial has just ended and one server
+    /// operation was refused. The sentence is the gate's own copy (`PopopxCommerceCopy.membershipTrialEndedNotice`),
+    /// never a second wording invented here.
+    private var membershipNotice: some View {
+        HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
+            Image(systemName: "lock.shield")
+                .font(PopopxType.secondary)
+                .foregroundStyle(PopopxPalette.brand)
+            Text(verbatim: PopopxCommerceCopy.membershipTrialEndedNotice)
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.label)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(PopopxMetrics.spaceS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PopopxPalette.brand.opacity(0.08), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+    }
+
+    /// The membership statement of what the two subscription tiers buy (product ruling 2026-12-03): server-network
+    /// communication **plus** the exclusive badge, after a 3-day free trial. It sits above the tier cards so the
+    /// product is read before the price, and the same sentences appear in the badge detail sheet (the member centre).
+    private var membershipCard: some View {
+        PopopxSectionCard(PopopxCommerceCopy.membershipName, footnote: PopopxCommerceCopy.membershipTrialStatement) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                benefit("network", PopopxCommerceCopy.membershipBenefitNetwork)
+                benefit("seal.fill", PopopxCommerceCopy.membershipBenefitBadge)
+            }
         }
     }
 

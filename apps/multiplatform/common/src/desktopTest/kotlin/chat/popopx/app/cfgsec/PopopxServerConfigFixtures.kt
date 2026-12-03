@@ -19,7 +19,7 @@ import com.russhwolf.settings.Settings
 import kotlinx.coroutines.delay
 import java.util.Properties
 
-// Real frames, minted by the repository's own generator (`scripts/ios/server-config-mint.swift`) on 2026-11-25,
+// Real frames, minted by the repository's own generator (`scripts/ios/server-config-mint.swift`) on 2026-12-03,
 // plus the doubles the handler test drives its state machine with.
 //
 // The tokens are the only hard evidence this round that Kotlin and Swift agree about the wire: each was signed
@@ -28,57 +28,61 @@ import java.util.Properties
 // write. The bodies are also what the assertions below quote, so a fixture that stopped matching its own
 // compressed bytes would fail rather than drift.
 //
+// Re-minted with `.example.invalid` hosts: the signed body lives inside the deflate segment, so a host name there
+// is invisible to a source scan and would leak from the compressed bytes alone. Every host the grammar admits
+// sits in the plain text above the payload, and the payload still exercises each roster kind.
+//
 // The signing key is a locally generated throwaway seed, never the operator key, which is why the trust anchor is
 // injected: `PopopxServerConfigWire.decodeConfigFrame` takes a caller-supplied key list exactly so a fixture can
 // travel the whole pipeline. Production always uses the pinned root.
 
 /** The public half of the fixture key, as the generator reported it. */
 internal const val FIXTURE_KEY_HEX =
-  "5ce7021d3ae1820a645bdf23748f755957748f89b0629375426c62da2a5a8a4d"
+  "066f9e2fe6a7c0906c584ac79f9d85923c31de70c0878ec40d0ddb89890f4f60"
 
 /** The key id the generator derived for it, and which every fixture body carries as `kid`. */
-internal const val FIXTURE_KEY_ID = "k-c88d4fd35d"
+internal const val FIXTURE_KEY_ID = "k-3cefe359c4"
 
-/** The instant the generator stamped these frames. */
-internal const val ISSUED_AT = 1795614944L
+/** The instant the generator stamped these frames (the full frame's; the other two differ by a second). */
+internal const val ISSUED_AT = 1796281241L
 
-/** Every fixture shares one expiry: 2026-12-02T13:55:43Z. */
-internal const val EXPIRES_AT = 1796219743L
+/** Every fixture shares one expiry: 2026-12-10T07:00:29Z. */
+internal const val EXPIRES_AT = 1796886029L
 
 /** A `now` inside the validity window, used by every decode that is expected to succeed. */
-internal const val NOW = 1796000000L
+internal const val NOW = 1796282000L
 
 internal val FIXTURE_KEYS: List<ByteArray> = listOf(PopopxServerConfigTrust.decodeKeyHex(FIXTURE_KEY_HEX)!!)
 
 /** One SMP server, `ack: off`, `pol.ms: 1` — the smallest frame the grammar admits. */
 internal const val MINIMAL_FRAME =
-  "::popopx_sys::SERVER_CFG_V1::POPOPXCFG1-eNolj7sOwjAMRf_Fc0EJSZ8bCwLBAgUJhBhKm0DUpg8aaKDi3zGtPPjo-vrK7uEFEXWgFc3Qc5VBBPkkDYKMy4y5GTggyhTFT4ioEoM-P3Q9ykPu4szWg-DNaOhzhkkahfMZts3pcNhNFifR2msbG9bNPne9Xi6vNs51tzHPI9mz23yvVzBsUTqtKyw7VRouFwesNP8opNLIER6iSN4jqlSMUFcFRD0kaY5HVlJimm6HZ1QHEfMIwb0KhT8Yg2aP8ICQ7_cHBmNJHQ.05dHVUI1yVXl4s2DAvXcd1O89Bry15fax5PC3FzR4GnMSUuH7Ah927EN-wQIulH80nzjgxuJ_9jlooVCcmNwBA"
+  "::popopx_sys::SERVER_CFG_V1::POPOPXCFG1-eNolj81uwjAQhN9lzylynGDsHEOlHkHqoUKIg3HXwoqdXzekQbw7S3LaT7Ozo9kHjFCkCQzYLbNyv1BA9ZEZtJhtlckhAawNibMidDqSb6cElynPGO2mdhWkFIwrSgoknM_Q3YI5lodeTsKOSrdXnv8xfvpC3w3u81vP3bwP5X742d5huUrTDU46tB43rh61pyaXSwKTje9AojraFXr0-n9FZ3CFtvFQPECbiqo21lJmGJaX3B2KTDDq2jckvCFGMguWS8aezxfux0tS.kH6YyS2uRf8vlFCCk21VFdV2VW8NSmbZs8-0gzag8nm7XC6qOsmfouCnTbPkEnUGyNu6w-cOzCqhgllzApASAg"
 
 /** Two SMP, one XFTP, one notification, one relay, one TURN entry, `ack: on`, `pol.ms: 5`, generation 7. */
 internal const val FULL_FRAME =
-  "::popopx_sys::SERVER_CFG_V1::POPOPXCFG1-eNpdkltvolAUhf_Lfh1ogHO4Jn0YpdYLaqnSyphmAohK8QByEzX-99lQHzoND6zsfdaXxVlcoQZD5KAIj2CoHMTRBgyI-UDTNnS7IfIGOAiTAIcXHWXklXhe1WVFpDqluGuybqBIoq5SgiSGg_Ua7KPrOK_8wA2Lxi8WJTlJlz2bDId-s4jZySqrlbAku99LNoLOJYoPWYpP8xAx-ODWIAbErIbpYP6m7c6XZURrphSXxbtF2G7jBOKrqVV_XnqWe7bvBOk74YODZlt-hRm741FRSypNi1XOp379l8w9RWHjevppzjzxGEdZPmarfdyGaW30Byoptx1pJSSJmpEXZxnThRwdCPVHflEciKOabt1Lq2E87S-FM__kQOf6mSkPD965Q3VK_bbmwBdms4s0mJvv5fDTfU6p5egZ9ab9_j7Mavl07vsTFk0cO3Q7WBSEiLoClgJllScFMvZ3_R8Yr4G27ZR5uw0yHFWosDhNEhSdEiPY7ni1bbvt2vpli_Z8Np30rHHtydWWPuVN_szUVfDYXlBX-d15wxxZegDjCl4QozlN8AgrwJAx4Al_K0kQ8LtTMBR8l-WhFVQThNvtH7WSwoI.O5SNKlNjVMnGkepY1L_9RYCUafDjaiz0--rqMk5yfHRBnFVOzRTuXidLEFxR3a41qbK-VIOVgJmaH6a-aY1pCw"
+  "::popopx_sys::SERVER_CFG_V1::POPOPXCFG1-eNptkl9zqjAQxb9LXi92QkQgzNyHq_iPamkvLVadjoMYBCUBAQV1_O5dqG_1KWc2e35zstkrOiFDllDODsjQJLSPNshA-1bbZwFrd6ivIAkx4UPxQkFGXgH9GlWJLhMFjKxKfwq6rmJCgcShsFyiQ8j9166d6ZUanKiXrolyxGQ-ZPEhj0zHuxwuPd7t5bNOiRqXLD-xyuNpzJ4icfJiSPIlLZHtWHj10W2P6Vj7j7eyv0gWbhGrk6GZ7ILJ7mPudmy5ELPN9M4hvzlfEqqC4icYZ4yP8_HZwVOXhPnF6j8fSJ-rw_Al_LSqi2xrVkGrXrqv317blIdAUQQNrx8_v6dB3wy11dmpBh1lPYu6zBvZDmaOjqeDXkZFP3_louaB63G-jMXeuQE2SvvVBFmmtjw591rrjWP5qZsk5nxF3dPIdM0yKyPO9NVRJGJxwtsGGfkMgFcEX4aKYyZyYIR3_QAP41GUtoSKrO7xUygdQcHn6hhTQqjhB9sWacvK2oO7eic-F4q64-LN_MfdGFulGQ4s-Q8ZvZTTv3XgZjXu7hskSpMYGVfk-XswJwJaeI6MDkQtYf0IxjCHBBkqnEUR10IB9-32DSl20RE.UOMBQwtWrBW3K73O4W0JaqRMxtTU6aiIwYgpDOXzZrqntqgZg4w3cr2HMY-C2FhRi6nQBMNeqcfBp7sAZkHpAA"
 
 /** Generation 12 from the same key, one new SMP host — the rotation case. */
 internal const val ROTATED_FRAME =
-  "::popopx_sys::SERVER_CFG_V1::POPOPXCFG1-eNpdkF1vgjAUhv_LuUZDaS0flwtZJnFz39MZs7AWXIe1CJUBxv--M7hbetEnb8_7JKdnaCAiDtTZEW_PgUJJiKCYiCCQLJd0JsGB7CAw7ENElVoc9MMZJyxkHN_acgi4R0KfUVRpDDYbIILGpxtzvXwNdl3_rFijed0_vS2o3skXQR7j4PR-f7VYdw8wtAidlgZPO1UatlsH2tyOqmSdzOvG85mpV9XEfDYfdJlyrpPm9ju-S8mxUGWV6NVXMYexxv6pDjZHE0KV7dNuRCWyEUqzh-gMqShwS5Pn6ND18C3qByLKXRd7BoM_sBaHucsC171cfgF7kF68.GFrGbniGWc1DCsfs_DKfuDe1Lkinv-3Df0XeuKXrlVv7U_fmTVuI3HL8FX2SH8nz1jblA02eGBAIHWwRJVg_BA"
+  "::popopx_sys::SERVER_CFG_V1::POPOPXCFG1-eNptkE1vgkAQhv_LnMEsC64sxxqKYmnT9MMmxgOBQQgsYNkoYPzvHeTa0z55M--Tmb3BBTzLgA7P9HIDyiIFD0rTTjBDeykTBwzAOqFwlIRFrGlwJQV3LW5TE_t2DlxXMC5JpSg4HCD98ht9ukbdu8yXJzOw5GZI_fXzUzT4pdx_mruXYD9G9UYweLQse4F9rNoKF0V9iSva5Hg0oM_0LFSIattthw8WffO8G0N_d-a-EkH-mv-E_Wi9rUIt-3VbTjtPNedfYa0z8hH8YhUPMxYJztA2FXg3iJOSLm6yjEyqe3xRcQXPFoxRr6FgAq1pWDDHZex-_wPY_2JP.hW20yOrBiy0NClHnpDBcRdV8EKBKve9CEg7jZkji1jRZdTT0036OcxCYID_dwarJQPffG_jgs-30qrb6ktm1BQ"
 
 /**
  * Why the ceiling matters more here than anywhere else in the suite: the full frame is 730 characters, and the
  * signalling kinds this app also carries refuse anything over their own payload ceiling. A fixture that came in
  * under the limit would not have proven the two ceilings are different rules.
  */
-internal const val FULL_FRAME_CHARACTERS = 730
+internal const val FULL_FRAME_CHARACTERS = 738
 
 /**
  * The addresses the handler builds from those bodies: the signature carries the unpadded 43-character
  * fingerprint, and `padded` offers the 44-character spelling first, which is what the shipped presets and iOS
  * both use. Quoted here rather than re-derived so a test that asserts a row was installed names the row.
  */
-internal const val SMP11_URI = "smp://QqYUUR-FYesxbsSt3w2zhmKHHbxSkmwLtuX0T3gATmI=@smp11.example.invalid"
-internal const val SMP12_URI = "smp://1c3DuHoFOV8gyzTi4vm6szSWL3mgdUc1RD8uZPBLYyQ=@smp12.example.invalid"
-internal const val SMP13_URI = "smp://1c3DuHoFOV8gyzTi4vm6szSWL3mgdUc1RD8uZPBLYyQ=@smp13.example.invalid"
+internal const val SMP11_URI = "smp://qhmcPBOr8x6fv9apb24u02YGelqsiDSazqzCmBCsW5w=@smp11.example.invalid"
+internal const val SMP12_URI = "smp://OSJ0_UB3I9I7R0g1cZoZVtl6LGDojfLjUYV5O1tnWdM=@smp12.example.invalid"
+internal const val SMP13_URI = "smp://dUEotgwMsQ9h5g-G19HydECFBMyEk9WT-KLGWzMnH60=@smp13.example.invalid"
 
-internal const val FULL_BODY_HASH = "06a413cfe750c6e2"
+internal const val FULL_BODY_HASH = "d5f33f6ba33491b7"
 internal const val FULL_ACK = "::popopx_sys::SERVER_CFG_ACK::7::$FULL_BODY_HASH"
 
 // MARK: - Test doubles

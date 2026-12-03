@@ -351,6 +351,11 @@ class CallController: NSObject, CXProviderDelegate, PKPushRegistryDelegate, Obse
 
     func startCall(_ contact: Contact, _ media: CallMediaType) {
         logger.debug("CallController.startCall")
+        // Outgoing calls are server communication (invitation, ICE signaling), so the membership
+        // gate stands here — the one entry every call surface goes through. Incoming calls are
+        // untouched on purpose: answering is not a send the trial asked the user to pay for,
+        // and cutting an already-ringing call would be a worse failure than a lapsed membership.
+        guard PopopxMembershipGate.shared.allows(.call) else { return }
         let callUUID = callManager.newOutgoingCall(contact, media)
         guard let uuid = UUID(uuidString: callUUID) else {
             return

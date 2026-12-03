@@ -158,9 +158,13 @@ while cursor < arguments.count {
     case "--xftp": options.xftp.append(serverEntry(takeValue(for: flag), roster: "xftp"))
     case "--ntf": options.ntf.append(serverEntry(takeValue(for: flag), roster: "ntf"))
     case "--relay":
-        let parts = splitFields(takeValue(for: flag), roster: "relay")
         // `<host>@<key>`: the relay pair is the only roster that leads with the name, matching the wire
-        // order `[host, key]` rather than `[key, host]`.
+        // order `[host, key]` rather than `[key, host]`. The comma form is accepted too, because that is
+        // what earlier revisions of this file documented and scripts may still pass.
+        let text = takeValue(for: flag)
+        let parts = text.contains("@")
+            ? text.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            : splitFields(text, roster: "relay")
         guard parts.count == 2 else { fail("relay wants '<host>@<key>'") }
         options.relay.append((host: hostname(parts[0], roster: "relay"), key: relayKey(parts[1])))
     case "--ice": options.ice.append(iceEntry(takeValue(for: flag)))

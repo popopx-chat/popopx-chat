@@ -33,6 +33,7 @@ struct AddChannelView: View {
     @State private var relaysStalled = false
     @State private var relayProgressEpoch = 0
     @State private var relayRetryInFlight = false
+    @State private var graceEntryTask: Task<Void, Never>? = nil
 
     private var isCreatingChannel: Bool { creation.status == .creating }
     private var creationFailed: Bool { creation.status == .failed }
@@ -209,6 +210,7 @@ struct AddChannelView: View {
 
     private func createChannel() {
         guard !isCreatingChannel else { return }
+        guard PopopxMembershipGate.shared.allows(.createChannel) else { return }
         focusDisplayName = false
         profile.displayName = profile.displayName.trimmingCharacters(in: .whitespaces)
         profile.groupPreferences = GroupPreferences(
@@ -395,12 +397,23 @@ struct AddChannelView: View {
                 } label: {
                     HStack(spacing: 8) {
                         if activeCount + failedCount < total {
-                            RelayProgressIndicator(active: activeCount, total: total)
+                            // A continuously spinning indicator while any relay is still being waited on:
+                            // the partial ring only moves when a relay reports, so between reports it
+                            // reads as a frozen screen exactly when the wait is longest.
+                            ProgressView()
+                                .frame(width: 20, height: 20)
                         }
-                        if failedCount > 0 {
-                            Text(String.localizedStringWithFormat(NSLocalizedString("%d/%d relays active, %d failed", comment: "channel creation progress with errors"), activeCount, total, failedCount))
-                        } else {
-                            Text(String.localizedStringWithFormat(NSLocalizedString("%d/%d relays active", comment: "channel creation progress"), activeCount, total))
+                        VStack(alignment: .leading, spacing: 2) {
+                            if activeCount + failedCount < total {
+                                Text("Connecting to relay nodes…")
+                                    .font(.caption)
+                                    .foregroundColor(theme.colors.secondary)
+                            }
+                            if failedCount > 0 {
+                                Text(String.localizedStringWithFormat(NSLocalizedString("%d/%d relays active, %d failed", comment: "channel creation progress with errors"), activeCount, total, failedCount))
+                            } else {
+                                Text(String.localizedStringWithFormat(NSLocalizedString("%d/%d relays active", comment: "channel creation progress"), activeCount, total))
+                            }
                         }
                         Spacer()
                         Image(systemName: relayListExpanded ? "chevron.up" : "chevron.down")
@@ -484,6 +497,7 @@ struct AddChannelView: View {
         .task(id: relayProgressEpoch) {
             // The progress page must not become a dead end when no relay ever reports in: after
             // 15 s with nothing connected it names the state and offers Retry beside Cancel.
+            maybeEnterChat(gInfo)
             relaysStalled = false
             try? await Task.sleep(for: PopopxAsyncActionGate.defaultTimeout)
             guard !Task.isCancelled else { return }
@@ -492,8 +506,11 @@ struct AddChannelView: View {
         }
         .onChange(of: groupRelays) { _, _ in
             relayProgressEpoch &+= 1
+            maybeEnterChat(gInfo)
         }
         .onDisappear {
+            graceEntryTask?.cancel()
+            graceEntryTask = nil
             if !showLinkStep && m.creatingChannelId == gInfo.id {
                 showCancelChannelAlert(gInfo)
             }
@@ -501,16 +518,53 @@ struct AddChannelView: View {
         .onChange(of: channelRelaysModel.groupRelays) { _, relays in
             guard channelRelaysModel.groupId == gInfo.groupId else { return }
             groupRelays = relays.sorted { relayDisplayName($0) < relayDisplayName($1) }
-            if relays.allSatisfy({ $0.relayStatus == .active && relayMemberConnFailed($0) == nil }) {
-                showLinkStep = true
-                channelRelaysModel.reset()
-            }
         }
     }
 
     private func relayMemberConnFailed(_ relay: GroupRelay) -> String? {
         m.groupMembers.first(where: { $0.wrapped.groupMemberId == relay.groupMemberId })?
             .wrapped.activeConn?.connFailedErr
+    }
+
+    // MARK: - Automatic entry
+
+    /// Enters the new channel's chat without a manual Continue: a majority of relays is enough for the
+    /// channel to work, and waiting for the last one leaves the page stuck on exactly the network that
+    /// is slow. Releasing `creatingChannelId` first is also what keeps `onDisappear` from treating this
+    /// as the user walking out of a half-created channel, and it makes the entry idempotent.
+    private func maybeEnterChat(_ gInfo: GroupInfo) {
+        guard !showLinkStep, m.creatingChannelId == gInfo.id else { return }
+        let total = groupRelays.count
+        guard total > 0 else { return }
+        let active = groupRelays.filter { $0.relayStatus == .active && relayMemberConnFailed($0) == nil }.count
+        if active >= min(2, total) {
+            enterChannelChat(gInfo)
+        } else if active >= 1 {
+            scheduleGraceEntry(gInfo)
+        }
+    }
+
+    /// One usable relay is enough for the channel to start, but not at once: the short grace lets the
+    /// remaining relays report first, so the common case still lands on the majority path above.
+    private func scheduleGraceEntry(_ gInfo: GroupInfo) {
+        guard graceEntryTask == nil else { return }
+        graceEntryTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            graceEntryTask = nil
+            guard !Task.isCancelled, !showLinkStep, m.creatingChannelId == gInfo.id else { return }
+            let active = groupRelays.filter { $0.relayStatus == .active && relayMemberConnFailed($0) == nil }.count
+            if active >= 1 { enterChannelChat(gInfo) }
+        }
+    }
+
+    private func enterChannelChat(_ gInfo: GroupInfo) {
+        m.creatingChannelId = nil
+        channelRelaysModel.reset()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            dismissAllSheets(animated: true) {
+                ItemsModel.shared.loadOpenChat(gInfo.id)
+            }
+        }
     }
 
     private func retryRelayProgress(_ gInfo: GroupInfo) {

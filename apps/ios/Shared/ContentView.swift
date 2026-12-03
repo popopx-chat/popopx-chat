@@ -55,6 +55,9 @@ struct ContentView: View {
     /// Held so this view re-renders when the eco router asks for a page; the router is a singleton, not owned here.
     /// For the same reason `BotMenuBarView.swift:81` holds `PopopxEcoStore.shared`.
     @State private var ecoRouter = PopopxEcoRouter.shared
+    /// The membership gate is held for the same `@Observable` reason: `paywallPresented` is written from outside
+    /// SwiftUI (a compose button, a call, a deep link), and only holding the singleton makes those writes redraw this view.
+    @State private var membershipGate = PopopxMembershipGate.shared
 
     private let callTopPadding: CGFloat = 40
 
@@ -123,6 +126,20 @@ struct ContentView: View {
             Button("System authentication") { initialEnableLA() }
             Button("Passcode entry") { showSetPasscode = true }
         }
+        // The membership paywall attaches here, not inside `mainView()`: that ZStack already carries the notices sheet and the
+        // eco channel sheet, and two `.sheet` modifiers on one view keep only one presentation. This ZStack is its own
+        // presentation context, and it exists even before onboarding completes, so a link-triggered gate can present on any stage.
+        // The lock condition is deliberate: the page sells before the user has unlocked, so it is deferred until after
+        // authentication — the flag stays raised, and the sheet presents the moment `accessAuthenticated` turns true.
+        .sheet(isPresented: Binding(
+            get: { (!prefPerformLA || accessAuthenticated) && membershipGate.paywallPresented },
+            set: { membershipGate.paywallPresented = $0 }
+        ), onDismiss: {
+            // A purchase, a restore, or nothing — all three end with the same question: does an entitlement exist *now*?
+            Task { await membershipGate.refresh() }
+        }) {
+            PopopxBadgePaywallView(showsMembershipNotice: true)
+        }
         .onChange(of: scenePhase) { oldPhase, phase in
             logger.debug("scenePhase was \(String(describing: oldPhase)), now \(String(describing: phase))")
             switch (phase) {
@@ -133,6 +150,10 @@ struct ContentView: View {
                 canConnectViewCall = false
             case .active:
                 canConnectViewCall = !prefPerformLA || contentAccessAuthenticationExtended || unlockedRecently()
+
+                // The subscription may have changed while the app was away (renewal, revocation, or an Apple billing
+                // "problem" resolving), so the gate's cached answer is refreshed on every foreground, not only at launch.
+                Task { await membershipGate.refresh() }
                 
                 // condition `!chatModel.contentViewAccessAuthenticated` is required for when authentication is enabled in settings or on initial notice
                 if prefPerformLA && !chatModel.contentViewAccessAuthenticated {

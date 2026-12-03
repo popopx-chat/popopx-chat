@@ -47,6 +47,7 @@ struct PopopxBadgeDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
                     statusCard
+                    membershipCard
                     if let record = badge.record {
                         provenance(record)
                         if record.source == .appleSubscription {
@@ -94,6 +95,31 @@ struct PopopxBadgeDetailSheet: View {
             RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
                 .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
         )
+    }
+
+    /// The product statement of membership, word for word the same sentences as the paywall's card (both read
+    /// `PopopxCommerceCopy`): server-network communication plus the exclusive badge, after the 3-day free trial.
+    /// It sits above the credential details because "what am I a member of" outranks "which receipt lit this badge".
+    private var membershipCard: some View {
+        PopopxSectionCard(PopopxCommerceCopy.membershipName, footnote: PopopxCommerceCopy.membershipTrialStatement) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                membershipBenefit("network", PopopxCommerceCopy.membershipBenefitNetwork)
+                membershipBenefit("seal.fill", PopopxCommerceCopy.membershipBenefitBadge)
+            }
+        }
+    }
+
+    private func membershipBenefit(_ symbol: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: PopopxMetrics.spaceS) {
+            Image(systemName: symbol)
+                .font(PopopxType.secondary)
+                .foregroundStyle(PopopxPalette.brand)
+                .frame(width: PopopxMetrics.spaceXL)
+            Text(verbatim: text)
+                .font(PopopxType.secondary)
+                .foregroundStyle(PopopxPalette.label)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     /// Source and expiry. Everything comes from this device's own record, and not one network request is made.

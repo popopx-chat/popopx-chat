@@ -197,6 +197,7 @@ struct AddGroupView: View {
     }
 
     func createGroup() {
+        guard PopopxMembershipGate.shared.allows(.createGroup) else { return }
         focusDisplayName = false
         do {
             profile.displayName = profile.displayName.trimmingCharacters(in: .whitespaces)

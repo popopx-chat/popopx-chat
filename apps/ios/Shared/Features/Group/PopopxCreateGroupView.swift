@@ -203,6 +203,7 @@ struct PopopxCreateGroupView: View {
 
     /// The four steps of the old page's `createGroup()` (:199-224) are kept as they are, then this page's own invitation shortcut follows.
     @MainActor private func createGroup() async {
+        guard PopopxMembershipGate.shared.allows(.createGroup) else { return }
         let created: GroupInfo
         do {
             profile.displayName = profile.displayName.trimmingCharacters(in: .whitespaces)

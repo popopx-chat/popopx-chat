@@ -12,7 +12,7 @@ module RandomServers where
 
 import Control.Monad (replicateM)
 import Data.Foldable (foldMap')
-import Data.List (sortOn)
+import Data.List (nub, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Monoid (Sum (..))
 import Popopx.Chat (defaultChatConfig, chooseRandomServers)
@@ -25,7 +25,7 @@ import Test.Hspec
 randomServersTests :: Spec
 randomServersTests = describe "choosig random servers" $ do
   it "should choose 4 random SMP servers and keep the rest disabled" testRandomSMPServers
-  it "should keep every preset XFTP server enabled, because the roster is exactly useXFTP" testRandomXFTPServers
+  it "should choose 3 random XFTP servers and keep the rest disabled" testRandomXFTPServers
 
 deriving instance Eq ServerRoles
 
@@ -39,16 +39,16 @@ testRandomSMPServers = do
       checkEnabled SPSMP 4 False =<< chooseRandomServers (presetServers defaultChatConfig)
   (srvs1 == srvs2 && srvs2 == srvs3) `shouldBe` False -- && to avoid rare failures
 
--- This fork presets exactly as many XFTP servers as useXFTP (3), so chooseRandomServers takes its
--- `toUse >= length enbldSrvs` branch (src/Popopx/Chat.hs) and hands the roster back untouched instead of
--- picking a subset: no row is ever disabled, and the result is deterministic. Disabling would also be
--- wrong here — with three file servers, dropping one removes a third of the upload capacity.
+-- This fork presets five XFTP servers with useXFTP = 3, so chooseRandomServers takes the same
+-- subset branch as SMP: all five rows come back and the two not picked are disabled. Only ten
+-- subsets are possible, so the distinctness check draws more often than SMP's three — eight draws
+-- all landing on one subset has probability 10 * 10^-7, and a red here means the shuffle stopped
+-- choosing rather than a coin landing badly.
 testRandomXFTPServers :: IO ()
 testRandomXFTPServers = do
-  [srvs1, srvs2, srvs3] <-
-    replicateM 3 $
-      checkEnabled SPXFTP 3 True =<< chooseRandomServers (presetServers defaultChatConfig)
-  (srvs1 == srvs2 && srvs2 == srvs3) `shouldBe` True
+  srvs <- replicateM 8 $
+    checkEnabled SPXFTP 3 False =<< chooseRandomServers (presetServers defaultChatConfig)
+  (length (nub srvs) > 1) `shouldBe` True
 
 checkEnabled :: UserProtocol p => SProtocolType p -> Int -> Bool -> NonEmpty (PresetOperator) -> IO [NewUserServer p]
 checkEnabled p n allUsed presetOps' = do

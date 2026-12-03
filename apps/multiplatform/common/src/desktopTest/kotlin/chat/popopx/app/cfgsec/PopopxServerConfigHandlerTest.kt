@@ -79,7 +79,7 @@ class PopopxServerConfigHandlerTest {
 
   @Test
   fun paddedCompletesOnlyAFortyThreeCharacterKey() {
-    val unpadded = "QqYUUR-FYesxbsSt3w2zhmKHHbxSkmwLtuX0T3gATmI"
+    val unpadded = "qhmcPBOr8x6fv9apb24u02YGelqsiDSazqzCmBCsW5w"
     assertEquals(43, unpadded.length)
     assertEquals("$unpadded=", PopopxServerConfigSignalHandler.padded(unpadded))
     // A key that is already padded, and one of no meaningful length, are passed through rather than "fixed":
@@ -91,7 +91,7 @@ class PopopxServerConfigHandlerTest {
 
   @Test
   fun anAddressIsTheKeyAtCommaJoinedHostnamesAndNothingElse() {
-    val key = "QqYUUR-FYesxbsSt3w2zhmKHHbxSkmwLtuX0T3gATmI="
+    val key = "qhmcPBOr8x6fv9apb24u02YGelqsiDSazqzCmBCsW5w="
     val entry = PopopxServerEntry(key, SMP11, null)
     assertEquals(SMP11_URI, PopopxServerConfigSignalHandler.serverURI(entry, key))
     // Both names go into one address, in the order the core should walk them, so an onion alternate is not a

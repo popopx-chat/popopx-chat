@@ -1474,6 +1474,14 @@ enum PopopxCommerceKeychainSlot: String, CaseIterable, Sendable {
     /// enum also puts it behind `removeAll()` — an agreed time is exactly the kind of record a
     /// duress wipe must take with it.
     case scheduleReceipts = "popopx.commerce.schedule-receipts"
+    /// The instant this installation first opened the app, written **once** and never overwritten.
+    ///
+    /// It anchors the 3-day membership trial. The Keychain (`AfterFirstUnlockThisDeviceOnly`, same as every slot here)
+    /// outlives deleting and reinstalling the app for the same team ID, which is the whole point: a reinstall must not
+    /// restart the trial. Its own slot rather than reusing `trialGuard`: that one is the badge trial's anti-replay
+    /// digest, which a device may have spent long before this build existed, and one feature's guard silently deciding
+    /// the other's trial is exactly the coupling this module avoids everywhere else.
+    case membershipFirstEnabled = "popopx.commerce.membership-first-enabled"
 }
 
 /// Keychain reads and writes.
@@ -1706,11 +1714,12 @@ enum PopopxCommerceCopy {
     static let paywallTitle = NSLocalizedString("Light up a privacy node", comment: "paywall title")
     // The section heading no longer says "for whom" (the source text used to be "For myself"): after the paywall and the compute-credit top-up were split into two
     // flow paths, this page sells only badges, and the heading has to name which product it sells rather than point vaguely at a person.
-    // Deliberately not called "For me" / "Restore purchases": those two keys already belong to other pages in the catalogues of 11 languages,
-    // and reusing them means letting another page's translation decide this feature's sentence. Unique source text → one entry in the catalogue, and what is read is what is written here.
+    // The restore button reads the standard "Restore purchases" phrase: since the 2026-12-03 membership ruling this page sells the
+    // membership subscription (badge + server communication), and that exact key already carries translations in every catalogue —
+    // writing a badge-only variant here would make the one button that must be recognisable to App Review the odd sentence out.
     static let paywallBadgeTab = NSLocalizedString("POPOPX Badge", comment: "segment: badge plans bought for this device")
     static let paywallGiftTab = NSLocalizedString("Gift badge", comment: "segment")
-    static let paywallRestore = NSLocalizedString("Restore badge purchases", comment: "button")
+    static let paywallRestore = NSLocalizedString("Restore purchases", comment: "button")
     static let paywallRedeemEntry = NSLocalizedString("Enter a code or scan", comment: "button")
     static let paywallUseCredits = NSLocalizedString("Exchange with Compute Credits", comment: "button")
     static let pricePerYear = NSLocalizedString("/ year", comment: "price suffix")
@@ -1733,6 +1742,21 @@ enum PopopxCommerceCopy {
     static let choosePlanAction = NSLocalizedString("Choose a plan", comment: "trial panel exit into the paywall")
     static let renewOrChangePlanAction = NSLocalizedString("Renew or change plan", comment: "badge detail exit into the paywall")
     static let passSourceName = NSLocalizedString("One-time pass", comment: "badge provenance row")
+
+    // MARK: Membership framing (product ruling 2026-12-03)
+    //
+    // Same two subscription SKUs, new statement of what they buy: the membership, i.e. continued communication over the POPOPX
+    // encrypted server network **plus** the member badge, after a 3-day free trial. These sentences are read on the paywall and in
+    // the badge detail sheet (the member centre), and the gate that blocks server operations cites them — all three places must
+    // say the same thing. The same red line as `benefitStrip` applies: no sentence may promise a benefit this build does not ship.
+    static let membershipName = NSLocalizedString("POPOPX Membership", comment: "membership product name")
+    static let membershipBenefitNetwork = NSLocalizedString("Full communication on the POPOPX encrypted server network: send messages and files, create channels and groups, and start calls.", comment: "membership benefit: server network usage")
+    static let membershipBenefitBadge = NSLocalizedString("An exclusive POPOPX membership badge that shows your member status in the app.", comment: "membership benefit: exclusive badge")
+    /// The trial + expiry sentence. The day count is fixed at 3 because the gate's 72-hour window is the same fact
+    /// (`PopopxCommerceLimits.trialSeconds`); if that constant ever changes, this sentence has to change with it.
+    static let membershipTrialStatement = NSLocalizedString("Includes a 3-day free trial. After the trial ends, an active subscription is required to keep using server communication.", comment: "membership trial and expiry statement")
+    /// Shown at the top of the paywall when it was raised by the gate (the trial has just ended), not when the user opened it themselves.
+    static let membershipTrialEndedNotice = NSLocalizedString("Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups.", comment: "membership paywall notice after the trial")
 
     static let renewalStatement = NSLocalizedString("Payment will be charged to your Apple Account at confirmation of purchase. Subscriptions renew automatically unless they are cancelled at least 24 hours before the end of the current period. You can manage or cancel subscriptions in App Store settings at any time.", comment: "Apple 3.1.2(c) auto-renewable disclosure")
     static let noGiftBackStatement = NSLocalizedString("Compute Credits are added at the exact amount shown. No bonus credits are granted.", comment: "no promotional top-up")

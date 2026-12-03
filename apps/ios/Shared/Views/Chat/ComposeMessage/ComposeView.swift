@@ -1634,6 +1634,9 @@ struct ComposeView: View {
                 // nothing claimed the composer for it: two quick taps sealed the same draft twice.
                 // The claim is synchronous and the defer releases it on every exit, sealed or not.
                 guard !composeState.inProgress else { return }
+                // Membership gate before the claim: a blocked send must not leave the composer
+                // claimed, and the paywall page (raised by `allows`) replaces the send entirely.
+                guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
                 composeState.inProgress = true
                 Task {
                     defer { composeState.inProgress = false }
@@ -1656,8 +1659,10 @@ struct ComposeView: View {
         }
         switch send.dispatch {
         case let .routeViaMesh(message):
+            guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
             Task { await PopopxMeshRuntime.shared.router.send(message) }
         case .hostShouldSend:
+            guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
             popopxTTLSeconds = nil
             sendMessage(ttl: send.ttlSeconds)
             resetLinkPreview()
@@ -1864,6 +1869,9 @@ struct ComposeView: View {
     /// Likewise it does not enter `checkComposeLinksAsync`: `popopx://loc` and one-time invite links share the same scheme,
     /// and being treated as a connection link would turn a location message into adding a friend (`PopopxLocation.swift:17`-`:21`).
     @MainActor private func popopxSendLocation(_ payload: PopopxLocationPayload) async {
+        // This chain bypasses `sendMessageAsync`, so it carries the membership gate itself; both
+        // branches below (mesh and SMP) are a communication the membership covers.
+        guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
         let contactId = chat.chatInfo.contact?.contactId
         // This message's only precondition is "a direct chat contact": the attachment, quote, @mention and live hanging in the draft do not belong to it,
         // and counting them in would make an already-picked location bypass Bluetooth just because the box holds an image. View-once is a real tier and still takes part in the decision.
@@ -1901,6 +1909,8 @@ struct ComposeView: View {
     /// It likewise does not enter `checkComposeLinksAsync` and does not go through `sendMessageAsync`: both reasons are exactly the same as the location one's
     /// (`popopx://profile` shares its scheme with one-time invite links; the draft must stay in the box untouched).
     @MainActor private func popopxSendProfile(_ manifest: PopopxProfileManifest) async {
+        // Same reason as the location chain above: no `sendMessageAsync`, so the gate is here.
+        guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
         let outcome = await ProfileAutoSender.shared.send(manifest, to: chat)
         switch outcome {
         case let .sentFullMedia(indexSent, mediaQueued):
@@ -2068,6 +2078,7 @@ struct ComposeView: View {
         // Same synchronous claim as `sendMessage`: the photo that goes out is the picker's current
         // media, and a second tap before `sendMessageAsync` runs would seal and send it again.
         guard !composeState.inProgress else { return }
+        guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
         composeState.inProgress = true
         Task {
             let sent = await sendMessageAsync(
@@ -2185,6 +2196,7 @@ struct ComposeView: View {
     }
 
     private func sendMemberContactInvitation() {
+        guard PopopxMembershipGate.shared.allows(.connect) else { return }
         Task {
             do {
                 await MainActor.run { hideKeyboard() }
@@ -2224,6 +2236,7 @@ struct ComposeView: View {
     }
 
     private func sendConnectPreparedContact() {
+        guard PopopxMembershipGate.shared.allows(.connect) else { return }
         Task {
             await MainActor.run { hideKeyboard() }
             await sending()
@@ -2241,6 +2254,7 @@ struct ComposeView: View {
     }
 
     private func connectPreparedGroup() {
+        guard PopopxMembershipGate.shared.allows(.connect) else { return }
         Task {
             await MainActor.run { hideKeyboard() }
             await sending()
@@ -2439,6 +2453,9 @@ struct ComposeView: View {
 
     // Spec: spec/client/compose.md#sendLiveMessage
     private func sendLiveMessage() async {
+        // Live messages are server traffic too: refused here as well so a blocked start does not
+        // even leave a local live placeholder in the list (`addLiveDummy` below).
+        guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
         let typedMsg = composeState.message
         let lm = composeState.liveMessage
         if (composeState.sendEnabled || composeState.quoting)
@@ -2457,6 +2474,7 @@ struct ComposeView: View {
 
     // Spec: spec/client/compose.md#updateLiveMessage
     private func updateLiveMessage() async {
+        guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
         let typedMsg = composeState.message
         if let liveMessage = composeState.liveMessage {
             if let sentMsg = liveMessageToSend(liveMessage, typedMsg),
@@ -2679,6 +2697,16 @@ struct ComposeView: View {
 
     // Spec: spec/client/compose.md#sendMessageAsync
     private func sendMessageAsync(_ text: String?, live: Bool, ttl: Int?, sign: Bool = false) async -> ChatItem? {
+        // The membership gate sits at the top of this function because it is the one place every
+        // ordinary send crosses — text, attachments, voice, files, forwarding, editing and live
+        // messages alike. It runs before `sending()`, so a blocked send clears nothing: the draft,
+        // the picked media and the armed tiers all stay exactly where the user left them.
+        guard PopopxMembershipGate.shared.allows(.sendMessage) else {
+            if !live {
+                await MainActor.run { composeState.inProgress = false }
+            }
+            return nil
+        }
         var sent: ChatItem?
         let msgText = text ?? composeState.message
         let liveMessage = composeState.liveMessage

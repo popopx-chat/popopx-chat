@@ -1415,6 +1415,12 @@ func planAndConnect(
     // core (the /_connect plan command accepts a name target, not only a link).
     case .name, .none: break
     }
+    // The membership gate, after the two alert-only branches above (a relay address is not a
+    // connection, and it must keep saying so). Everything below — the plan request, the contact
+    // request, the group join, the channel — is server communication, so a lapsed member stops here,
+    // before any progress bar is shown. `cleanup` is deliberately not called: the paywall presents
+    // over the caller's sheet, and when it is dismissed the user is back where they started.
+    if !PopopxMembershipGate.shared.allows(.connect) { return }
     ConnectProgressManager.shared.cancelConnectProgress()
     let inProgress = BoxedValue(true)
     connectTask(inProgress)

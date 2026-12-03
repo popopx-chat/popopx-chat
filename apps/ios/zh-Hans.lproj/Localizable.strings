@@ -245,6 +245,7 @@ channel subscriber relay bar */
 /* channel creation progress
 channel relay bar progress */
 "%d/%d relays active" = "%1$d/%2$d 个中继已启用";
+"Connecting to relay nodes…" = "正在连接中继节点…";
 
 /* channel relay bar */
 "%d/%d relays active, %d errors" = "%1$d/%2$d 个中继已启用，%3$d 个错误";
@@ -4696,7 +4697,7 @@ alert button */
 "Operators commit to:\n- Be independent\n- Minimize metadata usage\n- Run verified open-source code" = "运营商承诺：\n- 保持独立\n- 尽量减少元数据使用\n- 运行经验证的开源代码";
 
 /* No comment provided by engineer. */
-"Or import archive file" = "或者导入或者导入压缩文件";
+"Or import archive file" = "或者导入压缩文件";
 
 /* No comment provided by engineer. */
 "Or paste archive link" = "或粘贴存档链接";
@@ -10559,3 +10560,8 @@ alert title */
 "Your bonded Mac will install version %@ and restart its services." = "你绑定的 Mac 将安装版本 %@ 并重新启动服务。";
 "Unable to create the channel right now. Please check your network connection and try again." = "暂时无法创建频道。请检查网络连接后重试。";
 "Relays are taking longer than usual to connect. You can wait, retry, or cancel." = "中继连接时间比平时更长。你可以等待、重试或取消。";
+"POPOPX Membership" = "POPOPX 会员服务";
+"Full communication on the POPOPX encrypted server network: send messages and files, create channels and groups, and start calls." = "在 POPOPX 加密服务器网络上完整通信：发送消息与文件、创建频道与群组、发起通话。";
+"An exclusive POPOPX membership badge that shows your member status in the app." = "会员专属的 POPOPX 徽章，在应用中展示你的会员身份。";
+"Includes a 3-day free trial. After the trial ends, an active subscription is required to keep using server communication." = "含 3 天免费试用。试用期满后，需保持有效订阅才能继续使用服务器通信服务。";
+"Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups." = "3 天免费试用已结束。订阅后可继续发送消息、创建频道或群组。";

@@ -707,6 +707,9 @@ func deleteContactConnectionAlert(_ contactConnection: PendingContactConnection,
 }
 
 func connectContactViaAddress(_ contactId: Int64, _ incognito: Bool, showAlert: (Alert) -> Void) async -> Bool {
+    // Connecting to a known address creates the connection on the server: gated here, the one
+    // entry the chat list, the contact list and the "new chat" search all call.
+    guard PopopxMembershipGate.shared.allows(.connect) else { return false }
     if let contact = await apiConnectContactViaAddress(incognito: incognito, contactId: contactId) {
         await MainActor.run {
             ChatModel.shared.updateContact(contact)
@@ -717,6 +720,10 @@ func connectContactViaAddress(_ contactId: Int64, _ incognito: Bool, showAlert: 
 }
 
 func joinGroup(_ groupId: Int64, _ onComplete: @escaping () async -> Void) {
+    // Joining an invited group is accepting a connection, so the membership gate stands here.
+    // `onComplete` is deliberately not run on the blocked path: it navigates into the group,
+    // which must not happen when the join itself was refused.
+    guard PopopxMembershipGate.shared.allows(.connect) else { return }
     Task {
         logger.debug("joinGroup")
         do {

@@ -99,6 +99,7 @@
 "%d unread" = "읽지 않음 %d개";
 "%d weeks" = "%d 주";
 "%d/%d relays active" = "릴레이 %1$d/%2$d 활성";
+"Connecting to relay nodes…" = "Connecting to relay nodes…";
 "%d/%d relays active, %d errors" = "릴레이 %1$d/%2$d 활성, 오류 %3$d개";
 "%d/%d relays active, %d failed" = "릴레이 %1$d/%2$d 활성, 실패 %3$d개";
 "%d/%d relays active, %d removed" = "릴레이 %1$d/%2$d 활성, 제거 %3$d개";
@@ -5168,3 +5169,8 @@
 "Your bonded Mac will install version %@ and restart its services." = "연결된 Mac이 버전 %@을(를) 설치하고 서비스를 다시 시작합니다.";
 "Unable to create the channel right now. Please check your network connection and try again." = "지금은 채널을 만들 수 없습니다. 네트워크 연결을 확인한 후 다시 시도하세요.";
 "Relays are taking longer than usual to connect. You can wait, retry, or cancel." = "릴레이 연결이 평소보다 오래 걸리고 있습니다. 기다리거나, 다시 시도하거나, 취소할 수 있습니다.";
+"POPOPX Membership" = "POPOPX 멤버십";
+"Full communication on the POPOPX encrypted server network: send messages and files, create channels and groups, and start calls." = "POPOPX 암호화 서버 네트워크에서 메시지와 파일 전송, 채널과 그룹 생성, 통화 시작 등 모든 통신을 이용할 수 있습니다.";
+"An exclusive POPOPX membership badge that shows your member status in the app." = "앱에서 멤버 상태를 보여 주는 멤버 전용 POPOPX 배지입니다.";
+"Includes a 3-day free trial. After the trial ends, an active subscription is required to keep using server communication." = "3일 무료 체험이 포함됩니다. 체험이 끝난 후에도 서버 통신을 계속 사용하려면 유효한 구독이 필요합니다.";
+"Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups." = "3일 무료 체험이 종료되었습니다. 메시지를 계속 보내고 채널이나 그룹을 만들려면 구독하세요.";

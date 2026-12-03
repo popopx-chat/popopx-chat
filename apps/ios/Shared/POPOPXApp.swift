@@ -54,6 +54,11 @@ struct POPOPXApp: App {
     private func installCommerceRuntime() {
         Task { await PopopxBadgeManager.shared.start() }
         Task { await PopopxCreditsManager.shared.start() }
+        // The membership gate joins the same runtime: `start()` takes one entitlement snapshot and subscribes to
+        // StoreKit deliveries, so a renewal or revocation updates the gate the same way it updates the badge manager.
+        // Its trial anchor, in contrast, is written in the gate's synchronous initializer (a Keychain read, not an
+        // await), because the very first blocked action must already see the recorded instant.
+        Task { await PopopxMembershipGate.shared.start() }
     }
 
     /// The two host-side hooks of top-secret view-once: physically deleting this device's record, and sending the destruction receipt back to the other side.
