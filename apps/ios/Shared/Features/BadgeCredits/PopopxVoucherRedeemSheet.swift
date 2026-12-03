@@ -242,6 +242,19 @@ struct PopopxVoucherRedeemSheet: View {
             codeText = ""
             return
         }
+        // A code this device already redeemed must not open a second exchange: the gifter's voucher is
+        // spent by then, so their device refuses silently and this panel would sit at "waiting for the
+        // other side" forever. The local grant tables are the only truthful answer available without a server.
+        if let envelope = PopopxRedeemCode.decode(code),
+           await PopopxP2PVoucherVault.shared.grant(voucherId: envelope.voucherId) != nil {
+            stage = .localNote(Copy.alreadyRedeemed)
+            return
+        }
+        if let envelope = PopopxRedeemCode.decodeCredit(code),
+           await PopopxP2PVoucherVault.shared.creditGrant(voucherId: envelope.voucherId) != nil {
+            stage = .localNote(Copy.alreadyRedeemed)
+            return
+        }
         // The old sheet kept the keyboard up through the whole redeem: it shrank the scroll port so the
         // result card landed exactly under the pinned footer.
         hideKeyboard()
@@ -601,6 +614,7 @@ private extension PopopxVoucherRedeemSheet {
             }
         }
         static let clipboardEmpty = NSLocalizedString("The clipboard is empty.", comment: "")
+        static let alreadyRedeemed = NSLocalizedString("This gift code has already been redeemed on this device. Each code can only be used once.", comment: "voucher redeem local refusal")
         static let clipboardNotCode = NSLocalizedString("The clipboard text does not look like a redemption code (it must start with PPX1- or PPXC1-). It has been placed in the field — check it, then tap Redeem again.", comment: "")
     }
 }

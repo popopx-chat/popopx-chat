@@ -1128,7 +1128,9 @@ func popopxLinkText(_ linkType: PopopxLinkType, _ smpHosts: [String]) -> String 
 }
 
 func viaHost(_ smpHosts: [String]) -> String {
-    "(via \(smpHosts.first ?? "?"))"
+    // The host itself is never rendered: bubbles name the relay generically so server
+    // domains do not appear in conversations.
+    NSLocalizedString("(via relay)", comment: "replaces the server hostname in link display")
 }
 
 func stripTextLink(_ text: String, _ link: String) -> String {

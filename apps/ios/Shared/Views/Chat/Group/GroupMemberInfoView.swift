@@ -191,13 +191,13 @@ struct GroupMemberInfoView: View {
                         } else {
                             infoRow("Role", member.memberRole.text(isChannel: groupInfo.isChannel))
                         }
-                        if let link = member.relayLink {
-                            infoRow("Relay link", String.localizedStringWithFormat(NSLocalizedString("via %@", comment: "relay hostname"), hostFromRelayLink(link)))
-                        }
-                        if let address = groupRelay?.userChatRelay.address {
-                            infoRow("Relay address", String.localizedStringWithFormat(NSLocalizedString("via %@", comment: "relay hostname"), hostFromRelayLink(address)))
+                        if groupRelay?.userChatRelay.address != nil {
+                            // The address itself stays hidden (it names its server host);
+                            // only the share action is kept so owners can pass it on.
                             Button {
-                                showShareSheet(items: [popopxChatLink(address)])
+                                if let address = groupRelay?.userChatRelay.address {
+                                    showShareSheet(items: [popopxChatLink(address)])
+                                }
                             } label: {
                                 Label("Share relay address", systemImage: "square.and.arrow.up")
                             }
@@ -240,8 +240,6 @@ struct GroupMemberInfoView: View {
                                     || !member.sendMsgEnabled
                                 )
                             }
-                            smpServers("Receiving via", connStats.rcvQueuesInfo.map { $0.rcvServer }, theme.colors.secondary)
-                            smpServers("Sending via", connStats.sndQueuesInfo.map { $0.sndServer }, theme.colors.secondary)
                         }
                     }
 

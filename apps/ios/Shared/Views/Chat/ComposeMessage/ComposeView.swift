@@ -1191,9 +1191,10 @@ struct ComposeView: View {
                         .padding(.bottom, 4)
                 }
                 if relayMembers.isEmpty {
-                    ForEach(hostnames, id: \.self) { relay in
+                    // Node numbers only: the host names in `hostnames` stay unrendered.
+                    ForEach(hostnames.indices, id: \.self) { i in
                         relayBarDetailRow {
-                            Text(String.localizedStringWithFormat(NSLocalizedString("via %@", comment: "relay hostname"), hostFromRelayLink(relay)))
+                            Text(String.localizedStringWithFormat(NSLocalizedString("Relay %lld", comment: "relay node number"), i + 1))
                                 .foregroundColor(theme.colors.secondary)
                             Spacer()
                         }
@@ -1201,7 +1202,6 @@ struct ComposeView: View {
                 } else {
                     ForEach(relayMembers) { member in
                         let m = member.wrapped
-                        let host = m.relayLink.map { hostFromRelayLink($0) }
                         let failedErr = m.activeConn?.connFailedErr
                         if let err = failedErr {
                             Button {
@@ -1210,11 +1210,11 @@ struct ComposeView: View {
                                     message: err
                                 )
                             } label: {
-                                subscriberRelayDetailRow(m, host: host, connFailed: true)
+                                subscriberRelayDetailRow(m, connFailed: true)
                             }
                             .buttonStyle(.plain)
                         } else {
-                            subscriberRelayDetailRow(m, host: host, connFailed: false)
+                            subscriberRelayDetailRow(m, connFailed: false)
                         }
                     }
                 }
@@ -1224,9 +1224,9 @@ struct ComposeView: View {
         .animation(nil, value: relayListExpanded)
     }
 
-    private func subscriberRelayDetailRow(_ m: GroupMember, host: String?, connFailed: Bool) -> some View {
+    private func subscriberRelayDetailRow(_ m: GroupMember, connFailed: Bool) -> some View {
         relayBarDetailRow {
-            Text(String.localizedStringWithFormat(NSLocalizedString("via %@", comment: "relay hostname"), host ?? m.chatViewName))
+            Text(m.chatViewName)
                 .foregroundColor(theme.colors.secondary)
             Spacer()
             let status = relayConnStatus(m)

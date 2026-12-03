@@ -36,6 +36,9 @@
 "(this device v%@)" = "(此设备 v%@)";
 
 /* No comment provided by engineer. */
+"(via relay)" = "（经由中继）";
+
+/* No comment provided by engineer. */
 "[Send us email](mailto:chat@popopx.chat)" = "[给我们发电邮](mailto:chat@popopx.chat)";
 
 /* No comment provided by engineer. */
@@ -5228,6 +5231,9 @@ swipe action */
 /* No comment provided by engineer. */
 "Relay" = "中继";
 
+/* No comment provided by engineer. */
+"Relay %lld" = "中继 %lld";
+
 /* alert title */
 "Relay address" = "中继地址";
 
@@ -7931,6 +7937,7 @@ alert title */
 
 /* error */
 "This gift badge is no longer available." = "这枚徽章礼品卡已失效。";
+"This gift code has already been redeemed on this device. Each code can only be used once." = "此礼品码已在本设备上兑换过，每个码只能使用一次。";
 
 /* error */
 "This code has already been redeemed." = "此兑换码已被使用。";
@@ -10505,7 +10512,7 @@ alert title */
 "No. Your identity and chats live on this device, so keep your own encrypted backup: a lost device without one cannot be restored." = "没有。身份与聊天记录只保存在这台设备上，请自行保留加密备份：没有备份的丢失设备无法恢复。";
 "Where do I write?" = "我该写到哪里？";
 "chat@popopx.chat — include the version shown in About popopx; we reply within 7 days." = "chat@popopx.chat——请附上「关于 popopx」里显示的版本号，我们会在 7 天内回复。";
-"Once the ticket is generated, email chat@popopx.chat with that Ticket ID to follow up on its progress." = "工单生成后请通过发送邮件至 chat@popopx.chat 并附带该 Ticket ID 跟进查询进度。";
+"Once the ticket is sent, follow up in the official support chat, quoting the Ticket ID." = "工单发送后，可在官方客服对话中附带 Ticket ID 跟进查询进度。";
 "Write to us" = "写信给我们";
 "Copy the support address" = "复制支持邮箱";
 "Support address copied" = "支持邮箱已复制";
@@ -10520,13 +10527,18 @@ alert title */
 "Dates, who was involved, and what you have already tried." = "请写明日期、涉及的人，以及你已经尝试过的做法。";
 "Related reference (optional)" = "相关编号（可选）";
 "A contact, group or message reference" = "联系人、群组或消息的编号";
-"Generate a ticket" = "生成工单号";
-"Making the ticket" = "正在生成工单号";
+"Submit appeal" = "提交申诉";
+"Send this appeal?" = "发送这条申诉？";
+"The ticket, its category and what you wrote will be sent over the encrypted chat to official support. No account is involved." = "工单号、分类和你填写的内容将经由加密对话发送给官方客服；不需要账号。";
+"Sending the ticket over the encrypted chat…" = "正在通过加密对话发送工单…";
+"The ticket was sent to %@ over the encrypted chat. Follow its progress there." = "工单已通过加密对话发送给 %@。可在该对话中查看处理进度。";
+"The ticket could not be sent right now. Copy it and email chat@popopx.chat instead, or try again." = "暂时无法发送工单。可以复制工单号并改发邮件至 chat@popopx.chat，或重试。";
+"Try sending again" = "重新发送";
 "Ticket %@ created" = "已生成工单号 %@";
-"Keep this reference. We reply within 7 days to the address you write from." = "请记下这个编号。我们会在 7 天内回复到你发信的地址。";
+"Keep this reference: support replies within 7 days." = "请记下这个编号：客服会在 7 天内回复。";
 "Copy the ticket and open email" = "复制工单号并打开邮件";
 "Ticket copied. Send the email to finish." = "工单号已复制，发送邮件即可完成。";
-"The reference is made on this device; no account is involved." = "工单号在本机生成，不需要账号。";
+"The ticket is made on this device and sent to official support over the encrypted chat; no account is involved." = "工单号在本机生成，并通过加密对话发送给官方客服；不需要账号。";
 "Unable to create link right now. Please check your network connection and try again." = "暂时无法创建链接。请检查网络连接后重试。";
 "Deleted conversations stay here until you message them again" = "已删除的对话会保留在这里，直到你再次给它发消息。";
 "Cabin · offline" = "厢语 · 离线";
@@ -10566,3 +10578,47 @@ alert title */
 "Includes a 3-day free trial. After the trial ends, an active subscription is required to keep using server communication." = "含 3 天免费试用。试用期满后，需保持有效订阅才能继续使用服务器通信服务。";
 "Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups." = "3 天免费试用已结束。订阅后可继续发送消息、创建频道或群组。";
 "You are already subscribed. Apple manages this subscription: switching between monthly and annual takes effect at the end of the current billing period." = "你已订阅。该订阅由 Apple 管理：月度与年度之间的切换将在当前计费周期结束后生效。";
+
+"%d new events" = "%d 个新动态";
+"Add details (optional)" = "补充说明（可选）";
+"Allow Calendar access in Settings to add agreed times to your calendar. Nothing else on this card is affected." = "请在设置中允许访问日历，以便把约好的时间加入你的日历。此卡片上的其他内容不受影响。";
+"Block without reporting" = "仅屏蔽，不举报";
+"Calendar access is off" = "日历访问权限已关闭";
+"Camera access is off" = "相机访问权限已关闭";
+"Continue viewing" = "继续查看";
+"Face ID and Touch ID need a device passcode. Set one in Settings → Face ID & Passcode, then try again." = "面容 ID 和触控 ID 需要设备密码。请在「设置 → 面容 ID 与密码」中设置密码后重试。";
+"Face ID or Touch ID is locked" = "面容 ID 或触控 ID 已锁定";
+"Face ID or Touch ID is locked after too many attempts, so secure messages cannot be opened right now" = "尝试次数过多，面容 ID 或触控 ID 已锁定，暂时无法打开安全消息";
+"Face ID or Touch ID is not set up" = "尚未设置面容 ID 或触控 ID";
+"Face ID or Touch ID is not set up, so secure messages cannot be opened" = "尚未设置面容 ID 或触控 ID，无法打开安全消息";
+"From %d chat(s)" = "来自 %d 个对话";
+"From: %@" = "来自：%@";
+"Invite link" = "邀请链接";
+"It locked after too many attempts. Unlock the device with its passcode once, or open Settings → Face ID & Passcode, then try again." = "尝试次数过多已被锁定。请先用设备密码解锁一次，或打开「设置 → 面容 ID 与密码」后重试。";
+"New messages" = "新消息";
+"No device passcode is set, so Face ID or Touch ID cannot be used" = "未设置设备密码，因此无法使用面容 ID 或触控 ID";
+"Pause and exit" = "暂停并退出";
+"Privacy Policy" = "隐私政策";
+"Received %lld compute points from channel %lld" = "已收到 %lld 算力点（来自频道 %lld）";
+"Report and block" = "举报并屏蔽";
+"Report conversation" = "举报对话";
+"Report group" = "举报群组";
+"Report not sent" = "举报未发送";
+"Send by email" = "通过邮件发送";
+"Sending report…" = "正在发送举报…";
+"Sends a report to POPOPX support and blocks this contact." = "向 POPOPX 客服发送举报，并屏蔽此联系人。";
+"Set a device passcode first" = "请先设置设备密码";
+"Terms of Use" = "使用条款";
+"The camera guard hides top-secret content when someone else looks. Allow Camera access in Settings. Without it, only screenshot and screen-recording detection runs." = "当他人看向屏幕时，相机防护会遮挡绝密内容。请在设置中允许访问相机；未授权时只会运行截屏和录屏检测。";
+"The conversation is blocked right after the report: a contact is deleted, a group is left." = "举报后该对话会立即被屏蔽：联系人将被删除，群组将被退出。";
+"The in-app support chat is unavailable. Send the same report by email, or block this conversation without a report." = "应用内客服对话暂不可用。请通过邮件发送同一份举报，或在未举报的情况下屏蔽此对话。";
+"The report reaches POPOPX support together with the chat name, its ID and the app version. Your messages are not included." = "举报会连同对话名称、对话 ID 和应用版本一起发送给 POPOPX 客服。你的消息内容不会被包含。";
+"The text is hidden. Check that no one and no camera can see the screen before continuing. Pause and exit destroys nothing: you can open this message again." = "内容已隐藏。继续前请确认周围无人且无摄像头能看到屏幕。「暂停并退出」不会销毁任何内容：你随时可以再次打开这条消息。";
+"This device cannot do a biometric check" = "此设备无法进行生物识别验证";
+"This invite link could not be read — it may have been damaged when it was copied or sent. Ask for a new one." = "无法读取此邀请链接——复制或发送时可能已损坏。请向对方索取新的链接。";
+"Top-secret messages open only after a biometric check. Turn on Face ID or Touch ID in Settings → Face ID & Passcode (Touch ID & Passcode on iPad), then try again." = "绝密消息需通过生物识别验证后才能打开。请在「设置 → 面容 ID 与密码」（iPad 为「触控 ID 与密码」）中开启面容 ID 或触控 ID，然后重试。";
+"Top-secret messages open only with Face ID or Touch ID. This device does not offer one, so these messages cannot be opened here." = "绝密消息只能通过面容 ID 或触控 ID 打开。此设备不支持，因此无法在此打开这些消息。";
+"Why are you reporting this conversation?" = "你要举报此对话的什么？";
+"contributor" = "投稿者";
+"subscriber" = "订阅者";
+"Nobody inside reach could carry this yet — %lld message(s) are held for the next Bluetooth link" = "附近暂时没有可转发的节点——%lld 条消息将等待下一次蓝牙连接时发送";

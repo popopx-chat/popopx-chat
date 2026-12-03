@@ -217,6 +217,8 @@ enum PopopxSystemConfigChannel {
     static let identifier = "popopx-sys-cfg"
     /// The display name the operator deploys on the wire.
     static let displayName = "POPOPX System Config"
+    /// A deployed display-name variant of the same service bot.
+    static let serviceDisplayName = "POPOPX Config Service"
 
     static func matches(name: String) -> Bool {
         let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -224,6 +226,7 @@ enum PopopxSystemConfigChannel {
         return normalized == identifier
             || normalized.contains(identifier)
             || normalized == displayName.lowercased()
+            || normalized.contains(serviceDisplayName.lowercased())
     }
 
     /// Every name a conversation can present: the visible chat name (which prefers a local alias),

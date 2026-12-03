@@ -506,10 +506,14 @@ struct PopopxNodeChatPicker: View {
 
     /// `ChatModel.chats` holds every conversation type; only `.direct` rows have a contact id
     /// a command can be addressed to. Deleted chats are skipped because a message to one of
-    /// them does not go anywhere, which is the whole point of attaching.
+    /// them does not go anywhere, which is the whole point of attaching. System configuration
+    /// conversations (the signed-config bot and its variants) are filtered out: they are
+    /// infrastructure, never the user's Mac.
     private var contacts: [PickableContact] {
-        chatModel.chats.compactMap { chat in
+        let systemConfigRefs = chatModel.systemConfigChatRefs()
+        return chatModel.chats.compactMap { chat in
             guard case let .direct(contact) = chat.chatInfo, contact.active, !contact.chatDeleted else { return nil }
+            guard !PopopxSystemChatFilter.hides(chat.chatInfo, refs: systemConfigRefs) else { return nil }
             return PickableContact(contactId: contact.contactId, displayName: chat.chatInfo.displayName)
         }
     }

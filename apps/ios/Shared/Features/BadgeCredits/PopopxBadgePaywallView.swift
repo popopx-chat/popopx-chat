@@ -507,7 +507,8 @@ struct PopopxBadgePaywallView: View {
                         for sku: PopopxNodeBadgeSku) async {
         switch result {
         case let .success(.purchased(receipt)):
-            if case let .giftCard(period) = sku.kind {
+            switch sku.kind {
+            case let .giftCard(period):
                 // A purchase made in this process is marked settled before StoreKit can replay it, so the voucher
                 // has to be minted from this receipt directly — the delivery callback will not see this transaction again.
                 let booked = await PopopxCreditsManager.shared.apply(storeReceipt: receipt)
@@ -518,7 +519,22 @@ struct PopopxBadgePaywallView: View {
                 // The queue shows the truth either way: the fresh voucher, or the still-empty list when the local write failed.
                 giftQueuePeriod = period
                 showsGiftQueue = true
-            } else {
+            case .subscription, .oneTimePass:
+                // Same rule as the gift tier, and the reason a renewal's days used to not show up until the next
+                // launch: `purchase` marks the transaction settled, so the delivery callback is suppressed for it.
+                // Booking from this receipt here is what lights the badge and refreshes the remaining-days record
+                // in the same frame, for first purchases, renewals and tier changes alike.
+                await PopopxBadgeManager.shared.apply(storeReceipt: receipt)
+                if badge.record?.receiptDigest == receipt.digest {
+                    PopopxHaptics.notice(.success)
+                    toast.show(Copy.purchased(sku), kind: .encrypted)
+                } else {
+                    // The local write failed: the receipt stays unfinished and lights on the next delivery.
+                    // Saying "purchased" without the badge would be the fake success this module keeps apologising for.
+                    toast.show(Copy.genericFailure, kind: .danger)
+                }
+            case .credits, .creditGiftCard:
+                // Not sold on this page (the wallet page and the credit gift sheet book their own receipts).
                 PopopxHaptics.notice(.success)
                 toast.show(Copy.purchased(sku), kind: .encrypted)
             }

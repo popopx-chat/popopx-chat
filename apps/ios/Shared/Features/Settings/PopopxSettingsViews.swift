@@ -951,8 +951,9 @@ private enum PopopxAppealKind: String, CaseIterable, Identifiable {
 
 /// Appeals & complaints, guideline 1.2's structured complaints route. The ticket reference is
 /// minted on this device (date + random suffix) because there is no central account to mint one;
-/// delivery is email, so the sheet's receipt says plainly what will happen and the fallback copies
-/// the whole ticket and opens the mail client in one tap.
+/// the submit step sends the reference, category and details to the official support bot over the
+/// encrypted chat, after an explicit confirmation. Email stays as the fallback route, and the
+/// receipt says plainly what will happen.
 struct PopopxHelpAppealsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -961,6 +962,12 @@ struct PopopxHelpAppealsSheet: View {
     @State private var details = ""
     @State private var reference = ""
     @State private var ticket: String?
+    @State private var delivery: TicketDelivery = .idle
+    @State private var confirmation = PopopxExplicitConfirmation<PopopxAppealKind>()
+
+    private enum TicketDelivery: Equatable {
+        case idle, sending, sent, failed
+    }
 
     /// One inbox for both sheets, as ruled on 2026-12-01: the second address is gone, so a
     /// complaint and a support question queue the same way and the receipt names one target.
@@ -996,6 +1003,24 @@ struct PopopxHelpAppealsSheet: View {
             footer
         }
         .popopxToast(toast)
+        .alert(
+            PopopxHelpAppealsCopy.confirmTitle,
+            isPresented: Binding(
+                get: { confirmation.isPresented },
+                set: { if !$0 { confirmation.cancel() } }
+            )
+        ) {
+            Button(NSLocalizedString("Send", comment: "appeals confirmation: reuses the existing all-catalog term")) {
+                confirmation.confirm { _ in
+                    Task { await submitAppeal() }
+                }
+            }
+            Button(NSLocalizedString("Cancel", comment: "appeals confirmation: reuses the existing all-catalog term"), role: .cancel) {
+                confirmation.cancel()
+            }
+        } message: {
+            Text(PopopxHelpAppealsCopy.confirmMessage)
+        }
     }
 
     private var kindCard: some View {
@@ -1043,6 +1068,28 @@ struct PopopxHelpAppealsSheet: View {
                         .foregroundStyle(PopopxPalette.label)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                switch delivery {
+                case .sending:
+                    HStack(spacing: PopopxMetrics.spaceXS) {
+                        ProgressView()
+                        Text(PopopxHelpAppealsCopy.sendingNote)
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                case .sent:
+                    Text(PopopxHelpAppealsCopy.sentNote(supportName))
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .failed:
+                    Text(PopopxHelpAppealsCopy.deliveryFailedNote)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .idle:
+                    EmptyView()
+                }
                 Text(PopopxHelpAppealsCopy.receiptNote)
                     .font(PopopxType.caption)
                     .foregroundStyle(PopopxPalette.labelSecondary)
@@ -1055,27 +1102,42 @@ struct PopopxHelpAppealsSheet: View {
         }
     }
 
+    /// The chat the appeal goes to, named as the user will see it in their list.
+    private var supportName: String {
+        PopopxReport.supportChatName() ?? "Official Support"
+    }
+
     @ViewBuilder private var footer: some View {
         VStack(spacing: PopopxMetrics.spaceXS) {
             if ticket == nil {
-                // The double-tap guard and the in-place loading state come from the shared async
-                // button; minting the reference itself is local and immediate, so no timer is faked.
-                PopopxAsyncActionButton(loadingText: PopopxHelpAppealsCopy.preparing) {
-                    await generateTicket()
-                } label: {
-                    HStack(spacing: PopopxMetrics.spaceXS) {
-                        Image(systemName: "ticket")
-                        Text(PopopxHelpAppealsCopy.generate)
-                    }
-                    .font(PopopxType.emphasis)
-                    .foregroundStyle(PopopxPalette.onBrand)
-                    .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
-                    .background(PopopxPalette.brand, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                // The tap only opens the confirmation; the ticket is minted and sent only after
+                // the user confirms, so nothing leaves the device before an explicit decision.
+                PopopxButton(
+                    PopopxHelpAppealsCopy.submit,
+                    systemImage: "paperplane",
+                    role: .primary,
+                    isLoading: delivery == .sending
+                ) {
+                    if let kind { confirmation.request(kind) }
                 }
                 .disabled(!canSubmit)
             } else {
-                PopopxButton(PopopxHelpAppealsCopy.copyAndEmail, systemImage: "envelope", role: .primary) {
-                    copyAndEmail()
+                if delivery == .sending {
+                    PopopxButton(
+                        PopopxHelpAppealsCopy.sendingNote,
+                        systemImage: "paperplane",
+                        role: .primary,
+                        isLoading: true
+                    ) {}
+                } else {
+                    PopopxButton(PopopxHelpAppealsCopy.copyAndEmail, systemImage: "envelope", role: .primary) {
+                        copyAndEmail()
+                    }
+                }
+                if delivery == .failed {
+                    PopopxButton(PopopxHelpAppealsCopy.retrySend, systemImage: "arrow.2.circlepath", role: .secondary) {
+                        await sendTicket()
+                    }
                 }
             }
             PopopxButton(PopopxHelpAppealsCopy.close, role: .ghost) { dismiss() }
@@ -1083,10 +1145,46 @@ struct PopopxHelpAppealsSheet: View {
         .padding(PopopxMetrics.spaceM)
     }
 
-    @MainActor private func generateTicket() async {
+    @MainActor private func submitAppeal() async {
         guard canSubmit, ticket == nil else { return }
         ticket = Self.makeTicket()
         PopopxHaptics.notice(.success)
+        await sendTicket()
+    }
+
+    @MainActor private func sendTicket() async {
+        guard let ticket, delivery != .sending else { return }
+        delivery = .sending
+        let ok = await PopopxReport.deliver(
+            Self.wireMessage(ticket: ticket, kind: kind, details: details, reference: reference)
+        )
+        delivery = ok ? .sent : .failed
+        if ok { PopopxHaptics.notice(.success) }
+    }
+
+    /// The operator side reads fixed English, independent of the device language, the same
+    /// convention as the conversation report wire text.
+    private static func wireMessage(ticket: String, kind: PopopxAppealKind?, details: String, reference: String) -> String {
+        let trimmedRef = reference.trimmingCharacters(in: .whitespacesAndNewlines)
+        return """
+        POPOPX appeal ticket
+        Ticket: \(ticket)
+        Kind: \(wireKind(kind))
+        Time: \(ISO8601DateFormatter().string(from: Date()))
+        Reference: \(trimmedRef.isEmpty ? "None" : trimmedRef)
+        Details: \(details.trimmingCharacters(in: .whitespacesAndNewlines))
+        App: POPOPX \(appVersion ?? "unknown") (\(appBuild ?? "unknown"))
+        """
+    }
+
+    private static func wireKind(_ kind: PopopxAppealKind?) -> String {
+        switch kind {
+        case .content: "Content or behaviour report"
+        case .restriction: "Restriction appeal"
+        case .abuse: "Service account abuse"
+        case .privacy: "Privacy or security issue"
+        case nil: "Unspecified"
+        }
     }
 
     private static func makeTicket() -> String {
@@ -1360,16 +1458,23 @@ private enum PopopxHelpAppealsCopy {
     static let detailsPrompt = key("Dates, who was involved, and what you have already tried.")
     static let referenceTitle = key("Related reference (optional)")
     static let referencePrompt = key("A contact, group or message reference")
-    static let generate = key("Generate a ticket")
-    static let preparing = key("Making the ticket")
+    static let submit = key("Submit appeal")
+    static let confirmTitle = key("Send this appeal?")
+    static let confirmMessage = key("The ticket, its category and what you wrote will be sent over the encrypted chat to official support. No account is involved.")
+    static let sendingNote = key("Sending the ticket over the encrypted chat…")
+    static func sentNote(_ name: String) -> String {
+        String(format: NSLocalizedString("The ticket was sent to %@ over the encrypted chat. Follow its progress there.", comment: "POPOPX appeals"), name)
+    }
+    static let deliveryFailedNote = key("The ticket could not be sent right now. Copy it and email chat@popopx.chat instead, or try again.")
+    static let retrySend = key("Try sending again")
     static let ticketCreatedFormat = key("Ticket %@ created")
-    static let receiptNote = key("Keep this reference. We reply within 7 days to the address you write from.")
+    static let receiptNote = key("Keep this reference: support replies within 7 days.")
     static let copyAndEmail = key("Copy the ticket and open email")
     static let copiedTicket = key("Ticket copied. Send the email to finish.")
-    static let localNote = key("The reference is made on this device; no account is involved.")
+    static let localNote = key("The ticket is made on this device and sent to official support over the encrypted chat; no account is involved.")
     /// The follow-up route, said once at the page bottom in both states: quoting the ticket number is
-    /// what lets one inbox match a later email to the complaint that already exists.
-    static let followUpNote = key("Once the ticket is generated, email chat@popopx.chat with that Ticket ID to follow up on its progress.")
+    /// what lets the support conversation (or the inbox) match a later message to the complaint.
+    static let followUpNote = key("Once the ticket is sent, follow up in the official support chat, quoting the Ticket ID.")
     static let close = NSLocalizedString("Close", comment: "Appeals: reuses the existing all-catalog term")
 }
 

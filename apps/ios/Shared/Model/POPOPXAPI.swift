@@ -1738,15 +1738,9 @@ func receiveFiles(user: any UserLike, fileIds: [Int64], userApprovedRelays: Bool
         let otherErrsStr = fileErrorStrs(otherFileErrs)
         // If there are not approved files, alert is shown the same way both in case of singular and plural files reception
         if !fileIdsToApprove.isEmpty {
-            let srvs = srvsToApprove
-                .map { s in
-                    if let srv = parseServerAddress(s), !srv.hostnames.isEmpty {
-                        srv.hostnames[0]
-                    } else {
-                        serverHost(s)
-                    }
-                }
-                .sorted()
+            // Relay hosts stay off-screen: the alert numbers the unknown relays instead.
+            let srvs = (0..<srvsToApprove.count)
+                .map { String.localizedStringWithFormat(NSLocalizedString("Relay %lld", comment: "relay node number"), $0 + 1) }
                 .joined(separator: ", ")
             let fIds = fileIdsToApprove
             await MainActor.run {

@@ -780,14 +780,17 @@ enum PopopxChannelRelayOrder {
 
 func relayDisplayName(_ relay: GroupRelay) -> String {
     if !relay.userChatRelay.displayName.isEmpty { return relay.userChatRelay.displayName }
-    if let domain = relay.userChatRelay.domains.first { return domain }
-    if let link = relay.relayLink { return hostFromRelayLink(link) }
-    return "relay \(relay.groupRelayId)"
+    // Domains, relay links and raw addresses name their server hosts, so the fallback is a
+    // node number instead of infrastructure detail.
+    return String.localizedStringWithFormat(NSLocalizedString("Relay %lld", comment: "relay node number"), relay.groupRelayId)
 }
 
 func chatRelayDisplayName(_ relay: UserChatRelay) -> String {
     if !relay.displayName.isEmpty { return relay.displayName }
-    return relay.address
+    if let id = relay.chatRelayId {
+        return String.localizedStringWithFormat(NSLocalizedString("Relay %lld", comment: "relay node number"), id)
+    }
+    return NSLocalizedString("Relay", comment: "relay display name fallback")
 }
 
 func relayStatusIndicator(_ status: RelayStatus, connFailed: Bool = false, memberStatus: GroupMemberStatus? = nil) -> some View {

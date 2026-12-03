@@ -106,7 +106,6 @@ struct PopopxChatInfoView: View {
     @State private var sendReceipts = SendReceipts.userDefault(true)
     @State private var sendReceiptsUserDefault = true
     @State private var progressIndicator = false
-    @State private var toast = PopopxToastModel()
     @FocusState private var aliasFocused: Bool
 
     /// The avatar side length takes one step on the 4pt grid: space2XL × 2 = 96.
@@ -188,7 +187,6 @@ struct PopopxChatInfoView: View {
                 )
             }
         }
-        .popopxToast(toast)
     }
 
     // MARK: Top contact card
@@ -555,7 +553,10 @@ struct PopopxChatInfoView: View {
     // MARK: Server
 
     private var serversCard: some View {
-        PopopxSectionCard(Copy.groupServers, footnote: Copy.serversFootnote) {
+        // Relay host names are deliberately not shown here: the card keeps only the
+        // functional rows (network status, address switching), so no server domain is
+        // exposed to ordinary users.
+        PopopxSectionCard(Copy.groupServers) {
             if let status = chatModel.chatSubStatus {
                 let words = networkStatusWords(status)
                 PopopxChatInfoRow(
@@ -592,34 +593,8 @@ struct PopopxChatInfoView: View {
                         }
                     )
                 }
-
-                let receiving = connStats.rcvQueuesInfo.map { $0.rcvServer }
-                if !receiving.isEmpty {
-                    PopopxChatInfoDivider()
-                    serverRow(Copy.receivingVia, receiving, "arrow.down.circle")
-                }
-
-                let sending = connStats.sndQueuesInfo.map { $0.sndServer }
-                if !sending.isEmpty {
-                    PopopxChatInfoDivider()
-                    serverRow(Copy.sendingVia, sending, "arrow.up.circle")
-                }
             }
         }
-    }
-
-    /// The server row: displays the first relay host name, and tapping copies the whole list away (the old page :41-52's `smpServers`
-    /// was exactly this action, only the layout changed). Host names go through `serverHost` (old :54), the prefix is not stripped by our own rule.
-    private func serverRow(_ title: String, _ servers: [String], _ systemImage: String) -> some View {
-        PopopxChatInfoRow(
-            title: title,
-            value: serverHost(servers[0]),
-            note: servers.count > 1 ? String(format: Copy.moreServersFormat, servers.count) : nil,
-            systemImage: systemImage,
-            action: {
-                copyServers(servers.joined(separator: ";"))
-            }
-        )
     }
 
     private func networkStatusWords(_ status: SubscriptionStatus) -> (text: String, tint: PopopxIconTint) {
@@ -810,12 +785,6 @@ struct PopopxChatInfoView: View {
                 showErrorAlert(error, Copy.errorAbortSwitch)
             }
         }
-    }
-
-    private func copyServers(_ text: String) {
-        UIPasteboard.general.string = text
-        PopopxHaptics.impact(.light)
-        toast.show(Copy.copiedServers, kind: .encrypted)
     }
 
     // MARK: Prompts
@@ -1228,7 +1197,6 @@ private enum Copy {
 
     // Server
     static let groupServers = NSLocalizedString("Servers", comment: "")
-    static let serversFootnote = NSLocalizedString("The relay host names can be copied to troubleshoot connection problems.", comment: "")
     static let networkStatus = NSLocalizedString("Network status", comment: "")
     static let netActive = NSLocalizedString("Subscribed", comment: "")
     static let netPending = NSLocalizedString("Connecting", comment: "")
@@ -1238,10 +1206,6 @@ private enum Copy {
     static let switchAddress = NSLocalizedString("Change receiving address", comment: "")
     static let switchAddressNote = NSLocalizedString("Receives from another server; it completes once your contact is online.", comment: "")
     static let abortSwitch = NSLocalizedString("Abort changing address", comment: "")
-    static let receivingVia = NSLocalizedString("Receiving relay", comment: "")
-    static let sendingVia = NSLocalizedString("Sending relay", comment: "")
-    static let moreServersFormat = NSLocalizedString("%lld total, tap to copy all", comment: "")
-    static let copiedServers = NSLocalizedString("Server address copied", comment: "")
     static let errorSwitchAddress = NSLocalizedString("Failed to change the receiving address", comment: "")
     static let errorAbortSwitch = NSLocalizedString("Failed to abort changing the address", comment: "")
 
@@ -1336,25 +1300,77 @@ enum PopopxReport {
             .first
     }
 
-    /// Hands the report to the preset "POPOPX Guide & Support" contact, connecting to it first when needed.
+    /// The support bot answering the team address opens a business group chat instead of a
+    /// direct contact (observed on device: one group, no contact). Its wire profile name is
+    /// our bot's fixed display name; the local alias does not affect `groupProfile.displayName`.
+    private static let supportBusinessName = "POPOPX Official Support"
+
+    private static func supportBusinessGroup() -> GroupInfo? {
+        ChatModel.shared.chats
+            .compactMap { chat -> GroupInfo? in
+                guard case let .group(group, _) = chat.chatInfo,
+                      group.businessChat != nil,
+                      group.groupProfile.displayName.trimmingCharacters(in: .whitespaces)
+                          .caseInsensitiveCompare(supportBusinessName) == .orderedSame
+                else { return nil }
+                return group
+            }
+            .first
+    }
+
+    /// The support chat's name as the user sees it in the list, direct contact or business group.
+    static func supportChatName() -> String? {
+        supportContact()?.displayName ?? supportBusinessGroup()?.groupProfile.displayName
+    }
+
+    /// Hands the report to the support chat — the direct contact added from the team address,
+    /// or the business group the support bot opens from it — connecting to it first when needed.
     @MainActor
     static func deliver(_ text: String) async -> Bool {
-        guard let support = supportContact() else { return false }
-        var target = support
-        if !target.sndReady {
-            guard let connected = await apiConnectContactViaAddress(incognito: false, contactId: support.contactId) else {
+        if let support = supportContact() {
+            if !support.sndReady {
+                guard await apiConnectContactViaAddress(incognito: false, contactId: support.contactId) != nil else {
+                    return false
+                }
+            }
+            // The invitation is only *sent* here; the chat becomes sendable when the other side
+            // accepts. Wait for that (bounded) instead of failing on a ticket that is on its way.
+            guard await awaitSendable(timeout: 25, chat: { ChatModel.shared.getContactChat(support.contactId) }) else {
                 return false
             }
-            target = connected
+            let sent = await apiSendMessages(
+                type: .direct,
+                id: support.contactId,
+                scope: nil,
+                composedMessages: [ComposedMessage(msgContent: .text(text))]
+            )
+            return sent != nil
         }
-        guard target.sndReady else { return false }
-        let sent = await apiSendMessages(
-            type: .direct,
-            id: target.contactId,
-            scope: nil,
-            composedMessages: [ComposedMessage(msgContent: .text(text))]
-        )
-        return sent != nil
+        if let group = supportBusinessGroup() {
+            guard await awaitSendable(timeout: 25, chat: { ChatModel.shared.getGroupChat(group.groupId) }) else {
+                return false
+            }
+            let sent = await apiSendMessages(
+                type: .group,
+                id: group.groupId,
+                scope: nil,
+                composedMessages: [ComposedMessage(msgContent: .text(text))]
+            )
+            return sent != nil
+        }
+        return false
+    }
+
+    /// Polls the live chat list until the chat accepts messages (`sendMsgEnabled` — the same
+    /// gate compose uses: a direct chat needs its connection queues, a group its active membership).
+    @MainActor
+    private static func awaitSendable(timeout: TimeInterval, chat find: () -> Chat?) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let chat = find(), chat.chatInfo.sendMsgEnabled { return true }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        return false
     }
 
     static func message(for target: PopopxReportTarget, reason: ReportReason, details: String) -> String {

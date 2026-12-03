@@ -731,32 +731,24 @@ struct SubsStatusIndicator: View {
     @State private var subs: SMPServerSubs = SMPServerSubs.newSMPServerSubs
     @State private var hasSess: Bool = false
     @State private var task: Task<Void, Never>?
-    @State private var showServersSummary = false
 
     @AppStorage(DEFAULT_SHOW_SUBSCRIPTION_PERCENTAGE) private var showSubscriptionPercentage = false
 
+    // The title shows connection health only; the old servers-summary sheet (which listed
+    // relay host names) is deliberately not reachable from ordinary users.
     var body: some View {
-        Button {
-            showServersSummary = true
-        } label: {
-            HStack(spacing: 4) {
-                Text("Chats").foregroundStyle(Color.primary).fixedSize().font(.headline)
-                SubscriptionStatusIndicatorView(subs: subs, hasSess: hasSess)
-                if showSubscriptionPercentage {
-                    SubscriptionStatusPercentageView(subs: subs, hasSess: hasSess)
-                }
+        HStack(spacing: 4) {
+            Text("Chats").foregroundStyle(Color.primary).fixedSize().font(.headline)
+            SubscriptionStatusIndicatorView(subs: subs, hasSess: hasSess)
+            if showSubscriptionPercentage {
+                SubscriptionStatusPercentageView(subs: subs, hasSess: hasSess)
             }
         }
-        .disabled(ChatModel.shared.chatRunning != true)
         .onAppear {
             startTask()
         }
         .onDisappear {
             stopTask()
-        }
-        .appSheet(isPresented: $showServersSummary) {
-            ServersSummaryView()
-                .environment(\EnvironmentValues.refresh as! WritableKeyPath<EnvironmentValues, RefreshAction?>, nil)
         }
     }
 
