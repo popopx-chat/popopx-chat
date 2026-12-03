@@ -4903,6 +4903,12 @@ server test failure */
 "Connect to yourself?\nThis is your own one-time link!" = "自分自身に接続しますか？\nこれはあなた自身の使い捨てリンクです！";
 "Connection is blocked by server operator:\n%@" = "サーバーの運営者によって接続がブロックされています:\n%@";
 "File errors:\n%@" = "ファイルエラー:\n%@";
+/* Channel link share text */
+"Join my channel on POPOPX — end-to-end encrypted, no phone number required: %@" = "POPOPX で私のチャンネルに参加しましょう — エンドツーエンド暗号化、電話番号不要: %@";
+
+/* Group link share text */
+"Join my group on POPOPX — end-to-end encrypted, no phone number required: %@" = "POPOPX で私のグループに参加しましょう — エンドツーエンド暗号化、電話番号不要: %@";
+
 "Join your group?\nThis is your link for group %@!" = "自分のグループに参加しますか？\nこれはグループ %@ へのあなたのリンクです！";
 "Other file errors:\n%@" = "その他のファイルエラー:\n%@";
 "Please check that mobile and desktop are connected to the same local network, and that desktop firewall allows the connection.\nPlease share any other issues with the developers." = "スマホとデスクトップが同じローカルネットワークに接続されており、デスクトップのファイアウォールが接続を許可していることを確認してください。\nその他の問題は開発者にお知らせください。";

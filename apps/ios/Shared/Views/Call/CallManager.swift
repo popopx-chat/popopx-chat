@@ -24,9 +24,29 @@ class CallManager {
         if let call = m.activeCall, call.callUUID == callUUID {
             m.showCallView = true
             Task { await m.callCommand.processCommand(.capabilities(media: call.initialCallType)) }
+            scheduleUnansweredTimeout(callUUID)
             return true
         }
         return false
+    }
+
+    // A callee that rejects, or never comes online, sends the caller no signal: the core keeps
+    // a reject local (no wire message) and an offline callee obviously cannot answer. Without a
+    // bound, the outgoing "waiting for answer…" UI would ring forever, so cancel it like a phone.
+    private static let unansweredTimeout: TimeInterval = 60
+
+    private func scheduleUnansweredTimeout(_ callUUID: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + CallManager.unansweredTimeout) { [weak self] in
+            let m = ChatModel.shared
+            guard let call = m.activeCall, call.callUUID == callUUID else { return }
+            switch call.callState {
+            case .waitCapabilities, .invitationSent:
+                logger.debug("CallManager: outgoing call timed out unanswered")
+                self?.endCall(call: call) {}
+            default:
+                break
+            }
+        }
     }
 
     func answerIncomingCall(callUUID: String) -> Bool {
@@ -118,6 +138,14 @@ class CallManager {
     func endCall(invitation: RcvCallInvitation, completed: @escaping () -> Void) {
         ChatModel.shared.callInvitations.removeValue(forKey: invitation.contact.id)
         Task {
+            // The core keeps a rejection local (APIRejectCall sends nothing), so the caller would keep
+            // ringing until our own unanswered timeout. XCallEnd is the only end signal the caller
+            // understands; it has to go first, as ending the call removes it from the current calls.
+            do {
+                try await apiEndCall(invitation.contact)
+            } catch {
+                logger.debug("CallManager.endCall(invitation:) apiEndCall error: \(responseError(error))")
+            }
             do {
                 try await apiRejectCall(invitation.contact)
             } catch {

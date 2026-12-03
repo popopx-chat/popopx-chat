@@ -4630,6 +4630,12 @@ server test failure */
 "Connect to yourself?\nThis is your own one-time link!" = "Yhdistetäänkö itseesi?\nTämä on sinun kertakäyttölinkkisi!";
 "Connection is blocked by server operator:\n%@" = "Palvelimen ylläpitäjä on estänyt yhteyden:\n%@";
 "File errors:\n%@" = "Tiedostovirheet:\n%@";
+/* Channel link share text */
+"Join my channel on POPOPX — end-to-end encrypted, no phone number required: %@" = "Liity kanavalleni POPOPXissa — päästä päähän -salattu, ei puhelinnumeroa: %@";
+
+/* Group link share text */
+"Join my group on POPOPX — end-to-end encrypted, no phone number required: %@" = "Liity ryhmääni POPOPXissa — päästä päähän -salattu, ei puhelinnumeroa: %@";
+
 "Join your group?\nThis is your link for group %@!" = "Liitytäänkö ryhmääsi?\nTämä on sinun linkkisi ryhmään %@!";
 "Other file errors:\n%@" = "Muut tiedostovirheet:\n%@";
 "Please check that mobile and desktop are connected to the same local network, and that desktop firewall allows the connection.\nPlease share any other issues with the developers." = "Tarkista, että matkapuhelin ja tietokone ovat samassa lähiverkossa ja että tietokoneen palomuuri sallii yhteyden.\nKerro muista ongelmista kehittäjille.";

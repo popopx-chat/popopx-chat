@@ -1945,6 +1945,12 @@
 "Join group conversations" = "그룹 대화에 참여하세요";
 "Join incognito" = "익명 모드로 참여";
 "Join this encrypted channel?" = "이 암호화 채널에 참여할까요?";
+/* Channel link share text */
+"Join my channel on POPOPX — end-to-end encrypted, no phone number required: %@" = "POPOPX에서 제 채널에 참여하세요 — 종단간 암호화, 전화번호 불필요: %@";
+
+/* Group link share text */
+"Join my group on POPOPX — end-to-end encrypted, no phone number required: %@" = "POPOPX에서 제 그룹에 참여하세요 — 종단간 암호화, 전화번호 불필요: %@";
+
 "Join your group?\nThis is your link for group %@!" = "그룹에 참여할까요?\n이 링크는 그룹 %@의 링크예요!";
 "Joining group" = "그룹에 참여 중";
 "Jump to %@" = "%@(으)로 이동";

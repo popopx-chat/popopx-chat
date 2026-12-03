@@ -3387,6 +3387,12 @@ servers warning */
 /* No comment provided by engineer. */
 "Join incognito" = "Приєднуйтесь інкогніто";
 
+/* Channel link share text */
+"Join my channel on POPOPX — end-to-end encrypted, no phone number required: %@" = "Приєднуйтеся до мого каналу в POPOPX — наскрізне шифрування, номер телефону не потрібен: %@";
+
+/* Group link share text */
+"Join my group on POPOPX — end-to-end encrypted, no phone number required: %@" = "Приєднуйтеся до моєї групи в POPOPX — наскрізне шифрування, номер телефону не потрібен: %@";
+
 /* new chat action */
 "Join your group?\nThis is your link for group %@!" = "Приєднатися до групи?\nЦе ваше посилання на групу %@!";
 

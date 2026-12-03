@@ -1998,9 +1998,11 @@ enum PopopxScheduleCalendarWriter {
 
     static func insert(title: String, startUTC: Int, minutes: Int) async -> PopopxCalendarInsertOutcome {
         let calendar = PopopxEventKitCalendar()
-        var granted = calendar.permissionsGranted()
-        if !granted { granted = await calendar.requestPermissions() }
-        guard granted else { return .permissionDenied }
+        if !calendar.permissionsGranted() {
+            _ = await calendar.requestPermissions()
+        }
+        // No early return on the request's answer: it can disagree with the stored grant (iOS 27
+        // simulator), and `insertOutcome` settles the ambiguous state with the write itself.
         let start = localMinutes(startUTC)
         return calendar.insertOutcome(
             title: title,

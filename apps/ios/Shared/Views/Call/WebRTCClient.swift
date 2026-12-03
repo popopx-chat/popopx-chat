@@ -852,6 +852,12 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
             logger.error("Unable to work with a file capturer")
             return
         }
+        // The simulator has no camera: video is emulated by playing sounds/video.mp4, and
+        // RTCFileVideoCapturer segfaults when that file is missing. Stay on audio-only instead.
+        guard Bundle.main.url(forResource: "video", withExtension: "mp4", subdirectory: "sounds") != nil else {
+            logger.error("Simulator video capture is unavailable: sounds/video.mp4 is not bundled")
+            return
+        }
         capturer.stopCapture()
         // Drag video file named `video.mp4` to `sounds` directory in the project from any other path in filesystem
         capturer.startCapturing(fromFileNamed: "sounds/video.mp4")

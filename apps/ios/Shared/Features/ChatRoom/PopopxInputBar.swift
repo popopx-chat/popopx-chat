@@ -1500,14 +1500,43 @@ final class PopopxEventKitCalendar: PopopxEcoCalendarAccess {
     /// copilot; a card that says "calendar access is off" when the grant exists but the device has
     /// no default calendar would be lying, and the two causes need different sentences.
     func insertOutcome(title: String, startEpochMinutes: Int64, endEpochMinutes: Int64) -> PopopxCalendarInsertOutcome {
-        guard permissionsGranted() else { return .permissionDenied }
-        guard let target = store.defaultCalendarForNewEvents else { return .noWritableCalendar }
+        let status = EKEventStore.authorizationStatus(for: .event)
+        let granted = Self.grantProven || status == .fullAccess || status == .writeOnly
+        if !granted {
+            // `.denied` is the user's final answer; `.notDetermined` after an answered dialog is
+            // the iOS 27 simulator's stale read of a grant that already exists. The write settles
+            // it: it either lands, or reports not-authorized when the grant really is missing.
+            guard status == .notDetermined else {
+                return .permissionDenied
+            }
+            guard let target = store.defaultCalendarForNewEvents else {
+                return .permissionDenied
+            }
+            return writeEvent(title: title, startEpochMinutes: startEpochMinutes, endEpochMinutes: endEpochMinutes, target: target)
+        }
+        guard let target = store.defaultCalendarForNewEvents else {
+            return .noWritableCalendar
+        }
+        return writeEvent(title: title, startEpochMinutes: startEpochMinutes, endEpochMinutes: endEpochMinutes, target: target)
+    }
+
+    private func writeEvent(title: String, startEpochMinutes: Int64, endEpochMinutes: Int64, target: EKCalendar) -> PopopxCalendarInsertOutcome {
         let event = EKEvent(eventStore: store)
         event.title = title
         event.startDate = date(fromLocalEpochMinutes: startEpochMinutes)
         event.endDate = date(fromLocalEpochMinutes: max(endEpochMinutes, startEpochMinutes + 1))
         event.calendar = target
-        return (try? store.save(event, span: .thisEvent)) != nil ? .added : .failed
+        do {
+            try store.save(event, span: .thisEvent)
+            Self.grantProven = true
+            return .added
+        } catch {
+            let ns = error as NSError
+            if ns.domain == EKErrorDomain, ns.code == EKError.eventStoreNotAuthorized.rawValue {
+                return .permissionDenied
+            }
+            return .failed
+        }
     }
 
     // MARK: Permission
@@ -1519,7 +1548,15 @@ final class PopopxEventKitCalendar: PopopxEcoCalendarAccess {
     /// That declaration carries no deprecation attribute in the iOS 27.2 SDK, which is why this line is silent —
     /// the deprecated API in this file is `requestAccessToEntityType:completion:`, and it stays behind
     /// `POPPX_EVENTKIT_LEGACY_ACCESS` below.
+    /// Process-wide latch: once a grant has been proven (the request completed true, or a write
+    /// only a grant allows succeeded), the class-level status read must stop vetoing it. On the
+    /// iOS 27 simulator the status keeps answering `.notDetermined` for the whole life of the
+    /// process after an in-app grant — the TCC row already says allowed — so a card that trusts
+    /// only the status claims "calendar access is off" while the very same write would succeed.
+    private static var grantProven = false
+
     func permissionsGranted() -> Bool {
+        if Self.grantProven { return true }
         let status = EKEventStore.authorizationStatus(for: .event)
         return status == .fullAccess || status == .writeOnly
     }
@@ -1537,10 +1574,30 @@ final class PopopxEventKitCalendar: PopopxEcoCalendarAccess {
         }
         return legacy
         #else
-        return await withCheckedContinuation { (box: CheckedContinuation<Bool, Never>) in
+        let granted = await withCheckedContinuation { (box: CheckedContinuation<Bool, Never>) in
             store.requestFullAccessToEvents { granted, _ in box.resume(returning: granted) }
         }
+        if granted {
+            Self.grantProven = true
+            return true
+        }
+        return await reconcileGrantAfterRequest()
         #endif
+    }
+
+    /// The completion boolean can disagree with the stored grant: on the iOS 27 simulator the user does
+    /// tap "Allow Full Access", TCC records the grant, and the completion still reports false — the
+    /// schedule card then claims "calendar access is off" while the OS says otherwise. The status read
+    /// is the source of truth; the wait exists only for the milliseconds TCC takes to commit, and a
+    /// real denial (status already `.denied`) returns on the first check.
+    private func reconcileGrantAfterRequest() async -> Bool {
+        for _ in 0..<5 {
+            if permissionsGranted() { return true }
+            let status = EKEventStore.authorizationStatus(for: .event)
+            guard status == .notDetermined else { return false }
+            try? await Task.sleep(nanoseconds: 40_000_000)
+        }
+        return permissionsGranted()
     }
 }
 

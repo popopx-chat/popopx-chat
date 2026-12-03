@@ -10,6 +10,7 @@
 
 import SwiftUI
 import POPOPXChat
+import PopopxMeshKit
 
 let uiLinkColor = UIColor(red: 0, green: 0.533, blue: 1, alpha: 1)
 
@@ -300,7 +301,11 @@ private func handleTextTaps(
                     }
                 }
                 if let index, let (uri, browser, popopx) = attributedStringLink(s, for: index) {
-                    if browser {
+                    if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(uri) {
+                        // A sealed /i/v1/ share is an opaque invite envelope, not a web page:
+                        // the in-app connect flow knows how to open it, a browser does not.
+                        planAndConnect(uri, theme: AppTheme.shared, dismiss: false)
+                    } else if browser {
                         openBrowserAlert(uri: uri)
                     } else if popopx, let url = URL(string: uri) {
                         // POPOPX links target this same app (popopx: scheme / simplex.chat universal link),

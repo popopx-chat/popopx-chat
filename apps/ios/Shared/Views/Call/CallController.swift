@@ -20,7 +20,16 @@ import WebRTC
 class CallController: NSObject, CXProviderDelegate, PKPushRegistryDelegate, ObservableObject {
     static let shared = CallController()
     static let isInChina = SKStorefront().countryCode == "CHN"
-    static func useCallKit() -> Bool { !isInChina && callKitEnabledGroupDefault.get() }
+    static func useCallKit() -> Bool {
+        // CallKit is unsupported on the Simulator: callservicesd auto-ends outgoing calls within ~100ms
+        // (external CXEndCallAction) and drops incoming reports, so calls never present. Use the in-app
+        // call UI there instead. Device builds are unaffected.
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        return !isInChina && callKitEnabledGroupDefault.get()
+        #endif
+    }
 
     private let provider = CXProvider(configuration: {
         let configuration = CXProviderConfiguration()

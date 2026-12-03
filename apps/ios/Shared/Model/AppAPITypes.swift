@@ -1664,6 +1664,15 @@ struct GroupLink: Decodable, Hashable, PopopxAddress {
     var acceptMemberRole: GroupMemberRole
 }
 
+extension GroupLink {
+    /// A group link joins a group, it does not add a contact: the shared sentence has to say so,
+    /// where `shareAddress` (a contact address) says "Add me on POPOPX…".
+    func shareLink(short: Bool, isChannel: Bool) {
+        let link = PopopxInviteShareForm.make(from: connLinkContact, short: short).display
+        showShareSheet(items: [popopxGroupInviteShareText(link, isChannel: isChannel)])
+    }
+}
+
 struct DeviceToken: Decodable {
     var pushProvider: PushProvider
     var token: String

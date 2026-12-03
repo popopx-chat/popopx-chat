@@ -4546,6 +4546,12 @@ server test failure */
 "Connect to yourself?\nThis is your own one-time link!" = "เชื่อมต่อด้วยตัวคุณเอง?\nนี่คือลิงก์ใช้ครั้งเดียวของคุณเอง!";
 "Connection is blocked by server operator:\n%@" = "การเชื่อมต่อถูกบล็อกโดยผู้ให้บริการเซิร์ฟเวอร์:\n%@";
 "File errors:\n%@" = "ข้อผิดพลาดของไฟล์:\n%@";
+/* Channel link share text */
+"Join my channel on POPOPX — end-to-end encrypted, no phone number required: %@" = "เข้าร่วมช่องของฉันบน POPOPX — เข้ารหัสต้นทางถึงปลายทาง ไม่ต้องใช้เบอร์โทร: %@";
+
+/* Group link share text */
+"Join my group on POPOPX — end-to-end encrypted, no phone number required: %@" = "เข้าร่วมกลุ่มของฉันบน POPOPX — เข้ารหัสต้นทางถึงปลายทาง ไม่ต้องใช้เบอร์โทร: %@";
+
 "Join your group?\nThis is your link for group %@!" = "เข้าร่วมกลุ่มของคุณ?\nนี่คือลิงก์ของคุณสำหรับกลุ่ม %@!";
 "Other file errors:\n%@" = "ข้อผิดพลาดของไฟล์อื่นๆ:\n%@";
 "Please check that mobile and desktop are connected to the same local network, and that desktop firewall allows the connection.\nPlease share any other issues with the developers." = "ตรวจสอบว่ามือถือและเดสก์ท็อปเชื่อมต่อเครือข่ายภายในเดียวกัน และไฟร์วอลล์ของเดสก์ท็อตอนุญาตการเชื่อมต่อ\nโปรดแจ้งปัญหาอื่นๆ ให้ทีมพัฒนาทราบ";

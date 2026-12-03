@@ -503,7 +503,8 @@ struct PopopxTextField: View {
         } else {
             TextField(prompt, text: $text)
                 .keyboardType(keyboard)
-                .textInputAutocapitalization(keyboard == .emailAddress ? .never : .sentences)
+                .textInputAutocapitalization(keyboard == .emailAddress || keyboard == .URL ? .never : .sentences)
+                .autocorrectionDisabled(keyboard == .URL)
                 .onSubmit(submit)
         }
     }

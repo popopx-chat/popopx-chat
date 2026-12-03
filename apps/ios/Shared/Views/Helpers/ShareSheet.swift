@@ -42,6 +42,16 @@ func popopxInviteShareText(_ link: String) -> String {
     String(format: NSLocalizedString("Add me on POPOPX for private end-to-end encrypted chat (no phone number required): %@", comment: "Invite share text"), link)
 }
 
+/// The sentence in front of a group or channel join link. Sharing one with the contact sentence
+/// ("Add me on POPOPX…") reads as a personal invitation, which the recipient is not accepting.
+func popopxGroupInviteShareText(_ link: String, isChannel: Bool) -> String {
+    if isChannel {
+        return String(format: NSLocalizedString("Join my channel on POPOPX — end-to-end encrypted, no phone number required: %@", comment: "Channel link share text"), link)
+    } else {
+        return String(format: NSLocalizedString("Join my group on POPOPX — end-to-end encrypted, no phone number required: %@", comment: "Group link share text"), link)
+    }
+}
+
 func showAlert(
     title: String,
     message: String? = nil,

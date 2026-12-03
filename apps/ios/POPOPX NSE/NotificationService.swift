@@ -1028,7 +1028,14 @@ func chatRecvMsg() async -> APIResult<NSEChatEvent>? {
 private let isInChina = SKStorefront().countryCode == "CHN"
 
 @inline(__always)
-private func useCallKit() -> Bool { !isInChina && callKitEnabledGroupDefault.get() }
+private func useCallKit() -> Bool {
+    // Same simulator caveat as CallController.useCallKit: CallKit doesn't function there.
+    #if targetEnvironment(simulator)
+    return false
+    #else
+    return !isInChina && callKitEnabledGroupDefault.get()
+    #endif
+}
 
 @inline(__always)
     // Spec: spec/services/notifications.md#receivedMsgNtf

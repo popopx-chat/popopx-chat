@@ -103,7 +103,7 @@ struct GroupLinkView: View {
                         if !isChannel && groupLink.shouldBeUpgraded {
                             upgradeAndShareLinkAlert(groupLink: groupLink)
                         } else {
-                            groupLink.shareAddress(short: showShortLink)
+                            groupLink.shareLink(short: showShortLink, isChannel: isChannel)
                         }
                     } label: {
                         Label("Share link", systemImage: "square.and.arrow.up")
@@ -206,7 +206,7 @@ struct GroupLinkView: View {
                 }]
                 if let groupLink {
                     actions.append(UIAlertAction(title: NSLocalizedString("Share old link", comment: "alert button"), style: .default) { _ in
-                        groupLink.shareAddress(short: showShortLink)
+                        groupLink.shareLink(short: showShortLink, isChannel: isChannel)
                     })
                 }
                 actions.append(cancelAlertAction)
@@ -224,7 +224,7 @@ struct GroupLinkView: View {
                     creatingLink = false
                     groupLink = gLink
                     if shareOnCompletion, let gLink {
-                        gLink.shareAddress(short: showShortLink)
+                        gLink.shareLink(short: showShortLink, isChannel: isChannel)
                     }
                 }
             } catch let error {

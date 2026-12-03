@@ -3775,6 +3775,12 @@ servers warning */
 /* No comment provided by engineer. */
 "Join incognito" = "Unirme en modo incógnito";
 
+/* Channel link share text */
+"Join my channel on POPOPX — end-to-end encrypted, no phone number required: %@" = "Únete a mi canal en POPOPX: cifrado de extremo a extremo, sin número de teléfono: %@";
+
+/* Group link share text */
+"Join my group on POPOPX — end-to-end encrypted, no phone number required: %@" = "Únete a mi grupo en POPOPX: cifrado de extremo a extremo, sin número de teléfono: %@";
+
 /* new chat action */
 "Join your group?\nThis is your link for group %@!" = "¿Unirse a tu grupo?\n¡Este es tu enlace para el grupo %@!";
 

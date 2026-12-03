@@ -3831,6 +3831,12 @@ servers warning */
 /* No comment provided by engineer. */
 "Join incognito" = "Inkognito beitreten";
 
+/* Channel link share text */
+"Join my channel on POPOPX — end-to-end encrypted, no phone number required: %@" = "Tritt meinem Kanal auf POPOPX bei — Ende-zu-Ende-verschlüsselt, keine Telefonnummer nötig: %@";
+
+/* Group link share text */
+"Join my group on POPOPX — end-to-end encrypted, no phone number required: %@" = "Tritt meiner Gruppe auf POPOPX bei — Ende-zu-Ende-verschlüsselt, keine Telefonnummer nötig: %@";
+
 /* new chat action */
 "Join your group?\nThis is your link for group %@!" = "Ihrer Gruppe beitreten?\nDas ist Ihr Link für die Gruppe %@!";
 

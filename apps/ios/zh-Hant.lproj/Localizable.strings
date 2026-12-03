@@ -3725,6 +3725,12 @@ servers warning */
 /* No comment provided by engineer. */
 "Join incognito" = "加入隱身聊天";
 
+/* Channel link share text */
+"Join my channel on POPOPX — end-to-end encrypted, no phone number required: %@" = "加入我在 POPOPX 上的頻道——端對端加密，無需手機號碼：%@";
+
+/* Group link share text */
+"Join my group on POPOPX — end-to-end encrypted, no phone number required: %@" = "加入我在 POPOPX 上的群組——端對端加密，無需手機號碼：%@";
+
 /* new chat action */
 "Join your group?\nThis is your link for group %@!" = "加入您的羣組？\n這是您組 %@ 的鏈接！";
 

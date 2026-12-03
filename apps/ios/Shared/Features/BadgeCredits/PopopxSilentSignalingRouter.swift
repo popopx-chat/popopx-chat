@@ -321,6 +321,12 @@ final class PopopxSilentSignalingRouter {
             return
         }
         _ = await deleteSignal(chatId: chatId, itemId: itemId)
+        if signal.kind == .externalRedeemRequest {
+            // A one-time redemption connection, same as the recipient's side: delete the whole
+            // thing with no notification, or this half of the exchange would keep a stranger in
+            // the contact list after the code was used once.
+            _ = try? await apiDeleteContact(id: chatId, chatDeleteMode: .full(notify: false))
+        }
     }
 
     /// The giver's side of a compute-credit gift card. Deliberately a second function rather than a flag on `answerRedeemRequest`:
@@ -349,6 +355,10 @@ final class PopopxSilentSignalingRouter {
             return
         }
         _ = await deleteSignal(chatId: chatId, itemId: itemId)
+        if signal.kind == .creditExternalRedeemRequest {
+            // Same one-time connection rule as the badge leg.
+            _ = try? await apiDeleteContact(id: chatId, chatDeleteMode: .full(notify: false))
+        }
     }
 
     // MARK: Recipient · applying the authorisation
