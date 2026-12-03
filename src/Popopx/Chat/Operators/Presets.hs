@@ -114,7 +114,7 @@ popopxXFTPServers =
 popopxChatRelays :: [NewUserChatRelay]
 popopxChatRelays =
   [ presetChatRelay True (mkRelayProfile "POPOPX Relay 1" Nothing) ["example.invalid"] (either error id $ strDecode "https://relay1.example.invalid/r#qiH7Db_WeNV1jxw-7Yd4PXEiAfYZeu9SNveba3nDcnc?p=443&c=TkrBIZ6J-sYLdISpzpQY6L_793fqwhiGyOq-V7dsGlI"),
-    presetChatRelay True (mkRelayProfile "POPOPX Relay 2" Nothing) ["example.invalid"] (either error id $ strDecode "https://relay2.example.invalid/r#EjCwEhKrRr5oDwKAKgNpIsWJm8UigEVGhotQdqC0D5k?p=443&c=oCqWShtjzulfIHESIWLkEF3voivQGiHSuSSL3LtFceY"),
+    presetChatRelay True (mkRelayProfile "POPOPX Relay 2" Nothing) ["example.invalid"] (either error id $ strDecode "https://relay2.example.invalid/r#EjCwEhKrRr5oDwKAKgNpIsWJm8UigEVGhotQdqC0D5k?h=wqawybsbn3s7gik7hwog6opduusohprmupjlnopmvsrwfckado253iqd.onion&p=443&c=oCqWShtjzulfIHESIWLkEF3voivQGiHSuSSL3LtFceY"),
     presetChatRelay True (mkRelayProfile "POPOPX Relay 3" Nothing) ["example.invalid"] (either error id $ strDecode "https://r1.example.invalid/r#wS1YuSQE2R23P-MLNnlf8ED4RXW3f_gvzuradxwPlPs?h=espab33gd7hkjmbnnh54s5dzjtpy7qfsloaivnsbet5qlo3djiqbemid.onion&p=443&c=6ZV_AmF3fIGBLEwmlXz4H9kJyNcfKq09foDE55UN-NI")
   ]
 

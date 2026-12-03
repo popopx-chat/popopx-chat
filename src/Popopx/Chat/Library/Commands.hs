@@ -2797,7 +2797,10 @@ processChatCommand cxt nm = \case
               subRole <- asks $ channelSubscriberRole . config
               gLink <- withFastStore $ \db -> createGroupLink db gVar user gInfo connId ccLink' groupLinkId subRole subMode
               relays <- withFastStore $ \db -> mapM (getChatRelayById db user) (L.toList relayIds)
-              results <- addRelays user (GIK gInfo groupKeys) sLnk relays
+              -- Relays must read the link without our preset table: the display short link carries
+              -- only the host, so the invite carries the full address (onion, port and CA pin).
+              fullSLink <- restoreShortLink' sLnk
+              results <- addRelays user (GIK gInfo groupKeys) fullSLink relays
               pure (gLink, results)
         pure (groupProfile', memberId, groupKeys, setupLink)
   NewPublicGroup incognito relayIds gProfile -> withUser $ \User {userId} ->
@@ -2822,7 +2825,8 @@ processChatCommand cxt nm = \case
       Just sl -> pure sl
       Nothing -> throwChatError $ CEException "group link has no short link"
     relays <- withFastStore $ \db -> mapM (getChatRelayById db user) (L.toList relayIds)
-    results <- addRelays user g sLnk relays
+    fullSLink <- restoreShortLink' sLnk
+    results <- addRelays user g fullSLink relays
     case partitionEithers (map snd results) of
       ([], _) -> do
         relays' <- withFastStore $ \db -> liftIO $ getGroupRelays db gInfo

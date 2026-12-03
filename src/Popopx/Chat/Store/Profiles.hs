@@ -1024,7 +1024,7 @@ setUserServers' db user@User {userId} ts UpdatedUserOperatorServers {operator, s
     upsertOrDeleteSrv p (AUS _ s@UserServer {serverId, deleted}) = case serverId of
       DBNewEntity
         | deleted -> pure Nothing
-        | otherwise -> Just <$> insertProtocolServer db p user ts s
+        | otherwise -> Just <$> upsertProtocolServer db p user ts s
       DBEntityId srvId
         | deleted -> Nothing <$ DB.execute db "DELETE FROM protocol_servers WHERE user_id = ? AND smp_server_id = ? AND preset = ?" (userId, srvId, BI False)
         | otherwise -> Just s <$ updateProtocolServer db p ts s
@@ -1065,6 +1065,30 @@ setUserServers' db user@User {userId} ts UpdatedUserOperatorServers {operator, s
           WHERE chat_relay_id = ?
         |]
         (displayName, fullName, shortDescr, image, T.intercalate "," domains, BI preset, BI <$> tested, BI enabled, ts, existingId)
+
+-- A DBNew server whose address row already exists is adopted, not inserted again. The startup
+-- preset merge groups stored rows per operator by domain, so a server passed via -s on the command
+-- line is re-emitted as DBNew on every start whenever its host falls under an operator domain: the
+-- plain INSERT then dies on `UNIQUE constraint failed: protocol_servers.user_id, host, port`.
+upsertProtocolServer :: forall p. ProtocolTypeI p => DB.Connection -> SProtocolType p -> User -> UTCTime -> NewUserServer p -> IO (UserServer p)
+upsertProtocolServer db p user ts srv@UserServer {server, preset, tested, enabled, roles, deleted} = do
+  existing <- storedServerId db p user server
+  case existing of
+    Just srvId -> do
+      let stored = UserServer {serverId = DBEntityId srvId, server, preset, tested, enabled, roles, deleted}
+      updateProtocolServer db p ts stored
+      pure stored
+    Nothing -> insertProtocolServer db p user ts srv
+
+storedServerId :: ProtocolTypeI p => DB.Connection -> SProtocolType p -> User -> ProtoServerWithAuth p -> IO (Maybe Int64)
+storedServerId db p User {userId} server =
+  maybeFirstRow fromOnly $
+    DB.query
+      db
+      "SELECT smp_server_id FROM protocol_servers WHERE user_id = ? AND protocol = ? AND host = ? AND port = ?"
+      (userId, protocol, host, port)
+  where
+    (protocol, host, port, _, _) = serverColumns p server
 
 createCall :: DB.Connection -> User -> Call -> UTCTime -> IO ()
 createCall db user@User {userId} Call {contactId, callId, callUUID, chatItemId, callState} callTs = do
