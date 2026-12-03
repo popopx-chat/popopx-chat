@@ -125,5 +125,18 @@
 	<string>$(POPOPX_TURN_USERNAME)</string>
 	<key>POPOPX_TURN_CREDENTIAL</key>
 	<string>$(POPOPX_TURN_CREDENTIAL)</string>
+	<!-- ICE endpoints, the support contact address and the host-admission suffixes, injected the same
+	     way from apps/ios/Local.xcconfig. A local production build carries the operator's real
+	     cluster; a clone and CI leave these unexpanded, and the code falls back to the placeholder
+	     hosts the public presets use (WebRTCClient.stunFallbackURI / turnFallbackHost,
+	     SettingsView.popopxTeamURL, PopopxServerConfigLimits.publicHostnameSuffixes). -->
+	<key>POPOPX_STUN_URI</key>
+	<string>$(POPOPX_STUN_URI)</string>
+	<key>POPOPX_TURN_URI</key>
+	<string>$(POPOPX_TURN_URI)</string>
+	<key>POPOPX_TEAM_URL</key>
+	<string>$(POPOPX_TEAM_URL)</string>
+	<key>POPOPX_ADMITTED_HOSTNAME_SUFFIXES</key>
+	<string>$(POPOPX_ADMITTED_HOSTNAME_SUFFIXES)</string>
 </dict>
 </plist>

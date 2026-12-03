@@ -23,17 +23,17 @@ import org.bouncycastle.crypto.params.ParametersWithIV
 
 /** A full invitation address: it names the SMP host in its `smp=` parameter. */
 private const val FULL =
-  "https://popopx.chat/invitation#/?v=2&smp=smp%3A%2F%2F8yH7w55jipblnSA3Fk5l2T3BHFXTzZFvbX1CrsiDhBc%40smp7.popopx.im%2FAbCdEfGh0123456789IJKL&x3dh=MDEyMzQ1Njc4OQ%3D%3D"
+  "https://popopx.chat/invitation#/?v=2&smp=smp%3A%2F%2F8yH7w55jipblnSA3Fk5l2T3BHFXTzZFvbX1CrsiDhBc%40smp7.example.invalid%2FAbCdEfGh0123456789IJKL&x3dh=MDEyMzQ1Njc4OQ%3D%3D"
 
 /** The app-domain pointer form, with no server in it. */
 private const val SHORT = "https://popopx.chat/i#A1b2C3d4E5f6G7h8I9j0"
 
 /** What the core actually mints as a "short" link: the SMP host moved into the query, not removed. */
-private const val SHORT_WITH_HOST = "popopx:/i#A1b2C3d4E5f6G7h8I9j0?h=smp1.popopx.im&p=5223&c=Zm9vYmFyYmF6"
+private const val SHORT_WITH_HOST = "popopx:/i#A1b2C3d4E5f6G7h8I9j0?h=smp1.example.invalid&p=5223&c=Zm9vYmFyYmF6"
 
 /** The tappable spelling of [SHORT_WITH_HOST], which is what a share carries before sealing. */
 private const val SHORT_WITH_HOST_TAPPABLE =
-  "https://popopx.chat/i#A1b2C3d4E5f6G7h8I9j0?h=smp1.popopx.im&p=5223&c=Zm9vYmFyYmF6"
+  "https://popopx.chat/i#A1b2C3d4E5f6G7h8I9j0?h=smp1.example.invalid&p=5223&c=Zm9vYmFyYmF6"
 
 /** The one published invite form this build mints. */
 private const val OPAQUE_PREFIX = "https://popopx.chat/i/v1/"
@@ -45,9 +45,9 @@ class PopopxInviteShareFormTest {
   /** Every literal a share must never carry, taken from the address it was made from. Full hostnames
    * only: a 4-letter fragment can occur inside the base64 ciphertext by chance, a hostname cannot. */
   private fun assertNoServerNamed(text: String) {
-    assertTrue(!text.contains("smp1.popopx.im"), "a share named its server: $text")
-    assertTrue(!text.contains("smp7.popopx.im"), "a share named its server: $text")
-    assertTrue(!text.contains("popopx.im"), "a share named its server: $text")
+    assertTrue(!text.contains("smp1.example.invalid"), "a share named its server: $text")
+    assertTrue(!text.contains("smp7.example.invalid"), "a share named its server: $text")
+    assertTrue(!text.contains("example.invalid"), "a share named its server: $text")
   }
 
   /** Seals an arbitrary payload with the format key, so a test can hand the opener an envelope that
@@ -147,7 +147,7 @@ class PopopxInviteShareFormTest {
     assertNoServerNamed(fromFull)
     assertEquals(FULL, PopopxOpaqueInviteCodec.uriFromLink(fromFull))
     // Content the codec refuses is returned unchanged: a relay address is not a connection address.
-    val relay = "smp://8yH7w55jipblnSA3Fk5l2T3BHFXTzZF@smp7.popopx.im/A1b2C3d4"
+    val relay = "smp://8yH7w55jipblnSA3Fk5l2T3BHFXTzZF@smp7.example.invalid/A1b2C3d4"
     assertEquals(relay, popopxSharedLink(relay))
   }
 
@@ -188,7 +188,7 @@ class PopopxInviteShareFormTest {
     assertEquals(SHORT, popopxConnectURI(SHORT))
     assertEquals(FULL, popopxConnectURI(FULL))
     assertEquals("popopx:/invitation#/?v=2", popopxConnectURI("popopx:/invitation#/?v=2"))
-    assertEquals("https://smp7.popopx.im/i#A1b2", popopxConnectURI("https://smp7.popopx.im/i#A1b2"))
+    assertEquals("https://smp7.example.invalid/i#A1b2", popopxConnectURI("https://smp7.example.invalid/i#A1b2"))
     assertEquals("", popopxConnectURI(""))
     assertTrue(!looksLikePopopxInviteLink("https://popopx.chat/i/v2/x"))
     assertTrue(!looksLikePopopxInviteLink(SHORT))
@@ -236,7 +236,7 @@ class PopopxInviteShareFormTest {
     // A legacy smp:// raw address is opened and handed on, exactly as iOS does: the servers refuse to
     // mint it, but a client that was handed one still gets the address it carries, and the core's own
     // classifier answers for it.
-    val legacy = linkWrapping("smp://8yH7w55jipblnSA3Fk5l2T3BHFXTzZG@smp7.popopx.im/A1b2C3d4")
-    assertEquals("smp://8yH7w55jipblnSA3Fk5l2T3BHFXTzZG@smp7.popopx.im/A1b2C3d4", popopxInviteLinkURI(legacy))
+    val legacy = linkWrapping("smp://8yH7w55jipblnSA3Fk5l2T3BHFXTzZG@smp7.example.invalid/A1b2C3d4")
+    assertEquals("smp://8yH7w55jipblnSA3Fk5l2T3BHFXTzZG@smp7.example.invalid/A1b2C3d4", popopxInviteLinkURI(legacy))
   }
 }

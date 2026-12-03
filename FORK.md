@@ -852,7 +852,7 @@ yet. Before any build of this fork is distributed:
   below). It still verifies nothing: the debug-signed GitHub APK is not the Play-signed build those
   fingerprints describe. The relay presets and the directory/badge service
   still name infrastructure SimpleX Chat Ltd operates, because a preset needs their key material and
-  `popopx.im` relays have none published yet. `chat@popopx.chat` is unverified rather than known dead:
+  `example.invalid` relays have none published yet. `chat@popopx.chat` is unverified rather than known dead:
   measured 2026-11-17, no MX record is published for the domain (`dig +short MX popopx.chat` is empty
   while `dig +short A popopx.chat` answers `43.129.4.33` and the site there answers `200`), and the
   host's SMTP behaviour was not measured - an A-record fallback may accept mail. So nothing here claims
@@ -1147,11 +1147,11 @@ yet. Before any build of this fork is distributed:
       is a missing location, not a missing certificate. The copies that existed here
       (`website/src/.well-known/`, six files) were never served from this tree either, and left with it on
       2026-11-13. The dependency's copies are served only by a relay, and no relay answers HTTPS at all yet
-      (`https://smp1.popopx.im/.well-known/assetlinks.json` failed to connect on the same measurement), so
+      (`https://smp1.example.invalid/.well-known/assetlinks.json` failed to connect on the same measurement), so
       nothing is being mis-served either. That is the whole reason the misattribution described under the
       signing identity below is still latent rather than live.
   - *The relay hosts exist too, and all but one are not serving.* `smp1-8`, `xftp1`, `xftp6`, `ntf1-3`
-    under `popopx.im` each resolve to a distinct address (`xftp2-5` and `ntf4` do not resolve, and the zone
+    under `example.invalid` each resolve to a distinct address (`xftp2-5` and `ntf4` do not resolve, and the zone
     has no wildcard, so every record was written deliberately); `smp1-8`, `xftp1` and `xftp6` carry the same
     A records under `popopxchat.com` too, which is the name the servers were initialized with. The fill-in
     table for their keys is the fork's `relay-keys.yaml`, kept with the rebrand tooling outside this
@@ -1165,7 +1165,7 @@ yet. Before any build of this fork is distributed:
     Ed448 and the system TLS stack answers `handshake failure` for anything else — so a failed handshake is
     not evidence about the server.
     Measured 2026-11-13 across those 13 hosts and both protocol ports: **one serves a relay.**
-    `xftp1.popopx.im:443` sends a chain whose CA subject is `CN=SMP server CA, O=POPOPX` — a string only
+    `xftp1.example.invalid:443` sends a chain whose CA subject is `CN=SMP server CA, O=POPOPX` — a string only
     this fork's `popopxmq` writes — so that box already runs our dependency's server. Every other host
     refuses the connection or is filtered. Nothing therefore moves yet: SMP has zero relays listening, so
     presetting our own relays would ship a build that cannot message, which is a worse half-config than the
@@ -1276,17 +1276,17 @@ yet. Before any build of this fork is distributed:
     now verified against the published release (2026-11-15): `releases/latest/download/` answered `200` for
     all seven CLI names - four Ubuntu, both macOS, Windows. The script itself was not executed.
 - **`popopx.chat` is owned and serving, and is now the ruled link domain.** Ruled 2026-11-13:
-  `popopx.chat` for links and the site, `popopx.im` for relays. `website/src/CNAME` had already moved to
+  `popopx.chat` for links and the site, `example.invalid` for relays. `website/src/CNAME` had already moved to
   `popopx.chat` before `website/` was removed — nothing read it but `website/.eleventy.js:471`, which
   published it to the site root, so removing it changes nothing that was ever served. What still makes link
   handling inert is one thing, not two: the certificate now covers the domain — measured 2026-11-13, the leaf
   is `CN=popopx.chat` (Let's Encrypt) with `DNS:popopx.chat, DNS:www.popopx.chat` in the SAN — while
   `/.well-known/apple-app-site-association`, `/.well-known/assetlinks.json` and the `www` copy of the first all
   answer 404.
-- **Our own relay hosts are now claimed by the iOS app (`*.popopx.im`, 2026-11-14, #33 item 2 executed).**
-  `apps/ios/POPOPX (iOS).entitlements` went from 5 to 7 `applinks` rows: `applinks:*.popopx.im` and its
+- **Our own relay hosts are now claimed by the iOS app (`*.example.invalid`, 2026-11-14, #33 item 2 executed).**
+  `apps/ios/POPOPX (iOS).entitlements` went from 5 to 7 `applinks` rows: `applinks:*.example.invalid` and its
   `?mode=developer` twin, added as the pair `*.simplex.im` already carries (`tools/r7/r33_2_applinks.py`).
-  The claim is inert by design — no `*.popopx.im` host serves HTTPS yet (`https://smp1.popopx.im/.well-known/assetlinks.json`
+  The claim is inert by design — no `*.example.invalid` host serves HTTPS yet (`https://smp1.example.invalid/.well-known/assetlinks.json`
   failed to connect on the same day's measurement) — and it is inert in the direction that cannot
   misattribute anything, because the wildcard names hosts under our own registration.
   `applinks:*.simplex.im` and its developer twin are **held** by the same ruling: they are inert too, since
@@ -1379,7 +1379,7 @@ sends a user. They are held as upstream wrote them, because renaming one only ch
 request says it belongs to* — the service itself does not move. Each row moves in the change that
 stands up the equivalent POPOPX service, together with its keys. **That change landed for two of these
 rows on 2026-11-23** — the notification-servers preset and the ICE/STUN/TURN defaults moved to this
-fork's own `popopx.im` dual-stack cluster (`CHANGELOG.md`) — and they are kept below because the
+fork's own `example.invalid` dual-stack cluster (`CHANGELOG.md`) — and they are kept below because the
 host-and-key coupling, not the hostname, is what makes them fail silently. The badge contact, the badge
 service and the directory rows are still upstream-operated; the badge *purchase links* left that group on
 2026-11-25 and are described by their own row below.
@@ -1387,12 +1387,12 @@ service and the directory rows are still upstream-operated; the badge *purchase 
 | what it is | where | failure if the host moved alone |
 | --- | --- | --- |
 | badge service contact (an SMP relay + its key, in one address) | `src/Popopx/Chat.hs:73` | **silent**: TLS fingerprint mismatch, retried forever |
-| notification servers preset (`ntf://<key>@ntf1/2/3.popopx.im,…onion:5226` — this fork's own cluster since 2026-11-23, keys supplied by the operator) | `src/Popopx/Chat/Library/Commands.hs:166-168` | **silent**: same class. This was the one upstream preset still enabled in the client until it moved — the SMP/XFTP presets in `Chat.hs` were emptied, these were not. Kept populated on purpose: the list is a plain `[NtfServer]` (`Controller.hs:275`, and nothing downstream forces `NonEmpty` — in the dependency, `popopxmq:src/Popopx/Messaging/Agent/NtfSubSupervisor.hs:591` `getNtfServer` returns `Nothing` for the empty list at its `:595`, and the call site `popopxmq:src/Popopx/Messaging/Agent.hs:3273` then fails token registration with `PROHIBITED` at `:3284`), so emptying it would be implementable but only costs push, exactly like the relays cost messaging. It moves with them |
-| which stored relays count as "presets" | `src/Popopx/Chat.hs:102` `presetDomains = [".simplex.im"]` — `.simplexonflux.com` went with the deleted Flux operator, and `.popopx.im` is **deliberately absent**: adding it would force our port-less preset rows onto 443, where this cluster serves the web site, not SMP (see `CHANGELOG.md`) | **silent**: keyed on the host suffix, so renamed relays stop matching any stored row |
+| notification servers preset (`ntf://<key>@ntf1/2/3.example.invalid,…onion:5226` — this fork's own cluster since 2026-11-23, keys supplied by the operator) | `src/Popopx/Chat/Library/Commands.hs:166-168` | **silent**: same class. This was the one upstream preset still enabled in the client until it moved — the SMP/XFTP presets in `Chat.hs` were emptied, these were not. Kept populated on purpose: the list is a plain `[NtfServer]` (`Controller.hs:275`, and nothing downstream forces `NonEmpty` — in the dependency, `popopxmq:src/Popopx/Messaging/Agent/NtfSubSupervisor.hs:591` `getNtfServer` returns `Nothing` for the empty list at its `:595`, and the call site `popopxmq:src/Popopx/Messaging/Agent.hs:3273` then fails token registration with `PROHIBITED` at `:3284`), so emptying it would be implementable but only costs push, exactly like the relays cost messaging. It moves with them |
+| which stored relays count as "presets" | `src/Popopx/Chat.hs:102` `presetDomains = [".simplex.im"]` — `.simplexonflux.com` went with the deleted Flux operator, and `.example.invalid` is **deliberately absent**: adding it would force our port-less preset rows onto 443, where this cluster serves the web site, not SMP (see `CHANGELOG.md`) | **silent**: keyed on the host suffix, so renamed relays stop matching any stored row |
 | shared directory listing | the page that read it, `website/src/js/directory.jsc:1` (`/data/`, filter at `:149`), was deleted with `website/` on 2026-11-13; the server half is `apps/popopx-directory-service` and its `src/Directory/Listing.hs:93-96` still records the pair | **silent-empty**: the fetch fails and the page shows no results |
 | badge embed allow-list | `apps/popopx-badge-service/web/src/embed.ts:56`, inside `trustedHost` (`:46-57`) | **silent**: the widget refuses an origin outside `simplex.chat`/`.simplex.chat` and renders blank |
 | badge purchase links | iOS `apps/ios/Shared/Views/Badges/BadgeStore.swift:36`, desktop/Android `apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/views/badges/BadgeStore.kt:53-55` | **visible**: left `badges.simplex.chat` on 2026-11-25 for this fork's own site. iOS opens `https://popopx.chat` and reaches no payment page at all — badge purchase in the App Store build is StoreKit (`badgeProductIds` in the same file, `PopopxStoreKitManager.swift`), and a browser-out link to a page that can offer external token payment is exactly the §3.1.1 exposure this removes. Desktop and Android keep the return-hint form (`?app=true` / `?app=desktop`). Measured 2026-11-25 with `curl --noproxy '*'`: `https://popopx.chat` and both `?app=` forms answer `200` (the same 125,159-byte page). What is **not** there yet is a checkout: `popopx.chat/badge` answers `404`, and `node.popopx.chat/badge` serves the Mac Node SPA, whose bundle contains no `/badge` route and never reads `app=` — so every one of these links lands on the site, not on a purchase |
-| ICE/STUN/TURN defaults | `packages/popopx-chat-webrtc/src/call.ts:355` — one entry, `stun:stun1.popopx.im:5349`. Upstream's `turns:turn.simplex.im` line, which carried a username and a literal credential in a public repository, is deleted here along with this fork's own TURN secret; the clients' bundled defaults (`WebRTCClient.swift`, `WebRTC.swift`, `WebRTC.kt`) were changed in the same commit. A `turns` entry can still arrive through the signed-config channel, where the credential is a `cid` reference resolved server-side | **visible**: calls that need a relayed candidate fail; a STUN-only default still connects host-direct and srflx. Used only when the user configured none (`AppSettings.hs:45` `webrtcICEServers`) |
+| ICE/STUN/TURN defaults | `packages/popopx-chat-webrtc/src/call.ts:355` — one entry, `stun:stun1.example.invalid:5349`. Upstream's `turns:turn.simplex.im` line, which carried a username and a literal credential in a public repository, is deleted here along with this fork's own TURN secret; the clients' bundled defaults (`WebRTCClient.swift`, `WebRTC.swift`, `WebRTC.kt`) were changed in the same commit. A `turns` entry can still arrive through the signed-config channel, where the credential is a `cid` reference resolved server-side | **visible**: calls that need a relayed candidate fail; a STUN-only default still connects host-direct and srflx. Used only when the user configured none (`AppSettings.hs:45` `webrtcICEServers`) |
 
 One entry in that list is not a host+key pair and could be fixed without any infrastructure, so it was:
 the discovery document `website/src/.well-known/simplex.json` carried five SimpleX Chat Ltd channels, groups

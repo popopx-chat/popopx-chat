@@ -1312,10 +1312,15 @@ enum PopopxReportTarget {
 }
 
 enum PopopxReport {
-    /// Same address as `popopxTeamURL` without the `?c=` certificate parameter: a contact card
-    /// created from the preset link must resolve even if the parameter is re-encoded.
+    /// The preset "POPOPX Guide & Support" contact is identified by the address it was created from.
+    /// A canonical `/contact#/` address is one opaque string — the `?` inside it opens the
+    /// percent-encoded SMP queue fragment, not a `?c=` parameter, so splitting on it would leave
+    /// `popopx:/contact#/`, a prefix every address-added contact's link also starts with. A legacy
+    /// short link keeps its `?c=` certificate parameter stripped so a re-encoded parameter still
+    /// matches.
     private static var supportLinkPrefix: String {
         let link = popopxTeamURL.absoluteString
+        if link.contains("/contact#/") { return link }
         return String(link.split(separator: "?").first ?? Substring(link))
     }
 

@@ -203,7 +203,7 @@ jobs:
       - name: Clone project
         uses: actions/checkout@v6
 
-      - name: Check for bare popopx.im URLs
+      - name: Check for bare example.invalid URLs
         run: |
           chmod 755 scripts/ci/check-smp-links.sh
           ./scripts/ci/check-smp-links.sh
@@ -227,6 +227,14 @@ jobs:
       # on an empty census, so a pass here is a count, not a missing grep.
       - name: Check the server preset domain invariant
         run: python3 scripts/ci/preset-domain-invariant.py HEAD
+
+      # Public repository, zero production topology. The scan fails on the production
+      # domain in any tracked file; on developer machines it additionally sweeps the
+      # git-ignored value manifest (a CI clone never has it).
+      - name: Check no production server topology
+        run: |
+          chmod 755 scripts/ci/check-no-prod-servers.sh
+          ./scripts/ci/check-no-prod-servers.sh
 
 # =========================
 #        Linux Build

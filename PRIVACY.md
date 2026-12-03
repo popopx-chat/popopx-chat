@@ -1,6 +1,6 @@
 # POPOPX Chat — Privacy Policy
 
-**Applies to:** POPOPX Chat — the application in this repository and the `popopx.im` relays it presets.
+**Applies to:** POPOPX Chat — the application in this repository and the `example.invalid` relays it presets.
 **Operator:** POPOPX, the distributor of this fork. Contact **chat@popopx.chat**.
 **Last measured:** 2026-11-25. Every "verified" statement below names the file or the measurement it
 rests on, so a reader with the source can re-check it without trusting this document.
@@ -190,7 +190,7 @@ and this feature has none"* (`PopopxCreditsManager.swift:285`). Therefore:
 | Apple | App Store distribution, APNs wake-ups, StoreKit 2 | Your Apple account, purchase records, the push token, the size/timing of an opaque payload |
 | Google | Play distribution for the Android build | Your Google account and purchase record; **no FCM in the message path** |
 | POPOPX relays | Queue storage and delivery | The metadata in section 2, never plaintext |
-| Your ISP / network | Carrying the traffic | That you connect to `popopx.im` hosts (unless you use the onion endpoints) |
+| Your ISP / network | Carrying the traffic | That you connect to `example.invalid` hosts (unless you use the onion endpoints) |
 | Certificate authority | TLS certificates | That the domains exist; the app pinning and certificate transparency are the operator's configuration |
 
 There is no advertising network, no analytics vendor and no CDN in front of the message path.

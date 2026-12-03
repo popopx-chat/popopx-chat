@@ -6,7 +6,7 @@ body:
 - type: markdown
   attributes:
     value: |
-      Generally, we encourage you to ask questions in our [support chat](https://smp1.popopx.im/a#1O5lho1_iImkDlxXzEr4aqUIcVzWBqsdYENws9uPLxQ?c=f2X5hAgHZW9-SVkhMou0sUFg3AHUi2pE3kSw46AiGjY), but you can do it anyway :)
+      Generally, we encourage you to ask questions in our [support chat](https://smp1.example.invalid/a#SsLIdDvTvQtPg4_956_5FngpRhnvmlo1cDvm6NPpcOg?c=zOIk60-dMJuscX-njppYeszOxpHOtqMt7m8EUF2d4OY), but you can do it anyway :)
 - type: textarea
   attributes:
     label: Question

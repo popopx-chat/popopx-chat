@@ -163,9 +163,9 @@ import Popopx.Messaging.Agent.Store.SQLite.DB (SlowQueryStats (..))
 
 _defaultNtfServers :: [NtfServer]
 _defaultNtfServers =
-  [ "ntf://kU1Sx0RlMihJX-qvuj_h0tGihdMm2BM5EmXEeAUJyUg=@ntf1.popopx.im,svbmvo74ashvlc7zag6iqnlc6ippucbut6ugksd4kjhvindiyhuc4eyd.onion:5226",
-    "ntf://n9pgnXPxqH2KGZHBkAZu2DokNzLpdr2AOMSgMUSK_QQ=@ntf2.popopx.im,3rqnjae7pi627hwnvoj5lfappmia3ua47kojlwoidfuodcvproblcuad.onion:5226",
-    "ntf://4jatLuQ8DcfPe-g0wCh25IVDG15nZupNAfms-lsRNPw=@ntf3.popopx.im,i5mesnuyfsgenbzfgnwu57fre2mzkzm44bskc2vtnu6shq4vpcdo3byd.onion:5226"
+  [ "ntf://aZ6x54Yusmd0WYj4k9uFoWPCJPheM0BHOSxRe5t-Ei3=@ntf1.example.invalid,dwcxivalqrosggkd4i5t7ncrt4gcgcxbjnkqulsw2ds2xdipvxb33omf.onion:443",
+    "ntf://GrS5SBHOj-v5NNzxZgg4YMJB9sI0lzahTRs7XiX97Bc=@ntf2.example.invalid,mx5yavye4zd55ynvrncpkiylraq4e5ehct2xplx2ldysetixbsij5vme.onion:443",
+    "ntf://eqAbF_njs3DN__ahqfSZm3LTKtsBgLg3WMmifsIkEXS=@ntf3.example.invalid,n7q35y5ojmi3d7pil2yz6rdgttc65eohjswwhphqietr5ph67qyrfglr.onion:443"
   ]
 
 maxImageSize :: Integer

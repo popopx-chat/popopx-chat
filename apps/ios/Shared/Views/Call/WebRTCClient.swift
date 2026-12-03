@@ -89,20 +89,57 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
         super.init()
     }
 
-    let defaultIceServers: [WebRTC.RTCIceServer] = [
-        WebRTC.RTCIceServer(urlStrings: ["stun:stun1.popopx.im:5349"]),
-    ]
+    /// The STUN service this build was compiled with. Read back from `Info.plist`, whose value comes
+    /// from `$(POPOPX_STUN_URI)` in the git-ignored `apps/ios/Local.xcconfig`: a clone and CI get the
+    /// placeholder URI below, while a local production build carries the real endpoint. Keeping the
+    /// literal here would put the operator's infrastructure in the public repository.
+    static let stunURIKey = "POPOPX_STUN_URI"
+    static let stunFallbackURI = "stun:stun1.example.invalid:443"
 
-    /// The relay endpoint a call may fall back to. Host and port are disclosed in `PRIVACY.md` (§ Calls);
-    /// the credentials are not in this file, and not in the repository.
-    static let turnHost = "turn1.popopx.im"
-    static let turnPort = 5349
+    /// The relay endpoint a call may fall back to, resolved from `$(POPOPX_TURN_URI)` the same way.
+    /// Host and port are disclosed in `PRIVACY.md` (§ Calls); the credentials are not in this file,
+    /// and not in the repository.
+    static let turnURIKey = "POPOPX_TURN_URI"
+    static let turnFallbackHost = "turn1.example.invalid"
+    static let turnFallbackPort = 443
 
     /// Read back from the built `Info.plist`, whose values come from `$(POPOPX_TURN_USERNAME)` /
     /// `$(POPOPX_TURN_CREDENTIAL)` in `apps/ios/Local.xcconfig` — the git-ignored file that
     /// `Debug.xcconfig:2` and `Release.xcconfig:1` already include. A clone, and CI, has no values.
     static let turnUsernameKey = "POPOPX_TURN_USERNAME"
     static let turnCredentialKey = "POPOPX_TURN_CREDENTIAL"
+
+    static var stunURI: String {
+        infoPlistSecret(stunURIKey) ?? stunFallbackURI
+    }
+
+    static var turnEndpoint: (host: String, port: Int) {
+        guard let raw = infoPlistSecret(turnURIKey),
+              let endpoint = parseIceEndpoint(raw) else {
+            return (turnFallbackHost, turnFallbackPort)
+        }
+        return endpoint
+    }
+    static var turnHost: String { turnEndpoint.host }
+    static var turnPort: Int { turnEndpoint.port }
+
+    /// Split `scheme:host:port?transport=…` without URLComponents: `turn:`/`stun:` are not
+    /// hierarchical URLs, and a value that does not parse is a build-configuration error this side
+    /// cannot fix at runtime, so the caller falls back to the placeholder endpoint.
+    static func parseIceEndpoint(_ raw: String) -> (host: String, port: Int)? {
+        guard let colon = raw.firstIndex(of: ":") else { return nil }
+        let scheme = raw[..<colon].lowercased()
+        guard ["stun", "stuns", "turn", "turns"].contains(String(scheme)) else { return nil }
+        let hostPort = raw[raw.index(after: colon)...].split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)[0]
+        let parts = hostPort.split(separator: ":")
+        guard parts.count == 2, !parts[0].isEmpty,
+              let port = Int(parts[1]), (1...65535).contains(port) else { return nil }
+        return (String(parts[0]), port)
+    }
+
+    var defaultIceServers: [WebRTC.RTCIceServer] {
+        [WebRTC.RTCIceServer(urlStrings: [Self.stunURI])]
+    }
 
     /// Whether this binary can use the TURN relay, in words a reader can act on. Readable without
     /// placing a call (a diagnostic screen can show `summary`), and logged at the start of every call,
@@ -148,7 +185,7 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
               let credential = Self.infoPlistSecret(Self.turnCredentialKey) else { return nil }
         // Endpoints only in `urls`: native WebRTC does not accept `user:password@host` inside an ICE URL,
         // the way `parseRTCIceServer` (`WebRTC.swift:469`) splits a hand-entered server. The transport is
-        // named explicitly because 5349 is the only port this deployment listens on for both.
+        // named explicitly because 443 is the only port this deployment listens on for both.
         let relay = WebRTC.RTCIceServer(
             urlStrings: [
                 "turn:\(Self.turnHost):\(Self.turnPort)?transport=tcp",
@@ -165,7 +202,9 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
     private static func infoPlistSecret(_ key: String) -> String? {
         guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.hasPrefix("$(") else { return nil }
+        // A setting that fails to expand survives as `$(POPOPX_…)` mid-string as well as at the
+        // start, so the guard has to look anywhere in the value.
+        guard !trimmed.isEmpty, !trimmed.contains("$(") else { return nil }
         return trimmed
     }
 

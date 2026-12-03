@@ -100,7 +100,8 @@ func showSheet(
 
 func openExternalLink(_ url: URL) {
     let s = url.absoluteString
-    if s.starts(with: "https://popopx.chat/contact#") || ((s.starts(with: "https://smp") || s.starts(with: "https://relay")) && (s.contains(".simplex.im/a#") || s.contains(".popopx.im/a#"))) {
+    let admittedContactLink = PopopxServerConfigLimits.admittedHostnameSuffixes.contains { s.contains("\($0)/a#") }
+    if s.starts(with: "https://popopx.chat/contact#") || ((s.starts(with: "https://smp") || s.starts(with: "https://relay")) && (s.contains(".simplex.im/a#") || admittedContactLink)) {
         ChatModel.shared.appOpenUrl = url
     } else {
         showAlert(

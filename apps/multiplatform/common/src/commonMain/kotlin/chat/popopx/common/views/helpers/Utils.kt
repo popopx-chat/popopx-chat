@@ -615,7 +615,7 @@ fun UriHandler.openUriCatching(uri: String) {
 
 fun UriHandler.openExternalLink(uri: String) {
   val uriHandler = this
-  if (uri.startsWith("https://popopx.chat/contact#") || ((uri.startsWith("https://smp") || uri.startsWith("https://relay")) && (".simplex.im/a#" in uri || ".popopx.im/a#" in uri))) {
+  if (uri.startsWith("https://popopx.chat/contact#") || ((uri.startsWith("https://smp") || uri.startsWith("https://relay")) && (".simplex.im/a#" in uri || ".example.invalid/a#" in uri))) {
     uriHandler.openVerifiedPopopxUri(uri)
   } else {
     AlertManager.shared.showAlertDialog(

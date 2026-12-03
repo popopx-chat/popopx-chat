@@ -164,6 +164,6 @@ extension View {
 
 struct QRCode_Previews: PreviewProvider {
     static var previews: some View {
-        QRCode(uri: "https://smp1.popopx.im/a#preview-contact-key", small: true)
+        QRCode(uri: "https://smp1.example.invalid/a#preview-contact-key", small: true)
     }
 }

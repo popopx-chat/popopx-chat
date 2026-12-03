@@ -2320,7 +2320,7 @@ enum PopopxEcoICS {
         emit("CALSCALE:GREGORIAN", into: &out)
         emit("METHOD:PUBLISH", into: &out)
         emit("BEGIN:VEVENT", into: &out)
-        emit("UID:\(uid(for: proposal))@popopx.im", into: &out)
+        emit("UID:\(uid(for: proposal))@example.invalid", into: &out)
         emit("DTSTAMP:\(generalized(PopopxEcoDateTime.fromEpochMinutes(stampEpochMinutes), utc: true))", into: &out)
         switch proposal {
         case let .create(_, start, end):

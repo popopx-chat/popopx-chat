@@ -40,13 +40,13 @@ class PopopxAgentTaskWireTest {
       PopopxAgentTask.Step("Rebuild index", PopopxAgentTask.Step.State.ACTIVE),
       PopopxAgentTask.Step("Verify row counts", PopopxAgentTask.Step.State.PENDING),
     ),
-    permissions = listOf("filesystem.read:/exports", "network.egress:smp1.popopx.im"),
+    permissions = listOf("filesystem.read:/exports", "network.egress:smp1.example.invalid"),
     retentionMode = PopopxAgentTask.RetentionMode.ZERO_RETENTION,
     updatedAt = "2026-11-28T09:15:00Z",
   )
 
   private val approvalBody =
-    """{"agent":"ops-agent","detail":"Rebuilds the search index from today's exports.","kind":"approval","permissions":["filesystem.read:/exports","network.egress:smp1.popopx.im"],"retention":"zero","retention_mode":"zero_retention","schema":"popopx.agent.task.v1","status":"awaiting_approval","steps":[{"label":"Fetch exports","state":"done"},{"label":"Rebuild index","state":"active"},{"label":"Verify row counts","state":"pending"}],"task":"task-7f3a","title":"Run the nightly index rebuild","updated":"2026-11-28T09:15:00Z"}"""
+    """{"agent":"ops-agent","detail":"Rebuilds the search index from today's exports.","kind":"approval","permissions":["filesystem.read:/exports","network.egress:smp1.example.invalid"],"retention":"zero","retention_mode":"zero_retention","schema":"popopx.agent.task.v1","status":"awaiting_approval","steps":[{"label":"Fetch exports","state":"done"},{"label":"Rebuild index","state":"active"},{"label":"Verify row counts","state":"pending"}],"task":"task-7f3a","title":"Run the nightly index rebuild","updated":"2026-11-28T09:15:00Z"}"""
 
   private fun choiceTask() = PopopxAgentTask(
     taskId = "task-choice-1",

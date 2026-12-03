@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 // the questions are: does one wrong character get caught, can one family be spent as the other, and does
 // normalising a pasted code ever eat a payload byte.
 
-private const val LINK = "https://smp1.popopx.im/a#0123456789ABCDEF?c=popopx1%3A%40smp1.popopx.im"
+private const val LINK = "https://smp1.example.invalid/a#0123456789ABCDEF?c=popopx1%3A%40smp1.example.invalid"
 private const val PUB = "BKz8Q0x1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708"
 private const val SIG = "MEUCIQDx0yT3nV1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5"
 private const val P = PopopxRedeemCode.PREFIX

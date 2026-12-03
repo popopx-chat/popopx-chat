@@ -137,7 +137,7 @@ class PopopxOpaqueInviteCodecTest {
       Triple("", PopopxOpaqueInviteError.EmptyURI, "empty"),
       Triple("popopx.chat/i/v1/x", PopopxOpaqueInviteError.UriSchemeInvalid, "no scheme"),
       Triple("javascript:alert(1)", PopopxOpaqueInviteError.UriSchemeInvalid, "script scheme"),
-      Triple("SMP://smp1.popopx.im/a", PopopxOpaqueInviteError.UriSchemeInvalid, "upper-case scheme"),
+      Triple("SMP://smp1.example.invalid/a", PopopxOpaqueInviteError.UriSchemeInvalid, "upper-case scheme"),
       Triple(" https://popopx.chat/i/v1/x", PopopxOpaqueInviteError.UriNotPlain, "leading space"),
       Triple("https://popopx.chat/i/v1/x ", PopopxOpaqueInviteError.UriNotPlain, "trailing space"),
       Triple("https://popopx.chat/a\tb", PopopxOpaqueInviteError.UriNotPlain, "interior tab"),

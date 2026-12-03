@@ -216,7 +216,7 @@ data class ConnectionState(
 )
 
 // the servers are expected in this format:
-// stun:stun1.popopx.im:5349
+// stun:stun1.example.invalid:443
 fun parseRTCIceServer(str: String): RTCIceServer? {
   var s = replaceScheme(str, "stun:")
   s = replaceScheme(s, "stuns:")

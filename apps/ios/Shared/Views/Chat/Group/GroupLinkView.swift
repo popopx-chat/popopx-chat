@@ -242,7 +242,7 @@ struct GroupLinkView_Previews: PreviewProvider {
     static var previews: some View {
         @State var groupLink: GroupLink? = GroupLink(
             userContactLinkId: 1,
-            connLinkContact: CreatedConnLink(connFullLink: "https://smp1.popopx.im/g#preview-group-key-for-previews", connShortLink: "https://smp1.popopx.im/g#preview-group"),
+            connLinkContact: CreatedConnLink(connFullLink: "https://smp1.example.invalid/g#preview-group-key-for-previews", connShortLink: "https://smp1.example.invalid/g#preview-group"),
             shortLinkDataSet: true,
             shortLinkLargeDataSet: true,
             groupLinkId: "abc",

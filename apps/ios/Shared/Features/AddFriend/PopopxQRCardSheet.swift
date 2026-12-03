@@ -280,7 +280,7 @@ private enum Copy {
 struct PopopxQRCardSheet_Previews: PreviewProvider {
     static var previews: some View {
         PopopxQRCardSheet(
-            uri: "https://smp1.popopx.im/a#preview-contact-key",
+            uri: "https://smp1.example.invalid/a#preview-contact-key",
             identityName: "Ink Courier"
         )
     }

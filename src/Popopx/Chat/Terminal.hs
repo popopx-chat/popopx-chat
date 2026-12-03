@@ -43,9 +43,9 @@ terminalChatConfig =
                     smp =
                       map
                         (presetServer True)
-                        [ "smp://f2X5hAgHZW9-SVkhMou0sUFg3AHUi2pE3kSw46AiGjY=@smp1.popopx.im,quheabd5hdghpztkw53fho6fki722npoytgvkutnbh3gtpgrlna5ukad.onion",
-                          "smp://4bJjC-wqSpviWwuDnkhSKTD4V8mYxpLqj4aiCUSfGfA=@smp2.popopx.im,e2ox73tvq54iv6z46c2rsxo7qc3ngrb26rx54qctuxoornn6w4l2uxyd.onion",
-                          "smp://_djpBHNn7-6BqzY2mv2kbU6dKOp9PX451wX12Q2DQbE=@smp3.popopx.im,7vlsoq342gvphpdpb74vhqtb5ohe25ymvck2uhta4sxo6nvyowu3fuad.onion"
+                        [ "smp://GYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU=@smp1.example.invalid,sasfftgfnmbvgjejmq5622ch4hwflyg4louluoefdpohmzhjmzu6izxg.onion:443",
+                          "smp://NnstsuV7iAOdee0Iz-XNiQ6qiRxZWqwPtg4UMp0BFGE=@smp2.example.invalid,g4puhdy5j4zga33b7yjef43hbp5vntvozdpndcx4pdxqa72q6kkzjsj2.onion:443",
+                          "smp://gFwYIGafzfT5NYRauqgw3FW11eyp3JYO4l9tb6RHyO4=@smp3.example.invalid,nntx2maat7p5g77g6vrryg4pwrvvwj3h34yqkx3douhfkj7kyna667qu.onion:443"
                         ],
                     useSMP = 3,
                     xftp = map (presetServer True) $ L.toList popopxXFTPServers,

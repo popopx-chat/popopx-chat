@@ -36,7 +36,7 @@ operatorTests = describe "managing server operators" $ do
 
 validateServersTest :: Spec
 validateServersTest = describe "validate user servers" $ do
-  -- popopxChatRelays presets relay1.popopx.im (see Operators/Presets.hs), so a fixture built from the
+  -- popopxChatRelays presets relay1.example.invalid (see Operators/Presets.hs), so a fixture built from the
   -- shipped presets already carries an enabled chat relay and yields no USWNoChatRelays. The warning
   -- reappears wherever the relay is gone: removed explicitly (invalidNoChatRelays) or disabled along
   -- with its operator (invalidDisabledOp), because the relay belongs to that operator.
@@ -49,8 +49,8 @@ validateServersTest = describe "validate user servers" $ do
     validateUserServers [invalidNoStorage] [] `shouldBe` ([USEStorageMissing aSMP Nothing], [])
   it "should fail with duplicate host" $ do
     validateUserServers [invalidDuplicateSrv] []
-      `shouldBe` ( [ USEDuplicateServer aSMP "smp://f2X5hAgHZW9-SVkhMou0sUFg3AHUi2pE3kSw46AiGjY=@smp1.popopx.im,quheabd5hdghpztkw53fho6fki722npoytgvkutnbh3gtpgrlna5ukad.onion" "smp1.popopx.im",
-                     USEDuplicateServer aSMP "smp://abcd@smp1.popopx.im" "smp1.popopx.im"
+      `shouldBe` ( [ USEDuplicateServer aSMP "smp://GYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU=@smp1.example.invalid,sasfftgfnmbvgjejmq5622ch4hwflyg4louluoefdpohmzhjmzu6izxg.onion:443" "smp1.example.invalid",
+                     USEDuplicateServer aSMP "smp://abcd@smp1.example.invalid" "smp1.example.invalid"
                    ],
                    []
                  )
@@ -208,9 +208,9 @@ perServerRolesTest = describe "per-server roles" $ do
     -- host matches no operator domain -> self-hosted
     selfHostedSMP :: ServerRolesOverride -> NewUserServer 'PSMP
     selfHostedSMP r = (newUserServer "smp://abcd@self.example.com" :: NewUserServer 'PSMP) {roles = r}
-    -- host matches operator domain popopx.im
+    -- host matches operator domain example.invalid
     opMatchedSMP :: ServerRolesOverride -> NewUserServer 'PSMP
-    opMatchedSMP r = (newUserServer "smp://abcd@smp1.popopx.im" :: NewUserServer 'PSMP) {roles = r}
+    opMatchedSMP r = (newUserServer "smp://abcd@smp1.example.invalid" :: NewUserServer 'PSMP) {roles = r}
     selfHostedUser :: ServerRolesOverride -> UpdatedUserOperatorServers
     selfHostedUser r =
       UpdatedUserOperatorServers
@@ -261,7 +261,7 @@ invalidNoStorage =
 invalidDuplicateSrv :: UpdatedUserOperatorServers
 invalidDuplicateSrv =
   (valid :: UpdatedUserOperatorServers)
-    { smpServers = map (AUS SDBNew) $ popopxChatSMPServers <> [presetServer True "smp://abcd@smp1.popopx.im"]
+    { smpServers = map (AUS SDBNew) $ popopxChatSMPServers <> [presetServer True "smp://abcd@smp1.example.invalid"]
     }
 
 invalidNoChatRelays :: UpdatedUserOperatorServers
@@ -274,8 +274,8 @@ duplicateChatRelayName =
   (valid :: UpdatedUserOperatorServers)
     { chatRelays =
         map (AUCR SDBNew) $
-          [ presetChatRelay True (mkRelayProfile "chat_relay_1" Nothing) ["popopx.im"] (either error id $ strDecode "https://smp1.popopx.im/r#Pz9qz7ZVljMofoRxiDDpL_w2DZSazK8IgafxqnWKv6Y"),
-            presetChatRelay True (mkRelayProfile "chat_relay_1" Nothing) ["popopx.im"] (either error id $ strDecode "https://smp2.popopx.im/r#_qlQfogHGDJ8MAF2wKmkglRBM-xHR142gDJstKiGRQQ")
+          [ presetChatRelay True (mkRelayProfile "chat_relay_1" Nothing) ["example.invalid"] (either error id $ strDecode "https://smp1.example.invalid/r#Pz9qz7ZVljMofoRxiDDpL_w2DZSazK8IgafxqnWKv6Y"),
+            presetChatRelay True (mkRelayProfile "chat_relay_1" Nothing) ["example.invalid"] (either error id $ strDecode "https://smp2.example.invalid/r#_qlQfogHGDJ8MAF2wKmkglRBM-xHR142gDJstKiGRQQ")
           ]
     }
 
@@ -284,10 +284,10 @@ invalidDuplicateChatRelayAddress =
   (valid :: UpdatedUserOperatorServers)
     { chatRelays =
         map (AUCR SDBNew) $
-          [ presetChatRelay True (mkRelayProfile "chat_relay_4" Nothing) ["popopx.im"] duplicateAddr,
-            presetChatRelay True (mkRelayProfile "chat_relay_5" Nothing) ["popopx.im"] duplicateAddr
+          [ presetChatRelay True (mkRelayProfile "chat_relay_4" Nothing) ["example.invalid"] duplicateAddr,
+            presetChatRelay True (mkRelayProfile "chat_relay_5" Nothing) ["example.invalid"] duplicateAddr
           ]
     }
 
 duplicateAddr :: ShortLinkContact
-duplicateAddr = either error id $ strDecode "https://smp1.popopx.im/r#_qlQfogHGDJ8MAF2wKmkglRBM-xHR142gDJstKiGRQQ"
+duplicateAddr = either error id $ strDecode "https://smp1.example.invalid/r#_qlQfogHGDJ8MAF2wKmkglRBM-xHR142gDJstKiGRQQ"

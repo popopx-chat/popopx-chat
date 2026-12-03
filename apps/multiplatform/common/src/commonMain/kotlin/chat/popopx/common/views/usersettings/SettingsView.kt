@@ -76,7 +76,7 @@ fun SettingsView(chatModel: ChatModel, setPerformLA: (Boolean) -> Unit, close: (
 // (chat_with_the_founder) and you_can_connect_to_popopx_chat_founder reach this fork's own account,
 // not the upstream one the previous placeholder pointed at.
 val popopxTeamUri =
-  "https://smp1.popopx.im/a#1O5lho1_iImkDlxXzEr4aqUIcVzWBqsdYENws9uPLxQ?c=f2X5hAgHZW9-SVkhMou0sUFg3AHUi2pE3kSw46AiGjY"
+  "https://smp1.example.invalid/a#SsLIdDvTvQtPg4_956_5FngpRhnvmlo1cDvm6NPpcOg?c=zOIk60-dMJuscX-njppYeszOxpHOtqMt7m8EUF2d4OY"
 
 @Composable
 fun SettingsLayout(

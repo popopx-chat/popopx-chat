@@ -33,10 +33,10 @@ import kotlinx.coroutines.runBlocking
 // probe window is awaited through `probeJob` rather than polled, because the window is launched and a polled
 // assertion can pass by being early.
 
-private const val SMP11 = "smp11.popopx.im"
-private const val SMP12 = "smp12.popopx.im"
-private const val SMP13 = "smp13.popopx.im"
-private const val LEGACY_URI = "smp://aaaa@legacy.popopx.im"
+private const val SMP11 = "smp11.example.invalid"
+private const val SMP12 = "smp12.example.invalid"
+private const val SMP13 = "smp13.example.invalid"
+private const val LEGACY_URI = "smp://aaaa@legacy.example.invalid"
 private const val CHAT_API_ID = 4L
 private const val ITEM_ID = 9L
 private const val STALE_ACK = "::popopx_sys::SERVER_CFG_ACK::7"
@@ -565,8 +565,8 @@ class PopopxServerConfigHandlerTest {
   fun theTwoOfficialAddressesAreWrittenAsTheyAreDeployed() {
     // Both are wire values, checked by shape: a bare domain has no A record, and a dropped `?c=` leaves the
     // address without the key it has to be dialled with.
-    assertTrue(PopopxOfficialConfigLinks.CHANNEL_URI.startsWith("https://smp2.popopx.im/g#"))
-    assertTrue(PopopxOfficialConfigLinks.BOT_URI.startsWith("https://smp6.popopx.im/a#"))
+    assertTrue(PopopxOfficialConfigLinks.CHANNEL_URI.startsWith("https://smp2.example.invalid/g#"))
+    assertTrue(PopopxOfficialConfigLinks.BOT_URI.startsWith("https://smp6.example.invalid/a#"))
     assertTrue(PopopxOfficialConfigLinks.CHANNEL_URI.contains("?c="))
     assertTrue(PopopxOfficialConfigLinks.BOT_URI.contains("?c="))
     assertEquals(2_500L, PopopxOfficialConfigLinks.SEEDING_DELAY_MILLIS)

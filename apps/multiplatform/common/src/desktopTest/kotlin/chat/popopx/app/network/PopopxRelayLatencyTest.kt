@@ -23,7 +23,7 @@ import kotlinx.coroutines.yield
 // way the first rule is an assertion instead of a comment.
 
 class PopopxRelayLatencyTest {
-  private val hosts = listOf("smp1.popopx.im", "smp2.popopx.im", "smp3.popopx.im")
+  private val hosts = listOf("smp1.example.invalid", "smp2.example.invalid", "smp3.example.invalid")
 
   /** Records every handshake it is asked for, so "zero sockets" is a number. */
   private class Recorder(private val latencies: Map<String, Long?> = emptyMap()) : PopopxRelayTransport {
@@ -61,7 +61,7 @@ class PopopxRelayLatencyTest {
 
   @Test
   fun aRefreshWithTheGateClosedProbesNothingAndEveryBadgeSaysNotMeasurable() = runBlocking {
-    val recorder = Recorder(mapOf("smp1.popopx.im" to 40L, "smp2.popopx.im" to 80L, "smp3.popopx.im" to 120L))
+    val recorder = Recorder(mapOf("smp1.example.invalid" to 40L, "smp2.example.invalid" to 80L, "smp3.example.invalid" to 120L))
     val store = PopopxRelayLatency()
 
     val cached = store.refresh(hosts, probingAllowed = false, transport = recorder)
@@ -79,9 +79,9 @@ class PopopxRelayLatencyTest {
     val round = store.refresh(hosts, probingAllowed = true, transport = recorder)
     assertEquals(3, recorder.calls.get())
     assertEquals(3, round.size)
-    assertEquals(PopopxRelayBadge.FAST, store.badge("smp1.popopx.im", probingAllowed = true))
+    assertEquals(PopopxRelayBadge.FAST, store.badge("smp1.example.invalid", probingAllowed = true))
     // Closing the gate again hides the live reading it just took, and does not probe on the way back.
-    assertEquals(PopopxRelayBadge.UNAVAILABLE, store.badge("smp1.popopx.im", probingAllowed = false))
+    assertEquals(PopopxRelayBadge.UNAVAILABLE, store.badge("smp1.example.invalid", probingAllowed = false))
     assertEquals(3, recorder.calls.get(), "a closed gate must not probe to find out it is closed")
   }
 
@@ -125,7 +125,7 @@ class PopopxRelayLatencyTest {
 
     assertEquals(2, gate.calls.get(), "the joined round probed the hosts it was started with")
     assertEquals(2, store.probes().size)
-    assertEquals(PopopxRelayBadge.UNKNOWN, store.badge("smp3.popopx.im", probingAllowed = true))
+    assertEquals(PopopxRelayBadge.UNKNOWN, store.badge("smp3.example.invalid", probingAllowed = true))
   }
 
   // endregion
@@ -145,23 +145,23 @@ class PopopxRelayLatencyTest {
     val forced = Recorder(hosts.associateWith { 900L })
     val round = store.refresh(hosts, probingAllowed = true, force = true, transport = forced)
     assertEquals(3, forced.calls.get(), "the re-test row means measure now")
-    assertEquals(900L, round.getValue("smp1.popopx.im").latencyMs)
+    assertEquals(900L, round.getValue("smp1.example.invalid").latencyMs)
     // The forced round replaced the reading, so the badge moved with it.
-    assertEquals(PopopxRelayBadge.SLOW, store.badge("smp1.popopx.im", probingAllowed = true))
+    assertEquals(PopopxRelayBadge.SLOW, store.badge("smp1.example.invalid", probingAllowed = true))
   }
 
   @Test
   fun aHostWithNoReadingTriggersARoundOverTheWholeSet() = runBlocking {
     val store = PopopxRelayLatency()
-    val first = Recorder(mapOf("smp1.popopx.im" to 60L))
-    store.refresh(listOf("smp1.popopx.im"), probingAllowed = true, transport = first)
+    val first = Recorder(mapOf("smp1.example.invalid" to 60L))
+    store.refresh(listOf("smp1.example.invalid"), probingAllowed = true, transport = first)
 
-    val second = Recorder(mapOf("smp1.popopx.im" to 500L, "smp2.popopx.im" to 70L))
+    val second = Recorder(mapOf("smp1.example.invalid" to 500L, "smp2.example.invalid" to 70L))
     store.refresh(hosts.take(2), probingAllowed = true, transport = second)
     assertEquals(2, second.calls.get(), "a round is taken per set, the way the selector fans out — it does not patch one host")
     assertEquals(2, store.probes().size)
-    assertEquals(PopopxRelayBadge.SLOW, store.badge("smp1.popopx.im", probingAllowed = true), "the re-measured host keeps the newer number")
-    assertEquals(listOf("smp2.popopx.im", "smp1.popopx.im"), store.ranked(hosts.take(2), probingAllowed = true))
+    assertEquals(PopopxRelayBadge.SLOW, store.badge("smp1.example.invalid", probingAllowed = true), "the re-measured host keeps the newer number")
+    assertEquals(listOf("smp2.example.invalid", "smp1.example.invalid"), store.ranked(hosts.take(2), probingAllowed = true))
   }
 
   @Test
@@ -169,7 +169,7 @@ class PopopxRelayLatencyTest {
     val store = PopopxRelayLatency()
     store.refresh(hosts, probingAllowed = true, transport = Recorder(hosts.associateWith { 30L }))
     assertEquals(3, store.probes().size)
-    assertEquals(PopopxRelayBadge.FAST, store.badge("smp2.popopx.im", probingAllowed = true))
+    assertEquals(PopopxRelayBadge.FAST, store.badge("smp2.example.invalid", probingAllowed = true))
 
     store.invalidate()
 
@@ -208,16 +208,16 @@ class PopopxRelayLatencyTest {
     store.refresh(
       hosts,
       probingAllowed = true,
-      transport = Recorder(mapOf("smp1.popopx.im" to 300L, "smp2.popopx.im" to 20L, "smp3.popopx.im" to null)),
+      transport = Recorder(mapOf("smp1.example.invalid" to 300L, "smp2.example.invalid" to 20L, "smp3.example.invalid" to null)),
     )
 
     // smp2 measured fastest; smp1 is slow but still measured, so it leads the unmeasured tail; smp3
     // answered nothing, so it keeps the place it arrived in.
-    assertEquals(listOf("smp2.popopx.im", "smp1.popopx.im", "smp3.popopx.im"), store.ranked(hosts, probingAllowed = true))
-    assertEquals(PopopxRelayBadge.ACCEPTABLE, store.badge("smp1.popopx.im", probingAllowed = true))
-    assertEquals(PopopxRelayBadge.FAST, store.badge("smp2.popopx.im", probingAllowed = true))
-    assertEquals(PopopxRelayBadge.UNREACHABLE, store.badge("smp3.popopx.im", probingAllowed = true))
-    assertEquals(PopopxRelayBadge.UNKNOWN, store.badge("smp9.popopx.im", probingAllowed = true))
+    assertEquals(listOf("smp2.example.invalid", "smp1.example.invalid", "smp3.example.invalid"), store.ranked(hosts, probingAllowed = true))
+    assertEquals(PopopxRelayBadge.ACCEPTABLE, store.badge("smp1.example.invalid", probingAllowed = true))
+    assertEquals(PopopxRelayBadge.FAST, store.badge("smp2.example.invalid", probingAllowed = true))
+    assertEquals(PopopxRelayBadge.UNREACHABLE, store.badge("smp3.example.invalid", probingAllowed = true))
+    assertEquals(PopopxRelayBadge.UNKNOWN, store.badge("smp9.example.invalid", probingAllowed = true))
     assertEquals(3, store.probes().size)
     assertEquals(3, PopopxRelaySelector.fresh(store.probes(), PopopxRelaySelector.monotonicMillis()).size)
   }

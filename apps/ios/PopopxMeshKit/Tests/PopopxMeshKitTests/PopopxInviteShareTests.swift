@@ -19,13 +19,13 @@ private typealias Codec = PopopxOpaqueInviteCodec
 private typealias Share = PopopxInviteShare
 
 /// A full invitation address: it names the SMP host in its `smp=` parameter.
-private let fullAddress = "https://popopx.chat/invitation#/?v=2&smp=smp%3A%2F%2F8yH7w55jipblnSA3Fk5l2T3BHFXTzZFvbX1CrsiDhBc%40smp7.popopx.im%2FAbCdEfGh0123456789IJKL&x3dh=MDEyMzQ1Njc4OQ%3D%3D"
+private let fullAddress = "https://popopx.chat/invitation#/?v=2&smp=smp%3A%2F%2F8yH7w55jipblnSA3Fk5l2T3BHFXTzZFvbX1CrsiDhBc%40smp7.example.invalid%2FAbCdEfGh0123456789IJKL&x3dh=MDEyMzQ1Njc4OQ%3D%3D"
 
 /// The core's short form of the same invitation: the host moved into the query, it did not leave.
-private let shortAddress = "popopx:/i#AbCdEfGh0123456789IJKL?h=smp1.popopx.im&p=5223&c=Zm9vYmFyYmF6"
+private let shortAddress = "popopx:/i#AbCdEfGh0123456789IJKL?h=smp1.example.invalid&p=5223&c=Zm9vYmFyYmF6"
 
 /// The tappable spelling of `shortAddress`, which is what a share carries before sealing.
-private let shortTappable = "https://popopx.chat/i#AbCdEfGh0123456789IJKL?h=smp1.popopx.im&p=5223&c=Zm9vYmFyYmF6"
+private let shortTappable = "https://popopx.chat/i#AbCdEfGh0123456789IJKL?h=smp1.example.invalid&p=5223&c=Zm9vYmFyYmF6"
 
 private let pinnedNonce = Data((0..<Codec.nonceBytes).map { UInt8($0) })
 
@@ -39,9 +39,9 @@ struct PopopxInviteShareTests {
     /// Every literal a share must never carry, taken from the address it was made from.
     private func expectNoServerNamed(_ text: String) {
         #expect(text.hasPrefix(Codec.linkPrefix), "displayed \(text)")
-        #expect(!text.contains("smp1.popopx.im"), "a share named its server: \(text)")
-        #expect(!text.contains("smp7.popopx.im"), "a share named its server: \(text)")
-        #expect(!text.contains("popopx.im"), "a share named its server: \(text)")
+        #expect(!text.contains("smp1.example.invalid"), "a share named its server: \(text)")
+        #expect(!text.contains("smp7.example.invalid"), "a share named its server: \(text)")
+        #expect(!text.contains("example.invalid"), "a share named its server: \(text)")
         #expect(!text.contains("%40smp"), "a share named its server: \(text)")
     }
 
@@ -81,7 +81,7 @@ struct PopopxInviteShareTests {
         #expect(!share.sealed)
         #expect(share.display == oversized)
         // A scheme the codec never mints behaves the same way.
-        let relay = "smp://8yH7w55jipblnSA3Fk5l2T3BHFXTzZF@smp7.popopx.im/A1b2C3d4"
+        let relay = "smp://8yH7w55jipblnSA3Fk5l2T3BHFXTzZF@smp7.example.invalid/A1b2C3d4"
         let relayShare = Share.make(fullLink: relay, short: false, seal: pinned())
         #expect(!relayShare.sealed)
         #expect(relayShare.display == relay)

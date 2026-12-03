@@ -3484,13 +3484,14 @@ chatVersionRange' = do
   pure chatVRange
 {-# INLINE chatVersionRange' #-}
 
--- POPOPX official support contact — the dedicated POPOPX Official Support service account.
--- The published address is a SHORT contact link (`/a` = `CCTContact`, `?c=` = the server certificate
--- hash, popopxmq Agent/Protocol `AConnShortLink`), a different encoding from `ConnReqContact`
--- (`/contact#/?v=<range>&smp=<queue>`), so it cannot decode as one. Forcing it raised inside the
--- store on every inbound address request (Subscriber.hs), which is why this is total.
+-- POPOPX official support contact — the dedicated POPOPX Official Support service account, in the
+-- canonical `ConnReqContact` form (`/contact#/?v=<range>&smp=<queue>`, popopxmq Agent/Protocol).
+-- Tracked sources carry a placeholder on the reserved `example.invalid` host; the real production
+-- address is injected from the git-ignored local/private-servers/overrides/ tree for local
+-- production builds. Decoding stays total: a malformed value must not raise inside the store on
+-- inbound address requests (Subscriber.hs).
 adminContactReq :: Maybe ConnReqContact
-adminContactReq = either (const Nothing) Just $ strDecode "https://smp1.popopx.im/a#1O5lho1_iImkDlxXzEr4aqUIcVzWBqsdYENws9uPLxQ?c=f2X5hAgHZW9-SVkhMou0sUFg3AHUi2pE3kSw46AiGjY"
+adminContactReq = either (const Nothing) Just $ strDecode "popopx:/contact#/?v=6-8&smp=smp%3A%2F%2FGYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU%3D%40smp1.example.invalid%2FUNfIQJQ_pCa9s8yTm8LWJ-ucuQQlcxik%23%2F%3Fv%3D1-4%26dh%3DMCowBQYDK2VuAyEAGQMtXumfqaXnMAUhM_6hwS6tthZrZwoEQBZTbl4biOs%253D%26q%3Dc"
 
 contactCReqHash :: ConnReqContact -> ConnReqUriHash
 contactCReqHash (CRContactUri crData _) = ConnReqUriHash . C.sha256Hash . strEncode $ CRContactUri crData Nothing

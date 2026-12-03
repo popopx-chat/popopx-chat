@@ -53,12 +53,12 @@
 ——不同的分发方、自己的基础设施、自己的发布与支持渠道。协议、密码学与核心实现是上游的工作；
 [NOTICE](./NOTICE) 列出任何构建都必须保留的署名，[FORK.md](./FORK.md) 记录本 fork 在其之上做的每一处改动。
 
-应用只预设 **POPOPX 自己的 `popopx.im` 集群**。上游与第三方中继地址已从预设列表中移除，而应用展示给你的
+应用只预设 **POPOPX 自己的 `example.invalid` 集群**。上游与第三方中继地址已从预设列表中移除，而应用展示给你的
 运营方条目就是 POPOPX 自己的：
 
 ```haskell
 tradeName = "POPOPX Chat", legalName = Just "POPOPX",
-serverDomains = ["popopx.im"], conditionsAcceptance = CARequired Nothing
+serverDomains = ["example.invalid"], conditionsAcceptance = CARequired Nothing
 ```
 
 这是一个刻意的取舍，说清楚：在这个构建上，**针对被移除的中继创建的短链接不再可解析**。你换来的是

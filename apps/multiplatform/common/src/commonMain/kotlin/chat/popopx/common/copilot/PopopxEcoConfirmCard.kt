@@ -207,7 +207,7 @@ object PopopxEcoICS {
       emit("CALSCALE:GREGORIAN")
       emit("METHOD:PUBLISH")
       emit("BEGIN:VEVENT")
-      emit("UID:popopx-copilot-${proposal.toString().hashCode()}@popopx.im")
+      emit("UID:popopx-copilot-${proposal.toString().hashCode()}@example.invalid")
       emit("DTSTAMP:${stamp(stampEpochMinutes)}")
       when (proposal) {
         is EcoCreateEvent -> {

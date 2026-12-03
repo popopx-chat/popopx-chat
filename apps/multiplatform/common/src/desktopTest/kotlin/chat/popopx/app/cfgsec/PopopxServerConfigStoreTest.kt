@@ -33,8 +33,8 @@ private fun snapshot(seq: Long) =
   PopopxServerConfigSnapshot.of(
     kid = KEY_A,
     seq = seq,
-    introducedURIs = listOf("smp://aaa@smp1.popopx.im"),
-    servers = cfgTable("smp://aaa@smp1.popopx.im"),
+    introducedURIs = listOf("smp://aaa@smp1.example.invalid"),
+    servers = cfgTable("smp://aaa@smp1.example.invalid"),
     takenAt = 1_796_000_000L,
   )
 
@@ -60,12 +60,12 @@ class PopopxServerConfigStoreTest {
   @Test
   fun anOlderGenerationNeverLowersAFloorAlreadyRaised() {
     val cfg = Cfg()
-    cfg.store.markAccepted(KEY_A, 7, listOf("smp://aaa@smp11.popopx.im"))
-    cfg.store.markAccepted(KEY_A, 5, listOf("smp://bbb@smp12.popopx.im"))
+    cfg.store.markAccepted(KEY_A, 7, listOf("smp://aaa@smp11.example.invalid"))
+    cfg.store.markAccepted(KEY_A, 5, listOf("smp://bbb@smp12.example.invalid"))
     assertEquals(7L, cfg.store.floor(KEY_A))
     // Ownership follows the newest acceptance rather than accumulating: a URI dropped from a later roster is no
     // longer something this device should still consider itself to have added.
-    assertEquals(listOf("smp://bbb@smp12.popopx.im"), cfg.store.introducedURIs)
+    assertEquals(listOf("smp://bbb@smp12.example.invalid"), cfg.store.introducedURIs)
   }
 
   @Test
@@ -98,7 +98,7 @@ class PopopxServerConfigStoreTest {
   @Test
   fun theRecordKeysAreTheCrossPlatformValuesTheyClaimToBe() {
     val cfg = Cfg()
-    cfg.store.markAccepted(KEY_A, 1, listOf("smp://aaa@smp1.popopx.im"))
+    cfg.store.markAccepted(KEY_A, 1, listOf("smp://aaa@smp1.example.invalid"))
     // Not implementation details: iOS writes the same names, which is what lets an operator compare two devices
     // side by side. Renaming one silently gives every upgraded device an empty history.
     assertNotNull(cfg.defaults.getStringOrNull("serverConfigFloors"))
@@ -145,7 +145,7 @@ class PopopxServerConfigStoreTest {
   @Test
   fun aRolledBackGenerationIsBurnedWithoutLoweringTheFloor() {
     val cfg = Cfg()
-    cfg.store.markAccepted(KEY_A, 7, listOf("smp://aaa@smp1.popopx.im"))
+    cfg.store.markAccepted(KEY_A, 7, listOf("smp://aaa@smp1.example.invalid"))
     cfg.store.markRolledBack(KEY_A, 7)
     assertTrue(cfg.store.isBroken(KEY_A, 7))
     assertEquals(listOf("$KEY_A|7"), cfg.store.brokenEntries)
@@ -282,7 +282,7 @@ class PopopxServerConfigStoreTest {
     assertEquals(held.takenAt, read.takenAt)
     assertEquals(held.kid, read.kid)
     // The rows travel intact, because restoring hands them straight back to the core and then re-reads them.
-    assertEquals("smp://aaa@smp1.popopx.im", read.servers.first().smpServers.first().server)
+    assertEquals("smp://aaa@smp1.example.invalid", read.servers.first().smpServers.first().server)
   }
 
   @Test
@@ -359,7 +359,7 @@ class PopopxServerConfigStoreTest {
 
   /** Large enough that its JSON passes no ceiling: the point is that it does not. */
   private fun snapshotWithHugeTable(seq: Long): PopopxServerConfigSnapshot {
-    val rows = (1..900).map { "smp://aaa%s@legacy%s.popopx.im".format(it, it) }
+    val rows = (1..900).map { "smp://aaa%s@legacy%s.example.invalid".format(it, it) }
     return PopopxServerConfigSnapshot.of(kid = KEY_A, seq = seq, introducedURIs = rows, servers = cfgTable(*rows.toTypedArray()), takenAt = 1L)
   }
 

@@ -1913,7 +1913,7 @@ struct ServerOperator: Identifiable, Equatable, Codable {
         operatorTag: .simplex,
         tradeName: "POPOPX Chat",
         legalName: "POPOPX",
-        serverDomains: ["popopx.im"],
+        serverDomains: ["example.invalid"],
         conditionsAcceptance: .accepted(acceptedAt: nil, autoAccepted: false),
         enabled: true,
         smpRoles: ServerRoles(storage: true, proxy: true, names: true),
@@ -2114,7 +2114,7 @@ struct UserServer: Identifiable, Equatable, Codable, Hashable {
     static var sampleData = SampleData(
         preset: UserServer(
             serverId: 1,
-            server: "smp://abcd@smp8.popopx.im",
+            server: "smp://abcd@smp8.example.invalid",
             preset: true,
             tested: true,
             enabled: true,
@@ -2122,7 +2122,7 @@ struct UserServer: Identifiable, Equatable, Codable, Hashable {
         ),
         custom: UserServer(
             serverId: 2,
-            server: "smp://abcd@smp9.popopx.im",
+            server: "smp://abcd@smp9.example.invalid",
             preset: false,
             tested: false,
             enabled: false,
@@ -2130,7 +2130,7 @@ struct UserServer: Identifiable, Equatable, Codable, Hashable {
         ),
         untested: UserServer(
             serverId: 3,
-            server: "smp://abcd@smp10.popopx.im",
+            server: "smp://abcd@smp10.example.invalid",
             preset: false,
             tested: nil,
             enabled: true,
@@ -2138,7 +2138,7 @@ struct UserServer: Identifiable, Equatable, Codable, Hashable {
         ),
         xftpPreset: UserServer(
             serverId: 4,
-            server: "xftp://abcd@xftp8.popopx.im",
+            server: "xftp://abcd@xftp8.example.invalid",
             preset: true,
             tested: true,
             enabled: true,

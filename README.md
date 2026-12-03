@@ -63,12 +63,12 @@ support channel. The protocol, the cryptography and the core implementation are 
 [NOTICE](./NOTICE) lists the attribution that must stay in any build, and [FORK.md](./FORK.md) records every
 change this fork made on top of it.
 
-The app presets **only POPOPX's own `popopx.im` cluster**. Upstream and third-party relay addresses were
+The app presets **only POPOPX's own `example.invalid` cluster**. Upstream and third-party relay addresses were
 removed from the preset lists, and the operator entry the app shows you is POPOPX's own:
 
 ```haskell
 tradeName = "POPOPX Chat", legalName = Just "POPOPX",
-serverDomains = ["popopx.im"], conditionsAcceptance = CARequired Nothing
+serverDomains = ["example.invalid"], conditionsAcceptance = CARequired Nothing
 ```
 
 That is a deliberate trade-off, stated plainly: **short links created against the removed relays no longer

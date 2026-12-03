@@ -28,7 +28,7 @@ each row below says what the component is and where in the source its preset liv
 | Google Play | Google | distribution only — Android has no Firebase/FCM in the message path |
 
 The operator entry the app shows on the consent screen is POPOPX's own, written in `Presets.hs:17-29`:
-`tradeName = "POPOPX Chat"`, `legalName = Just "POPOPX"`, `serverDomains = ["popopx.im"]`,
+`tradeName = "POPOPX Chat"`, `legalName = Just "POPOPX"`, `serverDomains = ["example.invalid"]`,
 `conditionsAcceptance = CARequired Nothing`, `enabled = True`. Upstream's and third-party relays are not
 presets of this build: `grep simplex.im Presets.hs` and `grep simplexonflux.com Presets.hs` both return
 nothing. The Flux operator, which was a second preset upstream, is **not** an operator here — it is not

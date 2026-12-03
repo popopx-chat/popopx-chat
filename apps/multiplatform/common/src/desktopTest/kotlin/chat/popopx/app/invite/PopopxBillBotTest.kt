@@ -41,7 +41,7 @@ class PopopxBillBotTest {
   /** The bot's own tokens. Not secret and not brand-bearing, so they may be named: they are what ties
    * this constant to `system bill` rather than to any other sealed address someone pastes in. */
   private val contact = "f37vIk4tUGSlIhe1pDItK7jqazcoidBTKttHgxmX4uU"
-  private val contactKey = "f2X5hAgHZW9-SVkhMou0sUFg3AHUi2pE3kSw46AiGjY"
+  private val contactKey = "zOIk60-dMJuscX-njppYeszOxpHOtqMt7m8EUF2d4OY"
 
   private val opened: String = assertNotNull(
     PopopxOpaqueInviteCodec.uriFromLink(ANDROID_FOSS_PAYMENT_URL),
@@ -71,7 +71,7 @@ class PopopxBillBotTest {
   fun theSealedConstantCarriesNoRelayHost() {
     // The whole point of sealing an address into a checked-in constant: the relay host exists only
     // inside the envelope, so it cannot leak into a string dump, a screenshot or a link preview.
-    assertFalse(ANDROID_FOSS_PAYMENT_URL.contains(".popopx.im"), "relay host leaked into the constant")
+    assertFalse(ANDROID_FOSS_PAYMENT_URL.contains(".example.invalid"), "relay host leaked into the constant")
     // Plain URL shape, no fragment: the contact's own tokens stay inside the envelope, which is why
     // this value can be pasted, logged or previewed without carrying a connectable address with it.
     assertFalse(ANDROID_FOSS_PAYMENT_URL.contains("#"), "the constant should not carry a live fragment")

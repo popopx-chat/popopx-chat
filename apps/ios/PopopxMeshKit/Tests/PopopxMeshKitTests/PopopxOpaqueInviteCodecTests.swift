@@ -178,7 +178,7 @@ struct PopopxOpaqueInviteCodecTests {
         #expect(throws: Failure.emptyURI) { try Codec.sealCode(forURI: "") }
         #expect(throws: Failure.uriSchemeInvalid) { try Codec.sealCode(forURI: "popopx.chat/i/v1/x") }
         #expect(throws: Failure.uriSchemeInvalid) { try Codec.sealCode(forURI: "javascript:alert(1)") }
-        #expect(throws: Failure.uriSchemeInvalid) { try Codec.sealCode(forURI: "SMP://smp1.popopx.im/a") }
+        #expect(throws: Failure.uriSchemeInvalid) { try Codec.sealCode(forURI: "SMP://smp1.example.invalid/a") }
         #expect(throws: Failure.uriNotPlain) { try Codec.sealCode(forURI: " https://popopx.chat/i/v1/x") }
         #expect(throws: Failure.uriNotPlain) { try Codec.sealCode(forURI: "https://popopx.chat/i/v1/x ") }
         #expect(throws: Failure.uriNotPlain) { try Codec.sealCode(forURI: "https://popopx.chat/a\tb") }

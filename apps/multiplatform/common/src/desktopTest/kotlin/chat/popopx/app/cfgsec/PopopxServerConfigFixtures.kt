@@ -74,9 +74,9 @@ internal const val FULL_FRAME_CHARACTERS = 730
  * fingerprint, and `padded` offers the 44-character spelling first, which is what the shipped presets and iOS
  * both use. Quoted here rather than re-derived so a test that asserts a row was installed names the row.
  */
-internal const val SMP11_URI = "smp://QqYUUR-FYesxbsSt3w2zhmKHHbxSkmwLtuX0T3gATmI=@smp11.popopx.im"
-internal const val SMP12_URI = "smp://1c3DuHoFOV8gyzTi4vm6szSWL3mgdUc1RD8uZPBLYyQ=@smp12.popopx.im"
-internal const val SMP13_URI = "smp://1c3DuHoFOV8gyzTi4vm6szSWL3mgdUc1RD8uZPBLYyQ=@smp13.popopx.im"
+internal const val SMP11_URI = "smp://QqYUUR-FYesxbsSt3w2zhmKHHbxSkmwLtuX0T3gATmI=@smp11.example.invalid"
+internal const val SMP12_URI = "smp://1c3DuHoFOV8gyzTi4vm6szSWL3mgdUc1RD8uZPBLYyQ=@smp12.example.invalid"
+internal const val SMP13_URI = "smp://1c3DuHoFOV8gyzTi4vm6szSWL3mgdUc1RD8uZPBLYyQ=@smp13.example.invalid"
 
 internal const val FULL_BODY_HASH = "06a413cfe750c6e2"
 internal const val FULL_ACK = "::popopx_sys::SERVER_CFG_ACK::7::$FULL_BODY_HASH"
@@ -159,7 +159,7 @@ internal fun cfgSummary(server: String, connected: Int = 0, errors: Int = 0): SM
  */
 internal class CfgTransportDouble(
   var userId: Long? = 1L,
-  var table: List<UserOperatorServers> = cfgTable("smp://aaaa@legacy.popopx.im"),
+  var table: List<UserOperatorServers> = cfgTable("smp://aaaa@legacy.example.invalid"),
   var validationErrors: Int = 0,
   var replaces: Boolean = true,
   var resetsStats: Boolean = true,

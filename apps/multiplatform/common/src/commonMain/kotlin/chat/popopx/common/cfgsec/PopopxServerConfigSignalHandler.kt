@@ -750,11 +750,11 @@ class PopopxServerConfigSignalHandler internal constructor(
 object PopopxOfficialConfigLinks {
   /** Read-only configuration channel; the server pins the member role to `observer`. */
   const val CHANNEL_URI =
-    "https://smp2.popopx.im/g#AbX7ZWizYxULjL-QpOGJLJm7C33BcXIsLc61IVOa8zM?c=4bJjC-wqSpviWwuDnkhSKTD4V8mYxpLqj4aiCUSfGfA"
+    "https://smp2.example.invalid/g#GmCDvbPE90WY_KZxXhN0Bo-CBvEceji7i3KCZyX4sg0?c=tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0"
 
   /** One-to-one service account: silent delivery, and where a receipt for an applied generation goes. */
   const val BOT_URI =
-    "https://smp6.popopx.im/a#ZwDniscH42Q2di4Ti-2MJns_ow7OasGL1BwoDoVBnis?c=2bIUdRa7VJeB2tx9W3gwaOJ2Sv72fH8Pc_uM9l9r4hM"
+    "https://smp6.example.invalid/a#BLThX4F_pNo91hHeslnkxxoRvgCWFNLLakoZYGAaH4M?c=YS1wNI3JLDo2bDtGHCeQr1mqvJ2TWKipfg2x-e8k15k"
 
   /** How long the app waits after the chat list appears before joining anything. The list is the first point
    * at which a profile is certainly loaded, and the core is still finishing its own start-up work inside that

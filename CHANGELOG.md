@@ -29,7 +29,7 @@
   carried — switching it to the tag would change the fetch, not just the label.
 - **`AndroidManifest.xml` no longer registers anything upstream** (`-17/+1`): the 15 `smpN.simplex.im`
   `android:host` rows in the `autoVerify` filter and `<data android:scheme="simplexchat" />` are gone, leaving
-  `popopx:` / `popopxchat:` and our own hosts (`popopx.chat`, `smp1`–`smp8.popopx.im`, `relay1.popopx.im`).
+  `popopx:` / `popopxchat:` and our own hosts (`popopx.chat`, `smp1`–`smp8.example.invalid`, `relay1.example.invalid`).
   The count that has to go with this: `grep -rnI -i simplex apps/multiplatform/android | wc -l` → **0**
   (was 17, all in this one file). No POPOPX Android artifact was ever published, so no `simplexchat:/` link
   issued by this fork is out there to answer for, and `autoVerify` now fetches `assetlinks.json` only from
@@ -43,8 +43,8 @@
 - **Side effect worth recording, measured the same day**: with the upstream rows gone the `autoVerify` filter
   names only hosts this project operates, so host-side verification became answerable for — `curl -s
   --noproxy '*' -o /dev/null -w '%{http_code}' https://$h/.well-known/assetlinks.json`, one pass each,
-  returned **200 for `smp1`, `smp2`, `smp4`–`smp8.popopx.im` and `relay1.popopx.im`**, **`000` for
-  `smp3.popopx.im`** (no connection; these probes flap, so this is one sample, not a verdict), and **404 for
+  returned **200 for `smp1`, `smp2`, `smp4`–`smp8.example.invalid` and `relay1.example.invalid`**, **`000` for
+  `smp3.example.invalid`** (no connection; these probes flap, so this is one sample, not a verdict), and **404 for
   `popopx.chat`**. The last one is pre-existing and unrelated to this commit, but it is the reason the
   `popopx.chat` row cannot claim Android app-link verification — publishing that file is a host-side step.
 - **Three user-visible stale translations** — the brand pass renamed the keys and Weblate left the values:
@@ -173,7 +173,7 @@
   The store round-trip is symmetric (`getProtocolServers` `:666-683` reads `host`/`port` straight out of the
   columns), so this is not an encoding or key-mismatch: the offered list and the domain list disagree.
 - **Which rows: the upstream hosts offered below the domain.** `operatorSimpleXChat.serverDomains` is
-  `["popopx.im"]` (`Presets.hs:22`), while HEAD's `simplexChatSMPServers` concatenated
+  `["example.invalid"]` (`Presets.hs:22`), while HEAD's `simplexChatSMPServers` concatenated
   `enabledSimplexChatSMPServers` (9 rows) **and** `disabledSimplexChatSMPServers` (3 rows on
   `smp4/5/6.simplex.im`) — 12 offered rows, 3 of them unroutable into the operator group, so those 3
   collided on every start. `disabledSimplexChatSMPServers` has no reader outside this file
@@ -182,30 +182,30 @@
   `simplexChatSMPServers` has exactly one non-test reader (`Chat.hs:87`), so that concatenation was the
   only route by which those rows reached a user.
 - **The fix keeps the offered list where the comparison looks.** `simplexChatSMPServers`
-  (`Presets.hs:54-55`) now offers only the 8 `smpN.popopx.im` rows, all covered by `serverDomains`. The
+  (`Presets.hs:54-55`) now offers only the 8 `smpN.example.invalid` rows, all covered by `serverDomains`. The
   invariant, its consequence and the exception text are written into the comment above that definition so
   the next row added here is checked against the domain list rather than shipped into a crash. Nothing was
   deleted: `allPresetServers` (`:34-41`) still carries the disabled, legacy and flux hosts, because
   `shortLinkPresetServers = allPresetServers` (`Chat.hs:101`) is what resolves links that were already
   issued on them, and dropping a row does not delete it for users who already have it (`setUserServers'`
   only iterates what it is handed).
-- **relay1.popopx.im was in the wrong list, per the ruling**
-  「smp://04Mm3i26SSyFmrSe6h8NSXZ7bIGsUAVyQ7o6abUJbLw=@relay1.popopx.im,5ui7syydfqzvyjy6vwuy726rwxdsa5ow4esnfln2lhevduyuamcdvqqd.onion:5227
+- **relay1.example.invalid was in the wrong list, per the ruling**
+  「smp://WpoyB0gDgUKNqHEBAzsgZcMCcq7ZJOP57PVsNlYj1TY=@relay1.example.invalid,tixyvyyzdzdkpe6ck4emkxou3t6wiucgqasste3e2qemcztgntjfqi6g.onion:5227
   这个是应该在 聊天中继服务器（relay）里，不是在 消息服务器（smp）里」.
   The dependency's own cluster record says the same thing, and it is the authority for what the cluster is:
   `NOTICE` lines 367-372 of the pinned source (`dist-newstyle/src/popopxmq-*/NOTICE`) - "the published set is
-  fifteen relays - eight SMP (`smp1..8.popopx.im`, no port, because 5223 is the protocol default), **one chat
-  relay (`relay1.popopx.im`, `:5227`)**, three file relays (`xftp1/6/8.popopx.im`, `:8443`) and three
-  notification relays (`ntf1..3.popopx.im`, `:5226`)" - and that same file puts relay1's host-to-onion pair in
-  `extraSMPServerHosts` (`src/Popopx/Messaging/Agent/Protocol.hs:1416`, nine `.popopx.im` pairs in that block,
-  which is a dependency file: `git grep -o '\.popopx\.im' -- src/Popopx/Messaging/Agent/Protocol.hs | wc -l`
+  fifteen relays - eight SMP (`smp1..8.example.invalid`, no port, because 5223 is the protocol default), **one chat
+  relay (`relay1.example.invalid`, `:5227`)**, three file relays (`xftp1/6/8.example.invalid`, `:8443`) and three
+  notification relays (`ntf1..3.example.invalid`, `:5226`)" - and that same file puts relay1's host-to-onion pair in
+  `extraSMPServerHosts` (`src/Popopx/Messaging/Agent/Protocol.hs:1416`, nine `.example.invalid` pairs in that block,
+  which is a dependency file: `git grep -o '\.example\.invalid' -- src/Popopx/Messaging/Agent/Protocol.hs | wc -l`
   answers 0 here — note the `| wc -l`, since `git grep -c` on a path that is not in the index prints nothing
   *and exits 1*). Consistent with it, the row that was removed was the **only port-bearing SMP row** in
   `enabledSimplexChatSMPServers`: 1 of 9 carried `:5227`, the other 8 are port-less and therefore dial 5223.
   Its address is gone from that list.
   Re-measuring the shipped addresses over `src/Popopx/Chat/Operators/Presets.hs` and
   `src/Popopx/Chat/Library/Commands.hs` with the recipe recorded in the 2026-11-23 entry now answers **14**
-  `popopx.im` addresses (8 SMP + 3 XFTP + 3 NTF) where that entry recorded 15, and the whole preset table in
+  `example.invalid` addresses (8 SMP + 3 XFTP + 3 NTF) where that entry recorded 15, and the whole preset table in
   `src` goes from 36 unique addresses to 35 with a symmetric diff of exactly one line — the relay row, nothing
   added. The HEAD side is one command:
   `git show $(git ls-tree -r --name-only HEAD -- src | grep '\.hs$' | sed "s|^|HEAD:|") | grep -hoE '"(smp|xftp|ntf)://[^"]+"' | sort -u`.
@@ -214,11 +214,11 @@
   `git ls-tree -r --name-only HEAD -- src | grep '\.hs$' > /tmp/hs.txt` then
   `while IFS= read -r f; do grep -hoE '"(smp|xftp|ntf)://[^"]+"' "$f"; done < /tmp/hs.txt | sort -u`, and
   `comm -23` / `comm -13` between the two sorted files answer one line and none.
-  Two places still name `relay1.popopx.im` as a host, and neither was touched: two comment lines in
+  Two places still name `relay1.example.invalid` as a host, and neither was touched: two comment lines in
   `Presets.hs`, and `apps/multiplatform/android/src/main/AndroidManifest.xml:119`, where the intent filter
   pairs every listed host with the app's own link paths (`/invitation`, `/contact`, `/a`, `/c`, `/g`, `/i`).
   Whether that relay answers those paths on that host is a question about its web front end and is outside
-  this fix; iOS needs no equivalent decision because its entitlements list the wildcard `applinks:*.popopx.im`
+  this fix; iOS needs no equivalent decision because its entitlements list the wildcard `applinks:*.example.invalid`
   (`apps/ios/POPOPX (iOS).entitlements:14`) rather than per-host entries.
 - **The relay row cannot be preset from this repository, and that is the open item.** A chat relay is not an
   `smp://` server identity: `presetChatRelay` (`Operators.hs:356-357`, which is `newChatRelay_` `:364-365`)
@@ -307,7 +307,7 @@
   the app target rather than the library: `apps/ios/POPOPXChat/hs_init.c:18/:33/:50` pass `-M512m` to
   `hs_init_with_rtsopts` in all three entries, so the RTS never takes GHC's darwin default. After installing
   a cabal-built pair, re-run the gates from the 2026-11-24 entry - the relay key `04Mm3i26…` must read **0**
-  in all four core slices, `grep -a -o -E 'relay1\.popopx\.im'` likewise, and the host census must be
+  in all four core slices, `grep -a -o -E 'relay1\.example\.invalid'` likewise, and the host census must be
   re-measured rather than predicted.
 
 ## Unreleased — the iOS libraries are built by Nix with the large-address-space reservation compiled out, 2026-11-24
@@ -364,7 +364,7 @@
     apps/ios/Libraries/ios/$b | sort -u | wc -l     # 69
   ```
 
-  NEW and the replaced tree both answer **69 distinct hosts = 15 `popopx.im` + 17 `simplex.im` + 37 `.onion`**,
+  NEW and the replaced tree both answer **69 distinct hosts = 15 `example.invalid` + 17 `simplex.im` + 37 `.onion`**,
   with `comm -23` and `comm -13` between the two sorted lists both empty, and the 15 are exactly ntf1-3, relay1,
   smp1-8, xftp1/6/8. *Re-measured 2026-11-24: this census describes the installed archives, which still
   predate the preset fix - all four core slices answer 69 (the `-ghc9.6.3` flavour) and 67 (the plain one)
@@ -493,8 +493,8 @@
   and `fe36869a…` → `c839b444…`. `scripts/ci/ios-sim/prepare-libs.sh` gained the same assertion as its
   platform gate (`:28-39`), and running that block over the installed tree exits 0.
 - **The cluster content is untouched by a 4-byte version patch, and was re-measured rather than assumed:**
-  `smp1`…`smp8.popopx.im` 2 occurrences each in the `-ghc9.6.3.a` and 1 each in the plain archive,
-  `relay1.popopx.im` 2/1, `xftp1.popopx.im` 2/1, `xftp6.popopx.im` 2/1, `xftp8.popopx.im` 3/1, `.onion` 91/40,
+  `smp1`…`smp8.example.invalid` 2 occurrences each in the `-ghc9.6.3.a` and 1 each in the plain archive,
+  `relay1.example.invalid` 2/1, `xftp1.example.invalid` 2/1, `xftp6.example.invalid` 2/1, `xftp8.example.invalid` 3/1, `.onion` 91/40,
   `popopx.chat` 2641/2639, and the deliberately retained upstream pair `smp4.simplex.im` 2/2 with key
   `o5vmywmrnaxalvz6` 1/1.
 - **The build gate.** The identical `xcodebuild` invocation (same scheme, same DerivedData, `BUILD SUCCEEDED`,
@@ -529,9 +529,9 @@
   `popopx-pin-7` (`13df615d`, the entry below) is **not an ancestor of it** —
   `git merge-base --is-ancestor 13df615d HEAD` exits 1 in `/Users/elliot/popopx-chat/popopxmq`, whose
   `master` was checked out at `0c9141f9` for this pass. `popopx-pin-1`…`-7` remain local tags there. What the
-  new commit contributes to this app is the `popopx.im` cluster: the dependency's `extraSMPServerHosts`,
+  new commit contributes to this app is the `example.invalid` cluster: the dependency's `extraSMPServerHosts`,
   declared only at `Popopx/Messaging/Agent/Protocol.hs:1405` (0 occurrences in this repo's `src/`), and its
-  XFTP presets, whose three `xftpN.popopx.im…:8443` addresses `src/Popopx/Chat/Operators/Presets.hs:112-116`
+  XFTP presets, whose three `xftpN.example.invalid…:8443` addresses `src/Popopx/Chat/Operators/Presets.hs:112-116`
   repeats verbatim. The migration list is unchanged, so no existing database is touched by the bump.
 - **`scripts/desktop/build-lib-mac.sh:111-112` had matched nothing.** Its libcrypto rewrite keyed on
   `libHSsmplxmq-*` — upstream's abbreviation of `simplexmq` — while GHC abbreviates this fork's package to
@@ -543,7 +543,7 @@
   `codesign --force --sign -` — that re-signing is mandatory, because the script's own `install_name_tool -id`
   invalidates the ad-hoc signature it reads on `libcrypto.3.0.dylib`. All 30 symbols declared in
   `libpopopx.dll.def` are exported, and `dlopen(…, RTLD_NOW)` plus `dlsym(…, "chat_badge_issue")` succeed, so
-  the closure loads rather than merely existing. Byte census of the tree: `smp1/relay1/xftp1.popopx.im` 2
+  the closure loads rather than merely existing. Byte census of the tree: `smp1/relay1/xftp1.example.invalid` 2
   each, both `.onion` keys of smp1 and relay1 present, `xftp1.simplex.im` and `xftp6.simplex.im` 0, and
   `smp4.simplex.im` still present because `Presets.hs:97-102` keeps the disabled upstream hosts so previously
   issued short links resolve.
@@ -559,14 +559,14 @@
   `otool -l` platform load commands of **2/IOS** in `ios/` and **7/IOSSIMULATOR** in `sim/` — the second is
   `prepare-libs.sh:17-25`'s own gate, the first is the device slice this task exists to refresh. Every md5
   differs from the archive it replaced (the `-ghc9.6.3.a` went `6271f1c4…` → `78acd1cc…`), and the content
-  delta is the point of the rebuild: `popopx.im` occurs **0 times in the slice installed before and 29 times
+  delta is the point of the rebuild: `example.invalid` occurs **0 times in the slice installed before and 29 times
   in the new one**, because `83159481d` — this repo's own HEAD — is the commit that moved the default servers
   onto the cluster, and the replaced archives predate it. `extraSMPServerHosts` rises 126 → 186 in the same
   file, which is the dependency's contribution.
   Two things about this step are worth repeating. First, **`scripts/ios/prepare.sh:8` reads a fixed path**,
   `~/Downloads/pkg-ios-aarch64-swift-json.zip`, and a read-only artifact from 31 Oct was sitting there: the
   first install silently rebuilt `Libraries/` from it and named itself `libHSpopopx-chat-7.1.0.14-…` with zero
-  `popopx.im` hosts. An existence check on the input is not a provenance check — compare the installed sizes
+  `example.invalid` hosts. An existence check on the input is not a provenance check — compare the installed sizes
   against the zip that was meant to produce them. Second, `project.pbxproj` pins the two chat archives by
   name (`libHSpopopx-chat-7.1.2.0-2pJp6QhAZjZInPLhny3S4B{,-ghc9.6.3}.a`), which is a Nix package key, while
   cabal emits `…-inplace…`; the new files were installed under the names the project already references,
@@ -575,7 +575,7 @@
   the project ever drift again.
 - **`Presets.hs:104-110` no longer claims the pin still names upstream's `xftpN.simplex.im`.** That sentence
   was written for `popopx-pin-7` and went stale with this bump; the comment now records that the pinned
-  commit names the same three `popopx.im` servers, and why the list is held here anyway (the app-visible
+  commit names the same three `example.invalid` servers, and why the list is held here anyway (the app-visible
   servers should not move just because the pin moved).
 - **Not verified by this pass.** `gradlew packageDmg` is still red before it reaches the DMG: the desktop tree
   built by `build-lib-mac.sh` ships RTS as `libHSrts-1.0.2_thr-ghc9.6.3.dylib`, which
@@ -812,8 +812,8 @@ tag rather than with intent:
   `popopxchat.com`, `www.popopxchat.com`); `/.well-known/assetlinks.json` and
   `/.well-known/apple-app-site-association` reachable over HTTPS with no redirect: **no** - both `404`
   when re-measured 2026-11-15 while `/` on the same host answers `200`.
-- relay domain `popopx.im`: no host listens under it and no fingerprint of it is in any preset; the iOS
-  entitlement `applinks:*.popopx.im` is in place for the day one does.
+- relay domain `example.invalid`: no host listens under it and no fingerprint of it is in any preset; the iOS
+  entitlement `applinks:*.example.invalid` is in place for the day one does.
 - every upstream-operated host still named in the build: listed per host, each with whether it fails
   silently or visibly, in `FORK.md` "Upstream-operated hosts, and how each one fails".
 - publisher and contact address shipped in the app and in these files: POPOPX, chat@popopx.chat.
@@ -1576,10 +1576,10 @@ Ruled 2026-11-14 — the Team ID in the link-association work is **ours**, `PDBA
 #33 was blocked on and turned out to need **no identifier change**: everything that already names a signer names
 us correctly. What it exposed instead were two defects and one open decision.
 
-- **Item 2 — executed.** `applinks:*.popopx.im` and its `?mode=developer` twin added to
+- **Item 2 — executed.** `applinks:*.example.invalid` and its `?mode=developer` twin added to
   `apps/ios/POPOPX (iOS).entitlements` (`tools/r7/r33_2_applinks.py`, 2 insertions, 5 → 7 `applinks` rows,
   `plutil -lint` OK), declared as the pair `*.simplex.im` already has. `*.simplex.im` is **held** by the ruling
-  「保留」; Android is untouched, because an intent filter takes no wildcard host and no `*.popopx.im` relay
+  「保留」; Android is untouched, because an intent filter takes no wildcard host and no `*.example.invalid` relay
   serves HTTPS yet. So the app can now be adopted by our own relay hosts the moment they serve the file, and
   cannot be adopted by anything it does not operate.
 - **Item 3 — executed.** Four stale measurements in `FORK.md` rewritten against a fresh reading the same day:
@@ -1604,7 +1604,7 @@ us correctly. What it exposed instead were two defects and one open decision.
 Measured 2026-11-14 for the record: `https://popopx.chat/`, `https://www.popopx.chat/` and
 `https://popopxchat.com/` all `200`, while `/.well-known/apple-app-site-association` and
 `/.well-known/assetlinks.json` on `popopx.chat` and the `www` copy of the latter are `404`, and
-`https://smp1.popopx.im/.well-known/assetlinks.json` does not connect. iOS push needed no change and is worth
+`https://smp1.example.invalid/.well-known/assetlinks.json` does not connect. iOS push needed no change and is worth
 recording as clean: `APNS.hs:215` `appTeamId` and `appName`/`TOPIC` already name us, and the key is read from
 `APNS_KEY_FILE`/`APNS_KEY_ID`.
 
@@ -2090,7 +2090,7 @@ which reads `/etc/opt/simplex`; see `FORK.md`.
 Display copy in every iOS catalogue, Kotlin/Swift string and locale, terminal output and live
 documentation says POPOPX. The link namespace the app recognizes and emits is `popopx.chat`
 (`.well-known`, universal links, Android `autoVerify`) — **ruled as this fork's link domain on
-2026-11-13, with `popopx.im` as the relay domain.** The domain is registered and a site answers on
+2026-11-13, with `example.invalid` as the relay domain.** The domain is registered and a site answers on
 it, but its TLS certificate names only `popopxchat.com` and nothing is published under
 `.well-known`, so link previews and profile/domain resolution remain inert until that box serves a
 matching certificate and the two association files.
@@ -2893,17 +2893,17 @@ reaches our broker and times out. A mirror matches its own digests, so `check-pi
 
 ## 2026-11-23 — the factory presets move onto this fork's own dual-stack cluster
 
-- **What shipped as preset:** 8 SMP hosts `smp1..8.popopx.im`, the cluster's relay node
-  `relay1.popopx.im` (9 enabled rows in `Presets.hs`), 3 XFTP `xftp1/6/8.popopx.im` and 3 NTF
-  `ntf1/2/3.popopx.im`. The 15 addresses came from the operator as one list; the gate is a whole-string
+- **What shipped as preset:** 8 SMP hosts `smp1..8.example.invalid`, the cluster's relay node
+  `relay1.example.invalid` (9 enabled rows in `Presets.hs`), 3 XFTP `xftp1/6/8.example.invalid` and 3 NTF
+  `ntf1/2/3.example.invalid`. The 15 addresses came from the operator as one list; the gate is a whole-string
   comparison, not a count, and it is re-runnable:
-  `grep -hoE '(smp|xftp|ntf)://[^"]+@(smp|relay|xftp|ntf)[0-9]*\.popopx\.im(,[a-z2-7]+\.onion)?(:[0-9]+)?'`
+  `grep -hoE '(smp|xftp|ntf)://[^"]+@(smp|relay|xftp|ntf)[0-9]*\.example\.invalid(,[a-z2-7]+\.onion)?(:[0-9]+)?'`
   over `src/Popopx/Chat/Operators/Presets.hs` and `src/Popopx/Chat/Library/Commands.hs`, `comm`-ed against
   column 2 of the operator's list — 15 matched, 0 extra, 0 missing. Fingerprints and `.onion` locals are
   wire values: a single changed character makes a queue address the server will not recognise, so no row
   here was retyped for style.
 - **Ports were the trap.** `443` on every one of these hosts is **Caddy serving a web page**
-  (`curl -I https://smp1.popopx.im/` answers `HTTP/2 502` with `server: Caddy`; `xftp1` answers
+  (`curl -I https://smp1.example.invalid/` answers `HTTP/2 502` with `server: Caddy`; `xftp1` answers
   `200 text/html`), so an open 443 with a leaf certificate is not evidence of an SMP endpoint, and the
   first reading of this cluster was wrong in exactly that way. The protocol ports are the ones the
   operator deploys: SMP **5223**, relay **5227**, XFTP **8443**, NTF **5226**. SMP rows therefore carry *no*
@@ -2912,7 +2912,7 @@ reaches our broker and times out. A mirror matches its own digests, so `check-pi
   `web` (`= useWebPort networkConfig presetDomains srv`, `:645`), otherwise it falls through to
   `defaultTransport`, and `defaultSMPClientConfig` sets that to `(show defaultSMPPort, transport @TLS)` at
   `:518` with `defaultSMPPort = 5223` at `Transport/Client.hs:221`. `presetDomains` deliberately still lists only
-  `[".simplex.im"]` (`Chat.hs:102`) — adding `.popopx.im` would rewrite every dial to 443 with the
+  `[".simplex.im"]` (`Chat.hs:102`) — adding `.example.invalid` would rewrite every dial to 443 with the
   http/1.1 ALPN and point the whole install at Caddy. XFTP is the opposite case and needs its port
   written down: `FileTransfer/Client.hs:141` dials `usePort = if null port then "443" else port`, so a
   port-less XFTP row goes to 443 regardless of `presetDomains`.
@@ -2928,8 +2928,8 @@ reaches our broker and times out. A mirror matches its own digests, so `check-pi
   while `popopx-pin-7` is no longer resolvable from the dependency's remote at all. See the 2026-11-23
   entry above; this sentence records the fetch as measured then**), and the
   source cabal actually fetched — `dist-newstyle/src/popopxmq-*/src/Popopx/FileTransfer/Client/Presets.hs`,
-  both copies — names `xftp1`–`xftp6.simplex.im` and no `popopx.im` host
-  (`find dist-newstyle/src -path '*FileTransfer/Client/Presets.hs' | xargs grep -c xftp1.popopx.im` → 0).
+  both copies — names `xftp1`–`xftp6.simplex.im` and no `example.invalid` host
+  (`find dist-newstyle/src -path '*FileTransfer/Client/Presets.hs' | xargs grep -c xftp1.example.invalid` → 0).
   `defaultXFTPServers` is therefore no longer imported anywhere in `src/`. The dependency *repository* is
   out of scope here and was changing while this edit ran, so nothing below claims what its current HEAD
   contains. `chatRelays` is empty: the relay the operator listed is an SMP server identity
@@ -2943,7 +2943,7 @@ reaches our broker and times out. A mirror matches its own digests, so `check-pi
   published.
 - **Not verified, and not claimed:** reachability of the protocol ports from this machine. `nc -z` reads
   here are unreliable (its `-G` form produced false negatives), and with plain TCP connects only
-  `xftp6.popopx.im:8443` answered while the upstream `*.simplex.im` controls timed out too, so this is a
+  `xftp6.example.invalid:8443` answered while the upstream `*.simplex.im` controls timed out too, so this is a
   gap in the measurement, not a finding about the cluster. Two behaviours also need an operator decision:
   `useSMP = 4` (`Chat.hs:88`) shuffles and enables a random 4 of the 9 enabled rows at first start
   (`Chat.hs:324-329`), so no specific preset including `relay1` is guaranteed active; and the group-relay
@@ -2952,12 +2952,12 @@ reaches our broker and times out. A mirror matches its own digests, so `check-pi
   selectable there until a real `/r#` LinkKey is supplied for it.
 
 - **Correction, 2026-11-24 — three claims in this entry are superseded** by the relaunch-crash entry above,
-  and one of them was simply wrong rather than merely out of date. (1) `relay1.popopx.im` is **not** an SMP
+  and one of them was simply wrong rather than merely out of date. (1) `relay1.example.invalid` is **not** an SMP
   server: it is this cluster's **chat relay** (`:5227`), which the dependency's own cluster record already
   counted as `8 SMP + 1 chat relay + 3 file + 3 notification`; the row is therefore out of
   `enabledSimplexChatSMPServers`, and the sentence here that called the operator's relay "an SMP server
   identity" was the mistake - the address on record for it was SMP-form because it was supplied that way, not
-  because that is its role. (2) "9 enabled rows in `Presets.hs`" is now **8** (`smp1..8.popopx.im`), and the
+  because that is its role. (2) "9 enabled rows in `Presets.hs`" is now **8** (`smp1..8.example.invalid`), and the
   offered SMP list no longer includes the three `disabledSimplexChatSMPServers` rows either, because rows
   outside `serverDomains` are what made the app abort on the second launch. (3) The "15 addresses" census of
   `Presets.hs` + `Commands.hs` re-run with the recipe above now answers **14**; every other number in this
@@ -2981,7 +2981,7 @@ signed, so they are left as template slots, not as open decisions.
 - link domain actually serving this release: `popopx.chat` — certificate SANs present
   (`popopx.chat`, `popopxchat.com`, `www.popopxchat.com`), `/.well-known/assetlinks.json` and
   `/.well-known/apple-app-site-association` reachable over HTTPS with no redirect: <yes/no>
-- relay domain `popopx.im`: which hosts are listening, and their fingerprints in the presets: <list>
+- relay domain `example.invalid`: which hosts are listening, and their fingerprints in the presets: <list>
 - every upstream-operated host still named in the build (badge contact, notification preset,
   directory, badge embed, TURN) — each replaced or left, with the reason: <list; the checklist and
   the failure mode of each is in FORK.md "Upstream-operated hosts, and how each one fails">

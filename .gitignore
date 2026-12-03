@@ -62,3 +62,7 @@ apps/macos/PopopxTorKit/.build/
 # apps/ios/Vendor/cactus/README.md and checkable against the digests in NOTICE; never committed,
 # the same handling as the prebuilt Haskell archives under apps/ios/Libraries/.
 libcactus.a
+
+# Local private production server topology. Holds the real cluster hosts, onions and
+# fingerprints that local production builds inject; never committed.
+local/private-servers/

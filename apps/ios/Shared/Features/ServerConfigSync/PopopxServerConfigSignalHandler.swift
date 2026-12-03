@@ -504,24 +504,32 @@ final class PopopxServerConfigSignalHandler {
     /// what the core parses. The padded form is offered first on that evidence, and a device that has to
     /// fall back says so in the log rather than silently installing a different string from the one the
     /// operator published.
-    private static func serverURI(for entry: PopopxServerEntry) -> String? {
+    ///
+    /// The cluster port is appended by hand rather than passed as `ServerAddress.port`: that property
+    /// exists, but `ServerAddress.uri` (`APITypes.swift:234-236`) never writes it, so a row built from it
+    /// alone is port-less and the core dials its native 5223 — a socket the cluster no longer serves. The
+    /// port goes last, after the whole host list, which is where the core parses it; `parseServerAddress`
+    /// is the gate that it landed in the right slot.
+    nonisolated static func serverURI(for entry: PopopxServerEntry) -> String? {
         for key in [padded(entry.key), entry.key] {
             let address = ServerAddress(
                 serverProtocol: .smp,
                 hostnames: entry.hostnames,
-                port: "",
+                port: PopopxServerConfigLimits.clusterPort,
                 keyHash: key,
                 basicAuth: ""
             )
-            guard address.valid, parseServerAddress(address.uri) != nil else { continue }
-            return address.uri
+            guard address.valid else { continue }
+            let uri = address.uri + ":" + PopopxServerConfigLimits.clusterPort
+            guard parseServerAddress(uri) != nil else { continue }
+            return uri
         }
         return nil
     }
 
     /// base64url of 32 bytes is 43 characters and one `=` completes it. Anything else is passed through:
     /// the decoder does not require padding, and inventing a different amount would be worse than none.
-    private static func padded(_ key: String) -> String {
+    nonisolated private static func padded(_ key: String) -> String {
         key.count == 43 ? key + "=" : key
     }
 
@@ -749,10 +757,13 @@ final class PopopxServerConfigSignalHandler {
     /// `AgentSMPServerStatsData` has 33 required integers and no defaults. The rule about which rows count
     /// is the part worth testing, and it belongs to the rows, not to the wrapper around them.
     nonisolated static func judge(rows: [SMPServerSummary], uri: String) -> PopopxServerConfigProbeVerdict {
+        // Ports are dropped on both sides before comparing: the installed URI carries the cluster port
+        // on its last host, while the core writes the rows with the port it dialed, and the two must
+        // agree on the name rather than on the spelling of the socket.
         let hostnames = uri.components(separatedBy: "@").last?
             .components(separatedBy: ",")
-            .filter { !$0.isEmpty }
-            .map { $0.lowercased() } ?? []
+            .map { ($0.components(separatedBy: ":").first ?? "").lowercased() }
+            .filter { !$0.isEmpty } ?? []
         // The URI itself, then a row whose host is exactly one of the names once any port the core appended
         // is removed. A `contains` test would let a foreign row that merely embeds one of these names
         // answer for the cluster, and in the reachable direction that is the one mistake this window cannot
@@ -1138,14 +1149,14 @@ final class PopopxServerConfigSignalHandler {
 /// under RFC 3986 the `?c=` sits inside the fragment, which is why the plan is handed the literal and not
 /// a `URL` read back from it.
 ///
-/// The two hashes are the ones this fork presets for `smp2.popopx.im` and `smp6.popopx.im` in
+/// The two hashes are the ones this fork presets for `smp2.example.invalid` and `smp6.example.invalid` in
 /// `src/Popopx/Chat/Operators/Presets.hs`, and the link hosts are in that same list, so an install that
 /// has never touched a server other than its own presets can still resolve both addresses.
 enum PopopxOfficialConfigLinks {
     /// Read-only configuration channel; the server pins the member role to `observer`.
-    static let officialConfigChannelURI = "https://smp2.popopx.im/g#AbX7ZWizYxULjL-QpOGJLJm7C33BcXIsLc61IVOa8zM?c=4bJjC-wqSpviWwuDnkhSKTD4V8mYxpLqj4aiCUSfGfA"
+    static let officialConfigChannelURI = "https://smp2.example.invalid/g#GmCDvbPE90WY_KZxXhN0Bo-CBvEceji7i3KCZyX4sg0?c=tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0"
     /// One-to-one service account: silent delivery, and where a receipt for an applied generation goes.
-    static let officialConfigBotURI = "https://smp6.popopx.im/a#ZwDniscH42Q2di4Ti-2MJns_ow7OasGL1BwoDoVBnis?c=2bIUdRa7VJeB2tx9W3gwaOJ2Sv72fH8Pc_uM9l9r4hM"
+    static let officialConfigBotURI = "https://smp6.example.invalid/a#BLThX4F_pNo91hHeslnkxxoRvgCWFNLLakoZYGAaH4M?c=YS1wNI3JLDo2bDtGHCeQr1mqvJ2TWKipfg2x-e8k15k"
 
     /// How long the app waits after the tab bar appears before joining anything. The tab bar is the first
     /// point at which a profile is certainly loaded, and the core is still finishing its own start-up work

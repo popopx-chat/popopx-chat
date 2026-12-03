@@ -352,7 +352,7 @@ const processCommand = (function () {
     }
   }
 
-  const defaultIceServers: RTCIceServer[] = [{urls: ["stun:stun1.popopx.im:5349"]}]
+  const defaultIceServers: RTCIceServer[] = [{urls: ["stun:stun1.example.invalid:443"]}]
 
   function getCallConfig(encodedInsertableStreams: boolean, iceServers?: RTCIceServer[], relay?: boolean): CallConfig {
     return {

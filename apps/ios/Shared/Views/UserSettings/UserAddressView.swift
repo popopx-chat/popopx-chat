@@ -1003,7 +1003,7 @@ struct PopopxMyAddressQRSheet: View {
 struct UserAddressView_Previews: PreviewProvider {
     static var previews: some View {
         let chatModel = ChatModel()
-        chatModel.userAddress = UserContactLink(CreatedConnLink(connFullLink: "https://smp1.popopx.im/a#preview-contact-key-for-previews", connShortLink: "https://smp1.popopx.im/a#preview-contact"))
+        chatModel.userAddress = UserContactLink(CreatedConnLink(connFullLink: "https://smp1.example.invalid/a#preview-contact-key-for-previews", connShortLink: "https://smp1.example.invalid/a#preview-contact"))
 
         return Group {
             UserAddressView()

@@ -90,8 +90,8 @@ class PopopxCommerceSignatureTest {
     // The eight kinds share one joining function, so the only thing separating a voucher's `code` signature from a
     // credit card's `credit_code` signature is the second segment. If a canonicaliser ever dropped it, a badge code
     // would become spendable as a credit code at the same voucher id.
-    val code = PopopxCommerceSignature.canonicalCode("voucher.1", PopopxNodeBadgePeriod.MONTHLY, 1_700_000_000_000L, "nonce", "https://smp1.popopx.im/a")
-    val creditCode = PopopxCommerceSignature.canonicalCreditCode("voucher.1", 500, 1_700_000_000_000L, "nonce", "https://smp1.popopx.im/a")
+    val code = PopopxCommerceSignature.canonicalCode("voucher.1", PopopxNodeBadgePeriod.MONTHLY, 1_700_000_000_000L, "nonce", "https://smp1.example.invalid/a")
+    val creditCode = PopopxCommerceSignature.canonicalCreditCode("voucher.1", 500, 1_700_000_000_000L, "nonce", "https://smp1.example.invalid/a")
     val signature = giver.signatureBase64URL(code)!!
     assertTrue(giver.verify(signature, code, giver.localPublicKeyBase64URL()))
     assertFalse(giver.verify(signature, creditCode, giver.localPublicKeyBase64URL()))

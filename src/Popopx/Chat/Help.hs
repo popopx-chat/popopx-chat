@@ -52,7 +52,7 @@ chatWelcome user =
       "",
       -- /simplex opens adminContactReq — the POPOPX Official Support service account
       -- (see src/Popopx/Chat/Library/Internal.hs). The label is ours, the destination is the
-      -- dedicated support contact on smp1.popopx.im.
+      -- dedicated support contact on smp1.example.invalid.
       "Connect to POPOPX Chat developers for any questions - just type " <> highlight "/simplex",
       "",
       "Type " <> highlight "/help" <> " for usage info, " <> highlight "/welcome" <> " to show this message"

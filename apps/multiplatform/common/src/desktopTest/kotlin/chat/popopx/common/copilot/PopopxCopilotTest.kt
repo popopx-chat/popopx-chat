@@ -282,12 +282,12 @@ class PopopxCalendarPrivacyTest {
 
   private val events = listOf(
     // 07:00–08:30: hangs off the front of the window, so it exercises clipping.
-    event(at(THURSDAY, 7), at(THURSDAY, 8, 30), "Onco trial kickoff", "Clinic 4B", listOf("dr.ellis@popopx.im"), "NDA"),
+    event(at(THURSDAY, 7), at(THURSDAY, 8, 30), "Onco trial kickoff", "Clinic 4B", listOf("dr.ellis@example.invalid"), "NDA"),
     // 09:00–10:30 and 10:00–11:00: overlapping, so they must merge into one busy interval.
-    event(at(THURSDAY, 9), at(THURSDAY, 10, 30), "Biopsy review", "Clinic 4B", listOf("dr.ellis@popopx.im"), "NDA"),
+    event(at(THURSDAY, 9), at(THURSDAY, 10, 30), "Biopsy review", "Clinic 4B", listOf("dr.ellis@example.invalid"), "NDA"),
     event(at(THURSDAY, 10), at(THURSDAY, 11), "Onco follow-up", "Room 2", emptyList(), "trial kickoff"),
     // 20:00–21:00: entirely past the window, so it must be dropped by the clip and not by luck.
-    event(at(THURSDAY, 20), at(THURSDAY, 21), "NDA signing", "Onco suite", listOf("dr.ellis@popopx.im"), "Biopsy"),
+    event(at(THURSDAY, 20), at(THURSDAY, 21), "NDA signing", "Onco suite", listOf("dr.ellis@example.invalid"), "Biopsy"),
   )
 
   @Test

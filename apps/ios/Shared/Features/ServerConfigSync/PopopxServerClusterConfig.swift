@@ -110,18 +110,37 @@ enum PopopxServerConfigLimits {
     /// Hosts this device will dial on the operator's instruction.
     ///
     /// Without this list, a leaked signing key would be enough to point the user at a machine the
-    /// attacker runs, and every message they then sent would be theirs to read. These suffixes add no
-    /// host the installation does not already reach: `.popopx.chat` and `.popopx.im` are the domains the
-    /// app declares for universal links (`POPOPX (iOS).entitlements`), and `.popopx.im` is also what the
-    /// shipped factory preset dials — `serverDomains = ["popopx.im"]` and the preset SMP rows in
-    /// `src/Popopx/Chat/Operators/Presets.hs`, whose fingerprints are byte-for-byte the ones the
-    /// operator's roster carries. `.simplex.im` was admitted while this fork's preset still offered the
-    /// hosts upstream had used; `allPresetServers` now names popopx.im hosts only, so no server this
-    /// installation dials matches that suffix any more, and an admission rule nobody can reach is only
-    /// more ground a leaked signing key can claim. `.onion` is admitted by TLD rather than by suffix:
-    /// its addresses are content-derived and change whenever a server is rebuilt.
-    static let admittedHostnameSuffixes = [".popopx.chat", ".popopx.im"]
+    /// attacker runs, and every message they then sent would be theirs to read. The list is the
+    /// public base below plus whatever `$(POPOPX_ADMITTED_HOSTNAME_SUFFIXES)` names in the
+    /// git-ignored `apps/ios/Local.xcconfig`, read back from `Info.plist`: a local production build
+    /// admits the operator's real cluster without spelling its domain in this file, and a clone or
+    /// CI admits the placeholder hosts the sanitized presets dial. These suffixes add no host the
+    /// installation does not already reach — the factory preset rows in
+    /// `src/Popopx/Chat/Operators/Presets.hs` and the app's universal links
+    /// (`POPOPX (iOS).entitlements`) are the only servers a shipped build talks to. `.simplex.im`
+    /// was admitted while this fork's preset still offered the hosts upstream had used; the preset
+    /// now offers the placeholder domains only, so no server this installation dials matches that
+    /// suffix any more, and an admission rule nobody can reach is only more ground a leaked signing
+    /// key can claim. `.onion` is admitted by TLD rather than by suffix: its addresses are
+    /// content-derived and change whenever a server is rebuilt.
+    static let publicHostnameSuffixes = [".popopx.chat", ".example.invalid"]
+    static let admittedHostnameSuffixesKey = "POPOPX_ADMITTED_HOSTNAME_SUFFIXES"
+    static var admittedHostnameSuffixes: [String] {
+        let raw = (Bundle.main.object(forInfoDictionaryKey: admittedHostnameSuffixesKey) as? String) ?? ""
+        let configured = raw
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.contains("$(") }
+        return Array(Set(publicHostnameSuffixes + configured)).sorted()
+    }
     static let onionSuffix = ".onion"
+
+    /// The one port every POPOPX node listens on, newly moved there so carrier networks that block
+    /// non-standard ports cannot cut the cluster off from cellular devices. A roster may spell it on a
+    /// host field or leave it off; both name the same socket, and the address assembled from an entry
+    /// always writes it out — a port-less SMP address is dialled on the core's native port (5223),
+    /// which nobody serves any more.
+    static let clusterPort = "443"
 
     /// ICE transport schemes, and the two that need credentials to be worth using.
     static let iceSchemes = ["stun", "stuns", "turn", "turns"]
@@ -308,6 +327,17 @@ enum PopopxServerConfigHost {
         return PopopxServerConfigLimits.admittedHostnameSuffixes.contains { host.hasSuffix($0) }
     }
 
+    /// The bare host a field names: an explicit trailing `:443` is removed, because the published
+    /// roster is host-only while the cluster now answers on the TLS port, and the two spellings name
+    /// the same machine. Anything else containing a colon is refused here and again by the grammar, so
+    /// a host field still cannot smuggle a port, a transport or a second server into the URI.
+    static func normalizedHost(_ text: String) -> String? {
+        let spelled = ":" + PopopxServerConfigLimits.clusterPort
+        let name = text.hasSuffix(spelled) ? String(text.dropLast(spelled.count)) : text
+        guard !name.isEmpty, !name.contains(":") else { return nil }
+        return name
+    }
+
     /// The shape rules alone, without the domain rule.
     static func grammarRejection(for host: String) -> PopopxServerConfigRejection? {
         guard !host.isEmpty,
@@ -337,11 +367,12 @@ enum PopopxServerConfigHost {
     static func entry(_ values: [String]) -> Result<PopopxServerEntry, PopopxServerConfigRejection> {
         guard values.count == 2 || values.count == 3 else { return .failure(.entryShapeInvalid) }
         guard let key = fingerprint(values[0]) else { return .failure(.entryKeyInvalid) }
-        if let hostRejection = rejection(for: values[1]) { return .failure(hostRejection) }
+        guard let host = normalizedHost(values[1]) else { return .failure(.entryHostInvalid) }
+        if let hostRejection = rejection(for: host) { return .failure(hostRejection) }
         if values.count == 3, !isOnion(values[2]) { return .failure(.entryOnionInvalid) }
         return .success(PopopxServerEntry(
             key: key,
-            host: values[1],
+            host: host,
             onion: values.count == 3 ? values[2] : nil
         ))
     }
@@ -936,9 +967,10 @@ enum PopopxServerConfigBodyParser {
                 guard let values = PopopxServerConfigField.strings(row), values.count == 2 else {
                     return .failure(.relayEntryShapeInvalid)
                 }
-                if let hostRejection = PopopxServerConfigHost.rejection(for: values[0]) { return .failure(hostRejection) }
+                guard let host = PopopxServerConfigHost.normalizedHost(values[0]) else { return .failure(.entryHostInvalid) }
+                if let hostRejection = PopopxServerConfigHost.rejection(for: host) { return .failure(hostRejection) }
                 guard PopopxServerConfigHost.relayKey(values[1]) != nil else { return .failure(.relayKeyInvalid) }
-                entries.append(PopopxRelayEntry(host: values[0], key: values[1]))
+                entries.append(PopopxRelayEntry(host: host, key: values[1]))
             }
             return .success(entries)
         }

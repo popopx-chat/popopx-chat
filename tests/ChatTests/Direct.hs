@@ -1231,21 +1231,21 @@ testOperators =
       alice ##> "/_conditions"
       alice <##. "Current conditions: 2."
       alice ##> "/_operators"
-      alice <##. "1 (simplex). POPOPX Chat (POPOPX), domains: popopx.im, servers: enabled, conditions: required"
+      alice <##. "1 (simplex). POPOPX Chat (POPOPX), domains: example.invalid, servers: enabled, conditions: required"
       alice <##. "The new conditions will be accepted for POPOPX at "
       -- set conditions notified
       alice ##> "/_conditions_notified 2"
       alice <## "ok"
       alice ##> "/_operators"
-      alice <##. "1 (simplex). POPOPX Chat (POPOPX), domains: popopx.im, servers: enabled, conditions: required"
+      alice <##. "1 (simplex). POPOPX Chat (POPOPX), domains: example.invalid, servers: enabled, conditions: required"
       alice ##> "/_conditions"
       alice <##. "Current conditions: 2 (notified)."
       -- accept conditions
       alice ##> "/_accept_conditions 2 1"
-      alice <##. "1 (simplex). POPOPX Chat (POPOPX), domains: popopx.im, servers: enabled, conditions: accepted ("
+      alice <##. "1 (simplex). POPOPX Chat (POPOPX), domains: example.invalid, servers: enabled, conditions: accepted ("
       -- update operators
       alice ##> "/operators 1:on:smp=proxy:xftp=off"
-      alice <##. "1 (simplex). POPOPX Chat (POPOPX), domains: popopx.im, servers: SMP enabled proxy, XFTP disabled (servers known), conditions: accepted ("
+      alice <##. "1 (simplex). POPOPX Chat (POPOPX), domains: example.invalid, servers: SMP enabled proxy, XFTP disabled (servers known), conditions: accepted ("
   where
     opts' = testOpts {coreOptions = testCoreOpts {smpServers = [], xftpServers = []}}
 

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # scripts/ci/check-smp-links.sh
-# Automated compliance gate: prevents bare popopx.im domain URLs from entering the codebase.
+# Automated compliance gate: prevents bare example.invalid domain URLs from entering the codebase.
 #
-# The POPOPX infrastructure uses subdomain-specific addresses (smp1.popopx.im, relay1.popopx.im,
-# xftp1.popopx.im, ntf1.popopx.im, stun1.popopx.im, etc.) with full contact/group/channel paths
-# (/a#..., /g#..., /r#...) and key parameters (?c=...). A bare https://popopx.im or http://popopx.im
+# The POPOPX infrastructure uses subdomain-specific addresses (smp1.example.invalid, relay1.example.invalid,
+# xftp1.example.invalid, ntf1.example.invalid, stun1.example.invalid, etc.) with full contact/group/channel paths
+# (/a#..., /g#..., /r#...) and key parameters (?c=...). A bare https://example.invalid or http://example.invalid
 # URL has no A record and will fail to resolve, breaking deep links and contact connections.
 #
 # This script scans src/, apps/, .github/ and the root documents for violations and exits 1 if any
 # are found.
-# Legitimate uses (domain suffix matching like ".popopx.im", configuration arrays like
-# serverDomains = ["popopx.im"], and comments/documentation) are excluded.
+# Legitimate uses (domain suffix matching like ".example.invalid", configuration arrays like
+# serverDomains = ["example.invalid"], and comments/documentation) are excluded.
 
 set -euo pipefail
 
@@ -47,14 +47,14 @@ violation_count=0
 
 # One pattern, shared by the probe and the extraction below. Two copies of it drift, and a probe that
 # matches more than the extractor lists reports a violation with no line to show for it.
-BARE_DOMAIN_RE='https?://popopx\.im(/|\?|#|["'"'"'`;)< ]|$)'
+BARE_DOMAIN_RE='https?://example\.invalid(/|\?|#|["'"'"'`;)< ]|$)'
 
 check_file() {
   local file="$1"
 
-  # Search for a bare popopx.im URL: the domain with no subdomain in front of it. A bare popopx.im
+  # Search for a bare example.invalid URL: the domain with no subdomain in front of it. A bare example.invalid
   # name has no A record, so any contact or deep link built on it fails to resolve. What marks the
-  # bare popopx.im form is what comes after the domain: end of line, a path, a query, a fragment, or
+  # bare example.invalid form is what comes after the domain: end of line, a path, a query, a fragment, or
   # one of the characters a quoted literal, a list item or a prose sentence puts right there - a
   # double quote, an apostrophe, a backtick, a semicolon, a closing paren, an angle bracket or a
   # space. The punctuation cases are why the class is not only "/ ? #": in code the URL sits inside a
@@ -63,8 +63,8 @@ check_file() {
     # Found a potential violation - extract the lines
     while IFS=: read -r line_num line_content; do
       # Skip if it's in a comment explaining the rule
-      if [[ "$line_content" == *"bare popopx.im"* ]] || \
-         [[ "$line_content" == *"naked popopx.im"* ]] || \
+      if [[ "$line_content" == *"bare example.invalid"* ]] || \
+         [[ "$line_content" == *"naked example.invalid"* ]] || \
          [[ "$line_content" == *"domain suffix"* ]]; then
         continue
       fi
@@ -112,21 +112,21 @@ done
 
 # Report results
 if [ $violation_count -gt 0 ]; then
-  echo "❌ BARE POPOPX.IM URL VIOLATIONS FOUND: $violation_count"
+  echo "❌ BARE EXAMPLE.INVALID URL VIOLATIONS FOUND: $violation_count"
   echo ""
-  echo "The following files contain bare 'https://popopx.im' or 'http://popopx.im' URLs"
+  echo "The following files contain bare 'https://example.invalid' or 'http://example.invalid' URLs"
   echo "without proper subdomain (smp1., relay1., xftp1., ntf1., stun1., etc.) and path parameters."
-  echo "These URLs will fail to resolve because popopx.im has no A record."
+  echo "These URLs will fail to resolve because example.invalid has no A record."
   echo ""
   echo "Violations:"
   cat "$VIOLATIONS"
   echo ""
-  echo "Fix: Replace bare 'https://popopx.im' with full SMP address like:"
-  echo "  'https://smp1.popopx.im/a#<contact-key>?c=<public-key>'"
+  echo "Fix: Replace bare 'https://example.invalid' with full SMP address like:"
+  echo "  'https://smp1.example.invalid/a#<contact-key>?c=<public-key>'"
   echo ""
   exit 1
 else
-  echo "✅ No bare popopx.im URL violations found."
-  echo "All popopx.im references use proper subdomain addresses."
+  echo "✅ No bare example.invalid URL violations found."
+  echo "All example.invalid references use proper subdomain addresses."
   exit 0
 fi

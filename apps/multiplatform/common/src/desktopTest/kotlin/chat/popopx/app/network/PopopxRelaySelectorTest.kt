@@ -43,33 +43,33 @@ class PopopxRelaySelectorTest {
   @Test
   fun rankingOrdersMeasuredHostsByLatency() {
     val probes = mapOf(
-      "smp3.popopx.im" to measured("smp3.popopx.im", 90L),
-      "smp1.popopx.im" to measured("smp1.popopx.im", 240L),
-      "smp2.popopx.im" to measured("smp2.popopx.im", 30L),
+      "smp3.example.invalid" to measured("smp3.example.invalid", 90L),
+      "smp1.example.invalid" to measured("smp1.example.invalid", 240L),
+      "smp2.example.invalid" to measured("smp2.example.invalid", 30L),
     )
-    val hosts = listOf("smp3.popopx.im", "smp1.popopx.im", "smp2.popopx.im")
+    val hosts = listOf("smp3.example.invalid", "smp1.example.invalid", "smp2.example.invalid")
     assertEquals(
-      listOf("smp2.popopx.im", "smp3.popopx.im", "smp1.popopx.im"),
+      listOf("smp2.example.invalid", "smp3.example.invalid", "smp1.example.invalid"),
       PopopxRelaySelector.rank(hosts, probes, t0 + 1_000L)
     )
-    assertEquals("smp2.popopx.im", PopopxRelaySelector.preferred(hosts, probes, t0 + 1_000L))
+    assertEquals("smp2.example.invalid", PopopxRelaySelector.preferred(hosts, probes, t0 + 1_000L))
   }
 
   @Test
   fun unmeasuredHostsFollowMeasuredOnesAndKeepTheirOrder() {
-    val probes = mapOf("smp2.popopx.im" to measured("smp2.popopx.im", 500L))
-    val hosts = listOf("smp1.popopx.im", "smp2.popopx.im", "smp3.popopx.im", "smp4.popopx.im")
+    val probes = mapOf("smp2.example.invalid" to measured("smp2.example.invalid", 500L))
+    val hosts = listOf("smp1.example.invalid", "smp2.example.invalid", "smp3.example.invalid", "smp4.example.invalid")
     // smp2 is the only measurement, however slow, so it leads; the rest stay in the incoming (already
     // shuffled by the core) order rather than clustering on the first host.
     assertEquals(
-      listOf("smp2.popopx.im", "smp1.popopx.im", "smp3.popopx.im", "smp4.popopx.im"),
+      listOf("smp2.example.invalid", "smp1.example.invalid", "smp3.example.invalid", "smp4.example.invalid"),
       PopopxRelaySelector.rank(hosts, probes, t0 + 1L)
     )
   }
 
   @Test
   fun withoutMeasurementsRankingIsTheInputOrder() {
-    val hosts = listOf("smp7.popopx.im", "smp2.popopx.im", "smp9.popopx.im")
+    val hosts = listOf("smp7.example.invalid", "smp2.example.invalid", "smp9.example.invalid")
     assertEquals(hosts, PopopxRelaySelector.rank(hosts, emptyMap(), t0))
     assertEquals(hosts, PopopxRelaySelector.rank(hosts, emptyMap(), t0, probingAllowed = false))
     assertNull(PopopxRelaySelector.preferred(emptyList(), emptyMap(), t0))
@@ -78,22 +78,22 @@ class PopopxRelaySelectorTest {
   @Test
   fun aTimedOutHostDoesNotSinkTheOthers() {
     val probes = mapOf(
-      "smp1.popopx.im" to measured("smp1.popopx.im", null),
-      "smp2.popopx.im" to measured("smp2.popopx.im", 120L),
+      "smp1.example.invalid" to measured("smp1.example.invalid", null),
+      "smp2.example.invalid" to measured("smp2.example.invalid", 120L),
     )
-    val hosts = listOf("smp1.popopx.im", "smp2.popopx.im", "smp3.popopx.im")
-    assertEquals(listOf("smp2.popopx.im", "smp1.popopx.im", "smp3.popopx.im"), PopopxRelaySelector.rank(hosts, probes, t0 + 1L))
+    val hosts = listOf("smp1.example.invalid", "smp2.example.invalid", "smp3.example.invalid")
+    assertEquals(listOf("smp2.example.invalid", "smp1.example.invalid", "smp3.example.invalid"), PopopxRelaySelector.rank(hosts, probes, t0 + 1L))
   }
 
   @Test
   fun freshnessWindowIsExclusiveAtTheBoundary() {
-    val probes = mapOf("smp1.popopx.im" to measured("smp1.popopx.im", 40L))
+    val probes = mapOf("smp1.example.invalid" to measured("smp1.example.invalid", 40L))
     assertEquals(1, PopopxRelaySelector.fresh(probes, t0 + ttl - 1L).size)
     assertEquals(0, PopopxRelaySelector.fresh(probes, t0 + ttl).size, "exactly ttl old is stale")
     assertEquals(0, PopopxRelaySelector.fresh(probes, t0 + ttl + 1L).size)
     // A stale reading is not evidence: it neither ranks nor badges.
-    assertEquals(listOf("smp1.popopx.im", "smp2.popopx.im"), PopopxRelaySelector.rank(listOf("smp1.popopx.im", "smp2.popopx.im"), probes, t0 + ttl + 1L))
-    assertEquals(PopopxRelayBadge.UNKNOWN, PopopxRelaySelector.badge("smp1.popopx.im", probes, t0 + ttl + 1L))
+    assertEquals(listOf("smp1.example.invalid", "smp2.example.invalid"), PopopxRelaySelector.rank(listOf("smp1.example.invalid", "smp2.example.invalid"), probes, t0 + ttl + 1L))
+    assertEquals(PopopxRelayBadge.UNKNOWN, PopopxRelaySelector.badge("smp1.example.invalid", probes, t0 + ttl + 1L))
   }
 
   // endregion
@@ -101,7 +101,7 @@ class PopopxRelaySelectorTest {
 
   @Test
   fun badgeThresholds() {
-    fun badgeFor(ms: Long) = PopopxRelaySelector.badge("smp1.popopx.im", mapOf("smp1.popopx.im" to measured("smp1.popopx.im", ms)), t0 + 1L)
+    fun badgeFor(ms: Long) = PopopxRelaySelector.badge("smp1.example.invalid", mapOf("smp1.example.invalid" to measured("smp1.example.invalid", ms)), t0 + 1L)
     assertEquals(PopopxRelayBadge.FAST, badgeFor(0L))
     assertEquals(PopopxRelayBadge.FAST, badgeFor(149L))
     assertEquals(PopopxRelayBadge.ACCEPTABLE, badgeFor(150L))
@@ -113,21 +113,21 @@ class PopopxRelaySelectorTest {
   @Test
   fun badgeDistinguishesUnreachableFromUnknownFromUnmeasured() {
     val probes = mapOf(
-      "smp1.popopx.im" to measured("smp1.popopx.im", null),
-      "smp2.popopx.im" to measured("smp2.popopx.im", 60L),
+      "smp1.example.invalid" to measured("smp1.example.invalid", null),
+      "smp2.example.invalid" to measured("smp2.example.invalid", 60L),
     )
-    assertEquals(PopopxRelayBadge.UNREACHABLE, PopopxRelaySelector.badge("smp1.popopx.im", probes, t0 + 1L))
-    assertEquals(PopopxRelayBadge.FAST, PopopxRelaySelector.badge("smp2.popopx.im", probes, t0 + 1L))
-    assertEquals(PopopxRelayBadge.UNKNOWN, PopopxRelaySelector.badge("smp3.popopx.im", probes, t0 + 1L))
+    assertEquals(PopopxRelayBadge.UNREACHABLE, PopopxRelaySelector.badge("smp1.example.invalid", probes, t0 + 1L))
+    assertEquals(PopopxRelayBadge.FAST, PopopxRelaySelector.badge("smp2.example.invalid", probes, t0 + 1L))
+    assertEquals(PopopxRelayBadge.UNKNOWN, PopopxRelaySelector.badge("smp3.example.invalid", probes, t0 + 1L))
   }
 
   @Test
   fun aProxyTurnsEveryBadgeIntoNotMeasurableEvenWithAFreshReading() {
     val probes = mapOf(
-      "smp1.popopx.im" to measured("smp1.popopx.im", 20L),
-      "smp2.popopx.im" to measured("smp2.popopx.im", null),
+      "smp1.example.invalid" to measured("smp1.example.invalid", 20L),
+      "smp2.example.invalid" to measured("smp2.example.invalid", null),
     )
-    for (host in listOf("smp1.popopx.im", "smp2.popopx.im", "smp3.popopx.im")) {
+    for (host in listOf("smp1.example.invalid", "smp2.example.invalid", "smp3.example.invalid")) {
       assertEquals(
         PopopxRelayBadge.UNAVAILABLE,
         PopopxRelaySelector.badge(host, probes, t0 + 1L, probingAllowed = false),
@@ -157,8 +157,8 @@ class PopopxRelaySelectorTest {
 
   @Test
   fun withAProxyActiveNotOneDirectHandshakeIsAttempted() = runBlocking {
-    val recorder = Recorder(mapOf("smp1.popopx.im" to 40L, "smp2.popopx.im" to 80L))
-    val hosts = listOf("smp1.popopx.im", "smp2.popopx.im")
+    val recorder = Recorder(mapOf("smp1.example.invalid" to 40L, "smp2.example.invalid" to 80L))
+    val hosts = listOf("smp1.example.invalid", "smp2.example.invalid")
 
     val refused = PopopxRelaySelector.probe(hosts, allowed = false, transport = recorder)
     assertEquals(0, recorder.calls.get(), "a direct probe while a proxy is on leaks the public address")
@@ -171,8 +171,8 @@ class PopopxRelaySelectorTest {
     assertEquals(2, round.size)
     assertEquals(443, recorder.port)
     assertEquals(3_000L, recorder.timeout)
-    assertEquals(40L, round.getValue("smp1.popopx.im").latencyMs)
-    assertTrue(round.getValue("smp1.popopx.im").healthy)
+    assertEquals(40L, round.getValue("smp1.example.invalid").latencyMs)
+    assertTrue(round.getValue("smp1.example.invalid").healthy)
   }
 
   @Test
@@ -184,10 +184,10 @@ class PopopxRelaySelectorTest {
 
   @Test
   fun aHostThatNeverAnswersIsRecordedAsUnhealthyNotSilentlyDropped() = runBlocking {
-    val recorder = Recorder(mapOf("smp1.popopx.im" to 50L, "smp2.popopx.im" to null))
-    val round = PopopxRelaySelector.probe(listOf("smp1.popopx.im", "smp2.popopx.im"), allowed = true, transport = recorder)
+    val recorder = Recorder(mapOf("smp1.example.invalid" to 50L, "smp2.example.invalid" to null))
+    val round = PopopxRelaySelector.probe(listOf("smp1.example.invalid", "smp2.example.invalid"), allowed = true, transport = recorder)
     assertEquals(2, round.size, "a failure is still an answer about that host")
-    val failed = round.getValue("smp2.popopx.im")
+    val failed = round.getValue("smp2.example.invalid")
     assertNull(failed.latencyMs)
     assertEquals(PopopxRelaySelector.PROBE_UNREACHABLE, failed.reason)
     assertEquals(false, failed.healthy)
@@ -199,31 +199,31 @@ class PopopxRelaySelectorTest {
   @Test
   fun aRefusedRoundKeepsTheOldReadingsButADeletedHostStillLeaves() {
     val previous = mapOf(
-      "smp1.popopx.im" to measured("smp1.popopx.im", 30L),
-      "smp2.popopx.im" to measured("smp2.popopx.im", 60L),
+      "smp1.example.invalid" to measured("smp1.example.invalid", 30L),
+      "smp2.example.invalid" to measured("smp2.example.invalid", 60L),
     )
-    val merged = PopopxRelaySelector.merged(previous, emptyMap(), listOf("smp1.popopx.im"))
-    assertEquals(setOf("smp1.popopx.im"), merged.keys)
-    assertEquals(30L, merged.getValue("smp1.popopx.im").latencyMs)
+    val merged = PopopxRelaySelector.merged(previous, emptyMap(), listOf("smp1.example.invalid"))
+    assertEquals(setOf("smp1.example.invalid"), merged.keys)
+    assertEquals(30L, merged.getValue("smp1.example.invalid").latencyMs)
     // A refused round is not evidence that a relay got worse, so the badge survives; the badge, not
     // the cache, is what the proxy gate hides.
-    assertEquals(PopopxRelayBadge.UNAVAILABLE, PopopxRelaySelector.badge("smp1.popopx.im", merged, t0 + 1L, probingAllowed = false))
+    assertEquals(PopopxRelayBadge.UNAVAILABLE, PopopxRelaySelector.badge("smp1.example.invalid", merged, t0 + 1L, probingAllowed = false))
   }
 
   @Test
   fun aRealRoundReplacesTheHostsItCoveredAndLeavesTheOthersAlone() {
     val previous = mapOf(
-      "smp1.popopx.im" to measured("smp1.popopx.im", 30L),
-      "smp2.popopx.im" to measured("smp2.popopx.im", 60L),
+      "smp1.example.invalid" to measured("smp1.example.invalid", 30L),
+      "smp2.example.invalid" to measured("smp2.example.invalid", 60L),
     )
     // This round covered smp1 only; the other group's servers, or xftp, are a different host set.
-    val round = mapOf("smp1.popopx.im" to measured("smp1.popopx.im", null, at = t0 + 5_000L))
-    val merged = PopopxRelaySelector.merged(previous, round, listOf("smp1.popopx.im"))
+    val round = mapOf("smp1.example.invalid" to measured("smp1.example.invalid", null, at = t0 + 5_000L))
+    val merged = PopopxRelaySelector.merged(previous, round, listOf("smp1.example.invalid"))
     assertEquals(2, merged.size)
-    assertNull(merged.getValue("smp1.popopx.im").latencyMs)
-    assertEquals(60L, merged.getValue("smp2.popopx.im").latencyMs, "hosts outside this round keep their reading")
-    assertEquals(PopopxRelayBadge.UNREACHABLE, PopopxRelaySelector.badge("smp1.popopx.im", merged, t0 + 5_001L))
-    assertEquals(PopopxRelayBadge.FAST, PopopxRelaySelector.badge("smp2.popopx.im", merged, t0 + 5_001L))
+    assertNull(merged.getValue("smp1.example.invalid").latencyMs)
+    assertEquals(60L, merged.getValue("smp2.example.invalid").latencyMs, "hosts outside this round keep their reading")
+    assertEquals(PopopxRelayBadge.UNREACHABLE, PopopxRelaySelector.badge("smp1.example.invalid", merged, t0 + 5_001L))
+    assertEquals(PopopxRelayBadge.FAST, PopopxRelaySelector.badge("smp2.example.invalid", merged, t0 + 5_001L))
   }
 
   // endregion

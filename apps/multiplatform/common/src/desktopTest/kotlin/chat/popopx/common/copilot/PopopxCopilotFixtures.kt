@@ -26,4 +26,4 @@ internal val FIXTURE_FACTS = PopopxEcoFacts(
 )
 
 /** Words that must never appear outside the sanitizer: they live only in [PopopxRawCalendarEvent]. */
-internal val SECRETS = listOf("Onco", "trial kickoff", "Clinic 4B", "dr.ellis@popopx.im", "NDA", "Biopsy")
+internal val SECRETS = listOf("Onco", "trial kickoff", "Clinic 4B", "dr.ellis@example.invalid", "NDA", "Biopsy")

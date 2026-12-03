@@ -251,7 +251,7 @@ public struct ServerAddress: Decodable {
 
     static public var sampleData = ServerAddress(
         serverProtocol: .smp,
-        hostnames: ["smp.popopx.im", "1234.onion"],
+        hostnames: ["smp.example.invalid", "1234.onion"],
         port: "",
         keyHash: "LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=",
         basicAuth: "server_password"

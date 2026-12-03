@@ -67,7 +67,7 @@ const allowSendScreenAudio = false;
 let afterCallInitializedCandidates = [];
 const stopTrackOnAndroid = false;
 const processCommand = (function () {
-    const defaultIceServers = [{ urls: ["stun:stun1.popopx.im:5349"] }];
+    const defaultIceServers = [{ urls: ["stun:stun1.example.invalid:443"] }];
     function getCallConfig(encodedInsertableStreams, iceServers, relay) {
         return {
             peerConnectionConfig: {

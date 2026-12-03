@@ -159,7 +159,7 @@ These are limits of the design, not bugs to be found later. `TorControlPanel` sh
   plugin line, or delete the bridge surface.
 - **No `.onion` bias.** `requiredHostMode` is always `false`. The preset SMP rows in
   `src/Popopx/Chat/Operators/Presets.hs` are dual-stack - each carries this fork's own
-  `smpN.popopx.im` clearnet host beside its onion - so the earlier objection (that forcing onion moved
+  `smpN.example.invalid` clearnet host beside its onion - so the earlier objection (that forcing onion moved
   this fork's users onto another operator's infrastructure) no longer applies; the option stays off
   because the core has no fallback for it and a server without an onion address fails the connection
   with `PCEIncompatibleHost`. Onion is used when a contact or relay supplies one, never preferred by

@@ -14,10 +14,21 @@ import POPOPXChat
 import PopopxMeshKit
 import PopopxMeshUI
 
-// Task #66 resolved: POPOPX now runs its own contact address. The team support link points to
-// smp1.popopx.im, the fork's official support service. "Send questions and ideas" in this view and
-// ChatHelp.swift's "connect to POPOPX Chat developers" now reach POPOPX, not upstream.
-let popopxTeamURL = URL(string: "https://smp1.popopx.im/a#1O5lho1_iImkDlxXzEr4aqUIcVzWBqsdYENws9uPLxQ?c=f2X5hAgHZW9-SVkhMou0sUFg3AHUi2pE3kSw46AiGjY")!
+// Task #66 resolved: POPOPX runs its own contact address. The team support link is read from
+// `$(POPOPX_TEAM_URL)` in the git-ignored apps/ios/Local.xcconfig, like the ICE endpoints: a local
+// production build carries the real contact (the canonical `/contact#/` address of the Official
+// Support account), while a clone and CI fall back to the placeholder address below, so the
+// operator's support address never enters the public repository. "Send questions and ideas" in this
+// view and ChatHelp.swift's "connect to POPOPX Chat developers" both route through this URL.
+let popopxTeamURL: URL = {
+    if let raw = Bundle.main.object(forInfoDictionaryKey: "POPOPX_TEAM_URL") as? String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, !trimmed.contains("$("), let url = URL(string: trimmed) {
+            return url
+        }
+    }
+    return URL(string: "popopx:/contact#/?v=6-8&smp=smp%3A%2F%2FGYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU%3D%40smp1.example.invalid%2FUNfIQJQ_pCa9s8yTm8LWJ-ucuQQlcxik%23%2F%3Fv%3D1-4%26dh%3DMCowBQYDK2VuAyEAGQMtXumfqaXnMAUhM_6hwS6tthZrZwoEQBZTbl4biOs%253D%26q%3Dc")!
+}()
 
 let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 

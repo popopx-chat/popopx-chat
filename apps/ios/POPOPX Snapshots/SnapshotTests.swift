@@ -359,7 +359,7 @@ private func snapshotTheme(_ dark: Bool) -> ThemeManager.ActiveTheme {
     )
 }
 
-private let previewQRLink = "https://smp1.popopx.im/a#preview-contact-key-for-snapshot-tests"
+private let previewQRLink = "https://smp1.example.invalid/a#preview-contact-key-for-snapshot-tests"
 
 @MainActor
 private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, fixedQRCode: UIImage?, in windowScene: UIWindowScene) throws -> UIImage {
@@ -1793,7 +1793,7 @@ final class PopopxServerConfigTests: XCTestCase {
     }
 
     func testAHostIsRefusedByGrammarFirstAndByAdmissionSecond() throws {
-        for host in ["smp8.simplex.im", "smp1.popopx.chat", "x1.popopx.im", Cfg.onion, "a.b.simplex.im", "smp-1.simplex.im"] {
+        for host in ["smp8.simplex.im", "smp1.popopx.chat", "x1.example.invalid", Cfg.onion, "a.b.simplex.im", "smp-1.simplex.im"] {
             _ = try frame(Cfg.body(("smp", Cfg.roster([host]))))
         }
         let grammar: [(String, String)] = [
@@ -1804,7 +1804,7 @@ final class PopopxServerConfigTests: XCTestCase {
             ("smp8.simplex.im.", "a trailing dot"),
             ("-smp8.simplex.im", "a leading hyphen"),
             ("smp8.simplex.im:", "a colon with nothing after it"),
-            ("smp8.simplex.im:443", "a port, which is not this field"),
+            ("smp8.simplex.im:5223", "a port the cluster does not serve"),
             ("https://smp8.simplex.im", "a scheme"),
             ("smp8.simplex.im?ip=1.2.3.4", "a query"),
             ("", "nothing at all"),
@@ -1815,8 +1815,8 @@ final class PopopxServerConfigTests: XCTestCase {
         }
         let outside: [(String, String)] = [
             ("smp1.example.com", "a domain nobody here operates"),
-            ("evilpopopx.im", "a name that ends like ours without being ours"),
-            ("popopx.im.evil.example", "a name that starts like ours"),
+            ("evilexample.invalid", "a name that ends like ours without being ours"),
+            ("example.invalid.evil.example", "a name that starts like ours"),
             ("smp8.simplex.imx", "a suffix match that is not a suffix"),
         ]
         for (host, label) in outside {
@@ -2305,17 +2305,17 @@ final class PopopxServerConfigTests: XCTestCase {
     // MARK: - Merge, hostname half
 
     /// The generator's own compact roster (`cluster.json`: six hostname-only SMP entries, padded keys)
-    /// against the same machines as the core ships them (`Presets.hs:69-74`: the same keys plus each
-    /// server's onion mirror). String equality appended six rows the core then refused as duplicate
-    /// servers; the host comparison must keep the shipped rows and introduce nothing.
+    /// against the same machines as the core ships them (`Presets.hs:70-77`: the same keys plus each
+    /// server's onion mirror, dialled on `:443`). String equality appended six rows the core then refused
+    /// as duplicate servers; the host comparison must keep the shipped rows and introduce nothing.
     private var shippedCluster: [(host: String, key: String, onion: String)] {
         [
-            ("smp1.popopx.im", "f2X5hAgHZW9-SVkhMou0sUFg3AHUi2pE3kSw46AiGjY=", "quheabd5hdghpztkw53fho6fki722npoytgvkutnbh3gtpgrlna5ukad.onion"),
-            ("smp2.popopx.im", "4bJjC-wqSpviWwuDnkhSKTD4V8mYxpLqj4aiCUSfGfA=", "e2ox73tvq54iv6z46c2rsxo7qc3ngrb26rx54qctuxoornn6w4l2uxyd.onion"),
-            ("smp3.popopx.im", "_djpBHNn7-6BqzY2mv2kbU6dKOp9PX451wX12Q2DQbE=", "7vlsoq342gvphpdpb74vhqtb5ohe25ymvck2uhta4sxo6nvyowu3fuad.onion"),
-            ("smp4.popopx.im", "u2anmYvY5dhqHTdFsLGS0AvPqd9yZcmBWAcB4DIgI8U=", "mwanxalavtfkr4536re33hax5yrifuewftqu3r6edn4c6ewonfqgcmad.onion"),
-            ("smp5.popopx.im", "J8rBEqmx3aN9tdk1HVf1gQ3nBGogF_nEHKc2ZTKzf8s=", "mmjxftmk36uzbmd3lfaw55cqr6fwxzzvdtedajpohfyicm32q3uosnqd.onion"),
-            ("smp6.popopx.im", "2bIUdRa7VJeB2tx9W3gwaOJ2Sv72fH8Pc_uM9l9r4hM=", "vby2g42jivku4xcd24z56tmwxm5uxfm3t56ou7itulps4lfhdnr3zwid.onion"),
+            ("smp1.example.invalid", "GYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU=", "sasfftgfnmbvgjejmq5622ch4hwflyg4louluoefdpohmzhjmzu6izxg.onion"),
+            ("smp2.example.invalid", "NnstsuV7iAOdee0Iz-XNiQ6qiRxZWqwPtg4UMp0BFGE=", "g4puhdy5j4zga33b7yjef43hbp5vntvozdpndcx4pdxqa72q6kkzjsj2.onion"),
+            ("smp3.example.invalid", "gFwYIGafzfT5NYRauqgw3FW11eyp3JYO4l9tb6RHyO4=", "nntx2maat7p5g77g6vrryg4pwrvvwj3h34yqkx3douhfkj7kyna667qu.onion"),
+            ("smp4.example.invalid", "MIyZUeyGqx-B4mOiDYh3vAQSYIqstEyVBygM9bWSEjQ=", "wmvotfimh3v6j5jtgrhazbq3yrp5lwipuudz3z7dswsu45yixk7twxk5.onion"),
+            ("smp5.example.invalid", "iH-qnYDGmAxKFcPznVZQi73_GeUd4LJA-YWCqumiv0Q=", "4nymhc55mgoqng2kgmtlwfsze5cqutehoqcckb3vqap33wqrjsasgsyi.onion"),
+            ("smp6.example.invalid", "ccZucglp4sc8syDAeUvDT4SEt_GsJaxYzT7LCi7i0P8=", "3x34q7lui2nymfinvonpryphgisu7mll7iabxta2pvatjr2qxikvgdvg.onion"),
         ]
     }
 
@@ -2323,7 +2323,7 @@ final class PopopxServerConfigTests: XCTestCase {
         let presetRow = UserOperatorServers(
             operator: nil,
             smpServers: shippedCluster.map { entry in
-                UserServer(server: "smp://\(entry.key)@\(entry.host),\(entry.onion)",
+                UserServer(server: "smp://\(entry.key)@\(entry.host),\(entry.onion):443",
                            preset: true, tested: nil, enabled: true, deleted: false)
             },
             xftpServers: [],
@@ -2351,21 +2351,59 @@ final class PopopxServerConfigTests: XCTestCase {
 
     func testTheHostComparisonIgnoresKeyPortCaseAndOnionMirror() {
         let uri = { (suffix: String) in "smp://\(self.keyHash)@\(suffix)" }
-        XCTAssertEqual(PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.popopx.im")),
-                       ["smp1.popopx.im"])
-        XCTAssertEqual(PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.popopx.im,\(Cfg.onion):5227")),
-                       ["smp1.popopx.im"], "the onion mirror and any appended port are not part of the name")
-        XCTAssertEqual(PopopxServerConfigSignalHandler.clearnetHostnames(uri("SMP1.POPOPX.IM,ABC.ONION")),
-                       ["smp1.popopx.im"], "DNS case is not an identity")
-        // Control: distinct machines stay distinct, and the same machine keeps agreeing across spellings.
+        XCTAssertEqual(PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.example.invalid")),
+                       ["smp1.example.invalid"])
+        XCTAssertEqual(PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.example.invalid,\(Cfg.onion):443")),
+                       ["smp1.example.invalid"], "the onion mirror and the cluster port are not part of the name")
+        XCTAssertEqual(PopopxServerConfigSignalHandler.clearnetHostnames(uri("SMP1.EXAMPLE.INVALID,ABC.ONION")),
+                       ["smp1.example.invalid"], "DNS case is not an identity")
+        // Control: distinct machines stay distinct, and the same machine keeps agreeing across spellings —
+        // including the one the shipped preset rows now carry.
         XCTAssertTrue(
-            PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.popopx.im"))
-                .isDisjoint(with: PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp2.popopx.im")))
+            PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.example.invalid"))
+                .isDisjoint(with: PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp2.example.invalid")))
         )
         XCTAssertFalse(
-            PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.popopx.im"))
-                .isDisjoint(with: PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.popopx.im,\(Cfg.onion)")))
+            PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.example.invalid"))
+                .isDisjoint(with: PopopxServerConfigSignalHandler.clearnetHostnames(uri("smp1.example.invalid,\(Cfg.onion):443")))
         )
+    }
+
+    /// A frame names hosts, never ports; the address the device installs must still say `:443`
+    /// explicitly. `ServerAddress.uri` ignores its `port` property, so a row assembled from it alone is
+    /// port-less and the core dials its native 5223 — a socket no POPOPX node serves any more.
+    func testAnInstalledServerAddressCarriesTheClusterPort() throws {
+        let key = "GYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU="
+        let dual = try PopopxServerConfigHost.entry([key, "smp1.example.invalid", Cfg.onion]).get()
+        XCTAssertEqual(
+            PopopxServerConfigSignalHandler.serverURI(for: dual),
+            "smp://\(key)@smp1.example.invalid,\(Cfg.onion):443",
+            "the port goes after the whole host list, which is where the core parses it"
+        )
+        // Control: a compact entry (no onion, key unpadded as the signature carries it) names the same
+        // port; the two spellings must not disagree about the socket.
+        let compact = try PopopxServerConfigHost.entry(["zOIk60-dMJuscX-njppYeszOxpHOtqMt7m8EUF2d4OY", "smp9.example.invalid"]).get()
+        XCTAssertEqual(
+            PopopxServerConfigSignalHandler.serverURI(for: compact),
+            "smp://GYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU=@smp9.example.invalid:443"
+        )
+    }
+
+    /// The published roster is host-only, but the cluster now listens on 443 and a hand-edited roster may
+    /// write the port out. Both spellings must name the same entry, and any other port must still be
+    /// refused, so the host field cannot smuggle a transport it was not given.
+    func testAFrameHostMaySpellTheClusterPortOnly() throws {
+        let key = "GYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU="
+        let portless = try PopopxServerConfigHost.entry([key, "smp1.example.invalid", Cfg.onion]).get()
+        let spelled = try PopopxServerConfigHost.entry([key, "smp1.example.invalid:443", Cfg.onion]).get()
+        XCTAssertEqual(spelled, portless)
+        XCTAssertEqual(spelled.host, "smp1.example.invalid", "the port is normalised away, the name is kept")
+        switch PopopxServerConfigHost.entry([key, "smp1.example.invalid:5223"]) {
+        case .success:
+            XCTFail("a port the cluster does not serve was accepted")
+        case let .failure(reason):
+            XCTAssertEqual(reason, .entryHostInvalid)
+        }
     }
 
     func testTheShippedCompactRosterFitsTheWireAndParses() throws {
@@ -2379,16 +2417,16 @@ final class PopopxServerConfigTests: XCTestCase {
         let body = Cfg.body(
             ("smp", roster(shippedCluster.map { ($0.host, $0.key) })),
             ("xftp", roster([
-                ("xftp1.popopx.im", "OtONXJLyqB9g3QFSuOSfvBBoH5AdgccTbNbKCdaSWtw="),
-                ("xftp6.popopx.im", "B4WH5g5SRl7ioZx3gK9ruwkgv3lJGSQJ6QKIoV1JZMk="),
+                ("xftp1.example.invalid", "bbSEYyZy6BOserMw5LJXcavk9Ugf3Cp-6vuyZjMwEB8="),
+                ("xftp6.example.invalid", "Ur6zH3Sg9RH2y1FpNDN7jpiv6G-W44N5CbvMnYh5Kp4="),
             ])),
             ("ntf", roster([
-                ("ntf1.popopx.im", "kU1Sx0RlMihJX-qvuj_h0tGihdMm2BM5EmXEeAUJyUg="),
-                ("ntf2.popopx.im", "n9pgnXPxqH2KGZHBkAZu2DokNzLpdr2AOMSgMUSK_QQ="),
+                ("ntf1.example.invalid", "aZ6x54Yusmd0WYj4k9uFoWPCJPheM0BHOSxRe5t-Ei3="),
+                ("ntf2.example.invalid", "GrS5SBHOj-v5NNzxZgg4YMJB9sI0lzahTRs7XiX97Bc="),
             ])),
             // The generator's TURN credential is standard base64 of twenty bytes; `Cfg.credential` is the
             // sixteen-byte fixture the ICE legs below use, so the exact shape is spelled out here.
-            ("ice", "[" + iceEntry(("t", "\"turn\""), ("h", "\"turn1.popopx.im\""), ("p", "5349"),
+            ("ice", "[" + iceEntry(("t", "\"turn\""), ("h", "\"turn1.example.invalid\""), ("p", "5349"),
                                    ("u", "\"\(Cfg.iat):abcd\""), ("c", "\"AAAAAAAAAAAAAAAAAAAAAAAAAAA=\""),
                                    ("tr", "\"udp\"")) + "]")
         )
@@ -2396,7 +2434,7 @@ final class PopopxServerConfigTests: XCTestCase {
         XCTAssertEqual(parsed.payload.smpServers.map(\.host), shippedCluster.map(\.host))
         XCTAssertEqual(parsed.payload.xftpServers.count, 2)
         XCTAssertEqual(parsed.payload.notificationServers.count, 2)
-        XCTAssertEqual(parsed.payload.iceServers.first?.host, "turn1.popopx.im")
+        XCTAssertEqual(parsed.payload.iceServers.first?.host, "turn1.example.invalid")
         XCTAssertLessThanOrEqual(body.utf8.count, PopopxServerConfigLimits.maximumSegmentCharacters,
                                  "the compact roster has to fit the wire budget")
     }
@@ -2450,7 +2488,7 @@ final class PopopxServerConfigTests: XCTestCase {
         // Another host's errors must not decide this cluster's verdict: the table is shared, and a rollback
         // triggered by somebody else's server would restore a configuration that was working.
         XCTAssertEqual(
-            PopopxServerConfigSignalHandler.judge(rows: [row("other.popopx.im", connected: 0, errors: 7)], uri: uri),
+            PopopxServerConfigSignalHandler.judge(rows: [row("other.example.invalid", connected: 0, errors: 7)], uri: uri),
             .inconclusive
         )
         // Control for the matcher: the same counters on the introduced host do read as unreachable, so the
@@ -3756,7 +3794,7 @@ final class PopopxChannelRelayOrderTests: XCTestCase {
     private func relay(_ n: Int, tested: Bool? = nil) -> UserChatRelay {
         UserChatRelay(
             chatRelayId: Int64(n),
-            address: "smp://key\(n)@smp\(n).popopx.im",
+            address: "smp://key\(n)@smp\(n).example.invalid",
             name: "relay \(n)",
             domains: [],
             preset: false,
@@ -3969,7 +4007,7 @@ final class PopopxRelayLatencySingleFlightTests: XCTestCase {
     func testConcurrentRefreshesShareOneProbeRound() async {
         let counter = ProbeCounter()
         let latency = PopopxRelayLatency()
-        let hosts = ["a.popopx.im", "b.popopx.im"]
+        let hosts = ["a.example.invalid", "b.example.invalid"]
         let transport: PopopxRelayHandshake = { host, _, _ in
             counter.record(host)
             try? await Task.sleep(nanoseconds: 50_000_000)
@@ -3986,7 +4024,7 @@ final class PopopxRelayLatencySingleFlightTests: XCTestCase {
     func testAFreshCacheIsNotProbedAgain() async {
         let counter = ProbeCounter()
         let latency = PopopxRelayLatency()
-        let hosts = ["a.popopx.im"]
+        let hosts = ["a.example.invalid"]
         let transport: PopopxRelayHandshake = { host, _, _ in
             counter.record(host)
             return 5
@@ -3999,7 +4037,7 @@ final class PopopxRelayLatencySingleFlightTests: XCTestCase {
     func testAProxyOnRefusesToProbeAtAll() async {
         let counter = ProbeCounter()
         let latency = PopopxRelayLatency()
-        _ = await latency.refresh(hosts: ["a.popopx.im"], probingAllowed: false, transport: { host, _, _ in
+        _ = await latency.refresh(hosts: ["a.example.invalid"], probingAllowed: false, transport: { host, _, _ in
             counter.record(host)
             return 3
         })
