@@ -487,6 +487,13 @@ struct PopopxBadgePaywallView: View {
     /// This page asks nothing about whether the store carries that product — who answers is the manager's decision.
     private func buy(_ sku: PopopxNodeBadgeSku) async {
         guard busySkuId == nil else { return }
+        // One active subscription closes the group to a second purchase: the tier switch is Apple's step,
+        // and the system sheet states when it lands (end of the current billing period).
+        if sku.isSubscription, await store.hasActiveSubscriptionEntitlement() {
+            toast.show(Copy.manageHint, kind: .success)
+            await store.manageSubscriptions()
+            return
+        }
         busySkuId = sku.productId
         defer { busySkuId = nil }
         let result = await store.purchase(sku)
@@ -499,13 +506,21 @@ struct PopopxBadgePaywallView: View {
     private func settle(_ result: Result<PopopxStorePurchaseOutcome, PopopxBadgeCreditsError>,
                         for sku: PopopxNodeBadgeSku) async {
         switch result {
-        case .success(.purchased):
-            PopopxHaptics.notice(.success)
-            toast.show(Copy.purchased(sku), kind: .encrypted)
+        case let .success(.purchased(receipt)):
             if case let .giftCard(period) = sku.kind {
-                // The gift tier: the voucher is minted in the delivery callback, and this page takes the user directly to the page where it can be seen.
+                // A purchase made in this process is marked settled before StoreKit can replay it, so the voucher
+                // has to be minted from this receipt directly — the delivery callback will not see this transaction again.
+                let booked = await PopopxCreditsManager.shared.apply(storeReceipt: receipt)
+                if booked {
+                    PopopxHaptics.notice(.success)
+                    toast.show(Copy.purchased(sku), kind: .encrypted)
+                }
+                // The queue shows the truth either way: the fresh voucher, or the still-empty list when the local write failed.
                 giftQueuePeriod = period
                 showsGiftQueue = true
+            } else {
+                PopopxHaptics.notice(.success)
+                toast.show(Copy.purchased(sku), kind: .encrypted)
             }
         case .success(.pending):
             toast.show(Copy.pending, kind: .success)
@@ -551,6 +566,7 @@ private extension PopopxBadgePaywallView {
         // There used to be two more lines here, `wallet = "compute points"` and `creditsTitle = creditsName`, serving the top-up cards;
         // after the whole top-up group moved away they had no readers (leaving an unread Chinese constant in `Copy` is the source of the next round's missing translations).
         static let storeUnavailable = NSLocalizedString("The store cannot be read right now: cards still show their list prices, and buying works again once the network is back.", comment: "")
+        static let manageHint = NSLocalizedString("You are already subscribed. Apple manages this subscription: switching between monthly and annual takes effect at the end of the current billing period.", comment: "")
         static let pending = NSLocalizedString("Apple is still confirming this purchase; the badge lights up automatically once it is approved.", comment: "")
         static let genericFailure = NSLocalizedString("That did not complete.", comment: "")
         static func purchased(_ sku: PopopxNodeBadgeSku) -> String {

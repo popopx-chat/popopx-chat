@@ -350,17 +350,17 @@ struct PopopxGiftBadgeCardSheet: View {
         failure = nil
         let before = Set(pendingVouchers.map(\.voucherId))
         switch await store.purchase(giftSku) {
-        case .success(.purchased):
-            // The voucher is minted in the StoreKit delivery callback, which may land slightly after this call returns. Polling a few times only serves to "lay out the card that just appeared";
-            // if it cannot be read we do not pretend success — the list refresh below leaves the user to tap it themselves.
-            for _ in 0..<4 {
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                await reloadVouchers()
-                if let fresh = pendingVouchers.first(where: { !before.contains($0.voucherId) }) {
-                    card = PopopxMintedGiftCard(voucher: fresh, note: note)
-                    return
-                }
+        case let .success(.purchased(receipt)):
+            // The purchase is marked settled before StoreKit's updates stream can replay it, so the voucher has to be
+            // minted from this receipt directly; waiting for the delivery callback would leave it unminted in this process.
+            _ = await credits.apply(storeReceipt: receipt)
+            await reloadVouchers()
+            if let fresh = pendingVouchers.first(where: { !before.contains($0.voucherId) }) {
+                PopopxHaptics.notice(.success)
+                card = PopopxMintedGiftCard(voucher: fresh, note: note)
+                return
             }
+            // Booking did not land (the transaction is still unfinished and will be re-delivered later): say so instead of a check mark.
             notice = PopopxGiftBadgeCardSheet.Copy.appleDelivering
         case .success(.pending):
             notice = PopopxGiftBadgeCardSheet.Copy.applePending

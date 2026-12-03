@@ -196,18 +196,21 @@ final class PopopxCreditsManager {
     // MARK: receipt crediting (StoreKit delivery)
 
     /// Handles only the top-up pack and gift card SKU families; subscription SKUs are `PopopxBadgeManager`'s responsibility, and badges are never touched here.
-    func apply(storeReceipt receipt: PopopxStoreReceipt) async {
+    /// Returns whether the receipt is now booked on this device (a newly written pack/voucher, or one this process already credited);
+    /// `false` means the local write did not happen and the transaction is deliberately left unfinished for re-delivery.
+    @discardableResult
+    func apply(storeReceipt receipt: PopopxStoreReceipt) async -> Bool {
         loadIfNeeded()
-        guard let sku = receipt.sku else { return }
+        guard let sku = receipt.sku else { return false }
         if receipt.isRevoked {
             // Refunded credits must be clawed back (that is unspent balance); what has already been spent is not chased,
             // and one `adjustment` entry records the reason instead of silently changing numbers.
             await clawBack(receipt)
-            return
+            return false
         }
         guard !replay.hasCredited(transactionHash: receipt.digest) else {
             await PopopxStoreKitManager.shared.finish(receipt)
-            return
+            return true
         }
         switch sku.kind {
         case let .credits(amount):
@@ -217,7 +220,7 @@ final class PopopxCreditsManager {
                 _ = try credit(amount, kind: .storePurchase, note: PopopxCreditsCopy.purchasedPack(amount), entryId: receipt.digest)
             } catch {
                 log.error("credits: pack could not be credited; leaving the transaction unfinished: \(error.localizedDescription, privacy: .public)")
-                return
+                return false
             }
         case let .giftCard(period):
             // A gift card is "paying for a voucher"; Apple collects the money and this end does not touch the balance — no debit is ever done here.
@@ -226,7 +229,7 @@ final class PopopxCreditsManager {
                 _ = try await PopopxP2PVoucherVault.shared.mint(period: period, quantity: 1, source: .receipt(receipt))
             } catch {
                 log.error("credits: gift voucher minting failed; leaving the transaction unfinished: \(error.localizedDescription, privacy: .public)")
-                return
+                return false
             }
         case let .creditGiftCard(amount):
             // The credit twin of the branch above: Apple collects the money, this end mints exactly one credit voucher,
@@ -237,17 +240,18 @@ final class PopopxCreditsManager {
                 _ = try await PopopxP2PVoucherVault.shared.mintCredit(creditsAmount: amount, quantity: 1, source: .receipt(receipt))
             } catch {
                 log.error("credits: credit gift card minting failed; leaving the transaction unfinished: \(error.localizedDescription, privacy: .public)")
-                return
+                return false
             }
         case .subscription, .oneTimePass:
             // Subscriptions are lit up by `PopopxBadgeManager`'s delivery callback; one-off duration packs are lit up on the spot by the paywall side
             // (it goes through no voucher and moves no balance; this function should not touch it at all). Both attach to the same stream,
             // each recognizing only its own SKU family, so one receipt is ever credited by exactly one manager.
-            return
+            return false
         }
         replay.credit(transactionHash: receipt.digest)
         saveReplay()
         await PopopxStoreKitManager.shared.finish(receipt)
+        return true
     }
 
     /// Refund clawback: deduct that credited amount back out of the balance; if it cannot be fully recovered, deduct down to zero, and leave an `adjustment` entry.

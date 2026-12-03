@@ -344,6 +344,21 @@ final class PopopxStoreKitManager {
         return collected
     }
 
+    /// Whether Apple currently says a subscription of this group is active (either tier).
+    ///
+    /// The paywall asks this before a subscription tap: once one tier is active, the other tier cannot be bought
+    /// as a second purchase in the same group — the change belongs to Apple's management sheet, which applies it
+    /// at the end of the current billing period.
+    func hasActiveSubscriptionEntitlement(now: Date = Date()) async -> Bool {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1_000)
+        for receipt in await currentEntitlementReceipts() {
+            guard receipt.sku?.isSubscription == true, !receipt.isRevoked else { continue }
+            if let expiresAtMs = receipt.expiresAtMs, expiresAtMs <= nowMs { continue }
+            return true
+        }
+        return false
+    }
+
     /// Among the transactions not yet finished, the ones this module recognises.
     ///
     /// This sequence is the only hard evidence of "money paid, nothing booked locally": the module's iron rule is **book first, finish after**

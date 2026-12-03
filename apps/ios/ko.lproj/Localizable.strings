@@ -5174,3 +5174,4 @@
 "An exclusive POPOPX membership badge that shows your member status in the app." = "앱에서 멤버 상태를 보여 주는 멤버 전용 POPOPX 배지입니다.";
 "Includes a 3-day free trial. After the trial ends, an active subscription is required to keep using server communication." = "3일 무료 체험이 포함됩니다. 체험이 끝난 후에도 서버 통신을 계속 사용하려면 유효한 구독이 필요합니다.";
 "Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups." = "3일 무료 체험이 종료되었습니다. 메시지를 계속 보내고 채널이나 그룹을 만들려면 구독하세요.";
+"You are already subscribed. Apple manages this subscription: switching between monthly and annual takes effect at the end of the current billing period." = "이미 구독 중입니다. 이 구독은 Apple에서 관리합니다. 월간과 연간 간 전환은 현재 결제 기간이 끝난 후 적용됩니다.";
