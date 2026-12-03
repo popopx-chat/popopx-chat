@@ -59,12 +59,12 @@ popopxChatSMPServers = map (presetServer' True) (L.toList enabledPopopxChatSMPSe
 --
 -- !!! Also, if any servers need to be added, shortLinkPresetServers will need to be be split to two,
 -- so that option used for restoring links is updated earlier, for backward/forward compatibility.
--- POPOPX's own dual-stack production cluster. Every address carries an explicit `:443`: the whole
--- cluster moved to the TLS port so that carrier networks that block non-standard ports for cellular
--- data cannot cut SMP off from mobile devices. A port-less SMP address would be dialled on the native
--- port (`defaultSMPPort` = 5223), which nobody listens on any more. `presetDomains` still does NOT
--- list `.example.invalid` (Popopx.Chat): that mapping only rewrites the dial for the preset path and must
--- not change the transport this cluster negotiated.
+-- POPOPX's own production cluster, now spanning two independent domains for failover. Every address
+-- carries an explicit `:443`: the whole cluster moved to the TLS port so that carrier networks that
+-- block non-standard ports for cellular data cannot cut SMP off from mobile devices. A port-less SMP
+-- address would be dialled on the native port (`defaultSMPPort` = 5223), which nobody listens on any
+-- more. `presetDomains` still does NOT list these domains (Popopx.Chat): that mapping only rewrites
+-- the dial for the preset path and must not change the transport this cluster negotiated.
 enabledPopopxChatSMPServers :: NonEmpty SMPServer
 enabledPopopxChatSMPServers =
   [ "smp://GYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU=@smp1.example.invalid,sasfftgfnmbvgjejmq5622ch4hwflyg4louluoefdpohmzhjmzu6izxg.onion:443",
@@ -74,7 +74,12 @@ enabledPopopxChatSMPServers =
     "smp://iH-qnYDGmAxKFcPznVZQi73_GeUd4LJA-YWCqumiv0Q=@smp5.example.invalid,4nymhc55mgoqng2kgmtlwfsze5cqutehoqcckb3vqap33wqrjsasgsyi.onion:443",
     "smp://ccZucglp4sc8syDAeUvDT4SEt_GsJaxYzT7LCi7i0P8=@smp6.example.invalid,3x34q7lui2nymfinvonpryphgisu7mll7iabxta2pvatjr2qxikvgdvg.onion:443",
     "smp://3gB1yRMpL1E42o74BKU736TSDhK8y6YWdVujQcRTIe4=@smp7.example.invalid,hrlyv3gejivt2o332gdc4pxtheoroadsrkknefrgjfdgu3b4qui2467f.onion:443",
-    "smp://dznKMCDpwL_Ju59xo99jg5uh1MQinayrrIlXOlZ2LzA=@smp8.example.invalid,fkwezodci6fvhygm3nxql7cc3pnkakqirjlh3eri6nhpz4i6mh5st2a2.onion:443"
+    "smp://dznKMCDpwL_Ju59xo99jg5uh1MQinayrrIlXOlZ2LzA=@smp8.example.invalid,fkwezodci6fvhygm3nxql7cc3pnkakqirjlh3eri6nhpz4i6mh5st2a2.onion:443",
+    "smp://E7pKkkrw38a57h88ydpNRafk1oAJpAnPqxzqK_7SLOI=@s1.example.invalid,meyw52lfcugqapagbo7nm5ikgjzombzkih7bykslzmsaahmaflg7elad.onion:443",
+    "smp://HBLobH8XmPFxZNCInzQWIyymCH8s71iFkU5cI84Z7b0=@s2.example.invalid,o4ky3eyq65yvndmkoktlja62q7t7kjx5jhfu5hfbnpwj6xejzivam7qd.onion:443",
+    "smp://jn_ms3ZLSHZqAdqwCejewvfZZVLp16hKHfNl0Mh7tVc=@s3.example.invalid,3bv6uljlmnubhbtisj6mqefxk7g77iib752n7xxod23urvamdcb2weyd.onion:443",
+    "smp://-rcI4obL7JkNpjIEJrtp9PdCIfwYCa0fbEcj58YjDss=@s4.example.invalid,erx3guvvzuo7w7rlcdfmpx75z3l66o6q5plhud7575xyh77gswektlqd.onion:443",
+    "smp://g1Sy1gZE_XSLThLmOp-R5E1AySz3gDbW4YrAfS0MVjA=@s5.example.invalid,kpabrbcvubyojll6qz4weakc7otw5hr3q2buptch4hfs7mehvj3l5kyd.onion:443"
   ]
 
 -- Upstream and third-party server lists have been removed. POPOPX ships only its own
@@ -82,7 +87,7 @@ enabledPopopxChatSMPServers =
 
 -- POPOPX's own XFTP servers, defined here rather than taken from the dependency's
 -- `Popopx.FileTransfer.Client.Presets.defaultXFTPServers`: that list is a wire value held outside
--- this repo. The pinned commit (0c9141f9) names these same three servers, so the two lists agree
+-- this repo. The pinned commit (0c9141f9) names these same servers, so the two lists agree
 -- today - this one stays so the servers the app ships are decided here even if the pin moves.
 -- The port is load-bearing and now explicit: the file cluster listens on 443 like every other POPOPX
 -- node, so an address completed without a port (which XFTP would dial on 443 by default anyway) and
@@ -92,29 +97,38 @@ popopxXFTPServers :: NonEmpty XFTPServerWithAuth
 popopxXFTPServers =
   [ "xftp://bbSEYyZy6BOserMw5LJXcavk9Ugf3Cp-6vuyZjMwEB8=@xftp1.example.invalid,dymmy6diwtxdgvmafy2om2cib5apal426psbtwq2thmueu3fapnajlqp.onion:443",
     "xftp://Ur6zH3Sg9RH2y1FpNDN7jpiv6G-W44N5CbvMnYh5Kp4=@xftp6.example.invalid,u3yubac3cntt7oxtzzbept7w7avvaqxftvxmc3lppdbeprxma2jc2hjq.onion:443",
-    "xftp://HHR08NBGN9fp0KhxUlCmYs9Gm1oGRT8xb60RyzErNjE=@xftp8.example.invalid,6xc27ngac43vaof773p7rs5iiz2lc3jh3pdjj26cig6qsgtybbdz5h43.onion:443"
+    "xftp://HHR08NBGN9fp0KhxUlCmYs9Gm1oGRT8xb60RyzErNjE=@xftp8.example.invalid,6xc27ngac43vaof773p7rs5iiz2lc3jh3pdjj26cig6qsgtybbdz5h43.onion:443",
+    "xftp://ADNACGGvTB-Vq0zdFobUIWy6_uW5OuYN5hAxBZRCUzc=@x1.example.invalid,mnr66jx224btvgo64i4ff2do5oamzndxrhrdaz77hunqbiwehfbfgxqd.onion:443",
+    "xftp://f-ia0_cgRPsw5YZ3Wwjn1tTt-TjXoiDhiohrqfghA4A=@x2.example.invalid,kyybfm6ecp2cijpdvtq2mdlkyq3kicijk62amatwnppfwp7rkuffwkad.onion:443"
   ]
 
--- relay1.example.invalid:443 is this cluster's chat relay: the dependency NOTICE counts fifteen relays as
--- eight SMP (`smp1..8`, `:443`), one chat relay (`relay1`, `:443`), three file and three
--- notification relays. It is not offered to new users as an SMP server - a chat relay is a different
--- transport - so its address appears only in chatRelaySMPServers below.
--- Presetting the relay itself needs its short link contact `https://<host>/r#<LinkKey>`; that key is
--- minted by the relay process when the link is created - it is in neither repository - so the value
--- below is the published one. Its `?c=` is the relay's server identity (popopxmq `ProtocolServer.keyHash`,
--- the CA fingerprint) and must stay equal to the key before `@` in `chatRelaySMPServers` below.
+-- The cluster's chat relays. A relay is a different transport from an SMP server, so none of these
+-- addresses is offered to new users as an SMP server; each appears in chatRelaySMPServers below, where
+-- it makes a link already published on that host resolvable.
+-- Presetting a relay needs its short link contact `https://<host>/r#<LinkKey>`; that key is minted by
+-- the relay process when the link is created - it is in neither repository - so the value below is the
+-- published one. Its `?c=` is the relay's server identity (popopxmq `ProtocolServer.keyHash`, the CA
+-- fingerprint) and must stay equal to the key before `@` in `chatRelaySMPServers` below.
+-- A short link without the `/r#<key>` part is not a `ShortLinkContact` at all: `strDecode` refuses it
+-- and the `either error id` below would abort the start, so every entry needs a complete link.
 popopxChatRelays :: [NewUserChatRelay]
 popopxChatRelays =
-  [ presetChatRelay True (mkRelayProfile "POPOPX Relay 1" Nothing) ["example.invalid"] (either error id $ strDecode "https://relay1.example.invalid/r#qiH7Db_WeNV1jxw-7Yd4PXEiAfYZeu9SNveba3nDcnc?p=443&c=TkrBIZ6J-sYLdISpzpQY6L_793fqwhiGyOq-V7dsGlI")
+  [ presetChatRelay True (mkRelayProfile "POPOPX Relay 1" Nothing) ["example.invalid"] (either error id $ strDecode "https://relay1.example.invalid/r#qiH7Db_WeNV1jxw-7Yd4PXEiAfYZeu9SNveba3nDcnc?p=443&c=TkrBIZ6J-sYLdISpzpQY6L_793fqwhiGyOq-V7dsGlI"),
+    presetChatRelay True (mkRelayProfile "POPOPX Relay 2" Nothing) ["example.invalid"] (either error id $ strDecode "https://relay2.example.invalid/r#EjCwEhKrRr5oDwKAKgNpIsWJm8UigEVGhotQdqC0D5k?p=443&c=oCqWShtjzulfIHESIWLkEF3voivQGiHSuSSL3LtFceY"),
+    presetChatRelay True (mkRelayProfile "POPOPX Relay 3" Nothing) ["example.invalid"] (either error id $ strDecode "https://r1.example.invalid/r#wS1YuSQE2R23P-MLNnlf8ED4RXW3f_gvzuradxwPlPs?h=espab33gd7hkjmbnnh54s5dzjtpy7qfsloaivnsbet5qlo3djiqbemid.onion&p=443&c=6ZV_AmF3fIGBLEwmlXz4H9kJyNcfKq09foDE55UN-NI")
   ]
 
--- The relay's SMP address belongs in allPresetServers as well as in popopxChatRelays above,
+-- A relay's SMP address belongs in allPresetServers as well as in popopxChatRelays above,
 -- because it is what makes a link already published on that host resolvable: a short link carries the
 -- host and the contact key only, and `restoreShortLink` fills in the server key and port from this list
 -- alone (popopxmq Agent/Protocol `findPresetServer` compares the FIRST host, so the public host is
--- written first). The port is load-bearing for the same reason: 443 is this relay's port, not the
+-- written first). The port is load-bearing for the same reason: 443 is the relay's port, not the
 -- SMP default, so an address completed without it is dialled to the wrong socket.
 chatRelaySMPServers :: NonEmpty SMPServer
-chatRelaySMPServers = ["smp://WpoyB0gDgUKNqHEBAzsgZcMCcq7ZJOP57PVsNlYj1TY=@relay1.example.invalid,tixyvyyzdzdkpe6ck4emkxou3t6wiucgqasste3e2qemcztgntjfqi6g.onion:443"]
+chatRelaySMPServers =
+  [ "smp://WpoyB0gDgUKNqHEBAzsgZcMCcq7ZJOP57PVsNlYj1TY=@relay1.example.invalid,tixyvyyzdzdkpe6ck4emkxou3t6wiucgqasste3e2qemcztgntjfqi6g.onion:443",
+    "smp://oCqWShtjzulfIHESIWLkEF3voivQGiHSuSSL3LtFceY=@relay2.example.invalid,wqawybsbn3s7gik7hwog6opduusohprmupjlnopmvsrwfckado253iqd.onion:443",
+    "smp://6ZV_AmF3fIGBLEwmlXz4H9kJyNcfKq09foDE55UN-NI=@r1.example.invalid,espab33gd7hkjmbnnh54s5dzjtpy7qfsloaivnsbet5qlo3djiqbemid.onion:443"
+  ]
 
 -- Flux operator removed: POPOPX ships only its own example.invalid cluster.

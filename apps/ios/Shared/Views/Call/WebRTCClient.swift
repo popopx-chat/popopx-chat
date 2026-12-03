@@ -89,16 +89,18 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
         super.init()
     }
 
-    /// The STUN service this build was compiled with. Read back from `Info.plist`, whose value comes
+    /// The STUN services this build was compiled with. Read back from `Info.plist`, whose value comes
     /// from `$(POPOPX_STUN_URI)` in the git-ignored `apps/ios/Local.xcconfig`: a clone and CI get the
-    /// placeholder URI below, while a local production build carries the real endpoint. Keeping the
-    /// literal here would put the operator's infrastructure in the public repository.
+    /// placeholder URI below, while a local production build carries the real endpoints. The value is a
+    /// comma-separated list - one endpoint per cluster - so one unreachable cluster no longer takes ICE
+    /// discovery down with it. Keeping the literal here would put the operator's infrastructure in the
+    /// public repository.
     static let stunURIKey = "POPOPX_STUN_URI"
     static let stunFallbackURI = "stun:stun1.example.invalid:443"
 
-    /// The relay endpoint a call may fall back to, resolved from `$(POPOPX_TURN_URI)` the same way.
-    /// Host and port are disclosed in `PRIVACY.md` (§ Calls); the credentials are not in this file,
-    /// and not in the repository.
+    /// The relay endpoints a call may fall back to, resolved from `$(POPOPX_TURN_URI)` the same way and
+    /// with the same comma-separated shape. Hosts and ports are disclosed in `PRIVACY.md` (§ Calls);
+    /// the credentials are not in this file, and not in the repository.
     static let turnURIKey = "POPOPX_TURN_URI"
     static let turnFallbackHost = "turn1.example.invalid"
     static let turnFallbackPort = 443
@@ -109,17 +111,23 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
     static let turnUsernameKey = "POPOPX_TURN_USERNAME"
     static let turnCredentialKey = "POPOPX_TURN_CREDENTIAL"
 
-    static var stunURI: String {
-        infoPlistSecret(stunURIKey) ?? stunFallbackURI
+    /// Splits the comma-separated list a production `Local.xcconfig` writes. A clone's placeholder
+    /// value has no comma and comes back as a single entry.
+    static func iceEndpoints(_ raw: String) -> [String] {
+        raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    static var turnEndpoint: (host: String, port: Int) {
-        guard let raw = infoPlistSecret(turnURIKey),
-              let endpoint = parseIceEndpoint(raw) else {
-            return (turnFallbackHost, turnFallbackPort)
-        }
-        return endpoint
+    static var stunURIs: [String] {
+        let configured = iceEndpoints(infoPlistSecret(stunURIKey) ?? "")
+        return configured.isEmpty ? [stunFallbackURI] : configured
     }
+
+    static var turnEndpoints: [(host: String, port: Int)] {
+        let parsed = iceEndpoints(infoPlistSecret(turnURIKey) ?? "").compactMap(parseIceEndpoint)
+        return parsed.isEmpty ? [(turnFallbackHost, turnFallbackPort)] : parsed
+    }
+
+    static var turnEndpoint: (host: String, port: Int) { turnEndpoints[0] }
     static var turnHost: String { turnEndpoint.host }
     static var turnPort: Int { turnEndpoint.port }
 
@@ -138,7 +146,7 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
     }
 
     var defaultIceServers: [WebRTC.RTCIceServer] {
-        [WebRTC.RTCIceServer(urlStrings: [Self.stunURI])]
+        [WebRTC.RTCIceServer(urlStrings: Self.stunURIs)]
     }
 
     /// Whether this binary can use the TURN relay, in words a reader can act on. Readable without
@@ -151,7 +159,8 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
         var summary: String {
             switch self {
             case .configured:
-                return "TURN relay configured from the build (turn/turns over tcp to \(WebRTCClient.turnHost):\(WebRTCClient.turnPort))"
+                let endpoints = WebRTCClient.turnEndpoints.map { "\($0.host):\($0.port)" }.joined(separator: ", ")
+                return "TURN relay configured from the build (turn/turns over tcp to \(endpoints))"
             case .notConfigured(let reason):
                 return "TURN relay not configured: \(reason). Calls use STUN only and cannot connect on networks that block direct peer traffic."
             }
@@ -185,15 +194,16 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
               let credential = Self.infoPlistSecret(Self.turnCredentialKey) else { return nil }
         // Endpoints only in `urls`: native WebRTC does not accept `user:password@host` inside an ICE URL,
         // the way `parseRTCIceServer` (`WebRTC.swift:469`) splits a hand-entered server. The transport is
-        // named explicitly because 443 is the only port this deployment listens on for both.
-        let relay = WebRTC.RTCIceServer(
-            urlStrings: [
-                "turn:\(Self.turnHost):\(Self.turnPort)?transport=tcp",
-                "turns:\(Self.turnHost):\(Self.turnPort)?transport=tcp",
-            ],
-            username: username,
-            credential: credential
-        )
+        // named explicitly because 443 is the only port this deployment listens on for both. Every
+        // endpoint shares the one username/credential pair from the build, so they form a single
+        // RTCIceServer whose urls name each cluster.
+        let urls = Self.turnEndpoints.flatMap { endpoint in
+            [
+                "turn:\(endpoint.host):\(endpoint.port)?transport=tcp",
+                "turns:\(endpoint.host):\(endpoint.port)?transport=tcp",
+            ]
+        }
+        let relay = WebRTC.RTCIceServer(urlStrings: urls, username: username, credential: credential)
         // The STUN floor is kept, otherwise a relay-bearing build could never see the peer's real address
         // and every call would pay the relay's latency.
         return defaultIceServers + [relay]

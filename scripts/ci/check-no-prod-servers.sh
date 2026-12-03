@@ -6,13 +6,13 @@
 # scripts/ios/build-local-prod-libs.sh; every tracked file must carry placeholders instead.
 #
 # Two layers:
-#   1. The production domain itself must appear zero times in tracked files.
+#   1. The production domains themselves must appear zero times in tracked files.
 #   2. When the private manifest local/private-servers/forbidden-literals.txt is present
 #      (developer machines only - a CI clone never has it), every recorded production
 #      literal is checked with a fixed-string scan. Only counts are printed; the values
 #      themselves never reach the log.
 #
-# The domain below is spelled with a backslash so this script does not match its own scan.
+# Each domain below is spelled with a backslash so this script does not match its own scan.
 
 set -euo pipefail
 
@@ -21,11 +21,13 @@ cd "$REPO_ROOT"
 
 fail=0
 
-if hits="$(git grep -in 'popopx\.im' -- . || true)" && [ -n "$hits" ]; then
-  echo "$hits"
-  echo "check-no-prod-servers: FAIL - tracked files name the production domain" >&2
-  fail=1
-fi
+for domain_re in 'popopx\.im' 'rwadep\.com'; do
+  if hits="$(git grep -in "$domain_re" -- . || true)" && [ -n "$hits" ]; then
+    echo "$hits"
+    echo "check-no-prod-servers: FAIL - tracked files name a production domain" >&2
+    fail=1
+  fi
+done
 
 manifest="local/private-servers/forbidden-literals.txt"
 if [ -f "$manifest" ]; then

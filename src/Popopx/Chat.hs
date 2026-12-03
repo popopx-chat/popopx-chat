@@ -89,7 +89,7 @@ defaultChatConfig =
                     xftp = map (presetServer True) $ L.toList popopxXFTPServers,
                     useXFTP = 3,
                     chatRelays = popopxChatRelays,
-                    useChatRelays = 1
+                    useChatRelays = 3
                   }
               ],
             ntf = _defaultNtfServers,
