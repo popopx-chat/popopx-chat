@@ -5199,7 +5199,7 @@
 "Full communication on the POPOPX encrypted server network: send messages and files, create channels and groups, and start calls." = "POPOPX 암호화 서버 네트워크에서 메시지와 파일 전송, 채널과 그룹 생성, 통화 시작 등 모든 통신을 이용할 수 있습니다.";
 "An exclusive POPOPX membership badge that shows your member status in the app." = "앱에서 멤버 상태를 보여 주는 멤버 전용 POPOPX 배지입니다.";
 "New devices can use the encrypted server network free for 3 days before subscribing. After the 3-day period ends, an active subscription is required to send messages or create channels and groups." = "새 기기는 구독 전에 암호화된 서버 네트워크를 3일 동안 무료로 사용할 수 있습니다. 3일이 지나면 메시지를 보내거나 채널 및 그룹을 만들려면 유효한 구독이 필요합니다.";
-"Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups." = "3일 무료 체험이 종료되었습니다. 메시지를 계속 보내고 채널이나 그룹을 만들려면 구독하세요.";
+"Your 3 days of complimentary server network access have ended. Subscribe to keep sending messages and creating channels or groups." = "3일간의 무료 암호화 서버 네트워크 이용 기간이 종료되었습니다. 메시지를 계속 보내고 채널이나 그룹을 만들려면 구독하세요.";
 "You are already subscribed. Apple manages this subscription: switching between monthly and annual takes effect at the end of the current billing period." = "이미 구독 중입니다. 이 구독은 Apple에서 관리합니다. 월간과 연간 간 전환은 현재 결제 기간이 끝난 후 적용됩니다.";
 
 "%d new events" = "새 소식 %d개";

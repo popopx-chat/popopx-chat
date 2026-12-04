@@ -5201,7 +5201,7 @@
 "Full communication on the POPOPX encrypted server network: send messages and files, create channels and groups, and start calls." = "تواصل كامل عبر شبكة خوادم POPOPX المشفّرة: إرسال الرسائل والملفات، وإنشاء القنوات والمجموعات، وبدء المكالمات.";
 "An exclusive POPOPX membership badge that shows your member status in the app." = "شارة عضوية POPOPX حصرية تُظهر حالة عضويتك في التطبيق.";
 "New devices can use the encrypted server network free for 3 days before subscribing. After the 3-day period ends, an active subscription is required to send messages or create channels and groups." = "يمكن للأجهزة الجديدة استخدام شبكة الخوادم المشفرة مجانًا لمدة 3 أيام قبل الاشتراك. بعد انتهاء الأيام الثلاثة، يلزم اشتراك نشط لإرسال الرسائل أو إنشاء القنوات والمجموعات.";
-"Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups." = "انتهت تجربتك المجانية لمدة 3 أيام. اشترك لمواصلة إرسال الرسائل وإنشاء القنوات أو المجموعات.";
+"Your 3 days of complimentary server network access have ended. Subscribe to keep sending messages and creating channels or groups." = "انتهت أيام الوصول المجاني الثلاثة إلى شبكة الخوادم المشفرة. اشترك لمواصلة إرسال الرسائل وإنشاء القنوات أو المجموعات.";
 "You are already subscribed. Apple manages this subscription: switching between monthly and annual takes effect at the end of the current billing period." = "أنت مشترك بالفعل. تدير Apple هذا الاشتراك: يسري التبديل بين الشهري والسنوي عند نهاية فترة الفوترة الحالية.";
 
 "%d new events" = "%d من الأحداث الجديدة";

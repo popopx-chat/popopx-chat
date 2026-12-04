@@ -10596,7 +10596,7 @@ alert title */
 "Full communication on the POPOPX encrypted server network: send messages and files, create channels and groups, and start calls." = "在 POPOPX 加密服务器网络上完整通信：发送消息与文件、创建频道与群组、发起通话。";
 "An exclusive POPOPX membership badge that shows your member status in the app." = "会员专属的 POPOPX 徽章，在应用中展示你的会员身份。";
 "New devices can use the encrypted server network free for 3 days before subscribing. After the 3-day period ends, an active subscription is required to send messages or create channels and groups." = "新设备首次启用可免费使用加密服务器网络 3 天（72 小时）；3 天后需有效会员订阅方可发送消息或创建频道与群组。";
-"Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups." = "3 天免费试用已结束。订阅后可继续发送消息、创建频道或群组。";
+"Your 3 days of complimentary server network access have ended. Subscribe to keep sending messages and creating channels or groups." = "您的 3 天免费加密服务器网络访问期已结束。订阅后可继续发送消息、创建频道或群组。";
 "You are already subscribed. Apple manages this subscription: switching between monthly and annual takes effect at the end of the current billing period." = "你已订阅。该订阅由 Apple 管理：月度与年度之间的切换将在当前计费周期结束后生效。";
 
 "%d new events" = "%d 个新动态";

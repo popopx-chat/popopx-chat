@@ -1756,7 +1756,7 @@ enum PopopxCommerceCopy {
     /// (`PopopxCommerceLimits.trialSeconds`); if that constant ever changes, this sentence has to change with it.
     static let membershipTrialStatement = NSLocalizedString("New devices can use the encrypted server network free for 3 days before subscribing. After the 3-day period ends, an active subscription is required to send messages or create channels and groups.", comment: "membership trial and expiry statement")
     /// Shown at the top of the paywall when it was raised by the gate (the trial has just ended), not when the user opened it themselves.
-    static let membershipTrialEndedNotice = NSLocalizedString("Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups.", comment: "membership paywall notice after the trial")
+    static let membershipTrialEndedNotice = NSLocalizedString("Your 3 days of complimentary server network access have ended. Subscribe to keep sending messages and creating channels or groups.", comment: "membership paywall notice after the complimentary period")
 
     static let renewalStatement = NSLocalizedString("Payment will be charged to your Apple Account at confirmation of purchase. Subscriptions renew automatically unless they are cancelled at least 24 hours before the end of the current period. You can manage or cancel subscriptions in App Store settings at any time.", comment: "Apple 3.1.2(c) auto-renewable disclosure")
     static let noGiftBackStatement = NSLocalizedString("Compute Credits are added at the exact amount shown. No bonus credits are granted.", comment: "no promotional top-up")
