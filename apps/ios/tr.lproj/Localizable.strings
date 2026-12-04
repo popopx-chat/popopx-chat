@@ -1464,6 +1464,9 @@ server test step */
 "Connecting to desktop" = "Bilgisayara bağlanıyor";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "%@ ile bağlanılıyor…";
+
+/* No comment provided by engineer. */
 "connecting…" = "bağlanılıyor…";
 
 /* No comment provided by engineer. */
@@ -3163,6 +3166,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Initial role" = "Başlangıç rolü";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "Şifrelenmiş motor başlatılıyor…";
 
 /* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "Terminal için POPOPX Chat'i indir";
@@ -6562,6 +6568,9 @@ alert title */
 "Why POPOPX is built." = "POPOPX'in yapılış amacı.";
 
 /* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
+
+/* No comment provided by engineer. */
 "WiFi" = "WiFi";
 
 /* No comment provided by engineer. */
@@ -9054,6 +9063,7 @@ alert title */
 "🧧 [Compute Credits packet] %lld" = "🧧 [Hesaplama kredisi paketi] %lld";
 "Owner" = "Sahip";
 "Relay" = "Aktarıcı";
+"Relay: %@" = "Aktarıcı: %@";
 "relay" = "aktarıcı";
 "Top-up %lld compute points" = "%lld hesaplama kredisi yüklendi";
 "Exchange did not complete · returned automatically" = "Değişim tamamlanmadı · otomatik olarak iade edildi";

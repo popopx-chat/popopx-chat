@@ -1285,6 +1285,9 @@ server test step */
 "Connecting to desktop" = "Свързване с настолно устройство";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "Свързване с %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "свързване…";
 
 /* No comment provided by engineer. */
@@ -2470,6 +2473,9 @@ server test error */
 
 /* No comment provided by engineer. */
 "Initial role" = "Първоначална роля";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "Инициализиране на криптирания двигател…";
 
 /* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "Инсталирайте POPOPX Chat за терминал";
@@ -5682,6 +5688,9 @@ server test failure */
 "Webpage settings were changed. If you save, the updated settings will be sent to subscribers." = "Настройките на уеб страницата са променени. Ако ги запазите, актуализираните настройки ще бъдат изпратени на абонатите.";
 "When more than one operator is enabled, none of them has metadata to learn who communicates with whom." = "Когато е активиран повече от един оператор, нито един от тях няма метаданни, от които да разбере кой с кого си общува.";
 "Why POPOPX is built." = "Защо POPOPX е създаден.";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 "Without Tor or VPN, your IP address will be visible to file servers." = "Без Tor или виртуална частна мрежа IP адресът ви ще е видим за файловите сървъри.";
 "Without Tor or VPN, your IP address will be visible to these XFTP relays: %@." = "Без Tor или виртуална частна мрежа IP адресът ви ще се вижда от тези XFTP релета: %@.";
 "You already have a badge!" = "Вече имате значка!";
@@ -7126,6 +7135,7 @@ server test failure */
 "Expires" = "Изтича";
 "Owner" = "Собственик";
 "Relay" = "Реле";
+"Relay: %@" = "Реле: %@";
 "Subscribed" = "Абониран";
 "moderator" = "модератор";
 "relay" = "реле";

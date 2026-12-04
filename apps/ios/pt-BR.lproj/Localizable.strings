@@ -1872,6 +1872,9 @@
 "Incorrect security code!" = "Código de segurança incorreto!";
 "Info" = "Informações";
 "Initial role" = "Função inicial";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "Inicializando o mecanismo criptografado…";
 "Initiate an offline Bluetooth chat" = "Iniciar uma conversa Bluetooth offline";
 "Insert emoji %@" = "Inserir emoji %@";
 "Install POPOPX Chat for terminal" = "Instale o POPOPX para terminal";
@@ -2983,6 +2986,7 @@
 "Rejected this connection request" = "Este pedido de conexão foi recusado";
 "Relay" = "Retransmissor";
 "Relay %lld" = "Relay %lld";
+"Relay: %@" = "Retransmissor: %@";
 "Relay address" = "Endereço do relay";
 "Relay connection failed" = "Falha na conexão com o relay";
 "Relay link" = "Link do relay";
@@ -4393,6 +4397,9 @@
 "Who to invite" = "Quem convidar";
 "Who to invite (%lld contacts can be invited on this device)" = "Quem convidar (%lld contatos podem ser convidados neste dispositivo)";
 "Why POPOPX is built." = "Por que o POPOPX foi criado.";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 "Why a failure here does not enter the cool-down table: this prompt guards against an owner who got the words wrong, not against someone who holds the phone and guesses. If it counted, the settings page would become a second place to guess at, while an owner who once mis-copies, and getting 12 words out of order is common, would lock themselves into a 1 hour cool-down, exactly in the place where that hurts most. The prompt that really leads to a reset is on the lock screen, and only that one counts." = "Por que uma falha aqui não entra na tabela de espera: este pedido protege contra um dono que errou as palavras, não contra alguém que segura o celular e fica adivinhando. Se contasse, a página de configurações se tornaria um segundo lugar para adivinhar, enquanto um dono que erra ao copiar uma vez, e colocar 12 palavras fora de ordem é comum, ficaria preso em um período de espera de 1 hora, exatamente no lugar onde isso dói mais. O pedido que realmente leva a uma redefinição está na tela de bloqueio, e só ele conta.";
 "Why this prompt is not counted" = "Por que este pedido não é contado";
 "Wi-Fi access has been denied" = "O acesso ao Wi-Fi foi negado";
@@ -4636,6 +4643,9 @@
 "connecting (introduced)" = "conectando (introduzido)";
 "connecting (introduction invitation)" = "conectando (convite de introdução)";
 "connecting call" = "conectando chamada…";
+/* No comment provided by engineer. */
+"Connecting to %@…" = "Conectando a %@…";
+
 "connecting…" = "conectando…";
 "connection established" = "conexão estabelecida";
 "connection:%@" = "conexão:%@";

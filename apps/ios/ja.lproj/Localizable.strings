@@ -977,6 +977,9 @@ server test step */
 "Connecting to desktop" = "デスクトップに接続中";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "%@ に接続しています…";
+
+/* No comment provided by engineer. */
 "connecting…" = "接続待ち…";
 
 /* No comment provided by engineer. */
@@ -1984,6 +1987,9 @@ server test error */
 
 /* No comment provided by engineer. */
 "Initial role" = "初期の役割";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "暗号化エンジンを初期化しています…";
 
 /* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "インストール ターミナル用POPOPX Chat";
@@ -4849,6 +4855,9 @@ server test failure */
 "Webpage settings were changed. If you save, the updated settings will be sent to subscribers." = "ウェブページの設定が変更されました。保存すると、更新された設定が購読者に送信されます。";
 "When more than one operator is enabled, none of them has metadata to learn who communicates with whom." = "2 つ以上の運営者が有効な場合、そのどれもが、誰が誰と通信しているかを知るためのメタデータを持ちません。";
 "Why POPOPX is built." = "POPOPX が作られた理由。";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 "Without Tor or VPN, your IP address will be visible to file servers." = "Tor や仮想プライベートネットワークを使わない場合、あなたの IP アドレスはファイルサーバーに見られます。";
 "Without Tor or VPN, your IP address will be visible to these XFTP relays: %@." = "Tor や仮想プライベートネットワークを使わない場合、あなたの IP アドレスはこれらの XFTP リレーに見られます: %@.";
 "You **must not** use the same database on two devices." = "2 台のデバイスで同じデータベースを使うことは **絶対にできません**。";
@@ -6318,6 +6327,7 @@ server test failure */
 "No network connection" = "ネットワークに接続できません";
 "Owner" = "所有者";
 "Relay" = "リレー";
+"Relay: %@" = "リレー: %@";
 "Subscribed" = "登録済み";
 "author" = "作成者";
 "moderator" = "モデレーター";

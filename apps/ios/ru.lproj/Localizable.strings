@@ -1681,6 +1681,9 @@ server test step */
 "Connecting to desktop" = "Подключение к компьютеру";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "Подключение к %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "соединяется…";
 
 /* No comment provided by engineer. */
@@ -3572,6 +3575,9 @@ servers warning */
 "Initial role" = "Роль при вступлении";
 
 /* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "Инициализация зашифрованного движка…";
+
+/* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "POPOPX Chat для терминала";
 
 /* No comment provided by engineer. */
@@ -5283,6 +5289,9 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Relay" = "Релей";
+
+/* No comment provided by engineer. */
+"Relay: %@" = "Релей: %@";
 
 /* alert title */
 "Relay address" = "Адрес релея";
@@ -7456,6 +7465,9 @@ alert title */
 
 /* No comment provided by engineer. */
 "Why POPOPX is built." = "Зачем создан POPOPX.";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 
 /* No comment provided by engineer. */
 "WiFi" = "WiFi";

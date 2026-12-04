@@ -1684,6 +1684,9 @@ server test step */
 "Connecting to desktop" = "Conectando con ordenador";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "Conectando con %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "conectando…";
 
 /* No comment provided by engineer. */
@@ -3583,6 +3586,9 @@ servers warning */
 "Initial role" = "Rol inicial";
 
 /* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "Inicializando el motor cifrado…";
+
+/* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "Instalar terminal para POPOPX Chat";
 
 /* No comment provided by engineer. */
@@ -5294,6 +5300,9 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Relay" = "Servidor";
+
+/* No comment provided by engineer. */
+"Relay: %@" = "Servidor: %@";
 
 /* alert title */
 "Relay address" = "Dirección del servidor";
@@ -7467,6 +7476,9 @@ alert title */
 
 /* No comment provided by engineer. */
 "Why POPOPX is built." = "Por qué fue creado POPOPX.";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 
 /* No comment provided by engineer. */
 "WiFi" = "WiFi";

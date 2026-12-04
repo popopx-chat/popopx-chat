@@ -465,8 +465,18 @@ struct PopopxBadgePaywallView: View {
             .font(PopopxType.caption)
             .foregroundStyle(PopopxPalette.labelSecondary)
             HStack(spacing: PopopxMetrics.spaceL) {
-                Button(PopopxCommerceCopy.paywallRestore) {
+                Button {
                     Task { await restore() }
+                } label: {
+                    // Restore goes through StoreKit's account sync, which can take seconds; the
+                    // disabled state alone read as a dead button.
+                    HStack(spacing: PopopxMetrics.space2XS) {
+                        if isRestoring {
+                            ProgressView()
+                                .controlSize(.mini)
+                        }
+                        Text(PopopxCommerceCopy.paywallRestore)
+                    }
                 }
                 .disabled(isRestoring)
                 // This button is this page's only entry to the "POPOPX compute points" page, so it uses the product's full name rather than the bare

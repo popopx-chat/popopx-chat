@@ -108,6 +108,10 @@ enum PopopxOnboardingCopy {
     static let trialBadgeNote = key("Complete this setup to receive the 3-Day Pioneer Node Trial Badge.")
     static let createIdentity = key("Create encrypted identity")
     static let restoreBackup = key("Restore from encrypted backup")
+    /// Shown inside the first CTA while the encrypted database / chat core is still cold-starting
+    /// (`chatDbStatus != .ok`) or while the profile page is being pushed - so the first tap never
+    /// looks like a dead button.
+    static let initializingEngine = key("Initializing the encrypted engine…")
 
     // Screen 2 · create the anonymous identity
     static let identityTitle = key("Create your first anonymous identity")

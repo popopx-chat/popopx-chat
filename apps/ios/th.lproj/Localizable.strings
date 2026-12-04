@@ -651,6 +651,9 @@ server test step */
 "Connecting server… (error: %@)" = "กำลังเชื่อมต่อกับเซิร์ฟเวอร์... (ข้อผิดพลาด: %@)";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "กำลังเชื่อมต่อกับ %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "กำลังเชื่อมต่อ…";
 
 /* No comment provided by engineer. */
@@ -1589,6 +1592,9 @@ server test error */
 
 /* No comment provided by engineer. */
 "Initial role" = "บทบาทเริ่มต้น";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "กำลังเริ่มต้นระบบเข้ารหัส…";
 
 /* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "ติดตั้ง POPOPX Chat สำหรับเทอร์มินัล";
@@ -4488,6 +4494,9 @@ server test failure */
 "Webpage settings were changed. If you save, the updated settings will be sent to subscribers." = "การตั้งค่าหน้าเว็บถูกเปลี่ยนแปลง หากบันทึก การตั้งค่าที่อัปเดตจะถูกส่งไปยังผู้ติดตาม.";
 "When more than one operator is enabled, none of them has metadata to learn who communicates with whom." = "เมื่อเปิดใช้ผู้ให้บริการมากกว่าหนึ่งราย จะไม่มีรายใดมีข้อมูลเมตาที่รู้ว่าใครสื่อสารกับใคร.";
 "Why POPOPX is built." = "เหตุใด POPOPX จึงถูกสร้างขึ้น.";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 "Without Tor or VPN, your IP address will be visible to file servers." = "หากไม่ได้ใช้ Tor หรือวีพีเอ็น ที่อยู่ IP ของคุณจะมองเห็นได้โดยเซิร์ฟเวอร์ไฟล์.";
 "Without Tor or VPN, your IP address will be visible to these XFTP relays: %@." = "หากไม่ได้ใช้ Tor หรือวีพีเอ็น ที่อยู่ IP ของคุณจะมองเห็นได้โดยรีเลย์ XFTP เหล่านี้: %@.";
 "You **must not** use the same database on two devices." = "คุณ **ห้าม** ใช้ฐานข้อมูลเดียวกันบนสองอุปกรณ์โดยเด็ดขาด.";
@@ -5964,6 +5973,7 @@ server test failure */
 "No network connection" = "ไม่มีการเชื่อมต่อเครือข่าย";
 "Owner" = "เจ้าของ";
 "Relay" = "รีเลย์";
+"Relay: %@" = "รีเลย์: %@";
 "Subscribed" = "สมัครแล้ว";
 "author" = "ผู้สร้าง";
 "moderator" = "ผู้ดูแล";

@@ -1754,7 +1754,22 @@ private func connectContactViaAddress_(_ contact: Contact, dismiss: Bool, incogn
                 dismissAllSheets(animated: true)
             }
         }
+        // The confirm sheet is gone by the time the handshake starts, so without this banner the
+        // user stares at an unchanged list for the whole `apiConnect` round trip (real-device
+        // first-launch round). The text names the peer, which for the guide flow is the
+        // "POPOPX Guide & Support" contact itself.
+        await MainActor.run {
+            ConnectProgressManager.shared.startConnectProgress(
+                String.localizedStringWithFormat(
+                    NSLocalizedString("Connecting to %@…", comment: "connection progress"),
+                    contact.chatViewName
+                )
+            )
+        }
         let ok = await connectContactViaAddress(contact.contactId, incognito, showAlert: { AlertManager.shared.showAlert($0) })
+        await MainActor.run {
+            ConnectProgressManager.shared.stopConnectProgress()
+        }
         if ok {
             AlertManager.shared.showAlert(connReqSentAlert(.contact))
         }
@@ -1770,7 +1785,16 @@ private func connectViaLink(
     cleanup: (() -> Void)?
 ) {
     Task {
-        if let (connReqType, pcc) = await apiConnect(incognito: incognito, connLink: connectionLink) {
+        // Same blank-wait fix as `connectContactViaAddress_`: link / one-time / group joins all
+        // funnel through `apiConnect`, and the "Loading profile…" bar stops when the plan returns.
+        await MainActor.run {
+            ConnectProgressManager.shared.startConnectProgress(NSLocalizedString("Connecting", comment: "connection progress"))
+        }
+        let connectResult = await apiConnect(incognito: incognito, connLink: connectionLink)
+        await MainActor.run {
+            ConnectProgressManager.shared.stopConnectProgress()
+        }
+        if let (connReqType, pcc) = connectResult {
             await MainActor.run {
                 ChatModel.shared.updateContactConnection(pcc)
             }

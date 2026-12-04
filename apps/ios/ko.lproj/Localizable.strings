@@ -1872,6 +1872,9 @@
 "Incorrect security code!" = "잘못된 보안 코드!";
 "Info" = "정보";
 "Initial role" = "초기 역할";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "암호화 엔진을 초기화하는 중…";
 "Initiate an offline Bluetooth chat" = "오프라인 Bluetooth 대화 시작";
 "Insert emoji %@" = "이모지 %@ 삽입";
 "Install POPOPX Chat for terminal" = "터미널용 POPOPX Chat를 설치하세요";
@@ -2983,6 +2986,7 @@
 "Rejected this connection request" = "이 연결 요청을 거절했습니다";
 "Relay" = "릴레이";
 "Relay %lld" = "릴레이 %lld";
+"Relay: %@" = "릴레이: %@";
 "Relay address" = "릴레이 주소";
 "Relay connection failed" = "릴레이 연결 실패";
 "Relay link" = "릴레이 링크";
@@ -4393,6 +4397,9 @@
 "Who to invite" = "초대할 사람";
 "Who to invite (%lld contacts can be invited on this device)" = "초대할 사람(이 기기에서 연락처 %lld명 초대 가능)";
 "Why POPOPX is built." = "POPOPX를 만든 이유.";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 "Why a failure here does not enter the cool-down table: this prompt guards against an owner who got the words wrong, not against someone who holds the phone and guesses. If it counted, the settings page would become a second place to guess at, while an owner who once mis-copies, and getting 12 words out of order is common, would lock themselves into a 1 hour cool-down, exactly in the place where that hurts most. The prompt that really leads to a reset is on the lock screen, and only that one counts." = "여기서의 실패가 대기 시간 표에 들어가지 않는 이유: 이 입력은 단어를 잘못 외운 소유자를 막기 위한 것이지, 폰을 들고 추측하는 사람을 막기 위한 것이 아니에요. 이 실패가 집계되면 설정 페이지가 두 번째 추측 장소가 되고, 한 번 잘못 베껴 쓴 소유자(12개 단어 순서가 뒤바뀌는 일은 흔해요)는 가장 아프게 작용하는 바로 그 자리에서 1시간 대기 시간에 스스로 갇히게 돼요. 실제로 재설정으로 이어지는 입력은 잠금 화면에 있고, 오직 그것만 집계돼요.";
 "Why this prompt is not counted" = "이 입력이 집계되지 않는 이유";
 "Wi-Fi access has been denied" = "Wi-Fi 접근이 거부되었습니다";
@@ -4636,6 +4643,9 @@
 "connecting (introduced)" = "연결 중 (도입)";
 "connecting (introduction invitation)" = "연결 중(초대 시작)";
 "connecting call" = "전화 연결 중…";
+/* No comment provided by engineer. */
+"Connecting to %@…" = "%@에 연결하는 중…";
+
 "connecting…" = "연결 중…";
 "connection established" = "연결 수립됨";
 "connection:%@" = "연결:%@";

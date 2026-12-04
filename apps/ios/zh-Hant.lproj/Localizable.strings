@@ -1672,6 +1672,9 @@ server test step */
 "Connecting to desktop" = "正連接到桌面";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "正在連線到 %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "連接中……";
 
 /* No comment provided by engineer. */
@@ -3533,6 +3536,9 @@ servers warning */
 "Initial role" = "初始角色";
 
 /* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "正在初始化加密引擎…";
+
+/* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "安裝用於終端的 POPOPX Chat";
 
 /* No comment provided by engineer. */
@@ -5232,6 +5238,9 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Relay" = "中繼";
+
+/* No comment provided by engineer. */
+"Relay: %@" = "中繼：%@";
 
 /* alert title */
 "Relay address" = "中繼地址";
@@ -7371,6 +7380,9 @@ alert title */
 
 /* No comment provided by engineer. */
 "Why POPOPX is built." = "為何打造 POPOPX。";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 
 /* No comment provided by engineer. */
 "WiFi" = "WiFi";

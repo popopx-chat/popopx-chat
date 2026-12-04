@@ -1432,6 +1432,9 @@ server test step */
 "Connecting to desktop" = "Łączenie z komputerem";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "Łączenie z %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "łączenie…";
 
 /* No comment provided by engineer. */
@@ -3168,6 +3171,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Initial role" = "Rola początkowa";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "Inicjowanie zaszyfrowanego silnika…";
 
 /* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "Zainstaluj POPOPX Chat na terminal";
@@ -6618,6 +6624,9 @@ alert title */
 "Why POPOPX is built." = "Dlaczego budujemy POPOPX.";
 
 /* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
+
+/* No comment provided by engineer. */
 "WiFi" = "WiFi";
 
 /* No comment provided by engineer. */
@@ -9116,6 +9125,7 @@ alert title */
 "🧧 [Compute Credits packet] %lld" = "🧧 [Koperta punktów obliczeniowych] %lld";
 "Owner" = "Właściciel";
 "Relay" = "Przekaźnik";
+"Relay: %@" = "Przekaźnik: %@";
 "relay" = "przekaźnik";
 "Top-up %lld compute points" = "Doładowanie %lld punktów obliczeniowych";
 "Exchange did not complete · returned automatically" = "Wymiana nie doszła do skutku · automatyczny zwrot";

@@ -207,6 +207,10 @@ struct ChatsListView: View {
 
     @State private var telemetry: PopopxTelemetryModel
     @State private var toast = PopopxToastModel()
+    /// The handshake wait ("Loading profile…", "Connecting…") for plans and `apiConnect` calls
+    /// started from this page (guide row, pasted link, QR scan). The redesigned home had no
+    /// surface for it, so every connect ran over a visually frozen list.
+    @StateObject private var connectProgressManager = ConnectProgressManager.shared
     @State private var filter: PopopxChatFilter = .all
     @State private var searchText = ""
     /// 2026-11-20 real device round 2's ruling on the magnifier + collapsible search row: collapsed by default, it occupies a row only once opened.
@@ -278,6 +282,19 @@ struct ChatsListView: View {
             }
         }
         .background(PopopxPalette.base)
+        // `showConnectProgress` only turns non-nil one second into a wait (ConnectProgressManager,
+        // ChatModel.swift:322), so quick plans never flash the banner.
+        .overlay(alignment: .bottom) {
+            if let text = connectProgressManager.showConnectProgress {
+                PopopxConnectProgressBanner(text: text) {
+                    ConnectProgressManager.shared.cancelConnectProgress()
+                }
+                .padding(.horizontal, PopopxMetrics.gutter)
+                .padding(.bottom, PopopxMetrics.spaceS)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: connectProgressManager.showConnectProgress)
     }
 
     /// Unfolded / wide window: the conversation list becomes a sidebar and the open chat lives in
@@ -1816,7 +1833,17 @@ struct ChatsListView: View {
     private func acceptContactRequestButton(_ contactRequestId: Int64, incognito: Bool) -> some View {
         Button {
             PopopxHaptics.selection()
-            Task { await acceptContactRequest(incognito: incognito, contactRequestId: contactRequestId) }
+            Task {
+                // The accepted row is replaced by a contact chat only after the server answers;
+                // the banner covers the gap instead of a list that looks untouched.
+                await MainActor.run {
+                    ConnectProgressManager.shared.startConnectProgress(NSLocalizedString("Connecting", comment: "connection progress"))
+                }
+                await acceptContactRequest(incognito: incognito, contactRequestId: contactRequestId)
+                await MainActor.run {
+                    ConnectProgressManager.shared.stopConnectProgress()
+                }
+            }
         } label: {
             Label(
                 incognito ? Copy.swipeAcceptIncognito : Copy.swipeAccept,
@@ -1839,7 +1866,15 @@ struct ChatsListView: View {
     private func acceptMemberContactRequestButton(_ contact: Contact) -> some View {
         Button {
             PopopxHaptics.selection()
-            acceptMemberContactRequest(contact)
+            Task {
+                await MainActor.run {
+                    ConnectProgressManager.shared.startConnectProgress(NSLocalizedString("Connecting", comment: "connection progress"))
+                }
+                await acceptMemberContact(contactId: contact.contactId)
+                await MainActor.run {
+                    ConnectProgressManager.shared.stopConnectProgress()
+                }
+            }
         } label: {
             Label(Copy.swipeAccept, systemImage: "checkmark")
         }
@@ -2668,3 +2703,39 @@ struct PopopxChatFilterBar_Previews: PreviewProvider {
     }
 }
 #endif
+
+/// Bottom "handshake in progress" banner for the Messages page: text + spinner + cancel, matching
+/// the in-chat `connectInProgressView` (ChatView.swift:507) in wording and behaviour.
+private struct PopopxConnectProgressBanner: View {
+    let text: String
+    var onCancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: PopopxMetrics.spaceS) {
+            ProgressView()
+                .controlSize(.small)
+            Text(verbatim: text)
+                .font(PopopxType.secondary)
+                .foregroundStyle(PopopxPalette.label)
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
+            Spacer(minLength: PopopxMetrics.spaceXS)
+            Button(action: onCancel) {
+                Image(systemName: "multiply")
+                    .font(PopopxType.secondary)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(NSLocalizedString("Cancel", comment: "connect progress"))
+        }
+        .padding(.leading, PopopxMetrics.spaceM)
+        .padding(.vertical, PopopxMetrics.space2XS)
+        .background(PopopxMaterial.bar, in: .rect(cornerRadius: PopopxMetrics.radiusCard, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard, style: .continuous)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        }
+    }
+}

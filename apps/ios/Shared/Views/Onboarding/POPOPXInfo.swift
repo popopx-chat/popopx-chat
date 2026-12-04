@@ -236,8 +236,15 @@ struct POPOPXInfo: View {
         VStack(alignment: .center, spacing: PopopxMetrics.spaceS) {
             PopopxButton(
                 PopopxOnboardingCopy.createIdentity,
-                systemImage: "person.crop.circle.badge.plus"
+                systemImage: "person.crop.circle.badge.plus",
+                // The first screen can be on glass before the encrypted database finishes opening
+                // (`chatDbStatus` goes `.ok` in `initializeChat`, POPOPXAPI.swift:2468), and the push
+                // to the profile page has its own beat. Both phases show the same spinner + sentence
+                // instead of a button that swallows taps.
+                isLoading: !engineReady || createProfileNavLinkActive,
+                loadingTitle: PopopxOnboardingCopy.initializingEngine
             ) {
+                guard engineReady else { return }
                 createProfileNavLinkActive = true
             }
             PopopxButton(
@@ -258,6 +265,10 @@ struct POPOPXInfo: View {
                 .frame(height: PopopxMetrics.hairline)
         }
     }
+
+    /// Engine readiness for the first CTA: the same signal `ContentView` gates the whole app on.
+    /// While the DB status is nil or not `.ok`, the button stays in its loading tier.
+    private var engineReady: Bool { m.chatDbStatus == .ok }
 
     /// The backup-import entry: it only sets `migrationState` to "paste or scan a code",
     /// and the migration sheet binding at the top of the page presents it immediately (the same chain as the original version).

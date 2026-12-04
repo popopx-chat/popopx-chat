@@ -1872,6 +1872,9 @@
 "Incorrect security code!" = "رمز الأمان غير صحيحة!";
 "Info" = "معلومات";
 "Initial role" = "الدور الأولي";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "جارٍ تهيئة المحرك المشفّر…";
 "Initiate an offline Bluetooth chat" = "بدء محادثة Bluetooth دون اتصال";
 "Insert emoji %@" = "إدراج رمز تعبيري %@";
 "Install POPOPX Chat for terminal" = "ثبّت POPOPX Chat لطرفية";
@@ -2983,6 +2986,9 @@
 "Rejected this connection request" = "رُفض طلب الاتصال هذا";
 "Relay" = "مُرحل";
 "Relay %lld" = "مُرحّل %lld";
+
+/* No comment provided by engineer. */
+"Relay: %@" = "مُرحل: %@";
 "Relay address" = "عنوان المُرحل";
 "Relay connection failed" = "فشل اتصال المُرحل";
 "Relay link" = "رابط المُرحل";
@@ -4393,6 +4399,9 @@
 "Who to invite" = "من تُدعى";
 "Who to invite (%lld contacts can be invited on this device)" = "من تُدعى (%lld جهة اتصال يمكن دعوتها على هذا الجهاز)";
 "Why POPOPX is built." = "لماذا بُنيا POPOPX.";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 "Why a failure here does not enter the cool-down table: this prompt guards against an owner who got the words wrong, not against someone who holds the phone and guesses. If it counted, the settings page would become a second place to guess at, while an owner who once mis-copies, and getting 12 words out of order is common, would lock themselves into a 1 hour cool-down, exactly in the place where that hurts most. The prompt that really leads to a reset is on the lock screen, and only that one counts." = "لماذا لا يدخل الإخفاق هنا في جدول التهدئة: هذه المطالبة تحمي من مالك أخطأ في الكلمات، لا من شخص يمسك الهاتف ويخمّن. فلو احتُسبت، لأصبحت صفحة الإعدادات مكانًا ثانيًا للتخمين، في حين أن مالكًا أخطأ في النسخ مرة، ووقوع 12 كلمة خارج الترتيب أمر شائع، سيقفل على نفسه تهدئة لمدة ساعة، في الموضع الذي يكون فيه ذلك أشدّ إيلامًا بالضبط. أما المطالبة التي تؤدي فعلًا إلى إعادة التعيين فهي على شاشة القفل، وهي وحدها التي تُحتسب.";
 "Why this prompt is not counted" = "لماذا لا تُحتسب هذه المطالبة";
 "Wi-Fi access has been denied" = "رُفض الوصول إلى Wi-Fi";
@@ -4636,6 +4645,9 @@
 "connecting (introduced)" = "يتصل (مقدم)";
 "connecting (introduction invitation)" = "يتصل (دعوة مقدمة)";
 "connecting call" = "مكالمة جارية…";
+/* No comment provided by engineer. */
+"Connecting to %@…" = "جارِ الاتصال بـ %@…";
+
 "connecting…" = "يتصل…";
 "connection established" = "انشأت الاتصال";
 "connection:%@" = "الاتصال:%@";

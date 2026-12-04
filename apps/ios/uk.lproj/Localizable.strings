@@ -1524,6 +1524,9 @@ server test step */
 "Connecting to desktop" = "Підключення до компʼютера";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "Підключення до %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "з'єднання…";
 
 /* No comment provided by engineer. */
@@ -3211,6 +3214,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Initial role" = "Початкова роль";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "Ініціалізація зашифрованого рушія…";
 
 /* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "Встановіть POPOPX Chat для терміналу";
@@ -6577,6 +6583,9 @@ alert title */
 "Why POPOPX is built." = "Навіщо створено POPOPX.";
 
 /* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
+
+/* No comment provided by engineer. */
 "WiFi" = "WiFi";
 
 /* No comment provided by engineer. */
@@ -9063,6 +9072,7 @@ alert title */
 "🧧 [Compute Credits packet] %lld" = "🧧 [Конверт з обчислювальними балами] %lld";
 "Owner" = "Власник";
 "Relay" = "Ретранслятор";
+"Relay: %@" = "Ретранслятор: %@";
 "relay" = "ретранслятор";
 "Top-up %lld compute points" = "Поповщення балансу: %lld обчислювальних балів";
 "Exchange did not complete · returned automatically" = "Обмін не відбувся · автоматичне повернення";

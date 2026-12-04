@@ -1384,6 +1384,9 @@ server test step */
 "Connecting to desktop" = "Verbinding maken met desktop";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "Verbinden met %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "Verbinden…";
 
 /* No comment provided by engineer. */
@@ -3041,6 +3044,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Initial role" = "Initiële rol";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "Versleutelde engine wordt geïnitialiseerd…";
 
 /* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "Installeer POPOPX Chat voor terminal";
@@ -6271,6 +6277,9 @@ server test failure */
 "Why POPOPX is built." = "Waarom we POPOPX bouwen.";
 
 /* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
+
+/* No comment provided by engineer. */
 "WiFi" = "Wifi";
 
 /* No comment provided by engineer. */
@@ -8807,6 +8816,7 @@ server test failure */
 "🧧 [Compute Credits packet] %lld" = "🧧 [Pakket met rekenpunten] %lld";
 "Owner" = "Eigenaar";
 "Relay" = "Relais";
+"Relay: %@" = "Relais: %@";
 "relay" = "relais";
 "Top-up %lld compute points" = "Opwaardering van %lld rekenpunten";
 "Exchange did not complete · returned automatically" = "Owisseling niet doorgegaan · automatisch teruggestort";

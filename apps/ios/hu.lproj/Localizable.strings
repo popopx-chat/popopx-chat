@@ -1708,6 +1708,9 @@ server test step */
 "Connecting to desktop" = "Társítás számítógéppel";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "Csatlakozás ehhez: %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "kapcsolódás…";
 
 /* No comment provided by engineer. */
@@ -3654,6 +3657,9 @@ servers warning */
 "Initial role" = "Kezdeti szerepkör";
 
 /* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "A titkosított motor inicializálása…";
+
+/* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "POPOPX Chat telepítése a terminálhoz";
 
 /* No comment provided by engineer. */
@@ -5383,6 +5389,9 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Relay" = "Átjátszó";
+
+/* No comment provided by engineer. */
+"Relay: %@" = "Átjátszó: %@";
 
 /* alert title */
 "Relay address" = "Átjátszó címe";
@@ -7580,6 +7589,9 @@ alert title */
 
 /* No comment provided by engineer. */
 "Why POPOPX is built." = "Miért jött létre a POPOPX.";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 
 /* No comment provided by engineer. */
 "WiFi" = "Wi-Fi";

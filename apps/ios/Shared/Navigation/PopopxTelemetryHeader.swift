@@ -29,6 +29,7 @@
 //
 
 import SwiftUI
+import Combine
 import PopopxMeshKit
 import PopopxMeshUI
 import POPOPXChat
@@ -137,11 +138,20 @@ final class PopopxTelemetryModel {
 
     private(set) var signal: PopopxHeaderSignal = .unknown
     private(set) var radioState: PopopxBluetoothState = .unknown
+    /// Whether the Cabin fuse is on. Off means there is no mesh radio to report on at all, so the
+    /// Bluetooth capsule states a plain "Off" instead of an unknown tier nobody started.
+    private(set) var fuseOn = false
 
     private var path: PopopxNetworkPath?
     private var proximityActive = false
     private var directPeerCount = 0
     private var pathStream: Task<Void, Never>?
+    private var radioStream: Task<Void, Never>?
+    private var fuseMirror: AnyCancellable?
+
+    /// The raw device path reading behind the "local network" capsule: nil = no NWPath yet.
+    /// Exposed instead of a second stream so the capsule and the explainer read one truth.
+    var localPath: PopopxNetworkPath? { path }
 
     /// Written in the method body rather than on a default parameter: `= .shared` evaluates in a non-isolated context and would hit the `@MainActor` Swift 6 isolation error.
     private var mesh: PopopxMeshRuntime { .shared }
@@ -150,17 +160,47 @@ final class PopopxTelemetryModel {
     func start(runtime: PopopxMeshRuntime? = nil) async {
         guard pathStream == nil else { return }
         let runtime = runtime ?? mesh
+        // The system path monitor is started here, not left to the mesh router: this row must read
+        // the real Wi-Fi/cellular path from the first frame of Messages, while the router only runs
+        // after the Cabin switch turns the mesh on. Leaving the start to the router was the
+        // 2026-12-04 bug — all three capsules sat grey until `Cabin offline mesh` was flipped.
+        // `startIfNeeded()` is idempotent, and nothing in production stops this monitor, so one
+        // start here covers the whole process; the router's own `start()` stays a no-op.
+        await NetworkStateMonitor.shared.startIfNeeded()
         pathStream = Task { [weak self] in
             for await path in await NetworkStateMonitor.shared.pathChanges() {
                 self?.apply(path: path)
             }
         }
+        // Live radio transitions. The mesh engine publishes `.bluetoothState` on start and on every
+        // CBCentralManager update while the fuse is on, and the hub is a fan-out: subscribing to the
+        // same broadcast lets the Bluetooth capsule follow the Cabin switch in real time instead of
+        // only at the next unrelated refresh. With the fuse off no events flow — correct, since the
+        // capsule then legitimately reads "Off" through `fuseOn`.
+        radioStream = Task { [weak self] in
+            for await event in await PopopxMeshEventHub.shared.subscribe() {
+                guard case let .bluetoothState(state) = event else { continue }
+                self?.apply(radio: state)
+            }
+        }
+        // A fuse flip changes what the Bluetooth capsule may claim. Mirroring the switch keeps that
+        // within one MainActor hop of the toggle; the radio event above then refines the reading as
+        // the engine starts reporting its own state.
+        fuseMirror = runtime.$isFuseOn
+            .removeDuplicates()
+            .sink { _ in
+                Task { @MainActor in await PopopxTelemetryModel.shared.refresh() }
+            }
         await refresh(runtime: runtime)
     }
 
     func stop() {
         pathStream?.cancel()
         pathStream = nil
+        radioStream?.cancel()
+        radioStream = nil
+        fuseMirror?.cancel()
+        fuseMirror = nil
     }
 
     /// Entry point for the near-field tier: called by the host that holds both the top bar and the face-to-face page when that page appears/disappears (see the notes on `resolve`).
@@ -176,6 +216,7 @@ final class PopopxTelemetryModel {
     /// `BluetoothHealthMonitor` is an actor (`:59`), so this has to be async.
     func refresh(runtime: PopopxMeshRuntime? = nil) async {
         let runtime = runtime ?? mesh
+        fuseOn = runtime.isFuseOn
         radioState = await runtime.healthMonitor.currentRadioState
         directPeerCount = runtime.stateSource.state.peers.filter(\.isDirect).count
         recompute()
@@ -184,6 +225,16 @@ final class PopopxTelemetryModel {
     private func apply(path: PopopxNetworkPath) {
         self.path = path
         recompute()
+    }
+
+    private func apply(radio: PopopxBluetoothState) {
+        radioState = radio
+    }
+
+    /// What the Bluetooth capsule says. With the fuse off there is no radio to report on, so the
+    /// tier is a plain "Off" — not the empty unknown of a monitor that was never started.
+    var bluetoothTierWords: String {
+        fuseOn ? PopopxDualStatusCapsule.words(for: radioState) : PopopxTelemetryCopy.off
     }
 
     private func recompute() {
@@ -319,10 +370,10 @@ struct PopopxStatusPill: View {
     @State private var dimmed = false
 
     var body: some View {
-        // The two tiers each have their own outer shape. The previous version had only a single `.frame(height: 48)` plus `minWidth: 32`:
-        // so the dot tier was always a capsule 32 wide × 48 high - that is not "squashed out of shape", those dimensions are themselves a vertical ellipse.
-        // This tier is now locked to a 32×32 square (`.frame(width:height:)` pins min/ideal/max to the same value,
-        // no matter how much the parent layout yields), and the background and stroke switch to a true circle with it.
+        // The two tiers each have their own outer shape, and both now stand 32 high: the dot tier is a locked 32×32 square
+        // (`.frame(width:height:)` pins min/ideal/max to the same value, no matter how much the parent layout yields, and
+        // the background and stroke switch to a true circle with it); the labelled tier matches the relay capsule beside it
+        // in the Messages status row (32 high, `spaceS` horizontal padding), so the two capsules of one row read as equal.
         Group {
             if dotOnly {
                 cluster
@@ -333,14 +384,14 @@ struct PopopxStatusPill: View {
                     }
             } else {
                 cluster
-                    .padding(.horizontal, PopopxMetrics.spaceM)
-                    .frame(height: PopopxMetrics.space2XL)
+                    .padding(.horizontal, PopopxMetrics.spaceS)
+                    .frame(height: PopopxMetrics.spaceXL)
                     .background(PopopxPalette.card, in: .capsule)
                     .overlay {
                         Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
                     }
-                    // Real-device round 9, the "outer ring deformed" tier: `.frame(height: 48)` pins only the height while the width still yields to the outer
-                    // proposal, so a 48-high capsule could be clamped narrower than the dot + symbol inside it, and the stroke was crushed into a horizontal ellipse.
+                    // Real-device round 9, the "outer ring deformed" tier: a bare `.frame(height:)` pins only the height while the width still yields to the outer
+                    // proposal, so the capsule could be clamped narrower than the dot + symbol inside it, and the stroke was crushed into a horizontal ellipse.
                     // `fixedSize` clamps this one back to its content width: better that the whole row overflows (`ViewThatFits` first downshifts to the dot tier,
                     // whose 32×32 frame is locked and takes no part in yielding) than that the outer ring be smaller than what it has to enclose.
                     // Does not conflict with the `:364-365` line about "callers must not apply `.fixedSize()` to it again": that one says do not clamp
@@ -375,7 +426,10 @@ struct PopopxStatusPill: View {
                 .fixedSize()
             if !text.isEmpty {
                 Text(verbatim: text)
-                    .font(PopopxType.secondary)
+                    // The labelled tier now lives in the Messages status row beside the relay
+                    // capsule, whose text is `microTag`: a 16pt phrase next to 12pt "Online"
+                    // read as an oversized capsule on the 2026-12-04 device round.
+                    .font(PopopxType.microTag)
                     .lineLimit(1)
             }
         }
@@ -547,6 +601,10 @@ struct PopopxPlusMenu: View {
         guard !isMinting else { return }
         isMinting = true
         defer { isMinting = false }
+        // The menu closes the moment this starts, so the button's own "Generating…" label is
+        // already gone; the page-level banner is what actually reports the wait.
+        ConnectProgressManager.shared.startConnectProgress(NSLocalizedString("Generating…", comment: "connect progress"))
+        defer { ConnectProgressManager.shared.stopConnectProgress() }
         guard let minted = await PopopxInviteLink.mintOneTime(incognito: true) else {
             showsFailure = true
             return
@@ -581,6 +639,10 @@ struct PopopxPanicWipeTrigger: View {
                 // 24 visual + 44 hit target. The previous version had 48 visual wrapping a 44 hit target: the outer layer gave 44 while the inner one still laid out at 48,
                 // so the mark overflowed 2pt on each side into the row gap, and this row's gap is only 4.
                 .frame(width: PopopxMetrics.spaceL, height: PopopxMetrics.spaceL)
+                // Every other in-app rendering of the mark is a continuous squircle (`radiusChip`);
+                // the square corners here were the only straight edges in an otherwise rounded
+                // Messages header (2026-12-04 device round).
+                .clipShape(.rect(cornerRadius: PopopxMetrics.radiusChip, style: .continuous))
                 .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
                 .contentShape(.rect)
         }
@@ -648,12 +710,22 @@ struct PopopxTelemetryHeader: View {
 
 // MARK: - Messages home: the "Encrypted" status row
 
-/// The row under the filter bar: the "Encrypted" capsule states the connection in words, and the
-/// right end carries the two connection icons and the node badge.
+/// The row under the filter bar: three explicit status capsules — encrypted relay, Cabin Bluetooth
+/// near-field, and the device's own network path — then the node badge.
 ///
-/// 2026-12-01: the badge and the dual status capsule used to live in the top bar. They moved here
-/// with the words — the top bar had no width left to state anything. The caps are explicit so no
-/// locale, direction or font size can deform the row:
+/// 2026-12-04 real-device round: the old row stated the relay tier in words and left a bare "?"
+/// dot for both other ends, and at 393pt the trailing icon was clipped. The semantics are now:
+/// - relay: green dot + lock/shield + Online; amber + Connecting while no path reading exists yet;
+///   red + Offline (or the "Offline Nearby · N nodes" phrase when only the mesh is reachable);
+/// - Bluetooth: antenna icon, teal when the radio is on, light grey + "Off" when it is off or
+///   not allowed (never a mute "?");
+/// - local network: Wi-Fi / cellular / wired symbol in green while the path is satisfied, the
+///   slashed Wi-Fi in grey only when the device really has no network.
+/// Every capsule is its own button onto `PopopxConnectivityExplainerSheet`, and the three pills
+/// are `fixedSize` with a fixed 4pt gap, so the trailing icon cannot be squeezed off-screen —
+/// the relay capsule's text is the only part allowed to shrink or truncate.
+///
+/// The caps are explicit so no locale, direction or font size can deform the row:
 /// - the capsule text is `lineLimit(1)` + `minimumScaleFactor(0.85)`: it shrinks 15% first, then
 ///   truncates — it never wraps and never pushes the right cluster;
 /// - the icon cluster and the badge are rigid (`PopopxStatusPill` / `PopopxBadgeCapsule` both lock
@@ -667,55 +739,18 @@ struct PopopxHomeStatusRow: View {
     var onStatusTap: () -> Void
 
     var body: some View {
-        HStack(spacing: PopopxMetrics.spaceXS) {
-            Button(action: onStatusTap) {
-                HStack(spacing: PopopxMetrics.space2XS) {
-                    Circle()
-                        .fill(model.signal.tint)
-                        .frame(width: PopopxMetrics.spaceXS, height: PopopxMetrics.spaceXS)
-                        .opacity(model.signal.isBreathing ? 0.7 : 1)
-                        .fixedSize()
-                    Image(systemName: capsuleSymbol)
-                        .font(.system(size: 10, weight: .medium))
-                        .fixedSize()
-                    Text(verbatim: model.signal.label)
-                        .font(PopopxType.microTag)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-                .foregroundStyle(model.signal.tint)
-                .padding(.horizontal, PopopxMetrics.spaceS)
-                .frame(height: PopopxMetrics.spaceXL)
-                .background(PopopxPalette.card, in: .capsule)
-                .overlay {
-                    Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
-                }
-                .contentShape(.capsule)
-            }
-            .buttonStyle(.plain)
-            .layoutPriority(0)
-            .accessibilityLabel(PopopxTelemetryCopy.networkSpoken(model.signal.label))
-            .accessibilityHint(PopopxTelemetryCopy.statusHint)
-            .accessibilityIdentifier("popopx.home.encryptedCapsule")
+        HStack(spacing: PopopxMetrics.space2XS) {
+            relayCapsule
 
             Spacer(minLength: PopopxMetrics.spaceXS)
 
-            // The two connection icons: the same dot tier and the same spoken labels the top bar
-            // used, now a fixed 76pt cluster that only the spacer beside it can push, never squeeze.
-            Button(action: onStatusTap) {
-                HStack(spacing: PopopxMetrics.spaceS) {
-                    PopopxStatusPill(symbol: model.signal.symbol, text: "", tint: model.signal.tint,
-                                     pulsing: model.signal.isBreathing)
-                        .accessibilityLabel(PopopxTelemetryCopy.networkSpoken(model.signal.label))
-                    PopopxStatusPill(symbol: bluetoothSymbol, text: "", tint: bluetoothTint)
-                        .accessibilityLabel(PopopxTelemetryCopy.bluetoothSpoken(bluetoothWords))
-                }
-            }
-            .buttonStyle(.plain)
-            .layoutPriority(2)
-            .accessibilityHint(PopopxTelemetryCopy.statusHint)
+            bluetoothCapsule
+                .layoutPriority(2)
+            deviceNetworkCapsule
+                .layoutPriority(2)
 
             PopopxBadgeHeaderEntry(sheet: $badgeSheet)
+                .fixedSize()
                 .layoutPriority(2)
         }
         .padding(.vertical, PopopxMetrics.space2XS)
@@ -723,21 +758,119 @@ struct PopopxHomeStatusRow: View {
         .accessibilityIdentifier("popopx.home.statusRow")
     }
 
-    /// Online states read as the lock (what protects the message), the others keep the signal's own
-    /// symbol; the wording is the same table the top bar used (`PopopxHeaderSignal.label`).
-    private var capsuleSymbol: String {
+    // MARK: Capsule 1 · encrypted relay
+
+    private var relayCapsule: some View {
+        Button(action: onStatusTap) {
+            HStack(spacing: PopopxMetrics.space2XS) {
+                Circle()
+                    .fill(relay.tint)
+                    .frame(width: PopopxMetrics.spaceXS, height: PopopxMetrics.spaceXS)
+                    .opacity(relay.pulsing ? 0.7 : 1)
+                    .fixedSize()
+                Image(systemName: relay.symbol)
+                    .font(.system(size: 10, weight: .medium))
+                    .fixedSize()
+                Text(verbatim: relay.text)
+                    .font(PopopxType.microTag)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(relay.tint)
+            .padding(.horizontal, PopopxMetrics.spaceS)
+            .frame(height: PopopxMetrics.spaceXL)
+            .background(PopopxPalette.card, in: .capsule)
+            .overlay {
+                Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+            }
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        // Priority 1: above the elastic `Spacer` (0), below the rigid pills and badge (2). At the same
+        // priority as the spacer the two split the leftover width as equals, so on the 2026-12-04
+        // device round the capsule truncated to "Encrypted…" while a 28pt-wide spacer sat beside it.
+        // Now the capsule takes its ideal width first - still compressing via the 0.85 scale, then
+        // truncation, when the row is genuinely over budget - and the spacer absorbs what remains.
+        .layoutPriority(1)
+        .accessibilityLabel(PopopxTelemetryCopy.networkSpoken(relay.text))
+        .accessibilityHint(PopopxTelemetryCopy.statusHint)
+        .accessibilityIdentifier("popopx.home.encryptedCapsule")
+    }
+
+    /// Green = the relay network is usable, amber = no reading yet / still connecting, red = the
+    /// online channel is down. The nearby tier keeps its node count, since it is the one offline
+    /// state that still has a working channel. The online tier leads with what protects it: a bare
+    /// "Online" did not say what was online (2026-12-04 device round).
+    private var relay: (text: String, symbol: String, tint: Color, pulsing: Bool) {
         switch model.signal {
-        case .online, .degraded: "lock.shield.fill"
-        default: model.signal.symbol
+        case .online, .degraded:
+            return (PopopxTelemetryCopy.encryptedRelay(PopopxTelemetryCopy.relayOnline), "lock.shield.fill", PopopxPalette.successInk, false)
+        case .unknown:
+            return (PopopxTelemetryCopy.relayConnecting, "lock.shield", PopopxPalette.warningInk, true)
+        case let .meshOnly(note):
+            return (note, "antenna.radiowaves.left.and.right", PopopxPalette.dangerInk, true)
+        case .offline:
+            return (PopopxTelemetryCopy.offline, "wifi.slash", PopopxPalette.dangerInk, false)
         }
     }
 
-    private var bluetoothWords: String { PopopxDualStatusCapsule.words(for: model.radioState) }
-    private var bluetoothSymbol: String {
-        model.radioState.isUsable ? "radiowaves.right" : "antenna.radiowaves.left.and.right.slash"
+    // MARK: Capsule 2 · Cabin Bluetooth
+
+    private var bluetoothCapsule: some View {
+        Button(action: onStatusTap) {
+            PopopxStatusPill(symbol: bluetooth.symbol, text: bluetooth.text, tint: bluetooth.tint)
+                .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(PopopxTelemetryCopy.bluetoothSpoken(bluetoothWords))
+        .accessibilityHint(PopopxTelemetryCopy.statusHint)
+        .accessibilityIdentifier("popopx.home.bluetoothCapsule")
     }
-    private var bluetoothTint: Color {
-        model.radioState.isUsable ? PopopxPalette.meshInk : PopopxPalette.labelHint
+
+    /// On: bare antenna in the mesh teal (the active state reads from colour alone). Off or not
+    /// allowed: the slashed antenna in light grey with the word "Off" — a state, not an unknown.
+    /// With the Cabin fuse off there is no radio at all, so the capsule states "Off" instead of
+    /// leaving an unlabelled slash that reads like a broken sensor.
+    private var bluetooth: (symbol: String, text: String, tint: Color) {
+        guard model.fuseOn else {
+            return ("antenna.radiowaves.left.and.right.slash", PopopxTelemetryCopy.off, PopopxPalette.labelHint)
+        }
+        switch model.radioState {
+        case .poweredOn:
+            return ("antenna.radiowaves.left.and.right", "", PopopxPalette.meshInk)
+        case .poweredOff, .unauthorized:
+            return ("antenna.radiowaves.left.and.right.slash", PopopxTelemetryCopy.off, PopopxPalette.labelHint)
+        case .unsupported, .resetting, .unknown:
+            return ("antenna.radiowaves.left.and.right.slash", "", PopopxPalette.labelHint)
+        }
+    }
+
+    private var bluetoothWords: String { model.bluetoothTierWords }
+
+    // MARK: Capsule 3 · device network path
+
+    private var deviceNetworkCapsule: some View {
+        Button(action: onStatusTap) {
+            PopopxStatusPill(symbol: deviceNetwork.symbol, text: "", tint: deviceNetwork.tint)
+                .accessibilityLabel(PopopxTelemetryCopy.networkSpoken(PopopxTelemetryCopy.deviceNetworkWords(model.localPath)))
+                .accessibilityHint(PopopxTelemetryCopy.statusHint)
+                .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("popopx.home.deviceNetworkCapsule")
+    }
+
+    /// Wi-Fi / cellular / wired as long as the path is satisfied; the slashed Wi-Fi in grey only
+    /// when the device is really offline (airplane mode). No reading yet = neutral, not "offline".
+    private var deviceNetwork: (symbol: String, tint: Color) {
+        guard let path = model.localPath else { return ("wifi", PopopxPalette.labelHint) }
+        guard path.isConnected else { return ("wifi.slash", PopopxPalette.labelHint) }
+        switch path.interface {
+        case .wifi: return ("wifi", PopopxPalette.successInk)
+        case .cellular: return ("cellularbars", PopopxPalette.successInk)
+        case .wiredEthernet, .loopback, .other: return ("network", PopopxPalette.successInk)
+        case .none: return ("wifi.slash", PopopxPalette.labelHint)
+        }
     }
 }
 
@@ -766,6 +899,18 @@ enum PopopxTelemetryCopy {
     static let online = key("Encrypted")
     static let offline = key("Offline")
     static func onlineDegraded(_ reason: String) -> String { fmt("Encrypted · %@", reason) }
+
+    // The three capsules of the Messages status row (2026-12-04 round). "Online", "Connecting",
+    // "Off" and "Wi-Fi" are reused catalogue entries where they exist, so the same words already
+    // translated for presence / connection states are not translated a second time.
+    static let relayOnline = key("Online")
+    static let relayConnecting = key("Connecting")
+    static let off = key("Off")
+    static let on = key("On")
+    static let wifi = key("Wi-Fi")
+    /// What protects the relay channel first, then its state — the " " · " " join matches the
+    /// existing "Encrypted · %@" sentence, so no second separator style is invented.
+    static func encryptedRelay(_ state: String) -> String { fmt("Encrypted · %@", state) }
     static let lowDataMode = key("Low data mode")
     static let cellular = key("Cellular")
     static let personalHotspot = key("Personal hotspot")
@@ -773,6 +918,18 @@ enum PopopxTelemetryCopy {
     static func nearby(_ nodes: Int) -> String { fmt("Nearby · %d nodes", nodes) }
     static let nearbyOnly = key("Nearby only")
     static func meshOnly(_ nodes: Int) -> String { fmt("Offline Nearby · %d nodes", nodes) }
+
+    /// The words for the third capsule (and the explainer's third line): what the device's own
+    /// path is, not what the relay tier is. `nil` = no NWPath reading yet.
+    static func deviceNetworkWords(_ path: PopopxNetworkPath?) -> String {
+        guard let path else { return relayConnecting }
+        guard path.isConnected else { return offline }
+        switch path.interface {
+        case .wifi: return wifi
+        case .cellular: return cellular
+        default: return relayOnline
+        }
+    }
 
     // The explainer sheet behind the status capsule.
     static let statusHint = key("Shows what each connection mode means")
@@ -794,9 +951,16 @@ enum PopopxTelemetryCopy {
     static let radioUnknown = key("Bluetooth unknown")
 
     static func networkSpoken(_ label: String) -> String { fmt("Network: %@", label) }
-    /// The powered-on wording is the word "Bluetooth" itself, and reading "Bluetooth: Bluetooth"
-    /// added nothing; every other tier names a state, so those keep the prefix.
-    static func bluetoothSpoken(_ label: String) -> String { label == radioOn ? label : fmt("Bluetooth: %@", label) }
+    /// The explainer card's first line gets the same "label: state" shape as the other two lines;
+    /// the bare "Encrypted" read like an unlabelled sentence beside "Network: Wi-Fi" (device round
+    /// 2026-12-04).
+    static func relaySpoken(_ label: String) -> String { fmt("Relay: %@", label) }
+    /// The second line: only the bare words ("Off", "Not supported here") take the "Bluetooth:"
+    /// label — the sentence tiers already lead with the radio's name ("Bluetooth off", "Bluetooth
+    /// not allowed"), and prefixing those would read "Bluetooth: Bluetooth off".
+    static func bluetoothSpoken(_ label: String) -> String {
+        label.hasPrefix(radioOn) ? label : fmt("Bluetooth: %@", label)
+    }
 
     static let switchIdentity = key("Switch identity")
     static let noIdentity = key("No identity selected")
@@ -886,10 +1050,15 @@ struct PopopxConnectivityExplainerSheet: View {
                 .frame(width: 38, height: 38)
                 .background(model.signal.tint.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.signal.label)
+                Text(PopopxTelemetryCopy.relaySpoken(model.signal.label))
                     .font(PopopxType.emphasis)
                     .foregroundStyle(PopopxPalette.label)
-                Text(PopopxDualStatusCapsule.words(for: model.radioState))
+                Text(bluetoothLine)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                // The third line the capsules promise: the device's own path (Wi-Fi / cellular /
+                // offline). It never names a server or a domain.
+                Text(PopopxTelemetryCopy.networkSpoken(PopopxTelemetryCopy.deviceNetworkWords(model.localPath)))
                     .font(PopopxType.caption)
                     .foregroundStyle(PopopxPalette.labelSecondary)
             }
@@ -902,6 +1071,17 @@ struct PopopxConnectivityExplainerSheet: View {
                 .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
         }
         .padding(.horizontal, PopopxMetrics.gutter)
+    }
+
+    /// The card's second line. The powered-on tier's whole word is the radio's own name
+    /// ("Bluetooth"), so it is the one tier the shared helper leaves bare; against the two other
+    /// labelled lines it reads as a missing state, so it states one.
+    private var bluetoothLine: String {
+        let words = model.bluetoothTierWords
+        if words == PopopxTelemetryCopy.radioOn {
+            return PopopxTelemetryCopy.bluetoothSpoken(PopopxTelemetryCopy.on)
+        }
+        return PopopxTelemetryCopy.bluetoothSpoken(words)
     }
 
     private var modes: some View {

@@ -1089,6 +1089,9 @@ server test step */
 "Connecting server… (error: %@)" = "Připojování k serveru... (chyba: %@)";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "Připojování k %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "připojení…";
 
 /* No comment provided by engineer. */
@@ -2060,6 +2063,9 @@ server test error */
 
 /* No comment provided by engineer. */
 "Initial role" = "Počáteční role";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "Inicializace šifrovaného jádra…";
 
 /* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "Nainstalujte POPOPX Chat pro terminál";
@@ -4950,6 +4956,9 @@ server test failure */
 "Webpage settings were changed. If you save, the updated settings will be sent to subscribers." = "Nastavení webové stránky byla změněna. Pokud je uložíte, aktualizovaná nastavení budou odeslána odběratelům.";
 "When more than one operator is enabled, none of them has metadata to learn who communicates with whom." = "Když je povoleno více provozovatelů, žádný z nich nemá metadata, z nichž by zjistil, kdo s kým komunikuje.";
 "Why POPOPX is built." = "Proč byl POPOPX vytvořen.";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 "Without Tor or VPN, your IP address will be visible to file servers." = "Bez Toru nebo virtuální privátní sítě bude vaše IP adresa viditelná pro servery pro soubory.";
 "Without Tor or VPN, your IP address will be visible to these XFTP relays: %@." = "Bez Toru nebo virtuální privátní sítě bude vaše IP adresa viditelná pro tato relé XFTP: %@.";
 "You **must not** use the same database on two devices." = "Stejnou databázi **nesmíte** používat na dvou zařízeních.";
@@ -6419,6 +6428,7 @@ server test failure */
 "No network connection" = "Žádné připojení k síti";
 "Owner" = "Vlastník";
 "Relay" = "Relé";
+"Relay: %@" = "Relé: %@";
 "Subscribed" = "Odebíráno";
 "author" = "autor";
 "moderator" = "moderátor";

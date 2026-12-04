@@ -726,6 +726,11 @@ func joinGroup(_ groupId: Int64, _ onComplete: @escaping () async -> Void) {
     guard PopopxMembershipGate.shared.allows(.connect) else { return }
     Task {
         logger.debug("joinGroup")
+        // Joining is a server round trip (`apiJoinGroup`); the banner keeps the Messages page from
+        // looking frozen while the invitation is accepted.
+        await MainActor.run {
+            ConnectProgressManager.shared.startConnectProgress(NSLocalizedString("Joining group", comment: "connect progress"))
+        }
         do {
             if let r = try await apiJoinGroup(groupId) {
                 switch r {
@@ -739,8 +744,14 @@ func joinGroup(_ groupId: Int64, _ onComplete: @escaping () async -> Void) {
                     await deleteGroup()
                 }
             }
+            await MainActor.run {
+                ConnectProgressManager.shared.stopConnectProgress()
+            }
             await onComplete()
         } catch let error {
+            await MainActor.run {
+                ConnectProgressManager.shared.stopConnectProgress()
+            }
             await onComplete()
             await MainActor.run {
                 showErrorAlert(error, NSLocalizedString("Error joining group", comment: ""))

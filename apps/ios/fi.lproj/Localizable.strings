@@ -678,6 +678,9 @@ server test step */
 "Connecting server… (error: %@)" = "Yhteyden muodostaminen palvelimeen... (virhe: %@)";
 
 /* No comment provided by engineer. */
+"Connecting to %@…" = "Yhdistetään kohteeseen %@…";
+
+/* No comment provided by engineer. */
 "connecting…" = "yhdistää…";
 
 /* No comment provided by engineer. */
@@ -1640,6 +1643,9 @@ server test error */
 
 /* No comment provided by engineer. */
 "Initial role" = "Alkuperäinen rooli";
+
+/* No comment provided by engineer. */
+"Initializing the encrypted engine…" = "Salatun moottorin alustus…";
 
 /* No comment provided by engineer. */
 "Install POPOPX Chat for terminal" = "Asenna POPOPX Chat terminaalille";
@@ -4574,6 +4580,9 @@ server test failure */
 "Webpage settings were changed. If you save, the updated settings will be sent to subscribers." = "Verkkosivuasetuksia on muutettu. Jos tallennat, päivitetyt asetukset lähetetään tilaajille.";
 "When more than one operator is enabled, none of them has metadata to learn who communicates with whom." = "Kun useampi kuin yksi operaattori on käytössä, millään heistä ei ole metadataa tietääkseen, kuka keskustelee kenen kanssa.";
 "Why POPOPX is built." = "Miksi POPOPX on tehty.";
+
+/* No comment provided by engineer. */
+"Wi-Fi" = "Wi-Fi";
 "Without Tor or VPN, your IP address will be visible to file servers." = "Ilman Toria tai tunneliyhteyttä tiedostopalvelimet näkevät IP-osoitteesi.";
 "Without Tor or VPN, your IP address will be visible to these XFTP relays: %@." = "Ilman Toria tai tunneliyhteyttä nämä XFTP-välityspalvelimet näkevät IP-osoitteesi: %@.";
 "You **must not** use the same database on two devices." = "Sinun **ei pidä** käyttää samaa tietokantaa kahdella laitteella.";
@@ -6048,6 +6057,7 @@ server test failure */
 "No network connection" = "Ei verkkoyhteyttä";
 "Owner" = "Omistaja";
 "Relay" = "Välityssolmu";
+"Relay: %@" = "Välityssolmu: %@";
 "Subscribed" = "Tilattu";
 "author" = "tekijä";
 "moderator" = "moderaattori";
