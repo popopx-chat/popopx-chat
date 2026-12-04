@@ -1340,6 +1340,12 @@ public actor PopopxMessageRouter {
             // The public network refused it after all. The mesh takes the message if it can and the
             // queue if it cannot — but a copy already on the radio is not a copy to re-send.
             guard let attempt = attempts[messageId], !attempt.sentOverMesh, !attempt.queued else { return }
+            // A queue entry that is still present belongs to a restore flush: this same send was its
+            // replay, and the flush loop requeues the original snapshot itself once the attempt comes
+            // back unacknowledged. This callback runs on its own task, so parking here would race
+            // that requeue — last writer wins, and the entry's `queuedAt` and reason would be decided
+            // by the scheduler instead of by the rule that a failed restore costs no order.
+            guard unacknowledgedMeshMessages[messageId] == nil else { return }
             let binding = await resolveBinding(for: attempt.target)
             let prediction = await predictBluetooth(for: binding)
             if case let .reachable(peerMeshPublicKeyHex) = prediction,
