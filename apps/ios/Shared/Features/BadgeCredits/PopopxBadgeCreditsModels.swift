@@ -1754,7 +1754,7 @@ enum PopopxCommerceCopy {
     static let membershipBenefitBadge = NSLocalizedString("An exclusive POPOPX membership badge that shows your member status in the app.", comment: "membership benefit: exclusive badge")
     /// The trial + expiry sentence. The day count is fixed at 3 because the gate's 72-hour window is the same fact
     /// (`PopopxCommerceLimits.trialSeconds`); if that constant ever changes, this sentence has to change with it.
-    static let membershipTrialStatement = NSLocalizedString("New installations include 72 hours of complimentary server network access before a subscription is required.", comment: "membership trial and expiry statement")
+    static let membershipTrialStatement = NSLocalizedString("New devices can use the encrypted server network free for 3 days before subscribing. After the 3-day period ends, an active subscription is required to send messages or create channels and groups.", comment: "membership trial and expiry statement")
     /// Shown at the top of the paywall when it was raised by the gate (the trial has just ended), not when the user opened it themselves.
     static let membershipTrialEndedNotice = NSLocalizedString("Your 3-day free trial has ended. Subscribe to keep sending messages and creating channels or groups.", comment: "membership paywall notice after the trial")
 
