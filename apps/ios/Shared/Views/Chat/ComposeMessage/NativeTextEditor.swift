@@ -54,7 +54,7 @@ struct NativeTextEditor: UIViewRepresentable {
         field.textContainerInset = UIEdgeInsets(top: 8, left: 5, bottom: 6, right: 4)
         field.setPlaceholderView()
         field.updateFont()
-        field.updateHeight(updateBindingNow: false)
+        field.updateHeight()
         return field
     }
     
@@ -72,7 +72,7 @@ struct NativeTextEditor: UIViewRepresentable {
             field.text = text
             field.textAlignment = alignment(text)
             field.updateFont()
-            field.updateHeight(updateBindingNow: false)
+            field.updateHeight()
             field.placeholder = text.isEmpty ? placeholder : ""
         }
         if field.placeholder != placeholder {
@@ -134,22 +134,18 @@ class CustomUITextField: UITextView, UITextViewDelegate {
         invalidateIntrinsicContentSize()
     }
 
-    func updateHeight(updateBindingNow: Bool = true) {
+    func updateHeight() {
         let maxHeight = min(360, font!.lineHeight * 12)
         let newHeight = min(max(sizeThatFits(CGSizeMake(frame.size.width, CGFloat.greatestFiniteMagnitude)).height, NativeTextEditor.minHeight), maxHeight).rounded(.down)
 
         if self.newHeight != newHeight {
             frame.size = CGSizeMake(frame.size.width, newHeight)
             invalidateIntrinsicContentHeight(newHeight)
-            if updateBindingNow && !isUpdatingFromSwiftUI {
+            // layoutSubviews runs inside SwiftUI's layout pass, so the binding write is deferred
+            // for the same reason as the selection write; a newer height drops this queued one.
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.newHeight == newHeight else { return }
                 self.height.wrappedValue = newHeight
-            } else {
-                DispatchQueue.main.async {
-                    // Drop the write when a newer height has landed since this one was queued.
-                    if self.newHeight == newHeight {
-                        self.height.wrappedValue = newHeight
-                    }
-                }
             }
         }
     }
@@ -287,9 +283,17 @@ class CustomUITextField: UITextView, UITextViewDelegate {
     }
     
     private func updateSelectedRange(_ textView: UITextView) {
+        // UIKit delivers selection callbacks from inside SwiftUI's own update/layout pass too
+        // (programmatic text or caret assignment), where writing the binding synchronously is
+        // "modifying state during view update". Defer to the next main-loop turn, and drop the
+        // write when the caret or the binding has moved on by the time it runs.
         if isUpdatingFromSwiftUI { return }
-        if parent?.selectedRange != textView.selectedRange {
-            parent?.selectedRange = textView.selectedRange
+        let actual = textView.selectedRange
+        guard parent?.selectedRange != actual else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.selectedRange == actual,
+                  let parent = self.parent, parent.selectedRange != actual else { return }
+            parent.selectedRange = actual
         }
     }
 
