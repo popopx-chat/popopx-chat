@@ -42,6 +42,7 @@ import chat.popopx.common.schedule.PopopxScheduleSlot
 import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
+import chat.popopx.common.ui.glass.PopopxGlassCard
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
 import chat.popopx.common.ui.theme.PopopxHairlineInner
@@ -439,14 +440,7 @@ fun PopopxScheduleCardView(proposal: PopopxScheduleProposal, contactId: Long?) {
     }
   }
 
-  val shape = RoundedCornerShape(PopopxRadiusCard)
-  Surface(
-    Modifier.fillMaxWidth(),
-    shape = shape,
-    color = PopopxSurface,
-    border = BorderStroke(0.5.dp, PopopxHairlineInner),
-    elevation = if (isInDarkTheme()) 0.dp else 1.dp,
-  ) {
+  PopopxGlassCard(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       scheduleHeader(proposal, mine, peer)
       if (proposal.retentionZero) privacyLine()
@@ -717,14 +711,7 @@ fun PopopxBookingCardView(receipt: PopopxBookingReceipt) {
   val added = note == PopopxCalendarInsert.ADDED
   var calendarGranted by remember { mutableStateOf(PopopxScheduleCalendarHost.bridge?.permissionsGranted() ?: false) }
 
-  val shape = RoundedCornerShape(PopopxRadiusCard)
-  Surface(
-    Modifier.fillMaxWidth(),
-    shape = shape,
-    color = PopopxSurface,
-    border = BorderStroke(0.5.dp, PopopxHairlineInner),
-    elevation = if (isInDarkTheme()) 0.dp else 1.dp,
-  ) {
+  PopopxGlassCard(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(

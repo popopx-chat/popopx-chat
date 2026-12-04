@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -40,6 +41,7 @@ import chat.popopx.common.discover.PopopxSubscriptionEngine
 import chat.popopx.common.discover.popopxNodeReceiptKey
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
+import chat.popopx.common.ui.glass.PopopxGlassCard
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxMeshInk
@@ -153,12 +155,11 @@ fun PopopxNodeUpdateCardView(notice: PopopxNodeUpdateWire.Notice, contactId: Lon
     notice.shortSha?.let { add(String.format(generalGetString(MR.strings.node_update_digest_format), it)) }
   }.joinToString(" · ")
 
-  Surface(
-    Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(PopopxRadiusCard),
-    color = sectionCardColor(),
-    border = BorderStroke(1.dp, PopopxMeshInk.copy(alpha = 0.35f)),
-    elevation = if (isInDarkTheme()) 0.dp else 1.dp,
+  // The mesh-tinted stroke marks this card as node identity; it rides on top of the glass rim.
+  PopopxGlassCard(
+    Modifier
+      .fillMaxWidth()
+      .border(1.dp, PopopxMeshInk.copy(alpha = 0.35f), RoundedCornerShape(PopopxRadiusCard))
   ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

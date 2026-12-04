@@ -20,6 +20,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.AppLock
+import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.platform.BackHandler
@@ -67,8 +68,18 @@ fun PopopxOnboardingCommitments(chatModel: ChatModel) {
 
     val finishAfterToasts: () -> Unit = {
       scope.launch {
+        // iOS `finishOnboarding` order (`ChooseServerOperators.swift:452-490`): the pioneer trial
+        // is issued before the ready toast, and the badge toast follows it — only when the claim
+        // actually landed, so a failed secure-storage write never announces a badge that is not
+        // there (the trial welcome panel on the chat list is that failure's fallback). Android
+        // shows one Toast at a time, so the pair is sequenced instead of stacked.
+        val trialIssued = PopopxBadgeManager.shared.issuePioneerTrialIfNeeded()
         showToast(generalGetString(MR.strings.onboarding_v2_ready_toast))
         delay(2600)
+        if (trialIssued != null) {
+          showToast(generalGetString(MR.strings.onboarding_v2_badge_toast))
+          delay(2600)
+        }
         appPrefs.onboardingStage.set(OnboardingStage.OnboardingComplete)
       }
     }

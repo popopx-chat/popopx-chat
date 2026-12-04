@@ -32,6 +32,11 @@ import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
+import chat.popopx.common.commerce.PopopxBillingChannel
+import chat.popopx.common.commerce.PopopxBillingProduct
+import chat.popopx.common.commerce.PopopxBillingRestoreResult
+import chat.popopx.common.commerce.PopopxBillingResult
+import chat.popopx.common.commerce.PopopxBillingSku
 import chat.popopx.common.views.badges.BadgeProduct
 import chat.popopx.common.views.badges.BadgePurchaseOutcome
 import chat.popopx.common.views.badges.BadgeStore
@@ -403,6 +408,14 @@ class PopopxApp: Application(), LifecycleEventObserver {
       override suspend fun androidUnfinishedBadgePurchases(): List<BadgePurchaseOutcome> = unfinishedBadgePurchases()
 
       override fun androidManageBadgeSubscription(productId: String) = manageBadgeSubscription(productId)
+
+      override val androidPopopxBillingChannel: PopopxBillingChannel get() = popopxBillingChannel()
+      override fun androidPopopxBillingReady(): Boolean = popopxBillingReady()
+      override suspend fun androidPopopxLoadCatalog(): List<PopopxBillingProduct> = loadPopopxBillingCatalog()
+      override suspend fun androidPopopxPurchase(sku: PopopxBillingSku): PopopxBillingResult = purchasePopopxBillingSku(sku)
+      override suspend fun androidPopopxFinishPurchase(purchase: PopopxBillingResult.Purchased) = finishPopopxBillingPurchase(purchase)
+      override suspend fun androidPopopxUnfinishedPurchases(): List<PopopxBillingResult.Purchased> = unfinishedPopopxBillingPurchases()
+      override suspend fun androidPopopxRestorePurchases(): PopopxBillingRestoreResult = restorePopopxBillingPurchases()
 
       @SuppressLint("SourceLockedOrientationActivity")
       @Composable

@@ -319,6 +319,22 @@ class PopopxCreditsManager(
     return true
   }
 
+  /**
+   * A store purchase of compute points (Play Billing in the google flavor). The replay key is the receipt digest
+   * with a `store.` prefix, which cannot collide with a voucher id: a restored or re-delivered purchase credits
+   * once, and the marker is written AFTER the balance, the same order as [creditGiftCard] (`:363-364`).
+   */
+  @Synchronized
+  fun creditStorePurchase(creditsAmount: Int, receiptDigest: String, note: String = PopopxCreditsCopy.storePurchaseReceived): Int {
+    loadIfNeeded()
+    val key = "store.$receiptDigest"
+    if (replay.hasRedeemed(key)) return wallet.balance
+    credit(creditsAmount, PopopxCreditsEntryKind.STORE_PURCHASE, note, key)
+    replay.redeem(key)
+    saveReplay()
+    return wallet.balance
+  }
+
   /** `markRedeemed` (`:420-425`): written by the receive path after the ACK, so a bubble can stay "redeemed". */
   @Synchronized
   fun markRedeemed(voucherId: String) {
@@ -715,6 +731,7 @@ object PopopxCreditsCopy {
   val reversedExchange: String = "Exchange did not complete · returned automatically"
   val creditGiftReceived: String = "Received a compute-point gift card"
   val profileUnlocked: String = "Unlocked a profile card"
+  val storePurchaseReceived: String = "Purchased a compute-point pack"
   val secureWindow: String = "Extended the anti-peeping viewing window"
 
   fun voucherExchange(period: PopopxNodeBadgePeriod, quantity: Int): String =

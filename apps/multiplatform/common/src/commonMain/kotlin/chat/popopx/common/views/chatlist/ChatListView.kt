@@ -42,6 +42,9 @@ import chat.popopx.common.ui.theme.*
 import SectionItemView
 import chat.popopx.common.views.agent.PopopxActiveAgentBar
 import chat.popopx.common.views.agent.PopopxAgentTaskStore
+import chat.popopx.common.views.commerce.PopopxBadgeCapsule
+import chat.popopx.common.views.commerce.PopopxTrialWelcomeTrigger
+import chat.popopx.common.views.commerce.showPopopxBadgePanel
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.call.Call
@@ -337,6 +340,9 @@ fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<Animate
         setPerformLA = AppLock::setPerformLA
       )
     }
+    // First-launch-only pioneer trial notice (`ChatsListView.swift:816-824`): asked once per
+    // install, only while the trial is still claimable — after the onboarding claim this no-ops.
+    PopopxTrialWelcomeTrigger()
   }
 }
 
@@ -726,7 +732,18 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
       panicWipe = panicWipe,
       statusBadge = {
         if (!shouldShowOnboarding()) {
-          SubscriptionStatusIndicator(click = showServersSummary)
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            SubscriptionStatusIndicator(click = showServersSummary)
+            // The membership capsule sits next to the subscription twin, compact tier only so the
+            // header row width is unchanged from the iOS top bar. Android-only: the header is shared
+            // with desktop, whose baselines this port must not move.
+            if (appPlatform.isAndroid) {
+              PopopxBadgeCapsule(onClick = { showPopopxBadgePanel() })
+            }
+          }
         }
       },
       buttons = barButtons,

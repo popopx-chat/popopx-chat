@@ -17,6 +17,8 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.commerce.PopopxMembershipAction
+import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.model.*
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.group.AddGroupMembersView
@@ -43,6 +45,7 @@ fun AddGroupView(chatModel: ChatModel, rh: RemoteHostInfo?, close: () -> Unit, c
   AddGroupLayout(
     createGroup = { incognito, groupProfile ->
       if (inProgress.value) return@AddGroupLayout
+      if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.CREATE_GROUP)) return@AddGroupLayout
       inProgress.value = true
       hideKeyboard(view)
       withBGApi {

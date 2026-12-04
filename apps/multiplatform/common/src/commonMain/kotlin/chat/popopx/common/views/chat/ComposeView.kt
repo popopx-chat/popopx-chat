@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.*
 import chat.popopx.common.agent.PopopxAgentReceiptWire
 import chat.popopx.common.agent.PopopxAgentTask
+import chat.popopx.common.commerce.PopopxMembershipAction
+import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.copilot.PopopxEcoAssistantState
 import chat.popopx.common.copilot.PopopxEcoWhisperBar
 import chat.popopx.common.media.*
@@ -614,7 +616,10 @@ fun ComposeView(
         noteFolderId = chat.chatInfo.apiId,
         composedMessages = listOf(ComposedMessage(file, null, mc, mentions))
       )
-    else
+    else if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) {
+      if (file != null) removeFile(file.filePath)
+      return null
+    } else
       chatModel.controller.apiSendMessages(
         rh = chat.remoteHostId,
         type = cInfo.chatType,

@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.commerce.PopopxMembershipAction
+import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.model.ChatController.getNetCfg
 import chat.popopx.common.model.ChatController.setNetCfg
 import chat.popopx.common.model.ChatModel.changingActiveUserMutex
@@ -2194,6 +2196,7 @@ object ChatController {
   }
 
   suspend fun apiSendCallInvitation(rh: Long?, contact: Contact, callType: CallType): Boolean {
+    if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.CALL)) return false
     val r = sendCmd(rh, CC.ApiSendCallInvitation(contact, callType))
     return r.result is CR.CmdOk
   }

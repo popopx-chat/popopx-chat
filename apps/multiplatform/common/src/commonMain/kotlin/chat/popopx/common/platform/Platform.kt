@@ -7,6 +7,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import chat.popopx.common.model.ChatId
+import chat.popopx.common.commerce.PopopxBillingChannel
+import chat.popopx.common.commerce.PopopxBillingProduct
+import chat.popopx.common.commerce.PopopxBillingRestoreResult
+import chat.popopx.common.commerce.PopopxBillingResult
+import chat.popopx.common.commerce.PopopxBillingSku
 import chat.popopx.common.model.NotificationsMode
 import chat.popopx.common.ui.theme.CurrentColors
 import chat.popopx.common.views.badges.BadgeProduct
@@ -49,6 +54,15 @@ interface PlatformInterface {
   suspend fun androidFinishBadgePurchase(receipt: BadgeStoreReceipt) {}
   suspend fun androidUnfinishedBadgePurchases(): List<BadgePurchaseOutcome> = emptyList()
   fun androidManageBadgeSubscription(productId: String) {}
+  // The POPOPX seven-SKU lane (D-C). The google flavor implements these over Play Billing; the foss flavor answers
+  // the voucher channel and sells nothing through a store, so every default here is its correct behaviour too.
+  val androidPopopxBillingChannel: PopopxBillingChannel get() = PopopxBillingChannel.VOUCHER
+  fun androidPopopxBillingReady(): Boolean = false
+  suspend fun androidPopopxLoadCatalog(): List<PopopxBillingProduct> = emptyList()
+  suspend fun androidPopopxPurchase(sku: PopopxBillingSku): PopopxBillingResult = PopopxBillingResult.StoreUnavailable
+  suspend fun androidPopopxFinishPurchase(purchase: PopopxBillingResult.Purchased) {}
+  suspend fun androidPopopxUnfinishedPurchases(): List<PopopxBillingResult.Purchased> = emptyList()
+  suspend fun androidPopopxRestorePurchases(): PopopxBillingRestoreResult = PopopxBillingRestoreResult.StoreUnavailable
   val androidApiLevel: Int? get() = null
   // The Cabin settings centre's "Open Settings" cell, shown only while Bluetooth is off or not allowed.
   // No-op off Android: there is no per-app settings page to open elsewhere.

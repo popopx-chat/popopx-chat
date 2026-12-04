@@ -69,6 +69,7 @@ import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSlideToConfirm
 import chat.popopx.common.ui.components.PopopxToastTone
 import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
+import chat.popopx.common.ui.glass.PopopxGlassCard
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxDangerFill
@@ -1063,6 +1064,10 @@ private fun PopopxNodePairingSheet(close: () -> Unit) {
         }
         when (val result = verdict) {
           is PopopxPairingAccept.Pending -> {
+            // The one-time pairing confirmation is a card of its own: node identity, the confirmation
+            // window, the typed code and the bond action read as one decision surface.
+            PopopxGlassCard(Modifier.fillMaxWidth().padding(top = PopopxSpace.s)) {
+              Column(Modifier.padding(16.dp)) {
             var enteredCode by remember(result.offer.code) { mutableStateOf("") }
             val expectedCode = result.offer.confirmCode
             val codeSatisfied = expectedCode == null || enteredCode == expectedCode
@@ -1111,6 +1116,8 @@ private fun PopopxNodePairingSheet(close: () -> Unit) {
                 }
                 .padding(top = PopopxSpace.xs, bottom = PopopxSpace.xs)
             )
+              }
+            }
           }
           is PopopxPairingAccept.Rejected -> Text(
             PopopxDiscoverCopy.GENERIC_PAIRING_NOTICE,

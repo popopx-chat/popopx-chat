@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,8 @@ import chat.popopx.common.eco.PopopxChannelPublicURI
 import chat.popopx.common.eco.PopopxH5Launcher
 import chat.popopx.common.eco.PopopxH5OpenOutcome
 import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
+import chat.popopx.common.ui.glass.PopopxGlassSurface
+import chat.popopx.common.ui.glass.PopopxGlassTier
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
@@ -213,12 +216,16 @@ private fun PopopxEcoMenuKey(item: PopopxEcoMenu.Item, isOpen: Boolean, enabled:
 
 @Composable
 private fun PopopxEcoMenuPopup(rows: List<PopopxEcoMenu.Item>, onSelect: (PopopxEcoMenu.Item) -> Unit) {
-  val shape = RoundedCornerShape(16.dp)
-  Column(
-    Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colors.surface)
-      .border(0.5.dp, PopopxSeparator, shape)
-      .padding(vertical = 4.dp)
+  // Sheet stratum: the popup is a floating layer over the chat, so it takes the menu material's tier
+  // even though it renders frost (a page-inline popup sits inside the recorded shell backdrop).
+  PopopxGlassSurface(
+    tier = PopopxGlassTier.Sheet,
+    cornerRadius = 16.dp,
+    backdrop = null,
+    backdropOrigin = Offset.Unspecified,
+    modifier = Modifier.fillMaxWidth()
   ) {
+    Column(Modifier.padding(vertical = 4.dp)) {
     rows.forEachIndexed { index, item ->
       if (index > 0) Spacer(Modifier.height(0.5.dp).fillMaxWidth().background(PopopxSeparator))
       Row(
@@ -230,6 +237,7 @@ private fun PopopxEcoMenuPopup(rows: List<PopopxEcoMenu.Item>, onSelect: (Popopx
         Spacer(Modifier.width(12.dp))
         Icon(painterResource(ecoMenuGlyph(item)), null, Modifier.size(14.dp), tint = MaterialTheme.colors.secondary)
       }
+    }
     }
   }
 }

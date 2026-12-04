@@ -3,6 +3,12 @@ package com.popopxchat.popopx
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import chat.popopx.common.commerce.PopopxBillingChannel
+import chat.popopx.common.commerce.PopopxBillingProduct
+import chat.popopx.common.commerce.PopopxBillingRestoreResult
+import chat.popopx.common.commerce.PopopxBillingResult
+import chat.popopx.common.commerce.PopopxBillingSku
+import chat.popopx.common.commerce.PopopxCommerceSignature
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.androidAppContext
 import chat.popopx.common.platform.androidPlayStoreCountry
@@ -297,4 +303,244 @@ private fun checkBillingResult(result: BillingResult) {
   if (result.responseCode != BillingClient.BillingResponseCode.OK) {
     throw BadgeStoreError.BillingError(result.responseCode, result.debugMessage)
   }
+}
+
+
+// MARK: - The POPOPX seven-SKU lane (D-C)
+//
+// A BillingClient of its own, never the badge lane's: each listener settles the one pending deferred it owns, and
+// two flows sharing a client would let a Play event settle the wrong caller's purchase. Offers are cached from the
+// catalog query, because launchBillingFlow needs the very ProductDetails that was queried.
+
+fun popopxBillingChannel(): PopopxBillingChannel = PopopxBillingChannel.GOOGLE_PLAY
+
+// Play is present whenever this flavor compiled; a query that still fails surfaces as an empty catalog, and the
+// paywall falls back to the published prices with a store-unavailable note.
+fun popopxBillingReady(): Boolean = true
+
+@Volatile private var popopxBillingClient: BillingClient? = null
+@Volatile private var popopxOffers: Map<PopopxBillingSku, PopopxOffer> = emptyMap()
+@Volatile private var popopxPurchase: CompletableDeferred<PopopxBillingResult>? = null
+private val popopxBillingConnection = Mutex()
+// receipt digest -> purchase token, so finish() never has to print the token back out through a common type
+private val popopxPurchaseTokens = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+private class PopopxOffer(val sku: PopopxBillingSku, val priceText: String, val details: ProductDetails, val offerToken: String?)
+
+suspend fun loadPopopxBillingCatalog(): List<PopopxBillingProduct> = try {
+  val client = connectedPopopxBillingClient()
+  val details = queryPopopxBillingProducts(client, PopopxBillingSku.oneTime, BillingClient.ProductType.INAPP) +
+    queryPopopxBillingProducts(client, PopopxBillingSku.subscriptions, BillingClient.ProductType.SUBS)
+  val byProductId = details.associateBy { it.productId }
+  popopxOffers = PopopxBillingSku.entries.mapNotNull { sku -> byProductId[sku.productId]?.popopxOffer(sku) }.associateBy { it.sku }
+  if (popopxOffers.size < PopopxBillingSku.entries.size) {
+    Log.w(TAG, "loadPopopxBillingCatalog: ${popopxOffers.size} of ${PopopxBillingSku.entries.size} resolved - package ${androidAppContext.packageName}")
+  }
+  popopxOffers.values.map { PopopxBillingProduct(it.sku, it.priceText) }
+} catch (e: Exception) {
+  Log.w(TAG, "loadPopopxBillingCatalog: ${e.message}")
+  emptyList()
+}
+
+suspend fun purchasePopopxBillingSku(sku: PopopxBillingSku): PopopxBillingResult {
+  val activity = mainActivity.get() ?: return PopopxBillingResult.StoreUnavailable
+  val client = try {
+    connectedPopopxBillingClient()
+  } catch (e: Exception) {
+    return PopopxBillingResult.StoreUnavailable
+  }
+  val offer = popopxOffers[sku] ?: run {
+    loadPopopxBillingCatalog()
+    popopxOffers[sku]
+  } ?: return PopopxBillingResult.StoreUnavailable
+  val productParams = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(offer.details)
+  offer.offerToken?.let { productParams.setOfferToken(it) }
+  val params = BillingFlowParams.newBuilder()
+    .setProductDetailsParamsList(listOf(productParams.build()))
+    .build()
+  val purchase = CompletableDeferred<PopopxBillingResult>()
+  popopxPurchase = purchase
+  try {
+    val launched = withContext(Dispatchers.Main) { client.launchBillingFlow(activity, params) }
+    if (launched.responseCode != BillingClient.BillingResponseCode.OK) return popopxBillingError(launched)
+    return purchase.await()
+  } finally {
+    popopxPurchase = null
+  }
+}
+
+suspend fun finishPopopxBillingPurchase(purchase: PopopxBillingResult.Purchased) {
+  val client = try {
+    connectedPopopxBillingClient()
+  } catch (e: Exception) {
+    return
+  }
+  val token = popopxPurchaseTokens[purchase.receiptDigest] ?: run {
+    val held = try {
+      queryPopopxBillingPurchases(client, BillingClient.ProductType.INAPP) +
+        queryPopopxBillingPurchases(client, BillingClient.ProductType.SUBS)
+    } catch (e: Exception) {
+      emptyList()
+    }
+    (held.firstOrNull { PopopxCommerceSignature.shortDigest(it.purchaseToken) == purchase.receiptDigest }
+      ?: return).purchaseToken
+  }
+  if (purchase.sku.isSubscription) {
+    val held = try {
+      queryPopopxBillingPurchases(client, BillingClient.ProductType.SUBS)
+    } catch (e: Exception) {
+      emptyList()
+    }
+    val row = held.firstOrNull { it.purchaseToken == token }
+    if (row != null && !row.isAcknowledged) acknowledge(client, token)
+  } else {
+    val done = CompletableDeferred<BillingResult>()
+    val params = ConsumeParams.newBuilder().setPurchaseToken(token).build()
+    client.consumeAsync(params) { result, _ -> done.complete(result) }
+    checkBillingResult(done.await())
+  }
+  popopxPurchaseTokens.remove(purchase.receiptDigest)
+}
+
+suspend fun unfinishedPopopxBillingPurchases(): List<PopopxBillingResult.Purchased> {
+  val client = try {
+    connectedPopopxBillingClient()
+  } catch (e: Exception) {
+    return emptyList()
+  }
+  val held = try {
+    queryPopopxBillingPurchases(client, BillingClient.ProductType.INAPP) +
+      queryPopopxBillingPurchases(client, BillingClient.ProductType.SUBS)
+  } catch (e: Exception) {
+    return emptyList()
+  }
+  return held.mapNotNull { popopxPurchaseResult(it) }
+}
+
+suspend fun restorePopopxBillingPurchases(): PopopxBillingRestoreResult {
+  val client = try {
+    connectedPopopxBillingClient()
+  } catch (e: Exception) {
+    return PopopxBillingRestoreResult.StoreUnavailable
+  }
+  val inApp = try {
+    queryPopopxBillingPurchases(client, BillingClient.ProductType.INAPP)
+  } catch (e: Exception) {
+    return PopopxBillingRestoreResult.StoreUnavailable
+  }
+  // A Play that cannot sell subscriptions holds none; any other failure must not read as "nothing to restore".
+  val subs =
+    if (client.isFeatureSupported(BillingClient.FeatureType.SUBSCRIPTIONS).responseCode == BillingClient.BillingResponseCode.FEATURE_NOT_SUPPORTED) emptyList()
+    else try {
+      queryPopopxBillingPurchases(client, BillingClient.ProductType.SUBS)
+    } catch (e: Exception) {
+      return PopopxBillingRestoreResult.StoreUnavailable
+    }
+  return PopopxBillingRestoreResult.Purchases((inApp + subs).mapNotNull { popopxPurchaseResult(it) })
+}
+
+private val popopxPurchasesUpdatedListener = PurchasesUpdatedListener { result, purchases ->
+  val pending = popopxPurchase ?: return@PurchasesUpdatedListener
+  when {
+    result.responseCode == BillingClient.BillingResponseCode.OK && purchases != null ->
+      pending.complete(purchases.firstNotNullOfOrNull { popopxPurchaseResult(it) } ?: PopopxBillingResult.Cancelled)
+    result.responseCode == BillingClient.BillingResponseCode.USER_CANCELED ->
+      pending.complete(PopopxBillingResult.Cancelled)
+    else ->
+      pending.complete(popopxBillingError(result))
+  }
+}
+
+private fun popopxPurchaseResult(purchase: Purchase): PopopxBillingResult.Purchased? {
+  if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return null
+  val sku = purchase.products.firstOrNull()?.let { PopopxBillingSku.fromProductId(it) } ?: return null
+  val digest = PopopxCommerceSignature.shortDigest(purchase.purchaseToken)
+  popopxPurchaseTokens[digest] = purchase.purchaseToken
+  return PopopxBillingResult.Purchased(sku, digest, receiptExpiresAtMs = null)
+}
+
+private fun popopxBillingError(result: BillingResult): PopopxBillingResult = when (result.responseCode) {
+  BillingClient.BillingResponseCode.NETWORK_ERROR,
+  BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE,
+  BillingClient.BillingResponseCode.SERVICE_DISCONNECTED,
+  BillingClient.BillingResponseCode.BILLING_UNAVAILABLE -> PopopxBillingResult.StoreUnavailable
+  else -> PopopxBillingResult.Failed(result.debugMessage)
+}
+
+private suspend fun connectedPopopxBillingClient(): BillingClient = popopxBillingConnection.withLock {
+  popopxBillingClient?.let { existing ->
+    if (existing.isReady) return@withLock existing
+    popopxPurchase?.complete(PopopxBillingResult.StoreUnavailable)
+    existing.endConnection()
+    popopxBillingClient = null
+  }
+  val client = BillingClient.newBuilder(androidAppContext)
+    .setListener(popopxPurchasesUpdatedListener)
+    .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+    .build()
+  val connected = CompletableDeferred<BillingResult>()
+  client.startConnection(object : BillingClientStateListener {
+    override fun onBillingSetupFinished(result: BillingResult) {
+      connected.complete(result)
+    }
+
+    override fun onBillingServiceDisconnected() {
+      connected.complete(
+        BillingResult.newBuilder().setResponseCode(BillingClient.BillingResponseCode.SERVICE_DISCONNECTED).build()
+      )
+    }
+  })
+  val result = connected.await()
+  if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+    client.endConnection()
+    throw BadgeStoreError.BillingError(result.responseCode, result.debugMessage)
+  }
+  popopxBillingClient = client
+  client
+}
+
+private suspend fun queryPopopxBillingProducts(client: BillingClient, skus: List<PopopxBillingSku>, productType: String): List<ProductDetails> {
+  if (skus.isEmpty()) return emptyList()
+  val params = QueryProductDetailsParams.newBuilder()
+    .setProductList(
+      skus.map {
+        QueryProductDetailsParams.Product.newBuilder().setProductId(it.productId).setProductType(productType).build()
+      }
+    )
+    .build()
+  val queried = CompletableDeferred<List<ProductDetails>>()
+  client.queryProductDetailsAsync(params) { result, productDetailsResult ->
+    if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+      queried.complete(productDetailsResult.productDetailsList)
+    } else {
+      Log.w(TAG, "queryPopopxBillingProducts: $productType failed ${result.responseCode} ${result.debugMessage}")
+      queried.complete(emptyList())
+    }
+  }
+  return queried.await()
+}
+
+private suspend fun queryPopopxBillingPurchases(client: BillingClient, productType: String): List<Purchase> {
+  val params = QueryPurchasesParams.newBuilder().setProductType(productType).build()
+  val queried = CompletableDeferred<List<Purchase>>()
+  client.queryPurchasesAsync(params) { result, purchases ->
+    if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+      queried.complete(purchases)
+    } else {
+      queried.completeExceptionally(BadgeStoreError.BillingError(result.responseCode, result.debugMessage))
+    }
+  }
+  return queried.await()
+}
+
+private fun ProductDetails.popopxOffer(sku: PopopxBillingSku): PopopxOffer? {
+  if (sku.basePlanId == null) {
+    val purchase = oneTimePurchaseOfferDetails ?: return null
+    return PopopxOffer(sku, purchase.formattedPrice, this, offerToken = null)
+  }
+  val offer = subscriptionOfferDetails?.firstOrNull { it.basePlanId == sku.basePlanId && it.offerId == null } ?: return null
+  val phase = offer.pricingPhases.pricingPhaseList.firstOrNull {
+    it.recurrenceMode == ProductDetails.RecurrenceMode.INFINITE_RECURRING
+  } ?: return null
+  return PopopxOffer(sku, phase.formattedPrice, this, offer.offerToken)
 }

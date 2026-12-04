@@ -58,6 +58,7 @@ import chat.popopx.common.ui.theme.PopopxMesh
 import chat.popopx.common.ui.theme.PopopxMeshInk
 import chat.popopx.common.ui.theme.PopopxOnBrand
 import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
+import chat.popopx.common.ui.glass.PopopxGlassCard
 import chat.popopx.common.ui.theme.PopopxRadiusCard
 import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxRadiusControl
@@ -141,14 +142,7 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
     recorded = PopopxAgentReceiptJournal.CLOSED
   }
 
-  val shape = RoundedCornerShape(PopopxRadiusCard)
-  Surface(
-    Modifier.fillMaxWidth(),
-    shape = shape,
-    color = PopopxSurface,
-    border = BorderStroke(0.5.dp, PopopxHairlineInner),
-    elevation = if (isInDarkTheme()) 0.dp else 1.dp,
-  ) {
+  PopopxGlassCard(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       header(task)
       if (task.retentionMode.showsPrivacyBadge) {

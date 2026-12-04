@@ -38,6 +38,14 @@ object PopopxCommerceKeys {
    */
   const val INSTALL_IDENTITY = "popopx.commerce.install-identity"
 
+  /**
+   * The installed-membership anchor (`Models.swift:1477-1484`, `"popopx.commerce.membership-first-enabled"`): the
+   * first instant this install was allowed onto the encrypted network, decimal milliseconds as UTF-8. It is the one
+   * row the 72-hour membership window counts from, so it is written once and never overwritten while readable — a
+   * re-written anchor would restart the trial.
+   */
+  const val MEMBERSHIP_FIRST_ENABLED = "popopx.commerce.membership-first-enabled"
+
   /** The authorisation text (grant) whose signature the receiving side verified (`:1430-1432`). */
   const val GRANTS = "popopx.commerce.grants"
 
@@ -65,7 +73,7 @@ object PopopxCommerceKeys {
   val ALL: List<String> = listOf(
     BADGE_RECORD, TRIAL_GUARD, VOUCHERS, WALLET, LEDGER, REPLAY_GUARD, SIGNING_KEY, PENDING_PACKETS,
     CHANNEL_TICKETS, PROFILE_RECEIPTS, RECEIVED_PAYMENT_TX_HASHES, COSMETICS, EPHEMERAL_CONNECTIONS,
-    INSTALL_IDENTITY, GRANTS, CREDIT_GRANTS, VOUCHER_NOTES, DISCOVER_SUBSCRIPTIONS, DISCOVER_NODE_BINDING,
+    INSTALL_IDENTITY, MEMBERSHIP_FIRST_ENABLED, GRANTS, CREDIT_GRANTS, VOUCHER_NOTES, DISCOVER_SUBSCRIPTIONS, DISCOVER_NODE_BINDING,
     DISCOVER_INBOX,
   )
 
@@ -73,11 +81,11 @@ object PopopxCommerceKeys {
    * The slots that hold SECRET material and therefore go through the keystore wrapper instead of plain settings.
    * The list is short on purpose and the reason is stated once, in [PopopxCommerceStore].
    */
-  val SECRET_SLOTS: List<String> = listOf(BADGE_RECORD, TRIAL_GUARD, WALLET, SIGNING_KEY, INSTALL_IDENTITY)
+  val SECRET_SLOTS: List<String> = listOf(BADGE_RECORD, TRIAL_GUARD, WALLET, SIGNING_KEY, INSTALL_IDENTITY, MEMBERSHIP_FIRST_ENABLED)
 }
 
 /**
- * The persistence layer: 20 slot names, two stores.
+ * The persistence layer: 21 slot names, two stores.
  *
  * ### Why two, and which row goes where
  * iOS keeps all twenty in the keychain with `AfterFirstUnlockThisDeviceOnly` (`:1456-1462`). Here the split is by

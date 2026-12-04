@@ -20,6 +20,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import chat.popopx.common.eco.PopopxEcoMarker
 import chat.popopx.common.agent.PopopxAgentTaskWire
+import chat.popopx.common.commerce.PopopxMembershipAction
+import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
@@ -644,6 +646,7 @@ fun CIMarkdownText(
 }
 
 fun sendCommandMsg(chatsCtx: ChatModel.ChatsContext, chat: Chat, msg: String) {
+  if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return
   if (chat.chatInfo.sndReady) {
     withLongRunningApi(slow = 60_000) {
       val cInfo = chat.chatInfo

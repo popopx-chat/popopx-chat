@@ -32,6 +32,7 @@ import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxMesh
 import chat.popopx.common.ui.theme.PopopxOnMesh
 import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
+import chat.popopx.common.ui.glass.PopopxGlassCard
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.views.helpers.AlertManager
 import chat.popopx.common.views.helpers.generalGetString
@@ -90,20 +91,15 @@ fun PopopxEcoCardView(card: PopopxServiceCard, contactId: Long) {
 
   val live = shown.isLive(System.currentTimeMillis()) && !expiredNow
   val shape = RoundedCornerShape(16.dp)
+  // The style stroke stays on top of the glass rim: STANDARD reads brand, RECEIPT/SECURITY read
+  // separator - the material only replaces the flat surface fill underneath.
   val stroke = when (shown.style) {
     PopopxServiceCard.Style.STANDARD -> MaterialTheme.colors.primary.copy(alpha = 0.35f)
     PopopxServiceCard.Style.RECEIPT, PopopxServiceCard.Style.SECURITY -> PopopxSeparator
   }
 
-  Column(
-    Modifier
-      .fillMaxWidth()
-      .clip(shape)
-      .background(MaterialTheme.colors.surface)
-      .border(0.5.dp, stroke, shape)
-      .padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp)
-  ) {
+  PopopxGlassCard(Modifier.fillMaxWidth().border(0.5.dp, stroke, shape)) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     // The content block speaks as one piece and the actions follow it (iOS :82-98); the separation is structural
     // so a four-action card cannot push the status line away from the fields it explains.
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -179,6 +175,7 @@ fun PopopxEcoCardView(card: PopopxServiceCard, contactId: Long) {
           }
         }
       }
+    }
     }
   }
 }

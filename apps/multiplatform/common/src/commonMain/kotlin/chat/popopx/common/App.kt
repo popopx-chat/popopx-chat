@@ -19,7 +19,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.views.usersettings.SetDeliveryReceiptsView
+import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.commerce.PopopxStoreEntitlements
 import chat.popopx.common.commerce.popopxInstallCommerceLedger
+import chat.popopx.common.views.commerce.PopopxBadgePaywallHost
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
@@ -204,8 +207,10 @@ fun MainScreen() {
               OnboardingStage.OnboardingComplete -> {}
               OnboardingStage.Step1_POPOPXInfo -> PopopxOnboardingWelcome(chatModel)
               OnboardingStage.Step2_CreateProfile -> PopopxOnboardingCreateProfile(chatModel) {}
-              OnboardingStage.LinkAMobile -> LinkAMobile()
+              // D-B: the four-stage flow has no "link a mobile" step — a persisted LinkAMobile
+              // stage (legacy install) resumes at the network step like any other in-progress flow.
               OnboardingStage.Step2_5_SetupDatabasePassphrase -> SetupDatabasePassphrase(chatModel)
+              OnboardingStage.LinkAMobile,
               OnboardingStage.Step3_ChooseServerOperators,
               OnboardingStage.Step3_CreatePOPOPXAddress,
               OnboardingStage.Step4_SetNotificationsMode -> PopopxOnboardingNetwork(chatModel)
@@ -220,6 +225,9 @@ fun MainScreen() {
         ModalManager.fullscreen.showInView()
       }
       SwitchingUsersView()
+      // One host for every 72-hour-gate paywall request; it draws nothing until a blocked action
+      // raises `PopopxMembershipGate.paywallRequested`.
+      PopopxBadgePaywallHost()
     }
 
     if (unauthorized.value) {
@@ -380,7 +388,14 @@ fun AndroidScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
     // The wallet is owned by the commerce layer, which neither eco nor discover may import, so the seam is
     // collapsed here at the entry rather than at the site that asks for money. Without this call every
     // `pay_credits` button on Android answers LEDGER.
-    LaunchedEffect(Unit) { popopxInstallCommerceLedger() }
+    LaunchedEffect(Unit) {
+      popopxInstallCommerceLedger()
+      // The 72-hour anchor is write-once per install; a purchase the store settled while the app was
+      // not running is applied here and its store transaction finished (iOS `finishOnboarding` maps
+      // the same two steps onto `PopopxMembershipGate` and `recoverUnfinishedReceipts`).
+      PopopxMembershipGate.shared.loadOrRecordFirstEnabledAt()
+      PopopxStoreEntitlements.shared.recoverUnfinished()
+    }
     // Draws nothing itself: it turns the two one-shot requests the eco module raises — a signed service page
     // and a channel-key page — into screens. See views/eco/PopopxEcoHosts.kt for why the shell owns them.
     PopopxEcoHosts()

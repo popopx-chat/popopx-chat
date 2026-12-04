@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.stringResource
+import chat.popopx.common.commerce.PopopxMembershipAction
+import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.invite.popopxConnectURI
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
@@ -31,6 +33,10 @@ suspend fun planAndConnect(
   filterKnownContact: ((Contact) -> Unit)? = null,
   filterKnownGroup: ((GroupInfo) -> Unit)? = null,
 ): CompletableDeferred<Boolean> {
+  if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.CONNECT)) {
+    cleanup?.invoke()
+    return CompletableDeferred(false)
+  }
   // A /i/v1/ share carries its connection address sealed inside the link, so the envelope is opened
   // before anything below looks at it: the classifier, the plan request and the core all speak the
   // plain address. Unwrapped here rather than at each entry point on purpose - pasted, scanned, tapped

@@ -69,6 +69,31 @@ const val PopopxGlassFallbackAlpha = 0.92f
 val LocalPopopxTabBarReserve = staticCompositionLocalOf { 0.dp }
 
 /**
+ * A Card-stratum glass card for the page-level surfaces (agent approvals, schedule negotiation,
+ * eco service cards): the iOS card idiom `RoundedCornerShape(16)` in the Card material.
+ *
+ * Frost path by design, not by omission: page cards are drawn *inside* the pages subtree that
+ * records the shell backdrop (`PopopxMainTabView`), so sampling that layer from within its own
+ * recording pass is reentrant and would ghost the card into itself. The tab bar takes the
+ * realtime path because it is drawn outside the recorded box; cards keep the dense frost + rim.
+ */
+@Composable
+fun PopopxGlassCard(
+  modifier: Modifier = Modifier,
+  cornerRadius: Dp = 16.dp,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  PopopxGlassSurface(
+    tier = PopopxGlassTier.Card,
+    cornerRadius = cornerRadius,
+    backdrop = null,
+    backdropOrigin = Offset.Unspecified,
+    modifier = modifier,
+    content = content,
+  )
+}
+
+/**
  * Records the composable's content into [layer] once per frame and draws the same pixels back, so
  * glass surfaces can sample what is under them. Disabled on the fallback path - there the shell
  * never pays for the snapshot.
