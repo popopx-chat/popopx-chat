@@ -3421,7 +3421,7 @@ servers warning */
 "How it affects privacy" = "Cómo afecta a la privacidad";
 
 /* No comment provided by engineer. */
-"How it helps privacy" = "Cómo ayuda a la privacidad";
+"About the operator" = "Acerca del operador";
 
 /* alert button */
 "How it works" = "Cómo funciona";
@@ -8120,14 +8120,15 @@ alert title */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "He leído y acepto la Política de privacidad de POPOPX y las Condiciones de uso de POPOPX.";
 "I have read it" = "Ya lo he leído";
 "Agree and enter POPOPX" = "Aceptar y entrar en POPOPX";
-"Confirm the three commitments above." = "Confirma los tres compromisos de arriba.";
+"Please check all 3 commitments above" = "Marca los 3 compromisos de arriba";
 "Agree to the privacy policy and terms of use to continue." = "Acepta la política y las condiciones para continuar.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Cola cifrada, malla Bluetooth y escudo de privacidad listos.";
 "The 3-Day Pioneer Node Trial Badge is active." = "La insignia de prueba de 3 días del nodo pionero está activa.";
 
 /* Legal: shared */
 "Effective: November 2026" = "Vigente: noviembre de 2026";
-"The full published statement is at popopx.chat/privacy." = "El texto publicado completo está en popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "El texto publicado completo está en https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "El texto publicado completo está en https://popopx.chat/terms.";
 
 /* Legal: privacy */
 "No account, no collection" = "Sin cuentas, sin recolección";
@@ -8161,6 +8162,7 @@ alert title */
 "I have read and agree to %1$@ and %2$@." = "He leído y acepto la %1$@ y las %2$@.";
 "Selected" = "Seleccionado";
 "Default cluster is ready" = "El clúster predeterminado está listo";
+"POPOPX cluster" = "Clúster POPOPX";
 "Automatic routing" = "Enrutamiento automático";
 "Me" = "Yo";
 "Close" = "Cerrar";

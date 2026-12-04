@@ -3011,7 +3011,7 @@ servers warning */
 "How it affects privacy" = "Jak to wpływa na prywatność";
 
 /* No comment provided by engineer. */
-"How it helps privacy" = "Jak to pomaga chronić prywatność";
+"About the operator" = "O operatorze";
 
 /* alert button */
 "How it works" = "Jak to działa";
@@ -7224,14 +7224,15 @@ alert title */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "Przeczytałem i akceptuję Politykę prywatności POPOPX oraz Warunki użytkowania POPOPX.";
 "I have read it" = "Przeczytałem, zamknij";
 "Agree and enter POPOPX" = "Zgadzam się i wchodzę do POPOPX";
-"Confirm the three commitments above." = "Zatwierdź trzy zobowiązania powyżej.";
+"Please check all 3 commitments above" = "Zaznacz wszystkie trzy zobowiązania powyżej";
 "Agree to the privacy policy and terms of use to continue." = "Zaakceptuj politykę i warunki, aby kontynuować.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Zaszyfrowana kolejka, sieć mesh Bluetooth i tarcza prywatności są gotowe.";
 "The 3-Day Pioneer Node Trial Badge is active." = "3-dniowa odznaka próbna węzła pioniera jest aktywna.";
 
 /* Legal: shared */
 "Effective: November 2026" = "Obowiązuje: listopad 2026";
-"The full published statement is at popopx.chat/privacy." = "Pełna opublikowana treść znajduje się pod popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "Pełna opublikowana treść znajduje się pod https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "Pełna opublikowana treść znajduje się pod https://popopx.chat/terms.";
 
 /* Legal: privacy */
 "No account, no collection" = "Zero kont, zero zbierania";
@@ -7265,6 +7266,7 @@ alert title */
 "I have read and agree to %1$@ and %2$@." = "Przeczytałem i akceptuję dokumenty: %1$@ oraz %2$@.";
 "Selected" = "Wybrano";
 "Default cluster is ready" = "Domyślna grupa jest gotowa";
+"POPOPX cluster" = "Klaster POPOPX";
 "Automatic routing" = "Automatyczny routing";
 "Me" = "Ja";
 "Close" = "Zamknij";

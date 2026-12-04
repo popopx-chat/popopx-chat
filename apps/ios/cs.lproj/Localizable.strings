@@ -3976,14 +3976,15 @@ server test failure */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "Potvrzuji přečtení zásad ochrany osobních údajů POPOPX a podmínek použití POPOPX a souhlasím s nimi.";
 "I have read it" = "Přečteno, zavřít";
 "Agree and enter POPOPX" = "Souhlasím a vstupuji do POPOPX";
-"Confirm the three commitments above." = "Potvrďte tři závazky výše.";
+"Please check all 3 commitments above" = "Zaškrtněte prosím všechny tři závazky výše";
 "Agree to the privacy policy and terms of use to continue." = "Souhlaste se zásadami a podmínkami, abyste mohli pokračovat.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Šifrovaná fronta, Bluetooth Mesh a štít soukromí jsou připraveny.";
 "The 3-Day Pioneer Node Trial Badge is active." = "Zkušební odznak uzlu pionýra na 3 dny je aktivní.";
 
 /* Legal: shared */
 "Effective: November 2026" = "Platí od: listopad 2026";
-"The full published statement is at popopx.chat/privacy." = "Úplné znění je publikováno na popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "Úplné znění je publikováno na https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "Úplné znění je publikováno na https://popopx.chat/terms.";
 
 /* Legal: privacy */
 "No account, no collection" = "Žádné účty, žádný sběr";
@@ -4020,10 +4021,11 @@ server test failure */
 "I have read and agree to %1$@ and %2$@." = "Přečetl(a) jsem si a přijímám dokumenty: %1$@ a %2$@.";
 "Server operators" = "Operátoři serverů";
 "You can configure servers via settings." = "Servery můžete nastavit v nastavení.";
-"How it helps privacy" = "Jak to pomáhá soukromí";
+"About the operator" = "O operátorovi";
 "OK" = "OK";
 "Selected" = "Vybráno";
 "Default cluster is ready" = "Výchozí skupina je připravena";
+"POPOPX cluster" = "Cluster POPOPX";
 "Automatic routing" = "Automatické směrování";
 "Me" = "Já";
 "Close" = "Zavřít";

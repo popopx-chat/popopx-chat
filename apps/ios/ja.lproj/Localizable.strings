@@ -3855,14 +3855,15 @@ server test failure */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "POPOPX プライバシーポリシーと POPOPX 利用規約を読み、同意します。";
 "I have read it" = "読みました、閉じる";
 "Agree and enter POPOPX" = "同意して POPOPX を開く";
-"Confirm the three commitments above." = "上記の 3 つのコミットメントを確認してください。";
+"Please check all 3 commitments above" = "上の 3 つのコミットメントを選択してください";
 "Agree to the privacy policy and terms of use to continue." = "続行するにはポリシーと規約に同意してください。";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "暗号化キュー、Bluetooth Mesh、プライバシーシールドの準備ができました。";
 "The 3-Day Pioneer Node Trial Badge is active." = "パイオニアノード3日間体験バッジが有効になりました。";
 
 /* Legal: shared */
 "Effective: November 2026" = "発効：2026年11月";
-"The full published statement is at popopx.chat/privacy." = "公開されている全文は popopx.chat/privacy にあります。";
+"The full published statement is at https://popopx.chat/privacy." = "公開されている全文は https://popopx.chat/privacy にあります。";
+"The full published statement is at https://popopx.chat/terms." = "公開されている全文は https://popopx.chat/terms にあります。";
 
 /* Legal: privacy */
 "No account, no collection" = "アカウントなし、収集なし";
@@ -3899,10 +3900,11 @@ server test failure */
 "I have read and agree to %1$@ and %2$@." = "%1$@と %2$@を読み、同意します。";
 "Server operators" = "サーバー運営者";
 "You can configure servers via settings." = "設定からサーバーを設定できます。";
-"How it helps privacy" = "プライバシー保護にどう役立つか";
+"About the operator" = "オペレーターについて";
 "OK" = "OK";
 "Selected" = "選択中";
 "Default cluster is ready" = "デフォルトクラスターの準備ができました";
+"POPOPX cluster" = "POPOPX クラスター";
 "Automatic routing" = "自動ルーティング";
 "Me" = "その他";
 "Close" = "閉じる";

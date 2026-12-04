@@ -3474,7 +3474,7 @@ servers warning */
 "How it affects privacy" = "Wie es die Privatsphäre beeinflusst";
 
 /* No comment provided by engineer. */
-"How it helps privacy" = "Wie es die Privatsphäre schützt";
+"About the operator" = "Über den Betreiber";
 
 /* alert button */
 "How it works" = "Wie es funktioniert";
@@ -8200,14 +8200,15 @@ alert title */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "Ich habe die POPOPX Datenschutzrichtlinie und die POPOPX Nutzungsbedingungen gelesen und stimme ihnen zu.";
 "I have read it" = "Gelesen und schließen";
 "Agree and enter POPOPX" = "Zustimmen und POPOPX öffnen";
-"Confirm the three commitments above." = "Bitte die drei Zusagen oben bestätigen.";
+"Please check all 3 commitments above" = "Bitte bestätige alle 3 Zusagen oben";
 "Agree to the privacy policy and terms of use to continue." = "Bitte Richtlinie und Bedingungen akzeptieren, um fortzufahren.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Verschlüsselte Warteschlange, Bluetooth-Mesh und Blickschutz sind bereit.";
 "The 3-Day Pioneer Node Trial Badge is active." = "Das 3-tägige Testabzeichen für Pionierknoten ist aktiv.";
 
 /* Legal: shared */
 "Effective: November 2026" = "Gültig ab November 2026";
-"The full published statement is at popopx.chat/privacy." = "Der vollständige veröffentlichte Text steht unter popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "Der vollständige veröffentlichte Text steht unter https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "Der vollständige veröffentlichte Text steht unter https://popopx.chat/terms.";
 
 /* Legal: privacy */
 "No account, no collection" = "Kein Konto, keine Sammlung";
@@ -8241,6 +8242,7 @@ alert title */
 "I have read and agree to %1$@ and %2$@." = "Ich habe die %1$@ und die %2$@ gelesen und stimme ihnen zu.";
 "Selected" = "Ausgewählt";
 "Default cluster is ready" = "Standard-Cluster ist bereit";
+"POPOPX cluster" = "POPOPX-Cluster";
 "Automatic routing" = "Automatisches Routing";
 "Me" = "Ich";
 "Close" = "Schließen";

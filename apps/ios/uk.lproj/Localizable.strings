@@ -3060,7 +3060,7 @@ servers warning */
 "How it affects privacy" = "Як це впливає на конфіденційність";
 
 /* No comment provided by engineer. */
-"How it helps privacy" = "Як це захищає приватність";
+"About the operator" = "Про оператора";
 
 /* alert button */
 "How it works" = "Як це працює";
@@ -7171,14 +7171,15 @@ alert title */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "Підтверджую згоду з Політикою конфіденційності POPOPX та Умовами використання POPOPX.";
 "I have read it" = "Прочитано, закрити";
 "Agree and enter POPOPX" = "Прийняти й увійти до POPOPX";
-"Confirm the three commitments above." = "Підтвердьте три зобов'язання вище.";
+"Please check all 3 commitments above" = "Позначте всі три зобов'язання вище";
 "Agree to the privacy policy and terms of use to continue." = "Прийміть політику та умови, щоб продовжити.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Зашифрована черга, Bluetooth Mesh і щит приватності готові.";
 "The 3-Day Pioneer Node Trial Badge is active." = "Пробний значок вузла-піонера на 3 дні активний.";
 
 /* Legal: shared */
 "Effective: November 2026" = "Діє з: листопад 2026";
-"The full published statement is at popopx.chat/privacy." = "Повний оприлюднений текст знаходиться за адресою popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "Повний оприлюднений текст знаходиться за адресою https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "Повний оприлюднений текст знаходиться за адресою https://popopx.chat/terms.";
 
 /* Legal: privacy */
 "No account, no collection" = "Без акаунтів, без збору даних";
@@ -7212,6 +7213,7 @@ alert title */
 "I have read and agree to %1$@ and %2$@." = "Підтверджую згоду з документами: %1$@ та %2$@.";
 "Selected" = "Вибрано";
 "Default cluster is ready" = "Група за замовчуванням готова";
+"POPOPX cluster" = "Кластер POPOPX";
 "Automatic routing" = "Автоматична маршрутизація";
 "Me" = "Я";
 "Close" = "Закрити";

@@ -3492,7 +3492,7 @@ servers warning */
 "How it affects privacy" = "Hogyan érinti az adatvédelmet";
 
 /* No comment provided by engineer. */
-"How it helps privacy" = "Hogyan segíti az adatvédelmet";
+"About the operator" = "Az üzemeltetőről";
 
 /* alert button */
 "How it works" = "Hogyan működik";
@@ -8233,14 +8233,15 @@ alert title */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "Elolvastam és elfogadom a POPOPX adatvédelmi irányelvét és a POPOPX használati feltételeit.";
 "I have read it" = "Elolvastam, bezárás";
 "Agree and enter POPOPX" = "Elfogadom és belépek a POPOPX-be";
-"Confirm the three commitments above." = "Erősítsd meg a fenti három elköteleződést.";
+"Please check all 3 commitments above" = "Jelöld be a fenti három kötelezettségvállalást";
 "Agree to the privacy policy and terms of use to continue." = "Folytatáshoz fogadd el az irányelvet és a feltételeket.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "A titkosított sor, a Bluetooth Mesh és a magánszféra-pajzs kész.";
 "The 3-Day Pioneer Node Trial Badge is active." = "A 3 napos próba jelvény úttörő csomóponthoz aktív.";
 
 /* Legal: shared */
 "Effective: November 2026" = "Érvényes: 2026. november";
-"The full published statement is at popopx.chat/privacy." = "A teljes, közzétett szöveg a popopx.chat/privacy címen olvasható.";
+"The full published statement is at https://popopx.chat/privacy." = "A teljes, közzétett szöveg a https://popopx.chat/privacy címen olvasható.";
+"The full published statement is at https://popopx.chat/terms." = "A teljes, közzétett szöveg a https://popopx.chat/terms címen olvasható.";
 
 /* Legal: privacy */
 "No account, no collection" = "Nincs fiók, nincs gyűjtés";
@@ -8274,6 +8275,7 @@ alert title */
 "I have read and agree to %1$@ and %2$@." = "Elolvastam és elfogadom a következő dokumentumokat: %1$@ és %2$@.";
 "Selected" = "Kiválasztva";
 "Default cluster is ready" = "Az alapértelmezett klaszter készen áll";
+"POPOPX cluster" = "POPOPX-klaszter";
 "Automatic routing" = "Automatikus útválasztás";
 "Me" = "Én";
 "Close" = "Bezárás";

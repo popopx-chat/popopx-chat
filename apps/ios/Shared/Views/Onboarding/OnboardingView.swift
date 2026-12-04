@@ -154,13 +154,20 @@ enum PopopxOnboardingCopy {
     /// When there is only 1 available operator (or none yet), a "1 / 1" picker makes people think they must go and choose one,
     /// so at that count the card on screen 3 turns into a status display while the entry to the detail sheet is kept.
     static let relayReadyTitle = key("Default cluster is ready")
+    /// The status card names the cluster, never a host: the operator's concrete domain is deployment
+    /// detail and must not be shown on first launch.
+    static let relayCluster = key("POPOPX cluster")
     static let relayAutoRouting = key("Automatic routing")
     // The "relay operator" sheet: its Keys all reuse existing upstream sentences and are only resolved by this enum now,
     // so every word in the sheet goes through the same localization channel as the other three screens.
     static let operatorsTitle = key("Server operators")
     static let operatorsNote = key("You can configure servers via settings.")
-    static let operatorsHowItHelps = key("How it helps privacy")
+    // The entry opens the network operator page directly: for the single default cluster there is nothing
+    // to choose, so the old two-level "how it helps privacy → About operators → operator page" chain is
+    // one hop too deep. `networkOperator` resolves the same Key the operator page always shows as its title.
+    static let operatorsAboutOperator = key("About the operator")
     static let operatorsAbout = key("About operators")
+    static let networkOperator = key("Network operator")
     static let operatorsOK = key("OK")
     static let back = key("Back")
     static let continueButton = key("Continue")
@@ -198,7 +205,10 @@ enum PopopxOnboardingCopy {
     static let readAndCloseSource = "I have read it"
     static let readAndClose = key(readAndCloseSource)
     static let agreeAndEnter = key("Agree and enter POPOPX")
-    static let commitmentsRequired = key("Confirm the three commitments above.")
+    /// The primary button carries the commitment gate itself: while any of the three is unchecked its
+    /// title is this instruction (the old caption-sized hint was easy to miss on a 393×852 screen), and
+    /// only after all three are checked does it return to `agreeAndEnter`.
+    static let commitmentsPrompt = key("Please check all 3 commitments above")
     static let legalRequired = key("Agree to the privacy policy and terms of use to continue.")
     static let readyToast = key("Encrypted queue, Bluetooth Mesh and the privacy shield are ready.")
     static let badgeToast = key("The 3-Day Pioneer Node Trial Badge is active.")
@@ -206,8 +216,11 @@ enum PopopxOnboardingCopy {
     // Shared by the reader
     static let legalEffectiveSource = "Effective: November 2026"
     static let legalEffective = key(legalEffectiveSource)
-    static let legalPublishedSource = "The full published statement is at popopx.chat/privacy."
-    static let legalPublished = key(legalPublishedSource)
+    /// The scheme is part of the sentence now: an https:// string left to the automatic link detector
+    /// is not reliably tappable inside a sheet, so the reader highlights these exact substrings and
+    /// attaches the URL itself (see `PopopxLegalDocumentSheet.publishedLine`).
+    static let legalPublishedPrivacySource = "The full published statement is at https://popopx.chat/privacy."
+    static let legalPublishedTermsSource = "The full published statement is at https://popopx.chat/terms."
 
     // Privacy policy body text. Stored as the English source, not the resolved translation: the
     // reader localizes at render time (`PopopxLegalDocumentSheet`), so the same array can also be
@@ -378,7 +391,7 @@ struct PopopxOnboardingHeader: View {
 // MARK: - Privacy policy / terms of use offline reader
 
 /// The built-in legal documents of screen 4: the body text comes entirely from `PopopxOnboardingCopy`, with no network access and nothing loaded from
-/// `popopx.chat/privacy`; that sentence only tells the user where the full outward-facing text lives.
+/// `https://popopx.chat/privacy`; the footer sentence carries that full URL as a tappable link to the published statement in Safari.
 struct PopopxLegalDocumentSheet: View {
     enum Document: Identifiable, Hashable {
         case privacy, terms
@@ -391,6 +404,21 @@ struct PopopxLegalDocumentSheet: View {
 
         var sections: [(String, String)] {
             self == .privacy ? PopopxOnboardingCopy.privacySections : PopopxOnboardingCopy.termsSections
+        }
+
+        /// The outward-facing statement for this document, with its scheme so a tap can open Safari.
+        var publishedURL: URL {
+            switch self {
+            case .privacy: return URL(string: "https://popopx.chat/privacy")!
+            case .terms: return URL(string: "https://popopx.chat/terms")!
+            }
+        }
+
+        var publishedSource: String {
+            switch self {
+            case .privacy: return PopopxOnboardingCopy.legalPublishedPrivacySource
+            case .terms: return PopopxOnboardingCopy.legalPublishedTermsSource
+            }
         }
 
         /// The English source of `title`. `title` is already resolved for the current locale, so an
@@ -429,7 +457,7 @@ struct PopopxLegalDocumentSheet: View {
 
                 PopopxOnboardingHairline()
 
-                Text(t(PopopxOnboardingCopy.legalPublishedSource))
+                publishedLine
                     .font(PopopxType.caption)
                     .foregroundStyle(PopopxPalette.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -441,6 +469,20 @@ struct PopopxLegalDocumentSheet: View {
             .padding(PopopxMetrics.spaceM)
         }
         .presentationDragIndicator(.visible)
+    }
+
+    /// The sentence keeps its localized wording and only the URL substring is given the link
+    /// attribute, so a tap opens the published page in Safari even when a translation moves the
+    /// URL to the end of the line.
+    private var publishedLine: Text {
+        let source = t(document.publishedSource)
+        let url = document.publishedURL
+        var attributed = AttributedString(source)
+        if let range = attributed.range(of: url.absoluteString) {
+            attributed[range].link = url
+            attributed[range].foregroundColor = PopopxPalette.brand
+        }
+        return Text(attributed)
     }
 }
 

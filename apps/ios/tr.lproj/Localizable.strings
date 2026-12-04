@@ -3012,7 +3012,7 @@ servers warning */
 "How it affects privacy" = "Gizliliğinizi nasıl etkiler";
 
 /* No comment provided by engineer. */
-"How it helps privacy" = "Gizliliğinizi nasıl arttırır";
+"About the operator" = "Operatör hakkında";
 
 /* alert button */
 "How it works" = "Nasıl çalışır";
@@ -7156,14 +7156,15 @@ alert title */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "POPOPX Gizlilik Politikası'nı ve POPOPX Kullanım Koşulları'nı okudum ve kabul ediyorum.";
 "I have read it" = "Okudum, kapat";
 "Agree and enter POPOPX" = "Kabul et ve POPOPX'e gir";
-"Confirm the three commitments above." = "Yukarıdaki üç taahhüdü onayla.";
+"Please check all 3 commitments above" = "Lütfen yukarıdaki 3 taahhüdü işaretleyin";
 "Agree to the privacy policy and terms of use to continue." = "Devam etmek için politikayı ve koşulları kabul et.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Şifreli kuyruk, Bluetooth Mesh ve gizlilik kalkanı hazır.";
 "The 3-Day Pioneer Node Trial Badge is active." = "3 günlük öncü düğüm deneme rozeti etkin.";
 
 /* Legal: shared */
 "Effective: November 2026" = "Yürürlük: Kasım 2026";
-"The full published statement is at popopx.chat/privacy." = "Yayınlanmış tam metin popopx.chat/privacy adresinde.";
+"The full published statement is at https://popopx.chat/privacy." = "Yayınlanmış tam metin https://popopx.chat/privacy adresinde.";
+"The full published statement is at https://popopx.chat/terms." = "Yayınlanmış tam metin https://popopx.chat/terms adresinde.";
 
 /* Legal: privacy */
 "No account, no collection" = "Hesap yok, toplama yok";
@@ -7197,6 +7198,7 @@ alert title */
 "I have read and agree to %1$@ and %2$@." = "%1$@'nı ve %2$@'nı okudum ve kabul ediyorum.";
 "Selected" = "Seçildi";
 "Default cluster is ready" = "Varsayılan küme hazır";
+"POPOPX cluster" = "POPOPX kümesi";
 "Automatic routing" = "Otomatik yönlendirme";
 "Me" = "Ben";
 "Close" = "Kapat";

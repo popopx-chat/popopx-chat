@@ -3519,14 +3519,15 @@ server test failure */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "Luin POPOPXin tietosuojakäytännön ja käyttöehdot ja hyväksyn ne.";
 "I have read it" = "Luettu, sulje";
 "Agree and enter POPOPX" = "Hyväksy ja avaa POPOPX";
-"Confirm the three commitments above." = "Vahvista kolme yllä olevaa sitoumusta.";
+"Please check all 3 commitments above" = "Valitse kaikki kolme yllä olevaa sitoumusta";
 "Agree to the privacy policy and terms of use to continue." = "Hyväksy seloste ja ehdot jatkaaksesi.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Salattu jono, Bluetooth Mesh ja yksityisyyssuoja ovat valmiina.";
 "The 3-Day Pioneer Node Trial Badge is active." = "3 päivän kokeilumerkki pioneerisolmulta on aktiivinen.";
 
 /* Legal: shared */
 "Effective: November 2026" = "Voimassa: marraskuu 2026";
-"The full published statement is at popopx.chat/privacy." = "Koko julkaistu seloste on osoitteessa popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "Koko julkaistu seloste on osoitteessa https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "Koko julkaistu seloste on osoitteessa https://popopx.chat/terms.";
 
 /* Legal: privacy */
 "No account, no collection" = "Ei tilejä, ei keruuta";
@@ -3563,11 +3564,12 @@ server test failure */
 "I have read and agree to %1$@ and %2$@." = "Luin ja hyväksyn seuraavat dokumentit: %1$@ ja %2$@.";
 "Server operators" = "Palvelinoperaattorit";
 "You can configure servers via settings." = "Voit määrittää palvelimet asetuksissa.";
-"How it helps privacy" = "Miten tämä edistää yksityisyyttä";
+"About the operator" = "Tietoja operaattorista";
 "About operators" = "Tietoja operaattoreista";
 "OK" = "OK";
 "Selected" = "Valittu";
 "Default cluster is ready" = "Oletusryhmä on valmis";
+"POPOPX cluster" = "POPOPX-klusteri";
 "Automatic routing" = "Automaattinen reititys";
 "Me" = "Minä";
 "Close" = "Sulje";

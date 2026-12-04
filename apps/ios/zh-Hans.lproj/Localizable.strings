@@ -3375,7 +3375,7 @@ servers warning */
 "How it affects privacy" = "它如何影响隐私";
 
 /* No comment provided by engineer. */
-"How it helps privacy" = "它如何帮助隐私";
+"About the operator" = "关于运营方";
 
 /* alert button */
 "How it works" = "工作原理";
@@ -8034,14 +8034,15 @@ alert title */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "我已阅读并同意《POPOPX 隐私政策》与《POPOPX 使用条款》。";
 "I have read it" = "已阅读并关闭";
 "Agree and enter POPOPX" = "同意并进入 POPOPX";
-"Confirm the three commitments above." = "请先勾选上方三项安全承诺。";
+"Please check all 3 commitments above" = "请先勾选上方三项安全承诺";
 "Agree to the privacy policy and terms of use to continue." = "请先同意隐私政策与使用条款。";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "加密队列、蓝牙 Mesh 与防窥盾已就绪。";
 "The 3-Day Pioneer Node Trial Badge is active." = "3 天先锋节点体验徽章已生效。";
 
 /* Legal: shared */
 "Effective: November 2026" = "生效日期：2026 年 11 月";
-"The full published statement is at popopx.chat/privacy." = "完整对外文本见 popopx.chat/privacy。";
+"The full published statement is at https://popopx.chat/privacy." = "完整对外文本见 https://popopx.chat/privacy。";
+"The full published statement is at https://popopx.chat/terms." = "完整对外文本见 https://popopx.chat/terms。";
 
 /* Legal: privacy */
 "No account, no collection" = "无账号、不收集";
@@ -8075,6 +8076,7 @@ alert title */
 "I have read and agree to %1$@ and %2$@." = "我已阅读并同意%1$@与%2$@。";
 "Selected" = "已选";
 "Default cluster is ready" = "默认集群已就绪";
+"POPOPX cluster" = "POPOPX 集群";
 "Automatic routing" = "自动路由";
 "Me" = "我";
 "Close" = "关闭";

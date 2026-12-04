@@ -3492,7 +3492,7 @@ servers warning */
 "How it affects privacy" = "Come influisce sulla privacy";
 
 /* No comment provided by engineer. */
-"How it helps privacy" = "Come aiuta la privacy";
+"About the operator" = "Info sull'operatore";
 
 /* alert button */
 "How it works" = "Come funziona";
@@ -8233,14 +8233,15 @@ alert title */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "Ho letto e accetto l'Informativa sulla privacy POPOPX e le Condizioni d'uso POPOPX.";
 "I have read it" = "Ho letto, chiudi";
 "Agree and enter POPOPX" = "Accetta e entra in POPOPX";
-"Confirm the three commitments above." = "Conferma i tre impegni qui sopra.";
+"Please check all 3 commitments above" = "Seleziona i 3 impegni qui sopra";
 "Agree to the privacy policy and terms of use to continue." = "Accetta l'informativa e le condizioni per continuare.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Coda cifrata, mesh Bluetooth e scudo privacy sono pronti.";
 "The 3-Day Pioneer Node Trial Badge is active." = "Il badge di prova di 3 giorni per nodo pioniere è attivo.";
 
 /* Legal: shared */
 "Effective: November 2026" = "In vigore: novembre 2026";
-"The full published statement is at popopx.chat/privacy." = "Il testo pubblicato completo è su popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "Il testo pubblicato completo è su https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "Il testo pubblicato completo è su https://popopx.chat/terms.";
 
 /* Legal: privacy */
 "No account, no collection" = "Niente account, niente raccolta";
@@ -8274,6 +8275,7 @@ alert title */
 "I have read and agree to %1$@ and %2$@." = "Ho letto e accetto l'%1$@ e le %2$@.";
 "Selected" = "Selezionato";
 "Default cluster is ready" = "Il cluster predefinito è pronto";
+"POPOPX cluster" = "Cluster POPOPX";
 "Automatic routing" = "Instradamento automatico";
 "Me" = "Io";
 "Close" = "Chiudi";

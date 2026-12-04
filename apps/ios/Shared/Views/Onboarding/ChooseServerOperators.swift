@@ -156,6 +156,9 @@ struct OnboardingConditionsView: View {
     /// (an 8% brand row background, a 1pt brand stroke, a filled square + a bold pure-white checkmark), while the haptic is still fired on the tap side.
     private func commitmentRow(_ title: String, isOn: Binding<Bool>, compact: Bool) -> some View {
         let checked = isOn.wrappedValue
+        // While any commitment is still unchecked, the rows that remain unchecked carry the brand
+        // accent themselves (stroke + square) so the three required taps are visible at a glance.
+        let needsAttention = !commitmentsMet && !checked
         return Button {
             PopopxHaptics.selection()
             withAnimation(PopopxSpring.snappy) {
@@ -174,15 +177,17 @@ struct OnboardingConditionsView: View {
                     .foregroundStyle(checked ? PopopxPalette.onBrand : Color.clear)
                     .frame(width: PopopxMetrics.spaceM, height: PopopxMetrics.spaceM)
                     .background(
-                        checked ? PopopxPalette.brand : Color.clear,
+                        checked
+                            ? PopopxPalette.brand
+                            : (needsAttention ? PopopxPalette.brand.opacity(0.12) : Color.clear),
                         in: .rect(cornerRadius: PopopxMetrics.radiusChip)
                     )
                     // An unchecked square must still read as a square: on card `separator` is only 1.19:1,
-                    // while `labelHint` is 3.42:1.
+                    // while `labelHint` is 3.42:1. The brand stroke marks a required tap that is still missing.
                     .overlay(
                         RoundedRectangle(cornerRadius: PopopxMetrics.radiusChip)
                             .strokeBorder(
-                                PopopxPalette.labelHint,
+                                needsAttention ? PopopxPalette.brand : PopopxPalette.labelHint,
                                 lineWidth: PopopxMetrics.stroke
                             )
                             .opacity(checked ? 0 : 1)
@@ -198,8 +203,12 @@ struct OnboardingConditionsView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl, style: .continuous)
                     .strokeBorder(
-                        checked ? PopopxPalette.brand : PopopxPalette.hairlineInner,
-                        lineWidth: checked ? PopopxMetrics.divider : PopopxMetrics.hairline
+                        checked
+                            ? PopopxPalette.brand
+                            : (needsAttention ? PopopxPalette.brand.opacity(0.55) : PopopxPalette.hairlineInner),
+                        lineWidth: checked
+                            ? PopopxMetrics.divider
+                            : (needsAttention ? PopopxMetrics.stroke : PopopxMetrics.hairline)
                     )
             )
             .contentShape(Rectangle())
@@ -208,6 +217,7 @@ struct OnboardingConditionsView: View {
         .accessibilityLabel(title)
         .accessibilityAddTraits(checked ? .isSelected : [])
         .popopxAnimation(PopopxSpring.snappy, value: checked, reduceMotion: reduceMotion)
+        .popopxAnimation(PopopxSpring.snappy, value: commitmentsMet, reduceMotion: reduceMotion)
     }
 
     /// The Face ID card is composed inside this file and does not use `PopopxToggleRow`: that atom fixes 8pt of top and bottom padding,
@@ -418,13 +428,10 @@ struct OnboardingConditionsView: View {
         return ids.isEmpty ? m.conditions.serverOperators.map { $0.operatorId } : ids
     }
 
+    /// The commitment gate no longer needs a caption under the button - its instruction is the
+    /// button's own title while the set is incomplete. Only the legal gate keeps a hint here.
     @ViewBuilder private var gateHint: some View {
-        if !commitmentsMet {
-            Text(PopopxOnboardingCopy.commitmentsRequired)
-                .font(PopopxType.caption)
-                .foregroundStyle(PopopxPalette.labelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if !agreed {
+        if commitmentsMet && !agreed {
             Text(PopopxOnboardingCopy.legalRequired)
                 .font(PopopxType.caption)
                 .foregroundStyle(PopopxPalette.labelSecondary)
@@ -433,11 +440,15 @@ struct OnboardingConditionsView: View {
     }
 
     private var enterButton: some View {
-        PopopxButton(PopopxOnboardingCopy.agreeAndEnter, systemImage: "lock.shield.fill") {
+        PopopxButton(
+            commitmentsMet ? PopopxOnboardingCopy.agreeAndEnter : PopopxOnboardingCopy.commitmentsPrompt,
+            systemImage: commitmentsMet ? "lock.shield.fill" : "exclamationmark.circle"
+        ) {
             await finishOnboarding()
         }
         .disabled(!canEnter)
         .popopxAnimation(PopopxSpring.snappy, value: canEnter, reduceMotion: reduceMotion)
+        .popopxAnimation(PopopxSpring.snappy, value: commitmentsMet, reduceMotion: reduceMotion)
     }
 
     // MARK: - Completion chain
@@ -591,7 +602,7 @@ struct ChooseServerOperators: View {
             subtitle: PopopxOnboardingCopy.operatorsNote
         ) {
             PopopxPickerRow(
-                PopopxOnboardingCopy.operatorsHowItHelps,
+                PopopxOnboardingCopy.operatorsAboutOperator,
                 systemImage: "info.circle",
                 tint: .brand
             ) {
@@ -615,7 +626,7 @@ struct ChooseServerOperators: View {
         .sheet(item: $sheetItem) { item in
             switch item {
             case .showInfo:
-                ChooseServerOperatorsInfoView()
+                ChooseServerOperatorsInfoView(serverOperators: serverOperators)
             }
         }
         .interactiveDismissDisabled(selectedOperatorIds.isEmpty)
@@ -667,31 +678,34 @@ struct ChooseServerOperators: View {
 struct ChooseServerOperatorsInfoView: View {
     @Environment(\.colorScheme) var colorScheme: ColorScheme
 
+    var serverOperators: [ServerOperator]
+
+    /// With a single default cluster there is nothing to pick, so the entry lands straight on the
+    /// network operator's own page - the old privacy explainer and operator list added two hops
+    /// before the same content. The list stays only as the multi-operator fallback.
+    private var singleOperator: ServerOperator? {
+        serverOperators.count == 1 ? serverOperators.first : nil
+    }
+
     var body: some View {
         NavigationStack {
-            List {
-                VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
-                    Text("The app protects your privacy by using different operators in each conversation.")
-                    Text("When more than one operator is enabled, none of them has metadata to learn who communicates with whom.")
-                }
-                .font(PopopxType.secondary)
-                .foregroundStyle(PopopxPalette.labelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: PopopxMetrics.spaceS, trailing: 0))
-                .padding(.top)
-
-                Section {
-                    ForEach(ChatModel.shared.conditions.serverOperators) { op in
-                        operatorInfoNavLinkView(op)
+            Group {
+                if let op = singleOperator {
+                    OperatorInfoView(serverOperator: op)
+                } else {
+                    List {
+                        Section {
+                            ForEach(serverOperators) { op in
+                                operatorInfoNavLinkView(op)
+                            }
+                        } header: {
+                            Text(PopopxOnboardingCopy.operatorsAbout)
+                                .foregroundStyle(PopopxPalette.labelSecondary)
+                        }
                     }
-                } header: {
-                    Text(PopopxOnboardingCopy.operatorsAbout)
-                        .foregroundStyle(PopopxPalette.labelSecondary)
                 }
             }
-            .navigationTitle(PopopxOnboardingCopy.operatorsTitle)
+            .navigationTitle(singleOperator == nil ? PopopxOnboardingCopy.operatorsTitle : PopopxOnboardingCopy.networkOperator)
             .navigationBarTitleDisplayMode(.large)
             .modifier(ThemedBackground(grouped: true))
         }

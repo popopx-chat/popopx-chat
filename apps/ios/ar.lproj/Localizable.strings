@@ -948,7 +948,7 @@
 "Confirm password" = "تأكيد كلمة المرور";
 "Confirm safety heartbeat" = "تأكيد نبض الأمان";
 "Confirm that you remember database passphrase to migrate it." = "تأكد من أنك تتذكر عبارة مرور قاعدة البيانات لترحيلها.";
-"Confirm the three commitments above." = "أكّد التعهدات الثلاثة أعلاه.";
+"Please check all 3 commitments above" = "يرجى تحديد الالتزامات الثلاثة أعلاه";
 "Confirm these two settings before sending; the saved profile is not changed by this." = "أكّد هذين الإعدادين قبل الإرسال؛ ولا يغيّر ذلك الملف المحفوظ.";
 "Confirm this action" = "تأكيد هذا الإجراء";
 "Confirm this is you before exporting the chat database" = "أكّد أنك أنت قبل تصدير قاعدة بيانات المحادثة";
@@ -1155,6 +1155,7 @@
 "Decode link" = "فك ترميز الرابط";
 "Decryption error" = "خطأ في فك التعمية";
 "Default cluster is ready" = "المجموعة الافتراضية جاهزة";
+"POPOPX cluster" = "مجموعة POPOPX";
 "Default level: a bathroom break or pouring a glass of water will not lock it." = "المستوى الافتراضي: لن يقفلها قضاء حاجة سريعة أو سكب كأس ماء.";
 "Delete" = "حذف";
 "Delete %lld messages of members?" = "حذف %lld الرسائل القديمة للأعضاء؟";
@@ -1792,7 +1793,7 @@
 "How POPOPX works" = "كيف يعمل POPOPX";
 "How badges protect your privacy" = "كيف تحمي الشارات خصوصيتك";
 "How it affects privacy" = "كيف يؤثر ذلك في الخصوصية";
-"How it helps privacy" = "كيف يساعد الخصوصية";
+"About the operator" = "حول المشغّل";
 "How it works" = "آلية العمل";
 "How long after you leave the phone it closes itself. Shorter is safer, and easier to interrupt by just putting it down." = "المدة التي يُغلق فيها الهاتف نفسه بعد تركه. المدة الأقصر أكثر أمانًا، وأسهل في الإيقاف بمجرد وضعه جانبًا.";
 "How long the top-secret message stays on the recipient's screen" = "مدة بقاء الرسالة السرية للغاية على شاشة المستلم";
@@ -3731,7 +3732,8 @@
 "The first frame after coming back to the foreground is the lock screen, with no flash of content. Turning this off still leaves the inactivity timeout below in force." = "أول إطار بعد العودة إلى الواجهة الأمامية هو شاشة القفل، دون أي وميض للمحتوى. وإيقاف هذا يُبقي مهلة الخمول أدناه سارية.";
 "The first network where you own\nyour contacts and groups." = "أول شبكة تملك فيها\nجهات اتصالك ومجموعاتك.";
 "The flood is not encrypted and not acknowledged, and it never leaves Bluetooth reach; the same text relayed by several devices is still shown once." = "الغمر غير مشفّر وغير مؤكَّد، ولا يغادر مدى Bluetooth أبدًا؛ والنص نفسه الذي يمرّره عدة أجهزة يُعرض مرة واحدة فقط.";
-"The full published statement is at popopx.chat/privacy." = "النص الكامل المنشور على popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "النص الكامل المنشور على https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "النص الكامل المنشور على https://popopx.chat/terms.";
 "The full text is bundled with the app and opened here, offline." = "النص الكامل مضمّن داخل التطبيق ويُفتح هنا دون اتصال.";
 "The glare reflection fallback is switched off in settings." = "احتياطي انعكاس الوهج مُوقف في الإعدادات.";
 "The group is deleted for every member; this cannot be undone." = "تُحذف المجموعة لدى كل عضو؛ ولا يمكن التراجع عن ذلك.";

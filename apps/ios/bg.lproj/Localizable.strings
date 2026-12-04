@@ -4817,14 +4817,15 @@ server test failure */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "Прочетох и се съгласявам с Политиката за поверителност на POPOPX и Условията за използване на POPOPX.";
 "I have read it" = "Прочетох го, затвори";
 "Agree and enter POPOPX" = "Съгласявам се и влизам в POPOPX";
-"Confirm the three commitments above." = "Потвърди трите задължения отгоре.";
+"Please check all 3 commitments above" = "Моля, отбележете трите ангажимента по-горе";
 "Agree to the privacy policy and terms of use to continue." = "Приеми политиката и условията, за да продължиш.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Криптираната опашка, Bluetooth Mesh и щитът за поверителност са готови.";
 "The 3-Day Pioneer Node Trial Badge is active." = "Пробният значка на възел пионер за 3 дни е активен.";
 
 /* Legal: shared */
 "Effective: November 2026" = "В сила от: ноември 2026";
-"The full published statement is at popopx.chat/privacy." = "Пълният публикуван текст е на popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "Пълният публикуван текст е на https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "Пълният публикуван текст е на https://popopx.chat/terms.";
 
 /* Legal: privacy */
 "No account, no collection" = "Без акаунти, без събиране";
@@ -4860,9 +4861,10 @@ server test failure */
 "I have read and agree to %1$@ and %2$@." = "Прочетох и приемам документите: %1$@ и %2$@.";
 "Server operators" = "Оператори на сървъри";
 "You can configure servers via settings." = "Можете да настроите сървърите в настройките.";
-"How it helps privacy" = "Как това помага на поверителността";
+"About the operator" = "За оператора";
 "Selected" = "Избрано";
 "Default cluster is ready" = "Групата по подразбиране е готова";
+"POPOPX cluster" = "Клъстер POPOPX";
 "Automatic routing" = "Автоматично насочване";
 "Me" = "Аз";
 "Close" = "Затвори";

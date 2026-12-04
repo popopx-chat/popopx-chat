@@ -948,7 +948,7 @@
 "Confirm password" = "비밀번호 확인";
 "Confirm safety heartbeat" = "안전 하트비트 확인";
 "Confirm that you remember database passphrase to migrate it." = "이동하는데에 필요한 데이터베이스 비밀번호를 기억하는지 확인합니다.";
-"Confirm the three commitments above." = "위의 세 가지 약속을 확인하세요.";
+"Please check all 3 commitments above" = "위의 세 가지 약속을 모두 선택하세요";
 "Confirm these two settings before sending; the saved profile is not changed by this." = "보내기 전에 이 두 설정을 확인하세요. 저장된 프로필은 이 작업으로 바뀌지 않아요.";
 "Confirm this action" = "이 작업 확인";
 "Confirm this is you before exporting the chat database" = "채팅 데이터베이스를 내보내기 전에 본인 확인을 해주세요";
@@ -1155,6 +1155,7 @@
 "Decode link" = "링크 디코딩";
 "Decryption error" = "복호화 오류";
 "Default cluster is ready" = "기본 클러스터가 준비되었습니다";
+"POPOPX cluster" = "POPOPX 클러스터";
 "Default level: a bathroom break or pouring a glass of water will not lock it." = "기본 수준: 화장실에 다녀오거나 물 한 잔을 따르는 정도로는 잠기지 않아요.";
 "Delete" = "삭제";
 "Delete %lld messages of members?" = "멤버의 메시지 %lld개를 삭제할까요?";
@@ -1792,7 +1793,7 @@
 "How POPOPX works" = "POPOPX 작동 방식";
 "How badges protect your privacy" = "배지가 개인정보를 보호하는 방법";
 "How it affects privacy" = "개인정보 보호에 미치는 영향";
-"How it helps privacy" = "개인정보 보호에 도움이 되는 방식";
+"About the operator" = "운영자 소개";
 "How it works" = "작동 방식";
 "How long after you leave the phone it closes itself. Shorter is safer, and easier to interrupt by just putting it down." = "휴대폰에서 손을 뗀 뒤 스스로 닫히기까지의 시간이에요. 짧을수록 안전하고, 그냥 내려놓는 것만으로 중단하기도 쉬워요.";
 "How long the top-secret message stays on the recipient's screen" = "극비 메시지가 수신자 화면에 남아 있는 시간";
@@ -3731,7 +3732,8 @@
 "The first frame after coming back to the foreground is the lock screen, with no flash of content. Turning this off still leaves the inactivity timeout below in force." = "포그라운드로 돌아온 첫 화면은 내용이 잠깐도 비치지 않는 잠금 화면이에요. 이 기능을 꺼도 아래의 비활성 타임아웃은 그대로 적용돼요.";
 "The first network where you own\nyour contacts and groups." = "연락처와 그룹을 직접 소유하는\n최초의 네트워크.";
 "The flood is not encrypted and not acknowledged, and it never leaves Bluetooth reach; the same text relayed by several devices is still shown once." = "플러드는 암호화되지 않고 확인 응답도 없으며 Bluetooth 범위를 절대 벗어나지 않습니다. 여러 기기가 중계한 같은 텍스트도 한 번만 표시됩니다.";
-"The full published statement is at popopx.chat/privacy." = "전체 공개 문서는 popopx.chat/privacy에서 확인할 수 있습니다.";
+"The full published statement is at https://popopx.chat/privacy." = "전체 공개 문서는 https://popopx.chat/privacy에서 확인할 수 있습니다.";
+"The full published statement is at https://popopx.chat/terms." = "전체 공개 문서는 https://popopx.chat/terms에서 확인할 수 있습니다.";
 "The full text is bundled with the app and opened here, offline." = "전체 텍스트는 앱에 포함되어 있으며 여기서 오프라인으로 열립니다.";
 "The glare reflection fallback is switched off in settings." = "눈부심 반사 대체 기능이 설정에서 꺼져 있어요.";
 "The group is deleted for every member; this cannot be undone." = "모든 멤버에게서 그룹이 삭제돼요. 되돌릴 수 없어요.";

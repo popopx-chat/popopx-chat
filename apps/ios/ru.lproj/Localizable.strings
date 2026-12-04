@@ -3410,7 +3410,7 @@ servers warning */
 "How it affects privacy" = "Как это влияет на конфиденциальность";
 
 /* No comment provided by engineer. */
-"How it helps privacy" = "Как это улучшает конфиденциальность";
+"About the operator" = "Об операторе";
 
 /* alert button */
 "How it works" = "Как это работает";
@@ -8109,14 +8109,15 @@ alert title */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "Подтверждаю согласие с Политикой конфиденциальности POPOPX и Условиями использования POPOPX.";
 "I have read it" = "Прочитано, закрыть";
 "Agree and enter POPOPX" = "Принять и войти в POPOPX";
-"Confirm the three commitments above." = "Подтвердите три обязательства выше.";
+"Please check all 3 commitments above" = "Отметьте все три обязательства выше";
 "Agree to the privacy policy and terms of use to continue." = "Примите политику и условия, чтобы продолжить.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Зашифрованная очередь, Bluetooth Mesh и щит приватности готовы.";
 "The 3-Day Pioneer Node Trial Badge is active." = "Пробный значок узла-пионера на 3 дня активен.";
 
 /* Legal: shared */
 "Effective: November 2026" = "Действует с: ноябрь 2026";
-"The full published statement is at popopx.chat/privacy." = "Полный опубликованный текст находится на popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "Полный опубликованный текст находится на https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "Полный опубликованный текст находится на https://popopx.chat/terms.";
 
 /* Legal: privacy */
 "No account, no collection" = "Без аккаунтов, без сбора данных";
@@ -8150,6 +8151,7 @@ alert title */
 "I have read and agree to %1$@ and %2$@." = "Подтверждаю согласие с документами: %1$@ и %2$@.";
 "Selected" = "Выбрано";
 "Default cluster is ready" = "Группа по умолчанию готова";
+"POPOPX cluster" = "Кластер POPOPX";
 "Automatic routing" = "Автоматическая маршрутизация";
 "Me" = "Я";
 "Close" = "Закрыть";

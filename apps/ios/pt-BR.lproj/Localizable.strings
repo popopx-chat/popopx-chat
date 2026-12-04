@@ -948,7 +948,7 @@
 "Confirm password" = "Confirmar senha";
 "Confirm safety heartbeat" = "Confirmar sinal de segurança";
 "Confirm that you remember database passphrase to migrate it." = "Confirme que você se lembra da senha do banco de dados antes de transferi-lo.";
-"Confirm the three commitments above." = "Confirme os três compromissos acima.";
+"Please check all 3 commitments above" = "Marque os 3 compromissos acima";
 "Confirm these two settings before sending; the saved profile is not changed by this." = "Confirme estas duas configurações antes de enviar; o perfil salvo não é alterado por isso.";
 "Confirm this action" = "Confirmar esta ação";
 "Confirm this is you before exporting the chat database" = "Confirme que é você antes de exportar o banco de dados do chat";
@@ -1155,6 +1155,7 @@
 "Decode link" = "Decodificar link";
 "Decryption error" = "Erro de descriptografia";
 "Default cluster is ready" = "O cluster padrão está pronto";
+"POPOPX cluster" = "Cluster POPOPX";
 "Default level: a bathroom break or pouring a glass of water will not lock it." = "Nível padrão: uma ida ao banheiro ou servir um copo de água não vai bloqueá-lo.";
 "Delete" = "Excluir";
 "Delete %lld messages of members?" = "Excluir %lld mensagens dos membros?";
@@ -1792,7 +1793,7 @@
 "How POPOPX works" = "Como o POPOPX funciona";
 "How badges protect your privacy" = "Como os selos protegem sua privacidade";
 "How it affects privacy" = "Como isso afeta a privacidade";
-"How it helps privacy" = "Como isso ajuda a privacidade";
+"About the operator" = "Sobre o operador";
 "How it works" = "Como funciona";
 "How long after you leave the phone it closes itself. Shorter is safer, and easier to interrupt by just putting it down." = "Quanto tempo depois de você deixar o celular ele se fecha sozinho. Tempos mais curtos são mais seguros e mais fáceis de interromper, bastando pousar o celular.";
 "How long the top-secret message stays on the recipient's screen" = "Por quanto tempo a mensagem ultrassecreta fica na tela do destinatário";
@@ -3731,7 +3732,8 @@
 "The first frame after coming back to the foreground is the lock screen, with no flash of content. Turning this off still leaves the inactivity timeout below in force." = "O primeiro quadro após voltar ao primeiro plano é a tela de bloqueio, sem nenhum piscar de conteúdo. Desativar isso ainda mantém em vigor o tempo limite de inatividade abaixo.";
 "The first network where you own\nyour contacts and groups." = "A primeira rede em que você é dono\ndos seus contatos e grupos.";
 "The flood is not encrypted and not acknowledged, and it never leaves Bluetooth reach; the same text relayed by several devices is still shown once." = "A inundação não é criptografada nem confirmada e nunca sai do alcance do Bluetooth; o mesmo texto retransmitido por vários dispositivos ainda aparece uma única vez.";
-"The full published statement is at popopx.chat/privacy." = "A declaração completa publicada está em popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "A declaração completa publicada está em https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "A declaração completa publicada está em https://popopx.chat/terms.";
 "The full text is bundled with the app and opened here, offline." = "O texto completo está incluído no app e é aberto aqui, offline.";
 "The glare reflection fallback is switched off in settings." = "O recurso alternativo de reflexo de brilho está desativado nas configurações.";
 "The group is deleted for every member; this cannot be undone." = "O grupo é excluído para todos os membros; isso não pode ser desfeito.";

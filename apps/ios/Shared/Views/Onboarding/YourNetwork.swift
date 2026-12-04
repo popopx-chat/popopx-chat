@@ -211,13 +211,10 @@ struct YourNetworkView: View {
                         .font(PopopxType.sectionHeader)
                         .foregroundStyle(PopopxPalette.label)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let host = relayHost {
-                        Text(host)
-                            .font(PopopxType.caption)
-                            .foregroundStyle(PopopxPalette.labelSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
+                    Text(PopopxOnboardingCopy.relayCluster)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: PopopxMetrics.spaceXS)
                 PopopxOnboardingChip(PopopxOnboardingCopy.relayAutoRouting)
@@ -227,11 +224,6 @@ struct YourNetworkView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PopopxPressButtonStyle(feedback: nil))
-    }
-
-    /// The domain of the only operator; when none is configured it returns nil and the card keeps only its title, inventing no host name.
-    private var relayHost: String? {
-        serverOperators.first?.serverDomains.first
     }
 
     private var operatorLogos: some View {

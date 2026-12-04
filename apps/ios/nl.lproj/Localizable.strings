@@ -2890,7 +2890,7 @@ servers warning */
 "How it affects privacy" = "Hoe het de privacy beïnvloedt";
 
 /* No comment provided by engineer. */
-"How it helps privacy" = "Hoe het de privacy helpt";
+"About the operator" = "Over de operator";
 
 /* alert button */
 "How it works" = "Hoe het werkt";
@@ -6850,14 +6850,15 @@ server test failure */
 "I have read and agree to the POPOPX Privacy Policy and the POPOPX Terms of Use." = "Ik heb het POPOPX Privacybeleid en de POPOPX Gebruiksvoorwaarden gelezen en ga ermee akkoord.";
 "I have read it" = "Gelezen, sluiten";
 "Agree and enter POPOPX" = "Akkoord en POPOPX openen";
-"Confirm the three commitments above." = "Bevestig de drie toezeggingen hierboven.";
+"Please check all 3 commitments above" = "Vink alle 3 toezeggingen hierboven aan";
 "Agree to the privacy policy and terms of use to continue." = "Ga akkoord met het beleid en de voorwaarden om verder te gaan.";
 "Encrypted queue, Bluetooth Mesh and the privacy shield are ready." = "Versleutelde wachtrij, Bluetooth Mesh en privacyshield zijn klaar.";
 "The 3-Day Pioneer Node Trial Badge is active." = "De 3 dagen proefbadge voor knooppionier is actief.";
 
 /* Legal: shared */
 "Effective: November 2026" = "Geldig vanaf november 2026";
-"The full published statement is at popopx.chat/privacy." = "De volledige gepubliceerde tekst staat op popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/privacy." = "De volledige gepubliceerde tekst staat op https://popopx.chat/privacy.";
+"The full published statement is at https://popopx.chat/terms." = "De volledige gepubliceerde tekst staat op https://popopx.chat/terms.";
 
 /* Legal: privacy */
 "No account, no collection" = "Geen account, geen verzameling";
@@ -6891,6 +6892,7 @@ server test failure */
 "I have read and agree to %1$@ and %2$@." = "Ik heb het %1$@ en de %2$@ gelezen en ga ermee akkoord.";
 "Selected" = "Geselecteerd";
 "Default cluster is ready" = "Standaardcluster is klaar";
+"POPOPX cluster" = "POPOPX-cluster";
 "Automatic routing" = "Automatische routering";
 "Me" = "Ik";
 "Close" = "Sluiten";
