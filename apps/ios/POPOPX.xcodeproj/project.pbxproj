@@ -1768,6 +1768,7 @@
 				5CA059C8279559F40002BEB4 /* Resources */,
 				5CE2BA722845308900EC33A6 /* Embed Frameworks */,
 				5CE2BAA0284555F500EC33A6 /* Embed Foundation Extensions */,
+				FA57F00D1224C0DE00000001 /* Ensure SwiftyGif PrivacyInfo */,
 			);
 			buildRules = (
 			);
@@ -2069,6 +2070,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "${SRCROOT}/../../scripts/ios/copy-assets.sh\n";
+		};
+		FA57F00D1224C0DE00000001 /* Ensure SwiftyGif PrivacyInfo */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Ensure SwiftyGif PrivacyInfo";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# ITMS-91061: SwiftPM nests SwiftyGif's privacy manifest inside the framework's resource bundle; App Store validation requires it at the framework bundle root.\nFW_ROOT=\"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}\"\nfor FW in \"${FW_ROOT}\"/SwiftyGif_*.framework; do\n  [ -d \"${FW}\" ] || continue\n  if [ ! -f \"${FW}/PrivacyInfo.xcprivacy\" ]; then\n    SRC=$(/usr/bin/find \"${FW}\" -maxdepth 2 -name PrivacyInfo.xcprivacy -print -quit 2>/dev/null)\n    if [ -n \"${SRC}\" ]; then\n      /bin/cp \"${SRC}\" \"${FW}/PrivacyInfo.xcprivacy\"\n      if [ \"${CODE_SIGNING_ALLOWED:-YES}\" != \"NO\" ] && [ -n \"${EXPANDED_CODE_SIGN_IDENTITY:-}\" ] && /usr/bin/codesign -dv \"${FW}\" >/dev/null 2>&1; then\n        /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY}\" --preserve-metadata=identifier,entitlements,flags --timestamp=none \"${FW}\" || echo \"warning: SwiftyGif re-sign failed\"\n      fi\n      echo \"note: SwiftyGif PrivacyInfo.xcprivacy copied to framework root\"\n    else\n      echo \"warning: SwiftyGif PrivacyInfo.xcprivacy not found in framework\"\n    fi\n  fi\ndone\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
