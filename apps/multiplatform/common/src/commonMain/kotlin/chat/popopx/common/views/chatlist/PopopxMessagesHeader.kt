@@ -81,6 +81,7 @@ internal fun PopopxMessagesHeader(
   onScan: () -> Unit,
   onMyQR: () -> Unit,
   onMintLink: () -> Unit,
+  onArchivedContacts: (() -> Unit)? = null,
 ) {
   Row(
     Modifier
@@ -107,6 +108,7 @@ internal fun PopopxMessagesHeader(
         onScan = onScan,
         onMyQR = onMyQR,
         onMintLink = onMintLink,
+        onArchivedContacts = onArchivedContacts,
       )
     }
   }
@@ -197,6 +199,7 @@ private fun PopopxPlusMenu(
   onScan: () -> Unit,
   onMyQR: () -> Unit,
   onMintLink: () -> Unit,
+  onArchivedContacts: (() -> Unit)?,
 ) {
   var expanded by remember { mutableStateOf(false) }
   val haptics = LocalHapticFeedback.current
@@ -241,6 +244,14 @@ private fun PopopxPlusMenu(
       PopopxPlusMenuItem(MR.images.ic_qr_code, stringResource(MR.strings.my_qr_code)) {
         expanded = false
         onMyQR()
+      }
+      // iOS lists the archive entry only while archived contacts exist (PopopxTelemetryHeader
+      // :525-609); the row is absent, not disabled, when there is nothing to open.
+      if (onArchivedContacts != null) {
+        PopopxPlusMenuItem(MR.images.ic_inventory_2, stringResource(MR.strings.contacts_archived_title)) {
+          expanded = false
+          onArchivedContacts()
+        }
       }
       Divider(Modifier.padding(vertical = 4.dp), color = PopopxSeparator)
       PopopxPlusMenuItem(MR.images.ic_link, stringResource(MR.strings.create_1_time_link)) {

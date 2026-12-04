@@ -34,6 +34,7 @@ import chat.popopx.common.AppLock
 import chat.popopx.common.BuildConfigCommon
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
 import chat.popopx.common.eco.popopxEcoOpenLink
+import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatController.stopRemoteHostAndReloadHosts
@@ -45,6 +46,7 @@ import chat.popopx.common.views.agent.PopopxAgentTaskStore
 import chat.popopx.common.views.commerce.PopopxBadgeCapsule
 import chat.popopx.common.views.commerce.PopopxTrialWelcomeTrigger
 import chat.popopx.common.views.commerce.showPopopxBadgePanel
+import chat.popopx.common.views.contacts.showPopopxArchivedContacts
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.call.Call
@@ -762,6 +764,11 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
       onScan = openNewChat(NewChatOption.CONNECT, true),
       onMyQR = { showPopopxMyAddress(chatModel) },
       onMintLink = openNewChat(NewChatOption.INVITE, false),
+      // `ChatModel.hasArchivedContacts` (iOS ChatModel.swift:1591): archived contacts are Direct
+      // chats whose contact carries chatDeleted. Absent row when there is nothing to open.
+      onArchivedContacts = if (chatModel.chats.value.any { val c = it.chatInfo; c is ChatInfo.Direct && c.chatDeleted }) {
+        { showPopopxArchivedContacts() }
+      } else null,
     )
   } else {
     DefaultAppBar(
@@ -1164,7 +1171,32 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val searchShowingPopopxLink = remember { mutableStateOf(false) }
   val searchChatFilteredByPopopxLink = remember { mutableStateOf<Set<String>>(emptySet()) }
   val connectNameCandidate = remember { mutableStateOf<String?>(null) }
-  val chats = filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), activeFilter.value)
+  // `entries` is the search-scoped list before either filter axis — iOS `searchedEntries()`. The route
+  // capsules and the list axis are orthogonal, and each axis' counts use the other axis' denominator
+  // (ChatsListView.swift:543-548). Desktop keeps its original call untouched.
+  val entries = filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), null)
+  val routeFilter = remember { mutableStateOf(PopopxChatFilter.ALL) }
+  val chats = if (appPlatform.isAndroid) {
+    entries.filter { popopxChatFilterMatches(routeFilter.value, it) && filtered(it, activeFilter.value) }
+  } else {
+    filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), activeFilter.value)
+  }
+  val entriesForChannelCounts = if (activeFilter.value == null) entries else entries.filter { filtered(it, activeFilter.value) }
+  val channelCounts = mapOf(
+    PopopxChatFilter.ALL to entriesForChannelCounts.size,
+    PopopxChatFilter.ONLINE to entriesForChannelCounts.count { popopxChatFilterMatches(PopopxChatFilter.ONLINE, it) },
+    PopopxChatFilter.MESH_OFFLINE to entriesForChannelCounts.count { popopxChatFilterMatches(PopopxChatFilter.MESH_OFFLINE, it) },
+    PopopxChatFilter.CHANNEL to entriesForChannelCounts.count { popopxChatFilterMatches(PopopxChatFilter.CHANNEL, it) },
+  )
+  val listOptions = if (appPlatform.isAndroid) {
+    val entriesForListCounts = if (routeFilter.value == PopopxChatFilter.ALL) entries else entries.filter { popopxChatFilterMatches(routeFilter.value, it) }
+    listOf(
+      PopopxListOption(null, stringResource(MR.strings.chat_list_all), null, entriesForListCounts.size),
+      PopopxListOption(ActiveFilter.Unread, stringResource(MR.strings.chats_filter_unread), null, entriesForListCounts.count { it.unreadTag })
+    ) + chatModel.userTags.value.map { tag ->
+      PopopxListOption(ActiveFilter.UserTag(tag), tag.chatTagText, tag.chatTagEmoji, entriesForListCounts.count { it.chatInfo.chatTags?.contains(tag.chatTagId) == true })
+    }
+  } else emptyList()
   val topBarLayout = appPlatform.isAndroid || !oneHandUI.value
   val topPaddingToContent = topPaddingToContent(false) + if (appPlatform.isAndroid) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
@@ -1208,11 +1240,37 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
           }
         } else {
           ChatListSearchBar(listState, searchText, searchShowingPopopxLink, searchChatFilteredByPopopxLink, connectNameCandidate)
-          // top toolbar: search bar above, so on desktop the connect row goes above the tags
-          TagsOrConnectByName(searchText, connectNameCandidate) { candidate ->
-            ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
-            Divider()
-            TagsView(searchText)
+          // top toolbar. Android swaps the desktop tag strip for the iOS capsule bar: route capsules
+          // with counts, the Lists menu and the create-list plus; the name-connect row takes the bar's
+          // place while a candidate is pending, exactly like the desktop branch above. Desktop keeps
+          // its original tree byte-identical.
+          if (appPlatform.isAndroid) {
+            val candidate = connectNameCandidate.value
+            if (candidate != null) {
+              ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
+            } else {
+              PopopxChatFilterBar(
+                selection = routeFilter.value,
+                onSelect = { routeFilter.value = it },
+                channelCounts = channelCounts,
+                lists = listOptions,
+                listSelection = activeFilter.value,
+                onSelectList = { activeFilter.value = it },
+                onCreateList = {
+                  ModalManager.start.showModalCloseable { close ->
+                    TagListEditor(rhId = chatModel.remoteHostId(), close = close)
+                  }
+                },
+                rhId = chatModel.remoteHostId(),
+                hasUserLists = chatModel.userTags.value.isNotEmpty(),
+              )
+            }
+          } else {
+            TagsOrConnectByName(searchText, connectNameCandidate) { candidate ->
+              ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
+              Divider()
+              TagsView(searchText)
+            }
           }
           Divider()
           // The plain-words connection tier, where iOS puts it in the home chrome: the app bar's status
@@ -1291,7 +1349,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     // folder, a demo contact with no messages, and hidden service chats, and none of them counts —
     // counting any of them would leave the card unreachable forever.
     val searchingNow = searchText.value.text.isNotBlank()
-    val hasConversationChats = chats.any { chat ->
+    val hasConversationChats = entries.any { chat ->
       chat.chatInfo !is ChatInfo.Local && chat.chatItems.isNotEmpty()
     }
     val showsIcebreaker = appPlatform.isAndroid && !searchingNow && !hasConversationChats &&
@@ -1308,12 +1366,23 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
         }
       }
     }
-    if (appPlatform.isAndroid && !showsIcebreaker && chats.isEmpty() && (searchingNow || allChats.value.isEmpty())) {
+    // The iOS empty state is content of the list, not a centred banner, and it answers "why is it
+    // empty" for three states: no search hit, no chats at all, no chats under the current route or
+    // list axis. `listScoped` runs on the opposite (list) axis so a stocked list is never described
+    // as an empty one — the same distinction iOS draws (ChatsListView.swift:2081-2145).
+    if (appPlatform.isAndroid && !showsIcebreaker && chats.isEmpty()) {
       item {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        val fuseOn by remember { PopopxMeshKillSwitch.shared.isEnabled }.collectAsState()
+        val radioUsable = rememberPopopxMessagesStatus().radio.isUsable
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
           PopopxChatsEmptyState(
             searching = searchingNow,
-            query = searchText.value.text.trim()
+            query = searchText.value.text.trim(),
+            hasAnyChat = allChats.value.isNotEmpty(),
+            filter = routeFilter.value,
+            listScoped = if (activeFilter.value == null) null else entries.count { filtered(it, activeFilter.value) },
+            fuseOn = fuseOn,
+            radioUsable = radioUsable,
           )
         }
       }
@@ -1335,7 +1404,8 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
       item { Spacer(if (!topBarLayout) Modifier.windowInsetsTopHeight(WindowInsets.statusBars) else Modifier.height(LocalPopopxTabBarReserve.current)) }
     }
   }
-  if (chats.isEmpty() && chatModel.chats.value.isNotEmpty() && !(appPlatform.isAndroid && searchText.value.text.isNotBlank())) {
+  // Android draws emptiness as the in-list card above; the centred banner survives for desktop only.
+  if (!appPlatform.isAndroid && chats.isEmpty() && chatModel.chats.value.isNotEmpty() && !(appPlatform.isAndroid && searchText.value.text.isNotBlank())) {
     Box(Modifier.fillMaxSize().imePadding().padding(horizontal = DEFAULT_PADDING), contentAlignment = Alignment.Center) {
       NoChatsView(searchText = searchText)
     }

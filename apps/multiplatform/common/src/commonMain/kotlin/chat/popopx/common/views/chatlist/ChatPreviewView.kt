@@ -465,7 +465,16 @@ fun ChatPreviewView(
           }
           Spacer(Modifier.width(8.sp.toDp()))
           val ts = getTimestampText(chat.chatItems.lastOrNull()?.meta?.itemTs ?: chat.chatInfo.chatTs)
-          ChatListTimestampView(ts)
+          // iOS closes the row with a trailing VStack: timestamp, then the channel badge under it
+          // (ChatsListView.swift:1225-1304). Desktop keeps the single timestamp.
+          if (appPlatform.isAndroid) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              ChatListTimestampView(ts)
+              PopopxChannelRowBadge(chat)
+            }
+          } else {
+            ChatListTimestampView(ts)
+          }
         }
         // The agent status capsule sits between the name row and the preview, the same slot the golden
         // image gives it. Keyed on the last item's identity: a task state change always arrives as a new

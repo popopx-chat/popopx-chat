@@ -33,6 +33,8 @@ import chat.popopx.common.views.database.DatabaseView
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.migration.MigrateFromDeviceView
 import chat.popopx.common.views.onboarding.POPOPXInfo
+import chat.popopx.common.views.onboarding.PopopxLegalDocument
+import chat.popopx.common.views.onboarding.PopopxOnboardingLegalModal
 import chat.popopx.common.views.onboarding.WhatsNewView
 import chat.popopx.common.views.usersettings.networkAndServers.NetworkAndServersView
 import chat.popopx.res.*
@@ -130,6 +132,9 @@ fun SettingsLayout(
     SectionView(stringResource(MR.strings.advanced_settings)) {
       SettingsActionItem(painterResource(MR.images.ic_wifi_tethering), stringResource(MR.strings.network_and_advanced), showCustomModal { _, close -> NetworkAndServersView(close) }, disabled = stopped)
       if (appPlatform == AppPlatform.ANDROID) {
+        // iOS parity (PopopxSettingsViews.swift callsAndNtfsCard, :208-228): chat preferences is a
+        // navigation row directly above Notifications.
+        ChatPreferencesItem(showCustomModal, stopped)
         SettingsActionItem(painterResource(if (notificationsMode.value == NotificationsMode.OFF) MR.images.ic_bolt_off else MR.images.ic_bolt), stringResource(MR.strings.notifications), showSettingsModal { NotificationsSettingsView(it) }, disabled = stopped)
       }
       SettingsActionItem(painterResource(MR.images.ic_videocam), stringResource(MR.strings.settings_audio_video_calls), showSettingsModal { CallSettingsView(it, showModal) }, disabled = stopped)
@@ -157,6 +162,13 @@ fun HelpAndSupportView(
       SettingsActionItem(painterResource(MR.images.ic_help), stringResource(MR.strings.how_to_use_popopx_chat), showModal { HelpView(userDisplayName) }, disabled = stopped)
       SettingsActionItem(painterResource(MR.images.ic_add), stringResource(MR.strings.whats_new), showCustomModal { _, close -> WhatsNewView(viaSettings = true, close = close) }, disabled = stopped)
       SettingsActionItem(painterResource(MR.images.ic_info), stringResource(MR.strings.about_popopx_chat), showModal { POPOPXInfo(it, onboarding = false) })
+      if (appPlatform.isAndroid) {
+        // iOS parity (PopopxSettingsViews.swift:703-709): a read-only reading of the installed
+        // version, stated in place — no chevron, no page whose only content is this same line.
+        SettingsActionItemWithContent(painterResource(MR.images.ic_tag), stringResource(MR.strings.help_version_row), click = null) {
+          Text("v" + appVersionInfo.first, color = MaterialTheme.colors.secondary)
+        }
+      }
     }
     SectionDividerSpaced()
 
@@ -165,6 +177,33 @@ fun HelpAndSupportView(
         SettingsActionItem(painterResource(MR.images.ic_tag), stringResource(MR.strings.chat_with_the_founder), { uriHandler.openVerifiedPopopxUri(popopxTeamUri) }, textColor = MaterialTheme.colors.primary, disabled = stopped)
       }
       SettingsActionItem(painterResource(MR.images.ic_mail), stringResource(MR.strings.send_us_an_email), { uriHandler.openUriCatching("mailto:chat@popopx.chat") }, textColor = MaterialTheme.colors.primary)
+    }
+    if (appPlatform.isAndroid) {
+      // Guideline 1.2 asks for support and a complaints route inside the app, at the same level as
+      // the source code and privacy rows (iOS PopopxSettingsViews.swift:733-763).
+      SectionDividerSpaced()
+      SectionView {
+        PopopxHelpSourceRow()
+        PopopxHelpActionRow(
+          MR.images.ic_contact_support,
+          stringResource(MR.strings.help_support_row),
+          stringResource(MR.strings.help_support_note)
+        ) { showPopopxHelpSupportSheet() }
+        PopopxHelpActionRow(
+          MR.images.ic_report,
+          stringResource(MR.strings.help_appeals_row),
+          stringResource(MR.strings.help_appeals_note)
+        ) { showPopopxHelpAppealsSheet() }
+        PopopxHelpActionRow(
+          MR.images.ic_article,
+          stringResource(MR.strings.onboarding_v2_privacy_policy),
+          stringResource(MR.strings.help_privacy_note)
+        ) {
+          ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+            PopopxOnboardingLegalModal(PopopxLegalDocument.PRIVACY, close)
+          }
+        }
+      }
     }
     SectionDividerSpaced()
 

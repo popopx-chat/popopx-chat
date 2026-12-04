@@ -11,12 +11,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.invite.PopopxInviteShareForm
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
+import chat.popopx.common.platform.savePopopxImageToPhotoLibrary
+import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.ModalManager
@@ -31,6 +37,7 @@ import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // The profile card code, ported from apps/ios/Shared/Features/PersonalProfile/ProfileQRCodeSheet.swift.
@@ -44,11 +51,9 @@ import kotlinx.coroutines.withContext
 //   `ProfileAutoSender`, the iOS-only engine that pushes the saved encrypted profile after a scan
 //   connects. Android ships no profile sender and no saved-profile store, so a mode picker here
 //   would store a preference nothing consumes — the exact kind of dead control this port avoids.
-// - "Save to Photos": Android already saves a tapped QR through `QRCode`'s own tap-to-share, and the
-//   plate keeps that behavior.
 // Everything else — the card face, the mint-on-open lifecycle, the failure/retry field, the security
-// note, share/copy/new-code — matches the iOS sheet, and the display string is the sealed `/i/v1/`
-// form (`PopopxInviteShareForm`), never the server address.
+// note, save-to-photos, share/copy/new-code — matches the iOS sheet, and the display string is the
+// sealed `/i/v1/` form (`PopopxInviteShareForm`), never the server address.
 
 @Composable
 fun PopopxProfileQRCodeSheet(close: () -> Unit) {
@@ -58,6 +63,8 @@ fun PopopxProfileQRCodeSheet(close: () -> Unit) {
   val minting = remember { mutableStateOf(false) }
   val failure = remember { mutableStateOf(false) }
   val form = remember { mutableStateOf<PopopxInviteShareForm?>(null) }
+  val scope = rememberCoroutineScope()
+  val cardLayer = rememberGraphicsLayer()
 
   fun mint() {
     if (minting.value) return
@@ -87,17 +94,42 @@ fun PopopxProfileQRCodeSheet(close: () -> Unit) {
       Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.m),
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
     ) {
-      PopopxPassCard(identityName) {
-        val display = form.value?.display
-        when {
-          display != null -> PopopxPassQRPlate(display)
-          failure.value -> ProfileQRPlateFailure(onRetry = { mint() })
-          else -> ProfileQRPlateMinting()
+      Box(
+        Modifier.fillMaxWidth().drawWithContent {
+          cardLayer.record { this@drawWithContent.drawContent() }
+          drawLayer(cardLayer)
+        }
+      ) {
+        PopopxPassCard(identityName) {
+          val display = form.value?.display
+          when {
+            display != null -> PopopxPassQRPlate(display)
+            failure.value -> ProfileQRPlateFailure(onRetry = { mint() })
+            else -> ProfileQRPlateMinting()
+          }
         }
       }
       PopopxCardSecurityNote(stringResource(MR.strings.profile_qr_security_note))
       form.value?.let { share ->
         PopopxCardActionRow(share.display)
+        if (appPlatform.isAndroid) {
+          PopopxCardActionButton(
+            stringResource(MR.strings.profile_qr_save),
+            painterResource(MR.images.ic_download),
+            primary = false,
+            Modifier.fillMaxWidth()
+          ) {
+            scope.launch {
+              val image = runCatching { cardLayer.toImageBitmap() }.getOrNull()
+              if (image == null || image.width <= 1) {
+                showToast(generalGetString(MR.strings.profile_qr_blank_card))
+                return@launch
+              }
+              val saved = withContext(Dispatchers.Default) { savePopopxImageToPhotoLibrary(image) }
+              showToast(generalGetString(if (saved) MR.strings.profile_qr_saved else MR.strings.error))
+            }
+          }
+        }
         PopopxCardActionButton(
           stringResource(MR.strings.profile_qr_new_code),
           painterResource(MR.images.ic_refresh),

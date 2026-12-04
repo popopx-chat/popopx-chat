@@ -571,6 +571,34 @@ class PopopxSubscriptionEngine(
   }
 
   /**
+   * The same dispatch for callers that own an async transport. `shared` leaves [nodeCommandSender]
+   * at its refusing default (it is a constructor seam only tests and hosts can install), so on a
+   * device the sync form can only ever answer false; the room UI injects
+   * `PopopxSilentSignalingRouter.sendNodeCommand` here instead of hard-wiring a second outbound
+   * path into this module. Guard order and the confirm-on-delivery rule are identical to the sync
+   * form; the Bool still means "accepted by SMP", never "done on the Mac".
+   */
+  suspend fun dispatch(
+    action: PopopxNodeMenuAction,
+    send: suspend (commandPayload: String, contactId: Long) -> Boolean,
+  ): Boolean {
+    loadIfNeeded()
+    val command = action.command
+    val contactId = nodeContactId
+    if (!command.isAcceptedByNode || contactId == null) return false
+    if (action.serviceId.cycleCost.renewalCredits != null && !statusFor(action.serviceId).isUsable) return false
+    val payload = command.encode() ?: return false
+    val delivered =
+      try {
+        send(payload, contactId)
+      } catch (_: Exception) {
+        false
+      }
+    if (delivered) confirmHandshake()
+    return delivered
+  }
+
+  /**
    * `sendHandshake(now:)` (:507-516). MEASURED, and it contradicts the feature's own name file:
    * the handshake does NOT use a `system::pair_ack` form — the host's parser rejects any serviceId
    * outside its ten engines (`NodeWire.parseCommand`, MacNodeModels.swift:127-128, cited at

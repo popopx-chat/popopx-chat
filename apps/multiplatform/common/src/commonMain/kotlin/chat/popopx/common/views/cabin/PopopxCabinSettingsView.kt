@@ -1,8 +1,10 @@
 package chat.popopx.common.views.cabin
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.Icon
@@ -62,12 +64,14 @@ import kotlinx.coroutines.withContext
 // the switch and the pairing policy, the node identity with the real runtime state, and the wipe.
 //
 // Declared absences, said rather than faked: this build keeps no pairing layer and no binding table, so
-// the pairing-policy radios and the records page are rows that name what is absent instead of offering
-// controls that would write nowhere; "Bound offline contacts" and "Messages queued for a link" show
-// "Not in this build" for the same reason. The verification block has no "Verify" button because the
-// phase is read live from the running process; the extra sentence says so instead of shipping a no-op
-// button. Wipe semantics follow `clearOfflineIdentity()`: pull the switch first, then erase — the other
-// order lets a still-running component write its state back after the erase has reported success.
+// the pairing-policy radios are drawn as disabled rows that show the iOS policy titles and notes while
+// the sentence above them says no policy can be chosen; the records page row keeps its place with the
+// fuse state as its value (the one part of that row that is real) but opens nothing; "Bound offline
+// contacts" and "Messages queued for a link" show "Not in this build" for the same reason. The
+// verification block has no "Verify" button because the phase is read live from the running process;
+// the extra sentence says so instead of shipping a no-op button. Wipe semantics follow
+// `clearOfflineIdentity()`: pull the switch first, then erase — the other order lets a still-running
+// component write its state back after the erase has reported success.
 
 fun showPopopxCabinSettings() {
   ModalManager.start.showModalCloseable(cardScreen = true) { close ->
@@ -171,10 +175,25 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
           style = PopopxTypeScale.subheadline,
           color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
         )
+        Text(
+          stringResource(MR.strings.cabin_settings_policy_subtitle),
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+        CabinPairingPolicyRow(
+          stringResource(MR.strings.cabin_settings_policy_manual),
+          stringResource(MR.strings.cabin_settings_policy_manual_note),
+        )
+        CabinPairingPolicyRow(
+          stringResource(MR.strings.cabin_settings_policy_auto),
+          stringResource(MR.strings.cabin_settings_policy_auto_note),
+        )
         PopopxDivider()
         PopopxPickerRow(
           label = stringResource(MR.strings.cabin_settings_privacy_row),
-          value = stringResource(MR.strings.cabin_settings_fact_absent),
+          value = stringResource(
+            if (enabled) MR.strings.cabin_settings_fuse_open else MR.strings.cabin_settings_fuse_closed
+          ),
           icon = MR.images.ic_shield,
           enabled = false,
           onClick = {},
@@ -277,6 +296,44 @@ private suspend fun runOfflineWipe(fuse: PopopxMeshKillSwitch, store: PopopxCabi
     store.start()
     reasons
   }
+
+/**
+ * One policy option the iOS sheet renders as a radio row, drawn here as a disabled annotation: the
+ * unfilled circle and the muted copy say the option exists on the other platform, and the sentence
+ * above the pair says this build stores no choice.
+ */
+@Composable
+private fun CabinPairingPolicyRow(title: String, note: String) {
+  Row(
+    Modifier.fillMaxWidth().heightIn(min = PopopxSize.control).padding(vertical = 8.dp),
+    verticalAlignment = Alignment.Top,
+  ) {
+    Box(
+      Modifier
+        .padding(top = 2.dp)
+        .size(20.dp)
+        .border(
+          PopopxSize.stroke,
+          MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.hint),
+          CircleShape,
+        )
+    )
+    Spacer(Modifier.width(12.dp))
+    Column(Modifier.weight(1f)) {
+      Text(
+        title,
+        style = PopopxTypeScale.body,
+        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      )
+      Spacer(Modifier.height(2.dp))
+      Text(
+        note,
+        style = PopopxTypeScale.subheadline,
+        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.hint),
+      )
+    }
+  }
+}
 
 @Composable
 private fun CabinFactRow(title: String, value: String) {

@@ -14,16 +14,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.AlertDialog
+import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
+import androidx.compose.material.pullrefresh.PullRefreshIndicator
+import androidx.compose.material.pullrefresh.pullRefresh
+import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -31,21 +36,28 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
+import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.copilot.PopopxEcoAssistantHost
 import chat.popopx.common.copilot.showPopopxEcoAssistantSheet
+import chat.popopx.common.discover.PopopxActivationResult
 import chat.popopx.common.discover.PopopxDiscoverCatalog
 import chat.popopx.common.discover.PopopxDiscoverCopy
 import chat.popopx.common.discover.PopopxDiscoverFilter
+import chat.popopx.common.discover.PopopxDiscoverLimits
 import chat.popopx.common.discover.PopopxDiscoverSection
 import chat.popopx.common.discover.PopopxDiscoverServiceStatus
 import chat.popopx.common.discover.PopopxMacNodeBinding
-import chat.popopx.common.discover.PopopxNodeConsole
+import chat.popopx.common.discover.PopopxNodeCycleCost
 import chat.popopx.common.discover.PopopxNodeFeedItem
 import chat.popopx.common.discover.PopopxNodeFeedSnapshot
+import chat.popopx.common.discover.PopopxNodeMenuAction
+import chat.popopx.common.discover.PopopxNodeResultCard
+import chat.popopx.common.discover.PopopxNodeResultStatus
 import chat.popopx.common.discover.PopopxNodeServiceId
 import chat.popopx.common.discover.PopopxNodeCapability
 import chat.popopx.common.discover.PopopxPairingAccept
@@ -67,6 +79,7 @@ import chat.popopx.common.ui.components.PopopxOtpCodeField
 import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSlideToConfirm
+import chat.popopx.common.ui.components.PopopxToggleRow
 import chat.popopx.common.ui.components.PopopxToastTone
 import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
 import chat.popopx.common.ui.glass.PopopxGlassCard
@@ -75,19 +88,25 @@ import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxDangerFill
 import chat.popopx.common.ui.theme.PopopxElevation
 import chat.popopx.common.ui.theme.PopopxFieldSurface
+import chat.popopx.common.ui.theme.PopopxHairlineInner
 import chat.popopx.common.ui.theme.PopopxHairlineStrong
 import chat.popopx.common.ui.theme.PopopxLabelHint
+import chat.popopx.common.ui.theme.PopopxMesh
 import chat.popopx.common.ui.theme.PopopxMeshInk
 import chat.popopx.common.ui.theme.PopopxOnBrand
 import chat.popopx.common.ui.theme.PopopxOnDanger
 import chat.popopx.common.ui.theme.PopopxRadiusCard
 import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxRadiusControl
+import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSpace
+import chat.popopx.common.ui.theme.PopopxSuccess
+import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.isInDarkTheme
+import chat.popopx.common.views.commerce.showPopopxBadgePaywall
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.AutoMirroredIcon
 import chat.popopx.common.views.helpers.DefaultBasicTextField
@@ -100,21 +119,30 @@ import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 // The Discover tab: the local edge-service shelf. Ported from
-// apps/ios/Shared/Features/Discover/PopopxDiscoverView.swift and DiscoverServiceDetailSheet.swift,
-// and it deliberately contains no new protocol logic — every name, price and command token on this
-// screen comes out of PopopxDiscoverCatalog, so the plaza cannot say something the wire layer does
-// not.
+// apps/ios/Shared/Features/Discover/PopopxDiscoverView.swift, DiscoverServiceDetailSheet.swift and
+// DiscoverServiceRoomView.swift, and it deliberately contains no new protocol logic — every name,
+// price and command token on this screen comes out of PopopxDiscoverCatalog, so the plaza cannot
+// say something the wire layer does not.
 //
-// What is NOT here yet, and is therefore visibly absent rather than faked:
-// - the live per-service cycle state (running / expiring / waiting for credits). The catalogue is
-//   static; that state belongs to PopopxSubscriptionEngine, whose wallet seam is commerce's lane.
-// - the per-action send. iOS's detail sheet shows the three commands as readable text, not as
-//   buttons (DiscoverServiceDetailSheet.swift:418-445: "Nothing is sent from this preview"), so
-//   this sheet renders the same preview and offers no control that would do nothing.
+// The live cycle state is read from PopopxSubscriptionEngine. The engine is not observable, so the
+// screens derive their values inside `remember(…, tick)` and bump a local tick after every mutation
+// — the same explicit invalidation the pairing sheet already uses for its probe. The service room
+// polls the engine on a short interval while it is on screen, because a Mac's result cards land
+// through the signal router with no listener this module can subscribe to.
+//
+// The room's send is `PopopxSubscriptionEngine.dispatch(action, send)` — the suspend overload that
+// takes the app's real router as the sender. The engine's constructor seam cannot be installed on
+// `shared` (it is a private constructor val defaulting to "refuse"), so the room injects the one
+// honest transport instead of pretending the sync seam works.
 //
 // The Mac-node QR camera is no longer absent: bonding offers the same two actions iOS does — scan the
 // node's QR code (the shared `QRCodeScanner`) or reveal the paste field. Both feed the one engine
@@ -140,52 +168,87 @@ fun PopopxDiscoverTabView() {
   val nodeFeed = engine.nodeFeed
   val shelves = PopopxDiscoverCatalog.visibleSections(directory.filter, directory.searchText)
   var showRevokeConfirm by remember { mutableStateOf(false) }
-
-  LazyColumn(Modifier.fillMaxSize().statusBarsPadding()) {
-    // Tier 1 · my devices and connection capabilities. The node banner, the capability summary
-    // it feeds, the setup guide and the node's own signed feed.
-    item(key = "tier1.header") {
-      PopopxDiscoverTierHeader("01", stringResource(MR.strings.discover_tier_devices_title))
-    }
-    item(key = "tier1.banner") { PopopxDiscoverNodeBanner(binding) }
-    if (binding != null) {
-      item(key = "tier1.capabilities") {
-        PopopxDiscoverCapabilityCard(
-          deviceLabel = connection.deviceLabel ?: stringResource(MR.strings.discover_node_heading),
-          connected = connection.isConnected,
-          mounted = connection.mounted,
-          onManage = { showNodePairingSheet() },
-          onRevoke = { showRevokeConfirm = true },
-        )
+  // Bumped by the detail sheet after the engine mutates in place, because the engine holds no
+  // observable state: the chips, the followed strip and the card badges re-derive on this key.
+  var engineTick by remember { mutableStateOf(0) }
+  // The plaza's `.refreshable { data.sweep() }` (PopopxDiscoverView.swift:79): cycle renewals run
+  // on pull, same trigger as the iOS list. The sweep is synchronous, so the short hold keeps the
+  // indicator perceivable instead of flashing for one frame.
+  val refreshScope = rememberCoroutineScope()
+  var refreshing by remember { mutableStateOf(false) }
+  val pullRefreshState = rememberPullRefreshState(
+    refreshing = refreshing,
+    onRefresh = {
+      if (!refreshing) {
+        refreshing = true
+        refreshScope.launch {
+          engine.onPullToRefresh()
+          delay(300)
+          refreshing = false
+          engineTick++
+        }
       }
     }
-    item(key = "tier1.guide") { PopopxDiscoverGuideRow(binding) }
-    item(key = "tier1.feed") { PopopxNodeFeedSection(nodeFeed) }
+  )
 
-    // Tier 2 · official and followed services. "Followed" is exactly the subscription records:
-    // activation is the catalogue's only persistent relationship.
-    item(key = "tier2.header") {
-      PopopxDiscoverTierHeader("02", stringResource(MR.strings.discover_tier_official_title))
-    }
-    item(key = "tier2.official") { PopopxDiscoverOfficialShelf() }
-    item(key = "tier2.followed") { PopopxDiscoverFollowedSection { service -> showServiceDetail(service) } }
+  Box(Modifier.fillMaxSize().statusBarsPadding().pullRefresh(pullRefreshState)) {
+    LazyColumn(Modifier.fillMaxSize()) {
+      // Tier 1 · my devices and connection capabilities. The node banner, the capability summary
+      // it feeds, the setup guide and the node's own signed feed.
+      item(key = "tier1.header") {
+        PopopxDiscoverTierHeader("01", stringResource(MR.strings.discover_tier_devices_title))
+      }
+      item(key = "tier1.banner") { PopopxDiscoverNodeBanner(binding) }
+      if (binding != null) {
+        item(key = "tier1.capabilities") {
+          PopopxDiscoverCapabilityCard(
+            deviceLabel = connection.deviceLabel ?: stringResource(MR.strings.discover_node_heading),
+            connected = connection.isConnected,
+            mounted = connection.mounted,
+            onManage = { showNodePairingSheet() },
+            onRevoke = { showRevokeConfirm = true },
+          )
+        }
+      }
+      item(key = "tier1.guide") { PopopxDiscoverGuideRow(binding) }
+      item(key = "tier1.feed") { PopopxNodeFeedSection(nodeFeed) }
 
-    // Tier 3 · new services and tools. The assistant runs on this phone and is not a paid shelf;
-    // the search and the category chips belong to the directory below them.
-    item(key = "tier3.header") {
-      PopopxDiscoverTierHeader("03", stringResource(MR.strings.discover_tier_directory_title))
+      // Tier 2 · official and followed services. "Followed" is exactly the subscription records:
+      // activation is the catalogue's only persistent relationship.
+      item(key = "tier2.header") {
+        PopopxDiscoverTierHeader("02", stringResource(MR.strings.discover_tier_official_title))
+      }
+      item(key = "tier2.official") { PopopxDiscoverOfficialShelf() }
+      item(key = "tier2.followed") {
+        PopopxDiscoverFollowedSection(engineTick) { service -> showServiceDetail(service) { engineTick++ } }
+      }
+
+      // Tier 3 · new services and tools. The assistant runs on this phone and is not a paid shelf;
+      // the search and the category chips belong to the directory below them.
+      item(key = "tier3.header") {
+        PopopxDiscoverTierHeader("03", stringResource(MR.strings.discover_tier_directory_title))
+      }
+      item(key = "tier3.assistant") { PopopxDiscoverAssistantRow() }
+      item(key = "tier3.search") {
+        PopopxDiscoverSearchField(searchState) { directory.searchText = it }
+      }
+      item(key = "tier3.filters") {
+        PopopxDiscoverFilterChips(directory.filter, engineTick) { index -> directory.filterIndex = index }
+      }
+      items(shelves, key = { it.id }) { shelf ->
+        PopopxDiscoverDirectoryShelf(shelf.section, shelf.services, engineTick) { service ->
+          showServiceDetail(service) { engineTick++ }
+        }
+      }
+      item(key = "tier3.footer") { Spacer(Modifier.height(PopopxSpace.m + LocalPopopxTabBarReserve.current)) }
     }
-    item(key = "tier3.assistant") { PopopxDiscoverAssistantRow() }
-    item(key = "tier3.search") {
-      PopopxDiscoverSearchField(searchState) { directory.searchText = it }
-    }
-    item(key = "tier3.filters") {
-      PopopxDiscoverFilterChips(directory.filter) { index -> directory.filterIndex = index }
-    }
-    items(shelves, key = { it.id }) { shelf ->
-      PopopxDiscoverDirectoryShelf(shelf.section, shelf.services)
-    }
-    item(key = "tier3.footer") { Spacer(Modifier.height(PopopxSpace.m + LocalPopopxTabBarReserve.current)) }
+    PullRefreshIndicator(
+      refreshing = refreshing,
+      state = pullRefreshState,
+      modifier = Modifier.align(Alignment.TopCenter),
+      backgroundColor = PopopxSurface,
+      contentColor = PopopxBrand,
+    )
   }
 
   // The one-tap revoke confirms first, then forgets the node through the pairing sheet's own
@@ -242,7 +305,10 @@ private fun PopopxDiscoverSearchField(searchText: MutableState<TextFieldValue>, 
 }
 
 @Composable
-private fun PopopxDiscoverFilterChips(selected: PopopxDiscoverFilter, onSelect: (Int) -> Unit) {
+private fun PopopxDiscoverFilterChips(selected: PopopxDiscoverFilter, refreshKey: Int, onSelect: (Int) -> Unit) {
+  // `activeCountByFilter` omits empty filters rather than printing zero (engine :255-265), so a
+  // chip count appearing means something is live under it right now.
+  val counts = remember(refreshKey) { PopopxSubscriptionEngine.shared.activeCountByFilter() }
   Row(
     Modifier
       .fillMaxWidth()
@@ -251,8 +317,9 @@ private fun PopopxDiscoverFilterChips(selected: PopopxDiscoverFilter, onSelect: 
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
   ) {
     PopopxDiscoverFilter.entries.forEach { filter ->
+      val count = counts[filter]
       PopopxChip(
-        text = filter.title,
+        text = if (count != null) "${filter.title} · $count" else filter.title,
         selected = filter == selected,
         onClick = { onSelect(PopopxDiscoverFilter.entries.indexOf(filter)) }
       )
@@ -381,10 +448,12 @@ private fun popopxCapabilityTitle(capability: PopopxNodeCapability): String = st
 // subscription records — an activated cycle is the catalogue's only persistent relationship, so
 // nothing here invents a second follow concept.
 @Composable
-private fun PopopxDiscoverFollowedSection(onOpen: (PopopxNodeServiceId) -> Unit) {
+private fun PopopxDiscoverFollowedSection(refreshKey: Int, onOpen: (PopopxNodeServiceId) -> Unit) {
   val engine = PopopxSubscriptionEngine.shared
-  val followed = PopopxNodeServiceId.entries.filter {
-    engine.statusFor(it) !is PopopxDiscoverServiceStatus.NotActivated
+  val followed = remember(refreshKey) {
+    PopopxNodeServiceId.entries.filter {
+      engine.statusFor(it) !is PopopxDiscoverServiceStatus.NotActivated
+    }
   }
   Column(
     Modifier
@@ -396,7 +465,9 @@ private fun PopopxDiscoverFollowedSection(onOpen: (PopopxNodeServiceId) -> Unit)
       Text(stringResource(MR.strings.discover_followed_empty), style = PopopxTypeScale.caption, color = PopopxLabelHint)
     } else {
       followed.forEach { service ->
-        PopopxDiscoverFollowedRow(service, engine.statusFor(service), onOpen)
+        key(service, refreshKey) {
+          PopopxDiscoverFollowedRow(service, engine.statusFor(service), onOpen)
+        }
       }
     }
   }
@@ -443,7 +514,12 @@ private fun PopopxDiscoverFollowedRow(
 // (PopopxDiscoverView.swift:1110-1211). An odd last row keeps its card at half width so one card
 // never stretches across the page.
 @Composable
-private fun PopopxDiscoverDirectoryShelf(section: PopopxDiscoverSection, services: List<PopopxNodeServiceId>) {
+private fun PopopxDiscoverDirectoryShelf(
+  section: PopopxDiscoverSection,
+  services: List<PopopxNodeServiceId>,
+  refreshKey: Int,
+  onOpen: (PopopxNodeServiceId) -> Unit,
+) {
   Column(Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.gutter, vertical = PopopxSpace.xxs)) {
     Text(
       section.title,
@@ -455,7 +531,7 @@ private fun PopopxDiscoverDirectoryShelf(section: PopopxDiscoverSection, service
       services.chunked(2).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
           row.forEach { service ->
-            PopopxDiscoverDirectoryCard(service, Modifier.weight(1f))
+            PopopxDiscoverDirectoryCard(service, Modifier.weight(1f), refreshKey, onOpen)
           }
           if (row.size == 1) Spacer(Modifier.weight(1f))
         }
@@ -465,10 +541,16 @@ private fun PopopxDiscoverDirectoryShelf(section: PopopxDiscoverSection, service
 }
 
 @Composable
-private fun PopopxDiscoverDirectoryCard(service: PopopxNodeServiceId, modifier: Modifier = Modifier) {
-  val status = PopopxSubscriptionEngine.shared.statusFor(service)
+private fun PopopxDiscoverDirectoryCard(
+  service: PopopxNodeServiceId,
+  modifier: Modifier = Modifier,
+  refreshKey: Int = 0,
+  onOpen: (PopopxNodeServiceId) -> Unit,
+) {
+  val status = remember(refreshKey) { PopopxSubscriptionEngine.shared.statusFor(service) }
+  val priceLabel = popopxDiscoverPriceLabel(service.cycleCost)
   Surface(
-    modifier = modifier.clickable { showServiceDetail(service) },
+    modifier = modifier.clickable { onOpen(service) },
     shape = RoundedCornerShape(PopopxRadiusCard),
     color = PopopxSurface,
     border = BorderStroke(PopopxSize.hairline, PopopxHairlineStrong),
@@ -495,19 +577,45 @@ private fun PopopxDiscoverDirectoryCard(service: PopopxNodeServiceId, modifier: 
         overflow = TextOverflow.Ellipsis
       )
       Text(
-        service.cycleCost.priceLabel,
+        priceLabel,
         style = PopopxTypeScale.metricSmall,
         color = PopopxBrand,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis
       )
+      // The on-device chip (PopopxDiscoverView.swift:1322-1331): every shelf card names the Mac
+      // as where the work runs, so "official" never reads as "cloud".
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+          .clip(RoundedCornerShape(PopopxRadiusChip))
+          .background(PopopxMesh.copy(alpha = PopopxAlpha.wash))
+          .padding(horizontal = 6.dp, vertical = 3.dp)
+      ) {
+        Icon(painterResource(MR.images.ic_desktop), null, Modifier.size(9.dp), tint = PopopxMeshInk)
+        Text(stringResource(MR.strings.discover_edge_badge), style = PopopxTypeScale.micro, color = PopopxMeshInk, maxLines = 1)
+      }
     }
   }
 }
 
-// A monogram of the plaza name is the honest placeholder for a glyph: iOS picks these tiles by an
-// SF Symbol name, and the moko drawable set has no equivalent for nine of the ten, so a mapping
-// would silently rename what a service is.
+// iOS draws each tile with the service's SF Symbol. The moko set has no such catalogue, so each
+// service maps to the shipped icon that keeps its meaning; the mapping lives here, one row per
+// service, so a new service must choose its glyph instead of silently inheriting an initial.
+private fun popopxDiscoverServiceIcon(service: PopopxNodeServiceId): ImageResource = when (service) {
+  PopopxNodeServiceId.ShadowCos -> MR.images.ic_agent
+  PopopxNodeServiceId.ZeroTrustWarroom -> MR.images.ic_all_inclusive
+  PopopxNodeServiceId.ZerotraceStudio -> MR.images.ic_visibility_off
+  PopopxNodeServiceId.SoloAutopilot -> MR.images.ic_photo_library
+  PopopxNodeServiceId.CreatorPaywallHub -> MR.images.ic_smart_display
+  PopopxNodeServiceId.EdgeComputeMesh -> MR.images.ic_wifi_tethering
+  PopopxNodeServiceId.MorningTv -> MR.images.ic_light_mode
+  PopopxNodeServiceId.PhantomSentinel -> MR.images.ic_secure_shield_lock
+  PopopxNodeServiceId.ChronoArk -> MR.images.ic_timer
+  PopopxNodeServiceId.HealthSentinel -> MR.images.ic_article
+}
+
 @Composable
 private fun PopopxDiscoverMonogram(service: PopopxNodeServiceId, size: Dp) {
   Box(
@@ -517,7 +625,12 @@ private fun PopopxDiscoverMonogram(service: PopopxNodeServiceId, size: Dp) {
       .clip(RoundedCornerShape(PopopxRadiusChip))
       .background(PopopxBrand.copy(alpha = PopopxAlpha.wash))
   ) {
-    Text(service.title.take(1), style = PopopxTypeScale.headline, color = PopopxBrand)
+    Icon(
+      painterResource(popopxDiscoverServiceIcon(service)),
+      null,
+      Modifier.size(size * 0.5f),
+      tint = PopopxBrand,
+    )
   }
 }
 
@@ -536,15 +649,25 @@ private fun PopopxDiscoverTag(text: String) {
 }
 
 // The three states that matter at a glance are "running", "needs something" and "nothing yet";
-// the dot only carries the first two meanings and the label says the rest in words
-// (PopopxDiscoverView.swift:1213-1240).
+// the dot only carries those meanings and the label says the rest in words
+// (PopopxDiscoverView.swift:1350-1410). NotActivated keeps a neutral badge instead of vanishing:
+// an unactivated service that loses its badge reads as a different class of service.
 @Composable
 private fun PopopxDiscoverStatusBadge(status: PopopxDiscoverServiceStatus) {
-  if (status is PopopxDiscoverServiceStatus.NotActivated) return
+  val (dot, ink, fill) = when (status) {
+    is PopopxDiscoverServiceStatus.Active, PopopxDiscoverServiceStatus.Metered ->
+      Triple(PopopxSuccess, PopopxSuccessInk, PopopxSuccess)
+    is PopopxDiscoverServiceStatus.ExpiringToday ->
+      Triple(PopopxBrand, PopopxBrand, PopopxBrand)
+    is PopopxDiscoverServiceStatus.AwaitingBalance, PopopxDiscoverServiceStatus.Expired ->
+      Triple(PopopxDangerFill, PopopxDangerFill, PopopxDangerFill)
+    PopopxDiscoverServiceStatus.NotActivated ->
+      Triple(PopopxLabelHint, MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary), PopopxSeparator)
+  }
   Row(
     Modifier
       .clip(RoundedCornerShape(PopopxRadiusChip))
-      .background(PopopxBrand.copy(alpha = PopopxAlpha.wash))
+      .background(fill.copy(alpha = PopopxAlpha.wash))
       .padding(horizontal = 6.dp, vertical = 3.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -553,115 +676,778 @@ private fun PopopxDiscoverStatusBadge(status: PopopxDiscoverServiceStatus) {
       Modifier
         .size(5.dp)
         .clip(CircleShape)
-        .background(if (status.isUsable) PopopxBrand else PopopxLabelHint)
+        .background(dot)
     )
-    Text(status.label, style = PopopxTypeScale.micro, color = if (status.isUsable) PopopxBrand else PopopxLabelHint, maxLines = 1)
+    Text(popopxDiscoverStatusLabel(status), style = PopopxTypeScale.micro, color = ink, maxLines = 1)
   }
 }
 
-private fun showServiceDetail(service: PopopxNodeServiceId) {
-  ModalManager.start.showModalCloseable(cardScreen = true) { close ->
-    PopopxDiscoverServiceSheet(service, close)
+/** `status.label` localized. The engine keeps the English constants for wire/tests; the UI reads resources. */
+@Composable
+private fun popopxDiscoverStatusLabel(status: PopopxDiscoverServiceStatus): String = stringResource(
+  when (status) {
+    PopopxDiscoverServiceStatus.NotActivated -> MR.strings.discover_status_not_activated
+    is PopopxDiscoverServiceStatus.Active ->
+      if (status.autoRenew) MR.strings.discover_status_running_auto_renew else MR.strings.discover_status_running
+    is PopopxDiscoverServiceStatus.ExpiringToday -> MR.strings.discover_status_expires_today
+    is PopopxDiscoverServiceStatus.AwaitingBalance -> MR.strings.discover_status_waiting_credits
+    PopopxDiscoverServiceStatus.Expired -> MR.strings.discover_status_paused
+    PopopxDiscoverServiceStatus.Metered -> MR.strings.discover_status_pay_per_task
+  }
+)
+
+/** `cycleCost.priceLabel` localized (`cyclePriceFormat`, DiscoverCatalogModels.swift:765). */
+@Composable
+private fun popopxDiscoverPriceLabel(cost: PopopxNodeCycleCost): String = when (cost) {
+  is PopopxNodeCycleCost.Credits -> stringResource(MR.strings.discover_price_format, cost.amount)
+  PopopxNodeCycleCost.UsageBased -> stringResource(MR.strings.discover_status_pay_per_task)
+}
+
+private fun showServiceDetail(service: PopopxNodeServiceId, onEngineChanged: () -> Unit) {
+  ModalManager.start.showModalCloseable(cardScreen = true) { _ ->
+    PopopxDiscoverServiceDetailPage(service, onEngineChanged)
+  }
+}
+
+private fun showServiceRoom(service: PopopxNodeServiceId) {
+  ModalManager.start.showModalCloseable(cardScreen = true) { _ ->
+    PopopxDiscoverServiceRoomPage(service)
+  }
+}
+
+/**
+ * `DiscoverServiceDetailSheet.swift` on Android tokens: the balance + hero card, what-it-does,
+ * the billing facts read from `cycleCost` (never restated in prose), the renewal switch with its
+ * consent dialog, history, and the price action. The engine mutates in place, so every derived
+ * value sits inside `remember(service, tick)` and each mutation bumps the tick and fans it out to
+ * the plaza behind this sheet via [onEngineChanged].
+ */
+@Composable
+private fun PopopxDiscoverServiceDetailPage(service: PopopxNodeServiceId, onEngineChanged: () -> Unit) {
+  val engine = PopopxSubscriptionEngine.shared
+  val toast = LocalPopopxToast.current
+  var tick by remember { mutableStateOf(0) }
+  val status = remember(service, tick) { engine.statusFor(service) }
+  val subscription = remember(service, tick) { engine.subscriptionFor(service) }
+  val balance = remember(tick) { PopopxCreditsManager.shared.balance }
+  val amount = service.cycleCost.renewalCredits
+  var showActivationConfirm by remember { mutableStateOf(false) }
+  var showStopConfirm by remember { mutableStateOf(false) }
+  var pendingAutoRenew by remember { mutableStateOf(false) }
+  val notifyChanged = {
+    tick++
+    onEngineChanged()
+  }
+
+  // Copy the click handlers will need after leaving composition context.
+  val activationBody = stringResource(
+    MR.strings.discover_activation_confirm_body,
+    service.title,
+    PopopxDiscoverLimits.CYCLE_DAYS,
+    amount ?: 0,
+  )
+  val autoRenewConfirmBody = stringResource(
+    MR.strings.discover_auto_renew_confirm_body,
+    PopopxDiscoverLimits.CYCLE_DAYS,
+    amount ?: 0,
+  )
+  val stopBody = stringResource(MR.strings.discover_stop_body_format, service.title)
+  val activatedMessage = stringResource(MR.strings.discover_activated_format, service.title)
+  val deactivatedMessage = stringResource(MR.strings.discover_deactivated_notice)
+
+  ColumnWithScrollBar {
+    AppBarTitle(service.title)
+    Column(
+      Modifier.padding(horizontal = PopopxSpace.gutter),
+      verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+    ) {
+      // Balance + hero (DiscoverServiceDetailSheet.swift:47-60).
+      PopopxCard {
+        Text(
+          stringResource(MR.strings.discover_credits_balance),
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+        )
+        Text(
+          stringResource(MR.strings.discover_credits_amount_format, balance),
+          style = PopopxTypeScale.title2,
+          color = MaterialTheme.colors.onBackground
+        )
+        Spacer(Modifier.height(PopopxSpace.xs))
+        PopopxDivider()
+        Spacer(Modifier.height(PopopxSpace.xs))
+        PopopxDiscoverDetailHero(service, status)
+      }
+
+      // What it does.
+      PopopxCard {
+        PopopxDiscoverCardTitle(stringResource(MR.strings.discover_detail_highlights_title))
+        service.highlights.forEach { highlight ->
+          Row(
+            Modifier.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+          ) {
+            Icon(painterResource(MR.images.ic_check_circle), null, Modifier.size(11.dp), tint = PopopxSuccessInk)
+            Text(
+              highlight,
+              style = PopopxTypeScale.subheadline,
+              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+              modifier = Modifier.weight(1f)
+            )
+          }
+        }
+      }
+
+      // Billing facts, read from the same cycleCost the charge reads.
+      PopopxCard {
+        PopopxDiscoverCardTitle(stringResource(MR.strings.discover_detail_billing_title))
+        when (val cost = service.cycleCost) {
+          is PopopxNodeCycleCost.Credits -> {
+            PopopxDiscoverFactRow(
+              stringResource(MR.strings.discover_detail_price_label),
+              stringResource(MR.strings.discover_price_format, cost.amount),
+              emphasised = true
+            )
+            PopopxDiscoverFactRow(
+              stringResource(MR.strings.discover_detail_cycle_label),
+              stringResource(MR.strings.discover_detail_cycle_length)
+            )
+            val sub = subscription
+            if (sub != null && sub.expiresAtMs > 0) {
+              PopopxDiscoverFactRow(
+                stringResource(MR.strings.discover_detail_ends_label),
+                stringResource(MR.strings.discover_expiry_format, popopxDiscoverDate(sub.expiresAtMs))
+              )
+              if (sub.autoRenew) {
+                PopopxDiscoverFactRow(
+                  stringResource(MR.strings.discover_detail_renews_label),
+                  stringResource(
+                    MR.strings.discover_expiry_format,
+                    popopxDiscoverDate(sub.expiresAtMs + PopopxDiscoverLimits.CYCLE_MILLIS)
+                  )
+                )
+              }
+            }
+          }
+          PopopxNodeCycleCost.UsageBased ->
+            PopopxDiscoverNote(stringResource(MR.strings.discover_detail_metered_body))
+        }
+        Spacer(Modifier.height(PopopxSpace.xs))
+        PopopxDiscoverNote(stringResource(MR.strings.discover_auto_renew_explanation))
+      }
+
+      // Renewal switch + history exist only once there is a cycle (DiscoverServiceDetailSheet.swift:182-238).
+      val sub = subscription
+      if (sub != null) {
+        PopopxCard {
+          PopopxDiscoverCardTitle(stringResource(MR.strings.discover_detail_renewal_title))
+          PopopxToggleRow(
+            title = stringResource(MR.strings.discover_auto_renew_title),
+            checked = sub.autoRenew,
+            note = stringResource(MR.strings.discover_auto_renew_footnote),
+            onCheckedChange = { enabled ->
+              if (enabled) {
+                // Turning renewal on is consent to future debits; it is the one direction that asks first.
+                if (!sub.autoRenew) pendingAutoRenew = true
+              } else {
+                engine.setAutoRenew(false, service)
+                notifyChanged()
+              }
+            },
+          )
+          if (sub.autoRenew) {
+            Spacer(Modifier.height(PopopxSpace.xs))
+            PopopxDiscoverNote(
+              stringResource(
+                MR.strings.discover_next_renewal_format,
+                popopxDiscoverDate(sub.expiresAtMs),
+                amount ?: 0,
+              )
+            )
+          }
+        }
+      }
+
+      // The three commands, previewed; nothing here is tappable (PopopxDiscoverDetailMenuCard).
+      PopopxCard {
+        PopopxDiscoverCardTitle(stringResource(MR.strings.discover_menu))
+        service.menuActions.forEach { action ->
+          Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+          ) {
+            Icon(painterResource(MR.images.ic_arrow_outward), null, Modifier.size(11.dp), tint = PopopxBrand)
+            Text(
+              action.title,
+              style = PopopxTypeScale.callout,
+              color = MaterialTheme.colors.onBackground,
+              modifier = Modifier.weight(1f)
+            )
+            Text(
+              "${service.rawValue} · ${action.action}",
+              style = PopopxTypeScale.metricSmall,
+              color = PopopxLabelHint,
+              maxLines = 1
+            )
+          }
+        }
+        Text(
+          stringResource(MR.strings.discover_detail_menu_hint),
+          style = PopopxTypeScale.caption,
+          color = PopopxLabelHint,
+          modifier = Modifier.padding(top = PopopxSpace.xxs)
+        )
+      }
+
+      val historySub = subscription
+      if (historySub != null) {
+        PopopxCard {
+          PopopxDiscoverCardTitle(stringResource(MR.strings.discover_detail_history_title))
+          PopopxDiscoverFactRow(
+            stringResource(MR.strings.discover_detail_cycles_label),
+            popopxDiscoverCyclesPaid(historySub.cyclesPaid)
+          )
+          PopopxDiscoverFactRow(
+            stringResource(MR.strings.discover_detail_entries_label),
+            stringResource(MR.strings.discover_entries_format, remember(service, tick) { engine.resultsFor(service).size })
+          )
+          Text(
+            stringResource(MR.strings.discover_detail_history_hint),
+            style = PopopxTypeScale.caption,
+            color = PopopxLabelHint,
+            modifier = Modifier.padding(top = PopopxSpace.xxs)
+          )
+        }
+      }
+
+      // Actions (DiscoverServiceDetailSheet.swift:247-296).
+      Spacer(Modifier.height(PopopxSpace.xs))
+      when (val cost = service.cycleCost) {
+        PopopxNodeCycleCost.UsageBased ->
+          PopopxPrimaryButton(
+            text = stringResource(MR.strings.discover_activate_metered),
+            onClick = { showServiceRoom(service) },
+            icon = MR.images.ic_desktop,
+          )
+        is PopopxNodeCycleCost.Credits -> {
+          if (subscription == null) {
+            PopopxPrimaryButton(
+              text = stringResource(MR.strings.discover_activate_now_format, cost.amount),
+              onClick = { showActivationConfirm = true },
+              icon = MR.images.ic_check_circle,
+            )
+            if (balance < cost.amount) {
+              Spacer(Modifier.height(PopopxSpace.xs))
+              PopopxSecondaryButton(
+                text = stringResource(MR.strings.discover_go_to_top_up),
+                onClick = { showPopopxBadgePaywall() },
+                icon = MR.images.ic_add,
+              )
+            }
+          } else {
+            PopopxPrimaryButton(
+              text = stringResource(MR.strings.discover_detail_open_room),
+              onClick = { showServiceRoom(service) },
+              icon = MR.images.ic_arrow_outward,
+            )
+            Spacer(Modifier.height(PopopxSpace.xs))
+            PopopxSecondaryButton(
+              text = stringResource(MR.strings.discover_stop_service),
+              onClick = { showStopConfirm = true },
+              icon = MR.images.ic_pause_filled,
+            )
+          }
+        }
+      }
+      Spacer(Modifier.height(PopopxSpace.l))
+    }
+  }
+
+  if (showActivationConfirm && amount != null) {
+    AlertDialog(
+      onDismissRequest = { showActivationConfirm = false },
+      title = { Text(stringResource(MR.strings.discover_activation_confirm_title), style = PopopxTypeScale.headline) },
+      text = { Text(activationBody, style = PopopxTypeScale.callout) },
+      confirmButton = {
+        TextButton(onClick = {
+          showActivationConfirm = false
+          when (val result = engine.activate(service)) {
+            is PopopxActivationResult.Charged -> {
+              toast.show(activatedMessage, PopopxToastTone.Success)
+              notifyChanged()
+              showServiceRoom(service)
+            }
+            is PopopxActivationResult.AlreadyActive -> notifyChanged()
+            is PopopxActivationResult.ActivationNotSupported -> toast.show(result.notice, PopopxToastTone.Warning)
+            is PopopxActivationResult.ChargeRefused -> {
+              // The only failure one tap can fix goes straight to the top-up page (iOS `report`).
+              toast.show(result.notice, PopopxToastTone.Warning)
+              showPopopxBadgePaywall()
+            }
+            is PopopxActivationResult.PersistenceFailed -> {
+              toast.show(result.notice, PopopxToastTone.Warning)
+              notifyChanged()
+            }
+          }
+        }) { Text(stringResource(MR.strings.confirm_verb), color = PopopxBrand) }
+      },
+      dismissButton = {
+        TextButton(onClick = { showActivationConfirm = false }) { Text(stringResource(MR.strings.cancel_verb)) }
+      },
+    )
+  }
+
+  if (pendingAutoRenew) {
+    AlertDialog(
+      onDismissRequest = { pendingAutoRenew = false },
+      title = { Text(stringResource(MR.strings.discover_auto_renew_confirm_title), style = PopopxTypeScale.headline) },
+      text = { Text(autoRenewConfirmBody, style = PopopxTypeScale.callout) },
+      confirmButton = {
+        TextButton(onClick = {
+          pendingAutoRenew = false
+          engine.setAutoRenew(true, service)
+          notifyChanged()
+        }) { Text(stringResource(MR.strings.confirm_verb), color = PopopxBrand) }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingAutoRenew = false }) { Text(stringResource(MR.strings.cancel_verb)) }
+      },
+    )
+  }
+
+  if (showStopConfirm) {
+    AlertDialog(
+      onDismissRequest = { showStopConfirm = false },
+      title = { Text(stringResource(MR.strings.discover_stop_confirm_title), style = PopopxTypeScale.headline) },
+      text = { Text(stopBody, style = PopopxTypeScale.callout) },
+      confirmButton = {
+        TextButton(onClick = {
+          showStopConfirm = false
+          engine.stop(service)
+          notifyChanged()
+          toast.show(deactivatedMessage, PopopxToastTone.Success)
+        }) { Text(stringResource(MR.strings.discover_stop_action), color = PopopxDangerFill) }
+      },
+      dismissButton = {
+        TextButton(onClick = { showStopConfirm = false }) { Text(stringResource(MR.strings.discover_keep_action)) }
+      },
+    )
   }
 }
 
 @Composable
-private fun PopopxDiscoverServiceSheet(service: PopopxNodeServiceId, close: () -> Unit) {
-  val clipboard = LocalClipboardManager.current
-  ColumnWithScrollBar {
-    AppBarTitle(service.title)
-    Column(Modifier.padding(horizontal = PopopxSpace.gutter)) {
-      Text(service.tagline, style = PopopxTypeScale.callout, color = MaterialTheme.colors.onBackground)
-      Spacer(Modifier.height(PopopxSpace.xs))
-      Text(service.cycleCost.priceLabel, style = PopopxTypeScale.subheadline, color = PopopxBrand)
-
-      SheetHeading(stringResource(MR.strings.discover_highlights))
-      service.highlights.forEach { highlight ->
-        Row(Modifier.padding(vertical = 2.dp)) {
-          Text(
-            "•",
-            style = PopopxTypeScale.subheadline,
-            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
-          )
-          Spacer(Modifier.width(PopopxSpace.xs))
-          Text(
-            highlight,
-            style = PopopxTypeScale.callout,
-            color = MaterialTheme.colors.onBackground,
-            modifier = Modifier.weight(1f)
-          )
-        }
+private fun PopopxDiscoverDetailHero(service: PopopxNodeServiceId, status: PopopxDiscoverServiceStatus) {
+  Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
+      PopopxDiscoverMonogram(service, 44.dp)
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(service.title, style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
+        Text(
+          service.tagline,
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+        )
       }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+      PopopxDiscoverStatusBadge(status)
+      Text(service.nodeDisplayName, style = PopopxTypeScale.metricSmall, color = PopopxLabelHint, maxLines = 1)
+    }
+    Text(
+      stringResource(MR.strings.discover_detail_runs_on_node),
+      style = PopopxTypeScale.caption,
+      color = PopopxMeshInk
+    )
+  }
+}
 
-      SheetHeading(stringResource(MR.strings.discover_menu))
-      service.menuActions.forEach { action ->
-        Row(
-          Modifier.fillMaxWidth().padding(vertical = 4.dp),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text(
-            action.title,
-            style = PopopxTypeScale.callout,
-            color = MaterialTheme.colors.onBackground,
-            modifier = Modifier.weight(1f)
-          )
-          Text(
-            "${service.rawValue} · ${action.action}",
-            style = PopopxTypeScale.codeSmall,
-            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-            maxLines = 1
-          )
-        }
-      }
-      Text(
-        stringResource(MR.strings.discover_menu_hint),
-        style = PopopxTypeScale.caption,
-        color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-        modifier = Modifier.padding(top = PopopxSpace.xxs, bottom = PopopxSpace.m)
-      )
+@Composable
+private fun PopopxDiscoverCardTitle(text: String) {
+  Text(
+    text,
+    style = PopopxTypeScale.headline,
+    color = MaterialTheme.colors.onBackground,
+    modifier = Modifier.padding(bottom = PopopxSpace.xs)
+  )
+}
 
-      SheetHeading(stringResource(MR.strings.discover_bridge_title))
-      Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(PopopxRadiusControl),
-        color = PopopxSurface,
-        border = BorderStroke(PopopxSize.hairline, PopopxHairlineStrong),
+@Composable
+private fun PopopxDiscoverFactRow(label: String, value: String, emphasised: Boolean = false) {
+  Row(
+    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+    verticalAlignment = Alignment.Top
+  ) {
+    Text(
+      label,
+      style = PopopxTypeScale.subheadline,
+      color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+      modifier = Modifier.weight(1f)
+    )
+    Spacer(Modifier.width(PopopxSpace.xs))
+    Text(
+      value,
+      style = if (emphasised) PopopxTypeScale.callout.copy(fontWeight = FontWeight.SemiBold) else PopopxTypeScale.subheadline,
+      color = if (emphasised) MaterialTheme.colors.onBackground else MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+      textAlign = TextAlign.End
+    )
+  }
+}
+
+@Composable
+private fun PopopxDiscoverNote(text: String) {
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(PopopxRadiusChip))
+      .background(PopopxSurface.copy(alpha = 0.6f))
+      .padding(PopopxSpace.xs),
+    verticalAlignment = Alignment.Top,
+    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+  ) {
+    Icon(painterResource(MR.images.ic_info), null, Modifier.size(11.dp), tint = PopopxLabelHint)
+    Text(text, style = PopopxTypeScale.caption, color = PopopxLabelHint, modifier = Modifier.weight(1f))
+  }
+}
+
+@Composable
+private fun popopxDiscoverCyclesPaid(cycles: Int): String =
+  if (cycles == 1) stringResource(MR.strings.discover_cycles_one) else stringResource(MR.strings.discover_cycles_other, cycles)
+
+/**
+ * `DiscoverServiceRoomView.swift` on Android tokens: the header card, the Mac's receipt cards
+ * (or the empty card), and the pinned bottom menu bar. The engine has no listener surface, so a
+ * short in-screen tick re-derives the transcript: a receipt lands through the signal router, not
+ * through anything this module can observe.
+ */
+@Composable
+private fun PopopxDiscoverServiceRoomPage(service: PopopxNodeServiceId) {
+  val engine = PopopxSubscriptionEngine.shared
+  val toast = LocalPopopxToast.current
+  val scope = rememberCoroutineScope()
+  var tick by remember { mutableStateOf(0) }
+  LaunchedEffect(service) {
+    while (true) {
+      delay(2_000)
+      tick++
+    }
+  }
+  val status = remember(service, tick) { engine.statusFor(service) }
+  val subscription = remember(service, tick) { engine.subscriptionFor(service) }
+  val results = remember(service, tick) { engine.resultsFor(service) }
+  val binding = remember(tick) { engine.binding }
+  val contactId = remember(tick) { engine.nodeContactId }
+  val canSend = contactId != null && status.isUsable
+  var sendingId by remember { mutableStateOf<String?>(null) }
+  val sentMessage = stringResource(MR.strings.discover_command_sent)
+  val notDeliveredMessage = stringResource(MR.strings.discover_command_not_delivered)
+
+  Column(Modifier.fillMaxSize()) {
+    ColumnWithScrollBar(Modifier.weight(1f)) {
+      AppBarTitle(service.title)
+      Column(
+        Modifier.padding(horizontal = PopopxSpace.gutter),
+        verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
       ) {
-        SectionItemView(
-          { clipboard.setText(AnnotatedString(PopopxNodeConsole.copyText())) },
-          padding = PaddingValues(horizontal = PopopxSpace.s, vertical = PopopxSpace.xs)
-        ) {
-          Column(Modifier.weight(1f)) {
-            Text(
-              stringResource(MR.strings.discover_bridge_address),
-              style = PopopxTypeScale.caption,
-              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
-            )
-            Text(
-              PopopxNodeConsole.consoleDisplayUrl(),
-              style = PopopxTypeScale.code,
-              color = MaterialTheme.colors.onBackground
+        PopopxDiscoverRoomHeader(service, status, subscription?.expiresAtMs)
+        if (results.isEmpty()) {
+          PopopxDiscoverRoomEmpty(service, Modifier.padding(top = PopopxSpace.l))
+        } else {
+          results.forEach { card -> PopopxDiscoverResultCardRow(card) }
+        }
+        Spacer(Modifier.height(PopopxSpace.m))
+      }
+    }
+    PopopxDiscoverRoomMenuBar(
+      service = service,
+      canSend = canSend,
+      status = status,
+      binding = binding,
+      contactId = contactId,
+      sendingId = sendingId,
+      onSend = { action ->
+        if (sendingId == null) {
+          sendingId = action.id
+          scope.launch {
+            val delivered = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
+              engine.dispatch(action) { command, target ->
+                PopopxSilentSignalingRouter.shared.sendNodeCommand(command, target)
+              }
+            } ?: false
+            sendingId = null
+            tick++
+            toast.show(
+              if (delivered) sentMessage else notDeliveredMessage,
+              if (delivered) PopopxToastTone.Success else PopopxToastTone.Warning
             )
           }
-          Text(stringResource(MR.strings.copy_verb), style = PopopxTypeScale.subheadline, color = PopopxBrand)
+        }
+      },
+      onPair = { showNodePairingSheet() },
+      onTopUp = { showPopopxBadgePaywall() },
+    )
+  }
+}
+
+@Composable
+private fun PopopxDiscoverRoomHeader(
+  service: PopopxNodeServiceId,
+  status: PopopxDiscoverServiceStatus,
+  expiresAtMs: Long?,
+) {
+  val expiryLine = when (val cost = service.cycleCost) {
+    is PopopxNodeCycleCost.Credits ->
+      if (expiresAtMs == null || expiresAtMs <= 0) {
+        stringResource(MR.strings.discover_status_not_activated)
+      } else {
+        val days = ((expiresAtMs - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L)
+        stringResource(MR.strings.discover_room_days_left_format, days) +
+          " · " +
+          stringResource(MR.strings.discover_price_format, cost.amount)
+      }
+    PopopxNodeCycleCost.UsageBased -> stringResource(MR.strings.discover_status_pay_per_task)
+  }
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(PopopxRadiusCard),
+    color = PopopxSurface,
+    border = BorderStroke(PopopxSize.hairline, PopopxHairlineInner),
+    elevation = if (isInDarkTheme()) 0.dp else PopopxElevation.card,
+  ) {
+    Row(
+      Modifier.padding(PopopxSpace.s),
+      verticalAlignment = Alignment.Top,
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)
+    ) {
+      PopopxDiscoverMonogram(service, 38.dp)
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+          service.tagline,
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+          PopopxDiscoverStatusBadge(status)
+          Text(
+            expiryLine,
+            style = PopopxTypeScale.caption,
+            color = PopopxLabelHint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun PopopxDiscoverRoomEmpty(service: PopopxNodeServiceId, modifier: Modifier = Modifier) {
+  PopopxCard(modifier) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+      Icon(painterResource(MR.images.ic_bedtime_moon), null, Modifier.size(PopopxSize.iconM), tint = PopopxLabelHint)
       Text(
-        PopopxNodeConsole.tokenContractText(),
-        style = PopopxTypeScale.codeSmall,
-        color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+        stringResource(MR.strings.discover_room_empty_title),
+        style = PopopxTypeScale.headline,
+        color = MaterialTheme.colors.onBackground
+      )
+    }
+    Text(
+      stringResource(MR.strings.discover_room_empty_hint),
+      style = PopopxTypeScale.caption,
+      color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+      modifier = Modifier.padding(top = PopopxSpace.xxs)
+    )
+    service.highlights.forEach { highlight ->
+      Row(
+        Modifier.padding(top = PopopxSpace.xxs),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+      ) {
+        Icon(painterResource(MR.images.ic_check_circle), null, Modifier.size(11.dp), tint = PopopxSuccessInk)
+        Text(
+          highlight,
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+          modifier = Modifier.weight(1f)
+        )
+      }
+    }
+  }
+}
+
+/** One answer from the Mac, rendered in the Mac's own vocabulary (PopopxNodeResultCardRow). */
+@Composable
+private fun PopopxDiscoverResultCardRow(card: PopopxNodeResultCard) {
+  val succeeded = card.status == PopopxNodeResultStatus.SUCCEEDED
+  PopopxCard {
+    Row(
+      verticalAlignment = Alignment.Top,
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+    ) {
+      Icon(
+        painterResource(if (succeeded) MR.images.ic_check_circle else MR.images.ic_warning),
+        null,
+        Modifier.size(13.dp),
+        tint = if (succeeded) PopopxSuccessInk else PopopxDangerFill,
       )
       Text(
-        PopopxNodeConsole.LOCAL_ONLY_NOTE,
+        card.headline,
+        style = PopopxTypeScale.subheadline,
+        color = MaterialTheme.colors.onBackground,
+        modifier = Modifier.weight(1f)
+      )
+      Text(popopxDiscoverTimestamp(card.receivedAtMs), style = PopopxTypeScale.metricSmall, color = PopopxLabelHint, maxLines = 1)
+    }
+    if (card.detail.isNotEmpty()) {
+      Text(
+        card.detail,
         style = PopopxTypeScale.caption,
         color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
         modifier = Modifier.padding(top = PopopxSpace.xxs)
       )
-      Spacer(Modifier.height(PopopxSpace.m))
-      SheetDone(close)
+    }
+    val duration = card.durationMilliseconds
+    if (duration != null && duration > 0) {
+      Row(
+        Modifier.padding(top = PopopxSpace.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        Icon(painterResource(MR.images.ic_timer), null, Modifier.size(9.dp), tint = PopopxLabelHint)
+        Text(stringResource(MR.strings.discover_duration_ms_format, duration), style = PopopxTypeScale.metricSmall, color = PopopxLabelHint)
+      }
+    }
+    Row(
+      Modifier
+        .padding(top = PopopxSpace.xs)
+        .clip(RoundedCornerShape(PopopxRadiusChip))
+        .background(PopopxMesh.copy(alpha = PopopxAlpha.wash))
+        .padding(horizontal = 6.dp, vertical = 3.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+      Icon(painterResource(MR.images.ic_desktop), null, Modifier.size(9.dp), tint = PopopxMeshInk)
+      Text(card.serviceId.nodeDisplayName, style = PopopxTypeScale.micro, color = PopopxMeshInk, maxLines = 1)
     }
   }
 }
+
+/**
+ * The service's buttons at the bottom edge where a chat puts its input bar, plus the blocked bar
+ * that names the one cause and offers its fix (PopopxDiscoverMenuBar / PopopxDiscoverBlockedBar).
+ */
+@Composable
+private fun PopopxDiscoverRoomMenuBar(
+  service: PopopxNodeServiceId,
+  canSend: Boolean,
+  status: PopopxDiscoverServiceStatus,
+  binding: PopopxMacNodeBinding?,
+  contactId: Long?,
+  sendingId: String?,
+  onSend: (PopopxNodeMenuAction) -> Unit,
+  onPair: () -> Unit,
+  onTopUp: () -> Unit,
+) {
+  Column(Modifier.fillMaxWidth().background(PopopxSurface)) {
+    Box(Modifier.fillMaxWidth().height(PopopxSize.hairline).background(PopopxSeparator))
+    if (!canSend) {
+      PopopxDiscoverBlockedBar(status, binding, contactId, onPair, onTopUp)
+    }
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .horizontalScroll(rememberScrollState())
+        .padding(horizontal = PopopxSpace.gutter, vertical = PopopxSpace.s),
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      service.menuActions.forEach { action ->
+        val busy = sendingId == action.id
+        val enabled = canSend && sendingId == null
+        Row(
+          Modifier
+            .clip(RoundedCornerShape(PopopxRadiusChip))
+            .background(if (enabled) PopopxBrand.copy(alpha = PopopxAlpha.wash) else Color.Transparent)
+            .border(PopopxSize.hairline, PopopxHairlineInner, RoundedCornerShape(PopopxRadiusChip))
+            .clickable(enabled = enabled) { onSend(action) }
+            .padding(horizontal = PopopxSpace.s)
+            .height(34.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+          if (busy) {
+            CircularProgressIndicator(Modifier.size(12.dp), color = PopopxBrand, strokeWidth = 1.5.dp)
+          } else {
+            Icon(
+              painterResource(MR.images.ic_arrow_outward),
+              null,
+              Modifier.size(10.dp),
+              tint = if (enabled) PopopxBrand else PopopxLabelHint
+            )
+          }
+          Text(
+            action.title,
+            style = PopopxTypeScale.metric,
+            color = if (enabled) PopopxBrand else PopopxLabelHint,
+            maxLines = 1
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PopopxDiscoverBlockedBar(
+  status: PopopxDiscoverServiceStatus,
+  binding: PopopxMacNodeBinding?,
+  contactId: Long?,
+  onPair: () -> Unit,
+  onTopUp: () -> Unit,
+) {
+  val needsCredits = status is PopopxDiscoverServiceStatus.AwaitingBalance
+  val copy = when {
+    binding == null -> stringResource(MR.strings.discover_room_needs_bonding)
+    contactId == null -> stringResource(MR.strings.discover_room_needs_chat)
+    needsCredits -> stringResource(MR.strings.discover_room_needs_credits)
+    else -> stringResource(MR.strings.discover_room_needs_activation)
+  }
+  val actionTitle = stringResource(if (needsCredits) MR.strings.discover_go_to_top_up else MR.strings.discover_bond_action)
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .clickable { if (needsCredits) onTopUp() else onPair() }
+      .background(PopopxDangerFill.copy(alpha = 0.06f))
+      .padding(horizontal = PopopxSpace.gutter, vertical = PopopxSpace.xs),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+  ) {
+    Icon(painterResource(MR.images.ic_warning_filled), null, Modifier.size(12.dp), tint = PopopxDangerFill)
+    Text(
+      copy,
+      style = PopopxTypeScale.caption,
+      color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+      modifier = Modifier.weight(1f),
+      maxLines = 2
+    )
+    Text(actionTitle, style = PopopxTypeScale.metric, color = PopopxBrand, maxLines = 1)
+  }
+}
+
+/** Today at HH:mm, otherwise the short date (PopopxDiscoverTimestamp): a console is read in order. */
+private fun popopxDiscoverTimestamp(milliseconds: Long): String {
+  val date = Date(milliseconds)
+  val now = Calendar.getInstance()
+  val then = Calendar.getInstance().apply { time = date }
+  val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
+    now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+  return SimpleDateFormat(if (sameDay) "HH:mm" else "MMM d", Locale.getDefault()).format(date)
+}
+
+private fun popopxDiscoverDate(milliseconds: Long): String =
+  SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(milliseconds))
 
 @Composable
 private fun SheetHeading(text: String) {

@@ -1,16 +1,8 @@
 package chat.popopx.common.views.tabs
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
@@ -32,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,7 +31,6 @@ import chat.popopx.common.StartPartOfScreen
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
 import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
-import chat.popopx.common.eco.PopopxEcoSessionStore
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.components.PopopxBadge
@@ -49,7 +39,6 @@ import chat.popopx.common.ui.glass.PopopxGlassSurface
 import chat.popopx.common.ui.glass.PopopxGlassTier
 import chat.popopx.common.ui.glass.popopxGlassBackdrop
 import chat.popopx.common.ui.glass.popopxGlassRealtimeSupported
-import chat.popopx.common.ui.theme.DEFAULT_PADDING
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
@@ -60,13 +49,10 @@ import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.cabin.PopopxCabinView
 import chat.popopx.common.views.chatlist.unreadCountStr
-import chat.popopx.common.views.contacts.ContactListNavLinkView
+import chat.popopx.common.views.contacts.PopopxContactsTabView
 import chat.popopx.common.views.helpers.AnimatedViewState
-import chat.popopx.common.views.helpers.AppBarHeight
 import chat.popopx.common.views.helpers.LocalAppBarHandler
-import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.rememberAppBarHandler
-import chat.popopx.common.views.helpers.ProfileImage
 import chat.popopx.common.views.helpers.withBGApi
 import chat.popopx.common.views.usersettings.showPopopxMyAddress
 import chat.popopx.common.views.me.PopopxMeView
@@ -216,172 +202,6 @@ fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
 private fun WithAppBar(content: @Composable () -> Unit) {
   CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
     content()
-  }
-}
-
-@Composable
-private fun PopopxContactsTabView() {
-  val chats = remember { derivedStateOf { chatModel.chats.value.filter(::popopxContactChat) } }
-  Column(Modifier.fillMaxSize().background(PopopxCanvas)) {
-    PopopxContactsHeader()
-    val recents = popopxRecentContacts(chatModel.chats.value)
-    if (recents.isNotEmpty()) {
-      PopopxRecentContactsStrip(recents) { chat -> chatModel.chatId.value = chat.id }
-    }
-    if (chats.value.isEmpty()) {
-      Column(
-        Modifier.fillMaxSize().padding(horizontal = DEFAULT_PADDING),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-      ) {
-        Text(stringResource(MR.strings.contacts_tab_empty), style = MaterialTheme.typography.h3, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text(
-          stringResource(MR.strings.contacts_tab_empty_note),
-          style = MaterialTheme.typography.body2,
-          color = MaterialTheme.colors.secondary,
-          textAlign = TextAlign.Center
-        )
-      }
-    } else {
-      LazyColumn(Modifier.fillMaxSize()) {
-        itemsIndexed(chats.value, key = { _, chat -> chat.remoteHostId to chat.id }) { index, chat ->
-          val nextChatSelected = remember(chat.id, chats.value) {
-            derivedStateOf {
-              chatModel.chatId.value != null && chats.value.getOrNull(index + 1)?.id == chatModel.chatId.value
-            }
-          }
-          ContactListNavLinkView(chat, nextChatSelected, showDeletedChatIcon = true)
-        }
-        item { Spacer(Modifier.height(DEFAULT_PADDING + LocalPopopxTabBarReserve.current)) }
-      }
-    }
-  }
-}
-
-/**
- * The Contacts page's top bar. Android's tab shell draws no per-page bar, so the title row is
- * drawn here — the same `AppBarHeight * fontSizeSqrtMultiplier` band as `PopopxMessagesHeader`.
- * The trailing QR button is the task-1 shortcut: it opens the exact same permanent address page
- * as the Me tab row (`showPopopxMyAddress` wraps `UserAddressView`), 44dp hit target, and the
- * `Row` mirrors under RTL with no extra work.
- */
-@Composable
-private fun PopopxContactsHeader() {
-  Row(
-    Modifier
-      .fillMaxWidth()
-      .background(PopopxCanvas)
-      .statusBarsPadding()
-      .padding(horizontal = PopopxSpace.m)
-      .height(AppBarHeight * fontSizeSqrtMultiplier),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    Text(
-      stringResource(MR.strings.main_tab_contacts),
-      style = PopopxTypeScale.title2,
-      modifier = Modifier.weight(1f),
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis
-    )
-    Box(
-      Modifier
-        .size(PopopxSize.control)
-        .clip(CircleShape)
-        .clickable(
-          interactionSource = remember { MutableInteractionSource() },
-          indication = LocalIndication.current
-        ) { showPopopxMyAddress(chatModel) },
-      contentAlignment = Alignment.Center
-    ) {
-      Icon(
-        painterResource(MR.images.ic_qr_code),
-        stringResource(MR.strings.my_qr_code),
-        Modifier.size(PopopxSize.iconL),
-        tint = MaterialTheme.colors.onBackground
-      )
-    }
-  }
-}
-
-/**
- * `PopopxRecentContacts` (PopopxContactsView.swift:624-645): the five most recently active direct
- * contacts, read from the same local `chats` table the list draws. Groups, channels, service accounts
- * and contact cards are excluded so the strip stays a shortcut to people.
- */
-private fun popopxRecentContacts(chats: List<Chat>, limit: Int = 5): List<Chat> =
-  chats
-    .filter { chat ->
-      val info = chat.chatInfo
-      info is ChatInfo.Direct &&
-        info.contact.active &&
-        !info.contact.isContactCard &&
-        !info.chatDeleted &&
-        !PopopxEcoSessionStore.hasSession(info.contact.contactId)
-    }
-    .sortedByDescending { it.chatItems.lastOrNull()?.meta?.itemTs ?: it.chatInfo.chatTs }
-    .take(limit)
-
-/**
- * `PopopxRecentContactsStrip` (PopopxContactsView.swift:649-710): a compact horizontal strip of recent
- * contacts; one tap opens the conversation through the same `chatModel.chatId` entry every other
- * contact row uses, and the tab shell switches back to Chats on that change.
- */
-@Composable
-private fun PopopxRecentContactsStrip(chats: List<Chat>, onOpen: (Chat) -> Unit) {
-  Column(Modifier.fillMaxWidth().padding(bottom = PopopxSpace.xs)) {
-    Text(
-      stringResource(MR.strings.recent_contacts_title),
-      style = PopopxTypeScale.headline,
-      color = MaterialTheme.colors.onBackground,
-      modifier = Modifier.padding(horizontal = PopopxSpace.m),
-    )
-    Spacer(Modifier.height(PopopxSpace.xs))
-    Row(
-      Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState())
-        .padding(horizontal = PopopxSpace.m),
-      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.m),
-    ) {
-      chats.forEach { chat ->
-        Column(
-          Modifier
-            .widthIn(min = PopopxSize.control)
-            .clip(RoundedCornerShape(PopopxRadiusChip))
-            .clickable { onOpen(chat) },
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
-        ) {
-          ProfileImage(PopopxSpace.xxl, chat.chatInfo.image)
-          Text(
-            chat.chatInfo.chatViewName,
-            style = PopopxTypeScale.micro,
-            color = MaterialTheme.colors.secondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 56.dp),
-          )
-        }
-      }
-    }
-  }
-}
-
-/**
- * `PopopxContactsView.contactChats` (PopopxContactsView.swift:397-417), field for field: not a deleted chat, not
- * a contact card, not one of the official configuration conversations, then an active direct contact that is not
- * itself a card and is not a service account, or a group that is neither a business chat nor a channel.
- */
-private fun popopxContactChat(chat: Chat): Boolean {
-  val info = chat.chatInfo
-  if (info.chatDeleted || info.contactCard || popopxServerConfigHiddenChat(chat)) return false
-  return when (info) {
-    is ChatInfo.Direct -> info.contact.active
-      && !info.contact.isContactCard
-      && !PopopxEcoSessionStore.hasSession(info.contact.contactId)
-    is ChatInfo.Group -> info.groupInfo.businessChat == null && !info.groupInfo.isChannel
-    else -> false
   }
 }
 

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import chat.popopx.common.AppLock
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxBadgePhase
+import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.duress.PopopxDuressAuthManager
@@ -98,7 +99,7 @@ fun PopopxMeView() {
         } else {
           MeIdentityCard(user)
         }
-        MeAssetsCard()
+        MeAssetsCard(startModalCount)
         MeSpaceCard(startModalCount)
         MeGeneralCard()
         MeSecurityCard(panic, fuseOn, startModalCount)
@@ -386,7 +387,7 @@ private fun showProfileQR() {
 // MARK: - group 1: assets and node benefits
 
 @Composable
-private fun MeAssetsCard() {
+private fun MeAssetsCard(startModalCount: Int) {
   // Unified on the commerce state (PopopxBadgeManager), exactly like the top-bar capsule and the
   // Settings row: one badge truth, one entry. The legacy badge store no longer answers here.
   val phase = remember { PopopxBadgeManager.shared.phase() }
@@ -394,11 +395,31 @@ private fun MeAssetsCard() {
   val value =
     if (active) stringResource(MR.strings.me_badge_running).format(meDaysLeft(phase))
     else stringResource(MR.strings.me_badge_dormant)
+  // The ledger, not a purchase callback: iOS rereads `credits.balance` on every recomposition
+  // (PopopxMeView.swift:540). The modal count makes the row correct again once the panel closes.
+  val creditsBalance = remember(startModalCount) { PopopxCreditsManager.shared.balance }
 
   PopopxSection(
     title = stringResource(MR.strings.me_group_assets),
     footnote = stringResource(MR.strings.me_badge_footnote)
   ) {
+    PopopxPickerRow(
+      label = stringResource(MR.strings.me_credits_wallet),
+      value = stringResource(MR.strings.popopx_paywall_credits_amount, creditsBalance),
+      icon = MR.images.ic_wallet,
+      tint = PopopxBrand,
+      onClick = { showPopopxBadgePanel() }
+    )
+    // The caption that keeps "badge" and "balance" from reading as the same concept
+    // (PopopxMeView.swift:287 assetCaption(Copy.creditsCaption)).
+    Text(
+      stringResource(MR.strings.me_credits_caption),
+      style = PopopxTypeScale.caption,
+      color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      modifier = Modifier.padding(start = PopopxSpace.xxs, top = PopopxSpace.xxs, end = PopopxSpace.xxs)
+    )
+    Spacer(Modifier.height(PopopxSpace.xs))
+    PopopxDivider()
     PopopxPickerRow(
       label = stringResource(MR.strings.me_badge_row),
       value = value,
@@ -407,8 +428,7 @@ private fun MeAssetsCard() {
       onClick = { showPopopxBadgePanel() }
     )
     // The caption that keeps "badge" and "balance" from reading as the same concept
-    // (PopopxMeView.swift:293, badgeCaption). Android's Me page carries no credits row by design,
-    // so only this half of the pair exists here.
+    // (PopopxMeView.swift:293, badgeCaption).
     Text(
       stringResource(MR.strings.me_badge_caption),
       style = PopopxTypeScale.caption,
@@ -419,6 +439,16 @@ private fun MeAssetsCard() {
     PopopxPrimaryButton(stringResource(if (active) MR.strings.me_badge_renew else MR.strings.me_badge_buy), onClick = {
       showPopopxBadgePanel()
     })
+    PopopxDivider()
+    // The unconditional entry ({PopopxMeView.swift:311} purchaseCredits): it opens the commerce
+    // panel whatever the badge state, so this row never depends on the phase above.
+    PopopxPickerRow(
+      label = stringResource(MR.strings.me_purchase_credits),
+      value = null,
+      icon = MR.images.ic_cart,
+      tint = PopopxBrand,
+      onClick = { showPopopxBadgePanel() }
+    )
   }
 }
 
