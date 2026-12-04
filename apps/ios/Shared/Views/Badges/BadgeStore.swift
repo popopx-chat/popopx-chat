@@ -35,12 +35,6 @@ let badgeProductIds: [String] = BadgeLevel.allCases.flatMap { level in
 // portal with its external payment stays on the desktop and Android tiers only.
 let badgePageUrl = "https://popopx.chat"
 
-// where the store allows a link out to the badge page: the US for now, a set expected to widen.
-// An unknown storefront does not count, as this decides whether the store sees a link out of the app.
-var badgeBrowserAllowed: Bool {
-    SKPaymentQueue.default().storefront?.countryCode == "USA"
-}
-
 // Checks that build is from App Store, supported in iOS 15
 private var appStoreReceiptIsProduction: Bool {
     Bundle.main.appStoreReceiptURL?.lastPathComponent == "receipt"

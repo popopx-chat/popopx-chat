@@ -51,12 +51,6 @@ struct BadgesSupportPopopxView: View {
                     if servedByAppStore ?? store.servedByAppStore {
                         chooseLevelButton()
                             .padding(.vertical, 10)
-                        Group {
-                            if badgeBrowserAllowed {
-                                buyInBrowserButton()
-                            }
-                        }
-                        .frame(height: 22)
                         RestorePurchasesButton()
                             .frame(height: 22)
                             .padding(.top, 10)
@@ -135,16 +129,6 @@ struct BadgesSupportPopopxView: View {
         .buttonStyle(OnboardingButtonStyle(isDisabled: false))
     }
 
-    private func buyInBrowserButton() -> some View {
-        Button {
-            UIApplication.shared.open(URL(string: badgePageUrl)!)
-        } label: {
-            Text("Buy in browser")
-                .font(.body)
-                .fontWeight(.medium)
-                .foregroundColor(theme.colors.primary)
-        }
-    }
 }
 
 struct PhoneSupporterHero: View {
