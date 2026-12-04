@@ -317,13 +317,13 @@ struct OnboardingConditionsView: View {
     /// `PopopxCheckbox`'s title takes a `String`, which cannot hold a tappable hot zone, and fragments glued together with `Text`
     /// cannot be tapped on their own. So this row is composed inside this file: the left square keeps
     /// `PopopxCheckboxToggleStyle`'s geometry and colours (the `spaceM` square, `radiusChip`,
-    /// brand/onBrand fill, the `labelHint` stroke when unchecked), and the whole right-hand sentence goes through an `openURL` interception,
-    /// so the reader opens only for this file's `popopx://legal/*` pattern; every other URL is still handed back to the system.
+    /// brand/onBrand fill, the `labelHint` stroke when unchecked), and the whole right-hand sentence carries the two
+    /// document titles as ordinary web links to the published statements, which the system opens in Safari.
     private var agreementRow: some View {
         ZStack(alignment: .topLeading) {
             // The whole-row hot zone sits on the lowest layer: SwiftUI only hit-tests views that carry a gesture, and ordinary text and blank space take no hits,
             // so taps land on this transparent button; the Privacy Policy and Terms of Use titles are interactive runs whose
-            // hits stay on them and are picked up by the openURL interception below, so they cannot be mis-checked.
+            // hits stay on them and are opened as the statements' own https pages, so they cannot be mis-checked.
             // The square itself is still a standalone button and is still the VoiceOver control (this transparent button layer is hidden from accessibility).
             Button {
                 toggleAgreement()
@@ -337,12 +337,6 @@ struct OnboardingConditionsView: View {
 
             agreementContent
         }
-        .environment(\.openURL, OpenURLAction { url in
-            guard let doc = PopopxLegalLink.document(for: url) else { return .systemAction }
-            PopopxHaptics.selection()
-            document = doc
-            return .handled
-        })
     }
 
     private var agreementContent: some View {
@@ -552,21 +546,18 @@ struct OnboardingConditionsView: View {
     }
 }
 
-/// The inline hot zone of the agreement row: URLs are resolved only inside this file, never handed to the system and never opened as web pages.
+/// The inline hot zone of the agreement row: the titles are real web links to the published statements.
+///
+/// Each target is one absolute https URL built from its own string. The previous custom-scheme
+/// `popopx://legal/*` target handed the system a URL whose path is `/privacy`, and on a device that
+/// was resolved as the file path `/privacy` (`sandbox_extension_issue_file failed for /privacy`,
+/// Operation not permitted). A tap now reaches the system as the full https URL and opens Safari;
+/// no non-https legal target remains on the onboarding pages.
 private enum PopopxLegalLink {
     static func url(for document: PopopxLegalDocumentSheet.Document) -> URL {
         switch document {
-        case .privacy: return URL(string: "popopx://legal/privacy")!
-        case .terms: return URL(string: "popopx://legal/terms")!
-        }
-    }
-
-    static func document(for url: URL) -> PopopxLegalDocumentSheet.Document? {
-        guard url.scheme == "popopx", url.host == "legal" else { return nil }
-        switch url.lastPathComponent {
-        case "privacy": return .privacy
-        case "terms": return .terms
-        default: return nil
+        case .privacy: return URL(string: "https://popopx.chat/privacy")!
+        case .terms: return URL(string: "https://popopx.chat/terms")!
         }
     }
 
