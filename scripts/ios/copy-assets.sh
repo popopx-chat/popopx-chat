@@ -36,8 +36,11 @@ fi
 
 # Skip if the assets flag is not set (unless run manually outside Xcode).  Both spellings count:
 # Local.xcconfig is not tracked here, so a setup written before the rename must keep working.
-if [ -n "${SWIFT_ACTIVE_COMPILATION_CONDITIONS:-}" ]; then
-  case " $SWIFT_ACTIVE_COMPILATION_CONDITIONS " in
+# The gate keys on being inside an Xcode build, not on the variable being non-empty: Release
+# defines no SWIFT_ACTIVE_COMPILATION_CONDITIONS at all, and treating that as "flag on" made
+# every Release/Archive build print the missing-path warning below.
+if [ $# -eq 0 ] && [ -n "${TARGET_BUILD_DIR:-}" ]; then
+  case " ${SWIFT_ACTIVE_COMPILATION_CONDITIONS:-} " in
     *" POPOPX_ASSETS "* | *" SIMPLEX_ASSETS "*) ;;
     *) exit 0 ;;
   esac
