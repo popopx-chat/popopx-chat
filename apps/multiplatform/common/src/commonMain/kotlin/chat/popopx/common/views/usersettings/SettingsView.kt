@@ -27,8 +27,8 @@ import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
-import chat.popopx.common.views.badges.BadgesView
 import chat.popopx.common.views.badges.currentShownBadge
+import chat.popopx.common.views.commerce.showPopopxBadgePanel
 import chat.popopx.common.views.database.DatabaseView
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.migration.MigrateFromDeviceView
@@ -115,9 +115,9 @@ fun SettingsLayout(
       is BadgeType.Supporter, is BadgeType.Investor, is BadgeType.Unknown -> MR.strings.badges_your_badge to MR.strings.badges_supporter_benefits
     }
     SectionView {
-      // Direct showModal (no settings / cardScreen flags) — settings-style card chrome would render
-      // a gray top bar / back button that badges views don't want (they have their own inline titles).
-      SectionItemView(click = { ModalManager.start.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(ModalManager.start, close) } }) {
+      // Unified entry: the same 7-SKU paywall / badge detail / redeem panel the top-bar capsule and
+      // the Me page open. The legacy badge store screen is no longer reachable from Settings.
+      SectionItemView(click = { showPopopxBadgePanel() }) {
         val badgeType = chatModel.currentUser.value?.profile?.localBadge?.badge?.badgeType ?: BadgeType.Supporter
         Image(painterResource(badgeImage(badgeType)), stringResource(badgeLabel), Modifier.size(24.dp))
         TextIconSpaced()

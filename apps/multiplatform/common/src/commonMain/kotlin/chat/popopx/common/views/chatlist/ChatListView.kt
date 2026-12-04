@@ -92,7 +92,7 @@ private fun BadgeAlertBanner(title: String, subtitle: String, warning: Boolean =
     title = title,
     subtitle = subtitle,
     warning = warning,
-    onTap = { ModalManager.start.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(ModalManager.start, close) } },
+    onTap = { showPopopxBadgePanel() },
     onDismiss = { showBadgeAlertDismissAlert(title) }
   )
 }
@@ -1263,7 +1263,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
             showDismiss = supporterBannerTapped.value,
             onTap = {
               appPrefs.supporterBannerTapped.set(true)
-              ModalManager.start.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(ModalManager.start, close) }
+              showPopopxBadgePanel()
             },
             onDismiss = ::showSupportPOPOPXDismissAlert
           )

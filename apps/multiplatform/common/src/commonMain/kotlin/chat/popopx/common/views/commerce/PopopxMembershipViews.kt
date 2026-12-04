@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
@@ -236,10 +239,13 @@ fun PopopxBadgeCapsule(
     PopopxBadgeCapsuleState.ACTIVE_LIT -> PopopxSuccessInk
     PopopxBadgeCapsuleState.DORMANT -> secondary
   }
-  val symbol: ImageResource = when (state) {
+  // Dormant is the bare `circle.dashed` of the iPhone capsule (`:208`): a dashed ring, no disc. A
+  // hairline solid icon vanished against the glass on device; an Android vector drawable cannot carry
+  // stroke dashes, so the ring is drawn here instead of shipping a flattened asset.
+  val symbol: ImageResource? = when (state) {
     PopopxBadgeCapsuleState.TRIAL_PULSING -> MR.images.ic_star
     PopopxBadgeCapsuleState.ACTIVE_LIT -> MR.images.ic_refresh
-    PopopxBadgeCapsuleState.DORMANT -> MR.images.ic_circle
+    PopopxBadgeCapsuleState.DORMANT -> null
   }
   val remaining = phase.remainingSeconds(now)
   val a11y = when (val current = phase) {
@@ -279,17 +285,31 @@ fun PopopxBadgeCapsule(
           .background(chipFill, CircleShape),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(
-          painterResource(symbol),
-          null,
-          Modifier
-            .size(PopopxSize.iconXs)
-            .graphicsLayer {
-              alpha = breath
-              rotationZ = spin
-            },
-          tint = chipInk,
-        )
+        if (symbol != null) {
+          Icon(
+            painterResource(symbol),
+            null,
+            Modifier
+              .size(PopopxSize.iconXs)
+              .graphicsLayer {
+                alpha = breath
+                rotationZ = spin
+              },
+            tint = chipInk,
+          )
+        } else {
+          Canvas(Modifier.size(PopopxSize.iconXs)) {
+            val strokeWidth = 1.4.dp.toPx()
+            drawCircle(
+              color = chipInk,
+              radius = (size.minDimension - strokeWidth) / 2f,
+              style = Stroke(
+                width = strokeWidth,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.2.dp.toPx(), 2.0.dp.toPx())),
+              ),
+            )
+          }
+        }
       }
       if (daysLabel != null) {
         Text(daysLabel, style = PopopxTypeScale.metricSmall, color = labelColor, maxLines = 1)

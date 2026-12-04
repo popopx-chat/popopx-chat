@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.AppLock
+import chat.popopx.common.commerce.PopopxBadgeManager
+import chat.popopx.common.commerce.PopopxBadgePhase
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.duress.PopopxDuressAuthManager
@@ -39,9 +41,8 @@ import chat.popopx.common.ui.components.PopopxToggleRow
 import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.CreateProfile
+import chat.popopx.common.views.commerce.showPopopxBadgePanel
 import chat.popopx.common.views.badges.BadgesRedeemCodeView
-import chat.popopx.common.views.badges.BadgesView
-import chat.popopx.common.views.badges.currentShownBadge
 import chat.popopx.common.views.chatlist.unreadCountStr
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.localauth.PopopxPanicWipeConfirm
@@ -289,8 +290,8 @@ private fun MeEmptyIdentityCard() {
 
 @Composable
 private fun MeStatusCapsule() {
-  val badge = currentShownBadge()
-  val lit = badge != null && badge.paidThrough > Clock.System.now()
+  val phase = remember { PopopxBadgeManager.shared.phase() }
+  val lit = phase.isLit
   val tint = if (lit) PopopxSuccess else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary)
   Row(
     Modifier
@@ -303,7 +304,7 @@ private fun MeStatusCapsule() {
   ) {
     val encrypted = stringResource(MR.strings.me_smp_encrypted)
     val badgeWords =
-      if (badge != null && lit) stringResource(MR.strings.me_badge_routing).format(meDaysLeft(badge))
+      if (lit) stringResource(MR.strings.me_badge_routing).format(meDaysLeft(phase))
       else stringResource(MR.strings.me_badge_dormant)
     Icon(painterResource(MR.images.ic_lock_filled), null, Modifier.size(10.dp), tint = tint)
     Text(
@@ -386,10 +387,12 @@ private fun showProfileQR() {
 
 @Composable
 private fun MeAssetsCard() {
-  val badge = currentShownBadge()
-  val active = badge != null && badge.paidThrough > Clock.System.now()
+  // Unified on the commerce state (PopopxBadgeManager), exactly like the top-bar capsule and the
+  // Settings row: one badge truth, one entry. The legacy badge store no longer answers here.
+  val phase = remember { PopopxBadgeManager.shared.phase() }
+  val active = phase.isLit
   val value =
-    if (active) stringResource(MR.strings.me_badge_running).format(meDaysLeft(badge!!))
+    if (active) stringResource(MR.strings.me_badge_running).format(meDaysLeft(phase))
     else stringResource(MR.strings.me_badge_dormant)
 
   PopopxSection(
@@ -401,7 +404,7 @@ private fun MeAssetsCard() {
       value = value,
       icon = MR.images.ic_shield,
       tint = if (active) PopopxSuccess else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-      onClick = { showBadges() }
+      onClick = { showPopopxBadgePanel() }
     )
     // The caption that keeps "badge" and "balance" from reading as the same concept
     // (PopopxMeView.swift:293, badgeCaption). Android's Me page carries no credits row by design,
@@ -414,18 +417,15 @@ private fun MeAssetsCard() {
     )
     Spacer(Modifier.height(PopopxSpace.xs))
     PopopxPrimaryButton(stringResource(if (active) MR.strings.me_badge_renew else MR.strings.me_badge_buy), onClick = {
-      showBadges()
+      showPopopxBadgePanel()
     })
   }
 }
 
-private fun meDaysLeft(badge: BadgeState): Int {
-  val ms = (badge.paidThrough - Clock.System.now()).inWholeMilliseconds
+private fun meDaysLeft(phase: PopopxBadgePhase): Int {
+  val expires = phase.expiresAtMs ?: return 1
+  val ms = expires - Clock.System.now().toEpochMilliseconds()
   return max(1, ceil(ms / 86_400_000.0).toInt())
-}
-
-private fun showBadges() {
-  ModalManager.start.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(ModalManager.start, close) }
 }
 
 // MARK: - group 2: encrypted profile and card vault

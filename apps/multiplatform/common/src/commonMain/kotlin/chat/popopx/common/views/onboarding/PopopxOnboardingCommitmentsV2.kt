@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
@@ -15,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -320,10 +322,13 @@ private fun AgreementRow(
       }
     }
   }
+  // One hit zone: the square and the sentence live inside a single `toggleable` row, so a press on the
+  // box, the gap or any non-link word flips the same state (semantics read as one checkbox too). The
+  // two document titles stay separate targets: their spans open the reader instead of toggling.
   Row(
     modifier
       .fillMaxWidth()
-      .clickable(onClick = onToggle)
+      .toggleable(value = agreed, role = Role.Checkbox, onValueChange = { onToggle() })
       .padding(vertical = PopopxSpace.xs),
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s),
     verticalAlignment = Alignment.Top
@@ -339,6 +344,8 @@ private fun AgreementRow(
         when (annotation?.item) {
           "privacy" -> onOpenLegal(PopopxLegalDocument.PRIVACY)
           "terms" -> onOpenLegal(PopopxLegalDocument.TERMS)
+          // ClickableText consumes every tap inside its bounds, so the non-link case must reach the
+          // row's state itself; leaving it to the parent would leave the biggest part of the row inert.
           else -> onToggle()
         }
       }

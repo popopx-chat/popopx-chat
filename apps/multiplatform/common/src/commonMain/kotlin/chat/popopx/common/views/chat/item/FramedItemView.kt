@@ -24,6 +24,8 @@ import chat.popopx.common.commerce.PopopxMembershipAction
 import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
+import chat.popopx.common.secure.PopopxSecureCardMount
+import chat.popopx.common.secure.PopopxSecurePayload
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.signal.PopopxSignalTarget
 import chat.popopx.common.views.agent.PopopxAgentTaskCardView
@@ -586,7 +588,16 @@ fun CIMarkdownText(
   val bookingCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
     remember(text) { PopopxBookingWire.parseVisibleCard(text) } else null
 
-  if (commerceFirst) {
+  // [top-secret view-once]: the first card in iOS's `msgBody` order (location → secure → commerce…), Direct only, and
+  // rendered for the sender's own copy too — the sender must see what they sent even though only the recipient can
+  // open it. The literal pre-check keeps ordinary messages from paying a URI parse; a token whose scheme or host is
+  // percent-encoded would not parse on iOS either, so the gate cannot lose a valid payload.
+  val securePayload = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct && text.contains("popopx://sec?"))
+    remember(text) { PopopxSecurePayload.parse(text) } else null
+
+  if (securePayload != null) {
+    PopopxSecureCardMount(securePayload, chat, ci)
+  } else if (commerceFirst) {
     PopopxCommerceCard(
       commerce!!,
       PopopxCommerceCardContext(

@@ -442,13 +442,14 @@ fun PopopxCabinView(onBack: () -> Unit) {
       verticalArrangement = Arrangement.spacedBy(CABIN_SECTION_GAP),
     ) {
       AppBarTitle(stringResource(MR.strings.cabin_title), withPadding = false)
-      CabinHeader(enabled, onBack)
-      // The first-use guide (PopopxCabinView.swift:3206-3289). iOS mounts it as a floating
-      // overlay; here it is an in-flow card at the top of the page so it cannot cover the back
-      // capsule or swallow taps near the tab bar. Dismissed once, remembered per device.
+      // The first-use guide (PopopxCabinView.swift:3206-3289, mounted there as a top overlay on the
+      // plaza's own content layer). Kept in-flow on Android but at the same slot — before the header —
+      // so the whole card, "Got it" included, lands in the first viewport well above the floating
+      // 5-tab glass bar instead of sitting under it. Dismissed once, remembered per device.
       if (!appPrefs.popopxCabinGuideSeen.state.value) {
         PopopxCabinGuideCard { appPrefs.popopxCabinGuideSeen.set(true) }
       }
+      CabinHeader(enabled, onBack)
 
       PopopxCabinStatusCard(
         radio = radio,

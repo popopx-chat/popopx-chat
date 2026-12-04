@@ -34,9 +34,9 @@ import chat.popopx.common.model.ChatController.setConditionsNotified
 import chat.popopx.common.model.ServerOperator.Companion.dummyOperatorInfo
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
-import chat.popopx.common.views.badges.BadgesView
 import chat.popopx.common.views.badges.currentShownBadge
 import chat.popopx.common.views.chat.item.CIFileViewScope
+import chat.popopx.common.views.commerce.showPopopxBadgePanel
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.newchat.noShownBadge
 import chat.popopx.common.views.usersettings.UserAddressView
@@ -980,7 +980,8 @@ private fun SupporterBadgeWhatsNew(modalManager: ModalManager) {
             interactionSource = remember { MutableInteractionSource() },
             indication = null
           ) {
-            modalManager.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(modalManager, close) }
+            // Unified entry: opens the 7-SKU paywall / badge detail / redeem panel, not the legacy store.
+            showPopopxBadgePanel()
           }
       )
     }
