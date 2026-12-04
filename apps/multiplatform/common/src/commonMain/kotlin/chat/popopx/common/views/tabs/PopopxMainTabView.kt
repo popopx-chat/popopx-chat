@@ -187,12 +187,17 @@ fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
         }
       }
     }
-    PopopxTabBar(
-      tab,
-      backdrop = if (realtimeGlass) backdropLayer else null,
-      backdropOrigin = pagesOrigin,
-      modifier = Modifier.align(Alignment.BottomCenter),
-    ) { selected.value = it.ordinal }
+    // iOS presents a conversation as a full-screen push over the shell; while one is open the
+    // floating bar must not compose at all. Left composed, it painted over the chat's composer and
+    // swallowed taps meant for the chat bar (phase-1 C2: a tap on the header landed on a tab).
+    if (chatModel.chatId.value == null) {
+      PopopxTabBar(
+        tab,
+        backdrop = if (realtimeGlass) backdropLayer else null,
+        backdropOrigin = pagesOrigin,
+        modifier = Modifier.align(Alignment.BottomCenter),
+      ) { selected.value = it.ordinal }
+    }
   }
 }
 

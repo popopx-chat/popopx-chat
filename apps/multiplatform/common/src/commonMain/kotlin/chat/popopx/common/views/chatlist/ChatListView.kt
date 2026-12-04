@@ -1279,7 +1279,9 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
         }
       }
     }
-    if (!oneHandUICardShown.value) {
+    // iOS has no one-hand control and Android now always uses the top bar, so the card would be a
+    // switch that cannot change anything. Desktop keeps it.
+    if (!oneHandUICardShown.value && !appPlatform.isAndroid) {
       item {
         ToggleChatListCard()
       }

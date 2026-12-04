@@ -105,12 +105,9 @@ fun AppearanceScope.AppearanceLayout(
       }
       //      }
 
-      SettingsPreferenceItem(icon = null, stringResource(MR.strings.one_hand_ui), ChatModel.controller.appPrefs.oneHandUI) { enabled ->
-        if (enabled) appPrefs.chatBottomBar.set(true)
-      }
-      if (remember { appPrefs.oneHandUI.state }.value) {
-        SettingsPreferenceItem(icon = null, stringResource(MR.strings.chat_bottom_bar), ChatModel.controller.appPrefs.chatBottomBar)
-      }
+      // The legacy one-hand / bottom-bar switches are gone on Android: the parity shell always
+      // draws the standard top navigation bar (see AppPreferences.oneHandUI), so a switch here
+      // could not change anything.
     }
 
     SectionDividerSpaced()

@@ -286,7 +286,14 @@ class AppPreferences {
   val iosCallKitEnabled = mkBoolPreference(SHARED_PREFS_IOS_CALL_KIT_ENABLED, true)
   val iosCallKitCallsInRecents = mkBoolPreference(SHARED_PREFS_IOS_CALL_KIT_CALLS_IN_RECENTS, false)
 
-  val oneHandUI = mkBoolPreference(SHARED_PREFS_ONE_HAND_UI, true)
+  // iOS parity (Phase 2 ruling, 2026-12-05): conversations and pushed pages always use the standard
+  // top navigation bar, so Android reads this as false even for installs that stored `true` — the
+  // one-hand arrangement is what pinned the chat toolbar, the address page and the badge panel to
+  // the bottom. Desktop keeps its stored/default value; the snapshot suite drives it explicitly.
+  val oneHandUI = SharedPreference(
+    get = fun() = if (appPlatform.isAndroid) false else settings.getBoolean(SHARED_PREFS_ONE_HAND_UI, true),
+    set = fun(value) = settings.putBoolean(SHARED_PREFS_ONE_HAND_UI, value)
+  )
   val chatBottomBar = mkBoolPreference(SHARED_PREFS_CHAT_BOTTOM_BAR, true)
   val chatLayout = SharedPreference(
     get = fun() = ChatLayoutMode.fromText(settings.getString(SHARED_PREFS_CHAT_LAYOUT, ChatLayoutMode.Classic.text)),

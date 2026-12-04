@@ -5,6 +5,7 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import chat.popopx.common.platform.appPlatform
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -38,9 +39,21 @@ val NoteFolderIconColor: Color @Composable get() = MaterialTheme.appColors.prima
 // Semantic colours the iOS surface spec defines and Material 1's ColorPalette does not carry, ported
 // from PopopxPalette (apps/ios/Shared/Theme/PopopxTheme.swift:76-129): the row separator, the hairline
 // hint an outlined control strokes itself with, and the mesh / success inks a card's state line uses.
-// A card reads these instead of inventing a per-surface alpha.
-val PopopxSeparator: Color @Composable get() = MaterialTheme.colors.onSurface.copy(alpha = 0.12f)
-val PopopxLabelHint: Color @Composable get() = MaterialTheme.colors.onSurface.copy(alpha = 0.40f)
+// A card reads these instead of inventing a per-surface alpha. On Android the separator and the hint
+// take the iOS explicit hexes (ruling 2026-12-05); the desktop tree keeps the alpha-derived values it
+// was baselined with.
+val PopopxSeparator: Color @Composable get() =
+  if (appPlatform.isAndroid) {
+    if (isInDarkTheme()) Color(0xFF38383B) else Color(0xFFE3E4EA)
+  } else {
+    MaterialTheme.colors.onSurface.copy(alpha = 0.12f)
+  }
+val PopopxLabelHint: Color @Composable get() =
+  if (appPlatform.isAndroid) {
+    if (isInDarkTheme()) Color(0xFF7C7C88) else Color(0xFF8A8A94)
+  } else {
+    MaterialTheme.colors.onSurface.copy(alpha = 0.40f)
+  }
 val PopopxMesh: Color @Composable get() = if (isInDarkTheme()) Color(0xFF00D2B8) else Color(0xFF00A896)
 val PopopxOnMesh: Color @Composable get() = if (isInDarkTheme()) Color(0xFF00211C) else Color(0xFF00251F)
 val PopopxMeshInk: Color @Composable get() = if (isInDarkTheme()) Color(0xFF00D2B8) else Color(0xFF00705F)
@@ -51,15 +64,26 @@ val PopopxSuccessInk: Color @Composable get() = if (isInDarkTheme()) Color(0xFF3
 val PopopxWarningInk: Color @Composable get() = if (isInDarkTheme()) Color(0xFFFFD60A) else Color(0xFFB25E09)
 val PopopxWarningFill: Color @Composable get() = if (isInDarkTheme()) Color(0xFF3A2F14) else Color(0xFFFBEBD2)
 
-// The brand fill and the two inks a filled badge needs. The navy is the one the tab bar and the QR
-// codes already carry (views/tabs/PopopxMainTabView.kt, views/newchat/QRCode.kt), lifted on dark so
-// the same hue stays legible on an OLED surface.
-val PopopxBrand: Color @Composable get() = if (isInDarkTheme()) Color(0xFF7FB0E8) else Color(0xFF062D56)
+// The brand fill and the two inks a filled badge needs. On Android this is the iOS indigo
+// (PopopxTheme.swift `brand`: 0x5856D6 light / 0x7D7AFF dark); the desktop tree keeps the navy it
+// was baselined with so its snapshots stay byte-identical.
+val PopopxBrand: Color @Composable get() =
+  if (appPlatform.isAndroid) {
+    if (isInDarkTheme()) Color(0xFF7D7AFF) else Color(0xFF5856D6)
+  } else {
+    if (isInDarkTheme()) Color(0xFF7FB0E8) else Color(0xFF062D56)
+  }
 val PopopxOnBrand: Color @Composable get() = if (isInDarkTheme()) Color(0xFF0A0A1F) else Color(0xFFFFFFFF)
 val PopopxDangerFill: Color @Composable get() = if (isInDarkTheme()) Color(0xFFFF453A) else Color(0xFFD70015)
-val PopopxOnDanger: Color @Composable get() = Color(0xFFFFFFFF)
+val PopopxOnDanger: Color @Composable get() =
+  if (appPlatform.isAndroid && isInDarkTheme()) Color(0xFF0A0A1F) else Color(0xFFFFFFFF)
 val PopopxSuccess: Color @Composable get() = if (isInDarkTheme()) Color(0xFF30D158) else Color(0xFF34C759)
-val PopopxOnSuccess: Color @Composable get() = Color(0xFFFFFFFF)
+val PopopxOnSuccess: Color @Composable get() =
+  if (appPlatform.isAndroid) {
+    if (isInDarkTheme()) Color(0xFF071A0C) else Color(0xFF07240F)
+  } else {
+    Color(0xFFFFFFFF)
+  }
 val PopopxHairlineInner: Color @Composable get() = MaterialTheme.colors.onSurface.copy(alpha = 0.10f)
 
 // The Android surface ladder. These are overlay tokens, not palette edits: the Material palettes and

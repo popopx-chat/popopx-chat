@@ -667,9 +667,18 @@ val DEFAULT_MIN_CENTER_MODAL_WIDTH = 590.dp
 val DEFAULT_END_MODAL_WIDTH = 388.dp
 val DEFAULT_MAX_IMAGE_WIDTH = 500.dp
 
+// iOS parity (Phase 2 ruling, 2026-12-05): on Android the Material brand primaries and the large
+// page-title colour resolve to the iOS indigo / label tokens (PopopxTheme.swift `brand`, `label`),
+// replacing the legacy #0088FF blue that leaked into big titles, switches and links. Every other
+// platform keeps the exact values the desktop snapshot baselines were generated with.
+private val BrandPrimary: Color get() = if (appPlatform.isAndroid) Color(0xFF5856D6) else PopopxBlue
+private val BrandPrimaryDark: Color get() = if (appPlatform.isAndroid) Color(0xFF7D7AFF) else PopopxBlue
+private val TitleInk: Color get() = if (appPlatform.isAndroid) Color(0xFF111114) else PopopxBlue
+private val TitleInkDark: Color get() = if (appPlatform.isAndroid) Color(0xFFF4F4F6) else PopopxBlue
+
 val DarkColorPalette = darkColors(
-  primary = PopopxBlue,  // If this value changes also need to update #0088ff in string resource files
-  primaryVariant = PopopxBlue,
+  primary = BrandPrimaryDark,  // If this value changes also need to update #0088ff in string resource files
+  primaryVariant = BrandPrimaryDark,
   secondary = HighOrLowlight,
   secondaryVariant = DarkGray,
 //  background = Color.Black,
@@ -681,7 +690,7 @@ val DarkColorPalette = darkColors(
 //  onError: Color = Color.Black,
 )
 val DarkColorPaletteApp = AppColors(
-  title = PopopxBlue,
+  title = TitleInkDark,
   primaryVariant2 = Color(0xFF18262E),
   sentMessage = Color(0xFF18262E),
   sentQuote = Color(0xFF1D3847),
@@ -690,8 +699,8 @@ val DarkColorPaletteApp = AppColors(
 )
 
 val LightColorPalette = lightColors(
-  primary = PopopxBlue,  // If this value changes also need to update #0088ff in string resource files
-  primaryVariant = PopopxBlue,
+  primary = BrandPrimary,  // If this value changes also need to update #0088ff in string resource files
+  primaryVariant = BrandPrimary,
   secondary = HighOrLowlight,
   secondaryVariant = LightGray,
   error = Color.Red,
@@ -703,7 +712,7 @@ val LightColorPalette = lightColors(
 //  onSurface = Color.Black,
 )
 val LightColorPaletteApp = AppColors(
-  title = PopopxBlue,
+  title = TitleInk,
   primaryVariant2 = Color(0xFFE9F7FF),
   sentMessage = Color(0xFFE9F7FF),
   sentQuote = Color(0xFFD6F0FF),
@@ -712,8 +721,8 @@ val LightColorPaletteApp = AppColors(
 )
 
 val PopopxColorPalette = darkColors(
-  primary = Color(0xFF70F0F9),  // If this value changes also need to update #0088ff in string resource files
-  primaryVariant = Color(0xFF1298A5),
+  primary = if (appPlatform.isAndroid) BrandPrimaryDark else Color(0xFF70F0F9),  // If this value changes also need to update #0088ff in string resource files
+  primaryVariant = if (appPlatform.isAndroid) BrandPrimaryDark else Color(0xFF1298A5),
   secondary = HighOrLowlight,
   secondaryVariant = Color(0xFF2C464D),
   background = Color(0xFF111528),
@@ -726,7 +735,7 @@ val PopopxColorPalette = darkColors(
   //  onError: Color = Color.Black,
 )
 val PopopxColorPaletteApp = AppColors(
-  title = Color(0xFF267BE5),
+  title = if (appPlatform.isAndroid) TitleInkDark else Color(0xFF267BE5),
   primaryVariant2 = Color(0xFF172941),
   sentMessage = Color(0xFF172941),
   sentQuote = Color(0xFF1C3A57),
@@ -735,8 +744,8 @@ val PopopxColorPaletteApp = AppColors(
 )
 
 val BlackColorPalette = darkColors(
-  primary = Color(0xff0077e0),  // If this value changes also need to update #0088ff in string resource files
-  primaryVariant = Color(0xff0077e0),
+  primary = if (appPlatform.isAndroid) BrandPrimaryDark else Color(0xff0077e0),  // If this value changes also need to update #0088ff in string resource files
+  primaryVariant = if (appPlatform.isAndroid) BrandPrimaryDark else Color(0xff0077e0),
   secondary = HighOrLowlight,
   secondaryVariant = DarkGray,
   background = Color(0xff070707),
@@ -749,7 +758,7 @@ val BlackColorPalette = darkColors(
   //  onError: Color = Color.Black,
 )
 val BlackColorPaletteApp = AppColors(
-  title = Color(0xff0077e0),
+  title = if (appPlatform.isAndroid) TitleInkDark else Color(0xff0077e0),
   primaryVariant2 = Color(0xff243747),
   sentMessage = Color(0xFF18262E),
   sentQuote = Color(0xFF1D3847),
