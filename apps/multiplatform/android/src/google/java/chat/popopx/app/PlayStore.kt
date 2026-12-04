@@ -325,7 +325,14 @@ private val popopxBillingConnection = Mutex()
 // receipt digest -> purchase token, so finish() never has to print the token back out through a common type
 private val popopxPurchaseTokens = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-private class PopopxOffer(val sku: PopopxBillingSku, val priceText: String, val details: ProductDetails, val offerToken: String?)
+private class PopopxOffer(
+  val sku: PopopxBillingSku,
+  val priceText: String,
+  val details: ProductDetails,
+  val offerToken: String?,
+  val priceAmountMicros: Long? = null,
+  val currencyCode: String? = null,
+)
 
 suspend fun loadPopopxBillingCatalog(): List<PopopxBillingProduct> = try {
   val client = connectedPopopxBillingClient()
@@ -336,7 +343,7 @@ suspend fun loadPopopxBillingCatalog(): List<PopopxBillingProduct> = try {
   if (popopxOffers.size < PopopxBillingSku.entries.size) {
     Log.w(TAG, "loadPopopxBillingCatalog: ${popopxOffers.size} of ${PopopxBillingSku.entries.size} resolved - package ${androidAppContext.packageName}")
   }
-  popopxOffers.values.map { PopopxBillingProduct(it.sku, it.priceText) }
+  popopxOffers.values.map { PopopxBillingProduct(it.sku, it.priceText, it.priceAmountMicros, it.currencyCode) }
 } catch (e: Exception) {
   Log.w(TAG, "loadPopopxBillingCatalog: ${e.message}")
   emptyList()
@@ -456,7 +463,11 @@ private fun popopxPurchaseResult(purchase: Purchase): PopopxBillingResult.Purcha
   val sku = purchase.products.firstOrNull()?.let { PopopxBillingSku.fromProductId(it) } ?: return null
   val digest = PopopxCommerceSignature.shortDigest(purchase.purchaseToken)
   popopxPurchaseTokens[digest] = purchase.purchaseToken
-  return PopopxBillingResult.Purchased(sku, digest, receiptExpiresAtMs = null)
+  return PopopxBillingResult.Purchased(
+    sku, digest,
+    receiptExpiresAtMs = null,
+    autoRenewing = if (sku.isSubscription) purchase.isAutoRenewing else null,
+  )
 }
 
 private fun popopxBillingError(result: BillingResult): PopopxBillingResult = when (result.responseCode) {
@@ -536,11 +547,13 @@ private suspend fun queryPopopxBillingPurchases(client: BillingClient, productTy
 private fun ProductDetails.popopxOffer(sku: PopopxBillingSku): PopopxOffer? {
   if (sku.basePlanId == null) {
     val purchase = oneTimePurchaseOfferDetails ?: return null
-    return PopopxOffer(sku, purchase.formattedPrice, this, offerToken = null)
+    return PopopxOffer(sku, purchase.formattedPrice, this, offerToken = null,
+      priceAmountMicros = purchase.priceAmountMicros, currencyCode = purchase.priceCurrencyCode)
   }
   val offer = subscriptionOfferDetails?.firstOrNull { it.basePlanId == sku.basePlanId && it.offerId == null } ?: return null
   val phase = offer.pricingPhases.pricingPhaseList.firstOrNull {
     it.recurrenceMode == ProductDetails.RecurrenceMode.INFINITE_RECURRING
   } ?: return null
-  return PopopxOffer(sku, phase.formattedPrice, this, offer.offerToken)
+  return PopopxOffer(sku, phase.formattedPrice, this, offer.offerToken,
+    priceAmountMicros = phase.priceAmountMicros, currencyCode = phase.priceCurrencyCode)
 }

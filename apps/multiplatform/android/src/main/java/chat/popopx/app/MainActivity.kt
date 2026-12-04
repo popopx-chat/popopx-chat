@@ -1,5 +1,6 @@
 package com.popopxchat.popopx
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.*
@@ -26,6 +27,21 @@ class MainActivity: FragmentActivity() {
     const val OLD_ANDROID_UI_FLAGS = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
   }
 
+  /**
+   * The Android half of iOS's screenshot detection (`PopopxCaptureMonitor`'s
+   * `userDidTakeScreenshotNotification`). The FLAG_SECURE block below is the stronger defense — with
+   * screen protection on, Android refuses the capture altogether — so this callback matters when the
+   * user has turned screen protection off, and it warns without claiming anything was destroyed.
+   * API 34+ only; older systems have no such signal and behave as before.
+   */
+  private val screenCaptureCallback: Activity.ScreenCaptureCallback? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      Activity.ScreenCaptureCallback {
+        Log.w(TAG, "onScreenCaptured: screenshot detected")
+        showToast(generalGetString(MR.strings.popopx_security_screenshot_detected))
+      }
+    } else null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     mainActivity = WeakReference(this)
     platform.androidSetNightModeIfSupported()
@@ -47,11 +63,16 @@ class MainActivity: FragmentActivity() {
       processExternalIntent(intent)
     }
     if (ChatController.appPrefs.privacyProtectScreen.get()) {
+      // Stricter than iOS's redaction: with FLAG_SECURE set, screenshots and the recents preview
+      // are blocked outright. The screenshot-detected callback above only fires when this is off.
       Log.d(TAG, "onCreate: set FLAG_SECURE")
       window.setFlags(
         WindowManager.LayoutParams.FLAG_SECURE,
         WindowManager.LayoutParams.FLAG_SECURE
       )
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      screenCaptureCallback?.let { registerScreenCaptureCallback(mainExecutor, it) }
     }
     enableEdgeToEdge()
     setContent {
@@ -86,6 +107,13 @@ class MainActivity: FragmentActivity() {
     super.onStop()
     VideoPlayerHolder.stopAll()
     AppLock.appWasHidden()
+  }
+
+  override fun onDestroy() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      screenCaptureCallback?.let { unregisterScreenCaptureCallback(it) }
+    }
+    super.onDestroy()
   }
 
   override fun onBackPressed() {

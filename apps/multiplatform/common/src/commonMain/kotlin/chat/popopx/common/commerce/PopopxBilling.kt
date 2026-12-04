@@ -56,8 +56,18 @@ enum class PopopxBillingKind { SUBSCRIPTION, GIFT_CARD, CREDITS }
  */
 enum class PopopxBillingChannel { GOOGLE_PLAY, VOUCHER }
 
-/** One sellable row as the store knows it: its SKU plus the price string the store itself printed. */
-data class PopopxBillingProduct(val sku: PopopxBillingSku, val priceText: String)
+/**
+ * One sellable row as the store knows it: its SKU, the price string the store itself printed, and — when the
+ * store hands one over — the same price as a number. The numeric pair exists so the paywall can compute the
+ * annual tier's "Save %" from live prices (iOS `percentSaved`); a row without it simply carries no badge
+ * rather than a guessed one.
+ */
+data class PopopxBillingProduct(
+  val sku: PopopxBillingSku,
+  val priceText: String,
+  val priceAmountMicros: Long? = null,
+  val currencyCode: String? = null,
+)
 
 /** The outcome of one purchase attempt. The raw token never crosses this boundary — only its short digest. */
 sealed class PopopxBillingResult {
@@ -69,6 +79,8 @@ sealed class PopopxBillingResult {
     val sku: PopopxBillingSku,
     val receiptDigest: String,
     val receiptExpiresAtMs: Long? = null,
+    /** The store's own auto-renew flag for a subscription purchase; null for one-time rows and older stores. */
+    val autoRenewing: Boolean? = null,
   ) : PopopxBillingResult()
 
   /** The store accepted but has not settled yet (slow payment, Ask-to-Buy equivalent); nothing is lit. */

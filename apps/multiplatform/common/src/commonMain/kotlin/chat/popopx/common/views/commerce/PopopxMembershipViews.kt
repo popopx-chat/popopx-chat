@@ -51,25 +51,31 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.commerce.PopopxBadgeCapsuleState
 import chat.popopx.common.commerce.PopopxBadgeCreditsError
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxBadgePhase
+import chat.popopx.common.commerce.PopopxBadgeRecord
 import chat.popopx.common.commerce.PopopxBadgeSource
 import chat.popopx.common.commerce.PopopxBillingChannel
 import chat.popopx.common.commerce.PopopxBillingGateway
 import chat.popopx.common.commerce.PopopxBillingKind
+import chat.popopx.common.commerce.PopopxBillingProduct
+import chat.popopx.common.commerce.PopopxBillingRestoreResult
 import chat.popopx.common.commerce.PopopxBillingResult
 import chat.popopx.common.commerce.PopopxBillingSku
 import chat.popopx.common.commerce.PopopxCommerceLimits
 import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxRedeemCode
 import chat.popopx.common.commerce.PopopxStoreEntitlements
 import chat.popopx.common.commerce.commerceNowMs
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.appPlatform
+import chat.popopx.common.platform.platform
 import chat.popopx.common.platform.settings
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.signal.PopopxRedemptionOutcome
@@ -111,6 +117,10 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
 
 // The Android reading of four iOS surfaces (`apps/ios/Shared/Features/BadgeCredits/`):
 // `PopopxBadgeCapsuleView.swift` (top-bar capsule), `PopopxBadgePaywallView.swift` (paywall),
@@ -125,12 +135,14 @@ import kotlinx.coroutines.launch
 //  * The gift rows render title/note/price from `sku-map.json` but the buy action is disabled: the
 //    giver-side voucher mint/share UI is not ported in this build, and selling a SKU whose goods
 //    cannot be handed over would strand the purchase. The receiver-side redemption is fully wired.
-//  * No "save %" badge on the annual card: both stores hand the bridge a formatted price string,
-//    not a numeric one, so a percentage cannot be computed honestly.
-//  * No manage-subscription deep link (Play owns that surface) and no credits balance block on
-//    this page.
-//  * No badge *detail* panel exists on Android yet, so the active capsule opens the paywall and
-//    the trial panel's "already claimed" branch closes instead of navigating to details.
+//  * "Save %" is computed from the store's numeric micros (`PopopxBillingProduct.priceAmountMicros`),
+//    never parsed out of the formatted string: the google flavor fills the pair from Play's pricing
+//    phases, so the badge shows there; the voucher channel has no live store prices, so it has none
+//    at all (iOS: missing rather than false).
+//  * Manage-subscription goes through Play: a subscription tap while the device already holds a
+//    live store subscription explains that Google Play owns the switch and deep-links Play's
+//    management page (iOS's `manageHint` path), and the same entry stands under the subscription
+//    section whenever such a record exists. The voucher channel has no subscriptions, so no entry.
 //  * The two onboarding toasts are sequenced (Android shows one Toast at a time; a second call
 //    replaces the first), see `PopopxOnboardingCommitmentsV2.finishAfterToasts`.
 
@@ -288,11 +300,16 @@ fun PopopxBadgeCapsule(
 
 // MARK: - Panel entries
 
-/** Dormant/lit both land on the paywall; the trial state lands on its claim panel (`:297-306`). */
+/**
+ * One entry, iOS's `PopopxBadgeSheet.entry(for:)` (`PopopxBadgeCapsuleView.swift:376`): the trial
+ * state opens the pioneer panel, the lit state opens the badge detail, dormant opens the paywall.
+ * The criterion is `phase` alone, in one place, so no entry can contradict the capsule it came from.
+ */
 fun showPopopxBadgePanel() {
   when (PopopxBadgeManager.shared.phase()) {
     is PopopxBadgePhase.Trial -> showPopopxTrialWelcome()
-    else -> showPopopxBadgePaywall(notice = false)
+    is PopopxBadgePhase.Active -> showPopopxBadgeDetail()
+    PopopxBadgePhase.Dormant -> showPopopxBadgePaywall(notice = false)
   }
 }
 
@@ -305,6 +322,18 @@ fun showPopopxBadgePaywall(notice: Boolean = false) {
 fun showPopopxTrialWelcome() {
   ModalManager.fullscreen.showCustomModal { close ->
     PopopxTrialWelcomeSheet(close = close)
+  }
+}
+
+fun showPopopxBadgeDetail() {
+  ModalManager.fullscreen.showCustomModal { close ->
+    PopopxBadgeDetailSheet(
+      close = close,
+      onOpenPaywall = {
+        close()
+        showPopopxBadgePaywall(notice = false)
+      },
+    )
   }
 }
 
@@ -331,23 +360,37 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
   val scope = rememberCoroutineScope()
   val channel = PopopxBillingGateway.channel
   val storeReady = PopopxBillingGateway.isStoreReady()
-  var catalog by remember { mutableStateOf(mapOf<PopopxBillingSku, String>()) }
+  var catalog by remember { mutableStateOf(mapOf<PopopxBillingSku, PopopxBillingProduct>()) }
   var busySku by remember { mutableStateOf<PopopxBillingSku?>(null) }
   var restoring by remember { mutableStateOf(false) }
 
   LaunchedEffect(storeReady) {
     if (storeReady) {
       catalog = try {
-        PopopxBillingGateway.loadCatalog().associate { it.sku to it.priceText }
+        PopopxBillingGateway.loadCatalog().associateBy { it.sku }
       } catch (e: Exception) {
         emptyMap()
       }
     }
   }
 
+  // The live subscription this device already holds (record source = the store tier) — the guard
+  // for "buy again while subscribed" and the product the manage entry deep-links.
+  val liveSubSku = remember { popopxLiveSubscriptionSku() }
+  // The annual tier's save badge, from the two live numeric prices only (`percentSaved`).
+  val saveTag = popopxSavedPercent(
+    catalog[PopopxBillingSku.SUBSCRIPTION_MONTHLY],
+    catalog[PopopxBillingSku.SUBSCRIPTION_ANNUAL],
+  )
+
   val buy: (PopopxBillingSku) -> Unit = { sku ->
     if (busySku == null && !restoring) {
-      scope.launch {
+      if (sku.isSubscription && liveSubSku != null) {
+        // iOS's `buy()` (`PopopxBadgePaywallView.swift:500-505`): one live subscription closes the
+        // group to a second purchase — switching tiers is the store's step, not a second order.
+        showToast(generalGetString(MR.strings.popopx_paywall_manage_hint))
+        platform.androidManageBadgeSubscription(liveSubSku.productId)
+      } else scope.launch {
         busySku = sku
         val result = try {
           PopopxBillingGateway.purchase(sku)
@@ -435,24 +478,8 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
 
           // The membership card (glass Card stratum): what a lit badge is worth and which
           // boundary the three trial days draw (`PopopxBadgePaywallView.swift` membershipCard).
-          PopopxGlassSurface(
-            tier = PopopxGlassTier.Card,
-            cornerRadius = PopopxRadiusCard,
-            backdrop = null,
-            backdropOrigin = Offset.Unspecified,
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
-              Text(stringResource(MR.strings.popopx_membership_name), style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
-              PopopxBullet(MR.images.ic_shield, stringResource(MR.strings.popopx_membership_benefit_network))
-              PopopxBullet(MR.images.ic_star, stringResource(MR.strings.popopx_membership_benefit_badge))
-              Text(
-                stringResource(MR.strings.popopx_membership_trial_statement),
-                style = PopopxTypeScale.subheadline,
-                color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
-              )
-            }
-          }
+          // The detail panel reads the same composable, so both pages cannot drift apart.
+          PopopxMembershipCard()
 
           if (notice) {
             Row(
@@ -479,7 +506,7 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
             PopopxSkuRow(
               title = stringResource(MR.strings.popopx_paywall_sub_monthly),
               note = null,
-              priceText = catalog[PopopxBillingSku.SUBSCRIPTION_MONTHLY] ?: PopopxBillingSku.SUBSCRIPTION_MONTHLY.fallbackPriceText,
+              priceText = catalog[PopopxBillingSku.SUBSCRIPTION_MONTHLY]?.priceText ?: PopopxBillingSku.SUBSCRIPTION_MONTHLY.fallbackPriceText,
               priceSuffix = stringResource(MR.strings.popopx_paywall_price_month),
               actionText = stringResource(MR.strings.popopx_paywall_buy),
               enabled = channel == PopopxBillingChannel.GOOGLE_PLAY,
@@ -489,12 +516,23 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
             PopopxSkuRow(
               title = stringResource(MR.strings.popopx_paywall_sub_annual),
               note = stringResource(MR.strings.popopx_paywall_sub_annual_note),
-              priceText = catalog[PopopxBillingSku.SUBSCRIPTION_ANNUAL] ?: PopopxBillingSku.SUBSCRIPTION_ANNUAL.fallbackPriceText,
+              priceText = catalog[PopopxBillingSku.SUBSCRIPTION_ANNUAL]?.priceText ?: PopopxBillingSku.SUBSCRIPTION_ANNUAL.fallbackPriceText,
               priceSuffix = stringResource(MR.strings.popopx_paywall_price_year),
               actionText = stringResource(MR.strings.popopx_paywall_buy),
               enabled = channel == PopopxBillingChannel.GOOGLE_PLAY,
               loading = busySku == PopopxBillingSku.SUBSCRIPTION_ANNUAL,
+              tag = saveTag?.let { stringResource(MR.strings.popopx_paywall_save_percent, "$it%") },
             ) { buy(PopopxBillingSku.SUBSCRIPTION_ANNUAL) }
+          }
+
+          if (channel == PopopxBillingChannel.GOOGLE_PLAY && liveSubSku != null) {
+            // The standing exit to Play's management page (the detail panel's second row, here as a
+            // paywall entry): cancelling or switching tiers happens on the store's surface.
+            PopopxSecondaryButton(
+              text = stringResource(MR.strings.popopx_badge_detail_manage),
+              icon = MR.images.ic_id_card,
+              onClick = { platform.androidManageBadgeSubscription(liveSubSku.productId) },
+            )
           }
 
           // Gift badges: rows and prices align with sku-map.json, but the giver-side voucher
@@ -507,7 +545,7 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
             PopopxSkuRow(
               title = stringResource(MR.strings.popopx_paywall_gift_monthly),
               note = stringResource(MR.strings.popopx_paywall_gift_monthly_note),
-              priceText = catalog[PopopxBillingSku.GIFT_MONTHLY] ?: PopopxBillingSku.GIFT_MONTHLY.fallbackPriceText,
+              priceText = catalog[PopopxBillingSku.GIFT_MONTHLY]?.priceText ?: PopopxBillingSku.GIFT_MONTHLY.fallbackPriceText,
               priceSuffix = null,
               actionText = stringResource(MR.strings.popopx_paywall_buy),
               enabled = false,
@@ -517,7 +555,7 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
             PopopxSkuRow(
               title = stringResource(MR.strings.popopx_paywall_gift_annual),
               note = stringResource(MR.strings.popopx_paywall_gift_annual_note),
-              priceText = catalog[PopopxBillingSku.GIFT_ANNUAL] ?: PopopxBillingSku.GIFT_ANNUAL.fallbackPriceText,
+              priceText = catalog[PopopxBillingSku.GIFT_ANNUAL]?.priceText ?: PopopxBillingSku.GIFT_ANNUAL.fallbackPriceText,
               priceSuffix = null,
               actionText = stringResource(MR.strings.popopx_paywall_buy),
               enabled = false,
@@ -535,7 +573,7 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
                 PopopxSkuRow(
                   title = stringResource(MR.strings.popopx_paywall_credits_amount, sku.creditAmount ?: 0),
                   note = null,
-                  priceText = catalog[sku] ?: sku.fallbackPriceText,
+                  priceText = catalog[sku]?.priceText ?: sku.fallbackPriceText,
                   priceSuffix = null,
                   actionText = stringResource(MR.strings.popopx_paywall_buy),
                   enabled = channel == PopopxBillingChannel.GOOGLE_PLAY,
@@ -596,6 +634,7 @@ private fun PopopxSkuRow(
   actionText: String,
   enabled: Boolean,
   loading: Boolean,
+  tag: String? = null,
   onBuy: () -> Unit,
 ) {
   val secondary = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
@@ -604,7 +643,25 @@ private fun PopopxSkuRow(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(title, style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(title, style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
+        if (tag != null) {
+          // The save-% capsule: brand ink on a brand wash, never a filled accent — it annotates
+          // the annual row instead of competing with its buy button.
+          Text(
+            tag,
+            style = PopopxTypeScale.metricSmall,
+            color = PopopxBrand,
+            maxLines = 1,
+            modifier = Modifier
+              .background(PopopxBrand.copy(alpha = 0.12f), RoundedCornerShape(PopopxRadiusChip))
+              .padding(horizontal = 6.dp, vertical = 2.dp),
+          )
+        }
+      }
       if (note != null) Text(note, style = PopopxTypeScale.caption, color = secondary)
     }
     Column(horizontalAlignment = Alignment.End) {
@@ -652,14 +709,41 @@ private fun PopopxDivider() {
 
 /** One tinted-glyph bullet of a section card; text wraps, glyph stays top-aligned. */
 @Composable
-private fun PopopxBullet(icon: ImageResource, text: String) {
+private fun PopopxBullet(icon: ImageResource, text: String, tint: Color = PopopxMeshInk) {
   Row(
     Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s),
     verticalAlignment = Alignment.Top,
   ) {
-    Icon(painterResource(icon), null, Modifier.size(PopopxSize.iconM), tint = PopopxMeshInk)
+    Icon(painterResource(icon), null, Modifier.size(PopopxSize.iconM), tint = tint)
     Text(text, style = PopopxTypeScale.callout, color = MaterialTheme.colors.onBackground, modifier = Modifier.weight(1f))
+  }
+}
+
+/**
+ * The membership card, shared by the paywall and the badge detail panel (iOS's `membershipCard`,
+ * `PopopxBadgePaywallView.swift`): what a lit badge is worth and which boundary the three trial
+ * days draw. One composable, so the two pages cannot disagree about the product.
+ */
+@Composable
+private fun PopopxMembershipCard() {
+  PopopxGlassSurface(
+    tier = PopopxGlassTier.Card,
+    cornerRadius = PopopxRadiusCard,
+    backdrop = null,
+    backdropOrigin = Offset.Unspecified,
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+      Text(stringResource(MR.strings.popopx_membership_name), style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
+      PopopxBullet(MR.images.ic_shield, stringResource(MR.strings.popopx_membership_benefit_network))
+      PopopxBullet(MR.images.ic_star, stringResource(MR.strings.popopx_membership_benefit_badge))
+      Text(
+        stringResource(MR.strings.popopx_membership_trial_statement),
+        style = PopopxTypeScale.subheadline,
+        color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+      )
+    }
   }
 }
 
@@ -774,7 +858,16 @@ fun PopopxTrialWelcomeSheet(close: () -> Unit) {
           }
 
           when {
-            pioneer -> PopopxSecondaryButton(text = stringResource(MR.strings.popopx_trial_close), onClick = close)
+            // A claimed pioneer trial is a lit badge with a detail page of its own
+            // (`PopopxTrialWelcomeModal.swift:221`: "See badge details"), not only a dead end.
+            pioneer -> PopopxSecondaryButton(
+              text = stringResource(MR.strings.popopx_badge_detail_view),
+              icon = MR.images.ic_visibility,
+              onClick = {
+                close()
+                showPopopxBadgeDetail()
+              }
+            )
             canClaim -> PopopxPrimaryButton(
               text = stringResource(MR.strings.popopx_trial_claim, trialDays),
               onClick = claim,
@@ -927,3 +1020,272 @@ fun PopopxVoucherRedeemSheet(close: () -> Unit) {
     }
   }
 }
+
+// MARK: - Badge detail (`PopopxBadgeDetailSheet.swift`)
+
+/**
+ * The badge detail panel the capsule, the trial sheet and the paywall all promise: which source
+ * the current badge came from, when it runs out, how often the node route rotates, and — for a
+ * store subscription — what Google Play will do next. The store half is read once through the
+ * gateway's restore sweep, which is a query in the Play lane; when the store cannot answer the
+ * rows say "not readable" instead of guessing (iOS's `statusUnavailable`, missing rather than
+ * false). Nothing on this page contacts a POPOPX server.
+ */
+@Composable
+fun PopopxBadgeDetailSheet(close: () -> Unit, onOpenPaywall: () -> Unit) {
+  val badge = PopopxBadgeManager.shared
+  val record = remember { badge.record() }
+  val phase = remember { badge.phase() }
+  var now by remember { mutableStateOf(commerceNowMs()) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      delay(30_000)
+      now = commerceNowMs()
+    }
+  }
+  val remaining = phase.remainingSeconds(now)
+  val subscriptionSource = record?.source == PopopxBadgeSource.APPLE_SUBSCRIPTION
+
+  // One read of what the store itself holds. null = the store did not answer (or the read is
+  // still in flight), which every row below renders as "not readable", never as a state.
+  var storePurchases by remember { mutableStateOf<List<PopopxBillingResult.Purchased>?>(null) }
+  LaunchedEffect(subscriptionSource) {
+    if (!subscriptionSource) return@LaunchedEffect
+    storePurchases = when (
+      val result = try {
+        PopopxBillingGateway.restorePurchases()
+      } catch (e: Exception) {
+        PopopxBillingRestoreResult.StoreUnavailable
+      }
+    ) {
+      is PopopxBillingRestoreResult.Purchases -> result.purchases
+      PopopxBillingRestoreResult.StoreUnavailable -> null
+    }
+  }
+  val storeSubscription = storePurchases?.firstOrNull { it.sku.isSubscription }
+  val autoRenew = storeSubscription?.autoRenewing
+
+  val secondary = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+
+  ModalView(close = close) {
+    Column(Modifier.fillMaxSize().padding(top = AppBarHeight * fontSizeSqrtMultiplier)) {
+      ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+        Column(
+          Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PopopxSpace.m)
+            .padding(top = PopopxSpace.m, bottom = PopopxSpace.l),
+          verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
+        ) {
+          // Status card: the capsule itself, the state's name, and the sentence the capsule
+          // compresses into a pill.
+          PopopxGlassSurface(
+            tier = PopopxGlassTier.Card,
+            cornerRadius = PopopxRadiusCard,
+            backdrop = null,
+            backdropOrigin = Offset.Unspecified,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+              PopopxBadgeCapsule(onClick = null)
+              Text(
+                when (phase) {
+                  is PopopxBadgePhase.Trial -> stringResource(MR.strings.popopx_badge_detail_state_trial)
+                  is PopopxBadgePhase.Active -> stringResource(MR.strings.popopx_badge_detail_state_active)
+                  PopopxBadgePhase.Dormant -> stringResource(MR.strings.popopx_badge_detail_state_dormant)
+                },
+                style = PopopxTypeScale.headline,
+                color = MaterialTheme.colors.onBackground
+              )
+              Text(
+                when (phase) {
+                  is PopopxBadgePhase.Trial ->
+                    stringResource(MR.strings.popopx_badge_detail_remaining_trial, popopxCapsuleClock(remaining))
+                  is PopopxBadgePhase.Active -> stringResource(
+                    MR.strings.popopx_badge_detail_remaining_active,
+                    popopxDetailDate(phase.expiresAtMs),
+                    popopxCapsuleClock(remaining),
+                  )
+                  PopopxBadgePhase.Dormant ->
+                    stringResource(MR.strings.popopx_badge_detail_dormant_subtitle)
+                },
+                style = PopopxTypeScale.subheadline,
+                color = secondary
+              )
+            }
+          }
+
+          PopopxMembershipCard()
+
+          if (record != null) {
+            PopopxSection(title = stringResource(MR.strings.popopx_badge_detail_provenance_title)) {
+              Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+                PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_source), popopxBadgeSourceName(record.source))
+                PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_plan), popopxPlanValue(record))
+                PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_issued), popopxDetailDate(record.issuedAtMs))
+                PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_expires), popopxDetailDate(record.expiresAtMs))
+                val digest = record.receiptDigest
+                if (!digest.isNullOrBlank()) {
+                  PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_digest), digest, monospaced = true)
+                }
+              }
+            }
+          }
+
+          if (subscriptionSource) {
+            PopopxSection(
+              title = stringResource(MR.strings.popopx_badge_detail_subscription_title),
+              footnote = stringResource(MR.strings.popopx_paywall_renewal_statement),
+            ) {
+              Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+                PopopxDetailRow(
+                  stringResource(MR.strings.popopx_badge_detail_renewal_state),
+                  when (autoRenew) {
+                    true -> stringResource(MR.strings.popopx_badge_detail_renewing)
+                    false -> stringResource(MR.strings.popopx_badge_detail_cancelled)
+                    null -> stringResource(MR.strings.popopx_badge_detail_unknown)
+                  },
+                )
+                if (autoRenew != null) {
+                  PopopxDetailRow(
+                    stringResource(MR.strings.popopx_badge_detail_auto_renew),
+                    stringResource(
+                      if (autoRenew) MR.strings.popopx_badge_detail_on
+                      else MR.strings.popopx_badge_detail_off
+                    ),
+                  )
+                }
+                if (record != null) {
+                  PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_next), popopxDetailDate(record.expiresAtMs))
+                }
+                if (autoRenew == null) {
+                  Text(
+                    stringResource(MR.strings.popopx_badge_detail_status_unavailable),
+                    style = PopopxTypeScale.caption,
+                    color = secondary
+                  )
+                }
+              }
+            }
+          }
+
+          PopopxSection(
+            title = stringResource(MR.strings.popopx_badge_detail_rotation_title),
+            footnote = stringResource(MR.strings.popopx_badge_detail_rotation_footnote),
+          ) {
+            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+              PopopxDetailRow(
+                stringResource(MR.strings.popopx_badge_detail_rotation_count_label),
+                (record?.rotationIndex ?: 0).toString(),
+              )
+              PopopxDetailRow(
+                stringResource(MR.strings.popopx_badge_detail_rotation_interval_label),
+                stringResource(MR.strings.popopx_badge_detail_interval_value, PopopxCommerceLimits.NODE_ROTATION_SECONDS),
+              )
+            }
+          }
+
+          PopopxSection(title = stringResource(MR.strings.popopx_badge_detail_boundary_title)) {
+            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
+              PopopxBullet(MR.images.ic_check_circle_filled, stringResource(MR.strings.popopx_badge_detail_boundary_local), tint = PopopxSuccessInk)
+              PopopxBullet(MR.images.ic_check_circle_filled, stringResource(MR.strings.popopx_badge_detail_boundary_fallback), tint = PopopxSuccessInk)
+              PopopxBullet(MR.images.ic_check_circle_filled, stringResource(MR.strings.popopx_badge_detail_boundary_no_probe), tint = PopopxSuccessInk)
+            }
+          }
+
+          PopopxPrimaryButton(
+            text = stringResource(MR.strings.popopx_badge_detail_renew),
+            icon = MR.images.ic_refresh,
+            onClick = onOpenPaywall,
+          )
+          val manageSku = if (subscriptionSource) popopxLiveSubscriptionSku() else null
+          if (manageSku != null) {
+            PopopxSecondaryButton(
+              text = stringResource(MR.strings.popopx_badge_detail_manage),
+              icon = MR.images.ic_id_card,
+              onClick = { platform.androidManageBadgeSubscription(manageSku.productId) },
+            )
+          } else {
+            PopopxGhostButton(text = stringResource(MR.strings.popopx_paywall_close), onClick = close)
+          }
+        }
+      }
+    }
+  }
+}
+
+/** One label/value line of the detail cards; values are end-aligned and wrap. */
+@Composable
+private fun PopopxDetailRow(label: String, value: String, monospaced: Boolean = false) {
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
+    Text(
+      label,
+      style = PopopxTypeScale.caption,
+      color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+      modifier = Modifier.weight(1f)
+    )
+    Text(
+      value,
+      style = if (monospaced) PopopxTypeScale.code else PopopxTypeScale.subheadline,
+      color = MaterialTheme.colors.onBackground,
+      textAlign = TextAlign.End,
+      modifier = Modifier.weight(1.4f)
+    )
+  }
+}
+
+/** The same display names iOS prints; on Android the store tier reads Google Play, not App Store. */
+@Composable
+private fun popopxBadgeSourceName(source: PopopxBadgeSource): String = stringResource(
+  when (source) {
+    PopopxBadgeSource.PIONEER_TRIAL -> MR.strings.popopx_badge_source_pioneer
+    PopopxBadgeSource.APPLE_SUBSCRIPTION -> MR.strings.popopx_badge_source_subscription
+    PopopxBadgeSource.STORE_PASS -> MR.strings.popopx_badge_source_pass
+    PopopxBadgeSource.CREDITS_EXCHANGE -> MR.strings.popopx_badge_source_credits
+    PopopxBadgeSource.GIFTED_VOUCHER -> MR.strings.popopx_badge_source_voucher
+  },
+)
+
+@Composable
+private fun popopxPlanValue(record: PopopxBadgeRecord): String =
+  if (record.source == PopopxBadgeSource.PIONEER_TRIAL) {
+    stringResource(MR.strings.popopx_badge_detail_plan_trial, (PopopxCommerceLimits.TRIAL_SECONDS / DAY_SECONDS).toInt())
+  } else {
+    stringResource(MR.strings.popopx_badge_detail_plan_days, record.period.days)
+  }
+
+/**
+ * The live subscription SKU this device's record maps to, or null when the record is not a store
+ * subscription. Both platforms persist the store tier under the shared wire value
+ * `appleSubscription`; Play is what that store is on this side of the port.
+ */
+private fun popopxLiveSubscriptionSku(): PopopxBillingSku? {
+  val record = PopopxBadgeManager.shared.record() ?: return null
+  if (record.source != PopopxBadgeSource.APPLE_SUBSCRIPTION) return null
+  return if (record.period == PopopxNodeBadgePeriod.ANNUAL) PopopxBillingSku.SUBSCRIPTION_ANNUAL
+  else PopopxBillingSku.SUBSCRIPTION_MONTHLY
+}
+
+/**
+ * iOS's `percentSaved` (`PopopxBadgePaywallView.swift:358-370`): the discount the annual tier
+ * carries against twelve months of the monthly tier, computed from the store's numeric micros
+ * only. Missing whenever a real number cannot be had — different currencies, a non-positive
+ * price, no saving, or a percent that rounds below 1 — rather than a guessed or false badge.
+ */
+private fun popopxSavedPercent(monthly: PopopxBillingProduct?, annual: PopopxBillingProduct?): Long? {
+  val monthlyMicros = monthly?.priceAmountMicros ?: return null
+  val annualMicros = annual?.priceAmountMicros ?: return null
+  if (monthlyMicros <= 0 || annualMicros <= 0) return null
+  val monthlyCurrency = monthly.currencyCode
+  val annualCurrency = annual.currencyCode
+  if (monthlyCurrency != null && annualCurrency != null && monthlyCurrency != annualCurrency) return null
+  val full = monthlyMicros * 12
+  val saved = full - annualMicros
+  if (saved <= 0) return null
+  val percent = (saved.toDouble() * 100.0 / full.toDouble()).roundToInt()
+  return if (percent >= 1) percent.toLong() else null
+}
+
+/** iOS's `PopopxCommerceFormat.date` (abbreviated date, no time), in the device's locale. */
+private fun popopxDetailDate(atMs: Long): String =
+  SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(atMs))

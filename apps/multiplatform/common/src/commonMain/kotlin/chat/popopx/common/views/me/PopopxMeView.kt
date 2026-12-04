@@ -27,6 +27,7 @@ import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.chatModel
+import chat.popopx.common.platform.platform
 import chat.popopx.common.platform.ColumnWithScrollBarNoAppBar
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxDivider
@@ -528,6 +529,7 @@ private fun MeSecurityCard(panic: PopopxPanicWipeUiState, fuseOn: Boolean, start
       onCheckedChange = {
         appPrefs.privacyProtectScreen.set(it)
         protectScreen = it
+        platform.androidApplyScreenProtection(it)
       }
     )
     PopopxDivider()
