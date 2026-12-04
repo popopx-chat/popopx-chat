@@ -35,6 +35,7 @@ import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.components.PopopxToggleRow
+import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.CreateProfile
 import chat.popopx.common.views.badges.BadgesRedeemCodeView
@@ -87,7 +88,7 @@ fun PopopxMeView() {
         Modifier
           .statusBarsPadding()
           .padding(horizontal = PopopxSpace.m)
-          .padding(top = PopopxSpace.l, bottom = PopopxSpace.xxl),
+          .padding(top = PopopxSpace.l, bottom = PopopxSpace.xxl + LocalPopopxTabBarReserve.current),
         verticalArrangement = Arrangement.spacedBy(PopopxSpace.l)
       ) {
         if (user == null) {

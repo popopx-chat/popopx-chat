@@ -63,6 +63,7 @@ import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.components.PopopxSwitch
+import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxDuration
@@ -437,7 +438,7 @@ fun PopopxCabinView(onBack: () -> Unit) {
         // inset — the system clock lands on top of it while the scroll body reserves a separate band.
         .statusBarsPadding()
         .padding(horizontal = CABIN_GUTTER)
-        .padding(top = 8.dp, bottom = CABIN_GUTTER * 3),
+        .padding(top = 8.dp, bottom = CABIN_GUTTER * 3 + LocalPopopxTabBarReserve.current),
       verticalArrangement = Arrangement.spacedBy(CABIN_SECTION_GAP),
     ) {
       AppBarTitle(stringResource(MR.strings.cabin_title), withPadding = false)

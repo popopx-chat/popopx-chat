@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-12-04",
+  "sourceOfTruth": "apps/ios/Shared/Features/BadgeCredits/PopopxBadgeCreditsModels.swift (PopopxNodeBadgeSku)",
+  "doc": "The seven POPOPX entitlements: 2 auto-renewable subscriptions, 2 gift-card time packs and 3 compute-credit tiers. iOS App Store Connect and PopopxStoreKit.storekit must equal these product ids character for character (validated by scripts/parity/check-sku-map.py against both). Android mirrors the same ids on Google Play (google flavor, Play Billing) and sells the same entitlements through voucher redemption on the foss channel (no third-party payment SDK).",
+  "channels": {
+    "ios": "storekit2",
+    "androidGoogle": "play-billing",
+    "androidFoss": "voucher-redemption"
+  },
+  "skus": [
+    {
+      "id": "subscriptionAnnual",
+      "iosProductId": "com.popopx.badge.node.annual",
+      "kind": "subscription",
+      "period": "annual",
+      "androidGoogle": {
+        "productId": "com.popopx.badge.node.annual",
+        "type": "subs",
+        "basePlanId": "annual"
+      },
+      "androidFoss": {
+        "mode": "voucher"
+      }
+    },
+    {
+      "id": "subscriptionMonthly",
+      "iosProductId": "com.popopx.badge.node.monthly",
+      "kind": "subscription",
+      "period": "monthly",
+      "androidGoogle": {
+        "productId": "com.popopx.badge.node.monthly",
+        "type": "subs",
+        "basePlanId": "monthly"
+      },
+      "androidFoss": {
+        "mode": "voucher"
+      }
+    },
+    {
+      "id": "giftAnnual",
+      "iosProductId": "com.popopx.gift.node.annual",
+      "kind": "giftCard",
+      "period": "annual",
+      "androidGoogle": {
+        "productId": "com.popopx.gift.node.annual",
+        "type": "inapp"
+      },
+      "androidFoss": {
+        "mode": "voucher"
+      }
+    },
+    {
+      "id": "giftMonthly",
+      "iosProductId": "com.popopx.gift.node.monthly",
+      "kind": "giftCard",
+      "period": "monthly",
+      "androidGoogle": {
+        "productId": "com.popopx.gift.node.monthly",
+        "type": "inapp"
+      },
+      "androidFoss": {
+        "mode": "voucher"
+      }
+    },
+    {
+      "id": "credits100",
+      "iosProductId": "com.popopx.credits.100",
+      "kind": "credits",
+      "amount": 100,
+      "androidGoogle": {
+        "productId": "com.popopx.credits.100",
+        "type": "inapp"
+      },
+      "androidFoss": {
+        "mode": "voucher"
+      }
+    },
+    {
+      "id": "credits500",
+      "iosProductId": "com.popopx.credits.500",
+      "kind": "credits",
+      "amount": 500,
+      "androidGoogle": {
+        "productId": "com.popopx.credits.500",
+        "type": "inapp"
+      },
+      "androidFoss": {
+        "mode": "voucher"
+      }
+    },
+    {
+      "id": "credits2000",
+      "iosProductId": "com.popopx.credits.2000",
+      "kind": "credits",
+      "amount": 2000,
+      "androidGoogle": {
+        "productId": "com.popopx.credits.2000",
+        "type": "inapp"
+      },
+      "androidFoss": {
+        "mode": "voucher"
+      }
+    }
+  ]
+}

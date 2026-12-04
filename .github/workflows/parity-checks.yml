@@ -1,0 +1,53 @@
+name: parity-checks
+
+# Cross-platform parity gates (D-D ruling, 2026-12-04): path-filtered so a protocol, crypto,
+# mesh, invite-link, commerce or parity-script change is checked on both sides of the port,
+# while unrelated pushes never pay for it.
+on:
+  push:
+    branches:
+      - master
+      - feat/android-parity
+    paths:
+      - "apps/ios/PopopxMeshKit/**"
+      - "apps/ios/Shared/Features/BadgeCredits/PopopxBadgeCreditsModels.swift"
+      - "apps/ios/Shared/Features/BadgeCredits/PopopxStoreKit.storekit"
+      - "apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/mesh/**"
+      - "apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/invite/**"
+      - "apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/commerce/**"
+      - "apps/multiplatform/common/src/androidMain/kotlin/chat/popopx/common/mesh/**"
+      - "apps/multiplatform/common/src/desktopMain/kotlin/chat/popopx/common/mesh/**"
+      - "apps/multiplatform/common/src/desktopTest/kotlin/chat/popopx/app/mesh/**"
+      - "apps/multiplatform/common/src/desktopTest/kotlin/chat/popopx/app/invite/**"
+      - "scripts/parity/**"
+      - ".github/workflows/parity-checks.yml"
+  pull_request:
+    paths:
+      - "apps/ios/PopopxMeshKit/**"
+      - "apps/ios/Shared/Features/BadgeCredits/PopopxBadgeCreditsModels.swift"
+      - "apps/ios/Shared/Features/BadgeCredits/PopopxStoreKit.storekit"
+      - "apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/mesh/**"
+      - "apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/invite/**"
+      - "apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/commerce/**"
+      - "apps/multiplatform/common/src/androidMain/kotlin/chat/popopx/common/mesh/**"
+      - "apps/multiplatform/common/src/desktopMain/kotlin/chat/popopx/common/mesh/**"
+      - "apps/multiplatform/common/src/desktopTest/kotlin/chat/popopx/app/mesh/**"
+      - "apps/multiplatform/common/src/desktopTest/kotlin/chat/popopx/app/invite/**"
+      - "scripts/parity/**"
+      - ".github/workflows/parity-checks.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    name: Cross-platform parity
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mesh vector freeze
+        run: python3 scripts/parity/mesh-vectors/freeze.py
+      - name: Invite vector sync
+        run: python3 scripts/parity/check-invite-vectors.py
+      - name: SKU map consistency
+        run: python3 scripts/parity/check-sku-map.py

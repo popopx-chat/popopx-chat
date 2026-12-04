@@ -68,6 +68,7 @@ import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSlideToConfirm
 import chat.popopx.common.ui.components.PopopxToastTone
+import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxDangerFill
@@ -183,7 +184,7 @@ fun PopopxDiscoverTabView() {
     items(shelves, key = { it.id }) { shelf ->
       PopopxDiscoverDirectoryShelf(shelf.section, shelf.services)
     }
-    item(key = "tier3.footer") { Spacer(Modifier.height(PopopxSpace.m)) }
+    item(key = "tier3.footer") { Spacer(Modifier.height(PopopxSpace.m + LocalPopopxTabBarReserve.current)) }
   }
 
   // The one-tap revoke confirms first, then forgets the node through the pairing sheet's own
