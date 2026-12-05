@@ -10,15 +10,24 @@ import com.sun.jna.Library
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import java.awt.SystemColor
 
 /**
- * Native window bottom layer: an NSVisualEffectView pinned to the content view behind Compose.
+ * Native window backdrop for the macOS shell: an opaque, appearance-adaptive surface behind Compose.
  *
- * The Compose surface above it is translucent (Window(transparent = true)), so the macOS material
- * shows through the window wash. All calls are best-effort: a reflection-free JNA bridge that fails
- * leaves the app with its own gradient background rather than breaking startup.
+ * It used to add an NSVisualEffectView under the (transparent) Compose surface. That construction is
+ * a white pane in practice: on macOS 27 the AWT view draws Compose through its own Metal sublayer,
+ * and AppKit composites *every* native subview above that layer content regardless of ordering, so a
+ * full-window effect view hides the entire UI (measured with lldb on the packaged app: the effect
+ * view was the content view's only subview at {{0,0},{1366,768}} with the Material layer beneath it).
+ * The window therefore runs opaque and the shell paints its own wash; this helper only
  *
- * Two platform facts shape this bridge, both measured on macOS 27 / JDK 21:
+ *  - removes any NSVisualEffectView a previous construction may have left on the content view,
+ *  - pins the NSWindow to an opaque, system-appearance-matched background so the single pre-paint
+ *    frame is the neutral window color rather than white,
+ *  - keeps the AWT background on `SystemColor.window`, which tracks the effective appearance.
+ *
+ * Two platform facts shape the bridge, both measured on macOS 27 / JDK 21:
  *
  * - `Native.getWindowPointer` returns 0 even for a visible window (reproduced with a plain JFrame),
  *   so the NSWindow is resolved through `NSApp.windows` — it is the `AWTWindow_Normal` titled
@@ -28,6 +37,8 @@ import com.sun.jna.Pointer
  *   not resolvable on this OS at all. So a helper class is allocated at runtime whose `run` IMP is
  *   a JNA callback, and AppKit work is delivered with `performSelectorOnMainThread:` from there.
  *   The same selector re-fires through `performSelector:withObject:afterDelay:` while retrying.
+ *
+ * All calls are best-effort: a failure leaves the plain opaque window, which still renders.
  */
 object MacVibrancy {
   private interface Objc : Library {
@@ -41,21 +52,9 @@ object MacVibrancy {
     fun objc_msgSend(receiver: Pointer, selector: Pointer, arg: Pointer): Pointer
     fun objc_msgSend(receiver: Pointer, selector: Pointer, arg: Long): Pointer
     fun objc_msgSend(receiver: Pointer, selector: Pointer, arg: Boolean): Pointer
-    fun objc_msgSend(receiver: Pointer, selector: Pointer, a: Pointer?, b: Long, c: Pointer?): Pointer
+    fun objc_msgSend(receiver: Pointer, selector: Pointer, r: Double, g: Double, b: Double, a: Double): Pointer
     fun objc_msgSend(receiver: Pointer, selector: Pointer, a: Pointer?, b: Pointer?, c: Long): Pointer
     fun objc_msgSend(receiver: Pointer, selector: Pointer, a: Pointer?, b: Pointer?, c: Double): Pointer
-    fun objc_msgSend(receiver: Pointer, selector: Pointer, objects: Pointer, count: Long): Pointer
-    fun objc_msgSend(
-      receiver: Pointer,
-      selector: Pointer,
-      item: Pointer,
-      attribute: Long,
-      relatedBy: Long,
-      toItem: Pointer,
-      toAttribute: Long,
-      multiplier: Double,
-      constant: Double,
-    ): Pointer
   }
 
   /** IMP for the generated `run` method: `void run(void)` in ObjC is `v@:` — receiver + _cmd. */
@@ -75,15 +74,15 @@ object MacVibrancy {
 
   fun attach(window: ComposeWindow) {
     if (!desktopPlatform.isMac()) return
-    val lib = objc ?: return
     runCatching {
-      window.isTransparent = true
-      window.background = java.awt.Color(0, 0, 0, 0)
-      runCatching {
-        (window.contentPane as? javax.swing.JComponent)?.isOpaque = false
-        window.contentPane.background = java.awt.Color(0, 0, 0, 0)
+      // The one thing Compose cannot guarantee here: never leave a translucent AWT surface behind,
+      // because translucency is what lets AppKit's backdrop construction hide the Metal content.
+      if (window.isTransparent) {
+        window.isTransparent = false
       }
+      window.background = SystemColor.window
     }.onFailure { Log.e(TAG, "MacVibrancy: ${it.message}") }
+    val lib = objc ?: return
     val r = ensureRunner(lib) ?: return
     attached = false
     attemptsLeft = 600
@@ -127,17 +126,17 @@ object MacVibrancy {
   private fun onMainThread() {
     val lib = objc ?: return
     if (attached) return
-    val success = runCatching { tryAttach(lib) }
+    val success = runCatching { applyBackdrop(lib) }
       .onFailure { Log.e(TAG, "MacVibrancy: ${it.message}") }
       .getOrDefault(false)
     if (success) {
       attached = true
-      Log.d(TAG, "MacVibrancy: NSVisualEffectView attached")
+      Log.d(TAG, "MacVibrancy: opaque backdrop applied")
       return
     }
     attemptsLeft--
     if (attemptsLeft <= 0) {
-      Log.e(TAG, "MacVibrancy: no AWT window became available; vibrancy not attached")
+      Log.e(TAG, "MacVibrancy: no AWT window became available; backdrop left as-is")
       return
     }
     val r = runner ?: return
@@ -151,32 +150,43 @@ object MacVibrancy {
     )
   }
 
-  private fun tryAttach(lib: Objc): Boolean {
+  private fun applyBackdrop(lib: Objc): Boolean {
     val nsWindow = findAwtWindow(lib) ?: return false
     val contentView = lib.objc_msgSend(nsWindow, sel(lib, "contentView")) ?: return false
-    lib.objc_msgSend(nsWindow, sel(lib, "setOpaque:"), false)
-    clearColor(lib)?.let { lib.objc_msgSend(nsWindow, sel(lib, "setBackgroundColor:"), it) }
-    val effectView = lib.objc_msgSend(lib.objc_getClass("NSVisualEffectView"), sel(lib, "new"))
-      ?: return false
-    // NSVisualEffectMaterialUnderWindowBackground = 21, blending behind window, state active.
-    lib.objc_msgSend(effectView, sel(lib, "setMaterial:"), 21L)
-    lib.objc_msgSend(effectView, sel(lib, "setBlendingMode:"), 0L)
-    lib.objc_msgSend(effectView, sel(lib, "setState:"), 1L)
-    lib.objc_msgSend(effectView, sel(lib, "setTranslatesAutoresizingMaskIntoConstraints:"), false)
-    // Pointer.NULL is Java null in JNA 5.14 — null goes through the nullable slot.
-    lib.objc_msgSend(contentView, sel(lib, "addSubview:positioned:relativeTo:"), effectView, -1L, null)
-    // NSLayoutAttribute: top 3, bottom 4, leading 5, trailing 6; relation equal 0.
-    val attributes = listOf(3L to 3L, 4L to 4L, 5L to 5L, 6L to 6L)
-    val constraints = attributes.mapNotNull { (a1, a2) ->
-      lib.objc_msgSend(
-        lib.objc_getClass("NSLayoutConstraint"),
-        sel(lib, "constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:"),
-        effectView, a1, 0L, contentView, a2, 1.0, 0.0,
-      )
-    }
-    if (constraints.size == attributes.size) addConstraints(lib, contentView, constraints)
+    removeVibrancyOverlays(lib, contentView)
+    lib.objc_msgSend(nsWindow, sel(lib, "setOpaque:"), true)
+    val color = if (systemIsDark(lib)) srgb(lib, 11.0, 11.0, 18.0) else srgb(lib, 244.0, 244.0, 250.0)
+    color?.let { lib.objc_msgSend(nsWindow, sel(lib, "setBackgroundColor:"), it) }
     return true
   }
+
+  /** Defensive: a translucent effect view above the Metal layer is the white-pane construction. */
+  private fun removeVibrancyOverlays(lib: Objc, contentView: Pointer) {
+    val subviews = lib.objc_msgSend(contentView, sel(lib, "subviews")) ?: return
+    val countPointer = lib.objc_msgSend(subviews, sel(lib, "count")) ?: return
+    val count = Pointer.nativeValue(countPointer)
+    for (i in (0 until count).reversed()) {
+      val view = lib.objc_msgSend(subviews, sel(lib, "objectAtIndex:"), i) ?: continue
+      if (describe(lib, view)?.contains("NSVisualEffectView") == true) {
+        lib.objc_msgSend(view, sel(lib, "removeFromSuperview"))
+      }
+    }
+  }
+
+  private fun systemIsDark(lib: Objc): Boolean = runCatching {
+    val nsApp = lib.objc_msgSend(lib.objc_getClass("NSApplication"), sel(lib, "sharedApplication"))
+      ?: return@runCatching false
+    val appearance = lib.objc_msgSend(nsApp, sel(lib, "effectiveAppearance"))
+      ?: return@runCatching false
+    val name = lib.objc_msgSend(appearance, sel(lib, "name"))
+      ?: return@runCatching false
+    val text = lib.objc_msgSend(name, sel(lib, "UTF8String"))?.getString(0)
+      ?: return@runCatching false
+    text.contains("Dark")
+  }.getOrDefault(true)
+
+  private fun srgb(lib: Objc, r: Double, g: Double, b: Double): Pointer? =
+    lib.objc_msgSend(lib.objc_getClass("NSColor"), sel(lib, "colorWithSRGBRed:green:blue:alpha:"), r, g, b, 1.0)
 
   /** The POPOPX main window: an AWTWindow_Normal titled "POPOPX", else any AWT window. */
   private fun findAwtWindow(lib: Objc): Pointer? {
@@ -199,26 +209,8 @@ object MacVibrancy {
 
   private fun sel(lib: Objc, name: String): Pointer = lib.sel_registerName(name)
 
-  private fun clearColor(lib: Objc): Pointer? =
-    lib.objc_msgSend(lib.objc_getClass("NSColor"), sel(lib, "clearColor"))
-
   private fun describe(lib: Objc, obj: Pointer): String? = runCatching {
     val description = lib.objc_msgSend(obj, sel(lib, "description")) ?: return@runCatching null
     lib.objc_msgSend(description, sel(lib, "UTF8String"))?.getString(0)
   }.getOrNull()
-
-  private fun addConstraints(lib: Objc, view: Pointer, constraints: List<Pointer>) {
-    if (constraints.isEmpty()) return
-    val memory = Memory(constraints.size.toLong() * Native.POINTER_SIZE)
-    constraints.forEachIndexed { index, pointer ->
-      memory.setPointer(index.toLong() * Native.POINTER_SIZE, pointer)
-    }
-    val array = lib.objc_msgSend(
-      lib.objc_getClass("NSArray"),
-      sel(lib, "arrayWithObjects:count:"),
-      memory,
-      constraints.size.toLong(),
-    ) ?: return
-    lib.objc_msgSend(view, sel(lib, "addConstraints:"), array)
-  }
 }

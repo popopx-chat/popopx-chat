@@ -40,8 +40,8 @@ import kotlin.system.exitProcess
 val popopxWindowState = PopopxWindowState()
 
 /**
- * Set by the :desktop module before showApp(): lets it attach the AppKit vibrancy view and any
- * other native window decoration without shared code depending on macOS classes.
+ * Set by the :desktop module before showApp(): lets it apply the native window backdrop without
+ * shared code depending on macOS classes.
  */
 var onDesktopWindowCreated: ((ComposeWindow) -> Unit)? = null
 
@@ -136,9 +136,12 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
   popopxWindowState.windowState = windowState
   // Reload all strings in all @Composable's after language change at runtime
   if (remember { ChatController.appPrefs.appLanguage.state }.value != "") {
-    // Transparent windows must be undecorated in Compose; macOS gets its vibrancy view and its own
-    // traffic-light cluster (PopopxWindowChrome) instead of the system title bar.
-    Window(state = windowState, visible = popopxWindowState.windowVisible.value, icon = painterResource(MR.images.ic_popopx), undecorated = desktopPlatform.isMac(), transparent = desktopPlatform.isMac(), onCloseRequest = { handleCloseRequest(closedByError) }, onKeyEvent = {
+    // macOS runs undecorated with its own traffic-light cluster (PopopxWindowChrome) but NOT
+    // transparent: on macOS 27/JDK 21 the Metal layer of the AWT view composites under any native
+    // subview (measured with lldb: an NSVisualEffectView added at NSWindowOrderingModeBelow still
+    // covers the whole Compose surface), so translucency can only ever paint a blank pane. An
+    // opaque window with the shell-drawn wash is the deterministic rendering path.
+    Window(state = windowState, visible = popopxWindowState.windowVisible.value, icon = painterResource(MR.images.ic_popopx), undecorated = desktopPlatform.isMac(), transparent = false, onCloseRequest = { handleCloseRequest(closedByError) }, onKeyEvent = {
       if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
         popopxWindowState.backstack.lastOrNull()?.invoke() != null
       } else {
@@ -312,10 +315,10 @@ fun showWindow() {
 }
 
 /**
- * macOS window chrome for the undecorated, transparent window: three traffic-light dots and a drag
- * strip in the rail's top-left corner. It sits at the Window root so the pairing gate, the legacy
- * wizard and the workbench all keep window controls; the strip is narrow (92 dp) so it never
- * shadows controls in the list or chat columns.
+ * macOS window chrome for the undecorated window: three traffic-light dots and a drag strip in the
+ * rail's top-left corner. It sits at the Window root so the pairing gate, the legacy wizard and the
+ * workbench all keep window controls; the strip is narrow (92 dp) so it never shadows controls in
+ * the list or chat columns.
  */
 @Composable
 private fun PopopxWindowChrome(window: ComposeWindow) {

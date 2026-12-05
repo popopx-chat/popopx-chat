@@ -28,18 +28,30 @@ val DesktopIndigoLight = Color(0xFF7D7AFF)
 @Composable
 fun desktopIsDark(): Boolean = isInDarkTheme()
 
-/** The window-wide wash drawn by the shell. Translucent so the native NSVisualEffectView shows through. */
+/**
+ * The window-wide wash drawn by the shell, and the window's only background: the macOS window runs
+ * opaque (translucency composites the Compose surface under any AppKit backdrop and blanks it), so
+ * this brush carries the whole "liquid glass" base by itself — an opaque low-contrast diagonal with
+ * a cooler mid-band that reads as light bending through glass. Always opaque: any alpha here would
+ * show the raw window surface through.
+ */
 @Composable
 fun desktopCanvasBrush(): Brush =
   if (isInDarkTheme()) {
     Brush.linearGradient(
-      listOf(Color(0xCC0B0B12), Color(0xC0141327), Color(0xB80A0A10)),
+      0f to Color(0xFF12111E),
+      0.42f to Color(0xFF1B1938),
+      0.78f to Color(0xFF0E0D18),
+      1f to Color(0xFF0B0B12),
       start = Offset.Zero,
       end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
     )
   } else {
     Brush.linearGradient(
-      listOf(Color(0xE6F4F4FA), Color(0xD9EEEDFB), Color(0xF2F7F5FF)),
+      0f to Color(0xFFF7F7FC),
+      0.42f to Color(0xFFECEBFA),
+      0.78f to Color(0xFFF3F7FF),
+      1f to Color(0xFFF4F4FA),
       start = Offset.Zero,
       end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
     )

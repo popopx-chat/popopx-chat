@@ -682,8 +682,12 @@ getProtocolServers db p User {userId} =
           roles = ServerRolesOverride (unBI <$> rStorage) (unBI <$> rProxy) (unBI <$> rNames)
        in UserServer {serverId, server, preset, tested = unBI <$> tested, enabled, roles, deleted = False}
 
+-- The insert is idempotent by construction: a re-emitted preset row that the startup merge
+-- failed to recognise (see `upsertProtocolServer`) must not be able to kill the process on the
+-- (user_id, host, port) UNIQUE constraint. The conflict arm mirrors `updateProtocolServer`,
+-- so the row ends in exactly the state a successful adopt would have produced.
 insertProtocolServer :: forall p. ProtocolTypeI p => DB.Connection -> SProtocolType p -> User -> UTCTime -> NewUserServer p -> IO (UserServer p)
-insertProtocolServer db p User {userId} ts srv@UserServer {server, preset, tested, enabled, roles} = do
+insertProtocolServer db p user@User {userId} ts srv@UserServer {server, preset, tested, enabled, roles} = do
   DB.execute
     db
     [sql|
@@ -691,10 +695,21 @@ insertProtocolServer db p User {userId} ts srv@UserServer {server, preset, teste
         (protocol, host, port, key_hash, basic_auth, preset, tested, enabled,
          role_storage, role_proxy, role_names, user_id, created_at, updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(user_id, host, port) DO UPDATE SET
+        protocol = excluded.protocol,
+        key_hash = excluded.key_hash,
+        basic_auth = excluded.basic_auth,
+        preset = excluded.preset,
+        tested = excluded.tested,
+        enabled = excluded.enabled,
+        role_storage = excluded.role_storage,
+        role_proxy = excluded.role_proxy,
+        role_names = excluded.role_names,
+        updated_at = excluded.updated_at
     |]
     (serverColumns p server :. (BI preset, BI <$> tested, BI enabled) :. roleColumns roles :. (userId, ts, ts))
-  sId <- insertedRowId db
-  pure (srv :: NewUserServer p) {serverId = DBEntityId sId}
+  sId <- storedServerId db p user server
+  pure (srv :: NewUserServer p) {serverId = DBEntityId (fromMaybe 0 sId)}
 
 updateProtocolServer :: ProtocolTypeI p => DB.Connection -> SProtocolType p -> UTCTime -> UserServer p -> IO ()
 updateProtocolServer db p ts UserServer {serverId, server, preset, tested, enabled, roles} =

@@ -26,6 +26,7 @@ import chat.popopx.desktop.ble.BleHelperLocator
 import chat.popopx.desktop.calendar.DesktopCalendar
 import chat.popopx.desktop.pairing.DesktopSyncListener
 import chat.popopx.desktop.native.MacVibrancy
+import chat.popopx.desktop.native.UiProbe
 import chat.popopx.desktop.pairing.DesktopPairingStore
 import chat.popopx.desktop.pairing.PopopxDesktopPairingGate
 import chat.popopx.desktop.shell.DesktopShellState
@@ -34,9 +35,13 @@ import kotlinx.coroutines.*
 import java.io.File
 
 fun main(args: Array<String>) {
+  installCrashGuard()
   try {
     val link = linkFromArgs(args)
-    if (!acquireSingleInstance(link)) return
+    if (!acquireSingleInstance(link)) {
+      logDesktopEvent("main: another instance holds the single-instance lock; forwarding and exiting")
+      return
+    }
     link?.let { chatModel.appOpenUrl.value = null to it }
     // started after the launch link is stored, so a link it forwards later is not overwritten
     if (singleInstanceLock) startShowFileWatcher()
@@ -143,7 +148,10 @@ private fun installDesktopHost() {
   PopopxDesktopHost.workbench = { userPickerState -> PopopxDesktopWorkbench(userPickerState) }
   PopopxDesktopHost.onboarding = { stage -> PopopxDesktopPairingGate(stage) }
   PopopxDesktopHost.intents = DesktopShellState
-  onDesktopWindowCreated = { window -> MacVibrancy.attach(window) }
+  onDesktopWindowCreated = { window ->
+    MacVibrancy.attach(window)
+    UiProbe.maybeAttach(window)
+  }
 }
 
 /**
@@ -169,5 +177,34 @@ private fun migrateLegacySecretsToKeychain() {
       val value = item.get() ?: return@runCatching
       if (item.storage() == null) item.set(value)
     }.onFailure { Log.e(TAG, "keychain migration: ${it.message}") }
+  }
+}
+
+// Startup-time diagnostics that must not depend on appPrefs or the logging pipeline being ready:
+// stderr plus a durable append-only log, so a crash after packaging leaves a readable cause even
+// when the process was started from Finder (where stderr goes nowhere).
+private const val CRASH_LOG_NAME = "desktop-crash.log"
+
+private fun crashLogFile(): File =
+  File(File(System.getProperty("user.home"), ".local/share/popopx"), CRASH_LOG_NAME)
+
+private fun logDesktopEvent(message: String) {
+  System.err.println("POPOPX: $message")
+  runCatching {
+    crashLogFile().parentFile?.mkdirs()
+    crashLogFile().appendText("[${java.time.OffsetDateTime.now()}] $message\n")
+  }
+}
+
+/**
+ * Last-resort handler for anything that escapes Compose's WindowExceptionHandler: a thrown error on
+ * the EDT or on a coroutine thread would otherwise kill the process with no trace (the packaged app
+ * has no terminal). Recording first, then letting the default termination proceed.
+ */
+private fun installCrashGuard() {
+  Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+    logDesktopEvent(
+      "uncaught exception on thread '${thread.name}':\n${error.stackTraceToString()}"
+    )
   }
 }
