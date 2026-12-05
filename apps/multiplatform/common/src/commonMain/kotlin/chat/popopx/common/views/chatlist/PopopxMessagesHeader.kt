@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,9 +38,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxBluetoothState
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.model.User
 import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
 import chat.popopx.common.platform.chatModel
+import chat.popopx.common.ui.components.LocalPopopxToast
+import chat.popopx.common.ui.components.PopopxToastTone
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
 import chat.popopx.common.ui.theme.PopopxDangerFill
@@ -53,18 +57,19 @@ import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.PopopxWarningInk
-import chat.popopx.common.ui.theme.isInDarkTheme
 import chat.popopx.common.ui.theme.popopxReducedMotion
 import chat.popopx.common.views.commerce.PopopxBadgeCapsule
 import chat.popopx.common.views.helpers.AppBarHeight
 import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.common.views.helpers.withBGApi
 import chat.popopx.common.views.localauth.PopopxPanicWipeUiState
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // The Android port of iOS `PopopxTelemetryHeader` (apps/ios/Shared/Navigation/PopopxTelemetryHeader.swift):
 // brand mark (panic entry), identity capsule and the plus menu, in the same order and with the same 4dp
@@ -75,8 +80,10 @@ import kotlinx.coroutines.delay
 // The header is mounted only from `ChatListToolbar` under `appPlatform.isAndroid`, and ChatListView selects
 // the top layout on the same platform, so the desktop tree (and its snapshot baselines) is untouched.
 
-private val PopopxIdentityMaxWidth = 115.dp
-private val PopopxIdentityNameMaxWidth = 46.dp
+// iOS `headerIdentityMaxWidth` is 240 since the status pills left the row; the name's own cap is
+// that minus the 16×2 insets, the 18pt person symbol, the 11pt chevron and two 4pt gaps (240 − 69).
+private val PopopxIdentityMaxWidth = 240.dp
+private val PopopxIdentityNameMaxWidth = 171.dp
 
 @Composable
 internal fun PopopxMessagesHeader(
@@ -131,7 +138,6 @@ private fun PopopxBrandMark(panicWipe: PopopxPanicWipeUiState?) {
   Box(
     Modifier
       .size(PopopxSize.control)
-      .clip(CircleShape)
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = LocalIndication.current
@@ -140,55 +146,114 @@ private fun PopopxBrandMark(panicWipe: PopopxPanicWipeUiState?) {
       },
     contentAlignment = Alignment.Center
   ) {
-    Icon(
-      painterResource(if (isInDarkTheme()) MR.images.ic_popopx_tray_light else MR.images.ic_popopx),
+    // iOS draws the `popopx_app_icon` asset itself — 24×24, `.rect(cornerRadius: 8, style: .continuous)`,
+    // no tint — rather than a monochrome glyph, so the mark keeps its own colours in both themes.
+    Image(
+      painterResource(MR.images.popopx_app_icon),
       "POPOPX",
-      Modifier.size(24.dp),
-      tint = PopopxBrand
+      Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)),
     )
   }
 }
 
 /**
- * `PopopxIdentitySwitcher` (:203-254): person glyph, the active profile's display name truncated at its
- * own 46dp cap, and a chevron. The capsule stays ≤115dp wide, is 48dp high, and sits on the card
- * material with the inner hairline, so it reads as the same object as the two status pills beside it.
+ * `PopopxIdentitySwitcher` (:247-341): person glyph, the active profile's display name truncated at its
+ * own 171dp cap, and a chevron at 0.7 opacity. The capsule stays ≤240dp wide and 48dp high, on the card
+ * material with the inner hairline — the same object the status pills are.
+ *
+ * The tap target *is* the picker on iOS (`Picker` with `.menu` style): one list of identities, the current
+ * one checkmarked, nothing else in the menu. Android opens the equivalent anchored `DropdownMenu` here and
+ * performs the switch itself — the same `changeActiveUser` call the identity sheet makes — instead of
+ * raising the legacy full-screen user-picker overlay the host used to open.
  */
 @Composable
-internal fun PopopxIdentityCapsule(name: String?, onClick: () -> Unit) {
+internal fun PopopxIdentityCapsule(identities: List<User>) {
   val label = generalGetString(MR.strings.your_chat_profiles)
-  Row(
-    Modifier
-      .height(PopopxSize.hitTarget)
-      .widthIn(max = PopopxIdentityMaxWidth)
-      .clip(CircleShape)
-      .background(PopopxSurface, CircleShape)
-      .border(PopopxSize.hairline, PopopxHairlineStrong, CircleShape)
-      .clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = LocalIndication.current,
-        onClickLabel = label,
-        onClick = onClick
+  val toast = LocalPopopxToast.current
+  val scope = rememberCoroutineScope()
+  val haptics = LocalHapticFeedback.current
+  var expanded by remember { mutableStateOf(false) }
+  var switching by remember { mutableStateOf(false) }
+  val switchedPattern = stringResource(MR.strings.contacts_identity_switched_format, "%1\$s")
+  val switchFailedMessage = stringResource(MR.strings.contacts_identity_switch_failed)
+  val engineNotReadyMessage = stringResource(MR.strings.contacts_engine_not_ready)
+  val currentUserId = chatModel.currentUser.value?.userId
+  // `ChatsListView.switchableIdentities`: locked (hidden) profiles stay out of the picker unless current.
+  val switchable = identities.filter { it.activeUser || !it.hidden }
+  val name = identities.firstOrNull { it.userId == currentUserId }?.displayName
+  Box {
+    Row(
+      Modifier
+        .height(PopopxSize.hitTarget)
+        .widthIn(max = PopopxIdentityMaxWidth)
+        .clip(CircleShape)
+        .background(PopopxSurface, CircleShape)
+        .border(PopopxSize.hairline, PopopxHairlineStrong, CircleShape)
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = LocalIndication.current,
+          onClickLabel = label,
+          onClick = { expanded = true }
+        )
+        .padding(horizontal = PopopxSpace.m),
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Icon(painterResource(MR.images.ic_account_circle), null, Modifier.size(PopopxSize.iconL), tint = MaterialTheme.colors.onBackground)
+      Text(
+        name ?: label,
+        style = PopopxTypeScale.body,
+        color = MaterialTheme.colors.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = PopopxIdentityNameMaxWidth)
       )
-      .padding(horizontal = PopopxSpace.m),
-    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    Icon(painterResource(MR.images.ic_account_circle), null, Modifier.size(PopopxSize.iconM), tint = MaterialTheme.colors.onBackground)
-    Text(
-      name ?: label,
-      style = PopopxTypeScale.body,
-      color = MaterialTheme.colors.onBackground,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.widthIn(max = PopopxIdentityNameMaxWidth)
-    )
-    Icon(
-      painterResource(MR.images.ic_chevron_down),
-      null,
-      Modifier.size(PopopxSize.iconXs),
-      tint = PopopxLabelHint
-    )
+      Icon(
+        painterResource(MR.images.ic_chevron_down),
+        null,
+        Modifier.size(PopopxSize.iconXs).graphicsLayer { alpha = 0.7f },
+        tint = PopopxLabelHint
+      )
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      switchable.forEach { user ->
+        val isCurrent = user.userId == currentUserId
+        DropdownMenuItem(onClick = {
+          expanded = false
+          if (isCurrent || switching) return@DropdownMenuItem
+          if (chatModel.chatRunning.value != true) {
+            toast.show(engineNotReadyMessage, PopopxToastTone.Warning)
+            return@DropdownMenuItem
+          }
+          switching = true
+          scope.launch {
+            try {
+              withBGApi { chatModel.controller.changeActiveUser(user.remoteHostId, user.userId, null) }
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+              toast.show(switchedPattern.replace("%1\$s", user.displayName), PopopxToastTone.Success)
+            } catch (_: Exception) {
+              toast.show(switchFailedMessage, PopopxToastTone.Warning)
+            } finally {
+              switching = false
+            }
+          }
+        }) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(PopopxSize.iconL), contentAlignment = Alignment.Center) {
+              if (isCurrent) Icon(painterResource(MR.images.ic_check), null, Modifier.size(PopopxSize.iconL), tint = PopopxBrand)
+            }
+            Spacer(Modifier.width(PopopxSpace.xs))
+            Text(
+              user.displayName,
+              style = PopopxTypeScale.body,
+              color = MaterialTheme.colors.onBackground,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+        }
+      }
+    }
   }
 }
 

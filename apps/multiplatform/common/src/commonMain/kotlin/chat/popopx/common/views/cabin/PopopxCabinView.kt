@@ -136,7 +136,15 @@ class PopopxCabinPost(
   val author: String,
   val mine: Boolean,
   val hopCount: Int,
-  val failed: Boolean = false,
+  /**
+   * iOS' merged-timeline `awaitingRelay` channel (`PopopxMeshStateSource.swift:278-281`): a
+   * `sendFailed` event for this row. Drawn as the grey clock / "waiting for a relay" line — never as
+   * a red "not delivered", which iOS has no state for. Only a delivery ack clears it; this port does
+   * not read acks yet, so a row stays here once its link was gone at send time.
+   */
+  val awaitingRelay: Boolean = false,
+  /** A refusal thrown at send time (radio off, no session): the reason the screen states. */
+  val refusal: PopopxMeshSendFailure? = null,
   /**
    * The sender's mesh public key, when the mesh has one. This, not [author], is what a private send is
    * addressed with, so it is the value a tap on the author needs: [author] is the 8-byte wire id and
@@ -144,8 +152,8 @@ class PopopxCabinPost(
    */
   val meshPublicKeyHex: String? = null,
 ) {
-  fun asFailed(): PopopxCabinPost =
-    PopopxCabinPost(id, text, atMillis, author, mine, hopCount, true, meshPublicKeyHex)
+  fun asAwaitingRelay(): PopopxCabinPost =
+    PopopxCabinPost(id, text, atMillis, author, mine, hopCount, true, refusal, meshPublicKeyHex)
 
   companion object {
     /** Control and binary bodies are not text and stay out of a text timeline, as they do on iOS. */
@@ -278,12 +286,16 @@ class PopopxCabinStore(
         }
       }
 
-      is PopopxMeshEvent.SendFailed -> markFailed(event.messageId)
+      is PopopxMeshEvent.SendFailed -> markAwaitingRelay(event.messageId)
     }
   }
 
-  /** The composer's own post. A broadcast the radio refused still appears, marked as refused. */
-  fun noteLocal(text: String, messageId: String, failed: Boolean) {
+  /**
+   * The composer's own post. The plaza draws no delivery badge on it at all (iOS `MeshPlazaView`
+   * keeps only the local post; the footer carries a refusal), so nothing about the send's fate is
+   * stored here — `#mesh` posts live in `broadcasts` untouched.
+   */
+  fun noteLocal(text: String, messageId: String) {
     val post = PopopxCabinPost(
       id = messageId,
       text = text,
@@ -291,13 +303,12 @@ class PopopxCabinStore(
       author = LOCAL_AUTHOR,
       mine = true,
       hopCount = 0,
-      failed = failed,
     )
     broadcasts.value = append(post, broadcasts.value)
   }
 
   /** The private thread's own post, filed under the peer it was sent to. */
-  fun noteLocalPrivate(text: String, meshPublicKeyHex: String, messageId: String, failed: Boolean) {
+  fun noteLocalPrivate(text: String, meshPublicKeyHex: String, messageId: String, refusal: PopopxMeshSendFailure?) {
     val post = PopopxCabinPost(
       id = messageId,
       text = text,
@@ -305,7 +316,7 @@ class PopopxCabinStore(
       author = LOCAL_AUTHOR,
       mine = true,
       hopCount = 0,
-      failed = failed,
+      refusal = refusal,
     )
     val current = privateThreads.value[meshPublicKeyHex].orEmpty()
     privateThreads.value = privateThreads.value + (meshPublicKeyHex to append(post, current))
@@ -338,10 +349,10 @@ class PopopxCabinStore(
     channels.value = engine.channelMeshPublicKeyHexes()
   }
 
-  private fun markFailed(messageId: String) {
-    broadcasts.value = broadcasts.value.map { if (it.id == messageId && !it.failed) it.asFailed() else it }
+  private fun markAwaitingRelay(messageId: String) {
+    broadcasts.value = broadcasts.value.map { if (it.id == messageId && !it.awaitingRelay) it.asAwaitingRelay() else it }
     privateThreads.value = privateThreads.value.mapValues { (_, posts) ->
-      posts.map { if (it.id == messageId && !it.failed) it.asFailed() else it }
+      posts.map { if (it.id == messageId && !it.awaitingRelay) it.asAwaitingRelay() else it }
     }
   }
 
@@ -417,19 +428,20 @@ fun PopopxCabinView(onBack: () -> Unit) {
     val text = draft.value.text.trim()
     if (text.isEmpty() || sending) return
     val body = text.take(CABIN_MAX_DRAFT_CHARACTERS)
+    // iOS clears the draft before the await and the words stay on the post instead
+    // (`MeshPlazaView.broadcastDraft`); a refusal never destroys what the user typed.
+    draft.value = TextFieldValue("")
     sending = true
     uiScope.launch {
       try {
         val engine = fuse.engine()
         val result = runCatching { requireNotNull(engine).sendBroadcast(body) }
-        val messageId = result.getOrNull() ?: UUID.randomUUID().toString().lowercase()
-        store.noteLocal(body, messageId, failed = result.isFailure)
-        if (result.isFailure) {
-          failure = (result.exceptionOrNull() as? PopopxMeshSendError)?.failure
-        } else {
-          draft.value = TextFieldValue("")
-          failure = null
-        }
+        val error = result.exceptionOrNull() as? PopopxMeshSendError
+        val messageId = result.getOrNull() ?: error?.messageId ?: UUID.randomUUID().toString().lowercase()
+        store.noteLocal(body, messageId)
+        // A held send (`pendingForward`) is not a red failure: the footer states 「held for
+        // forwarding」 and the post stays a normal local bubble, as on iOS.
+        failure = error?.failure
       } finally {
         sending = false
       }
@@ -1343,6 +1355,8 @@ internal fun cabinFailureWords(failure: PopopxMeshSendFailure): String = when (f
     stringResource(MR.strings.cabin_fail_oversized, failure.payloadBytes, failure.limitBytes)
   is PopopxMeshSendFailure.NoSessionWithPeer -> stringResource(MR.strings.cabin_fail_no_session)
   is PopopxMeshSendFailure.RadioUnavailable -> cabinRadioWords(failure.state)
+  is PopopxMeshSendFailure.PendingForward ->
+    stringResource(MR.strings.cabin_fail_pending_forward, failure.queued)
 }
 
 /** One bubble's worth of text on one screen — `PopopxMeshPlazaModel.maxDraftCharacters`. */

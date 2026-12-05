@@ -117,21 +117,20 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
     val text = draft.value.text.trim()
     if (text.isEmpty() || sending) return
     val body = text.take(CABIN_MAX_DRAFT_CHARACTERS)
+    // iOS clears the draft before the await and the words stay on the post instead
+    // (`MeshPlazaView.broadcastDraft`); a refusal never destroys what the user typed.
+    draft.value = TextFieldValue("")
     sending = true
     uiScope.launch {
       try {
         val engine = fuse.engine()
-        // iOS keeps the draft until the send succeeds and only then clears it, so a failure never destroys
-        // the words; the row is added either way and marked when the radio refused it.
         val result = runCatching { requireNotNull(engine).sendBroadcast(body) }
-        val messageId = result.getOrNull() ?: UUID.randomUUID().toString().lowercase()
-        store.noteLocal(body, messageId, failed = result.isFailure)
-        if (result.isFailure) {
-          failure = (result.exceptionOrNull() as? PopopxMeshSendError)?.failure
-        } else {
-          draft.value = TextFieldValue("")
-          failure = null
-        }
+        val error = result.exceptionOrNull() as? PopopxMeshSendError
+        val messageId = result.getOrNull() ?: error?.messageId ?: UUID.randomUUID().toString().lowercase()
+        store.noteLocal(body, messageId)
+        // A held send (`pendingForward`) is not a red failure: the footer states 「held for
+        // forwarding」 and the post stays a normal local bubble, as on iOS.
+        failure = error?.failure
       } finally {
         sending = false
       }
@@ -351,9 +350,9 @@ private fun HallBubble(post: PopopxCabinPost, peers: List<PopopxMeshPeer>) {
           HallAuthorMenu(name) { showPopopxCabinPrivateChat(key) }
         }
         if (!post.mine) CabinHopBadge(post.hopCount)
-        if (post.failed) {
-          Text(stringResource(MR.strings.cabin_failed), style = PopopxTypeScale.overline, color = MaterialTheme.colors.error)
-        }
+        // The plaza draws no delivery badge on a post at all: iOS keeps the local bubble plain and
+        // states a refusal in the footer, and a held flood is not a failure. (`post.awaitingRelay`
+        // exists for the merged timeline; this room has no per-row state to show.)
       }
       Text(
         post.text,

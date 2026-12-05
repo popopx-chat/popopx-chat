@@ -83,15 +83,19 @@ actual fun GrayU8.toImageBitmap(): ImageBitmap = ConvertBitmap.grayToBitmap(this
 
 actual fun ImageBitmap.hasAlpha(): Boolean = hasAlpha
 
+// Mirrors iOS QRCode.swift:105-116: the code's centre carries a white circle of l + m (m = 0.005w)
+// and on it icon-light at exactly l = w * size, so the rounded icon corners expose the white ring.
 actual fun ImageBitmap.addLogo(size: Float): ImageBitmap = asAndroidBitmap().applyCanvas {
-  val radius = (width * size) / 2
-  val paint = android.graphics.Paint()
-  paint.color = android.graphics.Color.WHITE
-  drawCircle(width / 2f, height / 2f, radius, paint)
-  val logo = androidAppContext.resources.getDrawable(R.drawable.icon_foreground_android_common, null).toBitmap()
-  val logoSize = (width * size * 1.5).toInt()
-  translate((width - logoSize) / 2f, (height - logoSize) / 2f)
-  drawBitmap(logo, null, android.graphics.Rect(0, 0, logoSize, logoSize), null)
+  val circle = width * (size + 0.005f)
+  val edge = (width * size).toInt()
+  val paint = android.graphics.Paint().apply {
+    color = android.graphics.Color.WHITE
+    isAntiAlias = true
+  }
+  drawCircle(width / 2f, height / 2f, circle / 2f, paint)
+  val logo = androidAppContext.resources.getDrawable(R.drawable.icon_light_android_common, null).toBitmap()
+  val left = (width - edge) / 2
+  drawBitmap(logo, null, android.graphics.Rect(left, left, left + edge, left + edge), null)
 }.asImageBitmap()
 
 actual fun ImageBitmap.scale(width: Int, height: Int): ImageBitmap = asAndroidBitmap().scale(width, height).asImageBitmap()

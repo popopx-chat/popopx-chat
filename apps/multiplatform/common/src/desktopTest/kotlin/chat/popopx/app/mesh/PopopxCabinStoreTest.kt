@@ -104,7 +104,7 @@ class PopopxCabinStoreTest {
     // under the public key, so one conversation had two map entries and the 1:1 panel — which reads only
     // the key it selected — showed one direction and an empty thread for the other.
     store.ingest(PopopxMeshEvent.Inbound(inbound("d1", 0x22, "from the peer", broadcast = false, meshKey = key)))
-    store.noteLocalPrivate("to the peer", keyHex, "p1", failed = false)
+    store.noteLocalPrivate("to the peer", keyHex, "p1", refusal = null)
 
     assertEquals(1, store.privateThreads.value.size)
     assertEquals(listOf("from the peer", "to the peer"), store.privateThreads.value.getValue(keyHex).map { it.text })
@@ -131,12 +131,14 @@ class PopopxCabinStoreTest {
   }
 
   @Test
-  fun aSendFailureMarksTheRowThatFailedAndNothingElse() {
+  fun aSendFailureMarksTheRowAwaitingRelayAndNothingElse() {
     val store = PopopxCabinStore(PopopxMeshEventHub())
-    store.noteLocal("mine", "local-1", failed = false)
-    store.noteLocal("also mine", "local-2", failed = false)
+    store.noteLocal("mine", "local-1")
+    store.noteLocal("also mine", "local-2")
     store.ingest(PopopxMeshEvent.SendFailed("local-1", peerID(0x11), PopopxMeshSendFailure.NoLinkToPeer))
-    assertEquals(listOf(true, false), store.broadcasts.value.map { it.failed })
+    // iOS has no red "not delivered" row state: a link that was gone at send time leaves the post
+    // in the timeline marked as waiting for a relay, and that is the only row the event touches.
+    assertEquals(listOf(true, false), store.broadcasts.value.map { it.awaitingRelay })
     assertTrue(store.broadcasts.value.first().mine)
   }
 
@@ -144,11 +146,11 @@ class PopopxCabinStoreTest {
   fun aPrivateSendFailureMarksOnlyThatThread() {
     val store = PopopxCabinStore(PopopxMeshEventHub())
     val key = peerID(0x22).hex
-    store.noteLocalPrivate("to peer", key, "p1", failed = false)
-    store.noteLocal("to plaza", "b1", failed = false)
+    store.noteLocalPrivate("to peer", key, "p1", refusal = null)
+    store.noteLocal("to plaza", "b1")
     store.ingest(PopopxMeshEvent.SendFailed("p1", peerID(0x22), PopopxMeshSendFailure.LinkDropped))
-    assertTrue(store.privateThreads.value.getValue(key).single().failed)
-    assertFalse(store.broadcasts.value.single().failed)
+    assertTrue(store.privateThreads.value.getValue(key).single().awaitingRelay)
+    assertFalse(store.broadcasts.value.single().awaitingRelay)
   }
 
   @Test
@@ -225,7 +227,7 @@ class PopopxCabinStoreTest {
     val store = PopopxCabinStore(hub)
     store.ingest(PopopxMeshEvent.BluetoothState(PopopxBluetoothState.POWERED_ON))
     store.ingest(PopopxMeshEvent.PeerAppeared(peer(0x10)))
-    store.noteLocal("kept?", "x1", failed = false)
+    store.noteLocal("kept?", "x1")
     assertEquals(0, hub.subscriberCount)
 
     store.start()

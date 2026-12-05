@@ -49,6 +49,7 @@ import chat.popopx.common.views.chat.group.relayConnStatus
 import chat.popopx.common.views.chat.item.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.schedule.PopopxScheduleComposerView
+import chat.popopx.common.views.commerce.PopopxSendRedPacketSheet
 import chat.popopx.common.views.newchat.RelayProgressIndicator
 import chat.popopx.common.views.newchat.RelayStatusIndicator
 import chat.popopx.common.views.newchat.noShownBadge
@@ -433,6 +434,7 @@ fun ComposeView(
   composeState: MutableState<ComposeState>,
   showCommandsMenu: MutableState<Boolean>,
   attachmentOption: MutableState<AttachmentOption?>,
+  popopxBurnSeconds: MutableState<Int?>,
   showChooseAttachment: () -> Unit,
   focusRequester: FocusRequester?,
 ) {
@@ -465,7 +467,8 @@ fun ComposeView(
   val textStyle = remember(MaterialTheme.colors.isLight) { mutableStateOf(smallFont) }
   val recState: MutableState<RecordingState> = remember { mutableStateOf(RecordingState.NotStarted) }
   // The toolbar's burn key owns one value, and every send without an explicit duration reads it.
-  var popopxBurnSeconds by remember { mutableStateOf<Int?>(null) }
+  // The state object is handed in because the "+" panel draws the same switch (iOS
+  // `PopopxInputBar.disappearingBlock`), and two switch drawings must read one value.
   // The task whose signed stop was just delivered. The receipt message lands in the list at once,
   // so without this window the stop key would vanish before its checkmark could be seen.
   var popopxStopAckTaskId by remember { mutableStateOf<String?>(null) }
@@ -1076,6 +1079,24 @@ fun ComposeView(
     }
   }
 
+  // The `Red packet` entry: the sheet owns the debit, the signature and the delivery, and it
+  // re-delivers its own text unchanged on retry. Like Schedule, no platform picker consumes this
+  // option, so this effect is the only one that clears it. The wire line is an ordinary non-live
+  // message, exactly the shape iOS sends.
+  LaunchedEffect(attachmentOption.value) {
+    if (attachmentOption.value != AttachmentOption.RedPacket) return@LaunchedEffect
+    attachmentOption.value = null
+    val direct = chat.chatInfo as? ChatInfo.Direct ?: return@LaunchedEffect
+    if (direct.contact.contactId <= 0) return@LaunchedEffect
+    ModalManager.center.showCustomModal { close ->
+      PopopxSendRedPacketSheet(
+        close = close,
+        destinationName = direct.contact.profile.displayName,
+        onSendText = { text -> sendMessageAsync(text, live = false, ttl = null) != null }
+      )
+    }
+  }
+
   // toChat and composed are for the chat switch, which hands the compose state over to the chat it opened; passing
   // toChat without doing that leaves the sent message in the input
   fun sendMessage(ttl: Int?, sign: Boolean = false, toChat: Chat = chat, composed: ComposeState? = null) {
@@ -1491,7 +1512,7 @@ fun ComposeView(
     val burnAllowed = remember(cInfo) { cInfo.featureEnabled(ChatFeature.TimedMessages) }
     IconButton(
       onClick = {
-        popopxBurnSeconds = if (popopxBurnSeconds == null) {
+        popopxBurnSeconds.value = if (popopxBurnSeconds.value == null) {
           chatModel.controller.appPrefs.customDisappearingMessageTime.get()
         } else {
           null
@@ -1500,9 +1521,9 @@ fun ComposeView(
       enabled = burnAllowed && !composeState.value.editing
     ) {
       Icon(
-        painterResource(if (popopxBurnSeconds != null) MR.images.ic_timer_filled else MR.images.ic_timer),
-        stringResource(if (popopxBurnSeconds != null) MR.strings.burn_after_reading_on else MR.strings.burn_after_reading),
-        tint = if (popopxBurnSeconds != null) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
+        painterResource(if (popopxBurnSeconds.value != null) MR.images.ic_timer_filled else MR.images.ic_timer),
+        stringResource(if (popopxBurnSeconds.value != null) MR.strings.burn_after_reading_on else MR.strings.burn_after_reading),
+        tint = if (popopxBurnSeconds.value != null) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
         modifier = Modifier.size(24.dp)
       )
     }
@@ -1596,7 +1617,7 @@ fun ComposeView(
           is RecordingState.Finished -> if (it.durationMs > 300) {
             onAudioAdded(it.filePath, it.durationMs, true)
             // Releasing the hold sends the note; the preview exists only to carry the upload.
-            sendMessage(ttl = popopxBurnSeconds)
+            sendMessage(ttl = popopxBurnSeconds.value)
           } else {
             cancelVoice()
           }
@@ -1732,7 +1753,7 @@ fun ComposeView(
         val cs = composeState.value
         // An armed burn key applies to the next ordinary send; an explicit timer chosen from the
         // dropdown, an edit and a forward all carry their own meaning and keep it.
-        sendMessage(ttl ?: popopxBurnSeconds.takeIf { !cs.editing && !cs.forwarding })
+        sendMessage(ttl ?: popopxBurnSeconds.value.takeIf { !cs.editing && !cs.forwarding })
         resetLinkPreview()
       },
       sendSignedMessage = {

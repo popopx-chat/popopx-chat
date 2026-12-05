@@ -169,34 +169,27 @@ fun HelpAndSupportView(
   val uriHandler = LocalUriHandler.current
   val stopped = chatModel.chatRunning.value == false
   val userDisplayName = chatModel.currentUser.value?.displayName ?: ""
-  ColumnWithScrollBar {
-    AppBarTitle(stringResource(MR.strings.help_and_support))
-
-    SectionView(stringResource(MR.strings.settings_section_title_help)) {
-      SettingsActionItem(painterResource(MR.images.ic_help), stringResource(MR.strings.how_to_use_popopx_chat), showModal { HelpView(userDisplayName) }, disabled = stopped)
-      SettingsActionItem(painterResource(MR.images.ic_add), stringResource(MR.strings.whats_new), showCustomModal { _, close -> WhatsNewView(viaSettings = true, close = close) }, disabled = stopped)
-      SettingsActionItem(painterResource(MR.images.ic_info), stringResource(MR.strings.about_popopx_chat), showModal { POPOPXInfo(it, onboarding = false) })
-      if (appPlatform.isAndroid) {
-        // iOS parity (PopopxSettingsViews.swift:703-709): a read-only reading of the installed
-        // version, stated in place — no chevron, no page whose only content is this same line.
+  if (appPlatform.isAndroid) {
+    // `PopopxHelpView` (PopopxSettingsViews.swift:671-766): ONE untitled card, seven rows in this
+    // order — About popopx (pushed), Version and updates (a read-only reading, no chevron), Rate the
+    // app, Source code (row opens the browser, trailing key copies), Support, Appeals and complaints,
+    // POPOPX Privacy Policy (offline sheet). The legacy How-to / What's-new / founder / email /
+    // project-support rows were deleted from the iOS tree and are no longer rendered here.
+    ColumnWithScrollBar {
+      AppBarTitle(stringResource(MR.strings.help_and_support))
+      SectionView {
+        SettingsActionItem(painterResource(MR.images.ic_info), stringResource(MR.strings.about_popopx_chat), showModal { POPOPXInfo(it, onboarding = false) })
         SettingsActionItemWithContent(painterResource(MR.images.ic_tag), stringResource(MR.strings.help_version_row), click = null) {
           Text("v" + appVersionInfo.first, color = MaterialTheme.colors.secondary)
         }
-      }
-    }
-    SectionDividerSpaced()
-
-    SectionView(stringResource(MR.strings.settings_section_title_contact)) {
-      if (!chatModel.desktopNoUserNoRemote) {
-        SettingsActionItem(painterResource(MR.images.ic_tag), stringResource(MR.strings.chat_with_the_founder), { uriHandler.openVerifiedPopopxUri(popopxTeamUri) }, textColor = MaterialTheme.colors.primary, disabled = stopped)
-      }
-      SettingsActionItem(painterResource(MR.images.ic_mail), stringResource(MR.strings.send_us_an_email), { uriHandler.openUriCatching("mailto:chat@popopx.chat") }, textColor = MaterialTheme.colors.primary)
-    }
-    if (appPlatform.isAndroid) {
-      // Guideline 1.2 asks for support and a complaints route inside the app, at the same level as
-      // the source code and privacy rows (iOS PopopxSettingsViews.swift:733-763).
-      SectionDividerSpaced()
-      SectionView {
+        PopopxHelpActionRow(
+          MR.images.ic_star,
+          stringResource(MR.strings.rate_the_app),
+          stringResource(MR.strings.help_rate_note)
+        ) {
+          runCatching { uriHandler.openUriCatching("market://details?id=com.popopxchat.popopx") }
+            .onFailure { uriHandler.openUriCatching("https://play.google.com/store/apps/details?id=com.popopxchat.popopx") }
+        }
         PopopxHelpSourceRow()
         PopopxHelpActionRow(
           MR.images.ic_contact_support,
@@ -218,15 +211,31 @@ fun HelpAndSupportView(
           }
         }
       }
+      SectionBottomSpacer()
+    }
+    return
+  }
+  ColumnWithScrollBar {
+    AppBarTitle(stringResource(MR.strings.help_and_support))
+
+    SectionView(stringResource(MR.strings.settings_section_title_help)) {
+      SettingsActionItem(painterResource(MR.images.ic_help), stringResource(MR.strings.how_to_use_popopx_chat), showModal { HelpView(userDisplayName) }, disabled = stopped)
+      SettingsActionItem(painterResource(MR.images.ic_add), stringResource(MR.strings.whats_new), showCustomModal { _, close -> WhatsNewView(viaSettings = true, close = close) }, disabled = stopped)
+      SettingsActionItem(painterResource(MR.images.ic_info), stringResource(MR.strings.about_popopx_chat), showModal { POPOPXInfo(it, onboarding = false) })
+    }
+    SectionDividerSpaced()
+
+    SectionView(stringResource(MR.strings.settings_section_title_contact)) {
+      if (!chatModel.desktopNoUserNoRemote) {
+        SettingsActionItem(painterResource(MR.images.ic_tag), stringResource(MR.strings.chat_with_the_founder), { uriHandler.openVerifiedPopopxUri(popopxTeamUri) }, textColor = MaterialTheme.colors.primary, disabled = stopped)
+      }
+      SettingsActionItem(painterResource(MR.images.ic_mail), stringResource(MR.strings.send_us_an_email), { uriHandler.openUriCatching("mailto:chat@popopx.chat") }, textColor = MaterialTheme.colors.primary)
     }
     SectionDividerSpaced()
 
     SectionView(stringResource(MR.strings.settings_section_title_support_project)) {
       if (!platform.androidIsPlayStoreBuild) {
         ContributeItem(uriHandler)
-      }
-      if (appPlatform.isAndroid) {
-        RateAppItem(uriHandler)
       }
       StarOnGithubItem(uriHandler)
     }

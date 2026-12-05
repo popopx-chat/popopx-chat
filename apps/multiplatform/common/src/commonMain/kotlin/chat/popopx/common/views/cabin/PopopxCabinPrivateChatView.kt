@@ -111,21 +111,22 @@ private fun PopopxCabinPrivateChatView(meshPublicKeyHex: String) {
     if (text.isEmpty() || sending) return
     val body = text.take(CABIN_MAX_DRAFT_CHARACTERS)
     val envelope = PopopxMeshEnvelope.text(UUID.randomUUID().toString().lowercase(), body)
+    // iOS clears the draft before the gates and keeps the words on the row instead
+    // (`PopopxMeshPrivateChatView.sendDraft`), so a refusal never destroys the text.
+    draft.value = TextFieldValue("")
     sending = true
     uiScope.launch {
       try {
         val engine = fuse.engine()
-        // The draft survives a refusal, and the row is filed either way so the failure is visible where
-        // the words are; only a send the mesh accepted clears the field.
         val result = runCatching { requireNotNull(engine).send(envelope, meshPublicKeyHex) }
-        store.noteLocalPrivate(body, meshPublicKeyHex, envelope.id, failed = result.isFailure)
-        if (result.isFailure) {
-          failure = (result.exceptionOrNull() as? PopopxMeshSendError)?.failure
-        } else {
+        val error = result.exceptionOrNull() as? PopopxMeshSendError
+        // A directed send that found no link is not red on iOS: the sendFailed event turns its row
+        // into 「waiting for a relay」. Only a throw is a refusal, stated with its own words.
+        store.noteLocalPrivate(body, meshPublicKeyHex, envelope.id, refusal = error?.failure)
+        failure = error?.failure
+        if (error == null) {
           // A send that sealed an envelope proves the session, which is what the channels list counts.
           store.noteChannel(meshPublicKeyHex)
-          draft.value = TextFieldValue("")
-          failure = null
         }
       } finally {
         sending = false
@@ -321,8 +322,22 @@ private fun PrivateChatBubble(
           color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
         )
       }
-      if (post.failed) {
-        Text(stringResource(MR.strings.cabin_failed), style = PopopxTypeScale.overline, color = MaterialTheme.colors.error)
+      // `PopopxMeshPrivateChatView.delivery(_:)`: a refusal keeps its own words; a sendFailed event
+      // is the grey 「waiting for a relay」; a handed-off send is 「on the mesh」 until a BLE ack
+      // arrives (this port reads none, so that is its resting line).
+      val deliveryLine = when {
+        post.refusal != null -> cabinFailureWords(post.refusal)
+        post.awaitingRelay -> stringResource(MR.strings.cabin_delivery_awaiting_relay)
+        post.mine -> stringResource(MR.strings.cabin_delivery_handed_to_mesh)
+        else -> null
+      }
+      if (deliveryLine != null) {
+        Text(
+          deliveryLine,
+          style = PopopxTypeScale.overline,
+          color = if (post.refusal != null) MaterialTheme.colors.error
+          else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
       }
       Text(
         cabinClock(post.atMillis),

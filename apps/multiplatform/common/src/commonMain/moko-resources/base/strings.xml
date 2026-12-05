@@ -3507,6 +3507,39 @@
   <string name="commerce_channel_issuer_mismatch">The signing key does not match the publisher recorded on this device from your last payment: either someone forwarded this card, or the channel owner changed devices.</string>
   <string name="commerce_channel_price_rejected">This threshold is outside the allowed range (from 1 to the maximum; free needs no published threshold).</string>
   <string name="commerce_channel_read_only">Read only here: this entry could not be matched to the channel it is in, so credits have to be charged in that channel.</string>
+  <!-- Red packet send sheet, ported from apps/ios PopopxSendRedPacketSheet -->
+  <string name="commerce_rp_title">Send Compute Credits</string>
+  <string name="commerce_rp_subtitle_format">Send Compute Credits to %1$s as a red packet. The amount is fixed and split evenly.</string>
+  <string name="commerce_rp_balance_note">The credits exist only on this device; every debit and every refund is written to the ledger on it.</string>
+  <string name="commerce_rp_amount_title">Amount (total)</string>
+  <string name="commerce_rp_tier_format">%1$d credits</string>
+  <string name="commerce_rp_note_title">Note</string>
+  <string name="commerce_rp_note_label">Greeting</string>
+  <string name="commerce_rp_note_prompt">Wishing you prosperity</string>
+  <string name="commerce_rp_note_footnote">Up to %1$d characters. It travels with the red packet.</string>
+  <string name="commerce_rp_boundaries_title">What this screen promises, and what it does not</string>
+  <string name="commerce_rp_refund_format">Credits nobody claims are returned to the sender %1$d days after the packet was sent.</string>
+  <string name="commerce_rp_fixed_amounts">Only the fixed amounts listed here can be sent. Nowhere in this feature can you type a custom amount.</string>
+  <string name="commerce_rp_undelivered_boundary">The packet has to reach the other device: while it is undelivered the credits stay on your entry here and can be resent unchanged.</string>
+  <string name="commerce_rp_send_format">Send a red packet of %1$d credits</string>
+  <string name="commerce_rp_sending">Signing and sending…</string>
+  <string name="commerce_rp_sent_headline_format">Sent %1$d credits · %2$d parts</string>
+  <string name="commerce_rp_sent_detail_format">Claimed %1$d of %2$d parts. The count follows the receipts and keeps updating after you close this screen.</string>
+  <string name="commerce_rp_undelivered_headline">This packet was not delivered</string>
+  <string name="commerce_rp_undelivered_detail">The credits were taken for this packet and no second one was opened. Resend it unchanged, or try again later.</string>
+  <string name="commerce_rp_refused_headline">This packet did not go through</string>
+  <string name="commerce_rp_gloss_shortfall_format">You are short %1$d credits. Top up first, then come back to this screen.</string>
+  <string name="commerce_rp_gloss_keychain">The secure store on this device could not be reached, and no credits moved.</string>
+  <string name="commerce_rp_gloss_signing">The signature could not be obtained: the credits stay with this packet and are returned automatically when the grace period ends.</string>
+  <string name="commerce_rp_gloss_generic">This did not complete, and no credits were taken.</string>
+  <string name="commerce_rp_confirm_title">Confirm sending this red packet</string>
+  <string name="commerce_rp_confirm">Confirm</string>
+  <string name="commerce_rp_confirm_body_format">Send a red packet of %1$d Compute Credits to %2$s. The amount leaves your balance when you confirm.</string>
+  <string name="commerce_rp_close">Close</string>
+  <string name="commerce_rp_again">Send another</string>
+  <string name="commerce_rp_retry">Send again</string>
+  <string name="commerce_rp_line_format">🧧 [Compute Credits packet] %1$d</string>
+  <string name="commerce_rp_insufficient_format">This needs %1$d Compute Credits and you have %2$d.</string>
   <!-- POPOPX local media engine: wording mirrors PopopxMediaEngineCopy on iOS, key for key. -->
   <string name="media_processing_status">Compressing &amp; stripping metadata locally...</string>
   <string name="media_oversized_blocked">This file is still too large after compression. Use an encrypted link instead.</string>
@@ -3655,6 +3688,9 @@
   <string name="cabin_fail_ttl_exhausted">TTL exhausted</string>
   <string name="cabin_fail_oversized">Too long for one frame: %1$d bytes, limit %2$d</string>
   <string name="cabin_fail_no_session">No session with peer</string>
+  <string name="cabin_fail_pending_forward">Nobody in range to carry it yet — held for forwarding (%1$d)</string>
+  <string name="cabin_delivery_awaiting_relay">Waiting for a relay</string>
+  <string name="cabin_delivery_handed_to_mesh">On the mesh — no Bluetooth receipt yet</string>
   <string name="cabin_author_no_key">No public key for this sender yet — it can be heard, not answered</string>
   <!-- The channels card on the Cabin root and the hall it opens. The sentences are the English originals of
        PopopxCabinView.swift's Copy enum. One sentence is deliberately not iOS' wording: iOS keeps the nickname
@@ -4096,6 +4132,13 @@
   <string name="discover_pairing_failed">Pairing failed. Ask the Mac for a fresh code.</string>
   <string name="burn_after_reading">Burn after reading</string>
   <string name="burn_after_reading_on">Burn after reading on</string>
+  <string name="plus_panel_album">Album</string>
+  <string name="plus_panel_camera">Camera</string>
+  <string name="plus_panel_files">Files</string>
+  <string name="plus_panel_red_packet">Red packet</string>
+  <string name="plus_panel_schedule">Schedule</string>
+  <string name="plus_panel_burn_note">When this is on the message goes only over online encryption, never relayed by Bluetooth</string>
+  <string name="plus_panel_bt_footnote">Burn after reading, attachments and quotes are not relayed over Bluetooth - they are still sent over the internet, unchanged.</string>
   <string name="incognito_send">Incognito send</string>
   <string name="incognito_send_on">Incognito send on</string>
   <string name="quick_attachment">Quick attachment</string>
@@ -4478,6 +4521,7 @@
   <string name="help_repository_copied">Repository address copied</string>
   <string name="help_support_row">Support</string>
   <string name="help_support_note">Answers, the support site, and one address to write to.</string>
+  <string name="help_rate_note">The system shows this dialog only a few times a year. If nothing appears, nothing is broken.</string>
   <string name="help_appeals_row">Appeals and complaints</string>
   <string name="help_appeals_note">Report content or appeal a decision. The reference is made on this device.</string>
   <string name="help_privacy_note">The full text is bundled with the app and opened here, offline.</string>
@@ -4539,6 +4583,9 @@
   <string name="settings_relay_note_on">A relay protects your IP address, but it can see how long a call lasts.</string>
   <string name="settings_relay_note_off">The relay is used only when it is necessary; the other side may see your IP address.</string>
   <string name="settings_network_note">Relays, calls and diagnostics.</string>
+  <string name="settings_servers_row">Message relays</string>
+  <string name="settings_ice_row">Call connection servers</string>
+  <string name="settings_migrate_running">Migration in progress</string>
   <string name="settings_group_data">Data and migration</string>
   <string name="settings_data_footnote">Retention, export and encryption are all here; a migration hands your entire device identity to another device, so do not quit midway.</string>
   <string name="media_setting_title">Local media compression</string>

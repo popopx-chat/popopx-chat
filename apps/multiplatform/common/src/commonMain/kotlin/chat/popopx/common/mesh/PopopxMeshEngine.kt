@@ -121,6 +121,26 @@ class PopopxMeshEngine(
    */
   private val retransmits = HashMap<String, Int>()
 
+  /**
+   * Sends held while no link could take them — the port of iOS' `PopopxMeshPendingForwardQueue`
+   * (capacity 256, one entry per message id, oldest first, dropped with the radio). Nothing is
+   * published for a held send: a queued flood is not a failed one.
+   */
+  private val pendingForward = ArrayList<PendingForward>()
+  private val pendingForwardIDs = HashSet<String>()
+
+  private class PendingForward(
+    val packet: PopopxMeshPacket,
+    val messageId: String,
+    val peerMeshPublicKeyHex: String?,
+  )
+
+  private sealed class DeliveryOutcome {
+    object HandedOff : DeliveryOutcome()
+    object Queued : DeliveryOutcome()
+    class Refused(val failure: PopopxMeshSendFailure) : DeliveryOutcome()
+  }
+
   // MARK: - Identity
 
   /**
@@ -202,6 +222,7 @@ class PopopxMeshEngine(
       meshHexByPeerID.clear()
       meshHexByLink.clear()
       responders.clear()
+      clearPendingForwards()
       settleAllHandshakeWaiters()
       recentPackets = PopopxMeshDeduplicator(config, nowMillis)
       fragments = PopopxMeshFragmentAssembler(
@@ -246,14 +267,26 @@ class PopopxMeshEngine(
     return id
   }
 
-  /** The local `#mesh` plaza: unencrypted, flooded, never acknowledged. Returns the frame's dedup id. */
+  /**
+   * The local `#mesh` plaza: unencrypted, flooded, never acknowledged.
+   *
+   * A flood with no link is held for the next one rather than lost, and says so: the plaza has no
+   * queue of its own, so this is the only place that can tell the user their post went nowhere *yet*.
+   * A held send throws [PopopxMeshSendFailure.PendingForward] and publishes nothing — the same
+   * contract as iOS' `sendBroadcast` (`PopopxMeshEngine.swift:288-308`).
+   */
   suspend fun sendBroadcast(text: String): String = withContext(dispatcher) {
     if (!runningFlag) {
       throw PopopxMeshSendError(identityValue.peerID.hex, PopopxMeshSendFailure.RadioUnavailable(radioState))
     }
     val packet = packet(PopopxMeshMessageType.MESSAGE, outboundTTL(broadcast = true), null, text.toByteArray(Charsets.UTF_8))
-    deliver(packet, packet.packetID.meshHex(), null, null)
-    packet.packetID.meshHex()
+    val messageId = packet.packetID.meshHex()
+    when (val outcome = deliver(packet, messageId, null, null, queueWhenBlocked = true)) {
+      DeliveryOutcome.HandedOff -> messageId
+      DeliveryOutcome.Queued ->
+        throw PopopxMeshSendError(messageId, PopopxMeshSendFailure.PendingForward(pendingForward.size))
+      is DeliveryOutcome.Refused -> throw PopopxMeshSendError(messageId, outcome.failure)
+    }
   }
 
   /**
@@ -425,10 +458,12 @@ class PopopxMeshEngine(
     messageId: String,
     peer: PeerRecord?,
     origin: String?,
-  ): Boolean {
+    queueWhenBlocked: Boolean = false,
+  ): DeliveryOutcome {
     if (!runningFlag) {
-      publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, PopopxMeshSendFailure.RadioUnavailable(radioState)))
-      return false
+      val failure = PopopxMeshSendFailure.RadioUnavailable(radioState)
+      publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, failure))
+      return DeliveryOutcome.Refused(failure)
     }
     var writable = transport.links().filter { it.canSend && it.linkID != origin }
     if (peer != null && peer.linkIDs.isNotEmpty()) {
@@ -436,33 +471,36 @@ class PopopxMeshEngine(
       if (direct.isNotEmpty()) writable = direct
     }
     if (writable.isEmpty()) {
-      publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, PopopxMeshSendFailure.NoLinkToPeer))
-      return false
+      // No link could take it, so it waits for the next one that can. Nothing is published for a
+      // queued flood: the clock iOS' merged timeline draws for `sendFailed` would then have no flush
+      // that knows to clear it, and the caller reports 「待转发」 from the return value instead.
+      if (queueWhenBlocked && radioState.isUsable &&
+        enqueuePendingForward(PendingForward(packet, messageId, peer?.meshPublicKeyHex))
+      ) {
+        return DeliveryOutcome.Queued
+      }
+      // A radio that is off is not "nothing in range": nothing is queued for it either, because an
+      // off radio has no next link to wait for.
+      val failure: PopopxMeshSendFailure =
+        if (radioState.isUsable) PopopxMeshSendFailure.NoLinkToPeer
+        else PopopxMeshSendFailure.RadioUnavailable(radioState)
+      publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, failure))
+      return DeliveryOutcome.Refused(failure)
     }
     val encoded = packet.encoded(padded = false)
       ?: run {
-        publish(
-          PopopxMeshEvent.SendFailed(
-            messageId,
-            peer?.peerID,
-            PopopxMeshSendFailure.Oversized(packet.payload.size, U_SHORT_MAX),
-          )
-        )
-        return false
+        val failure = PopopxMeshSendFailure.Oversized(packet.payload.size, U_SHORT_MAX)
+        publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, failure))
+        return DeliveryOutcome.Refused(failure)
       }
     // A payload past the ceiling a receiving node is allowed to hold for one stream is deleted at the far
     // end without a word: the fragment table refuses it and the sender hears nothing, so the only place
     // this node can still say so is on the way out. A relayed copy is not ours to judge — we are not the
     // node that has to reassemble it.
     if (origin == null && packet.payload.size > config.maxReassembledBytes) {
-      publish(
-        PopopxMeshEvent.SendFailed(
-          messageId,
-          peer?.peerID,
-          PopopxMeshSendFailure.Oversized(packet.payload.size, config.maxReassembledBytes),
-        )
-      )
-      return false
+      val failure = PopopxMeshSendFailure.Oversized(packet.payload.size, config.maxReassembledBytes)
+      publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, failure))
+      return DeliveryOutcome.Refused(failure)
     }
     val frames = framesOf(packet, encoded, writable)
     var handedOff = false
@@ -482,13 +520,49 @@ class PopopxMeshEngine(
       }
     }
     if (!handedOff) {
-      publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, PopopxMeshSendFailure.NoLinkToPeer))
-      return false
+      val failure = PopopxMeshSendFailure.NoLinkToPeer
+      publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, failure))
+      return DeliveryOutcome.Refused(failure)
     }
     // Remember it as soon as we transmit, so our own flood coming back is dropped, and only after the
     // fragments exist, so a failed send stays retryable.
     recentPackets.note(packet.packetID)
+    return DeliveryOutcome.HandedOff
+  }
+
+  /** One held send per message id, oldest first; an id that is already held is not added twice. */
+  private fun enqueuePendingForward(entry: PendingForward): Boolean {
+    if (!pendingForwardIDs.add(entry.messageId)) return false
+    pendingForward.add(entry)
+    while (pendingForward.size > PENDING_FORWARD_CAPACITY) {
+      val removed = pendingForward.removeAt(0)
+      pendingForwardIDs.remove(removed.messageId)
+    }
     return true
+  }
+
+  /** Takes the whole queue out at once, oldest first, so a flush that finds nothing writable again
+   * re-enqueues into an empty structure instead of racing the list it is walking. */
+  private fun drainPendingForwards(): List<PendingForward> {
+    val held = pendingForward.toList()
+    pendingForward.clear()
+    pendingForwardIDs.clear()
+    return held
+  }
+
+  private fun clearPendingForwards() {
+    pendingForward.clear()
+    pendingForwardIDs.clear()
+  }
+
+  /** Re-offers this device's held sends to the links that exist now. */
+  private suspend fun flushPendingForwards() {
+    if (pendingForward.isEmpty()) return
+    val held = drainPendingForwards()
+    for (entry in held) {
+      val peer = entry.peerMeshPublicKeyHex?.let { peersByHex[it] }
+      deliver(entry.packet, entry.messageId, peer, null, queueWhenBlocked = true)
+    }
   }
 
   /**
@@ -976,7 +1050,7 @@ class PopopxMeshEngine(
     if (delaySeconds > 0.0) delay((delaySeconds * 1000).toLong())
     if (!runningFlag) return false
     val peer = packet.recipientPeerID?.let { meshHexByPeerID[it.hex] }?.let { peersByHex[it] }
-    return deliver(forwarded, packet.packetID.meshHex(), peer, incoming)
+    return deliver(forwarded, packet.packetID.meshHex(), peer, incoming) == DeliveryOutcome.HandedOff
   }
 
   // MARK: - Peers
@@ -1069,6 +1143,10 @@ class PopopxMeshEngine(
 
   override fun didBecomeWritable(link: PopopxBLELink) {
     scope.launch {
+      // First, because everything below needs a peer already bound to this link and a link that has
+      // just opened has bound nobody: a send held for want of a link is what names it
+      // (`PopopxMeshEngine.swift:1420-1458`).
+      flushPendingForwards()
       val meshHex = meshHexByLink[link.linkID] ?: return@launch
       touch(meshHex, 0, link.linkID)
       val peer = peersByHex[meshHex] ?: return@launch
@@ -1140,6 +1218,10 @@ class PopopxMeshEngine(
     meshHexByPeerID.clear()
     meshHexByLink.clear()
     responders.clear()
+    // Held sends go with the sessions: a radio that has gone off cannot be blamed later for a
+    // message the user was told was waiting, and a queue that outlives the switch is mesh state
+    // the fuse rule says must not exist (`PopopxMeshEngine.swift:1394-1418`).
+    clearPendingForwards()
     settleAllHandshakeWaiters()
   }
 
@@ -1171,6 +1253,9 @@ class PopopxMeshEngine(
 
     private const val PROTOCOL_VERSION = 1
     private const val U_SHORT_MAX = 65_535
+
+    /** `PopopxMeshPendingForwardQueue.defaultCapacity`. */
+    private const val PENDING_FORWARD_CAPACITY = 256
 
     private val SECURE_RANDOM = java.security.SecureRandom()
 

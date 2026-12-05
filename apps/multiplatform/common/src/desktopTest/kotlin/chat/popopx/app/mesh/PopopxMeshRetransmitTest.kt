@@ -9,11 +9,13 @@ import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxMeshMessageType
 import chat.popopx.common.mesh.PopopxMeshPacket
+import chat.popopx.common.mesh.PopopxMeshSendError
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.PopopxMeshSecretStoring
 import chat.popopx.common.mesh.meshHex
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
@@ -157,12 +159,17 @@ class PopopxMeshRetransmitTest {
     try {
       engine.start()
       events.drain()
-      engine.sendBroadcast("this payload is longer than sixteen bytes on purpose")
-      val failures = events.drain().filterIsInstance<PopopxMeshEvent.SendFailed>()
-      assertEquals(1, failures.size)
-      val reason = failures.first().reason
+      // iOS `sendBroadcast` both publishes the refusal and throws it
+      // (`PopopxMeshEngine.swift:288-308`); the caller states it in the footer.
+      val thrown = assertFailsWith<PopopxMeshSendError> {
+        engine.sendBroadcast("this payload is longer than sixteen bytes on purpose")
+      }
+      val reason = thrown.failure
       assertTrue(reason is PopopxMeshSendFailure.Oversized, "reported as $reason")
       assertEquals(16, (reason as PopopxMeshSendFailure.Oversized).limitBytes)
+      val failures = events.drain().filterIsInstance<PopopxMeshEvent.SendFailed>()
+      assertEquals(1, failures.size)
+      assertEquals(reason, failures.first().reason)
       assertEquals(0, transport.sent.size, "nothing was put on the radio for a stream that would be deleted")
     } finally {
       engine.stop()

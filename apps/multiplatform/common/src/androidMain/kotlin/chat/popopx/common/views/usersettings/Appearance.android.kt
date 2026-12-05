@@ -3,7 +3,6 @@ package chat.popopx.common.views.usersettings
 import SectionBottomSpacer
 import SectionDividerSpaced
 import SectionView
-import android.app.Activity
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
@@ -16,12 +15,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.MaterialTheme.colors
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.model.*
@@ -30,12 +27,10 @@ import chat.popopx.common.views.helpers.*
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.platform.*
 import chat.popopx.common.helpers.APPLICATION_ID
-import chat.popopx.common.helpers.saveAppLocale
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
-import kotlinx.coroutines.delay
 
 enum class AppIcon(val image: ImageResource) {
   DEFAULT(MR.images.ic_popopx_light),
@@ -61,9 +56,10 @@ actual fun AppearanceView(m: ChatModel) {
 
     appIcon.value = newIcon
   }
+  // iOS `AppearanceSettings` has no language row: the app language has exactly one entry point,
+  // the "Display language" row on the Settings root (`PopopxDisplayLanguageView`).
   AppearanceScope.AppearanceLayout(
     appIcon,
-    m.controller.appPrefs.appLanguage,
     m.controller.appPrefs.systemDarkTheme,
     changeIcon = ::setAppIcon,
   )
@@ -72,45 +68,15 @@ actual fun AppearanceView(m: ChatModel) {
 @Composable
 fun AppearanceScope.AppearanceLayout(
   icon: MutableState<AppIcon>,
-  languagePref: SharedPreference<String?>,
   systemDarkTheme: SharedPreference<String?>,
   changeIcon: (AppIcon) -> Unit,
 ) {
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.appearance_settings))
-    SectionView(stringResource(MR.strings.settings_section_title_interface), contentPadding = PaddingValues()) {
-      val context = LocalContext.current
-      //      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      //        SectionItemWithValue(
-      //          generalGetString(MR.strings.settings_section_title_language).lowercase().replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() },
-      //          remember { mutableStateOf("system") },
-      //          listOf(ValueTitleDesc("system", generalGetString(MR.strings.change_verb), "")),
-      //          onSelected = { openSystemLangPicker(context as? Activity ?: return@SectionItemWithValue) }
-      //        )
-      //      } else {
-      val state = rememberSaveable { mutableStateOf(languagePref.get() ?: "system") }
-      LangSelector(state) {
-        state.value = it
-        withApi {
-          delay(200)
-          val activity = context as? Activity
-          if (activity != null) {
-            if (it == "system") {
-              activity.saveAppLocale(languagePref)
-            } else {
-              activity.saveAppLocale(languagePref, it)
-            }
-          }
-        }
-      }
-      //      }
 
-      // The legacy one-hand / bottom-bar switches are gone on Android: the parity shell always
-      // draws the standard top navigation bar (see AppPreferences.oneHandUI), so a switch here
-      // could not change anything.
-    }
-
-    SectionDividerSpaced()
+    // The legacy one-hand / bottom-bar switches are gone on Android: the parity shell always
+    // draws the standard top navigation bar (see AppPreferences.oneHandUI), so a switch here
+    // could not change anything.
     ThemesSection(systemDarkTheme)
 
     SectionDividerSpaced()
@@ -124,8 +90,7 @@ fun AppearanceScope.AppearanceLayout(
 
     SectionDividerSpaced()
 
-    SectionView(stringResource(MR.strings.settings_section_title_icon), contentPadding = PaddingValues(horizontal = DEFAULT_PADDING_HALF, vertical = DEFAULT_PADDING_HALF)) {
-      LazyRow {
+    SectionView(stringResource(MR.strings.settings_section_title_icon), contentPadding = PaddingValues(horizontal = DEFAULT_PADDING_HALF, vertical = DEFAULT_PADDING_HALF)) {      LazyRow {
         items(AppIcon.values().size, { index -> AppIcon.values()[index] }) { index ->
           val item = AppIcon.values()[index]
           Image(
@@ -148,9 +113,7 @@ fun AppearanceScope.AppearanceLayout(
       }
     }
 
-    SectionDividerSpaced()
-    FontScaleSection()
-
+    // iOS `AppearanceSettings` ends at the App icon section — no font-scale slider there.
     SectionBottomSpacer()
   }
 }
@@ -167,7 +130,6 @@ fun PreviewAppearanceSettings() {
   POPOPXTheme {
     AppearanceScope.AppearanceLayout(
       icon = remember { mutableStateOf(AppIcon.DARK_BLUE) },
-      languagePref = SharedPreference({ null }, {}),
       systemDarkTheme = SharedPreference({ null }, {}),
       changeIcon = {},
     )

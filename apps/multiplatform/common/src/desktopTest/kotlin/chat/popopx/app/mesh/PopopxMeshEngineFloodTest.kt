@@ -9,11 +9,15 @@ import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxMeshMessageType
 import chat.popopx.common.mesh.PopopxMeshPacket
+import chat.popopx.common.mesh.PopopxMeshSendError
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -102,17 +106,27 @@ class PopopxMeshEngineFloodTest {
   }
 
   @Test
-  fun broadcastWithNoWritableLinkReportsTheFailureItselfRatherThanSilence() = runBlocking {
+  fun broadcastWithNoWritableLinkIsHeldForTheNextLinkRatherThanLost() = runBlocking {
     val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("a", writable = false)))
     val (engine, events) = engineWith(transport)
     try {
       engine.start()
       events.drain()
-      engine.sendBroadcast("nobody to hear it")
-      val failures = events.drain().filterIsInstance<PopopxMeshEvent.SendFailed>()
-      assertEquals(1, failures.size)
-      assertTrue(failures.first().reason is PopopxMeshSendFailure.NoLinkToPeer)
+      // iOS' contract (`PopopxMeshEngine.swift:288-308, 490-503`): a usable radio with no writable
+      // link is not a failure — the post is held for the next link and the caller told 「待转发」.
+      val thrown = assertFailsWith<PopopxMeshSendError> {
+        engine.sendBroadcast("nobody to hear it yet")
+      }
+      assertTrue(thrown.failure is PopopxMeshSendFailure.PendingForward, "reported as ${thrown.failure}")
+      assertEquals(1, (thrown.failure as PopopxMeshSendFailure.PendingForward).queued)
+      assertEquals(emptyList(), events.drain().filterIsInstance<PopopxMeshEvent.SendFailed>())
       assertEquals(0, transport.sent.size)
+
+      // The next writable link takes the held post out of the queue unchanged.
+      transport.linkList[0] = meshLink("a", writable = true)
+      transport.sink!!.didBecomeWritable(meshLink("a"))
+      withTimeout(3_000) { while (transport.sent.isEmpty()) delay(10) }
+      assertEquals(listOf("a"), transport.sent.map { it.second })
     } finally {
       engine.stop()
       engine.shutdown()

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
@@ -29,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.media.PopopxImageQualityPreset
@@ -36,6 +39,8 @@ import chat.popopx.common.media.PopopxMediaSettings
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.NotificationsMode
+import chat.popopx.common.model.UserNetworkInfo
+import chat.popopx.common.model.UserNetworkType
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.LocalMultiplatformView
 import chat.popopx.common.platform.chatModel
@@ -59,6 +64,7 @@ import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSpace
+import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.isInDarkTheme
@@ -68,12 +74,12 @@ import chat.popopx.common.views.helpers.ModalData
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.migration.MigrateFromDeviceView
+import chat.popopx.common.views.usersettings.networkAndServers.AdvancedNetworkSettingsView
 import chat.popopx.common.views.usersettings.networkAndServers.NetworkAndServersView
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
-import java.util.Locale
 
 // The iOS settings root (`PopopxSettingsViews.swift` `settingsTree`): the brand header card, then
 // "Appearance and language", "Notifications and calls", "Network and advanced", "Data and migration"
@@ -98,7 +104,6 @@ fun PopopxIosSettingsRoot(
   }
   val notificationsMode = remember { appPrefs.notificationsMode }
   val currentTheme = remember { appPrefs.currentTheme }
-  val appLanguage = remember { appPrefs.appLanguage }
   val relayCalls = remember { appPrefs.webrtcPolicyRelay }
   val user = chatModel.currentUser.value
 
@@ -124,9 +129,11 @@ fun PopopxIosSettingsRoot(
         )
         PopopxDivider()
         // The language page needs no running session: it changes this app's own resources.
+        // iOS draws no trailing value here (`PopopxSettingsRowLink(languageRow, systemImage:)`), so
+        // neither does this row — the current language is stated inside the page.
         PopopxPickerRow(
           label = stringResource(MR.strings.settings_language_row),
-          value = settingsLanguageWord(appLanguage.state.value),
+          value = null,
           icon = MR.images.ic_translate,
           tint = PopopxSeparator,
           solidIcon = true,
@@ -187,7 +194,9 @@ fun PopopxIosSettingsRoot(
         )
       }
 
-      // No group heading on iOS for this card: one row with its own footnote.
+      // No group heading on iOS for this card: one row with its own footnote. The row opens the
+      // intermediate page (`PopopxNetworkAdvancedView`), which carries the three low-frequency
+      // destinations and the read-only connection reading.
       PopopxSection {
         PopopxPickerRow(
           label = stringResource(MR.strings.network_and_advanced),
@@ -196,7 +205,7 @@ fun PopopxIosSettingsRoot(
           icon = MR.images.ic_public,
           tint = PopopxBrand,
           solidIcon = true,
-          onClick = showCustomModal { _, close -> NetworkAndServersView(close) },
+          onClick = showCustomModal { _, _ -> PopopxNetworkAdvancedPage() },
         )
       }
 
@@ -216,6 +225,9 @@ fun PopopxIosSettingsRoot(
         PopopxPickerRow(
           label = stringResource(MR.strings.migrate_from_device_to_another_device),
           value = null,
+          // iOS `dataCard`: the row states `Copy.migrateRunning` under its title while the transfer
+          // is in flight (`showProgress` is the migration state this model holds).
+          note = if (chatModel.migrationState.value != null) stringResource(MR.strings.settings_migrate_running) else null,
           icon = MR.images.ic_ios_share,
           tint = PopopxSeparator,
           solidIcon = true,
@@ -248,8 +260,9 @@ private fun SettingsHeaderCard(versionInfo: Pair<String, Int?>) {
         contentScale = ContentScale.Fit,
       )
       Spacer(Modifier.weight(1f))
+      // iOS header: `"v\(versionText ?? "?") (\(appBuild ?? "?"))"` — the build slot never disappears.
       Text(
-        "v" + versionInfo.first + (versionInfo.second?.let { " ($it)" } ?: ""),
+        "v" + versionInfo.first + " (" + (versionInfo.second?.toString() ?: "?") + ")",
         style = PopopxTypeScale.metricSmall,
         color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
       )
@@ -261,14 +274,14 @@ private fun SettingsHeaderCard(versionInfo: Pair<String, Int?>) {
       fill = PopopxBrand,
       ink = PopopxOnBrand,
     )
-    Spacer(Modifier.height(6.dp))
+    Spacer(Modifier.height(PopopxSpace.xs))
     LegendChip(
       MR.images.ic_wifi_tethering,
       stringResource(MR.strings.settings_legend_mesh),
       fill = PopopxMesh,
       ink = PopopxOnMesh,
     )
-    Spacer(Modifier.height(PopopxSpace.xxs))
+    Spacer(Modifier.height(PopopxSpace.xs))
     Text(
       stringResource(MR.strings.settings_legend_note),
       style = PopopxTypeScale.caption,
@@ -399,12 +412,6 @@ private fun settingsThemeWord(theme: String?): String = when (theme) {
   else -> stringResource(MR.strings.theme_custom)
 }
 
-/** The readable name of the language this app is using; a null/`system` pref follows the device. */
-@Composable
-private fun settingsLanguageWord(code: String?): String =
-  if (code == null || code == "system") generalGetString(MR.strings.language_system)
-  else Locale.forLanguageTag(code).getDisplayName(Locale.getDefault())
-
 /**
  * The iOS "Display language" page, in the one form Android can honour: the same list the Appearance
  * page offers, applied in place. Choosing a language recreates the activity (`saveAppLocale`), so every
@@ -456,5 +463,109 @@ fun PopopxDisplayLanguageView() {
         }
       }
     }
+  }
+}
+
+// MARK: - Network and advanced (secondary page)
+
+/**
+ * `PopopxNetworkAdvancedView` (PopopxSettingsViews.swift:592-650): the page one level under the
+ * Settings home — Message relays (brand), Call connection servers (brand), Advanced network settings
+ * (brand), then the read-only Network connection reading. All three entries write network
+ * configuration and disable without a running session, the same rule the call card follows.
+ */
+@Composable
+fun PopopxNetworkAdvancedPage() {
+  val stopped = chatModel.chatRunning.value != true
+  val showModal = { it: @Composable ModalData.() -> Unit -> ModalManager.start.showModal(content = it) }
+  ColumnWithScrollBar {
+    AppBarTitle(stringResource(MR.strings.network_and_advanced))
+    Column(
+      Modifier
+        .padding(horizontal = 16.dp)
+        .padding(top = 8.dp, bottom = 32.dp),
+    ) {
+      PopopxSection {
+        PopopxPickerRow(
+          label = stringResource(MR.strings.settings_servers_row),
+          value = null,
+          icon = MR.images.ic_dns,
+          tint = PopopxBrand,
+          solidIcon = true,
+          enabled = !stopped,
+          onClick = { ModalManager.start.showCustomModal { close -> NetworkAndServersView(close) } },
+        )
+        PopopxDivider()
+        PopopxPickerRow(
+          label = stringResource(MR.strings.settings_ice_row),
+          value = null,
+          icon = MR.images.ic_electrical_services,
+          tint = PopopxBrand,
+          solidIcon = true,
+          enabled = !stopped,
+          onClick = { ModalManager.start.showModal { RTCServersView(chatModel) } },
+        )
+        PopopxDivider()
+        PopopxPickerRow(
+          label = stringResource(MR.strings.network_settings),
+          value = null,
+          icon = MR.images.ic_cable,
+          tint = PopopxBrand,
+          solidIcon = true,
+          enabled = !stopped,
+          onClick = { ModalManager.start.showCustomModal { AdvancedNetworkSettingsView(showModal, it) } },
+        )
+        PopopxDivider()
+        NetworkConnectionStatusRow(chatModel.networkInfo.value)
+      }
+    }
+  }
+}
+
+/** `PopopxNetworkStatusRow` (:516-560): no navigation — one true reading plus a status dot. */
+@Composable
+private fun NetworkConnectionStatusRow(info: UserNetworkInfo) {
+  val title = stringResource(MR.strings.settings_section_title_network_connection)
+  val typeText = info.networkType.text
+  val onlineWord = stringResource(if (info.online) MR.strings.status_online else MR.strings.status_offline)
+  val icon = when (info.networkType) {
+    UserNetworkType.WIFI -> MR.images.ic_wifi
+    UserNetworkType.CELLULAR -> MR.images.ic_wifi_tethering
+    UserNetworkType.ETHERNET -> MR.images.ic_settings_ethernet
+    UserNetworkType.OTHER -> MR.images.ic_public
+    UserNetworkType.NONE -> MR.images.ic_wifi_off
+  }
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = PopopxSize.control)
+      .clearAndSetSemantics { contentDescription = "$title: $typeText · $onlineWord" },
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s),
+  ) {
+    Box(
+      Modifier
+        .size(32.dp)
+        .background(PopopxSeparator, RoundedCornerShape(PopopxRadiusChip)),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(painterResource(icon), null, Modifier.size(PopopxSize.iconS), tint = MaterialTheme.colors.onSurface)
+    }
+    Text(
+      title,
+      style = PopopxTypeScale.headline,
+      color = MaterialTheme.colors.onSurface,
+      modifier = Modifier.weight(1f),
+    )
+    Text(
+      typeText,
+      style = PopopxTypeScale.metricSmall,
+      color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+    )
+    Box(
+      Modifier
+        .size(PopopxSpace.xs)
+        .background(if (info.online) PopopxSuccessInk else PopopxDangerFill, CircleShape),
+    )
   }
 }

@@ -149,17 +149,25 @@ sealed class PopopxMeshSendFailure {
   object NoSessionWithPeer : PopopxMeshSendFailure()
   class RadioUnavailable(val state: PopopxBluetoothState) : PopopxMeshSendFailure()
 
+  /**
+   * Not a failure: the flood found no link and is held for the next one (`PopopxMeshSendFailure
+   * .pendingForward(queued:)`, `PopopxMeshEngine.swift:456-467`). The count is the queue depth.
+   */
+  class PendingForward(val queued: Int) : PopopxMeshSendFailure()
+
   override fun equals(other: Any?): Boolean =
     other is PopopxMeshSendFailure &&
       when {
         this is Oversized && other is Oversized -> payloadBytes == other.payloadBytes && limitBytes == other.limitBytes
         this is RadioUnavailable && other is RadioUnavailable -> state == other.state
+        this is PendingForward && other is PendingForward -> queued == other.queued
         else -> this::class == other::class
       }
 
   override fun hashCode(): Int = when (this) {
     is Oversized -> 31 * payloadBytes + limitBytes
     is RadioUnavailable -> state.hashCode()
+    is PendingForward -> 31 * queued + 1
     else -> this::class.hashCode()
   }
 
@@ -170,6 +178,7 @@ sealed class PopopxMeshSendFailure {
     is Oversized -> "oversized(payloadBytes=$payloadBytes, limitBytes=$limitBytes)"
     is NoSessionWithPeer -> "noSessionWithPeer"
     is RadioUnavailable -> "radioUnavailable($state)"
+    is PendingForward -> "pendingForward(queued=$queued)"
   }
 }
 

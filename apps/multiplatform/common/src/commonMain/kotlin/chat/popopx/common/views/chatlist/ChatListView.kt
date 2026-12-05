@@ -695,9 +695,9 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
           }
         }
       } else {
-        PopopxIdentityCapsule(chatModel.currentUser.value?.displayName) {
-          userPickerState.value = AnimatedViewState.VISIBLE
-        }
+        // iOS `PopopxIdentitySwitcher` takes `chatModel.users.map(\.user)` and its own menu is the
+        // picker; the capsule switches identities in place instead of raising the legacy overlay.
+        PopopxIdentityCapsule(chatModel.users.map { it.user })
       }
     }
     val openNewChat = { option: NewChatOption, scanner: Boolean ->
