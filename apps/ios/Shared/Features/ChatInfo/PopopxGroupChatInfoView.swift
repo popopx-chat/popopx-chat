@@ -88,6 +88,7 @@ struct PopopxGroupChatInfoView: View {
                     renameCard
                     groupCard
                     subscriptionCard
+                    broadcastCard
                     messageCard
                     membersCard
                     dangerCard
@@ -255,6 +256,18 @@ struct PopopxGroupChatInfoView: View {
                     .navigationTitle(Copy.groupLink)
                 }
             }
+        }
+    }
+
+    // MARK: Broadcast channel
+
+    /// The Stage 2 broadcast card: turn encryption on, invite subscribers, open the feed.
+    /// Only channels draw it (`GroupInfo.isChannel`); inside, the store decides whether this
+    /// phone is the admin, a bound subscriber or neither, so a group that never enabled it
+    /// shows nothing.
+    @ViewBuilder private var broadcastCard: some View {
+        if groupInfo.isChannel {
+            PopopxBroadcastSection(chatId: groupInfo.groupId, chatName: groupInfo.displayName)
         }
     }
 

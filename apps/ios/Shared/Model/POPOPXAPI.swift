@@ -2940,6 +2940,15 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     await PopopxServerConfigSignalHandler.shared.observeIncoming(
                         chatType: signalChatType, chatId: signalChatId, itemId: signalItemId, text: text
                     )
+                    // Mount point of broadcast channels (`PPXBC1|…`). Fourth in the same block, for the
+                    // same reason as the three above: one site owns the text read and the hop onto the
+                    // main actor. `sent` goes along because the sender's own copy was appended at send
+                    // time — the echo still has to be opened and its carrier row deleted, or the sender
+                    // would keep a bubble of their own ciphertext in the group timeline.
+                    await PopopxBroadcastStore.shared.observeIncoming(
+                        chatType: signalChatType, chatId: signalChatId, itemId: signalItemId, text: text,
+                        sent: !signalIncoming
+                    )
                     // The Mac node's result receipts (unmarked `✅ <engine> · <headline> · <ms>` lines)
                     // land in the room's result list exactly once, here at arrival — the bubble tier
                     // only ever *detects* the shape, so a re-render can never duplicate a row. The bond
