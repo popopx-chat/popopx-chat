@@ -416,7 +416,21 @@ struct PopopxMessageBubble: View {
         .padding(.horizontal, PopopxMetrics.spaceS)
         .padding(.vertical, PopopxMetrics.spaceXS)
         .fixedSize(horizontal: false, vertical: true)
-        .background(ink.fill, in: item.tail.shape)
+        .background {
+            if ink.onCard {
+                // Received bubbles are frosted glass over the chat backdrop; the tail
+                // shape carries the glass, so the material follows the tail too.
+                Color.clear.popopxGlass(.frost, in: item.tail.shape)
+            } else {
+                item.tail.shape.fill(ink.fill)
+            }
+        }
+        .overlay {
+            // Sent bubbles read as lit glass: a top-down sheen over the brand fill.
+            if !ink.onCard {
+                item.tail.shape.fill(PopopxGlassTokens.gloss(highlight: 0.10))
+            }
+        }
         // A card-surface bubble needs a bit of edge information on a pure-black ground (same predicate as §2.3); a solid bubble gets no stroke, lest yet another colour spring up.
         .overlay {
             if ink.onCard {

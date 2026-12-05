@@ -97,7 +97,19 @@ struct PopopxBadgeCapsule: View {
             .padding(.horizontal, compact ? PopopxMetrics.spaceS : PopopxMetrics.spaceM)
             .frame(height: PopopxMetrics.space2XL)
             .frame(minWidth: compact ? PopopxMetrics.space2XL : 0)
-            .background(isLive ? tint.opacity(0.10) : PopopxPalette.card, in: .capsule)
+            .background {
+                if isLive {
+                    Capsule().fill(tint.opacity(0.10))
+                } else {
+                    Color.clear.popopxGlass(.frost, in: Capsule(), wash: PopopxPalette.brand)
+                }
+            }
+            .overlay {
+                // Live tiers are lit glass: a top-down sheen over the tinted fill.
+                if isLive {
+                    Capsule().fill(PopopxGlassTokens.gloss(highlight: 0.10))
+                }
+            }
             .overlay {
                 // Stroke comes in two tiers: dormant is a 0.5pt gray edge, the two "alive" tiers are a 1.5pt solid edge in the same color
                 // (`PopopxMetrics.stroke`). Width and opacity are tiered together, which is what lets a 48pt-high top bar row
@@ -162,6 +174,9 @@ struct PopopxBadgeCapsule: View {
                     .padding(.horizontal, PopopxMetrics.spaceS)
                     .frame(height: PopopxMetrics.spaceXL)
                     .background(PopopxPalette.brand, in: .capsule)
+                    .overlay {
+                        Capsule().fill(PopopxGlassTokens.gloss(highlight: 0.16))
+                    }
                     .contentShape(.capsule)
             }
             .buttonStyle(.plain)

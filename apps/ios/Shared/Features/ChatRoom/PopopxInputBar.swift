@@ -719,7 +719,13 @@ struct PopopxInputBar: View {
         .padding(.top, PopopxMetrics.spaceXS)
         .padding(.bottom, PopopxMetrics.space2XS)
         .padding(.horizontal, PopopxMetrics.spaceS)
-        .background(PopopxMaterial.bar, in: .rect(cornerRadius: PopopxMetrics.radiusCard, style: .continuous))
+        .background {
+            Color.clear.popopxGlass(
+                .lens,
+                in: RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard, style: .continuous),
+                wash: PopopxPalette.brand
+            )
+        }
         .overlay(
             RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard, style: .continuous)
                 .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
@@ -1146,10 +1152,21 @@ struct PopopxInputBar: View {
                                     minWidth: PopopxMetrics.minHitTarget,
                                     minHeight: PopopxMetrics.minHitTarget
                                 )
-                                .background(
-                                    armed ? PopopxPalette.brand : PopopxPalette.card,
-                                    in: .rect(cornerRadius: PopopxMetrics.radiusControl)
-                                )
+                                .background {
+                                    if armed {
+                                        RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                                            .fill(PopopxPalette.brand)
+                                            .overlay {
+                                                RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                                                    .fill(PopopxGlassTokens.gloss(highlight: 0.14))
+                                            }
+                                    } else {
+                                        Color.clear.popopxGlass(
+                                            .frost,
+                                            in: RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                                        )
+                                    }
+                                }
                             Text(action.title)
                                 .font(PopopxType.microTag)
                                 .foregroundStyle(armed ? PopopxPalette.brand : PopopxPalette.labelSecondary)

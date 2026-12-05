@@ -289,6 +289,13 @@ NON-TEXT UI components (target 3.0:1)
 - 线宽：`hairline 0.5`（Dark 内高光）、`divider 1`、`stroke 1.5`（图标环、雷达环）。
 - 触控：最小 44×44pt（`minHitTarget`），全宽度点击区不得只在图标上。
 
+### 4.1 Liquid Glass 材质（`PopopxGlassTokens`，2026-12-06）
+
+- 四级深度：`veil`（`ultraThinMaterial`，浮于媒体与滚动内容之上）、`frost`（`thinMaterial`，胶囊 / chip / 提示卡）、`lens`（`regularMaterial`，导航条 / 输入条 / 面板）、`dome`（`thickMaterial`，弹窗 Sheet）。
+- 玻璃表面 = 材质 + 品牌洗光（`washOpacity`：0 / 0.02 / 0.03 / 0.05）+ Specular Rim（白色渐变描边 0.8pt，top-leading 最亮、bottom-trailing 变暗）+ 可选顶光 gloss（品牌实底控件与发送侧气泡，`highlight 0.10–0.16`）。
+- 统一入口：`.popopxGlass(_:in:wash:rim:)`；`showsRim` 默认开。Reduce Transparency 时退化为 `card` / `cardHigh` 不透明底，文字对比度不依赖背后内容。
+- 按压弹性沿用 `PopopxSpring.pressScale`；Reduce Motion 下只有亮度回馈、不缩放、不位移。
+
 ---
 
 ## 5. 动效与触觉常量

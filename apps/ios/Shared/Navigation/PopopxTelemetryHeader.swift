@@ -324,7 +324,7 @@ struct PopopxIdentitySwitcher: View {
             .foregroundStyle(PopopxPalette.label)
             .padding(.horizontal, PopopxMetrics.spaceM)
             .frame(height: PopopxMetrics.space2XL)
-            .background(PopopxPalette.card, in: .capsule)
+            .popopxGlass(.frost, in: Capsule(), wash: PopopxPalette.brand)
             .overlay {
                 Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
             }
@@ -345,7 +345,7 @@ struct PopopxIdentitySwitcher: View {
             .foregroundStyle(PopopxPalette.label)
             .padding(.horizontal, PopopxMetrics.spaceM)
             .frame(height: PopopxMetrics.space2XL)
-            .background(PopopxPalette.card, in: .capsule)
+            .popopxGlass(.frost, in: Capsule(), wash: PopopxPalette.brand)
             .overlay {
                 Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
             }
@@ -378,7 +378,7 @@ struct PopopxStatusPill: View {
             if dotOnly {
                 cluster
                     .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
-                    .background(PopopxPalette.card, in: .circle)
+                    .popopxGlass(.frost, in: Circle(), wash: PopopxPalette.brand)
                     .overlay {
                         Circle().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
                     }
@@ -386,7 +386,7 @@ struct PopopxStatusPill: View {
                 cluster
                     .padding(.horizontal, PopopxMetrics.spaceS)
                     .frame(height: PopopxMetrics.spaceXL)
-                    .background(PopopxPalette.card, in: .capsule)
+                    .popopxGlass(.frost, in: Capsule(), wash: PopopxPalette.brand)
                     .overlay {
                         Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
                     }
@@ -779,7 +779,7 @@ struct PopopxHomeStatusRow: View {
             .foregroundStyle(relay.tint)
             .padding(.horizontal, PopopxMetrics.spaceS)
             .frame(height: PopopxMetrics.spaceXL)
-            .background(PopopxPalette.card, in: .capsule)
+            .popopxGlass(.frost, in: Capsule(), wash: PopopxPalette.brand)
             .overlay {
                 Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
             }
@@ -1156,7 +1156,7 @@ struct PopopxChatConnectivityStrip: View {
                 .foregroundStyle(look.tint)
                 .padding(.horizontal, PopopxMetrics.spaceS)
                 .frame(height: 24)
-                .background(PopopxPalette.card, in: .capsule)
+                .popopxGlass(.frost, in: Capsule(), wash: PopopxPalette.brand)
                 .overlay {
                     Capsule().strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
                 }

@@ -113,7 +113,27 @@ struct PopopxButton: View {
             .padding(.horizontal, PopopxMetrics.spaceM)
             .padding(.vertical, PopopxMetrics.spaceS)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: PopopxMetrics.minHitTarget)
-            .background(fillColor, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            .background {
+                switch role {
+                case .secondary:
+                    Color.clear.popopxGlass(
+                        .frost,
+                        in: RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl),
+                        wash: PopopxPalette.brand
+                    )
+                default:
+                    RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                        .fill(fillColor)
+                }
+            }
+            .overlay {
+                // Top-lit sheen on filled roles: the fill reads as lit glass.
+                if role == .primary || role == .destructive || showsSuccess {
+                    RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                        .fill(PopopxGlassTokens.gloss())
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay {
                 if role == .secondary {
                     RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
@@ -1143,10 +1163,10 @@ struct PopopxGuidanceCard: View {
             }
         }
         .padding(PopopxMetrics.spaceM)
-        .background(PopopxMaterial.bar, in: .rect(cornerRadius: PopopxMetrics.radiusSheet))
-        .overlay(
-            RoundedRectangle(cornerRadius: PopopxMetrics.radiusSheet, style: .continuous)
-                .stroke(PopopxPalette.separator, lineWidth: PopopxMetrics.hairline)
+        .popopxGlass(
+            .lens,
+            in: RoundedRectangle(cornerRadius: PopopxMetrics.radiusSheet, style: .continuous),
+            wash: PopopxPalette.brand
         )
         .popopxCardElevation(colorScheme: colorScheme)
         .accessibilityElement(children: .contain)
@@ -1335,7 +1355,13 @@ struct PopopxSheetContainer<Content: View, Footer: View>: View {
 
             footer
         }
-        .background(PopopxPalette.cardHigh)
+        .background {
+            Color.clear.popopxGlass(
+                .dome,
+                in: RoundedRectangle(cornerRadius: PopopxMetrics.radiusSheet, style: .continuous),
+                wash: PopopxPalette.brand
+            )
+        }
         .clipShape(.rect(cornerRadius: PopopxMetrics.radiusSheet, style: .continuous))
     }
 }

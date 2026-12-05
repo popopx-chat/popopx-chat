@@ -247,6 +247,133 @@ extension View {
     }
 }
 
+// MARK: - Glass
+
+/// iOS 26 Liquid Glass, absorbed from the Glisse design language: four depth
+/// levels, a specular rim, a brand-tinted wash and top-lit gloss on filled
+/// surfaces. The materials are the system's; everything this design system
+/// layers on top is a token here. Under Reduce Transparency every level
+/// collapses to an opaque palette fill, so contrast never depends on what
+/// happens to scroll behind it.
+enum PopopxGlassTokens {
+    /// Depth ladder. `veil` is the clearest (media overlays), `frost` carries
+    /// chips and capsules, `lens` bars and panels with body content, and `dome`
+    /// dialogs that must hold focus.
+    enum Level: CaseIterable {
+        case veil
+        case frost
+        case lens
+        case dome
+
+        var material: Material {
+            switch self {
+            case .veil: .ultraThinMaterial
+            case .frost: .thinMaterial
+            case .lens: .regularMaterial
+            case .dome: .thickMaterial
+            }
+        }
+
+        /// Opaque fallback under Reduce Transparency; one step above `base` so
+        /// the surface still separates from the page.
+        var opaqueFill: Color {
+            switch self {
+            case .veil, .frost: PopopxPalette.card
+            case .lens, .dome: PopopxPalette.cardHigh
+            }
+        }
+
+        /// The brand wash over the material. Deeper glass takes slightly more
+        /// tint so a stacked sheet never turns grey against the one beneath it.
+        var washOpacity: Double {
+            switch self {
+            case .veil: 0
+            case .frost: 0.02
+            case .lens: 0.03
+            case .dome: 0.05
+            }
+        }
+    }
+
+    /// Specular rim: the light that runs around a glass edge, brightest at the
+    /// top-leading corner and dimming toward the bottom-trailing one.
+    static func rim(highlight: Double = 0.34) -> LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: .white.opacity(highlight), location: 0),
+                .init(color: .white.opacity(highlight * 0.35), location: 0.35),
+                .init(color: .white.opacity(highlight * 0.08), location: 0.72),
+                .init(color: .white.opacity(highlight * 0.2), location: 1),
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    static let rimWidth: CGFloat = 0.8
+
+    /// Top-lit sheen for brand-filled surfaces (primary buttons, sent bubbles):
+    /// light pools at the top edge and fades before the fill's midpoint.
+    static func gloss(highlight: Double = 0.14) -> LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: .white.opacity(highlight), location: 0),
+                .init(color: .white.opacity(0), location: 0.55),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+}
+
+private struct PopopxGlassSurface<S: InsettableShape>: ViewModifier {
+    let level: PopopxGlassTokens.Level
+    let shape: S
+    let wash: Color?
+    let showsRim: Bool
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    if reduceTransparency {
+                        shape.fill(level.opaqueFill)
+                        if let wash { shape.fill(wash.opacity(0.08)) }
+                    } else {
+                        shape.fill(level.material)
+                        shape.fill((wash ?? PopopxPalette.brand).opacity(level.washOpacity))
+                    }
+                }
+            }
+            .overlay {
+                if showsRim {
+                    shape.strokeBorder(PopopxGlassTokens.rim(), lineWidth: PopopxGlassTokens.rimWidth)
+                }
+            }
+    }
+}
+
+extension View {
+    /// Glass surface at one depth level, shaped by `shape`. The brand wash is
+    /// deliberately faint; pass `wash:` only for surfaces that should read as
+    /// the app's own (capsules, panels), not for neutral sheets.
+    func popopxGlass<S: InsettableShape>(
+        _ level: PopopxGlassTokens.Level = .frost,
+        in shape: S,
+        wash: Color? = nil,
+        rim: Bool = true
+    ) -> some View {
+        modifier(PopopxGlassSurface(level: level, shape: shape, wash: wash, showsRim: rim))
+    }
+
+    /// The top-lit sheen that makes a brand fill read as physical glass.
+    func popopxGlassGloss<S: InsettableShape>(in shape: S, highlight: Double = 0.14) -> some View {
+        overlay(shape.fill(PopopxGlassTokens.gloss(highlight: highlight)))
+    }
+}
+
 // MARK: - Motion
 
 /// `snappy` carries a control reacting to a finger; `fluid` carries something the
