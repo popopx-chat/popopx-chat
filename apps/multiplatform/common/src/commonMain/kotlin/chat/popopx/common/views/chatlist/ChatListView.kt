@@ -43,7 +43,6 @@ import chat.popopx.common.ui.theme.*
 import SectionItemView
 import chat.popopx.common.views.agent.PopopxActiveAgentBar
 import chat.popopx.common.views.agent.PopopxAgentTaskStore
-import chat.popopx.common.views.commerce.PopopxBadgeCapsule
 import chat.popopx.common.views.commerce.PopopxTrialWelcomeTrigger
 import chat.popopx.common.views.commerce.showPopopxBadgePanel
 import chat.popopx.common.views.contacts.showPopopxArchivedContacts
@@ -716,22 +715,6 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
     PopopxMessagesHeader(
       identity = androidIdentity,
       panicWipe = panicWipe,
-      statusBadge = {
-        if (!shouldShowOnboarding()) {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            SubscriptionStatusIndicator(click = showServersSummary)
-            // The membership capsule sits next to the subscription twin, compact tier only so the
-            // header row width is unchanged from the iOS top bar. Android-only: the header is shared
-            // with desktop, whose baselines this port must not move.
-            if (appPlatform.isAndroid) {
-              PopopxBadgeCapsule(onClick = { showPopopxBadgePanel() })
-            }
-          }
-        }
-      },
       buttons = barButtons,
       showNewChat = !stopped,
       onAddFriend = openNewChat(NewChatOption.CONNECT, false),
@@ -934,11 +917,13 @@ private fun openAppLink(rhId: Long?, uri: String) {
 }
 
 @Composable
-private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState<TextFieldValue>, searchShowingPopopxLink: MutableState<Boolean>, searchChatFilteredByPopopxLink: MutableState<Set<String>>, connectNameCandidate: MutableState<String?>) {
+private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState<TextFieldValue>, searchShowingPopopxLink: MutableState<Boolean>, searchChatFilteredByPopopxLink: MutableState<Set<String>>, connectNameCandidate: MutableState<String?>, onClose: (() -> Unit)? = null) {
   Box {
-    // `PopopxChatSearchRow` (ChatsListView.swift:934-985): a card on the page, radius 12, minimum 44 high,
-    // 16pt outer margins and 12pt inner padding. Desktop keeps its full-bleed row so the snapshot baseline
-    // and the window layout are unchanged.
+    // `PopopxChatSearchRow` (ChatsListView.swift:1159-1215): a card on the page, radius 12, minimum 44 high,
+    // 16pt outer margins and 12pt inner padding, and the brand "Close search" on its trailing edge. On
+    // Android the row is collapsible (opened by the filter bar's pinned magnifier), so `onClose` is
+    // non-null there; desktop keeps its full-bleed always-mounted row so the snapshot baseline and the
+    // window layout are unchanged.
     val androidCard = appPlatform.isAndroid
     Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -956,6 +941,11 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
     ) {
       val focusRequester = remember { FocusRequester() }
       var focused by remember { mutableStateOf(false) }
+      // `PopopxChatSearchRow.onAppear { focused = true }`: expanding focuses the field, so "open
+      // search" and "start typing" are one operation. Desktop keeps its old focus behaviour.
+      LaunchedEffect(Unit) {
+        if (onClose != null) focusRequester.requestFocus()
+      }
       Icon(
         painterResource(MR.images.ic_search),
         contentDescription = null,
@@ -975,7 +965,34 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
         searchText.value = searchText.value.copy(it)
       }
       val hasText = remember { derivedStateOf { searchText.value.text.isNotEmpty() } }
-      if (hasText.value) {
+      if (onClose != null) {
+        // `Copy.searchClose` (`ChatsListView.swift:1201-1211`): the brand-text collapse entry on the
+        // row's trailing edge; closing hands the keyboard back with the row.
+        val closeSearch: () -> Unit = {
+          searchText.value = TextFieldValue()
+          onClose()
+        }
+        BackHandler(onBack = closeSearch)
+        KeyChangeEffect(chatModel.currentRemoteHost.value) {
+          searchText.value = TextFieldValue()
+        }
+        Text(
+          stringResource(MR.strings.search_close),
+          style = PopopxTypeScale.callout.copy(fontWeight = FontWeight.Medium),
+          color = PopopxBrand,
+          maxLines = 1,
+          modifier = Modifier
+            .heightIn(min = 44.dp)
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = LocalIndication.current,
+              onClickLabel = stringResource(MR.strings.search_close),
+              onClick = closeSearch
+            )
+            .padding(horizontal = 4.dp)
+            .wrapContentHeight(Alignment.CenterVertically)
+        )
+      } else if (hasText.value) {
         val hideSearchOnBack: () -> Unit = { searchText.value = TextFieldValue() }
         BackHandler(onBack = hideSearchOnBack)
         KeyChangeEffect(chatModel.currentRemoteHost.value) {
@@ -1155,6 +1172,9 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val searchShowingPopopxLink = remember { mutableStateOf(false) }
   val searchChatFilteredByPopopxLink = remember { mutableStateOf<Set<String>>(emptySet()) }
   val connectNameCandidate = remember { mutableStateOf<String?>(null) }
+  // `PopopxChatSearchRow` is collapsible: the filter bar's pinned magnifier opens it, "Close search"
+  // collapses it (and clears the text with it), the way the iOS top bar round 2 ruled.
+  val showsSearchRow = rememberSaveable { mutableStateOf(false) }
   // `entries` is the search-scoped list before either filter axis — iOS `searchedEntries()`. The route
   // capsules and the list axis are orthogonal, and each axis' counts use the other axis' denominator
   // (ChatsListView.swift:543-548). Desktop keeps its original call untouched.
@@ -1196,7 +1216,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
           .zIndex(1f)
           .offset {
             val offsetMultiplier = if (!topBarLayout) 1 else -1
-            val y = if (searchText.value.text.isNotEmpty() || (appPlatform.isAndroid && keyboardState == KeyboardState.Opened) || scrollDirection == ScrollDirection.Up) {
+            val y = if (searchText.value.text.isNotEmpty() || (appPlatform.isAndroid && showsSearchRow.value) || (appPlatform.isAndroid && keyboardState == KeyboardState.Opened) || scrollDirection == ScrollDirection.Up) {
               if (listState.firstVisibleItemIndex == 0) -offsetMultiplier * listState.firstVisibleItemScrollOffset
               else -offsetMultiplier * blankSpaceSize.roundToPx()
             } else {
@@ -1223,14 +1243,19 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
           }
         } else {
-          ChatListSearchBar(listState, searchText, searchShowingPopopxLink, searchChatFilteredByPopopxLink, connectNameCandidate)
-          // top toolbar. Android swaps the desktop tag strip for the iOS capsule bar: route capsules
-          // with counts, the Lists menu and the create-list plus; the name-connect row takes the bar's
+          // top toolbar. Android runs the iOS chrome: the collapsible search row sits in the filter
+          // bar's place once its pinned magnifier opens it; the name-connect row takes the bar's
           // place while a candidate is pending, exactly like the desktop branch above. Desktop keeps
           // its original tree byte-identical.
           if (appPlatform.isAndroid) {
             val candidate = connectNameCandidate.value
-            if (candidate != null) {
+            if (showsSearchRow.value) {
+              ChatListSearchBar(listState, searchText, searchShowingPopopxLink, searchChatFilteredByPopopxLink, connectNameCandidate,
+                onClose = { showsSearchRow.value = false })
+              if (candidate != null) {
+                ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
+              }
+            } else if (candidate != null) {
               ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
             } else {
               PopopxChatFilterBar(
@@ -1247,9 +1272,11 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
                 },
                 rhId = chatModel.remoteHostId(),
                 hasUserLists = chatModel.userTags.value.isNotEmpty(),
+                onSearch = { showsSearchRow.value = true },
               )
             }
           } else {
+            ChatListSearchBar(listState, searchText, searchShowingPopopxLink, searchChatFilteredByPopopxLink, connectNameCandidate)
             TagsOrConnectByName(searchText, connectNameCandidate) { candidate ->
               ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
               Divider()
@@ -1257,9 +1284,13 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
             }
           }
           Divider()
-          // The plain-words connection tier, where iOS puts it in the home chrome: the app bar's status
-          // pill has no room for words on a phone, so the home page states the sentence here instead.
-          PopopxChatConnectivityStrip()
+          // The iOS home chrome's status row: relay capsule, Cabin pill, device-network pill and the
+          // membership capsule in one 4dp-gapped line, gutter-padded. Desktop keeps its plain-words strip.
+          if (appPlatform.isAndroid) {
+            PopopxHomeStatusRow(onBadgeClick = { showPopopxBadgePanel() })
+          } else {
+            PopopxChatConnectivityStrip()
+          }
         }
       }
     }

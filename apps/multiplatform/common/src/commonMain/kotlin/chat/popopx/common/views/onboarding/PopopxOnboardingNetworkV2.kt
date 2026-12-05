@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.NotificationsMode
@@ -44,6 +45,8 @@ fun PopopxOnboardingNetwork(chatModel: ChatModel) {
     val scope = rememberCoroutineScope()
     val fuse = remember { PopopxMeshKillSwitch.shared }
     val fuseOn by remember { fuse.isEnabled }.collectAsState()
+    // Onboarding's switch is the same way on as the Cabin's: radio pre-flight first, then the fuse.
+    val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
 
     val serverOperators = remember { derivedStateOf { chatModel.conditions.value.serverOperators } }
     val selectedOperatorIds = remember {
@@ -117,7 +120,7 @@ fun PopopxOnboardingNetwork(chatModel: ChatModel) {
                   icon = MR.images.ic_wifi_tethering,
                   tint = PopopxOnboardingTint.MESH,
                   checked = fuseOn,
-                  onCheckedChange = { enabled -> scope.launch { fuse.setEnabled(enabled) } }
+                  onCheckedChange = { enabled -> if (enabled) requestTurnOn() else scope.launch { fuse.setEnabled(false) } }
                 )
               }
 

@@ -31,15 +31,25 @@ enum class PopopxGuidanceKind(
     MR.strings.cabin_settings_radio_unauthorized,
     MR.strings.permissions_open_settings,
   ),
+  BLUETOOTH_OFF(
+    MR.strings.status_bluetooth_off,
+    MR.strings.cabin_settings_radio_off,
+    MR.strings.permissions_open_settings,
+  ),
+  LOCATION_SERVICES_OFF(
+    MR.strings.cabin_radio_location_off_title,
+    MR.strings.cabin_radio_location_off_body,
+    MR.strings.permissions_open_settings,
+  ),
 }
 
-/** Shows the guidance dialog for [kind]; its only button opens this app's system settings page. */
-fun showGuidance(kind: PopopxGuidanceKind) {
+/** Shows the guidance dialog for [kind]; its only button lands on the system page that fixes it. */
+fun showGuidance(kind: PopopxGuidanceKind, onConfirm: () -> Unit = { openSystemAppSettings() }) {
   AlertManager.shared.showAlertMsg(
     title = generalGetString(kind.title),
     text = generalGetString(kind.body),
     confirmText = generalGetString(kind.action),
-    onConfirm = { openSystemAppSettings() },
+    onConfirm = onConfirm,
   )
 }
 

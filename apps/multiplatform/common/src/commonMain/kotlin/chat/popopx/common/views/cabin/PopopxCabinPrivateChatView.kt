@@ -29,6 +29,7 @@ import chat.popopx.common.mesh.PopopxMeshPeer
 import chat.popopx.common.mesh.PopopxMeshSendError
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
+import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxPrimaryButton
@@ -83,6 +84,8 @@ private fun PopopxCabinPrivateChatView(meshPublicKeyHex: String) {
   val peers by store.peers.collectAsState()
   val threads by store.privateThreads.collectAsState()
   val nickname by fuse.nickname.collectAsState()
+
+  val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
 
   var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
   LaunchedEffect(Unit) {
@@ -165,7 +168,7 @@ private fun PopopxCabinPrivateChatView(meshPublicKeyHex: String) {
               text = stringResource(MR.strings.cabin_fuse_turn_on),
               icon = MR.images.ic_wifi_tethering,
               modifier = Modifier.fillMaxWidth(),
-              onClick = { uiScope.launch { fuse.setEnabled(true) } },
+              onClick = requestTurnOn,
             )
           }
         }

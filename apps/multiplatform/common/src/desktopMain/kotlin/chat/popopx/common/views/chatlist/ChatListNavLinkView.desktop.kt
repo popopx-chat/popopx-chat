@@ -33,6 +33,8 @@ actual fun ChatListNavLinkLayout(
   disabled: Boolean,
   selectedChat: State<Boolean>,
   nextChatSelected: State<Boolean>,
+  leadingActions: List<PopopxSwipeAction>,
+  trailingActions: List<PopopxSwipeAction>,
 ) {
   var modifier = Modifier.fillMaxWidth()
   if (!disabled) modifier = modifier

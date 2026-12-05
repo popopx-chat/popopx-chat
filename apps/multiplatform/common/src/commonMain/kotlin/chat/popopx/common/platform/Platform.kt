@@ -35,6 +35,9 @@ interface PlatformInterface {
   // Applies (or clears) FLAG_SECURE on the live window, so the screen-protection toggle takes effect
   // the moment it is switched — iOS redacts immediately too, not on the next launch.
   fun androidApplyScreenProtection(on: Boolean) {}
+  // The app's own display language; null follows the system. The Android activity saves the choice
+  // and recreates itself so the whole tree re-reads resources; other platforms keep this no-op.
+  fun androidApplyAppLanguage(languageCode: String?) {}
   fun androidSetStatusAndNavigationBarAppearance(isLightStatusBar: Boolean, isLightNavBar: Boolean, blackNavBar: Boolean = false, themeBackgroundColor: Color = CurrentColors.value.colors.background) {}
   fun androidStartCallActivity(acceptCall: Boolean, remoteHostId: Long? = null, chatId: ChatId? = null) {}
   fun androidPictureInPictureAllowed(): Boolean = true

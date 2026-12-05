@@ -9,21 +9,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.Divider
+import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,13 +33,14 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.popopx.common.platform.ColumnWithScrollBar
-import chat.popopx.common.ui.theme.DEFAULT_PADDING
-import chat.popopx.common.ui.theme.DEFAULT_PADDING_HALF
+import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.DefaultBasicTextField
+import chat.popopx.common.views.helpers.DefaultSwitch
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
+import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.launch
 
@@ -59,6 +60,11 @@ import kotlinx.coroutines.launch
  * - the summon, which is `@助理` or a slash token in the **normal** input and buys exactly one turn
  *   with the last five messages,
  * - the per-session real-time assist, which is the only thing that keeps reading after a turn.
+ *
+ * The bar is a follower, not a switch: the layout mirrors the iOS `PopopxWhisperBar` — a card with
+ * the live pill on top (display + 「关闭」 only), then sparkles + plain field + circle-arrow send.
+ * The only place the real-time mode is *turned on* is [PopopxEcoObserverControls] in
+ * [PopopxEcoAssistantSheet], exactly like the iOS `PopopxCopilotAssistantView`.
  *
  * On a platform that installed no glue, [PopopxEcoAssistantHost.session] is null and this renders
  * nothing at all — desktop, and an apk without calendar access, show no bar rather than a dead one.
@@ -89,69 +95,79 @@ fun PopopxEcoWhisperBar(
     }
   }
 
-  Column(Modifier.fillMaxWidth()) {
-    // 「绿色指示线」 — present only while the real-time assist is on for this session, so the line is
-    // evidence of a mode the user chose rather than a decoration.
-    if (session.liveIndicator) {
-      Box(Modifier.fillMaxWidth().height(2.dp).background(WhisperGreen))
+  val submit = {
+    val typed = text.value.text
+    if (typed.isNotBlank() && !session.working) {
+      text.value = TextFieldValue("")
+      scope.launch { session.ask(typed, history()) }
     }
-    Divider()
-    Row(
-      Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING_HALF, vertical = 4.dp),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
+  }
+
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .padding(horizontal = DEFAULT_PADDING_HALF, vertical = 4.dp)
+      .clip(RoundedCornerShape(PopopxRadiusControl))
+      .background(PopopxFieldSurface)
+      .padding(horizontal = DEFAULT_PADDING_HALF, vertical = 8.dp)
+  ) {
+    if (session.liveIndicator) {
+      PopopxEcoLiveIndicator(onTurnOff = { session.turnOff() })
+      Spacer(Modifier.height(6.dp))
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Icon(
+        painterResource(MR.images.ic_auto_awesome),
+        contentDescription = null,
+        tint = MaterialTheme.colors.secondary,
+        modifier = Modifier.size(18.dp)
+      )
+      Spacer(Modifier.width(8.dp))
       DefaultBasicTextField(
-        modifier = Modifier
-          .weight(1f)
-          .background(MaterialTheme.colors.background, shape = RoundedCornerShape(10.dp))
-          .padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier.weight(1f),
         state = text,
         placeholder = {
           Text(
             stringResource(MR.strings.copilot_bar_placeholder),
-            color = MaterialTheme.colors.secondary,
-            fontSize = MaterialTheme.typography.body2.fontSize,
+            color = PopopxLabelHint,
+            style = PopopxTypeScale.callout,
           )
         },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = {
-          val typed = text.value.text
-          if (typed.isNotBlank()) scope.launch { session.ask(typed, history()) }
-        }),
+        textStyle = PopopxTypeScale.callout,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+        keyboardActions = KeyboardActions(onSend = { submit() }),
         onValueChange = { text.value = it },
       )
       Spacer(Modifier.width(8.dp))
-      Text(
-        stringResource(if (session.working) MR.strings.copilot_working else MR.strings.copilot_ask),
-        fontSize = 13.sp,
-        color = if (session.working) MaterialTheme.colors.secondary else MaterialTheme.colors.primary,
-        modifier = Modifier
-          .clip(RoundedCornerShape(8.dp))
-          .clickable(enabled = !session.working) {
-            val typed = text.value.text
-            if (typed.isNotBlank()) {
-              text.value = TextFieldValue("")
-              scope.launch { session.ask(typed, history()) }
-            }
-          }
-          .padding(horizontal = 8.dp, vertical = 6.dp)
-      )
+      Box(
+        Modifier
+          .size(26.dp)
+          .clip(CircleShape)
+          .clickable(enabled = !session.working) { submit() },
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          painterResource(if (session.working) MR.images.ic_hourglass else MR.images.ic_arrow_circle_up),
+          contentDescription = stringResource(if (session.working) MR.strings.copilot_working else MR.strings.copilot_ask),
+          tint = if (session.working) PopopxLabelHint else PopopxBrand,
+          modifier = Modifier.size(24.dp)
+        )
+      }
     }
-    PopopxEcoObserverControls(session)
     session.reply?.text?.takeIf { it.isNotBlank() }?.let { answer ->
       Text(
         answer,
-        style = MaterialTheme.typography.body2,
-        color = MaterialTheme.colors.onBackground,
-        modifier = Modifier.padding(horizontal = DEFAULT_PADDING_HALF, vertical = 2.dp)
+        style = PopopxTypeScale.callout,
+        color = MaterialTheme.colors.secondary,
+        modifier = Modifier.padding(top = 6.dp)
       )
     }
     session.notice?.let { notice ->
       Text(
         notice,
-        fontSize = 12.sp,
+        style = PopopxTypeScale.caption,
         color = MaterialTheme.colors.secondary,
-        modifier = Modifier.padding(horizontal = DEFAULT_PADDING_HALF, vertical = 2.dp)
+        modifier = Modifier.padding(top = 2.dp)
       )
     }
     session.cards.forEach { pending ->
@@ -161,58 +177,92 @@ fun PopopxEcoWhisperBar(
         onCancel = { session.dismiss(pending.id) },
       )
     }
+    if (session.reply == null && session.cards.isEmpty()) {
+      Text(
+        stringResource(MR.strings.copilot_summon_hint),
+        style = PopopxTypeScale.caption,
+        color = PopopxLabelHint,
+        modifier = Modifier.padding(top = 6.dp)
+      )
+    }
+    Text(
+      stringResource(MR.strings.copilot_local_only_note),
+      style = PopopxTypeScale.caption,
+      color = PopopxLabelHint,
+      modifier = Modifier.padding(top = 4.dp)
+    )
     session.PermissionAffordance()
+  }
+}
+
+/**
+ * The live mode, as a follower shows it: a success dot, the promise sentence, and the only action the
+ * chat surface offers — turn it off. There is deliberately no way to turn it *on* from here; that
+ * lives in [PopopxEcoObserverControls] on the assistant screen, mirroring iOS.
+ */
+@Composable
+private fun PopopxEcoLiveIndicator(onTurnOff: () -> Unit) {
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(8.dp).clip(CircleShape).background(PopopxSuccess))
+    Spacer(Modifier.width(6.dp))
+    Text(
+      stringResource(MR.strings.copilot_live_on),
+      style = PopopxTypeScale.caption,
+      color = PopopxLabelHint,
+      modifier = Modifier.weight(1f)
+    )
+    Spacer(Modifier.width(8.dp))
+    Box(
+      Modifier
+        .clip(RoundedCornerShape(PopopxRadiusChip))
+        .background(PopopxSuccess.copy(alpha = 0.16f))
+        .clickable(onClick = onTurnOff)
+        .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+      Text(
+        stringResource(MR.strings.copilot_turn_off),
+        style = PopopxTypeScale.caption,
+        color = PopopxSuccessInk
+      )
+    }
   }
 }
 
 /**
  * The two explicit controls, and the only code path in this feature that changes the observer mode.
  *
- * The switch is labelled with what it actually is — 「本机助理实时协助中 · 数据不出设备」 — and a
- * second tap on it turns the assist off, because [PopopxEcoAssistantState.toggleRealtime] is written
- * as a toggle for its own session key. Nothing else in the app calls either function.
+ * The switch is labelled with what it actually is — 「本机助理实时协助中 · 数据不出设备」 — and it
+ * is the same toggle as [PopopxEcoAssistantState.toggleRealtime]. This is the only place the mode can
+ * be switched on, the iOS `PopopxCopilotAssistantView` parity; the chat bar can only show it and
+ * turn it off. Nothing else in the app calls either function.
  */
 @Composable
 private fun PopopxEcoObserverControls(session: PopopxEcoSession) {
-  Column(Modifier.padding(horizontal = DEFAULT_PADDING_HALF, vertical = 2.dp)) {
-    Row(
-      Modifier
-        .clip(RoundedCornerShape(8.dp))
-        .clickable { session.toggleRealtime() }
-        .padding(vertical = 4.dp),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Box(
-        Modifier
-          .width(14.dp)
-          .height(14.dp)
-          .clip(RoundedCornerShape(7.dp))
-          .background(if (session.liveIndicator) WhisperGreen else MaterialTheme.colors.background)
-      ) {}
-      Spacer(Modifier.width(8.dp))
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .clickable { session.toggleRealtime() }
+      .padding(vertical = 4.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Column(Modifier.weight(1f)) {
       Text(
         stringResource(if (session.liveIndicator) MR.strings.copilot_live_on else MR.strings.copilot_live_off),
-        fontSize = 12.sp,
-        color = if (session.liveIndicator) WhisperGreen else MaterialTheme.colors.primary,
+        style = PopopxTypeScale.callout,
+        color = MaterialTheme.colors.onBackground
       )
-    }
-    Text(
-      stringResource(if (session.liveIndicator) MR.strings.copilot_live_tap_stop else MR.strings.copilot_summon_hint),
-      fontSize = 11.sp,
-      color = MaterialTheme.colors.secondary,
-      modifier = Modifier.padding(top = 2.dp)
-    )
-    if (session.liveIndicator) {
       Text(
-        stringResource(MR.strings.copilot_turn_off_now),
-        fontSize = 12.sp,
-        color = MaterialTheme.colors.error,
-        modifier = Modifier
-          .clip(RoundedCornerShape(6.dp))
-          .clickable { session.turnOff() }
-          .padding(vertical = 4.dp)
+        stringResource(if (session.liveIndicator) MR.strings.copilot_live_tap_stop else MR.strings.copilot_summon_hint),
+        style = PopopxTypeScale.caption,
+        color = PopopxLabelHint,
+        modifier = Modifier.padding(top = 2.dp)
       )
     }
+    Spacer(Modifier.width(DEFAULT_PADDING_HALF))
+    DefaultSwitch(
+      checked = session.liveIndicator,
+      onCheckedChange = { session.toggleRealtime() },
+    )
   }
 }
 
@@ -234,9 +284,9 @@ fun PopopxEcoConfirmCard(
   Column(
     Modifier
       .fillMaxWidth()
-      .padding(horizontal = DEFAULT_PADDING_HALF, vertical = 4.dp)
+      .padding(vertical = 4.dp)
       .clip(RoundedCornerShape(10.dp))
-      .background(MaterialTheme.colors.background)
+      .background(PopopxSurface)
       .padding(10.dp)
   ) {
     Text(
@@ -295,9 +345,12 @@ private fun CardAction(text: String, color: Color, modifier: Modifier = Modifier
  *
  * Same session machinery, no chat. `history` is the default reader, which returns nothing, so ambient
  * messages are not even reachable from here — the sheet only ever processes what is typed into it.
+ * The real-time switch sits on this screen, above the ask row, mirroring the iOS assistant view where
+ * the mode is switched on.
  */
 @Composable
 fun PopopxEcoAssistantSheet(close: () -> Unit) {
+  val session = remember { PopopxEcoAssistantHost.session(DISCOVER_SESSION_KEY) }
   ColumnWithScrollBar {
     AppBarTitle(generalGetString(MR.strings.copilot_sheet_title))
     Column(Modifier.padding(horizontal = DEFAULT_PADDING)) {
@@ -306,6 +359,10 @@ fun PopopxEcoAssistantSheet(close: () -> Unit) {
         style = MaterialTheme.typography.body2,
         color = MaterialTheme.colors.secondary
       )
+      if (session != null) {
+        Spacer(Modifier.height(DEFAULT_PADDING_HALF))
+        PopopxEcoObserverControls(session)
+      }
       PopopxEcoWhisperBar(sessionKey = DISCOVER_SESSION_KEY, draftText = "")
       Spacer(Modifier.height(DEFAULT_PADDING))
       Text(
@@ -327,6 +384,3 @@ fun showPopopxEcoAssistantSheet() {
 
 /** The key for the discover-tab session: a local state name, not a chat and not a recipient. */
 const val DISCOVER_SESSION_KEY = "discover.private-assistant"
-
-/** The line above the input and the dot on the switch: shown only while a mode the user chose is on. */
-private val WhisperGreen = Color(0xFF2E9E5B)

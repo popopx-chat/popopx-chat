@@ -36,10 +36,8 @@ actual fun AttachmentSelection(
       showToast(generalGetString(MR.strings.toast_permission_denied))
     }
   }
-  val galleryImageLauncher = rememberLauncherForActivityResult(contract = PickMultipleImagesFromGallery()) { processPickedMedia(it.map { it.toURI() }, null) }
-  val galleryImageLauncherFallback = rememberGetMultipleContentsLauncher { processPickedMedia(it.map { it.toURI() }, null) }
-  val galleryVideoLauncher = rememberLauncherForActivityResult(contract = PickMultipleVideosFromGallery()) { processPickedMedia(it.map { it.toURI() }, null) }
-  val galleryVideoLauncherFallback = rememberGetMultipleContentsLauncher { processPickedMedia(it.map { it.toURI() }, null) }
+  val galleryMediaLauncher = rememberLauncherForActivityResult(contract = PickMultipleMediaFromGallery()) { processPickedMedia(it.map { it.toURI() }, null) }
+  val galleryMediaLauncherFallback = rememberGetMultipleContentsLauncher { processPickedMedia(it.map { it.toURI() }, null) }
   val filesLauncher = rememberGetContentLauncher { processPickedFile(it?.toURI(), null) }
   LaunchedEffect(attachmentOption.value) {
     when (attachmentOption.value) {
@@ -56,17 +54,9 @@ actual fun AttachmentSelection(
       }
       AttachmentOption.GalleryImage -> {
         try {
-          galleryImageLauncher.launch(0)
+          galleryMediaLauncher.launch(0)
         } catch (e: ActivityNotFoundException) {
-          galleryImageLauncherFallback.launch("image/*")
-        }
-        attachmentOption.value = null
-      }
-      AttachmentOption.GalleryVideo -> {
-        try {
-          galleryVideoLauncher.launch(0)
-        } catch (e: ActivityNotFoundException) {
-          galleryVideoLauncherFallback.launch("video/*")
+          galleryMediaLauncherFallback.launch("image/*")
         }
         attachmentOption.value = null
       }

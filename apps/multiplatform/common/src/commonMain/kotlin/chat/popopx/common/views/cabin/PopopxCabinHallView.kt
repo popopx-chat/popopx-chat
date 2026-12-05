@@ -31,6 +31,7 @@ import chat.popopx.common.mesh.PopopxMeshPeer
 import chat.popopx.common.mesh.PopopxMeshSendError
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
+import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxCard
@@ -93,6 +94,9 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
   val posts by store.broadcasts.collectAsState()
   val nickname by fuse.nickname.collectAsState()
 
+  // The same pre-flight-then-fuse funnel every other way on uses.
+  val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
+
   var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
   LaunchedEffect(Unit) {
     while (true) {
@@ -150,7 +154,7 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
             enabled = enabled,
             nowMillis = nowMillis,
             onOpenChat = { peer -> openPeerChat(peer) },
-            onTurnOnFuse = { uiScope.launch { fuse.setEnabled(true) } },
+            onTurnOnFuse = requestTurnOn,
             onRescan = { uiScope.launch { fuse.engine()?.let { store.seed(it) } } },
           )
         }
@@ -214,7 +218,7 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
               text = stringResource(MR.strings.cabin_fuse_turn_on),
               icon = MR.images.ic_wifi_tethering,
               modifier = Modifier.fillMaxWidth(),
-              onClick = { uiScope.launch { fuse.setEnabled(true) } },
+              onClick = requestTurnOn,
             )
           }
         }

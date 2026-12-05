@@ -351,6 +351,13 @@ fun ChatPreviewView(
         modifier = Modifier.fillMaxWidth(),
         prefix = prefix
       )
+    } else if (ci == null && showChatPreviews) {
+      // `Copy.noTextContent` (`ChatsListView.swift:2574`): a conversation with no items says so in the
+      // row instead of leaving the preview line blank.
+      Text(
+        stringResource(MR.strings.no_text_content),
+        color = if (isInDarkTheme()) MessagePreviewDark else MessagePreviewLight
+      )
     }
   }
 

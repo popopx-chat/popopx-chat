@@ -2,6 +2,7 @@ package chat.popopx.common.views.chatlist
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -53,6 +54,7 @@ import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.chat.item.ReactionIcon
+import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -105,56 +107,83 @@ internal fun PopopxChatFilterBar(
   onCreateList: () -> Unit,
   rhId: Long?,
   hasUserLists: Boolean,
+  // `onSearch` (`ChatsListView.swift:909-912`): the search entry pinned at the end of the row, not
+  // drawn when nil. Deliberately kept out of the horizontal scroll area so it is reachable whatever
+  // capsule is scrolled to; the dissolve mask stays on the scroll area's own frame, so the pinned
+  // magnifier is never dimmed.
+  onSearch: (() -> Unit)? = null,
 ) {
   val canvas = PopopxCanvas
-  Box(
-    Modifier
-      .fillMaxWidth()
-      .drawWithContent {
-        drawContent()
-        // Symmetric edge-dissolve, the mask iOS puts over the capsule strip: content fades into the
-        // canvas on both sides instead of ending on a hard cut.
-        val edge = 24.dp.toPx()
-        drawRect(
-          Brush.horizontalGradient(0f to canvas, 1f to Color.Transparent, startX = 0f, endX = edge),
-          size = Size(edge, size.height)
-        )
-        drawRect(
-          Brush.horizontalGradient(0f to Color.Transparent, 1f to canvas, startX = size.width - edge, endX = size.width),
-          topLeft = Offset(size.width - edge, 0f),
-          size = Size(edge, size.height)
-        )
-      }
-  ) {
-    Row(
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Box(
       Modifier
-        .horizontalScroll(rememberScrollState())
-        .padding(horizontal = PopopxSpace.gutter, vertical = PopopxSpace.xxs),
-      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      PopopxChatFilter.entries.forEach { filter ->
-        val title = when (filter) {
-          PopopxChatFilter.ALL -> stringResource(MR.strings.chat_list_all)
-          PopopxChatFilter.ONLINE -> stringResource(MR.strings.chat_filter_online)
-          PopopxChatFilter.MESH_OFFLINE -> stringResource(MR.strings.chat_filter_mesh_offline)
-          PopopxChatFilter.CHANNEL -> stringResource(MR.strings.chat_list_channels)
+        .weight(1f)
+        .drawWithContent {
+          drawContent()
+          // Symmetric edge-dissolve, the mask iOS puts over the capsule strip: content fades into the
+          // canvas on both sides instead of ending on a hard cut.
+          val edge = 24.dp.toPx()
+          drawRect(
+            Brush.horizontalGradient(0f to canvas, 1f to Color.Transparent, startX = 0f, endX = edge),
+            size = Size(edge, size.height)
+          )
+          drawRect(
+            Brush.horizontalGradient(0f to Color.Transparent, 1f to canvas, startX = size.width - edge, endX = size.width),
+            topLeft = Offset(size.width - edge, 0f),
+            size = Size(edge, size.height)
+          )
         }
-        PopopxCapsule(
-          title = title,
-          count = channelCounts[filter] ?: 0,
-          selected = selection == filter,
-          onClick = { onSelect(filter) }
+    ) {
+      Row(
+        Modifier
+          .horizontalScroll(rememberScrollState())
+          .padding(start = PopopxSpace.gutter, end = if (onSearch == null) PopopxSpace.gutter else PopopxSpace.xs, top = PopopxSpace.xxs, bottom = PopopxSpace.xxs),
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        PopopxChatFilter.entries.forEach { filter ->
+          val title = when (filter) {
+            PopopxChatFilter.ALL -> stringResource(MR.strings.chat_list_all)
+            PopopxChatFilter.ONLINE -> stringResource(MR.strings.chat_filter_online)
+            PopopxChatFilter.MESH_OFFLINE -> stringResource(MR.strings.chat_filter_mesh_offline)
+            PopopxChatFilter.CHANNEL -> stringResource(MR.strings.chat_list_channels)
+          }
+          PopopxCapsule(
+            title = title,
+            count = channelCounts[filter] ?: 0,
+            selected = selection == filter,
+            onClick = { onSelect(filter) }
+          )
+        }
+        PopopxListsMenuCapsule(
+          lists = lists,
+          listSelection = listSelection,
+          onSelectList = onSelectList,
+          rhId = rhId,
+          hasUserLists = hasUserLists,
+        )
+        PopopxCreateListCapsule(onCreateList)
+      }
+    }
+    if (onSearch != null) {
+      Box(
+        Modifier
+          .padding(end = PopopxSpace.gutter - PopopxSpace.xxs)
+          .size(PopopxSize.control)
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = LocalIndication.current,
+            onClick = onSearch
+          ),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          painterResource(MR.images.ic_search),
+          stringResource(MR.strings.search_verb),
+          Modifier.size(22.dp * fontSizeSqrtMultiplier),
+          tint = MaterialTheme.colors.secondary
         )
       }
-      PopopxListsMenuCapsule(
-        lists = lists,
-        listSelection = listSelection,
-        onSelectList = onSelectList,
-        rhId = rhId,
-        hasUserLists = hasUserLists,
-      )
-      PopopxCreateListCapsule(onCreateList)
     }
   }
 }

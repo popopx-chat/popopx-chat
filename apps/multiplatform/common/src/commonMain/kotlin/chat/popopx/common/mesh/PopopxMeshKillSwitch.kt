@@ -81,6 +81,20 @@ class PopopxMeshKillSwitch(
   }
 
   /**
+   * The UI's one way on. [setEnabled] is the persistence contract; this is the human story around it: the
+   * user has just granted whatever the radio was missing, so the mounted engine must re-read the radio —
+   * a transport that answered `UNAUTHORIZED` only looks at permissions in `start`, and a fuse that was
+   * already switched on behind that denial would otherwise stay deaf with the switch reading `on`.
+   * Restarting when mounted covers both "never started" and "running blind"; nothing here throws, so a
+   * refusal further down cannot block the switch itself.
+   */
+  suspend fun enableRequested() = transition.withLock {
+    defaults.putBoolean(MESH_ENABLED_KEY, true)
+    isEnabled.value = true
+    if (mounted == null) startEverything() else restartEverything()
+  }
+
+  /**
    * Stores the nickname and re-applies it to the mesh. The engine reads its advertised name only in `start`, so
    * changing it while the fuse is open restarts the mesh; sessions re-handshake on the next send, which is cheap
    * next to the alternative of a name the user typed that nothing ever shows (`PopopxMeshKillSwitch.setNickname`).

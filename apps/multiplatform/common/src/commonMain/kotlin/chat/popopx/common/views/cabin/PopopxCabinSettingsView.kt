@@ -31,6 +31,7 @@ import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshSecretStore
 import chat.popopx.common.mesh.PopopxMeshWipe
+import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.platform
 import chat.popopx.common.platform.showToast
@@ -89,6 +90,8 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
   val phase by fuse.phase.collectAsState()
   val radio by store.radioState.collectAsState()
   val peers by store.peers.collectAsState()
+
+  val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
 
   var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
   LaunchedEffect(Unit) {
@@ -149,7 +152,7 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
           Spacer(Modifier.width(12.dp))
           PopopxSwitch(
             checked = enabled,
-            onCheckedChange = { next -> uiScope.launch { fuse.setEnabled(next) } },
+            onCheckedChange = { next -> if (next) requestTurnOn() else uiScope.launch { fuse.setEnabled(false) } },
             enabled = !busy,
           )
         }

@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
+import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
 import chat.popopx.common.model.MsgFilter.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
@@ -615,10 +616,14 @@ object ChatModel {
             else -> cItem
           }
           val wasUnread = chat.unreadTag
+          // iOS closes the same hole at this counter (`ChatModel.swift:1175-1185`): a hidden operator
+          // conversation must not raise its own unread count or the profile's stored total, because the
+          // lists filter the row but the number would still be read by the badge and identity rows.
+          val hiddenSysCfg = popopxServerConfigHiddenChat(chat)
           chats[i] = chat.copy(
             chatItems = arrayListOf(newPreviewItem),
             chatStats =
-            if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null) {
+            if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null && !hiddenSysCfg) {
               increaseUnreadCounter(rhId, currentUser.value!!)
               chat.chatStats.copy(unreadCount = chat.chatStats.unreadCount + 1, unreadMentions = if (cItem.meta.userMention) chat.chatStats.unreadMentions + 1 else chat.chatStats.unreadMentions)
             } else

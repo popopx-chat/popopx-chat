@@ -363,6 +363,60 @@ private fun UserAddressLayout(
           // plate's caption, its QR and both share rows carry one link.
           val shareForm = PopopxInviteShareForm.make(userAddress.connLinkContact, short = showShortLink.value)
 
+          if (appPlatform.isAndroid) {
+            // Module 3 ⑤: the pass-card QR (brand-gradient face, white plate, centred logo badge)
+            // replaces the legacy white plate, and two SimpleX-era surfaces are gone for good — the
+            // Business address toggle and the "Get POPOPX name (BETA)" row. Neither is ported
+            // behaviour: nothing in this client reads the business flag, and the address page's
+            // job is sharing, not an upsell.
+            val identityName = user?.displayName?.takeIf { it.isNotBlank() }
+              ?: stringResource(MR.strings.profile_qr_identity_fallback)
+            Row(
+              Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                stringResource(MR.strings.for_social_media),
+                style = MaterialTheme.typography.body2,
+                color = MaterialTheme.colors.secondary,
+                modifier = Modifier.weight(1f)
+              )
+              if (userAddress.connLinkContact.connShortLink != null) ToggleShortLinkButton(showShortLink)
+            }
+            Column(
+              Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
+              verticalArrangement = Arrangement.spacedBy(DEFAULT_PADDING_HALF)
+            ) {
+              PopopxPassCard(identityName) { PopopxPassQRPlate(shareForm.display) }
+              PopopxCardActionRow(shareForm.display)
+              if (userAddress.shouldBeUpgraded) {
+                AddShortLinkButton(text = stringResource(MR.strings.add_short_link)) { showAddShortLinkAlert(null) }
+              }
+              PopopxPrimaryButton(
+                text = stringResource(MR.strings.share_invite),
+                onClick = {
+                  if (userAddress.shouldBeUpgraded) {
+                    showAddShortLinkAlert { share(shareForm.display) }
+                  } else {
+                    share(shareForm.display)
+                  }
+                },
+                icon = MR.images.ic_share_filled,
+              )
+              SectionView {
+                ShareViaChatButton {
+                  val shareViaChat = {
+                    chatModel.sharedContent.value = SharedContent.MyAddress
+                    chatModel.chatId.value = null
+                    ModalManager.closeAllModalsEverywhere()
+                  }
+                  if (userAddress.shouldBeUpgraded) showAddShortLinkAlert { shareViaChat() } else shareViaChat()
+                }
+                AddressSettingsButton(user, userAddress, shareViaProfile, setProfileAddress, saveAddressSettings)
+              }
+            }
+            SectionDividerSpaced()
+          } else {
           SectionViewWithButton(
             stringResource(MR.strings.for_social_media),
             titleButton = if (userAddress.connLinkContact.connShortLink != null) {{ ToggleShortLinkButton(showShortLink) }} else null
@@ -400,6 +454,9 @@ private fun UserAddressLayout(
           }
 
           SectionDividerSpaced()
+          // The POPOPX-name upsell is Android-gone too: on Android this whole branch is unreachable
+          // (the platform gate above), and the desktop snapshot builds keep their byte-identical
+          // legacy layout.
           val domain = user?.profile?.contactDomain?.domain
           SectionView(title = if (domain != null) generalGetString(MR.strings.your_popopx_name) else null) {
             SettingsActionItem(
@@ -433,6 +490,7 @@ private fun UserAddressLayout(
           }
 
           SectionDividerSpaced()
+          }
           SectionView(generalGetString(MR.strings.or_to_share_privately)) {
             CreateOneTimeLinkButton()
           }

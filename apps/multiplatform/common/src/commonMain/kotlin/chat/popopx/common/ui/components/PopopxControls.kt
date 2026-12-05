@@ -521,6 +521,9 @@ fun PopopxPickerRow(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
   tint: Color = PopopxBrand,
+  stacked: Boolean = false,
+  solidIcon: Boolean = false,
+  note: String? = null,
 ) {
   Row(
     modifier
@@ -530,30 +533,60 @@ fun PopopxPickerRow(
       .padding(vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
-    PopopxIconBadge(icon, if (enabled) tint else PopopxLabelHint)
+    PopopxIconBadge(icon, if (enabled) tint else PopopxLabelHint, solid = solidIcon)
     Spacer(Modifier.width(PopopxSpace.s))
-    Text(
-      label,
-      style = PopopxTypeScale.body,
-      fontWeight = FontWeight.SemiBold,
-      color = MaterialTheme.colors.onSurface.copy(alpha = if (enabled) 1f else PopopxAlpha.secondary),
-      modifier = Modifier.weight(1f)
-    )
-    Spacer(Modifier.width(PopopxSpace.xs))
-    if (value != null) {
-      // Both cells weight-split the row and the value wraps to two lines, matching the iOS row
-      // (`lineLimit(2)` + layout priority). With the value unweighted it measured first at its full
-      // one-line width and pushed the label into a 5-line ribbon ("Erase offline mesh data now").
-      Text(
-        value,
-        style = PopopxTypeScale.subheadline,
-        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.End,
-        modifier = Modifier.weight(1f)
-      )
-      Spacer(Modifier.width(6.dp))
+    if (stacked) {
+      // iOS `stacked`: the title keeps the whole first line and the value sits under it, left-aligned;
+      // side by side a long title plus a long balance split the title into one word per line.
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          label,
+          style = PopopxTypeScale.body,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colors.onSurface.copy(alpha = if (enabled) 1f else PopopxAlpha.secondary)
+        )
+        if (value != null) {
+          Text(
+            value,
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+    } else {
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          label,
+          style = PopopxTypeScale.body,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colors.onSurface.copy(alpha = if (enabled) 1f else PopopxAlpha.secondary),
+        )
+        if (note != null) {
+          Text(
+            note,
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          )
+        }
+      }
+      Spacer(Modifier.width(PopopxSpace.xs))
+      if (value != null) {
+        // Both cells weight-split the row and the value wraps to two lines, matching the iOS row
+        // (`lineLimit(2)` + layout priority). With the value unweighted it measured first at its full
+        // one-line width and pushed the label into a 5-line ribbon ("Erase offline mesh data now").
+        Text(
+          value,
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.End,
+          modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(6.dp))
+      }
     }
     AutoMirroredIcon(
       painterResource(MR.images.ic_chevron_right),
@@ -575,6 +608,7 @@ fun PopopxToggleRow(
   icon: ImageResource? = null,
   tint: Color = PopopxBrand,
   enabled: Boolean = true,
+  solidIcon: Boolean = false,
 ) {
   val haptics = LocalHapticFeedback.current
   Row(
@@ -594,7 +628,7 @@ fun PopopxToggleRow(
     verticalAlignment = Alignment.CenterVertically
   ) {
     if (icon != null) {
-      PopopxIconBadge(icon, if (enabled) tint else PopopxLabelHint)
+      PopopxIconBadge(icon, if (enabled) tint else PopopxLabelHint, solid = solidIcon)
       Spacer(Modifier.width(PopopxSpace.s))
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
+import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.copilot.PopopxEcoAssistantHost
 import chat.popopx.common.copilot.showPopopxEcoAssistantSheet
@@ -240,6 +241,20 @@ fun PopopxDiscoverTabView() {
           showServiceDetail(service) { engineTick++ }
         }
       }
+      // The shelf boundary note (PopopxDiscoverView.swift:298-303): printed only under a non-empty
+      // directory, because a caption over nothing reads as a bug in the catalogue.
+      if (shelves.isNotEmpty()) {
+        item(key = "tier3.footer.note") {
+          Text(
+            stringResource(MR.strings.discover_service_section_footer),
+            style = PopopxTypeScale.caption,
+            color = PopopxLabelHint,
+            modifier = Modifier
+              .padding(horizontal = PopopxSpace.gutter)
+              .padding(top = PopopxSpace.xxs)
+          )
+        }
+      }
       item(key = "tier3.footer") { Spacer(Modifier.height(PopopxSpace.m + LocalPopopxTabBarReserve.current)) }
     }
     PullRefreshIndicator(
@@ -338,13 +353,16 @@ private fun PopopxDiscoverTierHeader(index: String, title: String) {
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)
   ) {
-    Text(index, style = PopopxTypeScale.metric, color = PopopxBrand)
+    // `firstTextBaseline` on iOS, and the number sits in metricSmall — eleven points against the
+    // seventeen-point title, so baseline alignment is visible rather than academic.
+    Text(index, style = PopopxTypeScale.metricSmall, color = PopopxBrand, modifier = Modifier.alignByBaseline())
     Text(
       title,
       style = PopopxTypeScale.headline,
       color = MaterialTheme.colors.onBackground,
       maxLines = 1,
-      overflow = TextOverflow.Ellipsis
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.alignByBaseline()
     )
   }
 }
@@ -2097,6 +2115,7 @@ private class PopopxNodePickableContact(val contactId: Long, val displayName: St
 private fun popopxNodePickableContacts(): List<PopopxNodePickableContact> =
   chatModel.chats.value.mapNotNull { chat ->
     val info = chat.chatInfo
+    if (popopxServerConfigHiddenChat(chat)) return@mapNotNull null
     if (info !is ChatInfo.Direct || !info.contact.active || info.chatDeleted) return@mapNotNull null
     PopopxNodePickableContact(info.apiId, info.displayName)
   }

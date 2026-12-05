@@ -1,6 +1,7 @@
 package chat.popopx.common.views.me
 
 import SectionBottomSpacer
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,12 +15,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.AppLock
+import chat.popopx.common.commerce.PopopxBadgeCapsuleState
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxBadgePhase
 import chat.popopx.common.commerce.PopopxCreditsManager
@@ -29,6 +34,7 @@ import chat.popopx.common.duress.PopopxDuressAuthManager
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.base64ToBitmap
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.platform
 import chat.popopx.common.platform.ColumnWithScrollBarNoAppBar
@@ -43,6 +49,7 @@ import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.CreateProfile
 import chat.popopx.common.views.commerce.showPopopxBadgePanel
+import chat.popopx.common.views.commerce.showPopopxCreditsCenter
 import chat.popopx.common.views.badges.BadgesRedeemCodeView
 import chat.popopx.common.views.chatlist.unreadCountStr
 import chat.popopx.common.views.helpers.*
@@ -66,16 +73,19 @@ import kotlin.math.max
 // The Me page, ported card for card from `apps/ios/Shared/Features/Me/PopopxMeView.swift`:
 // identity header, assets and node benefits, encrypted profile and card vault, preferences, privacy
 // defences (with the triple-tap mesh wipe last) and the help card. Reached only through
-// `PopopxTab.ME`, which the tab bar shows on Android alone, so the desktop tree and its 376
-// snapshot baselines never compose this file.
+// `PopopxTab.ME`, which the tab bar shows on Android alone, so the desktop tree and its snapshot
+// baselines never compose this file.
 //
-// Three rows of the iOS page have no destination on this tree and are deliberately absent rather
-// than faked: the compute-credits wallet and top-up (this build sells nothing), the encrypted
-// personal home page (no ProfileBuilder/ProfileStorageManager port) and the gift-send half of the
-// card vault (there is no "send a badge" screen; the redeem half does exist). Their footnotes were
-// rewritten to say only what the badge rows can actually do.
+// Rows draw the iOS solid icon square (`PopopxIconTint`): a filled 32dp tile whose glyph takes the
+// ink that clears AA on that fill, neutral rows on the separator grey. The avatar falls back to the
+// purple brand mark (`popopx_app_icon`), never to a placeholder figure (iOS ruling 5).
 //
-// The two iOS push pages (`UserProfilesView`, `PrivacySettings`, `PopopxHelpView`) exist here as
+// Two rows of the iOS page have no destination on this tree and are deliberately honest rather
+// than faked: the encrypted personal home page (no ProfileBuilder/ProfileStorageManager port, so
+// the row says "Not created yet" and its sheet says the editor is not part of this build) and the
+// gift-send half of the card vault (there is no "send a badge" screen; the redeem half does exist).
+//
+// The iOS push pages (`UserProfilesView`, `PrivacySettings`, `PopopxHelpView`) exist here as
 // modals already, so the row actions mount those same modals instead of inventing Android pages.
 
 @Composable
@@ -110,6 +120,31 @@ fun PopopxMeView() {
   }
 }
 
+// MARK: - avatar
+
+/**
+ * iOS `PopopxMeAvatar`: base64 avatars keep `ProfileImage`; without one the purple brand mark is
+ * drawn, clipped to the 8dp avatar radius. A placeholder figure would read as a real avatar.
+ */
+@Composable
+private fun MeAvatar(image: String?, side: Dp) {
+  val hasImage = remember(image) {
+    !image.isNullOrEmpty() && runCatching { base64ToBitmap(image) }.isSuccess
+  }
+  if (hasImage) {
+    ProfileImage(side, image, color = MaterialTheme.colors.secondaryVariant)
+  } else {
+    Image(
+      painterResource(MR.images.popopx_app_icon),
+      null,
+      Modifier
+        .size(side)
+        .clip(RoundedCornerShape(PopopxRadiusAvatar)),
+      contentScale = ContentScale.Fit
+    )
+  }
+}
+
 // MARK: - identity header
 
 @Composable
@@ -131,7 +166,7 @@ private fun MeIdentityCard(user: User) {
           .padding(vertical = PopopxSpace.xxs),
         verticalAlignment = Alignment.CenterVertically
       ) {
-        ProfileImage(64.dp, user.profile.image, color = MaterialTheme.colors.secondaryVariant)
+        MeAvatar(user.profile.image, 64.dp)
         Spacer(Modifier.width(PopopxSpace.s))
         Column(Modifier.weight(1f)) {
           Text(
@@ -183,19 +218,26 @@ private fun MeIdentityCard(user: User) {
       Spacer(Modifier.width(PopopxSpace.xs))
       Text("${user.userId}", style = PopopxTypeScale.metric)
       Spacer(Modifier.weight(1f))
-      Text(
-        stringResource(MR.strings.me_copy_number),
-        style = PopopxTypeScale.callout,
-        fontWeight = FontWeight.SemiBold,
-        color = PopopxBrand,
-        modifier = Modifier
+      // The iOS ghost button: the words plus the copy glyph, both brand-coloured (doc.on.doc).
+      Row(
+        Modifier
           .heightIn(min = PopopxSize.control)
           .clickable {
             clipboard.setText(AnnotatedString("${user.userId}"))
             showToast(generalGetString(MR.strings.me_identity_number_copied))
           }
-          .padding(vertical = PopopxSpace.s)
-      )
+          .padding(vertical = PopopxSpace.s),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        Text(
+          stringResource(MR.strings.me_copy_number),
+          style = PopopxTypeScale.callout,
+          fontWeight = FontWeight.SemiBold,
+          color = PopopxBrand
+        )
+        Icon(painterResource(MR.images.ic_content_copy), null, Modifier.size(PopopxSize.iconL), tint = PopopxBrand)
+      }
     }
     if (others.isNotEmpty()) {
       PopopxDivider()
@@ -232,18 +274,22 @@ private fun MeIdentityCard(user: User) {
       }
     }
     PopopxDivider()
-    PopopxSecondaryButton(
-      stringResource(MR.strings.me_create_identity),
-      onClick = {
-        doWithAuth(
-          generalGetString(MR.strings.auth_open_chat_profiles),
-          generalGetString(MR.strings.auth_log_in_using_credential)
-        ) {
-          ModalManager.start.showModalCloseable(cardScreen = true) { close -> CreateProfile(chatModel, close) }
-        }
-      },
-      modifier = Modifier.padding(vertical = PopopxSpace.xxs)
-    )
+    // iOS `addIdentityRow`: the shortcut hugs the right end as an intrinsic secondary pill.
+    Row(Modifier.fillMaxWidth().padding(vertical = PopopxSpace.xxs)) {
+      Spacer(Modifier.weight(1f))
+      PopopxSecondaryButton(
+        stringResource(MR.strings.me_create_identity),
+        onClick = {
+          doWithAuth(
+            generalGetString(MR.strings.auth_open_chat_profiles),
+            generalGetString(MR.strings.auth_log_in_using_credential)
+          ) {
+            ModalManager.start.showModalCloseable(cardScreen = true) { close -> CreateProfile(chatModel, close) }
+          }
+        },
+        modifier = Modifier.width(IntrinsicSize.Max)
+      )
+    }
   }
 }
 
@@ -259,7 +305,7 @@ private fun meFootnote(others: Int, locked: Int): String? =
 private fun MeEmptyIdentityCard() {
   PopopxSection(footnote = stringResource(MR.strings.me_empty_footnote)) {
     Row(Modifier.fillMaxWidth().padding(vertical = PopopxSpace.xxs)) {
-      ProfileImage(32.dp, null, color = MaterialTheme.colors.secondaryVariant)
+      MeAvatar(null, 32.dp)
       Spacer(Modifier.width(PopopxSpace.s))
       Column(Modifier.weight(1f)) {
         Text(stringResource(MR.strings.me_empty_title), style = PopopxTypeScale.headline)
@@ -275,8 +321,9 @@ private fun MeEmptyIdentityCard() {
     PopopxPickerRow(
       label = stringResource(MR.strings.me_create_identity),
       value = null,
-      icon = MR.images.ic_manage_accounts,
+      icon = MR.images.ic_person_add,
       tint = PopopxBrand,
+      solidIcon = true,
       onClick = {
         doWithAuth(
           generalGetString(MR.strings.auth_open_chat_profiles),
@@ -292,8 +339,14 @@ private fun MeEmptyIdentityCard() {
 @Composable
 private fun MeStatusCapsule() {
   val phase = remember { PopopxBadgeManager.shared.phase() }
-  val lit = phase.isLit
-  val tint = if (lit) PopopxSuccess else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary)
+  val tint = if (phase.isLit) PopopxSuccess else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary)
+  // iOS capsules wording: dormant only says "Not activated"; trial and active each name their own
+  // short day count, so the 24h trial never reads as a paid "Routing" period.
+  val badgeWords = when (phase.capsuleState) {
+    PopopxBadgeCapsuleState.DORMANT -> stringResource(MR.strings.me_badge_dormant)
+    PopopxBadgeCapsuleState.TRIAL_PULSING -> stringResource(MR.strings.me_badge_trial_short).format(meDaysLeft(phase))
+    PopopxBadgeCapsuleState.ACTIVE_LIT -> stringResource(MR.strings.me_badge_routing).format(meDaysLeft(phase))
+  }
   Row(
     Modifier
       .heightIn(min = 22.dp)
@@ -303,16 +356,12 @@ private fun MeStatusCapsule() {
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
   ) {
-    val encrypted = stringResource(MR.strings.me_smp_encrypted)
-    val badgeWords =
-      if (lit) stringResource(MR.strings.me_badge_routing).format(meDaysLeft(phase))
-      else stringResource(MR.strings.me_badge_dormant)
     Icon(painterResource(MR.images.ic_lock_filled), null, Modifier.size(10.dp), tint = tint)
     Text(
-      "$encrypted · $badgeWords",
+      "${stringResource(MR.strings.me_smp_encrypted)} · $badgeWords",
       style = PopopxTypeScale.overline,
       color = tint,
-      maxLines = 1,
+      maxLines = 2,
       overflow = TextOverflow.Ellipsis
     )
   }
@@ -334,7 +383,7 @@ private fun MeIdentityChip(info: UserInfo, busy: Boolean, blocked: Boolean, acti
     if (busy) {
       CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = PopopxBrand)
     } else {
-      ProfileImage(32.dp, info.user.profile.image, color = MaterialTheme.colors.secondaryVariant)
+      MeAvatar(info.user.profile.image, 32.dp)
     }
     Text(info.user.displayName, style = PopopxTypeScale.callout, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (info.unreadCount > 0) {
@@ -391,10 +440,13 @@ private fun MeAssetsCard(startModalCount: Int) {
   // Unified on the commerce state (PopopxBadgeManager), exactly like the top-bar capsule and the
   // Settings row: one badge truth, one entry. The legacy badge store no longer answers here.
   val phase = remember { PopopxBadgeManager.shared.phase() }
-  val active = phase.isLit
-  val value =
-    if (active) stringResource(MR.strings.me_badge_running).format(meDaysLeft(phase))
-    else stringResource(MR.strings.me_badge_dormant)
+  // iOS writes the row's own sentence per tier: dormant does not say "0 days", and the trial does
+  // not borrow the paid "Running" wording.
+  val value = when (phase.capsuleState) {
+    PopopxBadgeCapsuleState.DORMANT -> stringResource(MR.strings.me_badge_dormant)
+    PopopxBadgeCapsuleState.TRIAL_PULSING -> stringResource(MR.strings.me_badge_trial).format(meDaysLeft(phase))
+    PopopxBadgeCapsuleState.ACTIVE_LIT -> stringResource(MR.strings.me_badge_running).format(meDaysLeft(phase))
+  }
   // The ledger, not a purchase callback: iOS rereads `credits.balance` on every recomposition
   // (PopopxMeView.swift:540). The modal count makes the row correct again once the panel closes.
   val creditsBalance = remember(startModalCount) { PopopxCreditsManager.shared.balance }
@@ -403,12 +455,16 @@ private fun MeAssetsCard(startModalCount: Int) {
     title = stringResource(MR.strings.me_group_assets),
     footnote = stringResource(MR.strings.me_badge_footnote)
   ) {
+    // Stacked: "Compute Credits wallet" keeps its full first line and the balance sits below it
+    // (the side-by-side row broke the title into one word per line).
     PopopxPickerRow(
       label = stringResource(MR.strings.me_credits_wallet),
       value = stringResource(MR.strings.popopx_paywall_credits_amount, creditsBalance),
       icon = MR.images.ic_wallet,
       tint = PopopxBrand,
-      onClick = { showPopopxBadgePanel() }
+      stacked = true,
+      solidIcon = true,
+      onClick = { showPopopxCreditsCenter() }
     )
     // The caption that keeps "badge" and "balance" from reading as the same concept
     // (PopopxMeView.swift:287 assetCaption(Copy.creditsCaption)).
@@ -424,7 +480,8 @@ private fun MeAssetsCard(startModalCount: Int) {
       label = stringResource(MR.strings.me_badge_row),
       value = value,
       icon = MR.images.ic_shield,
-      tint = if (active) PopopxSuccess else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      tint = if (phase.isLit) PopopxSuccess else PopopxSeparator,
+      solidIcon = true,
       onClick = { showPopopxBadgePanel() }
     )
     // The caption that keeps "badge" and "balance" from reading as the same concept
@@ -435,10 +492,18 @@ private fun MeAssetsCard(startModalCount: Int) {
       color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
       modifier = Modifier.padding(start = PopopxSpace.xxs, top = PopopxSpace.xxs, end = PopopxSpace.xxs)
     )
-    Spacer(Modifier.height(PopopxSpace.xs))
-    PopopxPrimaryButton(stringResource(if (active) MR.strings.me_badge_renew else MR.strings.me_badge_buy), onClick = {
-      showPopopxBadgePanel()
-    })
+    // iOS `badgeActionTitle`: only the paid tier deserves "Renew"; the trial and the dormant state
+    // say "Buy", because no subscription exists yet to renew.
+    Row(Modifier.fillMaxWidth().padding(top = PopopxSpace.s)) {
+      Spacer(Modifier.weight(1f))
+      PopopxPrimaryButton(
+        stringResource(
+          if (phase.capsuleState == PopopxBadgeCapsuleState.ACTIVE_LIT) MR.strings.me_badge_renew else MR.strings.me_badge_buy
+        ),
+        onClick = { showPopopxBadgePanel() },
+        modifier = Modifier.width(IntrinsicSize.Max)
+      )
+    }
     PopopxDivider()
     // The unconditional entry ({PopopxMeView.swift:311} purchaseCredits): it opens the commerce
     // panel whatever the badge state, so this row never depends on the phase above.
@@ -447,7 +512,8 @@ private fun MeAssetsCard(startModalCount: Int) {
       value = null,
       icon = MR.images.ic_cart,
       tint = PopopxBrand,
-      onClick = { showPopopxBadgePanel() }
+      solidIcon = true,
+      onClick = { showPopopxCreditsCenter() }
     )
   }
 }
@@ -466,11 +532,39 @@ private fun MeSpaceCard(startModalCount: Int) {
     PopopxP2PVoucherVault.shared.badgeVouchers(PopopxVoucherState.UNUSED).count()
   }
   PopopxSection(title = stringResource(MR.strings.me_group_space)) {
+    // iOS `spaceEntries` opens the encrypted home page builder. This tree has no
+    // ProfileBuilder/ProfileStorageManager port, so instead of dropping the row the sheet says so:
+    // an entry that silently does nothing would read as a broken page.
+    PopopxPickerRow(
+      label = stringResource(MR.strings.me_profile_page),
+      value = stringResource(MR.strings.me_profile_not_created),
+      icon = MR.images.ic_id_card,
+      tint = PopopxBrand,
+      stacked = true,
+      solidIcon = true,
+      onClick = {
+        ModalManager.start.showModalCloseable(cardScreen = true) {
+          ColumnWithScrollBar {
+            AppBarTitle(stringResource(MR.strings.me_profile_page))
+            PopopxSection {
+              Text(
+                stringResource(MR.strings.me_profile_unavailable),
+                style = PopopxTypeScale.callout,
+                color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary)
+              )
+            }
+            SectionBottomSpacer()
+          }
+        }
+      }
+    )
+    PopopxDivider()
     PopopxPickerRow(
       label = stringResource(MR.strings.me_my_profile),
       value = null,
       icon = MR.images.ic_person,
       tint = PopopxBrand,
+      solidIcon = true,
       onClick = {
         ModalManager.start.showCustomModal { close -> UserProfileView(chatModel, close) }
       }
@@ -481,14 +575,18 @@ private fun MeSpaceCard(startModalCount: Int) {
       value = null,
       icon = MR.images.ic_qr_code,
       tint = PopopxBrand,
+      solidIcon = true,
       onClick = { showPopopxMyAddress(chatModel) }
     )
     PopopxDivider()
+    // iOS makes this row a Menu of "Gift a badge card" + "Redeem a code". This tree has no gift-send
+    // screen yet (reported deviation), so the row opens the half that exists rather than a menu of one.
     PopopxPickerRow(
-      label = stringResource(MR.strings.badges_redeem_code_button),
+      label = stringResource(MR.strings.me_gift_vault),
       value = if (voucherCount > 0) stringResource(MR.strings.me_vouchers_available).format(voucherCount) else null,
       icon = MR.images.ic_redeem,
-      tint = PopopxBrand,
+      tint = PopopxSeparator,
+      solidIcon = true,
       onClick = {
         val depth = ModalManager.start.openModalCount()
         ModalManager.start.showModal(id = ModalViewId.BADGE_REDEEM_CODE) {
@@ -508,7 +606,8 @@ private fun MeGeneralCard() {
       label = stringResource(MR.strings.me_settings),
       value = null,
       icon = MR.images.ic_settings,
-      tint = PopopxBrand,
+      tint = PopopxSeparator,
+      solidIcon = true,
       onClick = {
         ModalManager.start.showModalCloseable(cardScreen = true) { close ->
           SettingsView(chatModel, AppLock::setPerformLA, close)
@@ -537,8 +636,9 @@ private fun MeSecurityCard(panic: PopopxPanicWipeUiState, fuseOn: Boolean, start
     PopopxPickerRow(
       label = stringResource(MR.strings.me_privacy_settings),
       value = null,
-      icon = MR.images.ic_lock,
+      icon = MR.images.ic_secure_shield_lock,
       tint = PopopxBrand,
+      solidIcon = true,
       onClick = {
         ModalManager.start.showModal(settings = true, cardScreen = true) {
           PrivacySettingsView(
@@ -554,8 +654,9 @@ private fun MeSecurityCard(panic: PopopxPanicWipeUiState, fuseOn: Boolean, start
       title = stringResource(MR.strings.protect_app_screen),
       checked = protectScreen,
       note = stringResource(MR.strings.me_protect_note),
-      icon = MR.images.ic_lock,
-      tint = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      icon = MR.images.ic_visibility_off,
+      tint = PopopxSeparator,
+      solidIcon = true,
       onCheckedChange = {
         appPrefs.privacyProtectScreen.set(it)
         protectScreen = it
@@ -568,7 +669,8 @@ private fun MeSecurityCard(panic: PopopxPanicWipeUiState, fuseOn: Boolean, start
       checked = sanitizeLinks,
       note = stringResource(MR.strings.me_sanitize_note),
       icon = MR.images.ic_link,
-      tint = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      tint = PopopxSeparator,
+      solidIcon = true,
       onCheckedChange = {
         appPrefs.privacySanitizeLinks.set(it)
         sanitizeLinks = it
@@ -578,8 +680,9 @@ private fun MeSecurityCard(panic: PopopxPanicWipeUiState, fuseOn: Boolean, start
     PopopxPickerRow(
       label = stringResource(MR.strings.me_anti_theft),
       value = stringResource(if (antiTheftOn) MR.strings.me_turned_on else MR.strings.me_turned_off),
-      icon = MR.images.ic_shield,
+      icon = MR.images.ic_secure_shield_warning,
       tint = PopopxBrand,
+      solidIcon = true,
       onClick = {
         ModalManager.start.showModal(settings = true, cardScreen = true) {
           ColumnWithScrollBar {
@@ -599,11 +702,15 @@ private fun MeSecurityCard(panic: PopopxPanicWipeUiState, fuseOn: Boolean, start
           stringResource(MR.strings.me_panic_taps).format(panic.arming.tapCount)
         else -> stringResource(MR.strings.me_panic_ready)
       }
+      // iOS hand-assembles this row so the 33-character title keeps a leading column and the state
+      // line sits under it; `stacked` reproduces exactly that shape with the shared atoms.
       PopopxPickerRow(
         label = stringResource(MR.strings.me_panic_row),
         value = panicValue,
         icon = MR.images.ic_warning_filled,
         tint = PopopxDangerFill,
+        stacked = true,
+        solidIcon = true,
         enabled = fuseOn,
         onClick = {
           if (fuseOn) {
@@ -638,7 +745,8 @@ private fun MeHelpCard() {
       label = stringResource(MR.strings.me_help_row),
       value = null,
       icon = MR.images.ic_help,
-      tint = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      tint = PopopxSeparator,
+      solidIcon = true,
       onClick = {
         ModalManager.start.showModal(cardScreen = true) {
           HelpAndSupportView(

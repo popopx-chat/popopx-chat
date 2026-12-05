@@ -1,5 +1,11 @@
 package chat.popopx.common.views.chatlist
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Divider
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
@@ -17,9 +24,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxBluetoothState
@@ -27,24 +40,25 @@ import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
 import chat.popopx.common.platform.chatModel
-import chat.popopx.common.platform.windowWidth
-import chat.popopx.common.ui.components.PopopxStatusPill
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
+import chat.popopx.common.ui.theme.PopopxDangerFill
 import chat.popopx.common.ui.theme.PopopxHairlineStrong
 import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxMeshInk
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSpace
+import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
+import chat.popopx.common.ui.theme.PopopxWarningInk
 import chat.popopx.common.ui.theme.isInDarkTheme
+import chat.popopx.common.ui.theme.popopxReducedMotion
+import chat.popopx.common.views.commerce.PopopxBadgeCapsule
 import chat.popopx.common.views.helpers.AppBarHeight
-import chat.popopx.common.views.helpers.PopopxGuidanceKind
 import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
-import chat.popopx.common.views.helpers.showGuidance
 import chat.popopx.common.views.localauth.PopopxPanicWipeUiState
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
@@ -53,17 +67,13 @@ import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.delay
 
 // The Android port of iOS `PopopxTelemetryHeader` (apps/ios/Shared/Navigation/PopopxTelemetryHeader.swift):
-// brand mark (panic entry), identity capsule, the network + Bluetooth status cluster in the middle, the
-// subscription entry and the plus menu, in the same order and with the same 4dp gaps and 16dp margins.
-// The chat title moved into that centre slot's place and is not drawn here — iOS hides its navigation bar
-// entirely and lets this header be the first row, and the brief asks for the same three-part bar. The
-// title's tap-to-scroll-to-bottom affordance is therefore desktop-only now.
+// brand mark (panic entry), identity capsule and the plus menu, in the same order and with the same 4dp
+// gaps and 16dp margins. Since the 2026-12-01 top-bar round the iOS row carries **two segments only** —
+// mark + identity on the left, "+" on the right; the status capsules and the membership capsule moved
+// into `PopopxHomeStatusRow` below the filter bar, so they are not drawn here.
 //
 // The header is mounted only from `ChatListToolbar` under `appPlatform.isAndroid`, and ChatListView selects
 // the top layout on the same platform, so the desktop tree (and its snapshot baselines) is untouched.
-
-/** The cluster steps up to labels only where iOS steps up too: iPhone portrait keeps both dots, wide screens don't. */
-private val POPOPX_STATUS_LABEL_MIN_WIDTH = 600.dp
 
 private val PopopxIdentityMaxWidth = 115.dp
 private val PopopxIdentityNameMaxWidth = 46.dp
@@ -72,7 +82,6 @@ private val PopopxIdentityNameMaxWidth = 46.dp
 internal fun PopopxMessagesHeader(
   identity: @Composable RowScope.() -> Unit,
   panicWipe: PopopxPanicWipeUiState?,
-  statusBadge: @Composable () -> Unit,
   buttons: List<@Composable RowScope.() -> Unit>,
   showNewChat: Boolean,
   onAddFriend: () -> Unit,
@@ -95,9 +104,6 @@ internal fun PopopxMessagesHeader(
   ) {
     PopopxBrandMark(panicWipe)
     identity()
-    Spacer(Modifier.weight(1f))
-    statusBadge()
-    PopopxMessagesStatusCluster()
     Spacer(Modifier.weight(1f))
     buttons.forEach { it() }
     if (showNewChat) {
@@ -272,47 +278,190 @@ private fun PopopxPlusMenuItem(icon: ImageResource, text: String, action: () -> 
 }
 
 /**
- * `PopopxDualStatusCapsule` (:342-400): a network pill and a Bluetooth pill. Both are `PopopxStatusPill`
- * dots — 32×32 circles with an 8dp dot, a small glyph and a hairline ring — because the iOS measurement
- * that matters here is the iPhone-portrait one: out of 393pt only the 76pt double-dot tier fits, so the
- * labels are what wide screens buy. The wording is never truncated, only dropped to the dot tier.
+ * `PopopxHomeStatusRow` (`PopopxTelemetryHeader.swift:694-786`): the row under the filter bar — three
+ * 32dp capsules stating what carries the connection (encrypted relay, Cabin Bluetooth, the device's own
+ * network) and, pinned to the trailing edge, the membership capsule. The relay capsule's words are the
+ * only elastic part (the spacer absorbs the rest); the two pills and the badge keep their measured
+ * sizes, so the trailing icon cannot be squeezed off-screen at 393dp.
+ *
+ * Every capsule is its own door onto `PopopxConnectivityExplainerSheet` (`onStatusTap` on iOS); the
+ * badge opens the same sheet the phase routes to (`PopopxBadgeSheet.entry`).
  */
 @Composable
-private fun PopopxMessagesStatusCluster() {
+internal fun PopopxHomeStatusRow(onBadgeClick: () -> Unit) {
   val status = rememberPopopxMessagesStatus()
-  val labelled = windowWidth() >= POPOPX_STATUS_LABEL_MIN_WIDTH
-  Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs), verticalAlignment = Alignment.CenterVertically) {
-    val network = popopxNetworkPill(status.network, labelled)
-    // The network pill is the explainer's door, as on iOS (`PopopxTelemetryHeader.onStatusTap`).
-    Box(Modifier.clickable { showPopopxConnectivityExplainer() }) {
-      PopopxStatusPill(
-        icon = network.icon,
-        tint = network.tint,
-        text = if (labelled) network.text else null,
-        spoken = stringResource(MR.strings.status_network_spoken, network.text),
-        breathing = network.breathing
-      )
-    }
-    val radio = popopxRadioPill(status.radio)
-    // The unauthorized pill is the door to the only fix - granting the missing permission - so it
-    // reuses the same one-tap settings guidance as the lock and biometric prompts.
-    val radioModifier = if (status.radio == PopopxBluetoothState.UNAUTHORIZED) {
-      Modifier.clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = LocalIndication.current,
-        onClickLabel = stringResource(MR.strings.permissions_open_settings),
-      ) { showGuidance(PopopxGuidanceKind.BLUETOOTH_UNAUTHORIZED) }
-    } else Modifier
-    PopopxStatusPill(
-      icon = radio.icon,
-      tint = radio.tint,
-      text = if (labelled) radio.text else null,
-      spoken = stringResource(MR.strings.status_bluetooth_spoken, radio.text),
-      modifier = radioModifier
-    )
+  val networkInfo = chatModel.networkInfo.value
+  val fuseOn by remember { PopopxMeshKillSwitch.shared.isEnabled }.collectAsState()
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .padding(horizontal = PopopxSpace.m)
+      .padding(vertical = PopopxSpace.xxs),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
+  ) {
+    PopopxRelayCapsule(status.network)
+    Spacer(Modifier.weight(1f).widthIn(min = PopopxSpace.xs))
+    PopopxBluetoothCapsule(status.radio, fuseOn)
+    PopopxDeviceNetworkCapsule(networkInfo)
+    PopopxBadgeCapsule(onClick = onBadgeClick)
   }
 }
 
+/** The 32dp capsule every pill of the row shares: card fill, hint hairline, 12dp inner padding. */
+@Composable
+private fun PopopxStatusCapsule(
+  icon: ImageResource,
+  tint: Color,
+  text: String?,
+  spoken: String,
+  pulsing: Boolean = false,
+  leading: (@Composable () -> Unit)? = null,
+) {
+  val reduced = popopxReducedMotion()
+  val dim by if (pulsing && !reduced) {
+    val transition = rememberInfiniteTransition(label = "popopx-home-status-breath")
+    transition.animateFloat(
+      initialValue = 1f,
+      targetValue = 0.7f,
+      animationSpec = infiniteRepeatable(tween(1_100), RepeatMode.Reverse),
+      label = "popopx-home-status-dim"
+    )
+  } else {
+    remember { mutableStateOf(1f) }
+  }
+  val shape = if (text == null) CircleShape else RoundedCornerShape(PopopxSpace.l)
+  Box(Modifier.clickable(onClick = { showPopopxConnectivityExplainer() })) {
+    Row(
+      Modifier
+        .then(if (text == null) Modifier.size(PopopxSize.pill) else Modifier.height(PopopxSize.pill))
+        .clip(shape)
+        .background(PopopxSurface, shape)
+        .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
+        .then(if (text == null) Modifier else Modifier.padding(horizontal = PopopxSpace.s))
+        .clearAndSetSemantics { contentDescription = spoken },
+      horizontalArrangement = Arrangement.spacedBy(
+        if (text == null) 4.dp else PopopxSpace.xs,
+        Alignment.CenterHorizontally
+      ),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Box(
+        Modifier
+          .size(PopopxSize.statusDot)
+          .graphicsLayer { alpha = dim }
+          .background(tint, CircleShape)
+      )
+      if (leading != null) leading() else Icon(painterResource(icon), null, Modifier.size(PopopxSize.iconM), tint = tint)
+      if (text != null) {
+        Text(text, style = PopopxTypeScale.micro, color = tint, maxLines = 1)
+      }
+    }
+  }
+}
+
+/**
+ * `relay` (`PopopxTelemetryHeader.swift:748-758`): green = relay usable, amber = no reading yet, red =
+ * the online channel is down or only the mesh answers. "Encrypted · Online" leads with what protects
+ * the channel, because a bare "Online" does not say what is online.
+ */
+@Composable
+private fun PopopxRelayCapsule(tier: PopopxNetworkTier) {
+  val online = stringResource(MR.strings.status_online_degraded, stringResource(MR.strings.chat_filter_online))
+  val look = when (tier) {
+    PopopxNetworkTier.Online -> StatusLook(MR.images.ic_secure_shield_lock, PopopxSuccessInk, online, false)
+    is PopopxNetworkTier.Degraded ->
+      StatusLook(MR.images.ic_secure_shield_lock, PopopxSuccessInk, stringResource(MR.strings.status_online_degraded, tier.reason), false)
+    PopopxNetworkTier.Unknown -> StatusLook(MR.images.ic_secure_shield_lock, PopopxWarningInk, stringResource(MR.strings.status_connecting), true)
+    is PopopxNetworkTier.MeshOnly -> StatusLook(MR.images.ic_wifi_tethering, PopopxDangerFill, stringResource(MR.strings.status_mesh_nodes, tier.nodes), true)
+    PopopxNetworkTier.Offline -> StatusLook(MR.images.ic_wifi_off, PopopxDangerFill, stringResource(MR.strings.status_offline), false)
+  }
+  PopopxStatusCapsule(
+    icon = look.icon,
+    tint = look.tint,
+    text = look.text,
+    spoken = stringResource(MR.strings.status_network_spoken, look.text),
+    pulsing = look.pulsing
+  )
+}
+
+/**
+ * `bluetoothCapsule` (`PopopxTelemetryHeader.swift:762-779`): on = a bare antenna in mesh ink (colour
+ * alone states the active tier); off or not allowed = slashed glyph, hint grey, the word "Off". With
+ * the Cabin fuse off there is no radio at all, so the capsule says "Off" instead of an unlabelled slash.
+ */
+@Composable
+private fun PopopxBluetoothCapsule(radio: PopopxBluetoothState, fuseOn: Boolean) {
+  val off = stringResource(MR.strings.cabin_switch_off)
+  val radioOn = stringResource(MR.strings.audio_device_bluetooth)
+  val words = when (radio) {
+    PopopxBluetoothState.POWERED_ON -> radioOn
+    PopopxBluetoothState.POWERED_OFF -> stringResource(MR.strings.status_bluetooth_off)
+    PopopxBluetoothState.UNAUTHORIZED -> stringResource(MR.strings.status_bluetooth_not_allowed)
+    PopopxBluetoothState.UNSUPPORTED -> stringResource(MR.strings.status_bluetooth_unsupported)
+    PopopxBluetoothState.RESETTING -> stringResource(MR.strings.status_bluetooth_resetting)
+    PopopxBluetoothState.UNKNOWN -> stringResource(MR.strings.status_bluetooth_unknown)
+  }
+  val (icon, tint, text) = when {
+    !fuseOn -> Triple(MR.images.ic_bluetooth, PopopxLabelHint, off)
+    radio == PopopxBluetoothState.POWERED_ON -> Triple(MR.images.ic_wifi_tethering, PopopxMeshInk, null)
+    radio == PopopxBluetoothState.POWERED_OFF || radio == PopopxBluetoothState.UNAUTHORIZED ->
+      Triple(MR.images.ic_bluetooth, PopopxLabelHint, off)
+    else -> Triple(MR.images.ic_bluetooth, PopopxLabelHint, null)
+  }
+  // iOS `bluetoothSpoken` (PopopxTelemetryHeader.swift:961): tiers that already lead with the
+  // radio's name stay bare; only label-less tiers take the "Bluetooth: " prefix.
+  val spoken = if (words.startsWith(radioOn)) words else stringResource(MR.strings.status_bluetooth_spoken, words)
+  PopopxStatusCapsule(icon = icon, tint = tint, text = text, spoken = spoken)
+}
+
+/**
+ * `deviceNetworkCapsule` (`PopopxTelemetryHeader.swift:781-796`): Wi-Fi or cellular in success ink
+ * while the path is satisfied, the slashed Wi-Fi in grey only when the device is really offline, and
+ * the neutral Wi-Fi when there is no reading yet. No cellular-bars asset exists on this port, so the
+ * four-bar glyph is drawn instead of flattened into a new drawable.
+ */
+@Composable
+private fun PopopxDeviceNetworkCapsule(info: UserNetworkInfo) {
+  val connected = info.online && info.networkType != UserNetworkType.NONE
+  val cellular = connected && info.networkType == UserNetworkType.CELLULAR
+  val words = when {
+    !connected -> stringResource(MR.strings.status_offline)
+    cellular -> stringResource(MR.strings.network_type_cellular)
+    else -> stringResource(MR.strings.network_type_network_wifi)
+  }
+  val tint = if (connected) PopopxSuccessInk else PopopxLabelHint
+  PopopxStatusCapsule(
+    icon = if (connected) MR.images.ic_wifi else MR.images.ic_wifi_off,
+    tint = tint,
+    text = null,
+    spoken = stringResource(MR.strings.status_network_spoken, words),
+    leading = if (cellular) {
+      { PopopxCellularBars(tint) }
+    } else null
+  )
+}
+
+@Composable
+private fun PopopxCellularBars(tint: Color) {
+  Canvas(Modifier.size(PopopxSize.iconM)) {
+    val gap = size.width * 0.08f
+    val barWidth = (size.width - gap * 3) / 4f
+    listOf(0.4f, 0.6f, 0.8f, 1f).forEachIndexed { index, fraction ->
+      val height = size.height * fraction
+      drawRoundRect(
+        color = tint,
+        topLeft = Offset(index * (barWidth + gap), size.height - height),
+        size = Size(barWidth, height),
+        cornerRadius = CornerRadius(barWidth / 2f)
+      )
+    }
+  }
+}
+
+private data class StatusLook(val icon: ImageResource, val tint: Color, val text: String, val pulsing: Boolean)
+
+/** The legacy three-way look the connectivity explainer and the desktop strip still read. */
 internal data class PopopxNetworkPill(val icon: ImageResource, val tint: Color, val text: String, val breathing: Boolean)
 
 @Composable
@@ -322,23 +471,6 @@ internal fun popopxNetworkPill(tier: PopopxNetworkTier, labelled: Boolean): Popo
   is PopopxNetworkTier.Degraded -> PopopxNetworkPill(MR.images.ic_lock_filled, PopopxBrand, stringResource(MR.strings.status_online_degraded, tier.reason), false)
   is PopopxNetworkTier.MeshOnly -> PopopxNetworkPill(MR.images.ic_wifi_tethering, PopopxMeshInk, stringResource(MR.strings.status_mesh_nodes, tier.nodes), true)
   PopopxNetworkTier.Offline -> PopopxNetworkPill(MR.images.ic_wifi_off, MaterialTheme.colors.secondary, stringResource(MR.strings.status_offline), false)
-}
-
-private data class PopopxRadioPill(val icon: ImageResource, val tint: Color, val text: String)
-
-@Composable
-private fun popopxRadioPill(state: PopopxBluetoothState): PopopxRadioPill {
-  val text = when (state) {
-    PopopxBluetoothState.POWERED_ON -> stringResource(MR.strings.audio_device_bluetooth)
-    PopopxBluetoothState.POWERED_OFF -> stringResource(MR.strings.status_bluetooth_off)
-    PopopxBluetoothState.UNAUTHORIZED -> stringResource(MR.strings.status_bluetooth_not_allowed)
-    PopopxBluetoothState.UNSUPPORTED -> stringResource(MR.strings.status_bluetooth_unsupported)
-    PopopxBluetoothState.RESETTING -> stringResource(MR.strings.status_bluetooth_resetting)
-    PopopxBluetoothState.UNKNOWN -> stringResource(MR.strings.status_bluetooth_unknown)
-  }
-  val tint = if (state.isUsable) PopopxMeshInk else PopopxLabelHint
-  val icon = if (state.isUsable) MR.images.ic_wifi_tethering else MR.images.ic_bluetooth
-  return PopopxRadioPill(icon, tint, text)
 }
 
 internal sealed interface PopopxNetworkTier {

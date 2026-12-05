@@ -346,6 +346,10 @@ class PopopxApp: Application(), LifecycleEventObserver {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
       }
 
+      override fun androidApplyAppLanguage(languageCode: String?) {
+        mainActivity.get()?.saveAppLocale(appPrefs.appLanguage, languageCode)
+      }
+
       override fun androidSetStatusAndNavigationBarAppearance(isLightStatusBar: Boolean, isLightNavBar: Boolean, blackNavBar: Boolean, themeBackgroundColor: Color) {
         val window = mainActivity.get()?.window ?: return
         @Suppress("DEPRECATION")

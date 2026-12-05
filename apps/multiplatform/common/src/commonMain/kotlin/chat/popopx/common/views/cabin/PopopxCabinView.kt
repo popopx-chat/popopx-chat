@@ -56,6 +56,7 @@ import chat.popopx.common.mesh.PopopxMeshPeer
 import chat.popopx.common.mesh.PopopxMeshSendError
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
+import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
@@ -382,6 +383,10 @@ fun PopopxCabinView(onBack: () -> Unit) {
   val posts by store.broadcasts.collectAsState()
   val nickname by fuse.nickname.collectAsState()
 
+  // Every way on goes through this funnel: permissions first (the transport only reads them in `start`),
+  // then the system switches, then the fuse. Each refusal ends in guidance whose one button lands on the
+  // page that fixes it; nothing here throws, so a missing grant can never block the switch UI itself.
+  val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
   // The mirror and the fuse, not the view, own the mesh: entering the tab starts the pump and restores the
   // persisted switch, and leaving the tab stops neither. Only the switch (or a panic wipe) tears the radio down.
   LaunchedEffect(Unit) {
@@ -525,7 +530,7 @@ fun PopopxCabinView(onBack: () -> Unit) {
               text = stringResource(MR.strings.cabin_fuse_turn_on),
               icon = MR.images.ic_wifi_tethering,
               modifier = Modifier.fillMaxWidth(),
-              onClick = { uiScope.launch { fuse.setEnabled(true) } },
+              onClick = requestTurnOn,
             )
           }
         }
@@ -571,6 +576,9 @@ private fun PopopxCabinPanelView(close: () -> Unit) {
   val posts by store.broadcasts.collectAsState()
   val channels by store.channels.collectAsState()
 
+  // The same funnel as the room screen: the panel's switch and the nearby card are the other two ways on.
+  val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
+
   var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
   LaunchedEffect(Unit) {
     while (true) {
@@ -593,7 +601,7 @@ private fun PopopxCabinPanelView(close: () -> Unit) {
         enabled = enabled,
         latestBroadcastAt = posts.lastOrNull { !it.mine }?.atMillis,
         nowMillis = nowMillis,
-      ) { next -> uiScope.launch { fuse.setEnabled(next) } }
+      ) { next -> if (next) requestTurnOn() else uiScope.launch { fuse.setEnabled(false) } }
 
       PopopxCabinChannelsCard(
         enabled = enabled,
@@ -612,7 +620,7 @@ private fun PopopxCabinPanelView(close: () -> Unit) {
           val key = cabinPeerKey(peer) ?: return@PopopxCabinNearbyCard
           showPopopxCabinPrivateChat(key)
         },
-        onTurnOnFuse = { uiScope.launch { fuse.setEnabled(true) } },
+        onTurnOnFuse = requestTurnOn,
         onRescan = { uiScope.launch { fuse.engine()?.let { store.seed(it) } } },
       )
 

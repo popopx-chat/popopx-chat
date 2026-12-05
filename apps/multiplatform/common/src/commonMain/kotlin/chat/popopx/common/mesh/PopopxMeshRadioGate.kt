@@ -1,0 +1,77 @@
+package chat.popopx.common.mesh
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import chat.popopx.common.views.helpers.PopopxGuidanceKind
+import chat.popopx.common.views.helpers.showGuidance
+import kotlinx.coroutines.launch
+
+/**
+ * Why the mesh radio cannot serve yet. [READY] is the only value that lets the fuse be switched on; every
+ * other value is a device setup step the user can perform, not an error, and each has one system page
+ * that fixes it.
+ */
+enum class PopopxRadioReadiness {
+  READY,
+
+  /** A runtime permission the radio needs was not granted (and the system dialog has now been asked). */
+  PERMISSIONS_MISSING,
+
+  /** Android 10 and below tie BLE scanning to the system Location services switch, which is off. */
+  LOCATION_SERVICES_OFF,
+
+  /** The adapter itself is off; the app cannot flip it, only ask. */
+  BLUETOOTH_OFF,
+}
+
+/**
+ * The pre-flight checks in front of the master switch.
+ *
+ * The transport only reads permissions when it starts (`PopopxBLETransport.android.kt`), on purpose: a
+ * permission prompt on a duty-cycle timer would be asking on its own schedule. That makes requesting the
+ * grants the UI's job, and this is that job in one place, so the three ways the fuse can be turned on
+ * (room button, panel switch, nearby card) cannot disagree about what "turn on" means.
+ *
+ * Android asks with the system dialog and checks the Location-services switch; the desktop build has no
+ * radio and answers [PopopxRadioReadiness.READY] so the shared UI stays compilable.
+ */
+interface PopopxMeshRadioGate {
+  /** Requests whatever is missing and suspends until the system dialogs are answered. */
+  suspend fun ensureReady(): PopopxRadioReadiness
+
+  /** The system's Location-services page (the switch a scan on API<=30 needs). */
+  fun openLocationServices()
+
+  /** The system's Bluetooth page — on Android this is the "turn Bluetooth on?" request. */
+  fun openBluetoothSwitch()
+}
+
+@Composable
+expect fun rememberPopopxMeshRadioGate(): PopopxMeshRadioGate
+
+/**
+ * "Turn the mesh on", as every switch in the app means it: the radio pre-flight first, then the fuse.
+ * Screens call the returned lambda instead of `PopopxMeshKillSwitch.setEnabled(true)` so that a denial,
+ * an off Location switch or an off adapter always ends in the one guidance dialog that can fix it, and
+ * a granted permission always reaches a freshly started transport. Turning *off* never needs this.
+ */
+@Composable
+fun rememberPopopxMeshTurnOn(fuse: PopopxMeshKillSwitch = PopopxMeshKillSwitch.shared): () -> Unit {
+  val gate = rememberPopopxMeshRadioGate()
+  val scope = rememberCoroutineScope()
+  return remember(gate, fuse) {
+    {
+      scope.launch {
+        when (gate.ensureReady()) {
+          PopopxRadioReadiness.READY -> fuse.enableRequested()
+          PopopxRadioReadiness.PERMISSIONS_MISSING -> showGuidance(PopopxGuidanceKind.BLUETOOTH_UNAUTHORIZED)
+          PopopxRadioReadiness.LOCATION_SERVICES_OFF ->
+            showGuidance(PopopxGuidanceKind.LOCATION_SERVICES_OFF, onConfirm = { gate.openLocationServices() })
+          PopopxRadioReadiness.BLUETOOTH_OFF ->
+            showGuidance(PopopxGuidanceKind.BLUETOOTH_OFF, onConfirm = { gate.openBluetoothSwitch() })
+        }
+      }
+    }
+  }
+}

@@ -96,6 +96,26 @@ private class PopopxBLETransportAndroid(
   private var scanPhase = ScanPhase.PAUSED
   private var scanRunning = false
   private var advertisingRequested = false
+
+  /**
+   * Degradation ladders. Vendor stacks (EMUI in particular) reject the aggressive settings this transport
+   * prefers — `ADVERTISE_FAILED_FEATURE_UNSUPPORTED`, or an `IllegalArgumentException` out of
+   * `startAdvertising` — and on iOS the same parameters are always accepted. A switch that throws is a
+   * broken feature, so each refusal drops one rung instead: slower radio, still connected neighbours.
+   */
+  private val scanModes = listOf(ScanSettings.SCAN_MODE_LOW_LATENCY, ScanSettings.SCAN_MODE_BALANCED)
+  private var scanModeIndex = 0
+  private val advertiseProfiles =
+    listOf(
+      // The iOS-parity first choice: lowest latency, lowest TX.
+      AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY to AdvertiseSettings.ADVERTISE_TX_POWER_LOW,
+      AdvertiseSettings.ADVERTISE_MODE_BALANCED to AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM,
+      AdvertiseSettings.ADVERTISE_MODE_LOW_POWER to AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM,
+    )
+  private var advertiseProfileIndex = 0
+
+  /** Set by `ADVERTISE_FAILED_FEATURE_UNSUPPORTED`: no rung left, and retrying would just log noise. */
+  private var advertisingUnsupported = false
   private val connectDeadlines = HashMap<String, Runnable>()
   /**
    * Frames the radio took and never answered. `onCharacteristicWrite` is the only thing that reopens a
@@ -154,6 +174,10 @@ private class PopopxBLETransportAndroid(
       guarded { advertiser()?.stopAdvertising(advertiseCallback) }
       scanRunning = false
       advertisingRequested = false
+      // A fresh session earns a fresh first rung: the refusal may have belonged to the previous adapter state.
+      scanModeIndex = 0
+      advertiseProfileIndex = 0
+      advertisingUnsupported = false
       dropAllLinks(null)
       for (handle in clientHandles.values) guarded { handle.close() }
       clientHandles.clear()
@@ -299,7 +323,11 @@ private class PopopxBLETransportAndroid(
         armScanDuty(millisOf(config.scanOffDuration))
       }
       ScanPhase.PAUSED -> {
-        scanRunning = guarded { runCatching { scanner.startScan(scanFilters(), scanSettings, scanCallback) }.isSuccess } ?: false
+        val started = guarded { runCatching { scanner.startScan(scanFilters(), scanSettings(), scanCallback) }.isSuccess } ?: false
+        scanRunning = started
+        // A start that threw on this rung (some stacks reject LOW_LATENCY outright) drops to the next one
+        // before the duty cycle is armed, so the retry after the rest period is on gentler settings.
+        if (!started && scanModeIndex < scanModes.lastIndex) scanModeIndex++
         scanPhase = ScanPhase.SCANNING
         armScanDuty(millisOf(config.scanOnDuration))
       }
@@ -341,8 +369,8 @@ private class PopopxBLETransportAndroid(
     return listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(uuid)).build())
   }
 
-  private val scanSettings: ScanSettings =
-    ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+  private fun scanSettings(): ScanSettings =
+    ScanSettings.Builder().setScanMode(scanModes[scanModeIndex.coerceIn(0, scanModes.lastIndex)]).build()
 
   // MARK: - Peripheral role: the GATT database
 
@@ -375,6 +403,7 @@ private class PopopxBLETransportAndroid(
   }
 
   private fun startAdvertising() {
+    if (advertisingUnsupported) return
     val advertiser = advertiser() ?: return
     val uuid = serviceUuid ?: return
     // Service UUID and nothing else, as iOS: no device name, because the bytes are needed by the service
@@ -385,14 +414,28 @@ private class PopopxBLETransportAndroid(
         .setIncludeTxPowerLevel(false)
         .addServiceUuid(ParcelUuid(uuid))
         .build()
-    val settings =
-      AdvertiseSettings.Builder()
-        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-        .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_LOW)
-        .setConnectable(true)
-        .setTimeout(0)
-        .build()
-    advertisingRequested = guarded { runCatching { advertiser.startAdvertising(settings, data, advertiseCallback) }.isSuccess } ?: false
+    // Synchronous refusals (an `IllegalArgumentException` for a settings combination the stack does not
+    // implement) walk down the ladder inside this call; asynchronous ones land in `onStartFailure` and
+    // the maintenance pass re-enters here on the next rung.
+    val started =
+      guarded {
+        runCatching {
+          while (advertiseProfileIndex <= advertiseProfiles.lastIndex) {
+            val (mode, txPower) = advertiseProfiles[advertiseProfileIndex]
+            val settings =
+              AdvertiseSettings.Builder()
+                .setAdvertiseMode(mode)
+                .setTxPowerLevel(txPower)
+                .setConnectable(true)
+                .setTimeout(0)
+                .build()
+            if (runCatching { advertiser.startAdvertising(settings, data, advertiseCallback) }.isSuccess) return@runCatching true
+            advertiseProfileIndex++
+          }
+          false
+        }.getOrDefault(false)
+      } ?: false
+    advertisingRequested = started
   }
 
   private val advertiseCallback =
@@ -403,10 +446,24 @@ private class PopopxBLETransportAndroid(
 
       override fun onStartFailure(errorCode: Int) {
         synchronized(lock) {
-          // `ADVERTISE_FAILED_TOO_MANY_ADVERTISERS` is the OEM offload limit (plan deviation 8) and
-          // `ADVERTISE_FAILED_ALREADY_STARTED` is us losing track of a tick; neither is a radio failure,
-          // so the state keeps its meaning and the maintenance pass is what retries.
-          if (errorCode != AdvertiseCallback.ADVERTISE_FAILED_ALREADY_STARTED) advertisingRequested = false
+          when {
+            // We lost track of a tick; the advertiser is running, so the ledger should say so.
+            errorCode == AdvertiseCallback.ADVERTISE_FAILED_ALREADY_STARTED -> advertisingRequested = true
+            // Not an offload limit and not a transient error: this adapter cannot advertise at all in any
+            // mode, and the maintenance pass must stop re-entering the stack every interval.
+            errorCode == AdvertiseCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED -> {
+              advertisingUnsupported = true
+              advertisingRequested = false
+            }
+            // `ADVERTISE_FAILED_TOO_MANY_ADVERTISERS` is the OEM offload limit (plan deviation 8); it and
+            // INTERNAL_ERROR walk one rung down. The retry happens on the next maintenance tick rather
+            // than inside this binder callback, which can re-enter a stack still unwinding the failure.
+            advertiseProfileIndex < advertiseProfiles.lastIndex -> {
+              advertiseProfileIndex++
+              advertisingRequested = false
+            }
+            else -> advertisingRequested = false
+          }
         }
       }
     }
@@ -1022,7 +1079,9 @@ private class PopopxBLETransportAndroid(
         synchronized(lock) {
           // `SCAN_FAILED_OUT_OF_HARDWARE` is the OEM's scans-per-window limit and
           // `SCAN_FAILED_ALREADY_STARTED` a tick that overlapped; either way the next duty step is the
-          // repair, so the phase resets and the radio is left alone.
+          // repair. A failure with no overlap to blame is treated as a rejected scan mode and the next
+          // cycle asks for the gentler one, so a stack that refuses LOW_LATENCY still hears neighbours.
+          if (errorCode != ScanCallback.SCAN_FAILED_ALREADY_STARTED && scanModeIndex < scanModes.lastIndex) scanModeIndex++
           scanRunning = false
           scanPhase = ScanPhase.PAUSED
           if (wantsToRun) armScanDuty(millisOf(config.scanOffDuration))

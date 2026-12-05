@@ -778,7 +778,19 @@ object PopopxOfficialConfigLinks {
  * filter must not be a new term in a shared view's predicate for a platform that has nothing to hide.
  */
 fun popopxServerConfigHiddenChat(chat: Chat): Boolean {
-  if (!appPlatform.isAndroid) return false
   val userId = chatModel.currentUser.value?.userId ?: return false
-  return PopopxServerConfigStore.shared.systemConfigChatIds(userId).contains(chat.chatInfo.apiId)
+  return popopxServerConfigHiddenChatId(userId, chat.chatInfo.apiId)
+}
+
+/**
+ * The id-only form of [popopxServerConfigHiddenChat], for data-layer paths that hold a chat id but never
+ * built a [Chat] — the inactive-profile push in `PopopxAPI` only has `cInfo`.
+ *
+ * The unread gate needs this form because iOS closes the same hole at the counter itself: a hidden
+ * conversation must not raise the profile's stored `unreadCount` either (`ChatModel.swift:1175-1185`),
+ * or the number waits there to be shown the moment that profile becomes active.
+ */
+fun popopxServerConfigHiddenChatId(userId: Long, chatApiId: Long): Boolean {
+  if (!appPlatform.isAndroid) return false
+  return PopopxServerConfigStore.shared.systemConfigChatIds(userId).contains(chatApiId)
 }

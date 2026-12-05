@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalDensity
+import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +65,39 @@ fun ChatListNavLinkView(chat: Chat, nextChatSelected: State<Boolean>) {
 
   when (chat.chatInfo) {
     is ChatInfo.Direct -> {
+      val contact = chat.chatInfo.contact
       val defaultClickAction = { if (chatModel.chatId.value != chat.id) scope.launch { directChatAction(chat.remoteHostId, chat.chatInfo.contact, chatModel) } }
+      // iOS `directRow` (`ChatsListView.swift:1497`): read/pin/mute only once the request gate is
+      // passed; a pending outgoing connection has nothing to read or mute, so its only action is Delete.
+      val leadingActions = if (contact.nextAcceptContactRequest || contact.activeConn == null) emptyList() else listOf(
+        swipeReadAction(chat, showMarkRead),
+        swipeFavoriteAction(chat, chat.chatInfo.chatSettings?.favorite == true),
+        swipeNtfsAction(chat, contact.chatSettings.enableNtfs.nextMode(false)),
+      )
+      val requestId = contact.contactRequestId
+      val groupDirectInv = contact.groupDirectInv
+      val trailingActions = if (contact.nextAcceptContactRequest) {
+        when {
+          requestId != null -> listOfNotNull(
+            swipeAcceptRequestAction(chat.remoteHostId, requestId, incognito = false, close = null),
+            if (chatModel.addressShortLinkDataSet()) null else swipeAcceptRequestAction(chat.remoteHostId, requestId, incognito = true, close = null),
+            swipeRejectRequestAction(chat.remoteHostId, requestId),
+          )
+          groupDirectInv != null && !groupDirectInv.memberRemoved -> listOf(
+            swipeAcceptMemberAction(chat.remoteHostId, contact, close = null),
+            swipeRejectMemberAction(chat.remoteHostId, contact),
+          )
+          else -> listOf(swipeDeleteContactAction(chat))
+        }
+      } else if (contact.activeConn != null) {
+        listOfNotNull(
+          swipeTagAction(chat),
+          if (chat.chatItems.isEmpty()) null else swipeClearAction(chat),
+          swipeDeleteContactAction(chat),
+        )
+      } else {
+        listOf(swipeDeleteContactAction(chat))
+      }
       ChatListNavLinkLayout(
         chatLinkPreview = {
           tryOrShowError("${chat.id}ChatListNavLink", error = { ErrorChatListItem() }) {
@@ -81,10 +114,38 @@ fun ChatListNavLinkView(chat: Chat, nextChatSelected: State<Boolean>) {
         disabled,
         selectedChat,
         nextChatSelected,
+        leadingActions = leadingActions,
+        trailingActions = trailingActions,
       )
     }
     is ChatInfo.Group -> {
+      val groupInfo = chat.chatInfo.groupInfo
       val defaultClickAction = { if (!inProgress.value && chatModel.chatId.value != chat.id) scope.launch { groupChatAction(chat.remoteHostId, chat.chatInfo.groupInfo, chatModel, inProgress) } }
+      // iOS `groupRow` (`ChatsListView.swift:1553`): an invitation has no read/pin/mute; the joined
+      // group has all three.
+      val leadingActions = if (groupInfo.membership.memberStatus == GroupMemberStatus.MemInvited || groupInfo.membership.memberStatus == GroupMemberStatus.MemAccepted) emptyList() else listOf(
+        swipeReadAction(chat, showMarkRead),
+        swipeFavoriteAction(chat, chat.chatInfo.chatSettings?.favorite == true),
+        swipeNtfsAction(chat, groupInfo.chatSettings.enableNtfs.nextMode(true)),
+      )
+      val trailingActions = when (groupInfo.membership.memberStatus) {
+        GroupMemberStatus.MemInvited -> listOfNotNull(
+          if (inProgress.value) null else swipeJoinAction(chat, groupInfo, inProgress),
+          if (groupInfo.canDelete) swipeDeleteGroupAction(chat, groupInfo) else null,
+        )
+        GroupMemberStatus.MemAccepted -> listOfNotNull(
+          swipeTagAction(chat),
+          if (groupInfo.membership.memberCurrentOrPending && !(groupInfo.useRelays && groupInfo.isOwner)) swipeLeaveAction(chat, groupInfo) else null,
+          if (groupInfo.canDelete) swipeDeleteGroupAction(chat, groupInfo) else null,
+        )
+        else -> listOfNotNull(
+          swipeTagAction(chat),
+          if (chat.chatStats.reportsCount > 0 && groupInfo.membership.memberRole >= GroupMemberRole.Moderator) swipeArchiveReportsAction(chat) else null,
+          if (chat.chatItems.isEmpty()) null else swipeClearAction(chat),
+          if (groupInfo.membership.memberCurrentOrPending && !(groupInfo.useRelays && groupInfo.isOwner)) swipeLeaveAction(chat, groupInfo) else null,
+          if (groupInfo.canDelete) swipeDeleteGroupAction(chat, groupInfo) else null,
+        )
+      }
       ChatListNavLinkLayout(
         chatLinkPreview = {
           tryOrShowError("${chat.id}ChatListNavLink", error = { ErrorChatListItem() }) {
@@ -101,6 +162,8 @@ fun ChatListNavLinkView(chat: Chat, nextChatSelected: State<Boolean>) {
         disabled,
         selectedChat,
         nextChatSelected,
+        leadingActions = leadingActions,
+        trailingActions = trailingActions,
       )
     }
     is ChatInfo.Local -> {
@@ -121,6 +184,10 @@ fun ChatListNavLinkView(chat: Chat, nextChatSelected: State<Boolean>) {
         disabled,
         selectedChat,
         nextChatSelected,
+        // iOS `noteFolderRow` (`ChatsListView.swift:1627`): only Read/Unread on the left and Clear
+        // on the right; pin and mute mean nothing for a feed only you read.
+        leadingActions = listOf(swipeReadAction(chat, showMarkRead)),
+        trailingActions = if (chat.chatItems.isEmpty()) emptyList() else listOf(swipeClearNotesAction(chat)),
       )
     }
     is ChatInfo.ContactRequest ->
@@ -140,6 +207,12 @@ fun ChatListNavLinkView(chat: Chat, nextChatSelected: State<Boolean>) {
         disabled,
         selectedChat,
         nextChatSelected,
+        // iOS `contactRequestRow` (`ChatsListView.swift:1635`): accept / accept incognito / reject.
+        trailingActions = listOfNotNull(
+          swipeAcceptRequestAction(chat.remoteHostId, chat.chatInfo.apiId, incognito = false, close = { onRequestAccepted(it) }),
+          if (chatModel.addressShortLinkDataSet()) null else swipeAcceptRequestAction(chat.remoteHostId, chat.chatInfo.apiId, incognito = true, close = { onRequestAccepted(it) }),
+          swipeRejectRequestAction(chat.remoteHostId, chat.chatInfo.apiId),
+        ),
       )
     is ChatInfo.ContactConnection ->
       ChatListNavLinkLayout(
@@ -160,6 +233,11 @@ fun ChatListNavLinkView(chat: Chat, nextChatSelected: State<Boolean>) {
         disabled,
         selectedChat,
         nextChatSelected,
+        // iOS `contactConnectionRow` (`ChatsListView.swift:1645`): Delete, then Name.
+        trailingActions = listOf(
+          swipeDeleteConnectionAction(chat.remoteHostId, chat.chatInfo),
+          swipeNameConnectionAction(chat.remoteHostId, chat.chatInfo),
+        ),
       )
     is ChatInfo.InvalidJSON ->
       ChatListNavLinkLayout(
@@ -1070,6 +1148,165 @@ private fun archiveAllReportsForMe(chatRh: Long?, apiId: Long) {
   }
 }
 
+// MARK: Swipe actions — the Android port of iOS `PopopxChatRowSwipe`'s button table
+
+@Composable
+private fun swipeReadAction(chat: Chat, showMarkRead: Boolean): PopopxSwipeAction =
+  if (showMarkRead) {
+    PopopxSwipeAction(MR.images.ic_check, PopopxBrand, PopopxOnBrand, stringResource(MR.strings.mark_read)) {
+      markChatRead(chat)
+      ntfManager.cancelNotificationsForChat(chat.id)
+    }
+  } else {
+    PopopxSwipeAction(MR.images.ic_mark_chat_unread, PopopxBrand, PopopxOnBrand, stringResource(MR.strings.mark_unread)) {
+      markChatUnread(chat, chatModel)
+    }
+  }
+
+@Composable
+private fun swipeFavoriteAction(chat: Chat, favorite: Boolean): PopopxSwipeAction =
+  PopopxSwipeAction(
+    if (favorite) MR.images.ic_star_off else MR.images.ic_star,
+    PopopxSuccess, PopopxOnSuccess,
+    stringResource(if (favorite) MR.strings.unfavorite_chat else MR.strings.favorite_chat)
+  ) {
+    toggleChatFavorite(chat.remoteHostId, chat.chatInfo, !favorite, chatModel)
+  }
+
+@Composable
+private fun swipeNtfsAction(chat: Chat, nextMsgFilter: MsgFilter): PopopxSwipeAction =
+  PopopxSwipeAction(
+    nextMsgFilter.icon, PopopxLabelHint, Color.White,
+    stringResource(nextMsgFilter.text(chat.chatInfo.hasMentions))
+  ) {
+    toggleNotifications(chat.remoteHostId, chat.chatInfo, nextMsgFilter, chatModel)
+  }
+
+@Composable
+private fun swipeTagAction(chat: Chat): PopopxSwipeAction =
+  PopopxSwipeAction(
+    MR.images.ic_label, PopopxLabelHint, Color.White,
+    stringResource(if (chat.chatInfo.chatTags.isNullOrEmpty()) MR.strings.add_to_list else MR.strings.change_list)
+  ) {
+    ModalManager.start.showModalCloseable { close ->
+      if (chatModel.userTags.value.isEmpty()) {
+        TagListEditor(rhId = chat.remoteHostId, chat = chat, close = close)
+      } else {
+        TagListView(rhId = chat.remoteHostId, chat = chat, close = close, reorderMode = false)
+      }
+    }
+  }
+
+@Composable
+private fun swipeClearAction(chat: Chat): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_settings_backup_restore, PopopxDangerFill, PopopxOnDanger, stringResource(MR.strings.clear_chat_menu_action)) {
+    clearChatDialog(chat)
+  }
+
+@Composable
+private fun swipeDeleteContactAction(chat: Chat): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_delete, PopopxDangerFill, PopopxOnDanger, stringResource(MR.strings.delete_contact_menu_action)) {
+    deleteContactDialog(chat, chatModel)
+  }
+
+@Composable
+private fun swipeDeleteGroupAction(chat: Chat, groupInfo: GroupInfo): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_delete, PopopxDangerFill, PopopxOnDanger, stringResource(MR.strings.delete_group_menu_action)) {
+    deleteGroupDialog(chat, groupInfo, chatModel)
+  }
+
+@Composable
+private fun swipeLeaveAction(chat: Chat, groupInfo: GroupInfo): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_logout, PopopxLabelHint, Color.White, stringResource(MR.strings.leave_group_button)) {
+    leaveGroupDialog(chat.remoteHostId, groupInfo, chatModel)
+  }
+
+@Composable
+private fun swipeJoinAction(chat: Chat, groupInfo: GroupInfo, inProgress: MutableState<Boolean>): PopopxSwipeAction =
+  PopopxSwipeAction(
+    if (chat.chatInfo.incognito) MR.images.ic_theater_comedy_filled else MR.images.ic_login,
+    PopopxBrand, PopopxOnBrand,
+    stringResource(if (chat.chatInfo.incognito) MR.strings.join_group_incognito_button else MR.strings.join_group_button)
+  ) {
+    withBGApi {
+      inProgress.value = true
+      chatModel.controller.apiJoinGroup(chat.remoteHostId, groupInfo.groupId)
+      inProgress.value = false
+    }
+  }
+
+@Composable
+private fun swipeArchiveReportsAction(chat: Chat): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_inventory_2, PopopxLabelHint, Color.White, stringResource(MR.strings.archive_reports)) {
+    showArchiveAllReportsForMeAlert { archiveAllReportsForMe(chat.remoteHostId, chat.chatInfo.apiId) }
+  }
+
+@Composable
+private fun swipeAcceptRequestAction(rhId: Long?, contactRequestId: Long, incognito: Boolean, close: ((Chat) -> Unit)?): PopopxSwipeAction =
+  PopopxSwipeAction(
+    if (incognito) MR.images.ic_theater_comedy else MR.images.ic_check,
+    PopopxBrand, PopopxOnBrand,
+    stringResource(if (incognito) MR.strings.accept_contact_incognito_button else MR.strings.accept_contact_button)
+  ) {
+    acceptContactRequest(rhId, incognito, contactRequestId, true, chatModel, close)
+  }
+
+@Composable
+private fun swipeRejectRequestAction(rhId: Long?, contactRequestId: Long): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_close, PopopxDangerFill, PopopxOnDanger, stringResource(MR.strings.reject_contact_button)) {
+    rejectContactRequest(rhId, contactRequestId, chatModel)
+  }
+
+@Composable
+private fun swipeAcceptMemberAction(rhId: Long?, contact: Contact, close: ((Chat) -> Unit)?): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_check, PopopxBrand, PopopxOnBrand, stringResource(MR.strings.accept_contact_button)) {
+    acceptMemberContact(rhId, contact.contactId, close)
+  }
+
+@Composable
+private fun swipeRejectMemberAction(rhId: Long?, contact: Contact): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_close, PopopxDangerFill, PopopxOnDanger, stringResource(MR.strings.reject_contact_button)) {
+    showRejectMemberContactRequestAlert(rhId, contact)
+  }
+
+@Composable
+private fun swipeDeleteConnectionAction(rhId: Long?, chatInfo: ChatInfo.ContactConnection): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_delete, PopopxDangerFill, PopopxOnDanger, stringResource(MR.strings.delete_verb)) {
+    deleteContactConnectionAlert(rhId, chatInfo.contactConnection, chatModel) {
+      chatModel.dismissConnReqView(chatInfo.contactConnection.id)
+    }
+  }
+
+@Composable
+private fun swipeNameConnectionAction(rhId: Long?, chatInfo: ChatInfo.ContactConnection): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_edit, PopopxLabelHint, Color.White, stringResource(MR.strings.set_contact_name)) {
+    ModalManager.center.closeModals()
+    ModalManager.end.closeModals()
+    ModalManager.center.showModalCloseable(settings = true, cardScreen = true) { close ->
+      ContactConnectionInfoView(chatModel, rhId, chatInfo.contactConnection.connLinkInv, chatInfo.contactConnection, true, close)
+    }
+  }
+
+@Composable
+private fun swipeClearNotesAction(chat: Chat): PopopxSwipeAction =
+  PopopxSwipeAction(MR.images.ic_settings_backup_restore, PopopxDangerFill, PopopxOnDanger, stringResource(MR.strings.clear_chat_menu_action)) {
+    clearNoteFolderDialog(chat)
+  }
+
+/**
+ * One swipe-revealed row action — the Android port of a button in iOS `PopopxChatRowSwipe`
+ * (`ChatsListView.swift:1423+`). The tint/ink pair mirrors the iOS `.tint(...)` table: brand for
+ * read/favorite-connect actions, success for pin, neutral grey for List/mute/leave, danger for
+ * delete/reject, and the irreversible amber for Clear.
+ */
+class PopopxSwipeAction(
+  val icon: ImageResource,
+  val tint: Color,
+  val ink: Color,
+  val label: String,
+  val onClick: () -> Unit,
+)
+
 @Composable
 expect fun ChatListNavLinkLayout(
   chatLinkPreview: @Composable () -> Unit,
@@ -1079,6 +1316,8 @@ expect fun ChatListNavLinkLayout(
   disabled: Boolean,
   selectedChat: State<Boolean>,
   nextChatSelected: State<Boolean>,
+  leadingActions: List<PopopxSwipeAction> = emptyList(),
+  trailingActions: List<PopopxSwipeAction> = emptyList(),
 )
 
 @Preview/*(

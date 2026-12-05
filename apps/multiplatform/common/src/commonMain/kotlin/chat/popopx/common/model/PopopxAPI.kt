@@ -3,6 +3,7 @@ package chat.popopx.common.model
 import SectionItemView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
+import chat.popopx.common.cfgsec.popopxServerConfigHiddenChatId
 import chat.popopx.common.views.helpers.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -3104,7 +3105,7 @@ object ChatController {
               }
               chatModel.secondaryChatsContext.value?.addChatItem(rhId, cInfo, cItem)
             }
-          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem)) {
+          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem) && !popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId)) {
             withContext(Dispatchers.Main) {
               chatModel.chatsContext.increaseUnreadCounter(rhId, r.user)
             }

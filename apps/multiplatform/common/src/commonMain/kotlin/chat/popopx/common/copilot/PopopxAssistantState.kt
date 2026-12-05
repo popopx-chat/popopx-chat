@@ -1,5 +1,9 @@
 package chat.popopx.common.copilot
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /**
  * The engine the app talks to, and the one rule that decides which implementation answers:
  * the bundled weights may only be read after their SHA-256 has been checked against
@@ -61,11 +65,13 @@ enum class PopopxEcoObserverMode {
  * to the foreground must not re-enable an observer the user turned off.
  */
 class PopopxEcoAssistantState(initialObserver: PopopxEcoObserverMode = PopopxEcoObserverMode.OFF) {
-  var observer: PopopxEcoObserverMode = initialObserver
+  // Compose state, because both the chat bar's live pill and the observer switch derive from these:
+  // as plain vars a toggle left the switch visually off until the screen was rebuilt.
+  var observer: PopopxEcoObserverMode by mutableStateOf(initialObserver)
     private set
 
   /** The session the real-time assist was opened in, or null. Only one session at a time. */
-  var realtimeSession: String? = null
+  var realtimeSession: String? by mutableStateOf(null)
     private set
 
   var engine: PopopxEdgeCopilotEngine = PopopxDeterministicEngine()

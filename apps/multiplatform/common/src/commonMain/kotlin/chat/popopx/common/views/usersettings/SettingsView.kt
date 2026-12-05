@@ -98,6 +98,20 @@ fun SettingsLayout(
   LaunchedEffect(Unit) {
     hideKeyboard(view)
   }
+  if (appPlatform.isAndroid) {
+    // The iOS settings tree (2026-12-05 parity ruling, D-14): the legacy SimpleX list is replaced on
+    // Android only; the desktop tree below keeps rendering the rows it was baselined with.
+    PopopxIosSettingsRoot(
+      stopped = stopped,
+      encrypted = encrypted,
+      showModal = showModal,
+      showSettingsModal = showSettingsModal,
+      showCustomModal = showCustomModal,
+      withAuth = withAuth,
+      versionInfo = versionInfo,
+    )
+    return
+  }
   val notificationsMode = remember { chatModel.controller.appPrefs.notificationsMode.state }
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.your_settings))
