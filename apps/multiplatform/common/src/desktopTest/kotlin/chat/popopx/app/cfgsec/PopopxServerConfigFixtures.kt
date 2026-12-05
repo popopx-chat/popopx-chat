@@ -4,6 +4,7 @@ import chat.popopx.common.cfgsec.PopopxServerConfigTrust
 import chat.popopx.common.cfgsec.PopopxServerConfigWire
 import chat.popopx.common.model.ServerOperator
 import chat.popopx.common.model.ServerProtocol
+import chat.popopx.common.model.SMPProxyMode
 import chat.popopx.common.model.SMPServerSummary
 import chat.popopx.common.model.ServerSessions
 import chat.popopx.common.model.UserOperatorServers
@@ -175,14 +176,25 @@ internal class CfgTransportDouble(
   var directTest: Boolean? = null,
   var applicationActive: Boolean = true,
   var joins: List<PopopxOfficialJoinOutcome> = emptyList(),
+  /** Addresses whose plan answers "already joined", the way a re-seed meets a conversation that landed before. */
+  var alreadyJoinedURIs: Set<String> = emptySet(),
+  /**
+   * The user's configured proxy mode. Applying an override does not change it, exactly as in production, where
+   * the pref is only ever read and the override lives in the session config.
+   */
+  var configuredProxyMode: SMPProxyMode? = SMPProxyMode.Unknown,
+  var proxyModeApplies: Boolean = true,
 ) : PopopxServerConfigTransport {
   val replacedTables = mutableListOf<List<UserOperatorServers>>()
   val sentTexts = mutableListOf<String>()
   val deletedRows = mutableListOf<Triple<ChatType, Long, Long>>()
   val silencedChats = mutableListOf<Pair<ChatType, Long>>()
   val joinedURIs = mutableListOf<String>()
+  /** Ordering evidence across different recordings; the bootstrap must ask before the first join. */
+  val events = mutableListOf<String>()
   var serverTableReads = 0
   var statsResets = 0
+  val appliedProxyModes = mutableListOf<SMPProxyMode>()
 
   /** Only used by the address-building tests; the URI grammar is what is under test, not the core's parser. */
   var acceptServerUri: (String) -> Boolean = { uri ->
@@ -232,10 +244,20 @@ internal class CfgTransportDouble(
     return silences
   }
 
-  override suspend fun joinOfficial(uri: String): PopopxOfficialJoin? {
+  override suspend fun joinOfficial(uri: String): PopopxOfficialJoin {
+    events.add("join")
     joinedURIs.add(uri)
-    val outcome = joins.firstOrNull { it.uri == uri } ?: return null
-    return PopopxOfficialJoin(outcome.chatType, outcome.chatApiId)
+    if (uri in alreadyJoinedURIs) return PopopxOfficialJoin.AlreadyJoined
+    val outcome = joins.firstOrNull { it.uri == uri } ?: return PopopxOfficialJoin.Failed
+    return PopopxOfficialJoin.Joined(outcome.chatType, outcome.chatApiId)
+  }
+
+  override suspend fun smpProxyMode(): SMPProxyMode? = configuredProxyMode
+
+  override suspend fun applySMPProxyMode(mode: SMPProxyMode): Boolean {
+    events.add("proxy")
+    appliedProxyModes.add(mode)
+    return proxyModeApplies
   }
 }
 

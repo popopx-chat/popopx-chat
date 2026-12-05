@@ -108,7 +108,9 @@ class PopopxServerConfigStoreTest {
     assertEquals("serverConfigBrokenEntries", PopopxServerConfigStore.BROKEN_ENTRIES)
     assertEquals("serverConfigAckClaims", PopopxServerConfigStore.ACK_CLAIMS)
     assertEquals("serverConfigPendingAck", PopopxServerConfigStore.PENDING_ACK)
-    assertEquals("serverConfigOfficialSubscription", PopopxServerConfigStore.OFFICIAL_SUBSCRIPTION)
+    // Versioned past v1 on purpose (v1 marked before the join attempt) and past v2 as well (v2 could mark over a
+    // prepared-but-never-connected chat); the operator-comparability rule still applies to the name.
+    assertEquals("serverConfigOfficialSubscription.v3", PopopxServerConfigStore.OFFICIAL_SUBSCRIPTION)
     assertEquals("serverConfigSystemConfigChatIds", PopopxServerConfigStore.SYSTEM_CONFIG_CHAT_IDS)
     assertEquals("serverConfigRollback", PopopxServerConfigStore.SLOT_ROLLBACK)
     assertEquals("serverConfigStaged", PopopxServerConfigStore.SLOT_STAGED)

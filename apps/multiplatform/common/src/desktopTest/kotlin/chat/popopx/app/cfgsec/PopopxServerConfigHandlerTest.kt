@@ -595,23 +595,61 @@ class PopopxServerConfigHandlerTest {
   }
 
   @Test
-  fun aJoinThatNeverLandsStillMarksTheProfileWhichIsTheDocumentedTrade() = runBlocking {
-    // The marker is written before the first request goes out, and this is the case that costs something: a
-    // server unreachable on the device's first launch leaves the profile unsubscribed until a frame arrives some
-    // other way. Nothing downstream of a failed join is attempted, so no id is recorded for a chat that does not
-    // exist on this device.
+  fun aJoinThatNeverLandsIsNotMarkedAndIsTriedAgainOnTheNextLaunch() = runBlocking {
+    // The marker is written only once both conversations are accounted for. A server unreachable on the
+    // launch that would have seeded — the first launch after an install — leaves nothing written, so the next
+    // launch tries again; the v1 rule that marked first and asked later left such a device unsubscribed
+    // forever, which is the failure this ordering exists to avoid. Nothing downstream of a failed join is
+    // attempted, so no id is recorded for a chat that does not exist on this device.
     val drive = Drive()
     drive.handler.seedOfficialSubscriptions()
-    assertTrue(drive.store.officialSubscriptionSeeded(1L))
+    assertFalse(drive.store.officialSubscriptionSeeded(1L))
     assertEquals(
       listOf(PopopxOfficialConfigLinks.CHANNEL_URI, PopopxOfficialConfigLinks.BOT_URI),
       drive.transport.joinedURIs,
     )
     assertEquals(emptyList(), drive.transport.silencedChats)
     assertEquals(emptyList(), drive.store.systemConfigChatIds(1L))
-    // One shot per profile, ever — a permanently failed seed is not retried into an join loop.
+    assertTrue(drive.hadLog("the next launch will try again"))
+    // The next launch retries, and lands this time.
+    drive.transport.joins = cfgJoin()
     drive.handler.seedOfficialSubscriptions()
-    assertEquals(2, drive.transport.joinedURIs.size)
+    assertEquals(4, drive.transport.joinedURIs.size)
+    assertTrue(drive.store.officialSubscriptionSeeded(1L))
+    assertEquals(listOf(11L, 12L), drive.store.systemConfigChatIds(1L))
+    // Once seeded completely, one pass per profile, ever: no fifth request.
+    drive.handler.seedOfficialSubscriptions()
+    assertEquals(4, drive.transport.joinedURIs.size)
+  }
+
+  @Test
+  fun aPartialSeedIsNotMarkedAndTheHalfThatLandedIsNotSilencedTwice() = runBlocking {
+    // The channel joined on the first pass, the service account did not: no marker. On the retry the channel's
+    // plan answers what the core would answer — already joined — which counts without silencing a chat this
+    // attempt never created, and the service account lands. Only then is the profile marked.
+    val drive = Drive(CfgTransportDouble(joins = cfgJoin(channelApiId = 11L).take(1)))
+    drive.handler.seedOfficialSubscriptions()
+    assertFalse(drive.store.officialSubscriptionSeeded(1L))
+    assertEquals(listOf(ChatType.Group to 11L), drive.transport.silencedChats)
+    drive.transport.alreadyJoinedURIs = setOf(PopopxOfficialConfigLinks.CHANNEL_URI)
+    drive.transport.joins = cfgJoin()
+    drive.handler.seedOfficialSubscriptions()
+    assertTrue(drive.store.officialSubscriptionSeeded(1L))
+    assertEquals(listOf(ChatType.Group to 11L, ChatType.Direct to 12L), drive.transport.silencedChats)
+    assertEquals(listOf(11L, 12L), drive.store.systemConfigChatIds(1L))
+  }
+
+  @Test
+  fun anAlreadyJoinedConversationCountsWithoutSilencingAnything() = runBlocking {
+    // A profile that received both conversations through some other path is subscribed the moment a seeding
+    // pass confirms it; the pass must not point a silence at ids it never created.
+    val drive = Drive(
+      CfgTransportDouble(alreadyJoinedURIs = setOf(PopopxOfficialConfigLinks.CHANNEL_URI, PopopxOfficialConfigLinks.BOT_URI)),
+    )
+    drive.handler.seedOfficialSubscriptions()
+    assertTrue(drive.store.officialSubscriptionSeeded(1L))
+    assertEquals(emptyList(), drive.transport.silencedChats)
+    assertEquals(emptyList(), drive.store.systemConfigChatIds(1L))
   }
 
   @Test

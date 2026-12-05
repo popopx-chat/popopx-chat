@@ -281,7 +281,9 @@ class PopopxServerConfigStore(private val defaults: Settings = settings) {
   // MARK: Official subscription
 
   /**
-   * Whether the two official conversations were joined for one profile.
+   * Whether the two official conversations are accounted for on one profile — joined by a seeding pass, or
+   * already present when one ran. Written only after both are accounted for, so a seeding that met an
+   * unreachable server is retried on the next launch instead of being forgotten (see [OFFICIAL_SUBSCRIPTION]).
    *
    * Keyed by profile, unlike every other key here: the floors, receipts and ownership list describe what this
    * *device* did to its server table, which is one table shared by all profiles, whereas a subscription is a
@@ -459,7 +461,20 @@ class PopopxServerConfigStore(private val defaults: Settings = settings) {
     const val INTRODUCED_URIS: String = "serverConfigIntroducedURIs"
     const val VERDICT: String = "serverConfigVerdict"
     const val PENDING_ACK: String = "serverConfigPendingAck"
-    const val OFFICIAL_SUBSCRIPTION: String = "serverConfigOfficialSubscription"
+    /**
+     * Versioned because the meaning of the flag changed, not the key's owner: v1 was written before the first
+     * join attempt, so a device that ran v1 while its only attempt could not land (placeholder addresses, an
+     * unreachable server) carries `true` for conversations it never joined. The v2 bump cost every such profile
+     * one seeding pass — including one who left a conversation afterwards, who may be shown it once more — and
+     * that is the one-time price of a device being able to heal at all.
+     *
+     * v3 heals one more class the same way: v2's plan-known branch counted a prepared-but-never-connected
+     * official chat as joined (the connect that failed on a first launch leaves exactly that row), so a profile
+     * that seeded under v2 can wear the marker over a conversation that never subscribed. The repaired branch
+     * in `PopopxServerConfigHostTransport.joinOfficial` decides that class correctly, and the bump is what
+     * lets a device that already carries the marker reach it.
+     */
+    const val OFFICIAL_SUBSCRIPTION: String = "serverConfigOfficialSubscription.v3"
     const val SYSTEM_CONFIG_CHAT_IDS: String = "serverConfigSystemConfigChatIds"
 
     /** iOS writes these two as files (`rollback.json`, `staged.json`); here they are protected slots. */

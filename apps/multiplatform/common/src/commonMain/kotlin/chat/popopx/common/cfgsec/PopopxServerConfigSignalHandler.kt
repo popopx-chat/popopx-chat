@@ -1,8 +1,10 @@
 package chat.popopx.common.cfgsec
 
+import chat.popopx.common.BuildConfigCommon
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatType
 import chat.popopx.common.model.SMPServerSummary
+import chat.popopx.common.model.SMPProxyMode
 import chat.popopx.common.model.ServerOperator
 import chat.popopx.common.model.ServerProtocol
 import chat.popopx.common.model.UserOperatorServers
@@ -55,8 +57,27 @@ class PopopxServerConfigMerge(
   val introduced: List<String>,
 )
 
-/** A conversation an official address turned into, as far as this module needs to know about it. */
-class PopopxOfficialJoin(val chatType: ChatType, val chatApiId: Long)
+/**
+ * The outcome of planning and joining one official address.
+ *
+ * The three answers are the three facts the seeding marker needs: the conversation now exists here, it existed
+ * here already, or the plan did not succeed and nothing may be presumed about it. Collapsing the middle one into
+ * failure would re-request a conversation on every launch; collapsing it into success-with-ids would point a
+ * silence at a chat this attempt never created.
+ */
+sealed class PopopxOfficialJoin {
+  /** This attempt created the conversation; the ids are where the silence and the receipt go. */
+  class Joined(val chatType: ChatType, val chatApiId: Long) : PopopxOfficialJoin()
+
+  /** The profile already had the conversation: nothing was joined and there is nothing to silence. */
+  object AlreadyJoined : PopopxOfficialJoin()
+
+  /**
+   * The plan did not land — unreachable server, a decision with no silent recipe, or an attempt the core did
+   * not start. Nothing downstream was attempted, so nothing downstream is recorded.
+   */
+  object Failed : PopopxOfficialJoin()
+}
 
 /**
  * Whether this process is in a state where a probe window can be watched.
@@ -103,7 +124,18 @@ interface PopopxServerConfigTransport {
   suspend fun silenceChat(chatType: ChatType, chatApiId: Long): Boolean
 
   /** Plan and join one official address without a dialog, a sheet, or a navigated chat. */
-  suspend fun joinOfficial(uri: String): PopopxOfficialJoin?
+  suspend fun joinOfficial(uri: String): PopopxOfficialJoin
+
+  /**
+   * The SMP proxy mode the user configured, or null when the core could not be asked.
+   *
+   * Only the bootstrap below reads it, to restore the user's own answer after a window where the compiled
+   * preset roster made the proxy pool unusable.
+   */
+  suspend fun smpProxyMode(): SMPProxyMode? = null
+
+  /** Re-sends the network configuration with the proxy mode changed. Silent, like every other write here. */
+  suspend fun applySMPProxyMode(mode: SMPProxyMode): Boolean = false
 }
 
 class PopopxServerConfigSignalHandler internal constructor(
@@ -139,6 +171,9 @@ class PopopxServerConfigSignalHandler internal constructor(
 
   /** Keeps a second frame from being applied while the first is in flight, which would snapshot a table already mid-change. */
   private var applying = false
+
+  /** Set while the proxy mode is overridden because the table holds placeholder rows; see [ensureBootstrapDial]. */
+  private var directDialBootstrap = false
 
   private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -288,8 +323,9 @@ class PopopxServerConfigSignalHandler internal constructor(
         return
       }
       // Re-read so the core's ids for the new rows are known to this device. Skipping this is what breaks
-      // deleting a newly added server later.
-      transport.serverTable()
+      // deleting a newly added server later. The same answer tells the bootstrap whether the placeholder
+      // roster has just been replaced.
+      ensureBootstrapDial(transport.serverTable())
       if (!transport.resetSessionStats()) log("session stats not reset, the window will rely on the direct test")
       if (owesReceipt(payload.policy, source)) {
         // Durable, not in-memory: the verdict at the end of the window is exactly the thing a backgrounded
@@ -397,7 +433,10 @@ class PopopxServerConfigSignalHandler internal constructor(
       log("the previous table could not be restored, the snapshot is kept")
       return
     }
-    transport.serverTable()
+    // A rollback can put a placeholder roster back, and the direct dial has to come back with it: the table that
+    // just failed is the only one this build can dial, and giving up the override here would leave messaging
+    // with no path at all.
+    ensureBootstrapDial(transport.serverTable())
     // Ownership goes back with the table: the rows the failed update added are gone, and the rows it would have
     // removed are present again and still ours.
     store.setIntroducedURIs(snapshot.introducedURIs)
@@ -568,31 +607,101 @@ class PopopxServerConfigSignalHandler internal constructor(
    * the only call that turns a short link into the link the core connects with, and the only one that answers
    * "this connection already exists" *before* a second one is made.
    *
-   * The marker is written before the first request goes out, not after the last one succeeds. A profile that
-   * joined the channel and then lost the process must not rejoin it on the next launch, and a user who later
-   * leaves either conversation must never be put back into it. What that costs is a subscription that failed at
-   * its only attempt: a device whose server was unreachable on its first launch stays unsubscribed until a
-   * frame arrives some other way. The trade is the one the feature asks for, and the failure is logged rather
-   * than hidden so it is at least diagnosable.
+   * The marker is written only when both conversations are accounted for: joined now, or already joined by an
+   * earlier attempt. A plan that failed — the server unreachable on the launch that would have seeded, which is
+   * the first launch after an install — leaves the marker unwritten so the next launch tries again. Writing it
+   * up front, as this method once did, traded exactly this case away: a device whose only attempt met an
+   * unreachable server stayed unconfigured forever with nothing left to retry. The retry cannot resurrect a
+   * conversation the user left afterwards, because a profile that ever seeded completely wears the marker; and
+   * a join that lands but cannot be silenced still counts, because the conversation exists and re-planning it
+   * would only answer "already joined".
    */
   suspend fun seedOfficialSubscriptions() {
     val userId = transport.signedInUserId() ?: return
+    // Ahead of the marker check: the direct-dial decision belongs to every launch on a build whose compiled
+    // roster is placeholders, not only to the launch that seeds, because messaging needs the same dial path.
+    ensureBootstrapDial()
     if (store.officialSubscriptionSeeded(userId)) return
-    store.markOfficialSubscriptionSeeded(userId)
-    joinAndSilence(PopopxOfficialConfigLinks.CHANNEL_URI, userId)
-    joinAndSilence(PopopxOfficialConfigLinks.BOT_URI, userId)
+    // The lengths distinguish this build's injected addresses from the two placeholders (114 vs 120 characters),
+    // which is the one fact that tells a bad deployment apart from a bad network when seeding fails.
+    log("seed links: channel=${PopopxOfficialConfigLinks.CHANNEL_URI.length} bot=${PopopxOfficialConfigLinks.BOT_URI.length} characters")
+    val channelJoined = joinAndSilence(PopopxOfficialConfigLinks.CHANNEL_URI, userId)
+    val botJoined = joinAndSilence(PopopxOfficialConfigLinks.BOT_URI, userId)
+    log("official seeding: channel=$channelJoined bot=$botJoined")
+    if (channelJoined && botJoined) {
+      store.markOfficialSubscriptionSeeded(userId)
+    } else {
+      log("an official conversation could not be joined yet; the next launch will try again")
+    }
   }
 
-  private suspend fun joinAndSilence(uri: String, userId: Long) {
-    val joined = transport.joinOfficial(uri) ?: return
-    if (!transport.silenceChat(joined.chatType, joined.chatApiId)) {
-      log("an official chat could not be silenced")
-      return
+  /** True when the conversation is accounted for afterwards: joined now, silenced here or not, or already there. */
+  private suspend fun joinAndSilence(uri: String, userId: Long): Boolean =
+    when (val join = transport.joinOfficial(uri)) {
+      is PopopxOfficialJoin.Joined -> {
+        if (!transport.silenceChat(join.chatType, join.chatApiId)) {
+          log("an official chat could not be silenced")
+        } else {
+          // Persisted only once the chat is actually quiet: an id recorded for a chat that still notifies would
+          // hide a conversation that was never silenced.
+          store.addSystemConfigChatId(join.chatApiId, userId)
+        }
+        true
+      }
+      PopopxOfficialJoin.AlreadyJoined -> true
+      PopopxOfficialJoin.Failed -> false
     }
-    // Persisted only once the chat is actually quiet: an id recorded for a chat that still notifies would hide
-    // a conversation that was never silenced.
-    store.addSystemConfigChatId(joined.chatApiId, userId)
+
+  // MARK: - Bootstrap direct dialing
+
+  /**
+   * Makes traffic dialable while the table still holds rows from the sanitized preset roster.
+   *
+   * The presets are compiled into the core, and a sanitized build of it ships rows whose hostnames end in
+   * `.example.invalid`. Every enabled SMP row is a proxy candidate regardless of operator
+   * (`resolveServerRoles` defaults to proxy-on, and `getNextServer` picks uniformly at random across all of
+   * them), so with `Unknown` or `Always` one dead placeholder row is enough to fail a proxied send — and the
+   * first contact with any server, including the connection plan for the official conversations, is proxied.
+   * `Never` makes those calls dial the address in the link directly, and the key hash the link carries still
+   * pins the server, so nothing about trust changes.
+   *
+   * One placeholder row poisons the pool, not just a placeholder-only table: the pick is a single uniform
+   * choice, and a signed roster merges in without removing the presets (removal is bounded by the rows this
+   * mechanism introduced). So the override stays for as long as any placeholder row does — on a sanitized
+   * build that is until the user deletes those rows, and on a build with real presets it never engages at all.
+   *
+   * The override is session-only: the user's preference is read from the core, never written, and the core
+   * re-pushes it on the next start. Once the pool is dialable the configured mode goes back.
+   *
+   * [installed] is the table a caller has just written and read back; null asks the transport for the live one.
+   */
+  internal suspend fun ensureBootstrapDial(installed: List<UserOperatorServers>? = null) {
+    val rows = installed ?: transport.serverTable() ?: return
+    val smpRows = rows.flatMap { group -> group.smpServers }
+    val poolDialable = smpRows.isNotEmpty() && smpRows.all { !isPlaceholderServer(it.server) }
+    if (!poolDialable) {
+      if (directDialBootstrap) return
+      if (transport.applySMPProxyMode(SMPProxyMode.Never)) {
+        directDialBootstrap = true
+        log("placeholder rows in the server table: direct dial until they are replaced")
+      } else {
+        log("the proxy mode could not be changed, traffic keeps the configured mode")
+      }
+    } else if (directDialBootstrap) {
+      val configured = transport.smpProxyMode()
+      if (configured != null && transport.applySMPProxyMode(configured)) {
+        directDialBootstrap = false
+        log("the proxy pool is dialable: proxy mode restored")
+      }
+    }
   }
+
+  private fun isPlaceholderServer(uri: String): Boolean =
+    uri.isBlank() || uriHost(uri).endsWith(".example.invalid")
+
+  /** The first hostname of an `smp://key@host,onion:port` address, with any port removed. */
+  private fun uriHost(uri: String): String =
+    uri.substringAfter('@', uri).substringBefore(',').substringBefore(':')
 
   companion object {
     private const val TAG = "popopx-server-config"
@@ -746,15 +855,27 @@ class PopopxServerConfigSignalHandler internal constructor(
  * `PopopxServerConfigSignalHandler.swift:921-923`, which is the source of truth for this feature. The fragment
  * selects the conversation and the `?c=` query carries the SMP server key hash, so a dropped query leaves the
  * address without the key it has to be dialled with.
+ *
+ * A local production build replaces both through the same seam iOS uses for them (the git-ignored xcconfig read
+ * back into `Info.plist`): `scripts/android/build-local-prod-apks.sh` passes the operator's real addresses as
+ * `-Ppopopx.config.channel.uri` / `-Ppopopx.config.bot.uri`, and the gradle build bakes them into
+ * `BuildConfigCommon`. A clone or CI gets the two placeholders below, which is what the sanitized preset rows
+ * name as well.
  */
 object PopopxOfficialConfigLinks {
-  /** Read-only configuration channel; the server pins the member role to `observer`. */
-  const val CHANNEL_URI =
+  /** Placeholder channel URI: read-only configuration channel; the server pins the member role to `observer`. */
+  const val DEFAULT_CHANNEL_URI =
     "https://smp2.example.invalid/g#GmCDvbPE90WY_KZxXhN0Bo-CBvEceji7i3KCZyX4sg0?c=tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0"
 
-  /** One-to-one service account: silent delivery, and where a receipt for an applied generation goes. */
-  const val BOT_URI =
+  /** Placeholder bot URI: one-to-one service account; also where a receipt for an applied generation goes. */
+  const val DEFAULT_BOT_URI =
     "https://smp6.example.invalid/a#BLThX4F_pNo91hHeslnkxxoRvgCWFNLLakoZYGAaH4M?c=YS1wNI3JLDo2bDtGHCeQr1mqvJ2TWKipfg2x-e8k15k"
+
+  /** Read-only configuration channel; the server pins the member role to `observer`. */
+  val CHANNEL_URI: String = BuildConfigCommon.POPOPX_CONFIG_CHANNEL_URI.ifEmpty { DEFAULT_CHANNEL_URI }
+
+  /** One-to-one service account: silent delivery, and where a receipt for an applied generation goes. */
+  val BOT_URI: String = BuildConfigCommon.POPOPX_CONFIG_BOT_URI.ifEmpty { DEFAULT_BOT_URI }
 
   /** How long the app waits after the chat list appears before joining anything. The list is the first point
    * at which a profile is certainly loaded, and the core is still finishing its own start-up work inside that

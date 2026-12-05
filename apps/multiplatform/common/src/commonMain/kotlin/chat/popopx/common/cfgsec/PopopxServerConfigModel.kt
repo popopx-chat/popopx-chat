@@ -1,5 +1,7 @@
 package chat.popopx.common.cfgsec
 
+import chat.popopx.common.BuildConfigCommon
+
 // Ported from apps/ios/Shared/Features/ServerConfigSync/PopopxServerClusterConfig.swift (limits, rejections,
 // payload, host rules, trust anchor).
 //
@@ -63,8 +65,18 @@ object PopopxServerConfigLimits {
    * Hosts this device will dial on the operator's instruction. The set is the factory preset's own
    * domains: `serverDomains = ["example.invalid"]` plus the site the app links to. Keep it equal to
    * `PopopxServerConfigLimits.admittedHostnameSuffixes` on iOS.
+   *
+   * A local production build widens the set through the same seam iOS reads from its git-ignored xcconfig
+   * (`POPOPX_ADMITTED_HOSTNAME_SUFFIXES`): `-Ppopopx.admitted.hostname.suffixes` bakes the operator's real
+   * preset domains into `BuildConfigCommon`, and a clone or CI keeps the two placeholders. The filtering is
+   * iOS's, verbatim: split on commas, trim, drop empties, and drop any entry still holding an unexpanded `$(`
+   * so a template that leaked into a build cannot admit a host literally named after the variable.
    */
-  val ADMITTED_HOSTNAME_SUFFIXES: List<String> = listOf(".popopx.chat", ".example.invalid")
+  val ADMITTED_HOSTNAME_SUFFIXES: List<String> =
+    (listOf(".popopx.chat", ".example.invalid") + BuildConfigCommon.POPOPX_ADMITTED_HOSTNAME_SUFFIXES.split(',')
+      .map { it.trim() }
+      .filter { it.isNotEmpty() && !it.contains("\$(") })
+      .distinct()
   const val ONION_SUFFIX: String = ".onion"
 
   val ICE_SCHEMES: List<String> = listOf("stun", "stuns", "turn", "turns")

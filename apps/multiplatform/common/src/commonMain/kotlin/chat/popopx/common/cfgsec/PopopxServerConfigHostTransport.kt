@@ -1,27 +1,36 @@
 package chat.popopx.common.cfgsec
 
+import chat.popopx.common.model.AgentErrorType
 import chat.popopx.common.model.CC
 import chat.popopx.common.model.CIDeleteMode
 import chat.popopx.common.model.Chat
+import chat.popopx.common.model.ChatController
+import chat.popopx.common.model.ChatError
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.ChatSettings
 import chat.popopx.common.model.ChatType
 import chat.popopx.common.model.ComposedMessage
 import chat.popopx.common.model.ConnectionPlan
+import chat.popopx.common.model.Contact
 import chat.popopx.common.model.ContactAddressPlan
+import chat.popopx.common.model.GroupInfo
 import chat.popopx.common.model.CR
 import chat.popopx.common.model.GroupLinkPlan
 import chat.popopx.common.model.MsgContent
 import chat.popopx.common.model.MsgFilter
+import chat.popopx.common.model.SMPProxyMode
 import chat.popopx.common.model.SMPServerSummary
 import chat.popopx.common.model.ServerAddress.Companion.parseServerAddress
 import chat.popopx.common.model.PlanResolveMode
 import chat.popopx.common.model.UserOperatorServers
+import chat.popopx.common.model.API
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.ntfManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 
 // The FFI half of the signed cluster configuration, written against the same host calls the eco sender and the
 // silent signalling router use, for the same reason: every step here has to be able to fail without speaking.
@@ -41,6 +50,12 @@ import kotlinx.coroutines.withContext
 
 object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
   private const val TAG = "popopx-server-config"
+  // Measured window: on the Huawei device the agent's SMP host connections became usable ~14 s after launch
+  // (a connect issued at 10.5 s answered `error agent`, the same call at ~14.8 s started). The channel is tried
+  // first and its early attempts land inside that window, so the budget has to reach past it with margin:
+  // eight spaced attempts put the last one ~19 s in, and a pass that fails throughout costs ~35 s of silence.
+  private const val JOIN_ATTEMPTS = 8
+  private const val JOIN_RETRY_MILLIS: Long = 2_000L
 
   override suspend fun signedInUserId(): Long? = ChatModel.currentUser.value?.userId
 
@@ -191,51 +206,224 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
   /**
    * Plans one official address and joins it, with no dialog, no sheet, and no change to the open chat.
    *
-   * A plan that answers anything other than "join this" is left alone. The cases that report an existing
-   * connection return quietly; the cases with no silent recipe — link data the server did not give, a group
-   * whose relay list needs a decision — are logged and skipped rather than guessed at, because a half-made
-   * conversation in the chat list is worse than a missing one.
+   * The plan's own answers are kept apart rather than collapsed into "worked / did not": a plan that reports the
+   * conversation already here ([ContactAddressPlan.Known], [ContactAddressPlan.ContactViaAddress],
+   * [GroupLinkPlan.Known]) is a success the seeding marker may rest on once the conversation is confirmed to be
+   * more than prepared ([resumePreparedContact]/[resumePreparedGroup]) — a prepared chat the core never started
+   * connecting is resumed, not blessed — while a plan with no silent recipe — link data the server did not give,
+   * a group whose relay list needs a decision, a connection waiting on a human — is a failure a later launch may
+   * try again, because nothing was created or half-made. A half-made
+   * conversation in the chat list would be worse than a missing one, so none is attempted here.
    *
    * `incognito` is false on both prepared connects, verbatim from
    * `PopopxServerConfigSignalHandler.swift:856` and `:874`: the configuration chats belong to the profile the
    * user is already in, and an incognito identity would put the receipts somewhere the operator never looks.
    */
-  override suspend fun joinOfficial(uri: String): PopopxOfficialJoin? {
-    val userId = ChatModel.currentUser.value?.userId ?: return null
+  override suspend fun joinOfficial(uri: String): PopopxOfficialJoin {
+    repeat(JOIN_ATTEMPTS) { attempt ->
+      when (val outcome = joinOfficialOnce(uri)) {
+        is JoinOutcome.Final -> return outcome.join
+        JoinOutcome.Retry ->
+          if (attempt < JOIN_ATTEMPTS - 1) {
+            Log.d(TAG, "the official join will be tried again (attempt ${attempt + 2} of $JOIN_ATTEMPTS)")
+            delay(JOIN_RETRY_MILLIS)
+          }
+      }
+    }
+    return PopopxOfficialJoin.Failed
+  }
+
+  /**
+   * One plan-and-join pass.
+   *
+   * Answers that only a later moment can change come back [JoinOutcome.Retry] rather than as a failure: the
+   * plan for a known conversation is answered from the core's database without a dial, so it succeeds during
+   * the first seconds of a launch — but the connect commands behind it need the agent's SMP host connection,
+   * which arrives seconds later (measured on the Huawei device: a resume issued 3.5 s into launch answered
+   * `error agent`, the same transient the plan re-ask above documents). A decision a human owes — a relay
+   * choice, a link the server did not describe — is final; time does not answer it.
+   */
+  private suspend fun joinOfficialOnce(uri: String): JoinOutcome {
+    val userId = ChatModel.currentUser.value?.userId
+      ?: return JoinOutcome.Final(PopopxOfficialJoin.Failed.also { Log.d(TAG, "the official join found no active profile") })
     val rhId = ChatModel.remoteHostId()
     val controller = ChatModel.controller
     return runCatching {
-      val planned = controller.sendCmd(rhId, CC.APIConnectPlan(userId, uri, PlanResolveMode.PRMUnknown, null), log = false)
-        .result as? CR.CRConnectionPlan
-        ?: return@runCatching null
+      val planApi = planOfficial(controller, rhId, userId, uri)
+      val planned = planApi.result as? CR.CRConnectionPlan
+        ?: return@runCatching JoinOutcome.Retry.also {
+          Log.d(TAG, "the official plan call returned ${planApi.responseType} (${errorShape(planApi)}), not a connection plan")
+        }
       val connLink = planned.connLink
       when (val plan = planned.connectionPlan) {
-        is ConnectionPlan.ContactAddress -> {
-          val ok = plan.contactAddressPlan as? ContactAddressPlan.Ok
-            ?: return@runCatching null.also { Log.d(TAG, "the official service account is already connected or needs a decision") }
-          val data = ok.contactSLinkData_ ?: return@runCatching null
-          val prepared = controller.sendCmd(rhId, CC.APIPrepareContact(userId, connLink, data), log = false)
-            .result as? CR.NewPreparedChat ?: return@runCatching null
-          val started = controller.sendCmd(rhId, CC.APIConnectPreparedContact(prepared.chat.chatInfo.apiId, false, null), log = false)
-            .result is CR.StartedConnectionToContact
-          if (!started) null else PopopxOfficialJoin(ChatType.Direct, prepared.chat.chatInfo.apiId)
+        is ConnectionPlan.ContactAddress -> when (val contactPlan = plan.contactAddressPlan) {
+          is ContactAddressPlan.Known -> resumePreparedContact(controller, rhId, contactPlan.contact)
+          is ContactAddressPlan.ContactViaAddress -> resumePreparedContact(controller, rhId, contactPlan.contact)
+          is ContactAddressPlan.Ok -> {
+            val data = contactPlan.contactSLinkData_
+              ?: return@runCatching JoinOutcome.Final(PopopxOfficialJoin.Failed.also {
+                Log.d(TAG, "the official service account plan carries no link data")
+              })
+            val preparedApi = controller.sendCmd(rhId, CC.APIPrepareContact(userId, connLink, data), log = false)
+            val prepared = preparedApi.result as? CR.NewPreparedChat
+              ?: return@runCatching JoinOutcome.Retry.also {
+                Log.d(TAG, "preparing the official service account returned ${agentErrorKind(preparedApi)}")
+              }
+            val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedContact(prepared.chat.chatInfo.apiId, false, null), log = false)
+            if (startedApi.result !is CR.StartedConnectionToContact) {
+              JoinOutcome.Retry.also {
+                Log.d(TAG, "connecting the official service account returned ${agentErrorKind(startedApi)}")
+              }
+            } else JoinOutcome.Final(PopopxOfficialJoin.Joined(ChatType.Direct, prepared.chat.chatInfo.apiId))
+          }
+          else -> JoinOutcome.Final(PopopxOfficialJoin.Failed.also {
+            Log.d(TAG, "the official service account needs a decision; left for a later launch")
+          })
         }
-        is ConnectionPlan.GroupLink -> {
-          val ok = plan.groupLinkPlan as? GroupLinkPlan.Ok
-            ?: return@runCatching null.also { Log.d(TAG, "the official channel is already joined or needs a relay decision") }
-          val data = ok.groupSLinkData_ ?: return@runCatching null
-          val prepared = controller.sendCmd(rhId, CC.APIPrepareGroup(userId, connLink, ok.groupSLinkInfo_?.direct ?: true, data), log = false)
-            .result as? CR.NewPreparedChat ?: return@runCatching null
-          val started = controller.sendCmd(rhId, CC.APIConnectPreparedGroup(prepared.chat.chatInfo.apiId, false, null), log = false)
-            .result is CR.StartedConnectionToGroup
-          if (!started) null else PopopxOfficialJoin(ChatType.Group, prepared.chat.chatInfo.apiId)
+        is ConnectionPlan.GroupLink -> when (val groupPlan = plan.groupLinkPlan) {
+          is GroupLinkPlan.Known -> resumePreparedGroup(controller, rhId, groupPlan.groupInfo)
+          is GroupLinkPlan.Ok -> {
+            val data = groupPlan.groupSLinkData_
+              ?: return@runCatching JoinOutcome.Final(PopopxOfficialJoin.Failed.also {
+                Log.d(TAG, "the official channel plan carries no link data")
+              })
+            val preparedApi = controller.sendCmd(rhId, CC.APIPrepareGroup(userId, connLink, groupPlan.groupSLinkInfo_?.direct ?: true, data), log = false)
+            val prepared = preparedApi.result as? CR.NewPreparedChat
+              ?: return@runCatching JoinOutcome.Retry.also {
+                Log.d(TAG, "preparing the official channel returned ${agentErrorKind(preparedApi)}")
+              }
+            val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedGroup(prepared.chat.chatInfo.apiId, false, null), log = false)
+            if (startedApi.result !is CR.StartedConnectionToGroup) {
+              JoinOutcome.Retry.also {
+                Log.d(TAG, "connecting the official channel returned ${agentErrorKind(startedApi)}")
+              }
+            } else JoinOutcome.Final(PopopxOfficialJoin.Joined(ChatType.Group, prepared.chat.chatInfo.apiId))
+          }
+          else -> JoinOutcome.Final(PopopxOfficialJoin.Failed.also {
+            Log.d(TAG, "the official channel needs a relay decision; left for a later launch")
+          })
         }
         else -> {
           Log.d(TAG, "an official address did not plan as a channel or a service account")
-          null
+          JoinOutcome.Final(PopopxOfficialJoin.Failed)
         }
       }
-    }.getOrNull()
+    }.getOrElse { e ->
+      Log.d(TAG, "an exception ended the official join attempt (${e::class.simpleName})")
+      JoinOutcome.Retry
+    }
+  }
+
+  /**
+   * A plan-known official contact is only "joined" when its connection is not stuck in the prepared state.
+   *
+   * `apiConnectPlan` answers `Known` for a prepared chat exactly like it does for a live one, so the answer
+   * alone cannot tell the two apart — and the first launch after an install is exactly where a prepared chat
+   * is left behind when its connect call meets a server that is not up yet (measured on the Huawei device).
+   * The model's own [contact.nextConnectPrepared] is the app's predicate for that state, and the same
+   * re-connect call the chat screen's compose view issues is what clears it, so resuming here is the connect
+   * the user's next tap would have sent anyway.
+   */
+  private suspend fun resumePreparedContact(controller: ChatController, rhId: Long?, contact: Contact): JoinOutcome {
+    if (!contact.nextConnectPrepared) return JoinOutcome.Final(PopopxOfficialJoin.AlreadyJoined)
+    val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedContact(contact.contactId, false, null), log = false)
+    return if (startedApi.result is CR.StartedConnectionToContact) {
+      Log.d(TAG, "resumed the official service account connection")
+      JoinOutcome.Final(PopopxOfficialJoin.Joined(ChatType.Direct, contact.contactId))
+    } else JoinOutcome.Retry.also {
+      Log.d(TAG, "resuming the official service account returned ${agentErrorKind(startedApi)}")
+    }
+  }
+
+  /** The group half of [resumePreparedContact], against the same model predicate (`GroupInfo.nextConnectPrepared`). */
+  private suspend fun resumePreparedGroup(controller: ChatController, rhId: Long?, groupInfo: GroupInfo): JoinOutcome {
+    if (!groupInfo.nextConnectPrepared) return JoinOutcome.Final(PopopxOfficialJoin.AlreadyJoined)
+    val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedGroup(groupInfo.groupId, false, null), log = false)
+    return if (startedApi.result is CR.StartedConnectionToGroup) {
+      Log.d(TAG, "resumed the official channel connection")
+      JoinOutcome.Final(PopopxOfficialJoin.Joined(ChatType.Group, groupInfo.groupId))
+    } else JoinOutcome.Retry.also {
+      Log.d(TAG, "resuming the official channel returned ${agentErrorKind(startedApi)}")
+    }
+  }
+
+  /** [Retry] is "this answer can change with time"; [Final] is an answer time cannot change. */
+  private sealed class JoinOutcome {
+    class Final(val join: PopopxOfficialJoin) : JoinOutcome()
+    object Retry : JoinOutcome()
+  }
+
+  /**
+   * The user's configured proxy mode, read from the same pref the settings screen writes, or null when the
+   * core could not be asked. Reading does not write the pref: the bootstrap override below is session-only.
+   */
+  override suspend fun smpProxyMode(): SMPProxyMode? = runCatching {
+    ChatModel.controller.getNetCfg().smpProxyMode
+  }.getOrNull()
+
+  /**
+   * `getNetCfg()` reads every field from prefs, so the copy it returns is the user's whole configuration and
+   * changing one field changes one field. `showAlertOnError = false`, for the alert rule at the top of this file.
+   */
+  override suspend fun applySMPProxyMode(mode: SMPProxyMode): Boolean = runCatching {
+    val cfg = ChatModel.controller.getNetCfg().copy(smpProxyMode = mode)
+    ChatModel.controller.apiSetNetworkConfig(cfg, showAlertOnError = false)
+  }.getOrDefault(false)
+
+  /**
+   * The whole error document, because the type strings stop short of the part that decides the fix:
+   * `BROKER NETWORK` drops the nested `NetworkError` (connect, TLS, unknown CA, timeout), which is
+   * exactly the difference between a client-side refusal and a network path that is not there.
+   */
+  private fun errorShape(api: API): String = runCatching {
+    val err = (api as? API.Error)?.err ?: return ""
+    "error " + Json.encodeToString(ChatError.serializer(), err)
+  }.getOrElse { (api as? API.Error)?.err?.string ?: "" }
+
+  /**
+   * The subtype chain of an `error agent` answer, by class name only.
+   *
+   * The rendered forms of the SMP, PROXY, BROKER and NOTICE variants embed server addresses, so [errorShape] is
+   * not what a connect failure should log on every retry; the class names say whether the agent was not ready
+   * (CONN/CMD), a host refused (SMP AUTH/BLOCKED) or no server was configured, without naming anything.
+   */
+  private fun agentErrorKind(api: API): String {
+    val err = (api as? API.Error)?.err ?: return api.responseType
+    val agent = err as? ChatError.ChatErrorAgent ?: return err.resultType
+    return when (val a = agent.agentError) {
+      is AgentErrorType.CMD -> "CMD:${a.cmdErr::class.simpleName}"
+      is AgentErrorType.CONN -> "CONN:${a.connErr::class.simpleName}"
+      is AgentErrorType.SMP -> "SMP:${a.smpErr::class.simpleName}"
+      is AgentErrorType.XFTP -> "XFTP:${a.xftpErr::class.simpleName}"
+      is AgentErrorType.PROXY -> "PROXY:${a.proxyErr::class.simpleName}"
+      is AgentErrorType.RCP -> "RCP:${a.rcpErr::class.simpleName}"
+      is AgentErrorType.BROKER -> "BROKER:${a.brokerErr::class.simpleName}"
+      is AgentErrorType.AGENT -> "AGENT:${a.agentErr::class.simpleName}"
+      is AgentErrorType.NOTICE -> "NOTICE"
+      is AgentErrorType.INTERNAL -> "INTERNAL"
+      is AgentErrorType.CRITICAL -> "CRITICAL"
+      is AgentErrorType.INACTIVE -> "INACTIVE"
+      is AgentErrorType.NO_NAME_SERVERS -> "NO_NAME_SERVERS"
+    }
+  }
+
+  /**
+   * The connection plan, asked again if the first answer is not a plan at all.
+   *
+   * A plan has no side effects — it is the call that answers "this connection already exists" before a
+   * second one is made — so re-asking can create nothing. The first command after a cold start can come
+   * back as an agent error while the core's clients are still coming up (measured on the Huawei device:
+   * the plan failed 2.5 s into launch and the command right behind it succeeded), and the seeding path
+   * has exactly one launch to get this right before the user is left unconfigured.
+   */
+  private suspend fun planOfficial(controller: ChatController, rhId: Long?, userId: Long, uri: String): API {
+    var response = controller.sendCmd(rhId, CC.APIConnectPlan(userId, uri, PlanResolveMode.PRMUnknown, null), log = false)
+    repeat(2) {
+      if (response.result is CR.CRConnectionPlan) return response
+      delay(1_500)
+      response = controller.sendCmd(rhId, CC.APIConnectPlan(userId, uri, PlanResolveMode.PRMUnknown, null), log = false)
+    }
+    return response
   }
 
   /** Resolved by the type *and* the api id, because the two id spaces overlap by design. */
