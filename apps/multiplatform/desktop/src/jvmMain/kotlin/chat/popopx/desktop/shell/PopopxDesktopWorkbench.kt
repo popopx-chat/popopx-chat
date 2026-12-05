@@ -63,12 +63,15 @@ import chat.popopx.common.views.chat.ChatView
 import chat.popopx.common.views.chatlist.UserPicker
 import chat.popopx.common.views.contacts.ContactListNavLinkView
 import chat.popopx.common.views.helpers.*
+import chat.popopx.common.views.me.PopopxMeOverrides
 import chat.popopx.common.views.me.PopopxMeView
+import chat.popopx.common.ui.components.PopopxPickerRow
+import chat.popopx.common.ui.components.PopopxSection
+import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.views.newchat.NewChatOption
 import chat.popopx.common.views.newchat.NewChatView
 import chat.popopx.common.views.tabs.PopopxDiscoverTabView
 import chat.popopx.common.views.tabs.PopopxTab
-import chat.popopx.common.views.usersettings.SettingsView
 import chat.popopx.common.views.usersettings.showPopopxMyAddress
 import chat.popopx.desktop.ble.BleHelperLocator
 import chat.popopx.desktop.node.MacNodeProbe
@@ -76,6 +79,8 @@ import chat.popopx.desktop.pairing.DesktopLinkRecord
 import chat.popopx.desktop.pairing.DesktopPairingStore
 import chat.popopx.desktop.pairing.DesktopSyncJournal
 import chat.popopx.desktop.pairing.PopopxLinkedDevicesPanel
+import chat.popopx.desktop.settings.PopopxDesktopHelpView
+import chat.popopx.desktop.settings.PopopxDesktopSettingsView
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -103,8 +108,8 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
 
   LaunchedEffect(pendingSettings) {
     if (pendingSettings > 0) {
-      ModalManager.start.showModalCloseable(cardScreen = true) { close ->
-        SettingsView(chatModel, AppLock::setPerformLA, close)
+      ModalManager.start.showModalCloseable(cardScreen = true) { _ ->
+        PopopxDesktopSettingsView()
       }
     }
   }
@@ -196,13 +201,13 @@ private fun DesktopChatRow(chat: Chat, onOpen: () -> Unit, content: @Composable 
       DropdownMenuItem(onClick = {
         menuOpen = false
         onOpen()
-      }) { Text("打开会话", fontSize = 13.sp) }
+      }) { Text(stringResource(MR.strings.open_chat), fontSize = 13.sp) }
       val unread = chat.chatStats.unreadCount > 0 || chat.chatStats.unreadMentions > 0
       if (unread) {
         DropdownMenuItem(onClick = {
           menuOpen = false
           withBGApi { chatModel.controller.apiChatRead(chat.remoteHostId, chat.chatInfo.chatType, chat.chatInfo.apiId) }
-        }) { Text("标记为已读", fontSize = 13.sp) }
+        }) { Text(stringResource(MR.strings.mark_read), fontSize = 13.sp) }
       }
     }
   }
@@ -241,23 +246,25 @@ private fun DesktopRail(tab: PopopxTab, onSelect: (PopopxTab) -> Unit) {
       Spacer(Modifier.height(4.dp))
     }
     Spacer(Modifier.weight(1f))
-    RailIconButton(MR.images.ic_search, "搜索（⌘K）") {
+    RailIconButton(MR.images.ic_search, stringResource(MR.strings.shell_search_tooltip)) {
       DesktopShellState.searchVisible = true
     }
-    RailIconButton(MR.images.ic_settings, "设置（⌘,）") {
+    RailIconButton(MR.images.ic_settings, stringResource(MR.strings.shell_settings_tooltip)) {
       DesktopShellState.openSettings()
     }
     Spacer(Modifier.height(8.dp))
     RailStatusCapsule(linked, locked, mock) { DesktopShellState.openLinkedDevices() }
     Spacer(Modifier.height(4.dp))
     Text(
-      when {
-        locked -> "已锁定"
-        linked != null && linked.simulated -> "本机模拟"
-        linked != null -> "已关联"
-        mock -> "本机预览"
-        else -> "未关联"
-      },
+      stringResource(
+        when {
+          locked -> MR.strings.shell_status_locked
+          linked != null && linked.simulated -> MR.strings.shell_status_mock_link
+          linked != null -> MR.strings.shell_status_linked
+          mock -> MR.strings.shell_status_mock
+          else -> MR.strings.shell_status_unlinked
+        }
+      ),
       fontSize = 10.sp,
       color = desktopSecondaryInk(),
       maxLines = 1,
@@ -386,10 +393,37 @@ private fun MiddleColumn(tab: PopopxTab, userPickerState: MutableStateFlow<Anima
         BottomOverlay { MacNodeCard() }
       }
       PopopxTab.ME -> {
-        WithAppBar { PopopxMeView() }
+        WithAppBar {
+          PopopxMeView(
+            PopopxMeOverrides(
+              creditsEnabled = true,
+              linkedDevicesCard = { MeLinkedDevicesCard() },
+              openSettings = { DesktopShellState.openSettings() },
+              openHelp = {
+                ModalManager.start.showModalCloseable(cardScreen = true) { _ ->
+                  PopopxDesktopHelpView()
+                }
+              },
+            )
+          )
+        }
         BottomOverlay { LinkedDeviceCard() }
       }
     }
+  }
+}
+
+/** The Me page's Linked Devices entry — a desktop-only card that opens the same panel the menu bar does. */
+@Composable
+private fun MeLinkedDevicesCard() {
+  PopopxSection {
+    PopopxPickerRow(
+      label = stringResource(MR.strings.shell_mb_linked_devices),
+      value = null,
+      icon = MR.images.ic_smartphone,
+      tint = PopopxBrand,
+      onClick = { DesktopShellState.openLinkedDevices() }
+    )
   }
 }
 
@@ -605,16 +639,16 @@ private fun EmptyChatHero() {
       Spacer(Modifier.height(16.dp))
       Text("POPOPX for Mac", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
       Text(
-        "端到端加密 · 无中心服务器 · 本机数据库由钥匙串托管",
+        stringResource(MR.strings.shell_hero_tagline),
         fontSize = 12.sp,
         color = desktopSecondaryInk(),
       )
       Spacer(Modifier.height(18.dp))
       listOf(
-        "⌘K" to "搜索联系人与会话",
-        "⌘N" to "新建一次性连接",
-        "⌘1 – ⌘5" to "切换消息 / 联系人 / Cabin / Discover / 我",
-        "⌘," to "打开设置",
+        "⌘K" to stringResource(MR.strings.shell_shortcut_search),
+        "⌘N" to stringResource(MR.strings.shell_shortcut_connect),
+        "⌘1 – ⌘5" to stringResource(MR.strings.shell_shortcut_tabs),
+        "⌘," to stringResource(MR.strings.shell_shortcut_settings),
       ).forEach { (key, note) ->
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
           Box(
@@ -638,18 +672,18 @@ private fun EmptyChatHero() {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         StatusDot(
           when {
-            locked -> "主设备已锁定" to Color(0xFFFF453A)
-            linked != null -> (if (linked.simulated) "本机模拟关联" else "已关联 ${linked.displayName}") to Color(0xFF34C759)
-            mock -> "本机预览（Mock）" to Color(0xFFFF9F0A)
-            else -> "尚未关联主设备" to Color(0xFFFF9F0A)
+            locked -> stringResource(MR.strings.shell_dot_locked) to Color(0xFFFF453A)
+            linked != null -> (if (linked.simulated) stringResource(MR.strings.shell_status_mock_link) else stringResource(MR.strings.shell_dot_linked, linked.displayName)) to Color(0xFF34C759)
+            mock -> stringResource(MR.strings.shell_dot_mock) to Color(0xFFFF9F0A)
+            else -> stringResource(MR.strings.shell_dot_unlinked) to Color(0xFFFF9F0A)
           }
         )
         TextButton(onClick = { DesktopShellState.openLinkedDevices() }) {
-          Text("管理关联设备", fontSize = 11.sp)
+          Text(stringResource(MR.strings.shell_manage_linked), fontSize = 11.sp)
         }
       }
       Text(
-        "选择一个会话开始；所有消息仍在同一加密数据库内。",
+        stringResource(MR.strings.shell_hero_prompt),
         fontSize = 11.sp,
         color = desktopSecondaryInk(),
       )
@@ -680,25 +714,25 @@ private fun LinkedDeviceCard() {
   ) {
     StatusDot(
       when {
-        locked -> "主设备已撤销授权" to Color(0xFFFF453A)
-        linked != null -> (if (linked.simulated) "本机模拟关联" else "已关联") to Color(0xFF34C759)
-        mock -> "本机预览" to Color(0xFFFF9F0A)
-        else -> "尚未关联" to Color(0xFFFF9F0A)
+        locked -> stringResource(MR.strings.shell_card_revoked) to Color(0xFFFF453A)
+        linked != null -> (if (linked.simulated) stringResource(MR.strings.shell_status_mock_link) else stringResource(MR.strings.shell_status_linked)) to Color(0xFF34C759)
+        mock -> stringResource(MR.strings.shell_status_mock) to Color(0xFFFF9F0A)
+        else -> stringResource(MR.strings.shell_status_unlinked) to Color(0xFFFF9F0A)
       }
     )
     Spacer(Modifier.width(10.dp))
     Column(Modifier.weight(1f)) {
-      Text("这台 Mac 的设备授权", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+      Text(stringResource(MR.strings.shell_card_device_auth), fontSize = 12.sp, fontWeight = FontWeight.Medium)
       Text(
-        linked?.let { "${it.displayName} · 已同步 ${DesktopSyncJournal.envelopes} 个信封" } ?: "扫码授权后可同步会员、联系人与消息",
+        linked?.let { stringResource(MR.strings.shell_card_synced, it.displayName, DesktopSyncJournal.envelopes) } ?: stringResource(MR.strings.shell_card_link_hint),
         fontSize = 10.sp,
         color = desktopSecondaryInk(),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
     }
-    TextButton(onClick = { DesktopShellState.openVoucher() }) { Text("兑换码", fontSize = 11.sp) }
-    TextButton(onClick = { DesktopShellState.openLinkedDevices() }) { Text("管理", fontSize = 11.sp) }
+    TextButton(onClick = { DesktopShellState.openVoucher() }) { Text(stringResource(MR.strings.shell_voucher), fontSize = 11.sp) }
+    TextButton(onClick = { DesktopShellState.openLinkedDevices() }) { Text(stringResource(MR.strings.shell_manage), fontSize = 11.sp) }
   }
 }
 
@@ -716,22 +750,22 @@ private fun BleHelperCard() {
   ) {
     StatusDot(
       when {
-        !available -> "蓝牙助手未打包" to Color(0xFFFF9F0A)
-        !enabled -> "Cabin 蓝牙网格已关闭" to desktopSecondaryInk()
+        !available -> stringResource(MR.strings.shell_ble_missing) to Color(0xFFFF9F0A)
+        !enabled -> stringResource(MR.strings.shell_ble_off) to desktopSecondaryInk()
         phase == PopopxMeshFusePhase.ON && radio == PopopxBluetoothState.POWERED_ON ->
-          "Cabin 蓝牙网格运行中" to Color(0xFF34C759)
-        phase == PopopxMeshFusePhase.ON -> "Cabin 蓝牙网格等待无线电" to Color(0xFFFF9F0A)
-        else -> "Cabin 蓝牙网格切换中" to desktopSecondaryInk()
+          stringResource(MR.strings.shell_ble_running) to Color(0xFF34C759)
+        phase == PopopxMeshFusePhase.ON -> stringResource(MR.strings.shell_ble_waiting) to Color(0xFFFF9F0A)
+        else -> stringResource(MR.strings.shell_ble_switching) to desktopSecondaryInk()
       }
     )
     Spacer(Modifier.width(10.dp))
     Column(Modifier.weight(1f)) {
-      Text("Swift CoreBluetooth 数据面", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+      Text(stringResource(MR.strings.shell_ble_dataplane), fontSize = 12.sp, fontWeight = FontWeight.Medium)
       Text(
         if (!available) {
-          "开发构建：先运行 :desktop:buildBleHelper；打包后位于应用内的 Helpers 目录。"
+          stringResource(MR.strings.shell_ble_dev_hint)
         } else {
-          "服务 D3A6F5A1 · 附近 ${peers.size} 台 · 随 Cabin 网格引擎启停，不另开进程"
+          stringResource(MR.strings.shell_ble_service, "D3A6F5A1", peers.size)
         },
         fontSize = 10.sp,
         color = desktopSecondaryInk(),
@@ -739,7 +773,7 @@ private fun BleHelperCard() {
         overflow = TextOverflow.Ellipsis,
       )
     }
-    TextButton(onClick = { DesktopShellState.selectTab(2) }) { Text("打开 Cabin", fontSize = 11.sp) }
+    TextButton(onClick = { DesktopShellState.selectTab(2) }) { Text(stringResource(MR.strings.shell_open_cabin), fontSize = 11.sp) }
   }
 }
 
@@ -772,29 +806,29 @@ private fun MacNodeCard() {
   ) {
     StatusDot(
       when (current?.state) {
-        MacNodeProbe.State.Running -> "本机 Mac Node 运行中" to Color(0xFF34C759)
-        MacNodeProbe.State.Unauthorized -> "Mac Node 拒绝了 token" to Color(0xFFFF453A)
-        MacNodeProbe.State.Unreachable -> "Mac Node 不可达" to Color(0xFFFF9F0A)
-        MacNodeProbe.State.NotRunning -> "Mac Node 未运行" to desktopSecondaryInk()
-        null -> if (probing) "正在探测 127.0.0.1:18920" to desktopSecondaryInk() else "等待探测" to desktopSecondaryInk()
+        MacNodeProbe.State.Running -> stringResource(MR.strings.shell_node_running) to Color(0xFF34C759)
+        MacNodeProbe.State.Unauthorized -> stringResource(MR.strings.shell_node_denied) to Color(0xFFFF453A)
+        MacNodeProbe.State.Unreachable -> stringResource(MR.strings.shell_node_unreachable) to Color(0xFFFF9F0A)
+        MacNodeProbe.State.NotRunning -> stringResource(MR.strings.shell_node_not_running) to desktopSecondaryInk()
+        null -> if (probing) stringResource(MR.strings.shell_node_probing) to desktopSecondaryInk() else stringResource(MR.strings.shell_node_idle) to desktopSecondaryInk()
       }
     )
     Spacer(Modifier.width(10.dp))
     Column(Modifier.weight(1f)) {
-      Text("本机 Mac Node", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+      Text(stringResource(MR.strings.shell_node_title), fontSize = 12.sp, fontWeight = FontWeight.Medium)
       Text(
-        current?.detail ?: "探测只发生在这台 Mac 上（手机端不会连接 127.0.0.1）。",
+        current?.detail ?: stringResource(MR.strings.shell_node_footnote),
         fontSize = 10.sp,
         color = desktopSecondaryInk(),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
       )
     }
-    TextButton(onClick = { probeNow() }, enabled = !probing) { Text("探测", fontSize = 11.sp) }
+    TextButton(onClick = { probeNow() }, enabled = !probing) { Text(stringResource(MR.strings.shell_node_probe), fontSize = 11.sp) }
     TextButton(
       onClick = { MacNodeProbe.openConsole(current?.offer ?: MacNodeProbe.loadOffer()) },
       enabled = current?.state == MacNodeProbe.State.Running || current?.state == MacNodeProbe.State.Unauthorized,
-    ) { Text("打开控制台", fontSize = 11.sp) }
+    ) { Text(stringResource(MR.strings.shell_node_console), fontSize = 11.sp) }
   }
 }
 
@@ -863,7 +897,7 @@ private fun SearchOverlay() {
             },
           decorationBox = { inner ->
             Box {
-              if (query.isEmpty()) Text("搜索会话…", color = desktopSecondaryInk(), fontSize = 16.sp)
+              if (query.isEmpty()) Text(stringResource(MR.strings.shell_search_placeholder), color = desktopSecondaryInk(), fontSize = 16.sp)
               inner()
             }
           },
@@ -873,7 +907,7 @@ private fun SearchOverlay() {
       Divider(Modifier.padding(vertical = 10.dp), color = desktopHairline())
       if (results.isEmpty()) {
         Text(
-          "没有匹配的会话",
+          stringResource(MR.strings.shell_search_empty),
           fontSize = 12.sp,
           color = desktopSecondaryInk(),
           modifier = Modifier.padding(vertical = 12.dp),
@@ -897,7 +931,7 @@ private fun SearchOverlay() {
         }
       }
       Text(
-        "Enter 打开第一个结果 · 只检索本机已同步的会话",
+        stringResource(MR.strings.shell_search_footer),
         fontSize = 10.sp,
         color = desktopSecondaryInk(),
         modifier = Modifier.padding(top = 8.dp),

@@ -1,5 +1,7 @@
 package chat.popopx.desktop.node
 
+import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.res.*
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -67,7 +69,7 @@ class MacNodeProbeTest {
   }) { port ->
     val status = MacNodeProbe.probe(loopback.hostAddress, port, null, null)
     assertEquals(MacNodeProbe.State.Running, status.state)
-    assertTrue(status.detail.contains("无响应"), status.detail)
+    assertEquals(generalGetString(MR.strings.shell_node_detail_listen), status.detail)
   }
 
   @Test
@@ -79,7 +81,7 @@ class MacNodeProbeTest {
     // The probe's read timeout is swallowed by the readLine guard on purpose: a bound port that
     // does not speak HTTP is still a listening node, and the detail string says so.
     assertEquals(MacNodeProbe.State.Running, status.state)
-    assertTrue(status.detail.contains("无响应"), status.detail)
+    assertEquals(generalGetString(MR.strings.shell_node_detail_listen), status.detail)
   }
 
   @Test

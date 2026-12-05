@@ -15,6 +15,7 @@ import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.desktopPlatform
+import chat.popopx.common.platform.rememberDesktopLanguageTag
 import chat.popopx.common.ui.theme.isInDarkTheme
 import chat.popopx.common.views.helpers.AlertManager
 import chat.popopx.common.views.helpers.generalGetString
@@ -68,6 +69,9 @@ fun ApplicationScope.PopopxTray() {
   } else {
     if (isInDarkTheme()) MR.images.ic_popopx_tray_light else MR.images.ic_popopx
   }
+  // Reading the tag re-renders the tooltip and menu when the language changes, the same way the
+  // window content is keyed on it.
+  rememberDesktopLanguageTag()
   val tooltip =
     if (unread > 0) stringResource(MR.strings.tray_tooltip_unread, unread)
     else stringResource(MR.strings.tray_tooltip)
@@ -78,9 +82,9 @@ fun ApplicationScope.PopopxTray() {
     menu = {
       Item(stringResource(MR.strings.tray_show), onClick = ::showWindow)
       Separator()
-      Item("Search…", onClick = { PopopxDesktopHost.intents?.openSearch() })
-      Item("New Connection", onClick = { PopopxDesktopHost.intents?.newConnection() })
-      Item("Settings…", onClick = { PopopxDesktopHost.intents?.openSettings() })
+      Item(stringResource(MR.strings.shell_mb_search), onClick = { PopopxDesktopHost.intents?.openSearch() })
+      Item(stringResource(MR.strings.shell_mb_new_connection), onClick = { PopopxDesktopHost.intents?.newConnection() })
+      Item(stringResource(MR.strings.shell_mb_settings), onClick = { PopopxDesktopHost.intents?.openSettings() })
       Separator()
       Item(stringResource(MR.strings.tray_quit), onClick = { exitApplication() })
     }

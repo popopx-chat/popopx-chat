@@ -21,6 +21,8 @@ import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.preferencesDir
+import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.res.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -200,8 +202,8 @@ object PopopxDeviceSync {
 
   /** Entry point used by the listener. Safe to call from any dispatcher. */
   suspend fun apply(text: String): String {
-    val envelope = decode(text) ?: return "信封格式无法解析"
-    if (DesktopPairingStore.record == null) return "未关联主设备，忽略同步信封"
+    val envelope = decode(text) ?: return generalGetString(MR.strings.shell_ds_bad_envelope)
+    if (DesktopPairingStore.record == null) return generalGetString(MR.strings.shell_ds_not_linked)
     val note = try {
       when (envelope.kind) {
         Kind.CONTACTS_SNAPSHOT, Kind.GROUPS_SNAPSHOT, Kind.CHANNELS_SNAPSHOT, Kind.SERVICE_ACCOUNTS_SNAPSHOT ->
@@ -215,17 +217,17 @@ object PopopxDeviceSync {
           // be able to lock this Mac. The token is the one-time pairing secret in the login Keychain.
           val stored = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT)
           if (stored == null || envelope.payload["token"] != stored) {
-            "撤回 token 不匹配，已忽略"
+            generalGetString(MR.strings.shell_ds_recall_token)
           } else {
             DesktopPairingStore.clear(locked = true)
             DesktopSyncListener.stop()
-            "已按主设备撤回锁定本机"
+            generalGetString(MR.strings.shell_ds_locked)
           }
         }
       }
     } catch (e: Throwable) {
       Log.e(TAG, "device sync apply ${envelope.kind}: ${e.message}")
-      "应用失败: ${e.message}"
+      generalGetString(MR.strings.shell_ds_apply_failed).format(e.message ?: "")
     }
     DesktopSyncJournal.record(note)
     return note
@@ -233,23 +235,24 @@ object PopopxDeviceSync {
 
   private fun applyRoster(envelope: Envelope): String {
     val kindLabel = when (envelope.kind) {
-      Kind.CONTACTS_SNAPSHOT -> "联系人"
-      Kind.GROUPS_SNAPSHOT -> "群组"
-      Kind.CHANNELS_SNAPSHOT -> "频道"
-      else -> "服务号"
+      Kind.CONTACTS_SNAPSHOT -> generalGetString(MR.strings.chat_list_contacts)
+      Kind.GROUPS_SNAPSHOT -> generalGetString(MR.strings.chat_list_groups)
+      Kind.CHANNELS_SNAPSHOT -> generalGetString(MR.strings.chat_list_channels)
+      else -> generalGetString(MR.strings.shell_ds_kind_services)
     }
     val remoteId = envelope.payload["id"]?.toLongOrNull()
     val local = remoteId != null && chatModel.chats.value.any { it.chatInfo.apiId == remoteId }
     DesktopSyncJournal.bumpRoster(remote = !local)
-    return "名录同步: $kindLabel ${envelope.payload["name"] ?: envelope.id}（${if (local) "本机已有" else "本机缺少"}）"
+    val presence = generalGetString(if (local) MR.strings.shell_ds_roster_present else MR.strings.shell_ds_roster_missing)
+    return generalGetString(MR.strings.shell_ds_roster_note).format(kindLabel, envelope.payload["name"] ?: envelope.id, presence)
   }
 
   private suspend fun applyMessage(envelope: Envelope): String = withContext(Dispatchers.Main) {
-    val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext "消息缺少 chat"
-    val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext "消息缺少 msg"
+    val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_msg_no_chat)
+    val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_msg_no_msg)
     val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId }
-      ?: return@withContext "本机没有该会话，忽略消息"
-    if (chatItemKnown(chat, msgId)) return@withContext "消息已存在，忽略重复"
+      ?: return@withContext generalGetString(MR.strings.shell_ds_msg_no_chat_item)
+    if (chatItemKnown(chat, msgId)) return@withContext generalGetString(MR.strings.shell_ds_msg_duplicate)
     val sent = envelope.payload["dir"] == "snd"
     val ts = envelope.payload["ts"]?.toLongOrNull() ?: Clock.System.now().toEpochMilliseconds()
     val text = envelope.payload["text"] ?: ""
@@ -261,23 +264,23 @@ object PopopxDeviceSync {
         sent -> CIDirection.GroupSnd()
         else -> {
           val author = resolveMember(info.groupInfo, envelope.payload["author"])
-            ?: return@withContext "群成员不可解析，忽略消息"
+            ?: return@withContext generalGetString(MR.strings.shell_ds_msg_bad_member)
           CIDirection.GroupRcv(author)
         }
       }
-      else -> return@withContext "不支持的会话类型"
+      else -> return@withContext generalGetString(MR.strings.shell_ds_msg_unsupported)
     }
     insertChatItem(info, direction, msgId, ts, text, sent)
     DesktopSyncJournal.noteMessageApplied()
-    "镜像消息: ${chat.chatInfo.chatViewName}"
+    generalGetString(MR.strings.shell_ds_msg_mirrored).format(chat.chatInfo.chatViewName)
   }
 
   private suspend fun applyReceipt(envelope: Envelope): String = withContext(Dispatchers.Main) {
-    val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext "回执缺少 chat"
-    val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext "回执缺少 msg"
+    val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_rcpt_no_chat)
+    val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_rcpt_no_msg)
     val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId }
-      ?: return@withContext "本机没有该会话，忽略回执"
-    val item = findItem(chat, msgId) ?: return@withContext "回执对应消息不在本机缓存"
+      ?: return@withContext generalGetString(MR.strings.shell_ds_rcpt_no_chat_item)
+    val item = findItem(chat, msgId) ?: return@withContext generalGetString(MR.strings.shell_ds_rcpt_no_item)
     val updated = item.copy(
       meta = item.meta.copy(
         itemStatus = if (item.chatDir.sent) {
@@ -289,34 +292,34 @@ object PopopxDeviceSync {
     )
     chatModel.chatsContext.upsertChatItem(null, chat.chatInfo, updated)
     DesktopSyncJournal.bumpReceipt()
-    "已读回执: ${chat.chatInfo.chatViewName}"
+    generalGetString(MR.strings.shell_ds_receipt).format(chat.chatInfo.chatViewName)
   }
 
   private suspend fun applyRecall(envelope: Envelope): String = withContext(Dispatchers.Main) {
-    val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext "撤回缺少 chat"
-    val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext "撤回缺少 msg"
+    val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_recall_no_chat)
+    val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_recall_no_msg)
     val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId }
-      ?: return@withContext "本机没有该会话，忽略撤回"
-    val item = findItem(chat, msgId) ?: return@withContext "撤回对应消息不在本机缓存"
+      ?: return@withContext generalGetString(MR.strings.shell_ds_recall_no_chat_item)
+    val item = findItem(chat, msgId) ?: return@withContext generalGetString(MR.strings.shell_ds_recall_no_item)
     val ts = envelope.payload["ts"]?.toLongOrNull() ?: Clock.System.now().toEpochMilliseconds()
     val updated = item.copy(meta = item.meta.copy(itemDeleted = CIDeleted.Deleted(Instant.fromEpochMilliseconds(ts))))
     chatModel.chatsContext.upsertChatItem(null, chat.chatInfo, updated)
     DesktopSyncJournal.bumpRecall()
-    "撤回同步: ${chat.chatInfo.chatViewName}"
+    generalGetString(MR.strings.shell_ds_recall).format(chat.chatInfo.chatViewName)
   }
 
   private suspend fun applyHistory(envelope: Envelope): String {
     val token = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT)
-      ?: return "未找到配对密钥，无法解密历史快照"
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_key)
     val b64 = Base64.getUrlDecoder()
     val data = envelope.payload["data"]?.let { runCatching { b64.decode(it) }.getOrNull() }
-      ?: return "历史快照缺少数据"
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_data)
     val iv = envelope.payload["iv"]?.let { runCatching { b64.decode(it) }.getOrNull() }
-      ?: return "历史快照缺少 IV"
-    val plain = openSnapshot(data, iv, token) ?: return "历史快照校验失败"
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_iv)
+    val plain = openSnapshot(data, iv, token) ?: return generalGetString(MR.strings.shell_ds_hist_bad_auth)
     val obj = runCatching { json.parseToJsonElement(String(plain, StandardCharsets.UTF_8)) as? JsonObject }.getOrNull()
-      ?: return "历史快照 JSON 无效"
-    val messages = obj["messages"] as? JsonArray ?: return "历史快照没有消息"
+      ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
+    val messages = obj["messages"] as? JsonArray ?: return generalGetString(MR.strings.shell_ds_hist_empty)
     var applied = 0
     withContext(Dispatchers.Main) {
       messages.forEach { element ->
@@ -346,7 +349,7 @@ object PopopxDeviceSync {
       }
     }
     DesktopSyncJournal.bumpHistory(applied)
-    return "历史快照导入 $applied 条文本消息"
+    return generalGetString(MR.strings.shell_ds_hist_imported).format(applied)
   }
 
   private suspend fun insertChatItem(info: ChatInfo, direction: CIDirection, msgId: Long, ts: Long, text: String, sent: Boolean) {
@@ -401,7 +404,7 @@ object DesktopSyncJournal {
     private set
   var lastEnvelopeAtMs by mutableStateOf(0L)
     private set
-  var lastNote by mutableStateOf("尚未收到主设备的同步信封。")
+  var lastNote by mutableStateOf("")
     private set
 
   init {
@@ -478,7 +481,7 @@ object DesktopSyncListener {
     if (socket != null) return
     val desired = DesktopPairingStore.syncPort
     val bound = bind(desired) ?: bind(0) ?: run {
-      DesktopSyncJournal.record("同步通道无法绑定本地端口")
+      DesktopSyncJournal.record(generalGetString(MR.strings.shell_ds_bind_failed))
       return
     }
     socket = bound
@@ -541,7 +544,7 @@ object DesktopSyncListener {
     val envelope = PopopxDeviceSync.Envelope(
       PopopxDeviceSync.Kind.CONTACTS_SNAPSHOT,
       "selftest-${System.currentTimeMillis()}",
-      mapOf("id" to "0", "name" to "本机同步自测", "active" to "true", "deleted" to "false"),
+      mapOf("id" to "0", "name" to generalGetString(MR.strings.shell_ds_self_test_name), "active" to "true", "deleted" to "false"),
     )
     return send("127.0.0.1", port, PopopxDeviceSync.encode(envelope))
   }
@@ -551,12 +554,12 @@ object DesktopSyncListener {
     val token = parts.getOrNull(2) ?: return
     val stored = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT) ?: return
     if (token != stored) {
-      DesktopSyncJournal.record("收到撤回但 token 不匹配，已忽略")
+      DesktopSyncJournal.record(generalGetString(MR.strings.shell_ds_recall_channel_mismatch))
       return
     }
     DesktopPairingStore.clear(locked = true)
     stop()
-    DesktopSyncJournal.record("主设备通过同步通道撤回授权")
+    DesktopSyncJournal.record(generalGetString(MR.strings.shell_ds_recall_channel))
   }
 
   private fun bind(port: Int): DatagramSocket? = runCatching {

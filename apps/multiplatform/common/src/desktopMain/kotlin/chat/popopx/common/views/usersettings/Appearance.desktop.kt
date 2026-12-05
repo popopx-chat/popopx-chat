@@ -47,18 +47,14 @@ fun AppearanceScope.AppearanceLayout(
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.appearance_settings))
     SectionView(stringResource(MR.strings.settings_section_title_language), contentPadding = PaddingValues()) {
-      val state = rememberSaveable { mutableStateOf(languagePref.get() ?: "system") }
-      LangSelector(state) {
+      // Desktop follows the iOS language set (21 languages, no "system"): first launch is English
+      // and the stored tag is the only thing that decides, never the macOS UI language.
+      val state = rememberSaveable { mutableStateOf(currentDesktopLanguage().tag) }
+      DesktopLanguageRow(state) {
         state.value = it
         withApi {
           delay(200)
-          if (it == "system") {
-            languagePref.set(null)
-            Locale.setDefault(defaultLocale)
-          } else {
-            languagePref.set(it)
-            Locale.setDefault(Locale.forLanguageTag(it))
-          }
+          applyDesktopLanguage(it)
         }
       }
       SettingsPreferenceItem(icon = null, stringResource(MR.strings.one_hand_ui), ChatModel.controller.appPrefs.oneHandUI)
@@ -91,6 +87,23 @@ fun AppearanceScope.AppearanceLayout(
 
     SectionBottomSpacer()
   }
+}
+
+@Composable
+private fun DesktopLanguageRow(state: androidx.compose.runtime.State<String>, onSelected: (String) -> Unit) {
+  val values = remember {
+    desktopLanguages.map { it.tag to it.displayName }
+  }
+  ExposedDropDownSettingRow(
+    stringResource(MR.strings.settings_section_title_language),
+    values,
+    state,
+    icon = null,
+    enabled = remember { mutableStateOf(true) },
+    minWidth = 260.dp,
+    maxWidth = 320.dp,
+    onSelected = onSelected,
+  )
 }
 
 @Composable

@@ -7,6 +7,8 @@ import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.desktopPlatform
 import chat.popopx.common.platform.preferencesDir
+import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.res.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -114,7 +116,7 @@ class PopopxLinkDeviceSession(
       DatagramSocket(InetSocketAddress(0))
     } catch (e: Throwable) {
       phase = LinkPhase.Error
-      error = "无法打开局域网端口: ${e.message}"
+      error = generalGetString(MR.strings.shell_ds_offer_failed).format(e.message ?: "")
       return
     }
     socket = sock
@@ -170,7 +172,7 @@ class PopopxLinkDeviceSession(
     val active = offer ?: return
     val token = currentToken ?: return
     val name = Base64.getUrlEncoder().withoutPadding()
-      .encodeToString("本机模拟".toByteArray(StandardCharsets.UTF_8))
+      .encodeToString(generalGetString(MR.strings.shell_ds_mock_phone).toByteArray(StandardCharsets.UTF_8))
     val payload = "PPX-LINK 1 $token $name test".toByteArray(StandardCharsets.UTF_8)
     scope.launch {
       try {
@@ -187,7 +189,7 @@ class PopopxLinkDeviceSession(
     val parts = text.trim().split(' ')
     val token = currentToken ?: return
     if (offer?.isLive() != true) {
-      error = "二维码已过期，请刷新后重试。"
+      error = generalGetString(MR.strings.shell_ds_qr_expired_retry)
       phase = LinkPhase.Error
       return
     }
@@ -195,7 +197,7 @@ class PopopxLinkDeviceSession(
       parts.size >= 3 && parts[0] == "PPX-LINK" && parts[2] == token -> {
         val record = DesktopLinkRecord(
           deviceId = identity.deviceId,
-          phoneName = decodeName(parts.getOrNull(3)) + if (parts.getOrNull(4) == "test") "（本机模拟）" else "",
+          phoneName = decodeName(parts.getOrNull(3)) + if (parts.getOrNull(4) == "test") generalGetString(MR.strings.shell_ds_mock_suffix) else "",
           linkedAtMs = System.currentTimeMillis(),
           simulated = parts.getOrNull(4) == "test",
         )
@@ -324,7 +326,7 @@ class DesktopDeviceIdentity private constructor(
       val publicB64 = encoder.encodeToString(rawPublic)
       val id = sha256Hex(rawPublic).take(16)
       val stored = PairingKeychain.write(KEY_ACCOUNT, privateEncoded)
-      val note = if (stored) null else "设备私钥未能写入登录钥匙串，本次会话的配对签名仅在内存中有效。"
+      val note = if (stored) null else generalGetString(MR.strings.shell_ds_keychain_note)
       runCatching {
         preferencesDir.mkdirs()
         publicFile.writeText(buildJsonObject {

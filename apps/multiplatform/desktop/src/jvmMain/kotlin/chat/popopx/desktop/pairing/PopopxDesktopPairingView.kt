@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,7 +24,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.popopx.common.model.ChatModel
+import chat.popopx.common.platform.applyDesktopLanguage
 import chat.popopx.common.platform.chatModel
+import chat.popopx.common.platform.desktopLanguageForTag
+import chat.popopx.common.platform.desktopLanguages
+import chat.popopx.common.platform.rememberDesktopLanguageTag
 import chat.popopx.common.views.badges.BadgesRedeemCodeView
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.generalGetString
@@ -190,10 +195,57 @@ fun PopopxDesktopPairingGate(stage: OnboardingStage) {
       }
       Spacer(Modifier.height(28.dp))
       Text(
-        "POPOPX Desktop · 端到端加密 · 无中心服务器",
+        stringResource(MR.strings.shell_pairing_footer),
         fontSize = 11.sp,
         color = desktopSecondaryInk(),
       )
+    }
+    // Quick language switch while pairing: the full 21-language iOS set, applied and persisted
+    // immediately so the whole gate re-renders in the chosen language.
+    QuickLanguageCapsule(Modifier.align(Alignment.TopEnd).padding(16.dp))
+  }
+}
+
+@Composable
+private fun QuickLanguageCapsule(modifier: Modifier = Modifier) {
+  var open by remember { mutableStateOf(false) }
+  val tag = rememberDesktopLanguageTag()
+  val current = desktopLanguageForTag(tag)
+  Box(modifier) {
+    Row(
+      Modifier
+        .clip(RoundedCornerShape(100))
+        .background(desktopRaisedTint())
+        .specularRim(100.dp, Color.White.copy(alpha = 0.45f), 1.dp)
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+        ) { open = true }
+        .padding(horizontal = 12.dp, vertical = 7.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Icon(
+        painterResource(MR.images.ic_translate),
+        contentDescription = null,
+        modifier = Modifier.size(14.dp),
+        tint = desktopSecondaryInk(),
+      )
+      Text(current.nativeName, fontSize = 12.sp, color = MaterialTheme.colors.onBackground)
+      Text("▾", fontSize = 10.sp, color = desktopSecondaryInk())
+    }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+      desktopLanguages.forEach { language ->
+        DropdownMenuItem(onClick = {
+          open = false
+          applyDesktopLanguage(language.tag)
+        }) {
+          Text(
+            language.displayName + if (language.tag == tag) "  ✓" else "",
+            fontSize = 13.sp,
+          )
+        }
+      }
     }
   }
 }
@@ -210,16 +262,11 @@ private fun PairingBrandHeader() {
         .specularRim(19.dp, Color.White.copy(alpha = 0.75f), 1.dp),
     )
     Spacer(Modifier.height(16.dp))
-    Text("使用手机授权这台 Mac", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colors.onBackground)
+    Text(stringResource(MR.strings.shell_pairing_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colors.onBackground)
     Spacer(Modifier.height(8.dp))
     Text(
-      "请使用 iPhone 或 Android 版 POPOPX 扫码授权登录",
+      stringResource(MR.strings.shell_pairing_subtitle),
       fontSize = 15.sp,
-      color = desktopSecondaryInk(),
-    )
-    Text(
-      "Use POPOPX on iPhone or Android to authorize this Mac",
-      fontSize = 12.sp,
       color = desktopSecondaryInk(),
     )
   }
@@ -234,8 +281,8 @@ private fun LockedBanner() {
     Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFFF453A)))
     Spacer(Modifier.width(10.dp))
     Column {
-      Text("主设备已撤销本机授权", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colors.onBackground)
-      Text("请重新扫码授权，或切换本机预览继续验证界面。", fontSize = 12.sp, color = desktopSecondaryInk())
+      Text(stringResource(MR.strings.shell_locked_banner), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colors.onBackground)
+      Text(stringResource(MR.strings.shell_locked_hint), fontSize = 12.sp, color = desktopSecondaryInk())
     }
   }
 }
@@ -249,15 +296,15 @@ private fun LinkedCard(record: DesktopLinkRecord) {
     Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF34C759)))
     Spacer(Modifier.width(12.dp))
     Column(Modifier.weight(1f)) {
-      Text("已关联：${record.displayName}", fontWeight = FontWeight.SemiBold)
+      Text(stringResource(MR.strings.shell_linked_as, record.displayName), fontWeight = FontWeight.SemiBold)
       Text(
-        if (record.simulated) "本机模拟记录（未连接真实手机）" else "设备 ${record.deviceId}",
+        if (record.simulated) stringResource(MR.strings.shell_mock_record) else stringResource(MR.strings.shell_device_id, record.deviceId),
         fontSize = 12.sp,
         color = desktopSecondaryInk(),
       )
     }
-    TextButton(onClick = { continueAfterLink() }) { Text("进入 POPOPX") }
-    TextButton(onClick = { DesktopPairingStore.clear(locked = false) }) { Text("解除关联", color = Color(0xFFD70015)) }
+    TextButton(onClick = { continueAfterLink() }) { Text(stringResource(MR.strings.shell_enter_app)) }
+    TextButton(onClick = { DesktopPairingStore.clear(locked = false) }) { Text(stringResource(MR.strings.shell_unlink), color = Color(0xFFD70015)) }
   }
 }
 
@@ -289,16 +336,18 @@ private fun QrCard(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
       Text("1", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DesktopIndigoLight)
       Spacer(Modifier.width(8.dp))
-      Text("扫码授权", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+      Text(stringResource(MR.strings.shell_scan_title), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
       Spacer(Modifier.weight(1f))
       Text(
-        when (phase) {
-          LinkPhase.Waiting -> "等待授权"
-          LinkPhase.Linked -> "已连接"
-          LinkPhase.Locked -> "已锁定"
-          LinkPhase.Error -> "需要刷新"
-          LinkPhase.Idle -> "准备中"
-        },
+        stringResource(
+          when (phase) {
+            LinkPhase.Waiting -> MR.strings.shell_phase_waiting
+            LinkPhase.Linked -> MR.strings.shell_phase_linked
+            LinkPhase.Locked -> MR.strings.shell_phase_locked
+            LinkPhase.Error -> MR.strings.shell_phase_error
+            LinkPhase.Idle -> MR.strings.shell_phase_idle
+          }
+        ),
         fontSize = 12.sp,
         color = if (phase == LinkPhase.Linked) Color(0xFF34C759) else desktopSecondaryInk(),
       )
@@ -306,7 +355,7 @@ private fun QrCard(
     Spacer(Modifier.height(18.dp))
     if (identity == null && error == null) {
       Box(Modifier.size(232.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = DesktopIndigo) }
-      Text("正在生成设备密钥…", fontSize = 12.sp, color = desktopSecondaryInk())
+      Text(stringResource(MR.strings.shell_generating_keys), fontSize = 12.sp, color = desktopSecondaryInk())
     } else if (offer != null && offer.isLive(nowMs)) {
       Box(
         Modifier
@@ -326,13 +375,13 @@ private fun QrCard(
       }
       Spacer(Modifier.height(12.dp))
       Text(
-        "链接仅在局域网内有效 · ${((offer.expiresAtMs - nowMs) / 1000).coerceAtLeast(0)} 秒后轮换",
+        stringResource(MR.strings.shell_link_ttl, ((offer.expiresAtMs - nowMs) / 1000).coerceAtLeast(0).toInt()),
         fontSize = 11.sp,
         color = desktopSecondaryInk(),
       )
       Spacer(Modifier.height(4.dp))
       Text(
-        "局域网地址 ${offer.lanAddress}:${offer.port}",
+        stringResource(MR.strings.shell_lan_address, offer.lanAddress, offer.port),
         fontSize = 11.sp,
         color = desktopSecondaryInk(),
         maxLines = 1,
@@ -343,7 +392,7 @@ private fun QrCard(
         Modifier.size(244.dp).clip(RoundedCornerShape(18.dp)).background(desktopRaisedTint()),
         contentAlignment = Alignment.Center,
       ) {
-        Text("二维码已过期", color = desktopSecondaryInk())
+        Text(stringResource(MR.strings.shell_qr_expired), color = desktopSecondaryInk())
       }
     }
     if (error != null) {
@@ -361,26 +410,26 @@ private fun QrCard(
         modifier = Modifier.indigoButton().height(38.dp),
         colors = ButtonDefaults.buttonColors(backgroundColor = Color.Transparent, contentColor = Color.White),
         elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp),
-      ) { Text("刷新二维码", fontSize = 13.sp) }
+      ) { Text(stringResource(MR.strings.shell_refresh_qr), fontSize = 13.sp) }
       OutlinedButton(onClick = onCopy, enabled = offer != null, modifier = Modifier.height(38.dp)) {
-        Text("复制链接", fontSize = 13.sp)
+        Text(stringResource(MR.strings.shell_copy_link), fontSize = 13.sp)
       }
       OutlinedButton(onClick = onSelfTest, enabled = offer != null, modifier = Modifier.height(38.dp)) {
-        Text("本机模拟握手", fontSize = 13.sp)
+        Text(stringResource(MR.strings.shell_mock_handshake), fontSize = 13.sp)
       }
     }
     Spacer(Modifier.height(14.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-      TextButton(onClick = onVoucher) { Text("使用兑换码", fontSize = 12.sp) }
+      TextButton(onClick = onVoucher) { Text(stringResource(MR.strings.shell_use_voucher), fontSize = 12.sp) }
       if (legacyAvailable) {
         TextButton(onClick = onLegacy) {
-          Text(if (showLegacy) "收起旧版配对" else "使用现有手机的旧版配对", fontSize = 12.sp)
+          Text(stringResource(if (showLegacy) MR.strings.shell_legacy_hide else MR.strings.shell_legacy_show), fontSize = 12.sp)
         }
       }
     }
     if (!legacyAvailable) {
       Text(
-        "兑换码用于激活会员；旧版配对在存在本机资料后可用。",
+        stringResource(MR.strings.shell_pairing_hint),
         fontSize = 10.sp,
         color = desktopSecondaryInk(),
         textAlign = TextAlign.Center,
@@ -389,14 +438,14 @@ private fun QrCard(
     if (mock) {
       Spacer(Modifier.height(6.dp))
       Text(
-        "本机预览已开启：可跳过扫码验证主界面。",
+        stringResource(MR.strings.shell_mock_on_hint),
         fontSize = 11.sp,
         color = Color(0xFFFF9F0A),
         textAlign = TextAlign.Center,
       )
     }
     Text(
-      "当前手机版本尚未内置此扫码入口；扫码协议已按 v1 落地，可用「本机模拟握手」验证。",
+      stringResource(MR.strings.shell_field_note),
       fontSize = 10.sp,
       color = desktopSecondaryInk(),
       textAlign = TextAlign.Center,
@@ -424,14 +473,14 @@ private fun SideCard(
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text("2", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DesktopIndigoLight)
       Spacer(Modifier.width(8.dp))
-      Text("授权后同步", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+      Text(stringResource(MR.strings.shell_benefits_title), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
     }
     Spacer(Modifier.height(12.dp))
     listOf(
-      "身份与会员权益（含 72 小时新会员窗口）" to "会员、徽章与设备绑定写入同一账户",
-      "联系人、群组、频道与服务号" to "双向增量同步，端到端加密信封",
-      "新消息、已读与撤回状态" to "实时推送，不经过中心服务器",
-      "可选的历史快照导入" to "AES-256-GCM，密钥由一次性配对 token 派生",
+      stringResource(MR.strings.shell_benefit_identity) to stringResource(MR.strings.shell_benefit_identity_note),
+      stringResource(MR.strings.shell_benefit_contacts) to stringResource(MR.strings.shell_benefit_contacts_note),
+      stringResource(MR.strings.shell_benefit_messages) to stringResource(MR.strings.shell_benefit_messages_note),
+      stringResource(MR.strings.shell_benefit_history) to stringResource(MR.strings.shell_benefit_history_note),
     ).forEach { (title, note) ->
       Row(Modifier.padding(vertical = 6.dp)) {
         Box(
@@ -447,9 +496,9 @@ private fun SideCard(
     Spacer(Modifier.height(14.dp))
     Divider(color = Color(0x227D7AFF))
     Spacer(Modifier.height(14.dp))
-    Text("本机预览（Mock）", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    Text(stringResource(MR.strings.shell_mock_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     Text(
-      "仅用于在未持有手机时验证桌面主界面。开关会持久化，可随时在「关联设备」中关闭。",
+      stringResource(MR.strings.shell_pairing_mock_desc),
       fontSize = 11.sp,
       color = desktopSecondaryInk(),
     )
@@ -457,9 +506,9 @@ private fun SideCard(
     Row(verticalAlignment = Alignment.CenterVertically) {
       Switch(checked = mock, onCheckedChange = onMockChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = DesktopIndigo))
       Spacer(Modifier.width(10.dp))
-      Text(if (mock) "已开启" else "已关闭", fontSize = 12.sp, color = desktopSecondaryInk())
+      Text(stringResource(if (mock) MR.strings.shell_on else MR.strings.shell_off), fontSize = 12.sp, color = desktopSecondaryInk())
       Spacer(Modifier.weight(1f))
-      TextButton(onClick = onContinueLocal) { Text(if (mock) "进入本机预览" else "跳过并按本机预览", fontSize = 12.sp) }
+      TextButton(onClick = onContinueLocal) { Text(stringResource(if (mock) MR.strings.shell_enter_mock else MR.strings.shell_skip_mock), fontSize = 12.sp) }
     }
     if (linked != null) {
       Divider(color = Color(0x227D7AFF))
@@ -469,11 +518,11 @@ private fun SideCard(
         modifier = Modifier.fillMaxWidth().indigoButton().height(40.dp),
         colors = ButtonDefaults.buttonColors(backgroundColor = Color.Transparent, contentColor = Color.White),
         elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp),
-      ) { Text("已关联，进入 POPOPX", fontSize = 13.sp) }
+      ) { Text(stringResource(MR.strings.shell_linked_enter), fontSize = 13.sp) }
     }
     Spacer(Modifier.height(10.dp))
     TextButton(onClick = onShowSync) {
-      Text(if (showSync) "收起设备同步协议" else "查看设备同步协议（9 类信封）", fontSize = 12.sp)
+      Text(stringResource(if (showSync) MR.strings.shell_sync_hide else MR.strings.shell_sync_show), fontSize = 12.sp)
     }
     if (showSync) {
       Spacer(Modifier.height(6.dp))
@@ -496,7 +545,7 @@ private fun SideCard(
         }
       }
       Text(
-        "信封格式：PPXSYNC1|kind|id|urlencoded(k=v&…)。关联后由本机 UDP 同步端口收发名录、消息、回执与历史快照；未关联时通道不处理信封。",
+        stringResource(MR.strings.shell_sync_explainer),
         fontSize = 9.sp,
         color = desktopSecondaryInk(),
         modifier = Modifier.padding(top = 6.dp),
@@ -510,9 +559,9 @@ private fun LegacyPairingCard() {
   Column(
     Modifier.fillMaxWidth().glassPanel(desktopRaisedTint(), 22.dp).padding(18.dp)
   ) {
-    Text("旧版手机配对（当前 App Store 版本可用）", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+    Text(stringResource(MR.strings.shell_legacy_title), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
     Text(
-      "使用现有手机连接这台 Mac 的远程主机。仅在与旧版手机应用配对时使用；不会完成 Link-a-Device 账户同步。",
+      stringResource(MR.strings.shell_legacy_desc),
       fontSize = 11.sp,
       color = desktopSecondaryInk(),
     )

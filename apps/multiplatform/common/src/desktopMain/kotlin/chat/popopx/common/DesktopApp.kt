@@ -140,7 +140,10 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
   }
 
   popopxWindowState.windowState = windowState
-  // Reload all strings in all @Composable's after language change at runtime
+  // moko resolves every string from Locale.getDefault() at composition time, and Compose skips
+  // subtrees whose inputs did not change, so a language switch only lands when the composition
+  // is rebuilt: the window content is keyed on the language tag below.
+  val languageTag = rememberDesktopLanguageTag()
   if (remember { ChatController.appPrefs.appLanguage.state }.value != "") {
     // macOS runs undecorated with its own traffic-light cluster (PopopxWindowChrome) and
     // transparent: the native Liquid Glass backdrop (MacVibrancy) is an NSVisualEffectView in the
@@ -157,32 +160,36 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
     }, title = "POPOPX") {
       popopxWindowState.window = window
       LaunchedEffect(Unit) { onDesktopWindowCreated?.invoke(window) }
-      MenuBar {
-        Menu("POPOPX") {
-          Item("Settings…", onClick = { PopopxDesktopHost.intents?.openSettings() }, shortcut = KeyShortcut(Key.Comma, meta = true))
-          Item("Linked Devices…", onClick = { PopopxDesktopHost.intents?.openLinkedDevices() })
-          Separator()
-          Item("Quit POPOPX", onClick = { exitApplication() }, shortcut = KeyShortcut(Key.Q, meta = true))
+      // Rebuilt from scratch when the language changes (see languageTag above), so the menu bar
+      // and every screen re-resolve their moko strings against the new Locale in one pass.
+      key(languageTag) {
+        MenuBar {
+          Menu("POPOPX") {
+            Item(stringResource(MR.strings.shell_mb_settings), onClick = { PopopxDesktopHost.intents?.openSettings() }, shortcut = KeyShortcut(Key.Comma, meta = true))
+            Item(stringResource(MR.strings.shell_mb_linked_devices), onClick = { PopopxDesktopHost.intents?.openLinkedDevices() })
+            Separator()
+            Item(stringResource(MR.strings.shell_mb_quit, "POPOPX"), onClick = { exitApplication() }, shortcut = KeyShortcut(Key.Q, meta = true))
+          }
+          Menu(stringResource(MR.strings.shell_mb_file)) {
+            Item(stringResource(MR.strings.shell_mb_new_connection), onClick = { PopopxDesktopHost.intents?.newConnection() }, shortcut = KeyShortcut(Key.N, meta = true))
+            Item(stringResource(MR.strings.shell_mb_search), onClick = { PopopxDesktopHost.intents?.openSearch() }, shortcut = KeyShortcut(Key.K, meta = true))
+          }
+          Menu(stringResource(MR.strings.shell_mb_view)) {
+            Item(stringResource(MR.strings.main_tab_messages), onClick = { PopopxDesktopHost.intents?.selectTab(0) }, shortcut = KeyShortcut(Key.One, meta = true))
+            Item(stringResource(MR.strings.main_tab_contacts), onClick = { PopopxDesktopHost.intents?.selectTab(1) }, shortcut = KeyShortcut(Key.Two, meta = true))
+            Item(stringResource(MR.strings.cabin_title), onClick = { PopopxDesktopHost.intents?.selectTab(2) }, shortcut = KeyShortcut(Key.Three, meta = true))
+            Item(stringResource(MR.strings.main_tab_discover), onClick = { PopopxDesktopHost.intents?.selectTab(3) }, shortcut = KeyShortcut(Key.Four, meta = true))
+            Item(stringResource(MR.strings.main_tab_me), onClick = { PopopxDesktopHost.intents?.selectTab(4) }, shortcut = KeyShortcut(Key.Five, meta = true))
+            Separator()
+            Item(
+              stringResource(if (PopopxDesktopHost.sidebarVisible) MR.strings.shell_mb_hide_sidebar else MR.strings.shell_mb_show_sidebar),
+              onClick = { PopopxDesktopHost.intents?.toggleSidebar() },
+              shortcut = KeyShortcut(Key.S, meta = true, alt = true),
+            )
+          }
         }
-        Menu("File") {
-          Item("New Connection", onClick = { PopopxDesktopHost.intents?.newConnection() }, shortcut = KeyShortcut(Key.N, meta = true))
-          Item("Search…", onClick = { PopopxDesktopHost.intents?.openSearch() }, shortcut = KeyShortcut(Key.K, meta = true))
-        }
-        Menu("View") {
-          Item("Messages", onClick = { PopopxDesktopHost.intents?.selectTab(0) }, shortcut = KeyShortcut(Key.One, meta = true))
-          Item("Contacts", onClick = { PopopxDesktopHost.intents?.selectTab(1) }, shortcut = KeyShortcut(Key.Two, meta = true))
-          Item("Cabin", onClick = { PopopxDesktopHost.intents?.selectTab(2) }, shortcut = KeyShortcut(Key.Three, meta = true))
-          Item("Discover", onClick = { PopopxDesktopHost.intents?.selectTab(3) }, shortcut = KeyShortcut(Key.Four, meta = true))
-          Item("Me", onClick = { PopopxDesktopHost.intents?.selectTab(4) }, shortcut = KeyShortcut(Key.Five, meta = true))
-          Separator()
-          Item(
-            if (PopopxDesktopHost.sidebarVisible) "Hide Sidebar" else "Show Sidebar",
-            onClick = { PopopxDesktopHost.intents?.toggleSidebar() },
-            shortcut = KeyShortcut(Key.S, meta = true, alt = true),
-          )
-        }
+        AppScreen()
       }
-      AppScreen()
       if (popopxWindowState.openDialog.isAwaiting) {
         FileDialogChooser(
           title = "POPOPX",

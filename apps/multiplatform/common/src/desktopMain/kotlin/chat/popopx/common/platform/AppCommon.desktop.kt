@@ -43,8 +43,8 @@ fun initApp() {
 //  uk.co.caprica.vlcj.binding.LibC.INSTANCE.setenv("VLC_PLUGIN_PATH", path, 1)
 //}
 
+// No stored preference (first launch) resolves to English: the macOS system language must not
+// decide the app language. From then on the stored tag is authoritative.
 private fun applyAppLocale() {
-  val lang = ChatController.appPrefs.appLanguage.get()
-  if (lang == null || lang == Locale.getDefault().language) return
-  Locale.setDefault(Locale.forLanguageTag(lang))
+  Locale.setDefault(currentDesktopLanguage().locale)
 }

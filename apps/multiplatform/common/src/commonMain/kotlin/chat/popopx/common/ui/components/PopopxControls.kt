@@ -521,6 +521,7 @@ fun PopopxPickerRow(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
   tint: Color = PopopxBrand,
+  stacked: Boolean = false,
 ) {
   Row(
     modifier
@@ -532,28 +533,51 @@ fun PopopxPickerRow(
   ) {
     PopopxIconBadge(icon, if (enabled) tint else PopopxLabelHint)
     Spacer(Modifier.width(PopopxSpace.s))
-    Text(
-      label,
-      style = PopopxTypeScale.body,
-      fontWeight = FontWeight.SemiBold,
-      color = MaterialTheme.colors.onSurface.copy(alpha = if (enabled) 1f else PopopxAlpha.secondary),
-      modifier = Modifier.weight(1f)
-    )
-    Spacer(Modifier.width(PopopxSpace.xs))
-    if (value != null) {
-      // Both cells weight-split the row and the value wraps to two lines, matching the iOS row
-      // (`lineLimit(2)` + layout priority). With the value unweighted it measured first at its full
-      // one-line width and pushed the label into a 5-line ribbon ("Erase offline mesh data now").
+    if (stacked) {
+      // The title keeps its full first line and the value sits below it (iOS `PopopxPickerRow(stacked:)`).
+      Column(Modifier.weight(1f)) {
+        Text(
+          label,
+          style = PopopxTypeScale.body,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colors.onSurface.copy(alpha = if (enabled) 1f else PopopxAlpha.secondary),
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis
+        )
+        if (value != null) {
+          Text(
+            value,
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+    } else {
       Text(
-        value,
-        style = PopopxTypeScale.subheadline,
-        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.End,
+        label,
+        style = PopopxTypeScale.body,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colors.onSurface.copy(alpha = if (enabled) 1f else PopopxAlpha.secondary),
         modifier = Modifier.weight(1f)
       )
-      Spacer(Modifier.width(6.dp))
+      Spacer(Modifier.width(PopopxSpace.xs))
+      if (value != null) {
+        // Both cells weight-split the row and the value wraps to two lines, matching the iOS row
+        // (`lineLimit(2)` + layout priority). With the value unweighted it measured first at its full
+        // one-line width and pushed the label into a 5-line ribbon ("Erase offline mesh data now").
+        Text(
+          value,
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.End,
+          modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(6.dp))
+      }
     }
     AutoMirroredIcon(
       painterResource(MR.images.ic_chevron_right),

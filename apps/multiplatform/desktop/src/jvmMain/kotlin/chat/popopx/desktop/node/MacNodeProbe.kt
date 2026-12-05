@@ -1,6 +1,8 @@
 package chat.popopx.desktop.node
 
 import chat.popopx.common.discover.PopopxNodeConsole
+import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.res.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -81,15 +83,15 @@ object MacNodeProbe {
         val line = runCatching { socket.getInputStream().bufferedReader().readLine() }.getOrNull()
         val code = line?.split(' ')?.getOrNull(1)?.toIntOrNull()
         when {
-          code == null -> Status(State.Running, "端口已监听（HTTP 无响应）", offer)
-          code == 401 || code == 403 -> Status(State.Unauthorized, "HTTP $code：token 被拒绝", offer)
+          code == null -> Status(State.Running, generalGetString(MR.strings.shell_node_detail_listen), offer)
+          code == 401 || code == 403 -> Status(State.Unauthorized, generalGetString(MR.strings.shell_node_detail_denied).format(code), offer)
           else -> Status(State.Running, "HTTP $code · $host:$port", offer)
         }
       }
     } catch (e: ConnectException) {
-      Status(State.NotRunning, "未在本机监听 $host:$port", offer)
+      Status(State.NotRunning, generalGetString(MR.strings.shell_node_detail_not_running).format(host, port), offer)
     } catch (e: SocketTimeoutException) {
-      Status(State.Unreachable, "连接超时（$host:$port）", offer)
+      Status(State.Unreachable, generalGetString(MR.strings.shell_node_detail_timeout).format(host, port), offer)
     } catch (e: Throwable) {
       Status(State.Unreachable, e.message ?: e.toString(), offer)
     }

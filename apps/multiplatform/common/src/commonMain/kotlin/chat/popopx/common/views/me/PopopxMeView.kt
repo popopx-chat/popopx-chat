@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.AppLock
+import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.duress.PopopxDuressAuthManager
@@ -65,17 +66,32 @@ import kotlin.math.max
 // `PopopxTab.ME`, which the tab bar shows on Android alone, so the desktop tree and its 376
 // snapshot baselines never compose this file.
 //
-// Three rows of the iOS page have no destination on this tree and are deliberately absent rather
-// than faked: the compute-credits wallet and top-up (this build sells nothing), the encrypted
+// Three rows of the iOS page have no destination on the default tree and are deliberately absent
+// rather than faked: the compute-credits wallet and top-up (this build sells nothing), the encrypted
 // personal home page (no ProfileBuilder/ProfileStorageManager port) and the gift-send half of the
 // card vault (there is no "send a badge" screen; the redeem half does exist). Their footnotes were
 // rewritten to say only what the badge rows can actually do.
 //
 // The two iOS push pages (`UserProfilesView`, `PrivacySettings`, `PopopxHelpView`) exist here as
 // modals already, so the row actions mount those same modals instead of inventing Android pages.
+//
+// [PopopxMeOverrides] is the desktop host's seam: the macOS client shows the credits wallet (and the
+// voucher path that tops it up), adds a Linked Devices card, and routes Settings/Help to its own
+// iOS-parity pages. The defaults keep the Android page byte-identical.
+
+class PopopxMeOverrides(
+  /** Shows the compute-credits wallet row and its top-up row; on the StoreKit-free desktop both open the voucher sheet. */
+  val creditsEnabled: Boolean = false,
+  /** A whole card injected after the assets card — the desktop's Linked Devices entry. */
+  val linkedDevicesCard: (@Composable () -> Unit)? = null,
+  /** Replaces the shared SettingsView modal destination. */
+  val openSettings: (() -> Unit)? = null,
+  /** Replaces the shared HelpAndSupportView modal destination. */
+  val openHelp: (() -> Unit)? = null,
+)
 
 @Composable
-fun PopopxMeView() {
+fun PopopxMeView(overrides: PopopxMeOverrides? = null) {
   val user = remember { chatModel.currentUser }.value
   val startModalCount = ModalManager.start.modalCount.value
   val panic = remember { PopopxPanicWipeUiState() }
@@ -95,11 +111,12 @@ fun PopopxMeView() {
         } else {
           MeIdentityCard(user)
         }
-        MeAssetsCard()
+        MeAssetsCard(overrides)
+        overrides?.linkedDevicesCard?.invoke()
         MeSpaceCard(startModalCount)
-        MeGeneralCard()
+        MeGeneralCard(overrides)
         MeSecurityCard(panic, fuseOn, startModalCount)
-        MeHelpCard()
+        MeHelpCard(overrides)
       }
     }
     PopopxPanicWipeConfirm(panic)
@@ -383,17 +400,38 @@ private fun showProfileQR() {
 // MARK: - group 1: assets and node benefits
 
 @Composable
-private fun MeAssetsCard() {
+private fun MeAssetsCard(overrides: PopopxMeOverrides?) {
   val badge = currentShownBadge()
   val active = badge != null && badge.paidThrough > Clock.System.now()
   val value =
     if (active) stringResource(MR.strings.me_badge_running).format(meDaysLeft(badge!!))
     else stringResource(MR.strings.me_badge_dormant)
+  val creditsEnabled = overrides?.creditsEnabled == true
 
   PopopxSection(
     title = stringResource(MR.strings.me_group_assets),
     footnote = stringResource(MR.strings.me_badge_footnote)
   ) {
+    if (creditsEnabled) {
+      // Stacked, like iOS: the title keeps its full first line and the balance sits below it.
+      val balance = remember { runCatching { PopopxCreditsManager.shared.balance }.getOrDefault(0) }
+      PopopxPickerRow(
+        label = stringResource(MR.strings.me_credits_wallet),
+        value = stringResource(MR.strings.commerce_credits_amount, balance),
+        icon = MR.images.ic_wallet,
+        tint = PopopxBrand,
+        stacked = true,
+        onClick = { showRedeemCode() }
+      )
+      Text(
+        stringResource(MR.strings.me_credits_caption),
+        style = PopopxTypeScale.caption,
+        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        modifier = Modifier.padding(start = PopopxSpace.xxs, top = PopopxSpace.xxs, end = PopopxSpace.xxs)
+      )
+      Spacer(Modifier.height(PopopxSpace.xs))
+      PopopxDivider()
+    }
     PopopxPickerRow(
       label = stringResource(MR.strings.me_badge_row),
       value = value,
@@ -402,8 +440,8 @@ private fun MeAssetsCard() {
       onClick = { showBadges() }
     )
     // The caption that keeps "badge" and "balance" from reading as the same concept
-    // (PopopxMeView.swift:293, badgeCaption). Android's Me page carries no credits row by design,
-    // so only this half of the pair exists here.
+    // (PopopxMeView.swift:293, badgeCaption). The default tree carries no credits row, so only this
+    // half of the pair exists there; the desktop override shows both.
     Text(
       stringResource(MR.strings.me_badge_caption),
       style = PopopxTypeScale.caption,
@@ -414,6 +452,23 @@ private fun MeAssetsCard() {
     PopopxPrimaryButton(stringResource(if (active) MR.strings.me_badge_renew else MR.strings.me_badge_buy), onClick = {
       showBadges()
     })
+    if (creditsEnabled) {
+      PopopxDivider()
+      PopopxPickerRow(
+        label = stringResource(MR.strings.me_topup_credits),
+        value = null,
+        icon = MR.images.ic_redeem,
+        tint = PopopxBrand,
+        onClick = { showRedeemCode() }
+      )
+    }
+  }
+}
+
+private fun showRedeemCode() {
+  val depth = ModalManager.start.openModalCount()
+  ModalManager.start.showModal(id = ModalViewId.BADGE_REDEEM_CODE) {
+    BadgesRedeemCodeView(ModalManager.start, depth)
   }
 }
 
@@ -457,12 +512,7 @@ private fun MeSpaceCard(startModalCount: Int) {
       value = if (voucherCount > 0) stringResource(MR.strings.me_vouchers_available).format(voucherCount) else null,
       icon = MR.images.ic_redeem,
       tint = PopopxBrand,
-      onClick = {
-        val depth = ModalManager.start.openModalCount()
-        ModalManager.start.showModal(id = ModalViewId.BADGE_REDEEM_CODE) {
-          BadgesRedeemCodeView(ModalManager.start, depth)
-        }
-      }
+      onClick = { showRedeemCode() }
     )
   }
 }
@@ -470,7 +520,7 @@ private fun MeSpaceCard(startModalCount: Int) {
 // MARK: - group 3: preferences
 
 @Composable
-private fun MeGeneralCard() {
+private fun MeGeneralCard(overrides: PopopxMeOverrides?) {
   PopopxSection(title = stringResource(MR.strings.me_group_general)) {
     PopopxPickerRow(
       label = stringResource(MR.strings.me_settings),
@@ -478,8 +528,13 @@ private fun MeGeneralCard() {
       icon = MR.images.ic_settings,
       tint = PopopxBrand,
       onClick = {
-        ModalManager.start.showModalCloseable(cardScreen = true) { close ->
-          SettingsView(chatModel, AppLock::setPerformLA, close)
+        val open = overrides?.openSettings
+        if (open != null) {
+          open()
+        } else {
+          ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+            SettingsView(chatModel, AppLock::setPerformLA, close)
+          }
         }
       }
     )
@@ -599,7 +654,7 @@ private fun MeSecurityCard(panic: PopopxPanicWipeUiState, fuseOn: Boolean, start
 // MARK: - group 5: help and about
 
 @Composable
-private fun MeHelpCard() {
+private fun MeHelpCard(overrides: PopopxMeOverrides?) {
   PopopxSection {
     PopopxPickerRow(
       label = stringResource(MR.strings.me_help_row),
@@ -607,12 +662,17 @@ private fun MeHelpCard() {
       icon = MR.images.ic_help,
       tint = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
       onClick = {
-        ModalManager.start.showModal(cardScreen = true) {
-          HelpAndSupportView(
-            chatModel,
-            { modalView -> { ModalManager.start.showModal { modalView(chatModel) } } },
-            { modalView -> { ModalManager.start.showCustomModal { close -> modalView(chatModel, close) } } }
-          )
+        val open = overrides?.openHelp
+        if (open != null) {
+          open()
+        } else {
+          ModalManager.start.showModal(cardScreen = true) {
+            HelpAndSupportView(
+              chatModel,
+              { modalView -> { ModalManager.start.showModal { modalView(chatModel) } } },
+              { modalView -> { ModalManager.start.showCustomModal { close -> modalView(chatModel, close) } } }
+            )
+          }
         }
       }
     )

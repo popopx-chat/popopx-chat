@@ -19,6 +19,8 @@ import chat.popopx.desktop.shell.DesktopIndigo
 import chat.popopx.desktop.shell.desktopRaisedTint
 import chat.popopx.desktop.shell.desktopSecondaryInk
 import chat.popopx.desktop.shell.glassPanel
+import chat.popopx.res.*
+import dev.icerock.moko.resources.compose.stringResource
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,31 +38,31 @@ fun PopopxLinkedDevicesPanel(close: () -> Unit) {
   val formatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
 
   Column(Modifier.fillMaxWidth().padding(2.dp)) {
-    Text("这台 Mac 的授权", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+    Text(stringResource(MR.strings.shell_ld_title), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
     Spacer(Modifier.height(6.dp))
     when {
-      locked -> StatusPill("主设备已撤销授权", Color(0xFFFF453A))
-      record == null -> StatusPill("尚未关联主设备", Color(0xFFFF9F0A))
-      else -> StatusPill(if (record.simulated) "本机模拟关联" else "已关联", Color(0xFF34C759))
+      locked -> StatusPill(stringResource(MR.strings.shell_card_revoked), Color(0xFFFF453A))
+      record == null -> StatusPill(stringResource(MR.strings.shell_dot_unlinked), Color(0xFFFF9F0A))
+      else -> StatusPill(stringResource(if (record.simulated) MR.strings.shell_status_mock_link else MR.strings.shell_status_linked), Color(0xFF34C759))
     }
     Spacer(Modifier.height(16.dp))
     if (record != null) {
       Column(
         Modifier.fillMaxWidth().glassPanel(desktopRaisedTint(), 14.dp).padding(14.dp)
       ) {
-        InfoRow("手机", record.displayName)
-        InfoRow("设备 ID", record.deviceId)
-        InfoRow("关联时间", if (record.linkedAtMs > 0) formatter.format(Date(record.linkedAtMs)) else "未知")
-        InfoRow("来源", if (record.simulated) "本机模拟（未连接真实手机）" else "扫码协议")
+        InfoRow(stringResource(MR.strings.shell_ld_phone), record.displayName)
+        InfoRow(stringResource(MR.strings.shell_ld_device_id), record.deviceId)
+        InfoRow(stringResource(MR.strings.shell_ld_linked_at), if (record.linkedAtMs > 0) formatter.format(Date(record.linkedAtMs)) else stringResource(MR.strings.shell_ld_unknown))
+        InfoRow(stringResource(MR.strings.shell_ld_source), stringResource(if (record.simulated) MR.strings.shell_mock_record else MR.strings.shell_ld_source_scan))
       }
       Spacer(Modifier.height(16.dp))
     }
-    Text("设备同步通道", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    Text(stringResource(MR.strings.shell_ld_sync_channel), fontWeight = FontWeight.Medium, fontSize = 13.sp)
     Text(
       if (DesktopSyncListener.running) {
-        "本机 UDP 端口 ${DesktopSyncListener.port} 监听中。名录快照、消息、回执、撤回与加密历史快照都走这个通道。"
+        stringResource(MR.strings.shell_ld_channel_listening, DesktopSyncListener.port)
       } else {
-        "通道未运行；关联后自动绑定，端口随关联邀请一起发给手机。"
+        stringResource(MR.strings.shell_ld_channel_offline)
       },
       fontSize = 11.sp,
       color = desktopSecondaryInk(),
@@ -69,25 +71,25 @@ fun PopopxLinkedDevicesPanel(close: () -> Unit) {
     Column(
       Modifier.fillMaxWidth().glassPanel(desktopRaisedTint(), 14.dp).padding(14.dp)
     ) {
-      InfoRow("信封", "${DesktopSyncJournal.envelopes} 个")
-      InfoRow("名录", "${DesktopSyncJournal.rosterRows} 行 · 本机缺 ${DesktopSyncJournal.missingRosterRows}")
-      InfoRow("消息", "${DesktopSyncJournal.appliedMessages} 条 · 回执 ${DesktopSyncJournal.appliedReceipts} · 撤回 ${DesktopSyncJournal.appliedRecalls}")
-      InfoRow("历史", "${DesktopSyncJournal.historyMessages} 条")
+      InfoRow(stringResource(MR.strings.shell_ld_journal_envelopes), "${DesktopSyncJournal.envelopes}")
+      InfoRow(stringResource(MR.strings.shell_ld_journal_roster), stringResource(MR.strings.shell_ld_roster_rows, DesktopSyncJournal.rosterRows, DesktopSyncJournal.missingRosterRows))
+      InfoRow(stringResource(MR.strings.shell_ld_journal_messages), stringResource(MR.strings.shell_ld_messages_rows, DesktopSyncJournal.appliedMessages, DesktopSyncJournal.appliedReceipts, DesktopSyncJournal.appliedRecalls))
+      InfoRow(stringResource(MR.strings.shell_ld_journal_history), "${DesktopSyncJournal.historyMessages}")
       InfoRow(
-        "最近",
-        if (DesktopSyncJournal.lastEnvelopeAtMs > 0) formatter.format(Date(DesktopSyncJournal.lastEnvelopeAtMs)) else "无",
+        stringResource(MR.strings.shell_ld_journal_recent),
+        if (DesktopSyncJournal.lastEnvelopeAtMs > 0) formatter.format(Date(DesktopSyncJournal.lastEnvelopeAtMs)) else stringResource(MR.strings.shell_ld_none),
       )
     }
     Spacer(Modifier.height(6.dp))
-    Text(DesktopSyncJournal.lastNote, fontSize = 10.sp, color = desktopSecondaryInk())
+    Text(DesktopSyncJournal.lastNote.ifEmpty { stringResource(MR.strings.shell_ld_journal_empty) }, fontSize = 10.sp, color = desktopSecondaryInk())
     Spacer(Modifier.height(8.dp))
     OutlinedButton(onClick = { DesktopSyncListener.runSelfTest() }) {
-      Text("运行同步通道自测", fontSize = 12.sp)
+      Text(stringResource(MR.strings.shell_ld_self_test), fontSize = 12.sp)
     }
     Spacer(Modifier.height(16.dp))
-    Text("本机预览（Mock）", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    Text(stringResource(MR.strings.shell_mock_title), fontWeight = FontWeight.Medium, fontSize = 13.sp)
     Text(
-      "开启后首次启动可跳过扫码门禁，用本机资料验证桌面主界面；不会创建或伪造手机端账户。",
+      stringResource(MR.strings.shell_ld_mock_desc),
       fontSize = 11.sp,
       color = desktopSecondaryInk(),
     )
@@ -98,7 +100,7 @@ fun PopopxLinkedDevicesPanel(close: () -> Unit) {
         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = DesktopIndigo),
       )
       Spacer(Modifier.width(8.dp))
-      Text(if (mock) "已开启" else "已关闭", fontSize = 12.sp, color = desktopSecondaryInk())
+      Text(stringResource(if (mock) MR.strings.shell_on else MR.strings.shell_off), fontSize = 12.sp, color = desktopSecondaryInk())
     }
     Spacer(Modifier.height(16.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -110,7 +112,7 @@ fun PopopxLinkedDevicesPanel(close: () -> Unit) {
             chatModel.controller.appPrefs.onboardingStage.set(OnboardingStage.LinkAMobile)
             close()
           }
-        ) { Text("重新扫码配对", fontSize = 12.sp) }
+        ) { Text(stringResource(MR.strings.shell_ld_repair_qr), fontSize = 12.sp) }
       }
       Button(
         onClick = {
@@ -120,11 +122,11 @@ fun PopopxLinkedDevicesPanel(close: () -> Unit) {
           close()
         },
         colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFD70015), contentColor = Color.White),
-      ) { Text("解除关联并锁定", fontSize = 12.sp) }
+      ) { Text(stringResource(MR.strings.shell_ld_unlink_lock), fontSize = 12.sp) }
     }
     Spacer(Modifier.height(10.dp))
     Text(
-      "锁定后本机数据库保留，但主界面会被配对门禁挡住；重新扫码或开启 Mock 才能继续。iOS 主设备也可通过同一 token 发送撤回信封。",
+      stringResource(MR.strings.shell_ld_lock_note),
       fontSize = 10.sp,
       color = desktopSecondaryInk(),
     )
