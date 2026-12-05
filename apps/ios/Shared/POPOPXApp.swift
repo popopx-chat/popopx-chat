@@ -18,6 +18,10 @@ struct POPOPXApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var chatModel = ChatModel.shared
     @ObservedObject var alertManager = AlertManager.shared
+    /// Held so a `popopx://link-device` URL that arrives while the scanner is not on screen can
+    /// present the authorize card from the root — its own presentation context, separate from the
+    /// paywall on `ContentView`'s ZStack and the notice/eco sheets on `mainView()`.
+    @ObservedObject private var deviceSync = PopopxDeviceSyncManager.shared
 
     @Environment(\.scenePhase) var scenePhase
     @State private var enteredBackgroundAuthenticated: TimeInterval? = nil
@@ -163,6 +167,15 @@ struct POPOPXApp: App {
                 // (biometrics, camera, calendar). Mounted at the root because the requester
                 // can be a list row that is recycled before the user taps the button.
                 .popopxGuidanceHost()
+                // The device-link authorize card for a URL-delivered offer. The scanner path presents
+                // its card from `ConnectView` (nested in the NewChat sheet that owns it) — this mount
+                // only takes `attach == .url`, so the two never fight over one presentation.
+                .sheet(item: Binding(
+                    get: { deviceSync.pending?.attach == .url ? deviceSync.pending : nil },
+                    set: { deviceSync.pending = $0 }
+                )) { pending in
+                    PopopxLinkDeviceCard(pending: pending)
+                }
                 .task {
                     await PopopxMeshRuntime.shared.bootstrap()
                     // The touch heartbeat: supplies real interaction timestamps for "how long without movement before locking". The window handle is stored by SceneDelegate
@@ -198,6 +211,9 @@ struct POPOPXApp: App {
                     AppSheetState.shared.scenePhaseActive = phase == .active
                     switch (phase) {
                     case .background:
+                        // A backgrounded phone keeps no mirror socket open; the link record and the
+                        // Keychain token survive, and `.active` resumes the loops.
+                        PopopxDeviceSyncManager.shared.appMovedToBackground()
                         // --- authentication
                         // see ContentView .onChange(of: scenePhase) for remaining authentication logic
                         if chatModel.contentViewAccessAuthenticated {
@@ -214,6 +230,7 @@ struct POPOPXApp: App {
                         }
                         NtfManager.shared.setNtfBadgeCount(chatModel.totalUnreadCountForAllUsers())
                     case .active:
+                        PopopxDeviceSyncManager.shared.appBecameActive()
                         CallController.shared.shouldSuspendChat = false
                         let appState = AppChatState.shared.value
 

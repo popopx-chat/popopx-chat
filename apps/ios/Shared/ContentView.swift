@@ -496,6 +496,29 @@ struct ContentView: View {
     }
 
     func connectViaUrl_(_ url: URL) {
+        // A `popopx://link-device` offer is its own handshake and never reaches the connection
+        // classifier — it is asked before the eco handler for the same reason that handler precedes
+        // the scheme branch: an unmatched host would otherwise fall into "URL is invalid".
+        if PopopxDeviceSyncManager.shared.handleURLOpen(url) { return }
+        // A broadcast invite is redeemed before any join: the channel keys must land on this phone
+        // even if the group join itself is interrupted, and a failed redemption gets its own alert
+        // rather than the generic "URL is invalid".
+        if url.scheme?.lowercased() == "popopx", url.host?.lowercased() == "bc-invite" {
+            let store = PopopxBroadcastStore.shared
+            if store.handleIncomingURL(url),
+               let groupLink = store.lastRedeemedInvite?.groupLink,
+               !groupLink.isEmpty {
+                dismissAllSheets() {
+                    planAndConnect(groupLink, theme: theme, dismiss: false)
+                }
+            } else {
+                AlertManager.shared.showAlert(Alert(
+                    title: Text(NSLocalizedString("Broadcast invite", comment: "alert title")),
+                    message: Text(NSLocalizedString("This broadcast invite is expired or has already been used on this phone.", comment: "alert message"))
+                ))
+            }
+            return
+        }
         // The eco service/sso links are asked first, before the scheme branch below: an unmatched `popopx://` host has an empty
         // `url.path`, so it would reach the "URL is invalid" alert, and a matched one must not also start the ordinary connection
         // dispatch. Returning here also skips `dismissAllSheets`, because the handler reaches the app's own dismissing paths

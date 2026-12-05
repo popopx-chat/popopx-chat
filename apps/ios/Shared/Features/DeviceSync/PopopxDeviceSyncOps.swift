@@ -1,0 +1,349 @@
+//
+//  PopopxDeviceSyncOps.swift
+//  POPOPX (iOS)
+//
+//  Everything between the model and the wire: roster/history export and inbound apply. No sockets
+//  here — `PopopxDeviceSyncManager` owns the channel — so each piece is direct to test against a
+//  synthetic envelope string.
+//
+//  One measured difference from the Android port this mirrors: on iOS `ChatData.chatItems` is the
+//  chat-list preview (a single newest row), not the whole cached conversation — the loaded timeline
+//  lives in `ItemsModel.reversedChatItems` and only for the currently open chat. The history export
+//  therefore unions the active chat's loaded window with every chat's preview row; a chat that was
+//  never opened on this phone contributes its newest message only. Named as a deviation in the
+//  delivery report, not hidden here.
+//
+
+import Foundation
+import POPOPXChat
+
+/// The sendable slice of a chat-item event the mirror needs. `ChatInfo`/`ChatItem` are not
+/// Sendable, so the ChatModel funnel extracts these primitives before hopping to the main actor —
+/// the same rule the node-delivery lane follows in POPOPXAPI.swift.
+struct PopopxDeviceSyncItemEvent: Sendable {
+    let apiId: Int64
+    let isGroup: Bool
+    let isChannel: Bool
+    let itemId: Int64
+    let tsMs: Int64
+    let text: String
+    let sent: Bool
+    let authorMemberId: String?
+    let isDeleted: Bool
+    let isSndRcvd: Bool
+}
+
+enum PopopxDeviceSyncOps {
+    // MARK: Echo suppression
+
+    /// One-shot suppression of echo-back: every item this phone applies from the desktop is in the
+    /// model like any local change, and the mirror would otherwise ship it straight back (applied
+    /// rcv message → MESSAGE, applied receipt flip → READ_RECEIPT, applied tombstone → RECALL).
+    /// Each entry is consumed by the first matching event, so a genuine later change to the same
+    /// item still mirrors. Nothing survives a restart — after a restart every pre-existing item is
+    /// older than the mirror's start and is gated out anyway.
+    @MainActor private static var appliedRemote: [String: String] = [:]
+    private static let appliedRemoteCap = 4096
+
+    @MainActor
+    static func markAppliedRemote(apiId: Int64, msgId: Int64, kind: PopopxSyncKind) {
+        let key = "\(apiId):\(msgId)"
+        appliedRemote[key] = kind.rawValue
+        if appliedRemote.count > appliedRemoteCap {
+            let overflow = appliedRemote.count - appliedRemoteCap
+            for key in appliedRemote.keys.prefix(overflow) {
+                appliedRemote.removeValue(forKey: key)
+            }
+        }
+    }
+
+    @MainActor
+    static func consumeAppliedRemote(apiId: Int64, msgId: Int64, kind: PopopxSyncKind) -> Bool {
+        let key = "\(apiId):\(msgId)"
+        guard appliedRemote[key] == kind.rawValue else { return false }
+        appliedRemote.removeValue(forKey: key)
+        return true
+    }
+
+    // MARK: Roster export
+
+    /// Real roster rows from the live model: contacts, groups, channels and service accounts.
+    @MainActor
+    static func exportRoster(chats: [Chat]) -> [PopopxSyncEnvelope] {
+        var out: [PopopxSyncEnvelope] = []
+        for chat in chats {
+            switch chat.chatInfo {
+            case let .direct(contact):
+                if contact.isContactCard { continue }
+                let kind: PopopxSyncKind = PopopxEcoSessionStore.hasSession(for: contact.contactId)
+                    ? .serviceAccountsSnapshot : .contactsSnapshot
+                out.append(PopopxSyncEnvelope(kind: kind, id: "c\(contact.contactId)", payload: [
+                    ("id", "\(contact.contactId)"),
+                    ("name", contact.displayName),
+                    ("full", contact.profile.fullName),
+                    ("active", "\(contact.active)"),
+                    ("deleted", "\(contact.chatDeleted)"),
+                ]))
+            case let .group(groupInfo, _):
+                let kind: PopopxSyncKind = groupInfo.isChannel ? .channelsSnapshot : .groupsSnapshot
+                out.append(PopopxSyncEnvelope(kind: kind, id: "g\(groupInfo.groupId)", payload: [
+                    ("id", "\(groupInfo.groupId)"),
+                    ("name", groupInfo.localDisplayName),
+                    ("business", "\(groupInfo.businessChat != nil)"),
+                    ("deleted", "\(chat.chatInfo.chatDeleted)"),
+                ]))
+            default:
+                continue
+            }
+        }
+        return out
+    }
+
+    // MARK: History export
+
+    private struct HistoryRow: Codable {
+        let chat: Int64
+        let msg: Int64
+        let ts: Int64
+        let text: String
+        let dir: String
+    }
+
+    private struct HistoryPayload: Codable {
+        let messages: [HistoryRow]
+    }
+
+    /// Text-message snapshot sealed with the pairing token. Only rows already in memory are
+    /// exported (see the file header for the preview-vs-timeline note). A single UDP datagram must
+    /// carry the envelope, so the caller retries with a smaller limit; the largest fit wins.
+    @MainActor
+    static func exportHistory(chats: [Chat], token: String, perChatLimit: Int) -> PopopxSyncEnvelope? {
+        let model = ChatModel.shared
+        var rows: [HistoryRow] = []
+        var seen = Set<String>()
+        for chat in chats {
+            let apiId = chat.chatInfo.apiId
+            var items = chat.chatItems
+            if let activeId = model.chatId, activeId == chat.chatInfo.id {
+                let reversed = model.im.reversedChatItems
+                if !reversed.isEmpty { items = reversed.reversed() + items }
+            }
+            var exported = 0
+            for item in items {
+                guard exported < perChatLimit else { break }
+                guard let text = textOf(item) else { continue }
+                let key = "\(apiId):\(item.id)"
+                guard seen.insert(key).inserted else { continue }
+                exported += 1
+                rows.append(HistoryRow(
+                    chat: apiId, msg: item.id,
+                    ts: Int64(item.meta.itemTs.timeIntervalSince1970 * 1000),
+                    text: text, dir: item.chatDir.sent ? "snd" : "rcv"
+                ))
+            }
+        }
+        guard !rows.isEmpty else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let plain = try? encoder.encode(HistoryPayload(messages: rows)),
+              let sealed = PopopxSyncCrypto.sealSnapshot(plain, token: token)
+        else { return nil }
+        return PopopxSyncEnvelope(kind: .historySnapshot, id: "history-\(nowMs())", payload: [
+            ("alg", "AES-GCM"),
+            ("count", "\(rows.count)"),
+            ("iv", sealed.iv.popopxBase64URL),
+            ("data", sealed.data.popopxBase64URL),
+        ])
+    }
+
+    private static func textOf(_ item: ChatItem) -> String? {
+        switch item.content {
+        case let .sndMsgContent(mc): return mc.text
+        case let .rcvMsgContent(mc): return mc.text
+        default: return nil
+        }
+    }
+
+    // MARK: Inbound apply
+
+    /// Entry point for inbound datagrams. Returns a short note for the journal.
+    @MainActor
+    static func apply(text: String, token: String?) async -> String {
+        guard let envelope = PopopxSyncWire.decode(text) else { return "envelope unparsable" }
+        guard PopopxLinkedDeviceStore.record != nil else { return "not linked, envelope ignored" }
+        switch envelope.kind {
+        case .contactsSnapshot, .groupsSnapshot, .channelsSnapshot, .serviceAccountsSnapshot:
+            PopopxSyncJournal.shared.bumpRemoteRoster()
+            return "desktop roster row: \(envelope.value("name") ?? envelope.id)"
+        case .message:
+            return await applyMessage(envelope)
+        case .readReceipt:
+            return applyReceipt(envelope)
+        case .recall:
+            return applyRecall(envelope)
+        case .historySnapshot:
+            return applyHistory(envelope, token: token)
+        case .revoke:
+            return "revoke envelope is not expected on the phone"
+        }
+    }
+
+    @MainActor
+    private static func applyMessage(_ envelope: PopopxSyncEnvelope) async -> String {
+        guard let chatId = Int64(envelope.value("chat") ?? "") else { return "message missing chat" }
+        guard let msgId = Int64(envelope.value("msg") ?? "") else { return "message missing msg" }
+        guard let chat = chatData(apiId: chatId) else { return "no local chat, message ignored" }
+        if chatItemKnown(chat, msgId: msgId) { return "message already known" }
+        let sent = envelope.value("dir") == "snd"
+        let ts = Int64(envelope.value("ts") ?? "") ?? nowMs()
+        let text = envelope.value("text") ?? ""
+        let direction: CIDirection
+        switch chat.chatInfo {
+        case .direct:
+            direction = sent ? .directSnd : .directRcv
+        case let .group(groupInfo, _):
+            if groupInfo.isChannel {
+                direction = sent ? .groupSnd : .channelRcv
+            } else if sent {
+                direction = .groupSnd
+            } else {
+                guard let author = envelope.value("author"),
+                      let member = await resolveMember(groupInfo: groupInfo, memberId: author)
+                else { return "group member unknown, message ignored" }
+                direction = .groupRcv(groupMember: member)
+            }
+        default:
+            return "unsupported chat kind"
+        }
+        // The mark lands before the model mutation: the mirror is fed from the model funnel and
+        // must never observe a fresh remote item without its suppression already in place.
+        markAppliedRemote(apiId: chatId, msgId: msgId, kind: .message)
+        insertChatItem(chat.chatInfo, direction: direction, msgId: msgId, tsMs: ts, text: text, sent: sent)
+        return "mirrored message in \(chat.chatInfo.chatViewName)"
+    }
+
+    @MainActor
+    private static func applyReceipt(_ envelope: PopopxSyncEnvelope) -> String {
+        guard let chatId = Int64(envelope.value("chat") ?? "") else { return "receipt missing chat" }
+        guard let msgId = Int64(envelope.value("msg") ?? "") else { return "receipt missing msg" }
+        guard let chat = chatData(apiId: chatId) else { return "no local chat, receipt ignored" }
+        guard var item = findItem(chat, msgId: msgId) else { return "receipt target not cached" }
+        item.meta.itemStatus = item.chatDir.sent
+            ? .sndRcvd(msgRcptStatus: .ok, sndProgress: .complete)
+            : .rcvRead
+        markAppliedRemote(apiId: chatId, msgId: msgId, kind: .readReceipt)
+        _ = ChatModel.shared.upsertChatItem(chat.chatInfo, item)
+        return "read receipt in \(chat.chatInfo.chatViewName)"
+    }
+
+    @MainActor
+    private static func applyRecall(_ envelope: PopopxSyncEnvelope) -> String {
+        guard let chatId = Int64(envelope.value("chat") ?? "") else { return "recall missing chat" }
+        guard let msgId = Int64(envelope.value("msg") ?? "") else { return "recall missing msg" }
+        guard let chat = chatData(apiId: chatId) else { return "no local chat, recall ignored" }
+        guard var item = findItem(chat, msgId: msgId) else { return "recall target not cached" }
+        let ts = Int64(envelope.value("ts") ?? "") ?? nowMs()
+        item.meta.itemDeleted = .deleted(deletedTs: Date(timeIntervalSince1970: Double(ts) / 1000))
+        markAppliedRemote(apiId: chatId, msgId: msgId, kind: .recall)
+        _ = ChatModel.shared.upsertChatItem(chat.chatInfo, item)
+        return "recall in \(chat.chatInfo.chatViewName)"
+    }
+
+    @MainActor
+    private static func applyHistory(_ envelope: PopopxSyncEnvelope, token: String?) -> String {
+        guard let token, !token.isEmpty else { return "no pairing key for history snapshot" }
+        guard let dataText = envelope.value("data"), let data = Data(popopxBase64URL: dataText) else {
+            return "history snapshot missing data"
+        }
+        guard let ivText = envelope.value("iv"), let iv = Data(popopxBase64URL: ivText) else {
+            return "history snapshot missing IV"
+        }
+        guard let plain = PopopxSyncCrypto.openSnapshot(data: data, iv: iv, token: token) else {
+            return "history snapshot failed to open"
+        }
+        guard let payload = try? JSONDecoder().decode(HistoryPayload.self, from: plain) else {
+            return "history snapshot JSON invalid"
+        }
+        var applied = 0
+        for row in payload.messages {
+            guard let chat = chatData(apiId: row.chat) else { continue }
+            if chatItemKnown(chat, msgId: row.msg) { continue }
+            // Never let an old history row replace a newer chat-list preview.
+            if let previewTs = chat.chatItems.first?.meta.itemTs,
+               row.ts < Int64(previewTs.timeIntervalSince1970 * 1000) { continue }
+            let sent = row.dir == "snd"
+            let direction: CIDirection
+            switch chat.chatInfo {
+            case .direct:
+                direction = sent ? .directSnd : .directRcv
+            case let .group(groupInfo, _):
+                if groupInfo.isChannel {
+                    direction = sent ? .groupSnd : .channelRcv
+                } else if sent {
+                    direction = .groupSnd
+                } else {
+                    continue
+                }
+            default:
+                continue
+            }
+            markAppliedRemote(apiId: row.chat, msgId: row.msg, kind: .message)
+            insertChatItem(chat.chatInfo, direction: direction, msgId: row.msg, tsMs: row.ts, text: row.text, sent: sent)
+            applied += 1
+        }
+        return "history snapshot imported \(applied) rows"
+    }
+
+    // MARK: Model helpers
+
+    @MainActor
+    private static func chatData(apiId: Int64) -> Chat? {
+        ChatModel.shared.chats.first { $0.chatInfo.apiId == apiId }
+    }
+
+    @MainActor
+    private static func insertChatItem(_ info: ChatInfo, direction: CIDirection, msgId: Int64, tsMs: Int64, text: String, sent: Bool) {
+        let status: CIStatus = sent ? .sndSent(sndProgress: .complete) : .rcvRead
+        let meta = CIMeta.getSample(msgId, Date(timeIntervalSince1970: Double(tsMs) / 1000), text, status, deletable: false, editable: false)
+        let item = ChatItem(
+            chatDir: direction,
+            meta: meta,
+            content: sent ? .sndMsgContent(msgContent: .text(text)) : .rcvMsgContent(msgContent: .text(text))
+        )
+        ChatModel.shared.addChatItem(info, item)
+    }
+
+    @MainActor
+    private static func chatItemKnown(_ chat: Chat, msgId: Int64) -> Bool {
+        if chat.chatItems.contains(where: { $0.id == msgId }) { return true }
+        let model = ChatModel.shared
+        if model.chatId == chat.chatInfo.id {
+            return model.im.reversedChatItems.contains(where: { $0.id == msgId })
+        }
+        return false
+    }
+
+    @MainActor
+    private static func findItem(_ chat: Chat, msgId: Int64) -> ChatItem? {
+        let model = ChatModel.shared
+        if model.chatId == chat.chatInfo.id,
+           let item = model.im.reversedChatItems.first(where: { $0.id == msgId }) {
+            return item
+        }
+        return chat.chatItems.first(where: { $0.id == msgId })
+    }
+
+    @MainActor private static var memberCache: [Int64: [GroupMember]] = [:]
+
+    @MainActor
+    private static func resolveMember(groupInfo: GroupInfo, memberId: String) async -> GroupMember? {
+        if let cached = memberCache[groupInfo.groupId]?.first(where: { $0.memberId == memberId }) {
+            return cached
+        }
+        let members = await apiListMembers(groupInfo.groupId)
+        if !members.isEmpty { memberCache[groupInfo.groupId] = members }
+        return members.first { $0.memberId == memberId }
+    }
+
+    private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+}

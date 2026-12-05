@@ -743,6 +743,42 @@ final class ChatModel: ObservableObject {
         if let ciIM = getCIItemsModel(cInfo, cItem) {
             _ = _upsertChatItem(ciIM, cInfo, cItem)
         }
+        mirrorToDeviceSync(cInfo, cItem)
+    }
+
+    /// Feeds the desktop mirror (「已关联设备」). The extractor runs synchronously because
+    /// `ChatItem`/`ChatInfo` are not Sendable; only a `Sendable` slice crosses the hop to the
+    /// manager's main-actor isolation. This is the iOS substitute for the Android port's 1.5 s
+    /// model poll — see `PopopxDeviceSyncManager` for why polling cannot work here.
+    private func mirrorToDeviceSync(_ cInfo: ChatInfo, _ cItem: ChatItem) {
+        guard let event = deviceSyncEvent(cInfo, cItem) else { return }
+        Task { @MainActor in PopopxDeviceSyncManager.shared.noteModelEvent(event) }
+    }
+
+    private func deviceSyncEvent(_ cInfo: ChatInfo, _ cItem: ChatItem) -> PopopxDeviceSyncItemEvent? {
+        let text: String
+        switch cItem.content {
+        case let .sndMsgContent(mc), let .rcvMsgContent(mc):
+            text = mc.text
+        default:
+            return nil
+        }
+        let author: String?
+        if case let .groupRcv(member) = cItem.chatDir { author = member.memberId } else { author = nil }
+        var isSndRcvd = false
+        if case .sndRcvd = cItem.meta.itemStatus { isSndRcvd = true }
+        return PopopxDeviceSyncItemEvent(
+            apiId: cInfo.apiId,
+            isGroup: cInfo.groupInfo != nil,
+            isChannel: cInfo.groupInfo?.isChannel ?? false,
+            itemId: cItem.id,
+            tsMs: Int64(cItem.meta.itemTs.timeIntervalSince1970 * 1000),
+            text: text,
+            sent: cItem.chatDir.sent,
+            authorMemberId: author,
+            isDeleted: cItem.meta.itemDeleted != nil || cItem.isDeletedContent,
+            isSndRcvd: isSndRcvd
+        )
     }
 
     func getCIItemsModel(_ cInfo: ChatInfo, _ ci: ChatItem) -> ItemsModel? {
@@ -792,6 +828,7 @@ final class ChatModel: ObservableObject {
         if let ciIM = getCIItemsModel(cInfo, cItem) {
             itemAdded = _upsertChatItem(ciIM, cInfo, cItem)
         }
+        mirrorToDeviceSync(cInfo, cItem)
         return itemAdded
     }
 

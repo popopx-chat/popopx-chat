@@ -313,6 +313,15 @@ struct PopopxSettingsView: View {
                     .navigationTitle(Copy.migrateRow)
                     .navigationBarTitleDisplayMode(.inline)
             }
+            PopopxSettingsDivider()
+            PopopxSettingsRowLink(
+                Copy.linkedDevicesRow,
+                systemImage: "laptopcomputer.and.iphone"
+            ) {
+                PopopxLinkedDevicesView()
+                    .navigationTitle(Copy.linkedDevicesRow)
+                    .navigationBarTitleDisplayMode(.inline)
+            }
         }
     }
 
@@ -653,7 +662,9 @@ struct PopopxNetworkAdvancedView: View {
 }
 
 /// The divider inside a card: a hairline `PopopxMetrics.divider` high, with `spaceXS` left above and below.
-private struct PopopxSettingsDivider: View {
+/// Internal (not private) so other settings-style pages —「已关联设备」in `PopopxDeviceSyncViews` — draw the
+/// same hairline instead of copying its metrics.
+struct PopopxSettingsDivider: View {
     var body: some View {
         Rectangle()
             .fill(PopopxPalette.separator)
@@ -1317,6 +1328,7 @@ private enum Copy {
     static let chatDataRow = NSLocalizedString("Chat data", comment: "POPOPX settings tree")
     static let dataFootnote = NSLocalizedString("Retention, export and encryption are all here; a migration hands your entire device identity to another device, so do not quit midway.", comment: "POPOPX settings tree")
     static let migrateRow = NSLocalizedString("Migrate to another device", comment: "POPOPX settings tree")
+    static let linkedDevicesRow = NSLocalizedString("Linked devices", comment: "POPOPX settings tree")
     static let migrateRunning = NSLocalizedString("Migration in progress", comment: "POPOPX settings tree")
 
     // Help and about -- the whole card was upgraded into `PopopxHelpView` in 2026-11, and the title and description moved to that page's `PopopxHelpCopy`

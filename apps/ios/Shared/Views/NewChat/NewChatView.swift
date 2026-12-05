@@ -631,6 +631,7 @@ private struct ConnectView: View {
     var onboarding: Bool = false
     @State var scannerPaused: Bool = false
     @State private var pasteboardHasStrings = UIPasteboard.general.hasStrings
+    @ObservedObject private var deviceSync = PopopxDeviceSyncManager.shared
 
     var body: some View {
         List {
@@ -641,6 +642,9 @@ private struct ConnectView: View {
 
             Section(header: Text("Or scan QR code").foregroundColor(theme.colors.secondary)) {
                 ScannerInView(showQRCodeScanner: $showQRCodeScanner, scannerPaused: $scannerPaused, processQRCode: processQRCode)
+                PopopxScanFromPhotoButton { text in handleScannedText(text) }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
         }
         .onAppear {
@@ -650,6 +654,15 @@ private struct ConnectView: View {
         }
         .onDisappear {
             connectProgressManager.cancelConnectProgress()
+        }
+        // The authorize card lives on this page because ConnectView is already inside the NewChat
+        // sheet: a nested sheet is the one presentation UIKit will grant while it is up.
+        .sheet(item: Binding(
+            get: { deviceSync.pending?.attach == .scanner ? deviceSync.pending : nil },
+            set: { deviceSync.pending = $0 }
+        )) { pending in
+            PopopxLinkDeviceCard(pending: pending)
+                .onDisappear { scannerPaused = false }
         }
     }
 
@@ -702,20 +715,30 @@ private struct ConnectView: View {
         }
     }
 
+    /// One routing entry for text from the live camera and from a picked photo. A device-link offer
+    /// opens the authorize card (the camera is paused until it closes); everything else takes the
+    /// ordinary link classifier.
+    private func handleScannedText(_ text: String) {
+        if PopopxDeviceSyncManager.shared.handleScanned(text: text) {
+            scannerPaused = true
+            return
+        }
+        // Asked before the classifier: `parsePOPOPXMarkdown` recognises the plain link shapes, and
+        // an `/i/v1/` code is a valid invite precisely because its address is not readable here.
+        if strIsPopopxLink(text) || PopopxOpaqueInviteCodec.looksLikeOpaqueLink(text) {
+            connect(text)
+        } else {
+            alert = .newChatSomeAlert(alert: SomeAlert(
+                alert: mkAlert(title: "Invalid QR code", message: "The code you scanned is not a POPOPX link QR code."),
+                id: "processQRCode: code is not a POPOPX link"
+            ))
+        }
+    }
+
     private func processQRCode(_ resp: Result<ScanResult, ScanError>) {
         switch resp {
         case let .success(r):
-            let link = r.string
-            // Asked before the classifier: `parsePOPOPXMarkdown` recognises the plain link shapes, and
-            // an `/i/v1/` code is a valid invite precisely because its address is not readable here.
-            if strIsPopopxLink(r.string) || PopopxOpaqueInviteCodec.looksLikeOpaqueLink(r.string) {
-                connect(link)
-            } else {
-                alert = .newChatSomeAlert(alert: SomeAlert(
-                    alert: mkAlert(title: "Invalid QR code", message: "The code you scanned is not a POPOPX link QR code."),
-                    id: "processQRCode: code is not a POPOPX link"
-                ))
-            }
+            handleScannedText(r.string)
         case let .failure(e):
             logger.error("processQRCode QR code error: \(e.localizedDescription)")
             alert = .newChatSomeAlert(alert: SomeAlert(
