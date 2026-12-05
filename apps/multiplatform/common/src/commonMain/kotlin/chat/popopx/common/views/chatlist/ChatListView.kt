@@ -507,8 +507,6 @@ private fun ConnectBannerCard() {
 private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFieldValue>, listState: LazyListState) {
   if (chatModel.chatRunning.value == null) {
     Text(stringResource(MR.strings.loading_chats), Modifier.align(Alignment.Center), color = MaterialTheme.colors.secondary)
-  } else if (shouldShowOnboarding()) {
-    if (appPlatform.isAndroid) AndroidOnboardingCards()
   } else {
     if (!chatModel.desktopNoUserNoRemote) {
       ChatList(searchText = searchText, listState)
@@ -518,20 +516,6 @@ private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFiel
         Text(stringResource(MR.strings.you_have_no_chats), Modifier.align(Alignment.Center), color = MaterialTheme.colors.secondary)
       }
     }
-  }
-}
-
-@Composable
-private fun AndroidOnboardingCards() {
-  val oneHandUI = remember { appPrefs.oneHandUI.state }
-  val topPad = topPaddingToContent(false) + if (appPlatform.isAndroid) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
-  val bottomPad = if (oneHandUI.value && !appPlatform.isAndroid) {
-    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier
-  } else {
-    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-  }
-  Box(Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad)) {
-    ConnectOnboardingView()
   }
 }
 
@@ -1286,47 +1270,50 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
         ToggleChatListCard()
       }
     }
-    // one slot: an alert about a badge the user paid for outranks the pitch to get one
-    val alert = bannerBadgeAlert()
-    if (alert != null) {
-      item {
-        SideEffect { chatModel.chatListBanner = ChatListBanner.BadgeAlert }
-        Box(Modifier.zIndex(1f).padding(16.dp)) {
-          when (alert.kind) {
-            is BadgeAlertKind.SupportEnded ->
-              BadgeAlertBanner(stringResource(MR.strings.badges_support_ended), String.format(stringResource(MR.strings.badges_support_ended_on), alert.dateText))
-            is BadgeAlertKind.IssueFailed ->
-              BadgeAlertBanner(stringResource(MR.strings.badges_renewal_failed), renewalFailure(), warning = true)
-            is BadgeAlertKind.SubscriptionEnded ->
-              BadgeAlertBanner(stringResource(MR.strings.badges_subscription_ended_title), String.format(stringResource(MR.strings.badges_subscription_ended_on), alert.dateText))
-            is BadgeAlertKind.PaymentIssue ->
-              BadgeAlertBanner(stringResource(MR.strings.badges_payment_problem_title), stringResource(MR.strings.badges_payment_problem_subtitle), warning = true)
-            is BadgeAlertKind.SubscriptionCancelled ->
-              BadgeAlertBanner(stringResource(MR.strings.badges_subscription_cancelled_title), String.format(stringResource(MR.strings.badges_stays_until), alert.dateText))
-            is BadgeAlertKind.RenewalApproaching -> {
-              val price = renewalPrice()
-              if (price != null) {
-                BadgeAlertBanner(stringResource(MR.strings.badges_renews_soon), String.format(stringResource(MR.strings.badges_renews_on_for), alert.dateText, price))
-              } else {
-                BadgeAlertBanner(stringResource(MR.strings.badges_renews_soon), String.format(stringResource(MR.strings.badges_renews_on), alert.dateText))
+    // iOS has no list-top support banner, so Android shows none (ruling ①); desktop keeps the slot it
+    // has always rendered. One slot: an alert about a badge the user paid for outranks the pitch to get one.
+    if (!appPlatform.isAndroid) {
+      val alert = bannerBadgeAlert()
+      if (alert != null) {
+        item {
+          SideEffect { chatModel.chatListBanner = ChatListBanner.BadgeAlert }
+          Box(Modifier.zIndex(1f).padding(16.dp)) {
+            when (alert.kind) {
+              is BadgeAlertKind.SupportEnded ->
+                BadgeAlertBanner(stringResource(MR.strings.badges_support_ended), String.format(stringResource(MR.strings.badges_support_ended_on), alert.dateText))
+              is BadgeAlertKind.IssueFailed ->
+                BadgeAlertBanner(stringResource(MR.strings.badges_renewal_failed), renewalFailure(), warning = true)
+              is BadgeAlertKind.SubscriptionEnded ->
+                BadgeAlertBanner(stringResource(MR.strings.badges_subscription_ended_title), String.format(stringResource(MR.strings.badges_subscription_ended_on), alert.dateText))
+              is BadgeAlertKind.PaymentIssue ->
+                BadgeAlertBanner(stringResource(MR.strings.badges_payment_problem_title), stringResource(MR.strings.badges_payment_problem_subtitle), warning = true)
+              is BadgeAlertKind.SubscriptionCancelled ->
+                BadgeAlertBanner(stringResource(MR.strings.badges_subscription_cancelled_title), String.format(stringResource(MR.strings.badges_stays_until), alert.dateText))
+              is BadgeAlertKind.RenewalApproaching -> {
+                val price = renewalPrice()
+                if (price != null) {
+                  BadgeAlertBanner(stringResource(MR.strings.badges_renews_soon), String.format(stringResource(MR.strings.badges_renews_on_for), alert.dateText, price))
+                } else {
+                  BadgeAlertBanner(stringResource(MR.strings.badges_renews_soon), String.format(stringResource(MR.strings.badges_renews_on), alert.dateText))
+                }
               }
+              is BadgeAlertKind.PrepaidEnding, is BadgeAlertKind.Unknown -> {}
             }
-            is BadgeAlertKind.PrepaidEnding, is BadgeAlertKind.Unknown -> {}
           }
         }
-      }
-    } else if (chatModel.bannerSlotFree(ChatListBanner.BadgePitch) && !supporterBannerShown.value && noShownBadge() && chatModel.chats.value.size > 3) {
-      item {
-        SideEffect { chatModel.chatListBanner = ChatListBanner.BadgePitch }
-        Box(Modifier.zIndex(1f).padding(16.dp)) {
-          SupportPOPOPXBanner(
-            showDismiss = supporterBannerTapped.value,
-            onTap = {
-              appPrefs.supporterBannerTapped.set(true)
-              showPopopxBadgePanel()
-            },
-            onDismiss = ::showSupportPOPOPXDismissAlert
-          )
+      } else if (chatModel.bannerSlotFree(ChatListBanner.BadgePitch) && !supporterBannerShown.value && noShownBadge() && chatModel.chats.value.size > 3) {
+        item {
+          SideEffect { chatModel.chatListBanner = ChatListBanner.BadgePitch }
+          Box(Modifier.zIndex(1f).padding(16.dp)) {
+            SupportPOPOPXBanner(
+              showDismiss = supporterBannerTapped.value,
+              onTap = {
+                appPrefs.supporterBannerTapped.set(true)
+                showPopopxBadgePanel()
+              },
+              onDismiss = ::showSupportPOPOPXDismissAlert
+            )
+          }
         }
       }
     }
@@ -1395,7 +1382,9 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
       } }
       ChatListNavLinkView(chat, nextChatSelected)
     }
-    if (!addressCreationCardShown.value) {
+    // The legacy two-tile "create link / connect" card is not on iOS; Android drops it too (the actions
+    // live in the new-chat flow there). Desktop keeps it.
+    if (!addressCreationCardShown.value && !appPlatform.isAndroid) {
       item {
         ChatListFeatureCards()
       }

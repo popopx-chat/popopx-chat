@@ -3423,6 +3423,17 @@
     <string name="cabin_chat_field">메시지 텍스트</string>
     <string name="cabin_chat_footnote">여기의 모든 메시지는 Noise 링크를 통해 이 상대의 메시 키로 봉인되며, 이 대화의 어떤 것도 서버를 거치지 않아요.</string>
     <string name="cabin_bubble_label">%1$s, %2$d홉에서 받음: %3$s</string>
+    <string name="cabin_room_scope_hop">%1$d홉 · ≈%2$d m</string>
+    <string name="cabin_room_scope_hops">%1$d홉 · ≈%2$d m</string>
+    <string name="cabin_room_scope_km">%1$d홉 · ≈%2$s km</string>
+    <string name="cabin_room_empty_headline">Bluetooth 범위 내에서 아직 아무도 말하지 않았습니다.</string>
+    <string name="cabin_room_empty_detail">이 광장은 로컬 전용입니다. 여기에 입력한 내용은 메시로 퍼질 뿐 절대 밖으로 나가지 않습니다.</string>
+    <string name="cabin_room_nickname_prompt">로컬 닉네임</string>
+    <string name="cabin_room_composer_prompt">이 방에 말을 걸어 보세요</string>
+    <string name="cabin_room_send_label">#mesh로 브로드캐스트</string>
+    <string name="cabin_room_neighbours">이웃 %1$d대 · 브로드캐스트 반경 %2$d홉 · ≈%3$d m</string>
+    <string name="cabin_room_neighbours_km">이웃 %1$d대 · 브로드캐스트 반경 %2$d홉 · ≈%3$s km</string>
+    <string name="cabin_room_panel_hint">근처 광장 열기: 브로드캐스트 스트림과 Bluetooth 범위 내 노드</string>
     <string name="cabin_settings_entry">오프라인 메시 설정</string>
     <string name="cabin_settings_capsule">설정</string>
     <string name="cabin_settings_subtitle">스위치, 페어링 정책, 이 기기의 메시 신원과 보관하는 데이터를 한곳에서.</string>

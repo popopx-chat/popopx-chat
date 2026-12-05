@@ -3593,6 +3593,17 @@
   <string name="cabin_chat_field">消息正文</string>
   <string name="cabin_chat_footnote">这里的每条消息都通过 Noise 链路密封至对端的网状网络密钥，此会话中的任何内容都不会经过服务器。</string>
   <string name="cabin_bubble_label">%1$s，在第 %2$d 跳收到：%3$s</string>
+  <string name="cabin_room_scope_hop">%1$d 跳 · ≈%2$d 米</string>
+  <string name="cabin_room_scope_hops">%1$d 跳 · ≈%2$d 米</string>
+  <string name="cabin_room_scope_km">%1$d 跳 · ≈%2$s 公里</string>
+  <string name="cabin_room_empty_headline">蓝牙射程内还没有人说话。</string>
+  <string name="cabin_room_empty_detail">这个广场只在本机范围：这里发出去的内容只洪泛给同一张组网，永远不出这张网。</string>
+  <string name="cabin_room_nickname_prompt">本机昵称</string>
+  <string name="cabin_room_composer_prompt">对这一屋子人喊话</string>
+  <string name="cabin_room_send_label">向 #mesh 广播</string>
+  <string name="cabin_room_neighbours">%1$d 个邻居 · 广播半径 %2$d 跳 · ≈%3$d 米</string>
+  <string name="cabin_room_neighbours_km">%1$d 个邻居 · 广播半径 %2$d 跳 · ≈%3$s 公里</string>
+  <string name="cabin_room_panel_hint">打开附近广场：广播流与蓝牙射程内的节点</string>
   <string name="cabin_settings_entry">离线组网设置</string>
   <string name="cabin_settings_capsule">设置</string>
   <string name="cabin_settings_subtitle">开关、配对策略、本机组网身份与它保存的数据，集中在这里。</string>

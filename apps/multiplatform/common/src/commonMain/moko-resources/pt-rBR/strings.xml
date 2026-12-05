@@ -3423,6 +3423,17 @@
     <string name="cabin_chat_field">Texto da mensagem</string>
     <string name="cabin_chat_footnote">Cada mensagem aqui é selada para a chave mesh deste par sobre o link Noise, e nada nesta conversa passa por um servidor.</string>
     <string name="cabin_bubble_label">%1$s, recebido no salto %2$d: %3$s</string>
+    <string name="cabin_room_scope_hop">%1$d salto · ≈%2$d m</string>
+    <string name="cabin_room_scope_hops">%1$d saltos · ≈%2$d m</string>
+    <string name="cabin_room_scope_km">%1$d saltos · ≈%2$s km</string>
+    <string name="cabin_room_empty_headline">Ninguém ao alcance do Bluetooth falou nada ainda.</string>
+    <string name="cabin_room_empty_detail">Esta praça é somente local: o que é digitado aqui inunda a malha e nunca sai dela.</string>
+    <string name="cabin_room_nickname_prompt">Apelido local</string>
+    <string name="cabin_room_composer_prompt">Digamos algo para a sala</string>
+    <string name="cabin_room_send_label">Transmitir para #mesh</string>
+    <string name="cabin_room_neighbours">%1$d vizinhos · raio de transmissão %2$d saltos · ≈%3$d m</string>
+    <string name="cabin_room_neighbours_km">%1$d vizinhos · raio de transmissão %2$d saltos · ≈%3$s km</string>
+    <string name="cabin_room_panel_hint">Abre a praça de proximidade: o fluxo de transmissão e os nós ao alcance do Bluetooth</string>
     <string name="cabin_settings_entry">Configurações da malha offline</string>
     <string name="cabin_settings_capsule">Configurações</string>
     <string name="cabin_settings_subtitle">O interruptor, a política de emparelhamento, a identidade mesh deste aparelho e os dados que ele guarda, num só lugar.</string>

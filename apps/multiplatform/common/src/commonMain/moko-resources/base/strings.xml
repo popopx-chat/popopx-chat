@@ -3712,6 +3712,18 @@
   <string name="cabin_chat_field">Message text</string>
   <string name="cabin_chat_footnote">Every message here is sealed to this peer\'s mesh key over the Noise link, and nothing in this conversation is sent through a server.</string>
   <string name="cabin_bubble_label">%1$s, received on hop %2$d: %3$s</string>
+  <!-- The room itself (`MeshPlazaView`): the #mesh line, its reach, the empty state and the two composer rows. -->
+  <string name="cabin_room_scope_hop">%1$d hop · ≈%2$d m</string>
+  <string name="cabin_room_scope_hops">%1$d hops · ≈%2$d m</string>
+  <string name="cabin_room_scope_km">%1$d hops · ≈%2$s km</string>
+  <string name="cabin_room_empty_headline">No one within Bluetooth range has said anything yet.</string>
+  <string name="cabin_room_empty_detail">This square is local only: what is typed here floods the mesh and never leaves it.</string>
+  <string name="cabin_room_nickname_prompt">Local nickname</string>
+  <string name="cabin_room_composer_prompt">Say something to the room</string>
+  <string name="cabin_room_send_label">Broadcast to #mesh</string>
+  <string name="cabin_room_neighbours">%1$d neighbour(s) · broadcast radius %2$d hops · ≈%3$d m</string>
+  <string name="cabin_room_neighbours_km">%1$d neighbour(s) · broadcast radius %2$d hops · ≈%3$s km</string>
+  <string name="cabin_room_panel_hint">Opens the nearby square: the broadcast stream and the nodes within Bluetooth reach</string>
   <!-- The Cabin settings centre (`PopopxCabinMeshSettingsSheet`): three cards under one entry. -->
   <string name="cabin_settings_entry">Offline mesh settings</string>
   <string name="cabin_settings_capsule">Settings</string>
