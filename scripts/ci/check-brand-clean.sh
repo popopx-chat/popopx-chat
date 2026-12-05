@@ -32,7 +32,7 @@ pipeline_rc=0
   --include="*.toml" --include="*.xml" --include="*.plist" --include="*.nix" \
   --include="*.cabal" --include="*.css" --include="*.html" --include="*.gradle.kts" \
   --include="*.pbxproj" --include="*.entitlements" \
-  --exclude-dir=.git --exclude-dir=.venv_coreml --exclude-dir=dist-newstyle \
+  --exclude-dir=.git --exclude-dir=.qoder --exclude-dir=.venv_coreml --exclude-dir=dist-newstyle \
   --exclude-dir=node_modules --exclude-dir=DerivedData --exclude-dir=.build \
   --exclude-dir=_build --exclude-dir=bots --exclude-dir=licences \
   --exclude="LICENSE" --exclude="FORK.md" --exclude="CHANGELOG.md" \
@@ -149,7 +149,7 @@ else
     --include="*.toml" --include="*.xml" --include="*.plist" --include="*.nix" \
     --include="*.cabal" --include="*.css" --include="*.html" --include="*.gradle.kts" \
     --include="*.pbxproj" --include="*.entitlements" \
-    --exclude-dir=.git --exclude-dir=.venv_coreml --exclude-dir=dist-newstyle \
+    --exclude-dir=.git --exclude-dir=.qoder --exclude-dir=.venv_coreml --exclude-dir=dist-newstyle \
     --exclude-dir=node_modules --exclude-dir=DerivedData --exclude-dir=.build \
     --exclude-dir=_build --exclude-dir=bots --exclude-dir=licences \
     --exclude="check-brand-clean.sh" \
