@@ -1,5 +1,8 @@
 package chat.popopx.desktop.native
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.awt.ComposeWindow
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
@@ -7,40 +10,55 @@ import chat.popopx.common.platform.desktopPlatform
 import com.sun.jna.Callback
 import com.sun.jna.CallbackReference
 import com.sun.jna.Library
-import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.Structure
 import java.awt.SystemColor
 
+/** An NSRect crossing into AppKit by value (arg to `initWithFrame:`). */
+@Structure.FieldOrder("x", "y", "width", "height")
+class NsRectByValue : Structure(), Structure.ByValue {
+  @JvmField var x = 0.0
+  @JvmField var y = 0.0
+  @JvmField var width = 0.0
+  @JvmField var height = 0.0
+}
+
+fun nsRect(x: Double, y: Double, width: Double, height: Double): NsRectByValue =
+  NsRectByValue().apply {
+    this.x = x
+    this.y = y
+    this.width = width
+    this.height = height
+  }
+
 /**
- * Native window backdrop for the macOS shell: an opaque, appearance-adaptive surface behind Compose.
+ * The macOS Liquid Glass backdrop: an NSVisualEffectView behind the Compose surface.
  *
- * It used to add an NSVisualEffectView under the (transparent) Compose surface. That construction is
- * a white pane in practice: on macOS 27 the AWT view draws Compose through its own Metal sublayer,
- * and AppKit composites *every* native subview above that layer content regardless of ordering, so a
- * full-window effect view hides the entire UI (measured with lldb on the packaged app: the effect
- * view was the content view's only subview at {{0,0},{1366,768}} with the Material layer beneath it).
- * The window therefore runs opaque and the shell paints its own wash; this helper only
+ * Placement is the whole trick, and it is not where AppKit apps usually put it. The AWT window's
+ * Compose content lives in a Metal layer hosted by the content view's own backing layer, and AppKit
+ * composites every *subview* above that layer regardless of ordering (measured previously: an
+ * effect view added with NSWindowOrderingModeBelow covered the entire UI). An effect view added to
+ * the content view is therefore a white pane, not a backdrop. The working construction puts the
+ * glass in the theme frame — the content view's superview — ordered below the content view, so the
+ * two are ordinary view siblings. It only shows if the content view renders with alpha, which is
+ * why the window is created with `transparent = true` (ComposeWindow keeps the Skia layer
+ * transparent) and the shell paints translucent glass over it.
  *
- *  - removes any NSVisualEffectView a previous construction may have left on the content view,
- *  - pins the NSWindow to an opaque, system-appearance-matched background so the single pre-paint
- *    frame is the neutral window color rather than white,
- *  - keeps the AWT background on `SystemColor.window`, which tracks the effective appearance.
+ * The two platform facts that shaped the bridge remain: `Native.getWindowPointer` returns 0 even
+ * for a visible window, so the NSWindow is resolved through `NSApp.windows` (the `AWTWindow_Normal`
+ * titled "POPOPX", retried until the peer exists); and AppKit work must run on the Cocoa main
+ * thread, which is neither the EDT nor any Swing timer, so a helper class is allocated at runtime
+ * whose `run` IMP is a JNA callback delivered via `performSelectorOnMainThread:`.
  *
- * Two platform facts shape the bridge, both measured on macOS 27 / JDK 21:
- *
- * - `Native.getWindowPointer` returns 0 even for a visible window (reproduced with a plain JFrame),
- *   so the NSWindow is resolved through `NSApp.windows` — it is the `AWTWindow_Normal` titled
- *   "POPOPX". The peer only exists after the first composition, hence the bounded retry.
- * - AppKit's Auto Layout asserts (`NSInternalInconsistencyException`) unless it runs on the Cocoa
- *   main thread, and that thread is neither the EDT nor any Swing timer; libdispatch's symbols are
- *   not resolvable on this OS at all. So a helper class is allocated at runtime whose `run` IMP is
- *   a JNA callback, and AppKit work is delivered with `performSelectorOnMainThread:` from there.
- *   The same selector re-fires through `performSelector:withObject:afterDelay:` while retrying.
- *
- * All calls are best-effort: a failure leaves the plain opaque window, which still renders.
+ * [active] mirrors success: the shell reads it and only drops the opaque wash when the native
+ * backdrop is really installed, so every failure path keeps the fully opaque rendering.
  */
 object MacVibrancy {
+  /** True after the effect view is installed behind a transparent window; drives the shell glass. */
+  var active by mutableStateOf(false)
+    private set
+
   private interface Objc : Library {
     fun objc_getClass(name: String): Pointer
     fun sel_registerName(name: String): Pointer
@@ -51,10 +69,14 @@ object MacVibrancy {
     fun objc_msgSend(receiver: Pointer, selector: Pointer): Pointer
     fun objc_msgSend(receiver: Pointer, selector: Pointer, arg: Pointer): Pointer
     fun objc_msgSend(receiver: Pointer, selector: Pointer, arg: Long): Pointer
+    fun objc_msgSend(receiver: Pointer, selector: Pointer, arg: String): Pointer
     fun objc_msgSend(receiver: Pointer, selector: Pointer, arg: Boolean): Pointer
-    fun objc_msgSend(receiver: Pointer, selector: Pointer, r: Double, g: Double, b: Double, a: Double): Pointer
+    fun objc_msgSend(receiver: Pointer, selector: Pointer, rect: NsRectByValue): Pointer
+    fun objc_msgSend(receiver: Pointer, selector: Pointer, a: Pointer?, b: Long, c: Pointer?): Pointer
     fun objc_msgSend(receiver: Pointer, selector: Pointer, a: Pointer?, b: Pointer?, c: Long): Pointer
     fun objc_msgSend(receiver: Pointer, selector: Pointer, a: Pointer?, b: Pointer?, c: Double): Pointer
+    fun objc_msgSend(receiver: Pointer, selector: Pointer, a: Long, b: Long): Pointer
+    fun objc_msgSend(receiver: Pointer, selector: Pointer, rect: NsRectByValue, mask: Long, backing: Long, defer: Boolean): Pointer
   }
 
   /** IMP for the generated `run` method: `void run(void)` in ObjC is `v@:` — receiver + _cmd. */
@@ -71,17 +93,20 @@ object MacVibrancy {
 
   @Volatile private var attemptsLeft = 0
   @Volatile private var attached = false
+  @Volatile internal var lastFailure: String? = null
+  @Volatile private var awtWindow: ComposeWindow? = null
 
   fun attach(window: ComposeWindow) {
     if (!desktopPlatform.isMac()) return
-    runCatching {
-      // The one thing Compose cannot guarantee here: never leave a translucent AWT surface behind,
-      // because translucency is what lets AppKit's backdrop construction hide the Metal content.
-      if (window.isTransparent) {
-        window.isTransparent = false
-      }
-      window.background = SystemColor.window
-    }.onFailure { Log.e(TAG, "MacVibrancy: ${it.message}") }
+    awtWindow = window
+    // Compose creates the macOS window with `transparent = true`. Without per-pixel alpha the
+    // effect view stays invisible behind an opaque surface, so fall back to the old opaque wash.
+    if (!runCatching { window.isTransparent }.getOrDefault(false)) {
+      runCatching { window.background = SystemColor.window }
+        .onFailure { Log.e(TAG, "MacVibrancy: ${it.message}") }
+      Log.e(TAG, "MacVibrancy: window is not transparent; keeping the opaque wash")
+      return
+    }
     val lib = objc ?: return
     val r = ensureRunner(lib) ?: return
     attached = false
@@ -126,17 +151,30 @@ object MacVibrancy {
   private fun onMainThread() {
     val lib = objc ?: return
     if (attached) return
-    val success = runCatching { applyBackdrop(lib) }
+    val nsWindow = runCatching { applyBackdrop(lib) }
       .onFailure { Log.e(TAG, "MacVibrancy: ${it.message}") }
-      .getOrDefault(false)
-    if (success) {
+      .getOrNull()
+    if (nsWindow != null) {
+      // QA-only checkerboard backdrop needs on-screen AWT geometry; retry until it exists.
+      if (!maybeAddTestBackdrop(lib, nsWindow)) {
+        attemptsLeft--
+        if (attemptsLeft > 0) {
+          val r = runner
+          if (r != null) {
+            lib.objc_msgSend(r, sel(lib, "performSelector:withObject:afterDelay:"), sel(lib, "run"), null, 0.2)
+          }
+        }
+        return
+      }
       attached = true
-      Log.d(TAG, "MacVibrancy: opaque backdrop applied")
+      active = true
+      lastFailure = null
+      Log.d(TAG, "MacVibrancy: liquid glass applied (material=underWindowBackground, blending=behindWindow)")
       return
     }
     attemptsLeft--
     if (attemptsLeft <= 0) {
-      Log.e(TAG, "MacVibrancy: no AWT window became available; backdrop left as-is")
+      Log.e(TAG, "MacVibrancy: no AWT window became available; opaque wash stays in place")
       return
     }
     val r = runner ?: return
@@ -150,19 +188,142 @@ object MacVibrancy {
     )
   }
 
-  private fun applyBackdrop(lib: Objc): Boolean {
-    val nsWindow = findAwtWindow(lib) ?: return false
-    val contentView = lib.objc_msgSend(nsWindow, sel(lib, "contentView")) ?: return false
+  private fun applyBackdrop(lib: Objc): Pointer? {
+    val nsWindow = findAwtWindow(lib) ?: run { lastFailure = "no AWT window"; return null }
+    val contentView = lib.objc_msgSend(nsWindow, sel(lib, "contentView"))
+      ?: run { lastFailure = "no contentView"; return null }
+    // The effect view samples the desktop behind the window as a plain view sibling of the
+    // content view in the theme frame (verified in isolation with AppKit). Inside the content
+    // view subtree it would composite above the AWT Metal layer and cover the UI.
+    val themeFrame = lib.objc_msgSend(contentView, sel(lib, "superview"))
+      ?: run { lastFailure = "contentView has no superview"; return null }
+    removeVibrancyOverlays(lib, themeFrame)
     removeVibrancyOverlays(lib, contentView)
-    lib.objc_msgSend(nsWindow, sel(lib, "setOpaque:"), true)
-    val color = if (systemIsDark(lib)) srgb(lib, 11.0, 11.0, 18.0) else srgb(lib, 244.0, 244.0, 250.0)
-    color?.let { lib.objc_msgSend(nsWindow, sel(lib, "setBackgroundColor:"), it) }
+
+    // The window itself must stop painting an opaque background; Compose draws with alpha.
+    lib.objc_msgSend(nsWindow, sel(lib, "setOpaque:"), false)
+    val clear = lib.objc_msgSend(lib.objc_getClass("NSColor"), sel(lib, "clearColor"))
+    clear?.let { lib.objc_msgSend(nsWindow, sel(lib, "setBackgroundColor:"), it) }
+
+    // The java launcher forces the process onto the Aqua (light) appearance, which makes the
+    // material render its light variant — a near-white pane — under the dark shell. Read the
+    // system's own style preference and pin the window to match the shell's appearance.
+    val nsApp = lib.objc_msgSend(lib.objc_getClass("NSApplication"), sel(lib, "sharedApplication"))
+    val appName = nsApp?.let { appearanceName(lib, lib.objc_msgSend(it, sel(lib, "effectiveAppearance"))) }
+    val prefersDark = systemPrefersDark(lib)
+    Log.e(TAG, "MacVibrancy: appearance app=$appName systemDark=$prefersDark " +
+      "contentSubviews=${describeSubviews(lib, contentView)}")
+    val want = if (prefersDark) "NSAppearanceNameDarkAqua" else "NSAppearanceNameAqua"
+    val nsName = lib.objc_msgSend(lib.objc_getClass("NSString"), sel(lib, "stringWithUTF8String:"), want)
+    val appearance = nsName?.let {
+      lib.objc_msgSend(lib.objc_getClass("NSAppearance"), sel(lib, "appearanceNamed:"), it)
+    }
+    appearance?.let { lib.objc_msgSend(nsWindow, sel(lib, "setAppearance:"), it) }
+
+    val viewClass = lib.objc_getClass("NSVisualEffectView")
+      ?: run { lastFailure = "no NSVisualEffectView class"; return null }
+    // A generous fixed frame (theme-frame origin is 0,0) plus both-sizable autoresizing keeps
+    // the glass covering the window. Reading the theme frame's `bounds` through JNA is
+    // unreliable, and at attach time the window may not have its final size yet — a 0x0 effect
+    // view renders nothing.
+    val view = lib.objc_msgSend(
+      lib.objc_msgSend(viewClass, sel(lib, "alloc")),
+      sel(lib, "initWithFrame:"),
+      nsRect(0.0, 0.0, 20_000.0, 20_000.0),
+    ) ?: run { lastFailure = "initWithFrame returned null"; return null }
+
+    // NSVisualEffectMaterialUnderWindowBackground = 21, NSVisualEffectBlendingModeBehindWindow = 0,
+    // NSVisualEffectStateActive = 1, NSViewWidthSizable | NSViewHeightSizable = 18.
+    lib.objc_msgSend(view, sel(lib, "setMaterial:"), 21L)
+    lib.objc_msgSend(view, sel(lib, "setBlendingMode:"), 0L)
+    lib.objc_msgSend(view, sel(lib, "setState:"), 1L)
+    lib.objc_msgSend(view, sel(lib, "setAutoresizingMask:"), 18L)
+    // NSWindowBelow = -1: the glass is an ordinary view sibling of the content view.
+    lib.objc_msgSend(themeFrame, sel(lib, "addSubview:positioned:relativeTo:"), view, -1L, contentView)
+    return nsWindow
+  }
+
+  /** The user's system-wide appearance preference, independent of the Aqua-pinned NSApp. */
+  private fun systemPrefersDark(lib: Objc): Boolean = runCatching {
+    val defaults = lib.objc_msgSend(lib.objc_getClass("NSUserDefaults"), sel(lib, "standardUserDefaults"))
+    val key = lib.objc_msgSend(lib.objc_getClass("NSString"), sel(lib, "stringWithUTF8String:"), "AppleInterfaceStyle")
+    val value = defaults?.let { lib.objc_msgSend(it, sel(lib, "stringForKey:"), key) }
+    val text = value?.let { lib.objc_msgSend(it, sel(lib, "UTF8String"))?.getString(0) }
+    text == "Dark"
+  }.getOrDefault(false)
+
+  /**
+   * QA-only: PPX_GLASS_TEST_BACKDROP=<png> opens a second own-process window directly behind the
+   * main one, filled with that image. The pixel probe's screen composite shows the main window's
+   * chrome over this high-contrast pattern; a crisp pattern means plain transparency, a smeared
+   * one proves the NSVisualEffectView material is live.
+   *
+   * Returns false while the AWT window has no on-screen geometry yet (caller retries).
+   */
+  private fun maybeAddTestBackdrop(lib: Objc, mainWindow: Pointer): Boolean {
+    val path = System.getenv("PPX_GLASS_TEST_BACKDROP")?.takeIf { it.isNotBlank() } ?: return true
+    val w = awtWindow?.takeIf { it.isShowing } ?: return false
+    var step = "start"
+    runCatching {
+      step = "nsstring"
+      val nsPath = lib.objc_msgSend(lib.objc_getClass("NSString"), sel(lib, "stringWithUTF8String:"), path)
+        ?: run { Log.e(TAG, "MacVibrancy: backdrop abort@nsstring"); return@runCatching }
+      step = "nsimage"
+      val image = lib.objc_msgSend(
+        lib.objc_msgSend(lib.objc_getClass("NSImage"), sel(lib, "alloc")),
+        sel(lib, "initWithContentsOfFile:"),
+        nsPath,
+      ) ?: run { Log.e(TAG, "MacVibrancy: backdrop abort@nsimage"); return@runCatching }
+      step = "frame"
+      // AWT owns the authoritative on-screen geometry; ObjC struct returns through JNA are not
+      // trusted for this. Cocoa global coordinates are bottom-left origin.
+      val screenH = java.awt.Toolkit.getDefaultToolkit().screenSize.height.toDouble()
+      val fx = w.locationOnScreen.x.toDouble()
+      val fy = screenH - w.locationOnScreen.y - w.height
+      val fw = w.width.toDouble()
+      val fh = w.height.toDouble()
+      val rect = nsRect(fx, fy, fw, fh)
+      step = "imageview"
+      val imageView = lib.objc_msgSend(
+        lib.objc_msgSend(lib.objc_getClass("NSImageView"), sel(lib, "alloc")),
+        sel(lib, "initWithFrame:"),
+        nsRect(0.0, 0.0, fw, fh),
+      ) ?: run { Log.e(TAG, "MacVibrancy: backdrop abort@imageview"); return@runCatching }
+      lib.objc_msgSend(imageView, sel(lib, "setImage:"), image)
+      // NSImageScaleAxesIndependently = 1.
+      lib.objc_msgSend(imageView, sel(lib, "setImageScaling:"), 1L)
+      step = "window"
+      // styleMask 0 (borderless), NSBackingStoreBuffered = 2, defer = false.
+      val backdrop = lib.objc_msgSend(
+        lib.objc_msgSend(lib.objc_getClass("NSWindow"), sel(lib, "alloc")),
+        sel(lib, "initWithContentRect:styleMask:backing:defer:"),
+        rect, 0L, 2L, false,
+      ) ?: run { Log.e(TAG, "MacVibrancy: backdrop abort@window"); return@runCatching }
+      step = "content"
+      lib.objc_msgSend(backdrop, sel(lib, "setContentView:"), imageView)
+      step = "order"
+      val mainNumber = lib.objc_msgSend(mainWindow, sel(lib, "windowNumber"))
+      // NSWindowBelow = -1, relative to the main window's number.
+      lib.objc_msgSend(
+        backdrop,
+        sel(lib, "orderWindow:relativeTo:"),
+        -1L,
+        Pointer.nativeValue(mainNumber),
+      )
+      step = "done"
+      val visible = lib.objc_msgSend(backdrop, sel(lib, "isVisible"))
+      Log.e(TAG, "MacVibrancy: backdrop ordered ${describe(lib, backdrop)?.take(48)} " +
+        "visible=${visible != null && Pointer.nativeValue(visible) != 0L} rect=${fx},${fy} ${fw}x${fh}")
+    }.onFailure {
+      Log.e(TAG, "MacVibrancy: backdrop test[$step]: ${it.javaClass.simpleName} ${it.message}")
+      if (step == "frame" && it is java.awt.IllegalComponentStateException) return false
+    }
     return true
   }
 
-  /** Defensive: a translucent effect view above the Metal layer is the white-pane construction. */
-  private fun removeVibrancyOverlays(lib: Objc, contentView: Pointer) {
-    val subviews = lib.objc_msgSend(contentView, sel(lib, "subviews")) ?: return
+  /** Defensive: an effect view inside the theme frame is the white-pane construction. */
+  private fun removeVibrancyOverlays(lib: Objc, parent: Pointer) {
+    val subviews = lib.objc_msgSend(parent, sel(lib, "subviews")) ?: return
     val countPointer = lib.objc_msgSend(subviews, sel(lib, "count")) ?: return
     val count = Pointer.nativeValue(countPointer)
     for (i in (0 until count).reversed()) {
@@ -173,20 +334,45 @@ object MacVibrancy {
     }
   }
 
-  private fun systemIsDark(lib: Objc): Boolean = runCatching {
-    val nsApp = lib.objc_msgSend(lib.objc_getClass("NSApplication"), sel(lib, "sharedApplication"))
-      ?: return@runCatching false
-    val appearance = lib.objc_msgSend(nsApp, sel(lib, "effectiveAppearance"))
-      ?: return@runCatching false
-    val name = lib.objc_msgSend(appearance, sel(lib, "name"))
-      ?: return@runCatching false
-    val text = lib.objc_msgSend(name, sel(lib, "UTF8String"))?.getString(0)
-      ?: return@runCatching false
-    text.contains("Dark")
-  }.getOrDefault(true)
+  /** Diagnostic snapshot for the pixel probe: why the backdrop did or did not install. */
+  fun audit(): String {
+    val lib = objc ?: return "active=$active attempts=$attemptsLeft last=no objc lib"
+    val nsWindow = findAwtWindow(lib)
+    val contentView = nsWindow?.let { lib.objc_msgSend(it, sel(lib, "contentView")) }
+    val themeFrame = contentView?.let { lib.objc_msgSend(it, sel(lib, "superview")) }
+    var subviews = "?"
+    if (themeFrame != null) {
+      val arr = lib.objc_msgSend(themeFrame, sel(lib, "subviews"))
+      val count = arr?.let { Pointer.nativeValue(lib.objc_msgSend(it, sel(lib, "count"))) } ?: -1
+      subviews = buildString {
+        append(count)
+        for (i in 0 until count.coerceAtMost(6L)) {
+          val v = arr?.let { lib.objc_msgSend(it, sel(lib, "objectAtIndex:"), i) } ?: continue
+          append(";").append(describe(lib, v)?.take(60))
+        }
+      }
+    }
+    val contentSubviews = contentView?.let { describeSubviews(lib, it) } ?: "?"
+    var windowCount = -1L
+    runCatching {
+      val app = lib.objc_msgSend(lib.objc_getClass("NSApplication"), sel(lib, "sharedApplication"))
+      val wins = app?.let { lib.objc_msgSend(it, sel(lib, "windows")) }
+      windowCount = wins?.let { Pointer.nativeValue(lib.objc_msgSend(it, sel(lib, "count"))) } ?: -2L
+    }
+    return "active=$active attempts=$attemptsLeft last=${lastFailure ?: "none"} " +
+      "window=${describe(lib, nsWindow ?: Pointer.NULL)?.take(60)} " +
+      "content=${describe(lib, contentView ?: Pointer.NULL)?.take(60)} " +
+      "theme=${describe(lib, themeFrame ?: Pointer.NULL)?.take(60)} subviews=$subviews " +
+      "contentsubs=$contentSubviews nsappWindows=$windowCount"
+  }
 
-  private fun srgb(lib: Objc, r: Double, g: Double, b: Double): Pointer? =
-    lib.objc_msgSend(lib.objc_getClass("NSColor"), sel(lib, "colorWithSRGBRed:green:blue:alpha:"), r, g, b, 1.0)
+  /** The POPOPX main window's CGWindowID (0 when unavailable); used by the window pixel probe. */
+  fun windowNumber(): Long {
+    val lib = objc ?: return 0
+    val nsWindow = findAwtWindow(lib) ?: return 0
+    val number = runCatching { lib.objc_msgSend(nsWindow, sel(lib, "windowNumber")) }.getOrNull() ?: return 0
+    return Pointer.nativeValue(number)
+  }
 
   /** The POPOPX main window: an AWTWindow_Normal titled "POPOPX", else any AWT window. */
   private fun findAwtWindow(lib: Objc): Pointer? {
@@ -208,6 +394,21 @@ object MacVibrancy {
   }
 
   private fun sel(lib: Objc, name: String): Pointer = lib.sel_registerName(name)
+
+  /** `[NSAppearance name]` as a Kotlin string, e.g. `NSAppearanceNameDarkAqua`. */
+  private fun appearanceName(lib: Objc, appearance: Pointer?): String? = runCatching {
+    val nameObj = lib.objc_msgSend(appearance ?: return@runCatching null, sel(lib, "name"))
+    lib.objc_msgSend(nameObj, sel(lib, "UTF8String"))?.getString(0)
+  }.getOrNull()
+
+  private fun describeSubviews(lib: Objc, parent: Pointer): String = runCatching {
+    val arr = lib.objc_msgSend(parent, sel(lib, "subviews")) ?: return@runCatching "?"
+    val count = Pointer.nativeValue(lib.objc_msgSend(arr, sel(lib, "count")))
+    (0 until count).joinToString(";") { i ->
+      val v = lib.objc_msgSend(arr, sel(lib, "objectAtIndex:"), i) ?: return@joinToString "?"
+      describe(lib, v)?.substringBefore(":") ?: "?"
+    }
+  }.getOrDefault("?")
 
   private fun describe(lib: Objc, obj: Pointer): String? = runCatching {
     val description = lib.objc_msgSend(obj, sel(lib, "description")) ?: return@runCatching null

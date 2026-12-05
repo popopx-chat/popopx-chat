@@ -142,12 +142,13 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
   popopxWindowState.windowState = windowState
   // Reload all strings in all @Composable's after language change at runtime
   if (remember { ChatController.appPrefs.appLanguage.state }.value != "") {
-    // macOS runs undecorated with its own traffic-light cluster (PopopxWindowChrome) but NOT
-    // transparent: on macOS 27/JDK 21 the Metal layer of the AWT view composites under any native
-    // subview (measured with lldb: an NSVisualEffectView added at NSWindowOrderingModeBelow still
-    // covers the whole Compose surface), so translucency can only ever paint a blank pane. An
-    // opaque window with the shell-drawn wash is the deterministic rendering path.
-    Window(state = windowState, visible = popopxWindowState.windowVisible.value, icon = painterResource(MR.images.ic_popopx), undecorated = desktopPlatform.isMac(), transparent = false, onCloseRequest = { handleCloseRequest(closedByError) }, onKeyEvent = {
+    // macOS runs undecorated with its own traffic-light cluster (PopopxWindowChrome) and
+    // transparent: the native Liquid Glass backdrop (MacVibrancy) is an NSVisualEffectView in the
+    // theme frame below the AWT view, and it can only show through per-pixel alpha. An effect view
+    // inside the content view composites above the Metal layer and blanks the UI, so the content
+    // view must stay a plain sibling above it. If the backdrop is not installed the shell keeps
+    // painting its opaque wash, which is the proven white-screen-free fallback.
+    Window(state = windowState, visible = popopxWindowState.windowVisible.value, icon = painterResource(MR.images.ic_popopx), undecorated = desktopPlatform.isMac(), transparent = desktopPlatform.isMac(), onCloseRequest = { handleCloseRequest(closedByError) }, onKeyEvent = {
       if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
         popopxWindowState.backstack.lastOrNull()?.invoke() != null
       } else {

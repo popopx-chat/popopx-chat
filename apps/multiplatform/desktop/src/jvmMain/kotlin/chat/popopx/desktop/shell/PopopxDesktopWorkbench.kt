@@ -1,5 +1,6 @@
 package chat.popopx.desktop.shell
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,8 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -219,15 +222,14 @@ private fun DesktopRail(tab: PopopxTab, onSelect: (PopopxTab) -> Unit) {
       .padding(top = 44.dp, bottom = 14.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Box(
-      Modifier
+    Image(
+      painter = androidx.compose.ui.res.painterResource("brand/popopx_appicon.png"),
+      contentDescription = "POPOPX",
+      modifier = Modifier
         .size(40.dp)
         .clip(RoundedCornerShape(12.dp))
-        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(DesktopIndigo, DesktopIndigoLight))),
-      contentAlignment = Alignment.Center,
-    ) {
-      Text("P", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-    }
+        .specularRim(12.dp, Color.White.copy(alpha = 0.55f), 1.dp),
+    )
     Spacer(Modifier.height(18.dp))
     PopopxTab.entries.forEach { entry ->
       RailTabItem(
@@ -347,8 +349,10 @@ private fun RailStatusCapsule(
   Box(
     Modifier
       .size(38.dp)
+      .shadow(10.dp, RoundedCornerShape(11.dp), ambientColor = color.copy(alpha = 0.25f), spotColor = color.copy(alpha = 0.35f))
       .clip(RoundedCornerShape(11.dp))
-      .background(color.copy(alpha = 0.16f))
+      .background(Brush.verticalGradient(listOf(color.copy(alpha = 0.26f), color.copy(alpha = 0.14f))))
+      .specularRim(11.dp, color.copy(alpha = 0.55f), 1.dp)
       .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
@@ -362,7 +366,7 @@ private fun RailStatusCapsule(
 
 @Composable
 private fun MiddleColumn(tab: PopopxTab, userPickerState: MutableStateFlow<AnimatedViewState>) {
-  Box(Modifier.fillMaxSize().background(desktopGlassTint())) {
+  Box(Modifier.fillMaxSize().background(desktopPaneTint())) {
     when (tab) {
       PopopxTab.CHATS -> {
         Box(Modifier.fillMaxSize()) {
@@ -587,18 +591,17 @@ private fun EmptyChatHero() {
   val mock = DesktopPairingStore.mockEnabled
   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     Column(
-      Modifier.width(430.dp).glassPanel(desktopRaisedTint(), 24.dp).padding(28.dp),
+      Modifier.width(430.dp).glassPanel(desktopRaisedTint(), 24.dp, glow = 28.dp).padding(28.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Box(
-        Modifier
+      Image(
+        painter = androidx.compose.ui.res.painterResource("brand/popopx_appicon.png"),
+        contentDescription = null,
+        modifier = Modifier
           .size(58.dp)
           .clip(RoundedCornerShape(17.dp))
-          .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(DesktopIndigo, DesktopIndigoLight))),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text("P", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 30.sp)
-      }
+          .specularRim(17.dp, Color.White.copy(alpha = 0.55f), 1.dp),
+      )
       Spacer(Modifier.height(16.dp))
       Text("POPOPX for Mac", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
       Text(
@@ -615,7 +618,15 @@ private fun EmptyChatHero() {
       ).forEach { (key, note) ->
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
           Box(
-            Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x1F7D7AFF)).padding(horizontal = 7.dp, vertical = 3.dp)
+            Modifier
+              .clip(RoundedCornerShape(6.dp))
+              .background(
+                Brush.verticalGradient(
+                  listOf(DesktopIndigoLight.copy(alpha = 0.32f), DesktopIndigo.copy(alpha = 0.20f))
+                )
+              )
+              .specularRim(6.dp, Color.White.copy(alpha = 0.60f), 1.dp)
+              .padding(horizontal = 7.dp, vertical = 3.dp)
           ) {
             Text(key, fontSize = 10.sp, color = DesktopIndigoLight)
           }

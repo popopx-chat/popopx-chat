@@ -1,5 +1,6 @@
 package chat.popopx.desktop.pairing
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -200,16 +201,14 @@ fun PopopxDesktopPairingGate(stage: OnboardingStage) {
 @Composable
 private fun PairingBrandHeader() {
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    Box(
-      Modifier
+    Image(
+      painter = androidx.compose.ui.res.painterResource("brand/popopx_appicon.png"),
+      contentDescription = "POPOPX",
+      modifier = Modifier
         .size(64.dp)
         .clip(RoundedCornerShape(19.dp))
-        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(DesktopIndigo, DesktopIndigoLight)))
-        .specularRim(19.dp, Color.White.copy(alpha = 0.85f), 1.dp),
-      contentAlignment = Alignment.Center,
-    ) {
-      Text("P", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-    }
+        .specularRim(19.dp, Color.White.copy(alpha = 0.75f), 1.dp),
+    )
     Spacer(Modifier.height(16.dp))
     Text("使用手机授权这台 Mac", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colors.onBackground)
     Spacer(Modifier.height(8.dp))
