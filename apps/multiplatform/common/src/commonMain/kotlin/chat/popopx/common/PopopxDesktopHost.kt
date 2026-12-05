@@ -1,6 +1,9 @@
 package chat.popopx.common
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import chat.popopx.common.views.helpers.AnimatedViewState
 import chat.popopx.common.views.onboarding.OnboardingStage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +22,13 @@ object PopopxDesktopHost {
 
   /** Menu bar / tray / shortcut entry points, installed by the workbench. */
   var intents: PopopxDesktopIntents? = null
+
+  /**
+   * Sidebar visibility, owned here because the View menu and the workbench must read the same
+   * value; sidebars.md asks for Hide/Show Sidebar commands in the View menu, and the label of the
+   * command follows this state.
+   */
+  var sidebarVisible by mutableStateOf(true)
 }
 
 interface PopopxDesktopIntents {
@@ -26,4 +36,6 @@ interface PopopxDesktopIntents {
   fun newConnection()
   fun openSettings()
   fun selectTab(index: Int)
+  fun toggleSidebar()
+  fun openLinkedDevices()
 }

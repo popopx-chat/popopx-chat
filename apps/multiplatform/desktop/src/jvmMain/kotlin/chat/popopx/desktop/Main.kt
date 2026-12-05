@@ -32,6 +32,7 @@ import chat.popopx.desktop.pairing.PopopxDesktopPairingGate
 import chat.popopx.desktop.shell.DesktopShellState
 import chat.popopx.desktop.shell.PopopxDesktopWorkbench
 import kotlinx.coroutines.*
+import java.awt.Dimension
 import java.io.File
 
 fun main(args: Array<String>) {
@@ -149,6 +150,9 @@ private fun installDesktopHost() {
   PopopxDesktopHost.onboarding = { stage -> PopopxDesktopPairingGate(stage) }
   PopopxDesktopHost.intents = DesktopShellState
   onDesktopWindowCreated = { window ->
+    // windows.md: windows resize fluidly but must never collapse below a usable size; the
+    // two-pane layout (rail + list) needs 560 × 480.
+    window.minimumSize = Dimension(560, 480)
     MacVibrancy.attach(window)
     UiProbe.maybeAttach(window)
   }

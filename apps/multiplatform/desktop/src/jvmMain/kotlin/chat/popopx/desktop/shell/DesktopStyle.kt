@@ -57,15 +57,21 @@ fun desktopCanvasBrush(): Brush =
     )
   }
 
+/**
+ * Functional-layer material for the rail and the list column. sidebars.md: larger surfaces sit
+ * more opaque so text on them stays legible while the wash still reads through — the closest a
+ * frame that cannot host native materials can get to the platform's sidebar variant.
+ */
 @Composable
 fun desktopGlassTint(): Color =
-  if (isInDarkTheme()) Color(0xFF16151F).copy(alpha = 0.62f)
-  else Color.White.copy(alpha = 0.60f)
+  if (isInDarkTheme()) Color(0xFF16151F).copy(alpha = 0.72f)
+  else Color.White.copy(alpha = 0.68f)
 
+/** Floating panels (status cards, the empty-state hero): raised, and opaque enough for body text. */
 @Composable
 fun desktopRaisedTint(): Color =
-  if (isInDarkTheme()) Color(0xFF201F2E).copy(alpha = 0.78f)
-  else Color.White.copy(alpha = 0.82f)
+  if (isInDarkTheme()) Color(0xFF201F2E).copy(alpha = 0.88f)
+  else Color.White.copy(alpha = 0.90f)
 
 @Composable
 fun desktopHairline(): Color = DesktopIndigoLight.copy(alpha = if (isInDarkTheme()) 0.35f else 0.22f)

@@ -1,9 +1,11 @@
 package chat.popopx.desktop.shell
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -15,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -23,6 +26,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -30,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.popopx.common.AppLock
+import chat.popopx.common.PopopxDesktopHost
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
 import chat.popopx.common.eco.PopopxEcoSessionStore
 import chat.popopx.common.model.Chat
@@ -117,13 +129,17 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
   }
 
   BoxWithConstraints(Modifier.fillMaxSize().background(desktopCanvasBrush())) {
+    val sidebarVisible = PopopxDesktopHost.sidebarVisible
     val wide = maxWidth >= 1060.dp
-    val middleHostWidth = if (wide) 388.dp else (maxWidth - 77.dp)
+    val railWidth = if (sidebarVisible) 77.dp else 0.dp
+    val middleHostWidth = if (wide) 388.dp else (maxWidth - railWidth)
     val chatOpen = ChatModel.chatId.value != null
     Box(Modifier.fillMaxSize()) {
       Row(Modifier.fillMaxSize()) {
-        DesktopRail(tab) { DesktopShellState.selectTab(it.ordinal) }
-        Box(Modifier.fillMaxHeight().width(1.dp).background(desktopHairline()))
+        if (sidebarVisible) {
+          DesktopRail(tab) { DesktopShellState.selectTab(it.ordinal) }
+          Box(Modifier.fillMaxHeight().width(1.dp).background(desktopHairline()))
+        }
         if (wide) {
           Box(Modifier.width(388.dp).fillMaxHeight()) { MiddleColumn(tab, userPickerState) }
           Box(Modifier.fillMaxHeight().width(1.dp).background(desktopHairline()))
@@ -139,12 +155,52 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
       Box(
         Modifier
           .fillMaxHeight()
-          .padding(start = 77.dp)
+          .padding(start = railWidth)
           .width(middleHostWidth)
       ) {
         ModalManager.start.showInView()
       }
       if (DesktopShellState.searchVisible) SearchOverlay()
+    }
+  }
+}
+
+private fun openConversation(chat: Chat) {
+  ChatModel.chatId.value = chat.id
+  DesktopShellState.selectedTabOrdinal = PopopxTab.CHATS.ordinal
+}
+
+/**
+ * Context menu for conversation rows (context-menus.md: only commands that relate to the item,
+ * unavailable items hidden instead of dimmed, and every item also reachable from the main
+ * interface — a row click opens the chat exactly like the first item). Anchored to the row, the
+ * closest stable anchor Compose offers without a native NSMenu.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun DesktopChatRow(chat: Chat, onOpen: () -> Unit, content: @Composable () -> Unit) {
+  var menuOpen by remember { mutableStateOf(false) }
+  Box(
+    Modifier.onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { event ->
+      if (event.buttons.isSecondaryPressed) {
+        event.changes.forEach { it.consume() }
+        menuOpen = true
+      }
+    }
+  ) {
+    content()
+    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+      DropdownMenuItem(onClick = {
+        menuOpen = false
+        onOpen()
+      }) { Text("打开会话", fontSize = 13.sp) }
+      val unread = chat.chatStats.unreadCount > 0 || chat.chatStats.unreadMentions > 0
+      if (unread) {
+        DropdownMenuItem(onClick = {
+          menuOpen = false
+          withBGApi { chatModel.controller.apiChatRead(chat.remoteHostId, chat.chatInfo.chatType, chat.chatInfo.apiId) }
+        }) { Text("标记为已读", fontSize = 13.sp) }
+      }
     }
   }
 }
@@ -200,7 +256,7 @@ private fun DesktopRail(tab: PopopxTab, onSelect: (PopopxTab) -> Unit) {
         mock -> "本机预览"
         else -> "未关联"
       },
-      fontSize = 8.sp,
+      fontSize = 10.sp,
       color = desktopSecondaryInk(),
       maxLines = 1,
     )
@@ -209,17 +265,24 @@ private fun DesktopRail(tab: PopopxTab, onSelect: (PopopxTab) -> Unit) {
 
 @Composable
 private fun RailTabItem(tab: PopopxTab, selected: Boolean, badge: Int, onClick: () -> Unit) {
+  val interaction = remember { MutableInteractionSource() }
+  val focused by interaction.collectIsFocusedAsState()
   Column(
     Modifier
       .fillMaxWidth()
       .padding(horizontal = 10.dp)
       .clip(RoundedCornerShape(13.dp))
       .background(if (selected) DesktopIndigo.copy(alpha = 0.22f) else Color.Transparent)
+      .then(if (focused) Modifier.border(1.5.dp, DesktopIndigoLight, RoundedCornerShape(13.dp)) else Modifier)
       .clickable(
-        interactionSource = remember { MutableInteractionSource() },
+        interactionSource = interaction,
         indication = null,
         onClick = onClick,
       )
+      .semantics {
+        role = Role.Tab
+        this.selected = selected
+      }
       .padding(vertical = 7.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -238,14 +301,14 @@ private fun RailTabItem(tab: PopopxTab, selected: Boolean, badge: Int, onClick: 
             .background(Color(0xFFFF453A))
             .padding(horizontal = 4.dp, vertical = 1.dp),
         ) {
-          Text(if (badge > 99) "99+" else "$badge", color = Color.White, fontSize = 8.sp)
+          Text(if (badge > 99) "99+" else "$badge", color = Color.White, fontSize = 10.sp)
         }
       }
     }
     Spacer(Modifier.height(3.dp))
     Text(
       stringResource(tab.title),
-      fontSize = 8.sp,
+      fontSize = 10.sp,
       color = if (selected) DesktopIndigoLight else desktopSecondaryInk(),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
@@ -449,7 +512,9 @@ private fun ContactsPane() {
               chatModel.chatId.value != null && chats.value.getOrNull(index + 1)?.id == chatModel.chatId.value
             }
           }
-          ContactListNavLinkView(chat, nextChatSelected, showDeletedChatIcon = category != ContactsCategory.ARCHIVED)
+          DesktopChatRow(chat, onOpen = { openConversation(chat) }) {
+            ContactListNavLinkView(chat, nextChatSelected, showDeletedChatIcon = category != ContactsCategory.ARCHIVED)
+          }
         }
         item { Spacer(Modifier.height(72.dp)) }
       }
@@ -792,7 +857,7 @@ private fun SearchOverlay() {
             }
           },
         )
-        Text("ESC", fontSize = 9.sp, color = desktopSecondaryInk())
+        Text("ESC", fontSize = 10.sp, color = desktopSecondaryInk())
       }
       Divider(Modifier.padding(vertical = 10.dp), color = desktopHairline())
       if (results.isEmpty()) {
@@ -804,23 +869,25 @@ private fun SearchOverlay() {
         )
       } else {
         results.forEach { chat ->
-          Row(
-            Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(10.dp))
-              .clickable { open(chat) }
-              .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            ProfileImage(28.dp, chat.chatInfo.image)
-            Spacer(Modifier.width(10.dp))
-            Text(chat.chatInfo.chatViewName, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          DesktopChatRow(chat, onOpen = { open(chat) }) {
+            Row(
+              Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { open(chat) }
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              ProfileImage(28.dp, chat.chatInfo.image)
+              Spacer(Modifier.width(10.dp))
+              Text(chat.chatInfo.chatViewName, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
           }
         }
       }
       Text(
         "Enter 打开第一个结果 · 只检索本机已同步的会话",
-        fontSize = 9.sp,
+        fontSize = 10.sp,
         color = desktopSecondaryInk(),
         modifier = Modifier.padding(top = 8.dp),
       )

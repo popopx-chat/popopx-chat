@@ -3,6 +3,7 @@ package chat.popopx.desktop.shell
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import chat.popopx.common.PopopxDesktopHost
 import chat.popopx.common.PopopxDesktopIntents
 import chat.popopx.common.views.tabs.PopopxTab
 
@@ -40,7 +41,11 @@ object DesktopShellState : PopopxDesktopIntents {
     selectedTabOrdinal = index.coerceIn(0, PopopxTab.entries.lastIndex)
   }
 
-  fun openLinkedDevices() {
+  override fun toggleSidebar() {
+    PopopxDesktopHost.sidebarVisible = !PopopxDesktopHost.sidebarVisible
+  }
+
+  override fun openLinkedDevices() {
     linkedDevicesRequest++
   }
 

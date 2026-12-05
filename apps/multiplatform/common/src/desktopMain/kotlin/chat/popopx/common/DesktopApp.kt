@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,7 +19,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.*
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
@@ -153,6 +159,7 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
       MenuBar {
         Menu("POPOPX") {
           Item("Settings…", onClick = { PopopxDesktopHost.intents?.openSettings() }, shortcut = KeyShortcut(Key.Comma, meta = true))
+          Item("Linked Devices…", onClick = { PopopxDesktopHost.intents?.openLinkedDevices() })
           Separator()
           Item("Quit POPOPX", onClick = { exitApplication() }, shortcut = KeyShortcut(Key.Q, meta = true))
         }
@@ -166,6 +173,12 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
           Item("Cabin", onClick = { PopopxDesktopHost.intents?.selectTab(2) }, shortcut = KeyShortcut(Key.Three, meta = true))
           Item("Discover", onClick = { PopopxDesktopHost.intents?.selectTab(3) }, shortcut = KeyShortcut(Key.Four, meta = true))
           Item("Me", onClick = { PopopxDesktopHost.intents?.selectTab(4) }, shortcut = KeyShortcut(Key.Five, meta = true))
+          Separator()
+          Item(
+            if (PopopxDesktopHost.sidebarVisible) "Hide Sidebar" else "Show Sidebar",
+            onClick = { PopopxDesktopHost.intents?.toggleSidebar() },
+            shortcut = KeyShortcut(Key.S, meta = true, alt = true),
+          )
         }
       }
       AppScreen()
@@ -317,13 +330,22 @@ fun showWindow() {
 /**
  * macOS window chrome for the undecorated window: three traffic-light dots and a drag strip in the
  * rail's top-left corner. It sits at the Window root so the pairing gate, the legacy wizard and the
- * workbench all keep window controls; the strip is narrow (92 dp) so it never shadows controls in
- * the list or chat columns.
+ * workbench all keep window controls; the strip tracks the rail's top inset (76 × 44 dp) so it never
+ * shadows controls in the list or chat columns.
+ *
+ * Detail follows windows.md's window-state contract as far as a Compose-drawn frame can: the dots
+ * turn gray when the window is not key and reveal their glyphs on hover, each keeps a 20 × 20 dp
+ * hit target around the 12 dp visual (accessibility.md desktop minimum), and every dot carries a
+ * screen-reader label because the glyph is decorative.
  */
 @Composable
 private fun PopopxWindowChrome(window: ComposeWindow) {
   val density = LocalDensity.current.density
-  Box(Modifier.size(width = 76.dp, height = 28.dp)) {
+  val windowKey by popopxWindowState.windowFocused
+  // With the sidebar hidden there is no empty rail header to host the strip, so it shrinks to the
+  // dots cluster and floats over the list column like a unified title bar would.
+  val hasRail = PopopxDesktopHost.sidebarVisible
+  Box(Modifier.size(width = if (hasRail) 76.dp else 64.dp, height = if (hasRail) 44.dp else 28.dp)) {
     // Drag surface doubles as the title bar; double-click zooms like a native title bar.
     Box(
       Modifier
@@ -343,33 +365,55 @@ private fun PopopxWindowChrome(window: ComposeWindow) {
         }
     )
     Row(
-      Modifier.padding(start = 14.dp, top = 9.dp),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      Modifier.padding(start = 10.dp, top = 6.dp),
+      horizontalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-      TrafficLight(0xFFFF5F57) {
+      TrafficLight(0xFFFF5F57, windowKey, "×", "Close window") {
         window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING))
       }
-      TrafficLight(0xFFFEBC2E) {
+      TrafficLight(0xFFFEBC2E, windowKey, "−", "Minimize") {
         window.extendedState = window.extendedState or Frame.ICONIFIED
       }
-      TrafficLight(0xFF28C840) { toggleZoom(window) }
+      TrafficLight(0xFF28C840, windowKey, "+", "Zoom window") { toggleZoom(window) }
     }
   }
 }
 
 @Composable
-private fun TrafficLight(color: Long, onClick: () -> Unit) {
+private fun TrafficLight(color: Long, active: Boolean, glyph: String, label: String, onClick: () -> Unit) {
+  val interaction = remember { MutableInteractionSource() }
+  val hovered by interaction.collectIsHoveredAsState()
   Box(
     Modifier
-      .size(12.dp)
-      .clip(CircleShape)
-      .background(androidx.compose.ui.graphics.Color(color))
+      .size(20.dp)
+      .hoverable(interaction)
+      .clip(RoundedCornerShape(4.dp))
       .clickable(
-        interactionSource = remember { MutableInteractionSource() },
+        interactionSource = interaction,
         indication = null,
         onClick = onClick,
       )
-  )
+      .semantics { contentDescription = label },
+    contentAlignment = Alignment.Center,
+  ) {
+    Box(
+      Modifier
+        .size(12.dp)
+        .clip(CircleShape)
+        .background(if (active) androidx.compose.ui.graphics.Color(color) else androidx.compose.ui.graphics.Color(0xFF4C4C55)),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (hovered) {
+        Text(
+          glyph,
+          fontSize = 8.sp,
+          lineHeight = 8.sp,
+          fontWeight = FontWeight.Bold,
+          color = androidx.compose.ui.graphics.Color(0x66000000),
+        )
+      }
+    }
+  }
 }
 
 private fun toggleZoom(window: ComposeWindow) {
