@@ -52,6 +52,10 @@ final class PopopxBadgeManager {
 
     /// The badge record currently in force; nil = never claimed, or downgraded after expiry.
     private(set) var record: PopopxBadgeRecord?
+    /// What Apple currently vouches for, apart from the record's fate. The display priority reads this before the record
+    /// (see `PopopxBadgePhase.phase(for:subscriptionExpiresAt:now:)`): a paid subscription must end the trial display even
+    /// when the record still says `.pioneerTrial` because its write failed or a claim was already in flight at payment time.
+    private(set) var subscriptionEntitlement: PopopxSubscriptionEntitlement?
     /// The only thing a view should read; it updates in the same frame as `record`, so there is no intermediate frame of 'a record exists but the UI says dormant'.
     private(set) var phase: PopopxBadgePhase = .dormant
     /// The real renewal state on Apple's side. nil means 'not queried yet', and the UI must not display it as 'cancelled'.
@@ -116,17 +120,68 @@ final class PopopxBadgeManager {
     // MARK: State derivation
 
     /// The only derivation entry. On expiry it performs the downgrade, and it clears the Keychain only on expiry.
+    ///
+    /// A valid subscription entitlement outranks the record and heals it in the background: the phase flips to
+    /// `.active(.appleSubscription)` in the **same call** that notes the entitlement (the delivery path calls `recompute`),
+    /// while a record that still says trial is rewritten best-effort — a failed write must only degrade provenance rows,
+    /// never the headline countdown.
     func recompute(now: Date = Date()) {
-        guard let existing = record else {
-            if phase != .dormant { phase = .dormant }
-            return
-        }
-        let next = PopopxBadgePhase.phase(for: existing, now: now)
+        clearLapsedSubscription(now: now)
+        let next = PopopxBadgePhase.phase(for: record, subscriptionExpiresAt: subscriptionExpiryDate, now: now)
         guard next.isLit else {
-            demoteExpired(existing)
+            if let existing = record {
+                demoteExpired(existing)
+            } else if phase != .dormant {
+                phase = .dormant
+            }
             return
         }
+        healRecordIfNeeded(now: now)
         if phase != next { phase = next }
+    }
+
+    private var subscriptionExpiryDate: Date? {
+        guard let entitlement = subscriptionEntitlement else { return nil }
+        return Date(timeIntervalSince1970: Double(entitlement.expiresAtMs) / 1_000)
+    }
+
+    private func clearLapsedSubscription(now: Date) {
+        guard let expiry = subscriptionExpiryDate, expiry <= now else { return }
+        subscriptionEntitlement = nil
+    }
+
+    /// Note a subscription entitlement learned from a verified receipt or a reconciliation pass. Only ever moves forward:
+    /// a redelivered older transaction must not shorten the paid time already recorded.
+    private func noteSubscriptionEntitlement(period: PopopxNodeBadgePeriod, expiresAtMs: Int64, receiptDigest: String?, now: Date = Date()) {
+        if let existing = subscriptionEntitlement, existing.expiresAtMs > expiresAtMs { return }
+        subscriptionEntitlement = PopopxSubscriptionEntitlement(period: period, expiresAtMs: expiresAtMs, receiptDigest: receiptDigest)
+        recompute(now: now)
+    }
+
+    /// Rewrite a record that disagrees with a valid subscription: trial (or none) becomes `.appleSubscription`, and a stale
+    /// subscription expiry is extended to StoreKit's. Sources that carry their own receipt digest (pass / credits / voucher)
+    /// are left alone — the phase priority already displays the subscription, and rewriting them would drop the digest that
+    /// de-duplicates a redelivered pass after a cold start.
+    private func healRecordIfNeeded(now: Date) {
+        guard let entitlement = subscriptionEntitlement else { return }
+        let stale: Bool
+        switch record?.source {
+        case .appleSubscription: stale = (record?.expiresAtMs ?? 0) < entitlement.expiresAtMs
+        case .pioneerTrial, nil: stale = true
+        default: stale = false
+        }
+        guard stale else { return }
+        do {
+            try activate(
+                period: entitlement.period,
+                source: .appleSubscription,
+                expiresAtMs: entitlement.expiresAtMs,
+                receiptDigest: entitlement.receiptDigest,
+                now: now
+            )
+        } catch {
+            log.error("badge: subscription active but its record could not be healed; the stage still follows StoreKit")
+        }
     }
 
     private func demoteExpired(_ expired: PopopxBadgeRecord) {
@@ -148,6 +203,10 @@ final class PopopxBadgeManager {
         guard record == nil, !PopopxCommerceKeychain.contains(.trialGuard) else { return nil }
 
         let guardToken = Data(await Self.pioneerTrialGuardToken().utf8)
+        // Re-check after the await: obtaining a DeviceCheck token can take up to two seconds, and a subscription delivered
+        // in that window must win — otherwise the trial write lands on top of a paid record and keeps the UI on "trial hours"
+        // for the rest of the 72h. From here to `activate` there is no suspension point on this actor, so the check is atomic.
+        guard record == nil, subscriptionEntitlement == nil else { return nil }
         // Write the anti-replay marker first, then the badge. The other way round gives 'badge lit but the marker never written',
         // and if that crashes right after or the write fails, a restart yields a second 72 hours — this ordering is the anti-abuse defence itself.
         guard PopopxCommerceKeychain.write(guardToken, .trialGuard) else {
@@ -180,7 +239,10 @@ final class PopopxBadgeManager {
     /// only when the badge has already expired (or this device never lit one) does `existing` not hold, and it falls back to counting from now.
     func stackedExpiryMs(period: PopopxNodeBadgePeriod, now: Date = Date()) -> Int64 {
         let nowMs = Int64(now.timeIntervalSince1970 * 1_000)
-        return max(nowMs, record?.expiresAtMs ?? 0) + Int64(period.days) * 86_400_000
+        // The entitlement joins the baseline: while a paid subscription is masked out of `record` (trial record awaiting its
+        // heal) the time to stack onto is the one Apple vouches for, not the trial residue.
+        let base = max(nowMs, record?.expiresAtMs ?? 0, subscriptionEntitlement?.expiresAtMs ?? 0)
+        return base + Int64(period.days) * 86_400_000
     }
 
     /// Light the badge. Five sources (trial / Apple subscription / one-time time pack / credit redemption / received gift voucher)
@@ -216,7 +278,7 @@ final class PopopxBadgeManager {
             throw PopopxBadgeCreditsError.keychainUnavailable
         }
         record = candidate
-        phase = PopopxBadgePhase.phase(for: candidate, now: now)
+        phase = PopopxBadgePhase.phase(for: candidate, subscriptionExpiresAt: subscriptionExpiryDate, now: now)
         log.info("badge: lit, source \(String(describing: source)) period \(period.rawValue)")
         return candidate
     }
@@ -240,6 +302,9 @@ final class PopopxBadgeManager {
             // Subscriptions prefer the expiry time Apple gives; only when it cannot be obtained (theoretically it should not happen) does it fall back to the period's days.
             let expiresAtMs = receipt.expiresAtMs
                 ?? Int64(nowAddingDays(period.days).timeIntervalSince1970 * 1_000)
+            // The entitlement is noted **before** the record write: the payer's display flips off the trial countdown even when
+            // the Keychain write below fails (the transaction then stays unfinished and reconciliation retries the heal).
+            noteSubscriptionEntitlement(period: period, expiresAtMs: expiresAtMs, receiptDigest: receipt.digest)
             do {
                 try activate(period: period, source: .appleSubscription, expiresAtMs: expiresAtMs, receiptDigest: receipt.digest)
                 await PopopxStoreKitManager.shared.finish(receipt)
@@ -294,10 +359,16 @@ final class PopopxBadgeManager {
     /// Refund / revocation: the badge is treated as expired — services already enjoyed are not retroactive,
     /// but this receipt's digest is no longer allowed to light anything (the next reconciliation will finish it as an unfamiliar receipt).
     private func handleRevocation(_ receipt: PopopxStoreReceipt) async {
-        guard record?.receiptDigest == receipt.digest else { return }
-        record = nil
-        phase = .dormant
-        _ = PopopxCommerceKeychain.remove(.badgeRecord)
+        let entitlementRevoked = subscriptionEntitlement?.receiptDigest == receipt.digest
+        let recordRevoked = record?.receiptDigest == receipt.digest
+        guard entitlementRevoked || recordRevoked else { return }
+        if entitlementRevoked { subscriptionEntitlement = nil }
+        if recordRevoked {
+            record = nil
+            _ = PopopxCommerceKeychain.remove(.badgeRecord)
+        }
+        // With the entitlement gone, a record masked behind it (e.g. a trial) becomes visible again — that is the correct state now.
+        recompute()
         await PopopxStoreKitManager.shared.finish(receipt)
         log.info("badge: cleared because its source receipt was revoked")
     }
@@ -354,11 +425,13 @@ final class PopopxBadgeManager {
 
     /// The badge detail page's 'check the renewal state again' button.
     func refreshSubscriptionStatus() async {
-        guard let existing = record, existing.source == .appleSubscription else {
+        // The entitlement comes first: it is the only source that survives a record that could not be written.
+        guard let period = subscriptionEntitlement?.period
+            ?? (record?.source == .appleSubscription ? record?.period : nil) else {
             subscriptionSnapshot = nil
             return
         }
-        subscriptionSnapshot = await PopopxStoreKitManager.shared.subscriptionSnapshot(for: existing.period)
+        subscriptionSnapshot = await PopopxStoreKitManager.shared.subscriptionSnapshot(for: period)
     }
 
     // MARK: Local route rotation (presentation-layer semantics)
@@ -381,15 +454,35 @@ final class PopopxBadgeManager {
     // MARK: Short lines for the UI to read
 
     /// One sentence of remaining time. The dormant state returns nil, so the caller shows no countdown instead of showing '0 seconds'.
+    /// The source comes from the phase, not the record: after a purchase the phase is already `.appleSubscription` even while
+    /// a trial record awaits its heal, and the copy must say "expires", not "Pioneer trial".
     var remainingDescription: String? {
-        guard let expiresAt = phase.expiresAt else { return nil }
-        return PopopxBadgeCopy.remaining(expiresAt: expiresAt, source: record?.source)
+        switch phase {
+        case .dormant: return nil
+        case let .trial(expiresAt): return PopopxBadgeCopy.remaining(expiresAt: expiresAt, source: .pioneerTrial)
+        case let .active(source, expiresAt): return PopopxBadgeCopy.remaining(expiresAt: expiresAt, source: source)
+        }
     }
 
     /// Whether the trial badge can still be claimed — the popup's only source of eligibility.
-    var canClaimPioneerTrial: Bool { record == nil && !PopopxCommerceKeychain.contains(.trialGuard) }
+    var canClaimPioneerTrial: Bool {
+        record == nil && subscriptionEntitlement == nil && !PopopxCommerceKeychain.contains(.trialGuard)
+    }
 
     // MARK: Clearing the field
+
+    #if DEBUG
+    /// Test seam (Debug builds only): drop the in-memory mirror so a test can stage states from scratch.
+    /// The Keychain is deliberately not touched here — the test cleans its slots itself, because the state this seam
+    /// exists for is exactly "the mirror and the Keychain may disagree".
+    func resetForBadgeTests() {
+        record = nil
+        phase = .dormant
+        subscriptionEntitlement = nil
+        subscriptionSnapshot = nil
+        appliedPassDigests.removeAll()
+    }
+    #endif
 
     /// Wipe all of this module's local state (badge, vouchers, credits, transaction log, signing keys, trial marker).
     ///

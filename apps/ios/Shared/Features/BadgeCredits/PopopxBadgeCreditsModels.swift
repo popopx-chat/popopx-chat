@@ -310,6 +310,19 @@ struct PopopxBadgeRecord: Codable, Hashable, Sendable {
     var trialGuard: String?
 }
 
+/// The subscription Apple currently vouches for, as learned from a verified StoreKit receipt.
+///
+/// It is kept apart from `PopopxBadgeRecord` on purpose: the record is a local file that a write can fail on,
+/// while this value comes straight from StoreKit. The display priority rule reads both — see
+/// `PopopxBadgePhase.phase(for:subscriptionExpiresAt:now:)` — so a valid subscription can never be masked by a
+/// trial record that failed to be overwritten.
+struct PopopxSubscriptionEntitlement: Hashable, Sendable {
+    var period: PopopxNodeBadgePeriod
+    var expiresAtMs: Int64
+    /// The receipt that moved this entitlement in; revocation clears it by digest.
+    var receiptDigest: String?
+}
+
 /// The state capsule rendering needs. Kept separate from `PopopxBadgePhase` because the view layer should not be handed dates to compare by itself.
 enum PopopxBadgeCapsuleState: String, Hashable, Sendable {
     /// Trial state: cyber-cyan breathing glow.
@@ -359,7 +372,22 @@ enum PopopxBadgePhase: Hashable, Sendable {
     }
 
     /// Derives the current state from the record. `now` is injected instead of an internal `Date()` so that the "expiry fallback" can be hit by unit tests.
-    static func phase(for record: PopopxBadgeRecord?, now: Date = Date()) -> PopopxBadgePhase {
+    ///
+    /// `subscriptionExpiresAt` is the entitlement Apple vouches for right now (nil = none). A **valid subscription always
+    /// outranks the local record**: once one exists, the phase is `.active(.appleSubscription)` even when the stored record
+    /// still says `.pioneerTrial` — a trial that has not counted down to zero may never keep the screen on "trial hours"
+    /// after the user paid, and a record write that failed must not either. The expiry of the active phase takes the later
+    /// of the two, so stacked voucher time is never shortened by this rule.
+    static func phase(for record: PopopxBadgeRecord?, subscriptionExpiresAt: Date? = nil, now: Date = Date()) -> PopopxBadgePhase {
+        let recordPhase = phase(for: record, now: now)
+        guard let subscriptionExpiresAt, subscriptionExpiresAt > now else { return recordPhase }
+        let expiresAt = max(subscriptionExpiresAt, recordPhase.expiresAt ?? subscriptionExpiresAt)
+        return .active(source: .appleSubscription, expiresAt: expiresAt)
+    }
+
+    /// The local-record-only derivation. Kept as the single place that decides dormancy from record + time;
+    /// the subscription priority lives in the overload above.
+    static func phase(for record: PopopxBadgeRecord?, now: Date) -> PopopxBadgePhase {
         guard let record else { return .dormant }
         let expiresAt = Date(timeIntervalSince1970: Double(record.expiresAtMs) / 1_000)
         guard expiresAt > now else { return .dormant }
