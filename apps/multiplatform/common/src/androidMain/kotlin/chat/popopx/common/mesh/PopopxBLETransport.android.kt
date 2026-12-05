@@ -370,6 +370,7 @@ private class PopopxBLETransportAndroid(
     if (!wantsToRun) return
     if (radioIsUsable()) {
       if (!scanRunning) startScanCycle()
+      retireSilentLinks()
       if (servicePublished) {
         if (!advertisingRequested) {
           startAdvertising()
@@ -390,6 +391,30 @@ private class PopopxBLETransportAndroid(
     advertisingRequested = false
     guarded { advertiser()?.stopAdvertising(advertiseCallback) }
     startAdvertising()
+  }
+
+  /**
+   * Retires central links that have gone inbound-silent while the stack still calls them up.
+   *
+   * This is the one failure CoreBluetooth reports and Android does not. When a peer rebuilds its GATT
+   * database — iOS does exactly that when Cabin's nickname is saved, because the switch restarts the
+   * whole engine and the peripheral re-publishes its service with a new characteristic object — the
+   * existing ATT bearer survives. Our subscription dies with the old characteristic: the peer can no
+   * longer notify us, nothing disconnects, nothing errors, and our own writes may still land, so the
+   * link reads as healthy and is a black hole in one direction. The peer's heartbeat (an announce every
+   * maintenance tick) is the only evidence the radio still gives, and its absence for
+   * [LINK_SILENCE_TIMEOUT_MS] is acted on here: the link is closed and the peer dialed afresh, which
+   * re-discovers the service and re-subscribes to the characteristic that exists now.
+   */
+  private fun retireSilentLinks() {
+    for (silent in links.silentCentralLinks(nowMillis(), LINK_SILENCE_TIMEOUT_MS)) {
+      val device = remoteDevice(silent.linkID)
+      closeLink(silent.linkID, PopopxBLETransportError.LinkNotFound(silent.linkID))
+      // Dial at once rather than waiting for the next discovery: the scan may be in its rest phase for
+      // `scanOffDuration`, and this peer is the one we just decided to keep. Without a resolvable device
+      // token the next scan result opens the link instead.
+      if (device != null && links.admitsCentralLink()) beginDial(silent.linkID, device)
+    }
   }
 
   private fun scanFilters(): List<ScanFilter> {
@@ -504,7 +529,7 @@ private class PopopxBLETransportAndroid(
 
   private fun beginDial(linkID: String, device: BluetoothDevice): Boolean {
     if (!radioIsUsable()) return false
-    if (links.link(linkID) == null) links.open(linkID, isCentralRole = true)
+    if (links.link(linkID) == null) links.open(linkID, isCentralRole = true, nowMillis = nowMillis())
     links.markHandshakePending(linkID)
     // The deadline is armed whatever happens next: a bearer that connects but never delivers a
     // characteristic is as stuck as one that never connects, and it holds one of `maxCentralLinks` either way.
@@ -736,6 +761,9 @@ private class PopopxBLETransportAndroid(
 
   private fun receive(data: ByteArray, linkID: String) {
     if (!wantsToRun || data.isEmpty() || links.link(linkID) == null) return
+    // The inbound clock is what [retireSilentLinks] measures a black hole against; every frame counts,
+    // from either role, or a busy link would read as silent.
+    links.recordInbound(linkID, nowMillis())
     delegate?.didReceive(data, linkID)
   }
 
@@ -867,7 +895,7 @@ private class PopopxBLETransportAndroid(
           if (newState == BluetoothProfile.STATE_CONNECTED) {
             clientHandles[linkID] = gatt
             if (links.link(linkID) == null) {
-              val link = links.open(linkID, isCentralRole = true)
+              val link = links.open(linkID, isCentralRole = true, nowMillis = nowMillis())
               delegate?.didOpen(link)
             }
             guarded { gatt.discoverServices() }
@@ -1044,7 +1072,7 @@ private class PopopxBLETransportAndroid(
           if (links.link(linkID) == null) {
             // A central can write without ever subscribing. That makes it a live link we must be able to
             // attribute traffic to, but not a writable one: notifications need a subscription.
-            val link = links.open(linkID, isCentralRole = false, canSend = false)
+            val link = links.open(linkID, isCentralRole = false, canSend = false, nowMillis = nowMillis())
             delegate?.didOpen(link)
           }
           receive(frame, linkID)
@@ -1076,7 +1104,7 @@ private class PopopxBLETransportAndroid(
             return@synchronized
           }
           if (links.link(linkID) == null) {
-            val link = links.open(linkID, isCentralRole = false, canSend = false)
+            val link = links.open(linkID, isCentralRole = false, canSend = false, nowMillis = nowMillis())
             subscribers[linkID] = device
             delegate?.didOpen(link)
           }
@@ -1218,6 +1246,14 @@ private class PopopxBLETransportAndroid(
 
     /** How long one advertising run is trusted before maintenance re-arms it (see `tickMaintenance`). */
     private const val ADVERTISE_REFRESH_MS = 120_000L
+
+    /**
+     * Inbound silence past which a central link is treated as black-holed and re-dialed. The engine
+     * announces every `announceInterval` (4 s) from its maintenance tick (5 s), so a healthy link hears
+     * from its peer at least that often; three missed heartbeats is well outside any jitter and still
+     * well inside a user noticing a dead conversation.
+     */
+    private const val LINK_SILENCE_TIMEOUT_MS = 15_000L
 
     /** The Client Characteristic Configuration descriptor — the one a central writes to subscribe. */
     private val CLIENT_CHARACTERISTIC_CONFIG: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")

@@ -695,27 +695,47 @@ class PopopxMeshEngine(
   private suspend fun consumeHandshake(packet: PopopxMeshPacket, hopCount: Int, linkID: String) {
     val sender = packet.senderPeerID ?: return
     val knownMeshPublicKeyHex = meshHexByPeerID[sender.hex]
-    val pending = knownMeshPublicKeyHex?.let { peersByHex[it]?.handshake }
+    val recordHandshake = knownMeshPublicKeyHex?.let { peersByHex[it]?.handshake }
+    // The record is the normal home; the responder map is the fallback for an exchange that started
+    // before the peer announced itself, which is the window in which a later continuation would find
+    // nothing to continue otherwise.
+    val pending = recordHandshake ?: responders[sender.hex]?.first
     if (packet.recipientPeerID == identityValue.peerID && knownMeshPublicKeyHex != null && pending != null) {
       // We sent msg1: this is msg2, or the msg3 of a session the peer opened with us.
       val reply = try {
         pending.consume(packet.payload)
       } catch (e: Throwable) {
-        peersByHex[knownMeshPublicKeyHex]?.handshake = null
-        peersByHex[knownMeshPublicKeyHex]?.handshakeStartedAtMillis = null
+        // The bytes continue no exchange of ours. Clear the parked state — a dead handshake must not
+        // keep `startHandshake` refusing to open a live one — and fall through: a peer that restarted
+        // sends a fresh msg1, and the responder path below is what takes it.
+        if (recordHandshake != null) {
+          peersByHex[knownMeshPublicKeyHex]?.handshake = null
+          peersByHex[knownMeshPublicKeyHex]?.handshakeStartedAtMillis = null
+        } else {
+          responders.remove(sender.hex)
+        }
         settleHandshakeWaiters(knownMeshPublicKeyHex)
+        null
+      }
+      if (reply != null) {
+        applyHandshakeReply(reply, pending, sender, knownMeshPublicKeyHex, hopCount, linkID)
         return
       }
-      applyHandshakeReply(reply, pending, sender, knownMeshPublicKeyHex, hopCount, linkID)
-      return
     }
-    // msg1, from a peer we have never named: we are the responder, and the initiator's public key is not
-    // knowable yet, because msg1 carries no identity at all.
+    // msg1, from a peer we have never named — or a fresh exchange from one whose previous session
+    // belongs to an incarnation it no longer has. The initiator's public key is not knowable yet,
+    // because msg1 carries no identity at all.
     val responder = PopopxNoiseXXHandshake.responder(identityValue)
     val reply = try {
       responder.consume(packet.payload)
     } catch (e: Throwable) {
       return
+    }
+    if (knownMeshPublicKeyHex != null) {
+      // A payload a fresh responder can consume is msg1 by definition, and the session we still hold
+      // was sealed by the peer's previous incarnation: every frame under it would fail. Dropping it is
+      // what lets the replacement exchange (and the direct traffic behind it) start cleanly.
+      peersByHex[knownMeshPublicKeyHex]?.session = null
     }
     if (reply.complete) responders.remove(sender.hex) else responders[sender.hex] = responder to nowMillis()
     applyHandshakeReply(reply, responder, sender, knownMeshPublicKeyHex, hopCount, linkID)
@@ -733,8 +753,15 @@ class PopopxMeshEngine(
     hopCount: Int,
     linkID: String,
   ) {
-    if (!reply.complete && knownMeshPublicKeyHex != null && peersByHex[knownMeshPublicKeyHex]?.session == null) {
-      peersByHex[knownMeshPublicKeyHex]?.handshake = handshake
+    if (!reply.complete && knownMeshPublicKeyHex != null) {
+      // Parked whether or not a session exists: a stale session is exactly what a restarted peer leaves
+      // behind, and refusing to park behind it used to wedge the next exchange permanently. The start
+      // time is what lets maintenance expire the parked state and hand the peer back a clean slate.
+      val record = peersByHex[knownMeshPublicKeyHex]
+      if (record != null) {
+        record.handshake = handshake
+        record.handshakeStartedAtMillis = nowMillis()
+      }
     }
     if (reply.payload.isNotEmpty()) {
       val packet = packet(PopopxMeshMessageType.NOISE_HANDSHAKE, outboundTTL(broadcast = false), sender.bytes, reply.payload)
@@ -1096,7 +1123,11 @@ class PopopxMeshEngine(
     val now = nowMillis()
     for ((meshHex, record) in peersByHex.entries.toList()) {
       val started = record.handshakeStartedAtMillis
-      if (record.session == null && started != null && now - started > millisOf(config.connectTimeout)) {
+      // Expired on the start time alone. The parked state must never outlive the exchange it belongs
+      // to: `startHandshake` refuses to open a second handshake while one is parked, so a stale one —
+      // and a handshake parked beside a session the peer has since abandoned is stale by definition —
+      // would block every future attempt with nothing that could ever finish it.
+      if (started != null && now - started > millisOf(config.connectTimeout)) {
         record.handshake = null
         record.handshakeStartedAtMillis = null
         settleHandshakeWaiters(meshHex)
