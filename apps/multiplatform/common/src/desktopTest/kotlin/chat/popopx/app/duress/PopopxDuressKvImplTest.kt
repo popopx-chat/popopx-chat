@@ -11,18 +11,19 @@ import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // The keystore-shaped key-value tier, exercised against the real `cryptor`.
 //
-// On desktop that real `cryptor` is upstream's plaintext pass-through (`Cryptor.desktop.kt:3-17`, red-lined and
-// deliberately untouched), so what these tests can prove is the *contract the store depends on*: that `update` and
-// `add` are mutually exclusive, that `exists` answers presence while `read` answers readability, and that a refused
-// write leaves nothing behind. What they cannot prove is anything about AndroidKeyStore — an alias surviving a
-// failed write, StrongBox availability, `WhenUnlocked` semantics — and that gap is stated here rather than left to a
-// reader who assumes a green suite covers it.
+// On desktop that real `cryptor` seals each value with a per-alias AES-256-GCM key held in the macOS Keychain
+// (GAP-07 closed), so what these tests prove is the *contract the store depends on*: that `update` and `add` are
+// mutually exclusive, that `exists` answers presence while `read` answers readability, that a refused write leaves
+// nothing behind, and that the on-disk slots hold ciphertext rather than the value itself. What they cannot prove is
+// anything about AndroidKeyStore — an alias surviving a failed write, StrongBox availability, `WhenUnlocked`
+// semantics — and that gap is stated here rather than left to a reader who assumes a green suite covers it.
 
 private const val KEY = PopopxDuressAccounts.DURESS
 
@@ -60,8 +61,10 @@ class PopopxDuressKvImplTest {
     assertNotNull(bag.settings.getStringOrNull("$KEY.ct"))
     assertNotNull(bag.settings.getStringOrNull("$KEY.iv"))
     // The shape `PopopxEcoSecrets` and the configuration vault already use, so one keystore layout serves all three
-    // tiers and an operator can read a device's dump against the iOS names.
-    assertEquals(b64("value"), bag.settings.getStringOrNull("$KEY.ct"))
+    // tiers and an operator can read a device's dump against the iOS names. At rest the slot is ciphertext, never the
+    // value itself, and the real cryptor must read it back.
+    assertNotEquals(b64("value"), bag.settings.getStringOrNull("$KEY.ct"), "the value must not be stored as plaintext")
+    assertEquals("value", bag.kv.read(KEY))
     assertNull(bag.settings.getStringOrNull("$KEY.plain"), "nothing is stored under a plaintext-looking name")
   }
 
@@ -108,9 +111,10 @@ class PopopxDuressKvImplTest {
   @Test
   fun presenceAndReadabilityAreDifferentAnswers() {
     val bag = Bag()
-    // A slot whose bytes decode but whose contents are not a record. On desktop the decrypt pass-through hands the
-    // text straight back, so the tier *reads* and the codec refuses; on a device the keystore itself refuses. Both
-    // roads end at "absent to the caller", and the store's rule is written against that, not against the mechanism.
+    // A slot whose bytes decode but whose contents are not a record. Both slots hold identical bytes, so the
+    // cryptor's legacy plaintext fallback (iv == data) hands the text straight back and the tier *reads*; the codec
+    // then refuses. On a device the keystore itself refuses. Both roads end at "absent to the caller", and the
+    // store's rule is written against that, not against the mechanism.
     bag.settings.putString("$KEY.ct", b64("not a record"))
     bag.settings.putString("$KEY.iv", b64("not a record"))
     assertTrue(bag.kv.exists(KEY))

@@ -11,8 +11,10 @@ import androidx.compose.ui.input.pointer.*
 import chat.popopx.common.acquireSingleInstance
 import chat.popopx.common.installOpenUriHandler
 import chat.popopx.common.linkFromArgs
+import chat.popopx.common.PopopxDesktopHost
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.size
+import chat.popopx.common.onDesktopWindowCreated
 import chat.popopx.common.platform.*
 import chat.popopx.common.platform.DesktopPlatform
 import chat.popopx.common.showApp
@@ -20,6 +22,11 @@ import chat.popopx.common.singleInstanceLock
 import chat.popopx.common.startShowFileWatcher
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.onboarding.OnboardingStage
+import chat.popopx.desktop.native.MacVibrancy
+import chat.popopx.desktop.pairing.DesktopPairingStore
+import chat.popopx.desktop.pairing.PopopxDesktopPairingGate
+import chat.popopx.desktop.shell.DesktopShellState
+import chat.popopx.desktop.shell.PopopxDesktopWorkbench
 import kotlinx.coroutines.*
 import java.io.File
 
@@ -39,6 +46,9 @@ fun main(args: Array<String>) {
     runMigrations()
     setupUpdateChecker()
     initApp()
+    installDesktopHost()
+    migrateLegacySecretsToKeychain()
+    enforceDesktopPairingGate()
     registerLinkSchemes()
     tmpDir.deleteRecursively()
     tmpDir.mkdir()
@@ -56,8 +66,7 @@ fun main(args: Array<String>) {
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Suppress("UnsafeDynamicallyLoadedCode")
-private fun initHaskell() {
-  val resourcesDir = File(System.getProperty("compose.application.resources.dir"))
+private fun initHaskell() {  val resourcesDir = File(System.getProperty("compose.application.resources.dir"))
   val vlcDir = File(resourcesDir.absolutePath + File.separator + "vlc")
   if (desktopPlatform == DesktopPlatform.WINDOWS_X86_64) {
     windowsLoadRequiredLibs(resourcesDir, vlcDir)
@@ -116,5 +125,38 @@ private fun windowsLoadRequiredLibs(libsTmpDir: File, vlcDir: File) {
   )
   vlcLibs.forEach {
     System.load(File(vlcDir, it).absolutePath)
+  }
+}
+
+private fun installDesktopHost() {
+  PopopxDesktopHost.workbench = { userPickerState -> PopopxDesktopWorkbench(userPickerState) }
+  PopopxDesktopHost.onboarding = { stage -> PopopxDesktopPairingGate(stage) }
+  PopopxDesktopHost.intents = DesktopShellState
+  onDesktopWindowCreated = { window -> MacVibrancy.attach(window) }
+}
+
+/**
+ * A completed profile without any link is treated as unpaired: this client is phone-first, and the
+ * Mock switch is the only way past the gate without a phone. The gate itself offers that switch, so
+ * nobody is stranded.
+ */
+private fun enforceDesktopPairingGate() {
+  val stage = chatModel.controller.appPrefs.onboardingStage.get()
+  if (
+    stage == OnboardingStage.OnboardingComplete &&
+    DesktopPairingStore.record == null &&
+    !DesktopPairingStore.mockEnabled
+  ) {
+    chatModel.controller.appPrefs.onboardingStage.set(OnboardingStage.LinkAMobile)
+  }
+}
+
+/** Re-encrypts rows written by the old plaintext cryptor stub with a Keychain-custodied AES key. */
+private fun migrateLegacySecretsToKeychain() {
+  listOf(DatabaseUtils.ksDatabasePassword, DatabaseUtils.ksAppPassword, DatabaseUtils.ksSelfDestructPassword).forEach { item ->
+    runCatching {
+      val value = item.get() ?: return@runCatching
+      if (item.storage() == null) item.set(value)
+    }.onFailure { Log.e(TAG, "keychain migration: ${it.message}") }
   }
 }

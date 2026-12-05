@@ -87,9 +87,8 @@ interface PopopxDuressKv {
  * The keystore-backed implementation: one sealed blob per key, base64 ciphertext plus base64 iv, in the shape
  * `PopopxEcoSecrets` and the configuration vault already use.
  *
- * Desktop is not special-cased here because `Cryptor.desktop.kt` is already a plaintext pass-through, and adding
- * a second actual that also does nothing would put the desktop build's behaviour somewhere other than where the
- * production one is decided.
+ * No platform is special-cased here: the `cryptor` actual decides at-rest protection (macOS Keychain AES-256-GCM
+ * on desktop, AndroidKeyStore on Android), so the tier keeps one behaviour across builds.
  */
 class PopopxDuressKvImpl(private val defaults: Settings) : PopopxDuressKv {
   private fun alias(key: String) = "${PopopxDuressAccounts.SERVICE}.$key"

@@ -20,6 +20,8 @@ kotlin {
       dependencies {
         implementation(project(":common"))
         implementation(compose.desktop.currentOs)
+        // Native window bottom layer (NSVisualEffectView) from the macOS bridge.
+        implementation("net.java.dev.jna:jna:5.14.0")
       }
     }
     val jvmTest by getting
@@ -86,6 +88,10 @@ compose {
             extraKeysRawXml = """
               <key>NSMicrophoneUsageDescription</key>
               <string>POPOPX needs microphone access to record voice messages</string>
+              <key>NSBluetoothAlwaysUsageDescription</key>
+              <string>POPOPX uses Bluetooth to join the offline Cabin mesh and to find nearby devices</string>
+              <key>NSBluetoothPeripheralUsageDescription</key>
+              <string>POPOPX advertises the encrypted Cabin mesh service to nearby POPOPX devices</string>
               <key>CFBundleURLTypes</key>
               <array>
                 <dict>
@@ -179,6 +185,21 @@ tasks.named("clean") {
 tasks.named("compileKotlinJvm") {
   dependsOn("cmakeBuildAndCopy")
 }
+
+// --- Swift CoreBluetooth helper --------------------------------------------------------------
+// Built next to the JVM classes and injected into POPOPX.app/Contents/Helpers before the DMG is
+// produced. The bundle is re-signed afterwards (Developer ID when configured, ad-hoc otherwise).
+val bleHelperFile = layout.buildDirectory.file("ble/BleHelper")
+val buildBleHelper = tasks.register<Exec>("buildBleHelper") {
+  onlyIf { System.getProperty("os.name").lowercase().contains("mac") }
+  val source = project.file("src/macos/BleHelper/main.swift")
+  val output = bleHelperFile.get().asFile
+  inputs.file(source)
+  outputs.file(output)
+  doFirst { output.parentFile.mkdirs() }
+  commandLine("xcrun", "swiftc", "-O", source.absolutePath, "-o", output.absolutePath)
+}
+
 tasks.withType<AbstractJPackageTask>().configureEach {
   if (targetFormat == TargetFormat.Msi) {
     doLast {
@@ -189,6 +210,35 @@ tasks.withType<AbstractJPackageTask>().configureEach {
           destinationDir.asFileTree.matching { include("*.msi") }.singleFile
         )
       }
+    }
+  }
+  if (targetFormat == TargetFormat.Dmg) {
+    dependsOn(buildBleHelper)
+    doFirst {
+      // outputBaseDir is ../release, so jpackage writes the bundle under release/main/app — the
+      // build/compose location only exists for projects that keep the default output base.
+      val appRoots = listOf(
+        project.file("../release/main/app"),
+        project.layout.buildDirectory.dir("compose/binaries/main/app").get().asFile,
+      )
+      val app = appRoots.firstNotNullOfOrNull { root ->
+        root.listFiles()?.firstOrNull { it.isDirectory && it.name.endsWith(".app") }
+      } ?: throw GradleException("DMG packaging: app bundle not found under ${appRoots.map { it.absolutePath }}")
+      val helperSource = bleHelperFile.get().asFile
+      if (!helperSource.exists()) throw GradleException("DMG packaging: BleHelper was not built at ${helperSource.absolutePath}")
+      val helpersDir = File(app, "Contents/Helpers")
+      helpersDir.mkdirs()
+      val target = File(helpersDir, "BleHelper")
+      helperSource.copyTo(target, overwrite = true)
+      target.setExecutable(true, false)
+      val identity = rootProject.extra["desktop.mac.signing.identity"] as String?
+      val signArgs = if (identity != null) {
+        listOf("--force", "--options", "runtime", "--timestamp", "--sign", identity)
+      } else {
+        listOf("--force", "--sign", "-")
+      }
+      project.exec { commandLine(listOf("codesign") + signArgs + target.absolutePath) }
+      project.exec { commandLine(listOf("codesign") + signArgs + app.absolutePath) }
     }
   }
 }

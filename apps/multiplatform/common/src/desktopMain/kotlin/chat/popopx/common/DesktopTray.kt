@@ -14,6 +14,7 @@ import chat.popopx.common.model.CloseBehavior
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
+import chat.popopx.common.platform.desktopPlatform
 import chat.popopx.common.ui.theme.isInDarkTheme
 import chat.popopx.common.views.helpers.AlertManager
 import chat.popopx.common.views.helpers.generalGetString
@@ -50,7 +51,9 @@ val trayIsAvailable: Boolean by lazy {
 @Composable
 fun ApplicationScope.PopopxTray() {
   if (!trayIsAvailable) return
-  if (remember { appPrefs.closeBehavior.state }.value != CloseBehavior.MinimizeToTray) return
+  // macOS always keeps the status item: it is the menu-bar entry point for search, new connection
+  // and settings. Other desktops keep the historical minimize-to-tray-only behaviour.
+  if (!desktopPlatform.isMac() && remember { appPrefs.closeBehavior.state }.value != CloseBehavior.MinimizeToTray) return
   // Sum of per-profile unread (UserInfo.unreadCount, the same field UserPicker renders
   // per row). Skip muted profiles unless they're the active one.
   val unread by remember {
@@ -74,6 +77,10 @@ fun ApplicationScope.PopopxTray() {
     onAction = ::showWindow,
     menu = {
       Item(stringResource(MR.strings.tray_show), onClick = ::showWindow)
+      Separator()
+      Item("Search…", onClick = { PopopxDesktopHost.intents?.openSearch() })
+      Item("New Connection", onClick = { PopopxDesktopHost.intents?.newConnection() })
+      Item("Settings…", onClick = { PopopxDesktopHost.intents?.openSettings() })
       Separator()
       Item(stringResource(MR.strings.tray_quit), onClick = { exitApplication() })
     }

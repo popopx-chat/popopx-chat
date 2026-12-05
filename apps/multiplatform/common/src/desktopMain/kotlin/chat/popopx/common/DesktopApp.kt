@@ -1,14 +1,21 @@
 package chat.popopx.common
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
@@ -23,12 +30,20 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.*
 import java.awt.Frame
+import java.awt.Point
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import java.io.File
+import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 
 val popopxWindowState = PopopxWindowState()
+
+/**
+ * Set by the :desktop module before showApp(): lets it attach the AppKit vibrancy view and any
+ * other native window decoration without shared code depending on macOS classes.
+ */
+var onDesktopWindowCreated: ((ComposeWindow) -> Unit)? = null
 
 fun showApp() {
   // Probe SystemTray off the EDT — the lazy's first read would otherwise block the
@@ -121,15 +136,35 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
   popopxWindowState.windowState = windowState
   // Reload all strings in all @Composable's after language change at runtime
   if (remember { ChatController.appPrefs.appLanguage.state }.value != "") {
-    Window(state = windowState, visible = popopxWindowState.windowVisible.value, icon = painterResource(MR.images.ic_popopx), onCloseRequest = { handleCloseRequest(closedByError) }, onKeyEvent = {
+    // Transparent windows must be undecorated in Compose; macOS gets its vibrancy view and its own
+    // traffic-light cluster (PopopxWindowChrome) instead of the system title bar.
+    Window(state = windowState, visible = popopxWindowState.windowVisible.value, icon = painterResource(MR.images.ic_popopx), undecorated = desktopPlatform.isMac(), transparent = desktopPlatform.isMac(), onCloseRequest = { handleCloseRequest(closedByError) }, onKeyEvent = {
       if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
         popopxWindowState.backstack.lastOrNull()?.invoke() != null
       } else {
         false
       }
     }, title = "POPOPX") {
-//      val hardwareAccelerationDisabled = remember { listOf(GraphicsApi.SOFTWARE_FAST, GraphicsApi.SOFTWARE_COMPAT, GraphicsApi.UNKNOWN).contains(window.renderApi) }
       popopxWindowState.window = window
+      LaunchedEffect(Unit) { onDesktopWindowCreated?.invoke(window) }
+      MenuBar {
+        Menu("POPOPX") {
+          Item("Settings…", onClick = { PopopxDesktopHost.intents?.openSettings() }, shortcut = KeyShortcut(Key.Comma, meta = true))
+          Separator()
+          Item("Quit POPOPX", onClick = { exitApplication() }, shortcut = KeyShortcut(Key.Q, meta = true))
+        }
+        Menu("File") {
+          Item("New Connection", onClick = { PopopxDesktopHost.intents?.newConnection() }, shortcut = KeyShortcut(Key.N, meta = true))
+          Item("Search…", onClick = { PopopxDesktopHost.intents?.openSearch() }, shortcut = KeyShortcut(Key.K, meta = true))
+        }
+        Menu("View") {
+          Item("Messages", onClick = { PopopxDesktopHost.intents?.selectTab(0) }, shortcut = KeyShortcut(Key.One, meta = true))
+          Item("Contacts", onClick = { PopopxDesktopHost.intents?.selectTab(1) }, shortcut = KeyShortcut(Key.Two, meta = true))
+          Item("Cabin", onClick = { PopopxDesktopHost.intents?.selectTab(2) }, shortcut = KeyShortcut(Key.Three, meta = true))
+          Item("Discover", onClick = { PopopxDesktopHost.intents?.selectTab(3) }, shortcut = KeyShortcut(Key.Four, meta = true))
+          Item("Me", onClick = { PopopxDesktopHost.intents?.selectTab(4) }, shortcut = KeyShortcut(Key.Five, meta = true))
+        }
+      }
       AppScreen()
       if (popopxWindowState.openDialog.isAwaiting) {
         FileDialogChooser(
@@ -203,6 +238,8 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
           }
         })
       }
+      // Last sibling so it overlays every screen, including onboarding and full-screen modals.
+      if (desktopPlatform.isMac()) PopopxWindowChrome(window)
     }
   }
   // Reload all strings in all @Composable's after language change at runtime
@@ -269,6 +306,68 @@ fun showWindow() {
     requestFocus()
     if (desktopPlatform.isLinux()) requestX11Activation(this)
   }
+}
+
+/**
+ * macOS window chrome for the undecorated, transparent window: three traffic-light dots and a drag
+ * strip in the rail's top-left corner. It sits at the Window root so the pairing gate, the legacy
+ * wizard and the workbench all keep window controls; the strip is narrow (92 dp) so it never
+ * shadows controls in the list or chat columns.
+ */
+@Composable
+private fun PopopxWindowChrome(window: ComposeWindow) {
+  val density = LocalDensity.current.density
+  Box(Modifier.size(width = 76.dp, height = 28.dp)) {
+    // Drag surface doubles as the title bar; double-click zooms like a native title bar.
+    Box(
+      Modifier
+        .fillMaxSize()
+        .pointerInput(window) {
+          detectDragGestures { change, drag ->
+            change.consume()
+            val loc = window.location
+            window.location = Point(
+              loc.x + (drag.x / density).roundToInt(),
+              loc.y + (drag.y / density).roundToInt(),
+            )
+          }
+        }
+        .pointerInput(window) {
+          detectTapGestures(onDoubleTap = { toggleZoom(window) })
+        }
+    )
+    Row(
+      Modifier.padding(start = 14.dp, top = 9.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      TrafficLight(0xFFFF5F57) {
+        window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING))
+      }
+      TrafficLight(0xFFFEBC2E) {
+        window.extendedState = window.extendedState or Frame.ICONIFIED
+      }
+      TrafficLight(0xFF28C840) { toggleZoom(window) }
+    }
+  }
+}
+
+@Composable
+private fun TrafficLight(color: Long, onClick: () -> Unit) {
+  Box(
+    Modifier
+      .size(12.dp)
+      .clip(CircleShape)
+      .background(androidx.compose.ui.graphics.Color(color))
+      .clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClick = onClick,
+      )
+  )
+}
+
+private fun toggleZoom(window: ComposeWindow) {
+  window.extendedState = if (window.extendedState and Frame.MAXIMIZED_BOTH != 0) Frame.NORMAL else Frame.MAXIMIZED_BOTH
 }
 
 class PopopxWindowState {

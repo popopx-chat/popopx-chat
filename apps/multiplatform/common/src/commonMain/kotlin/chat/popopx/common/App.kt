@@ -56,7 +56,9 @@ fun AppScreen() {
   POPOPXTheme {
     val toast = remember { PopopxToastController() }
     CompositionLocalProvider(LocalPopopxToast provides toast) {
-    Surface(color = MaterialTheme.colors.background, contentColor = LocalContentColor.current) {
+    // Desktop paints its own glass panes over the native vibrancy view; an opaque surface here
+    // would hide the NSVisualEffectView installed behind the window.
+    Surface(color = if (appPlatform.isDesktop) Color.Transparent else MaterialTheme.colors.background, contentColor = LocalContentColor.current) {
       // This padding applies to landscape view only taking care of navigation bar and holes in screen in status bar area
       // (because nav bar and holes located on vertical sides of screen in landscape view)
       val direction = LocalLayoutDirection.current
@@ -288,7 +290,18 @@ fun MainScreen() {
 
 @Composable
 private fun DesktopOnboarding(onboarding: OnboardingStage, chatModel: ChatModel) {
-  if (onboarding == OnboardingStage.LinkAMobile) {
+  // Migration must never be interrupted by the pairing gate, and DB passphrase setup has to reach
+  // the encrypted database before anything else can start. The gate replaces only the welcome and
+  // link-a-device stages; profile/network/passphrase steps continue through the existing wizard.
+  val macOSOnboarding = PopopxDesktopHost.onboarding
+  if (
+    macOSOnboarding != null &&
+    chatModel.migrationState.value == null &&
+    (onboarding == OnboardingStage.Step1_POPOPXInfo || onboarding == OnboardingStage.LinkAMobile)
+  ) {
+    macOSOnboarding(onboarding)
+    ModalManager.fullscreen.showInView()
+  } else if (onboarding == OnboardingStage.LinkAMobile) {
     LinkAMobile()
     ModalManager.fullscreen.showInView()
   } else {
@@ -452,6 +465,12 @@ fun EndPartOfScreen() {
 // Spec: spec/client/navigation.md#DesktopScreen
 @Composable
 fun DesktopScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
+  val macOSWorkbench = PopopxDesktopHost.workbench
+  if (macOSWorkbench != null) {
+    macOSWorkbench(userPickerState)
+    ModalManager.fullscreen.showInView()
+    return
+  }
   Box(Modifier.width(DEFAULT_START_MODAL_WIDTH * fontSizeSqrtMultiplier)) {
     StartPartOfScreen(userPickerState)
     tryOrShowError("UserPicker", error = {}) {
