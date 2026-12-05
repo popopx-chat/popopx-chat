@@ -475,7 +475,7 @@ private fun alertTitle(title: String): (@Composable () -> Unit)? {
  */
 @Composable
 private fun popopxAlertBackground(): Color =
-  if (appPlatform.isAndroid) PopopxGlassTier.Elevated.style().fill else MaterialTheme.colors.surface
+  if (appPlatform.isAndroid) PopopxGlassTier.Elevated.style().opaqueFill else MaterialTheme.colors.surface
 
 @Composable
 private fun popopxAlertModifier(): Modifier {

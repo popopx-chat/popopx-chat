@@ -1061,9 +1061,11 @@ fun ChatLayout(
     ModalBottomSheetLayout(
       scrimColor = Color.Black.copy(alpha = 0.12F),
       sheetElevation = 0.dp,
-      // Glisse Elevated on Android: the plus panel's sheet is the "floating card" stratum. The
+      // Glisse Elevated on Android: the plus panel's sheet is the "floating card" stratum. It sits
+      // over live chat content with no backdrop blur, so the wash is settled on its frost - a raw
+      // 86% fill would leave the messages underneath legible through the panel's own copy. The
       // desktop tree keeps the surface colour it was baselined with.
-      sheetBackgroundColor = if (appPlatform.isAndroid) PopopxGlassTier.Elevated.style().fill else MaterialTheme.colors.surface,
+      sheetBackgroundColor = if (appPlatform.isAndroid) PopopxGlassTier.Elevated.style().opaqueFill else MaterialTheme.colors.surface,
       sheetContent = {
         ChooseAttachmentView(
           attachmentOption,

@@ -81,7 +81,14 @@ data class PopopxGlassStyle(
   val shadow: Color,
   /** Legacy rim (desktop baselines) is a diagonal gradient with no outer hairline. */
   val topLitRim: Boolean,
-)
+) {
+  /**
+   * The glass wash settled on its own frost. For surfaces that cannot blur what is behind them
+   * (bottom sheets, dialogs) the raw translucent fill would leave body text legible through the
+   * glass; this keeps the tier's tone while restoring an opaque base.
+   */
+  val opaqueFill: Color get() = fill.compositeOver(fallback)
+}
 
 /**
  * Resolves a tier against the current theme. [tint] only colours the Tinted wash.
