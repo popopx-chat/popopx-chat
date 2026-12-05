@@ -201,6 +201,7 @@ public final class PopopxMeshPlazaModel: ObservableObject, PopopxMeshSwitchable 
     private let source: PopopxMeshStateSource
     private let nicknameStore: PopopxMeshNicknameStore
     private let nicknameApplier: (any PopopxMeshNicknameApplying)?
+    private let profileName: (@MainActor () -> String?)?
     /// Module 2's engine floods at `config.ttlDefault`; the plaza shows that as a radius, so the number
     /// comes from the config rather than being retyped here.
     private let ttlHops: Int
@@ -211,14 +212,28 @@ public final class PopopxMeshPlazaModel: ObservableObject, PopopxMeshSwitchable 
         source: PopopxMeshStateSource = .shared,
         nicknameStore: PopopxMeshNicknameStore = PopopxMeshNicknameStore(),
         nicknameApplier: (any PopopxMeshNicknameApplying)? = nil,
-        ttlHops: Int = Int(PopopxMeshConfig.default.ttlDefault)
+        ttlHops: Int = Int(PopopxMeshConfig.default.ttlDefault),
+        profileName: (@MainActor () -> String?)? = nil
     ) {
         self.outbound = outbound
         self.source = source
         self.nicknameStore = nicknameStore
         self.nicknameApplier = nicknameApplier
         self.ttlHops = max(1, ttlHops)
-        self.nickname = nicknameStore.read() ?? PopopxMeshNicknameStore.defaultNickname
+        self.profileName = profileName
+        self.nickname = nicknameStore.read()
+            ?? profileName?().flatMap(PopopxMeshNicknameStore.clamped)
+            ?? PopopxMeshNicknameStore.defaultNickname
+    }
+
+    /// The name followed from the Messages profile when no override is stored.
+    public var followedDefaultName: String? {
+        profileName?().flatMap(PopopxMeshNicknameStore.clamped)
+    }
+
+    /// The effective default when there is no override: the profile's name, else the literal.
+    private var effectiveDefaultName: String {
+        followedDefaultName ?? PopopxMeshNicknameStore.defaultNickname
     }
 
     public var scopeDescription: String {
@@ -280,19 +295,29 @@ public final class PopopxMeshPlazaModel: ObservableObject, PopopxMeshSwitchable 
 
     /// Saves the nickname to the mesh sandbox and re-applies it to the radio. The engine reads the
     /// advertised name only at `start(nickname:)`, so applying it restarts the mesh — see
-    /// `PopopxMeshKillSwitch.setNickname(_:)`.
+    /// `PopopxMeshKillSwitch.setNickname(_:)`. Saving the profile's own name is not an override:
+    /// the field is pre-filled with it, so "Save" without editing keeps the live follow.
     public func saveNickname() async {
-        let clamped = PopopxMeshNicknameStore.clamped(nickname)
-            ?? PopopxMeshNicknameStore.defaultNickname
-        nickname = clamped
-        try? nicknameStore.write(clamped)
-        await nicknameApplier?.applyNickname(clamped)
+        if let clamped = PopopxMeshNicknameStore.clamped(nickname), clamped == followedDefaultName {
+            nicknameStore.clear()
+        } else {
+            try? nicknameStore.write(nickname)
+        }
+        nickname = nicknameStore.read() ?? effectiveDefaultName
+        await nicknameApplier?.applyNickname(nickname)
+    }
+
+    /// Keeps the field in step with a live profile rename while no override is stored.
+    public func followProfileName() {
+        guard nicknameStore.read() == nil else { return }
+        let name = effectiveDefaultName
+        if nickname != name { nickname = name }
     }
 
     /// Reads the nickname back from the sandbox — the round trip a test asserts, and what a host
     /// calls after a panic wipe told it that the directory is gone.
     public func reloadNickname() {
-        nickname = nicknameStore.read() ?? PopopxMeshNicknameStore.defaultNickname
+        nickname = nicknameStore.read() ?? effectiveDefaultName
     }
 
     // MARK: - Reduction

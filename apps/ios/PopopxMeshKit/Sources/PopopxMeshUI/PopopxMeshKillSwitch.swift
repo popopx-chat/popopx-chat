@@ -135,7 +135,10 @@ public struct PopopxMeshNicknameStore: Sendable {
     /// module 1's (`PopopxMeshPaths.meshDirectory()`), so a panic wipe erases this with everything else.
     public static let fileName = "plaza_nickname.json"
 
-    /// The fallback when the user has not chosen one: the same "no name" the plaza shows for peers.
+    /// The last-resort label, used only when neither the user nor the Messages profile has a name:
+    /// the same "no name" the plaza shows for peers. It is also the literal older builds stored as an
+    /// "override" whenever the field was saved untouched — `read()`/`write()` treat that value as
+    /// absence, so an upgraded device follows the Messages profile instead of advertising it.
     public static let defaultNickname = "mesh user"
 
     public let directory: URL
@@ -152,19 +155,24 @@ public struct PopopxMeshNicknameStore: Sendable {
     /// a damaged one is treated as absent rather than fatal.
     public func read() -> String? {
         guard let payload = try? PopopxMeshFileStore.read(Payload.self, from: fileURL) else { return nil }
-        let clamped = Self.clamped(payload.nickname)
-        return clamped?.isEmpty == false ? clamped : nil
+        return Self.override(payload.nickname)
     }
 
     /// Writes the clamped name, or removes the file when the name is blank, so "no nickname" is one
-    /// representation instead of three.
+    /// representation instead of three. `defaultNickname` is written as removal, matching `read()`.
     public func write(_ raw: String) throws {
-        let clamped = Self.clamped(raw)
-        guard let clamped, !clamped.isEmpty else {
+        guard let name = Self.override(raw) else {
             try? PopopxMeshFileStore.remove(fileURL)
             return
         }
-        try PopopxMeshFileStore.write(Payload(nickname: clamped, updatedAt: .now), to: fileURL)
+        try PopopxMeshFileStore.write(Payload(nickname: name, updatedAt: .now), to: fileURL)
+    }
+
+    /// The stored name as an actual override, or nil. A stored `defaultNickname` is not an override:
+    /// it is the pre-follow builds' "user pressed Save on a pre-filled field" signature.
+    private static func override(_ raw: String) -> String? {
+        guard let clamped = clamped(raw), clamped != defaultNickname else { return nil }
+        return clamped
     }
 
     public func clear() {
@@ -203,8 +211,29 @@ public final class PopopxMeshKillSwitch: ObservableObject {
 
     @Published public private(set) var phase: PopopxMeshFusePhase = .off
 
-    /// The nickname currently advertised, if any.
+    /// The nickname currently advertised, if any. Nil means "no override": the mesh advertises the
+    /// Messages profile's display name (see `advertisedNickname`) and follows it live.
     @Published public private(set) var nickname: String?
+
+    /// Reads the host's Messages profile display name. Until the user saves a Cabin name of their
+    /// own this is what the mesh advertises — a neighbour should read the name the user answers to
+    /// in Messages, not a placeholder. A provider because the profile loads (and can change or
+    /// switch accounts) after this object is constructed.
+    public let profileName: (@MainActor () -> String?)?
+
+    /// The profile's name as a mesh nickname, or nil when the profile has none.
+    public var profileNickname: String? {
+        profileName?().flatMap(PopopxMeshNicknameStore.clamped)
+    }
+
+    /// The name `engine.start` should advertise: the user's own choice first, the follows profile second.
+    public var advertisedNickname: String? {
+        nickname ?? profileNickname
+    }
+
+    /// What the components were last started with — `followProfileName` uses it to tell a real
+    /// profile rename from a republish of the same value.
+    private var appliedNickname: String?
 
     @Published private(set) var runningRadioWork: Set<String> = []
     @Published private(set) var runningInterfaceWork: Set<String> = []
@@ -224,7 +253,8 @@ public final class PopopxMeshKillSwitch: ObservableObject {
         interface: any PopopxMeshSwitchable = PopopxMeshStateSource.shared,
         hub: PopopxMeshEventHub = .shared,
         defaults: UserDefaults = .standard,
-        nicknameStore: PopopxMeshNicknameStore = PopopxMeshNicknameStore()
+        nicknameStore: PopopxMeshNicknameStore = PopopxMeshNicknameStore(),
+        profileName: (@MainActor () -> String?)? = nil
     ) {
         var declared: [PopopxMeshSwitchedComponent] = [
             PopopxMeshSwitchedComponent(name: "engine", role: .radio, component: engine),
@@ -242,6 +272,7 @@ public final class PopopxMeshKillSwitch: ObservableObject {
         self.hub = hub
         self.defaults = defaults
         self.nicknameStore = nicknameStore
+        self.profileName = profileName
         self.isEnabled = defaults.bool(forKey: Self.enabledDefaultsKey)
         self.nickname = nicknameStore.read()
     }
@@ -290,7 +321,7 @@ public final class PopopxMeshKillSwitch: ObservableObject {
         guard !components.contains(where: { $0.name == component.name }) else { return }
         components.append(component)
         guard isEnabled else { return }
-        await Self.start(component, nickname: nickname)
+        await Self.start(component, nickname: advertisedNickname)
         switch component.role {
         case .radio: runningRadioWork.insert(component.name)
         case .interface: runningInterfaceWork.insert(component.name)
@@ -337,10 +368,27 @@ public final class PopopxMeshKillSwitch: ObservableObject {
     /// restarts the mesh: sessions re-handshake on the next send, which is cheap next to the
     /// alternative of a name the user typed that nothing ever shows.
     public func setNickname(_ raw: String) async {
-        let clamped = PopopxMeshNicknameStore.clamped(raw) ?? ""
-        try? nicknameStore.write(clamped)
-        nickname = clamped.isEmpty ? nil : clamped
+        // Saving exactly the name the profile already carries is not an override. Both pitch
+        // screens pre-fill the field with the followed name, so a user who taps Save without
+        // editing means "yes, that one" — freezing the old spelling there would silently stop
+        // the follow they never opted out of.
+        if let clamped = PopopxMeshNicknameStore.clamped(raw), clamped == profileNickname {
+            nicknameStore.clear()
+        } else {
+            try? nicknameStore.write(raw)
+        }
+        nickname = nicknameStore.read()
         guard isEnabled else { return }
+        await restart()
+    }
+
+    /// Live follow: while no override is stored, the advertised name tracks the Messages profile in
+    /// real time. A no-op when an override exists, when the fuse is off, or when the effective name
+    /// did not actually change; a real change restarts the mesh, because the announced name is
+    /// read in `start` only. The host calls this whenever the profile's display name changes.
+    public func followProfileName() async {
+        guard nickname == nil, isEnabled else { return }
+        guard profileNickname != appliedNickname else { return }
         await restart()
     }
 
@@ -362,9 +410,11 @@ public final class PopopxMeshKillSwitch: ObservableObject {
         let mine = generation
         phase = .starting
         let ordered = components.sorted { Self.roleOrder($0.role) < Self.roleOrder($1.role) }
+        let advertised = advertisedNickname
+        appliedNickname = advertised
         for component in ordered {
             guard mine == generation else { return }
-            await Self.start(component, nickname: nickname)
+            await Self.start(component, nickname: advertised)
             guard mine == generation else { return }
             switch component.role {
             case .radio: runningRadioWork.insert(component.name)

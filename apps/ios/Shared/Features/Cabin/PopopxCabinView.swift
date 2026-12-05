@@ -98,6 +98,7 @@
 
 import Foundation
 import SwiftUI
+import UIKit
 import PopopxMeshKit
 import PopopxMeshUI
 
@@ -1002,6 +1003,7 @@ struct PopopxCabinView: View {
                         fuseOn: meshRuntime.isFuseOn,
                         radioState: radioState,
                         nickname: $nicknameText,
+                        defaultNicknameHint: effectiveNicknameDefault,
                         posts: mergedBroadcastPosts,
                         nodes: nodes,
                         openingNodeID: openingNodeID,
@@ -1098,6 +1100,18 @@ struct PopopxCabinView: View {
             // Right after the radio flips the mirror holds only broadcasts, and reachability is not computed yet; add one actor read.
             .onChange(of: meshState.state.radioState) { _, _ in
                 Task { @MainActor in await refresh() }
+            }
+            // A live profile rename (or account switch) while no Cabin override is saved: the
+            // mesh itself is restarted by `PopopxMeshRuntime`'s profile mirror; this keeps the
+            // hall's field showing the followed name instead of the old one.
+            .onReceive(
+                ChatModel.shared.$currentUser
+                    .map { $0?.profile.displayName ?? "" }
+                    .removeDuplicates()
+            ) { _ in
+                if meshRuntime.killSwitch.nickname == nil {
+                    nicknameText = currentNickname()
+                }
             }
         }
     }
@@ -1449,7 +1463,14 @@ struct PopopxCabinView: View {
     private func currentNickname() -> String {
         meshRuntime.killSwitch.nickname
             ?? PopopxMeshNicknameStore().read()
+            ?? meshRuntime.killSwitch.advertisedNickname
             ?? ""
+    }
+
+    /// The name the hall's footnote promises as the fallback: the Messages profile's display name
+    /// (which the mesh follows live) else the package's last-resort literal.
+    private var effectiveNicknameDefault: String {
+        meshRuntime.killSwitch.profileNickname ?? PopopxMeshNicknameStore.defaultNickname
     }
 
     /// The nickname's only write entry = the fuse switch itself (it clamps, writes the sandbox file, publishes `nickname`, and while open restarts this device's mesh along the way).
@@ -1858,6 +1879,9 @@ private struct PopopxCabinHallView: View {
     /// The whole tier is passed in rather than a `Bool`: the composer only asks "can I send", while the discovery-mode screen also has to be able to say "why it cannot".
     let radioState: PopopxBluetoothState
     @Binding var nickname: String
+    /// What the nickname footnote names as the fallback (`leave it empty to fall back to …`): the
+    /// Messages profile's display name when it has one, else the package's literal.
+    let defaultNicknameHint: String
     let posts: [PopopxMeshPlazaPost]
     let nodes: [PopopxCabinNode]
     let openingNodeID: String?
@@ -1876,6 +1900,11 @@ private struct PopopxCabinHallView: View {
     @State private var failureNote: String?
     /// Discovery mode defaults to collapsed: the hall is the place to talk, looking around is a separate matter, but one tap in the top-right brings it up.
     @State private var showsDiscovery = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The scroll target just past the last bubble: aligning it to the viewport bottom puts the
+    /// newest message directly above the composer's safe-area inset.
+    private static let bottomAnchorID = "popopx.cabin.hall.bottomAnchor"
 
     private var radioUsable: Bool { radioState.isUsable }
 
@@ -1889,65 +1918,84 @@ private struct PopopxCabinHallView: View {
         // places `popopxComposerBar(...)` at the end of its own `VStack`). When the keyboard rises, SwiftUI pulls the safe area
         // upwards, the list shrinks by itself, and the input bar stays flush against the keyboard's top edge — the main chat page has fitted like that for years.
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
-                    if showsDiscovery {
-                        PopopxCabinNearbyCard(
-                            nodes: nodes,
-                            fuseOn: fuseOn,
-                            radioState: radioState,
-                            directPeerCount: directPeerCount,
-                            openingNodeID: openingNodeID,
-                            onOpenChat: { node in await onOpenChat(node) },
-                            onRescan: { await onRescan() },
-                            onTurnOnFuse: { await onTurnOnFuse() }
-                        )
-                    }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
+                        if showsDiscovery {
+                            PopopxCabinNearbyCard(
+                                nodes: nodes,
+                                fuseOn: fuseOn,
+                                radioState: radioState,
+                                directPeerCount: directPeerCount,
+                                openingNodeID: openingNodeID,
+                                onOpenChat: { node in await onOpenChat(node) },
+                                onRescan: { await onRescan() },
+                                onTurnOnFuse: { await onTurnOnFuse() }
+                            )
+                        }
 
-                    PopopxSectionCard(Copy.hallChannel(posts.count), footnote: Copy.hallFootnote) {
-                        feed
-                    }
+                        PopopxSectionCard(Copy.hallChannel(posts.count), footnote: Copy.hallFootnote) {
+                            feed
+                        }
 
-                    if fuseOn {
-                        nicknameCard
-                    } else {
-                        PopopxSectionCard(Copy.fuseOffHeadline, footnote: Copy.fuseOffFootnote) {
-                            PopopxButton(Copy.fuseTurnOn, systemImage: "antenna.radiowaves.left.and.right") {
-                                await onTurnOnFuse()
+                        // The scroll end for "bring the newest message up": the marker sits right
+                        // after the last bubble, so aligning it to the viewport bottom lands the
+                        // message flush above the composer inset — the nickname card stays reachable
+                        // by scrolling below it.
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.bottomAnchorID)
+
+                        if fuseOn {
+                            nicknameCard
+                        } else {
+                            PopopxSectionCard(Copy.fuseOffHeadline, footnote: Copy.fuseOffFootnote) {
+                                PopopxButton(Copy.fuseTurnOn, systemImage: "antenna.radiowaves.left.and.right") {
+                                    await onTurnOnFuse()
+                                }
                             }
                         }
                     }
+                    .padding(.horizontal, PopopxMetrics.gutter)
+                    .padding(.top, PopopxMetrics.spaceS)
+                    // The root cause in device round 6: the previous version attached the dismiss layer to `.background`, and that layer is only as large as the content `VStack`.
+                    // The blank lower half of the screen belongs to the `ScrollView` itself (`UIScrollView` hit-tests the whole viewport and
+                    // eats the tap), so the background layer cannot reach it; the padding inside a card is likewise eaten by `PopopxSectionCard`'s own rounded background.
+                    // So "tap the blank area" tapped nothing — it was not that the gesture was not installed, but that that region never belonged to this layer.
+                    // Now the content layer itself is stretched to fill the viewport (top-aligned, so with short content the blank below lands on this layer) and only then does `contentShape`
+                    // have something to hit; the dismiss action stays on this layer.
+                    // `.onTapGesture` rather than `.simultaneousGesture`: descendant controls hit first, so the nickname `Menu`
+                    // (`authorControl`) and the buttons inside cards behave as always, and there is no "opening the menu also dismissed the keyboard";
+                    // simultaneousGesture would trigger on exactly that nickname capsule, which is precisely the conflict to avoid.
+                    // Dismissing goes through `hideKeyboard()`: `PopopxTextArea`'s `@FocusState` is private to the control
+                    // (`Shared/Components/PopopxControls.swift:260`, `:272`, a red-line file we do not touch), so the host cannot get
+                    // that binding and can only go through the standard responder chain, the same call as the main chat page's `ChatView.swift:1099`.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .contentShape(Rectangle())
+                    .onTapGesture { hideKeyboard() }
                 }
-                .padding(.horizontal, PopopxMetrics.gutter)
-                .padding(.top, PopopxMetrics.spaceS)
-                // The root cause in device round 6: the previous version attached the dismiss layer to `.background`, and that layer is only as large as the content `VStack`.
-                // The blank lower half of the screen belongs to the `ScrollView` itself (`UIScrollView` hit-tests the whole viewport and
-                // eats the tap), so the background layer cannot reach it; the padding inside a card is likewise eaten by `PopopxSectionCard`'s own rounded background.
-                // So "tap the blank area" tapped nothing — it was not that the gesture was not installed, but that that region never belonged to this layer.
-                // Now the content layer itself is stretched to fill the viewport (top-aligned, so with short content the blank below lands on this layer) and only then does `contentShape`
-                // have something to hit; the dismiss action stays on this layer.
-                // `.onTapGesture` rather than `.simultaneousGesture`: descendant controls hit first, so the nickname `Menu`
-                // (`authorControl`) and the buttons inside cards behave as always, and there is no "opening the menu also dismissed the keyboard";
-                // simultaneousGesture would trigger on exactly that nickname capsule, which is precisely the conflict to avoid.
-                // Dismissing goes through `hideKeyboard()`: `PopopxTextArea`'s `@FocusState` is private to the control
-                // (`Shared/Components/PopopxControls.swift:260`, `:272`, a red-line file we do not touch), so the host cannot get
-                // that binding and can only go through the standard responder chain, the same call as the main chat page's `ChatView.swift:1099`.
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .contentShape(Rectangle())
-                .onTapGesture { hideKeyboard() }
-            }
-            // Device round 9: the input bar changed from "the last member of the VStack" to sitting inside the safe area below the list. The previous version relied on SwiftUI
-            // pushing the whole stack up when the keyboard rose — the hall is pushed from inside the drawer, and the drawer is itself mounted on a sheet layer (see
-            // the `PopopxCabinMeshSettingsSheet` chain), and the fitting rules on the sheet side differ from those of the root stack, so in practice
-            // "Broadcast" was left half covered by the keyboard. `.safeAreaInset` makes the input bar occupy the bottom safe-area region, and when the keyboard raises that region
-            // it rises with it, the list shrinks by itself, and it is no longer coupled to "translate the whole stack".
-            // `if fuseOn` stays inside the inset: when the fuse is broken this cell is empty, the inset takes no space, and the list still reaches the edge as usual.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if fuseOn {
-                    VStack(spacing: 0) {
-                        Divider()
-                        composer
+                // Device round 9: the input bar changed from "the last member of the VStack" to sitting inside the safe area below the list. The previous version relied on SwiftUI
+                // pushing the whole stack up when the keyboard rose — the hall is pushed from inside the drawer, and the drawer is itself mounted on a sheet layer (see
+                // the `PopopxCabinMeshSettingsSheet` chain), and the fitting rules on the sheet side differ from those of the root stack, so in practice
+                // "Broadcast" was left half covered by the keyboard. `.safeAreaInset` makes the input bar occupy the bottom safe-area region, and when the keyboard raises that region
+                // it rises with it, the list shrinks by itself, and it is no longer coupled to "translate the whole stack".
+                // `if fuseOn` stays inside the inset: when the fuse is broken this cell is empty, the inset takes no space, and the list still reaches the edge as usual.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if fuseOn {
+                        VStack(spacing: 0) {
+                            Divider()
+                            composer
+                        }
                     }
+                }
+                // The three moments the newest message must be brought into view: opening the
+                // hall, a new post arriving, and the keyboard rising over the composer. Local
+                // sends ride the same `posts.last?.id` trigger — `appendLocalBroadcast` merges the
+                // sent post into the same list before the send returns.
+                .onAppear { scrollToBottom(proxy) }
+                .onChange(of: posts.last?.id) { _, _ in scrollToBottom(proxy) }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    scrollToBottom(proxy)
                 }
             }
         }
@@ -2159,7 +2207,7 @@ private struct PopopxCabinHallView: View {
         PopopxSectionCard(
             Copy.nicknameTitle,
             footnote: Copy.nicknameFootnote(
-                PopopxMeshNicknameStore.defaultNickname,
+                defaultNicknameHint,
                 PopopxMeshNicknameStore.maxCharacters
             )
         ) {
@@ -2195,6 +2243,18 @@ private struct PopopxCabinHallView: View {
             draft = ""
             failureNote = nil
             PopopxHaptics.notice(.success)
+        }
+    }
+
+    /// Brings the newest message into view above the composer. Deferred one main-actor turn so
+    /// the row that was just inserted (or the safe-area inset the keyboard just grew) is in the
+    /// layout before the scroll is measured; ScrollViewReader clamps at the content's real end, so
+    /// a short feed simply does not move.
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                proxy.scrollTo(Self.bottomAnchorID, anchor: .bottom)
+            }
         }
     }
 
@@ -3098,6 +3158,7 @@ struct PopopxCabinHallView_Previews: PreviewProvider {
                 fuseOn: true,
                 radioState: .poweredOn,
                 nickname: .constant(PopopxMeshNicknameStore().read() ?? ""),
+                defaultNicknameHint: PopopxMeshNicknameStore.defaultNickname,
                 posts: [],
                 nodes: [],
                 openingNodeID: nil,

@@ -3955,6 +3955,7 @@ final class PopopxMeshRuntime: ObservableObject {
     let panicWipe: PopopxPanicWipeManager
 
     private var fuseMirror: AnyCancellable?
+    private var profileMirror: AnyCancellable?
     private var bootstrapped = false
 
     private init() {
@@ -3982,11 +3983,18 @@ final class PopopxMeshRuntime: ObservableObject {
         let observer = PopopxEventObserver(feed: feed, store: store, router: router)
         let stateSource = PopopxMeshStateSource.shared
         let healthMonitor = BluetoothHealthMonitor.shared
+        // While the user has not saved a Cabin name of their own, the mesh advertises the Messages
+        // profile's display name and follows it live (the Android build's semantics). Injected as a
+        // provider because the profile loads after this object is built and can change at any time.
+        let profileName: @MainActor () -> String? = {
+            ChatModel.shared.currentUser?.profile.displayName
+        }
         let killSwitch = PopopxMeshKillSwitch(
             engine: backend,
             healthMonitor: healthMonitor,
             pairing: pairing,
-            interface: stateSource
+            interface: stateSource,
+            profileName: profileName
         )
         let bannerModel = PopopxMeshBannerModel(
             pairing: pairing,
@@ -4010,7 +4018,8 @@ final class PopopxMeshRuntime: ObservableObject {
         let plazaModel = PopopxMeshPlazaModel(
             outbound: backend,
             source: stateSource,
-            nicknameApplier: killSwitch
+            nicknameApplier: killSwitch,
+            profileName: profileName
         )
         // The promise of the red line "zero database modifications" (POPOPX_MESH_PROMPT.md clause I.5) is visible here: `applicationDatabaseURL` is left nil,
         // so the SQLCipher chat database path is never handed to this manager, and not even its size is ever read.
@@ -4057,6 +4066,20 @@ final class PopopxMeshRuntime: ObservableObject {
                 if !enabled { self?.panicWipe.cancelConfirmation() }
             }
         }
+
+        // A profile rename (or an account switch) while no Cabin override is saved reaches the
+        // mesh without a screen being open: the advertised name is read only at `start`, so this
+        // restarts the fuse, and the plaza composer follows the new value.
+        self.profileMirror = ChatModel.shared.$currentUser
+            .map { $0?.profile.displayName ?? "" }
+            .removeDuplicates()
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.plazaModel.followProfileName()
+                    await self.killSwitch.followProfileName()
+                }
+            }
     }
 
     // MARK: Launch

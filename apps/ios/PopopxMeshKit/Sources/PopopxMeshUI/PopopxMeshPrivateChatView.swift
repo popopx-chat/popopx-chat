@@ -234,6 +234,7 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
     private let source: PopopxMeshStateSource
     private let nicknameStore: PopopxMeshNicknameStore
     private let nicknameApplier: (any PopopxMeshNicknameApplying)?
+    private let profileName: (@MainActor () -> String?)?
     /// Module 3's seam for the live answer to "is this peer paired". module 3 has no singleton — it needs
     /// the app's chat core — so a host that has a manager hands one over, and a host that has none is
     /// judged on module 1's durable row instead.
@@ -271,7 +272,8 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
         pairing: (any PopopxMeshPairingControlling)? = nil,
         bindings: (any PopopxMeshBindingObserving)? = nil,
         killSwitch: PopopxMeshKillSwitch? = nil,
-        config: PopopxMeshConfig = .default
+        config: PopopxMeshConfig = .default,
+        profileName: (@MainActor () -> String?)? = nil
     ) {
         let canonical = IdentityMappingStore.canonicalMeshPublicKeyHex(peerMeshPublicKeyHex)
         self.peerMeshPublicKeyHex = canonical ?? peerMeshPublicKeyHex.lowercased()
@@ -283,7 +285,10 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
         self.bindings = bindings
         self.killSwitch = killSwitch
         self.reachabilityTimeout = config.peerReachabilityTimeout
-        self.nickname = nicknameStore.read() ?? PopopxMeshNicknameStore.defaultNickname
+        self.profileName = profileName ?? killSwitch?.profileName
+        self.nickname = nicknameStore.read()
+            ?? (profileName ?? killSwitch?.profileName)?().flatMap(PopopxMeshNicknameStore.clamped)
+            ?? PopopxMeshNicknameStore.defaultNickname
         self.meshIsEnabled = killSwitch?.isEnabled
             ?? UserDefaults.standard.bool(forKey: PopopxMeshKillSwitch.enabledDefaultsKey)
         // With a fuse present its own `@Published` is the only writer of `meshIsEnabled`, so
@@ -443,19 +448,40 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
 
     /// Saves the local name to the mesh sandbox and re-applies it, so a peer sees it too. The name is
     /// the value the plaza edits as well — one local display name for this device's offline surfaces.
+    /// Saving the profile's own name is not an override: the field is pre-filled with it, so "Save"
+    /// without editing keeps the live follow.
     public func saveNickname() async {
         guard meshIsEnabled else { return }
-        let clamped = PopopxMeshNicknameStore.clamped(nickname)
-            ?? PopopxMeshNicknameStore.defaultNickname
-        nickname = clamped
-        try? nicknameStore.write(clamped)
-        await nicknameApplier?.applyNickname(clamped)
+        if let clamped = PopopxMeshNicknameStore.clamped(nickname), clamped == followedDefaultName {
+            nicknameStore.clear()
+        } else {
+            try? nicknameStore.write(nickname)
+        }
+        nickname = nicknameStore.read() ?? effectiveDefaultName
+        await nicknameApplier?.applyNickname(nickname)
+    }
+
+    /// The name followed from the Messages profile when no override is stored.
+    public var followedDefaultName: String? {
+        profileName?().flatMap(PopopxMeshNicknameStore.clamped)
+    }
+
+    /// The effective default when there is no override: the profile's name, else the literal.
+    private var effectiveDefaultName: String {
+        followedDefaultName ?? PopopxMeshNicknameStore.defaultNickname
+    }
+
+    /// Keeps the field in step with a live profile rename while no override is stored.
+    public func followProfileName() {
+        guard nicknameStore.read() == nil else { return }
+        let name = effectiveDefaultName
+        if nickname != name { nickname = name }
     }
 
     /// Drops an unsaved edit by reading the sandbox back — the round trip a test asserts, and the
     /// Revert button's whole job.
     public func reloadNickname() {
-        nickname = nicknameStore.read() ?? PopopxMeshNicknameStore.defaultNickname
+        nickname = nicknameStore.read() ?? effectiveDefaultName
     }
 
     /// Feed this screen the peer's messages from outside the mirror — a host that already holds module 5's
@@ -742,6 +768,7 @@ public struct PopopxMeshPrivateChatView: View {
                 peerMeshPublicKeyHex: peerMeshPublicKeyHex,
                 outbound: outbound,
                 source: source,
+                nicknameApplier: killSwitch,
                 bindings: store,
                 killSwitch: killSwitch
             )
