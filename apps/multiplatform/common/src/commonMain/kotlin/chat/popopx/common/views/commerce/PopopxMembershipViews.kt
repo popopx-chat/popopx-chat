@@ -271,7 +271,7 @@ fun PopopxBadgeCapsule(
   val daysLabel = if (lit) stringResource(MR.strings.popopx_capsule_clock_days, popopxCapsuleDays(remaining)) else null
 
   PopopxGlassSurface(
-    tier = PopopxGlassTier.Status,
+    tier = PopopxGlassTier.Clear,
     cornerRadius = PopopxSize.hitTarget / 2,
     backdrop = null,
     backdropOrigin = Offset.Unspecified,
@@ -1139,7 +1139,7 @@ private fun PopopxBullet(icon: ImageResource, text: String, tint: Color = Popopx
 @Composable
 private fun PopopxMembershipCard() {
   PopopxGlassSurface(
-    tier = PopopxGlassTier.Card,
+    tier = PopopxGlassTier.Tinted,
     cornerRadius = PopopxRadiusCard,
     backdrop = null,
     backdropOrigin = Offset.Unspecified,
@@ -1491,7 +1491,7 @@ fun PopopxBadgeDetailSheet(close: () -> Unit, onOpenPaywall: () -> Unit) {
           // Status card: the capsule itself, the state's name, and the sentence the capsule
           // compresses into a pill.
           PopopxGlassSurface(
-            tier = PopopxGlassTier.Card,
+            tier = PopopxGlassTier.Tinted,
             cornerRadius = PopopxRadiusCard,
             backdrop = null,
             backdropOrigin = Offset.Unspecified,

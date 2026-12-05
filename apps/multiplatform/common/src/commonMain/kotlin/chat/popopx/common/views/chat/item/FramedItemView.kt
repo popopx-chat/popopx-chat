@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.*
@@ -290,6 +291,19 @@ fun FramedItemView(
         sent -> sentColor
         else -> receivedColor
       }
+    )
+    .then(
+      // Glisse's specular fall-off on the bubble's top edge (the lit top of a glass surface).
+      // Bubbles are list content, so they take the wash and the rim's shine, never backdrop
+      // sampling; the desktop tree keeps its flat fill.
+      if (appPlatform.isAndroid && !transparentBackground && !terminal) {
+        Modifier.background(
+          Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (isInDarkTheme()) 0.05f else 0.10f),
+            0.55f to Color.White.copy(alpha = 0f),
+          )
+        )
+      } else Modifier
     )) {
     var metaColor = MaterialTheme.colors.secondary
     ItemWithMeta(

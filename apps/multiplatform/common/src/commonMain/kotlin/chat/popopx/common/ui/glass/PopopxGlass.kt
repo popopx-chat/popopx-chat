@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +21,8 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -29,36 +32,121 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.platform.appPlatform
+import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxSurface
+import chat.popopx.common.ui.theme.isInDarkTheme
 
 /*
- * The Compose Liquid Glass material layer: the Android reading of the iOS 26 visual language.
- * Four strata reuse the RenderEffect machinery `views/helpers/BlurModifier.kt` already proved
- * (a `graphicsLayer` with `BlurEffect` over a recorded backdrop), with two additions that file
- * does not provide: a 1dp specular rim, and a graceful fallback where RenderEffect blur does not
- * exist (API < 31) - a dense frost that keeps text contrast without sampling the backdrop at all.
+ * The Compose Liquid Glass material layer: the Android reading of the iOS 26 visual language, now
+ * carrying the four Glisse tones (`0kzh/glisse` styles.css) as explicit tokens:
+ *
+ *   Clear     rgb(255 255 255 / 0.14)  (dark 0.12)   - a veil for busy content; no real blur
+ *   Regular   rgb(255 255 255 / 0.60)  (dark rgb(40 40 40) / 0.62) - the workhorse glass
+ *   Tinted    Regular stained with the caller's tint (Glisse mixes an 86% opaque accent because its
+ *             tint is a chosen bar colour; a Popopx pill keeps its label legible by staining the
+ *             wash instead - same material, lighter hand)
+ *   Elevated  rgb(250 250 252 / 0.86)  (dark rgb(28 28 31) / 0.86) + the 12dp/40px drop shadow
+ *
+ * The rim is Glisse's specular recipe: a 1.22dp lit top edge (`--lg-rim-shine` 0.30 light /
+ * 0.13 dark) over a 0.5px outer hairline (`--lg-edge` black 0.08 / white 0.08-0.13).
  *
  * Rules of the system (from the parity plan, section 4):
- *  - at most four glass surfaces on screen, never on long list rows, never nested;
+ *  - at most four blur-sampled surfaces on screen, never on long list rows, never nested;
  *  - the backdrop is captured once by the shell (`Modifier.popopxGlassBackdrop`) and each surface
- *    draws it translated to its own origin, so N surfaces cost one full-screen snapshot.
+ *    draws it translated to its own origin, so N surfaces cost one full-screen snapshot;
+ *  - rows, bubbles and chips take the frost path (fill + rim, no backdrop sampling): translucent
+ *    fills read as glass on every API level and cost nothing to scroll.
+ *
+ * The desktop tree keeps the stratum values it was baselined with (the surface-ladder rule in
+ * ui/theme/Color.kt): `style()` answers the legacy numbers and the legacy diagonal rim whenever
+ * the platform is not Android, so desktop snapshots stay byte-identical.
  */
 
-enum class PopopxGlassTier(
-  val blurRadius: Dp,
-  val tintAlpha: Float,
-  val rimAlpha: Float,
-) {
-  Bar(blurRadius = 24.dp, tintAlpha = 0.06f, rimAlpha = 0.35f),
-  Status(blurRadius = 16.dp, tintAlpha = 0.08f, rimAlpha = 0.28f),
-  Sheet(blurRadius = 20.dp, tintAlpha = 0.10f, rimAlpha = 0.32f),
-  Card(blurRadius = 14.dp, tintAlpha = 0.06f, rimAlpha = 0.30f),
+enum class PopopxGlassTier {
+  Clear,
+  Regular,
+  Tinted,
+  Elevated,
+}
+
+/** The resolved numbers a surface draws with, one theme at a time. */
+@Immutable
+data class PopopxGlassStyle(
+  val fill: Color,
+  val fallback: Color,
+  val blur: Dp,
+  val rimShine: Float,
+  val edge: Color,
+  val shadow: Color,
+  /** Legacy rim (desktop baselines) is a diagonal gradient with no outer hairline. */
+  val topLitRim: Boolean,
+)
+
+/**
+ * Resolves a tier against the current theme. [tint] only colours the Tinted wash.
+ */
+@Composable
+fun PopopxGlassTier.style(tint: Color = PopopxBrand): PopopxGlassStyle {
+  if (!appPlatform.isAndroid) {
+    // The pre-Glisse strata, field for field: Bar/Status/Card/Sheet map onto the new names.
+    return when (this) {
+      PopopxGlassTier.Regular -> PopopxGlassStyle(Color.White.copy(alpha = 0.06f), PopopxSurface.copy(alpha = PopopxGlassFallbackAlpha), 24.dp, 0.35f, Color.Transparent, Color.Transparent, false)
+      PopopxGlassTier.Clear -> PopopxGlassStyle(Color.White.copy(alpha = 0.08f), PopopxSurface.copy(alpha = PopopxGlassFallbackAlpha), 16.dp, 0.28f, Color.Transparent, Color.Transparent, false)
+      PopopxGlassTier.Tinted -> PopopxGlassStyle(Color.White.copy(alpha = 0.06f), PopopxSurface.copy(alpha = PopopxGlassFallbackAlpha), 14.dp, 0.30f, Color.Transparent, Color.Transparent, false)
+      PopopxGlassTier.Elevated -> PopopxGlassStyle(Color.White.copy(alpha = 0.10f), PopopxSurface.copy(alpha = PopopxGlassFallbackAlpha), 20.dp, 0.32f, Color.Transparent, Color.Transparent, false)
+    }
+  }
+  val dark = isInDarkTheme()
+  val shine = if (dark) 0.13f else 0.30f
+  val edge = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+  val shadow = if (dark) Color.Black.copy(alpha = 0.38f) else Color(red = 25f / 255f, green = 25f / 255f, blue = 35f / 255f, alpha = 0.12f)
+  return when (this) {
+    PopopxGlassTier.Clear -> PopopxGlassStyle(
+      fill = Color.White.copy(alpha = if (dark) 0.12f else 0.14f),
+      fallback = PopopxSurface.copy(alpha = 0.86f),
+      blur = 0.5.dp,
+      rimShine = shine,
+      edge = edge,
+      shadow = Color.Transparent,
+      topLitRim = true,
+    )
+    PopopxGlassTier.Regular -> PopopxGlassStyle(
+      fill = if (dark) Color(0xFF282828).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.60f),
+      fallback = PopopxSurface.copy(alpha = 0.90f),
+      blur = 16.dp,
+      rimShine = shine,
+      edge = edge,
+      shadow = Color.Transparent,
+      topLitRim = true,
+    )
+    PopopxGlassTier.Tinted -> PopopxGlassStyle(
+      fill = tint.copy(alpha = if (dark) 0.16f else 0.12f).compositeOver(
+        if (dark) Color(0xFF282828).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.60f)
+      ),
+      fallback = PopopxSurface.copy(alpha = 0.90f),
+      blur = 16.dp,
+      rimShine = shine,
+      edge = edge,
+      shadow = Color.Transparent,
+      topLitRim = true,
+    )
+    PopopxGlassTier.Elevated -> PopopxGlassStyle(
+      fill = if (dark) Color(0xFF1C1C1F).copy(alpha = 0.86f) else Color(0xFFFAFAFC).copy(alpha = 0.86f),
+      fallback = PopopxSurface.copy(alpha = 0.94f),
+      blur = 20.dp,
+      rimShine = shine,
+      edge = if (dark) Color.White.copy(alpha = 0.13f) else edge,
+      shadow = shadow,
+      topLitRim = true,
+    )
+  }
 }
 
 /** True when the platform can run a realtime RenderEffect backdrop blur (Android 12+). */
 expect fun popopxGlassRealtimeSupported(): Boolean
 
-/** The fill opacity of the non-blur fallback, high enough for label contrast on any backdrop. */
+/** The fill opacity of the pre-Glisse non-blur fallback (desktop baselines). */
 const val PopopxGlassFallbackAlpha = 0.92f
 
 /**
@@ -70,7 +158,7 @@ val LocalPopopxTabBarReserve = staticCompositionLocalOf { 0.dp }
 
 /**
  * A Card-stratum glass card for the page-level surfaces (agent approvals, schedule negotiation,
- * eco service cards): the iOS card idiom `RoundedCornerShape(16)` in the Card material.
+ * eco service cards): the iOS card idiom `RoundedCornerShape(16)` in the Tinted material.
  *
  * Frost path by design, not by omission: page cards are drawn *inside* the pages subtree that
  * records the shell backdrop (`PopopxMainTabView`), so sampling that layer from within its own
@@ -84,7 +172,7 @@ fun PopopxGlassCard(
   content: @Composable BoxScope.() -> Unit,
 ) {
   PopopxGlassSurface(
-    tier = PopopxGlassTier.Card,
+    tier = PopopxGlassTier.Tinted,
     cornerRadius = cornerRadius,
     backdrop = null,
     backdropOrigin = Offset.Unspecified,
@@ -118,8 +206,10 @@ fun PopopxGlassSurface(
   backdrop: GraphicsLayer?,
   backdropOrigin: Offset,
   modifier: Modifier = Modifier,
+  tint: Color = PopopxBrand,
   content: @Composable BoxScope.() -> Unit,
 ) {
+  val style = tier.style(tint)
   val shape = RoundedCornerShape(cornerRadius)
   val realtime = backdrop != null && backdropOrigin.isSpecified && popopxGlassRealtimeSupported()
   var surfaceOrigin by remember { mutableStateOf(Offset.Unspecified) }
@@ -129,7 +219,7 @@ fun PopopxGlassSurface(
         Modifier
           .matchParentSize()
           .graphicsLayer {
-            renderEffect = BlurEffect(tier.blurRadius.toPx(), tier.blurRadius.toPx())
+            renderEffect = BlurEffect(style.blur.toPx(), style.blur.toPx())
             clip = true
           }
           .drawBehind {
@@ -142,26 +232,71 @@ fun PopopxGlassSurface(
           }
       )
     } else {
-      Box(Modifier.matchParentSize().background(PopopxSurface.copy(alpha = PopopxGlassFallbackAlpha)))
+      Box(Modifier.matchParentSize().background(style.fallback))
     }
-    Box(Modifier.matchParentSize().background(Color.White.copy(alpha = tier.tintAlpha)))
-    Box(Modifier.matchParentSize().popopxGlassRim(cornerRadius, tier.rimAlpha))
+    Box(Modifier.matchParentSize().background(style.fill))
+    Box(
+      Modifier.matchParentSize().popopxGlassRim(
+        cornerRadius = cornerRadius,
+        shine = style.rimShine,
+        edge = style.edge,
+        topLit = style.topLitRim,
+      )
+    )
     content()
   }
 }
 
-/** The 1dp specular rim: a white gradient that is strongest at the top-leading edge and vanishes. */
-fun Modifier.popopxGlassRim(cornerRadius: Dp, alpha: Float): Modifier = drawBehind {
-  if (alpha <= 0f) return@drawBehind
-  val brush = Brush.linearGradient(
-    colors = listOf(
-      Color.White.copy(alpha = alpha),
-      Color.White.copy(alpha = alpha * 0.30f),
-      Color.White.copy(alpha = 0f),
-    ),
-    start = Offset.Zero,
-    end = Offset(size.width, size.height),
-  )
-  val corner = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
-  drawRoundRect(brush = brush, cornerRadius = corner, style = Stroke(width = 1.dp.toPx()))
+/**
+ * The specular rim: Glisse's lit top edge (`inset 0 1px 1px white`, RIM_WIDTH 1.22) over the outer
+ * hairline. Drawn behind content; the fill stays under it.
+ */
+fun Modifier.popopxGlassRim(
+  cornerRadius: Dp,
+  shine: Float,
+  edge: Color = Color.Transparent,
+  topLit: Boolean = true,
+): Modifier = drawBehind {
+  popopxGlassRimRing(cornerRadius.toPx(), shine, edge, topLit)
 }
+
+/** The same ring drawn *over* content, for surfaces whose background is painted by someone else (dialogs). */
+fun Modifier.popopxGlassRimOverlay(
+  cornerRadius: Dp,
+  shine: Float,
+  edge: Color = Color.Transparent,
+  topLit: Boolean = true,
+): Modifier = drawWithContent {
+  drawContent()
+  popopxGlassRimRing(cornerRadius.toPx(), shine, edge, topLit)
+}
+
+private fun DrawScope.popopxGlassRimRing(cornerRadiusPx: Float, shine: Float, edge: Color, topLit: Boolean) {
+  val corner = CornerRadius(cornerRadiusPx, cornerRadiusPx)
+  if (shine > 0f) {
+    val stroke = (if (topLit) 1.22.dp else 1.dp).toPx()
+    val brush = if (topLit) {
+      // Lit at the top edge, gone by the flanks: a vertical fall-off, not a full outline.
+      Brush.verticalGradient(
+        0f to Color.White.copy(alpha = shine),
+        0.45f to Color.White.copy(alpha = shine * 0.28f),
+        1f to Color.White.copy(alpha = 0f),
+      )
+    } else {
+      Brush.linearGradient(
+        colors = listOf(
+          Color.White.copy(alpha = shine),
+          Color.White.copy(alpha = shine * 0.30f),
+          Color.White.copy(alpha = 0f),
+        ),
+        start = Offset.Zero,
+        end = Offset(size.width, size.height),
+      )
+    }
+    drawRoundRect(brush = brush, cornerRadius = corner, style = Stroke(width = stroke))
+  }
+  if (edge.alpha > 0f) {
+    drawRoundRect(color = edge, cornerRadius = corner, style = Stroke(width = 0.75.dp.toPx()))
+  }
+}
+

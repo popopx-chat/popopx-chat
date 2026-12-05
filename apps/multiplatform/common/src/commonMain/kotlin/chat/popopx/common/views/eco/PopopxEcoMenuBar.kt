@@ -219,7 +219,7 @@ private fun PopopxEcoMenuPopup(rows: List<PopopxEcoMenu.Item>, onSelect: (Popopx
   // Sheet stratum: the popup is a floating layer over the chat, so it takes the menu material's tier
   // even though it renders frost (a page-inline popup sits inside the recorded shell backdrop).
   PopopxGlassSurface(
-    tier = PopopxGlassTier.Sheet,
+    tier = PopopxGlassTier.Elevated,
     cornerRadius = 16.dp,
     backdrop = null,
     backdropOrigin = Offset.Unspecified,

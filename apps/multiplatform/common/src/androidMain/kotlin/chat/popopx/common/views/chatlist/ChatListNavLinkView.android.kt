@@ -2,11 +2,12 @@ package chat.popopx.common.views.chatlist
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
@@ -24,7 +25,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.platform.onRightClick
-import chat.popopx.common.ui.theme.PopopxHairlineInner
+import chat.popopx.common.ui.glass.PopopxGlassTier
+import chat.popopx.common.ui.glass.popopxGlassRim
+import chat.popopx.common.ui.glass.popopxSpringPress
+import chat.popopx.common.ui.glass.style
 import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxTypeScale
@@ -54,6 +58,11 @@ actual fun ChatListNavLinkLayout(
   val rtlSign = if (rtl) -1f else 1f
   val scope = rememberCoroutineScope()
   val offset = remember { Animatable(0f) }
+  val pressSource = remember { MutableInteractionSource() }
+  // Glisse Regular tone as a frost wash over the opaque card: the surface must stay opaque so the
+  // swipe panels underneath cannot ghost through at rest, so the glass read comes from the wash,
+  // the lit top rim and the outer hairline rather than from backdrop sampling.
+  val cardGlass = PopopxGlassTier.Regular.style()
   val settle: (Float) -> Unit = { target -> scope.launch { offset.animateTo(target, tween(160)) } }
   val close = { settle(0f) }
   val swipable = !disabled && (leadingActions.isNotEmpty() || trailingActions.isNotEmpty())
@@ -108,10 +117,13 @@ actual fun ChatListNavLinkLayout(
       Box(
         Modifier
           .graphicsLayer { translationX = offset.value * rtlSign }
+          .popopxSpringPress(pressSource)
           .clip(shape)
           .then(
             if (!disabled) Modifier
               .combinedClickable(
+                interactionSource = pressSource,
+                indication = LocalIndication.current,
                 onClick = { if (offset.value != 0f) close() else click() },
                 onLongClick = { if (offset.value != 0f) close() else showMenu.value = true },
               )
@@ -142,7 +154,13 @@ actual fun ChatListNavLinkLayout(
           modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colors.surface, shape)
-            .border(0.5.dp, PopopxHairlineInner, shape)
+            .background(cardGlass.fill, shape)
+            .popopxGlassRim(
+              cornerRadius = 16.dp,
+              shine = cardGlass.rimShine,
+              edge = cardGlass.edge,
+              topLit = cardGlass.topLitRim,
+            )
             .padding(12.dp),
           verticalAlignment = Alignment.Top
         ) {

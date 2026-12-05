@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.*
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.LocalBadge
 import chat.popopx.common.platform.*
+import chat.popopx.common.ui.glass.PopopxGlassTier
+import chat.popopx.common.ui.glass.popopxGlassRimOverlay
+import chat.popopx.common.ui.glass.style
 import chat.popopx.common.ui.theme.*
 import chat.popopx.res.*
 import dev.icerock.moko.resources.StringResource
@@ -65,6 +68,8 @@ class AlertManager {
             buttons()
           }
         },
+        modifier = popopxAlertModifier(),
+        backgroundColor = popopxAlertBackground(),
         shape = RoundedCornerShape(corner = CornerSize(25.dp))
       )
     }
@@ -97,6 +102,8 @@ class AlertManager {
             }
           }
         },
+        modifier = popopxAlertModifier(),
+        backgroundColor = popopxAlertBackground(),
         shape = RoundedCornerShape(corner = CornerSize(25.dp))
       )
     }
@@ -118,6 +125,8 @@ class AlertManager {
             buttons()
           }
         },
+        modifier = popopxAlertModifier(),
+        backgroundColor = popopxAlertBackground(),
         shape = RoundedCornerShape(corner = CornerSize(25.dp))
       )
     }
@@ -168,6 +177,8 @@ class AlertManager {
             AlertContent(text?.let { AnnotatedString(it) }, hostDevice, true, content = buttonRow)
           }
         },
+        modifier = popopxAlertModifier(),
+        backgroundColor = popopxAlertBackground(),
         shape = RoundedCornerShape(corner = CornerSize(25.dp))
       )
     }
@@ -204,6 +215,8 @@ class AlertManager {
             }
           }
         },
+        modifier = popopxAlertModifier(),
+        backgroundColor = popopxAlertBackground(),
         shape = RoundedCornerShape(corner = CornerSize(25.dp))
       )
     }
@@ -253,6 +266,8 @@ class AlertManager {
             }
           }
         },
+        modifier = popopxAlertModifier(),
+        backgroundColor = popopxAlertBackground(),
         shape = RoundedCornerShape(corner = CornerSize(25.dp))
       )
     }
@@ -273,6 +288,8 @@ class AlertManager {
             }
           }
         },
+        modifier = popopxAlertModifier(),
+        backgroundColor = popopxAlertBackground(),
         shape = RoundedCornerShape(corner = CornerSize(25.dp))
       )
     }
@@ -422,6 +439,8 @@ class AlertManager {
             }
           }
         },
+        modifier = popopxAlertModifier(),
+        backgroundColor = popopxAlertBackground(),
         shape = RoundedCornerShape(corner = CornerSize(25.dp))
       )
     }
@@ -447,6 +466,22 @@ private fun alertTitle(title: String): (@Composable () -> Unit)? {
       fontSize = 20.sp
     )
   }
+}
+
+/**
+ * Glisse Elevated for alert dialogs: the near-opaque lift (86%) plus the lit top rim over the
+ * 25dp shape. The dialog lives in its own window, so the material is a tone, not a backdrop blur;
+ * the desktop tree keeps the surface colour its baselines recorded.
+ */
+@Composable
+private fun popopxAlertBackground(): Color =
+  if (appPlatform.isAndroid) PopopxGlassTier.Elevated.style().fill else MaterialTheme.colors.surface
+
+@Composable
+private fun popopxAlertModifier(): Modifier {
+  if (!appPlatform.isAndroid) return Modifier
+  val style = PopopxGlassTier.Elevated.style()
+  return Modifier.popopxGlassRimOverlay(25.dp, style.rimShine, style.edge, style.topLitRim)
 }
 
 @Composable

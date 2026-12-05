@@ -1,6 +1,8 @@
 package chat.popopx.common.views.tabs
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +41,7 @@ import chat.popopx.common.ui.glass.PopopxGlassSurface
 import chat.popopx.common.ui.glass.PopopxGlassTier
 import chat.popopx.common.ui.glass.popopxGlassBackdrop
 import chat.popopx.common.ui.glass.popopxGlassRealtimeSupported
+import chat.popopx.common.ui.glass.popopxSpringPress
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
@@ -241,12 +244,13 @@ private fun PopopxTabBar(
 ) {
   val unread = popopxTabBadge()
   Column(modifier.fillMaxWidth()) {
-    // The Liquid Glass floating bar (PopopxGlassTier.Bar): a realtime backdrop blur on Android 12+,
-    // a dense frost below it, in both cases with the 1dp specular rim. The navigation-bar inset
-    // stays outside the surface so the bar floats above the system gesture area. This replaces the
-    // previous opaque material Surface; geometry (12dp gutters, sheet radius) is unchanged.
+    // The Liquid Glass floating bar (PopopxGlassTier.Regular, Glisse's workhorse glass): a realtime
+    // backdrop blur on Android 12+, a dense frost below it, in both cases with the lit top rim and
+    // the outer hairline. The navigation-bar inset stays outside the surface so the bar floats above
+    // the system gesture area. This replaces the previous opaque material Surface; geometry (12dp
+    // gutters, sheet radius) is unchanged.
     PopopxGlassSurface(
-      tier = PopopxGlassTier.Bar,
+      tier = PopopxGlassTier.Regular,
       cornerRadius = PopopxRadiusSheet,
       backdrop = backdrop,
       backdropOrigin = backdropOrigin,
@@ -271,11 +275,15 @@ private fun PopopxTabBar(
 private fun RowScope.PopopxTabBarItem(tab: PopopxTab, isSelected: Boolean, unread: Int, onSelect: (PopopxTab) -> Unit) {
   val tint = if (isSelected) PopopxBrand else MaterialTheme.colors.secondary
   val haptics = LocalHapticFeedback.current
+  val pressSource = remember { MutableInteractionSource() }
   Column(
     Modifier
       .weight(1f)
+      .popopxSpringPress(pressSource)
       .selectable(
         selected = isSelected,
+        interactionSource = pressSource,
+        indication = LocalIndication.current,
         role = Role.Tab,
         onClick = {
           if (!isSelected) haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)

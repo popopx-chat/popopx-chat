@@ -1,8 +1,10 @@
 package chat.popopx.common.views.helpers
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +31,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.model.ChatController
 import chat.popopx.common.ui.components.PopopxChip
+import chat.popopx.common.ui.glass.PopopxGlassTier
+import chat.popopx.common.ui.glass.popopxGlassRim
+import chat.popopx.common.ui.glass.popopxSpringPress
+import chat.popopx.common.ui.glass.style
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxFieldSurface
 import chat.popopx.common.ui.theme.PopopxLabelHint
@@ -232,10 +239,21 @@ private fun PlusCellView(
   armed: Boolean,
   onClick: () -> Unit,
 ) {
+  // Glisse Regular tone over the field fill keeps the light-gray chip affordance and adds the glass
+  // read (wash + lit rim + outer hairline); the cell itself answers press with Glisse's grow spring.
+  val chipGlass = PopopxGlassTier.Regular.style()
+  val pressSource = remember { MutableInteractionSource() }
+  val chipShape = RoundedCornerShape(PopopxRadiusControl)
   Column(
     modifier
       .clip(RoundedCornerShape(PopopxRadiusControl))
-      .clickable(role = Role.Button, onClick = onClick)
+      .popopxSpringPress(pressSource)
+      .clickable(
+        interactionSource = pressSource,
+        indication = LocalIndication.current,
+        role = Role.Button,
+        onClick = onClick,
+      )
       .padding(vertical = PopopxSpace.xxs),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
@@ -243,7 +261,21 @@ private fun PlusCellView(
     Box(
       Modifier
         .size(PopopxSize.hitTarget)
-        .background(if (armed) PopopxBrand else PopopxFieldSurface, RoundedCornerShape(PopopxRadiusControl)),
+        .then(
+          if (armed) {
+            Modifier.background(PopopxBrand, chipShape)
+          } else {
+            Modifier
+              .background(PopopxFieldSurface, chipShape)
+              .background(chipGlass.fill, chipShape)
+              .popopxGlassRim(
+                cornerRadius = PopopxRadiusControl,
+                shine = chipGlass.rimShine,
+                edge = chipGlass.edge,
+                topLit = chipGlass.topLitRim,
+              )
+          }
+        ),
       contentAlignment = Alignment.Center
     ) {
       Icon(

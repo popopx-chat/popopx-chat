@@ -44,6 +44,10 @@ import chat.popopx.common.model.UserNetworkType
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.ui.components.LocalPopopxToast
 import chat.popopx.common.ui.components.PopopxToastTone
+import chat.popopx.common.ui.glass.PopopxGlassTier
+import chat.popopx.common.ui.glass.popopxGlassRim
+import chat.popopx.common.ui.glass.popopxSpringPress
+import chat.popopx.common.ui.glass.style
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
 import chat.popopx.common.ui.theme.PopopxDangerFill
@@ -373,7 +377,7 @@ internal fun PopopxHomeStatusRow(onBadgeClick: () -> Unit) {
   }
 }
 
-/** The 32dp capsule every pill of the row shares: card fill, hint hairline, 12dp inner padding. */
+/** The 32dp capsule every pill of the row shares: Glisse Clear glass, specular rim, 12dp inner padding. */
 @Composable
 private fun PopopxStatusCapsule(
   icon: ImageResource,
@@ -396,13 +400,29 @@ private fun PopopxStatusCapsule(
     remember { mutableStateOf(1f) }
   }
   val shape = if (text == null) CircleShape else RoundedCornerShape(PopopxSpace.l)
-  Box(Modifier.clickable(onClick = { showPopopxConnectivityExplainer() })) {
+  // Clear tier: the 14% veil (12% dark) reads the connection state over whatever the list paints
+  // under it, and the lit top rim + outer hairline give the capsule its edge - the iOS 26 status
+  // capsule look. Press physics is Glisse's grow-and-settle, so every door on the row answers touch.
+  val glass = PopopxGlassTier.Clear.style()
+  val pressSource = remember { MutableInteractionSource() }
+  Box(
+    Modifier
+      .popopxSpringPress(pressSource)
+      .clickable(interactionSource = pressSource, indication = LocalIndication.current) {
+        showPopopxConnectivityExplainer()
+      }
+  ) {
     Row(
       Modifier
         .then(if (text == null) Modifier.size(PopopxSize.pill) else Modifier.height(PopopxSize.pill))
         .clip(shape)
-        .background(PopopxSurface, shape)
-        .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
+        .background(glass.fill, shape)
+        .popopxGlassRim(
+          cornerRadius = if (text == null) PopopxSize.pill / 2 else PopopxSpace.l,
+          shine = glass.rimShine,
+          edge = glass.edge,
+          topLit = glass.topLitRim,
+        )
         .then(if (text == null) Modifier else Modifier.padding(horizontal = PopopxSpace.s))
         .clearAndSetSemantics { contentDescription = spoken },
       horizontalArrangement = Arrangement.spacedBy(

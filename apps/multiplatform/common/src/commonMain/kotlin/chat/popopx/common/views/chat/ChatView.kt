@@ -40,6 +40,8 @@ import chat.popopx.common.model.CIDirection.GroupRcv
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel.activeCall
 import chat.popopx.common.model.ChatModel.controller
+import chat.popopx.common.ui.glass.PopopxGlassTier
+import chat.popopx.common.ui.glass.style
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.call.*
 import chat.popopx.common.views.chat.group.*
@@ -1059,6 +1061,9 @@ fun ChatLayout(
     ModalBottomSheetLayout(
       scrimColor = Color.Black.copy(alpha = 0.12F),
       sheetElevation = 0.dp,
+      // Glisse Elevated on Android: the plus panel's sheet is the "floating card" stratum. The
+      // desktop tree keeps the surface colour it was baselined with.
+      sheetBackgroundColor = if (appPlatform.isAndroid) PopopxGlassTier.Elevated.style().fill else MaterialTheme.colors.surface,
       sheetContent = {
         ChooseAttachmentView(
           attachmentOption,
