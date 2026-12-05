@@ -92,6 +92,12 @@ compose {
               <string>POPOPX uses Bluetooth to join the offline Cabin mesh and to find nearby devices</string>
               <key>NSBluetoothPeripheralUsageDescription</key>
               <string>POPOPX advertises the encrypted Cabin mesh service to nearby POPOPX devices</string>
+              <key>NSCalendarsFullAccessUsageDescription</key>
+              <string>POPOPX reads and writes your calendar on this Mac to plan your day and add agreed meeting times</string>
+              <key>NSCalendarsUsageDescription</key>
+              <string>POPOPX reads and writes your calendar on this Mac to plan your day and add agreed meeting times</string>
+              <key>NSCameraUsageDescription</key>
+              <string>POPOPX uses the camera to take photos you attach to chats</string>
               <key>CFBundleURLTypes</key>
               <array>
                 <dict>
@@ -200,6 +206,35 @@ val buildBleHelper = tasks.register<Exec>("buildBleHelper") {
   commandLine("xcrun", "swiftc", "-O", source.absolutePath, "-o", output.absolutePath)
 }
 
+// --- Swift EventKit helper -------------------------------------------------------------------
+// Same lifecycle as the BLE helper: built locally, injected into Contents/Helpers, re-signed with
+// the bundle. EventKit is not callable from the JVM, so the copilot and the schedule bridge read
+// calendars through this process.
+val calendarHelperFile = layout.buildDirectory.file("calendar/CalendarHelper")
+val buildCalendarHelper = tasks.register<Exec>("buildCalendarHelper") {
+  onlyIf { System.getProperty("os.name").lowercase().contains("mac") }
+  val source = project.file("src/macos/CalendarHelper/main.swift")
+  val output = calendarHelperFile.get().asFile
+  inputs.file(source)
+  outputs.file(output)
+  doFirst { output.parentFile.mkdirs() }
+  commandLine("xcrun", "swiftc", "-O", source.absolutePath, "-o", output.absolutePath)
+}
+
+// --- Swift Media helper ----------------------------------------------------------------------
+// Camera stills (AVFoundation) and QR decoding (Vision) for the desktop composer and scanner.
+// Same lifecycle as the other helpers: built locally, injected into Contents/Helpers, re-signed.
+val mediaHelperFile = layout.buildDirectory.file("media/MediaHelper")
+val buildMediaHelper = tasks.register<Exec>("buildMediaHelper") {
+  onlyIf { System.getProperty("os.name").lowercase().contains("mac") }
+  val source = project.file("src/macos/MediaHelper/main.swift")
+  val output = mediaHelperFile.get().asFile
+  inputs.file(source)
+  outputs.file(output)
+  doFirst { output.parentFile.mkdirs() }
+  commandLine("xcrun", "swiftc", "-O", source.absolutePath, "-o", output.absolutePath)
+}
+
 tasks.withType<AbstractJPackageTask>().configureEach {
   if (targetFormat == TargetFormat.Msi) {
     doLast {
@@ -213,7 +248,7 @@ tasks.withType<AbstractJPackageTask>().configureEach {
     }
   }
   if (targetFormat == TargetFormat.Dmg) {
-    dependsOn(buildBleHelper)
+    dependsOn(buildBleHelper, buildCalendarHelper, buildMediaHelper)
     doFirst {
       // outputBaseDir is ../release, so jpackage writes the bundle under release/main/app — the
       // build/compose location only exists for projects that keep the default output base.
@@ -224,20 +259,26 @@ tasks.withType<AbstractJPackageTask>().configureEach {
       val app = appRoots.firstNotNullOfOrNull { root ->
         root.listFiles()?.firstOrNull { it.isDirectory && it.name.endsWith(".app") }
       } ?: throw GradleException("DMG packaging: app bundle not found under ${appRoots.map { it.absolutePath }}")
-      val helperSource = bleHelperFile.get().asFile
-      if (!helperSource.exists()) throw GradleException("DMG packaging: BleHelper was not built at ${helperSource.absolutePath}")
+      val helpers = listOf(
+        "BleHelper" to bleHelperFile.get().asFile,
+        "CalendarHelper" to calendarHelperFile.get().asFile,
+        "MediaHelper" to mediaHelperFile.get().asFile,
+      )
       val helpersDir = File(app, "Contents/Helpers")
       helpersDir.mkdirs()
-      val target = File(helpersDir, "BleHelper")
-      helperSource.copyTo(target, overwrite = true)
-      target.setExecutable(true, false)
       val identity = rootProject.extra["desktop.mac.signing.identity"] as String?
       val signArgs = if (identity != null) {
         listOf("--force", "--options", "runtime", "--timestamp", "--sign", identity)
       } else {
         listOf("--force", "--sign", "-")
       }
-      project.exec { commandLine(listOf("codesign") + signArgs + target.absolutePath) }
+      for ((name, source) in helpers) {
+        if (!source.exists()) throw GradleException("DMG packaging: $name was not built at ${source.absolutePath}")
+        val target = File(helpersDir, name)
+        source.copyTo(target, overwrite = true)
+        target.setExecutable(true, false)
+        project.exec { commandLine(listOf("codesign") + signArgs + target.absolutePath) }
+      }
       project.exec { commandLine(listOf("codesign") + signArgs + app.absolutePath) }
     }
   }

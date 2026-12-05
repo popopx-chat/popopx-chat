@@ -112,6 +112,21 @@ interface PopopxBLETransporting {
   fun disconnect(linkID: String)
 }
 
+/**
+ * Optional transport capability: how much is waiting in the per-link queues right now.
+ *
+ * The Cabin settings page shows it as the relay queue reading, which iOS fills from its router's
+ * pending count. Only transports that actually buffer frames report it; the engine answers 0 for the
+ * rest, so a build without a radio shows no invented queue depth.
+ */
+interface PopopxBLEQueueReporting {
+  /** Frames waiting for a writable link, across every link. */
+  fun queuedFrameCount(): Int
+
+  /** Frames handed to the radio and not yet reported flushed. */
+  fun inFlightFrameCount(): Int
+}
+
 sealed class PopopxBLETransportError(override val message: String) : Exception(message) {
   object RadioOff : PopopxBLETransportError("radioOff")
   object Unauthorized : PopopxBLETransportError("unauthorized")

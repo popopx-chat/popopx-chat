@@ -1,16 +1,19 @@
 package chat.popopx.common.mesh
 
+import java.io.File
+
 /**
- * The desktop actual of the radio — a transport that says "no Bluetooth here" and takes nothing.
+ * The desktop actual of the radio.
  *
- * It exists so `desktopTest` can build a real [PopopxMeshEngine] and drive it with frames injected
- * through `receive(data:linkID:)`. A JVM desktop build *could* in principle reach a radio through a
- * library, which would make every test that starts the engine a hardware test; this makes that
- * impossible instead of merely inadvisable, and the mesh banner on desktop reads
- * [PopopxBluetoothState.UNSUPPORTED] rather than pretending the radio is merely off.
+ * The real transport is [PopopxBleHelperRadio], which drives the Swift CoreBluetooth helper. It is
+ * only selected when the helper executable is explicitly identified through the `popopx.blehelper`
+ * system property (set by the desktop launcher) or the `POPOPX_BLE_HELPER` environment variable —
+ * there is deliberately no build-directory probing here, because `desktopTest` runs on machines that
+ * may have a helper binary lying around and a test that starts a radio is a hardware test.
  *
- * `send` reports failure through the delegate the way a dead link would, so engine code that trusts the
- * return value and code that waits for `didFailToSend` both get an answer.
+ * With no helper configured the app gets [PopopxNoBLETransport]: the mesh banner reads
+ * [PopopxBluetoothState.UNSUPPORTED] rather than pretending the radio is merely off, and the engine
+ * can still be built and driven with frames injected through `receive`.
  */
 private class PopopxNoBLETransport : PopopxBLETransporting {
   private var delegate: PopopxBLETransportDelegate? = null
@@ -39,4 +42,12 @@ private class PopopxNoBLETransport : PopopxBLETransporting {
   override fun disconnect(linkID: String) = Unit
 }
 
-actual fun popopxBLETransport(config: PopopxMeshConfig): PopopxBLETransporting = PopopxNoBLETransport()
+actual fun popopxBLETransport(config: PopopxMeshConfig): PopopxBLETransporting {
+  val helper = System.getProperty("popopx.blehelper")
+    ?: System.getenv("POPOPX_BLE_HELPER")
+  return if (helper != null && File(helper).canExecute()) {
+    PopopxBleHelperRadio(helper, config)
+  } else {
+    PopopxNoBLETransport()
+  }
+}

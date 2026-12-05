@@ -821,6 +821,8 @@
   <string name="enable_camera_access">Enable camera access</string>
   <string name="tap_to_scan">Tap to scan</string>
   <string name="camera_not_available">Camera not available</string>
+  <string name="qr_from_image_file">Scan QR from image</string>
+  <string name="qr_image_not_recognized">No QR code found in this image</string>
 
   <!-- GetImageView -->
   <string name="toast_permission_denied">Permission Denied!</string>
@@ -3378,6 +3380,10 @@
   <string name="main_tab_discover">Discover</string>
   <string name="main_tab_me">Me</string>
   <string name="contacts_tab_empty">No contacts yet</string>
+  <string name="contacts_category_new_connections">New connections</string>
+  <string name="contacts_category_service_accounts">Service accounts</string>
+  <string name="contacts_category_archived">Archived contacts</string>
+  <string name="contacts_category_empty">Nothing here yet</string>
   <string name="contacts_tab_empty_note">Contacts you have accepted appear here. The services you follow through the ecosystem stay in your chats.</string>
   <string name="discover_search_services">Search services</string>
   <string name="discover_highlights">Highlights</string>
@@ -3729,6 +3735,7 @@
   <string name="cabin_settings_key_footnote">The fingerprint is this device\'s Noise static public key: 64 hex characters kept in the keystore from the first time mesh ran on this device, unchanged by restarts. It is not your POPOPX address.</string>
   <string name="cabin_settings_binding_row">Bound offline contacts</string>
   <string name="cabin_settings_queue_row">Messages queued for a link</string>
+  <string name="cabin_settings_queue_live">%1$d queued · %2$d in flight</string>
   <string name="cabin_settings_in_reach_row">In reach now</string>
   <string name="cabin_settings_relay_row">Reached through a relay</string>
   <string name="cabin_settings_farthest_row">Farthest hop in use</string>

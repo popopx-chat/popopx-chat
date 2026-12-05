@@ -108,6 +108,10 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
   val relayedCount = inReach.count { !it.isDirect }
   val farthestHop = inReach.maxOfOrNull { it.hopCount } ?: 0
   val relayHopCap = PopopxMeshConfig.default.fragmentRelayTtlCap
+  // Read on the same 2 s tick that refreshes the reachability rows; the transport reports these, so a
+  // build without a radio answers 0 instead of an invented depth.
+  val queuedFrames = if (enabled) fuse.engine()?.queuedFrameCount() ?: 0 else 0
+  val inFlightFrames = if (enabled) fuse.engine()?.inFlightFrameCount() ?: 0 else 0
 
   val busy = phase == PopopxMeshFusePhase.STARTING || phase == PopopxMeshFusePhase.STOPPING
 
@@ -203,7 +207,10 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
         }
         PopopxDivider()
         CabinFactRow(stringResource(MR.strings.cabin_settings_binding_row), stringResource(MR.strings.cabin_settings_fact_absent))
-        CabinFactRow(stringResource(MR.strings.cabin_settings_queue_row), stringResource(MR.strings.cabin_settings_fact_absent))
+        CabinFactRow(
+          stringResource(MR.strings.cabin_settings_queue_row),
+          stringResource(MR.strings.cabin_settings_queue_live, queuedFrames, inFlightFrames),
+        )
         CabinFactRow(stringResource(MR.strings.cabin_settings_in_reach_row), "${inReach.size} / ${nodes.size}")
         CabinFactRow(stringResource(MR.strings.cabin_settings_relay_row), "$relayedCount")
         CabinFactRow(stringResource(MR.strings.cabin_settings_farthest_row), "$farthestHop / $relayHopCap")

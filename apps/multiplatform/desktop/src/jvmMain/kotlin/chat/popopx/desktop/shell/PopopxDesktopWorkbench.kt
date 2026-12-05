@@ -2,6 +2,7 @@ package chat.popopx.desktop.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,6 +40,10 @@ import chat.popopx.common.platform.chatModel
 import chat.popopx.common.StartPartOfScreen
 import chat.popopx.common.views.badges.BadgesRedeemCodeView
 import chat.popopx.common.views.cabin.PopopxCabinView
+import chat.popopx.common.mesh.PopopxBluetoothState
+import chat.popopx.common.mesh.PopopxMeshFusePhase
+import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.views.cabin.PopopxCabinStore
 import chat.popopx.common.views.chat.ChatView
 import chat.popopx.common.views.chatlist.UserPicker
 import chat.popopx.common.views.contacts.ContactListNavLinkView
@@ -50,10 +55,11 @@ import chat.popopx.common.views.tabs.PopopxDiscoverTabView
 import chat.popopx.common.views.tabs.PopopxTab
 import chat.popopx.common.views.usersettings.SettingsView
 import chat.popopx.common.views.usersettings.showPopopxMyAddress
-import chat.popopx.desktop.ble.BleHelperBridge
+import chat.popopx.desktop.ble.BleHelperLocator
 import chat.popopx.desktop.node.MacNodeProbe
 import chat.popopx.desktop.pairing.DesktopLinkRecord
 import chat.popopx.desktop.pairing.DesktopPairingStore
+import chat.popopx.desktop.pairing.DesktopSyncJournal
 import chat.popopx.desktop.pairing.PopopxLinkedDevicesPanel
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
@@ -334,11 +340,44 @@ private fun WithAppBar(content: @Composable () -> Unit) {
   }
 }
 
-// The desktop Contacts page: same rows as the phone tab, without the phone's tab bar. The header
-// keeps the one shortcut the phone tab has — the permanent address QR.
+// The desktop Contacts page mirrors the iOS address book's category entries: the same four
+// destination pages (new connections / groups / channels / service accounts) are expressed here as
+// filter chips over the one list, plus the archive row iOS shows while `hasArchivedContacts` is true.
+// Predicates are copied from PopopxContactsView.swift (:538 groups, :1156 new connections) so a chat
+// files under exactly one category on both clients.
+private enum class ContactsCategory(val label: dev.icerock.moko.resources.StringResource) {
+  ALL(MR.strings.main_tab_contacts),
+  NEW_CONNECTIONS(MR.strings.contacts_category_new_connections),
+  GROUPS(MR.strings.chat_list_groups),
+  CHANNELS(MR.strings.chat_list_channels),
+  SERVICE_ACCOUNTS(MR.strings.contacts_category_service_accounts),
+  ARCHIVED(MR.strings.contacts_category_archived),
+}
+
+private fun contactCategoryChats(category: ContactsCategory): List<Chat> =
+  chatModel.chats.value.filter { chat ->
+    val info = chat.chatInfo
+    if (popopxServerConfigHiddenChat(chat) || info.contactCard) return@filter false
+    when (category) {
+      ContactsCategory.ALL -> popopxContactChat(chat)
+      ContactsCategory.NEW_CONNECTIONS -> when (info) {
+        is ChatInfo.ContactRequest -> !info.chatDeleted
+        is ChatInfo.ContactConnection -> true
+        else -> false
+      }
+      ContactsCategory.GROUPS -> info is ChatInfo.Group && info.groupInfo.businessChat == null && !info.groupInfo.isChannel && !info.chatDeleted
+      ContactsCategory.CHANNELS -> info is ChatInfo.Group && info.groupInfo.isChannel && !info.chatDeleted
+      ContactsCategory.SERVICE_ACCOUNTS -> info is ChatInfo.Direct &&
+        !info.contact.isContactCard && PopopxEcoSessionStore.hasSession(info.contact.contactId)
+      ContactsCategory.ARCHIVED -> info is ChatInfo.Direct && info.contact.chatDeleted
+    }
+  }
+
 @Composable
 private fun ContactsPane() {
-  val chats = remember { derivedStateOf { chatModel.chats.value.filter(::popopxContactChat) } }
+  var category by remember { mutableStateOf(ContactsCategory.ALL) }
+  val archivedCount = remember { derivedStateOf { contactCategoryChats(ContactsCategory.ARCHIVED).size } }
+  val chats = remember(category) { derivedStateOf { contactCategoryChats(category) } }
   Column(Modifier.fillMaxSize()) {
     Row(
       Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp),
@@ -354,20 +393,53 @@ private fun ContactsPane() {
         )
       }
     }
+    Row(
+      Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      ContactsCategory.entries.forEach { entry ->
+        if (entry == ContactsCategory.ARCHIVED && archivedCount.value == 0) return@forEach
+        val selected = entry == category
+        Box(
+          Modifier
+            .clip(RoundedCornerShape(100))
+            .background(if (selected) DesktopIndigo.copy(alpha = 0.20f) else Color.Transparent)
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+            ) { category = entry }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+          Text(
+            stringResource(entry.label) + if (entry == ContactsCategory.ARCHIVED) " · ${archivedCount.value}" else "",
+            fontSize = 12.sp,
+            color = if (selected) DesktopIndigoLight else desktopSecondaryInk(),
+            maxLines = 1,
+          )
+        }
+      }
+    }
+    Spacer(Modifier.height(6.dp))
     if (chats.value.isEmpty()) {
       Column(
         Modifier.fillMaxSize().padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        Text(stringResource(MR.strings.contacts_tab_empty), textAlign = TextAlign.Center, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(8.dp))
         Text(
-          stringResource(MR.strings.contacts_tab_empty_note),
-          fontSize = 12.sp,
-          color = desktopSecondaryInk(),
+          stringResource(if (category == ContactsCategory.ALL) MR.strings.contacts_tab_empty else MR.strings.contacts_category_empty),
           textAlign = TextAlign.Center,
+          fontWeight = FontWeight.Medium,
         )
+        if (category == ContactsCategory.ALL) {
+          Spacer(Modifier.height(8.dp))
+          Text(
+            stringResource(MR.strings.contacts_tab_empty_note),
+            fontSize = 12.sp,
+            color = desktopSecondaryInk(),
+            textAlign = TextAlign.Center,
+          )
+        }
       }
     } else {
       LazyColumn(Modifier.fillMaxSize()) {
@@ -377,7 +449,7 @@ private fun ContactsPane() {
               chatModel.chatId.value != null && chats.value.getOrNull(index + 1)?.id == chatModel.chatId.value
             }
           }
-          ContactListNavLinkView(chat, nextChatSelected, showDeletedChatIcon = true)
+          ContactListNavLinkView(chat, nextChatSelected, showDeletedChatIcon = category != ContactsCategory.ARCHIVED)
         }
         item { Spacer(Modifier.height(72.dp)) }
       }
@@ -542,7 +614,7 @@ private fun LinkedDeviceCard() {
     Column(Modifier.weight(1f)) {
       Text("这台 Mac 的设备授权", fontSize = 12.sp, fontWeight = FontWeight.Medium)
       Text(
-        linked?.let { "${it.displayName} · ${it.deviceId}" } ?: "扫码授权后可同步会员、联系人与消息",
+        linked?.let { "${it.displayName} · 已同步 ${DesktopSyncJournal.envelopes} 个信封" } ?: "扫码授权后可同步会员、联系人与消息",
         fontSize = 10.sp,
         color = desktopSecondaryInk(),
         maxLines = 1,
@@ -556,8 +628,12 @@ private fun LinkedDeviceCard() {
 
 @Composable
 private fun BleHelperCard() {
-  val state = BleHelperBridge.state
-  val available = remember { BleHelperBridge.helperPath() != null }
+  val available = remember { BleHelperLocator.helperPath != null }
+  val fuse = remember { PopopxMeshKillSwitch.shared }
+  val enabled by fuse.isEnabled.collectAsState()
+  val phase by fuse.phase.collectAsState()
+  val radio by PopopxCabinStore.shared.radioState.collectAsState()
+  val peers by PopopxCabinStore.shared.peers.collectAsState()
   Row(
     Modifier.fillMaxWidth().glassPanel(desktopRaisedTint(), 16.dp).padding(horizontal = 14.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -565,19 +641,21 @@ private fun BleHelperCard() {
     StatusDot(
       when {
         !available -> "蓝牙助手未打包" to Color(0xFFFF9F0A)
-        state.running -> "蓝牙助手运行中" to Color(0xFF34C759)
-        else -> "蓝牙助手已停止" to desktopSecondaryInk()
+        !enabled -> "Cabin 蓝牙网格已关闭" to desktopSecondaryInk()
+        phase == PopopxMeshFusePhase.ON && radio == PopopxBluetoothState.POWERED_ON ->
+          "Cabin 蓝牙网格运行中" to Color(0xFF34C759)
+        phase == PopopxMeshFusePhase.ON -> "Cabin 蓝牙网格等待无线电" to Color(0xFFFF9F0A)
+        else -> "Cabin 蓝牙网格切换中" to desktopSecondaryInk()
       }
     )
     Spacer(Modifier.width(10.dp))
     Column(Modifier.weight(1f)) {
-      Text("Swift CoreBluetooth 助手", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+      Text("Swift CoreBluetooth 数据面", fontSize = 12.sp, fontWeight = FontWeight.Medium)
       Text(
         if (!available) {
           "开发构建：先运行 :desktop:buildBleHelper；打包后位于应用内的 Helpers 目录。"
         } else {
-          "广播 D3A6F5A1 服务 · 附近 ${state.nearby} 台 · ${state.central}" +
-            (state.error?.let { " · $it" } ?: "")
+          "服务 D3A6F5A1 · 附近 ${peers.size} 台 · 随 Cabin 网格引擎启停，不另开进程"
         },
         fontSize = 10.sp,
         color = desktopSecondaryInk(),
@@ -585,11 +663,7 @@ private fun BleHelperCard() {
         overflow = TextOverflow.Ellipsis,
       )
     }
-    if (available) {
-      TextButton(onClick = { if (state.running) BleHelperBridge.stop() else BleHelperBridge.start() }) {
-        Text(if (state.running) "停止" else "启动", fontSize = 11.sp)
-      }
-    }
+    TextButton(onClick = { DesktopShellState.selectTab(2) }) { Text("打开 Cabin", fontSize = 11.sp) }
   }
 }
 

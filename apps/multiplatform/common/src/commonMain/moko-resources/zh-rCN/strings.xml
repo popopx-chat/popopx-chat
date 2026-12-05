@@ -1438,6 +1438,8 @@
     <string name="recent_history_is_not_sent_to_new_members">未发送历史消息给新成员。</string>
     <string name="retry_verb">重试</string>
     <string name="camera_not_available">相机不可用</string>
+    <string name="qr_from_image_file">从图片识别二维码</string>
+    <string name="qr_image_not_recognized">图片中未识别到二维码</string>
     <string name="enable_sending_recent_history">给新成员发送最多 100 条历史消息。</string>
     <string name="add_contact_button_to_create_link_or_connect_via_link"><![CDATA[<b>添加联系人</b>: 来创建新的邀请链接，或通过你收到的链接进行连接。]]></string>
     <string name="disable_sending_recent_history">不给新成员发送历史消息。</string>
@@ -2596,6 +2598,10 @@
     <string name="only_channel_owners_can_change_prefs">仅频道所有者可改变频道首选项。</string>
     <string name="a_link_for_one_person">用于单人进行连接的链接</string>
     <string name="chat_list_channels">频道</string>
+    <string name="contacts_category_new_connections">新的连接</string>
+    <string name="contacts_category_service_accounts">服务号</string>
+    <string name="contacts_category_archived">已归档联系人</string>
+    <string name="contacts_category_empty">这里还没有内容</string>
     <string name="connect_via_link_or_qr_code">通过链接或二维码连接</string>
     <string name="connect_with_someone">创建链接</string>
     <string name="create_your_public_address">创建你的公开地址</string>
@@ -3053,4 +3059,5 @@
   <string name="me_protect_note">在应用切换器和截屏中隐藏聊天。</string>
   <string name="me_sanitize_note">移除你发送链接中的跟踪代码。</string>
   <string name="in_progress">进行中</string>
+  <string name="cabin_settings_queue_live">待发 %1$d · 在途 %2$d</string>
 </resources>

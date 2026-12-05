@@ -1438,6 +1438,12 @@
     <string name="recent_history_is_not_sent_to_new_members">لا يتم إرسال التاريخ إلى الأعضاء الجدد.</string>
     <string name="retry_verb">حاول مجددًا</string>
     <string name="camera_not_available">الكاميرا غير متوفرة</string>
+    <string name="qr_from_image_file">مسح رمز QR من صورة</string>
+    <string name="qr_image_not_recognized">لم يتم العثور على رمز QR في هذه الصورة</string>
+    <string name="contacts_category_new_connections">اتصالات جديدة</string>
+    <string name="contacts_category_service_accounts">حسابات الخدمة</string>
+    <string name="contacts_category_archived">جهات الاتصال المؤرشفة</string>
+    <string name="contacts_category_empty">لا يوجد شيء هنا بعد</string>
     <string name="enable_sending_recent_history">أرسل ما يصل إلى 100 رسالة أخيرة للأعضاء الجدد.</string>
     <string name="add_contact_button_to_create_link_or_connect_via_link"><![CDATA[<b>إضافة جهة اتصال</b>: لإنشاء رابط دعوة جديد، أو الاتصال عبر رابط استلمته.]]></string>
     <string name="disable_sending_recent_history">لا ترسل التاريخ للأعضاء الجدد.</string>
@@ -3439,6 +3445,7 @@
     <string name="cabin_settings_key_footnote">البصمة هي المفتاح العام الثابت لـ Noise لهذا الجهاز: 64 حرفًا سادس عشريًا محفوظة في مخزن المفاتيح منذ أول تشغيل للشبكة المشبكية على هذا الجهاز، لا تتغير بإعادة التشغيل. ليست عنوان POPOPX الخاص بك.</string>
     <string name="cabin_settings_binding_row">جهات اتصال مرتبطة دون اتصال</string>
     <string name="cabin_settings_queue_row">رسائل في انتظار رابط</string>
+    <string name="cabin_settings_queue_live">%1$d في الانتظار · %2$d قيد الإرسال</string>
     <string name="cabin_settings_in_reach_row">ضمن المدى الآن</string>
     <string name="cabin_settings_relay_row">بلغت عبر مرحّل</string>
     <string name="cabin_settings_farthest_row">أبعد قفزة قيد الاستخدام</string>

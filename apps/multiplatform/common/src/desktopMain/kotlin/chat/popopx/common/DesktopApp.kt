@@ -235,6 +235,9 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
           override fun windowLostFocus(p0: WindowEvent?) {
             windowFocused = false
             AppLock.appWasHidden()
+            // The copilot's release-on-background rule: no weights held, no confirm card survives
+            // against a calendar the user changed while this window was not in front.
+            chat.popopx.common.copilot.PopopxEcoAssistantHost.enteredBackground()
           }
         })
       }

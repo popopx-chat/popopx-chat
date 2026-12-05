@@ -230,6 +230,11 @@ class PopopxMeshEngine(
   /** What the radio is doing, for the UI's "Bluetooth unavailable" copy. */
   val bluetoothState: PopopxBluetoothState get() = radioState
 
+  /** Relay queue depth for the Cabin settings reading; 0 when the transport does not report one. */
+  fun queuedFrameCount(): Int = (transport as? PopopxBLEQueueReporting)?.queuedFrameCount() ?: 0
+
+  fun inFlightFrameCount(): Int = (transport as? PopopxBLEQueueReporting)?.inFlightFrameCount() ?: 0
+
   // MARK: - Outbound
 
   /** One envelope, sealed in the Noise session with `meshPublicKeyHex` and put on the radio. */

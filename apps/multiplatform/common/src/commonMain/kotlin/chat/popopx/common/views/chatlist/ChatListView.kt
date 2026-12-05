@@ -694,7 +694,7 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
       }
     ) { ServersSummaryView(chatModel.currentRemoteHost.value, serversSummary) }
   }
-  if (appPlatform.isAndroid) {
+  if (appPlatform.isAndroid || appPlatform.isDesktop) {
     val androidIdentity: @Composable RowScope.() -> Unit = {
       if (chatModel.users.isEmpty() && !chatModel.desktopNoUserNoRemote) {
         NavigationButtonMenu {

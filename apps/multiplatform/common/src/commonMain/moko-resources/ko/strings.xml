@@ -1015,6 +1015,12 @@
     <string name="contact_deleted">연락처가 삭제되었어요!</string>
     <string name="choose_file_title">파일 선택</string>
     <string name="camera_not_available">카메라를 사용할 수 없음</string>
+    <string name="qr_from_image_file">이미지에서 QR 코드 스캔</string>
+    <string name="qr_image_not_recognized">이 이미지에서 QR 코드를 찾을 수 없습니다</string>
+    <string name="contacts_category_new_connections">새 연결</string>
+    <string name="contacts_category_service_accounts">서비스 계정</string>
+    <string name="contacts_category_archived">보관된 연락처</string>
+    <string name="contacts_category_empty">아직 여기에 아무것도 없습니다</string>
     <string name="create_group_button_to_create_new_group"><![CDATA[<b>그룹 생성</b>: 새로운 그룹을 생성합니다.]]></string>
     <string name="add_contact_button_to_create_link_or_connect_via_link"><![CDATA[<b>연락처 추가</b> : 새 초대 링크를 만들거나 받은 링크를 통해 연결합니다.]]></string>
     <string name="clear_note_folder_question">개인 메모를 지우시겠습니까?</string>
@@ -3439,6 +3445,7 @@
     <string name="cabin_settings_key_footnote">지문은 이 기기의 Noise 정적 공개 키예요. 이 기기에서 메시가 처음 실행될 때부터 키스토어에 보관되는 64자리 16진수이며 재시작해도 바뀌지 않아요. POPOPX 주소가 아니에요.</string>
     <string name="cabin_settings_binding_row">바인딩된 오프라인 연락처</string>
     <string name="cabin_settings_queue_row">링크를 기다리는 메시지</string>
+    <string name="cabin_settings_queue_live">대기 %1$d개 · 전송 중 %2$d개</string>
     <string name="cabin_settings_in_reach_row">지금 범위 안</string>
     <string name="cabin_settings_relay_row">중계를 거쳐 도달</string>
     <string name="cabin_settings_farthest_row">사용 중인 가장 먼 홉</string>

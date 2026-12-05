@@ -474,11 +474,11 @@ private fun SideCard(
     }
     Spacer(Modifier.height(10.dp))
     TextButton(onClick = onShowSync) {
-      Text(if (showSync) "收起同步协议骨架" else "查看同步协议骨架（9 类信封）", fontSize = 12.sp)
+      Text(if (showSync) "收起设备同步协议" else "查看设备同步协议（9 类信封）", fontSize = 12.sp)
     }
     if (showSync) {
       Spacer(Modifier.height(6.dp))
-      val kinds = PopopxDeviceSyncSkeleton.Kind.entries
+      val kinds = PopopxDeviceSync.Kind.entries
       Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         kinds.chunked(3).forEach { row ->
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -497,7 +497,7 @@ private fun SideCard(
         }
       }
       Text(
-        "信封格式：PPXSYNC1|kind|id|urlencoded(k=v&…)。当前仅定义与校验，不主动联网。",
+        "信封格式：PPXSYNC1|kind|id|urlencoded(k=v&…)。关联后由本机 UDP 同步端口收发名录、消息、回执与历史快照；未关联时通道不处理信封。",
         fontSize = 9.sp,
         color = desktopSecondaryInk(),
         modifier = Modifier.padding(top = 6.dp),

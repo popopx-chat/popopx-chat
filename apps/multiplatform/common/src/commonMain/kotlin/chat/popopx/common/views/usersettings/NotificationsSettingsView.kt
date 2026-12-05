@@ -18,6 +18,7 @@ import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.res.*
+import dev.icerock.moko.resources.compose.painterResource
 import kotlin.collections.ArrayList
 
 @Composable
@@ -48,6 +49,31 @@ fun NotificationsSettingsLayout(
         SettingsActionItemWithContent(null, stringResource(MR.strings.settings_notifications_mode_title), showNotificationsMode) {
           Text(
             modes.firstOrNull { it.value == notificationsMode.value }?.title ?: "",
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colors.secondary
+          )
+        }
+      }
+      // macOS: the desktop toaster reads the preview mode on every notification, so that is the
+      // setting this page adds there; the mobile delivery-mode rows have no macOS behaviour to drive.
+      if (appPlatform.isDesktop) {
+        val previewModes = remember { notificationPreviewModes() }
+        val previewMode = remember { chatModel.notificationPreviewMode }
+        SettingsActionItemWithContent(
+          painterResource(MR.images.ic_visibility_off),
+          stringResource(MR.strings.settings_notification_preview_mode_title),
+          click = {
+            ModalManager.start.showModalCloseable(true) {
+              NotificationPreviewView(previewMode) { mode ->
+                chatModel.controller.appPrefs.notificationPreviewMode.set(mode.name)
+                chatModel.notificationPreviewMode.value = mode
+              }
+            }
+          }
+        ) {
+          Text(
+            previewModes.firstOrNull { it.value == previewMode.value }?.title ?: "",
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colors.secondary

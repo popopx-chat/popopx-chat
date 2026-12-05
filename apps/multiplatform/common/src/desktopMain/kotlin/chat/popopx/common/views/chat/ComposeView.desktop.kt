@@ -3,6 +3,8 @@ package chat.popopx.common.views.chat
 import androidx.compose.runtime.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.helpers.*
+import chat.popopx.res.*
+import java.io.File
 import java.net.URI
 
 @Composable
@@ -23,7 +25,21 @@ actual fun AttachmentSelection(
   }
   LaunchedEffect(attachmentOption.value) {
     when (attachmentOption.value) {
-      AttachmentOption.CameraPhoto -> {}
+      AttachmentOption.CameraPhoto -> {
+        // The camera lives behind the MediaHelper process (AVFoundation is not callable from the
+        // JVM); a successful capture joins the same picked-file pipeline as the gallery.
+        val dir = File(System.getProperty("java.io.tmpdir"), "popopx-camera")
+        val target = File(dir, "photo-${System.currentTimeMillis()}.jpg")
+        val failure = PopopxDesktopMedia.capturePhoto(target)
+        if (failure == null) {
+          processPickedFile(target.toURI(), null)
+        } else {
+          AlertManager.shared.showAlertMsg(
+            title = generalGetString(MR.strings.camera_not_available),
+            text = failure,
+          )
+        }
+      }
       AttachmentOption.GalleryImage -> {
         imageLauncher.launch("image/*")
       }

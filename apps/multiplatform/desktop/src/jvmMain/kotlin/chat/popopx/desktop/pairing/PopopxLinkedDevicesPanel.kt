@@ -55,6 +55,36 @@ fun PopopxLinkedDevicesPanel(close: () -> Unit) {
       }
       Spacer(Modifier.height(16.dp))
     }
+    Text("设备同步通道", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    Text(
+      if (DesktopSyncListener.running) {
+        "本机 UDP 端口 ${DesktopSyncListener.port} 监听中。名录快照、消息、回执、撤回与加密历史快照都走这个通道。"
+      } else {
+        "通道未运行；关联后自动绑定，端口随关联邀请一起发给手机。"
+      },
+      fontSize = 11.sp,
+      color = desktopSecondaryInk(),
+    )
+    Spacer(Modifier.height(8.dp))
+    Column(
+      Modifier.fillMaxWidth().glassPanel(desktopRaisedTint(), 14.dp).padding(14.dp)
+    ) {
+      InfoRow("信封", "${DesktopSyncJournal.envelopes} 个")
+      InfoRow("名录", "${DesktopSyncJournal.rosterRows} 行 · 本机缺 ${DesktopSyncJournal.missingRosterRows}")
+      InfoRow("消息", "${DesktopSyncJournal.appliedMessages} 条 · 回执 ${DesktopSyncJournal.appliedReceipts} · 撤回 ${DesktopSyncJournal.appliedRecalls}")
+      InfoRow("历史", "${DesktopSyncJournal.historyMessages} 条")
+      InfoRow(
+        "最近",
+        if (DesktopSyncJournal.lastEnvelopeAtMs > 0) formatter.format(Date(DesktopSyncJournal.lastEnvelopeAtMs)) else "无",
+      )
+    }
+    Spacer(Modifier.height(6.dp))
+    Text(DesktopSyncJournal.lastNote, fontSize = 10.sp, color = desktopSecondaryInk())
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(onClick = { DesktopSyncListener.runSelfTest() }) {
+      Text("运行同步通道自测", fontSize = 12.sp)
+    }
+    Spacer(Modifier.height(16.dp))
     Text("本机预览（Mock）", fontWeight = FontWeight.Medium, fontSize = 13.sp)
     Text(
       "开启后首次启动可跳过扫码门禁，用本机资料验证桌面主界面；不会创建或伪造手机端账户。",

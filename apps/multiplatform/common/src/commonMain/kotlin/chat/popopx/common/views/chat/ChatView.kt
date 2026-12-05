@@ -332,7 +332,7 @@ fun ChatView(
                   // (BotMenuBarView.swift:53-54). Here the bar rides above the composer instead, because the
                   // keyboard-visible state the bar would need is private to ComposeView.
                   val ecoContactId = (chatInfo as? ChatInfo.Direct)?.contact?.contactId
-                  val ecoMenu = if (appPlatform.isAndroid && ecoContactId != null) renderableEcoMenu(PopopxEcoStore.shared.peekMenu(ecoContactId)) else null
+                  val ecoMenu = if ((appPlatform.isAndroid || appPlatform.isDesktop) && ecoContactId != null) renderableEcoMenu(PopopxEcoStore.shared.peekMenu(ecoContactId)) else null
                   if (ecoContactId != null && ecoMenu != null) {
                     val ecoFocusManager = LocalFocusManager.current
                     PopopxEcoMenuBar(ecoContactId, onHideKeyboard = { ecoFocusManager.clearFocus() })

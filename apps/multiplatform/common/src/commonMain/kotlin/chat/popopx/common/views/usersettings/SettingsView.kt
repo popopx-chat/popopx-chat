@@ -129,7 +129,9 @@ fun SettingsLayout(
 
     SectionView(stringResource(MR.strings.advanced_settings)) {
       SettingsActionItem(painterResource(MR.images.ic_wifi_tethering), stringResource(MR.strings.network_and_advanced), showCustomModal { _, close -> NetworkAndServersView(close) }, disabled = stopped)
-      if (appPlatform == AppPlatform.ANDROID) {
+      // Desktop shows the page too: its mode rows drive the same shared prefs, and the notification
+      // behaviour differences are answered inside the page, not by hiding the entry.
+      if (appPlatform.isAndroid || appPlatform.isDesktop) {
         SettingsActionItem(painterResource(if (notificationsMode.value == NotificationsMode.OFF) MR.images.ic_bolt_off else MR.images.ic_bolt), stringResource(MR.strings.notifications), showSettingsModal { NotificationsSettingsView(it) }, disabled = stopped)
       }
       SettingsActionItem(painterResource(MR.images.ic_videocam), stringResource(MR.strings.settings_audio_video_calls), showSettingsModal { CallSettingsView(it, showModal) }, disabled = stopped)

@@ -22,6 +22,9 @@ import chat.popopx.common.singleInstanceLock
 import chat.popopx.common.startShowFileWatcher
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.onboarding.OnboardingStage
+import chat.popopx.desktop.ble.BleHelperLocator
+import chat.popopx.desktop.calendar.DesktopCalendar
+import chat.popopx.desktop.pairing.DesktopSyncListener
 import chat.popopx.desktop.native.MacVibrancy
 import chat.popopx.desktop.pairing.DesktopPairingStore
 import chat.popopx.desktop.pairing.PopopxDesktopPairingGate
@@ -43,6 +46,14 @@ fun main(args: Array<String>) {
     // Disable hardware acceleration
     //System.setProperty("skiko.renderApi", "SOFTWARE")
     initHaskell()
+    // Before any screen can mount the Cabin engine: the common factory reads this property and has no
+    // discovery of its own, which is what keeps desktopTest from ever starting a radio.
+    BleHelperLocator.install()
+    // EventKit behind the same process boundary; installs the copilot glue and the schedule bridge.
+    DesktopCalendar.install()
+    // The post-link sync channel: binds the persisted UDP port so a linked phone can reach this Mac
+    // across app restarts without re-pairing.
+    DesktopSyncListener.ensureStarted()
     runMigrations()
     setupUpdateChecker()
     initApp()

@@ -678,7 +678,8 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
     PasteLinkView(rhId, pastedLink, showQRCodeScanner, close)
   }
 
-  if (appPlatform.isAndroid) {
+  // Desktop scans from a picked image (Vision behind MediaHelper); the phones scan the live camera.
+  if (appPlatform.isAndroid || appPlatform.isDesktop) {
     Spacer(Modifier.height(10.dp))
 
     SectionView(stringResource(MR.strings.or_scan_qr_code), headerBottomPadding = 5.dp) {

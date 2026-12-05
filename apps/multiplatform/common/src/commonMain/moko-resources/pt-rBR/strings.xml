@@ -1457,6 +1457,12 @@
     <string name="block_member_question">Bloquear membro?</string>
     <string name="socks_proxy_setting_limitations"><![CDATA[<b>Atenção</b>: os relays de mensagens e arquivos são conectados via proxy SOCKS. As chamadas usam conexão direta.]]></string>
     <string name="camera_not_available">Câmera não disponível</string>
+    <string name="qr_from_image_file">Ler QR de uma imagem</string>
+    <string name="qr_image_not_recognized">Nenhum código QR encontrado nesta imagem</string>
+    <string name="contacts_category_new_connections">Novas conexões</string>
+    <string name="contacts_category_service_accounts">Contas de serviço</string>
+    <string name="contacts_category_archived">Contatos arquivados</string>
+    <string name="contacts_category_empty">Nada aqui ainda</string>
     <string name="connected_mobile">Dispositivo móvel conectado</string>
     <string name="chat_is_stopped_you_should_transfer_database">O chat está parado. Se você já usou este banco de dados em outro dispositivo, deve transferi-lo de volta antes de iniciar o chat.</string>
     <string name="clear_note_folder_question">Limpar notas privadas?</string>
@@ -3439,6 +3445,7 @@
     <string name="cabin_settings_key_footnote">A impressão digital é a chave pública estática Noise deste aparelho: 64 caracteres hexadecimais guardados no keystore desde a primeira vez que a malha rodou neste aparelho, inalterados por reinicializações. Não é o seu endereço POPOPX.</string>
     <string name="cabin_settings_binding_row">Contatos offline vinculados</string>
     <string name="cabin_settings_queue_row">Mensagens na fila por um link</string>
+    <string name="cabin_settings_queue_live">%1$d na fila · %2$d em trânsito</string>
     <string name="cabin_settings_in_reach_row">Ao alcance agora</string>
     <string name="cabin_settings_relay_row">Alcançados via retransmissor</string>
     <string name="cabin_settings_farthest_row">Salto mais distante em uso</string>

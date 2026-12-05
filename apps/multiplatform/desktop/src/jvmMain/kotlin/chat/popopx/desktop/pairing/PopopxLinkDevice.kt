@@ -41,10 +41,6 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.TimeUnit
-import javax.crypto.Cipher
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 private const val LINK_SCHEME = "popopx://link-device"
 private const val OFFER_LIFETIME_MS = 5 * 60_000L
@@ -79,15 +75,17 @@ enum class LinkPhase { Idle, Waiting, Linked, Locked, Error }
  * Wire (v1, platform-agnostic):
  *   offer:  popopx://link-device?v=1&device=<raw-ed25519-pub-b64url>&did=<short-id>
  *                          &token=<one-time-b64url>&name=<mac-name>&lan=<ip>&port=<udp>
- *                          &exp=<epoch-ms>&sig=<ed25519(token)>
- *   phone -> mac (UDP):  "PPX-LINK 1 <token> <phone-name-b64url>"
- *   mac -> phone (UDP):  "PPX-LINK-ACK 1 <desktop-device-id>"
- *   phone -> mac (UDP):  "PPX-REVOKE 1 <token>"
+ *                          &sync=<sync-udp-port>&exp=<epoch-ms>&sig=<ed25519(token)>
+ *   phone -> mac (UDP):  "PPX-LINK 1 <token> <phone-name-b64url>"   (from the socket it will sync with)
+ *   mac -> phone (UDP):  "PPX-LINK-ACK 1 <desktop-device-id>"        (to that same socket)
+ *   both ways (sync port): PPXSYNC1 envelopes and "PPX-REVOKE 1 <token>"
  *
  * The token is single-use and expires with the offer. No central service is contacted: the first
  * attempt is LAN-only over UDP; a self-hosted relay is the documented fallback for networks where
  * the two devices cannot see each other (the relay envelope is the same one, carried in an SMP
- * message by a future client).
+ * message by a future client). After linking, the handshake socket closes and the Mac answers on
+ * the sync port announced in the offer; the same pairing token is kept in the login Keychain to
+ * authenticate revokes and to key the encrypted history snapshot.
  */
 class PopopxLinkDeviceSession(
   val identity: DesktopDeviceIdentity,
@@ -109,6 +107,7 @@ class PopopxLinkDeviceSession(
   fun start() {
     stopSocket()
     error = null
+    DesktopSyncListener.ensureStarted()
     val token = randomToken()
     currentToken = token
     val sock = try {
@@ -145,7 +144,8 @@ class PopopxLinkDeviceSession(
           if (isActive) Log.e(TAG, "link-device receive: ${e.message}")
           break
         }
-        handle(String(packet.data, 0, packet.length, StandardCharsets.UTF_8))
+        val text = String(packet.data, 0, packet.length, StandardCharsets.UTF_8)
+        handle(text, packet.address, packet.port)
       }
     }
   }
@@ -183,7 +183,7 @@ class PopopxLinkDeviceSession(
     }
   }
 
-  private fun handle(text: String) {
+  private fun handle(text: String, fromAddress: InetAddress, fromPort: Int) {
     val parts = text.trim().split(' ')
     val token = currentToken ?: return
     if (offer?.isLive() != true) {
@@ -201,8 +201,12 @@ class PopopxLinkDeviceSession(
         )
         linkedRecord = record
         phase = LinkPhase.Linked
-        DesktopPairingStore.save(record)
-        ack(record.deviceId)
+        DesktopPairingStore.save(record, syncToken = token)
+        ack(record.deviceId, fromAddress, fromPort)
+        // The phone is listening on the socket it linked from: hand it the roster and let the
+        // persistent sync listener take over every later envelope on the announced sync port.
+        DesktopSyncListener.ensureStarted()
+        DesktopSyncListener.sendRoster(fromAddress.hostAddress ?: "127.0.0.1", fromPort)
         stopSocket()
       }
       parts.size >= 3 && parts[0] == "PPX-REVOKE" && parts[2] == token -> {
@@ -215,12 +219,11 @@ class PopopxLinkDeviceSession(
     }
   }
 
-  private fun ack(deviceId: String) {
-    val active = offer ?: return
+  private fun ack(deviceId: String, toAddress: InetAddress, toPort: Int) {
     val payload = "PPX-LINK-ACK 1 $deviceId".toByteArray(StandardCharsets.UTF_8)
     runCatching {
       DatagramSocket().use { sender ->
-        sender.send(DatagramPacket(payload, payload.size, InetAddress.getLoopbackAddress(), active.port))
+        sender.send(DatagramPacket(payload, payload.size, toAddress, toPort))
       }
     }
   }
@@ -239,6 +242,7 @@ class PopopxLinkDeviceSession(
       "&name=${q(hostName)}" +
       "&lan=${q(host)}" +
       "&port=$port" +
+      "&sync=${DesktopSyncListener.port}" +
       "&iat=$issued&exp=$expires"
     return if (signature != null) "$base&sig=${q(signature)}" else base
   }
@@ -398,8 +402,10 @@ internal object PairingKeychain {
   }.getOrDefault(false)
 }
 
-/** Persisted link state, Mock switch and "locked by primary" flag. */
+/** Persisted link state, sync port, Mock switch and "locked by primary" flag. */
 object DesktopPairingStore {
+  internal const val SYNC_TOKEN_ACCOUNT = "sync-token"
+
   private val json = Json { ignoreUnknownKeys = true }
   private val stateFile = File(preferencesDir, "desktop-link.json")
 
@@ -409,23 +415,35 @@ object DesktopPairingStore {
     private set
   var lockedByPrimary by mutableStateOf(loadFlag("lockedByPrimary"))
     private set
+  var syncPort by mutableStateOf(loadSyncPort())
+    private set
 
-  fun save(linked: DesktopLinkRecord) {
+  fun save(linked: DesktopLinkRecord, syncToken: String? = null) {
     record = linked
     lockedByPrimary = false
+    syncToken?.let { PairingKeychain.write(SYNC_TOKEN_ACCOUNT, it) }
     write(linked, mockEnabled, false)
+    DesktopSyncListener.ensureStarted()
   }
 
   fun clear(locked: Boolean) {
+    DesktopSyncListener.stop()
     record = null
     lockedByPrimary = locked
     write(null, mockEnabled, locked)
     if (locked) PairingKeychain.delete("device-key")
+    PairingKeychain.delete(SYNC_TOKEN_ACCOUNT)
   }
 
   fun setMock(enabled: Boolean) {
     mockEnabled = enabled
     write(record, enabled, lockedByPrimary)
+  }
+
+  internal fun setSyncPort(port: Int) {
+    if (syncPort == port) return
+    syncPort = port
+    write(record, mockEnabled, lockedByPrimary)
   }
 
   private fun write(record: DesktopLinkRecord?, mock: Boolean, locked: Boolean) {
@@ -440,6 +458,7 @@ object DesktopPairingStore {
         }
         put("mockEnabled", JsonPrimitive(mock))
         put("lockedByPrimary", JsonPrimitive(locked))
+        put("syncPort", JsonPrimitive(syncPort))
       }
       stateFile.writeText(obj.toString())
     }
@@ -463,65 +482,12 @@ object DesktopPairingStore {
     (obj[name]?.jsonPrimitive?.contentOrNull ?: obj[name]?.jsonPrimitive?.booleanOrNull)?.toString()?.toBooleanStrictOrNull()
       ?: false
   }.getOrDefault(false)
-}
 
-/**
- * Device-sync envelope skeleton. The payload shapes are deliberately generic: each kind carries the
- * same URL-encoded key/value map, so a future client can fill them with the existing common models
- * (contacts, groups, channels, service accounts, chat items, receipts) without redefining the wire.
- */
-object PopopxDeviceSyncSkeleton {
-  enum class Kind {
-    CONTACTS_SNAPSHOT,
-    GROUPS_SNAPSHOT,
-    CHANNELS_SNAPSHOT,
-    SERVICE_ACCOUNTS_SNAPSHOT,
-    MESSAGE,
-    READ_RECEIPT,
-    RECALL,
-    HISTORY_SNAPSHOT,
-    REVOKE,
-  }
-
-  data class Envelope(val kind: Kind, val id: String, val payload: Map<String, String>)
-
-  fun encode(envelope: Envelope): String {
-    fun q(s: String) = URLEncoder.encode(s, StandardCharsets.UTF_8)
-    val body = envelope.payload.entries.joinToString("&") { "${q(it.key)}=${q(it.value)}" }
-    return "PPXSYNC1|${envelope.kind.name}|${q(envelope.id)}|$body"
-  }
-
-  fun decode(text: String): Envelope? {
-    val parts = text.split('|', limit = 4)
-    if (parts.size != 4 || parts[0] != "PPXSYNC1") return null
-    val kind = runCatching { Kind.valueOf(parts[1]) }.getOrNull() ?: return null
-    val id = runCatching { java.net.URLDecoder.decode(parts[2], StandardCharsets.UTF_8) }.getOrNull() ?: return null
-    val payload = parts[3].split('&').filter { it.isNotEmpty() }.mapNotNull { pair ->
-      val kv = pair.split('=', limit = 2)
-      if (kv.size != 2) null
-      else runCatching {
-        java.net.URLDecoder.decode(kv[0], StandardCharsets.UTF_8) to
-          java.net.URLDecoder.decode(kv[1], StandardCharsets.UTF_8)
-      }.getOrNull()
-    }.toMap()
-    return Envelope(kind, id, payload)
-  }
-
-  /** HKDF-lite: SHA-256 of the single-use pairing token; only used for the optional history snapshot. */
-  fun snapshotKey(token: String): SecretKey =
-    SecretKeySpec(java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray(StandardCharsets.UTF_8)), "AES")
-
-  fun sealSnapshot(plain: ByteArray, token: String): Pair<ByteArray, ByteArray> {
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(Cipher.ENCRYPT_MODE, snapshotKey(token))
-    return cipher.doFinal(plain) to cipher.iv
-  }
-
-  fun openSnapshot(data: ByteArray, iv: ByteArray, token: String): ByteArray? = runCatching {
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(Cipher.DECRYPT_MODE, snapshotKey(token), GCMParameterSpec(128, iv))
-    cipher.doFinal(data)
-  }.getOrNull()
+  private fun loadSyncPort(): Int = runCatching {
+    if (!stateFile.exists()) return@runCatching 0
+    val obj = json.parseToJsonElement(stateFile.readText()) as? JsonObject ?: return@runCatching 0
+    obj["syncPort"]?.jsonPrimitive?.longOrNull?.toInt()?.takeIf { it in 1..65535 } ?: 0
+  }.getOrDefault(0)
 }
 
 private fun sha256Hex(bytes: ByteArray): String =

@@ -59,8 +59,9 @@ import kotlinx.coroutines.delay
 // entirely and lets this header be the first row, and the brief asks for the same three-part bar. The
 // title's tap-to-scroll-to-bottom affordance is therefore desktop-only now.
 //
-// The header is mounted only from `ChatListToolbar` under `appPlatform.isAndroid`, and ChatListView selects
-// the top layout on the same platform, so the desktop tree (and its snapshot baselines) is untouched.
+// The header is mounted from `ChatListToolbar` on Android and on desktop (the macOS workbench reuses
+// this list), and ChatListView selects the top layout on the same platforms. No snapshot baseline
+// renders the chat list, so the desktop reuse changes no baseline.
 
 /** The cluster steps up to labels only where iOS steps up too: iPhone portrait keeps both dots, wide screens don't. */
 private val POPOPX_STATUS_LABEL_MIN_WIDTH = 600.dp
