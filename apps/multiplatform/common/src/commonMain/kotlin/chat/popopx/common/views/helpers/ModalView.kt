@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
@@ -16,6 +17,7 @@ import LocalCardScreen
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chatlist.StatusBarBackground
 import chat.popopx.common.views.onboarding.OnboardingStage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
@@ -145,7 +147,7 @@ class ModalManager(private val placement: ModalPlacement? = null) {
     // Means, animation is in progress or not started yet. Do not wait until animation finishes, just remove all from screen.
     // This is useful when invoking close() and ShowCustomModal one after another without delay. Otherwise, screen will hold prev view
     if (toRemove.isNotEmpty()) {
-      runAtomically { toRemove.removeIf { elem -> modalViews.removeAt(elem); true } }
+      runAtomically { toRemove.sortedDescending().forEach { idx -> modalViews.removeAt(idx) }; toRemove.clear() }
     }
     // Make animated appearance only on Android (everytime) and on Desktop (when it's on the start part of the screen or modals > 0)
     // to prevent unneeded animation on different situations
@@ -213,27 +215,46 @@ class ModalManager(private val placement: ModalPlacement? = null) {
       }
       return
     }
-    AnimatedContent(targetState = modalCount.value,
-      transitionSpec = {
-        if (targetState > initialState) {
-          fromEndToStartTransition()
-        } else {
-          fromStartToEndTransition()
-        }.using(SizeTransform(clip = false))
+    // While the stack settles (slide animation plus a small margin), an invisible full-screen layer
+    // consumes every touch. Without it, taps during the animations reach the page underneath: a
+    // double tap stacks the same modal twice, and taps during the closing slide hit the page below.
+    // modalViews stays populated until the pending removal runs, so it covers the exit to count 0.
+    var settling by remember { mutableStateOf(false) }
+    LaunchedEffect(modalCount.value) {
+      if (modalCount.value > 0 || modalViews.isNotEmpty()) {
+        settling = true
+        delay(MODAL_ANIMATION_MS + 60)
+        settling = false
       }
-    ) {
-      modalViews.getOrNull(it - 1)?.let {
-        CompositionLocalProvider(LocalAppBarHandler provides adjustAppBarHandler(it.data.appBarHandler)) {
-          it.modal(it.data, ::closeModal)
+    }
+    Box(Modifier.fillMaxSize()) {
+      AnimatedContent(targetState = modalCount.value,
+        transitionSpec = {
+          if (targetState > initialState) {
+            fromEndToStartTransition()
+          } else {
+            fromStartToEndTransition()
+          }.using(SizeTransform(clip = false))
+        }
+      ) {
+        modalViews.getOrNull(it - 1)?.let {
+          CompositionLocalProvider(LocalAppBarHandler provides adjustAppBarHandler(it.data.appBarHandler)) {
+            it.modal(it.data, ::closeModal)
+          }
+        }
+        // This is needed because if we delete from modalViews immediately on request, animation will be bad
+        if (toRemove.isNotEmpty() && it == modalCount.value && transition.currentState == EnterExitState.Visible && !transition.isRunning) {
+          runAtomically { toRemove.sortedDescending().forEach { idx -> modalViews.removeAt(idx) }; toRemove.clear() }
         }
       }
-      // This is needed because if we delete from modalViews immediately on request, animation will be bad
-      if (toRemove.isNotEmpty() && it == modalCount.value && transition.currentState == EnterExitState.Visible && !transition.isRunning) {
-        runAtomically { toRemove.removeIf { elem -> modalViews.removeAt(elem); true } }
-      }
-      // Until the opening modal covers the page that opened it, or the view under the first modal, a second click there would open it again
-      if (transition.targetState == EnterExitState.PostExit && it < modalCount.value) {
-        Box(Modifier.fillMaxSize().pointerInput(Unit) {})
+      if (settling) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+          awaitPointerEventScope {
+            while (true) {
+              awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            }
+          }
+        })
       }
     }
   }
@@ -262,6 +283,7 @@ class ModalManager(private val placement: ModalPlacement? = null) {
 //  private fun <T> animationSpecFromEnd() = tween<T>(durationMillis = 100, easing = FastOutSlowInEasing)
 
   companion object {
+    private const val MODAL_ANIMATION_MS = 250L
     private val shared = ModalManager()
     val start = if (appPlatform.isAndroid) shared else ModalManager(ModalPlacement.START)
     val center = if (appPlatform.isAndroid) shared else ModalManager(ModalPlacement.CENTER)
@@ -298,6 +320,6 @@ class ModalManager(private val placement: ModalPlacement? = null) {
         animationSpec = animationSpec()
       )
 
-    private fun <T> animationSpec() = tween<T>(durationMillis = 250, easing = FastOutSlowInEasing)
+    private fun <T> animationSpec() = tween<T>(durationMillis = MODAL_ANIMATION_MS.toInt(), easing = FastOutSlowInEasing)
   }
 }

@@ -205,7 +205,10 @@ fun PopopxIosSettingsRoot(
           icon = MR.images.ic_public,
           tint = PopopxBrand,
           solidIcon = true,
-          onClick = showCustomModal { _, _ -> PopopxNetworkAdvancedPage() },
+          // showSettingsModal wraps the content in a ModalView; showCustomModal does not, and this
+          // page owns no ModalView of its own — rendered through showCustomModal it had no back
+          // button and no BackHandler, so system back left the app instead of the page.
+          onClick = showSettingsModal { PopopxNetworkAdvancedPage() },
         )
       }
 

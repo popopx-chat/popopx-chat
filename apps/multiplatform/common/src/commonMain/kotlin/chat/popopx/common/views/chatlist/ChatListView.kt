@@ -1209,7 +1209,15 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     }
   } else emptyList()
   val topBarLayout = appPlatform.isAndroid || !oneHandUI.value
-  val topPaddingToContent = topPaddingToContent(false) + if (appPlatform.isAndroid) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
+  // On Android the Messages chrome is always drawn (PopopxMessagesHeader = status bar + AppBarHeight),
+  // so the list's leading spacer must match exactly that height. The one-hand preference never moves
+  // the Android top bar; the old formula added a second AppBarHeight when it was off, which left a
+  // ~56dp hole between the header and the filter capsules.
+  val topPaddingToContent = if (appPlatform.isAndroid) {
+    WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + AppBarHeight * fontSizeSqrtMultiplier
+  } else {
+    topPaddingToContent(false)
+  }
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
   LazyColumnWithScrollBar(
     if (topBarLayout) Modifier.imePadding() else Modifier,
