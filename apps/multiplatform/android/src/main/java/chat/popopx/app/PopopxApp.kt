@@ -27,6 +27,7 @@ import chat.popopx.common.cfgsec.PopopxServerConfigForeground
 import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
 import chat.popopx.common.media.PopopxIncomingFileUnpacker
 import chat.popopx.common.commerce.popopxInstallCommerceLedger
+import chat.popopx.common.antitheft.PopopxAntiTheftEngines
 import chat.popopx.common.copilot.installPopopxEcoCopilot
 import chat.popopx.common.copilot.popopxEcoEnteredBackground
 import chat.popopx.common.model.*
@@ -108,6 +109,10 @@ class PopopxApp: Application(), LifecycleEventObserver {
     // The schedule cards and the composer reach the same calendar through their own seam; installed
     // beside the copilot so a permission grant observed here is the grant those surfaces use.
     installPopopxScheduleCalendar(this)
+    // Sensors + warning haptic for the anti-theft guards, installed before any UI exists so a feature
+    // switched on in an earlier session resumes listening from the first frame (the call re-applies the
+    // persisted switches; without it a lock-enabled install would stay inert until the settings page runs).
+    PopopxAntiTheftEngines.install(this)
     ProcessLifecycleOwner.get().lifecycle.addObserver(this@PopopxApp)
   }
 

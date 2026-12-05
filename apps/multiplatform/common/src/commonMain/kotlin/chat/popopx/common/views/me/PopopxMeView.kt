@@ -31,7 +31,7 @@ import chat.popopx.common.commerce.PopopxBadgePhase
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxVoucherState
-import chat.popopx.common.duress.PopopxDuressAuthManager
+import chat.popopx.common.antitheft.PopopxAntiTheftMotionGuard
 import chat.popopx.common.linking.PopopxLinkedDeviceStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.*
@@ -61,7 +61,7 @@ import chat.popopx.common.views.linking.PopopxLinkedDevicesSheet
 import chat.popopx.common.views.localauth.PopopxPanicWipeConfirm
 import chat.popopx.common.views.localauth.PopopxPanicWipeUiState
 import chat.popopx.common.views.usersettings.HelpAndSupportView
-import chat.popopx.common.views.usersettings.PopopxDuressSettingsSection
+import chat.popopx.common.views.usersettings.showAntiTheftSettingsPage
 import chat.popopx.common.views.usersettings.PrivacySettingsView
 import chat.popopx.common.views.usersettings.SettingsView
 import chat.popopx.common.views.usersettings.showPopopxMyAddress
@@ -681,10 +681,9 @@ private fun MeSecurityCard(panic: PopopxPanicWipeUiState, fuseOn: Boolean, start
   val appPrefs = chatModel.controller.appPrefs
   var protectScreen by remember(startModalCount) { mutableStateOf(appPrefs.privacyProtectScreen.get()) }
   var sanitizeLinks by remember(startModalCount) { mutableStateOf(appPrefs.privacySanitizeLinks.get()) }
-  val antiTheftOn = remember(startModalCount) {
-    PopopxDuressAuthManager.shared.refreshConfiguration()
-    PopopxDuressAuthManager.shared.duressEnabled
-  }
+  // iOS reads the motion guard's own switch (`PopopxMeView.swift:520`); the duress code's
+  // configured-ness is a different fact and would say "Turned on" with the lock itself off.
+  val antiTheftOn = PopopxAntiTheftMotionGuard.shared.enabled
   // Taps one and two leave the arming machine's countable state changing without touching a
   // Compose snapshot, so this counter is what makes the row's own value line honest.
   var tapSignal by remember { mutableStateOf(0) }
@@ -740,15 +739,7 @@ private fun MeSecurityCard(panic: PopopxPanicWipeUiState, fuseOn: Boolean, start
       icon = MR.images.ic_secure_shield_warning,
       tint = PopopxBrand,
       solidIcon = true,
-      onClick = {
-        ModalManager.start.showModal(settings = true, cardScreen = true) {
-          ColumnWithScrollBar {
-            AppBarTitle(stringResource(MR.strings.duress_settings_title))
-            PopopxDuressSettingsSection()
-            SectionBottomSpacer()
-          }
-        }
-      }
+      onClick = { showAntiTheftSettingsPage() }
     )
     PopopxDivider()
     Column(Modifier.fillMaxWidth().padding(vertical = PopopxSpace.xxs)) {

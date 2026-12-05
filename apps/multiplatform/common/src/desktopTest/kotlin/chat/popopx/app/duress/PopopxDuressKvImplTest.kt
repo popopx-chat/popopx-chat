@@ -165,9 +165,15 @@ class PopopxDuressKvImplTest {
     assertEquals(setOf(".ct", ".iv"), bag.slotNames())
     assertEquals("popopx.duress", PopopxDuressAccounts.SERVICE)
     assertEquals(
-      listOf("popopx.duress.normal", "popopx.duress.duress", "popopx.duress.lockout"),
+      listOf(
+        "popopx.duress.normal",
+        "popopx.duress.duress",
+        "popopx.duress.mnemonic",
+        "popopx.duress.mnemonic-phrase",
+        "popopx.duress.lockout",
+      ),
       PopopxDuressAccounts.ALL,
-      "three accounts, not iOS's five: the mnemonic tier is not mounted this round",
+      "iOS's five accounts, in its order: the mnemonic tier is mounted with the anti-theft screens",
     )
   }
 }

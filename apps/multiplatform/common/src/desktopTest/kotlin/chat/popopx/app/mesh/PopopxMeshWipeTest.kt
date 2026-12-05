@@ -5,6 +5,7 @@ import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxMeshFusePhase
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.mesh.PopopxMeshNicknameStore
 import chat.popopx.common.mesh.PopopxMeshSecretStore
 import chat.popopx.common.mesh.PopopxMeshWipe
 import com.russhwolf.settings.PropertiesSettings
@@ -157,13 +158,18 @@ class PopopxMeshWipeTest {
  * mounts a second engine on a double tap would leave the first one holding the radio forever.
  */
 class PopopxMeshKillSwitchTest {
-  private class Harness(makeTransport: () -> FakeMeshTransport = { FakeMeshTransport() }) {
+  private class Harness(
+    makeTransport: () -> FakeMeshTransport = { FakeMeshTransport() },
+    profileName: () -> String? = { null },
+    seed: (Settings) -> Unit = {},
+  ) {
     val transports = mutableListOf<FakeMeshTransport>()
     var built = 0
     val defaults: Settings = newSettings()
     val fuse: PopopxMeshKillSwitch
 
     init {
+      seed(defaults)
       fuse = PopopxMeshKillSwitch(defaults = defaults, makeEngine = {
         built += 1
         val transport = makeTransport()
@@ -174,7 +180,7 @@ class PopopxMeshKillSwitchTest {
           secrets = FakeMeshSecrets(),
           relayDelay = { 0.0 },
         )
-      })
+      }, profileName = profileName)
     }
   }
 
@@ -255,6 +261,114 @@ class PopopxMeshKillSwitchTest {
       assertFalse(engine.isRunning)
     } finally {
       engine.shutdown()
+    }
+  }
+
+  @Test
+  fun anUnsavedCabinNameFollowsTheMessagesProfileInRealTime() = runBlocking {
+    var profile = "Elliot"
+    val harness = Harness(profileName = { profile })
+    val fuse = harness.fuse
+    val radio = harness.transports
+    try {
+      fuse.setEnabled(true)
+      val engine = fuse.engine()!!
+      assertEquals("Elliot", engine.advertisedName)
+      assertEquals("Elliot", fuse.advertisedNickname())
+
+      // A Messages rename reaches the announce before the next start: the follow restarts the engine.
+      profile = "Elliot 陈"
+      fuse.followProfileName()
+      assertEquals("Elliot 陈", engine.advertisedName)
+      assertEquals(2, radio.single().startCount)
+      assertEquals(1, radio.single().stopCount)
+
+      // Repeating it with nothing changed is a no-op, not another radio cycle.
+      fuse.followProfileName()
+      assertEquals(2, radio.single().startCount)
+    } finally {
+      harness.fuse.engine()?.shutdown()
+    }
+  }
+
+  @Test
+  fun aSavedCabinNameOverridesTheFollowUntilItIsCleared() = runBlocking {
+    var profile = "Elliot"
+    val harness = Harness(profileName = { profile })
+    val fuse = harness.fuse
+    try {
+      fuse.setEnabled(true)
+      fuse.setNickname("Cabin Boss")
+      assertEquals("Cabin Boss", fuse.engine()!!.advertisedName)
+
+      // The profile moves on; an override must not move with it.
+      profile = "Someone Else"
+      fuse.followProfileName()
+      assertEquals("Cabin Boss", fuse.engine()!!.advertisedName)
+
+      // Clearing hands the field back to the follow — immediately, under the current profile name.
+      fuse.clearNickname()
+      assertEquals("Someone Else", fuse.engine()!!.advertisedName)
+    } finally {
+      harness.fuse.engine()?.shutdown()
+    }
+  }
+
+  @Test
+  fun savingTheNameTheProfileAlreadyCarriesIsNotAnOverride() = runBlocking {
+    var profile = "Elliot"
+    val harness = Harness(profileName = { profile })
+    val fuse = harness.fuse
+    try {
+      fuse.setEnabled(true)
+      // Both screens pre-fill the field with the followed name; pressing Save unchanged must keep
+      // following, not freeze today's spelling.
+      fuse.setNickname("Elliot")
+      assertEquals(null, fuse.nickname.value)
+      profile = "Elliot Chen"
+      fuse.followProfileName()
+      assertEquals("Elliot Chen", fuse.engine()!!.advertisedName)
+    } finally {
+      harness.fuse.engine()?.shutdown()
+    }
+  }
+
+  @Test
+  fun aWhitespaceProfileIsNoNameAndTheAnnounceOmitsIt() = runBlocking {
+    val harness = Harness(profileName = { "   " })
+    val fuse = harness.fuse
+    try {
+      fuse.setEnabled(true)
+      assertEquals(null, fuse.advertisedNickname())
+      assertEquals(null, fuse.engine()!!.advertisedName)
+      // And a follow with nothing to follow does not cycle the radio.
+      fuse.followProfileName()
+      assertEquals(1, harness.transports.single().startCount)
+    } finally {
+      harness.fuse.engine()?.shutdown()
+    }
+  }
+
+  @Test
+  fun thePlaceholderOldBuildsSavedReadsAsNoNameAndNeverPinsTheFollow() = runBlocking {
+    var profile = "Elliot"
+    // The pre-follow builds pre-filled the field with the literal default, so a Save stored it as an
+    // "override" the user never typed; an upgraded device carries exactly this key.
+    val harness = Harness(profileName = { profile }, seed = { it.putString(PopopxMeshNicknameStore.KEY, "mesh user") })
+    val fuse = harness.fuse
+    try {
+      assertEquals(null, fuse.nickname.value, "the old placeholder is not a saved name")
+      fuse.setEnabled(true)
+      assertEquals("Elliot", fuse.engine()!!.advertisedName)
+      // And saving the field unchanged (it shows the placeholder before any name exists) does not pin it.
+      fuse.setNickname("mesh user")
+      assertEquals(null, fuse.nickname.value)
+      assertFalse(harness.defaults.hasKey(PopopxMeshNicknameStore.KEY))
+      profile = "Elliot 陈"
+      fuse.followProfileName()
+      assertEquals("Elliot 陈", fuse.engine()!!.advertisedName)
+    } finally {
+      harness.fuse.engine()?.shutdown()
     }
   }
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
@@ -58,6 +59,7 @@ import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
 import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.model.ChatController.appPrefs
+import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxCard
@@ -225,7 +227,10 @@ class PopopxCabinStore(
     val channel = hub.subscribe()
     stream = channel
     pump = scope.launch {
-      for (event in channel) ingest(event)
+      // Each event is isolated: an exception out of `ingest` would otherwise end this consumer for good,
+      // and every event after it — peers, posts, radio state — would be published into a channel nobody
+      // reads. A timeline that stops without a symptom is the one failure the screen cannot show.
+      for (event in channel) runCatching { ingest(event) }
     }
   }
 
@@ -393,6 +398,11 @@ fun PopopxCabinView(onBack: () -> Unit) {
   val peers by store.peers.collectAsState()
   val posts by store.broadcasts.collectAsState()
   val nickname by fuse.nickname.collectAsState()
+  // The Messages profile's name, which the mesh advertises and this screen shows until the user saves a
+  // Cabin name of their own — a neighbour should read the name the user answers to in Messages, not a
+  // placeholder. Reading `currentUser` here is snapshot state, so a profile rename re-renders the field.
+  val profileNickname = PopopxMeshNicknameStore.clamped(chatModel.currentUser.value?.displayName)
+  val shownNickname = nickname ?: profileNickname
 
   // Every way on goes through this funnel: permissions first (the transport only reads them in `start`),
   // then the system switches, then the fuse. Each refusal ends in guidance whose one button lands on the
@@ -405,6 +415,10 @@ fun PopopxCabinView(onBack: () -> Unit) {
     fuse.restore()
     fuse.engine()?.let { store.seed(it) }
   }
+  // The follow itself: a profile rename while the mesh is on re-announces this node under the new name.
+  // A no-op once the user saved a Cabin name of their own (the switch decides), when the name did not
+  // change, or while the fuse is off — the next start picks the name up anyway.
+  LaunchedEffect(profileNickname) { fuse.followProfileName() }
   // The fuse's teardown kills every Noise session; a closed switch must not leave "N established" behind it.
   LaunchedEffect(enabled) {
     if (!enabled) store.clearChannels()
@@ -418,11 +432,11 @@ fun PopopxCabinView(onBack: () -> Unit) {
   var sending by remember { mutableStateOf(false) }
   var failure by remember { mutableStateOf<PopopxMeshSendFailure?>(null) }
   val nicknameDraft = rememberSaveable(stateSaver = TextFieldValue.Saver) {
-    mutableStateOf(TextFieldValue(nickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME))
+    mutableStateOf(TextFieldValue(shownNickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME))
   }
   // A save replaces the draft with the clamped value the fuse actually stored, so the field never shows a
   // name the mesh did not take.
-  LaunchedEffect(nickname) { nicknameDraft.value = TextFieldValue(nickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME) }
+  LaunchedEffect(shownNickname) { nicknameDraft.value = TextFieldValue(shownNickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME) }
 
   fun send() {
     val text = draft.value.text.trim()
@@ -511,7 +525,17 @@ fun PopopxCabinView(onBack: () -> Unit) {
 
     // The room: the scope line and the timeline scroll; the footer and the composer stay pinned, the way
     // `MeshPlazaView.body` stacks them (timeline, divider, footer, composer).
-    ColumnWithScrollBar(Modifier.weight(1f).fillMaxWidth()) {
+    val timelineScroll = rememberScrollState()
+    // A post that lands below the fold reads as a lost post: the mesh has no acknowledgement, so the
+    // screen itself is the only receipt. Each new line (ours or a neighbour's) pulls the timeline to
+    // the newest one, after layout so the new height is already part of `maxValue`.
+    LaunchedEffect(posts.lastOrNull()?.id) {
+      if (posts.isNotEmpty()) {
+        withFrameNanos { }
+        timelineScroll.animateScrollTo(timelineScroll.maxValue)
+      }
+    }
+    ColumnWithScrollBar(state = timelineScroll, modifier = Modifier.weight(1f).fillMaxWidth()) {
       Column(
         Modifier.padding(horizontal = CABIN_GUTTER).padding(top = 12.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),

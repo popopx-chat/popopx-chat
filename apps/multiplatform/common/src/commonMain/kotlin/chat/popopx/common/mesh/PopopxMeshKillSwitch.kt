@@ -1,5 +1,6 @@
 package chat.popopx.common.mesh
 
+import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.settings
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,11 +37,21 @@ class PopopxMeshKillSwitch(
   private val defaults: Settings = settings,
   private val nicknameStore: PopopxMeshNicknameStore = PopopxMeshNicknameStore(defaults),
   private val makeEngine: () -> PopopxMeshEngine = { PopopxMeshEngine() },
+  /**
+   * The Messages profile's display name. Until the user saves a Cabin name of their own, this is what the
+   * mesh advertises: a neighbour should read the same name here that the user answers to in Messages, not
+   * a placeholder. A lambda because the profile load runs after this object is constructed, and because a
+   * test needs to move the name without a ChatModel.
+   */
+  private val profileName: () -> String? = { chatModel.currentUser.value?.displayName },
 ) {
   /** iOS serialises this on `@MainActor`; one mutex is the same guarantee without forcing the caller onto a thread. */
   private val transition = Mutex()
   private var mounted: PopopxMeshEngine? = null
   private var generation = 0
+
+  /** What `engine.start` was last given, so the follow below can skip a restart that would change nothing. */
+  private var appliedNickname: String? = null
 
   val isEnabled: MutableStateFlow<Boolean> = MutableStateFlow(persistedIsEnabled())
   val phase: MutableStateFlow<PopopxMeshFusePhase> = MutableStateFlow(PopopxMeshFusePhase.OFF)
@@ -98,9 +109,18 @@ class PopopxMeshKillSwitch(
    * Stores the nickname and re-applies it to the mesh. The engine reads its advertised name only in `start`, so
    * changing it while the fuse is open restarts the mesh; sessions re-handshake on the next send, which is cheap
    * next to the alternative of a name the user typed that nothing ever shows (`PopopxMeshKillSwitch.setNickname`).
+   *
+   * Saving the name the profile already carries is not an override. Both screens pre-fill their field with
+   * the followed name, so a user who taps Save without editing it means "yes, that one" — freezing the old
+   * spelling there would silently stop the follow they never opted out of.
    */
   suspend fun setNickname(raw: String) = transition.withLock {
-    nicknameStore.write(raw)
+    val clamped = PopopxMeshNicknameStore.clamped(raw)
+    if (clamped != null && clamped == PopopxMeshNicknameStore.clamped(profileName())) {
+      nicknameStore.clear()
+    } else {
+      nicknameStore.write(raw)
+    }
     nickname.value = nicknameStore.read()
     if (!persistedIsEnabled()) return@withLock
     restartEverything()
@@ -113,6 +133,23 @@ class PopopxMeshKillSwitch(
     restartEverything()
   }
 
+  /** The name `engine.start` should advertise: the user's own choice first, the Messages profile second. */
+  fun advertisedNickname(): String? = nickname.value ?: PopopxMeshNicknameStore.clamped(profileName())
+
+  /**
+   * Live follow: while the user has never saved a Cabin name, the advertised name tracks the Messages
+   * profile in real time. Cheap no-op once an override exists, while the fuse is off, or when the name did
+   * not actually change; a real change restarts the engine, because the announced name is read in `start`
+   * only. Called from the Cabin screens whenever the profile's display name changes.
+   */
+  suspend fun followProfileName() = transition.withLock {
+    if (nickname.value != null) return@withLock
+    if (!persistedIsEnabled() || mounted == null) return@withLock
+    val target = PopopxMeshNicknameStore.clamped(profileName())
+    if (target == appliedNickname) return@withLock
+    restartEverything()
+  }
+
   /** The engine the fuse mounted, or null while the mesh is off. The UI reads peers through this. */
   fun engine(): PopopxMeshEngine? = mounted
 
@@ -120,7 +157,9 @@ class PopopxMeshKillSwitch(
     val engine = mounted ?: makeEngine().also { mounted = it }
     val mine = ++generation
     phase.value = PopopxMeshFusePhase.STARTING
-    engine.start(nickname.value)
+    val name = advertisedNickname()
+    engine.start(name)
+    appliedNickname = name
     // A newer transition owns the answer now; reporting `on` for a start it has abandoned would be a lie
     // the UI cannot tell apart from the truth.
     if (mine != generation) return
@@ -137,7 +176,9 @@ class PopopxMeshKillSwitch(
     val mine = ++generation
     phase.value = PopopxMeshFusePhase.STARTING
     engine.stop()
-    engine.start(nickname.value)
+    val name = advertisedNickname()
+    engine.start(name)
+    appliedNickname = name
     if (mine != generation) return
     phase.value = PopopxMeshFusePhase.ON
   }

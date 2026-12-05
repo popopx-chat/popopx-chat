@@ -1,6 +1,11 @@
 package chat.popopx.common.duress
 
+import chat.popopx.common.antitheft.PopopxAppLockState
+import chat.popopx.common.antitheft.PopopxBIP39
+import chat.popopx.common.antitheft.PopopxDuressRetentionStrategy
+import chat.popopx.common.eco.PopopxChannelKeyRotation
 import chat.popopx.common.model.AppPreferences
+import chat.popopx.common.model.ChatModel
 import chat.popopx.common.platform.settings
 import chat.popopx.common.views.helpers.DatabaseUtils
 import chat.popopx.common.views.helpers.LAResult
@@ -43,6 +48,19 @@ class PopopxDuressSetupError(val kind: Kind, cause: String? = null) : Exception(
     NormalPinRequiredFirst,
     EntryPinRequired,
     EntryPinIncorrect,
+
+    /** The reset path or a reveal was asked for while no complete mnemonic pair is stored. */
+    MnemonicMissing,
+
+    /** Structurally invalid phrase (wrong word count, unknown word, checksum mismatch) — costs no strike. */
+    MnemonicMalformed,
+
+    /** A structurally valid phrase that does not derive to the stored hash. A real guess: costs a strike. */
+    MnemonicIncorrect,
+
+    /** The cooldown gate, thrown only by the mnemonic-reset path, whose UI cannot read the attempt enum. */
+    LockedOut,
+
     NativePasscodeRequired,
     NativePasscodeIncorrect,
     NativeSelfDestructCodeRequired,
@@ -177,15 +195,57 @@ class PopopxDuressAuthManager(
     set(value) {
       if (field == value) return
       field = value
+      // After `eraseAllTraces()` the key is gone; restoring the in-memory value must not recreate it. See
+      // [resyncErasedSwitches].
+      if (resyncingTenStrikeSwitch) return
       defaults.putBoolean(KEY_TEN_STRIKE_WIPE, value)
     }
 
+  /**
+   * What account is handed over after a self-destruct (A:1663-1684). The settings page's segmented control writes
+   * it; the duress flow reads it **exactly once**, into a local, before any erasure — the erasure deletes this key
+   * along with the rest of the module's traces, and `.retainExistingProfile` carries the target identity id, which
+   * is an identity datum worth deleting.
+   */
+  var retentionStrategy: PopopxDuressRetentionStrategy = PopopxDuressRetentionStrategy.load(defaults)
+    set(value) {
+      if (field == value) return
+      field = value
+      // The alignment assignment after a wipe must not reach disk (see [resyncingRetentionStrategy]).
+      if (resyncingRetentionStrategy) return
+      value.store(defaults)
+    }
+
+  /**
+   * After `eraseAllTraces()`, the in-memory strategy is reset to the default **without writing the key back**.
+   *
+   * Without the gate, the "make memory agree with disk" assignment inside the wipe recreates the just-deleted key
+   * by hand — a POPOPX-specific key name reappearing in the preference file is exactly what the wipe exists to
+   * remove.
+   */
+  private var resyncingRetentionStrategy = false
+
+  /** The same gate for the ten-strike switch; see the setter and [resyncErasedSwitches]. */
+  private var resyncingTenStrikeSwitch = false
+
   var normalConfigured: Boolean = false
+    private set
+
+  /**
+   * True only while **both** mnemonic records read back (A:1185-1188, 1492-1493): the verifier and the plaintext
+   * phrase are written all-or-nothing, so a half pair reads as "no mnemonic".
+   */
+  var mnemonicConfigured: Boolean = false
     private set
   var duressConfigured: Boolean = false
     private set
   var failedAttemptCount: Int = 0
     private set
+
+  /** How many more wrong guesses until the ten-strike wipe would fire; the settings page shows it (A:1126). */
+  val strikesUntilWipe: Int
+    get() = (PopopxLockoutSchedule.WIPE_THRESHOLD - failedAttemptCount).coerceAtLeast(0)
+
   var lockoutEndsAt: Double? = null
     private set
   var biometricFailures: Int = 0
@@ -193,8 +253,8 @@ class PopopxDuressAuthManager(
   var keypadRequired: Boolean = false
     private set
 
-  /** True for the duration of a duress wipe, so a second attempt cannot pile on top of the first. */
-  private var duressFlowInFlight = false
+  /** iOS's `biometricsAvailable` (A:1160): resolved per call, like every other prompter question. */
+  val biometricsAvailable: Boolean get() = biometrics().available()
 
   init {
     refreshConfiguration()
@@ -216,6 +276,11 @@ class PopopxDuressAuthManager(
   fun refreshConfiguration() {
     normalConfigured = kv.exists(PopopxDuressAccounts.NORMAL)
     duressConfigured = duressEnabled && kv.exists(PopopxDuressAccounts.DURESS)
+    // Presence of the *pair*, and by read rather than by exists: iOS asks `read(mnemonicAccount) != nil &&
+    // readString(mnemonicPhraseAccount) != nil` (A:1185-1188), so a ciphertext that cannot be opened reads as
+    // "no mnemonic" rather than as a configured backup nobody can use.
+    mnemonicConfigured = kv.read(PopopxDuressAccounts.MNEMONIC) != null &&
+      kv.read(PopopxDuressAccounts.MNEMONIC_PHRASE) != null
     val record = PopopxDuressCodec.decodeLockout(kv.read(PopopxDuressAccounts.LOCKOUT)) ?: return
     failedAttemptCount = record.failedAttempts
     // Loaded raw, with no "past means none" clamp — `isLockedOut` compares against the clock, so a record whose
@@ -296,6 +361,7 @@ class PopopxDuressAuthManager(
     val attempt = when (outcome) {
       PopopxDuressOutcome.Duress -> {
         clearFailures()
+        runDuressUnlock(pin)
         PopopxDuressAttempt.Duress
       }
       PopopxDuressOutcome.Unlocked -> {
@@ -328,18 +394,246 @@ class PopopxDuressAuthManager(
     // about the same sequence of mistyped PINs.
     val strikes = registerFailure()
     if (strikes >= PopopxLockoutSchedule.WIPE_THRESHOLD && wipeOnTenthFailure) {
-      if (duressFlowInFlight) return PopopxDuressAttempt.Duress
-      duressFlowInFlight = true
+      val state = PopopxAppLockState
+      if (!state.beginDuressFlow()) return PopopxDuressAttempt.Duress
       try {
-        // Zeroed before the flow starts, so a wipe that is interrupted cannot leave a counter that re-triggers on
-        // the next mistyped PIN.
-        clearFailures()
-        return PopopxDuressAttempt.Duress
+        runTenStrikeWipe()
       } finally {
-        duressFlowInFlight = false
+        state.endDuressFlow()
       }
+      state.unlock()
+      return PopopxDuressAttempt.Duress
     }
     return if (isLockedOut) PopopxDuressAttempt.LockedOut(remainingLockoutSeconds) else PopopxDuressAttempt.Wrong
+  }
+
+  // MARK: - The duress wipe pipeline (brief steps A → B → C → D)
+
+  /**
+   * The silent pipeline run when the duress code is hit (A:1729-1747).
+   *
+   * Both snapshots precede any erasure, for different reasons:
+   * - the **strategy** snapshot: the erasure deletes every preference key of this module, retention strategy
+   *   included (`.retainExistingProfile` carries the target profileId, an identity datum). The rebuild phase
+   *   honours only this local copy, never reading the configuration again.
+   * - the **demoted credential**: the code just typed is re-derived with a brand-new 32-byte salt before anything
+   *   is deleted. Afterwards only the plaintext code is in hand; deriving post-erasure would put one more
+   *   perceptible pause underneath the overlay.
+   *
+   * The silent-flow flag is the non-reentrancy gate: a second submission while one flow runs must not start a
+   * second erasure, and its verdict stays `.duress` — turning it into `.wrong` would pop "wrong code" on the spot,
+   * exactly the exposure the whole path exists to avoid.
+   */
+  private suspend fun runDuressUnlock(pin: String) {
+    val strategy = retentionStrategy
+    val demoted = demotedVerifier(pin)
+    val state = PopopxAppLockState
+    if (!state.beginDuressFlow()) return
+    try {
+      runDuressFlow(strategy, demoted)
+    } finally {
+      state.endDuressFlow()
+    }
+    state.unlock()
+  }
+
+  /**
+   * Step A2's derivation: the full record of "the single entry code after the downgrade" (new salt + new hash).
+   *
+   * The intermediate hash bytes are zeroed after hex encoding. The salt and hex strings themselves cannot be
+   * overwritten on the JVM (immutable `String`), which is stated rather than pretended: iOS overwrites its `Data`
+   * buffers in place (A:2029-2034), and that part has no faithful twin here.
+   */
+  private suspend fun demotedVerifier(pin: String): PopopxDuressVerifier {
+    val salt = PopopxDuressCrypto.randomSalt()
+    val derived = derive(pin, salt, PopopxDuressCrypto.ITERATIONS)
+    val record = PopopxDuressVerifier(
+      iterations = PopopxDuressCrypto.ITERATIONS,
+      salt = PopopxDuressCrypto.toHex(salt),
+      hash = PopopxDuressCrypto.toHex(derived),
+    )
+    derived.fill(0)
+    return record
+  }
+
+  /**
+   * Steps B → C → D (A:1762-1805). All branches converge on exactly one point: **at the end only one normal
+   * record is left and it accepts this downgraded code**, while the upstream keyboard retires at the same time.
+   *
+   * Neither branch writes the downgraded code back into the upstream store: the same code living in two places
+   * means reinstalling the second keyboard right where it was removed.
+   */
+  private suspend fun runDuressFlow(strategy: PopopxDuressRetentionStrategy, demoted: PopopxDuressVerifier) {
+    // Step B.
+    val effective = executeErasure(strategy)
+    // Single front door. Sitting **after** `executeErasure` is load-bearing: the retaining branch needs the
+    // upstream passcode as the fallback for the hidden identity's viewPwd (see [PopopxDuressProfileKeeper]), and
+    // deleting it first would cut off that road itself. It also sits before step C, so the screen never shows the
+    // instant of "both front doors present and both accepting the downgraded code".
+    retireNativeEntryPassword()
+    // Step C: the write happens now, after B deleted the old credentials — writing earlier would have it deleted
+    // by ourselves. The second duress delete is idempotent and guarantees the retaining path leaves no emergency
+    // code behind even if it failed midway.
+    kv.delete(PopopxDuressAccounts.DURESS)
+    if (writeRecord(PopopxDuressAccounts.NORMAL, demoted)) {
+      normalConfigured = true
+    } else {
+      // A failed write **shows nothing**: any prompt on this interface is an exposure. Better to degrade into
+      // "the downgraded code cannot get in while the owner's original code still can" than to leave a word on screen.
+      log("duress demote: keystore write failed")
+      normalConfigured = false
+    }
+    duressConfigured = false
+    // The simulated-content install of iOS's step D has no Android counterpart (no decoy generator is ported); the
+    // retention copy carries the honest sentence. Recorded as the phase's named deviation.
+    if (effective.isRetainExisting) {
+      // The retaining branch does not go through the rebuild, so the in-memory strategy cache is put back
+      // deliberately once — through the gate, so the restore cannot recreate the just-deleted key.
+      resyncingRetentionStrategy = true
+      retentionStrategy = PopopxDuressRetentionStrategy.EmptyProfile
+      resyncingRetentionStrategy = false
+    }
+    resyncErasedSwitches()
+  }
+
+  /**
+   * Puts back in place the two items that are "still in memory but already deleted from disk by
+   * `eraseAllTraces()`": the mnemonic state and the ten-strike switch (A:1820-1825).
+   *
+   * The two mnemonic records themselves are deleted by the erasure; only the in-memory state is flattened here.
+   * Losing recovery with the identity is deliberate: a `popopx.duress.mnemonic` item is itself the fingerprint of
+   * "this device once had the anti-theft dual password".
+   */
+  private fun resyncErasedSwitches() {
+    mnemonicConfigured = false
+    resyncingTenStrikeSwitch = true
+    wipeOnTenthFailure = false
+    resyncingTenStrikeSwitch = false
+  }
+
+  /**
+   * The tenth consecutive error with the switch on (A:1835-1861): **exactly the same** erasure and rebuild
+   * pipeline as the duress-code path, with one step different — **no credential downgrade**.
+   *
+   * That step's input is "the code just proven correct", while what was just proven here is "this code is wrong".
+   * Downgrading would promote the visitor's tenth wrong guess into the device's only entry code — the one thing
+   * this module must least let happen. The end state is "dual password not set": a freshly installed empty app is
+   * handed over, and even the keyboard no longer appears (`normalConfigured == false`).
+   */
+  private suspend fun runTenStrikeWipe() {
+    val strategy = retentionStrategy
+    val effective = executeErasure(strategy)
+    retireNativeEntryPassword()
+    // The credentials are deleted once more: both erasure paths already deleted them; this third time guarantees
+    // that even "erasure failing midway" leaves no credential that can still open the door. The mnemonic pair
+    // counts as part of the same set — that paper can reset an entry code. The cooldown record is not in this
+    // list: `clearFailures()` below zeroes memory and deletes it.
+    kv.delete(PopopxDuressAccounts.NORMAL)
+    kv.delete(PopopxDuressAccounts.DURESS)
+    kv.delete(PopopxDuressAccounts.MNEMONIC)
+    kv.delete(PopopxDuressAccounts.MNEMONIC_PHRASE)
+    normalConfigured = false
+    duressConfigured = false
+    // The counter and the cooldown are cleared together: the device is already empty, so "wrong ten times" has
+    // nothing left to protect, and keeping it would make the next lock screen pop a one-hour countdown.
+    clearFailures()
+    if (effective.isRetainExisting) {
+      resyncingRetentionStrategy = true
+      retentionStrategy = PopopxDuressRetentionStrategy.EmptyProfile
+      resyncingRetentionStrategy = false
+    }
+    resyncErasedSwitches()
+  }
+
+  /**
+   * Step B's branch (A:1932-1952). Returns the strategy **actually executed**, so "the identity named for
+   * retention is already gone" can degrade safely to the full rebuild (never hang on a white screen).
+   *
+   * The degradation direction is "the more thorough kind of wipe"; it can never reverse into "wipe a little less".
+   */
+  private suspend fun executeErasure(strategy: PopopxDuressRetentionStrategy): PopopxDuressRetentionStrategy {
+    val profileId = strategy.retainedProfileId
+    if (strategy.isRetainExisting && profileId != null) {
+      val stage = PopopxDuressProfileKeeper.retain(
+        profileId = profileId,
+        appPasscode = DatabaseUtils.ksAppPassword.get(),
+        log = log,
+      )
+      if (stage == null) {
+        scrubCredentialHistory()
+        return strategy
+      }
+      log("duress retain failed at $stage; falling back to simulated decoy")
+      val fallback = PopopxDuressRetentionStrategy.SimulatedDecoy
+      runFullWipe(fallback)
+      return fallback
+    }
+    runFullWipe(strategy)
+    return strategy
+  }
+
+  /**
+   * Full erasure through [PopopxStorageWipe]: the database, the temporary media, the mesh identity mappings, the
+   * offline sandbox and the old credentials.
+   *
+   * iOS defers the simulated-content install until after step C so a crash cannot leave disk traces weaker than
+   * the credentials. Android has no decoy generator, so that install half has no counterpart; the empty-account
+   * and simulated-decoy strategies both hand over an account with nothing fabricated in it, and the settings copy
+   * says so.
+   */
+  private suspend fun runFullWipe(@Suppress("UNUSED_PARAMETER") strategy: PopopxDuressRetentionStrategy): Boolean {
+    val channels = PopopxChannelKeyRotation.shared.channels
+    val wipe = PopopxStorageWipe(
+      host = AndroidStorageWipeHost(
+        model = ChatModel,
+        ecoIds = { channels.mapNotNull { it.issuerContactId }.distinct() to channels.map { it.channelId }.distinct() },
+        duress = this,
+      ),
+      log = log,
+    )
+    val report = wipe.execute()
+    if (!report.isClean) {
+      // When the wipe fails **nothing is displayed at all** and the flow goes straight into the ordinary branch.
+      // The correctness of this branch rests on the rehearsal in the settings page plus the acceptance report.
+      log("duress wipe incomplete: ${report.summary()}")
+    }
+    return report.isClean
+  }
+
+  /**
+   * Credential scrubbing for the retain path (A:2009-2017). The full path's [PopopxStorageWipe] deletes the same
+   * five entries; the retain path does not delete the database, so it deletes them here once more on the same
+   * terms.
+   *
+   * The upstream app passcode is **not** deleted here: it is retired by [retireNativeEntryPassword] after
+   * `executeErasure` returns — the keeper still needs it as the `viewPwd` fallback. The self-destruct ghost flag is
+   * in the cleanup for the reason `migrateNativeEntryPassword` states: with the item gone but the flag standing, the
+   * privacy page would go on claiming "self-destruct code enabled" with no credential left to compare against.
+   */
+  private fun scrubCredentialHistory() {
+    val upstream = PopopxUpstreamPasscodeImpl()
+    upstream.removeSelfDestructPasscode()
+    upstream.removeSelfDestructFlag()
+    for (key in PopopxDuressAccounts.ALL) kv.delete(key)
+  }
+
+  /** `kcAppPassword.remove()` + `privacyLocalAuthModeDefault = .system` (A:1775, and the idempotent second time). */
+  private fun retireNativeEntryPassword() {
+    val upstream = PopopxUpstreamPasscodeImpl()
+    upstream.removeAppPasscode()
+    upstream.setMode(PopopxUpstreamMode.SYSTEM)
+  }
+
+  /** The demotion's write: delete-then-add, exactly like every other credential record. */
+  private fun writeRecord(key: String, record: PopopxDuressVerifier): Boolean {
+    kv.delete(key)
+    return kv.add(key, PopopxDuressCodec.encodeVerifier(record))
+  }
+
+  /** The mnemonic plaintext's write: same delete-then-add, so a stale unreadable string cannot survive. */
+  private fun writeString(key: String, value: String): Boolean {
+    kv.delete(key)
+    return kv.add(key, value)
   }
 
   /**
@@ -394,6 +688,10 @@ class PopopxDuressAuthManager(
    * The migration runs **before** the new code is written (A:1340-1341), and that order is the whole point: the
    * upstream passcode is about to stop being a front door, and turning the mode back to system while a code still
    * protects the app would lock the user out of their own app with a passcode they no longer have.
+   *
+   * Returns the freshly generated BIP-39 phrase when one was created — iOS hands the words back only in that case
+   * (A:1350-1369), because an existing pair must survive a code change: those words on paper are the owner's only
+   * offline recovery. The caller shows them exactly once; nothing here re-displays them later.
    */
   suspend fun setNormalPin(
     first: String,
@@ -401,11 +699,13 @@ class PopopxDuressAuthManager(
     nativePasscode: String? = null,
     nativeSelfDestructCode: String? = null,
     upstream: PopopxUpstreamPasscode = PopopxUpstreamPasscodeImpl(),
-  ) {
+  ): List<String>? {
     if (!isValidPin(first) || first != confirming) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MalformedPin)
     migrateNativeEntryPassword(nativePasscode, nativeSelfDestructCode, upstream)
     writeNewPin(PopopxDuressAccounts.NORMAL, first)
     normalConfigured = true
+    if (mnemonicConfigured) return null
+    return generateMnemonic()
   }
 
   /**
@@ -458,17 +758,18 @@ class PopopxDuressAuthManager(
   }
 
   /**
-   * Removes every trace of this module's own records.
+   * Removes every trace of this module's own records: all five accounts, exactly the list iOS deletes.
    *
-   * Three accounts, not iOS's five — see [PopopxDuressAccounts.ALL] for why the two mnemonic ones are absent. No
-   * preference key is removed here either, which is also a deliberate gap: iOS's `PopopxAntiTheftSwitches.eraseAllTraces()`
-   * clears the switches, and that file is in the untouched tier of this pass, so the switches keep their values and a
-   * device that is wiped keeps saying the features were on. Recorded as a deviation rather than half-implemented.
+   * The preference keys are not removed here: iOS's `PopopxAntiTheftSwitches.eraseAllTraces()` is the switches'
+   * own sweep, and on Android it is [chat.popopx.common.antitheft.PopopxAntiTheftState.eraseAllTraces], called by
+   * the two wipe hosts (`AndroidStorageWipeHost.clearSecrets` and `PopopxDuressProfileKeeper.retain`). Keeping
+   * the two sweeps separate is what makes each one assertable on its own.
    */
   fun clearAllPins() {
     for (key in PopopxDuressAccounts.ALL) kv.delete(key)
     normalConfigured = false
     duressConfigured = false
+    mnemonicConfigured = false
     failedAttemptCount = 0
     lockoutEndsAt = null
     biometricFailures = 0
@@ -502,6 +803,154 @@ class PopopxDuressAuthManager(
    * [submit] would be a wipe button wearing a help label.
    */
   suspend fun drillDuressPin(pin: String): PopopxDuressOutcome = verify(pin)
+
+  // MARK: - Mnemonic phrase (12-word BIP-39 recovery)
+
+  /**
+   * Generates a new 12-word set, writes it, and returns the plaintext for the one-time display (A:1421-1435).
+   *
+   * The entropy is system-random and the checksum is BIP-39's own, so the phrase is in **standard wallet format**:
+   * the owner can check with any BIP-39 tool whether he copied it right, without trusting this app's screen.
+   *
+   * Regenerating **replaces** the pair: `storeMnemonic` writes both records or rolls both back, so there is never a
+   * "hash accepts A while the paper says B" half state.
+   */
+  suspend fun generateMnemonic(): List<String>? {
+    val words = PopopxBIP39.generate() ?: return null
+    return if (storeMnemonic(words)) words else null
+  }
+
+  /**
+   * Writes one set of words as two records at once: the derived verifier and the re-viewable plaintext.
+   *
+   * The self-validation before writing is not defence against user input — the words are ours — it defends against
+   * the wordlist or the bit packing breaking later: once a wrong-checksum mnemonic lands on disk, the paper in the
+   * owner's hand becomes an unopenable backup and nobody would know until the day he really forgets the password.
+   */
+  private suspend fun storeMnemonic(words: List<String>): Boolean {
+    val phrase = PopopxBIP39.normalize(words.joinToString(" "))
+    val salt = PopopxDuressCrypto.randomSalt()
+    if (!PopopxBIP39.validate(phrase = phrase) || salt.isEmpty()) {
+      log("duress mnemonic: generated phrase failed self-validation, nothing stored")
+      return false
+    }
+    val hash = derive(phrase, salt, PopopxDuressCrypto.ITERATIONS)
+    val verifier = PopopxDuressVerifier(
+      iterations = PopopxDuressCrypto.ITERATIONS,
+      salt = PopopxDuressCrypto.toHex(salt),
+      hash = PopopxDuressCrypto.toHex(hash),
+    )
+    hash.fill(0)
+    val wroteVerifier = writeRecord(PopopxDuressAccounts.MNEMONIC, verifier)
+    val wrotePhrase = wroteVerifier && writeString(PopopxDuressAccounts.MNEMONIC_PHRASE, phrase)
+    if (!wrotePhrase) {
+      kv.delete(PopopxDuressAccounts.MNEMONIC)
+      kv.delete(PopopxDuressAccounts.MNEMONIC_PHRASE)
+      mnemonicConfigured = false
+      log("duress mnemonic: store failed, pair rolled back")
+      return false
+    }
+    mnemonicConfigured = true
+    return true
+  }
+
+  /**
+   * View the mnemonic by exchanging the **current entry code** for the plaintext (A:1492-1499).
+   *
+   * `verifyEntryPin` is the gate and deliberately does not consume the cooldown table (see its own note), so this
+   * cell is not a second place for a visitor to guess at — the only door a coercer has is still the keyboard.
+   * Compared only against the regular record: whoever hands over the duress code gets an immediate self-destruct
+   * instead and is not additionally owed a readable backup.
+   */
+  suspend fun revealMnemonic(unlockingWith: String): List<String> {
+    refreshConfiguration()
+    if (!mnemonicConfigured) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MnemonicMissing)
+    verifyEntryPin(unlockingWith)
+    return readRevealedMnemonic()
+  }
+
+  /**
+   * The second gate: proves only "the owner was recognised in person just now" (A:1517-1528).
+   *
+   * All three prerequisites **close rather than release** — the master switch off, the just-downgraded keyboard
+   * state, no capability — because these two questions hand over a plaintext that can reset the entry code, plus
+   * the right to void that paper; when nothing can be asked of the system it can only count as not passed. This is
+   * the opposite of upstream's convenience path, and deliberately does **not** reuse [requestBiometricUnlock],
+   * which on success also unlocks the overlay and clears the cooldown — a different action entirely.
+   */
+  suspend fun verifyIdentityWithBiometrics(reason: String) {
+    if (!biometricsEnabled || keypadRequired || !biometricsAvailable) {
+      throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.BiometricDenied)
+    }
+    val result = biometrics().authenticate(title = reason, subtitle = null)
+    if (result != LAResult.Success) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.BiometricDenied)
+  }
+
+  /** "View with Face ID" (A:1533-1538): the proof is swapped, the ending is identical to [revealMnemonic]. */
+  suspend fun revealMnemonicWithBiometrics(reason: String): List<String> {
+    refreshConfiguration()
+    if (!mnemonicConfigured) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MnemonicMissing)
+    verifyIdentityWithBiometrics(reason)
+    return readRevealedMnemonic()
+  }
+
+  /**
+   * Reads the phrase back, shared by both proof paths. The stored plaintext must still pass BIP-39's structural
+   * validation, otherwise "there is no mnemonic" — showing broken bytes as "your 12 words" would have the owner
+   * reset from a bad sheet of paper and be locked out at the next gate.
+   */
+  private fun readRevealedMnemonic(): List<String> {
+    val stored = kv.read(PopopxDuressAccounts.MNEMONIC_PHRASE)
+    if (stored == null || !PopopxBIP39.validate(phrase = stored)) {
+      throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MnemonicMissing)
+    }
+    return PopopxBIP39.normalizedWords(stored)
+  }
+
+  /**
+   * Structural validation only (12 words, all in the table, checksum recomputes): no keystore access, no
+   * derivation, no failure counting — this is for "should the submit button be enabled" while typing. One
+   * derivation costs hundreds of milliseconds, so running it per keystroke would both be slow and leak "the first
+   * few words are already right" as a timing difference before the real validation.
+   */
+  fun verifyMnemonic(phrase: String): Boolean = PopopxBIP39.validate(phrase = phrase)
+
+  /**
+   * Reset the entry code with the mnemonic (A:1574-1613): validate → write the new code → **set the duress code to
+   * unset** → zero the cooldown table.
+   *
+   * A structurally invalid phrase takes [PopopxDuressSetupError.Kind.MnemonicMalformed] without a strike; only a
+   * valid phrase whose derivation does not match is a real guess and settles through [settleWrongAttempt] — the
+   * same table the keyboard pays.
+   *
+   * A reset **does not consume** the phrase: the owner has just lost a password once, and voiding the only backup
+   * at that moment would lock him out a second time. "Burn after use" is what "regenerate" is for.
+   */
+  suspend fun resetEntryPinWithMnemonic(phrase: String, newPin: String, confirmingPin: String) {
+    refreshConfiguration()
+    if (isLockedOut) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.LockedOut)
+    if (!mnemonicConfigured) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MnemonicMissing)
+    val normalized = PopopxBIP39.normalize(phrase)
+    if (!PopopxBIP39.validate(phrase = normalized)) {
+      throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MnemonicMalformed)
+    }
+    if (!isValidPin(newPin) || newPin != confirmingPin) {
+      throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MalformedPin)
+    }
+    val record = readVerifier(PopopxDuressAccounts.MNEMONIC)
+      ?: throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MnemonicMissing)
+    if (!matches(normalized, record)) {
+      // The return value is unused here: this path's interface has already switched to the reset form, and the
+      // cooldown brings its state back through `isLockedOut` / `remainingLockoutSeconds`.
+      settleWrongAttempt()
+      throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MnemonicIncorrect)
+    }
+    writeNewPin(PopopxDuressAccounts.NORMAL, newPin)
+    kv.delete(PopopxDuressAccounts.DURESS)
+    normalConfigured = true
+    duressConfigured = false
+    clearFailures()
+  }
 
   // MARK: - Biometrics
 

@@ -1,6 +1,9 @@
 package chat.popopx.common.duress
 
+import chat.popopx.common.antitheft.PopopxAntiTheftState
 import chat.popopx.common.eco.PopopxEcoKeys
+import chat.popopx.common.mesh.PopopxMeshEngine
+import chat.popopx.common.mesh.PopopxMeshWipe
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.platform.agentDatabaseFileName
 import chat.popopx.common.platform.chatCloseStore
@@ -33,10 +36,18 @@ interface PopopxStorageWipeHost {
   fun sensitiveFiles(): List<File>
 
   /**
-   * Erases the secrets this module and its neighbours keep: the duress records, the upstream app/self-destruct
-   * passcodes, and the service-account keys.
+   * Erases the secrets this module and its neighbours keep: the mesh identity (radio stop, key burn, mapping
+   * erase — the same set the panic wipe's steps 1–3 perform, without its chat stop or process exit, because this
+   * path must return into a rebuilt app), the duress records, the anti-theft switches, the upstream
+   * app/self-destruct passcodes, and the service-account keys.
+   *
+   * Suspending because the mesh radio stop and key burn are bounded suspend calls ([PopopxMeshWipe]). iOS runs
+   * the mesh identity wipe as its own step *before* file deletion (`PopopxDuressAuthManager.swift:819`); here it
+   * shares the ClearSecrets step, which follows EraseFiles — the sandbox files are already overwritten by then,
+   * and the radio is stopped immediately before the keys are burned, which is the pairing the ordering hazard in
+   * `PanicWipeManager.swift:588-589` actually names.
    */
-  fun clearSecrets()
+  suspend fun clearSecrets()
 
   fun cancelNotifications()
 
@@ -112,9 +123,12 @@ class PopopxStorageWipe(
     // plain `File.delete()` and an unlinked-but-unoverwritten SQLite file is exactly what this step exists to prevent.
     entries += attempt(PopopxStorageWipeStep.EraseFiles) {
       host.sensitiveFiles().forEach { file ->
-        // A refused overwrite is collected, not propagated: the files after it still have to be erased.
+        // A refused overwrite is collected, not propagated: the files after it still have to be erased. Directories
+        // (the mesh sandbox, the temporary media tree) go through the deepest-first sweep — handing a directory to
+        // `eraseFile` can only throw, and a wipe that reports "overwrite refused" for its own directory list would
+        // make every duress wipe read as incomplete.
         try {
-          deleter.eraseFile(file)
+          if (file.isDirectory) deleter.eraseDirectory(file) else deleter.eraseFile(file)
         } catch (f: PopopxSecureDeleter.Failure) {
           eraseFailures += f
         }
@@ -188,12 +202,25 @@ class AndroidStorageWipeHost(
       File(tmpDir, "popopx"),
     )
 
-  override fun clearSecrets() {
+  override suspend fun clearSecrets() {
+    // The mesh identity first — the same set the panic wipe's steps 1–3 perform: the radio stops so a scan still
+    // winding down cannot re-create a session, then the static key burns, then the durable mapping and the two
+    // switches go. Reasons are collected rather than thrown immediately: every clear below is still worth doing,
+    // and the step is reported failed after the sweep (see the interface's KDoc for the ordering rationale).
+    val engine = PopopxMeshEngine.current
+    val meshReasons = mutableListOf<String>()
+    meshReasons += PopopxMeshWipe.stopRadio(engine)
+    meshReasons += PopopxMeshWipe.burnKeys(engine)
+    meshReasons += PopopxMeshWipe.eraseMappings()
     duress.clearAllPins()
     DatabaseUtils.ksAppPassword.remove()
     DatabaseUtils.ksSelfDestructPassword.remove()
     val (contacts, channels) = ecoIds()
     PopopxEcoKeys.wipe(contacts, channels)
+    // iOS's `disarmsAntiTheft: true` branch (A:882-883): a rebuilt account must not carry "anti-theft lock enabled"
+    // as a runtime state. Flips both guards off first, then removes the eleven keys (order explained there).
+    PopopxAntiTheftState.eraseAllTraces()
+    if (meshReasons.isNotEmpty()) throw IllegalStateException(meshReasons.joinToString("; "))
   }
 
   override fun cancelNotifications() {

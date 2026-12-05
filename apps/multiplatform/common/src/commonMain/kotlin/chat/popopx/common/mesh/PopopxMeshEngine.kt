@@ -350,6 +350,9 @@ class PopopxMeshEngine(
     peersByHex.values.count { it.isDirect }
   }
 
+  /** The name `start` was given — what this node announces. Read by the tests that pin the follow rules. */
+  internal val advertisedName: String? get() = nickname
+
   // MARK: - Sessions
 
   /**

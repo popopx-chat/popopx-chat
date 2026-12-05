@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.*
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -12,6 +13,9 @@ import androidx.fragment.app.FragmentActivity
 import com.popopxchat.popopx.model.NtfManager
 import com.popopxchat.popopx.model.NtfManager.getUserIdFromIntent
 import chat.popopx.common.*
+import chat.popopx.common.antitheft.PopopxAntiTheftMotionGuard
+import chat.popopx.common.antitheft.PopopxAppLockState
+import chat.popopx.common.antitheft.PopopxBehaviorGuard
 import chat.popopx.common.helpers.*
 import chat.popopx.common.model.*
 import chat.popopx.common.ui.theme.*
@@ -21,6 +25,7 @@ import chat.popopx.common.views.onboarding.*
 import chat.popopx.common.platform.*
 import chat.popopx.res.*
 import java.lang.ref.WeakReference
+import kotlin.math.sqrt
 
 class MainActivity: FragmentActivity() {
   companion object {
@@ -91,6 +96,11 @@ class MainActivity: FragmentActivity() {
   override fun onResume() {
     super.onResume()
     AppLock.recheckAuthState()
+    // The foreground half of the anti-theft lifecycle: module 1 may turn a pending background lock into a
+    // real one here and resume sampling; module 2 flips its sampling gate back on. Both are no-ops while
+    // the corresponding switch is off.
+    PopopxAntiTheftMotionGuard.shared.handleDidBecomeActive()
+    PopopxBehaviorGuard.shared.handleDidBecomeActive()
   }
 
   override fun onPause() {
@@ -101,12 +111,46 @@ class MainActivity: FragmentActivity() {
      * unwanted multiple auth dialogs from [runAuthenticate]
      * */
     AppLock.appWasHidden()
+    // Zero background drain for the anti-theft sensors; with instant lock on, module 1 also arms the
+    // pending lock that the next onResume turns into the real overlay.
+    PopopxAntiTheftMotionGuard.shared.handleDidEnterBackground()
+    PopopxBehaviorGuard.shared.handleDidEnterBackground()
   }
 
   override fun onStop() {
     super.onStop()
     VideoPlayerHolder.stopAll()
     AppLock.appWasHidden()
+    PopopxAntiTheftMotionGuard.shared.handleDidEnterBackground()
+    PopopxBehaviorGuard.shared.handleDidEnterBackground()
+  }
+
+  /**
+   * The `PopopxTouchBeat` role: every touch-down feeds the behavior guard's touch-dynamics and the
+   * inactivity clock. `getTouchMajor` is the contact patch's major axis in pixels; the guard's criteria are
+   * in density-independent points (iOS receives points from `UITouch.majorRadius`), so divide by density.
+   * A zero radius (fling-generated or synthetic events) is passed as 0.0 — the guard then judges only the
+   * edge criterion, and missing data may loosen the criteria, never tighten them.
+   */
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+      val radiusPx = ev.getTouchMajor(0)
+      val density = resources.displayMetrics.density
+      val majorRadius = if (radiusPx > 0f && density > 0f) (radiusPx / density).toDouble() else 0.0
+      PopopxBehaviorGuard.shared.noteTouch(majorRadius, isEdgeTouch(ev))
+      PopopxAppLockState.noteInteraction()
+    }
+    return super.dispatchTouchEvent(ev)
+  }
+
+  /** Normalised distance from the screen centre ≥ 0.90, the guard's own edge definition, in one place. */
+  private fun isEdgeTouch(ev: MotionEvent): Boolean {
+    val width = window.decorView.width
+    val height = window.decorView.height
+    if (width <= 0 || height <= 0) return false
+    val dx = (ev.x - width / 2f) / (width / 2f)
+    val dy = (ev.y - height / 2f) / (height / 2f)
+    return sqrt(dx * dx + dy * dy) >= 0.90f
   }
 
   override fun onDestroy() {

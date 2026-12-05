@@ -140,4 +140,40 @@ internal class PopopxBLEWriteWatchdogTest {
     assertNull(ledger.nextDueAt())
     assertTrue(ledger.expired(Long.MAX_VALUE).isEmpty(), "no timer is armed for a ledger that is empty")
   }
+
+  @Test
+  fun aRefusedWriteIsReopenedOnItsOwnShortWindowNotTheLedgerTimeout() {
+    // A vendor queue that refuses a write is full right now, not gone: the retry worth making is one
+    // connection interval away, not a whole `bleAckTimeout` per refusal — a burst that fills the queue
+    // would otherwise lose a frame to the long wait for each one the stack said no to.
+    val ledger = PopopxBLEWriteWatchdog(timeoutMillis = 5_000)
+    ledger.track("c:AA", frame(1), nowMillis = 0, owedByRadio = false, overrideTimeoutMillis = 250)
+    assertEquals(250L, ledger.nextDueAt())
+    assertTrue(ledger.expired(249).isEmpty())
+    val stalled = ledger.expired(250).single()
+    assertTrue(!stalled.owed, "the caller already put the frame back; only the gate is stuck")
+    assertTrue(!stalled.gaveUp)
+    assertEquals(500L, ledger.nextDueAt(), "re-armed with the short window it was tracked under")
+  }
+
+  @Test
+  fun reOfferingUnderADifferentWindowIsANewWaitNotAnotherStall() {
+    val ledger = PopopxBLEWriteWatchdog(timeoutMillis = 5_000, maxStalls = 3)
+    ledger.track("c:AA", frame(1), nowMillis = 0, owedByRadio = false, overrideTimeoutMillis = 250)
+    assertTrue(!ledger.expired(250).single().gaveUp)
+    // The reopened gate drained the bytes again and the stack took them this time: the entry was even
+    // settled on acceptance. A later refusal re-tracks the same bytes under the short window again — the
+    // stall to count is the short window's own, and it neither inherits nor erases anything else.
+    ledger.settle("c:AA")
+    ledger.track("c:AA", frame(1), nowMillis = 300, owedByRadio = false, overrideTimeoutMillis = 250)
+    assertTrue(!ledger.expired(550).single().gaveUp)
+    assertEquals(800L, ledger.nextDueAt())
+  }
+
+  @Test
+  fun aZeroOverrideKeepsTheLedgersOwnWindow() {
+    val ledger = PopopxBLEWriteWatchdog(timeoutMillis = 5_000)
+    ledger.track("c:AA", frame(1), nowMillis = 0, overrideTimeoutMillis = 0)
+    assertEquals(5_000L, ledger.nextDueAt())
+  }
 }

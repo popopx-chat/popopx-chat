@@ -3,6 +3,7 @@ package chat.popopx.common.views.cabin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
@@ -18,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -32,6 +34,7 @@ import chat.popopx.common.mesh.PopopxMeshSendError
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
 import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
+import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxCard
@@ -93,6 +96,11 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
   val peers by store.peers.collectAsState()
   val posts by store.broadcasts.collectAsState()
   val nickname by fuse.nickname.collectAsState()
+  // Same rule as the root screen: until a Cabin name is saved, the field carries the Messages profile's
+  // name, and a rename while the mesh runs re-announces this node under it.
+  val profileNickname = PopopxMeshNicknameStore.clamped(chatModel.currentUser.value?.displayName)
+  val shownNickname = nickname ?: profileNickname
+  LaunchedEffect(profileNickname) { fuse.followProfileName() }
 
   // The same pre-flight-then-fuse funnel every other way on uses.
   val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
@@ -108,10 +116,10 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
   val draft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
   var sending by remember { mutableStateOf(false) }
   var failure by remember { mutableStateOf<PopopxMeshSendFailure?>(null) }
-  val nicknameDraft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(nickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME)) }
+  val nicknameDraft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(shownNickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME)) }
   // A save replaces the draft with the clamped value the fuse actually stored, so the field never shows a
   // name the mesh did not take.
-  LaunchedEffect(nickname) { nicknameDraft.value = TextFieldValue(nickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME) }
+  LaunchedEffect(shownNickname) { nicknameDraft.value = TextFieldValue(shownNickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME) }
 
   fun send() {
     val text = draft.value.text.trim()
@@ -139,7 +147,16 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
 
   AppBarTitle(stringResource(MR.strings.cabin_hall_row))
   Column(Modifier.fillMaxSize().imePadding()) {
-    ColumnWithScrollBar(Modifier.weight(1f).fillMaxWidth()) {
+    // The same receipt rule as the room's timeline: a post that lands below the fold reads as lost,
+    // so every new line pulls the list to the newest one after layout.
+    val timelineScroll = rememberScrollState()
+    LaunchedEffect(posts.lastOrNull()?.id) {
+      if (posts.isNotEmpty()) {
+        withFrameNanos { }
+        timelineScroll.animateScrollTo(timelineScroll.maxValue)
+      }
+    }
+    ColumnWithScrollBar(state = timelineScroll, modifier = Modifier.weight(1f).fillMaxWidth()) {
       Column(
         Modifier
           .padding(horizontal = 16.dp)

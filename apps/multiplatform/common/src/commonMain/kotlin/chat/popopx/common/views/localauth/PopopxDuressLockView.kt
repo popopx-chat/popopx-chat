@@ -1,11 +1,7 @@
 package chat.popopx.common.views.localauth
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
@@ -13,26 +9,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import chat.popopx.common.AppLock
-import chat.popopx.common.duress.AndroidStorageWipeHost
 import chat.popopx.common.duress.PopopxDuressAttempt
 import chat.popopx.common.duress.PopopxDuressAuthManager
-import chat.popopx.common.duress.PopopxLockoutSchedule
-import chat.popopx.common.duress.PopopxStorageWipe
-import chat.popopx.common.eco.PopopxChannelKeyRotation
-import chat.popopx.common.model.ChatModel
-import chat.popopx.common.platform.Log
-import chat.popopx.common.platform.TAG
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.helpers.withLongRunningApi
@@ -102,20 +84,10 @@ fun PopopxDuressLockView(
       when (val attempt = manager.submit(pin.value)) {
         PopopxDuressAttempt.Unlocked -> completeUnlock()
         PopopxDuressAttempt.Duress -> {
-          // The wiping code. Nothing on screen separates this from an ordinary unlock — same sentence, same minimum
-          // flow — and there is no process exit on this path: the app has to end up looking freshly installed rather
-          // than crashed (iOS rule 1, restated in `PopopxStorageWipe`). `execute` is a suspend call and this block is
-          // already off the main thread, which is what keeps the overwriting from blocking the UI.
-          val channels = PopopxChannelKeyRotation.shared.channels
-          PopopxStorageWipe(
-            AndroidStorageWipeHost(
-              ChatModel,
-              ecoIds = {
-                channels.mapNotNull { it.issuerContactId }.distinct() to channels.map { it.channelId }.distinct()
-              },
-            ),
-            log = { Log.d(TAG, "duress wipe: $it") },
-          ).execute()
+          // The wiping code. `submit` now owns the whole erase-and-rebuild pipeline (strategy snapshot → erasure
+          // → credential demotion → silent flow), so there is nothing left for this screen to do but finish the
+          // ordinary unlock animation — same sentence, same minimum flow. Nothing on screen separates the two
+          // branches, and there is no process exit on this path (iOS rule 1, restated in `PopopxStorageWipe`).
           completeUnlock()
         }
         PopopxDuressAttempt.Wrong -> {
@@ -193,7 +165,7 @@ fun PopopxDuressLockView(
           maxLines = 3
         )
         Spacer(Modifier.height(22.dp))
-        PinDots(pin.value.length, busy)
+        PopopxLockPinDots(pin.value.length, busy)
         Spacer(Modifier.height(10.dp))
         // The count is spoken and shown; it never contains a digit of the code itself (iOS:850-858).
         Text(
@@ -211,7 +183,7 @@ fun PopopxDuressLockView(
         // is a second place that can disagree with the lock.
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(
-            stringResource(MR.strings.duress_lock_disabled_format, lockoutPhrase(lockedOutFor)),
+            stringResource(MR.strings.duress_lock_disabled_format, popopxLockoutPhrase(lockedOutFor)),
             style = MaterialTheme.typography.body1,
             color = MaterialTheme.colors.error,
             textAlign = TextAlign.Center
@@ -229,8 +201,9 @@ fun PopopxDuressLockView(
         Spacer(Modifier.height(8.dp))
       }
 
-      Keypad(
-        pin = pin,
+      PopopxLockKeypad(
+        pin = pin.value,
+        onValueChange = { pin.value = it },
         live = keypadLive,
         onSubmit = { submit() },
         onBiometric = { askBiometrically() },
@@ -239,153 +212,6 @@ fun PopopxDuressLockView(
     }
 
     PopopxPanicWipeConfirm(panic)
-  }
-}
-
-/** The cooldown duration in words, from the one reduction [PopopxLockoutSchedule] exposes. */
-@Composable
-private fun lockoutPhrase(seconds: Double): String {
-  val remaining = PopopxLockoutSchedule.remaining(seconds)
-  return when {
-    remaining.hours > 0L && remaining.showsMinutesWithHours ->
-      stringResource(MR.strings.duress_lockout_hours_minutes, remaining.hours, remaining.minutes)
-    remaining.hours > 0L -> stringResource(MR.strings.duress_lockout_hours, remaining.hours)
-    remaining.showsSecondsWithMinutes ->
-      stringResource(MR.strings.duress_lockout_minutes_seconds, remaining.minutes, remaining.seconds)
-    remaining.minutes > 0L -> stringResource(MR.strings.duress_lockout_minutes, remaining.minutes)
-    else -> stringResource(MR.strings.duress_lockout_seconds, remaining.seconds)
-  }
-}
-
-/**
- * The dot row. [busy] is the "breathing" stage: iOS keeps the dots static and moves only opacity and scale, because
- * a progress shape that changes while the answer is computed would tell the user which branch was taken.
- */
-@Composable
-private fun PinDots(filled: Int, busy: Boolean) {
-  Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-    for (i in 0 until PopopxDuressAuthManager.PIN_LENGTH) {
-      Box(
-        Modifier
-          .size(12.dp)
-          .clip(CircleShape)
-          .background(
-            when {
-              busy -> MaterialTheme.colors.primary.copy(alpha = 0.45f)
-              i < filled -> MaterialTheme.colors.primary
-              else -> MaterialTheme.colors.onSurface.copy(alpha = 0.22f)
-            }
-          )
-      )
-    }
-  }
-}
-
-private const val KEY_SIZE = 76
-
-@Composable
-private fun Keypad(
-  pin: MutableState<String>,
-  live: Boolean,
-  onSubmit: () -> Unit,
-  onBiometric: () -> Unit,
-  biometricAvailable: Boolean,
-) {
-  // Sizes are fixed, not derived from the box: this column is unbounded in one axis on a phone, so
-  // `minOf(maxWidth, maxHeight)` can be infinite. iOS's floor is the real constraint — `minHitTarget` (44) plus one
-  // spacing step (PopopxLockLayout.keySide) — and the action keys are the same size as the digits or delete is the
-  // one key a thumb misses.
-  Column(
-    Modifier
-      .fillMaxWidth()
-      .padding(bottom = 26.dp)
-      .semantics { contentDescription = generalGetString(MR.strings.duress_lock_keypad) },
-    horizontalAlignment = Alignment.CenterHorizontally
-  ) {
-    DigitRow(1, 2, 3, pin, live)
-    Spacer(Modifier.height(14.dp))
-    DigitRow(4, 5, 6, pin, live)
-    Spacer(Modifier.height(14.dp))
-    DigitRow(7, 8, 9, pin, live)
-    Spacer(Modifier.height(14.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      ActionKey(generalGetString(MR.strings.duress_lock_delete), live && pin.value.isNotEmpty()) {
-        pin.value = pin.value.dropLast(1)
-      }
-      Spacer(Modifier.width(KEY_SIZE.dp))
-      ActionKey(
-        generalGetString(MR.strings.duress_lock_send),
-        live && PopopxDuressAuthManager.isValidPin(pin.value),
-        emphasise = true,
-        action = onSubmit
-      )
-    }
-    Spacer(Modifier.height(16.dp))
-    // The one biometric shortcut, and it is rendered only while the routing rule still allows it. Refusing to render
-    // it during a cooldown is not decoration: a prompt that can unlock is how a cooldown would be bypassed.
-    if (biometricAvailable) {
-      val label = generalGetString(MR.strings.duress_lock_biometric)
-      Text(
-        label,
-        color = MaterialTheme.colors.primary,
-        modifier = Modifier
-          .clickable(enabled = live, onClickLabel = label, role = Role.Button) { onBiometric() }
-          .padding(12.dp)
-      )
-    } else {
-      Spacer(Modifier.height(20.dp))
-    }
-  }
-}
-
-@Composable
-private fun DigitRow(a: Int, b: Int, c: Int, pin: MutableState<String>, live: Boolean) {
-  Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-    DigitKey(a, pin, live)
-    DigitKey(b, pin, live)
-    DigitKey(c, pin, live)
-  }
-}
-
-@Composable
-private fun DigitKey(digit: Int, pin: MutableState<String>, live: Boolean) {
-  Key(live, digit.toString(), action = {
-    // The cap is the engine's own length rather than a UI preference: there is no auto-submit, so a seventh digit
-    // would silently change what the confirm key then sends.
-    if (pin.value.length < PopopxDuressAuthManager.PIN_LENGTH) pin.value += digit.toString()
-  }, label = {
-    Text(digit.toString(), fontSize = 28.sp, fontWeight = FontWeight.Normal, color = MaterialTheme.colors.onSurface)
-  })
-}
-
-@Composable
-private fun ActionKey(label: String, enabled: Boolean, emphasise: Boolean = false, action: () -> Unit) {
-  Key(enabled, label, emphasise, action) {
-    Text(
-      label,
-      fontSize = 15.sp,
-      color = if (enabled) MaterialTheme.colors.primary else MaterialTheme.colors.onSurface.copy(alpha = 0.3f)
-    )
-  }
-}
-
-@Composable
-private fun Key(
-  enabled: Boolean,
-  onClickLabel: String,
-  emphasise: Boolean = false,
-  action: () -> Unit,
-  label: @Composable () -> Unit,
-) {
-  Box(
-    Modifier
-      .size(KEY_SIZE.dp)
-      .clip(RoundedCornerShape(50))
-      .background(if (emphasise && enabled) MaterialTheme.colors.primary.copy(alpha = 0.14f) else Color.Transparent)
-      .clickable(enabled = enabled, onClickLabel = onClickLabel, role = Role.Button) { action() },
-    contentAlignment = Alignment.Center
-  ) {
-    label()
   }
 }
 

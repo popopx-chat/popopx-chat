@@ -41,7 +41,7 @@ private class StorageWipeHost(
     return files
   }
 
-  override fun clearSecrets() {
+  override suspend fun clearSecrets() {
     trace.add("clearSecrets")
     if (PopopxStorageWipeStep.ClearSecrets in throwAt) error("the keystore is busy")
   }
@@ -143,19 +143,20 @@ class PopopxStorageWipeTest {
     val directory = tempDirectory("erase")
     val erased = File(directory, "chat.db").writeSomeBytes()
     val wal = File(directory, "chat.db-wal").writeSomeBytes()
-    // A non-empty directory named as a file cannot be unlinked, so the overwrite step reports the refusal — the
-    // cheapest way to make `eraseFile` throw without changing permissions out from under another test.
-    val undeletable = File(directory, "agent.db").apply { mkdirs(); File(this, "inside").writeSomeBytes() }
+    // A file only its owner can read cannot be opened for the overwrite pass, so the step reports the refusal —
+    // the cheapest deterministic way to make `overwrite` throw without changing permissions out from under
+    // another test. (A non-empty directory no longer refuses: directories go through the deepest-first sweep.)
+    val refused = File(directory, "agent.db").writeSomeBytes().apply { setWritable(false) }
     val missing = File(directory, "nothing.db")
-    val host = StorageWipeHost(files = listOf(erased, wal, undeletable, missing))
+    val host = StorageWipeHost(files = listOf(erased, wal, refused, missing))
     val report = kotlinx.coroutines.runBlocking { PopopxStorageWipe(host).execute() }
     assertFalse(erased.exists())
     assertFalse(wal.exists(), "companions go with their main file even when a later entry fails")
-    assertTrue(undeletable.exists())
+    assertTrue(refused.exists())
     assertEquals(1, report.eraseFailures.size, report.eraseFailures.joinToString { it.message ?: "no message" })
     val failure = report.eraseFailures.single()
     assertEquals(PopopxSecureDeleter.Failure.Kind.WriteFailed, failure.kind)
-    assertEquals(undeletable.path, failure.path)
+    assertEquals(refused.path, failure.path)
     assertFalse(report.isClean, "a wipe that only unlinked some of the files must not be able to read as clean")
     assertEquals("overwrites refused=1", report.entries[2].detail)
     assertTrue("erase failures=1" in report.summary(), report.summary())
@@ -202,7 +203,7 @@ class PopopxStorageWipeTest {
     // promises, and a report that folded them together could not say which file survived.
     val withRefusal = kotlinx.coroutines.runBlocking {
       PopopxStorageWipe(
-        StorageWipeHost(files = listOf(File(tempDirectory("both2"), "x").apply { mkdirs(); File(this, "y").writeSomeBytes() }))
+        StorageWipeHost(files = listOf(File(tempDirectory("both2"), "x").writeSomeBytes().apply { setWritable(false) }))
       ).execute()
     }
     assertTrue(withRefusal.entries.all { it.ok })

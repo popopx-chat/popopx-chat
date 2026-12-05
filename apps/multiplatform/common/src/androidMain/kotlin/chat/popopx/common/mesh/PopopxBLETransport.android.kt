@@ -54,11 +54,11 @@ import java.util.UUID
  *   process kill drops every bearer; a pending-intent scan restores discoveries, never connections.
  * - `connect(linkID:)` is fire-and-forget because the contract returns Unit; iOS' continuation existed
  *   only for its `async` signature. The table's pending-handshake flag still records the attempt.
- * - No `canSendWriteWithoutResponse`: one ATT write may be outstanding per link, so the gate closes on
- *   every accepted write and `onCharacteristicWrite` is what reopens it (see [writeAsCentral]). That
- *   callback is a request to the vendor stack, not a guarantee, so [writeWatchdog] reopens a gate that
- *   was never answered — the one place this transport cannot stay a faithful port of iOS' logic, because
- *   CoreBluetooth does answer.
+ * - No `canSendWriteWithoutResponse`: Android's answer is `writeCharacteristic` returning false when the
+ *   vendor queue is full, so a no-response write is pipelined as soon as the stack takes it and a refused
+ *   one is retried from the watchdog's short window (see [writeAsCentral]). The long `bleAckTimeout`
+ *   window stays for the peripheral role, where `notifyCharacteristicChanged` refusals are the signal and
+ *   `onNotificationSent` the settling callback.
  */
 private class PopopxBLETransportAndroid(
   private val context: Context?,
@@ -97,6 +97,9 @@ private class PopopxBLETransportAndroid(
   private var scanRunning = false
   private var advertisingRequested = false
 
+  /** When the current advertising run was started, so [tickMaintenance] can re-arm a suspended one. */
+  private var advertisingSinceMillis = 0L
+
   /**
    * Degradation ladders. Vendor stacks (EMUI in particular) reject the aggressive settings this transport
    * prefers — `ADVERTISE_FAILED_FEATURE_UNSUPPORTED`, or an `IllegalArgumentException` out of
@@ -117,6 +120,12 @@ private class PopopxBLETransportAndroid(
   /** Set by `ADVERTISE_FAILED_FEATURE_UNSUPPORTED`: no rung left, and retrying would just log noise. */
   private var advertisingUnsupported = false
   private val connectDeadlines = HashMap<String, Runnable>()
+  /**
+   * The wait between a completed subscription and handing the link over. The ATT MTU is requested at
+   * that moment, and frames flushed into a link still at the 23-byte default would be sized against
+   * a budget it is about to lose; the deadline covers a stack that never answers the request.
+   */
+  private val mtuSettleDeadlines = HashMap<String, Runnable>()
   /**
    * Frames the radio took and never answered. `onCharacteristicWrite` is the only thing that reopens a
    * central link's write gate, and on the stacks that drop it when a peer vanishes the link would
@@ -290,6 +299,8 @@ private class PopopxBLETransportAndroid(
     maintenance = null
     for (deadline in connectDeadlines.values) handler?.removeCallbacks(deadline)
     connectDeadlines.clear()
+    for (deadline in mtuSettleDeadlines.values) handler?.removeCallbacks(deadline)
+    mtuSettleDeadlines.clear()
     writeTick?.let { handler?.removeCallbacks(it) }
     writeTick = null
     writeWatchdog.clear()
@@ -359,9 +370,26 @@ private class PopopxBLETransportAndroid(
     if (!wantsToRun) return
     if (radioIsUsable()) {
       if (!scanRunning) startScanCycle()
-      if (servicePublished && !advertisingRequested) startAdvertising()
+      if (servicePublished) {
+        if (!advertisingRequested) {
+          startAdvertising()
+        } else if (nowMillis() - advertisingSinceMillis > ADVERTISE_REFRESH_MS) {
+          // A liveness re-arm, not a policy change: OEM managers (EMUI above all) stop advertising
+          // silently when the app leaves the foreground, with no callback and no error. Nothing else in
+          // this transport can notice that from the outside, and a neighbour that cannot hear us cannot
+          // reconnect. The blink of stop/start is cheaper than a node nobody can dial.
+          restartAdvertising()
+        }
+      }
     }
     startMaintenance()
+  }
+
+  /** Stops and re-starts the advertiser, so a silently-suspended one is actually running again. */
+  private fun restartAdvertising() {
+    advertisingRequested = false
+    guarded { advertiser()?.stopAdvertising(advertiseCallback) }
+    startAdvertising()
   }
 
   private fun scanFilters(): List<ScanFilter> {
@@ -436,12 +464,16 @@ private class PopopxBLETransportAndroid(
         }.getOrDefault(false)
       } ?: false
     advertisingRequested = started
+    if (started) advertisingSinceMillis = nowMillis()
   }
 
   private val advertiseCallback =
     object : AdvertiseCallback() {
       override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-        synchronized(lock) { advertisingRequested = true }
+        synchronized(lock) {
+          advertisingRequested = true
+          if (advertisingSinceMillis == 0L) advertisingSinceMillis = nowMillis()
+        }
       }
 
       override fun onStartFailure(errorCode: Int) {
@@ -499,8 +531,13 @@ private class PopopxBLETransportAndroid(
       Runnable {
         synchronized(lock) {
           if (!wantsToRun || links.link(linkID) == null) return@synchronized
-          if (writeTargets[linkID] != null) return@synchronized
-          closeLink(linkID, PopopxBLETransportError.LinkNotFound(linkID))
+          // The link is live only once its ATT setup finished — CCCD subscribed, MTU settled. A bearer
+          // that connected (and even discovered our characteristic) but whose subscription callback never
+          // arrived is mute: writes to it go nowhere and nothing ever arrives from it. Checking
+          // `writeTargets` here was wrong in the one way that matters — the target exists as soon as
+          // discovery ends, which is *before* the CCCD completes, so the truly stuck case returned early
+          // and the discovery path never re-dialed the id. Retire it and let the next scan offer it again.
+          if (linkID in links.pendingHandshakeIDs) closeLink(linkID, PopopxBLETransportError.LinkNotFound(linkID))
         }
       }
     connectDeadlines[linkID] = deadline
@@ -569,10 +606,14 @@ private class PopopxBLETransportAndroid(
 
   private fun closeLink(linkID: String, error: Exception?) {
     cancelConnectDeadline(linkID)
+    mtuSettleDeadlines.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
     writeWatchdog.forget(linkID)
     val handle = clientHandles.remove(linkID)
     if (handle != null) {
       writeTargets.remove(linkID)
+      // `close()` alone releases the client handle but can leave the physical link up until supervision
+      // timeout; the peer then holds a connection to a node that no longer lists it. Disconnect first.
+      guarded { handle.disconnect() }
       guarded { handle.close() }
     }
     subscribers.remove(linkID)
@@ -604,15 +645,24 @@ private class PopopxBLETransportAndroid(
     }
     val accepted = guarded { writeWithoutResponse(handle, target, frame) } ?: false
     if (!accepted) {
-      links.abandonFrame(linkID)
-      fail(frame, linkID, PopopxBLETransportError.WriteQueueFull(linkID))
+      // The vendor queue is full right now. The frame keeps its place at the head and the gate shuts
+      // until the watchdog's short window reopens it — the bytes may NOT be failed here: failing them
+      // costs the engine a message-layer retransmit for what is one connection interval of backpressure,
+      // and a burst that fills the queue would fail half its frames that way.
+      if (!links.returnFrame(frame, linkID)) fail(frame, linkID, PopopxBLETransportError.WriteQueueFull(linkID))
+      links.setCanSend(false, linkID)
+      writeWatchdog.track(linkID, frame, nowMillis(), owedByRadio = false, overrideTimeoutMillis = WRITE_REFUSED_RETRY_MS)
+      armWriteTick()
       return false
     }
-    links.setCanSend(false, linkID)
-    // The gate is shut from here, and only `onCharacteristicWrite` opens it. Watched, because on the
-    // stacks that drop that callback when a peer vanishes the link would park its whole queue.
-    writeWatchdog.track(linkID, frame, nowMillis())
-    armWriteTick()
+    // Accepted by the stack, which for a no-response write is the whole story: there is no ATT
+    // acknowledgement coming, and on this platform `onCharacteristicWrite` for such a write is a vendor
+    // courtesy that EMUI in particular skips. Waiting for it was how one frame per `bleAckTimeout` became
+    // the ceiling for a whole burst. The gate stays open and the queue pipelines until the stack itself
+    // refuses (above). "Taken by the stack" is exactly what releases an in-flight slot.
+    links.abandonFrame(linkID)
+    writeWatchdog.settle(linkID)
+    makeLinkWritable(linkID)
     return true
   }
 
@@ -666,8 +716,10 @@ private class PopopxBLETransportAndroid(
       if (!links.returnFrame(frame, linkID)) fail(frame, linkID, PopopxBLETransportError.WriteQueueFull(linkID))
       links.setCanSend(false, linkID)
       // The bytes are back in the queue, so this stall is only the gate: watched so a central that stops
-      // reading — and never sends us the callback — cannot hold that link's queue shut indefinitely.
-      writeWatchdog.track(linkID, frame, nowMillis(), owedByRadio = false)
+      // reading — and never sends us the callback — cannot hold that link's queue shut indefinitely. The
+      // retry window is short for the same reason the central path's is: a full buffer drains in about a
+      // connection interval, and a flood must not lose a frame to a `bleAckTimeout`-long wait per refusal.
+      writeWatchdog.track(linkID, frame, nowMillis(), owedByRadio = false, overrideTimeoutMillis = WRITE_REFUSED_RETRY_MS)
       armWriteTick()
     }
     return true
@@ -869,23 +921,48 @@ private class PopopxBLETransportAndroid(
         synchronized(lock) {
           if (!wantsToRun) return@synchronized
           if (descriptor.uuid != CLIENT_CHARACTERISTIC_CONFIG || status != BluetoothGatt.GATT_SUCCESS) return@synchronized
-          // iOS re-reads the write budget here because subscription is when CoreBluetooth settles the MTU.
-          // Android has no budget to read (`BluetoothGatt` exposes no getter) and reports the same fact
-          // through `onMtuChanged`, which is already wired.
           links.completeHandshake(linkID)
           cancelConnectDeadline(linkID)
-          makeLinkWritable(linkID)
-          drain(linkID)
+          // ATT MTU negotiation belongs to the central, and the iOS side never asks: its stack only
+          // negotiates when it is the central itself. An Android central that stays silent leaves the
+          // link at the 23-byte default, where not even the smallest mesh frame fits and every send
+          // dies in the engine's framing gate instead of on the radio. Requested here, right after
+          // the CCCD write completed, so no other operation is in flight on this vendor stack.
+          val requested = guarded { gatt.requestMtu(config.maxMTU) } ?: false
+          if (!requested) {
+            makeLinkWritable(linkID)
+            drain(linkID)
+            return@synchronized
+          }
+          // The link is handed over only once the budget settles, so whatever the engine flushes into
+          // it is sized against the MTU it will actually have. The deadline covers a stack that never
+          // answers the request; the link is usable at the old budget either way.
+          mtuSettleDeadlines.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+          val settle =
+            Runnable {
+              synchronized(lock) {
+                mtuSettleDeadlines.remove(linkID)
+                if (!wantsToRun) return@synchronized
+                makeLinkWritable(linkID)
+                drain(linkID)
+              }
+            }
+          mtuSettleDeadlines[linkID] = settle
+          handler().postDelayed(settle, MTU_SETTLE_MS)
         }
       }
 
       override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
         val linkID = linkIdOf(gatt) ?: return
         synchronized(lock) {
-          if (!wantsToRun || status != BluetoothGatt.GATT_SUCCESS) return@synchronized
-          // Read-only, never requested: `requestMtu` would move the peer's payload budget out from under it
-          // (plan deviation 6).
-          links.recordMTU(mtu, linkID)
+          if (!wantsToRun) return@synchronized
+          if (status == BluetoothGatt.GATT_SUCCESS) links.recordMTU(mtu, linkID)
+          // The answer — granted or refused — is what the pending flush was waiting for. A refused
+          // request hands the link over at the old budget anyway: a mute link is worse than a small one.
+          if (mtuSettleDeadlines.remove(linkID) != null) {
+            makeLinkWritable(linkID)
+            drain(linkID)
+          }
         }
       }
 
@@ -1077,14 +1154,27 @@ private class PopopxBLETransportAndroid(
 
       override fun onScanFailed(errorCode: Int) {
         synchronized(lock) {
-          // `SCAN_FAILED_OUT_OF_HARDWARE` is the OEM's scans-per-window limit and
-          // `SCAN_FAILED_ALREADY_STARTED` a tick that overlapped; either way the next duty step is the
-          // repair. A failure with no overlap to blame is treated as a rejected scan mode and the next
-          // cycle asks for the gentler one, so a stack that refuses LOW_LATENCY still hears neighbours.
-          if (errorCode != ScanCallback.SCAN_FAILED_ALREADY_STARTED && scanModeIndex < scanModes.lastIndex) scanModeIndex++
+          // A refused scan mode (`INTERNAL_ERROR`, `FEATURE_UNSUPPORTED`) is answered by asking for the
+          // gentler rung next cycle. `SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES` is NOT that: it is the
+          // platform's 5-scans-per-30-seconds throttle, thrown at a duty cycle that runs two roles at
+          // once. Demoting the mode there used to cost reception for no reason; what the throttle asks
+          // for is a rest long enough to leave its window. `ALREADY_STARTED` just means a tick
+          // overlapped ours.
+          when (errorCode) {
+            ScanCallback.SCAN_FAILED_INTERNAL_ERROR, ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED ->
+              if (scanModeIndex < scanModes.lastIndex) scanModeIndex++
+          }
           scanRunning = false
           scanPhase = ScanPhase.PAUSED
-          if (wantsToRun) armScanDuty(millisOf(config.scanOffDuration))
+          if (wantsToRun) {
+            val rest =
+              if (errorCode == ScanCallback.SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES) {
+                millisOf(config.scanOffDuration) * 3
+              } else {
+                millisOf(config.scanOffDuration)
+              }
+            armScanDuty(rest)
+          }
         }
       }
     }
@@ -1112,6 +1202,22 @@ private class PopopxBLETransportAndroid(
   companion object {
     private const val CENTRAL_PREFIX = "c:"
     private const val PERIPHERAL_PREFIX = "p:"
+
+    /**
+     * How long a link waits for the ATT MTU answer before it is handed over at the default budget.
+     * One ATT round trip is milliseconds; this is the bound for a stack that never answers at all.
+     */
+    private const val MTU_SETTLE_MS = 1_500L
+
+    /**
+     * The retry window for a write the stack refused (or a notification it would not take). A full
+     * vendor queue drains in about a connection interval; waiting `bleAckTimeout` per refusal turned a
+     * flood into one frame per five seconds on stacks that also drop the settling callback.
+     */
+    private const val WRITE_REFUSED_RETRY_MS = 250L
+
+    /** How long one advertising run is trusted before maintenance re-arms it (see `tickMaintenance`). */
+    private const val ADVERTISE_REFRESH_MS = 120_000L
 
     /** The Client Characteristic Configuration descriptor — the one a central writes to subscribe. */
     private val CLIENT_CHARACTERISTIC_CONFIG: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")

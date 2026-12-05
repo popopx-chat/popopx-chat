@@ -14,18 +14,26 @@ import com.russhwolf.settings.Settings
  */
 class PopopxMeshNicknameStore(private val defaults: Settings = settings) {
 
-  /** null when nothing was ever saved, when the stored value is blank, or when the store cannot be read. */
+  /**
+   * null when nothing was ever saved, when the stored value is blank, or when the store cannot be read.
+   *
+   * A stored value equal to [DEFAULT_NICKNAME] also reads as null: the builds before the Messages-profile
+   * follow pre-filled the field with that literal, so a Save stored it as an "override" the user never
+   * typed. It cannot be told apart from an intentional choice, and reading it as a name would leave every
+   * upgraded device advertising the placeholder and never following the profile.
+   */
   fun read(): String? {
     val stored = runCatching { defaults.getStringOrNull(KEY) }.getOrNull() ?: return null
-    return clamped(stored)
+    return clamped(stored)?.takeUnless { it == DEFAULT_NICKNAME }
   }
 
   /**
    * Writes the clamped name, or removes the key when there is nothing left, so "no nickname" has one
-   * representation instead of three.
+   * representation instead of three. Saving the placeholder is the same nothing: the field shows it
+   * before any name exists, and a Save left unchanged must not pin it.
    */
   fun write(raw: String) {
-    val name = clamped(raw)
+    val name = clamped(raw)?.takeUnless { it == DEFAULT_NICKNAME }
     if (name == null) defaults.remove(KEY) else defaults.putString(KEY, name)
   }
 

@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxPhoneSync
+import chat.popopx.common.views.antitheft.PopopxAppLockOverlayHost
 import chat.popopx.common.views.usersettings.SetDeliveryReceiptsView
 import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.commerce.PopopxStoreEntitlements
@@ -288,6 +289,11 @@ fun MainScreen() {
         phoneDisplayName = chatModel.currentUser.value?.displayName,
         onDismiss = { PopopxLinkDeviceRequests.pending = null },
       )
+    }
+    if (appPlatform.isAndroid) {
+      // The anti-theft panel draws last, above alerts and call invitations (iOS mounts its overlay on the topmost
+      // window container for the same reason). It draws nothing while unlocked.
+      PopopxAppLockOverlayHost()
     }
     if (appPlatform.isAndroid) {
       LaunchedEffect(Unit) {
