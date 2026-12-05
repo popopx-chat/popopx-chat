@@ -3419,6 +3419,17 @@
     <string name="cabin_nickname_revert">되돌리기</string>
     <string name="cabin_nickname_footnote">이 기기에 저장되며 키가 아니에요. 비워 두면 %1$s로 대체되고, %2$d자 미만으로 유지하세요. 바꾸면 이 기기의 메시가 다시 시작돼요.</string>
     <string name="cabin_nickname_saved_toast">별명을 이 기기에 저장했어요</string>
+    <string name="cabin_room_scope_hop">%1$d홉 · ≈%2$d m</string>
+    <string name="cabin_room_scope_hops">%1$d홉 · ≈%2$d m</string>
+    <string name="cabin_room_scope_km">%1$d홉 · ≈%2$s km</string>
+    <string name="cabin_room_empty_headline">Bluetooth 범위 내에서 아직 아무도 말하지 않았습니다.</string>
+    <string name="cabin_room_empty_detail">이 광장은 로컬 전용입니다. 여기에 입력한 내용은 메시로 퍼질 뿐 절대 밖으로 나가지 않습니다.</string>
+    <string name="cabin_room_nickname_prompt">로컬 닉네임</string>
+    <string name="cabin_room_composer_prompt">이 방에 말을 걸어 보세요</string>
+    <string name="cabin_room_send_label">#mesh로 브로드캐스트</string>
+    <string name="cabin_room_neighbours">이웃 %1$d대 · 브로드캐스트 반경 %2$d홉 · ≈%3$d m</string>
+    <string name="cabin_room_neighbours_km">이웃 %1$d대 · 브로드캐스트 반경 %2$d홉 · ≈%3$s km</string>
+    <string name="cabin_room_panel_hint">근처 광장 열기: 브로드캐스트 스트림과 Bluetooth 범위 내 노드</string>
     <string name="cabin_discovery_mode">탐색 모드</string>
     <string name="cabin_discovery_hint">홀 위의 근처 레이더와 기기 목록을 보이거나 숨겨요</string>
     <string name="cabin_turned_on">켜짐</string>

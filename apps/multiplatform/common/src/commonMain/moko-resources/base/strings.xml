@@ -3708,6 +3708,17 @@
   <string name="cabin_nickname_revert">Revert</string>
   <string name="cabin_nickname_footnote">It is stored on this device and it is not a key; leave it empty to fall back to %1$s, and keep it under %2$d characters. Changing it restarts the mesh on this device.</string>
   <string name="cabin_nickname_saved_toast">The nickname was saved on this device</string>
+  <string name="cabin_room_scope_hop">%1$d hop · ≈%2$d m</string>
+  <string name="cabin_room_scope_hops">%1$d hops · ≈%2$d m</string>
+  <string name="cabin_room_scope_km">%1$d hops · ≈%2$s km</string>
+  <string name="cabin_room_empty_headline">No one within Bluetooth range has said anything yet.</string>
+  <string name="cabin_room_empty_detail">This square is local only: what is typed here floods the mesh and never leaves it.</string>
+  <string name="cabin_room_nickname_prompt">Local nickname</string>
+  <string name="cabin_room_composer_prompt">Say something to the room</string>
+  <string name="cabin_room_send_label">Broadcast to #mesh</string>
+  <string name="cabin_room_neighbours">%1$d neighbour(s) · broadcast radius %2$d hops · ≈%3$d m</string>
+  <string name="cabin_room_neighbours_km">%1$d neighbour(s) · broadcast radius %2$d hops · ≈%3$s km</string>
+  <string name="cabin_room_panel_hint">Opens the nearby square: the broadcast stream and the nodes within Bluetooth reach</string>
   <string name="cabin_discovery_mode">Discovery mode</string>
   <string name="cabin_discovery_hint">Shows or hides the nearby radar and its node list above the hall</string>
   <string name="cabin_turned_on">Turned on</string>

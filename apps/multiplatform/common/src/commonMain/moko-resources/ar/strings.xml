@@ -3419,6 +3419,17 @@
     <string name="cabin_nickname_revert">استرجاع</string>
     <string name="cabin_nickname_footnote">يُحفظ على هذا الجهاز وليس مفتاحًا؛ اتركه فارغًا للرجوع إلى %1$s، وابقِه دون %2$d حرفًا. تغييره يعيد تشغيل الشبكة المشبكية على هذا الجهاز.</string>
     <string name="cabin_nickname_saved_toast">حُفظ الاسم على هذا الجهاز</string>
+    <string name="cabin_room_scope_hop">%1$d قفزة · ≈%2$d م</string>
+    <string name="cabin_room_scope_hops">%1$d قفزات · ≈%2$d م</string>
+    <string name="cabin_room_scope_km">%1$d قفزات · ≈%2$s كم</string>
+    <string name="cabin_room_empty_headline">لم يقل أحد ضمن مدى Bluetooth شيئًا بعد.</string>
+    <string name="cabin_room_empty_detail">هذه الساحة محلية فقط: ما يُكتب هنا يغمر الشبكة ولا يغادرها أبدًا.</string>
+    <string name="cabin_room_nickname_prompt">اللقب المحلي</string>
+    <string name="cabin_room_composer_prompt">قل شيئًا للحاضرين</string>
+    <string name="cabin_room_send_label">بثّ إلى #mesh</string>
+    <string name="cabin_room_neighbours">%1$d من الجيران · نصف قطر البث %2$d قفزات · ≈%3$d م</string>
+    <string name="cabin_room_neighbours_km">%1$d من الجيران · نصف قطر البث %2$d قفزات · ≈%3$s كم</string>
+    <string name="cabin_room_panel_hint">يفتح ساحة القريب: بثّ عام وعقد ضمن مدى Bluetooth</string>
     <string name="cabin_discovery_mode">وضع الاستكشاف</string>
     <string name="cabin_discovery_hint">يظهر أو يخفي الرادار المجاور وقائمة العقد فوق القاعة</string>
     <string name="cabin_turned_on">مفعّل</string>

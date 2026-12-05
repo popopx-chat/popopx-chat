@@ -1,15 +1,18 @@
 package chat.popopx.desktop.shell
 
 import chat.popopx.common.PopopxDesktopHost
+import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.tabs.PopopxTab
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class DesktopShellStateTest {
   @AfterTest
   fun restoreSidebar() {
     PopopxDesktopHost.sidebarVisible = true
+    ModalManager.start.closeModals()
   }
 
   @Test
@@ -38,5 +41,19 @@ class DesktopShellStateTest {
     DesktopShellState.newConnection()
     assertEquals(PopopxTab.CHATS.ordinal, DesktopShellState.selectedTabOrdinal)
     assertEquals(before + 1, DesktopShellState.newConnectionRequest)
+  }
+
+  @Test
+  fun selectTabDismissesStartDrawer() {
+    // The "Authorization for this Mac" drawer lives in ModalManager.start; a rail click must close
+    // it and switch the module, or the middle column stays blocked by the dead half panel.
+    ModalManager.start.showCustomModal { }
+    assertEquals(1, ModalManager.start.openModalCount())
+    DesktopShellState.searchVisible = true
+    DesktopShellState.selectTab(PopopxTab.CONTACTS.ordinal)
+    assertEquals(0, ModalManager.start.openModalCount())
+    assertEquals(PopopxTab.CONTACTS.ordinal, DesktopShellState.selectedTabOrdinal)
+    assertFalse(DesktopShellState.searchVisible)
+    DesktopShellState.selectTab(PopopxTab.CHATS.ordinal)
   }
 }

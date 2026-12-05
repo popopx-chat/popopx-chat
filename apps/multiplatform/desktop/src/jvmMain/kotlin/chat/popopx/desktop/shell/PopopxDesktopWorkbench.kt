@@ -73,6 +73,7 @@ import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.views.newchat.NewChatOption
 import chat.popopx.common.views.newchat.NewChatView
+import chat.popopx.common.views.onboarding.OnboardingStage
 import chat.popopx.common.views.tabs.PopopxDiscoverTabView
 import chat.popopx.common.views.tabs.PopopxTab
 import chat.popopx.common.views.usersettings.showPopopxMyAddress
@@ -103,6 +104,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 @Composable
 fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>) {
+  if (DesktopPairingStore.lockedByPrimary) {
+    // "Primary device revoked access" must never leave the user in a half panel: hand the window
+    // back to the full-screen pairing gate (MainScreen renders it for OnboardingStage.LinkAMobile).
+    LaunchedEffect(Unit) {
+      ModalManager.start.closeModals()
+      DesktopShellState.searchVisible = false
+      chatModel.controller.appPrefs.onboardingStage.set(OnboardingStage.LinkAMobile)
+    }
+    return
+  }
   val tab = PopopxTab.fromOrdinal(DesktopShellState.selectedTabOrdinal)
   val pendingSettings = DesktopShellState.settingsRequest
   val pendingNewConnection = DesktopShellState.newConnectionRequest
@@ -389,7 +400,11 @@ private fun MiddleColumn(tab: PopopxTab, userPickerState: MutableStateFlow<Anima
       PopopxTab.CONTACTS -> WithAppBar { ContactsPane() }
       PopopxTab.CABIN -> {
         WithAppBar { PopopxCabinView(onBack = { DesktopShellState.selectTab(PopopxTab.CHATS.ordinal) }) }
-        BottomOverlay { BleHelperCard() }
+        // The room pins its footer and composer to the bottom (iOS parity); this card spans the same
+        // width and would paint over them. It only floats while the fuse is off, when the room shows
+        // the turn-on section instead of a composer and the helper status has room to be read.
+        val meshOn by PopopxMeshKillSwitch.shared.isEnabled.collectAsState()
+        if (!meshOn) BottomOverlay { BleHelperCard() }
       }
       PopopxTab.DISCOVER -> {
         WithAppBar { PopopxDiscoverTabView() }

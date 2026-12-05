@@ -1,3 +1,4 @@
+import java.util.concurrent.TimeUnit
 import org.gradle.internal.extensions.stdlib.toDefaultLowerCase
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
@@ -252,7 +253,66 @@ val buildMediaHelper = tasks.register<Exec>("buildMediaHelper") {
   commandLine("xcrun", "swiftc", "-O", source.absolutePath, "-o", output.absolutePath)
 }
 
+// --- Icon hard assertions --------------------------------------------------------------------
+// jpackage produces a runnable bundle even when the installer icon is missing or truncated; the
+// only symptom is a generic icon in the Dock/Start menu. These checks fail the package* tasks.
+fun File.hasIconHeader(expected: String): Boolean {
+  if (!isFile || length() < expected.length) return false
+  val head = inputStream().use { stream -> ByteArray(expected.length).also { stream.read(it) } }
+  return String(head, Charsets.ISO_8859_1) == expected
+}
+
+val distributeIconsDir = project.file("src/jvmMain/resources/distribute")
+
+val verifyDistributeIcons = tasks.register("verifyDistributeIcons") {
+  val specs = mapOf(
+    "popopx.icns" to ("icns" to 150_000L),                       // multi-resolution, 16..512@2x (~199 KB)
+    "popopx.ico" to ("\u0000\u0000\u0001\u0000" to 10_000L),     // 7 frames, 16..256 px
+    "popopx.png" to ("\u0089PNG" to 10_000L),                    // 512/1024 px brand mark
+  )
+  inputs.files(specs.keys.map { File(distributeIconsDir, it) }).withPropertyName("distributeIcons")
+  doLast {
+    specs.forEach { (name, spec) ->
+      val file = File(distributeIconsDir, name)
+      val (magic, minBytes) = spec
+      if (!file.isFile) throw GradleException("distribute icon missing: ${file.absolutePath}")
+      if (file.length() < minBytes) {
+        throw GradleException("distribute icon truncated: $name is ${file.length()} B, expected >= $minBytes")
+      }
+      if (!file.hasIconHeader(magic)) throw GradleException("distribute icon header mismatch: $name (expected '$magic')")
+    }
+    if (System.getProperty("os.name").lowercase().contains("mac")) {
+      // iconutil is the same decoder the Dock uses; it rejects frame tables a header check passes.
+      val icns = File(distributeIconsDir, "popopx.icns")
+      val iconset = layout.buildDirectory.dir("icon-assert/POPOPX.iconset").get().asFile
+      iconset.deleteRecursively()
+      iconset.parentFile.mkdirs()
+      val process = ProcessBuilder("iconutil", "-c", "iconset", icns.absolutePath, "-o", iconset.absolutePath)
+        .redirectErrorStream(true).start()
+      val log = process.inputStream.bufferedReader().readText()
+      if (!process.waitFor(60, TimeUnit.SECONDS)) {
+        process.destroyForcibly()
+        throw GradleException("iconutil timed out decoding popopx.icns")
+      }
+      if (process.exitValue() != 0) throw GradleException("iconutil could not decode popopx.icns: $log")
+      val frames = iconset.listFiles()?.count { it.name.endsWith(".png") } ?: 0
+      if (frames < 10) throw GradleException("popopx.icns decoded to $frames frames, expected at least 10 (16..512@2x)")
+      // Second instrument: sips must identify the file as an ICNS image and read its geometry.
+      val sips = ProcessBuilder("sips", "-g", "all", icns.absolutePath).redirectErrorStream(true).start()
+      val sipsOut = sips.inputStream.bufferedReader().readText()
+      if (!sips.waitFor(30, TimeUnit.SECONDS)) {
+        sips.destroyForcibly()
+        throw GradleException("sips timed out reading popopx.icns")
+      }
+      if (sips.exitValue() != 0 || !sipsOut.contains("com.apple.icns")) {
+        throw GradleException("sips cannot identify popopx.icns as com.apple.icns: $sipsOut")
+      }
+    }
+  }
+}
+
 tasks.withType<AbstractJPackageTask>().configureEach {
+  dependsOn(verifyDistributeIcons)
   if (targetFormat == TargetFormat.Msi) {
     doLast {
       exec {
@@ -276,6 +336,31 @@ tasks.withType<AbstractJPackageTask>().configureEach {
       val app = appRoots.firstNotNullOfOrNull { root ->
         root.listFiles()?.firstOrNull { it.isDirectory && it.name.endsWith(".app") }
       } ?: throw GradleException("DMG packaging: app bundle not found under ${appRoots.map { it.absolutePath }}")
+      // The packaged bundle must carry the real .icns: CFBundleIconFile in Info.plist has to name
+      // a decodable file in Contents/Resources, or the Dock silently falls back to a generic icon.
+      val bundleIcon = File(app, "Contents/Resources/POPOPX.icns")
+      if (!bundleIcon.hasIconHeader("icns") || bundleIcon.length() < 150_000L) {
+        throw GradleException(
+          "DMG packaging: POPOPX.app icon missing or invalid (${bundleIcon.length()} B at ${bundleIcon.absolutePath})"
+        )
+      }
+      val bundleSips = ProcessBuilder("sips", "-g", "all", bundleIcon.absolutePath).redirectErrorStream(true).start()
+      val bundleSipsOut = bundleSips.inputStream.bufferedReader().readText()
+      if (!bundleSips.waitFor(30, TimeUnit.SECONDS) || bundleSips.exitValue() != 0 ||
+        !bundleSipsOut.contains("com.apple.icns") || !bundleSipsOut.contains("pixelWidth")) {
+        bundleSips.destroyForcibly()
+        throw GradleException("DMG packaging: sips cannot identify the bundled POPOPX.icns: $bundleSipsOut")
+      }
+      val plist = File(app, "Contents/Info.plist")
+      val plistProcess = ProcessBuilder("/usr/libexec/PlistBuddy", "-c", "Print :CFBundleIconFile", plist.absolutePath)
+        .redirectErrorStream(true).start()
+      val declaredIcon = plistProcess.inputStream.bufferedReader().readText().trim()
+      if (!plistProcess.waitFor(60, TimeUnit.SECONDS) || plistProcess.exitValue() != 0) {
+        throw GradleException("DMG packaging: Info.plist has no CFBundleIconFile (${plist.absolutePath})")
+      }
+      if (declaredIcon != "POPOPX.icns") {
+        throw GradleException("DMG packaging: CFBundleIconFile is '$declaredIcon', expected 'POPOPX.icns'")
+      }
       val helpers = listOf(
         "BleHelper" to bleHelperFile.get().asFile,
         "CalendarHelper" to calendarHelperFile.get().asFile,
@@ -297,6 +382,12 @@ tasks.withType<AbstractJPackageTask>().configureEach {
         project.exec { commandLine(listOf("codesign") + signArgs + target.absolutePath) }
       }
       project.exec { commandLine(listOf("codesign") + signArgs + app.absolutePath) }
+    }
+    doLast {
+      val dmg = destinationDir.asFileTree.matching { include("*.dmg") }.files.firstOrNull()
+      if (dmg == null || dmg.length() < 10_000_000L) {
+        throw GradleException("DMG packaging: no usable .dmg produced under $destinationDir")
+      }
     }
   }
 }

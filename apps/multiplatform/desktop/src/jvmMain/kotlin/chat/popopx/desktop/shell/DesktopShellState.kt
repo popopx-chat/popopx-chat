@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import chat.popopx.common.PopopxDesktopHost
 import chat.popopx.common.PopopxDesktopIntents
+import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.tabs.PopopxTab
 
 /**
@@ -39,6 +40,10 @@ object DesktopShellState : PopopxDesktopIntents {
 
   override fun selectTab(index: Int) {
     selectedTabOrdinal = index.coerceIn(0, PopopxTab.entries.lastIndex)
+    searchVisible = false
+    // A module switch must dismiss the middle-column drawer (e.g. "Authorization for this Mac"):
+    // otherwise the panel keeps covering the new module and the rail reads as dead.
+    ModalManager.start.closeModals()
   }
 
   override fun toggleSidebar() {

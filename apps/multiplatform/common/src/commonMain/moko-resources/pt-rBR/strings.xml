@@ -3419,6 +3419,17 @@
     <string name="cabin_nickname_revert">Reverter</string>
     <string name="cabin_nickname_footnote">Fica guardado neste aparelho e não é uma chave; deixe vazio para voltar a %1$s, e mantenha abaixo de %2$d caracteres. Alterá-lo reinicia a mesh neste aparelho.</string>
     <string name="cabin_nickname_saved_toast">O apelido foi salvo neste aparelho</string>
+    <string name="cabin_room_scope_hop">%1$d salto · ≈%2$d m</string>
+    <string name="cabin_room_scope_hops">%1$d saltos · ≈%2$d m</string>
+    <string name="cabin_room_scope_km">%1$d saltos · ≈%2$s km</string>
+    <string name="cabin_room_empty_headline">Ninguém ao alcance do Bluetooth falou nada ainda.</string>
+    <string name="cabin_room_empty_detail">Esta praça é somente local: o que é digitado aqui inunda a malha e nunca sai dela.</string>
+    <string name="cabin_room_nickname_prompt">Apelido local</string>
+    <string name="cabin_room_composer_prompt">Digamos algo para a sala</string>
+    <string name="cabin_room_send_label">Transmitir para #mesh</string>
+    <string name="cabin_room_neighbours">%1$d vizinhos · raio de transmissão %2$d saltos · ≈%3$d m</string>
+    <string name="cabin_room_neighbours_km">%1$d vizinhos · raio de transmissão %2$d saltos · ≈%3$s km</string>
+    <string name="cabin_room_panel_hint">Abre a praça de proximidade: o fluxo de transmissão e os nós ao alcance do Bluetooth</string>
     <string name="cabin_discovery_mode">Modo de descoberta</string>
     <string name="cabin_discovery_hint">Mostra ou esconde o radar próximo e sua lista de nós acima do salão</string>
     <string name="cabin_turned_on">Ligado</string>

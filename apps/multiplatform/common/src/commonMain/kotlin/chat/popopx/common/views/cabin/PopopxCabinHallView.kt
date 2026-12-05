@@ -33,6 +33,7 @@ import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
+import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
@@ -103,10 +104,10 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
   val draft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
   var sending by remember { mutableStateOf(false) }
   var failure by remember { mutableStateOf<PopopxMeshSendFailure?>(null) }
-  val nicknameDraft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(nickname.orEmpty())) }
+  val nicknameDraft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(nickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME)) }
   // A save replaces the draft with the clamped value the fuse actually stored, so the field never shows a
   // name the mesh did not take.
-  LaunchedEffect(nickname) { nicknameDraft.value = TextFieldValue(nickname.orEmpty()) }
+  LaunchedEffect(nickname) { nicknameDraft.value = TextFieldValue(nickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME) }
 
   fun send() {
     val text = draft.value.text.trim()
@@ -263,20 +264,47 @@ private fun openPeerChat(peer: PopopxMeshPeer) {
   cabinPeerKey(peer)?.let { showPopopxCabinPrivateChat(it) }
 }
 
+/**
+ * The broadcast timeline, shared by the hall screen and the Cabin tab's room. The default empty copy is
+ * the hall's own; the room passes the plaza's two sentences (`MeshPlazaView.timeline`, the same slot) and
+ * `emptyOnCard = true`, because the plaza's list rows — the empty sentence included — sit on white cards.
+ */
 @Composable
-private fun HallFeed(posts: List<PopopxCabinPost>, peers: List<PopopxMeshPeer>) {
+internal fun HallFeed(
+  posts: List<PopopxCabinPost>,
+  peers: List<PopopxMeshPeer>,
+  emptyHeadline: String = stringResource(MR.strings.cabin_hall_empty_headline),
+  emptyDetail: String = stringResource(MR.strings.cabin_hall_empty_detail),
+  emptyOnCard: Boolean = false,
+) {
   if (posts.isEmpty()) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text(
-        stringResource(MR.strings.cabin_hall_empty_headline),
-        style = PopopxTypeScale.subheadline,
-        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-      )
-      Text(
-        stringResource(MR.strings.cabin_hall_empty_detail),
-        style = PopopxTypeScale.caption,
-        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-      )
+    if (emptyOnCard) {
+      PopopxCard {
+        Text(
+          emptyHeadline,
+          style = PopopxTypeScale.headline,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+          emptyDetail,
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+      }
+    } else {
+      Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          emptyHeadline,
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+        Text(
+          emptyDetail,
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+      }
     }
     return
   }

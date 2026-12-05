@@ -25,6 +25,7 @@ import chat.popopx.common.views.onboarding.OnboardingStage
 import chat.popopx.desktop.ble.BleHelperLocator
 import chat.popopx.desktop.calendar.DesktopCalendar
 import chat.popopx.desktop.pairing.DesktopSyncListener
+import chat.popopx.desktop.native.MacAppIcon
 import chat.popopx.desktop.native.MacVibrancy
 import chat.popopx.desktop.native.UiProbe
 import chat.popopx.desktop.pairing.DesktopPairingStore
@@ -153,6 +154,7 @@ private fun installDesktopHost() {
     // windows.md: windows resize fluidly but must never collapse below a usable size; the
     // two-pane layout (rail + list) needs 560 × 480.
     window.minimumSize = Dimension(560, 480)
+    MacAppIcon.install()
     MacVibrancy.attach(window)
     UiProbe.maybeAttach(window)
   }

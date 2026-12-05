@@ -123,7 +123,7 @@ class PopopxLinkDeviceSession(
     val issued = now
     val expires = now + OFFER_LIFETIME_MS
     val signature = identity.sign(token.toByteArray(StandardCharsets.UTF_8))
-    offer = LinkOffer(
+    val built = LinkOffer(
       uri = buildUri(token, host, port, issued, expires, signature),
       token = token,
       lanAddress = host,
@@ -131,7 +131,9 @@ class PopopxLinkDeviceSession(
       issuedAtMs = issued,
       expiresAtMs = expires,
     )
+    offer = built
     phase = LinkPhase.Waiting
+    writeQaOffer(built)
     scope.launch {
       val buffer = ByteArray(4096)
       while (isActive) {
@@ -448,6 +450,32 @@ object DesktopPairingStore {
     val obj = json.parseToJsonElement(stateFile.readText()) as? JsonObject ?: return@runCatching 0
     obj["syncPort"]?.jsonPrimitive?.longOrNull?.toInt()?.takeIf { it in 1..65535 } ?: 0
   }.getOrDefault(0)
+}
+
+/**
+ * QA hook: when PPX_LINK_OFFER_FILE names a path, the live offer (including the one-time token)
+ * is mirrored there so an automated harness can pair a second device without reading pixels.
+ * Off by default; the file is created owner-only and deleted by the harness after pairing.
+ */
+private fun writeQaOffer(offer: LinkOffer) {
+  val path = System.getenv("PPX_LINK_OFFER_FILE")?.takeIf { it.isNotBlank() } ?: return
+  runCatching {
+    val file = File(path)
+    file.writeText(
+      buildString {
+        appendLine("uri=${offer.uri}")
+        appendLine("lan=${offer.lanAddress}")
+        appendLine("port=${offer.port}")
+        appendLine("sync=${DesktopPairingStore.syncPort}")
+        appendLine("exp=${offer.expiresAtMs}")
+      }
+    )
+    runCatching {
+      java.nio.file.Files.setPosixFilePermissions(
+        file.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")
+      )
+    }
+  }
 }
 
 private fun sha256Hex(bytes: ByteArray): String =

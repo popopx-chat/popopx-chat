@@ -80,7 +80,7 @@ fun initChatControllerOnStart() {
 }
 
 // Spec: spec/architecture.md#initChatController
-suspend fun initChatController(useKey: String? = null, confirmMigrations: MigrationConfirmation? = null, startChat: () -> CompletableDeferred<Boolean> = { CompletableDeferred(true) }) {
+suspend fun initChatController(useKey: String? = null, confirmMigrations: MigrationConfirmation? = null, corruptionBackedUp: Boolean = false, startChat: () -> CompletableDeferred<Boolean> = { CompletableDeferred(true) }) {
   Log.d(TAG, "initChatController")
   try {
     if (chatModel.ctrlInitInProgress.value) return
@@ -123,6 +123,17 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
     chatModel.chatDbStatus.value = res
     if (res != DBMigrationResult.OK) {
       Log.d(TAG, "Unable to migrate successfully: $res")
+      if (res is DBMigrationResult.ErrorNotADatabase && appPlatform.isDesktop && useKey == null && !corruptionBackedUp) {
+        // The stored master key no longer opens these files (lost Keychain entry after "Unlink and
+        // lock", a key generated for another file, or a leftover plain database). Rename the
+        // unreadable set aside and initialize a fresh encrypted database instead of surfacing the
+        // SQLite error to the user.
+        val moved = DatabaseUtils.backupUnreadableDatabases(dataDir.absolutePath)
+        Log.w(TAG, "ErrorNotADatabase: moved ${moved.size} unreadable database file(s) aside, re-initializing")
+        chatModel.ctrlInitInProgress.value = false
+        initChatController(useKey = null, confirmMigrations = confirmMigrations, corruptionBackedUp = true, startChat = startChat)
+        return
+      }
       if (!appPrefs.newDatabaseInitialized.get() && DatabaseUtils.hasOnlyOneDatabase(dataDir.absolutePath)) {
         if (chatModel.incompleteInitializedDbRemoved.value) {
           Log.d(TAG, "Incomplete initialized databases were removed but after repeated migration only one database exists again, not trying to remove again")
@@ -133,7 +144,7 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
           chatModel.incompleteInitializedDbRemoved.value = true
           Log.d(TAG, "Incomplete initialized databases were removed for the first time, repeating migration")
           chatModel.ctrlInitInProgress.value = false
-          initChatController(useKey, confirmMigrations, startChat)
+          initChatController(useKey = useKey, confirmMigrations = confirmMigrations, startChat = startChat)
         }
       }
       return

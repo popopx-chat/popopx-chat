@@ -75,6 +75,32 @@ object DatabaseUtils {
     SecureRandom().nextBytes(s)
     return s.toBase64StringForPassphrase().replace("\n", "")
   }
+
+  /**
+   * Key/database mismatch self-heal: an unreadable database set is renamed aside (never deleted),
+   * so a master key that no longer matches the files — lost Keychain entry, a key generated for
+   * another file, or a leftover unencrypted database — does not leave the app stuck on SQLite
+   * "file is not a database". The caller initializes a fresh encrypted database afterwards.
+   */
+  fun backupUnreadableDatabases(rootDir: String): List<File> {
+    val moved = mutableListOf<File>()
+    for (base in listOf(chatDatabaseFileName, agentDatabaseFileName)) {
+      for (suffix in listOf("", "-wal", "-shm", "-journal")) {
+        val file = File(rootDir, base + suffix)
+        if (!file.exists()) continue
+        var target = File(rootDir, base + suffix + ".corrupt.bak")
+        if (target.exists()) {
+          target = File(rootDir, base + suffix + ".${System.currentTimeMillis()}.corrupt.bak")
+        }
+        if (file.renameTo(target)) {
+          moved.add(target)
+        } else {
+          Log.e(TAG, "Unable to move unreadable database aside: ${file.absolutePath}")
+        }
+      }
+    }
+    return moved
+  }
 }
 
 // Spec: spec/database.md#DBMigrationResult
