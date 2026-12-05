@@ -1422,25 +1422,6 @@ fun ComposeView(
     }
   }
 
-  @Composable
-  fun ComposeActionButtons() {
-    val cInfo = chat.chatInfo
-    Row(
-      Modifier.padding(start = 3.dp, end = 1.dp, bottom = if (appPlatform.isAndroid) 2.sp.toDp() else 5.sp.toDp() * fontSizeSqrtMultiplier),
-      horizontalArrangement = Arrangement.spacedBy((-8).dp)
-    ) {
-      val msg = composeState.value.message.text.trim()
-      val showAttachment = cInfo !is ChatInfo.Direct || cInfo.contact.profile.peerType != ChatPeerType.Bot || cInfo.featureEnabled(ChatFeature.Files)
-      if (cInfo.useCommands && (!showAttachment || msg.isEmpty() || msg.startsWith("/"))) {
-        CommandsButton()
-      }
-      if (showAttachment) {
-        AttachmentButton()
-      }
-      ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
-    }
-  }
-
   fun filesProhibitedHere(): Boolean =
     chatsCtx.secondaryContextFilter == null
       && chat.chatInfo is ChatInfo.Group
@@ -1470,19 +1451,8 @@ fun ComposeView(
   }
 
   @Composable
-  fun ComposeToolbarActions() {
+  fun ComposeSwitchActions() {
     val cInfo = chat.chatInfo
-    val msg = composeState.value.message.text.trim()
-    val showAttachment = cInfo !is ChatInfo.Direct || cInfo.contact.profile.peerType != ChatPeerType.Bot || cInfo.featureEnabled(ChatFeature.Files)
-    // Same left-to-right order as the iOS bar: emoji, the `+` panel, then the switches.
-    ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
-    if (showAttachment) {
-      AttachmentButton()
-    }
-    if (cInfo.useCommands && (!showAttachment || msg.isEmpty() || msg.startsWith("/"))) {
-      CommandsButton()
-    }
-
     val burnAllowed = remember(cInfo) { cInfo.featureEnabled(ChatFeature.TimedMessages) }
     IconButton(
       onClick = {
@@ -1527,6 +1497,44 @@ fun ComposeView(
         modifier = Modifier.size(24.dp)
       )
     }
+  }
+
+  @Composable
+  fun ComposeActionButtons() {
+    val cInfo = chat.chatInfo
+    Row(
+      Modifier.padding(start = 3.dp, end = 1.dp, bottom = if (appPlatform.isAndroid) 2.sp.toDp() else 5.sp.toDp() * fontSizeSqrtMultiplier),
+      horizontalArrangement = Arrangement.spacedBy((-8).dp)
+    ) {
+      val msg = composeState.value.message.text.trim()
+      val showAttachment = cInfo !is ChatInfo.Direct || cInfo.contact.profile.peerType != ChatPeerType.Bot || cInfo.featureEnabled(ChatFeature.Files)
+      if (cInfo.useCommands && (!showAttachment || msg.isEmpty() || msg.startsWith("/"))) {
+        CommandsButton()
+      }
+      if (showAttachment) {
+        AttachmentButton()
+      }
+      ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
+      // The macOS field keeps the three switches in the same row as the other keys: burn timer,
+      // incognito send and the one-tap gallery, exactly what the Android toolbar carries.
+      if (appPlatform.isDesktop) ComposeSwitchActions()
+    }
+  }
+
+  @Composable
+  fun ComposeToolbarActions() {
+    val cInfo = chat.chatInfo
+    val msg = composeState.value.message.text.trim()
+    val showAttachment = cInfo !is ChatInfo.Direct || cInfo.contact.profile.peerType != ChatPeerType.Bot || cInfo.featureEnabled(ChatFeature.Files)
+    // Same left-to-right order as the iOS bar: emoji, the `+` panel, then the switches.
+    ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
+    if (showAttachment) {
+      AttachmentButton()
+    }
+    if (cInfo.useCommands && (!showAttachment || msg.isEmpty() || msg.startsWith("/"))) {
+      CommandsButton()
+    }
+    ComposeSwitchActions()
   }
 
   @Composable

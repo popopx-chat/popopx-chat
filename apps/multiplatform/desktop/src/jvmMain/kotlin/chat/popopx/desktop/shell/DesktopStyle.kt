@@ -1,8 +1,13 @@
 package chat.popopx.desktop.shell
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -14,6 +19,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.ui.theme.isInDarkTheme
@@ -86,9 +92,25 @@ fun desktopCanvasBrush(): Brush =
   }
 
 /**
- * Functional-layer material for the rail: the most opaque column (alpha 0.72 dark / 0.68 light),
- * so glyph and label text stay crisp while the blurred wallpaper still reads behind it.
+ * The four translucency levels ported from the glisse (Liquid Glass) material: clear lets the
+ * backdrop through and is only for imagery with bold content on it; thin and regular frost
+ * progressively more; thick is the functional-layer bar material. The alphas ride on the values
+ * the white-screen fix already proved, so the levels redistribute depth without adding opacity
+ * where a drift could reappear.
  */
+enum class DesktopGlassLevel(val darkAlpha: Float, val lightAlpha: Float) {
+  CLEAR(0.40f, 0.36f),
+  THIN(0.56f, 0.52f),
+  REGULAR(0.66f, 0.62f),
+  THICK(0.72f, 0.68f),
+}
+
+@Composable
+fun desktopGlassTint(level: DesktopGlassLevel): Color =
+  if (isInDarkTheme()) Color(0xFF171431).copy(alpha = level.darkAlpha)
+  else Color(0xFFF8F7FE).copy(alpha = level.lightAlpha)
+
+/** The rail's material: the thickest level, the one the glyphs read against. */
 @Composable
 fun desktopGlassTint(): Color =
   if (isInDarkTheme()) Color(0xFF14112A).copy(alpha = 0.72f)
@@ -130,8 +152,9 @@ private fun sink(c: Color, f: Float): Color = Color(
 
 /**
  * The 1 pt glass edge: a full-perimeter tinted hairline plus a brighter specular run across the
- * top edge — the line that reads as light catching a polished rim. Width and corner radius match
- * the shape it is drawn over.
+ * top edge — the line that reads as light catching a polished rim — and an inner hairline half a
+ * point in, the refraction depth glisse draws so a thick pane does not read as a flat sticker.
+ * Width and corner radius match the shape it is drawn over.
  */
 fun Modifier.specularRim(
   cornerRadius: Dp = 20.dp,
@@ -162,6 +185,15 @@ fun Modifier.specularRim(
     end = Offset(size.width - inset, stroke / 2f),
     strokeWidth = stroke,
   )
+  if (size.width > stroke * 6f && size.height > stroke * 6f) {
+    drawRoundRect(
+      color = Color.White.copy(alpha = 0.07f),
+      topLeft = Offset(stroke * 1.75f, stroke * 1.75f),
+      size = Size(size.width - stroke * 3.5f, size.height - stroke * 3.5f),
+      cornerRadius = CornerRadius((cornerRadius.toPx() - stroke).coerceAtLeast(0f)),
+      style = Stroke(width = stroke * 0.75f),
+    )
+  }
 }
 
 /**
@@ -193,3 +225,32 @@ fun Modifier.glassPanel(
 fun Modifier.indigoButton(shape: Shape = RoundedCornerShape(12.dp)): Modifier = this
   .clip(shape)
   .background(Brush.linearGradient(listOf(DesktopIndigo, DesktopIndigoLight)))
+
+/** A panel on a named glass level, so surfaces speak in levels instead of hand-picked alphas. */
+@Composable
+fun Modifier.glassSurface(
+  level: DesktopGlassLevel = DesktopGlassLevel.REGULAR,
+  cornerRadius: Dp = 20.dp,
+  shape: Shape = RoundedCornerShape(cornerRadius),
+  rim: Color = DesktopIndigoLight,
+  glow: Dp = 0.dp,
+): Modifier = glassPanel(desktopGlassTint(level), cornerRadius, shape, rim, glow)
+
+/**
+ * glisse `interactive` glass in Compose terms: while the source is pressed the surface dips and
+ * springs back through a medium-bouncy curve — the press answer Apple's controls give. Reduced
+ * motion is respected by the caller keeping scales near 1; the curve stays cheap either way.
+ */
+@Composable
+fun Modifier.pressSpring(interactionSource: MutableInteractionSource, pressedScale: Float = 0.96f): Modifier {
+  val pressed by interactionSource.collectIsPressedAsState()
+  val scale by animateFloatAsState(
+    targetValue = if (pressed) pressedScale else 1f,
+    animationSpec = spring(dampingRatio = 0.55f, stiffness = 650f),
+    label = "popopx-press-spring",
+  )
+  return graphicsLayer {
+    scaleX = scale
+    scaleY = scale
+  }
+}

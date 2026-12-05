@@ -24,10 +24,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxBluetoothState
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.model.BadgeState
+import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
+import chat.popopx.common.views.badges.currentShownBadge
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
-import chat.popopx.common.platform.windowWidth
 import chat.popopx.common.ui.components.PopopxStatusPill
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
@@ -39,18 +42,26 @@ import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
-import chat.popopx.common.ui.theme.isInDarkTheme
+import chat.popopx.common.views.badges.BadgesView
 import chat.popopx.common.views.helpers.AppBarHeight
+import chat.popopx.common.views.helpers.ModalManager
+import chat.popopx.common.views.helpers.ModalViewId
 import chat.popopx.common.views.helpers.PopopxGuidanceKind
 import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.helpers.showGuidance
+import chat.popopx.common.views.helpers.withBGApi
 import chat.popopx.common.views.localauth.PopopxPanicWipeUiState
+import chat.popopx.common.views.helpers.AnimatedViewState
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlinx.datetime.Clock
 
 // The Android port of iOS `PopopxTelemetryHeader` (apps/ios/Shared/Navigation/PopopxTelemetryHeader.swift):
 // brand mark (panic entry), identity capsule, the network + Bluetooth status cluster in the middle, the
@@ -63,15 +74,26 @@ import kotlinx.coroutines.delay
 // this list), and ChatListView selects the top layout on the same platforms. No snapshot baseline
 // renders the chat list, so the desktop reuse changes no baseline.
 
-/** The cluster steps up to labels only where iOS steps up too: iPhone portrait keeps both dots, wide screens don't. */
-private val POPOPX_STATUS_LABEL_MIN_WIDTH = 600.dp
+/**
+ * The cluster steps up to labels only where iOS steps up too: iPhone portrait keeps the dots, wide screens
+ * buy the labels. The gate is the header's own pane, not the window — the macOS workbench mounts this row
+ * in a 388dp column of a 1366dp window, and three labelled pills with the capsule, badge and plus need
+ * roughly 772dp together.
+ */
+private val POPOPX_STATUS_LABEL_MIN_WIDTH = 800.dp
+
+/** Below this the row keeps every pill by shrinking the identity capsule to its glyph and chevron. */
+private val POPOPX_IDENTITY_NAME_MIN_WIDTH = 480.dp
+
+/** The brand mark is what a narrow phone yields first, after the capsule's name; desktop keeps it. */
+private val POPOPX_BRAND_MARK_MIN_WIDTH = 390.dp
 
 private val PopopxIdentityMaxWidth = 115.dp
 private val PopopxIdentityNameMaxWidth = 46.dp
 
 @Composable
 internal fun PopopxMessagesHeader(
-  identity: @Composable RowScope.() -> Unit,
+  identity: @Composable RowScope.(compact: Boolean) -> Unit,
   panicWipe: PopopxPanicWipeUiState?,
   statusBadge: @Composable () -> Unit,
   buttons: List<@Composable RowScope.() -> Unit>,
@@ -83,32 +105,49 @@ internal fun PopopxMessagesHeader(
   onMyQR: () -> Unit,
   onMintLink: () -> Unit,
 ) {
-  Row(
+  BoxWithConstraints(
     Modifier
       .fillMaxWidth()
       .background(PopopxCanvas)
       .statusBarsPadding()
-      .padding(horizontal = PopopxSpace.m)
-      .height(AppBarHeight * fontSizeSqrtMultiplier),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
   ) {
-    PopopxBrandMark(panicWipe)
-    identity()
-    Spacer(Modifier.weight(1f))
-    statusBadge()
-    PopopxMessagesStatusCluster()
-    Spacer(Modifier.weight(1f))
-    buttons.forEach { it() }
-    if (showNewChat) {
-      PopopxPlusMenu(
-        onAddFriend = onAddFriend,
-        onStartGroupChat = onStartGroupChat,
-        onCreateChannel = onCreateChannel,
-        onScan = onScan,
-        onMyQR = onMyQR,
-        onMintLink = onMintLink,
-      )
+    val paneWidth = maxWidth
+    val labelled = paneWidth >= POPOPX_STATUS_LABEL_MIN_WIDTH
+    // Phones trade the capsule's name for the pills; the desktop column keeps the name and yields the
+    // subscription badge instead — the iOS header this mirrors has no such badge, and the servers
+    // summary stays one tap away on Me.
+    val compactIdentity = paneWidth < POPOPX_IDENTITY_NAME_MIN_WIDTH && !appPlatform.isDesktop
+    val showStatusBadge = !appPlatform.isDesktop || paneWidth >= POPOPX_IDENTITY_NAME_MIN_WIDTH
+    val showBrandMark = appPlatform.isDesktop || paneWidth >= POPOPX_BRAND_MARK_MIN_WIDTH
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .padding(horizontal = PopopxSpace.m)
+        .height(AppBarHeight * fontSizeSqrtMultiplier),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
+    ) {
+      if (showBrandMark) {
+        PopopxBrandMark(panicWipe)
+      }
+      identity(compactIdentity)
+      Spacer(Modifier.weight(1f))
+      if (showStatusBadge) {
+        statusBadge()
+      }
+      PopopxMessagesStatusCluster(labelled)
+      Spacer(Modifier.weight(1f))
+      buttons.forEach { it() }
+      if (showNewChat) {
+        PopopxPlusMenu(
+          onAddFriend = onAddFriend,
+          onStartGroupChat = onStartGroupChat,
+          onCreateChannel = onCreateChannel,
+          onScan = onScan,
+          onMyQR = onMyQR,
+          onMintLink = onMintLink,
+        )
+      }
     }
   }
 }
@@ -133,8 +172,11 @@ private fun PopopxBrandMark(panicWipe: PopopxPanicWipeUiState?) {
       },
     contentAlignment = Alignment.Center
   ) {
+    // The tray SVG draws its bubble through an SVG <mask>, and the desktop SVG rasterizer skips masked
+    // shapes — the mark rendered as nothing there. The @4x PNG carries the same silhouette as alpha,
+    // so the brand tint below is the only colour that reaches the pixels on every platform.
     Icon(
-      painterResource(if (isInDarkTheme()) MR.images.ic_popopx_tray_light else MR.images.ic_popopx),
+      painterResource(MR.images.ic_popopx_dark),
       "POPOPX",
       Modifier.size(24.dp),
       tint = PopopxBrand
@@ -148,7 +190,7 @@ private fun PopopxBrandMark(panicWipe: PopopxPanicWipeUiState?) {
  * material with the inner hairline, so it reads as the same object as the two status pills beside it.
  */
 @Composable
-internal fun PopopxIdentityCapsule(name: String?, onClick: () -> Unit) {
+internal fun PopopxIdentityCapsule(name: String?, compact: Boolean = false, onClick: () -> Unit) {
   val label = generalGetString(MR.strings.your_chat_profiles)
   Row(
     Modifier
@@ -168,20 +210,84 @@ internal fun PopopxIdentityCapsule(name: String?, onClick: () -> Unit) {
     verticalAlignment = Alignment.CenterVertically
   ) {
     Icon(painterResource(MR.images.ic_account_circle), null, Modifier.size(PopopxSize.iconM), tint = MaterialTheme.colors.onBackground)
-    Text(
-      name ?: label,
-      style = PopopxTypeScale.body,
-      color = MaterialTheme.colors.onBackground,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.widthIn(max = PopopxIdentityNameMaxWidth)
-    )
+    if (!compact) {
+      Text(
+        name ?: label,
+        style = PopopxTypeScale.body,
+        color = MaterialTheme.colors.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = PopopxIdentityNameMaxWidth)
+      )
+    }
     Icon(
       painterResource(MR.images.ic_chevron_down),
       null,
       Modifier.size(PopopxSize.iconXs),
       tint = PopopxLabelHint
     )
+  }
+}
+
+/**
+ * The iOS identity capsule with its dropdown (`PopopxIdentitySwitcher`, :203-254): tapping opens the
+ * profile list, the active row carries a check, another row switches in place through the same
+ * controller call the full picker uses, and the footer row opens the picker for everything the
+ * dropdown leaves out (remote hosts, profile editing).
+ */
+@Composable
+internal fun PopopxIdentitySwitcher(name: String?, userPickerState: MutableStateFlow<AnimatedViewState>, compact: Boolean = false) {
+  var expanded by remember { mutableStateOf(false) }
+  val users by remember {
+    derivedStateOf {
+      chatModel.users
+        .filter { u -> u.user.activeUser || !u.user.hidden }
+        .sortedByDescending { it.user.activeOrder }
+    }
+  }
+  Box {
+    PopopxIdentityCapsule(name, compact) { expanded = true }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+      users.forEach { u ->
+        DropdownMenuItem(onClick = {
+          expanded = false
+          if (!u.user.activeUser) {
+            withBGApi {
+              controller.showProgressIfNeeded {
+                ModalManager.closeAllModalsEverywhere()
+                chatModel.controller.changeActiveUser(u.user.remoteHostId, u.user.userId, null)
+              }
+            }
+          }
+        }) {
+          Icon(
+            painterResource(if (u.user.activeUser) MR.images.ic_check_filled else MR.images.ic_account_circle),
+            contentDescription = null,
+            modifier = Modifier.size(PopopxSize.iconL),
+            tint = if (u.user.activeUser) PopopxBrand else MaterialTheme.colors.onBackground
+          )
+          Spacer(Modifier.width(PopopxSpace.s))
+          Text(
+            u.user.chatViewName,
+            style = PopopxTypeScale.body,
+            color = MaterialTheme.colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+      if (users.isNotEmpty()) {
+        Divider(Modifier.padding(vertical = 4.dp), color = PopopxSeparator)
+      }
+      DropdownMenuItem(onClick = {
+        expanded = false
+        userPickerState.value = AnimatedViewState.VISIBLE
+      }) {
+        Icon(painterResource(MR.images.ic_account_circle), null, Modifier.size(PopopxSize.iconL), tint = MaterialTheme.colors.onBackground)
+        Spacer(Modifier.width(PopopxSpace.s))
+        Text(generalGetString(MR.strings.your_chat_profiles), style = PopopxTypeScale.body, color = MaterialTheme.colors.onBackground)
+      }
+    }
   }
 }
 
@@ -268,9 +374,8 @@ private fun PopopxPlusMenuItem(icon: ImageResource, text: String, action: () -> 
  * labels are what wide screens buy. The wording is never truncated, only dropped to the dot tier.
  */
 @Composable
-private fun PopopxMessagesStatusCluster() {
+private fun PopopxMessagesStatusCluster(labelled: Boolean) {
   val status = rememberPopopxMessagesStatus()
-  val labelled = windowWidth() >= POPOPX_STATUS_LABEL_MIN_WIDTH
   Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs), verticalAlignment = Alignment.CenterVertically) {
     val network = popopxNetworkPill(status.network, labelled)
     // The network pill is the explainer's door, as on iOS (`PopopxTelemetryHeader.onStatusTap`).
@@ -300,7 +405,52 @@ private fun PopopxMessagesStatusCluster() {
       spoken = stringResource(MR.strings.status_bluetooth_spoken, radio.text),
       modifier = radioModifier
     )
+    PopopxBadgePill(labelled)
   }
+}
+
+/**
+ * The fourth status pill: the dynamic privacy node badge (`me_badge_row`). Lit while the paid-through
+ * moment is ahead of the clock, with the routing days the Me page prints; the pill is the same door
+ * to the badges page the Me row is.
+ */
+@Composable
+private fun PopopxBadgePill(labelled: Boolean) {
+  var badge by remember { mutableStateOf(currentShownBadge()) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      badge = currentShownBadge()
+      delay(2_000)
+    }
+  }
+  val b = badge
+  val lit = b != null && b.paidThrough > Clock.System.now()
+  val text = if (b != null && lit) {
+    stringResource(MR.strings.me_badge_routing).format(popopxBadgeDaysLeft(b))
+  } else {
+    stringResource(MR.strings.me_badge_dormant)
+  }
+  Box(
+    Modifier.clickable(
+      interactionSource = remember { MutableInteractionSource() },
+      indication = LocalIndication.current,
+      onClickLabel = stringResource(MR.strings.me_badge_row)
+    ) {
+      ModalManager.start.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(ModalManager.start, close) }
+    }
+  ) {
+    PopopxStatusPill(
+      icon = MR.images.ic_shield,
+      tint = if (lit) PopopxBrand else PopopxLabelHint,
+      text = if (labelled) text else null,
+      spoken = stringResource(MR.strings.me_badge_row)
+    )
+  }
+}
+
+private fun popopxBadgeDaysLeft(badge: BadgeState): Int {
+  val ms = (badge.paidThrough - Clock.System.now()).inWholeMilliseconds
+  return max(1, ceil(ms / 86_400_000.0).toInt())
 }
 
 internal data class PopopxNetworkPill(val icon: ImageResource, val tint: Color, val text: String, val breathing: Boolean)

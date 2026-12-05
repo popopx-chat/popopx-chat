@@ -256,10 +256,7 @@ private fun PairingBrandHeader() {
     Image(
       painter = androidx.compose.ui.res.painterResource("brand/popopx_appicon.png"),
       contentDescription = "POPOPX",
-      modifier = Modifier
-        .size(64.dp)
-        .clip(RoundedCornerShape(19.dp))
-        .specularRim(19.dp, Color.White.copy(alpha = 0.75f), 1.dp),
+      modifier = Modifier.size(72.dp),
     )
     Spacer(Modifier.height(16.dp))
     Text(stringResource(MR.strings.shell_pairing_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colors.onBackground)

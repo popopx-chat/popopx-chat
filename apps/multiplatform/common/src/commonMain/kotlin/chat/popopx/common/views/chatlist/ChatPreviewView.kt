@@ -463,6 +463,9 @@ fun ChatPreviewView(
           Box(Modifier.weight(1f)) {
             chatPreviewTitle()
           }
+          // The route glyph iOS shows on a channel row (lock for relays, antenna for the offline mesh)
+          // sits before the timestamp on the desktop list, where the pointer can hover for the tooltip.
+          if (appPlatform.isDesktop) PopopxChatRouteGlyph(chat)
           Spacer(Modifier.width(8.sp.toDp()))
           val ts = getTimestampText(chat.chatItems.lastOrNull()?.meta?.itemTs ?: chat.chatInfo.chatTs)
           ChatListTimestampView(ts)
@@ -595,6 +598,27 @@ fun ChatPreviewView(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun PopopxChatRouteGlyph(chat: Chat) {
+  val glyph = when {
+    popopxRouteMatches(chat, PopopxChatRouteFilter.CABIN_OFFLINE) ->
+      MR.images.ic_wifi_tethering to generalGetString(MR.strings.cabin_switch)
+    popopxRouteMatches(chat, PopopxChatRouteFilter.CHANNELS) ->
+      MR.images.ic_bigtop_updates to generalGetString(MR.strings.chat_list_channels)
+    popopxRouteMatches(chat, PopopxChatRouteFilter.ONLINE) ->
+      MR.images.ic_lock_filled to generalGetString(MR.strings.status_online)
+    else -> null
+  }
+  if (glyph != null) {
+    Icon(
+      painterResource(glyph.first),
+      contentDescription = glyph.second,
+      modifier = Modifier.padding(start = 4.sp.toDp()).size(12.sp.toDp()),
+      tint = MaterialTheme.colors.secondary
+    )
   }
 }
 

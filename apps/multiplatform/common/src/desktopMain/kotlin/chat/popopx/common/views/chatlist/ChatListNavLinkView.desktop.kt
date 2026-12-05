@@ -2,6 +2,8 @@ package chat.popopx.common.views.chatlist
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.runtime.*
@@ -13,6 +15,9 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.platform.onRightClick
 import chat.popopx.common.views.helpers.*
+import chat.popopx.res.*
+import dev.icerock.moko.resources.compose.painterResource
+import dev.icerock.moko.resources.compose.stringResource
 
 object NoIndication : IndicationNodeFactory {
   // Should be as a class, not an object. Otherwise, crash
@@ -34,14 +39,26 @@ actual fun ChatListNavLinkLayout(
   selectedChat: State<Boolean>,
   nextChatSelected: State<Boolean>,
 ) {
+  // Hover is the pointer's version of the long press: the row takes a faint wash and a More key
+  // appears, and the key opens the same menu the right click does.
+  val interaction = remember { MutableInteractionSource() }
+  val hovered by interaction.collectIsHoveredAsState()
   var modifier = Modifier.fillMaxWidth()
   if (!disabled) modifier = modifier
-    .combinedClickable(onClick = click, onLongClick = { showMenu.value = true })
+    .combinedClickable(
+      interactionSource = interaction,
+      indication = LocalIndication.current,
+      onClick = click,
+      onLongClick = { showMenu.value = true }
+    )
     .onRightClick { showMenu.value = true }
   CompositionLocalProvider(
     LocalIndication provides if (selectedChat.value && !disabled) NoIndication else LocalIndication.current
   ) {
     Box(modifier) {
+      if (hovered && !selectedChat.value && !disabled) {
+        Box(Modifier.matchParentSize().background(MaterialTheme.colors.onBackground.copy(0.035f)))
+      }
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -52,6 +69,18 @@ actual fun ChatListNavLinkLayout(
       }
       if (selectedChat.value) {
         Box(Modifier.matchParentSize().background(MaterialTheme.colors.onBackground.copy(0.05f)))
+      }
+      if (hovered && !disabled && dropdownMenuItems != null) {
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)) {
+          IconButton(onClick = { showMenu.value = true }, modifier = Modifier.size(26.dp)) {
+            Icon(
+              painterResource(MR.images.ic_more_horiz),
+              stringResource(MR.strings.icon_descr_more_button),
+              modifier = Modifier.size(18.dp),
+              tint = MaterialTheme.colors.secondary
+            )
+          }
+        }
       }
       if (dropdownMenuItems != null) {
         DefaultDropdownMenu(showMenu, dropdownMenuItems = dropdownMenuItems)

@@ -241,13 +241,13 @@ private fun DesktopRail(tab: PopopxTab, onSelect: (PopopxTab) -> Unit) {
       .padding(top = 44.dp, bottom = 14.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
+    // The brand PNG is composed with the macOS superellipse body, transparent margin and its own
+    // soft shadow (scripts/make-macos-icns.sh), so the image is drawn unclipped; an extra clip or
+    // rim here would cut the margin and double the edge.
     Image(
       painter = androidx.compose.ui.res.painterResource("brand/popopx_appicon.png"),
       contentDescription = "POPOPX",
-      modifier = Modifier
-        .size(40.dp)
-        .clip(RoundedCornerShape(12.dp))
-        .specularRim(12.dp, Color.White.copy(alpha = 0.55f), 1.dp),
+      modifier = Modifier.size(44.dp),
     )
     Spacer(Modifier.height(18.dp))
     PopopxTab.entries.forEach { entry ->
@@ -294,6 +294,7 @@ private fun RailTabItem(tab: PopopxTab, selected: Boolean, badge: Int, onClick: 
     Modifier
       .fillMaxWidth()
       .padding(horizontal = 10.dp)
+      .pressSpring(interaction)
       .clip(RoundedCornerShape(13.dp))
       .background(if (selected) DesktopIndigo.copy(alpha = 0.22f) else Color.Transparent)
       .then(if (focused) Modifier.border(1.5.dp, DesktopIndigoLight, RoundedCornerShape(13.dp)) else Modifier)
@@ -341,9 +342,11 @@ private fun RailTabItem(tab: PopopxTab, selected: Boolean, badge: Int, onClick: 
 
 @Composable
 private fun RailIconButton(icon: dev.icerock.moko.resources.ImageResource, label: String, onClick: () -> Unit) {
+  val interaction = remember { MutableInteractionSource() }
   IconButton(
     onClick = onClick,
-    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)),
+    interactionSource = interaction,
+    modifier = Modifier.size(38.dp).pressSpring(interaction).clip(RoundedCornerShape(11.dp)),
   ) {
     Icon(
       painterResource(icon),
@@ -367,15 +370,17 @@ private fun RailStatusCapsule(
     mock -> Color(0xFFFF9F0A)
     else -> Color(0xFFFF9F0A)
   }
+  val interaction = remember { MutableInteractionSource() }
   Box(
     Modifier
       .size(38.dp)
+      .pressSpring(interaction)
       .shadow(10.dp, RoundedCornerShape(11.dp), ambientColor = color.copy(alpha = 0.25f), spotColor = color.copy(alpha = 0.35f))
       .clip(RoundedCornerShape(11.dp))
       .background(Brush.verticalGradient(listOf(color.copy(alpha = 0.26f), color.copy(alpha = 0.14f))))
       .specularRim(11.dp, color.copy(alpha = 0.55f), 1.dp)
       .clickable(
-        interactionSource = remember { MutableInteractionSource() },
+        interactionSource = interaction,
         indication = null,
         onClick = onClick,
       ),
@@ -649,10 +654,7 @@ private fun EmptyChatHero() {
       Image(
         painter = androidx.compose.ui.res.painterResource("brand/popopx_appicon.png"),
         contentDescription = null,
-        modifier = Modifier
-          .size(58.dp)
-          .clip(RoundedCornerShape(17.dp))
-          .specularRim(17.dp, Color.White.copy(alpha = 0.55f), 1.dp),
+        modifier = Modifier.size(66.dp),
       )
       Spacer(Modifier.height(16.dp))
       Text("POPOPX for $desktopOsDisplayName", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)

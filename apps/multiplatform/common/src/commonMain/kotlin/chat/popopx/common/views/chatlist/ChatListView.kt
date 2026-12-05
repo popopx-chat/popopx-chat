@@ -71,6 +71,31 @@ sealed class ActiveFilter {
   data object Unread: ActiveFilter()
 }
 
+// The iOS Messages home filter capsules, in the same four tiers: everything, the relay tier
+// (direct contacts plus groups that took relays), the offline-mesh tier (groups that never took
+// relays) and public channels. They narrow the row set the tag filters see; a chat shows under
+// one route only, so switching capsules never duplicates a row.
+enum class PopopxChatRouteFilter { ALL, ONLINE, CABIN_OFFLINE, CHANNELS }
+
+fun popopxRouteMatches(chat: Chat, filter: PopopxChatRouteFilter): Boolean {
+  if (filter == PopopxChatRouteFilter.ALL) return true
+  val cInfo = chat.chatInfo
+  if (cInfo.chatDeleted || cInfo.contactCard) return false
+  return when (filter) {
+    PopopxChatRouteFilter.ALL -> true
+    PopopxChatRouteFilter.CHANNELS -> cInfo is ChatInfo.Group && cInfo.groupInfo.isChannel &&
+      cInfo.groupInfo.membership.memberStatus == GroupMemberStatus.MemAccepted
+    PopopxChatRouteFilter.ONLINE -> when (cInfo) {
+      is ChatInfo.Direct -> cInfo.contact.active
+      is ChatInfo.Group -> !cInfo.groupInfo.isChannel && cInfo.groupInfo.useRelays &&
+        cInfo.groupInfo.membership.memberStatus == GroupMemberStatus.MemAccepted
+      else -> false
+    }
+    PopopxChatRouteFilter.CABIN_OFFLINE -> cInfo is ChatInfo.Group && !cInfo.groupInfo.isChannel &&
+      !cInfo.groupInfo.useRelays && cInfo.groupInfo.membership.memberStatus == GroupMemberStatus.MemAccepted
+  }
+}
+
 private fun renewalPrice(): String? {
   val badgeState = BadgeModel.badgeState.value ?: return null
   val subscription = badgeState.subscription ?: return null
@@ -279,9 +304,11 @@ fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<Animate
   }
   val searchText = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
   val listState = rememberLazyListState(lazyListState.first, lazyListState.second)
-  // The messages header is a top bar on Android, as on iOS, whatever the one-hand preference says; the FAB
-  // was the old way into "new chat" and is replaced by the header's plus, so it stays desktop-only.
-  val topBarLayout = appPlatform.isAndroid || !oneHandUI.value
+  // The messages header is a top bar on Android, as on iOS, whatever the one-hand preference says. The
+  // desktop shell is a chat-first window with the header as its title area, so it takes the same branch
+  // instead of inheriting the phone's one-hand bottom toolbar; the FAB that used to stand in for the
+  // header's plus is therefore gone on every platform.
+  val topBarLayout = appPlatform.isAndroid || appPlatform.isDesktop || !oneHandUI.value
   Box(Modifier.fillMaxSize()) {
     if (!topBarLayout) {
       ChatListWithLoadingScreen(searchText, listState)
@@ -305,7 +332,7 @@ fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<Animate
           panicWipe,
         )
       }
-      if (!appPlatform.isAndroid && searchText.value.text.isEmpty() && !chatModel.desktopNoUserNoRemote && chatModel.chatRunning.value == true) {
+      if (!appPlatform.isAndroid && !appPlatform.isDesktop && searchText.value.text.isEmpty() && !chatModel.desktopNoUserNoRemote && chatModel.chatRunning.value == true) {
         NewChatSheetFloatingButton(oneHandUI, stopped)
       }
     }
@@ -618,8 +645,6 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
     }
 
     if (oneHandUI.value && !appPlatform.isAndroid) {
-      val sp16 = with(LocalDensity.current) { 16.sp.toDp() }
-
       if (appPlatform.isDesktop && oneHandUI.value) {
         val call = remember { chatModel.activeCall }
         if (call.value != null) {
@@ -632,28 +657,9 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
           }
         }
       }
-
-      barButtons.add {
-        IconButton(
-          onClick = {
-            showNewChatSheet(oneHandUI)
-          },
-        ) {
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-              .background(MaterialTheme.colors.primary, shape = CircleShape)
-              .size(33.dp * fontSizeSqrtMultiplier)
-          ) {
-            Icon(
-              painterResource(MR.images.ic_edit_filled),
-              stringResource(MR.strings.add_contact_or_create_group),
-              Modifier.size(sp16),
-              tint = Color.White
-            )
-          }
-        }
-      }
+      // The one-hand edit chip is gone from this layout: PopopxMessagesHeader's plus menu already owns
+      // new-chat (add friend, group, channel, scan, QR, one-time link), and the chip's 37dp is exactly
+      // what pushed the identity name and the badge pill out of the 388dp workbench column.
     }
   }
 
@@ -695,15 +701,19 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
     ) { ServersSummaryView(chatModel.currentRemoteHost.value, serversSummary) }
   }
   if (appPlatform.isAndroid || appPlatform.isDesktop) {
-    val androidIdentity: @Composable RowScope.() -> Unit = {
+    val androidIdentity: @Composable RowScope.(compact: Boolean) -> Unit = { compact ->
       if (chatModel.users.isEmpty() && !chatModel.desktopNoUserNoRemote) {
         NavigationButtonMenu {
           ModalManager.start.showModalCloseable(cardScreen = true) { close ->
             SettingsView(chatModel, setPerformLA, close)
           }
         }
+      } else if (appPlatform.isDesktop) {
+        // macOS has the pointer for a real dropdown: the active profile checks in place and switching
+        // happens without leaving the list, as the iOS capsule does.
+        PopopxIdentitySwitcher(chatModel.currentUser.value?.displayName, userPickerState, compact)
       } else {
-        PopopxIdentityCapsule(chatModel.currentUser.value?.displayName) {
+        PopopxIdentityCapsule(chatModel.currentUser.value?.displayName, compact) {
           userPickerState.value = AnimatedViewState.VISIBLE
         }
       }
@@ -1041,6 +1051,63 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
   }
 }
 
+@Composable
+private fun PopopxRouteFilterBar(selected: PopopxChatRouteFilter, chats: List<Chat>, onSelect: (PopopxChatRouteFilter) -> Unit) {
+  val base = remember(chats) {
+    chats.filter { !popopxServerConfigHiddenChat(it) && !it.chatInfo.chatDeleted && !it.chatInfo.contactCard }
+  }
+  val counts = remember(base) {
+    PopopxChatRouteFilter.entries.associateWith { f -> base.count { popopxRouteMatches(it, f) } }
+  }
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .horizontalScroll(rememberScrollState())
+      .padding(horizontal = DEFAULT_PADDING, vertical = 2.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    PopopxChatRouteFilter.entries.forEach { f ->
+      val active = f == selected
+      val color = if (active) MaterialTheme.colors.primary else MaterialTheme.colors.secondary
+      val label = stringResource(
+        when (f) {
+          PopopxChatRouteFilter.ALL -> MR.strings.chat_list_all
+          PopopxChatRouteFilter.ONLINE -> MR.strings.status_online
+          PopopxChatRouteFilter.CABIN_OFFLINE -> MR.strings.cabin_switch
+          PopopxChatRouteFilter.CHANNELS -> MR.strings.chat_list_channels
+        }
+      )
+      val icon = when (f) {
+        PopopxChatRouteFilter.ALL -> null
+        PopopxChatRouteFilter.ONLINE -> MR.images.ic_lock_filled
+        PopopxChatRouteFilter.CABIN_OFFLINE -> MR.images.ic_wifi_tethering
+        PopopxChatRouteFilter.CHANNELS -> MR.images.ic_bigtop_updates
+      }
+      Row(
+        Modifier
+          .clip(CircleShape)
+          .background(if (active) MaterialTheme.colors.primary.copy(alpha = 0.14f) else Color.Transparent)
+          .clickable { onSelect(f) }
+          .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        if (icon != null) {
+          Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(13.dp), tint = color)
+          Spacer(Modifier.width(4.dp))
+        }
+        Text(
+          "$label · ${counts[f] ?: 0}",
+          fontSize = 12.5.sp,
+          fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+          color = color,
+          maxLines = 1
+        )
+      }
+    }
+  }
+}
+
 private fun connect(link: String, searchChatFilteredByPopopxLink: MutableState<Set<String>>, cleanup: (() -> Unit)?) {
   // A pasted eco link is this module's, not the connection flow's: the same reason as in connectIfOpenedViaUri,
   // reached here because the search bar is the other way a `popopx://service?…` address enters the app. The
@@ -1146,9 +1213,12 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val searchShowingPopopxLink = remember { mutableStateOf(false) }
   val searchChatFilteredByPopopxLink = remember { mutableStateOf<Set<String>>(emptySet()) }
   val connectNameCandidate = remember { mutableStateOf<String?>(null) }
-  val chats = filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), activeFilter.value)
-  val topBarLayout = appPlatform.isAndroid || !oneHandUI.value
-  val topPaddingToContent = topPaddingToContent(false) + if (appPlatform.isAndroid) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
+  // Kept as its name so the selection survives process recreation without a custom Saver.
+  val routeFilterName = rememberSaveable { mutableStateOf(PopopxChatRouteFilter.ALL.name) }
+  val routeFilter = PopopxChatRouteFilter.entries.firstOrNull { it.name == routeFilterName.value } ?: PopopxChatRouteFilter.ALL
+  val chats = filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), activeFilter.value, routeFilter)
+  val topBarLayout = appPlatform.isAndroid || appPlatform.isDesktop || !oneHandUI.value
+  val topPaddingToContent = topPaddingToContent(false) + if (topBarLayout) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
   LazyColumnWithScrollBar(
     if (topBarLayout) Modifier.imePadding() else Modifier,
@@ -1190,6 +1260,11 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
           }
         } else {
           ChatListSearchBar(listState, searchText, searchShowingPopopxLink, searchChatFilteredByPopopxLink, connectNameCandidate)
+          // The route capsules sit under the search field, as on iOS, and step aside while a search
+          // is running so every match is reachable.
+          if (appPlatform.isDesktop && searchText.value.text.isEmpty()) {
+            PopopxRouteFilterBar(routeFilter, allChats.value.toList()) { routeFilterName.value = it.name }
+          }
           // top toolbar: search bar above, so on desktop the connect row goes above the tags
           TagsOrConnectByName(searchText, connectNameCandidate) { candidate ->
             ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
@@ -1748,6 +1823,7 @@ fun filteredChats(
   searchText: String,
   chats: List<Chat>,
   activeFilter: ActiveFilter? = null,
+  routeFilter: PopopxChatRouteFilter = PopopxChatRouteFilter.ALL,
 ): List<Chat> {
   // The official configuration conversations never enter this list, whichever branch builds it. iOS states the
   // exclusion once for the same reason: its Messages list and its search results are both produced by
@@ -1761,7 +1837,7 @@ fun filteredChats(
   } else {
     val s = if (searchShowingPopopxLink.value) "" else searchText.trim().lowercase()
     if (s.isEmpty())
-      visible.filter { chat -> chat.id == chatModel.chatId.value || (!chat.chatInfo.chatDeleted && !chat.chatInfo.contactCard && filtered(chat, activeFilter)) }
+      visible.filter { chat -> chat.id == chatModel.chatId.value || (!chat.chatInfo.chatDeleted && !chat.chatInfo.contactCard && filtered(chat, activeFilter) && popopxRouteMatches(chat, routeFilter)) }
     else {
       visible.filter { chat ->
         chat.id == chatModel.chatId.value ||

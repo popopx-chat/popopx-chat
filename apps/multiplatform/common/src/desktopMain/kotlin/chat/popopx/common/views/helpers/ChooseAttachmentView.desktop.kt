@@ -11,7 +11,13 @@ import dev.icerock.moko.resources.compose.stringResource
 
 @Composable
 actual fun ChooseAttachmentButtons(attachmentOption: MutableState<AttachmentOption?>, hide: () -> Unit) {
-  // Fractions of the Row's remaining width, tuned to four equal slots (1/4, 1/3, 1/2, all).
+  // Each `fillMaxWidth(f)` takes a fraction of what the Row has left, so the set splits the row
+  // into five equal slots: 1/5, then 1/4, 1/3, 1/2 and all of the last fifth. The camera cell is
+  // backed by the same desktop capture the avatars use (PopopxDesktopMedia.capturePhoto).
+  ActionButton(Modifier.fillMaxWidth(0.20f), null, stringResource(MR.strings.use_camera_button), icon = painterResource(MR.images.ic_camera_enhance)) {
+    attachmentOption.value = AttachmentOption.CameraPhoto
+    hide()
+  }
   ActionButton(Modifier.fillMaxWidth(0.25f), null, stringResource(MR.strings.gallery_image_button), icon = painterResource(MR.images.ic_add_photo)) {
     attachmentOption.value = AttachmentOption.GalleryImage
     hide()

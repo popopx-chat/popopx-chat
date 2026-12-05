@@ -1065,6 +1065,10 @@ fun ChatLayout(
         val chatInfo = chat?.chatInfo
         val oneHandUI = remember { appPrefs.oneHandUI.state }
         val chatBottomBar = remember { appPrefs.chatBottomBar.state }
+        // The desktop shell is a chat-first window as on iOS: its title bar belongs at the top, not in
+        // the phone's one-hand bottom slot. Android keeps honouring the preference. ChatInfoToolbar
+        // computes the same flag for its menus.
+        val chatBarOnTop = appPlatform.isDesktop || !oneHandUI.value || !chatBottomBar.value
         val composeViewFocusRequester = remember { if (appPlatform.isDesktop) FocusRequester() else null }
         AdaptingBottomPaddingLayout(Modifier, CHAT_COMPOSE_LAYOUT_ID, composeViewHeight) {
           if (chat != null) {
@@ -1150,7 +1154,7 @@ fun ChatLayout(
                   )
                 }
               }
-              if (oneHandUI.value) {
+              if (!chatBarOnTop) {
                 // That's placeholder to take some space for bottom app bar in oneHandUI
                 Box(Modifier.height(AppBarHeight * fontSizeSqrtMultiplier))
               }
@@ -1162,7 +1166,7 @@ fun ChatLayout(
                 .align(Alignment.BottomCenter)
                 .imePadding()
                 .navigationBarsPadding()
-                .then(if (oneHandUI.value && chatBottomBar.value) Modifier.padding(bottom = AppBarHeight * fontSizeSqrtMultiplier) else Modifier)
+                .then(if (!chatBarOnTop) Modifier.padding(bottom = AppBarHeight * fontSizeSqrtMultiplier) else Modifier)
             ) {
               composeView(composeViewFocusRequester)
             }
@@ -1181,7 +1185,7 @@ fun ChatLayout(
         }
         val reportsCount = reportsCount(chatInfo?.id)
         val supportUnreadCount = supportUnreadCount(chatInfo?.id)
-        if (oneHandUI.value && chatBottomBar.value) {
+        if (!chatBarOnTop) {
           if (
             chatInfo is ChatInfo.Group
             && chatsCtx.secondaryContextFilter == null
@@ -1198,17 +1202,17 @@ fun ChatLayout(
           is SecondaryContextFilter.GroupChatScopeContext -> {
             when (chatsCtx.secondaryContextFilter.groupScopeInfo) {
               is GroupChatScopeInfo.MemberSupport -> {
-                if (oneHandUI.value) {
+                if (!chatBarOnTop) {
                   StatusBarBackground()
                 }
-                Column(if (oneHandUI.value && chatBottomBar.value) Modifier.align(Alignment.BottomStart).imePadding() else Modifier) {
+                Column(if (!chatBarOnTop) Modifier.align(Alignment.BottomStart).imePadding() else Modifier) {
                   Box {
                     if (selectedChatItems.value == null) {
                       if (chat != null) {
                         MemberSupportChatAppBar(chatsCtx, remoteHostId, chat, chatsCtx.secondaryContextFilter.groupScopeInfo.groupMember_, scrollToItemId, { ModalManager.end.closeModal() }, onSearchValueChanged)
                       }
                     } else {
-                      SelectedItemsCounterToolbar(selectedChatItems, !oneHandUI.value)
+                      SelectedItemsCounterToolbar(selectedChatItems, chatBarOnTop)
                     }
                   }
                 }
@@ -1218,15 +1222,15 @@ fun ChatLayout(
           is SecondaryContextFilter.MsgContentTagContext -> {
             when (chatsCtx.secondaryContextFilter.contentTag) {
               MsgContentTag.Report -> {
-                if (oneHandUI.value) {
+                if (!chatBarOnTop) {
                   StatusBarBackground()
                 }
-                Column(if (oneHandUI.value) Modifier.align(Alignment.BottomStart).imePadding() else Modifier) {
+                Column(if (!chatBarOnTop) Modifier.align(Alignment.BottomStart).imePadding() else Modifier) {
                   Box {
                     if (selectedChatItems.value == null) {
                       GroupReportsAppBar(chatsCtx, { ModalManager.end.closeModal() }, onSearchValueChanged)
                     } else {
-                      SelectedItemsCounterToolbar(selectedChatItems, !oneHandUI.value)
+                      SelectedItemsCounterToolbar(selectedChatItems, chatBarOnTop)
                     }
                   }
                 }
@@ -1235,20 +1239,20 @@ fun ChatLayout(
             }
           }
           null -> {
-            Column(if (oneHandUI.value && chatBottomBar.value) Modifier.align(Alignment.BottomStart).imePadding() else Modifier) {
+            Column(if (!chatBarOnTop) Modifier.align(Alignment.BottomStart).imePadding() else Modifier) {
               Box {
                 if (selectedChatItems.value == null) {
                   if (chatInfo != null) {
                     ChatInfoToolbar(chatsCtx, chatInfo, back, info, startCall, endCall, addMembers, openGroupLink, changeNtfsState, onSearchValueChanged, showSearch, contentFilter, availableContent, searchPlaceholder)
                   }
                 } else {
-                  SelectedItemsCounterToolbar(selectedChatItems, !oneHandUI.value || !chatBottomBar.value)
+                  SelectedItemsCounterToolbar(selectedChatItems, chatBarOnTop)
                 }
               }
               if (
                 chatInfo is ChatInfo.Group
                 && (reportsCount > 0 || supportUnreadCount > 0)
-                && (!oneHandUI.value || !chatBottomBar.value)
+                && chatBarOnTop
               ) {
                 SupportChatsCountToolbar(chatInfo, reportsCount, supportUnreadCount, withStatusBar = false, showReports, showSupportChats)
               }
@@ -1509,13 +1513,16 @@ fun BoxScope.ChatInfoToolbar(
     }
   }} else null
 
+  // The desktop shell is a chat-first window as on iOS: its title bar belongs at the top, not in the
+  // phone's one-hand bottom slot. Android keeps honouring the preference.
+  val chatBarOnTop = appPlatform.isDesktop || !oneHandUI.value || !chatBottomBar.value
   DefaultAppBar(
     navigationButton = { if (appPlatform.isAndroid || showSearch.value) { NavigationButtonBack(onBackClicked) }  },
     title = { ChatInfoToolbarTitle(chatInfo) },
     onTitleClick = if (chatInfo is ChatInfo.Local) null else info,
     showSearch = showSearch.value,
     searchAlwaysVisible = contentFilter.value != null,
-    onTop = !oneHandUI.value || !chatBottomBar.value,
+    onTop = chatBarOnTop,
     searchPlaceholder = searchPlaceholder,
     onSearchValueChanged = onSearchValueChanged,
     searchTrailingContent = searchTrailingContent,
@@ -1529,11 +1536,11 @@ fun BoxScope.ChatInfoToolbar(
       showMenu,
       modifier = Modifier.onSizeChanged { with(density) {
         width.value = it.width.toDp().coerceAtLeast(250.dp)
-        if (oneHandUI.value && chatBottomBar.value && (appPlatform.isDesktop || (platform.androidApiLevel ?: 0) >= 30)) height.value = it.height.toDp()
+        if (!chatBarOnTop && (appPlatform.isDesktop || (platform.androidApiLevel ?: 0) >= 30)) height.value = it.height.toDp()
       } },
-      offset = DpOffset(-width.value, if (oneHandUI.value && chatBottomBar.value) -height.value else AppBarHeight)
+      offset = DpOffset(-width.value, if (!chatBarOnTop) -height.value else AppBarHeight)
     ) {
-      if (oneHandUI.value && chatBottomBar.value) {
+      if (!chatBarOnTop) {
         menuItems.asReversed().forEach { it() }
       } else {
         menuItems.forEach { it() }
@@ -1545,9 +1552,9 @@ fun BoxScope.ChatInfoToolbar(
       showContentFilterMenu,
       modifier = Modifier.onSizeChanged { with(density) {
         contentFilterWidth.value = it.width.toDp().coerceAtLeast(250.dp)
-        if (oneHandUI.value && chatBottomBar.value && (appPlatform.isDesktop || (platform.androidApiLevel ?: 0) >= 30)) contentFilterHeight.value = it.height.toDp()
+        if (!chatBarOnTop && (appPlatform.isDesktop || (platform.androidApiLevel ?: 0) >= 30)) contentFilterHeight.value = it.height.toDp()
       } },
-      offset = DpOffset(-contentFilterWidth.value, if (oneHandUI.value && chatBottomBar.value) -contentFilterHeight.value else AppBarHeight)
+      offset = DpOffset(-contentFilterWidth.value, if (!chatBarOnTop) -contentFilterHeight.value else AppBarHeight)
     ) {
       val contentFilterMenuItems: List<@Composable () -> Unit> = buildList {
         availableContent.value.forEach { filter ->
@@ -1592,7 +1599,7 @@ fun BoxScope.ChatInfoToolbar(
           }
         }
       }
-      if (oneHandUI.value && chatBottomBar.value) {
+      if (!chatBarOnTop) {
         contentFilterMenuItems.asReversed().forEach { it() }
       } else {
         contentFilterMenuItems.forEach { it() }
@@ -1604,9 +1611,9 @@ fun BoxScope.ChatInfoToolbar(
       showCallMenu,
       modifier = Modifier.onSizeChanged { with(density) {
         callMenuWidth.value = it.width.toDp().coerceAtLeast(250.dp)
-        if (oneHandUI.value && chatBottomBar.value && (appPlatform.isDesktop || (platform.androidApiLevel ?: 0) >= 30)) callMenuHeight.value = it.height.toDp()
+        if (!chatBarOnTop && (appPlatform.isDesktop || (platform.androidApiLevel ?: 0) >= 30)) callMenuHeight.value = it.height.toDp()
       } },
-      offset = DpOffset(-callMenuWidth.value, if (oneHandUI.value && chatBottomBar.value) -callMenuHeight.value else AppBarHeight)
+      offset = DpOffset(-callMenuWidth.value, if (!chatBarOnTop) -callMenuHeight.value else AppBarHeight)
     ) {
       if (chatInfo is ChatInfo.Direct) {
         val callMenuItems: List<@Composable () -> Unit> = buildList {
@@ -1623,7 +1630,7 @@ fun BoxScope.ChatInfoToolbar(
             })
           }
         }
-        if (oneHandUI.value && chatBottomBar.value) {
+        if (!chatBarOnTop) {
           callMenuItems.asReversed().forEach { it() }
         } else {
           callMenuItems.forEach { it() }
@@ -2993,7 +3000,15 @@ fun topPaddingToContent(chatView: Boolean, additionalTopBar: Boolean = false): D
   val oneHandUI = remember { appPrefs.oneHandUI.state }
   val chatBottomBar = remember { appPrefs.chatBottomBar.state }
   val reportsPadding = if (additionalTopBar) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
-  return if (oneHandUI.value && (!chatView || chatBottomBar.value)) {
+  // A chat whose title bar sits at the top overlays the first messages, so its content starts below
+  // the app bar; the desktop shell always mounts the chat bar at the top (see ChatView). List
+  // screens keep their own header and only need the status bar.
+  val statusOnly = if (chatView) {
+    !(appPlatform.isDesktop || !oneHandUI.value || !chatBottomBar.value)
+  } else {
+    oneHandUI.value
+  }
+  return if (statusOnly) {
     WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + reportsPadding
   } else {
     AppBarHeight * fontSizeSqrtMultiplier + WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + reportsPadding
@@ -3004,7 +3019,7 @@ fun topPaddingToContent(chatView: Boolean, additionalTopBar: Boolean = false): D
 private fun numberOfBottomAppBars(): Int {
   val oneHandUI = remember { appPrefs.oneHandUI.state }
   val chatBottomBar = remember { appPrefs.chatBottomBar.state }
-  return if (oneHandUI.value && chatBottomBar.value) {
+  return if (!appPlatform.isDesktop && oneHandUI.value && chatBottomBar.value) {
     2
   } else {
     1
