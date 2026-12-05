@@ -1,0 +1,92 @@
+package chat.popopx.app.linking
+
+import chat.popopx.common.linking.PopopxLinkOffer
+import chat.popopx.common.linking.popopxLinkDatagram
+import java.net.URLEncoder
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+// The phone side of the v1 link-device wire (`feat/macos-client` .../pairing/PopopxLinkDevice.kt is the
+// producer contract). Everything below is the exact byte shape the Mac builds: URLEncoder query values,
+// a 24-byte unpadded-base64url token, an IPv4 `lan` and a 5-minute `exp`.
+private const val TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" // 24 zero bytes, unpadded base64url
+
+private fun macOffer(
+  token: String = TOKEN,
+  name: String = "Mac Studio",
+  lan: String = "192.168.1.7",
+  port: String = "51234",
+  exp: String = "9999999999999",
+  v: String = "1",
+): String {
+  fun q(value: String) = URLEncoder.encode(value, "UTF-8")
+  return "popopx://link-device?v=$v&device=${q("pubkey")}&did=${q("mac-1")}" +
+    "&token=${q(token)}&name=${q(name)}&lan=${q(lan)}&port=$port&iat=1000&exp=$exp&sig=${q("sig")}"
+}
+
+class PopopxLinkDeviceTest {
+  @Test
+  fun theMacOfferParsesToTheExactEndpoint() {
+    val offer = assertNotNull(PopopxLinkOffer.parse(macOffer()))
+    assertEquals(TOKEN, offer.token)
+    assertEquals("192.168.1.7", offer.lanAddress)
+    assertEquals(51234, offer.port)
+    assertEquals("192.168.1.7:51234", offer.endpoint)
+    assertEquals(9_999_999_999_999L, offer.expiresAtMs)
+    assertEquals("Mac Studio", offer.macName)
+    assertEquals("mac-1", offer.deviceId)
+  }
+
+  @Test
+  fun theDatagramIsTheLineTheMacSplitsOnSpaces() {
+    val offer = assertNotNull(PopopxLinkOffer.parse(macOffer()))
+    val datagram = popopxLinkDatagram(offer, "Elliot's phone")
+    // `PPX-LINK 1 <token> <phone-name-b64url>`; the name is UTF-8 base64url without padding.
+    val parts = datagram.split(' ')
+    assertEquals(4, parts.size)
+    assertEquals("PPX-LINK", parts[0])
+    assertEquals("1", parts[1])
+    assertEquals(TOKEN, parts[2])
+    assertEquals("Elliot's phone", String(java.util.Base64.getUrlDecoder().decode(parts[3])))
+    assertTrue(!parts[3].contains('='))
+  }
+
+  @Test
+  fun aBlankPhoneNameFallsBackWithoutBreakingTheLine() {
+    val offer = assertNotNull(PopopxLinkOffer.parse(macOffer()))
+    val parts = popopxLinkDatagram(offer, "   ").split(' ')
+    assertEquals(4, parts.size)
+    assertEquals("POPOPX Android", String(java.util.Base64.getUrlDecoder().decode(parts[3])))
+  }
+
+  @Test
+  fun formEncodingDecodesPlusToSpaceInTheMacName() {
+    // URLEncoder (the Mac) writes a space as `+`; the card must show "Mac Studio", not "Mac+Studio".
+    val offer = assertNotNull(PopopxLinkOffer.parse(macOffer(name = "Mac Studio")))
+    assertEquals("Mac Studio", offer.macName)
+  }
+
+  @Test
+  fun expiryIsATimeComparisonNotAFlag() {
+    val offer = assertNotNull(PopopxLinkOffer.parse(macOffer(exp = "2000")))
+    assertTrue(!offer.isLive(2_000))
+    assertTrue(offer.isLive(1_999))
+  }
+
+  @Test
+  fun foreignOrMalformedStringsNeverParse() {
+    assertNull(PopopxLinkOffer.parse("https://popopx.chat/link-device?v=1"))
+    assertNull(PopopxLinkOffer.parse("popopx://link?v=1"))
+    assertNull(PopopxLinkOffer.parse(macOffer(v = "2")))
+    assertNull(PopopxLinkOffer.parse(macOffer(lan = "not-an-ip")))
+    assertNull(PopopxLinkOffer.parse(macOffer(lan = "999.1.1.1")))
+    assertNull(PopopxLinkOffer.parse(macOffer(port = "0")))
+    assertNull(PopopxLinkOffer.parse(macOffer(port = "70000")))
+    assertNull(PopopxLinkOffer.parse(macOffer(token = "")))
+    assertNull(PopopxLinkOffer.parse(macOffer(token = "short")))
+    assertNull(PopopxLinkOffer.parse(macOffer(exp = "0")))
+  }
+}

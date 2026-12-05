@@ -38,29 +38,42 @@ import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxTypeScale
+import chat.popopx.common.views.chat.PopopxSecureRoute
+import chat.popopx.common.views.chat.PopopxSecureRouteRefusal
+import chat.popopx.common.views.chat.popopxSecureRefusalSentence
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 
 // The Android half of the "+" panel, ported from `PopopxInputBar.plusPanel`
-// (apps/ios/Shared/Features/ChatRoom/PopopxInputBar.swift:1145-1225): a divider, a grid of cells
+// (apps/ios/Shared/Features/ChatRoom/PopopxInputBar.swift:1120-1230): a divider, a grid of cells
 // (48dp icon box on the card colour, radius 12, a 12sp caption under it), the burn-after-reading
-// checkbox with its duration chips, and one footnote.
+// block, the top-secret block and one footnote.
 //
-// Five of iOS's ten cells exist here, the five whose tap has a real destination on this platform:
-// Album / Camera / Files (existing pickers), Red packet and Schedule (one-to-one chats only, same
-// `directChat` gate as iOS's `plusActions` filter). The other five are omitted rather than faked —
-// a cell whose tap buys nothing is tricking the user, which is iOS's own rule for this panel:
-//   * Location — no location picker exists in this tree.
-//   * Top secret — no sealed/biometric-gated tier engine on Android.
-//   * Profile page — no profile-card sheet.
-//   * Gift card / Credits gift card — the giver-side voucher share screen has no Android counterpart.
+// All ten of iOS's cells exist here. Four of them are one-shot platform actions (Album / Camera /
+// Files and — through the sheet host — Location), one is the top-secret arm switch, and the rest
+// open a sheet the chat view owns. The four direct-only cells follow iOS's `plusActions` filter:
+// red packet, both gift cards and schedule exist only where their receipts have a single
+// destination (ComposeView.swift:1730-1743; the 2026-11-19 ruling rules out group red packets).
 private data class PlusCell(
   val title: String,
   val icon: ImageResource,
   val option: AttachmentOption,
 )
+
+private val SECURE_TTL_OPTIONS = listOf(
+  15 to MR.strings.plus_panel_secure_15_seconds,
+  30 to MR.strings.plus_panel_secure_30_seconds,
+  60 to MR.strings.plus_panel_secure_1_minute,
+  300 to MR.strings.plus_panel_secure_5_minutes,
+)
+
+/**
+ * iOS `PopopxSecureCopy.defaultTTLSeconds`: the tier opens at one minute. The value itself lives in
+ * `PopopxSecureRoute` so the arming cell and the send-time alert cannot disagree about it.
+ */
+private val SECURE_DEFAULT_TTL_SECONDS = PopopxSecureRoute.DEFAULT_TTL_SECONDS
 
 @Composable
 actual fun ChooseAttachmentButtons(
@@ -68,17 +81,32 @@ actual fun ChooseAttachmentButtons(
   hide: () -> Unit,
   burnSeconds: MutableState<Int?>?,
   directChat: Boolean,
+  sendMsgEnabled: Boolean,
+  secureSeconds: MutableState<Int?>?,
+  secureRefusal: PopopxSecureRouteRefusal?,
+  carriesImage: Boolean,
 ) {
+  // iOS `popopxPlusActions` (ComposeView.swift:1730-1743): the receipts of the red packet, both gift
+  // cards and the schedule have exactly one destination, so their cells exist only in a direct chat
+  // that can still send (`contact != nil && sendMsgEnabled`; the red packet additionally checks its
+  // destination, which the direct contact is).
+  val commerceCells = directChat && sendMsgEnabled
   val cells = listOfNotNull(
     PlusCell(stringResource(MR.strings.plus_panel_album), MR.images.ic_add_photo, AttachmentOption.GalleryImage),
     PlusCell(stringResource(MR.strings.plus_panel_camera), MR.images.ic_camera_enhance, AttachmentOption.CameraPhoto),
     PlusCell(stringResource(MR.strings.plus_panel_files), MR.images.ic_folder_filled, AttachmentOption.File),
-    // The red packet and the schedule cells exist only where their receipts have a single
-    // destination (see `ChooseAttachmentView`'s `directChat`).
-    if (directChat) PlusCell(stringResource(MR.strings.plus_panel_red_packet), MR.images.ic_redeem, AttachmentOption.RedPacket) else null,
-    if (directChat) PlusCell(stringResource(MR.strings.plus_panel_schedule), MR.images.ic_calendar, AttachmentOption.Schedule) else null,
+    PlusCell(stringResource(MR.strings.plus_panel_location), MR.images.ic_location_on, AttachmentOption.Location),
+    // The arm switch: an ordinary one-shot cell would leave the user unable to tell whether this
+    // draft is in fact a top-secret message — and that is the only visible clue before sending.
+    PlusCell(stringResource(MR.strings.plus_panel_secure), MR.images.ic_secure_shield_lock, AttachmentOption.Secure),
+    PlusCell(stringResource(MR.strings.plus_panel_profile), MR.images.ic_id_card, AttachmentOption.PersonalProfile),
+    if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_red_packet), MR.images.ic_redeem, AttachmentOption.RedPacket) else null,
+    if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_gift_card), MR.images.ic_card_giftcard, AttachmentOption.GiftCard) else null,
+    if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_credits_gift_card), MR.images.ic_card_giftcard_outline, AttachmentOption.CreditsGiftCard) else null,
+    if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_schedule), MR.images.ic_calendar, AttachmentOption.Schedule) else null,
   )
   val burn = burnSeconds
+  val secure = secureSeconds
 
   Column(
     Modifier
@@ -95,12 +123,33 @@ actual fun ChooseAttachmentButtons(
         horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)
       ) {
         row.forEach { cell ->
+          val armed = cell.option == AttachmentOption.Secure && secure?.value != null
           PlusCellView(
             Modifier.weight(1f),
             cell = cell,
+            armed = armed,
             onClick = {
-              attachmentOption.value = cell.option
-              hide()
+              when (cell.option) {
+                // The top-secret cell does not close the panel: it is an arm switch, and once
+                // closed the panel would vanish with only the chips left unseen. The refusal gate
+                // is the tier's own table, not `attachmentDisabled` — that one forbids every
+                // attachment, while this tier carries photos (iOS `popopxPlusAction(.secure)`).
+                AttachmentOption.Secure -> when {
+                  secureRefusal != null -> AlertManager.shared.showAlertMsg(
+                    title = generalGetString(MR.strings.secure_send_refused_title),
+                    text = popopxSecureRefusalSentence(secureRefusal),
+                  )
+                  !sendMsgEnabled -> AlertManager.shared.showAlertMsg(
+                    title = generalGetString(MR.strings.chat_not_ready_title),
+                    text = generalGetString(MR.strings.chat_not_ready_send_msg),
+                  )
+                  secure != null -> secure.value = if (secure.value != null) null else SECURE_DEFAULT_TTL_SECONDS
+                }
+                else -> {
+                  attachmentOption.value = cell.option
+                  hide()
+                }
+              }
             }
           )
         }
@@ -111,7 +160,9 @@ actual fun ChooseAttachmentButtons(
     }
 
     if (burn != null) {
-      BurnCheckboxRow(
+      SafetyToggleRow(
+        title = stringResource(MR.strings.burn_after_reading),
+        note = stringResource(MR.strings.plus_panel_burn_note),
         checked = burn.value != null,
         onCheckedChange = { on ->
           burn.value = if (on) {
@@ -140,6 +191,31 @@ actual fun ChooseAttachmentButtons(
       }
     }
 
+    // The top-secret tier. It sits adjacent to the tier above, so the two pieces of copy state the
+    // difference: one governs how long the server keeps it, the other how long the screen keeps it,
+    // and this one may travel over Bluetooth (what goes out is ciphertext).
+    if (secure != null) {
+      SafetyToggleRow(
+        title = stringResource(MR.strings.plus_panel_secure_burn),
+        note = stringResource(if (carriesImage) MR.strings.plus_panel_secure_image_note else MR.strings.plus_panel_secure_note),
+        checked = secure.value != null,
+        onCheckedChange = { on ->
+          secure.value = if (on) SECURE_DEFAULT_TTL_SECONDS else null
+        }
+      )
+      if (secure.value != null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+          SECURE_TTL_OPTIONS.forEach { (seconds, label) ->
+            PopopxChip(
+              text = stringResource(label),
+              selected = secure.value == seconds,
+              onClick = { secure.value = seconds },
+            )
+          }
+        }
+      }
+    }
+
     Text(
       stringResource(MR.strings.plus_panel_bt_footnote),
       style = PopopxTypeScale.caption,
@@ -153,6 +229,7 @@ actual fun ChooseAttachmentButtons(
 private fun PlusCellView(
   modifier: Modifier,
   cell: PlusCell,
+  armed: Boolean,
   onClick: () -> Unit,
 ) {
   Column(
@@ -166,15 +243,20 @@ private fun PlusCellView(
     Box(
       Modifier
         .size(PopopxSize.hitTarget)
-        .background(PopopxFieldSurface, RoundedCornerShape(PopopxRadiusControl)),
+        .background(if (armed) PopopxBrand else PopopxFieldSurface, RoundedCornerShape(PopopxRadiusControl)),
       contentAlignment = Alignment.Center
     ) {
-      Icon(painterResource(cell.icon), null, Modifier.size(22.dp), tint = MaterialTheme.colors.onBackground)
+      Icon(
+        painterResource(cell.icon),
+        null,
+        Modifier.size(22.dp),
+        tint = if (armed) PopopxOnBrand else MaterialTheme.colors.onBackground
+      )
     }
     Text(
       cell.title,
       style = PopopxTypeScale.caption,
-      color = MaterialTheme.colors.secondary,
+      color = if (armed) PopopxBrand else MaterialTheme.colors.secondary,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis
     )
@@ -183,7 +265,12 @@ private fun PlusCellView(
 
 /** iOS `PopopxCheckbox`: title and note on the left, a 16dp check box on the right; the row toggles. */
 @Composable
-private fun BurnCheckboxRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun SafetyToggleRow(
+  title: String,
+  note: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+) {
   Row(
     Modifier
       .fillMaxWidth()
@@ -194,8 +281,8 @@ private fun BurnCheckboxRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit
     verticalAlignment = Alignment.Top
   ) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)) {
-      Text(stringResource(MR.strings.burn_after_reading), style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
-      Text(stringResource(MR.strings.plus_panel_burn_note), style = PopopxTypeScale.subheadline, color = MaterialTheme.colors.secondary)
+      Text(title, style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
+      Text(note, style = PopopxTypeScale.subheadline, color = MaterialTheme.colors.secondary)
     }
     Spacer(Modifier.size(PopopxSpace.s))
     Box(

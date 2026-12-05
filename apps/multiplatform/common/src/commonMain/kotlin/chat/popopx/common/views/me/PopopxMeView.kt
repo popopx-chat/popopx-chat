@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import chat.popopx.common.AppLock
 import chat.popopx.common.commerce.PopopxBadgeCapsuleState
 import chat.popopx.common.commerce.PopopxBadgeManager
@@ -48,9 +49,11 @@ import chat.popopx.common.ui.components.PopopxToggleRow
 import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.CreateProfile
+import chat.popopx.common.views.commerce.PopopxGiftBadgeCardSheet
+import chat.popopx.common.views.commerce.PopopxVoucherRedeemSheet
 import chat.popopx.common.views.commerce.showPopopxBadgePanel
 import chat.popopx.common.views.commerce.showPopopxCreditsCenter
-import chat.popopx.common.views.badges.BadgesRedeemCodeView
+
 import chat.popopx.common.views.chatlist.unreadCountStr
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.localauth.PopopxPanicWipeConfirm
@@ -80,10 +83,11 @@ import kotlin.math.max
 // ink that clears AA on that fill, neutral rows on the separator grey. The avatar falls back to the
 // purple brand mark (`popopx_app_icon`), never to a placeholder figure (iOS ruling 5).
 //
-// Two rows of the iOS page have no destination on this tree and are deliberately honest rather
-// than faked: the encrypted personal home page (no ProfileBuilder/ProfileStorageManager port, so
-// the row says "Not created yet" and its sheet says the editor is not part of this build) and the
-// gift-send half of the card vault (there is no "send a badge" screen; the redeem half does exist).
+// One row of the iOS page has no destination on this tree and is deliberately honest rather than
+// faked: the encrypted personal home page (no ProfileBuilder/ProfileStorageManager port, so the
+// row says "Not created yet" and its sheet says the editor is not part of this build). The card
+// vault row now carries both iOS choices ("Gift a badge card" / "Redeem a code") since the giver
+// sheet (`PopopxGiftBadgeCardSheet`) was ported.
 //
 // The iOS push pages (`UserProfilesView`, `PrivacySettings`, `PopopxHelpView`) exist here as
 // modals already, so the row actions mount those same modals instead of inventing Android pages.
@@ -531,6 +535,7 @@ private fun MeSpaceCard(startModalCount: Int) {
   val voucherCount = remember(startModalCount) {
     PopopxP2PVoucherVault.shared.badgeVouchers(PopopxVoucherState.UNUSED).count()
   }
+  var showGiftMenu by remember { mutableStateOf(false) }
   PopopxSection(title = stringResource(MR.strings.me_group_space)) {
     // iOS `spaceEntries` opens the encrypted home page builder. This tree has no
     // ProfileBuilder/ProfileStorageManager port, so instead of dropping the row the sheet says so:
@@ -579,21 +584,56 @@ private fun MeSpaceCard(startModalCount: Int) {
       onClick = { showPopopxMyAddress(chatModel) }
     )
     PopopxDivider()
-    // iOS makes this row a Menu of "Gift a badge card" + "Redeem a code". This tree has no gift-send
-    // screen yet (reported deviation), so the row opens the half that exists rather than a menu of one.
+    // iOS's `giftVaultRow` menu (`PopopxMeView.swift:399-421`): "Gift a badge card" opens the giver
+    // sheet standalone (no `contactId`, so only copy/share — `PopopxGiftBadgeCardSheet.swift`), and
+    // "Redeem a code" opens the ported `PopopxVoucherRedeemSheet`, the same sheet the paywall
+    // footer carries. The legacy `BadgesRedeemCodeView` entry is gone with this port.
     PopopxPickerRow(
       label = stringResource(MR.strings.me_gift_vault),
       value = if (voucherCount > 0) stringResource(MR.strings.me_vouchers_available).format(voucherCount) else null,
       icon = MR.images.ic_redeem,
       tint = PopopxSeparator,
       solidIcon = true,
-      onClick = {
-        val depth = ModalManager.start.openModalCount()
-        ModalManager.start.showModal(id = ModalViewId.BADGE_REDEEM_CODE) {
-          BadgesRedeemCodeView(ModalManager.start, depth)
-        }
-      }
+      onClick = { showGiftMenu = true }
     )
+    if (showGiftMenu) {
+      PopopxGiftVaultMenu(
+        onGift = {
+          showGiftMenu = false
+          ModalManager.fullscreen.showCustomModal { close -> PopopxGiftBadgeCardSheet(close = close) }
+        },
+        onRedeem = {
+          showGiftMenu = false
+          ModalManager.fullscreen.showCustomModal { close -> PopopxVoucherRedeemSheet(close = close) }
+        },
+        onDismiss = { showGiftMenu = false },
+      )
+    }
+  }
+}
+
+/** iOS's `Menu` on the vault row, drawn as a dialog: the same two choices, in the same order, plus Cancel. */
+@Composable
+private fun PopopxGiftVaultMenu(onGift: () -> Unit, onRedeem: () -> Unit, onDismiss: () -> Unit) {
+  Dialog(onDismissRequest = onDismiss) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colors.surface) {
+      Column(Modifier.fillMaxWidth().padding(vertical = PopopxSpace.s)) {
+        MenuRow(stringResource(MR.strings.me_gift_a_badge_card), MaterialTheme.colors.onSurface, onGift)
+        MenuRow(stringResource(MR.strings.me_redeem_a_code), MaterialTheme.colors.onSurface, onRedeem)
+        MenuRow(stringResource(MR.strings.cancel_verb), MaterialTheme.colors.onSurface.copy(alpha = 0.6f), onDismiss)
+      }
+    }
+  }
+}
+
+@Composable
+private fun MenuRow(text: String, color: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+  TextButton(
+    modifier = Modifier.fillMaxWidth(),
+    onClick = onClick,
+    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = PopopxSpace.m),
+  ) {
+    Text(text, modifier = Modifier.fillMaxWidth(), color = color)
   }
 }
 

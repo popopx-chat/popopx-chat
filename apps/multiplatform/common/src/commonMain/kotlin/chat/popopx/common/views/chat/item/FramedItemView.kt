@@ -24,6 +24,8 @@ import chat.popopx.common.commerce.PopopxMembershipAction
 import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
+import chat.popopx.common.location.PopopxLocationCardBubble
+import chat.popopx.common.location.PopopxLocationPayload
 import chat.popopx.common.secure.PopopxSecureCardMount
 import chat.popopx.common.secure.PopopxSecurePayload
 import chat.popopx.common.ui.theme.*
@@ -588,14 +590,24 @@ fun CIMarkdownText(
   val bookingCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
     remember(text) { PopopxBookingWire.parseVisibleCard(text) } else null
 
-  // [top-secret view-once]: the first card in iOS's `msgBody` order (location → secure → commerce…), Direct only, and
+  // The location card is the FIRST takeover in iOS's `msgBody` order (location → secure → commerce…), and the only
+  // one that also covers groups and channels (`groupBody` parses it before its group-only guards); rendered for the
+  // sender's own copy too. It must outrank every branch below: the payload carries `popopx://loc`, which the plain
+  // text path would read as an invite link, so the row would never reach a card branch. The literal pre-check keeps
+  // ordinary messages from paying a URI parse.
+  val locationPayload = if (appPlatform.isAndroid && text.contains("popopx://loc?"))
+    remember(text) { PopopxLocationPayload.parse(text) } else null
+
+  // [top-secret view-once]: the second card in iOS's `msgBody` order (location → secure → commerce…), Direct only, and
   // rendered for the sender's own copy too — the sender must see what they sent even though only the recipient can
   // open it. The literal pre-check keeps ordinary messages from paying a URI parse; a token whose scheme or host is
   // percent-encoded would not parse on iOS either, so the gate cannot lose a valid payload.
   val securePayload = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct && text.contains("popopx://sec?"))
     remember(text) { PopopxSecurePayload.parse(text) } else null
 
-  if (securePayload != null) {
+  if (locationPayload != null) {
+    PopopxLocationCardBubble(locationPayload)
+  } else if (securePayload != null) {
     PopopxSecureCardMount(securePayload, chat, ci)
   } else if (commerceFirst) {
     PopopxCommerceCard(

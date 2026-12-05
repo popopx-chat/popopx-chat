@@ -167,6 +167,9 @@ fun ChatView(
     // The burn key lives out here because the "+" panel draws the same switch as the iOS composer:
     // one value, two entry points (`PopopxInputBar.disappearingBlock`).
     val popopxBurnSeconds = remember { mutableStateOf<Int?>(null) }
+    // The top-secret tier shares the same rule: the panel cell, the panel's secure block and the send
+    // key all read this one value (`PopopxInputBar.secureBlock` / `secureSwitch`).
+    val popopxSecureSeconds = remember { mutableStateOf<Int?>(null) }
     val attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden, skipHalfExpanded = true)
     val scope = rememberCoroutineScope()
     val selectedChatItems = rememberSaveable { mutableStateOf(null as Set<Long>?) }
@@ -341,7 +344,7 @@ fun ChatView(
                     PopopxEcoMenuBar(ecoContactId, onHideKeyboard = { ecoFocusManager.clearFocus() })
                   }
                   ComposeView(
-                    rhId = remoteHostId.value, chatModel, chatsCtx, Chat(remoteHostId = chatRh, chatInfo = chatInfo, chatItems = emptyList()), composeState, showCommandsMenu, attachmentOption, popopxBurnSeconds,
+                    rhId = remoteHostId.value, chatModel, chatsCtx, Chat(remoteHostId = chatRh, chatInfo = chatInfo, chatItems = emptyList()), composeState, showCommandsMenu, attachmentOption, popopxBurnSeconds, popopxSecureSeconds,
                     showChooseAttachment = { scope.launch { attachmentBottomSheetState.show() } },
                     focusRequester = focusRequester
                   )
@@ -416,6 +419,7 @@ fun ChatView(
             attachmentOption,
             attachmentBottomSheetState,
             popopxBurnSeconds,
+            popopxSecureSeconds,
             searchText,
             useLinkPreviews = useLinkPreviews,
             linkMode = chatModel.popopxLinkMode.value,
@@ -989,6 +993,7 @@ fun ChatLayout(
   attachmentOption: MutableState<AttachmentOption?>,
   attachmentBottomSheetState: ModalBottomSheetState,
   popopxBurnSeconds: MutableState<Int?>,
+  popopxSecureSeconds: MutableState<Int?>,
   searchValue: State<String>,
   useLinkPreviews: Boolean,
   linkMode: PopopxLinkMode,
@@ -1060,6 +1065,13 @@ fun ChatLayout(
           hide = { scope.launch { attachmentBottomSheetState.hide() } },
           burnSeconds = popopxBurnSeconds,
           directChat = chat.value?.chatInfo is ChatInfo.Direct,
+          sendMsgEnabled = chat.value?.chatInfo?.sendMsgEnabled == true,
+          secureSeconds = popopxSecureSeconds,
+          secureRefusal = composeState.value.popopxSecureRefusal(),
+          carriesImage = composeState.value.preview.let { preview ->
+            preview is ComposePreview.MediaPreview && preview.content.isNotEmpty() &&
+              preview.content.all { PopopxSecureRoute.isImage(it) }
+          },
         )
       },
       sheetState = attachmentBottomSheetState,
@@ -3988,6 +4000,7 @@ fun PreviewChatLayout() = BubblePreview {
       attachmentOption = remember { mutableStateOf<AttachmentOption?>(null) },
       attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden),
       popopxBurnSeconds = remember { mutableStateOf<Int?>(null) },
+      popopxSecureSeconds = remember { mutableStateOf<Int?>(null) },
       searchValue = searchValue,
       useLinkPreviews = true,
       linkMode = PopopxLinkMode.DESCRIPTION,
@@ -4072,6 +4085,7 @@ fun PreviewGroupChatLayout() = BubblePreview {
       attachmentOption = remember { mutableStateOf<AttachmentOption?>(null) },
       attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden),
       popopxBurnSeconds = remember { mutableStateOf<Int?>(null) },
+      popopxSecureSeconds = remember { mutableStateOf<Int?>(null) },
       searchValue = searchValue,
       useLinkPreviews = true,
       linkMode = PopopxLinkMode.DESCRIPTION,

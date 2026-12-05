@@ -5,6 +5,7 @@ import chat.popopx.common.eco.PopopxCreditSource
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.settings
 import chat.popopx.common.platform.TAG
+import androidx.compose.runtime.mutableStateOf
 import com.russhwolf.settings.Settings
 import kotlinx.serialization.builtins.serializer
 
@@ -70,6 +71,14 @@ class PopopxCreditsManager(
   private var receivedPaymentTxHashes: MutableSet<String> = mutableSetOf()
   private var ownedCosmetics: MutableSet<PopopxCosmetic> = mutableSetOf()
   private var loaded = false
+
+  /**
+   * Compose observability (D-4). iOS holds the manager in `@State` and its `body` re-reads
+   * `replay`/`pendingPackets` on every evaluation; a Compose bubble would instead see a plain object and never
+   * recompose after a claim. Every write path bumps this snapshot cell, and the bubble-facing getters read it,
+   * so a red-packet card flips to "claimed" the moment [markClaimed] lands.
+   */
+  private val revision = mutableStateOf(0)
 
   /** `balance` (`:61`) — the only number spending reads. */
   override val balance: Int
@@ -213,16 +222,23 @@ class PopopxCreditsManager(
     return entry
   }
 
-  private fun saveWallet(): Boolean = store.writeWallet(wallet)
+  private fun saveWallet(): Boolean {
+    revision.value++
+    return store.writeWallet(wallet)
+  }
 
-  private fun saveLedger(): Boolean =
-    store.writeList(PopopxCreditsEntry.serializer(), PopopxCommerceKeys.LEDGER, ledger)
+  private fun saveLedger(): Boolean {
+    revision.value++
+    return store.writeList(PopopxCreditsEntry.serializer(), PopopxCommerceKeys.LEDGER, ledger)
+  }
 
   private fun saveReplay() {
+    revision.value++
     store.writeObject(replay, PopopxReplayGuard.serializer(), PopopxCommerceKeys.REPLAY_GUARD)
   }
 
   private fun savePackets() {
+    revision.value++
     store.writeList(PopopxPendingRedPacket.serializer(), PopopxCommerceKeys.PENDING_PACKETS, pendingPackets)
   }
 
@@ -406,6 +422,7 @@ class PopopxCreditsManager(
   @Synchronized
   fun hasClaimed(packetId: String): Boolean {
     loadIfNeeded()
+    revision.value // subscribes the calling composable to claim/receipt writes
     return replay.hasClaimed(packetId)
   }
 
@@ -416,6 +433,7 @@ class PopopxCreditsManager(
   @Synchronized
   fun pendingPacket(packetId: String): PopopxPendingRedPacket? {
     loadIfNeeded()
+    revision.value // subscribes to share-count updates made by REDPACKET_CLAIMED receipts
     return pendingPackets.firstOrNull { it.packetId == packetId }
   }
 

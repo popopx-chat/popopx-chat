@@ -147,9 +147,9 @@ import kotlin.math.roundToInt
 //    subscriptions and the two gift vouchers, and the three credit packs live on their own
 //    `PopopxCreditsCenterSheet`, opened from the paywall footer and the Me tab. All seven SKUs of
 //    the Phase 1b inventory stay purchasable in the google flavor.
-//  * The gift cards are 1:1 with iOS (`Buy gift voucher`, 30/365-day) but their capture stays
-//    disabled: the giver-side voucher share screen (`PopopxGiftBadgeCardSheet`) has no Android
-//    port, and selling a voucher that cannot be handed over would strand the purchase.
+//  * The gift cards are 1:1 with iOS (`Buy gift voucher`, 30/365-day) and purchasable since the
+//    giver-side share screen (`PopopxGiftBadgeCardSheet`) was ported: `GiftVoucherMinted` lands in
+//    the vault, and the Me row's "Gift a badge card" mints and shares the code from there.
 //  * iOS pairs the redeem entry with "Exchange with Compute Credits"; this build has no
 //    credits→badge exchange lane (`exchangeCreditsForBadge` was excluded from the port by ruling),
 //    so the footer draws the redeem entry alone instead of a button that cannot run.
@@ -566,6 +566,10 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
             }
 
             PopopxPaywallTab.GIFT -> {
+              // The giver-side share screen (`PopopxGiftBadgeCardSheet`, ported this round) mints a
+              // redemption code from a voucher in the vault, so a bought voucher no longer strands:
+              // the two tiers settle through the same `popopxSettleStorePurchase` lane as the
+              // subscriptions (`GiftVoucherMinted` advances the vault).
               PopopxTierCard(
                 title = stringResource(MR.strings.popopx_paywall_gift_monthly),
                 note = stringResource(MR.strings.popopx_paywall_gift_monthly_note),
@@ -574,10 +578,10 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
                   ?: PopopxBillingSku.GIFT_MONTHLY.fallbackPriceText,
                 priceSuffix = null,
                 actionText = stringResource(MR.strings.popopx_paywall_buy_gift_voucher),
-                enabled = false,
-                loading = false,
+                enabled = canPurchase,
+                loading = busySku == PopopxBillingSku.GIFT_MONTHLY,
                 statement = null,
-                onBuy = { },
+                onBuy = { buy(PopopxBillingSku.GIFT_MONTHLY) },
               )
               PopopxTierCard(
                 title = stringResource(MR.strings.popopx_paywall_gift_annual),
@@ -587,18 +591,10 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
                   ?: PopopxBillingSku.GIFT_ANNUAL.fallbackPriceText,
                 priceSuffix = null,
                 actionText = stringResource(MR.strings.popopx_paywall_buy_gift_voucher),
-                enabled = false,
-                loading = false,
+                enabled = canPurchase,
+                loading = busySku == PopopxBillingSku.GIFT_ANNUAL,
                 statement = null,
-                onBuy = { },
-              )
-              // The giver-side share screen (`PopopxGiftBadgeCardSheet`) has no Android port, so the
-              // purchase stays disabled and the caption says why — a voucher that cannot be handed
-              // over would strand the purchase.
-              Text(
-                stringResource(MR.strings.popopx_paywall_gift_unavailable),
-                style = PopopxTypeScale.caption,
-                color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+                onBuy = { buy(PopopxBillingSku.GIFT_ANNUAL) },
               )
             }
           }

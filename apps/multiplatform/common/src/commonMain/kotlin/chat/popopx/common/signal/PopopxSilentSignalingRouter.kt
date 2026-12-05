@@ -4,6 +4,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import chat.popopx.common.commerce.PopopxCommerceSignalGate
+import chat.popopx.common.commerce.PopopxCommerceSignature
+import chat.popopx.common.commerce.PopopxCreditRedeemEnvelope
+import chat.popopx.common.commerce.PopopxNodeVoucher
+import chat.popopx.common.commerce.PopopxP2PVoucherVault
+import chat.popopx.common.commerce.PopopxRedeemCode
+import chat.popopx.common.commerce.PopopxRedeemEnvelope
+import chat.popopx.common.commerce.PopopxVoucherState
+import chat.popopx.common.crypto.base64UrlEncode
+import chat.popopx.common.crypto.randomBytes
 import chat.popopx.common.platform.settings
 import com.russhwolf.settings.Settings
 
@@ -24,10 +33,14 @@ import com.russhwolf.settings.Settings
 // What is NOT ported into this class, by deliberate seam rather than omission:
 // * grant encode/decode and signature verification (router:727-757) — commerce, reached through
 //   [PopopxSignalPayloadGate];
-// * redeem-code decode/mint (`PPX1-`/`PPXC1-`, router:416-455, :488-522) — commerce; the entry
-//   points here ([startExternalRedeem], [startExternalCreditRedeem]) take what the decoded envelope
-//   already holds, because a code that fails its signature check must never reach the transport;
+// * redeem-code decode (`PPX1-`/`PPXC1-`, router:416-455) — commerce; the entry points here
+//   ([startExternalRedeem], [startExternalCreditRedeem]) take what the decoded envelope already
+//   holds, because a code that fails its signature check must never reach the transport. The
+//   GIVER-side mint ([mintCode], [mintCreditCode], router:471-522) IS here: its first step is this
+//   class's own one-time connection ([createEphemeralInvite]), and the envelope, signature and code
+//   text it wraps are the commerce package's;
 // * the card human-lines (`PopopxCommerceCardText`, router:786-818) — commerce, passed in as text.
+//   [sendGiftCard]/[sendCreditGiftCard] therefore take the finished card, not the payload.
 
 /** What the router did with one inbound frame, named at every decision point of router:188-253. */
 sealed class PopopxInboundVerdict {
@@ -283,6 +296,114 @@ class PopopxSilentSignalingRouter(
    * returned link are the commerce package's.
    */
   suspend fun createEphemeralInvite(): PopopxSignalInvite? = transport.addContact(incognito = true)
+
+  // MARK: The giver-side mint and gift send (router:471-522, :536-541)
+
+  /**
+   * Mints one `PPX1-…` code for a badge voucher (router:471-504): a one-time SMP invite link + the
+   * voucher number + the giver's signature + checksum. The only precondition is that the voucher is
+   * already in the local vault — every mint, credit or Apple, writes it there first.
+   *
+   * Every call opens a fresh one-time connection, and that cost is necessary rather than decorative:
+   * a link can only be accepted once, and reusing it reopens the double-spend window of "the second
+   * person scans while the first has not redeemed". So regenerating a code yields a new nonce and a
+   * new link, and the old code is void — the vault's `codeDigest` keeps only the newest copy.
+   *
+   * Returns null on every refusal and never throws: the sheet prints one sentence for all of them
+   * (router:507-509).
+   */
+  suspend fun mintCode(voucher: PopopxNodeVoucher): String? {
+    // A badge code signs a `period`, so a row without one has no business here: a compute-credit
+    // card is minted by [mintCreditCode], and the two families (`PPX1-` / `PPXC1-`) never cross.
+    if (voucher.state != PopopxVoucherState.UNUSED) return null
+    val period = voucher.period ?: return null
+    val link = createEphemeralInvite() ?: return null
+    val publicKey = PopopxCommerceSignature.shared.localPublicKeyBase64URL()
+    if (publicKey.isEmpty()) return null
+    val seed = PopopxRedeemEnvelope(
+      inviteLink = link.connFullLink,
+      voucherId = voucher.voucherId,
+      period = period,
+      mintedAtMs = voucher.mintedAtMs,
+      // 16 random bytes, so two codes for the same voucher are told apart (Models:270); it goes into
+      // a public code text, never into key material.
+      nonce = base64UrlEncode(randomBytes(16)),
+      giverPublicKey = publicKey,
+      signature = "",
+    )
+    // `canonicalBytes` does not cover the signature field, so signing the seed signs the final
+    // envelope's preimage (`Models:275-276`).
+    val signature = PopopxCommerceSignature.shared.signatureBase64URL(seed.canonicalBytes()) ?: return null
+    val envelope = seed.copy(signature = signature)
+    // One self-check before handing it out: verifying once now is cheaper than the other side
+    // scanning and getting "signalling rejected", and the private key may have been swapped by the
+    // clearing flow between two lines (router:496-502).
+    if (!envelope.isSignatureValid) return null
+    val code = PopopxRedeemCode.encode(envelope) ?: return null
+    PopopxP2PVoucherVault.shared.recordCodeDigest(
+      PopopxCommerceSignature.shortDigest(code),
+      voucher.voucherId,
+    )
+    return code
+  }
+
+  /**
+   * Mints one `PPXC1-…` code for a compute-credit gift card (router:520-571). Mirror of [mintCode]
+   * one field apart: the credit envelope signs a `creditsAmount` instead of a `period`, so a badge
+   * row (no amount) has no business here and returns null.
+   */
+  suspend fun mintCreditCode(voucher: PopopxNodeVoucher): String? {
+    if (voucher.state != PopopxVoucherState.UNUSED) return null
+    val creditsAmount = voucher.creditsAmount ?: return null
+    val link = createEphemeralInvite() ?: return null
+    val publicKey = PopopxCommerceSignature.shared.localPublicKeyBase64URL()
+    if (publicKey.isEmpty()) return null
+    val seed = PopopxCreditRedeemEnvelope(
+      inviteLink = link.connFullLink,
+      voucherId = voucher.voucherId,
+      creditsAmount = creditsAmount,
+      mintedAtMs = voucher.mintedAtMs,
+      nonce = base64UrlEncode(randomBytes(16)),
+      giverPublicKey = publicKey,
+      signature = "",
+    )
+    val signature = PopopxCommerceSignature.shared.signatureBase64URL(seed.canonicalBytes()) ?: return null
+    val envelope = seed.copy(signature = signature)
+    if (!envelope.isSignatureValid) return null
+    val code = PopopxRedeemCode.encodeCredit(envelope) ?: return null
+    PopopxP2PVoucherVault.shared.recordCodeDigest(
+      PopopxCommerceSignature.shortDigest(code),
+      voucher.voucherId,
+    )
+    return code
+  }
+
+  /**
+   * Sends a credit gift card into an existing conversation (router:576-580). The line the recipient
+   * reads comes from the payload and from nowhere else: `note` is part of the signed bytes, so a
+   * second copy supplied alongside is a sentence that can disagree with the signature — hence
+   * [cardText] is built by the commerce seam and passed in whole, like the red packet and the
+   * channel threshold above. Non-live, null TTL: a gift card is a normal chat row.
+   */
+  suspend fun sendCreditGiftCard(cardText: String, contactId: Long): Boolean =
+    transport.send(
+      contactId,
+      isGroup = false,
+      cardText,
+      live = PopopxSignalLimits.SIGNAL_IS_NEVER_LIVE,
+    )
+
+  /**
+   * Sends a gift card — a human line + a machine line (router:588-591). This is the origin of the
+   * card rendered inside the bubble; same rule as the credit twin above.
+   */
+  suspend fun sendGiftCard(cardText: String, contactId: Long): Boolean =
+    transport.send(
+      contactId,
+      isGroup = false,
+      cardText,
+      live = PopopxSignalLimits.SIGNAL_IS_NEVER_LIVE,
+    )
 
   // MARK: Outbound · the receipt and node legs (router:544-652)
 
