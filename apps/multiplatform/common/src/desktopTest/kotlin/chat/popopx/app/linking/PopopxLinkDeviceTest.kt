@@ -21,10 +21,13 @@ private fun macOffer(
   port: String = "51234",
   exp: String = "9999999999999",
   v: String = "1",
+  sync: String? = "51235",
 ): String {
   fun q(value: String) = URLEncoder.encode(value, "UTF-8")
   return "popopx://link-device?v=$v&device=${q("pubkey")}&did=${q("mac-1")}" +
-    "&token=${q(token)}&name=${q(name)}&lan=${q(lan)}&port=$port&iat=1000&exp=$exp&sig=${q("sig")}"
+    "&token=${q(token)}&name=${q(name)}&lan=${q(lan)}&port=$port" +
+    (sync?.let { "&sync=$it" } ?: "") +
+    "&iat=1000&exp=$exp&sig=${q("sig")}"
 }
 
 class PopopxLinkDeviceTest {
@@ -74,6 +77,18 @@ class PopopxLinkDeviceTest {
     val offer = assertNotNull(PopopxLinkOffer.parse(macOffer(exp = "2000")))
     assertTrue(!offer.isLive(2_000))
     assertTrue(offer.isLive(1_999))
+  }
+
+  @Test
+  fun theSyncPortIsParsedAndStrictWhenPresent() {
+    val offer = assertNotNull(PopopxLinkOffer.parse(macOffer()))
+    assertEquals(51235, offer.syncPort)
+    // A v1 offer without `sync` links without a sync port; the card simply omits the row.
+    assertNull(PopopxLinkOffer.parse(macOffer(sync = null))?.syncPort)
+    // Present but unusable must not silently fall back to the handshake port.
+    assertNull(PopopxLinkOffer.parse(macOffer(sync = "0")))
+    assertNull(PopopxLinkOffer.parse(macOffer(sync = "70000")))
+    assertNull(PopopxLinkOffer.parse(macOffer(sync = "abc")))
   }
 
   @Test

@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxLinkOffer
-import chat.popopx.common.views.linking.PopopxLinkDeviceCard
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel.controller
@@ -663,8 +663,8 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
     }
   }
   // A `popopx://link-device` offer is a device pairing, not a contact link: it never goes
-  // through verifyAndConnect, it opens the native authorization card instead.
-  val linkOffer = remember { mutableStateOf<PopopxLinkOffer?>(null) }
+  // through verifyAndConnect. It lands on the global confirmation bus so the card renders from
+  // App() — the same card a `popopx://` VIEW intent reaches.
 
   if (BuildConfigCommon.POPOPX_ASSETS) {
     Image(
@@ -680,7 +680,7 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
   }
 
   SectionView(stringResource(MR.strings.paste_the_link_you_received), headerBottomPadding = 5.dp) {
-    PasteLinkView(rhId, pastedLink, showQRCodeScanner, linkOffer, close)
+    PasteLinkView(rhId, pastedLink, showQRCodeScanner, close)
   }
 
   if (appPlatform.isAndroid) {
@@ -693,7 +693,7 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
           // Same scanner, second kind of code: a Mac pairing QR. Handled here, so the
           // "not a POPOPX link" alert below can never fire on it.
           showQRCodeScanner.value = false
-          linkOffer.value = offer
+          PopopxLinkDeviceRequests.pending = offer
           true
         } else {
           val linkVerified = verifyOnly(text)
@@ -708,18 +708,10 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
       }
     }
   }
-
-  linkOffer.value?.let { offer ->
-    PopopxLinkDeviceCard(
-      offer = offer,
-      phoneDisplayName = chatModel.currentUser.value?.displayName,
-      onDismiss = { linkOffer.value = null },
-    )
-  }
 }
 
 @Composable
-private fun PasteLinkView(rhId: Long?, pastedLink: MutableState<String>, showQRCodeScanner: MutableState<Boolean>, linkOffer: MutableState<PopopxLinkOffer?>, close: () -> Unit) {
+private fun PasteLinkView(rhId: Long?, pastedLink: MutableState<String>, showQRCodeScanner: MutableState<Boolean>, close: () -> Unit) {
   if (pastedLink.value.isEmpty()) {
     val clipboard = LocalClipboardManager.current
     SectionItemView({
@@ -728,7 +720,7 @@ private fun PasteLinkView(rhId: Long?, pastedLink: MutableState<String>, showQRC
       val offer = PopopxLinkOffer.parse(str.trim())
       if (offer != null) {
         showQRCodeScanner.value = false
-        linkOffer.value = offer
+        PopopxLinkDeviceRequests.pending = offer
         return@SectionItemView
       }
       when (val target = strConnectTarget(str.trim())) {

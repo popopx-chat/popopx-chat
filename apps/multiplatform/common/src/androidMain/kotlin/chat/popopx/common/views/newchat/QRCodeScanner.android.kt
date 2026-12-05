@@ -2,9 +2,15 @@ package chat.popopx.common.views.newchat
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -25,6 +31,7 @@ import boofcv.android.ConvertCameraImage
 import boofcv.factory.fiducial.FactoryFiducial
 import boofcv.struct.image.GrayU8
 import chat.popopx.common.platform.TAG
+import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.theme.DEFAULT_PADDING_HALF
 import chat.popopx.common.views.helpers.*
 import chat.popopx.res.*
@@ -33,7 +40,10 @@ import com.google.accompanist.permissions.rememberPermissionState
 import com.google.common.util.concurrent.ListenableFuture
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.*
 
 // Adapted from learntodroid - https://gist.github.com/learntodroid/8f839be0b29d0378f843af70607bd7f5
@@ -60,6 +70,22 @@ actual fun QRCodeScanner(
     }
   }
 
+  val scope = rememberCoroutineScope()
+  // "Pick a QR from the gallery": the same static decode a photo of a Mac's QR needs — the camera
+  // path cannot see a screenshot. GetContent opens the system picker and grants one read.
+  val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    if (uri != null) {
+      scope.launch {
+        val text = withContext(Dispatchers.IO) { decodeQrFromUri(context, uri) }
+        if (text == null) {
+          showToast(generalGetString(MR.strings.qr_gallery_not_found))
+        } else if (onBarcode(text)) {
+          showQRCodeScanner.value = false
+        }
+      }
+    }
+  }
+
   Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
     val cameraPermissionState = rememberPermissionState(permission = Manifest.permission.CAMERA)
     val modifier = Modifier
@@ -69,7 +95,8 @@ actual fun QRCodeScanner(
       .aspectRatio(1f)
     val showScanner = remember { showQRCodeScanner }
     if (showScanner.value && cameraPermissionState.status == PermissionStatus.Granted) {
-      AndroidView(
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        AndroidView(
         factory = { AndroidViewContext ->
           PreviewView(AndroidViewContext).apply {
             this.scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -126,6 +153,12 @@ actual fun QRCodeScanner(
             Log.d(TAG, "CameraPreview: ${e.localizedMessage}")
           }
         }, ContextCompat.getMainExecutor(context))
+        }
+        TextButton(onClick = { galleryLauncher.launch("image/*") }) {
+          Icon(painterResource(MR.images.ic_photo_library), null)
+          Spacer(Modifier.width(DEFAULT_PADDING_HALF))
+          Text(stringResource(MR.strings.qr_gallery_pick))
+        }
       }
     } else {
       val buttonColors = ButtonDefaults.buttonColors(
@@ -175,4 +208,39 @@ private fun imageProxyToGrayU8(img: ImageProxy) : GrayU8? {
     return outImg
   }
   return null
+}
+
+/** Static decode for a picked image: one bounded decode pass, same BoofCV detector as the camera. */
+private fun decodeQrFromUri(context: Context, uri: Uri): String? = runCatching {
+  val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+    ?: return@runCatching null
+  val detector: QrCodeDetector<GrayU8> = FactoryFiducial.qrcode(null, GrayU8::class.java)
+  detector.process(bitmapToGrayU8(scaleDown(bitmap, 1600)))
+  detector.detections.firstOrNull()?.message
+}.getOrNull()
+
+private fun scaleDown(bitmap: Bitmap, maxSide: Int): Bitmap {
+  val longer = maxOf(bitmap.width, bitmap.height)
+  if (longer <= maxSide) return bitmap
+  val scale = maxSide.toFloat() / longer
+  return Bitmap.createScaledBitmap(
+    bitmap,
+    (bitmap.width * scale).toInt().coerceAtLeast(1),
+    (bitmap.height * scale).toInt().coerceAtLeast(1),
+    true,
+  )
+}
+
+private fun bitmapToGrayU8(bitmap: Bitmap): GrayU8 {
+  val width = bitmap.width
+  val height = bitmap.height
+  val pixels = IntArray(width * height)
+  bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+  val gray = GrayU8(width, height)
+  for (i in pixels.indices) {
+    val c = pixels[i]
+    val luma = ((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
+    gray.data[i] = luma.toByte()
+  }
+  return gray
 }

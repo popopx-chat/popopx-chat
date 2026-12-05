@@ -34,6 +34,8 @@ import chat.popopx.common.AppLock
 import chat.popopx.common.BuildConfigCommon
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
 import chat.popopx.common.eco.popopxEcoOpenLink
+import chat.popopx.common.linking.PopopxLinkDeviceRequests
+import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
@@ -870,8 +872,13 @@ expect fun ActiveCallInteractiveArea(call: Call)
 
 fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel) {
   Log.d(TAG, "connectIfOpenedViaUri: opened via link")
+  // A `popopx://link-device` offer is a device pairing, not a contact link: it goes to the
+  // authorization-card bus that App() renders, and never into the connection planner.
+  val linkOffer = PopopxLinkOffer.parse(uri)
   if (chatModel.currentUser.value == null) {
     chatModel.appOpenUrl.value = rhId to uri
+  } else if (linkOffer != null) {
+    PopopxLinkDeviceRequests.pending = linkOffer
   } else if (isAppLink(uri)) {
     // branched on the scheme before the connection dispatch, which an app link must never reach
     // an app link must not tear down a redemption in flight

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Switch
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
@@ -15,11 +16,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.linking.PopopxLinkOffer
-import chat.popopx.common.linking.popopxLinkDeviceSendBounded
+import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.res.*
@@ -28,17 +30,19 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 
 /**
- * The native confirmation card shown when the scanner (or a paste) yields a
- * `popopx://link-device` offer. This card IS the security gate of v1: the QR is the only
- * out-of-band channel, so what left the Mac (name, device id, the exact `lan:port` datagram
- * destination and the 5-minute expiry) is put on screen before anything is sent, and the
- * button is the only way bytes leave the phone.
+ * The native confirmation card shown when the scanner, the gallery picker, a paste or a
+ * `popopx://link-device` deep link yields an offer. This card IS the security gate of v1: the QR
+ * is the only out-of-band channel, so what left the Mac (name, device id, the exact `lan:port`
+ * datagram destination and the 5-minute expiry) is put on screen before anything is sent, and
+ * the button is the only way bytes leave the phone.
  *
- * States are deliberately coarse: Authorize → "Authorizing…" → "Authorization sent." then
- * auto-dismiss. There is no "verified" state — the v1 Mac acknowledges to its own loopback,
- * so a phone cannot hear it (see PopopxLinkDevice.kt header).
+ * Authorizing hands the offer to [PopopxPhoneSync], which sends PPX-LINK from the socket it keeps
+ * listening on, then pushes the roster and (by default) the sealed history snapshot to the Mac's
+ * `sync=` port. States stay coarse: Authorize → "Authorizing…" → "Authorization sent." — UDP has
+ * no delivery proof, so there is no "verified" state.
  */
 @Composable
 fun PopopxLinkDeviceCard(
@@ -49,6 +53,7 @@ fun PopopxLinkDeviceCard(
   var sending by remember { mutableStateOf(false) }
   var sent by remember { mutableStateOf(false) }
   var failed by remember { mutableStateOf(false) }
+  var syncHistory by remember { mutableStateOf(true) }
   var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
   val live = offer.isLive(nowMs)
 
@@ -69,12 +74,16 @@ fun PopopxLinkDeviceCard(
     sending = true
     failed = false
   }
-  // The coroutine itself lives outside the click lambda so the dialog can be dismissed while
-  // it runs without cancelling the datagram mid-flight: the card state is the only thing tied
-  // to this composition.
+  // The coroutine lives outside the click lambda so the dialog can be dismissed while it runs
+  // without cancelling the handshake mid-flight: the card state is the only thing tied to this
+  // composition, the sync loops belong to the singleton.
   LaunchedEffect(sending) {
     if (sending && !sent) {
-      val ok = popopxLinkDeviceSendBounded(offer, phoneDisplayName)
+      val ok = try {
+        withTimeout(6_000) { PopopxPhoneSync.authorize(offer, phoneDisplayName, syncHistory) }
+      } catch (e: Exception) {
+        false
+      }
       sending = false
       if (ok) sent = true else failed = true
     }
@@ -92,10 +101,28 @@ fun PopopxLinkDeviceCard(
         Text(stringResource(MR.strings.link_device_card_body), style = PopopxTypeScale.body)
         PopopxLinkDetailRow(stringResource(MR.strings.link_device_device), offer.deviceId ?: offer.macName ?: "—")
         PopopxLinkDetailRow(stringResource(MR.strings.link_device_address), offer.endpoint)
+        if (offer.syncPort != null) {
+          PopopxLinkDetailRow(stringResource(MR.strings.link_device_sync_port), offer.syncPort.toString())
+        }
         PopopxLinkDetailRow(
           stringResource(MR.strings.link_device_expires),
           clock.format(Date(offer.expiresAtMs)),
         )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+          Column(Modifier.weight(1f)) {
+            Text(stringResource(MR.strings.link_device_sync_history), style = PopopxTypeScale.body)
+            Text(
+              stringResource(MR.strings.link_device_sync_history_note),
+              style = PopopxTypeScale.caption,
+              color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+            )
+          }
+          Switch(
+            checked = syncHistory,
+            onCheckedChange = { if (!sending && !sent) syncHistory = it },
+            enabled = !sending && !sent,
+          )
+        }
         when {
           !live -> Text(
             stringResource(MR.strings.link_device_expired),

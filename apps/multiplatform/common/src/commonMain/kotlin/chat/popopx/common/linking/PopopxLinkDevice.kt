@@ -23,18 +23,19 @@ import kotlinx.coroutines.withTimeout
  * ```text
  * offer:           popopx://link-device?v=1&device=<ed25519-pub-b64url>&did=<short-id>
  *                              &token=<one-time-b64url>&name=<mac-name>&lan=<ipv4>&port=<udp>
- *                              &iat=<ms>&exp=<ms>&sig=<ed25519(token)>
+ *                              &sync=<sync-udp>&iat=<ms>&exp=<ms>&sig=<ed25519(token)>
  * phone -> mac:    PPX-LINK 1 <token> <phone-name-b64url>        (UDP, plain text)
- * mac -> phone:    PPX-LINK-ACK 1 <desktop-device-id>            (UDP, plain text)
+ * mac -> phone:    PPX-LINK-ACK 1 <desktop-device-id>            (UDP, to the sender socket)
+ * phone <-> mac:   PPXSYNC1 envelopes and PPX-REVOKE on <lan>:<sync>
  * ```
  *
  * Three facts the card UI depends on:
  *
  * 1. `token` is 24 random bytes in unpadded base64url (32 chars) and is single-use; the Mac
  *    accepts nothing after [expiresAtMs] (offer lifetime 5 minutes).
- * 2. The v1 Mac answers `PPX-LINK-ACK` to its own loopback address, so a real phone never
- *    receives it. The ACK is therefore parsed nowhere and shown nowhere — the card says
- *    "sent", never "verified".
+ * 2. The v1 Mac answers `PPX-LINK-ACK` and its roster to the socket the phone sent from, so the
+ *    authorize path keeps that socket open in [PopopxPhoneSync] and never sends the handshake from
+ *    a throwaway socket. UDP guarantees no delivery, so the card still says "sent", not "verified".
  * 3. `sig` is ed25519 over the token, but the phone has the Mac's public key only from the
  *    same QR code; there is no pinned key to compare against, so the QR itself is the
  *    out-of-band channel and the confirmation card is the security gate (device, address and
@@ -59,6 +60,8 @@ class PopopxLinkOffer(
   val deviceId: String?,
   /** The exact scanned URI, kept for diagnostics/tests. */
   val rawUri: String,
+  /** `sync=` UDP port that carries PPXSYNC1 envelopes after linking; null on a v1 offer without it. */
+  val syncPort: Int? = null,
 ) {
   fun isLive(nowMs: Long): Boolean = nowMs < expiresAtMs
 
@@ -67,18 +70,19 @@ class PopopxLinkOffer(
 
   override fun equals(other: Any?): Boolean =
     other is PopopxLinkOffer && token == other.token && lanAddress == other.lanAddress &&
-      port == other.port && expiresAtMs == other.expiresAtMs
+      port == other.port && expiresAtMs == other.expiresAtMs && syncPort == other.syncPort
 
   override fun hashCode(): Int {
     var result = token.hashCode()
     result = 31 * result + lanAddress.hashCode()
     result = 31 * result + port
     result = 31 * result + expiresAtMs.hashCode()
+    result = 31 * result + (syncPort ?: 0)
     return result
   }
 
   companion object {
-    private val FIELD_NAMES = setOf("v", "device", "did", "token", "name", "lan", "port", "iat", "exp", "sig")
+    private val FIELD_NAMES = setOf("v", "device", "did", "token", "name", "lan", "port", "sync", "iat", "exp", "sig")
 
     // Unpadded base64url alphabet, exact: the Mac emits `Base64.getUrlEncoder().withoutPadding()`.
     private val TOKEN_PATTERN = Regex("[A-Za-z0-9_-]+")
@@ -125,6 +129,14 @@ class PopopxLinkOffer(
       val expires = fields["exp"]?.toLongOrNull() ?: return null
       if (expires <= 0) return null
 
+      // `sync` is the PPXSYNC1 port. Strict when present: a half-parsed port must not silently
+      // fall back to the handshake port, which carries no sync listener.
+      val syncPort = if (fields.containsKey("sync")) {
+        fields["sync"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+      } else {
+        null
+      }
+
       // The Mac builds the query with `URLEncoder.encode` (application/x-www-form-urlencoded),
       // so a space in the Mac's name arrives as `+`, not `%20`.
       val name = fields["name"]?.let { decodeComponent(it) }
@@ -141,6 +153,7 @@ class PopopxLinkOffer(
         macName = name,
         deviceId = did,
         rawUri = text,
+        syncPort = syncPort,
       )
     }
 
@@ -189,11 +202,10 @@ private const val POPOPX_LINK_PHONE_FALLBACK_NAME = "POPOPX Android"
 /**
  * Send the authorization datagram. True means the bytes left the device — nothing more.
  *
- * UDP on a LAN drops silently, so the same tiny datagram is sent [attempts] times; the Mac
- * de-duplicates by token (first `PPX-LINK` with the live token wins, later ones are ignored
- * only because the socket closes after the link). The v1 Mac ACKs to its own loopback, so no
- * ACK wait is attempted; a future wire that ACKs to the sender can add a listener without
- * changing the card's promise ("sent", not "verified").
+ * UDP on a LAN drops silently, so the same tiny datagram is sent [attempts] times. The live card
+ * path does not use this helper — it sends from the persistent [PopopxPhoneSync] socket so the
+ * Mac's ACK and roster land somewhere listened-to; this remains as the plain one-shot sender for
+ * callers that only need the handshake bytes on the wire.
  */
 suspend fun popopxLinkDeviceSend(
   offer: PopopxLinkOffer,

@@ -32,6 +32,7 @@ import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.duress.PopopxDuressAuthManager
+import chat.popopx.common.linking.PopopxLinkedDeviceStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.ColumnWithScrollBar
@@ -56,6 +57,7 @@ import chat.popopx.common.views.commerce.showPopopxCreditsCenter
 
 import chat.popopx.common.views.chatlist.unreadCountStr
 import chat.popopx.common.views.helpers.*
+import chat.popopx.common.views.linking.PopopxLinkedDevicesSheet
 import chat.popopx.common.views.localauth.PopopxPanicWipeConfirm
 import chat.popopx.common.views.localauth.PopopxPanicWipeUiState
 import chat.popopx.common.views.usersettings.HelpAndSupportView
@@ -651,6 +653,21 @@ private fun MeGeneralCard() {
       onClick = {
         ModalManager.start.showModalCloseable(cardScreen = true) { close ->
           SettingsView(chatModel, AppLock::setPerformLA, close)
+        }
+      }
+    )
+    PopopxDivider()
+    // The linked desktop (PPXSYNC1): the row is always present — with no link it opens the sheet
+    // that says so — so the revoke entry is not buried behind a state the user cannot see.
+    PopopxPickerRow(
+      label = stringResource(MR.strings.me_linked_devices),
+      value = PopopxLinkedDeviceStore.record?.displayName,
+      icon = MR.images.ic_desktop,
+      tint = PopopxSeparator,
+      solidIcon = true,
+      onClick = {
+        ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+          PopopxLinkedDevicesSheet(close)
         }
       }
     )

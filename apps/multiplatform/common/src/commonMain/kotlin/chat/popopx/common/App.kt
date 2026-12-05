@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.linking.PopopxLinkDeviceRequests
+import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.views.usersettings.SetDeliveryReceiptsView
 import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.commerce.PopopxStoreEntitlements
@@ -36,6 +38,7 @@ import chat.popopx.common.views.SplashView
 import chat.popopx.common.views.call.*
 import chat.popopx.common.views.chat.ChatView
 import chat.popopx.common.views.chatlist.*
+import chat.popopx.common.views.linking.PopopxLinkDeviceCard
 import chat.popopx.common.views.database.DatabaseErrorView
 import chat.popopx.common.views.eco.PopopxEcoHosts
 import chat.popopx.common.views.helpers.*
@@ -276,6 +279,22 @@ fun MainScreen() {
     val invitation = chatModel.activeCallInvitation.value
     if (invitation != null) IncomingCallAlertView(invitation, chatModel)
     AlertManager.shared.showInView()
+
+    // The scanner, the paste path and `popopx://link-device` VIEW intents all land on this bus;
+    // one card here means a deep link opens the same authorization gate from anywhere in the app.
+    PopopxLinkDeviceRequests.pending?.let { offer ->
+      PopopxLinkDeviceCard(
+        offer = offer,
+        phoneDisplayName = chatModel.currentUser.value?.displayName,
+        onDismiss = { PopopxLinkDeviceRequests.pending = null },
+      )
+    }
+    if (appPlatform.isAndroid) {
+      LaunchedEffect(Unit) {
+        // Reattaches the PPXSYNC1 loops for an already-linked phone; a no-op when unlinked.
+        PopopxPhoneSync.resume()
+      }
+    }
 
     LaunchedEffect(Unit) {
       delay(1000)

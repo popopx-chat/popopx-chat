@@ -1,0 +1,1008 @@
+package chat.popopx.common.linking
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import chat.popopx.common.eco.PopopxEcoSessionStore
+import chat.popopx.common.model.CIContent
+import chat.popopx.common.model.CIDeleted
+import chat.popopx.common.model.CIDirection
+import chat.popopx.common.model.CIStatus
+import chat.popopx.common.model.Chat
+import chat.popopx.common.model.ChatInfo
+import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.CIMeta
+import chat.popopx.common.model.GroupInfo
+import chat.popopx.common.model.GroupMember
+import chat.popopx.common.model.MsgContent
+import chat.popopx.common.model.MsgReceiptStatus
+import chat.popopx.common.model.SndCIStatusProgress
+import chat.popopx.common.platform.Log
+import chat.popopx.common.platform.TAG
+import chat.popopx.common.platform.chatModel
+import chat.popopx.common.platform.preferencesDir
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import java.io.File
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * PPXSYNC1 device-sync wire, phone side. The Mac engine is the contract and lives on
+ * `feat/macos-client` (`apps/multiplatform/desktop/.../pairing/PopopxDeviceSync.kt`):
+ *
+ * ```text
+ * envelope:  PPXSYNC1|<kind>|<id>|urlencoded(k=v&…)
+ * kinds:     CONTACTS_SNAPSHOT GROUPS_SNAPSHOT CHANNELS_SNAPSHOT SERVICE_ACCOUNTS_SNAPSHOT
+ *            MESSAGE READ_RECEIPT RECALL HISTORY_SNAPSHOT REVOKE
+ * history:   HISTORY_SNAPSHOT payload = alg=AES-GCM&iv=<b64url>&data=<b64url sealed JSON>
+ * revoke:    PPX-REVOKE 1 <token>            (either side, to the other side's sync port)
+ * ```
+ *
+ * The phone sends every envelope to `<lan>:<syncPort>` from the offer. The Mac answers the
+ * handshake datagram with `PPX-LINK-ACK 1 <did>` and its own roster on the same socket the phone
+ * linked from — so the phone must keep that socket open and listening after Authorize.
+ *
+ * The history snapshot is keyed by SHA-256(token), the same HKDF-lite rule the Mac uses, so a
+ * snapshot sealed here opens there and vice versa. The token lives in the app-private prefs file
+ * (`popopx-linked-device.json`): it is needed after a restart to key snapshots and to authenticate
+ * a later PPX-REVOKE, and it never appears in any log line.
+ */
+object PopopxDeviceSyncWire {
+  enum class Kind {
+    CONTACTS_SNAPSHOT,
+    GROUPS_SNAPSHOT,
+    CHANNELS_SNAPSHOT,
+    SERVICE_ACCOUNTS_SNAPSHOT,
+    MESSAGE,
+    READ_RECEIPT,
+    RECALL,
+    HISTORY_SNAPSHOT,
+    REVOKE,
+  }
+
+  data class Envelope(val kind: Kind, val id: String, val payload: Map<String, String>)
+
+  const val MAX_DATAGRAM = 65_507
+
+  fun encode(envelope: Envelope): String {
+    // The String-charset overloads only: the Charset variants are Java 10+ and are missing from
+    // Android runtimes below API 33, where calling them is a NoSuchMethodError crash.
+    fun q(s: String) = URLEncoder.encode(s, "UTF-8")
+    val body = envelope.payload.entries.joinToString("&") { "${q(it.key)}=${q(it.value)}" }
+    return "PPXSYNC1|${envelope.kind.name}|${q(envelope.id)}|$body"
+  }
+
+  fun decode(text: String): Envelope? {
+    val parts = text.split('|', limit = 4)
+    if (parts.size != 4 || parts[0] != "PPXSYNC1") return null
+    val kind = runCatching { Kind.valueOf(parts[1]) }.getOrNull() ?: return null
+    val id = runCatching { URLDecoder.decode(parts[2], "UTF-8") }.getOrNull() ?: return null
+    val payload = parts[3].split('&').filter { it.isNotEmpty() }.mapNotNull { pair ->
+      val kv = pair.split('=', limit = 2)
+      if (kv.size != 2) null
+      else runCatching {
+        URLDecoder.decode(kv[0], "UTF-8") to URLDecoder.decode(kv[1], "UTF-8")
+      }.getOrNull()
+    }.toMap()
+    return Envelope(kind, id, payload)
+  }
+
+  /** HKDF-lite: SHA-256 of the single-use pairing token; only used for the history snapshot. */
+  fun snapshotKey(token: String): SecretKey =
+    SecretKeySpec(MessageDigest.getInstance("SHA-256").digest(token.toByteArray(StandardCharsets.UTF_8)), "AES")
+
+  fun sealSnapshot(plain: ByteArray, token: String): Pair<ByteArray, ByteArray> {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, snapshotKey(token))
+    return cipher.doFinal(plain) to cipher.iv
+  }
+
+  fun openSnapshot(data: ByteArray, iv: ByteArray, token: String): ByteArray? = runCatching {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, snapshotKey(token), GCMParameterSpec(128, iv))
+    cipher.doFinal(data)
+  }.getOrNull()
+}
+
+/** What a completed link leaves on this phone. */
+data class PopopxLinkedDesktop(
+  val deviceId: String?,
+  val macName: String?,
+  val lanAddress: String,
+  val handshakePort: Int,
+  val syncPort: Int,
+  val token: String,
+  val linkedAtMs: Long,
+  val syncHistory: Boolean,
+) {
+  val displayName: String
+    get() = macName?.takeIf { it.isNotBlank() }
+      ?: deviceId?.takeIf { it.isNotBlank() }
+      ?: "POPOPX Mac"
+
+  val endpoint: String get() = "$lanAddress:$syncPort"
+}
+
+/**
+ * The single linked desktop, persisted so「我 → 已关联设备」can show it and revoke it after a
+ * restart. This app has one primary phone per Mac in v1, so one record is the whole state.
+ */
+object PopopxLinkedDeviceStore {
+  private val json = Json { ignoreUnknownKeys = true }
+  private val file = File(preferencesDir, "popopx-linked-device.json")
+
+  var record by mutableStateOf(load())
+    private set
+
+  fun save(linked: PopopxLinkedDesktop) {
+    record = linked
+    write()
+  }
+
+  fun clear() {
+    record = null
+    write()
+  }
+
+  private fun write() {
+    runCatching {
+      preferencesDir.mkdirs()
+      val obj = buildJsonObject {
+        record?.let {
+          put("deviceId", JsonPrimitive(it.deviceId ?: ""))
+          put("macName", JsonPrimitive(it.macName ?: ""))
+          put("lan", JsonPrimitive(it.lanAddress))
+          put("port", JsonPrimitive(it.handshakePort))
+          put("syncPort", JsonPrimitive(it.syncPort))
+          put("token", JsonPrimitive(it.token))
+          put("linkedAtMs", JsonPrimitive(it.linkedAtMs))
+          put("syncHistory", JsonPrimitive(it.syncHistory))
+        }
+      }
+      file.writeText(obj.toString())
+    }
+  }
+
+  private fun load(): PopopxLinkedDesktop? = runCatching {
+    if (!file.exists()) return@runCatching null
+    val obj = json.parseToJsonElement(file.readText()) as? JsonObject ?: return@runCatching null
+    val lan = obj["lan"]?.primitive()?.contentOrNull ?: return@runCatching null
+    val token = obj["token"]?.primitive()?.contentOrNull ?: return@runCatching null
+    PopopxLinkedDesktop(
+      deviceId = obj["deviceId"]?.primitive()?.contentOrNull?.takeIf { it.isNotEmpty() },
+      macName = obj["macName"]?.primitive()?.contentOrNull?.takeIf { it.isNotEmpty() },
+      lanAddress = lan,
+      handshakePort = obj["port"]?.primitive()?.contentOrNull?.toIntOrNull() ?: 0,
+      syncPort = obj["syncPort"]?.primitive()?.contentOrNull?.toIntOrNull()
+        ?: obj["syncPort"]?.primitive()?.longOrNull?.toInt() ?: 0,
+      token = token,
+      linkedAtMs = obj["linkedAtMs"]?.primitive()?.longOrNull ?: 0L,
+      syncHistory = obj["syncHistory"]?.primitive()?.contentOrNull?.toBooleanStrictOrNull() ?: true,
+    )
+  }.getOrNull()
+}
+
+/** Counters shown in「已关联设备」. Persisted so the sheet stays honest across restarts. */
+object PopopxSyncJournal {
+  private val json = Json { ignoreUnknownKeys = true }
+  private val file = File(preferencesDir, "popopx-sync-journal.json")
+
+  var envelopesOut by mutableStateOf(0)
+    private set
+  var envelopesIn by mutableStateOf(0)
+    private set
+  var rosterRowsOut by mutableStateOf(0)
+    private set
+  var messagesOut by mutableStateOf(0)
+    private set
+  var receiptsOut by mutableStateOf(0)
+    private set
+  var recallsOut by mutableStateOf(0)
+    private set
+  var historyMessagesOut by mutableStateOf(0)
+    private set
+  var remoteRosterRows by mutableStateOf(0)
+    private set
+  var lastAtMs by mutableStateOf(0L)
+    private set
+  var lastNote by mutableStateOf("")
+    private set
+
+  init {
+    runCatching {
+      if (!file.exists()) return@runCatching
+      val obj = json.parseToJsonElement(file.readText()) as? JsonObject ?: return@runCatching
+      fun n(key: String) = obj[key]?.primitive()?.longOrNull?.toInt() ?: 0
+      envelopesOut = n("envelopesOut")
+      envelopesIn = n("envelopesIn")
+      rosterRowsOut = n("rosterRowsOut")
+      messagesOut = n("messagesOut")
+      receiptsOut = n("receiptsOut")
+      recallsOut = n("recallsOut")
+      historyMessagesOut = n("historyMessagesOut")
+      remoteRosterRows = n("remoteRosterRows")
+      lastAtMs = obj["lastAtMs"]?.primitive()?.longOrNull ?: 0L
+      lastNote = obj["lastNote"]?.primitive()?.contentOrNull ?: ""
+    }
+  }
+
+  internal fun sent(note: String) {
+    envelopesOut += 1
+    lastAtMs = System.currentTimeMillis()
+    lastNote = note
+    save()
+  }
+
+  internal fun received() { envelopesIn += 1; save() }
+  internal fun bumpRosterOut() { rosterRowsOut += 1; save() }
+  internal fun bumpMessageOut() { messagesOut += 1; save() }
+  internal fun bumpReceiptOut() { receiptsOut += 1; save() }
+  internal fun bumpRecallOut() { recallsOut += 1; save() }
+  internal fun bumpHistoryOut(n: Int) { historyMessagesOut += n; save() }
+  internal fun bumpRemoteRoster(n: Int = 1) { remoteRosterRows += n; save() }
+
+  internal fun reset() {
+    envelopesOut = 0
+    envelopesIn = 0
+    rosterRowsOut = 0
+    messagesOut = 0
+    receiptsOut = 0
+    recallsOut = 0
+    historyMessagesOut = 0
+    remoteRosterRows = 0
+    lastAtMs = 0L
+    lastNote = ""
+    save()
+  }
+
+  private fun save() {
+    runCatching {
+      preferencesDir.mkdirs()
+      file.writeText(buildJsonObject {
+        put("envelopesOut", JsonPrimitive(envelopesOut))
+        put("envelopesIn", JsonPrimitive(envelopesIn))
+        put("rosterRowsOut", JsonPrimitive(rosterRowsOut))
+        put("messagesOut", JsonPrimitive(messagesOut))
+        put("receiptsOut", JsonPrimitive(receiptsOut))
+        put("recallsOut", JsonPrimitive(recallsOut))
+        put("historyMessagesOut", JsonPrimitive(historyMessagesOut))
+        put("remoteRosterRows", JsonPrimitive(remoteRosterRows))
+        put("lastAtMs", JsonPrimitive(lastAtMs))
+        put("lastNote", JsonPrimitive(lastNote))
+      }.toString())
+    }
+  }
+}
+
+/**
+ * The UDP channel the phone keeps open after Authorize. Kept as its own class so the loopback
+ * tests drive the real socket code, not a mock.
+ */
+class PopopxSyncChannel {
+  @Volatile private var socket: DatagramSocket? = null
+
+  val isOpen: Boolean get() = socket?.isClosed == false
+  val localPort: Int get() = socket?.localPort ?: 0
+
+  fun open(): Boolean = runCatching {
+    close()
+    socket = DatagramSocket()
+    true
+  }.getOrDefault(false)
+
+  fun close() {
+    val active = socket
+    socket = null
+    runCatching { active?.close() }
+  }
+
+  fun send(host: String, port: Int, text: String): Boolean = runCatching {
+    val payload = text.toByteArray(StandardCharsets.UTF_8)
+    if (payload.size > PopopxDeviceSyncWire.MAX_DATAGRAM) return false
+    sendBytes(InetAddress.getByName(host), port, payload)
+  }.getOrDefault(false)
+
+  /** Raw datagram send on the channel socket; the PPX-LINK handshake is not an envelope. */
+  fun sendBytes(address: InetAddress, port: Int, payload: ByteArray): Boolean = runCatching {
+    val active = socket ?: return false
+    if (payload.size > PopopxDeviceSyncWire.MAX_DATAGRAM) return false
+    active.send(DatagramPacket(payload, payload.size, address, port))
+    true
+  }.getOrDefault(false)
+
+  /** Starts the receive loop; returns the job so tests can join/cancel it. */
+  fun startReceiving(scope: CoroutineScope, onText: (String) -> Unit): Job = scope.launch {
+    val buffer = ByteArray(PopopxDeviceSyncWire.MAX_DATAGRAM)
+    while (isActive) {
+      val active = socket ?: break
+      val packet = DatagramPacket(buffer, buffer.size)
+      val ok = runCatching { active.receive(packet) }.isSuccess
+      if (!ok) break
+      onText(String(packet.data, 0, packet.length, StandardCharsets.UTF_8))
+    }
+  }
+}
+
+/**
+ * Everything between the model and the wire: roster/history export, inbound apply, and the live
+ * mirror diff. No sockets here — [PopopxPhoneSync] owns the channel — so each piece is direct to
+ * test.
+ */
+object PopopxDeviceSyncOps {
+  private val json = Json { ignoreUnknownKeys = true }
+
+  // One-shot suppression of echo-back: every item this side applies from the desktop is in the
+  // model like any local change, and the mirror diff below would otherwise ship it straight back
+  // (applied rcv message → MESSAGE, applied receipt flip → READ_RECEIPT, applied tombstone →
+  // RECALL). Each entry is consumed by the first matching diff, so a genuine later change to the
+  // same item still mirrors. Nothing survives a restart, which is fine: after a restart every
+  // pre-existing item is older than the mirror's start and is gated out anyway.
+  private val appliedRemote = LinkedHashMap<String, String>()
+  private const val APPLIED_REMOTE_CAP = 4096
+
+  private fun markAppliedRemote(apiId: Long, msgId: Long, kind: PopopxDeviceSyncWire.Kind) {
+    synchronized(appliedRemote) {
+      appliedRemote["$apiId:$msgId"] = kind.name
+      while (appliedRemote.size > APPLIED_REMOTE_CAP) {
+        val eldest = appliedRemote.keys.iterator()
+        if (!eldest.hasNext()) break
+        eldest.next()
+        eldest.remove()
+      }
+    }
+  }
+
+  fun consumeAppliedRemote(apiId: Long, msgId: Long, kind: PopopxDeviceSyncWire.Kind): Boolean =
+    synchronized(appliedRemote) {
+      val key = "$apiId:$msgId"
+      if (appliedRemote[key] == kind.name) {
+        appliedRemote.remove(key)
+        true
+      } else {
+        false
+      }
+    }
+
+  /** Real roster rows from the live model: contacts, groups, channels and service accounts. */
+  fun exportRoster(chats: List<Chat>): List<PopopxDeviceSyncWire.Envelope> {
+    val out = ArrayList<PopopxDeviceSyncWire.Envelope>()
+    chats.forEach { chat ->
+      when (val info = chat.chatInfo) {
+        is ChatInfo.Direct -> {
+          val contact = info.contact
+          if (contact.isContactCard) return@forEach
+          val kind = if (PopopxEcoSessionStore.hasSession(contact.contactId)) {
+            PopopxDeviceSyncWire.Kind.SERVICE_ACCOUNTS_SNAPSHOT
+          } else {
+            PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT
+          }
+          out.add(
+            PopopxDeviceSyncWire.Envelope(kind, "c${contact.contactId}", mapOf(
+              "id" to contact.contactId.toString(),
+              "name" to contact.localDisplayName,
+              "full" to contact.profile.fullName,
+              "active" to contact.active.toString(),
+              "deleted" to contact.chatDeleted.toString(),
+            ))
+          )
+        }
+        is ChatInfo.Group -> {
+          val g = info.groupInfo
+          val kind = if (g.isChannel) {
+            PopopxDeviceSyncWire.Kind.CHANNELS_SNAPSHOT
+          } else {
+            PopopxDeviceSyncWire.Kind.GROUPS_SNAPSHOT
+          }
+          out.add(
+            PopopxDeviceSyncWire.Envelope(kind, "g${g.groupId}", mapOf(
+              "id" to g.groupId.toString(),
+              "name" to g.localDisplayName,
+              "business" to (g.businessChat != null).toString(),
+              "deleted" to info.chatDeleted.toString(),
+            ))
+          )
+        }
+        else -> Unit
+      }
+    }
+    return out
+  }
+
+  /**
+   * Text-message snapshot sealed with the pairing token. Only locally cached items are exported.
+   * A single UDP datagram must carry the envelope, so the caller may retry with a smaller limit;
+   * the largest fit is what reaches the Mac.
+   */
+  fun exportHistory(chats: List<Chat>, token: String, perChatLimit: Int): PopopxDeviceSyncWire.Envelope? {
+    var exported = 0
+    val messages = buildJsonArray {
+      chats.forEach { chat ->
+        val apiId = chat.chatInfo.apiId ?: return@forEach
+        chat.chatItems.take(perChatLimit).forEach { item ->
+          val text = (item.content as? CIContent.SndMsgContent)?.msgContent?.text
+            ?: (item.content as? CIContent.RcvMsgContent)?.msgContent?.text
+            ?: return@forEach
+          exported++
+          add(buildJsonObject {
+            put("chat", JsonPrimitive(apiId))
+            put("msg", JsonPrimitive(item.id))
+            put("ts", JsonPrimitive(item.meta.itemTs.toEpochMilliseconds()))
+            put("text", JsonPrimitive(text))
+            put("dir", JsonPrimitive(if (item.chatDir.sent) "snd" else "rcv"))
+          })
+        }
+      }
+    }
+    if (exported == 0) return null
+    val wrapped = buildJsonObject { put("messages", messages) }.toString().toByteArray(StandardCharsets.UTF_8)
+    val (sealed, iv) = PopopxDeviceSyncWire.sealSnapshot(wrapped, token)
+    val b64 = Base64.getUrlEncoder().withoutPadding()
+    return PopopxDeviceSyncWire.Envelope(
+      PopopxDeviceSyncWire.Kind.HISTORY_SNAPSHOT,
+      "history-${Clock.System.now().toEpochMilliseconds()}",
+      mapOf(
+        "alg" to "AES-GCM",
+        "count" to exported.toString(),
+        "iv" to b64.encodeToString(iv),
+        "data" to b64.encodeToString(sealed),
+      ),
+    )
+  }
+
+  /** Entry point for inbound datagrams. Safe to call from any dispatcher. */
+  suspend fun apply(text: String, token: String?): String {
+    val envelope = PopopxDeviceSyncWire.decode(text) ?: return "envelope unparsable"
+    if (PopopxLinkedDeviceStore.record == null) return "not linked, envelope ignored"
+    return try {
+      when (envelope.kind) {
+        PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT,
+        PopopxDeviceSyncWire.Kind.GROUPS_SNAPSHOT,
+        PopopxDeviceSyncWire.Kind.CHANNELS_SNAPSHOT,
+        PopopxDeviceSyncWire.Kind.SERVICE_ACCOUNTS_SNAPSHOT -> applyRoster(envelope)
+        PopopxDeviceSyncWire.Kind.MESSAGE -> applyMessage(envelope)
+        PopopxDeviceSyncWire.Kind.READ_RECEIPT -> applyReceipt(envelope)
+        PopopxDeviceSyncWire.Kind.RECALL -> applyRecall(envelope)
+        PopopxDeviceSyncWire.Kind.HISTORY_SNAPSHOT -> applyHistory(envelope, token)
+        PopopxDeviceSyncWire.Kind.REVOKE -> "revoke envelope is not expected on the phone"
+      }
+    } catch (e: Throwable) {
+      Log.e(TAG, "device sync apply ${envelope.kind}: ${e.message}")
+      "apply failed: ${e.message}"
+    }.also { note -> Log.d(TAG, "device sync: $note") }
+  }
+
+  private fun applyRoster(envelope: PopopxDeviceSyncWire.Envelope): String {
+    PopopxSyncJournal.bumpRemoteRoster()
+    return "desktop roster row: ${envelope.payload["name"] ?: envelope.id}"
+  }
+
+  private suspend fun applyMessage(envelope: PopopxDeviceSyncWire.Envelope): String = withContext(Dispatchers.Main) {
+    val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext "message missing chat"
+    val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext "message missing msg"
+    val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId }
+      ?: return@withContext "no local chat, message ignored"
+    if (chatItemKnown(chat, msgId)) return@withContext "message already known"
+    val sent = envelope.payload["dir"] == "snd"
+    val ts = envelope.payload["ts"]?.toLongOrNull() ?: Clock.System.now().toEpochMilliseconds()
+    val text = envelope.payload["text"] ?: ""
+    val info = chat.chatInfo
+    val direction = when (info) {
+      is ChatInfo.Direct -> if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv()
+      is ChatInfo.Group -> when {
+        info.groupInfo.isChannel -> if (sent) CIDirection.GroupSnd() else CIDirection.ChannelRcv()
+        sent -> CIDirection.GroupSnd()
+        else -> {
+          val author = resolveMember(info.groupInfo, envelope.payload["author"])
+            ?: return@withContext "group member unknown, message ignored"
+          CIDirection.GroupRcv(author)
+        }
+      }
+      else -> return@withContext "unsupported chat kind"
+    }
+    // The mark lands before the model mutation: the mirror reads chatItems from another thread
+    // and must never observe a fresh remote item without its suppression already in place.
+    markAppliedRemote(chatId, msgId, PopopxDeviceSyncWire.Kind.MESSAGE)
+    insertChatItem(info, direction, msgId, ts, text, sent)
+    "mirrored message in ${chat.chatInfo.chatViewName}"
+  }
+
+  private suspend fun applyReceipt(envelope: PopopxDeviceSyncWire.Envelope): String = withContext(Dispatchers.Main) {
+    val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext "receipt missing chat"
+    val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext "receipt missing msg"
+    val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId }
+      ?: return@withContext "no local chat, receipt ignored"
+    val item = findItem(chat, msgId) ?: return@withContext "receipt target not cached"
+    val updated = item.copy(
+      meta = item.meta.copy(
+        itemStatus = if (item.chatDir.sent) {
+          CIStatus.SndRcvd(MsgReceiptStatus.Ok, SndCIStatusProgress.Complete)
+        } else {
+          CIStatus.RcvRead()
+        }
+      )
+    )
+    markAppliedRemote(chatId, msgId, PopopxDeviceSyncWire.Kind.READ_RECEIPT)
+    chatModel.chatsContext.upsertChatItem(null, chat.chatInfo, updated)
+    "read receipt in ${chat.chatInfo.chatViewName}"
+  }
+
+  private suspend fun applyRecall(envelope: PopopxDeviceSyncWire.Envelope): String = withContext(Dispatchers.Main) {
+    val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext "recall missing chat"
+    val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext "recall missing msg"
+    val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId }
+      ?: return@withContext "no local chat, recall ignored"
+    val item = findItem(chat, msgId) ?: return@withContext "recall target not cached"
+    val ts = envelope.payload["ts"]?.toLongOrNull() ?: Clock.System.now().toEpochMilliseconds()
+    val updated = item.copy(
+      meta = item.meta.copy(itemDeleted = CIDeleted.Deleted(Instant.fromEpochMilliseconds(ts)))
+    )
+    markAppliedRemote(chatId, msgId, PopopxDeviceSyncWire.Kind.RECALL)
+    chatModel.chatsContext.upsertChatItem(null, chat.chatInfo, updated)
+    "recall in ${chat.chatInfo.chatViewName}"
+  }
+
+  private suspend fun applyHistory(envelope: PopopxDeviceSyncWire.Envelope, token: String?): String {
+    if (token.isNullOrEmpty()) return "no pairing key for history snapshot"
+    val b64 = Base64.getUrlDecoder()
+    val data = envelope.payload["data"]?.let { runCatching { b64.decode(it) }.getOrNull() }
+      ?: return "history snapshot missing data"
+    val iv = envelope.payload["iv"]?.let { runCatching { b64.decode(it) }.getOrNull() }
+      ?: return "history snapshot missing IV"
+    val plain = PopopxDeviceSyncWire.openSnapshot(data, iv, token) ?: return "history snapshot failed to open"
+    val obj = runCatching {
+      json.parseToJsonElement(String(plain, StandardCharsets.UTF_8)) as? JsonObject
+    }.getOrNull() ?: return "history snapshot JSON invalid"
+    val messages = obj["messages"] as? JsonArray ?: return "history snapshot has no messages"
+    var applied = 0
+    withContext(Dispatchers.Main) {
+      messages.forEach { element ->
+        val m = element as? JsonObject ?: return@forEach
+        val chatId = m["chat"]?.jsonPrimitiveSafe()?.longOrNull ?: return@forEach
+        val msgId = m["msg"]?.jsonPrimitiveSafe()?.longOrNull ?: return@forEach
+        val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId } ?: return@forEach
+        if (chatItemKnown(chat, msgId)) return@forEach
+        // Never let an old history row replace a newer chat-list preview.
+        val previewTs = chat.chatItems.firstOrNull()?.meta?.itemTs
+        val ts = m["ts"]?.jsonPrimitiveSafe()?.longOrNull ?: Clock.System.now().toEpochMilliseconds()
+        if (previewTs != null && Instant.fromEpochMilliseconds(ts) < previewTs) return@forEach
+        val sent = m["dir"]?.jsonPrimitiveSafe()?.contentOrNull == "snd"
+        val text = m["text"]?.jsonPrimitiveSafe()?.contentOrNull ?: return@forEach
+        val info = chat.chatInfo
+        val direction = when (info) {
+          is ChatInfo.Direct -> if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv()
+          is ChatInfo.Group -> when {
+            info.groupInfo.isChannel -> if (sent) CIDirection.GroupSnd() else CIDirection.ChannelRcv()
+            sent -> CIDirection.GroupSnd()
+            else -> return@forEach
+          }
+          else -> return@forEach
+        }
+        markAppliedRemote(chatId, msgId, PopopxDeviceSyncWire.Kind.MESSAGE)
+        insertChatItem(info, direction, msgId, ts, text, sent)
+        applied++
+      }
+    }
+    return "history snapshot imported $applied rows"
+  }
+
+  private suspend fun insertChatItem(info: ChatInfo, direction: CIDirection, msgId: Long, ts: Long, text: String, sent: Boolean) {
+    val status: CIStatus = if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead()
+    val item = ChatItem(
+      chatDir = direction,
+      meta = CIMeta.getSample(msgId, Instant.fromEpochMilliseconds(ts), text, status, deletable = false, editable = false),
+      content = if (sent) CIContent.SndMsgContent(MsgContent.MCText(text)) else CIContent.RcvMsgContent(MsgContent.MCText(text)),
+      reactions = emptyList(),
+    )
+    chatModel.chatsContext.addChatItem(null, info, item)
+  }
+
+  private fun chatItemKnown(chat: Chat, msgId: Long): Boolean =
+    chat.chatItems.any { it.id == msgId } ||
+      (chatModel.chatId.value == chat.id && chatModel.chatsContext.chatItems.value.any { it.id == msgId })
+
+  private fun findItem(chat: Chat, msgId: Long): ChatItem? =
+    (if (chatModel.chatId.value == chat.id) chatModel.chatsContext.chatItems.value.firstOrNull { it.id == msgId } else null)
+      ?: chat.chatItems.firstOrNull { it.id == msgId }
+
+  private val memberCache = HashMap<Long, List<GroupMember>>()
+
+  private suspend fun resolveMember(groupInfo: GroupInfo, authorMemberId: String?): GroupMember? {
+    val want = authorMemberId ?: return null
+    fun pick(list: List<GroupMember>?) = list?.firstOrNull { it.memberId == want }
+    pick(memberCache[groupInfo.groupId])?.let { return it }
+    val members = runCatching { chatModel.controller.apiListMembers(null, groupInfo.groupId) }.getOrDefault(emptyList())
+    if (members.isNotEmpty()) memberCache[groupInfo.groupId] = members
+    return pick(members)
+  }
+
+  private fun kotlinx.serialization.json.JsonElement?.jsonPrimitiveSafe(): JsonPrimitive? =
+    if (this is JsonPrimitive) this else null
+}
+
+private fun kotlinx.serialization.json.JsonElement?.primitive(): JsonPrimitive? =
+  if (this is JsonPrimitive) this else null
+
+/**
+ * The live sync loop. One channel, one listener, one mirror ticker:
+ *
+ *  - Authorize sends `PPX-LINK` from the socket the phone will keep listening on, saves the link
+ *    record, then (after a short beat) pushes the roster and the optional sealed history snapshot
+ *    to the Mac's announced sync port.
+ *  - Every [MIRROR_INTERVAL_MS] the model is diffed: new text items become MESSAGE, sent items
+ *    that turn into SndRcvd become READ_RECEIPT, deleted items become RECALL, and roster changes
+ *    become snapshot rows (a removed row is sent once with `deleted=true`).
+ *  - Inbound PPXSYNC1 envelopes go through [PopopxDeviceSyncOps.apply]; `PPX-REVOKE 1 <token>`
+ *    from the Mac locks this phone's link too.
+ */
+object PopopxPhoneSync {
+  private const val MIRROR_INTERVAL_MS = 1_500L
+  private const val INITIAL_SYNC_DELAY_MS = 900L
+  private const val HISTORY_DATAGRAM_BUDGET = 60_000
+
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val channel = PopopxSyncChannel()
+
+  @Volatile private var listenJob: Job? = null
+  @Volatile private var mirrorJob: Job? = null
+  @Volatile private var target: PopopxLinkedDesktop? = null
+
+  var running by mutableStateOf(false)
+    private set
+
+  /** Seams for the loopback tests; production reads the live model. */
+  internal var rosterSource: (List<Chat>) -> List<PopopxDeviceSyncWire.Envelope> = { PopopxDeviceSyncOps.exportRoster(it) }
+  internal var historySource: (List<Chat>, String, Int) -> PopopxDeviceSyncWire.Envelope? =
+    { chats, token, limit -> PopopxDeviceSyncOps.exportHistory(chats, token, limit) }
+  internal var chatSource: () -> List<Chat> = { chatModel.chats.value }
+
+  /**
+   * Sends the PPX-LINK handshake from the long-lived socket, persists the link and starts both
+   * loops. Returns true when the handshake bytes left the phone.
+   */
+  suspend fun authorize(offer: PopopxLinkOffer, phoneName: String?, syncHistory: Boolean): Boolean =
+    withContext(Dispatchers.IO) {
+      stop()
+      if (!channel.open()) return@withContext false
+      val datagram = popopxLinkDatagram(offer, phoneName).toByteArray(StandardCharsets.UTF_8)
+      val ok = runCatching {
+        val address = InetAddress.getByName(offer.lanAddress)
+        repeat(3) { attempt ->
+          if (!channel.sendBytes(address, offer.port, datagram)) throw IllegalStateException("send failed")
+          if (attempt < 2) delay(120)
+        }
+        true
+      }.getOrDefault(false)
+      if (!ok) {
+        channel.close()
+        // No address in the log: the token and endpoint belong to one 5-minute pairing window.
+        Log.e(TAG, "phone sync: handshake datagram could not be sent (${offer.endpoint})")
+        return@withContext false
+      }
+      val record = PopopxLinkedDesktop(
+        deviceId = offer.deviceId,
+        macName = offer.macName,
+        lanAddress = offer.lanAddress,
+        handshakePort = offer.port,
+        syncPort = offer.syncPort ?: offer.port,
+        token = offer.token,
+        linkedAtMs = System.currentTimeMillis(),
+        syncHistory = syncHistory,
+      )
+      target = record
+      PopopxLinkedDeviceStore.save(record)
+      PopopxSyncJournal.reset()
+      startLoops(record)
+      scope.launch {
+        delay(INITIAL_SYNC_DELAY_MS)
+        // An uncaught throw in this scope kills the process (no CoroutineExceptionHandler), and
+        // the initial push is best-effort like every other UDP send.
+        runCatching { pushInitialSync(record) }
+          .onFailure { Log.e(TAG, "phone sync initial push: ${it.message}") }
+      }
+      true
+    }
+
+  /** Restarts the loops for an already-linked phone; called once per app run from App(). */
+  fun resume() {
+    if (running) return
+    val record = PopopxLinkedDeviceStore.record ?: return
+    if (!channel.open()) return
+    target = record
+    startLoops(record)
+    // The Mac keeps no phone endpoint across runs in v1, so no handshake is replayed here: the
+    // listener waits for anything the Mac sends to this socket's port, and outbound traffic needs
+    // no invitation.
+  }
+
+  fun stop() {
+    listenJob?.cancel()
+    listenJob = null
+    mirrorJob?.cancel()
+    mirrorJob = null
+    channel.close()
+    target = null
+    running = false
+  }
+
+  /** Sends `PPX-REVOKE 1 <token>` to the Mac, then forgets the link locally. */
+  fun revoke() {
+    val record = target ?: PopopxLinkedDeviceStore.record ?: return
+    scope.launch {
+      val line = "PPX-REVOKE 1 ${record.token}"
+      val hadSocket = channel.isOpen
+      if (!hadSocket && !channel.open()) {
+        Log.e(TAG, "phone sync: revoke could not open a socket")
+      }
+      repeat(3) { attempt ->
+        channel.send(record.lanAddress, record.syncPort, line)
+        if (attempt < 2) delay(120)
+      }
+      PopopxLinkedDeviceStore.clear()
+      PopopxSyncJournal.reset()
+      stop()
+    }
+  }
+
+  private fun startLoops(record: PopopxLinkedDesktop) {
+    running = true
+    listenJob = channel.startReceiving(scope) { text ->
+      when {
+        text.startsWith("PPXSYNC1|") -> {
+          PopopxSyncJournal.received()
+          scope.launch { PopopxDeviceSyncOps.apply(text, record.token) }
+        }
+        text.startsWith("PPX-LINK-ACK ") -> {
+          val did = text.trim().split(' ').getOrNull(2)
+          Log.d(TAG, "phone sync: desktop acknowledged (${did?.take(16) ?: "unknown"})")
+        }
+        text.startsWith("PPX-REVOKE ") -> handleInboundRevoke(text, record)
+        else -> Unit
+      }
+    }
+    listenJob?.invokeOnCompletion {
+      if (channel.isOpen.not()) running = false
+    }
+    mirrorJob = scope.launch {
+      val mirror = Mirror(rosterSource, chatSource)
+      mirror.seed()
+      while (isActive) {
+        delay(MIRROR_INTERVAL_MS)
+        runCatching { mirror.tick(record) }
+          .onFailure { Log.e(TAG, "phone sync mirror: ${it.message}") }
+      }
+    }
+  }
+
+  private suspend fun pushInitialSync(record: PopopxLinkedDesktop) {
+    if (target?.token != record.token) return
+    var rosterSent = 0
+    rosterSource(chatSource()).forEach { envelope ->
+      if (sendEnvelope(record, envelope)) {
+        rosterSent++
+        PopopxSyncJournal.bumpRosterOut()
+      }
+    }
+    Log.d(TAG, "phone sync: roster pushed ($rosterSent rows)")
+    if (!record.syncHistory || record.token.isEmpty()) return
+    var limit = 200
+    while (limit >= 10) {
+      val envelope = historySource(chatSource(), record.token, limit) ?: return
+      val text = PopopxDeviceSyncWire.encode(envelope)
+      if (text.toByteArray(StandardCharsets.UTF_8).size <= HISTORY_DATAGRAM_BUDGET) {
+        if (sendEnvelope(record, envelope)) {
+          PopopxSyncJournal.bumpHistoryOut(envelope.payload["count"]?.toIntOrNull() ?: 0)
+        }
+        return
+      }
+      limit /= 2
+    }
+    Log.w(TAG, "phone sync: history snapshot too large for one datagram, skipped")
+  }
+
+  private fun sendEnvelope(record: PopopxLinkedDesktop, envelope: PopopxDeviceSyncWire.Envelope): Boolean {
+    val ok = channel.send(record.lanAddress, record.syncPort, PopopxDeviceSyncWire.encode(envelope))
+    if (ok) PopopxSyncJournal.sent(envelope.kind.name)
+    return ok
+  }
+
+  private fun handleInboundRevoke(text: String, record: PopopxLinkedDesktop) {
+    val token = text.trim().split(' ').getOrNull(2) ?: return
+    if (token != record.token) {
+      Log.w(TAG, "phone sync: revoke token mismatch, ignored")
+      return
+    }
+    PopopxLinkedDeviceStore.clear()
+    PopopxSyncJournal.reset()
+    stop()
+    Log.d(TAG, "phone sync: desktop revoked this link")
+  }
+
+  /**
+   * Diffs the model against the last sent signature. The seed pass only records baselines, so
+   * authorizing never replays history as live messages — the sealed snapshot covers backfill.
+   */
+  private class Mirror(
+    private val rosterSource: (List<Chat>) -> List<PopopxDeviceSyncWire.Envelope>,
+    private val chatSource: () -> List<Chat>,
+  ) {
+    private data class RosterEntry(val signature: String, val envelope: PopopxDeviceSyncWire.Envelope)
+
+    private val roster = HashMap<String, RosterEntry>()
+    private val itemSignatures = HashMap<String, HashMap<Long, String>>()
+    private val maxItemIds = HashMap<String, Long>()
+
+    // Real-time mirroring means activity from now on. Rows older than the moment the mirror
+    // started are lazy-loaded DB backfill and must never be shipped as live messages — that is
+    // what the sealed history snapshot is for. Measured on device: without this gate, every
+    // cached row replayed on every app start.
+    private val startedAtMs = System.currentTimeMillis()
+
+    fun seed() {
+      val chats = chatSource()
+      roster.clear()
+      rosterSource(chats).forEach { roster[it.id] = RosterEntry(signatureOf(it), it) }
+      itemSignatures.clear()
+      maxItemIds.clear()
+      chats.forEach { chat ->
+        val signatures = HashMap<Long, String>()
+        chat.chatItems.take(SCAN_WINDOW).forEach { signatures[it.id] = signatureOf(it) }
+        itemSignatures[chat.id] = signatures
+        val maxId = chat.chatItems.maxOfOrNull { it.id } ?: 0L
+        maxItemIds[chat.id] = maxId
+      }
+    }
+
+    fun tick(record: PopopxLinkedDesktop) {
+      val chats = chatSource()
+      diffRoster(chats, record)
+      chats.forEach { diffChat(it, record) }
+    }
+
+    private fun diffRoster(chats: List<Chat>, record: PopopxLinkedDesktop) {
+      val current = rosterSource(chats).associateBy { it.id }
+      current.forEach { (key, envelope) ->
+        val signature = signatureOf(envelope)
+        val previous = roster[key]
+        if (previous?.signature != signature) {
+          if (send(record, envelope)) {
+            roster[key] = RosterEntry(signature, envelope)
+            PopopxSyncJournal.bumpRosterOut()
+          }
+        }
+      }
+      val removed = roster.keys - current.keys
+      removed.forEach { key ->
+        val previous = roster[key] ?: return@forEach
+        val tombstone = previous.envelope.copy(payload = previous.envelope.payload + ("deleted" to "true"))
+        if (send(record, tombstone)) {
+          roster.remove(key)
+          PopopxSyncJournal.bumpRosterOut()
+        }
+      }
+    }
+
+    private fun diffChat(chat: Chat, record: PopopxLinkedDesktop) {
+      val apiId = chat.chatInfo.apiId ?: return
+      val signatures = itemSignatures.getOrPut(chat.id) { HashMap() }
+      var maxId = maxItemIds[chat.id] ?: 0L
+      chat.chatItems.take(SCAN_WINDOW).forEach { item ->
+        val signature = signatureOf(item)
+        val previous = signatures[item.id]
+        when {
+          previous == null && item.id > maxId &&
+            item.meta.itemTs.toEpochMilliseconds() >= startedAtMs -> {
+            val text = textOf(item) ?: return@forEach
+            val envelope = PopopxDeviceSyncWire.Envelope(
+              PopopxDeviceSyncWire.Kind.MESSAGE,
+              "m${apiId}-${item.id}",
+              buildMap {
+                put("chat", apiId.toString())
+                put("msg", item.id.toString())
+                put("ts", item.meta.itemTs.toEpochMilliseconds().toString())
+                put("text", text)
+                put("dir", if (item.chatDir.sent) "snd" else "rcv")
+                (item.chatDir as? CIDirection.GroupRcv)?.groupMember?.memberId?.let { put("author", it) }
+              },
+            )
+            // An item that just arrived from the desktop is model state too; mirroring it back
+            // would ping-pong the same message forever.
+            if (!PopopxDeviceSyncOps.consumeAppliedRemote(apiId, item.id, PopopxDeviceSyncWire.Kind.MESSAGE) &&
+              send(record, envelope)
+            ) PopopxSyncJournal.bumpMessageOut()
+          }
+          previous != null && previous != signature -> {
+            if (signature.startsWith("deleted|") && !previous.startsWith("deleted|")) {
+              val envelope = PopopxDeviceSyncWire.Envelope(
+                PopopxDeviceSyncWire.Kind.RECALL,
+                "r${apiId}-${item.id}",
+                mapOf(
+                  "chat" to apiId.toString(),
+                  "msg" to item.id.toString(),
+                  "ts" to (
+                    (item.meta.itemDeleted as? CIDeleted.Deleted)
+                      ?.deletedTs?.toEpochMilliseconds()?.toString()
+                      ?: Clock.System.now().toEpochMilliseconds().toString()
+                    ),
+                ),
+              )
+              if (!PopopxDeviceSyncOps.consumeAppliedRemote(apiId, item.id, PopopxDeviceSyncWire.Kind.RECALL) &&
+                send(record, envelope)
+              ) PopopxSyncJournal.bumpRecallOut()
+            } else if (item.chatDir.sent && signature.startsWith("sndRcvd") && !previous.startsWith("sndRcvd")) {
+              val envelope = PopopxDeviceSyncWire.Envelope(
+                PopopxDeviceSyncWire.Kind.READ_RECEIPT,
+                "rc${apiId}-${item.id}",
+                mapOf("chat" to apiId.toString(), "msg" to item.id.toString()),
+              )
+              if (!PopopxDeviceSyncOps.consumeAppliedRemote(apiId, item.id, PopopxDeviceSyncWire.Kind.READ_RECEIPT) &&
+                send(record, envelope)
+              ) PopopxSyncJournal.bumpReceiptOut()
+            }
+          }
+        }
+        signatures[item.id] = signature
+        if (item.id > maxId) maxId = item.id
+      }
+      maxItemIds[chat.id] = maxId
+      if (signatures.size > SCAN_WINDOW * 2) {
+        val newest = chat.chatItems.take(SCAN_WINDOW).map { it.id }.toHashSet()
+        signatures.keys.retainAll(newest)
+      }
+    }
+
+    private fun send(record: PopopxLinkedDesktop, envelope: PopopxDeviceSyncWire.Envelope): Boolean =
+      PopopxPhoneSync.sendEnvelope(record, envelope)
+
+    private fun signatureOf(envelope: PopopxDeviceSyncWire.Envelope): String =
+      envelope.kind.name + "|" + envelope.payload.toSortedMap().entries.joinToString("|")
+
+    private fun signatureOf(item: ChatItem): String {
+      val receipt = when {
+        item.meta.itemDeleted != null -> "deleted"
+        item.chatDir.sent && item.meta.itemStatus is CIStatus.SndRcvd -> "sndRcvd"
+        else -> "plain"
+      }
+      return "$receipt|${item.meta.itemTs.toEpochMilliseconds()}"
+    }
+
+    private fun textOf(item: ChatItem): String? =
+      (item.content as? CIContent.SndMsgContent)?.msgContent?.text
+        ?: (item.content as? CIContent.RcvMsgContent)?.msgContent?.text
+
+    companion object {
+      const val SCAN_WINDOW = 300
+    }
+  }
+}
+
+/** The confirmation bus: scanner/paste/deep-link land here and App() renders the card. */
+object PopopxLinkDeviceRequests {
+  var pending by mutableStateOf<PopopxLinkOffer?>(null)
+}

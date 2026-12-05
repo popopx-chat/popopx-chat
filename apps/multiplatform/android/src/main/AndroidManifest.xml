@@ -107,6 +107,17 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
 
+      <!-- open popopx://link-device Mac pairing offer: lands on the authorization card, never the
+           contact-link planner. The scheme-only filter below also matches; this one documents the
+           device-link route and keeps it working if the connection scheme is ever narrowed. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+
+        <data android:scheme="popopx" android:host="link-device" />
+      </intent-filter>
       <!-- open popopx:/ connection URI -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
