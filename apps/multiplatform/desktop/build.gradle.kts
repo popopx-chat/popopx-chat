@@ -24,7 +24,11 @@ kotlin {
         implementation("net.java.dev.jna:jna:5.14.0")
       }
     }
-    val jvmTest by getting
+    val jvmTest by getting {
+      dependencies {
+        implementation(kotlin("test"))
+      }
+    }
   }
 }
 

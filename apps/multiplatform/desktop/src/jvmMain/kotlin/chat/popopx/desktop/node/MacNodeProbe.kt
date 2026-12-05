@@ -40,7 +40,12 @@ object MacNodeProbe {
 
   fun loadOffer(): Offer? = runCatching {
     if (!offerFile.exists()) return@runCatching null
-    val root = json.parseToJsonElement(offerFile.readText()).jsonObject
+    parseOffer(offerFile.readText())
+  }.getOrNull()
+
+  /** Pure parser for the node's offer file; internal so jvmTest can exercise it without the file. */
+  internal fun parseOffer(text: String): Offer? = runCatching {
+    val root = json.parseToJsonElement(text).jsonObject
     val flat = flatten(root)
     val token = (flat["token"] ?: flat["bridgeSecret"] ?: flat["secret"])?.contentOrNull
     val port = flat["port"]?.contentOrNull?.toIntOrNull() ?: PopopxNodeConsole.CONSOLE_PORT
@@ -54,7 +59,11 @@ object MacNodeProbe {
     val offer = loadOffer()
     val port = offer?.port ?: PopopxNodeConsole.CONSOLE_PORT
     val token = offer?.token ?: System.getenv("PPX_BRIDGE_SECRET")?.ifEmpty { null }
-    val host = PopopxNodeConsole.CONSOLE_HOST
+    return probe(PopopxNodeConsole.CONSOLE_HOST, port, token, offer)
+  }
+
+  /** State-machine core; internal so jvmTest can drive it against a scratch loopback server. */
+  internal fun probe(host: String, port: Int, token: String?, offer: Offer?): Status {
     return try {
       Socket().use { socket ->
         socket.connect(InetSocketAddress(host, port), 900)

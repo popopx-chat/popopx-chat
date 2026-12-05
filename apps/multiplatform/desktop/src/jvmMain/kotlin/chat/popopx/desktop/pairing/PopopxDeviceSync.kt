@@ -211,9 +211,16 @@ object PopopxDeviceSync {
         Kind.RECALL -> applyRecall(envelope)
         Kind.HISTORY_SNAPSHOT -> applyHistory(envelope)
         Kind.REVOKE -> {
-          DesktopPairingStore.clear(locked = true)
-          DesktopSyncListener.stop()
-          "已按主设备撤回锁定本机"
+          // Same authentication as the PPX-REVOKE datagram: an unauthenticated LAN peer must not
+          // be able to lock this Mac. The token is the one-time pairing secret in the login Keychain.
+          val stored = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT)
+          if (stored == null || envelope.payload["token"] != stored) {
+            "撤回 token 不匹配，已忽略"
+          } else {
+            DesktopPairingStore.clear(locked = true)
+            DesktopSyncListener.stop()
+            "已按主设备撤回锁定本机"
+          }
         }
       }
     } catch (e: Throwable) {
