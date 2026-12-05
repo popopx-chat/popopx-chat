@@ -154,6 +154,11 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
     Window(state = windowState, visible = popopxWindowState.windowVisible.value, icon = painterResource(MR.images.ic_popopx), undecorated = desktopPlatform.isMac(), transparent = desktopPlatform.isMac(), onCloseRequest = { handleCloseRequest(closedByError) }, onKeyEvent = {
       if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
         popopxWindowState.backstack.lastOrNull()?.invoke() != null
+      } else if (it.key == Key.W && it.type == KeyEventType.KeyDown && (it.isMetaPressed || it.isCtrlPressed)) {
+        // The OS shortcut sheet advertises Ctrl+W / ⌘W; closing goes through the same handler as
+        // the native close button so the close-behavior preference still applies.
+        handleCloseRequest(closedByError)
+        true
       } else {
         false
       }
@@ -165,26 +170,26 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
       key(languageTag) {
         MenuBar {
           Menu("POPOPX") {
-            Item(stringResource(MR.strings.shell_mb_settings), onClick = { PopopxDesktopHost.intents?.openSettings() }, shortcut = KeyShortcut(Key.Comma, meta = true))
+            Item(stringResource(MR.strings.shell_mb_settings), onClick = { PopopxDesktopHost.intents?.openSettings() }, shortcut = primaryShortcut(Key.Comma))
             Item(stringResource(MR.strings.shell_mb_linked_devices), onClick = { PopopxDesktopHost.intents?.openLinkedDevices() })
             Separator()
-            Item(stringResource(MR.strings.shell_mb_quit, "POPOPX"), onClick = { exitApplication() }, shortcut = KeyShortcut(Key.Q, meta = true))
+            Item(stringResource(MR.strings.shell_mb_quit, "POPOPX"), onClick = { exitApplication() }, shortcut = primaryShortcut(Key.Q))
           }
           Menu(stringResource(MR.strings.shell_mb_file)) {
-            Item(stringResource(MR.strings.shell_mb_new_connection), onClick = { PopopxDesktopHost.intents?.newConnection() }, shortcut = KeyShortcut(Key.N, meta = true))
-            Item(stringResource(MR.strings.shell_mb_search), onClick = { PopopxDesktopHost.intents?.openSearch() }, shortcut = KeyShortcut(Key.K, meta = true))
+            Item(stringResource(MR.strings.shell_mb_new_connection), onClick = { PopopxDesktopHost.intents?.newConnection() }, shortcut = primaryShortcut(Key.N))
+            Item(stringResource(MR.strings.shell_mb_search), onClick = { PopopxDesktopHost.intents?.openSearch() }, shortcut = primaryShortcut(Key.K))
           }
           Menu(stringResource(MR.strings.shell_mb_view)) {
-            Item(stringResource(MR.strings.main_tab_messages), onClick = { PopopxDesktopHost.intents?.selectTab(0) }, shortcut = KeyShortcut(Key.One, meta = true))
-            Item(stringResource(MR.strings.main_tab_contacts), onClick = { PopopxDesktopHost.intents?.selectTab(1) }, shortcut = KeyShortcut(Key.Two, meta = true))
-            Item(stringResource(MR.strings.cabin_title), onClick = { PopopxDesktopHost.intents?.selectTab(2) }, shortcut = KeyShortcut(Key.Three, meta = true))
-            Item(stringResource(MR.strings.main_tab_discover), onClick = { PopopxDesktopHost.intents?.selectTab(3) }, shortcut = KeyShortcut(Key.Four, meta = true))
-            Item(stringResource(MR.strings.main_tab_me), onClick = { PopopxDesktopHost.intents?.selectTab(4) }, shortcut = KeyShortcut(Key.Five, meta = true))
+            Item(stringResource(MR.strings.main_tab_messages), onClick = { PopopxDesktopHost.intents?.selectTab(0) }, shortcut = primaryShortcut(Key.One))
+            Item(stringResource(MR.strings.main_tab_contacts), onClick = { PopopxDesktopHost.intents?.selectTab(1) }, shortcut = primaryShortcut(Key.Two))
+            Item(stringResource(MR.strings.cabin_title), onClick = { PopopxDesktopHost.intents?.selectTab(2) }, shortcut = primaryShortcut(Key.Three))
+            Item(stringResource(MR.strings.main_tab_discover), onClick = { PopopxDesktopHost.intents?.selectTab(3) }, shortcut = primaryShortcut(Key.Four))
+            Item(stringResource(MR.strings.main_tab_me), onClick = { PopopxDesktopHost.intents?.selectTab(4) }, shortcut = primaryShortcut(Key.Five))
             Separator()
             Item(
               stringResource(if (PopopxDesktopHost.sidebarVisible) MR.strings.shell_mb_hide_sidebar else MR.strings.shell_mb_show_sidebar),
               onClick = { PopopxDesktopHost.intents?.toggleSidebar() },
-              shortcut = KeyShortcut(Key.S, meta = true, alt = true),
+              shortcut = primaryShortcut(Key.S, alt = true),
             )
           }
         }

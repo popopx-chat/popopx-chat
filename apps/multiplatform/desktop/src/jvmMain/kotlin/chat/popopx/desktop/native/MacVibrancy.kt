@@ -98,6 +98,12 @@ object MacVibrancy {
 
   fun attach(window: ComposeWindow) {
     if (!desktopPlatform.isMac()) return
+    // QA override: skip the native backdrop so the opaque indigo canvas that Windows and Linux
+    // always use can be exercised on a Mac (PPX_NO_VIBRANCY=1).
+    if (System.getenv("PPX_NO_VIBRANCY") == "1") {
+      Log.w(TAG, "MacVibrancy disabled by PPX_NO_VIBRANCY")
+      return
+    }
     awtWindow = window
     // Compose creates the macOS window with `transparent = true`. Without per-pixel alpha the
     // effect view stays invisible behind an opaque surface, so fall back to the old opaque wash.

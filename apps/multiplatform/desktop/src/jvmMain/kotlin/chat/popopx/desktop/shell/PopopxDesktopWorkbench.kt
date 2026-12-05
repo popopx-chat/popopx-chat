@@ -52,6 +52,9 @@ import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.MsgFilter
 import chat.popopx.common.platform.chatModel
+import chat.popopx.common.platform.desktopOsDisplayName
+import chat.popopx.common.platform.shortcutLabel
+import chat.popopx.common.platform.shortcutRangeLabel
 import chat.popopx.common.StartPartOfScreen
 import chat.popopx.common.views.badges.BadgesRedeemCodeView
 import chat.popopx.common.views.cabin.PopopxCabinView
@@ -637,7 +640,7 @@ private fun EmptyChatHero() {
           .specularRim(17.dp, Color.White.copy(alpha = 0.55f), 1.dp),
       )
       Spacer(Modifier.height(16.dp))
-      Text("POPOPX for Mac", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+      Text("POPOPX for $desktopOsDisplayName", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
       Text(
         stringResource(MR.strings.shell_hero_tagline),
         fontSize = 12.sp,
@@ -645,10 +648,10 @@ private fun EmptyChatHero() {
       )
       Spacer(Modifier.height(18.dp))
       listOf(
-        "⌘K" to stringResource(MR.strings.shell_shortcut_search),
-        "⌘N" to stringResource(MR.strings.shell_shortcut_connect),
-        "⌘1 – ⌘5" to stringResource(MR.strings.shell_shortcut_tabs),
-        "⌘," to stringResource(MR.strings.shell_shortcut_settings),
+        shortcutLabel("K") to stringResource(MR.strings.shell_shortcut_search),
+        shortcutLabel("N") to stringResource(MR.strings.shell_shortcut_connect),
+        shortcutRangeLabel("1", "5") to stringResource(MR.strings.shell_shortcut_tabs),
+        shortcutLabel(",") to stringResource(MR.strings.shell_shortcut_settings),
       ).forEach { (key, note) ->
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
           Box(

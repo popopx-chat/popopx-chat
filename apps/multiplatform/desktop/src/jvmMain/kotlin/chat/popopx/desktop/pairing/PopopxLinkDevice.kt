@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
-import chat.popopx.common.platform.desktopPlatform
+import chat.popopx.common.platform.SecureValueStore
 import chat.popopx.common.platform.preferencesDir
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
@@ -32,8 +32,6 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermissions
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.PrivateKey
@@ -42,7 +40,6 @@ import java.security.Signature
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
 import java.util.Collections
-import java.util.concurrent.TimeUnit
 
 private const val LINK_SCHEME = "popopx://link-device"
 private const val OFFER_LIFETIME_MS = 5 * 60_000L
@@ -86,7 +83,7 @@ enum class LinkPhase { Idle, Waiting, Linked, Locked, Error }
  * attempt is LAN-only over UDP; a self-hosted relay is the documented fallback for networks where
  * the two devices cannot see each other (the relay envelope is the same one, carried in an SMP
  * message by a future client). After linking, the handshake socket closes and the Mac answers on
- * the sync port announced in the offer; the same pairing token is kept in the login Keychain to
+ * the sync port announced in the offer; the same pairing token is kept in the per-user secret store to
  * authenticate revokes and to key the encrypted history snapshot.
  */
 class PopopxLinkDeviceSession(
@@ -278,7 +275,7 @@ class PopopxLinkDeviceSession(
     get() = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("POPOPX-Mac")
 }
 
-/** Ed25519 identity of this Mac. The private half lives in the login Keychain. */
+/** Ed25519 identity of this device. The private half lives in the per-user secret store. */
 class DesktopDeviceIdentity private constructor(
   val deviceId: String,
   val publicKeyBase64URL: String,
@@ -345,63 +342,24 @@ class DesktopDeviceIdentity private constructor(
   }
 }
 
-/** Small wrapper over `/usr/bin/security`; stdin keeps the private key out of the process list. */
+/**
+ * Device identity and sync tokens sealed by [SecureValueStore]: login Keychain on macOS, DPAPI on
+ * Windows, Secret Service / 0600 file on Linux. The account name is the Keychain account and the
+ * file stem, so old macOS entries and old plaintext fallback files keep resolving.
+ */
 internal object PairingKeychain {
-  private const val SECURITY = "/usr/bin/security"
   private const val SERVICE = "chat.popopx.desktop.link"
 
-  fun read(account: String): String? {
-    if (!desktopPlatform.isMac()) return readFallback(account)
-    return runCatching {
-      val process = ProcessBuilder(listOf(SECURITY, "find-generic-password", "-s", SERVICE, "-a", account, "-w"))
-        .redirectErrorStream(false).start()
-      val text = process.inputStream.bufferedReader().use { it.readText() }
-      if (!process.waitFor(5, TimeUnit.SECONDS)) {
-        process.destroyForcibly()
-        return@runCatching null
-      }
-      if (process.exitValue() == 0) text.trim().ifEmpty { null } else null
-    }.getOrNull()
-  }
+  fun read(account: String): String? =
+    SecureValueStore.read(SERVICE, account, file(account))
 
-  fun write(account: String, value: String): Boolean {
-    if (!desktopPlatform.isMac()) return writeFallback(account, value)
-    return runCatching {
-      val process = ProcessBuilder(listOf(SECURITY, "-i")).redirectErrorStream(true).start()
-      process.outputStream.use { stream ->
-        stream.write("add-generic-password -U -s $SERVICE -a $account -w $value\n".toByteArray(StandardCharsets.UTF_8))
-      }
-      process.inputStream.bufferedReader().use { it.readText() }
-      if (!process.waitFor(5, TimeUnit.SECONDS)) {
-        process.destroyForcibly()
-        return@runCatching false
-      }
-      process.exitValue() == 0
-    }.getOrDefault(false)
-  }
+  fun write(account: String, value: String): Boolean =
+    SecureValueStore.write(SERVICE, account, file(account), value)
 
-  fun delete(account: String) {
-    if (!desktopPlatform.isMac()) {
-      runCatching { fallbackFile(account).delete() }
-      return
-    }
-    runCatching {
-      val process = ProcessBuilder(listOf(SECURITY, "delete-generic-password", "-s", SERVICE, "-a", account))
-        .redirectErrorStream(true).start()
-      if (!process.waitFor(5, TimeUnit.SECONDS)) process.destroyForcibly()
-    }
-  }
+  fun delete(account: String) =
+    SecureValueStore.delete(SERVICE, account, file(account))
 
-  private fun fallbackFile(account: String) = File(preferencesDir, "desktop-$account.key")
-  private fun readFallback(account: String): String? =
-    runCatching { fallbackFile(account).readText().trim().ifEmpty { null } }.getOrNull()
-  private fun writeFallback(account: String, value: String): Boolean = runCatching {
-    preferencesDir.mkdirs()
-    val file = fallbackFile(account)
-    file.writeText(value)
-    runCatching { Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------")) }
-    true
-  }.getOrDefault(false)
+  private fun file(account: String) = File(preferencesDir, "desktop-$account.key")
 }
 
 /** Persisted link state, sync port, Mock switch and "locked by primary" flag. */

@@ -48,6 +48,9 @@ compose {
       mainClass = "chat.popopx.desktop.MainKt"
       nativeDistributions {
         copyright = "(c) 2020-2026 POPOPX Chat"
+        vendor = "POPOPX"
+        description = "POPOPX - end-to-end encrypted messenger"
+
         // For debugging via VisualVM
         if (debugJava) {
           modules("jdk.zipfs", "jdk.unsupported", "jdk.management.agent")
@@ -66,13 +69,22 @@ compose {
         //includeAllModules = true
         outputBaseDir.set(project.file("../release"))
         appResourcesRootDir.set(project.file("../build/links"))
-        targetFormats(
+        // Compose validates the format list against the host OS and rejects AppImage everywhere
+        // but Linux ("Unexpected target format for MacOS"), so the Linux-only target joins the
+        // list there. Compose maps it to jpackage "app-image" (a portable directory); the real
+        // single-file .AppImage is produced by scripts/desktop/make-appimage-linux.sh.
+        val distributionFormats = mutableListOf(
           TargetFormat.Deb, TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe
-          //, TargetFormat.AppImage // Gradle doesn't sync on Mac with it
         )
+        if (os.contains("linux")) distributionFormats += TargetFormat.AppImage
+        targetFormats(*distributionFormats.toTypedArray())
         linux {
           iconFile.set(project.file("src/jvmMain/resources/distribute/popopx.png"))
-          appCategory = "Messenger"
+          // Freedesktop main category (jpackage writes it into the .desktop entry and deb metadata);
+          // Chat is the additional category, and menuGroup feeds --linux-menu-group.
+          appCategory = "Network"
+          menuGroup = "Network;Chat;"
+          debMaintainer = "chat@popopx.chat"
         }
         windows {
           packageName = "POPOPX"
@@ -81,6 +93,7 @@ compose {
           perUserInstall = false
           dirChooser = true
           shortcut = true
+          menuGroup = "POPOPX"
           upgradeUuid = "CC9EFBC8-AFFF-40D8-BB69-FCD7CE99EFB9"
         }
         macOS {

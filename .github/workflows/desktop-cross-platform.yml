@@ -1,0 +1,264 @@
+name: desktop-cross-platform
+
+# Produces every desktop installer family from one dispatch: the macOS .dmg, the Windows .msi and
+# .exe, and the Linux .deb and .AppImage. build.yml keeps its own tag-gated desktop recipes and is
+# not touched by this workflow; this one can run on any branch, on demand, and again on a release
+# tag once the branch lands on master.
+#
+# Each job runs on a native host because jpackage can only build for the OS it runs on, and the
+# Haskell core (libpopopx) is compiled by scripts/desktop/build-lib-<os>.sh on the same host.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-cross-platform-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GHC_VER: 9.6.3
+  CABAL_VER: 3.10.2.0
+  JAVA_VER: "21"
+
+jobs:
+  dmg-macos:
+    name: dmg (macos-15 arm64)
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Setup Java for jpackage
+        uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+          cache: gradle
+
+      - name: Restore cabal store
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cabal/store
+            dist-newstyle/src
+          key: cross-cabal-macos-ghc${{ env.GHC_VER }}-${{ hashFiles('cabal.project', 'popopx-chat.cabal') }}
+          restore-keys: |
+            cross-cabal-macos-ghc${{ env.GHC_VER }}-
+
+      # Unsigned build: the signing/notarization block in build.gradle.kts only activates when
+      # local.properties carries Apple secrets, which this job does not provide.
+      - name: Build Haskell core
+        run: scripts/desktop/build-lib-mac.sh
+
+      - name: Package dmg
+        working-directory: apps/multiplatform
+        run: ./gradlew --stacktrace -Ppopopx.assets.dir=../../assets :desktop:packageDmg
+
+      - name: Checksums
+        working-directory: apps/multiplatform/release/main
+        run: |
+          set -euo pipefail
+          mapfile -t dmgs < <(find . -maxdepth 2 -type f -name '*.dmg')
+          [ "${#dmgs[@]}" -gt 0 ] || { echo "::error::no dmg produced"; exit 1; }
+          shasum -a 256 "${dmgs[@]}" > SHA256SUMS-macos
+          cat SHA256SUMS-macos
+
+      - name: Upload dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: popopx-desktop-dmg-macos-arm64
+          path: |
+            apps/multiplatform/release/main/**/*.dmg
+            apps/multiplatform/release/main/SHA256SUMS-macos
+          if-no-files-found: error
+
+  msi-exe-windows:
+    name: msi+exe (windows-latest x64)
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Setup Java for jpackage
+        uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+          cache: gradle
+
+      # The Haskell core links with GHC's threaded RTS; the 16 GB pagefile is what build.yml uses
+      # for the same build so linkers do not run out of commit charge.
+      - name: Configure pagefile
+        uses: popopx-chat/configure-pagefile-action@v1.4
+        with:
+          minimum-size: 16GB
+          maximum-size: 16GB
+          disk-root: "C:"
+
+      # jpackage needs WiX 3.x (candle/light) for --type msi and Inno Setup (iscc) for --type exe.
+      # Both chocolatey packages are present in the runner image; reinstall is a no-op to choco.
+      - name: Install WiX and Inno Setup
+        shell: pwsh
+        run: choco install -y --no-progress wixtoolset innosetup
+
+      - name: Setup MSYS2 toolchain
+        uses: simplex-chat/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            perl
+            make
+            zip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+
+      - name: Restore cabal store
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/AppData/Roaming/cabal/store
+            dist-newstyle/src
+          key: cross-cabal-windows-ghc${{ env.GHC_VER }}-${{ hashFiles('cabal.project', 'popopx-chat.cabal') }}
+          restore-keys: |
+            cross-cabal-windows-ghc${{ env.GHC_VER }}-
+
+      - name: Build Haskell core
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          scripts/desktop/build-lib-windows.sh
+
+      - name: Package msi and exe
+        shell: msys2 {0}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo)
+          cd apps/multiplatform
+          ./gradlew --stacktrace -Ppopopx.assets.dir=../../assets :desktop:packageMsi :desktop:packageExe
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem -Path apps/multiplatform/release/main/msi -Filter *.msi
+          $exe = Get-ChildItem -Path apps/multiplatform/release/main/exe -Filter *.exe
+          if (-not $msi -or -not $exe) { throw "msi or exe installer missing" }
+          $lines = @($msi) + @($exe) | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $lines | Set-Content apps/multiplatform/release/SHA256SUMS-windows
+          $lines
+
+      - name: Upload msi and exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: popopx-desktop-windows-x64
+          path: |
+            apps/multiplatform/release/main/msi/*.msi
+            apps/multiplatform/release/main/exe/*.exe
+            apps/multiplatform/release/SHA256SUMS-windows
+          if-no-files-found: error
+
+  deb-appimage-linux:
+    name: deb+AppImage (ubuntu-24.04 x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Haskell
+        uses: simplex-chat/setup-haskell-action@v2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Setup Java for jpackage
+        uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+          cache: gradle
+
+      # fakeroot/dpkg-deb back jpackage's deb, rpm backs rpm metadata discovery, libfuse2t64 is the
+      # runtime the produced AppImage expects on user machines (and 24.04's name for libfuse2);
+      # patchelf rewrites the libffi soname in build-lib-linux.sh, the *-dev packages are the GHC
+      # link dependencies this repo builds against.
+      - name: Install packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config fakeroot rpm libfuse2t64 file squashfs-tools patchelf \
+            libffi-dev libgmp-dev libnuma-dev libssl-dev zlib1g-dev libncurses-dev
+
+      - name: Restore cabal store
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cabal/store
+            dist-newstyle/src
+          key: cross-cabal-linux-ghc${{ env.GHC_VER }}-${{ hashFiles('cabal.project', 'popopx-chat.cabal') }}
+          restore-keys: |
+            cross-cabal-linux-ghc${{ env.GHC_VER }}-
+
+      - name: Build Haskell core
+        run: scripts/desktop/build-lib-linux.sh
+
+      # packageAppImage in Compose maps to jpackage's "app-image" (a portable directory). The
+      # single-file .AppImage users download is assembled by the repo's existing script, which
+      # wraps createDistributable into an AppDir and runs appimagetool over it.
+      - name: Package deb and app-image
+        working-directory: apps/multiplatform
+        run: ./gradlew --stacktrace -Ppopopx.assets.dir=../../assets :desktop:packageDeb :desktop:packageAppImage
+
+      - name: Package single-file AppImage
+        run: |
+          export ASSETS_DIR='../../assets'
+          scripts/desktop/make-appimage-linux.sh
+
+      - name: Checksums
+        working-directory: apps/multiplatform/release/main
+        run: |
+          set -euo pipefail
+          deb=$(find deb -type f -name '*.deb' | head -1)
+          appimage=$(find . -maxdepth 1 -type f -name '*.AppImage' | head -1)
+          [ -n "$deb" ] || { echo "::error::no deb produced"; exit 1; }
+          [ -n "$appimage" ] || { echo "::error::no AppImage produced"; exit 1; }
+          sha256sum "$deb" "$appimage" > SHA256SUMS-linux
+          cat SHA256SUMS-linux
+
+      - name: Upload deb and AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: popopx-desktop-linux-x64
+          path: |
+            apps/multiplatform/release/main/deb/*.deb
+            apps/multiplatform/release/main/*.AppImage
+            apps/multiplatform/release/main/SHA256SUMS-linux
+          if-no-files-found: error
