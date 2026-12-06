@@ -9,6 +9,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.cfgsec.popopxServerConfigHiddenChatId
 import chat.popopx.common.model.MsgFilter.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
@@ -325,7 +326,9 @@ object ChatModel {
     val newPresetTags = mutableMapOf<PresetTagKind, Int>()
     val newUnreadTags = mutableMapOf<Long, Int>()
 
-    for (chat in chats.value.filter { it.remoteHostId == rhId }) {
+    // The filter menu must not count conversations the list will not show: a tag whose count comes from a
+    // hidden configuration chat opens a filter that is guaranteed to render empty.
+    for (chat in chats.value.filter { it.remoteHostId == rhId && !popopxServerConfigHiddenChat(it) }) {
       for (tag in PresetTagKind.entries) {
         if (presetTagMatchesChat(tag, chat.chatInfo, chat.chatStats)) {
           newPresetTags[tag] = (newPresetTags[tag] ?: 0) + 1
@@ -363,6 +366,8 @@ object ChatModel {
   }
 
   private fun addPresetChatTags(chatInfo: ChatInfo, chatStats: Chat.ChatStats) {
+    val userId = currentUser.value?.userId ?: return
+    if (popopxServerConfigHiddenChatId(userId, chatInfo.apiId)) return
     for (tag in PresetTagKind.entries) {
       if (presetTagMatchesChat(tag, chatInfo, chatStats)) {
         presetTags[tag] = (presetTags[tag] ?: 0) + 1

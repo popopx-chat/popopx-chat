@@ -2,6 +2,7 @@ package chat.popopx.common.platform
 
 import chat.popopx.common.AppLock
 import chat.popopx.common.agent.PopopxAgentTaskWire
+import chat.popopx.common.cfgsec.popopxServerConfigHiddenChatId
 import chat.popopx.common.eco.popopxEcoSuppressesText
 import chat.popopx.common.eco.popopxNodeUpdatesNotifications
 import chat.popopx.common.model.*
@@ -44,6 +45,10 @@ abstract class NtfManager {
   )
 
   fun notifyMessageReceived(rhId: Long?, user: UserLike, cInfo: ChatInfo, cItem: ChatItem) {
+    // The id gate: a conversation whose whole row is hidden from every list must not wake the user either.
+    // The text gate below already covers the signed configuration frames themselves; this one also covers
+    // anything else the channel may carry and the window between joining it and recording its id.
+    if (popopxServerConfigHiddenChatId(user.userId, cInfo.apiId)) return
     // The banner fires synchronously, before this device's row deletion, so it is the only moment a machine
     // line could ever reach the user's screen — and waking them for it would announce the ecosystem the line
     // is meant to be invisible to (NtfManager.swift:258).

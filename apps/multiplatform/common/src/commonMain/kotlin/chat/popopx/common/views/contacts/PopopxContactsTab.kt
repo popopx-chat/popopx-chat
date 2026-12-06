@@ -88,39 +88,66 @@ private fun PopopxIdentityGrouping.label(): String = stringResource(
  * chat, not a contact card, not one of the official configuration conversations, then an active direct
  * contact that is not itself a card and is not a service account, or a group that is neither a
  * business chat nor a channel.
+ *
+ * `hidden` and [hasEcoSession] are parameters (defaults = the real platform predicates) so a desktopTest
+ * can pin the exclusions without a store-recorded id or keychain state.
  */
-private fun popopxContactChat(chat: Chat): Boolean {
+internal fun popopxContactChat(
+  chat: Chat,
+  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hasEcoSession: (Long) -> Boolean = { PopopxEcoSessionStore.hasSession(it) },
+): Boolean {
   val info = chat.chatInfo
-  if (info.chatDeleted || info.contactCard || popopxServerConfigHiddenChat(chat)) return false
+  if (info.chatDeleted || info.contactCard || hidden(chat)) return false
   return when (info) {
     is ChatInfo.Direct -> info.contact.active
       && !info.contact.isContactCard
-      && !PopopxEcoSessionStore.hasSession(info.contact.contactId)
+      && !hasEcoSession(info.contact.contactId)
     is ChatInfo.Group -> info.groupInfo.businessChat == null && !info.groupInfo.isChannel
     else -> false
   }
 }
 
-/** `isPopopxChannel(_:)` (PopopxContactsView.swift:1434-1440): a channel still joined. */
-private fun popopxChannelChat(chat: Chat): Boolean {
+/** `isPopopxChannel(_:)` (PopopxContactsView.swift:1434-1440): a channel still joined. Hidden sys-cfg excluded. */
+internal fun popopxChannelChat(
+  chat: Chat,
+  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+): Boolean {
   val info = chat.chatInfo
-  if (info.chatDeleted || info.contactCard) return false
+  if (info.chatDeleted || info.contactCard || hidden(chat)) return false
   val group = info.groupInfo_ ?: return false
   return info.isChannel && group.membership.memberCurrent
 }
 
 /** `serviceAccountChats` (PopopxContactsView.swift:538-548): an eco-handshaked direct contact. */
-private fun popopxServiceAccountChat(chat: Chat): Boolean {
+internal fun popopxServiceAccountChat(
+  chat: Chat,
+  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hasEcoSession: (Long) -> Boolean = { PopopxEcoSessionStore.hasSession(it) },
+): Boolean {
   val info = chat.chatInfo
-  if (info.chatDeleted || info.contactCard || popopxServerConfigHiddenChat(chat)) return false
+  if (info.chatDeleted || info.contactCard || hidden(chat)) return false
   val direct = info as? ChatInfo.Direct ?: return false
   return direct.contact.active
     && !direct.contact.isContactCard
-    && PopopxEcoSessionStore.hasSession(direct.contact.contactId)
+    && hasEcoSession(direct.contact.contactId)
 }
 
-private fun popopxArchivedContactChat(chat: Chat): Boolean =
-  chatContactType(chat) == ContactType.CHAT_DELETED
+internal fun popopxArchivedContactChat(
+  chat: Chat,
+  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+): Boolean = !hidden(chat) && chatContactType(chat) == ContactType.CHAT_DELETED
+
+/** The `contactRequests` category: pending requests, with the hidden sys-cfg channel excluded like every other. */
+internal fun popopxContactRequestChats(
+  chats: List<Chat>,
+  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+): List<Chat> = chats.filter { chat ->
+  !hidden(chat) &&
+    !chat.chatInfo.chatDeleted &&
+    !chat.chatInfo.contactCard &&
+    chat.chatInfo is ChatInfo.ContactRequest
+}
 
 /**
  * `PopopxContactIndex.key(forName:)` (PopopxContactsView.swift:66-85) without the to-Latin
@@ -172,15 +199,21 @@ private fun popopxContactSections(
  * `PopopxRecentContacts.top(_:)` (PopopxContactsView.swift:708-721): the five most recently active
  * direct contacts; groups, channels, service accounts and contact cards excluded.
  */
-private fun popopxRecentContacts(chats: List<Chat>, limit: Int = 5): List<Chat> =
+internal fun popopxRecentContacts(
+  chats: List<Chat>,
+  limit: Int = 5,
+  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hasEcoSession: (Long) -> Boolean = { PopopxEcoSessionStore.hasSession(it) },
+): List<Chat> =
   chats
     .filter { chat ->
       val info = chat.chatInfo
-      info is ChatInfo.Direct &&
+      !hidden(chat) &&
+        info is ChatInfo.Direct &&
         info.contact.active &&
         !info.contact.isContactCard &&
         !info.chatDeleted &&
-        !PopopxEcoSessionStore.hasSession(info.contact.contactId)
+        !hasEcoSession(info.contact.contactId)
     }
     .sortedByDescending { it.chatItems.lastOrNull()?.meta?.itemTs ?: it.chatInfo.chatTs }
     .take(limit)
@@ -192,16 +225,12 @@ fun PopopxContactsTabView() {
   val grouping = PopopxIdentityGrouping.entries[groupingOrdinal]
 
   val allChats = chatModel.chats.value
-  val contacts = allChats.filter(::popopxContactChat)
-  val contactRequests = allChats.filter { chat ->
-    !chat.chatInfo.chatDeleted &&
-      !chat.chatInfo.contactCard &&
-      chat.chatInfo is ChatInfo.ContactRequest
-  }
+  val contacts = allChats.filter { popopxContactChat(it) }
+  val contactRequests = popopxContactRequestChats(allChats)
   val groups = contacts.filter { it.chatInfo is ChatInfo.Group }
-  val channels = allChats.filter { popopxChannelChat(it) && !popopxServerConfigHiddenChat(it) }
-  val serviceAccounts = allChats.filter(::popopxServiceAccountChat)
-  val archived = allChats.filter(::popopxArchivedContactChat)
+  val channels = allChats.filter { popopxChannelChat(it) }
+  val serviceAccounts = allChats.filter { popopxServiceAccountChat(it) }
+  val archived = allChats.filter { popopxArchivedContactChat(it) }
 
   val fuseEnabled by PopopxMeshKillSwitch.shared.isEnabled.collectAsState()
   val meshPending by PopopxCabinStore.shared.pendingPairings.collectAsState()
@@ -938,11 +967,7 @@ private fun PopopxNewConnectionsPage() {
         .padding(top = PopopxSpace.s, bottom = PopopxSpace.xxl),
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.l),
     ) {
-      val requests = chatModel.chats.value.filter { chat ->
-        !chat.chatInfo.chatDeleted &&
-          !chat.chatInfo.contactCard &&
-          chat.chatInfo is ChatInfo.ContactRequest
-      }
+      val requests = popopxContactRequestChats(chatModel.chats.value)
       PopopxSection(
         title = stringResource(MR.strings.contacts_online_section),
         footnote = stringResource(MR.strings.contacts_online_footnote),
@@ -1276,7 +1301,7 @@ private fun PopopxChannelsPage() {
         .padding(top = PopopxSpace.s, bottom = PopopxSpace.xxl),
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.l),
     ) {
-      val channels = chatModel.chats.value.filter { popopxChannelChat(it) && !popopxServerConfigHiddenChat(it) }
+      val channels = chatModel.chats.value.filter { popopxChannelChat(it) }
       if (channels.isEmpty()) {
         PopopxSection {
           PopopxEmptyRow(
@@ -1392,7 +1417,7 @@ private fun PopopxServiceAccountsPage() {
         .padding(top = PopopxSpace.s, bottom = PopopxSpace.xxl),
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.l),
     ) {
-      val accounts = chatModel.chats.value.filter(::popopxServiceAccountChat)
+      val accounts = chatModel.chats.value.filter { popopxServiceAccountChat(it) }
       if (accounts.isEmpty()) {
         PopopxSection {
           PopopxEmptyRow(

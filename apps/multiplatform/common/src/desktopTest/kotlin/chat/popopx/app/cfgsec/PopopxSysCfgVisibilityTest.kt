@@ -1,0 +1,233 @@
+package chat.popopx.app.cfgsec
+
+import androidx.compose.runtime.mutableStateOf
+import chat.popopx.common.model.*
+import chat.popopx.common.views.chat.group.popopxContactsToAdd
+import chat.popopx.common.views.chatlist.ActiveFilter
+import chat.popopx.common.views.chatlist.PresetTagKind
+import chat.popopx.common.views.chatlist.filteredChats
+import chat.popopx.common.views.contacts.popopxArchivedContactChat
+import chat.popopx.common.views.contacts.popopxChannelChat
+import chat.popopx.common.views.contacts.popopxContactChat
+import chat.popopx.common.views.contacts.popopxContactRequestChats
+import chat.popopx.common.views.contacts.popopxRecentContacts
+import chat.popopx.common.views.contacts.popopxServiceAccountChat
+import chat.popopx.common.views.newchat.ContactType
+import chat.popopx.common.views.newchat.filterContactTypes
+import chat.popopx.common.views.newchat.hasConversations
+import chat.popopx.common.views.tabs.popopxChatsUnread
+import kotlinx.datetime.Clock
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+// The official configuration channel is invisible by construction: this suite pins every list, picker
+// and badge the hidden-chat predicate feeds. The predicate is supplied explicitly because the real one
+// is store-backed and Android-only — it answers false on desktop by design, so a desktopTest can hold
+// the exclusion only through a supplied lambda. Every hidden case carries a control on the same fixture
+// with a predicate that hides nothing, so a failure of the fixture itself cannot pass as a green gate.
+class PopopxSysCfgVisibilityTest {
+  private val hiddenIds = setOf(900L, 901L, 902L, 903L, 904L)
+  private val hidden: (Chat) -> Boolean = { it.chatInfo.apiId in hiddenIds }
+
+  @BeforeTest
+  fun resetOpenChat() {
+    ChatModel.chatId.value = null
+  }
+
+  private fun directChat(
+    id: Long,
+    name: String = "contact-$id",
+    settings: ChatSettings = ChatSettings.defaults,
+    stats: Chat.ChatStats = Chat.ChatStats(),
+    chatDeleted: Boolean = false,
+  ): Chat {
+    val profile = LocalProfile.sampleData.copy(profileId = id, displayName = name, fullName = name)
+    val contact = Contact.sampleData.copy(
+      contactId = id,
+      localDisplayName = name,
+      profile = profile,
+      chatSettings = settings,
+      chatDeleted = chatDeleted,
+    )
+    return Chat(remoteHostId = null, chatInfo = ChatInfo.Direct(contact), chatItems = emptyList(), chatStats = stats)
+  }
+
+  private fun groupChat(
+    id: Long,
+    name: String = "group-$id",
+    settings: ChatSettings = ChatSettings.defaults,
+    stats: Chat.ChatStats = Chat.ChatStats(),
+  ): Chat {
+    val info = GroupInfo.sampleData.copy(groupId = id, localDisplayName = name, chatSettings = settings)
+    return Chat(remoteHostId = null, chatInfo = ChatInfo.Group(info, groupChatScope = null), chatItems = emptyList(), chatStats = stats)
+  }
+
+  private fun channelChat(id: Long, name: String = "channel-$id"): Chat {
+    val info = GroupInfo.sampleData.copy(groupId = id, useRelays = true, localDisplayName = name)
+    return Chat(remoteHostId = null, chatInfo = ChatInfo.Group(info, groupChatScope = null), chatItems = emptyList())
+  }
+
+  private fun requestChat(id: Long, name: String = "request-$id"): Chat {
+    val request = UserContactRequest(
+      contactRequestId = id,
+      cReqChatVRange = VersionRange(1, 1),
+      localDisplayName = name,
+      profile = LocalProfile.sampleData.copy(profileId = id, displayName = name, fullName = name),
+      createdAt = Clock.System.now(),
+      updatedAt = Clock.System.now(),
+    )
+    return Chat(remoteHostId = null, chatInfo = ChatInfo.ContactRequest(request), chatItems = emptyList())
+  }
+
+  private fun ids(chats: List<Chat>): List<String> = chats.map { it.id }
+
+  private fun filtered(
+    chats: List<Chat>,
+    searchText: String = "",
+    activeFilter: ActiveFilter? = null,
+    linkIds: Set<String> = emptySet(),
+  ): List<Chat> = filteredChats(
+    searchShowingPopopxLink = mutableStateOf(false),
+    searchChatFilteredByPopopxLink = mutableStateOf(linkIds),
+    searchText = searchText,
+    chats = chats,
+    activeFilter = activeFilter,
+    hidden = hidden,
+  )
+
+  @Test
+  fun messagesListHidesSysCfgInEveryBranch() {
+    val visible = directChat(11, "alice")
+    val hiddenDirect = directChat(900, "sys-cfg-bot")
+    val hiddenGroup = groupChat(901, "sys-cfg-group")
+    val all = listOf(visible, hiddenDirect, hiddenGroup)
+
+    // 全部: base list, including after the preset predicates pass.
+    assertEquals(listOf(visible.id), ids(filtered(all)))
+    assertEquals(listOf(visible.id), ids(filtered(all, activeFilter = ActiveFilter.PresetTag(PresetTagKind.CONTACTS))))
+
+    // 搜索浮层: a query that matches the hidden chat's own name still returns nothing.
+    assertEquals(listOf(visible.id), ids(filtered(all, searchText = "alice")))
+    assertTrue(ids(filtered(all, searchText = "sys-cfg")).isEmpty())
+
+    // Link-driven search: even an exact id set naming the hidden chats resolves to no rows.
+    assertTrue(ids(filtered(all, linkIds = setOf(hiddenDirect.id, hiddenGroup.id))).isEmpty())
+    assertEquals(listOf(visible.id), ids(filtered(all, linkIds = setOf(visible.id, hiddenDirect.id))))
+
+    // 未读筛选: a hidden chat with unread messages never matches.
+    val visibleUnread = directChat(12, "bob", stats = Chat.ChatStats(unreadCount = 1))
+    val hiddenUnread = directChat(900, "sys-cfg-bot", stats = Chat.ChatStats(unreadCount = 4))
+    val unreadFiltered = filtered(listOf(visibleUnread, hiddenUnread), activeFilter = ActiveFilter.Unread)
+    assertEquals(listOf(visibleUnread.id), ids(unreadFiltered))
+  }
+
+  @Test
+  fun contactsCategoriesHideSysCfg() {
+    val visible = directChat(21, "alice")
+    val hiddenDirect = directChat(900, "sys-cfg-bot")
+
+    // 新连接 / 联系人分类
+    assertTrue(popopxContactChat(visible, hidden, { false }))
+    assertFalse(popopxContactChat(hiddenDirect, hidden, { false }))
+    assertTrue(popopxContactChat(hiddenDirect, { false }, { false })) // control: same fixture, nothing hidden
+
+    // 群组
+    val group = groupChat(22, "team")
+    val hiddenGroup = groupChat(901, "sys-cfg-group")
+    assertTrue(popopxContactChat(group, hidden, { false }))
+    assertFalse(popopxContactChat(hiddenGroup, hidden, { false }))
+    assertTrue(popopxContactChat(hiddenGroup, { false }, { false })) // control
+
+    // 频道
+    val channel = channelChat(23)
+    val hiddenChannel = channelChat(902)
+    assertTrue(popopxChannelChat(channel, hidden))
+    assertFalse(popopxChannelChat(hiddenChannel, hidden))
+    assertTrue(popopxChannelChat(hiddenChannel, { false })) // control
+
+    // 服务号 (the eco session is injected so the test does not depend on keychain state)
+    val hiddenService = directChat(900, "sys-cfg-bot")
+    assertTrue(popopxServiceAccountChat(visible, hidden, { true }))
+    assertFalse(popopxServiceAccountChat(hiddenService, hidden, { true }))
+    assertTrue(popopxServiceAccountChat(hiddenService, { false }, { true })) // control
+
+    // 已归档
+    val deleted = directChat(24, "gone", chatDeleted = true)
+    val hiddenDeleted = directChat(903, "sys-cfg-bot", chatDeleted = true)
+    assertTrue(popopxArchivedContactChat(deleted, hidden))
+    assertFalse(popopxArchivedContactChat(hiddenDeleted, hidden))
+    assertTrue(popopxArchivedContactChat(hiddenDeleted, { false })) // control
+
+    // Pending requests category (feeds the list and its search alike).
+    val request = requestChat(25)
+    val hiddenRequest = requestChat(904)
+    assertEquals(listOf(request.id), ids(popopxContactRequestChats(listOf(request, hiddenRequest), hidden)))
+    assertEquals(2, popopxContactRequestChats(listOf(request, hiddenRequest), { false }).size) // control
+
+    // 最近联系人
+    assertEquals(
+      listOf(visible.id),
+      ids(popopxRecentContacts(listOf(visible, hiddenDirect), hidden = hidden, hasEcoSession = { false })),
+    )
+    assertEquals(2, popopxRecentContacts(listOf(visible, hiddenDirect), hidden = { false }, hasEcoSession = { false }).size) // control
+  }
+
+  @Test
+  fun newChatPickersNeverOfferSysCfg() {
+    val visible = directChat(31, "alice")
+    val hiddenDirect = directChat(900, "sys-cfg-bot")
+    val baseTypes = listOf(ContactType.CARD, ContactType.CONTACT_WITH_REQUEST, ContactType.REQUEST, ContactType.RECENT)
+
+    assertEquals(listOf(visible.id), ids(filterContactTypes(listOf(visible, hiddenDirect), baseTypes, hidden)))
+    assertEquals(2, filterContactTypes(listOf(visible, hiddenDirect), baseTypes, { false }).size) // control
+
+    // The archive picker goes through the same builder with CHAT_DELETED.
+    val deleted = directChat(32, "gone", chatDeleted = true)
+    val hiddenDeleted = directChat(903, "sys-cfg-bot", chatDeleted = true)
+    assertEquals(listOf(deleted.id), ids(filterContactTypes(listOf(deleted, hiddenDeleted), listOf(ContactType.CHAT_DELETED), hidden)))
+
+    // The add-group-members picker must not offer the hidden chat's contact either.
+    assertEquals(
+      listOf(visible.chatInfo.apiId),
+      popopxContactsToAdd(listOf(visible, hiddenDirect), emptySet(), "", hidden).map { it.contactId },
+    )
+    assertEquals(2, popopxContactsToAdd(listOf(visible, hiddenDirect), emptySet(), "", { false }).size) // control
+  }
+
+  @Test
+  fun badgesNeverCountSysCfgUnread() {
+    val all = directChat(41, "alice", stats = Chat.ChatStats(unreadCount = 3))
+    val mentions = directChat(
+      42, "bob",
+      settings = ChatSettings(enableNtfs = MsgFilter.Mentions, sendRcpts = null, favorite = false),
+      stats = Chat.ChatStats(unreadCount = 5, unreadMentions = 2),
+    )
+    val muted = directChat(
+      43, "muted",
+      settings = ChatSettings(enableNtfs = MsgFilter.None, sendRcpts = null, favorite = false),
+      stats = Chat.ChatStats(unreadCount = 9),
+    )
+    val hiddenAll = directChat(900, "sys-cfg-bot", stats = Chat.ChatStats(unreadCount = 40))
+    val hiddenMentions = groupChat(
+      901, "sys-cfg-group",
+      settings = ChatSettings(enableNtfs = MsgFilter.Mentions, sendRcpts = null, favorite = false),
+      stats = Chat.ChatStats(unreadCount = 30, unreadMentions = 6),
+    )
+    val chats = listOf(all, mentions, muted, hiddenAll, hiddenMentions)
+
+    assertEquals(3 + 2, popopxChatsUnread(chats, hidden))
+    // Control: without the predicate the badge would read the hidden chats' counters (40 + 6).
+    assertEquals(3 + 2 + 40 + 6, popopxChatsUnread(chats, { false }))
+  }
+
+  @Test
+  fun onboardingEmptyStateTreatsOnlySysCfgAsEmpty() {
+    val hiddenDirect = directChat(900, "sys-cfg-bot")
+    assertFalse(hasConversations(listOf(hiddenDirect), hidden))
+    assertTrue(hasConversations(listOf(hiddenDirect), { false })) // control
+    assertTrue(hasConversations(listOf(hiddenDirect, directChat(51, "alice")), hidden))
+  }
+}

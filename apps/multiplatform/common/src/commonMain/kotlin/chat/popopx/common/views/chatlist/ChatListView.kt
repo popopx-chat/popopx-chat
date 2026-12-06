@@ -1875,13 +1875,15 @@ fun filteredChats(
   searchText: String,
   chats: List<Chat>,
   activeFilter: ActiveFilter? = null,
+  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
 ): List<Chat> {
   // The official configuration conversations never enter this list, whichever branch builds it. iOS states the
   // exclusion once for the same reason: its Messages list and its search results are both produced by
   // `searchedEntries` (ChatsListView.swift:494-501), so a rule that lives in only one of the two branches would
   // leak the conversation through the other. The predicate answers false before it reads anything on desktop,
-  // where no such conversation can exist.
-  val visible = chats.filterNot(::popopxServerConfigHiddenChat)
+  // where no such conversation can exist. `hidden` is a parameter so the exclusion can be pinned by a test that
+  // cannot mint a store-recorded id off Android.
+  val visible = chats.filterNot(hidden)
   val linkChatIds = searchChatFilteredByPopopxLink.value
   return if (linkChatIds.isNotEmpty()) {
     visible.filter { it.id in linkChatIds }

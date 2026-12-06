@@ -23,6 +23,7 @@ import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
 import chat.popopx.common.model.*
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.ChatInfoToolbarTitle
@@ -93,13 +94,21 @@ fun AddGroupMembersView(rhId: Long?, groupInfo: GroupInfo, creatingGroup: Boolea
   }
 }
 
-fun getContactsToAdd(chatModel: ChatModel, search: String): List<Contact> {
+/**
+ * The member candidates, with the official configuration conversations excluded: a hidden chat's contact
+ * must never be offered as a group member either. Split from [getContactsToAdd] so the exclusion can be
+ * pinned by a test with a supplied predicate (the real one answers false off Android).
+ */
+internal fun popopxContactsToAdd(
+  chats: List<Chat>,
+  memberContactIds: Set<Long>,
+  search: String,
+  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+): List<Contact> {
   val s = search.trim().lowercase()
-  val memberContactIds = chatModel.groupMembers.value
-    .filter { it.memberCurrent }
-    .mapNotNull { it.memberContactId }
-  return chatModel.chats.value
+  return chats
     .asSequence()
+    .filterNot(hidden)
     .map { it.chatInfo }
     .filterIsInstance<ChatInfo.Direct>()
     .filter { it.sendMsgEnabled }
@@ -108,6 +117,14 @@ fun getContactsToAdd(chatModel: ChatModel, search: String): List<Contact> {
     }
     .sortedBy { it.displayName.lowercase() }
     .toList()
+}
+
+fun getContactsToAdd(chatModel: ChatModel, search: String): List<Contact> {
+  val memberContactIds = chatModel.groupMembers.value
+    .filter { it.memberCurrent }
+    .mapNotNull { it.memberContactId }
+    .toSet()
+  return popopxContactsToAdd(chatModel.chats.value, memberContactIds, search)
 }
 
 @Composable

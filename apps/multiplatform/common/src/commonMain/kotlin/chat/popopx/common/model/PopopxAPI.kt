@@ -3176,7 +3176,8 @@ object ChatController {
       is CR.ChatItemsDeleted -> {
         if (!active(r.user)) {
           r.chatItemDeletions.forEach { (deletedChatItem, toChatItem) ->
-            if (toChatItem == null && deletedChatItem.chatItem.isRcvNew && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem)) {
+            if (toChatItem == null && deletedChatItem.chatItem.isRcvNew && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem)
+              && !popopxServerConfigHiddenChatId(r.user.userId, deletedChatItem.chatInfo.apiId)) {
               withContext(Dispatchers.Main) {
                 chatModel.chatsContext.decreaseUnreadCounter(rhId, r.user)
               }
@@ -3197,7 +3198,8 @@ object ChatController {
             showToast(generalGetString(MR.strings.ttl_message_destroyed))
           }
           val isLastChatItem = chatModel.getChat(cInfo.id)?.chatItems?.lastOrNull()?.id == cItem.id
-          if (isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
+          // A hidden configuration chat never had a banner, so it must never get the "message deleted" one either.
+          if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
             ntfManager.cancelNotificationsForChat(cInfo.id)
             ntfManager.displayNotification(
               r.user,
@@ -3848,7 +3850,7 @@ object ChatController {
           AudioPlayer.stop(cItem)
         }
         val isLastChatItem = chatsCtx.getChat(cInfo.id)?.chatItems?.lastOrNull()?.id == cItem.id
-        if (isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
+        if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
           ntfManager.cancelNotificationsForChat(cInfo.id)
           ntfManager.displayNotification(
             r.user,

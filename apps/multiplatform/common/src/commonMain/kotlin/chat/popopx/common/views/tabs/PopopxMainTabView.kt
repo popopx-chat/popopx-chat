@@ -221,16 +221,29 @@ private fun WithAppBar(content: @Composable () -> Unit) {
  * alone would ignore `enableNtfs` and would badge the hidden configuration chats.
  */
 private fun popopxTabBadge(): Int {
+  var unread = popopxChatsUnread(chatModel.chats.value)
+  chatModel.users.forEach { if (!it.user.activeUser) unread += it.unreadCount }
+  return unread
+}
+
+/**
+ * The chats half of [popopxTabBadge], factored out and injectable so the sys-cfg exclusion is pinned by a
+ * test: the per-platform predicate returns false on desktop by design, so a desktopTest can only hold the
+ * exclusion through a supplied predicate.
+ */
+internal fun popopxChatsUnread(
+  chats: List<Chat>,
+  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+): Int {
   var unread = 0
-  chatModel.chats.value.forEach { chat ->
-    if (popopxServerConfigHiddenChat(chat)) return@forEach
+  chats.forEach { chat ->
+    if (hidden(chat)) return@forEach
     when (chat.chatInfo.chatSettings?.enableNtfs) {
       MsgFilter.All -> unread += chat.chatStats.unreadCount
       MsgFilter.Mentions -> unread += chat.chatStats.unreadMentions
       else -> {}
     }
   }
-  chatModel.users.forEach { if (!it.user.activeUser) unread += it.unreadCount }
   return unread
 }
 

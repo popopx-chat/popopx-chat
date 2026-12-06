@@ -257,8 +257,8 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
       val connLink = planned.connLink
       when (val plan = planned.connectionPlan) {
         is ConnectionPlan.ContactAddress -> when (val contactPlan = plan.contactAddressPlan) {
-          is ContactAddressPlan.Known -> resumePreparedContact(controller, rhId, contactPlan.contact)
-          is ContactAddressPlan.ContactViaAddress -> resumePreparedContact(controller, rhId, contactPlan.contact)
+          is ContactAddressPlan.Known -> resumePreparedContact(controller, rhId, contactPlan.contact, userId)
+          is ContactAddressPlan.ContactViaAddress -> resumePreparedContact(controller, rhId, contactPlan.contact, userId)
           is ContactAddressPlan.Ok -> {
             val data = contactPlan.contactSLinkData_
               ?: return@runCatching JoinOutcome.Final(PopopxOfficialJoin.Failed.also {
@@ -271,6 +271,7 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
               }
             val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedContact(prepared.chat.chatInfo.apiId, false, null), log = false)
             if (startedApi.result !is CR.StartedConnectionToContact) {
+              notePreparedCarrier(prepared.chat.chatInfo.apiId, userId)
               JoinOutcome.Retry.also {
                 Log.d(TAG, "connecting the official service account returned ${agentErrorKind(startedApi)}")
               }
@@ -281,7 +282,7 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
           })
         }
         is ConnectionPlan.GroupLink -> when (val groupPlan = plan.groupLinkPlan) {
-          is GroupLinkPlan.Known -> resumePreparedGroup(controller, rhId, groupPlan.groupInfo)
+          is GroupLinkPlan.Known -> resumePreparedGroup(controller, rhId, groupPlan.groupInfo, userId)
           is GroupLinkPlan.Ok -> {
             val data = groupPlan.groupSLinkData_
               ?: return@runCatching JoinOutcome.Final(PopopxOfficialJoin.Failed.also {
@@ -294,6 +295,7 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
               }
             val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedGroup(prepared.chat.chatInfo.apiId, false, null), log = false)
             if (startedApi.result !is CR.StartedConnectionToGroup) {
+              notePreparedCarrier(prepared.chat.chatInfo.apiId, userId)
               JoinOutcome.Retry.also {
                 Log.d(TAG, "connecting the official channel returned ${agentErrorKind(startedApi)}")
               }
@@ -324,27 +326,47 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
    * re-connect call the chat screen's compose view issues is what clears it, so resuming here is the connect
    * the user's next tap would have sent anyway.
    */
-  private suspend fun resumePreparedContact(controller: ChatController, rhId: Long?, contact: Contact): JoinOutcome {
+  private suspend fun resumePreparedContact(controller: ChatController, rhId: Long?, contact: Contact, userId: Long): JoinOutcome {
     if (!contact.nextConnectPrepared) return JoinOutcome.Final(PopopxOfficialJoin.AlreadyJoined)
     val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedContact(contact.contactId, false, null), log = false)
     return if (startedApi.result is CR.StartedConnectionToContact) {
       Log.d(TAG, "resumed the official service account connection")
       JoinOutcome.Final(PopopxOfficialJoin.Joined(ChatType.Direct, contact.contactId))
-    } else JoinOutcome.Retry.also {
-      Log.d(TAG, "resuming the official service account returned ${agentErrorKind(startedApi)}")
+    } else {
+      notePreparedCarrier(contact.contactId, userId)
+      JoinOutcome.Retry.also {
+        Log.d(TAG, "resuming the official service account returned ${agentErrorKind(startedApi)}")
+      }
     }
   }
 
   /** The group half of [resumePreparedContact], against the same model predicate (`GroupInfo.nextConnectPrepared`). */
-  private suspend fun resumePreparedGroup(controller: ChatController, rhId: Long?, groupInfo: GroupInfo): JoinOutcome {
+  private suspend fun resumePreparedGroup(controller: ChatController, rhId: Long?, groupInfo: GroupInfo, userId: Long): JoinOutcome {
     if (!groupInfo.nextConnectPrepared) return JoinOutcome.Final(PopopxOfficialJoin.AlreadyJoined)
     val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedGroup(groupInfo.groupId, false, null), log = false)
     return if (startedApi.result is CR.StartedConnectionToGroup) {
       Log.d(TAG, "resumed the official channel connection")
       JoinOutcome.Final(PopopxOfficialJoin.Joined(ChatType.Group, groupInfo.groupId))
-    } else JoinOutcome.Retry.also {
-      Log.d(TAG, "resuming the official channel returned ${agentErrorKind(startedApi)}")
+    } else {
+      notePreparedCarrier(groupInfo.groupId, userId)
+      JoinOutcome.Retry.also {
+        Log.d(TAG, "resuming the official channel returned ${agentErrorKind(startedApi)}")
+      }
     }
+  }
+
+  /**
+   * Keeps a prepared official chat out of every list while its connect keeps failing.
+   *
+   * [joinAndSilence] records a chat id only once that chat is silenced, and a chat can only be silenced after a
+   * successful join — so a chat whose connect never landed (the first launch after an install on an unreachable
+   * server) would stay visible in Messages as an "open to join" row for as long as the network stays down, which
+   * on the Huawei device is every launch. Recording it here does not trade that rule away: a prepared chat has no
+   * connection, so it cannot notify in the first place. The same id lands again through [joinAndSilence] if the
+   * connect succeeds later; the store ignores duplicates.
+   */
+  private fun notePreparedCarrier(chatApiId: Long, userId: Long) {
+    PopopxServerConfigStore.shared.addSystemConfigChatId(chatApiId, userId)
   }
 
   /** [Retry] is "this answer can change with time"; [Final] is an answer time cannot change. */
