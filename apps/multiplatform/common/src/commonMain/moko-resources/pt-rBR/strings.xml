@@ -4377,8 +4377,9 @@
   <string name="link_device_card_body">Isso vincula sua conta POPOPX ao cliente para desktop na mesma rede e inicia a sincronização criptografada. Continue apenas se você mesmo gerou este código.</string>
   <string name="link_device_authorize">Autorizar</string>
   <string name="link_device_sending">Autorizando…</string>
-  <string name="link_device_sent">Autorização enviada. O desktop está entrando.</string>
-  <string name="link_device_failed">Não foi possível alcançar o desktop. Verifique se os dois dispositivos estão na mesma rede e tente novamente.</string>
+  <string name="link_device_linked">Autorizado. O desktop confirmou a conexão.</string>
+  <string name="link_device_no_ack">O pedido de autorização foi enviado para %s, mas o desktop não respondeu a tempo. Verifique se os dois dispositivos estão no mesmo Wi-Fi e se o firewall do Mac permite UDP; depois escaneie um novo QR code.</string>
+  <string name="link_device_send_failed">Não foi possível enviar o pedido de autorização para %s. Verifique se o telefone e o Mac estão na mesma rede local e tente novamente.</string>
   <string name="link_device_expired">Este código expirou. Gere um novo no desktop.</string>
   <string name="link_device_device">Dispositivo</string>
   <string name="link_device_address">Endereço</string>

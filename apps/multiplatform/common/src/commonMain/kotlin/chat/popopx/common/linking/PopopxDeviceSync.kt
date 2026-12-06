@@ -25,6 +25,7 @@ import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.preferencesDir
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import kotlinx.serialization.json.Json
@@ -52,6 +54,7 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -156,6 +159,21 @@ data class PopopxLinkedDesktop(
       ?: "POPOPX Mac"
 
   val endpoint: String get() = "$lanAddress:$syncPort"
+}
+
+/**
+ * What [PopopxPhoneSync.authorize] returns. The card renders one message per outcome and only
+ * [Linked] may dismiss as a success — UDP drops silently, so "bytes left the phone" is not a link.
+ */
+sealed class PopopxAuthorizeResult {
+  /** The Mac answered `PPX-LINK-ACK` on the linking socket; the link is persisted and running. */
+  data class Linked(val desktopDeviceId: String?) : PopopxAuthorizeResult()
+
+  /** Handshake datagrams left the phone, but no ACK arrived within the window; nothing persisted. */
+  object NoAck : PopopxAuthorizeResult()
+
+  /** The handshake socket could not be opened or no datagram could be sent at all. */
+  object SendFailed : PopopxAuthorizeResult()
 }
 
 /**
@@ -762,6 +780,13 @@ object PopopxPhoneSync {
   private const val MIRROR_INTERVAL_MS = 1_500L
   private const val INITIAL_SYNC_DELAY_MS = 900L
   private const val HISTORY_DATAGRAM_BUDGET = 60_000
+  private const val HANDSHAKE_ATTEMPTS = 3
+  private const val ACK_TIMEOUT_MS = 3_000L
+
+  // Test seams: the loopback tests shorten the ACK window and switch persistence off so they never
+  // write the real config dir. Production always runs with these defaults.
+  internal var ackTimeoutMs: Long = ACK_TIMEOUT_MS
+  internal var persistOnAuthorize: Boolean = true
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val channel = PopopxSyncChannel()
@@ -783,27 +808,23 @@ object PopopxPhoneSync {
   internal var chatSource: () -> List<Chat> = { chatModel.chats.value }
 
   /**
-   * Sends the PPX-LINK handshake from the long-lived socket, persists the link and starts both
-   * loops. Returns true when the handshake bytes left the phone.
+   * Authorizes a scanned offer the honest way: up to [HANDSHAKE_ATTEMPTS] handshake datagrams
+   * [POPOPX_LINK_ATTEMPT_GAP_MS] apart from the long-lived socket, then a bounded wait for the
+   * Mac's `PPX-LINK-ACK` on that same socket. Only [PopopxAuthorizeResult.Linked] means the Mac
+   * actually answered; a network that silently drops the datagrams surfaces as
+   * [PopopxAuthorizeResult.NoAck] (endpoint in the log) and persists nothing, so the card can show
+   * where it tried instead of pretending success.
    */
-  suspend fun authorize(offer: PopopxLinkOffer, phoneName: String?, syncHistory: Boolean): Boolean =
+  suspend fun authorize(offer: PopopxLinkOffer, phoneName: String?, syncHistory: Boolean): PopopxAuthorizeResult =
     withContext(Dispatchers.IO) {
+      // Re-pairing must not cost an existing link: a scan that times out leaves the phone unlinked
+      // at runtime until the next app start, so the old record is restored on every failure below.
+      val prior = PopopxLinkedDeviceStore.record
       stop()
-      if (!channel.open()) return@withContext false
-      val datagram = popopxLinkDatagram(offer, phoneName).toByteArray(StandardCharsets.UTF_8)
-      val ok = runCatching {
-        val address = InetAddress.getByName(offer.lanAddress)
-        repeat(3) { attempt ->
-          if (!channel.sendBytes(address, offer.port, datagram)) throw IllegalStateException("send failed")
-          if (attempt < 2) delay(120)
-        }
-        true
-      }.getOrDefault(false)
-      if (!ok) {
-        channel.close()
-        // No address in the log: the token and endpoint belong to one 5-minute pairing window.
-        Log.e(TAG, "phone sync: handshake datagram could not be sent (${offer.endpoint})")
-        return@withContext false
+      if (!channel.open()) {
+        Log.e(TAG, "phone sync: handshake socket could not be opened (${offer.endpoint})")
+        restorePrior(prior)
+        return@withContext PopopxAuthorizeResult.SendFailed
       }
       val record = PopopxLinkedDesktop(
         deviceId = offer.deviceId,
@@ -815,10 +836,47 @@ object PopopxPhoneSync {
         linkedAtMs = System.currentTimeMillis(),
         syncHistory = syncHistory,
       )
+      // The listener must already be receiving before the first datagram leaves: the Mac answers
+      // within milliseconds and its ACK (plus roster) has to land on this socket.
+      val ack = CompletableDeferred<Unit>()
+      val ackDid = AtomicReference<String?>(null)
+      listenJob = channel.startReceiving(scope) { handlePacket(it, record, ack, ackDid) }
+      listenJob?.invokeOnCompletion { if (channel.isOpen.not()) running = false }
+      val datagram = popopxLinkDatagram(offer, phoneName).toByteArray(StandardCharsets.UTF_8)
+      val address = runCatching { InetAddress.getByName(offer.lanAddress) }.getOrNull()
+      var sent = 0
+      if (address != null) {
+        repeat(HANDSHAKE_ATTEMPTS) { attempt ->
+          if (channel.sendBytes(address, offer.port, datagram)) sent++
+          if (attempt < HANDSHAKE_ATTEMPTS - 1) delay(POPOPX_LINK_ATTEMPT_GAP_MS)
+        }
+      }
+      if (sent == 0) {
+        stop()
+        Log.e(TAG, "phone sync: handshake datagram could not be sent (${offer.endpoint})")
+        restorePrior(prior)
+        return@withContext PopopxAuthorizeResult.SendFailed
+      }
+      val acked = withTimeoutOrNull(ackTimeoutMs) { ack.await(); true } ?: false
+      if (!acked) {
+        stop()
+        // Endpoint, never token: the same address is on the card, and it is the number the user
+        // needs when the two devices cannot see each other.
+        Log.w(TAG, "phone sync: no PPX-LINK-ACK from ${offer.endpoint} ($sent handshake datagrams sent)")
+        restorePrior(prior)
+        return@withContext PopopxAuthorizeResult.NoAck
+      }
+      val did = ackDid.get()
+      Log.d(TAG, "phone sync: linked, desktop acknowledged (${offer.endpoint}, did=${did?.take(16) ?: "unknown"})")
+      if (!persistOnAuthorize) {
+        stop()
+        return@withContext PopopxAuthorizeResult.Linked(did)
+      }
       target = record
       PopopxLinkedDeviceStore.save(record)
       PopopxSyncJournal.reset()
-      startLoops(record)
+      running = true
+      startMirror(record)
       scope.launch {
         delay(INITIAL_SYNC_DELAY_MS)
         // An uncaught throw in this scope kills the process (no CoroutineExceptionHandler), and
@@ -826,8 +884,28 @@ object PopopxPhoneSync {
         runCatching { pushInitialSync(record) }
           .onFailure { Log.e(TAG, "phone sync initial push: ${it.message}") }
       }
-      true
+      PopopxAuthorizeResult.Linked(did)
     }
+
+  /**
+   * Puts a previously linked desktop back in service after a failed re-pair attempt. The record was
+   * never overwritten, so this is the same restart [resume] performs, from memory instead of disk.
+   * The test seam skips it: loopback tests must not attach to whatever real record exists on the host.
+   */
+  private fun restorePrior(prior: PopopxLinkedDesktop?) {
+    if (!persistOnAuthorize || prior == null) return
+    if (!channel.open()) {
+      Log.w(TAG, "phone sync: could not restore the previous link (socket closed)")
+      return
+    }
+    target = prior
+    startLoops(prior)
+    scope.launch {
+      runCatching { pushEntitlement(prior) }
+        .onFailure { Log.e(TAG, "phone sync restore entitlement: ${it.message}") }
+    }
+    Log.d(TAG, "phone sync: previous link restored after a failed authorize (${prior.lanAddress}:${prior.syncPort})")
+  }
 
   /** Restarts the loops for an already-linked phone; called once per app run from App(). */
   fun resume() {
@@ -892,23 +970,37 @@ object PopopxPhoneSync {
 
   private fun startLoops(record: PopopxLinkedDesktop) {
     running = true
-    listenJob = channel.startReceiving(scope) { text ->
-      when {
-        text.startsWith("PPXSYNC1|") -> {
-          PopopxSyncJournal.received()
-          scope.launch { PopopxDeviceSyncOps.apply(text, record.token) }
-        }
-        text.startsWith("PPX-LINK-ACK ") -> {
-          val did = text.trim().split(' ').getOrNull(2)
-          Log.d(TAG, "phone sync: desktop acknowledged (${did?.take(16) ?: "unknown"})")
-        }
-        text.startsWith("PPX-REVOKE ") -> handleInboundRevoke(text, record)
-        else -> Unit
-      }
-    }
+    listenJob = channel.startReceiving(scope) { handlePacket(it, record, null, null) }
     listenJob?.invokeOnCompletion {
       if (channel.isOpen.not()) running = false
     }
+    startMirror(record)
+  }
+
+  /** One dispatcher for every inbound line; the ACK signal is non-null only during authorize. */
+  private fun handlePacket(
+    text: String,
+    record: PopopxLinkedDesktop,
+    ack: CompletableDeferred<Unit>?,
+    ackDid: AtomicReference<String?>?,
+  ) {
+    when {
+      text.startsWith("PPXSYNC1|") -> {
+        PopopxSyncJournal.received()
+        scope.launch { PopopxDeviceSyncOps.apply(text, record.token) }
+      }
+      text.startsWith("PPX-LINK-ACK ") -> {
+        val did = text.trim().split(' ').getOrNull(2)
+        ackDid?.set(did)
+        ack?.complete(Unit)
+        Log.d(TAG, "phone sync: desktop acknowledged (${did?.take(16) ?: "unknown"})")
+      }
+      text.startsWith("PPX-REVOKE ") -> handleInboundRevoke(text, record)
+      else -> Unit
+    }
+  }
+
+  private fun startMirror(record: PopopxLinkedDesktop) {
     mirrorJob = scope.launch {
       val mirror = Mirror(rosterSource, chatSource)
       mirror.seed()

@@ -4377,8 +4377,9 @@
   <string name="link_device_card_body">이 POPOPX 계정을 같은 네트워크의 데스크톱 클라이언트에 연결하고 암호화 동기화를 시작합니다. 본인이 생성한 코드일 때만 계속하세요.</string>
   <string name="link_device_authorize">승인</string>
   <string name="link_device_sending">승인 중…</string>
-  <string name="link_device_sent">승인이 전송되었습니다. 데스크톱이 로그인 중입니다.</string>
-  <string name="link_device_failed">데스크톱에 연결할 수 없습니다. 두 기기가 같은 네트워크에 있는지 확인한 후 다시 시도하세요.</string>
+  <string name="link_device_linked">승인되었습니다. 데스크톱이 연결을 확인했습니다.</string>
+  <string name="link_device_no_ack">%s(으)로 승인 요청을 보냈지만 데스크톱이 제때 응답하지 않았습니다. 두 기기가 같은 Wi-Fi에 있는지와 Mac 방화벽의 UDP 허용을 확인한 후 새 QR 코드를 스캔하세요.</string>
+  <string name="link_device_send_failed">%s(으)로 승인 요청을 보낼 수 없습니다. 휴대폰과 Mac이 같은 로컬 네트워크에 있는지 확인한 후 다시 시도하세요.</string>
   <string name="link_device_expired">이 코드는 만료되었습니다. 데스크톱에서 새로 생성하세요.</string>
   <string name="link_device_device">기기</string>
   <string name="link_device_address">주소</string>

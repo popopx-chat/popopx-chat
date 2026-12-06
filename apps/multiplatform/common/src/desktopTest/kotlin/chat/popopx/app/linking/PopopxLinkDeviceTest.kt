@@ -104,4 +104,40 @@ class PopopxLinkDeviceTest {
     assertNull(PopopxLinkOffer.parse(macOffer(token = "short")))
     assertNull(PopopxLinkOffer.parse(macOffer(exp = "0")))
   }
+
+  @Test
+  fun everyPrivateLanRangeParsesToTheExactEndpoint() {
+    // The Mac's bestLanAddress() only ever emits site-local IPv4; each RFC1918 range must survive
+    // parse byte-identical, because `lan:port` is the address the handshake datagram goes to.
+    for (lan in listOf("10.0.0.23", "172.16.5.9", "172.31.255.1", "192.168.31.244")) {
+      val offer = assertNotNull(PopopxLinkOffer.parse(macOffer(lan = lan)))
+      assertEquals(lan, offer.lanAddress)
+      assertEquals("$lan:51234", offer.endpoint)
+    }
+  }
+
+  @Test
+  fun theTokenFieldKeepsItsFullBase64UrlAlphabet() {
+    // 32 chars covering both url-safe extras; the Mac's randomToken() can produce any mix.
+    val token = "ab_-CDEFGHIJKLMNOPQRSTUVWXyz012345"
+    val offer = assertNotNull(PopopxLinkOffer.parse(macOffer(token = token)))
+    assertEquals(token, offer.token)
+  }
+
+  @Test
+  fun aUtf8NameSurvivesFormDecodingIntact() {
+    // URLEncoder on the Mac percent-encodes the UTF-8 bytes; the card must show the whole name.
+    val offer = assertNotNull(PopopxLinkOffer.parse(macOffer(name = "Mac 宏观工作室")))
+    assertEquals("Mac 宏观工作室", offer.macName)
+  }
+
+  @Test
+  fun aBomOrZeroWidthPrefixDoesNotSwallowTheOffer() {
+    // Scanners and clipboards can glue an invisible prefix onto the scanned text; it must not
+    // turn a valid QR into "not a POPOPX link".
+    val offer = assertNotNull(PopopxLinkOffer.parse("\uFEFF \u200B" + macOffer()))
+    assertEquals("192.168.1.7", offer.lanAddress)
+    assertEquals(51234, offer.port)
+    assertEquals(TOKEN, offer.token)
+  }
 }

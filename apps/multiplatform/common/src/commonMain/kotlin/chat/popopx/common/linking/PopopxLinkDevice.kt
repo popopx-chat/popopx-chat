@@ -94,7 +94,10 @@ class PopopxLinkOffer(
      * parses must not put a phone name on the wire.
      */
     fun parse(from: String): PopopxLinkOffer? {
-      val text = from.trim()
+      // Scanners and clipboards can prepend a BOM or a zero-width space (sometimes interleaved
+      // with real spaces); plain trim() strips none of them, and one stray prefix would otherwise
+      // swallow an otherwise valid offer.
+      val text = from.trim { it.isWhitespace() || it == '\uFEFF' || it == '\u200B' || it == '\u200C' || it == '\u200D' }
       if (!text.startsWith("popopx://link-device")) return null
       val uri = try {
         URI(text)
@@ -218,7 +221,7 @@ suspend fun popopxLinkDeviceSend(
     DatagramSocket().use { socket ->
       repeat(attempts) { index ->
         socket.send(DatagramPacket(payload, payload.size, target, offer.port))
-        if (index < attempts - 1) delay(120)
+        if (index < attempts - 1) delay(POPOPX_LINK_ATTEMPT_GAP_MS)
       }
     }
     true
@@ -228,6 +231,12 @@ suspend fun popopxLinkDeviceSend(
     false
   }
 }
+
+/**
+ * Gap between handshake attempts. 300 ms rides out a single lost Wi-Fi beacon interval without
+ * dragging the authorize card out of its 8-second budget; shared with the live authorize path.
+ */
+const val POPOPX_LINK_ATTEMPT_GAP_MS = 300L
 
 /**
  * A bounded probe used by tests and by the card's "expired" check: read the wall clock, no I/O.

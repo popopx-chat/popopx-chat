@@ -3,9 +3,13 @@ package chat.popopx.app.linking
 import chat.popopx.common.commerce.PopopxBadgePhase
 import chat.popopx.common.commerce.PopopxBadgeSource
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
+import chat.popopx.common.linking.PopopxAuthorizeResult
 import chat.popopx.common.linking.PopopxDeviceSyncOps
 import chat.popopx.common.linking.PopopxDeviceSyncWire
 import chat.popopx.common.linking.PopopxEntitlementSnapshot
+import chat.popopx.common.linking.PopopxLinkOffer
+import chat.popopx.common.linking.PopopxLinkedDeviceStore
+import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.linking.PopopxSyncChannel
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -15,6 +19,7 @@ import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
@@ -265,6 +270,96 @@ class PopopxDeviceSyncTest {
       } finally {
         channel.close()
       }
+    }
+  }
+
+  // The authorize contract: bytes leaving the phone are not a link — only the Mac's PPX-LINK-ACK
+  // is. These drive the real singleton over loopback UDP, with persistence and the ACK window
+  // shortened through the internal test seams.
+
+  private fun linkOffer(lan: String, port: Int): PopopxLinkOffer = assertNotNull(
+    PopopxLinkOffer.parse(
+      "popopx://link-device?v=1&device=pub&did=mac-1&token=$TOKEN" +
+        "&name=Mac+Studio&lan=$lan&port=$port&sync=${port + 1}&exp=${Long.MAX_VALUE}",
+    ),
+  )
+
+  @Test
+  fun authorizeLinksOnlyAfterTheMacAcknowledges() = runBlocking {
+    DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), 0)).use { mac ->
+      mac.soTimeout = 5_000
+      val offer = linkOffer("127.0.0.1", mac.localPort)
+      val prior = PopopxPhoneSync.persistOnAuthorize
+      PopopxPhoneSync.persistOnAuthorize = false
+      try {
+        val authorized = async(Dispatchers.IO) { PopopxPhoneSync.authorize(offer, "test phone", syncHistory = false) }
+        val seen = ArrayList<Pair<String, Int>>()
+        repeat(3) {
+          val packet = DatagramPacket(ByteArray(1024), 1024)
+          mac.receive(packet)
+          seen += String(packet.data, 0, packet.length, Charsets.UTF_8) to packet.port
+        }
+        // Three identical handshakes from the one socket the phone keeps listening on; that
+        // source port is where the Mac's ACK has to land.
+        assertTrue(seen.all { it.first.startsWith("PPX-LINK 1 $TOKEN ") })
+        assertEquals(1, seen.map { it.second }.toSet().size)
+        // No ACK yet: authorize must still be waiting, not already reporting a link.
+        assertTrue(authorized.isActive)
+        val ack = "PPX-LINK-ACK 1 mac-xyz".toByteArray(Charsets.UTF_8)
+        mac.send(DatagramPacket(ack, ack.size, InetAddress.getLoopbackAddress(), seen.first().second))
+        assertEquals(PopopxAuthorizeResult.Linked("mac-xyz"), withTimeout(10_000) { authorized.await() })
+      } finally {
+        PopopxPhoneSync.persistOnAuthorize = prior
+        PopopxPhoneSync.stop()
+      }
+    }
+  }
+
+  @Test
+  fun authorizeReportsNoAckWhenTheMacStaysSilent() = runBlocking {
+    DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), 0)).use { mac ->
+      mac.soTimeout = 5_000
+      val offer = linkOffer("127.0.0.1", mac.localPort)
+      val priorPersist = PopopxPhoneSync.persistOnAuthorize
+      val priorTimeout = PopopxPhoneSync.ackTimeoutMs
+      val recordBefore = PopopxLinkedDeviceStore.record
+      PopopxPhoneSync.persistOnAuthorize = false
+      PopopxPhoneSync.ackTimeoutMs = 700
+      try {
+        val authorized = async(Dispatchers.IO) { PopopxPhoneSync.authorize(offer, null, syncHistory = false) }
+        repeat(3) { mac.receive(DatagramPacket(ByteArray(1024), 1024)) }
+        assertEquals(PopopxAuthorizeResult.NoAck, withTimeout(10_000) { authorized.await() })
+        // A silent network must not leave a persisted "linked" record behind.
+        assertEquals(recordBefore, PopopxLinkedDeviceStore.record)
+      } finally {
+        PopopxPhoneSync.persistOnAuthorize = priorPersist
+        PopopxPhoneSync.ackTimeoutMs = priorTimeout
+        PopopxPhoneSync.stop()
+      }
+    }
+  }
+
+  @Test
+  fun authorizeReportsSendFailureWhenTheAddressCannotResolve() = runBlocking {
+    // Bracketed garbage is refused by InetAddress without any DNS round trip, so the send loop
+    // never runs. The offer is constructed directly: parse would refuse this address, and the
+    // contract under test is the authorize outcome, not the parser.
+    val offer = PopopxLinkOffer(
+      token = TOKEN,
+      lanAddress = "[zzz]",
+      port = 9,
+      expiresAtMs = Long.MAX_VALUE,
+      macName = null,
+      deviceId = null,
+      rawUri = "test",
+    )
+    val prior = PopopxPhoneSync.persistOnAuthorize
+    PopopxPhoneSync.persistOnAuthorize = false
+    try {
+      assertEquals(PopopxAuthorizeResult.SendFailed, PopopxPhoneSync.authorize(offer, null, syncHistory = false))
+    } finally {
+      PopopxPhoneSync.persistOnAuthorize = prior
+      PopopxPhoneSync.stop()
     }
   }
 }

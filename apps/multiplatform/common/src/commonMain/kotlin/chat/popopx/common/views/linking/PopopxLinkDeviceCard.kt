@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.AlertDialog
+import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Switch
 import androidx.compose.material.Text
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.linking.PopopxAuthorizeResult
 import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.ui.theme.PopopxSpace
@@ -39,10 +41,11 @@ import kotlinx.coroutines.withTimeout
  * datagram destination and the 5-minute expiry) is put on screen before anything is sent, and
  * the button is the only way bytes leave the phone.
  *
- * Authorizing hands the offer to [PopopxPhoneSync], which sends PPX-LINK from the socket it keeps
- * listening on, then pushes the roster and (by default) the sealed history snapshot to the Mac's
- * `sync=` port. States stay coarse: Authorize → "Authorizing…" → "Authorization sent." — UDP has
- * no delivery proof, so there is no "verified" state.
+ * Authorizing hands the offer to [PopopxPhoneSync], which sends the PPX-LINK handshake from the
+ * socket it keeps listening on and then waits (bounded) for the Mac's `PPX-LINK-ACK` on that same
+ * socket. States stay honest: Authorize → "Authorizing…" (progress running) → "Authorized, the
+ * Mac confirmed" only when the ACK arrived; a silent network shows the target `IP:Port` and the
+ * timeout instead of a fake success.
  */
 @Composable
 fun PopopxLinkDeviceCard(
@@ -51,8 +54,7 @@ fun PopopxLinkDeviceCard(
   onDismiss: () -> Unit,
 ) {
   var sending by remember { mutableStateOf(false) }
-  var sent by remember { mutableStateOf(false) }
-  var failed by remember { mutableStateOf(false) }
+  var outcome by remember { mutableStateOf<PopopxAuthorizeResult?>(null) }
   var syncHistory by remember { mutableStateOf(true) }
   var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
   val live = offer.isLive(nowMs)
@@ -63,29 +65,29 @@ fun PopopxLinkDeviceCard(
       nowMs = System.currentTimeMillis()
     }
   }
-  LaunchedEffect(sent) {
-    if (sent) {
-      delay(1200)
+  LaunchedEffect(outcome) {
+    if (outcome is PopopxAuthorizeResult.Linked) {
+      delay(1400)
       onDismiss()
     }
   }
 
   val send: () -> Unit = {
     sending = true
-    failed = false
+    outcome = null
   }
   // The coroutine lives outside the click lambda so the dialog can be dismissed while it runs
   // without cancelling the handshake mid-flight: the card state is the only thing tied to this
   // composition, the sync loops belong to the singleton.
   LaunchedEffect(sending) {
-    if (sending && !sent) {
-      val ok = try {
-        withTimeout(6_000) { PopopxPhoneSync.authorize(offer, phoneDisplayName, syncHistory) }
+    if (sending) {
+      val result = try {
+        withTimeout(8_000) { PopopxPhoneSync.authorize(offer, phoneDisplayName, syncHistory) }
       } catch (e: Exception) {
-        false
+        PopopxAuthorizeResult.SendFailed
       }
       sending = false
-      if (ok) sent = true else failed = true
+      outcome = result
     }
   }
 
@@ -119,8 +121,16 @@ fun PopopxLinkDeviceCard(
           }
           Switch(
             checked = syncHistory,
-            onCheckedChange = { if (!sending && !sent) syncHistory = it },
-            enabled = !sending && !sent,
+            onCheckedChange = { if (!sending && outcome !is PopopxAuthorizeResult.Linked) syncHistory = it },
+            enabled = !sending && outcome !is PopopxAuthorizeResult.Linked,
+          )
+        }
+        if (sending) {
+          LinearProgressIndicator(Modifier.fillMaxWidth())
+          Text(
+            stringResource(MR.strings.link_device_sending),
+            style = PopopxTypeScale.caption,
+            color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
           )
         }
         when {
@@ -129,9 +139,17 @@ fun PopopxLinkDeviceCard(
             style = PopopxTypeScale.subheadline,
             color = MaterialTheme.colors.error,
           )
-          sent -> Text(stringResource(MR.strings.link_device_sent), style = PopopxTypeScale.subheadline)
-          failed -> Text(
-            stringResource(MR.strings.link_device_failed),
+          outcome is PopopxAuthorizeResult.Linked -> Text(
+            stringResource(MR.strings.link_device_linked),
+            style = PopopxTypeScale.subheadline,
+          )
+          outcome is PopopxAuthorizeResult.NoAck -> Text(
+            String.format(stringResource(MR.strings.link_device_no_ack), offer.endpoint),
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.error,
+          )
+          outcome is PopopxAuthorizeResult.SendFailed -> Text(
+            String.format(stringResource(MR.strings.link_device_send_failed), offer.endpoint),
             style = PopopxTypeScale.subheadline,
             color = MaterialTheme.colors.error,
           )
@@ -141,12 +159,12 @@ fun PopopxLinkDeviceCard(
     confirmButton = {
       TextButton(
         onClick = send,
-        enabled = live && !sending && !sent,
+        enabled = live && !sending && outcome !is PopopxAuthorizeResult.Linked,
       ) {
         Text(
           if (sending) stringResource(MR.strings.link_device_sending)
           else stringResource(MR.strings.link_device_authorize),
-          color = if (live && !sending && !sent) MaterialTheme.colors.primary
+          color = if (live && !sending && outcome !is PopopxAuthorizeResult.Linked) MaterialTheme.colors.primary
           else MaterialTheme.colors.primary.copy(alpha = 0.4f),
         )
       }

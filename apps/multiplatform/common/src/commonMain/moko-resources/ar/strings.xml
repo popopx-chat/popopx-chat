@@ -4377,8 +4377,9 @@
   <string name="link_device_card_body">سيربط هذا حساب POPOPX الخاص بك بعميل سطح المكتب على الشبكة نفسها ويبدأ المزامنة المشفّرة. تابع فقط إذا كنت أنت من أنشأ هذا الرمز.</string>
   <string name="link_device_authorize">تفويض</string>
   <string name="link_device_sending">جارٍ التفويض…</string>
-  <string name="link_device_sent">أُرسل التفويض. سطح المكتب يسجّل الدخول الآن.</string>
-  <string name="link_device_failed">تعذّر الوصول إلى سطح المكتب. تأكد من وجود الجهازين على الشبكة نفسها ثم أعد المحاولة.</string>
+  <string name="link_device_linked">تم التفويض. أكّد سطح المكتب الربط.</string>
+  <string name="link_device_no_ack">أُرسل طلب التفويض إلى %s، لكن سطح المكتب لم يستجب في الوقت المحدد. تأكد من اتصال الجهازين بشبكة Wi-Fi نفسها وأن جدار حماية Mac يسمح ببروتوكول UDP، ثم امسح رمز QR جديدًا.</string>
+  <string name="link_device_send_failed">تعذّر إرسال طلب التفويض إلى %s. تحقق من وجود الجهازين على الشبكة المحلية نفسها ثم أعد المحاولة.</string>
   <string name="link_device_expired">انتهت صلاحية هذا الرمز. أنشئ رمزًا جديدًا على سطح المكتب.</string>
   <string name="link_device_device">الجهاز</string>
   <string name="link_device_address">العنوان</string>

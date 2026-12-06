@@ -4377,8 +4377,9 @@
   <string name="link_device_card_body">这将把你的 POPOPX 账号连接到同一网络中的桌面客户端，并启动加密同步。仅当你本人生成此码时才继续。</string>
   <string name="link_device_authorize">授权</string>
   <string name="link_device_sending">正在授权…</string>
-  <string name="link_device_sent">授权已发送，桌面端正在登录。</string>
-  <string name="link_device_failed">无法连接桌面端。请确认两台设备处于同一网络后重试。</string>
+  <string name="link_device_linked">已授权，Mac 已确认连接。</string>
+  <string name="link_device_no_ack">已向 %s 发送授权请求，但等待桌面回应超时。请确认两台设备连接同一 Wi-Fi，且 Mac 防火墙允许 UDP，然后重新扫码授权。</string>
+  <string name="link_device_send_failed">无法向 %s 发送授权请求。请检查手机与 Mac 是否处于同一局域网后重试。</string>
   <string name="link_device_expired">此二维码已过期，请在桌面端重新生成。</string>
   <string name="link_device_device">设备</string>
   <string name="link_device_address">地址</string>

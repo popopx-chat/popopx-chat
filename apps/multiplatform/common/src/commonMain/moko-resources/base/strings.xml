@@ -4713,8 +4713,9 @@
   <string name="link_device_card_body">This links your POPOPX account to the desktop client on the same network and starts encrypted sync. Only continue if you generated this code yourself.</string>
   <string name="link_device_authorize">Authorize</string>
   <string name="link_device_sending">Authorizing…</string>
-  <string name="link_device_sent">Authorization sent. The desktop is signing in.</string>
-  <string name="link_device_failed">Could not reach the desktop. Check that both devices are on the same network, then try again.</string>
+  <string name="link_device_linked">Authorized. The desktop confirmed the link.</string>
+  <string name="link_device_no_ack">Sent the authorization request to %s, but the desktop did not answer in time. Keep both devices on the same Wi-Fi and allow UDP through the Mac firewall, then scan a fresh QR code.</string>
+  <string name="link_device_send_failed">Could not send the authorization request to %s. Check that both devices are on the same local network and try again.</string>
   <string name="link_device_expired">This code has expired. Generate a new one on the desktop.</string>
   <string name="link_device_device">Device</string>
   <string name="link_device_address">Address</string>
