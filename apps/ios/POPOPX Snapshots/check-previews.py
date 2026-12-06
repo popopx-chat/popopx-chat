@@ -6,7 +6,6 @@ from pathlib import Path
 
 EXCLUDED = {
     "AppearanceSettings_Previews",
-    "BadgesChooseBadgeView_Previews",
     "ChannelKeyManagementView_Previews",
     "ChatsListViewDark_Previews",
     "ChatsListView_Previews",
