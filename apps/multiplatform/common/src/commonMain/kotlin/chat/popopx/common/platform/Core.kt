@@ -79,8 +79,56 @@ fun initChatControllerOnStart() {
   }
 }
 
+/** One open of the database pair, as [openDatabases] reports it. */
+internal data class DatabaseOpen(
+  val result: DBMigrationResult,
+  val ctrl: ChatCtrl?,
+  /** The key the pair was actually opened with — after a heal this is the freshly generated one. */
+  val key: String,
+)
+
+private fun decodeMigrationResult(migrated: Array<Any>): DBMigrationResult = runCatching {
+  json.decodeFromString<DBMigrationResult>(migrated[0] as String)
+}.getOrElse { DBMigrationResult.Unknown(migrated[0] as String) }
+
+/**
+ * The common low-level open wrapper every app-managed database path goes through.
+ *
+ * `chat.db` and `agent.db` are opened by ONE `chatMigrateInit(prefix, key)` call, so the pair can
+ * never end up on two different keys — the key strategy is shared by construction, not by
+ * convention.
+ *
+ * `ErrorNotADatabase` self-heal (desktop, app-managed key only): the stored master key no longer
+ * opens the files — a lost Keychain entry after "Unlink and lock", a key generated for another
+ * file, or a leftover plain database. No UI can recover that key, so the unreadable set is renamed
+ * aside (`.corrupt.bak`, never deleted), a fresh random key is generated and stored, and the open
+ * is retried once. A caller-supplied [useKey] is never grounds to rename files: that passphrase may
+ * simply be wrong, and wiping a database the user still holds the key for would destroy it — the
+ * error returns untouched for the passphrase UI to ask again.
+ */
+private fun openDatabases(useKey: String?, confirm: MigrationConfirmation): DatabaseOpen {
+  var key = useKey ?: DatabaseUtils.useDatabaseKey()
+  fun attempt(): Array<Any> = if (databaseBackend == "postgres") {
+    chatMigrateInit("popopx_v1", "postgresql://popopx@/popopx_v1", confirm.value)
+  } else {
+    chatMigrateInit(dbAbsolutePrefixPath, key, confirm.value)
+  }
+  var migrated = attempt()
+  var result = decodeMigrationResult(migrated)
+  if (result is DBMigrationResult.ErrorNotADatabase && useKey == null && appPlatform.isDesktop && databaseBackend != "postgres") {
+    val moved = DatabaseUtils.backupUnreadableDatabases(dataDir.absolutePath)
+    Log.w(TAG, "ErrorNotADatabase: moved ${moved.size} unreadable database file(s) aside, re-opening with a fresh key")
+    // The files just moved away, so the key strategy mints and stores a new random key here.
+    key = DatabaseUtils.useDatabaseKey()
+    migrated = attempt()
+    result = decodeMigrationResult(migrated)
+  }
+  val ctrl = if (result is DBMigrationResult.OK) migrated[1] as Long else null
+  return DatabaseOpen(result, ctrl, key)
+}
+
 // Spec: spec/architecture.md#initChatController
-suspend fun initChatController(useKey: String? = null, confirmMigrations: MigrationConfirmation? = null, corruptionBackedUp: Boolean = false, startChat: () -> CompletableDeferred<Boolean> = { CompletableDeferred(true) }) {
+suspend fun initChatController(useKey: String? = null, confirmMigrations: MigrationConfirmation? = null, startChat: () -> CompletableDeferred<Boolean> = { CompletableDeferred(true) }) {
   Log.d(TAG, "initChatController")
   try {
     if (chatModel.ctrlInitInProgress.value) return
@@ -88,17 +136,9 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
     if (!appPrefs.storeDBPassphrase.get() && !appPrefs.initialRandomDBPassphrase.get()) {
       ksDatabasePassword.remove()
     }
-    val dbKey = useKey ?: DatabaseUtils.useDatabaseKey()
     val confirm = confirmMigrations ?: if (appPreferences.developerTools.get() && appPreferences.confirmDBUpgrades.get()) MigrationConfirmation.Error else MigrationConfirmation.YesUp
-    var migrated: Array<Any> = if (databaseBackend == "postgres") {
-      chatMigrateInit("popopx_v1", "postgresql://popopx@/popopx_v1", MigrationConfirmation.Error.value)
-    } else {
-      chatMigrateInit(dbAbsolutePrefixPath, dbKey, MigrationConfirmation.Error.value)
-    }
-    var res: DBMigrationResult = runCatching {
-      json.decodeFromString<DBMigrationResult>(migrated[0] as String)
-    }.getOrElse { DBMigrationResult.Unknown(migrated[0] as String) }
-    val rerunMigration = res is DBMigrationResult.ErrorMigration && when (res.migrationError) {
+    var open = openDatabases(useKey, MigrationConfirmation.Error)
+    val rerunMigration = open.result is DBMigrationResult.ErrorMigration && when ((open.result as DBMigrationResult.ErrorMigration).migrationError) {
       // we don't allow to run down migrations without confirmation in UI, so currently it won't be YesUpDown
       is MigrationError.Upgrade -> confirm == MigrationConfirmation.YesUp || confirm == MigrationConfirmation.YesUpDown
       is MigrationError.Downgrade ->  confirm == MigrationConfirmation.YesUpDown
@@ -106,34 +146,13 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
     }
     if (rerunMigration) {
       chatModel.dbMigrationInProgress.value = true
-      migrated = if (databaseBackend == "postgres") {
-        chatMigrateInit("popopx_v1", "postgresql://popopx@/popopx_v1", confirm.value)
-      } else {
-        chatMigrateInit(dbAbsolutePrefixPath, dbKey, confirm.value)
-      }
-      res = runCatching {
-        json.decodeFromString<DBMigrationResult>(migrated[0] as String)
-      }.getOrElse { DBMigrationResult.Unknown(migrated[0] as String) }
+      open = openDatabases(useKey, confirm)
     }
-    val ctrl = if (res is DBMigrationResult.OK) {
-      migrated[1] as Long
-    } else null
-    chatController.setChatCtrl(ctrl)
-    chatModel.chatDbEncrypted.value = dbKey != ""
-    chatModel.chatDbStatus.value = res
-    if (res != DBMigrationResult.OK) {
-      Log.d(TAG, "Unable to migrate successfully: $res")
-      if (res is DBMigrationResult.ErrorNotADatabase && appPlatform.isDesktop && useKey == null && !corruptionBackedUp) {
-        // The stored master key no longer opens these files (lost Keychain entry after "Unlink and
-        // lock", a key generated for another file, or a leftover plain database). Rename the
-        // unreadable set aside and initialize a fresh encrypted database instead of surfacing the
-        // SQLite error to the user.
-        val moved = DatabaseUtils.backupUnreadableDatabases(dataDir.absolutePath)
-        Log.w(TAG, "ErrorNotADatabase: moved ${moved.size} unreadable database file(s) aside, re-initializing")
-        chatModel.ctrlInitInProgress.value = false
-        initChatController(useKey = null, confirmMigrations = confirmMigrations, corruptionBackedUp = true, startChat = startChat)
-        return
-      }
+    chatController.setChatCtrl(open.ctrl)
+    chatModel.chatDbEncrypted.value = open.key != ""
+    chatModel.chatDbStatus.value = open.result
+    if (open.result != DBMigrationResult.OK) {
+      Log.d(TAG, "Unable to migrate successfully: ${open.result}")
       if (!appPrefs.newDatabaseInitialized.get() && DatabaseUtils.hasOnlyOneDatabase(dataDir.absolutePath)) {
         if (chatModel.incompleteInitializedDbRemoved.value) {
           Log.d(TAG, "Incomplete initialized databases were removed but after repeated migration only one database exists again, not trying to remove again")
@@ -152,6 +171,7 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
     appPrefs.newDatabaseInitialized.set(true)
     chatModel.incompleteInitializedDbRemoved.value = false
     platform.androidRestartNetworkObserver()
+    val ctrl = open.ctrl!!
     controller.apiSetAppFilePaths(
       appFilesDir.absolutePath,
       coreTmpDir.absolutePath,
