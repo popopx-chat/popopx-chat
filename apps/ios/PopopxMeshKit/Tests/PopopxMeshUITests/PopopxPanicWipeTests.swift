@@ -34,7 +34,8 @@ struct PopopxPanicWipeTests {
         label: String,
         mappingFailures: [PopopxMeshWipeFailure] = [],
         withDatabase: Bool = true,
-        termination: (@Sendable (Int32) -> Void)? = nil
+        termination: (@Sendable (Int32) -> Void)? = nil,
+        hostPurges: [any PopopxPanicWipeHostPurge] = []
     ) throws -> Harness {
         let journal = PopopxMeshJournal()
         let recorder = PopopxMeshFakeWipeRecorder()
@@ -62,7 +63,8 @@ struct PopopxPanicWipeTests {
                 ? database.url.appendingPathComponent("chat.sqlite")
                 : nil,
             termination: termination ?? { code in exits.record(code) },
-            recorder: recorder
+            recorder: recorder,
+            hostPurges: hostPurges
         )
         return Harness(
             manager: manager,
@@ -356,6 +358,60 @@ struct PopopxPanicWipeTests {
         // ask for step 5; only a host calling `execute(includeApplicationDatabase: true)` itself can.
         #expect(PopopxPanicWipeManager.interfaceOptInToDatabaseErase == false)
     }
+
+    @Test("A host purge rides the sandbox step: same order, same journal, no new step")
+    func hostPurgeRidesTheSandboxStep() async throws {
+        let shelf = try PopopxMeshTestDirectory(label: "host-purge")
+        defer { shelf.remove() }
+        try shelf.write("memories", to: "record.mem", size: 256)
+        let recordPath = shelf.url.appendingPathComponent("record.mem").path
+        let purge = PopopxMeshFakeHostPurge(purgePath: shelf.url.path, erased: [recordPath])
+        let made = try makeHarness(label: "host-purge", hostPurges: [purge])
+        defer { made.sandbox.remove(); made.database.remove() }
+
+        let report = await made.manager.execute()
+        // The six promised steps are untouched by the seam.
+        #expect(report.steps == [
+            .stopRadio, .clearVolatileState, .eraseKeychainMapping,
+            .overwriteMeshSandbox, .terminate
+        ])
+        #expect(purge.calls == 1)
+        #expect(report.erasedFiles.contains(recordPath))
+        #expect(report.failures.isEmpty)
+        // The host's file counted into the same step's finish event.
+        let sandboxFinish = made.recorder.all.first { $0.hasPrefix("finish:overwriteMeshSandbox:") }
+        #expect(sandboxFinish != nil)
+        if let sandboxFinish {
+            let count = Int(sandboxFinish.split(separator: ":").last ?? "0") ?? 0
+            #expect(count >= 1)
+            #expect(Int(sandboxFinish.split(separator: ":").last ?? "0") == report.erasedFiles.count)
+        }
+    }
+
+    @Test("A failing host purge is journaled at the sandbox step, and the wipe still ends")
+    func failingHostPurgeIsJournaledUnderTheSandboxStep() async throws {
+        let purge = PopopxMeshFakeHostPurge(
+            purgePath: "/tmp/popopx-memory-shelf",
+            error: PopopxMeshFakeHostPurge.BurnFailed()
+        )
+        let made = try makeHarness(label: "host-purge-fail", hostPurges: [purge])
+        defer { made.sandbox.remove(); made.database.remove() }
+
+        let report = await made.manager.execute()
+        // The failure is named with the host's own path, at the step that promised the erase…
+        let hit = report.failures.contains { failure in
+            if case let .sandboxStep(path, _) = failure { return path == "/tmp/popopx-memory-shelf" }
+            return false
+        }
+        #expect(hit)
+        // …the step still finishes, and the wipe still reaches the exit last.
+        #expect(report.steps == [
+            .stopRadio, .clearVolatileState, .eraseKeychainMapping,
+            .overwriteMeshSandbox, .terminate
+        ])
+        #expect(made.exits.codes == [0])
+        #expect(made.recorder.all.contains { $0.hasPrefix("finish:overwriteMeshSandbox:") })
+    }
 }
 
 // MARK: - Exit recorder
@@ -377,6 +433,45 @@ final class PopopxMeshExitRecorder: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return recorded
+    }
+}
+
+// MARK: - Host purge
+
+/// Stands in for an app-owned store riding the sandbox step: records the call, returns fixed
+/// paths, or throws on demand.
+final class PopopxMeshFakeHostPurge: PopopxPanicWipeHostPurge, @unchecked Sendable {
+    struct BurnFailed: Error {}
+
+    let purgePath: String
+    private let lock = NSLock()
+    private let erased: [String]
+    private let error: Error?
+    private var callCount = 0
+
+    init(purgePath: String, erased: [String] = [], error: Error? = nil) {
+        self.purgePath = purgePath
+        self.erased = erased
+        self.error = error
+    }
+
+    func panicWipePurge() async throws -> [String] {
+        let (error, erased) = takeSnapshot()
+        if let error { throw error }
+        return erased
+    }
+
+    private func takeSnapshot() -> (Error?, [String]) {
+        lock.lock()
+        defer { lock.unlock() }
+        callCount += 1
+        return (error, erased)
+    }
+
+    var calls: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return callCount
     }
 }
 

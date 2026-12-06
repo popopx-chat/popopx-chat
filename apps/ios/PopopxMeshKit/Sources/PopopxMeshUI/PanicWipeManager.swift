@@ -445,6 +445,24 @@ public final class PopopxPanicWipeArming: ObservableObject {
     }
 }
 
+// MARK: - Host purges
+
+/// A store the host owns that must die with the wipe, riding the mesh-sandbox step.
+///
+/// Deliberately not a new `PopopxPanicWipeStep` case: the six steps and their order are a promise
+/// the report pins, and a seventh would change what every existing recorder and test observes.
+/// The purge runs inside `.overwriteMeshSandbox`, where a host-owned store is the same promise
+/// kept for bytes the package cannot see.
+public protocol PopopxPanicWipeHostPurge: Sendable {
+    /// Where the purged bytes live, for the journal line a failure is recorded with.
+    var purgePath: String { get }
+
+    /// Overwrite and remove the host's own files. Returns the paths erased, so the report can
+    /// count them the same way the mesh sandbox counts its own; throws to be journaled as a
+    /// `.sandboxStep` failure at `.overwriteMeshSandbox`.
+    func panicWipePurge() async throws -> [String]
+}
+
 // MARK: - Manager
 
 /// The panic wipe, as an object the settings page and the hidden trigger both talk to.
@@ -488,6 +506,8 @@ public final class PopopxPanicWipeManager: ObservableObject {
     /// The recorder is the hook those deletions run through, so without this the confirm sentence
     /// would understate the wipe: an effect the app really performs and the user was never told about.
     private let hostDisclosedEffects: [String]
+    /// Host-owned stores erased inside the mesh-sandbox step, in the order given.
+    private let hostPurges: [any PopopxPanicWipeHostPurge]
 
     /// - Parameters:
     ///   - radio: whatever holds a Bluetooth manager open — the fuse's components (engine, health
@@ -516,6 +536,7 @@ public final class PopopxPanicWipeManager: ObservableObject {
         termination: (@Sendable (Int32) -> Void)? = PopopxPanicWipeManager.processExit,
         recorder: any PopopxPanicWipeRecording = PopopxPanicWipeSilentRecorder(),
         hostDisclosedEffects: [String] = [],
+        hostPurges: [any PopopxPanicWipeHostPurge] = [],
         arming: PopopxPanicWipeArming = PopopxPanicWipeArming()
     ) {
         self.radio = radio
@@ -528,6 +549,7 @@ public final class PopopxPanicWipeManager: ObservableObject {
         self.termination = termination
         self.recorder = recorder
         self.hostDisclosedEffects = hostDisclosedEffects
+        self.hostPurges = hostPurges
         self.arming = arming
     }
 
@@ -647,14 +669,26 @@ public final class PopopxPanicWipeManager: ObservableObject {
 
     private func eraseMeshSandbox(into journal: inout PopopxPanicWipeJournal) async {
         begin(.overwriteMeshSandbox, into: &journal)
+        var erasedCount = 0
         do {
             let erased = try deleter.erase(directoryAt: meshDirectory)
             journal.erasedFiles.append(contentsOf: erased)
-            finish(.overwriteMeshSandbox, erasedFileCount: erased.count, into: &journal)
+            erasedCount += erased.count
         } catch {
             record(.sandboxStep(path: meshDirectory.path, reason: String(describing: error)), at: .overwriteMeshSandbox, into: &journal)
-            finish(.overwriteMeshSandbox, into: &journal)
         }
+        // Host-owned stores ride the same step and the same journal: a store the user consented to
+        // erase cannot silently outlive the step that claims to erase it.
+        for purge in hostPurges {
+            do {
+                let erased = try await purge.panicWipePurge()
+                journal.erasedFiles.append(contentsOf: erased)
+                erasedCount += erased.count
+            } catch {
+                record(.sandboxStep(path: purge.purgePath, reason: String(describing: error)), at: .overwriteMeshSandbox, into: &journal)
+            }
+        }
+        finish(.overwriteMeshSandbox, erasedFileCount: erasedCount, into: &journal)
     }
 
     /// Step 5, and the only step that can ever touch the chat. Reachable from `execute` only through

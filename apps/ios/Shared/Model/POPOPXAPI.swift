@@ -4055,7 +4055,11 @@ final class PopopxMeshRuntime: ObservableObject {
             // (`<tmp>/popopx/popopx_media` and `…/popopx_unpacked`) on every callback, so the confirm
             // sentence has to say so. `PopopxMediaWipeRecorder.panicWipeDidStart` is where that runs.
             recorder: PopopxMediaWipeRecorder(),
-            hostDisclosedEffects: ["clear the app's temporary media copies"]
+            hostDisclosedEffects: [
+                "clear the app's temporary media copies",
+                "erase saved personal memories"
+            ],
+            hostPurges: [PopopxPersonalMemoryStore.shared]
         )
 
         self.core = core
