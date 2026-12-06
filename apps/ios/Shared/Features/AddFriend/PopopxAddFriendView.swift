@@ -590,6 +590,9 @@ private struct PopopxScannerSheet: View {
     /// Changing the id once rebuilds `CodeScannerView`: failures where the session has already ended (badInput etc.) can only be retried this way.
     @State private var scanAttempt = 0
     @State private var failureNote: String?
+    /// Frames keep arriving until the sheet actually dismisses; only the first accepted scan may
+    /// navigate. Failure paths leave the latch unspent because nothing was consumed.
+    @State private var scanLatch = PopopxScanLatch()
 
     var body: some View {
         PopopxSheetContainer(Copy.scanRow, subtitle: Copy.scannerSubtitle) {
@@ -661,6 +664,7 @@ private struct PopopxScannerSheet: View {
     private func handleScan(_ result: Result<ScanResult, ScanError>) {
         switch result {
         case let .success(scan):
+            guard scanLatch.take() else { return }
             failureNote = nil
             onScan(scan.string)
             dismiss()

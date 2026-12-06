@@ -15,12 +15,27 @@ struct ScanCodeView: View {
     @Binding var connectionVerified: Bool
     var verify: (String?) async -> (Bool, String)?
     @State private var showCodeError = false
+    /// Single flight for verification: `oncePerCode` only dedupes the *same* code, so a second QR
+    /// held up to the camera would otherwise start a second `verify` while the first is running.
+    @State private var verifying = false
 
     var body: some View {
         VStack(alignment: .leading) {
-            CodeScannerView(codeTypes: [.qr], scanMode: .oncePerCode, completion: processQRCode)
-                .aspectRatio(1, contentMode: .fit)
-                .cornerRadius(12)
+            ZStack {
+                CodeScannerView(codeTypes: [.qr], scanMode: .oncePerCode, completion: processQRCode)
+                    .aspectRatio(1, contentMode: .fit)
+                    .cornerRadius(12)
+                if verifying {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Verifying security code…")
+                            .font(.callout)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: .capsule)
+                }
+            }
             Text("Scan security code from your contact's app.")
                 .padding(.top)
         }
@@ -35,9 +50,12 @@ struct ScanCodeView: View {
     func processQRCode(_ resp: Result<ScanResult, ScanError>) {
         switch resp {
         case let .success(r):
+            guard !verifying else { return }
+            verifying = true
             Task {
                 if let (ok, _) = await verify(r.string) {
                     await MainActor.run {
+                        verifying = false
                         connectionVerified = ok
                         if ok {
                             dismiss()
@@ -45,6 +63,9 @@ struct ScanCodeView: View {
                             showCodeError = true
                         }
                     }
+                } else {
+                    // No verdict was produced: re-arm so the next scan can be checked.
+                    await MainActor.run { verifying = false }
                 }
             }
         case let .failure(e):

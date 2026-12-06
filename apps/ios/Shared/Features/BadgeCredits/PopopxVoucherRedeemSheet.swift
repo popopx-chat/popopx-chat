@@ -48,6 +48,10 @@ struct PopopxVoucherRedeemSheet: View {
     /// Set by the redeem button (or a scan) once the text decodes as a voucher, consumed by Confirm:
     /// `submit` cannot start the one-time exchange before this dialog is answered.
     @State private var confirmRedeem = false
+    /// Synchronous re-entry gate for `submit`: the busy stage is only written after the local
+    /// "already redeemed" lookups, so a second tap racing those awaits would otherwise start a
+    /// second one-time exchange for the same code.
+    @State private var submitting = false
 
     var body: some View {
         PopopxSheetContainer(Copy.title, subtitle: Copy.subtitle) {
@@ -200,10 +204,10 @@ struct PopopxVoucherRedeemSheet: View {
 
     private var footer: some View {
         VStack(spacing: PopopxMetrics.spaceXS) {
-            PopopxButton(Copy.redeem, systemImage: "sparkles", isLoading: stage == .busy) {
+            PopopxButton(Copy.redeem, systemImage: "sparkles", isLoading: stage == .busy || submitting) {
                 requestRedeem()
             }
-            .disabled(!stage.canSubmit)
+            .disabled(!stage.canSubmit || !hasCode)
             PopopxButton(Copy.close, role: .ghost) {
                 dismiss()
             }
@@ -217,10 +221,14 @@ struct PopopxVoucherRedeemSheet: View {
 
     // // MARK: Actions
 
+    /// The field is only worth submitting when it normalizes to something non-empty; the button
+    /// greys out on this same value, so "tap and nothing happens" is not a reachable state.
+    private var hasCode: Bool { !PopopxRedeemCode.normalized(codeText).isEmpty }
+
     /// A redeem tap opens the confirmation only when the text really decodes as one of the two voucher families;
     /// anything else falls through to `submit`, which owns the local "not a code" notes and the eco-link intercept.
     private func requestRedeem(text: String? = nil) {
-        guard stage != .busy else { return }
+        guard stage != .busy, !submitting else { return }
         let code = PopopxRedeemCode.normalized(text ?? codeText)
         guard !code.isEmpty else { return }
         if PopopxRedeemCode.decode(code) != nil || PopopxRedeemCode.decodeCredit(code) != nil {
@@ -231,6 +239,9 @@ struct PopopxVoucherRedeemSheet: View {
     }
 
     private func submit() async {
+        guard !submitting else { return }
+        submitting = true
+        defer { submitting = false }
         // Normalising here is load-bearing, not cosmetic: `decode` normalises internally, so a lowercase `ppxc1-` used to reach the badge leg
         // and fail as "malformed". Routing on the prefix happens before either decoder, so the case fix has to come first.
         let code = PopopxRedeemCode.normalized(codeText)

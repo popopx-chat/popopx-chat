@@ -2971,6 +2971,37 @@ final class PopopxBadgeExchangeConfirmationTests: XCTestCase {
     }
 }
 
+/// The one-shot latch shared by the scan sheets: the capture session keeps delivering frames until
+/// the sheet is gone, so only the first accepted scan may navigate and every later frame is dropped.
+final class PopopxScanLatchTests: XCTestCase {
+    func testTheFirstScanTakesTheLatchAndEveryLaterFrameIsDropped() {
+        var latch = PopopxScanLatch()
+        XCTAssertFalse(latch.isSpent)
+        XCTAssertTrue(latch.take(), "the first accepted scan must win")
+        XCTAssertTrue(latch.isSpent)
+        XCTAssertFalse(latch.take(), "a frame arriving while the sheet dismisses must be ignored")
+        XCTAssertFalse(latch.take())
+        XCTAssertTrue(latch.isSpent, "refused frames must not re-arm the latch")
+    }
+}
+
+/// The redeem panel's stage cell: only `.busy` greys the submit button, and every other cell —
+/// a finished result included — leaves the field submittable again, so "nothing happens" is
+/// never a reachable tap.
+final class PopopxRedeemStageTests: XCTestCase {
+    func testOnlyTheBusyStageBlocksSubmission() {
+        XCTAssertFalse(PopopxRedeemStage.busy.canSubmit)
+    }
+
+    func testEveryOtherStageKeepsTheFieldSubmittable() {
+        XCTAssertTrue(PopopxRedeemStage.idle.canSubmit)
+        XCTAssertTrue(PopopxRedeemStage.initiated(.initiated).canSubmit)
+        XCTAssertTrue(PopopxRedeemStage.initiated(.failed(.codeMalformed)).canSubmit,
+                      "a refusal must let the user correct the code and try again")
+        XCTAssertTrue(PopopxRedeemStage.localNote("nothing pasted yet").canSubmit)
+    }
+}
+
 /// The create-group flow finishes from a page that was *pushed* onto the Contacts tab's stack and hands the
 /// user over to the new conversation in the Chats tab. `dismissAllSheets` only dismisses sheets, so the stack
 /// reset (`PopopxContactsNavTrack.reset()`) is what keeps a later switch back to Contacts landing on the

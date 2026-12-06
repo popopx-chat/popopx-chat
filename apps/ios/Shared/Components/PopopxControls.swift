@@ -328,6 +328,21 @@ private final class PopopxOnceFlag: @unchecked Sendable {
     }
 }
 
+/// One-shot latch for the QR scanner sheet: `CodeScannerView` keeps delivering frames until the
+/// sheet finishes dismissing, so the first accepted scan claims the latch and everything that
+/// arrives afterwards is dropped. (The redeem scanner enforces the same rule inside its capture
+/// coordinator, where the session itself is stopped on the first hit.)
+struct PopopxScanLatch {
+    private(set) var isSpent = false
+
+    /// True exactly once per arming; every later frame is refused.
+    mutating func take() -> Bool {
+        guard !isSpent else { return false }
+        isSpent = true
+        return true
+    }
+}
+
 /// A custom-label button that runs one async action and cannot be double-fired.
 ///
 /// Two clocks run together: the action itself, and a 15 s fallback that releases the

@@ -320,6 +320,9 @@ struct PopopxGiftBadgeCardSheet: View {
     }
 
     private func mintWithCredits(_ intent: PopopxGiftBadgeIntent) async {
+        // Re-entry guard: the consent dialog may be answered again while the first task sits at
+        // its first await, and a second debit for one intent is exactly what this closes.
+        guard busy == nil else { return }
         busy = .credits
         defer { busy = nil }
         notice = nil
@@ -344,6 +347,9 @@ struct PopopxGiftBadgeCardSheet: View {
     }
 
     private func buyWithApple() async {
+        // `PopopxButton` already refuses concurrent taps of its own action; this closes the other
+        // window — a mint tapped between the purchase starting and the task reaching this line.
+        guard busy == nil else { return }
         busy = .apple
         defer { busy = nil }
         notice = nil
@@ -372,6 +378,9 @@ struct PopopxGiftBadgeCardSheet: View {
     }
 
     private func generateCode(for voucher: PopopxNodeVoucher) async {
+        // Same entry guard as the other two actions: a row tap racing an in-flight mint must not
+        // start a second one-time link mint for the same voucher.
+        guard busy == nil else { return }
         busy = .code(voucher.voucherId)
         defer { busy = nil }
         failure = nil

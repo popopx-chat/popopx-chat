@@ -252,6 +252,10 @@ struct PopopxGiftCardBubble: View {
     }
 
     private func redeem() async {
+        // The dialog's Confirm button can be answered again while this task sits at an await
+        // (the underlying redeem button is re-armed then too); only the first entry may send a
+        // REQ — a second one would be a duplicate redemption request for the same voucher.
+        guard !opening else { return }
         guard case let .contact(contactId) = context.target else { return }
         opening = true
         immediate = nil
@@ -367,6 +371,9 @@ struct PopopxCreditGiftBubble: View {
     }
 
     private func redeem() async {
+        // Same single-entry rule as the badge card above: the consent dialog may be answered
+        // twice while the first request is suspended, and only one REQ may leave.
+        guard !opening else { return }
         guard case let .contact(contactId) = context.target else { return }
         opening = true
         immediate = nil
@@ -482,6 +489,7 @@ struct PopopxRedPacketBubble: View {
     // MARK: Actions
 
     private func open() async {
+        guard !opening else { return }
         guard let share = payload.amountPerRecipient else {
             opening = false
             return
