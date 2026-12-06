@@ -15,7 +15,10 @@ let package = Package(
     ],
     products: [
         .library(name: "PopopxMeshKit", targets: ["PopopxMeshKit"]),
-        .library(name: "PopopxMeshUI", targets: ["PopopxMeshUI"])
+        .library(name: "PopopxMeshUI", targets: ["PopopxMeshUI"]),
+        // Verification tool for the frozen cross-platform vectors in
+        // apps/multiplatform/.../PopopxMeshSwiftVectors.kt. Not a library.
+        .executable(name: "MeshVec", targets: ["MeshVec"])
     ],
     targets: [
         .target(name: "PopopxMeshKit"),
@@ -31,6 +34,15 @@ let package = Package(
         .testTarget(
             name: "PopopxMeshUITests",
             dependencies: ["PopopxMeshUI"]
+        ),
+
+        // `MeshVec --check <PopopxMeshSwiftVectors.kt>` re-derives every frozen row and exits
+        // nonzero on drift. Debug-only by design: it uses `@testable import` to reach the pinned
+        // ephemeral hook and the replay-window internals, which are deliberately not public API.
+        .executableTarget(
+            name: "MeshVec",
+            dependencies: ["PopopxMeshKit"],
+            path: "Tools/MeshVec"
         )
     ]
 )
