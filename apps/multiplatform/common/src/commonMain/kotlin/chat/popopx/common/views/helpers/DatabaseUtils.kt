@@ -101,6 +101,17 @@ object DatabaseUtils {
     }
     return moved
   }
+
+  /**
+   * Existing main database files with no content left. SQLite does not report these at open time —
+   * an empty file simply becomes a brand-new database — so the open wrapper probes for them first;
+   * only the two main files are inspected, a zero-byte `-wal`/`-shm` is a legitimate state after a
+   * checkpoint, and a missing file is creation, not truncation.
+   */
+  fun truncatedDatabaseFiles(rootDir: String): List<File> =
+    listOf(chatDatabaseFileName, agentDatabaseFileName)
+      .map { File(rootDir, it) }
+      .filter { it.isFile && it.length() == 0L }
 }
 
 // Spec: spec/database.md#DBMigrationResult

@@ -105,6 +105,11 @@ private fun decodeMigrationResult(migrated: Array<Any>): DBMigrationResult = run
  * is retried once. A caller-supplied [useKey] is never grounds to rename files: that passphrase may
  * simply be wrong, and wiping a database the user still holds the key for would destroy it — the
  * error returns untouched for the passphrase UI to ask again.
+ *
+ * Zero-byte self-heal: SQLite reads an empty file as a brand-new database, so a chat/agent file
+ * truncated to 0 bytes would open silently as an empty store next to its intact pair. The same
+ * gate above applies before the first open — any existing zero-byte main database file renames the
+ * pair aside and rebuilds on a fresh key, exactly like NOTADB.
  */
 private fun openDatabases(useKey: String?, confirm: MigrationConfirmation): DatabaseOpen {
   var key = useKey ?: DatabaseUtils.useDatabaseKey()
@@ -113,9 +118,18 @@ private fun openDatabases(useKey: String?, confirm: MigrationConfirmation): Data
   } else {
     chatMigrateInit(dbAbsolutePrefixPath, key, confirm.value)
   }
+  val appManaged = useKey == null && appPlatform.isDesktop && databaseBackend != "postgres"
+  if (appManaged) {
+    val truncated = DatabaseUtils.truncatedDatabaseFiles(dataDir.absolutePath)
+    if (truncated.isNotEmpty()) {
+      val moved = DatabaseUtils.backupUnreadableDatabases(dataDir.absolutePath)
+      Log.w(TAG, "Truncated database file(s) ${truncated.joinToString { it.name }}: moved ${moved.size} file(s) aside, re-opening with a fresh key")
+      key = DatabaseUtils.useDatabaseKey()
+    }
+  }
   var migrated = attempt()
   var result = decodeMigrationResult(migrated)
-  if (result is DBMigrationResult.ErrorNotADatabase && useKey == null && appPlatform.isDesktop && databaseBackend != "postgres") {
+  if (result is DBMigrationResult.ErrorNotADatabase && appManaged) {
     val moved = DatabaseUtils.backupUnreadableDatabases(dataDir.absolutePath)
     Log.w(TAG, "ErrorNotADatabase: moved ${moved.size} unreadable database file(s) aside, re-opening with a fresh key")
     // The files just moved away, so the key strategy mints and stores a new random key here.
