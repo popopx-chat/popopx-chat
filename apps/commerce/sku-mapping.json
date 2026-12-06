@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "generated": "2026-12-06",
+  "sources": {
+    "iosLegacyBadges": "apps/ios/Shared/Views/Badges/BadgeStore.swift",
+    "iosNodeSkus": "apps/ios/Shared/Features/BadgeCredits/PopopxBadgeCreditsModels.swift",
+    "iosStoreKitConfig": "apps/ios/Shared/Features/BadgeCredits/PopopxStoreKit.storekit",
+    "androidBadges": "apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/views/badges/BadgeStore.kt"
+  },
+  "notes": [
+    "Two iOS SKU families coexist deliberately. The legacy badge screens key StoreKit on the uppercase family (BADGE_SUPPORTER_01, SUBSCR_BADGE_*); the node badge/credits tier keys on the lowercase com.popopx.* family. This file is the one place that says which sku means which product on each store.",
+    "Android sells the supporter/legend badge on Play through BadgeStoreProductId(productId, basePlanId): subscriptions share one Play product and differ by base plan; one-time badges carry no base plan.",
+    "The node family (com.popopx.badge.node.*, com.popopx.gift.node.*, com.popopx.credits.*) is an App Store tier: Android prices node badges and compute credits through its own ledger and voucher channel, so the Android side is null with a reason rather than a guessed id.",
+    "The Android Kotlin table ships in apps/multiplatform on this branch as well (byte-identical to the Android lane at mapping time), so scripts/ci/check-sku-mapping.py checks it by default; --kotlin (or POPOPX_ANDROID_BADGE_STORE) can point the gate at a different checkout."
+  ],
+  "entries": [
+    {
+      "intent": "badge.supporter.oneMonth",
+      "kind": "oneTimePass",
+      "ios": {
+        "family": "legacyBadge",
+        "level": "supporter",
+        "period": "oneMonth",
+        "productId": "BADGE_SUPPORTER_01"
+      },
+      "android": {
+        "productId": "badge_supporter_01",
+        "basePlanId": null
+      }
+    },
+    {
+      "intent": "badge.supporter.monthly",
+      "kind": "subscription",
+      "ios": {
+        "family": "legacyBadge",
+        "level": "supporter",
+        "period": "monthly",
+        "productId": "SUBSCR_BADGE_SUPPORTER_MONTH_01"
+      },
+      "android": {
+        "productId": "subscr_badge_supporter_01",
+        "basePlanId": "subscr-badge-supporter-month-02"
+      }
+    },
+    {
+      "intent": "badge.supporter.annual",
+      "kind": "subscription",
+      "ios": {
+        "family": "legacyBadge",
+        "level": "supporter",
+        "period": "annual",
+        "productId": "SUBSCR_BADGE_SUPPORTER_YEAR_01"
+      },
+      "android": {
+        "productId": "subscr_badge_supporter_01",
+        "basePlanId": "subscr-badge-supporter-year-01"
+      }
+    },
+    {
+      "intent": "badge.legend.oneMonth",
+      "kind": "oneTimePass",
+      "ios": {
+        "family": "legacyBadge",
+        "level": "legend",
+        "period": "oneMonth",
+        "productId": "BADGE_LEGEND_01"
+      },
+      "android": {
+        "productId": "badge_legend_01",
+        "basePlanId": null
+      }
+    },
+    {
+      "intent": "badge.legend.monthly",
+      "kind": "subscription",
+      "ios": {
+        "family": "legacyBadge",
+        "level": "legend",
+        "period": "monthly",
+        "productId": "SUBSCR_BADGE_LEGEND_MONTH_01"
+      },
+      "android": {
+        "productId": "subscr_badge_legend_01",
+        "basePlanId": "subscr-badge-legend-month-01"
+      }
+    },
+    {
+      "intent": "badge.legend.annual",
+      "kind": "subscription",
+      "ios": {
+        "family": "legacyBadge",
+        "level": "legend",
+        "period": "annual",
+        "productId": "SUBSCR_BADGE_LEGEND_YEAR_01"
+      },
+      "android": {
+        "productId": "subscr_badge_legend_01",
+        "basePlanId": "subscr-badge-legend-year-01"
+      }
+    },
+    {
+      "intent": "node.badge.subscription.annual",
+      "kind": "subscription",
+      "ios": {
+        "family": "nodeBadge",
+        "case": "subscriptionAnnual",
+        "productId": "com.popopx.badge.node.annual"
+      },
+      "android": null,
+      "unmatchedReason": "the node-badge subscription is the App Store tier; Android badges are the supporter/legend Play family (badge_* / subscr_badge_*), and no node badge product exists on Play"
+    },
+    {
+      "intent": "node.badge.subscription.monthly",
+      "kind": "subscription",
+      "ios": {
+        "family": "nodeBadge",
+        "case": "subscriptionMonthly",
+        "productId": "com.popopx.badge.node.monthly"
+      },
+      "android": null,
+      "unmatchedReason": "the node-badge subscription is the App Store tier; Android badges are the supporter/legend Play family (badge_* / subscr_badge_*), and no node badge product exists on Play"
+    },
+    {
+      "intent": "node.gift.annual",
+      "kind": "giftCard",
+      "ios": {
+        "family": "nodeBadge",
+        "case": "giftAnnual",
+        "productId": "com.popopx.gift.node.annual"
+      },
+      "android": null,
+      "unmatchedReason": "Android mints gift badges through the in-app voucher channel; there is no Play product to map"
+    },
+    {
+      "intent": "node.gift.monthly",
+      "kind": "giftCard",
+      "ios": {
+        "family": "nodeBadge",
+        "case": "giftMonthly",
+        "productId": "com.popopx.gift.node.monthly"
+      },
+      "android": null,
+      "unmatchedReason": "Android mints gift badges through the in-app voucher channel; there is no Play product to map"
+    },
+    {
+      "intent": "node.credits.100",
+      "kind": "credits",
+      "ios": {
+        "family": "nodeBadge",
+        "case": "credits100",
+        "productId": "com.popopx.credits.100"
+      },
+      "android": null,
+      "unmatchedReason": "Android prices compute credits through its in-app ledger, not a Play product"
+    },
+    {
+      "intent": "node.credits.500",
+      "kind": "credits",
+      "ios": {
+        "family": "nodeBadge",
+        "case": "credits500",
+        "productId": "com.popopx.credits.500"
+      },
+      "android": null,
+      "unmatchedReason": "Android prices compute credits through its in-app ledger, not a Play product"
+    },
+    {
+      "intent": "node.credits.2000",
+      "kind": "credits",
+      "ios": {
+        "family": "nodeBadge",
+        "case": "credits2000",
+        "productId": "com.popopx.credits.2000"
+      },
+      "android": null,
+      "unmatchedReason": "Android prices compute credits through its in-app ledger, not a Play product"
+    }
+  ]
+}
