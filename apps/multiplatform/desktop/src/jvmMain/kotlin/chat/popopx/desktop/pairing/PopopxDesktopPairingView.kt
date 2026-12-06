@@ -140,18 +140,18 @@ fun PopopxDesktopPairingGate(stage: OnboardingStage) {
       Modifier
         .fillMaxSize()
         .verticalScroll(rememberScrollState())
-        .padding(horizontal = if (wide) 48.dp else 24.dp, vertical = 40.dp),
+        .padding(horizontal = if (wide) 48.dp else 24.dp, vertical = 16.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       PairingBrandHeader()
-      Spacer(Modifier.height(28.dp))
+      Spacer(Modifier.height(12.dp))
       if (locked) {
         LockedBanner()
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
       }
       if (linked != null && !locked) {
         LinkedCard(linked, onEnter = { enterAfterLink() })
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(12.dp))
       }
       val mainCard: @Composable () -> Unit = {
         Crossfade(targetState = linkPhase == LinkPhase.Linked, animationSpec = tween(450)) { linkedNow ->
@@ -221,10 +221,10 @@ fun PopopxDesktopPairingGate(stage: OnboardingStage) {
         )
       }
       if (showLegacy && chatModel.currentUser.value != null) {
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
         LegacyPairingCard()
       }
-      Spacer(Modifier.height(28.dp))
+      Spacer(Modifier.height(12.dp))
       Text(
         stringResource(MR.strings.shell_pairing_footer),
         fontSize = 11.sp,
@@ -287,14 +287,14 @@ private fun PairingBrandHeader() {
     Image(
       painter = androidx.compose.ui.res.painterResource("brand/popopx_appicon.png"),
       contentDescription = "POPOPX",
-      modifier = Modifier.size(72.dp),
+      modifier = Modifier.size(50.dp),
     )
-    Spacer(Modifier.height(16.dp))
-    Text(stringResource(MR.strings.shell_pairing_title), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colors.onBackground)
     Spacer(Modifier.height(8.dp))
+    Text(stringResource(MR.strings.shell_pairing_title), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colors.onBackground)
+    Spacer(Modifier.height(4.dp))
     Text(
       stringResource(MR.strings.shell_pairing_subtitle),
-      fontSize = 15.sp,
+      fontSize = 13.sp,
       color = desktopSecondaryInk(),
     )
   }
@@ -318,7 +318,7 @@ private fun LockedBanner() {
 @Composable
 private fun LinkedCard(record: DesktopLinkRecord, onEnter: () -> Unit) {
   Row(
-    Modifier.glassPanel(Color(0x2E34C759), 16.dp, rim = Color(0x7734C759)).padding(16.dp),
+    Modifier.glassPanel(Color(0x2E34C759), 16.dp, rim = Color(0x7734C759)).padding(12.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF34C759)))
@@ -348,7 +348,7 @@ private fun SyncProgressCard(
     Modifier
       .fillMaxWidth()
       .glassPanel(desktopGlassTint(), 22.dp)
-      .padding(22.dp),
+      .padding(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -477,7 +477,7 @@ private fun QrCard(
     Modifier
       .fillMaxWidth()
       .glassPanel(desktopGlassTint(), 22.dp)
-      .padding(22.dp),
+      .padding(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -499,17 +499,17 @@ private fun QrCard(
         color = if (phase == LinkPhase.Linked) Color(0xFF34C759) else desktopSecondaryInk(),
       )
     }
-    Spacer(Modifier.height(18.dp))
+    Spacer(Modifier.height(10.dp))
     if (identity == null && error == null) {
-      Box(Modifier.size(232.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = DesktopIndigo) }
+      Box(Modifier.size(196.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = DesktopIndigo) }
       Text(stringResource(MR.strings.shell_generating_keys), fontSize = 12.sp, color = desktopSecondaryInk())
     } else if (offer != null && offer.isLive(nowMs)) {
       Box(
         Modifier
-          .size(244.dp)
+          .size(196.dp)
           .clip(RoundedCornerShape(18.dp))
           .background(Color.White)
-          .padding(8.dp),
+          .padding(6.dp),
       ) {
         QRCode(
           connReq = offer.uri,
@@ -520,13 +520,13 @@ private fun QrCard(
           withLogo = true,
         )
       }
-      Spacer(Modifier.height(12.dp))
+      Spacer(Modifier.height(6.dp))
       Text(
         stringResource(MR.strings.shell_link_ttl, ((offer.expiresAtMs - nowMs) / 1000).coerceAtLeast(0).toInt()),
         fontSize = 11.sp,
         color = desktopSecondaryInk(),
       )
-      Spacer(Modifier.height(4.dp))
+      Spacer(Modifier.height(2.dp))
       Text(
         stringResource(MR.strings.shell_lan_address, offer.lanAddress, offer.port),
         fontSize = 11.sp,
@@ -536,36 +536,36 @@ private fun QrCard(
       )
     } else {
       Box(
-        Modifier.size(244.dp).clip(RoundedCornerShape(18.dp)).background(desktopRaisedTint()),
+        Modifier.size(196.dp).clip(RoundedCornerShape(18.dp)).background(desktopRaisedTint()),
         contentAlignment = Alignment.Center,
       ) {
         Text(stringResource(MR.strings.shell_qr_expired), color = desktopSecondaryInk())
       }
     }
     if (error != null) {
-      Spacer(Modifier.height(10.dp))
+      Spacer(Modifier.height(6.dp))
       Text(error, fontSize = 12.sp, color = Color(0xFFFF453A), textAlign = TextAlign.Center)
     }
     identity?.storageNote?.let {
-      Spacer(Modifier.height(8.dp))
+      Spacer(Modifier.height(6.dp))
       Text(it, fontSize = 11.sp, color = Color(0xFFFF9F0A), textAlign = TextAlign.Center)
     }
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
       Button(
         onClick = onRefresh,
-        modifier = Modifier.indigoButton().height(38.dp),
+        modifier = Modifier.indigoButton().height(32.dp),
         colors = ButtonDefaults.buttonColors(backgroundColor = Color.Transparent, contentColor = Color.White),
         elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp),
       ) { Text(stringResource(MR.strings.shell_refresh_qr), fontSize = 13.sp) }
-      OutlinedButton(onClick = onCopy, enabled = offer != null, modifier = Modifier.height(38.dp)) {
+      OutlinedButton(onClick = onCopy, enabled = offer != null, modifier = Modifier.height(32.dp)) {
         Text(stringResource(MR.strings.shell_copy_link), fontSize = 13.sp)
       }
-      OutlinedButton(onClick = onSelfTest, enabled = offer != null, modifier = Modifier.height(38.dp)) {
+      OutlinedButton(onClick = onSelfTest, enabled = offer != null, modifier = Modifier.height(32.dp)) {
         Text(stringResource(MR.strings.shell_mock_handshake), fontSize = 13.sp)
       }
     }
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
       TextButton(onClick = onVoucher) { Text(stringResource(MR.strings.shell_use_voucher), fontSize = 12.sp) }
       if (legacyAvailable) {
@@ -583,7 +583,7 @@ private fun QrCard(
       )
     }
     if (mock) {
-      Spacer(Modifier.height(6.dp))
+      Spacer(Modifier.height(4.dp))
       Text(
         stringResource(MR.strings.shell_mock_on_hint),
         fontSize = 11.sp,
@@ -596,7 +596,7 @@ private fun QrCard(
       fontSize = 10.sp,
       color = desktopSecondaryInk(),
       textAlign = TextAlign.Center,
-      modifier = Modifier.padding(top = 6.dp),
+      modifier = Modifier.padding(top = 4.dp),
     )
   }
 }
@@ -615,21 +615,21 @@ private fun SideCard(
     Modifier
       .fillMaxWidth()
       .glassPanel(desktopGlassTint(), 22.dp)
-      .padding(22.dp),
+      .padding(16.dp),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text("2", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = DesktopIndigoLight)
       Spacer(Modifier.width(8.dp))
       Text(stringResource(MR.strings.shell_benefits_title), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
     }
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(8.dp))
     listOf(
       stringResource(MR.strings.shell_benefit_identity) to stringResource(MR.strings.shell_benefit_identity_note),
       stringResource(MR.strings.shell_benefit_contacts) to stringResource(MR.strings.shell_benefit_contacts_note),
       stringResource(MR.strings.shell_benefit_messages) to stringResource(MR.strings.shell_benefit_messages_note),
       stringResource(MR.strings.shell_benefit_history) to stringResource(MR.strings.shell_benefit_history_note),
     ).forEach { (title, note) ->
-      Row(Modifier.padding(vertical = 6.dp)) {
+      Row(Modifier.padding(vertical = 4.dp)) {
         Box(
           Modifier.padding(top = 5.dp).size(6.dp).clip(CircleShape).background(DesktopIndigoLight)
         )
@@ -640,16 +640,16 @@ private fun SideCard(
         }
       }
     }
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(10.dp))
     Divider(color = Color(0x227D7AFF))
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(10.dp))
     Text(stringResource(MR.strings.shell_mock_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     Text(
       stringResource(MR.strings.shell_pairing_mock_desc),
       fontSize = 11.sp,
       color = desktopSecondaryInk(),
     )
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(6.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
       Switch(checked = mock, onCheckedChange = onMockChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = DesktopIndigo))
       Spacer(Modifier.width(10.dp))
@@ -662,12 +662,12 @@ private fun SideCard(
       Spacer(Modifier.height(12.dp))
       Button(
         onClick = onContinueLinked,
-        modifier = Modifier.fillMaxWidth().indigoButton().height(40.dp),
+        modifier = Modifier.fillMaxWidth().indigoButton().height(36.dp),
         colors = ButtonDefaults.buttonColors(backgroundColor = Color.Transparent, contentColor = Color.White),
         elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp),
       ) { Text(stringResource(MR.strings.shell_linked_enter), fontSize = 13.sp) }
     }
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(6.dp))
     TextButton(onClick = onShowSync) {
       Text(stringResource(if (showSync) MR.strings.shell_sync_hide else MR.strings.shell_sync_show), fontSize = 12.sp)
     }
