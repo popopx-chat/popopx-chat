@@ -54,6 +54,9 @@ final class PopopxDeviceSyncManager: ObservableObject {
     private var rosterSignatures: [String: String] = [:]
     private var itemSignatures: [String: String] = [:]
     private var itemSignatureOrder: [String] = []
+    /// Last entitlement signature the desktop acknowledged by datagram leaving the socket; nil =
+    /// nothing sent since this link session started, so the first diff tick sends.
+    private var entitlementSignature: String?
     private let startedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
 
     private static let rosterTickInterval: Duration = .seconds(5)
@@ -145,6 +148,9 @@ final class PopopxDeviceSyncManager: ObservableObject {
         token = storedToken
         linkedDevice = record
         startLoops(record)
+        // Catch-up: while the phone was stopped the desktop may have missed changes; one sealed
+        // snapshot costs one datagram and makes resume self-healing.
+        pushEntitlement(record)
     }
 
     func stop() {
@@ -158,6 +164,7 @@ final class PopopxDeviceSyncManager: ObservableObject {
         rosterEnvelopes.removeAll()
         itemSignatures.removeAll()
         itemSignatureOrder.removeAll()
+        entitlementSignature = nil
     }
 
     func appBecameActive() { resume() }
@@ -196,6 +203,7 @@ final class PopopxDeviceSyncManager: ObservableObject {
                 try? await Task.sleep(for: Self.rosterTickInterval)
                 guard !Task.isCancelled else { return }
                 self.diffRoster(record)
+                self.diffEntitlement(record)
             }
         }
         if let mirrorTask {
@@ -238,6 +246,9 @@ final class PopopxDeviceSyncManager: ObservableObject {
             }
         }
         PopopxSyncJournal.shared.note("Roster pushed (\(rosterSent) rows)")
+        // The entitlement rides the first snapshot regardless of the history choice: it is tiny, and
+        // the desktop needs the paid state to render the linked-phone row at all.
+        pushEntitlement(record)
         guard record.syncHistory, let recordToken = token, !recordToken.isEmpty else { return }
         var limit = 200
         while limit >= 10 {
@@ -260,6 +271,28 @@ final class PopopxDeviceSyncManager: ObservableObject {
         let ok = channel.send(host: record.lanAddress, port: record.syncPort, text: PopopxSyncWire.encode(envelope))
         if ok { PopopxSyncJournal.shared.sent(envelope.kind.rawValue) }
         return ok
+    }
+
+    // MARK: Entitlement snapshot
+
+    /// One sealed entitlement datagram to the linked desktop. The signature only advances when the
+    /// datagram left the socket, so a failed send retries on the next mirror tick instead of being
+    /// swallowed as "already told".
+    private func pushEntitlement(_ record: PopopxLinkedDesktop) {
+        guard let recordToken = token else { return }
+        let snapshot = PopopxDeviceSyncOps.currentEntitlementSnapshot()
+        guard let envelope = PopopxDeviceSyncOps.entitlementEnvelope(snapshot, token: recordToken) else { return }
+        if sendEnvelope(record, envelope) {
+            entitlementSignature = PopopxDeviceSyncOps.entitlementSignature(snapshot)
+        }
+    }
+
+    /// Every purchase, voucher redemption and credits change lands in the badge phase / credits
+    /// wallet; comparing the four-field signature on the existing 5 s roster tick catches all of
+    /// them without teaching every commerce call site about the sync layer.
+    private func diffEntitlement(_ record: PopopxLinkedDesktop) {
+        guard PopopxDeviceSyncOps.currentEntitlementSignature() != entitlementSignature else { return }
+        pushEntitlement(record)
     }
 
     // MARK: - Roster diff

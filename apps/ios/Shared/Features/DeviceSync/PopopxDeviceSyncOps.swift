@@ -183,6 +183,8 @@ enum PopopxDeviceSyncOps {
             return applyRecall(envelope)
         case .historySnapshot:
             return applyHistory(envelope, token: token)
+        case .entitlementSnapshot:
+            return "entitlement snapshot is phone-to-desktop only"
         case .revoke:
             return "revoke envelope is not expected on the phone"
         }
@@ -346,4 +348,96 @@ enum PopopxDeviceSyncOps {
     }
 
     private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+}
+
+// MARK: - Entitlement snapshot
+
+/// What the linked desktop mirrors about this phone's paid state: the badge phase, the tier it
+/// rides on, its expiry, and the compute-credits balance. Sealed under the pairing token exactly
+/// like the history snapshot — phase/tier/balance never travel as plaintext on the LAN.
+struct PopopxEntitlementSnapshot: Codable, Equatable, Sendable {
+    let phase: String
+    let tier: String
+    let expiresAtMs: Int64
+    let creditsBalance: Int
+    let updatedAtMs: Int64
+}
+
+extension PopopxDeviceSyncOps {
+    /// The wire's four state fields, derived from the one phase source of truth. Dormant carries no
+    /// tier and no expiry (0 is "no deadline", never 1970 — the desktop must not render a countdown
+    /// from it); trial/active carry the expiry of the phase and the badge period they ride on.
+    static func entitlementFields(
+        for phase: PopopxBadgePhase, tier: PopopxNodeBadgePeriod?
+    ) -> (phase: String, tier: String, expiresAtMs: Int64) {
+        switch phase {
+        case .dormant:
+            return ("dormant", "", 0)
+        case let .trial(expiresAt):
+            return ("trial", tier?.rawValue ?? "", msOf(expiresAt))
+        case let .active(_, expiresAt):
+            return ("active", tier?.rawValue ?? "", msOf(expiresAt))
+        }
+    }
+
+    /// Rounding, not truncation: phase expiries round-trip through `Date(ms/1000)`, and a truncating
+    /// conversion can land one millisecond short of the stored instant.
+    private static func msOf(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded())
+    }
+
+    /// The change detector the mirror tick compares: every field that can move without the user
+    /// touching the link. `updatedAtMs` is deliberately absent — it changes on every snapshot.
+    static func entitlementSignature(_ snapshot: PopopxEntitlementSnapshot) -> String {
+        "\(snapshot.phase)|\(snapshot.tier)|\(snapshot.expiresAtMs)|\(snapshot.creditsBalance)"
+    }
+
+    /// Seals one snapshot under the pairing token (AES-GCM, `SHA-256(token)` key, `ciphertext||tag`
+    /// plus the 12-byte nonce beside it — the Kotlin layout). Same envelope shape as the history
+    /// snapshot: `alg` / `iv` / `data`, everything else inside the ciphertext.
+    static func entitlementEnvelope(_ snapshot: PopopxEntitlementSnapshot, token: String) -> PopopxSyncEnvelope? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let plain = try? encoder.encode(snapshot),
+              let sealed = PopopxSyncCrypto.sealSnapshot(plain, token: token)
+        else { return nil }
+        return PopopxSyncEnvelope(kind: .entitlementSnapshot, id: "ent-\(snapshot.updatedAtMs)", payload: [
+            ("alg", "AES-GCM"),
+            ("iv", sealed.iv.popopxBase64URL),
+            ("data", sealed.data.popopxBase64URL),
+        ])
+    }
+
+    /// The live state: badge phase (subscription priority already folded in), the period the
+    /// entitlement rides on, and the credits wallet. Reads only published values, so the desktop
+    /// always sees what this phone displays.
+    @MainActor
+    static func currentEntitlementSnapshot(nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> PopopxEntitlementSnapshot {
+        let badge = PopopxBadgeManager.shared
+        PopopxCreditsManager.shared.loadIfNeeded()
+        let tier: PopopxNodeBadgePeriod?
+        switch badge.phase {
+        case .dormant:
+            tier = nil
+        case .trial:
+            tier = badge.record?.period
+        case .active:
+            // A valid subscription outranks the record (the phase priority already says so); the
+            // tier must come from the same source that decided the phase.
+            tier = badge.subscriptionEntitlement?.period ?? badge.record?.period
+        }
+        let fields = entitlementFields(for: badge.phase, tier: tier)
+        return PopopxEntitlementSnapshot(
+            phase: fields.phase,
+            tier: fields.tier,
+            expiresAtMs: fields.expiresAtMs,
+            creditsBalance: PopopxCreditsManager.shared.balance,
+            updatedAtMs: nowMs
+        )
+    }
+
+    @MainActor
+    static func currentEntitlementSignature() -> String {
+        entitlementSignature(currentEntitlementSnapshot())
+    }
 }

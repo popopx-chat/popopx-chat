@@ -145,6 +145,10 @@ enum PopopxSyncKind: String, CaseIterable {
     case readReceipt = "READ_RECEIPT"
     case recall = "RECALL"
     case historySnapshot = "HISTORY_SNAPSHOT"
+    /// Phone → desktop entitlement state (badge phase / tier / expiry / credits), sealed under the
+    /// pairing token like the history snapshot. A kind the original nine-kind table does not carry:
+    /// a desktop that predates it decodes the kind string and ignores the envelope.
+    case entitlementSnapshot = "ENTITLEMENT_SNAPSHOT"
     case revoke = "REVOKE"
 }
 

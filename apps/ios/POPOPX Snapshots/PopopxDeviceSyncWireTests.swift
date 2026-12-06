@@ -127,12 +127,13 @@ final class PopopxDeviceSyncWireTests: XCTestCase {
         XCTAssertEqual(decoded, envelope)
     }
 
-    func testAllNineKindsRoundtrip() {
+    func testAllTenKindsRoundtrip() {
         for kind in PopopxSyncKind.allCases {
             let envelope = PopopxSyncEnvelope(kind: kind, id: "id", payload: [("k", "v")])
             XCTAssertEqual(PopopxSyncWire.decode(PopopxSyncWire.encode(envelope)), envelope, kind.rawValue)
         }
-        XCTAssertEqual(PopopxSyncKind.allCases.count, 9)
+        XCTAssertEqual(PopopxSyncKind.allCases.count, 10)
+        XCTAssertEqual(PopopxSyncKind.entitlementSnapshot.rawValue, "ENTITLEMENT_SNAPSHOT")
     }
 
     func testEnvelopeDecodeRejectsMalformed() {
@@ -187,6 +188,103 @@ final class PopopxDeviceSyncWireTests: XCTestCase {
         var tampered = sealed.data
         tampered[tampered.startIndex] ^= 0x01
         XCTAssertNil(PopopxSyncCrypto.openSnapshot(data: tampered, iv: sealed.iv, token: "token-0123456789abcdef"))
+    }
+
+    // MARK: - Entitlement snapshot
+
+    private let entitlementToken = "ppx-test-token-0123456789abcdef"
+
+    private func entitlementSnapshot(
+        phase: String = "active",
+        tier: String = "annual",
+        expiresAtMs: Int64 = 1_795_614_944_000,
+        creditsBalance: Int = 500,
+        updatedAtMs: Int64 = 1_795_614_950_000
+    ) -> PopopxEntitlementSnapshot {
+        PopopxEntitlementSnapshot(
+            phase: phase, tier: tier, expiresAtMs: expiresAtMs,
+            creditsBalance: creditsBalance, updatedAtMs: updatedAtMs
+        )
+    }
+
+    /// The sealed envelope must carry exactly the five agreed fields, all inside the ciphertext,
+    /// and open back to the identical snapshot under the pairing token.
+    func testEntitlementEnvelopeSealsFields() throws {
+        let snapshot = entitlementSnapshot()
+        let envelope = try XCTUnwrap(PopopxDeviceSyncOps.entitlementEnvelope(snapshot, token: entitlementToken))
+        XCTAssertEqual(envelope.kind, .entitlementSnapshot)
+        XCTAssertEqual(envelope.payload.map(\.key), ["alg", "iv", "data"])
+        XCTAssertEqual(envelope.value("alg"), "AES-GCM")
+        XCTAssertEqual(envelope.id, "ent-1795614950000")
+
+        let wire = PopopxSyncWire.encode(envelope)
+        XCTAssertTrue(wire.hasPrefix("PPXSYNC1|ENTITLEMENT_SNAPSHOT|ent-"))
+        // Nothing from the snapshot may appear as plaintext on the LAN. (`500` is not asserted:
+        // three base64url characters collide by chance roughly once in a thousand random IVs.)
+        XCTAssertFalse(wire.contains("annual"))
+        XCTAssertFalse(wire.contains("1795614944000"))
+
+        let decoded = try XCTUnwrap(PopopxSyncWire.decode(wire))
+        XCTAssertEqual(decoded, envelope)
+        let data = try XCTUnwrap(Data(popopxBase64URL: try XCTUnwrap(decoded.value("data"))))
+        let iv = try XCTUnwrap(Data(popopxBase64URL: try XCTUnwrap(decoded.value("iv"))))
+        let plain = try XCTUnwrap(PopopxSyncCrypto.openSnapshot(data: data, iv: iv, token: entitlementToken))
+        XCTAssertEqual(try JSONDecoder().decode(PopopxEntitlementSnapshot.self, from: plain), snapshot)
+
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: plain) as? [String: Any])
+        XCTAssertEqual(
+            Set(object.keys),
+            ["phase", "tier", "expiresAtMs", "creditsBalance", "updatedAtMs"],
+            "the sealed document carries exactly the five agreed fields"
+        )
+    }
+
+    func testEntitlementEnvelopeFailsClosedUnderAnotherToken() throws {
+        let envelope = try XCTUnwrap(PopopxDeviceSyncOps.entitlementEnvelope(entitlementSnapshot(), token: entitlementToken))
+        let data = try XCTUnwrap(Data(popopxBase64URL: try XCTUnwrap(envelope.value("data"))))
+        let iv = try XCTUnwrap(Data(popopxBase64URL: try XCTUnwrap(envelope.value("iv"))))
+        XCTAssertNil(PopopxSyncCrypto.openSnapshot(data: data, iv: iv, token: "other-token-0123456789"))
+        var tampered = data
+        tampered[tampered.startIndex] ^= 0x01
+        XCTAssertNil(PopopxSyncCrypto.openSnapshot(data: tampered, iv: iv, token: entitlementToken))
+    }
+
+    /// The four wire state fields follow the phase source of truth; dormant never fabricates an
+    /// expiry, and trial/active keep the badge period as the tier.
+    func testEntitlementFieldsFollowPhase() {
+        let expiry = Date(timeIntervalSince1970: 1_795_614_944.123)
+
+        let dormant = PopopxDeviceSyncOps.entitlementFields(for: .dormant, tier: .annual)
+        XCTAssertEqual(dormant.phase, "dormant")
+        XCTAssertEqual(dormant.tier, "")
+        XCTAssertEqual(dormant.expiresAtMs, 0)
+
+        let trial = PopopxDeviceSyncOps.entitlementFields(for: .trial(expiresAt: expiry), tier: .monthly)
+        XCTAssertEqual(trial.phase, "trial")
+        XCTAssertEqual(trial.tier, "monthly")
+        XCTAssertEqual(trial.expiresAtMs, 1_795_614_944_123)
+
+        let active = PopopxDeviceSyncOps.entitlementFields(
+            for: .active(source: .appleSubscription, expiresAt: expiry), tier: .annual
+        )
+        XCTAssertEqual(active.phase, "active")
+        XCTAssertEqual(active.tier, "annual")
+        XCTAssertEqual(active.expiresAtMs, 1_795_614_944_123)
+
+        let missingTier = PopopxDeviceSyncOps.entitlementFields(for: .active(source: .giftedVoucher, expiresAt: expiry), tier: nil)
+        XCTAssertEqual(missingTier.tier, "")
+    }
+
+    /// The mirror tick sends exactly when one of the four mirrored fields moved; a fresh
+    /// `updatedAtMs` alone must not count as a change.
+    func testEntitlementSignatureTracksEveryField() {
+        let base = entitlementSnapshot()
+        let signature = PopopxDeviceSyncOps.entitlementSignature(base)
+        XCTAssertEqual(signature, PopopxDeviceSyncOps.entitlementSignature(entitlementSnapshot(updatedAtMs: base.updatedAtMs + 60_000)))
+        XCTAssertNotEqual(signature, PopopxDeviceSyncOps.entitlementSignature(entitlementSnapshot(phase: "trial")))
+        XCTAssertNotEqual(signature, PopopxDeviceSyncOps.entitlementSignature(entitlementSnapshot(tier: "monthly")))
+        XCTAssertNotEqual(signature, PopopxDeviceSyncOps.entitlementSignature(entitlementSnapshot(expiresAtMs: base.expiresAtMs + 1)))
+        XCTAssertNotEqual(signature, PopopxDeviceSyncOps.entitlementSignature(entitlementSnapshot(creditsBalance: base.creditsBalance + 1)))
     }
 
     // MARK: - Manager entry points
