@@ -3840,6 +3840,15 @@
   <string name="shell_pairing_hint">رموز الاسترداد تفعّل العضوية؛ الاقتران القديم متاح بعد أن يمتلك هذا الـ Mac ملفًا شخصيًا.</string>
   <string name="shell_mock_on_hint">المعاينة المحلية مفعّلة: يمكنك تخطي المسح واستكشاف النافذة الرئيسية.</string>
   <string name="shell_field_note">تطبيق الهاتف الحالي لا يتضمن مدخل المسح هذا بعد؛ بروتوكول v1 منفذ — تحقق منه عبر «محاكاة المصافحة».</string>
+  <string name="shell_sync_title">جارٍ المزامنة مع هاتفك…</string>
+  <string name="shell_sync_stage_tunnel">تم إنشاء نفق التشفير من الطرف إلى الطرف (E2EE)</string>
+  <string name="shell_sync_stage_profile">جارٍ مزامنة الملف الشخصي وإعدادات الشبكة</string>
+  <string name="shell_sync_stage_directory">جارٍ مزامنة جهات الاتصال والدردشات المشفرة</string>
+  <string name="shell_sync_stage_done">اكتملت المزامنة — الدخول إلى POPOPX</string>
+  <string name="shell_sync_failed">تعذّر إكمال الإعداد من الهاتف. حاول مجددًا.</string>
+  <string name="shell_sync_retry">إعادة المحاولة</string>
+  <string name="shell_sync_hint">يُورَّث ملفك الشخصي وإعداد المرحّل وجهات الاتصال والدردشات من الهاتف؛ وتبقى التحديثات اللاحقة متزامنة.</string>
+  <string name="shell_sync_profile_imported">تم توريث الملف الشخصي من %1$s</string>
   <string name="shell_benefits_title">ما تتم مزامنته بعد التفويض</string>
   <string name="shell_benefit_identity">الهوية ومزايا العضوية (بما فيها نافذة العضو الجديد 72 ساعة)</string>
   <string name="shell_benefit_identity_note">العضوية والشارات وربط الأجهزة تُكتب في حساب واحد</string>
@@ -3857,7 +3866,7 @@
   <string name="shell_skip_mock">تخطٍّ واستخدام المعاينة المحلية</string>
   <string name="shell_linked_enter">مرتبط — دخول POPOPX</string>
   <string name="shell_sync_hide">إخفاء بروتوكول مزامنة الجهاز</string>
-  <string name="shell_sync_show">عرض بروتوكول مزامنة الجهاز (9 أنواع مظاريف)</string>
+  <string name="shell_sync_show">عرض بروتوكول مزامنة الجهاز (10 أنواع مظاريف)</string>
   <string name="shell_sync_explainer">صيغة المظروف: PPXSYNC1|kind|id|urlencoded(k=v&amp;…). بعد الارتباط ينقل منفذ UDP المحلي للزامنة القوائم والرسائل والإيصالات والاستدعاءات ولقطات السجل المشفرة؛ وقبل الارتباط تتجاهل القناة المظاريف.</string>
   <string name="shell_legacy_title">اقتران الهاتف القديم (متاح مع إصدار App Store الحالي)</string>
   <string name="shell_legacy_desc">اربط المضيف البعيد لهذا الـ Mac من هاتف موجود. للاقتران مع تطبيق الهاتف القديم فقط؛ ولا يكمل مزامنة حساب Link-a-Device.</string>

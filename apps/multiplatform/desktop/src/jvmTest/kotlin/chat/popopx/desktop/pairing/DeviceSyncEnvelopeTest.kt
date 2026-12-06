@@ -12,7 +12,7 @@ import kotlin.test.assertNull
 
 class DeviceSyncEnvelopeTest {
   @Test
-  fun allNineKindsRoundTripWithHostileValues() {
+  fun allKindsRoundTripWithHostileValues() {
     val payload = mapOf(
       "id" to "42",
       "name" to "端到端 & = | 加密 🚀",

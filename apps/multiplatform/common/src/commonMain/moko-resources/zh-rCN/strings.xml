@@ -3089,6 +3089,15 @@
   <string name="shell_pairing_hint">兑换码用于激活会员；旧版配对在存在本机资料后可用。</string>
   <string name="shell_mock_on_hint">本机预览已开启：可跳过扫码验证主界面。</string>
   <string name="shell_field_note">当前手机版本尚未内置此扫码入口；扫码协议已按 v1 落地，可用「本机模拟握手」验证。</string>
+  <string name="shell_sync_title">正在与手机安全同步…</string>
+  <string name="shell_sync_stage_tunnel">端到端加密通道已建立</string>
+  <string name="shell_sync_stage_profile">正在同步个人资料与网络配置</string>
+  <string name="shell_sync_stage_directory">正在同步联系人、群组与加密消息记录</string>
+  <string name="shell_sync_stage_done">同步完成，正在进入主界面</string>
+  <string name="shell_sync_failed">未能通过手机完成初始化，请重试。</string>
+  <string name="shell_sync_retry">重试同步</string>
+  <string name="shell_sync_hint">个人资料、中继配置、联系人与消息均继承自手机，后续变更会持续同步。</string>
+  <string name="shell_sync_profile_imported">已从 %1$s 继承个人资料</string>
   <string name="shell_benefits_title">授权后同步</string>
   <string name="shell_benefit_identity">身份与会员权益（含 72 小时新会员窗口）</string>
   <string name="shell_benefit_identity_note">会员、徽章与设备绑定写入同一账户</string>
@@ -3106,7 +3115,7 @@
   <string name="shell_skip_mock">跳过并按本机预览</string>
   <string name="shell_linked_enter">已关联，进入 POPOPX</string>
   <string name="shell_sync_hide">收起设备同步协议</string>
-  <string name="shell_sync_show">查看设备同步协议（9 类信封）</string>
+  <string name="shell_sync_show">查看设备同步协议（10 类信封）</string>
   <string name="shell_sync_explainer">信封格式：PPXSYNC1|kind|id|urlencoded(k=v&amp;…)。关联后由本机 UDP 同步端口收发名录、消息、回执与历史快照；未关联时通道不处理信封。</string>
   <string name="shell_legacy_title">旧版手机配对（当前 App Store 版本可用）</string>
   <string name="shell_legacy_desc">使用现有手机连接这台 Mac 的远程主机。仅在与旧版手机应用配对时使用；不会完成 Link-a-Device 账户同步。</string>

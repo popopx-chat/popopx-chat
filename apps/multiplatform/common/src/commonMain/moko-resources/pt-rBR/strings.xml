@@ -3840,6 +3840,15 @@
   <string name="shell_pairing_hint">Códigos de resgate ativam a assinatura; o pareamento legado fica disponível quando este Mac já tem um perfil.</string>
   <string name="shell_mock_on_hint">A prévia local está ativa: você pode pular o escaneamento e explorar a janela principal.</string>
   <string name="shell_field_note">O app de celular atual ainda não inclui esta entrada de escaneamento; o protocolo v1 está implementado — verifique com Simular handshake.</string>
+  <string name="shell_sync_title">Sincronizando com seu celular…</string>
+  <string name="shell_sync_stage_tunnel">Túnel E2EE estabelecido</string>
+  <string name="shell_sync_stage_profile">Sincronizando perfil e configurações de rede</string>
+  <string name="shell_sync_stage_directory">Sincronizando contatos e conversas criptografadas</string>
+  <string name="shell_sync_stage_done">Sincronização concluída — entrando no POPOPX</string>
+  <string name="shell_sync_failed">Não foi possível concluir a configuração pelo celular. Tente novamente.</string>
+  <string name="shell_sync_retry">Tentar novamente</string>
+  <string name="shell_sync_hint">Seu perfil, configuração de retransmissão, contatos e conversas são herdados do celular; atualizações posteriores mantêm tudo em sincronia.</string>
+  <string name="shell_sync_profile_imported">Perfil herdado de %1$s</string>
   <string name="shell_benefits_title">O que sincroniza após a autorização</string>
   <string name="shell_benefit_identity">Identidade e benefícios da assinatura (incluindo a janela de 72 horas para novos membros)</string>
   <string name="shell_benefit_identity_note">Assinatura, selos e vínculo do dispositivo são gravados em uma única conta</string>
@@ -3857,7 +3866,7 @@
   <string name="shell_skip_mock">Pular e usar a prévia local</string>
   <string name="shell_linked_enter">Vinculado — entrar no POPOPX</string>
   <string name="shell_sync_hide">Ocultar o protocolo de sincronização do dispositivo</string>
-  <string name="shell_sync_show">Ver o protocolo de sincronização do dispositivo (9 tipos de envelope)</string>
+  <string name="shell_sync_show">Ver o protocolo de sincronização do dispositivo (10 tipos de envelope)</string>
   <string name="shell_sync_explainer">Formato do envelope: PPXSYNC1|kind|id|urlencoded(k=v&amp;…). Depois de vinculado, a porta UDP local de sincronização transporta lista, mensagens, recibos e instantâneos de histórico; antes da vinculação o canal ignora envelopes.</string>
   <string name="shell_legacy_title">Pareamento legado de celular (disponível na versão atual da App Store)</string>
   <string name="shell_legacy_desc">Conecte o host remoto deste Mac a partir de um celular existente. Apenas para pareamento com o app de celular legado; não conclui a sincronização de conta Link-a-Device.</string>

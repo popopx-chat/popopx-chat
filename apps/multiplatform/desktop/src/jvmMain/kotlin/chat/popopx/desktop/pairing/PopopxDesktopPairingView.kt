@@ -1,5 +1,8 @@
 package chat.popopx.desktop.pairing
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -49,6 +53,9 @@ import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The first-run gate. It replaces the desktop onboarding wizard for Step1/LinkAMobile only; the
@@ -87,11 +94,44 @@ fun PopopxDesktopPairingGate(stage: OnboardingStage) {
       nowMs = System.currentTimeMillis()
     }
   }
-  LaunchedEffect(session?.phase) {
-    if (session?.phase == LinkPhase.Linked) {
-      delay(700)
-      continueAfterLink()
+  val scope = rememberCoroutineScope()
+  var syncFailure by remember { mutableStateOf(false) }
+  var syncAttempt by remember { mutableStateOf(0) }
+  val linkPhase = session?.phase ?: LinkPhase.Idle
+  val linkedPhoneName = session?.linkedRecord?.phoneName ?: linked?.phoneName ?: ""
+
+  // Buttons on the gate (LinkedCard "Enter app", SideCard mock paths) skip straight to the
+  // silent completion: the identity comes from the link record or its placeholder.
+  fun enterAfterLink() {
+    scope.launch {
+      DesktopLinkSync.finish()
+      if (!DesktopLinkSync.completeLinkSilently(DesktopPairingStore.record?.phoneName ?: "")) {
+        syncFailure = true
+      }
     }
+  }
+
+  // Handshake → progress → silent sign-in. Timed caps advance the stages when the phone pushes
+  // nothing (mock channel / older peer); a real PROFILE_SNAPSHOT or directory frame advances
+  // them earlier through DesktopLinkSync.noteEnvelope.
+  LaunchedEffect(session?.phase, session?.linkedRecord?.deviceId, syncAttempt) {
+    if (session?.phase != LinkPhase.Linked) return@LaunchedEffect
+    syncFailure = false
+    DesktopLinkSync.begin(linkedPhoneName)
+    delay(900)
+    withTimeoutOrNull(1_600) {
+      snapshotFlow { DesktopLinkSync.stage }.first { it.ordinal >= DesktopLinkSync.Stage.Profile.ordinal }
+    }
+    DesktopLinkSync.advanceTo(DesktopLinkSync.Stage.Profile)
+    delay(1_100)
+    withTimeoutOrNull(2_400) {
+      snapshotFlow { DesktopLinkSync.stage }.first { it.ordinal >= DesktopLinkSync.Stage.Directory.ordinal }
+    }
+    DesktopLinkSync.advanceTo(DesktopLinkSync.Stage.Directory)
+    delay(900)
+    DesktopLinkSync.finish()
+    delay(700)
+    if (!DesktopLinkSync.completeLinkSilently(linkedPhoneName)) syncFailure = true
   }
 
   BoxWithConstraints(Modifier.fillMaxSize().background(desktopCanvasBrush())) {
@@ -110,16 +150,22 @@ fun PopopxDesktopPairingGate(stage: OnboardingStage) {
         Spacer(Modifier.height(16.dp))
       }
       if (linked != null && !locked) {
-        LinkedCard(linked)
+        LinkedCard(linked, onEnter = { enterAfterLink() })
         Spacer(Modifier.height(24.dp))
       }
-      if (wide) {
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
-          Box(Modifier.weight(1.05f)) {
+      val mainCard: @Composable () -> Unit = {
+        Crossfade(targetState = linkPhase == LinkPhase.Linked, animationSpec = tween(450)) { linkedNow ->
+          if (linkedNow) {
+            SyncProgressCard(
+              phoneName = linkedPhoneName,
+              failed = syncFailure,
+              onRetry = { syncAttempt += 1 },
+            )
+          } else {
             QrCard(
               session = session,
               offer = session?.offer,
-              phase = session?.phase ?: LinkPhase.Idle,
+              phase = linkPhase,
               error = session?.error ?: identityError,
               identity = identity,
               nowMs = nowMs,
@@ -138,15 +184,20 @@ fun PopopxDesktopPairingGate(stage: OnboardingStage) {
               showLegacy = showLegacy,
             )
           }
+        }
+      }
+      if (wide) {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
+          Box(Modifier.weight(1.05f)) { mainCard() }
           Box(Modifier.weight(0.95f)) {
             SideCard(
               mock = mock,
               onMockChange = { DesktopPairingStore.setMock(it) },
               onContinueLocal = {
                 DesktopPairingStore.setMock(true)
-                continueAfterLink()
+                enterAfterLink()
               },
-              onContinueLinked = { continueAfterLink() },
+              onContinueLinked = { enterAfterLink() },
               linked = linked,
               onShowSync = { showSyncSkeleton = !showSyncSkeleton },
               showSync = showSyncSkeleton,
@@ -154,36 +205,16 @@ fun PopopxDesktopPairingGate(stage: OnboardingStage) {
           }
         }
       } else {
-        QrCard(
-          session = session,
-          offer = session?.offer,
-          phase = session?.phase ?: LinkPhase.Idle,
-          error = session?.error ?: identityError,
-          identity = identity,
-          nowMs = nowMs,
-          mock = mock,
-          locked = locked,
-          onRefresh = { session?.refresh() },
-          onSelfTest = { session?.simulateHandshake() },
-          onCopy = { session?.offer?.let { clipboard.setText(AnnotatedString(it.uri)) } },
-          onLegacy = { showLegacy = !showLegacy },
-          onVoucher = {
-            ModalManager.fullscreen.showModalCloseable(cardScreen = true) { _ ->
-              BadgesRedeemCodeView(ModalManager.fullscreen, 0)
-            }
-          },
-          legacyAvailable = chatModel.currentUser.value != null,
-          showLegacy = showLegacy,
-        )
+        mainCard()
         Spacer(Modifier.height(20.dp))
         SideCard(
           mock = mock,
           onMockChange = { DesktopPairingStore.setMock(it) },
           onContinueLocal = {
             DesktopPairingStore.setMock(true)
-            continueAfterLink()
+            enterAfterLink()
           },
-          onContinueLinked = { continueAfterLink() },
+          onContinueLinked = { enterAfterLink() },
           linked = linked,
           onShowSync = { showSyncSkeleton = !showSyncSkeleton },
           showSync = showSyncSkeleton,
@@ -285,7 +316,7 @@ private fun LockedBanner() {
 }
 
 @Composable
-private fun LinkedCard(record: DesktopLinkRecord) {
+private fun LinkedCard(record: DesktopLinkRecord, onEnter: () -> Unit) {
   Row(
     Modifier.glassPanel(Color(0x2E34C759), 16.dp, rim = Color(0x7734C759)).padding(16.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -300,8 +331,127 @@ private fun LinkedCard(record: DesktopLinkRecord) {
         color = desktopSecondaryInk(),
       )
     }
-    TextButton(onClick = { continueAfterLink() }) { Text(stringResource(MR.strings.shell_enter_app)) }
+    TextButton(onClick = onEnter) { Text(stringResource(MR.strings.shell_enter_app)) }
     TextButton(onClick = { DesktopPairingStore.clear(locked = false) }) { Text(stringResource(MR.strings.shell_unlink), color = Color(0xFFD70015)) }
+  }
+}
+
+@Composable
+private fun SyncProgressCard(
+  phoneName: String,
+  failed: Boolean,
+  onRetry: () -> Unit,
+) {
+  val stage = DesktopLinkSync.stage
+  val fraction by animateFloatAsState(stage.percent / 100f, animationSpec = tween(650))
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .glassPanel(desktopGlassTint(), 22.dp)
+      .padding(22.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF34C759)))
+      Spacer(Modifier.width(8.dp))
+      Text(stringResource(MR.strings.shell_sync_title), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+      Spacer(Modifier.weight(1f))
+      Text("${stage.percent}%", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = DesktopIndigoLight)
+    }
+    if (phoneName.isNotBlank()) {
+      Spacer(Modifier.height(4.dp))
+      Text(
+        stringResource(MR.strings.shell_linked_as, phoneName),
+        fontSize = 12.sp,
+        color = desktopSecondaryInk(),
+        modifier = Modifier.fillMaxWidth(),
+      )
+    }
+    Spacer(Modifier.height(18.dp))
+    Box(
+      Modifier
+        .fillMaxWidth()
+        .height(12.dp)
+        .clip(RoundedCornerShape(100))
+        .background(desktopRaisedTint())
+        .specularRim(100.dp, Color.White.copy(alpha = 0.4f), 1.dp),
+    ) {
+      Box(
+        Modifier
+          .fillMaxWidth(fraction)
+          .fillMaxHeight()
+          .clip(RoundedCornerShape(100))
+          .background(Brush.horizontalGradient(listOf(DesktopIndigo, DesktopIndigoLight))),
+      )
+    }
+    Spacer(Modifier.height(20.dp))
+    val rows = listOf(
+      DesktopLinkSync.Stage.Tunnel to MR.strings.shell_sync_stage_tunnel,
+      DesktopLinkSync.Stage.Profile to MR.strings.shell_sync_stage_profile,
+      DesktopLinkSync.Stage.Directory to MR.strings.shell_sync_stage_directory,
+      DesktopLinkSync.Stage.Done to MR.strings.shell_sync_stage_done,
+    )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      rows.forEach { (rowStage, label) ->
+        val done = stage.ordinal > rowStage.ordinal || stage == DesktopLinkSync.Stage.Done
+        val active = stage == rowStage
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            Modifier
+              .size(18.dp)
+              .clip(CircleShape)
+              .background(
+                when {
+                  done -> Color(0xFF34C759)
+                  active -> Color(0x337D7AFF)
+                  else -> Color(0x117D7AFF)
+                }
+              ),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              when {
+                done -> "✓"
+                active -> "•"
+                else -> ""
+              },
+              fontSize = 11.sp,
+              color = if (done) Color.White else DesktopIndigoLight,
+            )
+          }
+          Spacer(Modifier.width(10.dp))
+          Text(
+            stringResource(label),
+            fontSize = 13.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (stage.ordinal >= rowStage.ordinal) MaterialTheme.colors.onBackground else desktopSecondaryInk(),
+          )
+        }
+      }
+    }
+    if (failed) {
+      Spacer(Modifier.height(16.dp))
+      Text(
+        stringResource(MR.strings.shell_sync_failed),
+        fontSize = 12.sp,
+        color = Color(0xFFFF453A),
+        textAlign = TextAlign.Center,
+      )
+      Spacer(Modifier.height(8.dp))
+      Button(
+        onClick = onRetry,
+        modifier = Modifier.indigoButton().height(38.dp),
+        colors = ButtonDefaults.buttonColors(backgroundColor = Color.Transparent, contentColor = Color.White),
+        elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp),
+      ) { Text(stringResource(MR.strings.shell_sync_retry), fontSize = 13.sp) }
+    }
+    Text(
+      stringResource(MR.strings.shell_sync_hint),
+      fontSize = 10.sp,
+      color = desktopSecondaryInk(),
+      textAlign = TextAlign.Center,
+      modifier = Modifier.padding(top = 14.dp),
+    )
   }
 }
 
@@ -572,11 +722,4 @@ private fun LegacyPairingCard() {
       )
     }
   }
-}
-
-private fun continueAfterLink() {
-  val complete = ChatModel.currentUser.value != null
-  chatModel.controller.appPrefs.onboardingStage.set(
-    if (complete) OnboardingStage.OnboardingComplete else OnboardingStage.Step2_CreateProfile
-  )
 }

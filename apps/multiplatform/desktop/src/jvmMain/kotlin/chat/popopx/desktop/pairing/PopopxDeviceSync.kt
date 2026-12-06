@@ -74,6 +74,7 @@ object PopopxDeviceSync {
     GROUPS_SNAPSHOT,
     CHANNELS_SNAPSHOT,
     SERVICE_ACCOUNTS_SNAPSHOT,
+    PROFILE_SNAPSHOT,
     MESSAGE,
     READ_RECEIPT,
     RECALL,
@@ -204,10 +205,12 @@ object PopopxDeviceSync {
   suspend fun apply(text: String): String {
     val envelope = decode(text) ?: return generalGetString(MR.strings.shell_ds_bad_envelope)
     if (DesktopPairingStore.record == null) return generalGetString(MR.strings.shell_ds_not_linked)
+    DesktopLinkSync.noteEnvelope(envelope.kind)
     val note = try {
       when (envelope.kind) {
         Kind.CONTACTS_SNAPSHOT, Kind.GROUPS_SNAPSHOT, Kind.CHANNELS_SNAPSHOT, Kind.SERVICE_ACCOUNTS_SNAPSHOT ->
           applyRoster(envelope)
+        Kind.PROFILE_SNAPSHOT -> applyProfile(envelope)
         Kind.MESSAGE -> applyMessage(envelope)
         Kind.READ_RECEIPT -> applyReceipt(envelope)
         Kind.RECALL -> applyRecall(envelope)
@@ -245,6 +248,19 @@ object PopopxDeviceSync {
     DesktopSyncJournal.bumpRoster(remote = !local)
     val presence = generalGetString(if (local) MR.strings.shell_ds_roster_present else MR.strings.shell_ds_roster_missing)
     return generalGetString(MR.strings.shell_ds_roster_note).format(kindLabel, envelope.payload["name"] ?: envelope.id, presence)
+  }
+
+  /**
+   * The phone's identity snapshot: stored for the silent completion (first run) and applied as a
+   * hot update when the Mac is already signed in. A bare name is enough — avatar and bio are
+   * optional so older senders keep working.
+   */
+  private suspend fun applyProfile(envelope: Envelope): String = withContext(Dispatchers.Main) {
+    val snap = DesktopLinkSync.PhoneProfileSnapshot.fromPayload(envelope.payload)
+      ?: return@withContext generalGetString(MR.strings.shell_ds_bad_envelope)
+    DesktopLinkSync.noteSnapshot(snap)
+    DesktopLinkSync.applySnapshotToCurrentUser(snap)
+    generalGetString(MR.strings.shell_sync_profile_imported).format(snap.displayName)
   }
 
   private suspend fun applyMessage(envelope: Envelope): String = withContext(Dispatchers.Main) {

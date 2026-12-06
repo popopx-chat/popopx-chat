@@ -3840,6 +3840,15 @@
   <string name="shell_pairing_hint">교환 코드는 멤버십을 활성화합니다. 레거시 페어링은 이 Mac에 프로필이 있을 때 사용할 수 있습니다.</string>
   <string name="shell_mock_on_hint">로컬 미리보기가 켜져 있습니다: 스캔을 건너뛰고 메인 창을 살펴볼 수 있습니다.</string>
   <string name="shell_field_note">현재 휴대폰 앱에는 아직 이 스캔 진입점이 없습니다. v1 프로토콜은 구현되었으며 \'핸드셰이크 시뮬레이션\'으로 확인할 수 있습니다.</string>
+  <string name="shell_sync_title">휴대폰과 동기화하는 중…</string>
+  <string name="shell_sync_stage_tunnel">E2EE 터널이 설정되었습니다</string>
+  <string name="shell_sync_stage_profile">프로필 및 네트워크 설정을 동기화하는 중</string>
+  <string name="shell_sync_stage_directory">연락처 및 암호화된 채팅을 동기화하는 중</string>
+  <string name="shell_sync_stage_done">동기화 완료 — POPOPX로 들어갑니다</string>
+  <string name="shell_sync_failed">휴대폰에서 설정을 마치지 못했습니다. 다시 시도하세요.</string>
+  <string name="shell_sync_retry">다시 동기화</string>
+  <string name="shell_sync_hint">프로필, 릴레이 구성, 연락처와 채팅은 휴대폰에서 이어받으며 이후 업데이트도 계속 동기화됩니다.</string>
+  <string name="shell_sync_profile_imported">%1$s에서 프로필을 이어받았습니다</string>
   <string name="shell_benefits_title">승인 후 동기화되는 항목</string>
   <string name="shell_benefit_identity">신원 및 멤버십 혜택(72시간 신규 멤버 기간 포함)</string>
   <string name="shell_benefit_identity_note">멤버십, 배지, 기기 바인딩이 하나의 계정에 기록됩니다</string>
@@ -3857,7 +3866,7 @@
   <string name="shell_skip_mock">건너뛰고 로컬 미리보기 사용</string>
   <string name="shell_linked_enter">연결됨 — POPOPX 시작</string>
   <string name="shell_sync_hide">기기 동기화 프로토콜 접기</string>
-  <string name="shell_sync_show">기기 동기화 프로토콜 보기(9가지 봉투 유형)</string>
+  <string name="shell_sync_show">기기 동기화 프로토콜 보기(10가지 봉투 유형)</string>
   <string name="shell_sync_explainer">봉투 형식: PPXSYNC1|kind|id|urlencoded(k=v&amp;…). 연결되면 로컬 UDP 동기화 포트가 명부, 메시지, 영수증, 회수, 암호화된 기록 스냅샷을 전달합니다. 연결 전에는 채널이 봉투를 무시합니다.</string>
   <string name="shell_legacy_title">레거시 휴대폰 페어링(현재 App Store 버전에서 사용 가능)</string>
   <string name="shell_legacy_desc">기존 휴대폰에서 이 Mac의 원격 호스트에 연결합니다. 레거시 휴대폰 앱과 페어링할 때만 사용하며 Link-a-Device 계정 동기화는 완료하지 않습니다.</string>

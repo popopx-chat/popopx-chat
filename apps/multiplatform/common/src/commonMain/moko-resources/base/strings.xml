@@ -4174,6 +4174,15 @@
   <string name="shell_pairing_hint">Redemption codes activate membership; legacy pairing is available once this Mac has a profile.</string>
   <string name="shell_mock_on_hint">Local preview is on: you can skip scanning and explore the main window.</string>
   <string name="shell_field_note">The phone app in the field does not include this scan entry yet; the v1 wire is implemented — verify it with Simulate handshake.</string>
+  <string name="shell_sync_title">Syncing with your phone…</string>
+  <string name="shell_sync_stage_tunnel">E2EE tunnel established</string>
+  <string name="shell_sync_stage_profile">Syncing profile &amp; network settings</string>
+  <string name="shell_sync_stage_directory">Syncing contacts &amp; encrypted chats</string>
+  <string name="shell_sync_stage_done">Sync complete — entering POPOPX</string>
+  <string name="shell_sync_failed">Could not finish setup from the phone. Try again.</string>
+  <string name="shell_sync_retry">Retry sync</string>
+  <string name="shell_sync_hint">Your profile, relay configuration, contacts and chats are inherited from the phone; later updates keep them in sync.</string>
+  <string name="shell_sync_profile_imported">Profile inherited from %1$s</string>
   <string name="shell_benefits_title">What syncs after authorization</string>
   <string name="shell_benefit_identity">Identity and membership benefits (including the 72-hour new-member window)</string>
   <string name="shell_benefit_identity_note">Membership, badges and device binding are written to one account</string>
@@ -4191,7 +4200,7 @@
   <string name="shell_skip_mock">Skip and use local preview</string>
   <string name="shell_linked_enter">Linked — enter POPOPX</string>
   <string name="shell_sync_hide">Hide the device sync protocol</string>
-  <string name="shell_sync_show">View the device sync protocol (9 envelope kinds)</string>
+  <string name="shell_sync_show">View the device sync protocol (10 envelope kinds)</string>
   <string name="shell_sync_explainer">Envelope format: PPXSYNC1|kind|id|urlencoded(k=v&amp;…). Once linked, the local UDP sync port carries roster, messages, receipts and history snapshots; while unlinked the channel ignores envelopes.</string>
   <string name="shell_legacy_title">Legacy phone pairing (available with the current App Store build)</string>
   <string name="shell_legacy_desc">Connect this Mac's remote host from an existing phone. Only for pairing with the legacy phone app; it does not complete Link-a-Device account sync.</string>
