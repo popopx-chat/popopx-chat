@@ -18,6 +18,8 @@ import chat.popopx.common.antitheft.PopopxAppLockState
 import chat.popopx.common.antitheft.PopopxBehaviorGuard
 import chat.popopx.common.helpers.*
 import chat.popopx.common.model.*
+import chat.popopx.common.secure.PopopxSecureSignal
+import chat.popopx.common.secure.PopopxSecureSignals
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chatlist.*
 import chat.popopx.common.views.helpers.*
@@ -43,6 +45,10 @@ class MainActivity: FragmentActivity() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
       Activity.ScreenCaptureCallback {
         Log.w(TAG, "onScreenCaptured: screenshot detected")
+        // The secure window treats this as a destructive fact in place (`PopopxCaptureMonitor` on iOS): a
+        // top-secret message on screen at capture time must not survive it. Outside the window the signal is
+        // informational only, so the toast stays.
+        PopopxSecureSignals.publish(PopopxSecureSignal.CAPTURE)
         showToast(generalGetString(MR.strings.popopx_security_screenshot_detected))
       }
     } else null
@@ -119,6 +125,12 @@ class MainActivity: FragmentActivity() {
 
   override fun onStop() {
     super.onStop()
+    // The `didEnterBackground` analogue for the secure window: the app is no longer visible (home, recents,
+    // another app), so a top-secret message on screen burns in place. A configuration change is excluded —
+    // rotation recreates the activity without the user having left.
+    if (!isChangingConfigurations) {
+      PopopxSecureSignals.publish(PopopxSecureSignal.LEFT_FOREGROUND)
+    }
     VideoPlayerHolder.stopAll()
     AppLock.appWasHidden()
     PopopxAntiTheftMotionGuard.shared.handleDidEnterBackground()

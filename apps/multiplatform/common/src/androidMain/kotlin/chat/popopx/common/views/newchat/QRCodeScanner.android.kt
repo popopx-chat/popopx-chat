@@ -32,6 +32,8 @@ import boofcv.factory.fiducial.FactoryFiducial
 import boofcv.struct.image.GrayU8
 import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.showToast
+import chat.popopx.common.secure.PopopxGlareDetector
+import chat.popopx.common.secure.popopxReadLumaPlane
 import chat.popopx.common.ui.theme.DEFAULT_PADDING_HALF
 import chat.popopx.common.views.helpers.*
 import chat.popopx.res.*
@@ -47,6 +49,9 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.*
 
 // Adapted from learntodroid - https://gist.github.com/learntodroid/8f839be0b29d0378f843af70607bd7f5
+
+/** 4 glare judgements per second: enough to catch a lamp swing, cheap enough beside the QR pass. */
+private const val GLARE_INTERVAL_MS = 250L
 
 @Composable
 actual fun QRCodeScanner(
@@ -94,6 +99,19 @@ actual fun QRCodeScanner(
       .sizeIn(maxWidth = 400.dp, maxHeight = 400.dp)
       .aspectRatio(1f)
     val showScanner = remember { showQRCodeScanner }
+    // The lens-glare watch from the security suite, reused at the scanner: a phone held under a lamp or a
+    // window washes the finder out, and the phrase explains why scanning is stalling instead of leaving the
+    // user to guess. `glareAt` is posted from the camera executor thread (snapshot state is thread-safe);
+    // every new sighting restarts the 2.5 s visibility window.
+    val glareDetector = remember { PopopxGlareDetector() }
+    var glareAt by remember { mutableStateOf(0L) }
+    var glareVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(glareAt) {
+      if (glareAt == 0L) return@LaunchedEffect
+      glareVisible = true
+      delay(2_500)
+      glareVisible = false
+    }
     if (showScanner.value && cameraPermissionState.status == PermissionStatus.Granted) {
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         AndroidView(
@@ -118,6 +136,7 @@ actual fun QRCodeScanner(
             it.setSurfaceProvider(previewView.surfaceProvider)
           }
           val detector: QrCodeDetector<GrayU8> = FactoryFiducial.qrcode(null, GrayU8::class.java)
+          var glareCheckedAt = 0L
           suspend fun getQR(imageProxy: ImageProxy) {
             if (checkingLink.value) return
             checkingLink.value = true
@@ -140,7 +159,22 @@ actual fun QRCodeScanner(
             imageProxy.close()
           }
 
-          val imageAnalyzer = ImageAnalysis.Analyzer { proxy -> withApi { getQR(proxy) } }
+          val imageAnalyzer = ImageAnalysis.Analyzer { proxy ->
+            // Glare runs here, on the camera executor, before the QR pass switches to the main thread:
+            // the detector is CPU work and must never sit on the UI thread at camera frame rates.
+            val now = System.currentTimeMillis()
+            if (now - glareCheckedAt >= GLARE_INTERVAL_MS) {
+              glareCheckedAt = now
+              runCatching {
+                val plane = popopxReadLumaPlane(proxy) ?: return@runCatching
+                val verdict = glareDetector.process(
+                  plane.data, proxy.width, proxy.height, plane.stride, videoRange = true,
+                )
+                if (verdict.isGlare) glareAt = System.currentTimeMillis()
+              }
+            }
+            withApi { getQR(proxy) }
+          }
           val imageAnalysis: ImageAnalysis = ImageAnalysis.Builder()
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setImageQueueDepth(1)
@@ -153,6 +187,15 @@ actual fun QRCodeScanner(
             Log.d(TAG, "CameraPreview: ${e.localizedMessage}")
           }
         }, ContextCompat.getMainExecutor(context))
+        }
+        if (glareVisible) {
+          Text(
+            stringResource(MR.strings.qr_glare_hint),
+            style = MaterialTheme.typography.caption,
+            color = MaterialTheme.colors.error,
+            maxLines = 2,
+            modifier = Modifier.padding(top = DEFAULT_PADDING_HALF),
+          )
         }
         TextButton(onClick = { galleryLauncher.launch("image/*") }) {
           Icon(painterResource(MR.images.ic_photo_library), null)

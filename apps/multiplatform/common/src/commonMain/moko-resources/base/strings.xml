@@ -3541,7 +3541,7 @@
   <string name="commerce_rp_line_format">🧧 [Compute Credits packet] %1$d</string>
   <string name="commerce_rp_insufficient_format">This needs %1$d Compute Credits and you have %2$d.</string>
   <!-- POPOPX local media engine: wording mirrors PopopxMediaEngineCopy on iOS, key for key. -->
-  <string name="media_processing_status">Compressing &amp; stripping metadata locally...</string>
+  <string name="media_processing_status">Preparing attachments locally…</string>
   <string name="media_oversized_blocked">This file is still too large after compression. Use an encrypted link instead.</string>
   <string name="media_unpack_failed">The attachment could not be unpacked on this device.</string>
   <!-- POPOPX duress lock screen: wording mirrors PopopxLockCopy in PopopxAppLockOverlayView.swift, key for key.
@@ -4451,6 +4451,25 @@
   <string name="popopx_secure_duration_minute">1 minute</string>
   <string name="popopx_secure_duration_minutes">%1$d minutes</string>
   <string name="popopx_secure_duration_seconds">%1$d seconds</string>
+  <string name="popopx_secure_alert_background">The app left the foreground before the top-secret message was read</string>
+  <string name="popopx_secure_alert_second_face">A second person appeared on screen</string>
+  <string name="popopx_secure_alert_viewer_left">The device owner left the view</string>
+  <string name="popopx_secure_alert_glare">Lens glare detected</string>
+  <string name="popopx_secure_interrupt_footnote">The text is hidden. Check that no one and no camera can see the screen before continuing. Pause and exit destroys nothing: you can open this message again.</string>
+  <string name="popopx_secure_interrupt_continue">Continue viewing</string>
+  <string name="popopx_secure_interrupt_pause">Pause and exit</string>
+  <string name="popopx_secure_guard_permission_not_determined">The camera has not been authorised yet</string>
+  <string name="popopx_secure_guard_permission_denied">Camera access is switched off; turn it on in the system settings</string>
+  <string name="popopx_secure_guard_no_front_camera">This device has no front camera</string>
+  <string name="popopx_secure_guard_session_unavailable">Another app is using the camera right now</string>
+  <string name="popopx_secure_guard_not_required">The guard is switched off in settings</string>
+  <string name="popopx_secure_guard_no_object_detection">Object detection is not built into this platform, so the guard runs the face and glare watches only.</string>
+  <string name="media_status_metadata_removed">Metadata removed</string>
+  <string name="media_status_reencoded">Re-encoded before sending</string>
+  <string name="media_status_compressed">Compressed</string>
+  <string name="media_status_sent_unchanged">Sent unchanged</string>
+  <string name="media_status_blocked">Blocked: over the large-group limit</string>
+  <string name="qr_glare_hint">Lens glare detected - steady the phone or change the angle</string>
   <string name="contacts_accept">Accept</string>
   <string name="contacts_accept_anon">Accept anonymously</string>
   <string name="contacts_accepted_anon_toast">Accepted anonymously</string>

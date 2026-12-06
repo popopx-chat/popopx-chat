@@ -28,6 +28,7 @@ import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
 import chat.popopx.common.media.PopopxIncomingFileUnpacker
 import chat.popopx.common.commerce.popopxInstallCommerceLedger
 import chat.popopx.common.antitheft.PopopxAntiTheftEngines
+import chat.popopx.common.secure.PopopxCameraGuardAndroid
 import chat.popopx.common.copilot.installPopopxEcoCopilot
 import chat.popopx.common.copilot.popopxEcoEnteredBackground
 import chat.popopx.common.model.*
@@ -113,6 +114,9 @@ class PopopxApp: Application(), LifecycleEventObserver {
     // switched on in an earlier session resumes listening from the first frame (the call re-applies the
     // persisted switches; without it a lock-enabled install would stay inert until the settings page runs).
     PopopxAntiTheftEngines.install(this)
+    // The front-camera watch behind the secure viewer's interrupt overlay (second face / viewer left /
+    // lens glare). The seam is installed here and started only by an open security window.
+    PopopxCameraGuardAndroid.install(this)
     ProcessLifecycleOwner.get().lifecycle.addObserver(this@PopopxApp)
   }
 

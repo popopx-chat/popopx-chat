@@ -427,6 +427,16 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
     }
   }
   if (imagesPreview.isNotEmpty()) {
+    // Warm the engine once per accepted attachment so the preview bar can state what really happened to
+    // each one before the send button is pressed; the send itself takes these entries over.
+    PopopxOutgoingMediaCache.retainOnly(content.map { it.uri })
+    for (item in content) {
+      when (item) {
+        is UploadContent.SimpleImage, is UploadContent.Video ->
+          PopopxOutgoingMediaCache.prepare(item.uri, maxFileSize)
+        is UploadContent.AnimatedImage -> {}
+      }
+    }
     value = value.copy(message = if (text != null) ComposeMessage(text) else value.message, preview = ComposePreview.MediaPreview(imagesPreview, content))
   }
 }
@@ -1420,8 +1430,11 @@ fun ComposeView(
   fun removeImage(index: Int) {
     val preview = composeState.value.preview as? ComposePreview.MediaPreview ?: return
     if (index !in preview.images.indices || index !in preview.content.indices) return
+    val removed = preview.content[index]
     val images = preview.images.toMutableList().also { it.removeAt(index) }
     val content = preview.content.toMutableList().also { it.removeAt(index) }
+    // A dismissed thumbnail's pick-time preparation (staged copy + engine output) has no future.
+    PopopxOutgoingMediaCache.discard(removed.uri)
     composeState.value = composeState.value.copy(
       preview = if (images.isEmpty()) ComposePreview.NoPreview else ComposePreview.MediaPreview(images, content)
     )

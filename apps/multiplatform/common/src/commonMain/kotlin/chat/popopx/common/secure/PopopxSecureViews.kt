@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,6 +77,13 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * The list card and the full-screen window of [top-secret view-once], ported from
@@ -85,10 +93,11 @@ import kotlinx.coroutines.launch
  * verified. So the fixed values are repeated here on purpose — `PopopxSecureSurface.ink` on iOS is `Color.popopx(0xF4F4F6)`,
  * the non-flipping overload, and the Compose theme's ink tokens all follow `colorScheme`.
  *
- * The window keeps the iOS subset Android can honour without the capture-detection stack: the spotlight and line-by-line
- * reading modes, the 1 s countdown that turns red in the last 5 seconds, and "close means burn". The anti-rephoto
- * vibration, the blind watermark, camera guard, extend-window purchase and the deletion receipt are not ported; each is
- * named in the 1:1 audit with its reason.
+ * The window keeps the iOS subset Android can honour: the spotlight and line-by-line reading modes, the countdown
+ * that turns red in the last 5 seconds, "close means burn", the capture/background signals that burn in place, the
+ * camera guard with its interrupt overlay (`PopopxCameraGuardPlatform`), and plaintext erasure on every exit.
+ * The anti-rephoto vibration, the blind watermark, the extend-window purchase, the deletion receipt and the
+ * object-detection tier are not ported; each is named in the 1:1 audit with its reason.
  */
 private object SecureSurface {
   val ink = Color(0xFFF4F4F6)
@@ -206,21 +215,40 @@ fun PopopxSecureCardMount(
   ) {
     if (state != PopopxSecureCardState.LOCKED) return@PopopxSecureCard
     doWithAuth(authReason, authDescription) {
-      val plaintext = payload.openText()
-      if (plaintext == null) {
+      // The bytes, not the decoded string, are what the window erases: open() hands over the raw plaintext and the
+      // viewer zeroes it on burn and on dispose. A box that unseals but does not decode is damaged, not readable.
+      val plaintext = payload.open()
+      val text = plaintext?.let(::decodeSecureText)
+      if (plaintext == null || text == null) {
+        plaintext?.fill(0)
         state = PopopxSecureCardState.DAMAGED
         AlertManager.shared.showAlertMsg(title = damagedTitle, text = damagedText)
         return@doWithAuth
       }
       ModalManager.fullscreen.showCustomModal { close ->
         PopopxSecureViewer(
-          text = plaintext,
+          plaintext = plaintext,
+          text = text,
           totalSeconds = payload.ttlSeconds,
           onBurn = { deleteSecureRecord(chat, ci) },
           close = close,
         )
       }
     }
+  }
+}
+
+/** Strict UTF-8 decode of an unsealed box; null for empty bytes or malformed sequences (the damaged path). */
+private fun decodeSecureText(bytes: ByteArray): String? {
+  if (bytes.isEmpty()) return null
+  return try {
+    Charsets.UTF_8.newDecoder()
+      .onMalformedInput(CodingErrorAction.REPORT)
+      .onUnmappableCharacter(CodingErrorAction.REPORT)
+      .decode(ByteBuffer.wrap(bytes))
+      .toString()
+  } catch (e: CharacterCodingException) {
+    null
   }
 }
 
@@ -248,31 +276,57 @@ private suspend fun deleteSecureRecord(chat: Chat, ci: ChatItem): Boolean {
 }
 
 private enum class SecureReadMode { SPOTLIGHT, LINE }
-private enum class SecureViewerPhase { READING, BURNED }
+private enum class SecureViewerPhase { READING, INTERRUPTED, BURNED }
 
 /**
- * The security window. Every exit — the destructive button, the system back gesture, the countdown reaching zero — runs
- * the same burn (`requestClose` on iOS): "the burn of view-once is not decided by the user". The deletion result decides
- * which footnote the mask shows, so a record that could not be located says so instead of quietly claiming success.
+ * The security window. Every exit — the destructive button, the system back gesture, the countdown reaching
+ * zero, a screenshot or the app leaving the foreground — runs the same burn (`requestClose` on iOS): "the burn
+ * of view-once is not decided by the user". The deletion result decides which footnote the mask shows, so a
+ * record that could not be located says so instead of quietly claiming success.
+ *
+ * The camera-interrupt overlay is the one exception, and it is deliberate: its evidence is a sensor's guess
+ * (a second face, no face, a lens reflection), and a guess must not destroy. "Pause and exit" closes the
+ * window without burning — iOS's `pauseAndExit` — and "Continue viewing" resumes after an explicit decision.
+ *
+ * The plaintext lives as raw bytes for exactly this window's lifetime: [burn] and dispose both erase the
+ * array before anything else runs, so the decrypted buffer does not outlive the UI. The decoded `String`
+ * cannot be erased (Kotlin strings are immutable) — a documented deviation, mitigated by the burn deleting
+ * the record and the window being the only holder.
  */
 @Composable
 private fun PopopxSecureViewer(
+  plaintext: ByteArray,
   text: String,
   totalSeconds: Int,
   onBurn: suspend () -> Boolean,
   close: () -> Unit,
 ) {
   val total = remember(totalSeconds) { totalSeconds.coerceAtLeast(1) }
-  var remaining by remember(total) { mutableStateOf(total) }
+  val clock = TimeSource.Monotonic
+  // The countdown is a TimeMark deadline, not a decrementing integer: while interrupted the deadline is not
+  // touched and gets shifted forward by the paused duration on resume (`PopopxPauseClock` on iOS), so the
+  // countdown stands still during the mask instead of silently eating the reading time.
+  var deadline by remember(total) { mutableStateOf<TimeMark>(clock.markNow() + total.seconds) }
+  var pausedAt by remember { mutableStateOf<TimeMark?>(null) }
+  var remaining by remember(total) { mutableIntStateOf(total) }
   var phase by remember { mutableStateOf(SecureViewerPhase.READING) }
+  var interruptAlert by remember { mutableStateOf<PopopxCameraGuardAlert?>(null) }
+  var guardNote by remember { mutableStateOf<String?>(null) }
+  var cameraGraceUntil by remember { mutableStateOf<TimeMark?>(null) }
   var deleted by remember { mutableStateOf(false) }
   var burning by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
   val appPrefs = chatModel.controller.appPrefs
 
+  fun erasePlaintext() {
+    plaintext.fill(0)
+  }
+
   val burn: () -> Unit = {
-    if (!burning && phase == SecureViewerPhase.READING) {
+    if (!burning && phase != SecureViewerPhase.BURNED) {
       burning = true
+      // Plaintext memory goes first: even if the record deletion throws, the decrypted bytes are gone.
+      erasePlaintext()
       scope.launch {
         deleted = try {
           onBurn()
@@ -285,13 +339,72 @@ private fun PopopxSecureViewer(
     }
   }
 
+  fun resumeReading() {
+    if (phase != SecureViewerPhase.INTERRUPTED) return
+    pausedAt?.let { at ->
+      // The mask stood still for `at.elapsedNow()`; shift the deadline by exactly that much.
+      deadline = deadline + at.elapsedNow()
+      pausedAt = null
+    }
+    // The camera's first frames after a restart step through exposure/WB; the iOS engine gives them 1.5 s
+    // before an alert counts again (`cameraResumeGraceSeconds`).
+    cameraGraceUntil = clock.markNow() + 1500.milliseconds
+    interruptAlert = null
+    phase = SecureViewerPhase.READING
+  }
+
+  fun pauseAndExit() {
+    // Leaving a sensor-guess mask without destroying: the record stays, only this window closes.
+    close()
+  }
+
+  LaunchedEffect(phase, deadline) {
+    if (phase != SecureViewerPhase.READING) return@LaunchedEffect
+    while (true) {
+      // elapsedNow() of a future mark is negative, so its negation is the time left on the deadline.
+      val millisLeft = -deadline.elapsedNow().inWholeMilliseconds
+      val secondsLeft = if (millisLeft <= 0) 0 else ((millisLeft + 999) / 1000).toInt()
+      remaining = secondsLeft.coerceIn(0, total)
+      if (millisLeft <= 0) break
+      delay(minOf(millisLeft, 200L))
+    }
+    if (phase == SecureViewerPhase.READING) burn()
+  }
+
+  // Capture detection destroys in place on iOS for both facts: `screenshotTaken`/`screenCaptured` are
+  // capture-destructive, and `leftForeground` destroys because the countdown cannot run while suspended
+  // (`PopopxSecureSettings.destructiveOnBackground`, default true).
+  LaunchedEffect(Unit) {
+    PopopxSecureSignals.events.collect { signal ->
+      when (signal) {
+        PopopxSecureSignal.CAPTURE, PopopxSecureSignal.LEFT_FOREGROUND -> burn()
+      }
+    }
+  }
+
+  // The front-camera watch is bound to the reading phase, exactly like iOS: it starts when reading starts and
+  // is stopped by the phase change on interrupt/burn (the effect's finally) or by dispose.
   LaunchedEffect(phase) {
     if (phase != SecureViewerPhase.READING) return@LaunchedEffect
-    while (remaining > 0) {
-      delay(1_000)
-      if (phase == SecureViewerPhase.READING) remaining -= 1
+    val source = PopopxCameraGuardPlatform.source ?: return@LaunchedEffect
+    try {
+      source.start(
+        onAlert = { alert ->
+          if (phase == SecureViewerPhase.READING) {
+            val grace = cameraGraceUntil
+            if (grace == null || grace.hasPassedNow()) {
+              interruptAlert = alert
+              phase = SecureViewerPhase.INTERRUPTED
+              if (pausedAt == null) pausedAt = clock.markNow()
+            }
+          }
+        },
+        onFailure = { failure -> guardNote = failure.reasonText() },
+      )
+      if (guardNote == null) guardNote = source.startupNote
+    } finally {
+      source.stop()
     }
-    if (phase == SecureViewerPhase.READING && remaining <= 0) burn()
   }
 
   // The window is a security surface while it is open, whatever the setting says: the plaintext is on screen, so the
@@ -299,17 +412,33 @@ private fun PopopxSecureViewer(
   DisposableEffect(Unit) {
     val restore = appPrefs.privacyProtectScreen.get()
     platform.androidApplyScreenProtection(true)
-    onDispose { platform.androidApplyScreenProtection(restore) }
+    onDispose {
+      erasePlaintext()
+      PopopxCameraGuardPlatform.source?.stop()
+      platform.androidApplyScreenProtection(restore)
+    }
   }
 
   BackHandler {
-    if (phase == SecureViewerPhase.BURNED) close() else burn()
+    when (phase) {
+      // Back during the mask is the mask's own safe action: leave without destroying the message.
+      SecureViewerPhase.INTERRUPTED -> pauseAndExit()
+      SecureViewerPhase.BURNED -> close()
+      SecureViewerPhase.READING -> burn()
+    }
   }
 
   Box(Modifier.fillMaxSize().background(Color.Black)) {
     when (phase) {
       SecureViewerPhase.READING ->
-        SecureReading(text = text, total = total, remaining = remaining, onClose = burn)
+        SecureReading(text = text, total = total, remaining = remaining, guardNote = guardNote, onClose = burn)
+      SecureViewerPhase.INTERRUPTED ->
+        SecureInterruptMask(
+          title = interruptAlert?.reasonText().orEmpty(),
+          footnote = stringResource(MR.strings.popopx_secure_interrupt_footnote),
+          onResume = ::resumeReading,
+          onPauseAndExit = ::pauseAndExit,
+        )
       SecureViewerPhase.BURNED ->
         SecureMask(
           text = stringResource(MR.strings.popopx_secure_card_destroyed),
@@ -322,11 +451,79 @@ private fun PopopxSecureViewer(
   }
 }
 
+/**
+ * The camera-interrupt overlay, mirroring `PopopxSecureInterruptMask` on iOS: two actions because the evidence
+ * is a sensor's guess — the safe action (pause) is the prominent one and continuing is the deliberate
+ * exception in the outline tier.
+ */
+@Composable
+private fun SecureInterruptMask(
+  title: String,
+  footnote: String,
+  onResume: () -> Unit,
+  onPauseAndExit: () -> Unit,
+) {
+  Box(
+    Modifier
+      .fillMaxSize()
+      .systemBarsPadding()
+      .padding(PopopxSpace.m),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(
+      Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(20.dp))
+        .background(SecureSurface.cardFill)
+        .padding(PopopxSpace.xl),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(PopopxSpace.m),
+    ) {
+      Icon(
+        painterResource(MR.images.ic_visibility_off_filled), null, Modifier.size(40.dp),
+        tint = PopopxBrand,
+      )
+      Text(
+        title,
+        style = PopopxTypeScale.title2,
+        color = SecureSurface.ink,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+      )
+      Text(
+        footnote,
+        style = PopopxTypeScale.callout,
+        color = SecureSurface.inkSecondary,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+      )
+      Column(
+        verticalArrangement = Arrangement.spacedBy(PopopxSpace.s),
+        modifier = Modifier.padding(top = PopopxSpace.xxs),
+      ) {
+        SecureActionButton(
+          text = stringResource(MR.strings.popopx_secure_interrupt_pause),
+          icon = MR.images.ic_pause_filled,
+          role = SecureActionRole.PRIMARY,
+          onClick = onPauseAndExit,
+        )
+        SecureActionButton(
+          text = stringResource(MR.strings.popopx_secure_interrupt_continue),
+          icon = MR.images.ic_visibility_filled,
+          role = SecureActionRole.SECONDARY,
+          onClick = onResume,
+        )
+      }
+    }
+  }
+}
+
 @Composable
 private fun SecureReading(
   text: String,
   total: Int,
   remaining: Int,
+  guardNote: String?,
   onClose: () -> Unit,
 ) {
   var mode by remember { mutableStateOf(SecureReadMode.SPOTLIGHT) }
@@ -339,6 +536,25 @@ private fun SecureReading(
     verticalArrangement = Arrangement.spacedBy(PopopxSpace.l),
   ) {
     SecureHeader(total = total, remaining = remaining)
+    // The guard's own honesty row (iOS `guardStatus` note): a watch that could not start says so here instead of
+    // pretending the message is being protected by a camera that is not running.
+    if (guardNote != null) {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(
+          painterResource(MR.images.ic_secure_shield_warning), null, Modifier.size(13.dp),
+          tint = SecureSurface.inkSecondary,
+        )
+        Text(
+          guardNote,
+          style = PopopxTypeScale.caption,
+          color = SecureSurface.inkSecondary,
+          modifier = Modifier.weight(1f),
+        )
+      }
+    }
     Box(
       Modifier
         .fillMaxWidth()
@@ -370,7 +586,7 @@ private fun SecureReading(
       SecureActionButton(
         text = stringResource(MR.strings.popopx_secure_close_destroy),
         icon = MR.images.ic_lock_filled,
-        destructive = true,
+        role = SecureActionRole.DESTRUCTIVE,
         onClick = onClose,
         modifier = Modifier.padding(top = PopopxSpace.xxs),
       )
@@ -660,7 +876,7 @@ private fun SecureMask(text: String, footnote: String, onDismiss: () -> Unit) {
       SecureActionButton(
         text = stringResource(MR.strings.ok),
         icon = null,
-        destructive = false,
+        role = SecureActionRole.SECONDARY,
         onClick = onDismiss,
         modifier = Modifier.padding(top = PopopxSpace.xxs),
         fullWidth = false,
@@ -669,26 +885,42 @@ private fun SecureMask(text: String, footnote: String, onDismiss: () -> Unit) {
   }
 }
 
+/**
+ * The three tiers the security window uses (`SecureSheetActionButton` on iOS): the safe action is brand-filled,
+ * neutral actions are the dark outlined bar, and the destructive burn is the only red surface in the app's
+ * security UI. The role decides ink, fill and border together so no call site can pair a red fill with dark ink.
+ */
+private enum class SecureActionRole { PRIMARY, SECONDARY, DESTRUCTIVE }
+
 @Composable
 private fun SecureActionButton(
   text: String,
   icon: ImageResource?,
-  destructive: Boolean,
+  role: SecureActionRole,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   fullWidth: Boolean = true,
 ) {
   val shape = RoundedCornerShape(12.dp)
-  val ink = if (destructive) Color.White else SecureSurface.ink
+  val ink = when (role) {
+    SecureActionRole.PRIMARY -> PopopxOnBrand
+    SecureActionRole.SECONDARY -> SecureSurface.ink
+    SecureActionRole.DESTRUCTIVE -> Color.White
+  }
+  val fill = when (role) {
+    SecureActionRole.PRIMARY -> PopopxBrand
+    // The secondary role's fill is the dark card colour iOS already uses on this surface; the component tokens flip
+    // with the theme, so the fixed value is spelled here next to the other security-surface constants.
+    SecureActionRole.SECONDARY -> Color(0xFF1C1C1E)
+    SecureActionRole.DESTRUCTIVE -> PopopxDangerFill
+  }
   Row(
     modifier
       .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
       .heightIn(min = 48.dp)
       .clip(shape)
-      // The secondary role's fill is the dark card colour iOS already uses on this surface; the component tokens flip
-      // with the theme, so the fixed value is spelled here next to the other security-surface constants.
-      .background(if (destructive) PopopxDangerFill else Color(0xFF1C1C1E))
-      .then(if (destructive) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.4f), shape))
+      .background(fill)
+      .then(if (role == SecureActionRole.SECONDARY) Modifier.border(1.dp, Color.White.copy(alpha = 0.4f), shape) else Modifier)
       .clickable(onClick = onClick)
       .padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.s),
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs, Alignment.CenterHorizontally),
