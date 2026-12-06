@@ -19,8 +19,9 @@ import kotlinx.coroutines.withContext
 // MediaCodec and a signature read — and one deliberate narrowing from ruling 1: the document container is
 // unpacked but never emitted, because iOS writes LZFSE behind the same magic (see `documentResult`).
 //
-// Nothing here runs on desktop: the mount refuses non-Android callers, exactly as the eco mount does, so the
-// desktop app's attachments and its snapshot baselines cannot move as a side effect of this port.
+// On desktop only the image path is backed (ImageIO re-encode, which drops identity metadata and is what the
+// composer's caption reports); video and container work decline, so those attachments fall back to the send
+// path they always took.
 
 enum class PopopxAttachmentKind {
   IMAGE,

@@ -31,12 +31,14 @@ import chat.popopx.common.agent.PopopxAgentReceiptWire
 import chat.popopx.common.agent.PopopxAgentTask
 import chat.popopx.common.copilot.PopopxEcoAssistantState
 import chat.popopx.common.copilot.PopopxEcoWhisperBar
+import chat.popopx.common.location.PopopxLocationPayload
 import chat.popopx.common.media.*
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.ChatModel.filesToDelete
 import chat.popopx.common.platform.*
 import chat.popopx.common.schedule.PopopxScheduleWire
+import chat.popopx.common.secure.PopopxSecurePayload
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.agent.PopopxAgentReceiptJournal
 import chat.popopx.common.views.agent.PopopxAgentReceiptResponder
@@ -47,6 +49,8 @@ import chat.popopx.common.views.chat.group.relayConnStatus
 import chat.popopx.common.views.chat.item.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.schedule.PopopxScheduleComposerView
+import chat.popopx.common.views.commerce.PopopxGiftBadgeCardSheet
+import chat.popopx.common.views.commerce.PopopxSendRedPacketSheet
 import chat.popopx.common.views.newchat.RelayProgressIndicator
 import chat.popopx.common.views.newchat.RelayStatusIndicator
 import chat.popopx.common.views.newchat.noShownBadge
@@ -293,7 +297,11 @@ expect fun AttachmentSelection(
   composeState: MutableState<ComposeState>,
   attachmentOption: MutableState<AttachmentOption?>,
   processPickedFile: (URI?, String?) -> Unit,
-  processPickedMedia: (List<URI>, String?) -> Unit
+  processPickedMedia: (List<URI>, String?) -> Unit,
+  sendMsgEnabled: Boolean,
+  filesProhibited: Boolean,
+  filesProhibitedMessage: String?,
+  sendLocation: (PopopxLocationPayload) -> Unit,
 )
 
 fun MutableState<ComposeState>.onFilesAttached(uris: List<URI>) {
@@ -417,6 +425,16 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
     }
   }
   if (imagesPreview.isNotEmpty()) {
+    // Warm the engine once per accepted attachment so the preview bar can state what really happened to
+    // each one before the send button is pressed; the send itself takes these entries over.
+    PopopxOutgoingMediaCache.retainOnly(content.map { it.uri })
+    for (item in content) {
+      when (item) {
+        is UploadContent.SimpleImage, is UploadContent.Video ->
+          PopopxOutgoingMediaCache.prepare(item.uri, maxFileSize)
+        is UploadContent.AnimatedImage -> {}
+      }
+    }
     value = value.copy(message = if (text != null) ComposeMessage(text) else value.message, preview = ComposePreview.MediaPreview(imagesPreview, content))
   }
 }
@@ -431,6 +449,8 @@ fun ComposeView(
   composeState: MutableState<ComposeState>,
   showCommandsMenu: MutableState<Boolean>,
   attachmentOption: MutableState<AttachmentOption?>,
+  popopxBurnSeconds: MutableState<Int?>,
+  popopxSecureSeconds: MutableState<Int?> = remember { mutableStateOf<Int?>(null) },
   showChooseAttachment: () -> Unit,
   focusRequester: FocusRequester?,
 ) {
@@ -462,8 +482,9 @@ fun ComposeView(
   val smallFont = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.onBackground)
   val textStyle = remember(MaterialTheme.colors.isLight) { mutableStateOf(smallFont) }
   val recState: MutableState<RecordingState> = remember { mutableStateOf(RecordingState.NotStarted) }
-  // The toolbar's burn key owns one value, and every send without an explicit duration reads it.
-  var popopxBurnSeconds by remember { mutableStateOf<Int?>(null) }
+  // The toolbar's burn key owns one value, and every send without an explicit duration reads it. The
+  // state object is handed in because the "+" panel draws the same switch (iOS
+  // `PopopxInputBar.disappearingBlock`), and two switch drawings must read one value.
   // The task whose signed stop was just delivered. The receipt message lands in the list at once,
   // so without this window the stop key would vanish before its checkmark could be seen.
   var popopxStopAckTaskId by remember { mutableStateOf<String?>(null) }
@@ -485,7 +506,6 @@ fun ComposeView(
   }
   val popopxAgentContactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId
   val emojiPickerShown = rememberSaveable { mutableStateOf(false) }
-  AttachmentSelection(composeState, attachmentOption, composeState::processPickedFile) { uris, text -> CoroutineScope(Dispatchers.IO).launch { composeState.processPickedMedia(uris, text) } }
 
   suspend fun fetchAndUpdateLinkPreview(url: String) {
     composeState.value = composeState.value.copy(preview = ComposePreview.CLinkPreview(null))
@@ -1052,22 +1072,75 @@ fun ComposeView(
 
   // The `Schedule` entry in the attachment panel. The platform pickers deliberately do not consume
   // this option, so this is the only effect that clears it. The finished card travels as one ordinary
-  // non-live message through the same gate as every other send; a Direct chat without a contact can
-  // reach neither the composer nor the peer, so the entry is inert there.
+  // non-live message through the same gate as every other send. The alerts below are iOS's own order
+  // (`popopxPlusAction(.schedule)`, ComposeView.swift:1831-1840); the cell is already filtered to a
+  // direct chat that can send, so they back the narrow window where the chat changed while the
+  // panel was open.
   LaunchedEffect(attachmentOption.value) {
     if (attachmentOption.value != AttachmentOption.Schedule) return@LaunchedEffect
     attachmentOption.value = null
-    val contactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId
-    if (contactId == null || contactId <= 0) return@LaunchedEffect
-    ModalManager.center.showCustomModal { close ->
-      PopopxScheduleComposerView(close = close, counterOf = null) { proposal ->
-        close()
-        if (PopopxScheduleWire.isValid(proposal)) {
-          withLongRunningApi(slow = 60_000) {
-            sendMessageAsync(PopopxScheduleWire.wireText(proposal), live = false, ttl = null)
+    when {
+      composeState.value.attachmentDisabled -> AlertManager.shared.showAlertMsg(
+        title = generalGetString(MR.strings.schedule_send_blocked_title),
+        text = generalGetString(MR.strings.schedule_send_blocked_message),
+      )
+      !chat.chatInfo.sendMsgEnabled -> AlertManager.shared.showAlertMsg(
+        title = generalGetString(MR.strings.chat_not_ready_title),
+        text = generalGetString(MR.strings.chat_not_ready_send_msg),
+      )
+      else -> {
+        val contactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId
+        if (contactId == null || contactId <= 0) return@LaunchedEffect
+        ModalManager.center.showCustomModal { close ->
+          PopopxScheduleComposerView(close = close, counterOf = null) { proposal ->
+            close()
+            if (PopopxScheduleWire.isValid(proposal)) {
+              withLongRunningApi(slow = 60_000) {
+                sendMessageAsync(PopopxScheduleWire.wireText(proposal), live = false, ttl = null)
+              }
+            }
           }
         }
       }
+    }
+  }
+
+  // The `Red packet` entry: the sheet owns the debit, the signature and the delivery, and it
+  // re-delivers its own text unchanged on retry. Like Schedule, no platform picker consumes this
+  // option, so this effect is the only one that clears it. The wire line is an ordinary non-live
+  // message, exactly the shape iOS sends.
+  LaunchedEffect(attachmentOption.value) {
+    if (attachmentOption.value != AttachmentOption.RedPacket) return@LaunchedEffect
+    attachmentOption.value = null
+    val direct = chat.chatInfo as? ChatInfo.Direct ?: return@LaunchedEffect
+    if (direct.contact.contactId <= 0) return@LaunchedEffect
+    ModalManager.center.showCustomModal { close ->
+      PopopxSendRedPacketSheet(
+        close = close,
+        destinationName = direct.contact.profile.displayName,
+        onSendText = { text -> sendMessageAsync(text, live = false, ttl = null) != null }
+      )
+    }
+  }
+
+  // The `Gift card` / `Compute Credits gift card` entries. iOS opens the gift sheet for `.giftCard`
+  // and `PopopxCreditsStoreView(contactId:)` (the store page's gift segment) for `.creditsGiftCard`
+  // (`ComposeView.swift:1825-1832`); the store page has no desktop port, so both cells land on the
+  // one gift surface, whose presenter is family-aware and mints/sends a credit voucher through the
+  // `PPXC1-` legs unchanged. The cells only exist in a direct chat that can send (the plus panel
+  // gates them on `directChat && sendMsgEnabled`), and iOS keeps a `guard let contactId` above the
+  // sheet — that guard is the `return` below, for the window where the chat changed under the panel.
+  LaunchedEffect(attachmentOption.value) {
+    if (attachmentOption.value != AttachmentOption.GiftCard &&
+      attachmentOption.value != AttachmentOption.CreditsGiftCard
+    ) {
+      return@LaunchedEffect
+    }
+    attachmentOption.value = null
+    val direct = chat.chatInfo as? ChatInfo.Direct ?: return@LaunchedEffect
+    if (direct.contact.contactId <= 0) return@LaunchedEffect
+    ModalManager.center.showCustomModal { close ->
+      PopopxGiftBadgeCardSheet(close = close, contactId = direct.contact.contactId)
     }
   }
 
@@ -1086,6 +1159,164 @@ fun ComposeView(
     withLongRunningApi(slow = 120_000) {
       sendMessageAsync(null, false, ttl, sign, toChat, composed ?: composeState.value)
     }
+  }
+
+  // The top-secret tier's send path, ported from iOS `popopxComposerSend` + `popopxSendSecure*`
+  // (ComposeView.swift:1618-1670, :1976-2135). The route table is read at the gesture and read
+  // again at send time, so the decision always sees the draft that is really going out.
+  fun popopxSecureFlags(cs: ComposeState = composeState.value) = cs.popopxSecureFlags()
+
+  fun popopxSecureBlocked(refusal: PopopxSecureRouteRefusal) {
+    AlertManager.shared.showAlertMsg(
+      title = generalGetString(MR.strings.secure_send_refused_title),
+      text = popopxSecureRefusalSentence(refusal)
+    )
+  }
+
+  fun popopxSecureNotSent(sentence: String) {
+    AlertManager.shared.showAlertMsg(
+      title = generalGetString(MR.strings.secure_not_sent_title),
+      text = sentence
+    )
+  }
+
+  // The destination of "Send location" (iOS `popopxSendLocation`, ComposeView.swift:1869-1900). On the
+  // wire a location is one plain text line, so it shares the ordinary text decision table. It
+  // deliberately bypasses `sendMessageAsync`: that chain drags the draft along (the six branches of
+  // `composeState.preview`) and clears it at the end - a location is a standalone message, and the box
+  // and its link preview must stay exactly as they are. It also never enters the compose-link path:
+  // `popopx://loc` and one-time invite links share the same scheme, and being treated as a connection
+  // link would turn one location message into one add-a-contact.
+  fun popopxSendLocation(payload: PopopxLocationPayload) {
+    withLongRunningApi {
+      // The tier is one-shot, exactly as on the ordinary path: it goes back to nil after sending, and
+      // the next message returns to "not view-once".
+      val ttl = popopxBurnSeconds.value
+      popopxBurnSeconds.value = null
+      send(
+        chat, MsgContent.MCText(payload.messageContent),
+        quoted = null, file = null, live = false, ttl = ttl, mentions = emptyMap(), sign = false
+      )
+    }
+  }
+
+  // The attachment pickers live down here only because `popopxSendLocation` above is a local function
+  // and Kotlin has no forward references; the iOS mount (`ComposeView.swift:853-856`) sits at the same
+  // level - the chat view, where the picker's confirmation gate also lives.
+  AttachmentSelection(
+    composeState,
+    attachmentOption,
+    composeState::processPickedFile,
+    { uris, text -> CoroutineScope(Dispatchers.IO).launch { composeState.processPickedMedia(uris, text) } },
+    sendMsgEnabled = chat.chatInfo.sendMsgEnabled,
+    filesProhibited = chatsCtx.secondaryContextFilter == null && !chat.chatInfo.featureEnabled(ChatFeature.Files),
+    filesProhibitedMessage = if (chat.chatInfo is ChatInfo.Group) generalGetString(MR.strings.only_owners_can_enable_files_and_media) else null,
+  ) { payload -> popopxSendLocation(payload) }
+
+  // The wrap-up after a successful top-secret send: the plaintext in the box, the link preview
+  // (a second copy of that same draft) and both tiers go back to empty - one send, one choice.
+  // Not clearing the text would leave this message on the sender's own screen permanently.
+  fun popopxAfterSecureSend() {
+    composeState.value = composeState.value.copy(
+      message = ComposeMessage(""),
+      parsedMessage = emptyList(),
+      mentions = emptyMap(),
+    )
+    resetLinkPreview()
+    popopxSecureSeconds.value = null
+    popopxBurnSeconds.value = null
+    chatModel.removeLiveDummy()
+  }
+
+  fun popopxSendSecureText(plaintext: String, smpTTL: Int?, secureTTL: Int) {
+    withLongRunningApi(slow = 120_000) {
+      try {
+        // The caller's synchronous claim set `isSending`; dropping exactly that bit keeps this
+        // re-read from refusing the send as a competing draft (iOS `ignoringOwnSendClaim`).
+        val route = PopopxSecureRoute.route(
+          composeState.value.preview, secureTTL, popopxSecureFlags().ignoringOwnSendClaim(true)
+        )
+        if (route !is PopopxSecureRoute.SecureText) {
+          // The photo branch is picked by the caller; sealing text over it would send something
+          // other than what is on screen. A refusal here is the alert.
+          if (route is PopopxSecureRoute.Refused) popopxSecureBlocked(route.refusal)
+          return@withLongRunningApi
+        }
+        if (!chat.chatInfo.sendMsgEnabled) {
+          AlertManager.shared.showAlertMsg(
+            generalGetString(MR.strings.chat_not_ready_title),
+            generalGetString(MR.strings.chat_not_ready_send_msg)
+          )
+          return@withLongRunningApi
+        }
+        val utf8 = plaintext.encodeToByteArray()
+        if (utf8.isEmpty()) {
+          popopxSecureNotSent(generalGetString(MR.strings.secure_not_sent_empty))
+          return@withLongRunningApi
+        }
+        if (utf8.size > PopopxSecurePayload.MAXIMUM_PLAIN_BYTES) {
+          popopxSecureNotSent(
+            String.format(
+              generalGetString(MR.strings.secure_not_sent_too_long),
+              PopopxSecurePayload.MAXIMUM_PLAIN_BYTES / 1024,
+              utf8.size
+            )
+          )
+          return@withLongRunningApi
+        }
+        val payload = PopopxSecurePayload.make(plaintext, secureTTL)
+        if (payload == null) {
+          popopxSecureNotSent(generalGetString(MR.strings.secure_not_sent_sealing))
+          return@withLongRunningApi
+        }
+        // No quote, no mentions and no signature: the wire carries nothing but the ciphertext
+        // line. The SMP tier (`smpTTL`) still applies beside the top-secret dwell.
+        val sentItem = send(
+          chat, MsgContent.MCText(payload.messageContent),
+          quoted = null, file = null, live = false, ttl = smpTTL, mentions = emptyMap(), sign = false
+        )
+        // Only a real send clears the draft: when `send` returns null it has popped its own
+        // notice, and clearing the plaintext then would lose a message for nothing.
+        if (sentItem != null) popopxAfterSecureSend()
+      } finally {
+        composeState.value = composeState.value.copy(inProgress = false)
+      }
+    }
+  }
+
+  // The photo branch of an armed top-secret send: the ordinary photo chain with the tier's own
+  // duration as the burn timer (the shorter of the two armed tiers wins), so the photo also
+  // leaves the server after it. Both tier choices clear only after a message really went out.
+  fun popopxSendSecureImage(smpTTL: Int?, secureTTL: Int) {
+    if (composeState.value.inProgress) return
+    composeState.value = composeState.value.copy(inProgress = true)
+    withLongRunningApi(slow = 120_000) {
+      val sent = sendMessageAsync(null, false, PopopxSecureRoute.imageTTLSeconds(smpTTL, secureTTL))
+      if (sent != null) {
+        popopxSecureSeconds.value = null
+        popopxBurnSeconds.value = null
+      }
+    }
+  }
+
+  // The composer's send gesture with the top-secret tier considered first. `smpTTL` is the same
+  // one-send-one-choice burn value the ordinary path takes (explicit dropdown timer, or the
+  // toolbar key unless editing/forwarding). Unarmed = false means the caller runs the ordinary
+  // send instead.
+  fun popopxSecureComposerSend(cs: ComposeState, smpTTL: Int?): Boolean {
+    val secureTTL = popopxSecureSeconds.value ?: return false
+    when (val route = PopopxSecureRoute.route(cs.preview, secureTTL, popopxSecureFlags(cs))) {
+      PopopxSecureRoute.SecureText -> {
+        // This branch never enters `sendMessageAsync`, so nothing else claims the composer for
+        // it; the claim is synchronous, and the coroutine releases it on every exit.
+        if (composeState.value.inProgress) return true
+        composeState.value = composeState.value.copy(inProgress = true)
+        popopxSendSecureText(cs.message.text, smpTTL, secureTTL)
+      }
+      PopopxSecureRoute.SecureImage -> popopxSendSecureImage(smpTTL, secureTTL)
+      is PopopxSecureRoute.Refused -> popopxSecureBlocked(route.refusal)
+    }
+    return true
   }
 
   fun sanitizeMessage(parsedMsg: List<FormattedText>): Triple<String, List<FormattedText>, Int?> {
@@ -1185,8 +1416,11 @@ fun ComposeView(
   fun removeImage(index: Int) {
     val preview = composeState.value.preview as? ComposePreview.MediaPreview ?: return
     if (index !in preview.images.indices || index !in preview.content.indices) return
+    val removed = preview.content[index]
     val images = preview.images.toMutableList().also { it.removeAt(index) }
     val content = preview.content.toMutableList().also { it.removeAt(index) }
+    // A dismissed thumbnail's pick-time preparation (staged copy + engine output) has no future.
+    PopopxOutgoingMediaCache.discard(removed.uri)
     composeState.value = composeState.value.copy(
       preview = if (images.isEmpty()) ComposePreview.NoPreview else ComposePreview.MediaPreview(images, content)
     )
@@ -1456,7 +1690,7 @@ fun ComposeView(
     val burnAllowed = remember(cInfo) { cInfo.featureEnabled(ChatFeature.TimedMessages) }
     IconButton(
       onClick = {
-        popopxBurnSeconds = if (popopxBurnSeconds == null) {
+        popopxBurnSeconds.value = if (popopxBurnSeconds.value == null) {
           chatModel.controller.appPrefs.customDisappearingMessageTime.get()
         } else {
           null
@@ -1465,9 +1699,9 @@ fun ComposeView(
       enabled = burnAllowed && !composeState.value.editing
     ) {
       Icon(
-        painterResource(if (popopxBurnSeconds != null) MR.images.ic_timer_filled else MR.images.ic_timer),
-        stringResource(if (popopxBurnSeconds != null) MR.strings.burn_after_reading_on else MR.strings.burn_after_reading),
-        tint = if (popopxBurnSeconds != null) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
+        painterResource(if (popopxBurnSeconds.value != null) MR.images.ic_timer_filled else MR.images.ic_timer),
+        stringResource(if (popopxBurnSeconds.value != null) MR.strings.burn_after_reading_on else MR.strings.burn_after_reading),
+        tint = if (popopxBurnSeconds.value != null) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
         modifier = Modifier.size(24.dp)
       )
     }
@@ -1599,7 +1833,7 @@ fun ComposeView(
           is RecordingState.Finished -> if (it.durationMs > 300) {
             onAudioAdded(it.filePath, it.durationMs, true)
             // Releasing the hold sends the note; the preview exists only to carry the upload.
-            sendMessage(ttl = popopxBurnSeconds)
+            sendMessage(ttl = popopxBurnSeconds.value)
           } else {
             cancelVoice()
           }
@@ -1735,7 +1969,16 @@ fun ComposeView(
         val cs = composeState.value
         // An armed burn key applies to the next ordinary send; an explicit timer chosen from the
         // dropdown, an edit and a forward all carry their own meaning and keep it.
-        sendMessage(ttl ?: popopxBurnSeconds.takeIf { !cs.editing && !cs.forwarding })
+        val smpTTL = ttl ?: popopxBurnSeconds.value.takeIf { !cs.editing && !cs.forwarding }
+        // An armed top-secret tier takes the draft down its own route; the ordinary send pipeline
+        // (link preview, quote, mentions) never sees the plaintext.
+        if (popopxSecureComposerSend(cs, smpTTL)) {
+          return@SendMsgView
+        }
+        sendMessage(smpTTL)
+        // One send, one choice: the burn tier never leaks onto the next message (iOS clears its
+        // `popopxTTLSeconds` on every host send).
+        popopxBurnSeconds.value = null
         resetLinkPreview()
       },
       sendSignedMessage = {

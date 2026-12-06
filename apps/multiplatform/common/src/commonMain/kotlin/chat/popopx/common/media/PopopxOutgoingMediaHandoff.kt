@@ -4,7 +4,6 @@ import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.CryptoFile
 import chat.popopx.common.model.encryptCryptoFile
-import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatController
 import chat.popopx.common.platform.getAppFilePath
 import chat.popopx.common.platform.inputStream
@@ -27,8 +26,10 @@ import java.net.URI
 // be given a substituted URI: it has to produce the attachment itself, from a file, which is what
 // [popopxSaveLocalFile] does — the same tail `saveFileFromUri` runs, with the destination name chosen the same way.
 //
-// Every decline returns control to the caller's original code path, so with the engine switched off, on desktop, or
-// after any failure inside the platform layer, the bytes sent are exactly what this phase would have sent.
+// Every decline returns control to the caller's original code path, so with the engine switched off or after any
+// failure inside the platform layer, the bytes sent are exactly what this phase would have sent. On desktop only
+// images have a real engine backing; the other kinds decline and fall back, which is the same code path they
+// always took.
 
 /**
  * The single mount used by the composer's media branches. [fallback] is today's save call, kept at the call site so
@@ -42,8 +43,32 @@ suspend fun popopxOutgoingFile(
   hiddenFileNamePrefix: String?,
   fallback: () -> CryptoFile?,
 ): CryptoFile? {
-  if (!appPlatform.isAndroid || !PopopxMediaSettings.shared.isEngineEnabled) return fallback()
+  if (!PopopxMediaSettings.shared.isEngineEnabled) return fallback()
   val displayName = getFileName(uri) ?: return fallback()
+  // Pick-time preparation (the status badges' source) already ran the engine for this URI: reuse its result
+  // instead of compressing the same bytes twice. The large-group ceiling is judged here, because only this
+  // call site knows the conversation the bytes are really going to.
+  val cached = PopopxOutgoingMediaCache.take(uri)
+  if (cached != null) {
+    val attachment = cached.attachment
+    val blocked = PopopxMediaSettings.shared.appliesToGroup(groupMemberCount) &&
+      attachment.finalBytes > PopopxMediaSettings.shared.sizeCeiling
+    if (blocked) {
+      cached.deleteFiles()
+      AlertManager.shared.showAlertMsg(
+        title = generalGetString(MR.strings.large_file),
+        text = PopopxOutgoingMediaInterceptor.shared.blockedMessage,
+      )
+      return null
+    }
+    if (!attachment.compressed) {
+      cached.deleteFiles()
+      return fallback()
+    }
+    val saved = runCatching { popopxSaveLocalFile(attachment.file, displayName, hiddenFileNamePrefix, maxBytes) }.getOrNull()
+    cached.deleteFiles()
+    return saved ?: fallback()
+  }
   val source = popopxCopyToSandbox(uri, displayName, maxBytes) ?: return fallback()
   val attachment = try {
     PopopxOutgoingMediaInterceptor.shared.prepareOne(source, groupMemberCount)
@@ -111,7 +136,7 @@ private fun popopxSaveLocalFile(
 }
 
 /** The picked file, streamed into the engine's sandbox under its provider name. Null if it cannot be staged. */
-private fun popopxCopyToSandbox(uri: URI, displayName: String, maxBytes: Long): File? {
+internal fun popopxCopyToSandbox(uri: URI, displayName: String, maxBytes: Long): File? {
   val directory = runCatching { PopopxMediaEngineCore.workingDirectory() }.getOrNull() ?: return null
   val target = File(directory, uniqueCombine(PopopxDocumentContainer.sanitize(displayName), directory))
   val input = uri.inputStream() ?: return null

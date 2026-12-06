@@ -15,21 +15,32 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import chat.popopx.common.media.PopopxOutgoingMediaCache
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.platform.base64ToBitmap
 import chat.popopx.res.*
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.UploadContent
+import chat.popopx.common.views.helpers.uri
 
 @Composable
 fun ComposeImageView(media: ComposePreview.MediaPreview, removeImage: (Int) -> Unit, cancelEnabled: Boolean) {
   val sentColor = MaterialTheme.appColors.sentMessage
-  Row(
+  // The prepare finishes on a background thread after the pick returned; this read is what turns that into
+  // one recomposition of the caption row (see PopopxOutgoingMediaCache.version).
+  val statusVersion = PopopxOutgoingMediaCache.version
+  val statusLabels = remember(statusVersion, media.content) {
+    media.content.mapNotNull { PopopxOutgoingMediaCache.statusOf(it.uri) }
+      .distinct()
+      .map { it.label() }
+  }
+  Column(
     Modifier
       .padding(top = 8.dp)
       .background(sentColor),
-    verticalAlignment = Alignment.CenterVertically,
   ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
     LazyRow(
       Modifier.weight(1f).padding(start = DEFAULT_PADDING_HALF, end = DEFAULT_PADDING_HALF),
       verticalAlignment = Alignment.CenterVertically,
@@ -84,6 +95,19 @@ fun ComposeImageView(media: ComposePreview.MediaPreview, removeImage: (Int) -> U
           }
         }
       }
+    }
+    }
+    // The per-attachment truth from PopopxMediaStatus — no sentence is shown before the engine has spoken,
+    // and "sent unchanged" is stated as plainly as "metadata removed".
+    if (statusLabels.isNotEmpty()) {
+      Text(
+        statusLabels.joinToString(" · "),
+        style = MaterialTheme.typography.caption,
+        color = MaterialTheme.colors.onSurface.copy(alpha = 0.72f),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(start = DEFAULT_PADDING_HALF, end = DEFAULT_PADDING_HALF, bottom = 4.dp),
+      )
     }
   }
 }
