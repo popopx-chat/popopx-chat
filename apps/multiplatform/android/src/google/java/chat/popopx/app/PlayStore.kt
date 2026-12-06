@@ -16,11 +16,14 @@ import chat.popopx.common.platform.mainActivity
 import chat.popopx.common.views.badges.*
 import chat.popopx.common.views.helpers.withLongRunningApi
 import com.android.billingclient.api.*
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 const val hasPlatformStore = true
 
@@ -315,14 +318,50 @@ private fun checkBillingResult(result: BillingResult) {
 fun popopxBillingChannel(): PopopxBillingChannel = PopopxBillingChannel.GOOGLE_PLAY
 
 // Play is present only if the Play Store package can actually be seen — Android 11+ hides it without the
-// `<queries><package name="com.android.vending">` declaration carried in the google flavor manifest. A device
-// that kept the APK but lost Play services then answers false, which is the switch to the external checkout
-// lane; the previous unconditional `true` left that device with a buy button that could only ever fail.
-fun popopxBillingReady(): Boolean = try {
+// `<queries><package name="com.android.vending">` declaration carried in the google flavor manifest.
+// Package presence alone is NOT availability: Chinese ROMs keep a com.android.vending package that cannot
+// serve BillingClient at all (BILLING_UNAVAILABLE), which used to leave "Light up" on the paywall and a
+// dead "store unavailable" toast. So the first paint answers from the package, the async probe tightens it
+// to package + Play services + a real startConnection, and any unavailable verdict keeps it demoted.
+@Volatile private var popopxBillingVerified: Boolean? = null
+
+private fun popopxVendingPackagePresent(): Boolean = try {
   androidAppContext.packageManager.getPackageInfo("com.android.vending", 0)
   true
 } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
   false
+}
+
+fun popopxBillingReady(): Boolean = popopxBillingVerified ?: popopxVendingPackagePresent()
+
+// The three locks of the handshake, each able to fail the whole probe: the manifest-visible Play package,
+// Google Play services availability, and BillingClient.startConnection answering OK. Sticky within the
+// process — a demoted session stays on the external lane instead of re-offering a CTA that can only fail.
+suspend fun popopxProbeBillingReadiness(): Boolean {
+  popopxBillingVerified?.let { return it }
+  val packagePresent = popopxVendingPackagePresent()
+  val gmsAvailable = packagePresent && googlePlayServicesAvailable()
+  // Bounded: a ROM whose billing service never calls back must not leave the paywall waiting on a
+  // provisional store lane — silence after three seconds reads as unavailable, like any other failure.
+  val connectionOk = gmsAvailable && try {
+    withTimeoutOrNull(3_000) { connectedPopopxBillingClient() } != null
+  } catch (e: Exception) {
+    false
+  }
+  Log.i(TAG, "popopxBillingProbe: package=$packagePresent gms=$gmsAvailable connection=$connectionOk")
+  popopxBillingVerified = connectionOk
+  return connectionOk
+}
+
+private fun googlePlayServicesAvailable(): Boolean = try {
+  GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(androidAppContext) == ConnectionResult.SUCCESS
+} catch (t: Throwable) {
+  // A ROM without the GMS classes answers with a linkage error rather than a status code.
+  false
+}
+
+private fun popopxDemoteIfUnavailable(result: PopopxBillingResult) {
+  if (result == PopopxBillingResult.StoreUnavailable) popopxBillingVerified = false
 }
 
 @Volatile private var popopxBillingClient: BillingClient? = null
@@ -357,16 +396,16 @@ suspend fun loadPopopxBillingCatalog(): List<PopopxBillingProduct> = try {
 }
 
 suspend fun purchasePopopxBillingSku(sku: PopopxBillingSku): PopopxBillingResult {
-  val activity = mainActivity.get() ?: return PopopxBillingResult.StoreUnavailable
+  val activity = mainActivity.get() ?: return PopopxBillingResult.StoreUnavailable.also(::popopxDemoteIfUnavailable)
   val client = try {
     connectedPopopxBillingClient()
   } catch (e: Exception) {
-    return PopopxBillingResult.StoreUnavailable
+    return PopopxBillingResult.StoreUnavailable.also(::popopxDemoteIfUnavailable)
   }
   val offer = popopxOffers[sku] ?: run {
     loadPopopxBillingCatalog()
     popopxOffers[sku]
-  } ?: return PopopxBillingResult.StoreUnavailable
+  } ?: return PopopxBillingResult.StoreUnavailable.also(::popopxDemoteIfUnavailable)
   val productParams = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(offer.details)
   offer.offerToken?.let { productParams.setOfferToken(it) }
   val params = BillingFlowParams.newBuilder()
@@ -376,8 +415,10 @@ suspend fun purchasePopopxBillingSku(sku: PopopxBillingSku): PopopxBillingResult
   popopxPurchase = purchase
   try {
     val launched = withContext(Dispatchers.Main) { client.launchBillingFlow(activity, params) }
-    if (launched.responseCode != BillingClient.BillingResponseCode.OK) return popopxBillingError(launched)
-    return purchase.await()
+    if (launched.responseCode != BillingClient.BillingResponseCode.OK) {
+      return popopxBillingError(launched).also(::popopxDemoteIfUnavailable)
+    }
+    return purchase.await().also(::popopxDemoteIfUnavailable)
   } finally {
     popopxPurchase = null
   }
@@ -435,11 +476,13 @@ suspend fun restorePopopxBillingPurchases(): PopopxBillingRestoreResult {
   val client = try {
     connectedPopopxBillingClient()
   } catch (e: Exception) {
+    popopxBillingVerified = false
     return PopopxBillingRestoreResult.StoreUnavailable
   }
   val inApp = try {
     queryPopopxBillingPurchases(client, BillingClient.ProductType.INAPP)
   } catch (e: Exception) {
+    popopxBillingVerified = false
     return PopopxBillingRestoreResult.StoreUnavailable
   }
   // A Play that cannot sell subscriptions holds none; any other failure must not read as "nothing to restore".
@@ -448,6 +491,7 @@ suspend fun restorePopopxBillingPurchases(): PopopxBillingRestoreResult {
     else try {
       queryPopopxBillingPurchases(client, BillingClient.ProductType.SUBS)
     } catch (e: Exception) {
+      popopxBillingVerified = false
       return PopopxBillingRestoreResult.StoreUnavailable
     }
   return PopopxBillingRestoreResult.Purchases((inApp + subs).mapNotNull { popopxPurchaseResult(it) })

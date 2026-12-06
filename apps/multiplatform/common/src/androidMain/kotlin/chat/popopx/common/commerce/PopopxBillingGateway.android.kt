@@ -13,6 +13,8 @@ actual object PopopxBillingGateway {
 
   actual fun isStoreReady(): Boolean = platform.androidPopopxBillingReady()
 
+  actual suspend fun probeStoreReadiness(): Boolean = platform.androidPopopxProbeStoreReadiness()
+
   actual suspend fun loadCatalog(): List<PopopxBillingProduct> = platform.androidPopopxLoadCatalog()
 
   actual suspend fun purchase(sku: PopopxBillingSku): PopopxBillingResult = platform.androidPopopxPurchase(sku)

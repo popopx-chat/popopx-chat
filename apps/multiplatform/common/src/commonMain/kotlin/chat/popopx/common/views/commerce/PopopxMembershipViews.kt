@@ -81,6 +81,7 @@ import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxRedeemCode
+import chat.popopx.common.commerce.PopopxStoreAdmission
 import chat.popopx.common.commerce.PopopxStoreEntitlements
 import chat.popopx.common.commerce.commerceNowMs
 import chat.popopx.common.platform.ColumnWithScrollBar
@@ -414,14 +415,21 @@ private enum class PopopxPaywallTab { BADGE, GIFT }
 fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
   val scope = rememberCoroutineScope()
   val channel = PopopxBillingGateway.channel
-  val storeReady = PopopxBillingGateway.isStoreReady()
+  // The store lane is provisional until the handshake answers: a device can carry a Play package that
+  // cannot serve BillingClient (Huawei ROM residue), and the page must flip to the external lane then.
+  val admission = remember { PopopxStoreAdmission(channel, PopopxBillingGateway.isStoreReady()) }
   var catalog by remember { mutableStateOf(mapOf<PopopxBillingSku, PopopxBillingProduct>()) }
   var busySku by remember { mutableStateOf<PopopxBillingSku?>(null) }
   var restoring by remember { mutableStateOf(false) }
   var tab by remember { mutableStateOf(PopopxPaywallTab.BADGE) }
 
-  LaunchedEffect(storeReady) {
-    if (storeReady) {
+  LaunchedEffect(Unit) {
+    if (channel == PopopxBillingChannel.GOOGLE_PLAY) {
+      admission.applyProbe(PopopxBillingGateway.probeStoreReadiness())
+    }
+  }
+  LaunchedEffect(admission.storeReady) {
+    if (admission.storeReady) {
       catalog = try {
         PopopxBillingGateway.loadCatalog().associateBy { it.sku }
       } catch (e: Exception) {
@@ -438,12 +446,12 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
     catalog[PopopxBillingSku.SUBSCRIPTION_MONTHLY],
     catalog[PopopxBillingSku.SUBSCRIPTION_ANNUAL],
   )
-  val canPurchase = channel == PopopxBillingChannel.GOOGLE_PLAY && storeReady
+  val canPurchase = admission.storeReady
 
   // The outside-Google lane: this build has no Play Billing (foss), or the store did not answer. Neither case may
   // leave a dead CTA on the page, so the same cards stay lit and their action becomes the checkout page; the web
   // side answers with an activation code, which this sheet opens the redeem entry for beside the browser.
-  val externalLane = !canPurchase
+  val externalLane = admission.externalLane
   val uriHandler = LocalUriHandler.current
   val openRedeem: () -> Unit = {
     ModalManager.fullscreen.showCustomModal { closeRedeem ->
@@ -483,7 +491,9 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
         busySku = sku
         scope.launch {
           try {
-            popopxSettleStorePurchase(sku)
+            // An unavailable verdict demotes this session to the external lane, so the page the
+            // user is looking at becomes the checkout/code one instead of repeating a dead toast.
+            admission.applyOutcome(popopxSettleStorePurchase(sku))
           } finally {
             busySku = null
           }
@@ -497,15 +507,14 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
       restoring = true
       scope.launch {
         try {
-          val message = when (PopopxStoreEntitlements.shared.restore()) {
-            is PopopxStoreEntitlements.RestoreOutcome.Restored -> generalGetString(MR.strings.popopx_paywall_restored)
-            PopopxStoreEntitlements.RestoreOutcome.NothingToRestore -> generalGetString(MR.strings.popopx_paywall_nothing_to_restore)
-            // A restore sweep failure and an unavailable store both mean "the store did not answer" —
-            // the only honest sentence this page owns for it.
-            PopopxStoreEntitlements.RestoreOutcome.StoreUnavailable,
-            PopopxStoreEntitlements.RestoreOutcome.Failed -> generalGetString(MR.strings.popopx_paywall_store_unavailable)
+          when (val outcome = PopopxStoreEntitlements.shared.restore()) {
+            is PopopxStoreEntitlements.RestoreOutcome.Restored -> showToast(generalGetString(MR.strings.popopx_paywall_restored))
+            PopopxStoreEntitlements.RestoreOutcome.NothingToRestore -> showToast(generalGetString(MR.strings.popopx_paywall_nothing_to_restore))
+            // "The store did not answer at all" demotes the page to the external lane (same as a
+            // purchase verdict would); only a genuine sweep failure keeps the toast sentence.
+            PopopxStoreEntitlements.RestoreOutcome.StoreUnavailable -> admission.applyOutcome(PopopxBillingResult.StoreUnavailable)
+            PopopxStoreEntitlements.RestoreOutcome.Failed -> showToast(generalGetString(MR.strings.popopx_paywall_store_unavailable))
           }
-          showToast(message)
         } finally {
           restoring = false
         }
@@ -660,7 +669,7 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
  * the entitlement is activated first and the transaction finished second, so a failed activation
  * leaves the purchase recoverable; every branch says exactly what was booked.
  */
-private suspend fun popopxSettleStorePurchase(sku: PopopxBillingSku) {
+private suspend fun popopxSettleStorePurchase(sku: PopopxBillingSku): PopopxBillingResult {
   val result = try {
     PopopxBillingGateway.purchase(sku)
   } catch (e: Exception) {
@@ -699,10 +708,14 @@ private suspend fun popopxSettleStorePurchase(sku: PopopxBillingSku) {
     }
     PopopxBillingResult.Pending -> showToast(generalGetString(MR.strings.popopx_paywall_pending))
     PopopxBillingResult.Cancelled -> showToast(generalGetString(MR.strings.popopx_paywall_cancelled))
-    PopopxBillingResult.StoreUnavailable -> showToast(generalGetString(MR.strings.popopx_paywall_store_unavailable))
+    // No "store unavailable" toast: the caller feeds this verdict into its lane admission, and the
+    // page itself switches to the external checkout / redeem entry — a prompt on top of a page that
+    // already changed would just be the old dead end in words.
+    PopopxBillingResult.StoreUnavailable -> Unit
     is PopopxBillingResult.Failed ->
       showToast(generalGetString(MR.strings.popopx_paywall_failed).format(result.reason ?: ""))
   }
+  return result
 }
 
 /** The Badge / Gift segments (`PopopxSegmentedControl`): a bordered track, the selection brand-filled. */
@@ -1030,13 +1043,21 @@ private fun PopopxFooterLink(
 fun PopopxCreditsCenterSheet(close: () -> Unit) {
   val scope = rememberCoroutineScope()
   val channel = PopopxBillingGateway.channel
-  val storeReady = PopopxBillingGateway.isStoreReady()
+  // Same admission as the paywall: start from the cheap package check, tighten with the real
+  // GMS + BillingClient handshake, and demote for good if a purchase attempt says the store
+  // is not actually there.
+  val admission = remember { PopopxStoreAdmission(channel, PopopxBillingGateway.isStoreReady()) }
   var catalog by remember { mutableStateOf(mapOf<PopopxBillingSku, PopopxBillingProduct>()) }
   var busySku by remember { mutableStateOf<PopopxBillingSku?>(null) }
   var balance by remember { mutableStateOf(PopopxCreditsManager.shared.balance) }
 
-  LaunchedEffect(storeReady) {
-    if (storeReady) {
+  LaunchedEffect(Unit) {
+    if (channel == PopopxBillingChannel.GOOGLE_PLAY) {
+      admission.applyProbe(PopopxBillingGateway.probeStoreReadiness())
+    }
+  }
+  LaunchedEffect(admission.storeReady) {
+    if (admission.storeReady) {
       catalog = try {
         PopopxBillingGateway.loadCatalog().associateBy { it.sku }
       } catch (e: Exception) {
@@ -1044,7 +1065,7 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
       }
     }
   }
-  val canPurchase = channel == PopopxBillingChannel.GOOGLE_PLAY && storeReady
+  val canPurchase = admission.storeReady
   val uriHandler = LocalUriHandler.current
   // The code entry is also this page's refresh point: after a redeemed code lands, the balance and the
   // ledger beside it must show what was actually credited, not what the page loaded with.
@@ -1078,7 +1099,7 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
       busySku = sku
       scope.launch {
         try {
-          popopxSettleStorePurchase(sku)
+          admission.applyOutcome(popopxSettleStorePurchase(sku))
           balance = PopopxCreditsManager.shared.balance
         } finally {
           busySku = null

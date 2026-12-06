@@ -64,6 +64,8 @@ interface PlatformInterface {
   // the voucher channel and sells nothing through a store, so every default here is its correct behaviour too.
   val androidPopopxBillingChannel: PopopxBillingChannel get() = PopopxBillingChannel.VOUCHER
   fun androidPopopxBillingReady(): Boolean = false
+  // The real availability handshake behind androidPopopxBillingReady (package + Play services + BillingClient).
+  suspend fun androidPopopxProbeStoreReadiness(): Boolean = false
   suspend fun androidPopopxLoadCatalog(): List<PopopxBillingProduct> = emptyList()
   suspend fun androidPopopxPurchase(sku: PopopxBillingSku): PopopxBillingResult = PopopxBillingResult.StoreUnavailable
   suspend fun androidPopopxFinishPurchase(purchase: PopopxBillingResult.Purchased) {}

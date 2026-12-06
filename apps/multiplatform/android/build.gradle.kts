@@ -170,6 +170,10 @@ gradle.taskGraph.whenReady {
 dependencies {
     implementation(project(":common"))
     "googleImplementation"("com.android.billingclient:billing:9.1.0")
+    // GoogleApiAvailability: the Play-services half of the billing readiness probe - a device can
+    // carry the Play package without working Play services, and BillingClient alone cannot say so
+    // before a connection attempt. Google flavor only: the foss build must not carry GMS.
+    "googleImplementation"("com.google.android.gms:play-services-base:18.5.0")
     implementation("androidx.core:core-ktx:1.13.1")
     //implementation("androidx.compose.ui:ui:${rootProject.extra["compose.version"] as String}")
     //implementation("androidx.compose.material:material:$compose_version")

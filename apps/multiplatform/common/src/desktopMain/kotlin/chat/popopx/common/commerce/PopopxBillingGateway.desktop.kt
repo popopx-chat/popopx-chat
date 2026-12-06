@@ -9,6 +9,8 @@ actual object PopopxBillingGateway {
 
   actual fun isStoreReady(): Boolean = false
 
+  actual suspend fun probeStoreReadiness(): Boolean = false
+
   actual suspend fun loadCatalog(): List<PopopxBillingProduct> =
     PopopxBillingSku.entries.map { PopopxBillingProduct(it, it.fallbackPriceText) }
 

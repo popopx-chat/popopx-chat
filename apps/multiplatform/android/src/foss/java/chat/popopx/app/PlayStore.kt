@@ -52,6 +52,10 @@ fun popopxBillingChannel(): PopopxBillingChannel = PopopxBillingChannel.VOUCHER
 
 fun popopxBillingReady(): Boolean = false
 
+// No store exists in this flavor, so there is nothing to handshake: the probe answers false without
+// touching any Play services class (the F-Droid build must not carry GMS dependencies).
+suspend fun popopxProbeBillingReadiness(): Boolean = false
+
 // The catalog still answers, priced with the published fallback strings: the tiers exist on this channel, they are
 // just not sold by a store inside the app.
 suspend fun loadPopopxBillingCatalog(): List<PopopxBillingProduct> =

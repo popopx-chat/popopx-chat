@@ -110,6 +110,14 @@ expect object PopopxBillingGateway {
   /** True when the store can be queried at all; foss is always false (its channel is redemption, not purchase). */
   fun isStoreReady(): Boolean
 
+  /**
+   * The real handshake behind [isStoreReady]: the google flavor verifies the Play package, Play
+   * services availability and an actual `BillingClient.startConnection` answering OK. A package
+   * that exists without a working store (Huawei ROM residue) must answer false so the paywall can
+   * move to the external checkout/voucher lane instead of offering a CTA that can only fail.
+   */
+  suspend fun probeStoreReadiness(): Boolean
+
   /** The seven SKUs with the store's own prices, or empty when the store could not answer. */
   suspend fun loadCatalog(): List<PopopxBillingProduct>
 

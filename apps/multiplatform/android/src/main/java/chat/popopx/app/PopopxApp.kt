@@ -434,6 +434,7 @@ class PopopxApp: Application(), LifecycleEventObserver {
 
       override val androidPopopxBillingChannel: PopopxBillingChannel get() = popopxBillingChannel()
       override fun androidPopopxBillingReady(): Boolean = popopxBillingReady()
+      override suspend fun androidPopopxProbeStoreReadiness(): Boolean = popopxProbeBillingReadiness()
       override suspend fun androidPopopxLoadCatalog(): List<PopopxBillingProduct> = loadPopopxBillingCatalog()
       override suspend fun androidPopopxPurchase(sku: PopopxBillingSku): PopopxBillingResult = purchasePopopxBillingSku(sku)
       override suspend fun androidPopopxFinishPurchase(purchase: PopopxBillingResult.Purchased) = finishPopopxBillingPurchase(purchase)
