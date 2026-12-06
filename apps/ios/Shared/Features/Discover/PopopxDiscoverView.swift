@@ -242,6 +242,10 @@ struct PopopxDiscoverView: View {
             // answer "what can this phone talk to offline?". Its row carries its own push.
             PopopxPECSDiscoverEntry()
 
+            // The zero-HealthKit morning brief: a Shortcuts hand-off, so it belongs beside the
+            // other widgets this phone accepts from the user's own devices.
+            PopopxHealthBriefDiscoverEntry()
+
             // The user's own content, published by the bonded Mac — not part of the paid
             // catalogue below, which is why it stays in the devices tier.
             PopopxDiscoverNodeFeed()

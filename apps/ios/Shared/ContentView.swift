@@ -504,6 +504,9 @@ struct ContentView: View {
         // here for the same reason the device-link offer is — an unmatched `popopx://` host would
         // otherwise fall into "URL is invalid".
         if PopopxPECSPairInbox.shared.handleURLOpen(url) { return }
+        // A health brief link is a local import, not a chat connection: parsed and sealed here so
+        // an unmatched host never falls into "URL is invalid"; a malformed one deliberately does.
+        if PopopxHealthBriefLinkRouter.shared.handleURLOpen(url) { return }
         // A broadcast invite is redeemed before any join: the channel keys must land on this phone
         // even if the group join itself is interrupted, and a failed redemption gets its own alert
         // rather than the generic "URL is invalid".
