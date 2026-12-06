@@ -55,16 +55,15 @@ guard let ctx = CGContext(
   exit(1)
 }
 
-// Top-left origin like the source artwork.
-ctx.translateBy(x: 0, y: side)
-ctx.scaleBy(x: 1, y: -1)
-
+// Default CoreGraphics orientation: origin bottom-left, +y up, and draw(_:in:) then lands the
+// artwork upright in the bitmap the Dock decodes. A flipped CTM here (the natural UIKit habit)
+// draws the CGImage upside down — the bubble tail pointed up and the P read as a b.
 let bodyRect = CGRect(x: originX, y: originY, width: body, height: body)
 let path = squirclePath(rect: bodyRect)
 
 // Drop shadow: macOS icons carry a soft ambient shadow under the body.
 ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 0, height: 14), blur: 28,
+ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 28,
               color: NSColor.black.withAlphaComponent(0.35).cgColor)
 ctx.addPath(path)
 ctx.setFillColor(NSColor.black.cgColor)
@@ -86,7 +85,7 @@ let rim = CGGradient(colorsSpace: colorSpace, colors: [
   NSColor.white.withAlphaComponent(0.38).cgColor,
   NSColor.white.withAlphaComponent(0.0).cgColor,
 ] as CFArray, locations: [0, 0.18])!
-ctx.drawLinearGradient(rim, start: CGPoint(x: 0, y: originY),
+ctx.drawLinearGradient(rim, start: CGPoint(x: 0, y: originY + body),
                        end: CGPoint(x: 0, y: originY + body * 0.5), options: [])
 ctx.restoreGState()
 
