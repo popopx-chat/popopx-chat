@@ -1428,10 +1428,16 @@ private enum Cfg {
     static let now = 1_760_086_400
     static let exp = 1_760_604_800
     /// Standard base64 of twenty zero bytes — what coturn recomputes an HMAC-SHA1 to. Padded, unlike everything
-    /// else on this wire, because this value is spelled as the TURN server spells it.
-    static let credential = "AAAAAAAAAAAAAAAAAAAAAA=="
-    static let turn = #"{"t":"turns","h":"turn.simplex.im","p":443,"tr":"tcp","u":"1760000000:abcd","c":"AAAAAAAAAAAAAAAAAAAAAA=="}"#
-    static let stun = #"{"t":"stuns","h":"stun.simplex.im","p":5349}"#
+    /// else on this wire, because this value is spelled as the TURN server spells it. The twenty bytes matter:
+    /// the validator refuses any other decoded length, so a shorter placeholder reads as a malformed frame.
+    static let credential = "AAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+    /// The test-admitted suffix every build carries: `PopopxServerConfigLimits.publicHostnameSuffixes` lists it
+    /// beside the brand domain, the sanitized presets dial it, and a clone or CI resolves it without any local
+    /// configuration — this is the allowlist the fixtures are injected with. `PopopxServerConfigTests.setUp`
+    /// re-checks the admission once per run, so a fixture can never drift back to a domain nobody admits.
+    static let admittedDomain = "example.invalid"
+    static func host(_ name: String) -> String { "\(name).\(admittedDomain)" }
 
     /// A complete frame with a real body and a real signature, made by
     /// `scripts/ios/server-config-mint.swift` against a throwaway seed. The app must refuse it, and refuse it
@@ -1439,18 +1445,20 @@ private enum Cfg {
     /// be reached from a test. Its own expiry is irrelevant: verification happens first.
     static let forged = "::popopx_sys::SERVER_CFG_V1::POPOPXCFG1-eNpdkMGOgjAURf_lrdGUKZXCzoTIiI5mHBTRmEkVGAsUUVCrxn-fCjt3N-fdexbvARewdQ2q-Ai2qUHGI7Ah65CeYRLGTGKABnGxU_BuqchZrfqmRTDWETHUTZYtsDChL1AJBdZrQOHZv04RCb3gh56ytLDiseek3_vB6DIMIxoZ0qVLfZsP59CsaLfiosxj2eUCNhsNZFK3qojp7BMXU79juTRfmNuAib0snTDydCkCM8Ve6TJnRuZ_0M70d1dRJ41qJMrVZLLki5Unf90P30xnc-EMZLD8wtN-cS7u-Dz2UX3s96FZ4XfTKc7ZTblU5Lu4DeUhB_sBbJepPx2SRE1F1fyVX8HGPYTU7qDAK9S1KveQQRF6Pv8B9UFy5w.xWPSYMMPbnFQvy52_Cvwb5tRiUxUPr7LxjEpM4gk4J7OiAcGFj95hutSCQXc-PLX4F0cp-3tRq9dtjikxDYQDQ"
 
-    /// One body and one stream, both taken from the signing service's own output rather than written to
-    /// resemble it: the canonical encoder's bytes for a minimal cluster, and the `zlib` level-9 stream the
-    /// generator produces over them. This is the pair the inflater is measured against, so a refusal here is a
-    /// refusal of the bytes that actually travel and not of an approximation of them.
+    /// One body and one stream: the canonical encoder's bytes for a minimal cluster whose only host is the
+    /// admitted placeholder above, and the `zlib` level-9 stream over exactly those bytes. This is the pair
+    /// the inflater is measured against, so a refusal here is a refusal of the bytes that actually travel and
+    /// not of an approximation of them. The pair moved with the fixture host: the retired body (whose host was
+    /// the old upstream domain) re-derived bit-for-bit with `zlib.compress(body, 9)`, so this stream is
+    /// derived the same way — the bytes change only because the host that is signed did.
     static let canonicalBody =
-        #"{"v":1,"seq":7,"kid":"k-ad1dc5463a","enc":"z9","iat":1760000000,"exp":1760604800,"smp":[["rWq7g9sYtLpQ4nJ3mKvB2xNcZeA8dF1hUiO6yT0sPbk","smp8.simplex.im"]],"xftp":[],"ntf":[],"relay":[],"ice":[],"pol":{"ack":"on","ms":1,"iw":3600,"ro":100,"ttl":604800}}"#
+        #"{"v":1,"seq":7,"kid":"k-ad1dc5463a","enc":"z9","iat":1760000000,"exp":1760604800,"smp":[["rWq7g9sYtLpQ4nJ3mKvB2xNcZeA8dF1hUiO6yT0sPbk","smp8.example.invalid"]],"xftp":[],"ntf":[],"relay":[],"ice":[],"pol":{"ack":"on","ms":1,"iw":3600,"ro":100,"ttl":604800}}"#
     static let canonicalDeflate =
-        "eNolj8sOgjAQRf9l1mhAsEB3unChxkeiMWpY1FK1gQLSRkHCvzvYWZ2ceeROB2+gngNavICGDmQyBQrZiKVeyqcB8Rk4IAqO8hsjS"
-        + "mZwPiSuLew1lRXEDaJBaIXieoX69AofsT6bdbUPiqWvVu/5pNnwi5hF6cJ7HuWWtAdX724Z/LeisZaqykUzlgqSxIHmboZTSIW5W6"
-        + "hFzlqLkgsLVZkD7YDxDEOWBR5T+v+T/AD1yZCpLlEMYAzO2qR9/wM8VEf8"
+        "eNolj8sOgjAQRf9l1mhAsGB3unChxkeiMWpY1FK0AQrSBqvGf3ewszo588idD3RAAw+0eACNPShkBhSKAcuCjI8j"
+        + "EjLwQCiO8j1BlMzgfEx8V9izjRPEj5Je6ArF5QLt8RHfJvpkVs0uUouwWnazkV3zs5gm2Ty4H+SGvPa+3l4L+G8l"
+        + "Q2FZ1ZRiKFXHSgySph7Y3PT3kJTJHbSiZC+HkgsHTV0C/QDjBSatFV6s9P8x+QQakj5YW6PowRicdXG/3x/kKUn3"
     /// `sha256(canonicalBody)` in hex, first sixteen characters: the known answer behind `bodyHash(of:)`.
-    static let canonicalHash = "cf7fe23c52cda9fd"
+    static let canonicalHash = "160583d762365607"
 
     /// One `[key, host]` pair, without the brackets.
     static func pair(_ host: String, key: String = Cfg.key) -> String { "\"\(key)\",\"\(host)\"" }
@@ -1463,17 +1471,23 @@ private enum Cfg {
     /// `[{…}, …]` for the `ice` roster, which is the only list of objects on this wire.
     static func ice(_ entries: String...) -> String { "[" + entries.joined(separator: ",") + "]" }
 
-    /// `smp1.simplex.im`, `smp2.simplex.im`, … — the spelling the roster caps are measured against.
+    /// `smp1.example.invalid`, `smp2.example.invalid`, … — the spelling the roster caps are measured against.
     static func names(_ count: Int, prefix: String = "smp") -> [String] {
-        (1...count).map { "\(prefix)\($0).simplex.im" }
+        (1...count).map { host("\(prefix)\($0)") }
     }
 
-    /// The five policy keys, which the generator emits whether or not the operator set them.
+    /// The five policy keys, which the generator emits whether or not the operator set them. An override of a
+    /// key that is not one of the five is appended rather than dropped, because the parser's alias tolerance
+    /// (`install_window`) and its refusal of keys the generator never emits (`rollout`) are both measured
+    /// against bodies that actually carry those keys.
     static func policy(_ overrides: (String, String?)...) -> String {
         var fields = [("ack", #""on""#), ("ms", "1"), ("iw", "3600"), ("ro", "100"), ("ttl", "604800")]
         for (name, value) in overrides {
-            guard let index = fields.firstIndex(where: { $0.0 == name }) else { continue }
-            if let value { fields[index].1 = value } else { fields.remove(at: index) }
+            if let index = fields.firstIndex(where: { $0.0 == name }) {
+                if let value { fields[index].1 = value } else { fields.remove(at: index) }
+            } else if let value {
+                fields.append((name, value))
+            }
         }
         return "{" + fields.map { "\"\($0.0)\":\($0.1)" }.joined(separator: ",") + "}"
     }
@@ -1493,9 +1507,9 @@ private enum Cfg {
             ("enc", #""z9""#),
             ("iat", "\(iat)"),
             ("exp", "\(exp)"),
-            ("smp", roster(["smp8.simplex.im"])),
-            ("xftp", roster(["xftp1.simplex.im"])),
-            ("ntf", roster(["ntf3.simplex.im"])),
+            ("smp", roster([host("smp8")])),
+            ("xftp", roster([host("xftp1")])),
+            ("ntf", roster([host("ntf3")])),
             ("relay", "[]"),
             ("ice", "[]"),
             ("pol", policy()),
@@ -1526,6 +1540,19 @@ final class PopopxServerConfigTests: XCTestCase {
     /// Spellings the probe matcher dials; the shape is what matters there, not the value.
     private let keyHash = String(repeating: "A", count: 43)
     private let cluster = "smp1.popopx.chat"
+
+    /// The fixtures are injected with the allowlist every build compiles in
+    /// (`PopopxServerConfigLimits.publicHostnameSuffixes`) rather than with the host bundle's configured
+    /// suffixes: a clone or CI admits the sanitized placeholder because the presets dial it. Checking it here
+    /// once keeps a future allowlist edit from resurfacing as nineteen unexplained `entryHostUnadmitted`
+    /// refusals, where the actual cause would be one line away from every failure.
+    override func setUp() {
+        super.setUp()
+        XCTAssertTrue(
+            PopopxServerConfigHost.isAdmitted(Cfg.host("smp1")),
+            "the fixture domain \(Cfg.admittedDomain) is not admitted by \(PopopxServerConfigLimits.admittedHostnameSuffixes)"
+        )
+    }
 
     private func parse(_ body: String) -> Result<PopopxServerConfigFrame, PopopxServerConfigRejection> {
         PopopxServerConfigBodyParser.parse(body: Data(body.utf8), now: Cfg.now, keyIndex: 0)
@@ -1739,8 +1766,8 @@ final class PopopxServerConfigTests: XCTestCase {
     func testRostersAreCappedAndTheFirstOneIsNeverEmpty() throws {
         refused(Cfg.body(("smp", nil)), .smpRosterInvalid, "an absent SMP roster would mean remove every server this device dials")
         refused(Cfg.body(("smp", "[]")), .smpRosterInvalid)
-        refused(Cfg.body(("smp", #"{"key":"v","host":"smp8.simplex.im"}"#)), .smpRosterInvalid, "the roster itself is the array")
-        refused(Cfg.body(("smp", #"[{"key":"\#(Cfg.key)","host":"smp8.simplex.im"}]"#)), .entryShapeInvalid,
+        refused(Cfg.body(("smp", #"{"key":"v","host":"smp8.example.invalid"}"#)), .smpRosterInvalid, "the roster itself is the array")
+        refused(Cfg.body(("smp", #"[{"key":"\#(Cfg.key)","host":"smp8.example.invalid"}]"#)), .entryShapeInvalid,
                 "one entry written as an object is that entry's error, not the list's")
         for count in 1...10 {
             XCTAssertEqual(try frame(Cfg.body(("smp", Cfg.roster(Cfg.names(count))))).payload.smpServers.count, count)
@@ -1757,54 +1784,54 @@ final class PopopxServerConfigTests: XCTestCase {
         XCTAssertEqual(empty.payload.xftpServers.count, 0)
         XCTAssertEqual(empty.payload.relays.count, 0)
         XCTAssertEqual(empty.payload.iceServers.count, 0)
-        let relay = #"[["relay.simplex.im","\#(Cfg.key)"]]"#
+        let relay = #"["relay.example.invalid","\#(Cfg.key)"]"#
         XCTAssertEqual(try frame(Cfg.body(("relay", "[\(relay),\(relay)]"))).payload.relays.count, 2)
         refused(Cfg.body(("relay", "[\(relay),\(relay),\(relay)]")), .relayRosterTooLarge)
-        let ice = #"{"t":"stun","h":"stun.simplex.im","p":3478}"#
+        let ice = #"{"t":"stun","h":"stun.example.invalid","p":3478}"#
         XCTAssertEqual(try frame(Cfg.body(("ice", "[\(ice),\(ice),\(ice)]"))).payload.iceServers.count, 3)
         refused(Cfg.body(("ice", "[\(ice),\(ice),\(ice),\(ice)]")), .iceRosterTooLarge)
-        refused(Cfg.body(("ice", #""stun:simplex.im""#)), .iceRosterInvalid)
+        refused(Cfg.body(("ice", #""stun:example.invalid""#)), .iceRosterInvalid)
     }
 
     func testServerEntriesAreTwoOrThreeStringsAndNothingElse() throws {
         refused(Cfg.body(("smp", #"[["\#(Cfg.key)"]]"#)), .entryShapeInvalid, "one field is a fingerprint with nowhere to dial")
-        refused(Cfg.body(("smp", #"[["\#(Cfg.key)","smp8.simplex.im","a.onion","extra"]]"#)), .entryShapeInvalid)
+        refused(Cfg.body(("smp", #"[["\#(Cfg.key)","smp8.example.invalid","a.onion","extra"]]"#)), .entryShapeInvalid)
         // A number where a string belongs is the entry's own shape error, which is what the generator reports:
         // the list is fine and one value inside it is not.
-        refused(Cfg.body(("smp", #"[[7,"smp8.simplex.im"]]"#)), .entryShapeInvalid)
-        refused(Cfg.body(("smp", Cfg.roster(["smp8.simplex.im"], key: String(Cfg.key.dropLast())))), .entryKeyInvalid)
-        refused(Cfg.body(("smp", Cfg.roster(["smp8.simplex.im"], key: Cfg.key + "=="))), .entryKeyInvalid)
-        refused(Cfg.body(("smp", Cfg.roster(["smp8.simplex.im"], key: String(Cfg.key.dropLast()) + "+"))), .entryKeyInvalid,
+        refused(Cfg.body(("smp", #"[[7,"smp8.example.invalid"]]"#)), .entryShapeInvalid)
+        refused(Cfg.body(("smp", Cfg.roster(["smp8.example.invalid"], key: String(Cfg.key.dropLast())))), .entryKeyInvalid)
+        refused(Cfg.body(("smp", Cfg.roster(["smp8.example.invalid"], key: Cfg.key + "=="))), .entryKeyInvalid)
+        refused(Cfg.body(("smp", Cfg.roster(["smp8.example.invalid"], key: String(Cfg.key.dropLast()) + "+"))), .entryKeyInvalid,
                 "a padded-or-url-safe spelling of `+` is not in this alphabet")
         // One trailing `=` is legal to receive because the generator strips it before signing; keeping it would
         // make the device dial a string that is not the one that was authorized.
-        let padded = try frame(Cfg.body(("smp", Cfg.roster(["smp8.simplex.im"], key: Cfg.key + "="))))
+        let padded = try frame(Cfg.body(("smp", Cfg.roster(["smp8.example.invalid"], key: Cfg.key + "="))))
         XCTAssertEqual(padded.payload.smpServers.first?.key, Cfg.key, "normalized to the forty-three that were signed")
         XCTAssertEqual(padded.payload.smpServers.first?.key.count, 43)
-        let withAlt = try frame(Cfg.body(("smp", #"[["\#(Cfg.key)","smp8.simplex.im","\#(Cfg.onion)"]]"#)))
+        let withAlt = try frame(Cfg.body(("smp", #"[["\#(Cfg.key)","smp8.example.invalid","\#(Cfg.onion)"]]"#)))
         XCTAssertEqual(withAlt.payload.smpServers.first?.onion, Cfg.onion)
         XCTAssertEqual(withAlt.payload.smpServers.first?.key.count, 43)
-        refused(Cfg.body(("smp", #"[["\#(Cfg.key)","smp8.simplex.im","not-an-onion"]]"#)), .entryOnionInvalid)
-        refused(Cfg.body(("smp", #"[["\#(Cfg.key)","smp8.simplex.im","\#(Cfg.onionShort)"]]"#)), .entryOnionInvalid)
+        refused(Cfg.body(("smp", #"[["\#(Cfg.key)","smp8.example.invalid","not-an-onion"]]"#)), .entryOnionInvalid)
+        refused(Cfg.body(("smp", #"[["\#(Cfg.key)","smp8.example.invalid","\#(Cfg.onionShort)"]]"#)), .entryOnionInvalid)
     }
 
     func testAHostIsRefusedByGrammarFirstAndByAdmissionSecond() throws {
-        for host in ["smp8.simplex.im", "smp1.popopx.chat", "x1.example.invalid", Cfg.onion, "a.b.simplex.im", "smp-1.simplex.im"] {
+        for host in ["smp8.example.invalid", "smp1.popopx.chat", "x1.example.invalid", Cfg.onion, "a.b.example.invalid", "smp-1.example.invalid"] {
             _ = try frame(Cfg.body(("smp", Cfg.roster([host]))))
         }
         let grammar: [(String, String)] = [
-            ("SMP8.simplex.im", "uppercase"),
-            ("smp_8.simplex.im", "an underscore"),
+            ("SMP8.example.invalid", "uppercase"),
+            ("smp_8.example.invalid", "an underscore"),
             ("localhost", "one label"),
-            (".simplex.im", "a leading dot"),
-            ("smp8.simplex.im.", "a trailing dot"),
-            ("-smp8.simplex.im", "a leading hyphen"),
-            ("smp8.simplex.im:", "a colon with nothing after it"),
-            ("smp8.simplex.im:5223", "a port the cluster does not serve"),
-            ("https://smp8.simplex.im", "a scheme"),
-            ("smp8.simplex.im?ip=1.2.3.4", "a query"),
+            (".example.invalid", "a leading dot"),
+            ("smp8.example.invalid.", "a trailing dot"),
+            ("-smp8.example.invalid", "a leading hyphen"),
+            ("smp8.example.invalid:", "a colon with nothing after it"),
+            ("smp8.example.invalid:5223", "a port the cluster does not serve"),
+            ("https://smp8.example.invalid", "a scheme"),
+            ("smp8.example.invalid?ip=1.2.3.4", "a query"),
             ("", "nothing at all"),
-            (String(repeating: "a", count: 244) + ".simplex.im", "over 253 characters"),
+            (String(repeating: "a", count: 244) + ".example.invalid", "over 253 characters"),
         ]
         for (host, label) in grammar {
             refused(Cfg.body(("smp", Cfg.roster([host]))), .entryHostInvalid, label)
@@ -1813,7 +1840,7 @@ final class PopopxServerConfigTests: XCTestCase {
             ("smp1.example.com", "a domain nobody here operates"),
             ("evilexample.invalid", "a name that ends like ours without being ours"),
             ("example.invalid.evil.example", "a name that starts like ours"),
-            ("smp8.simplex.imx", "a suffix match that is not a suffix"),
+            ("smp8.example.invalidx", "a suffix match that is not a suffix"),
         ]
         for (host, label) in outside {
             refused(Cfg.body(("smp", Cfg.roster([host]))), .entryHostUnadmitted, label)
@@ -1826,21 +1853,21 @@ final class PopopxServerConfigTests: XCTestCase {
         // client dials the alternate address only when the name fails, and a wrong address there is a silent
         // failure to connect rather than a wrong-looking name.
         _ = try frame(Cfg.body(("smp", Cfg.roster([Cfg.onionShort]))))
-        refused(Cfg.body(("smp", #"[["\#(Cfg.key)","smp8.simplex.im","\#(Cfg.onionShort)"]]"#)), .entryOnionInvalid)
+        refused(Cfg.body(("smp", #"[["\#(Cfg.key)","smp8.example.invalid","\#(Cfg.onionShort)"]]"#)), .entryOnionInvalid)
         refused(Cfg.body(("smp", Cfg.roster([Cfg.onion.uppercased()]))), .entryHostInvalid)
     }
 
     func testRelayEntriesAreHostThenKeyAndNeverPadded() throws {
-        let relay = try frame(Cfg.body(("relay", #"[["relay.simplex.im","\#(Cfg.key)"]]"#)))
-        XCTAssertEqual(relay.payload.relays.first?.host, "relay.simplex.im")
+        let relay = try frame(Cfg.body(("relay", #"[["relay.example.invalid","\#(Cfg.key)"]]"#)))
+        XCTAssertEqual(relay.payload.relays.first?.host, "relay.example.invalid")
         XCTAssertEqual(relay.payload.relays.first?.key.count, 43)
-        refused(Cfg.body(("relay", #"[["relay.simplex.im","\#(Cfg.key)="]]"#)), .relayKeyInvalid,
+        refused(Cfg.body(("relay", #"[["relay.example.invalid","\#(Cfg.key)="]]"#)), .relayKeyInvalid,
                 "a relay key is exactly forty-three: the generator never carries it padded")
-        refused(Cfg.body(("relay", #"[["relay.simplex.im"]]"#)), .relayEntryShapeInvalid)
-        refused(Cfg.body(("relay", #"[["relay.simplex.im","\#(Cfg.key)","extra"]]"#)), .relayEntryShapeInvalid)
+        refused(Cfg.body(("relay", #"[["relay.example.invalid"]]"#)), .relayEntryShapeInvalid)
+        refused(Cfg.body(("relay", #"[["relay.example.invalid","\#(Cfg.key)","extra"]]"#)), .relayEntryShapeInvalid)
         refused(Cfg.body(("relay", #"[["relay.example.com","\#(Cfg.key)"]]"#)), .entryHostUnadmitted,
                 "the host rules run here too")
-        refused(Cfg.body(("relay", #"[{"h":"relay.simplex.im","k":"\#(Cfg.key)"}]"#)), .relayEntryShapeInvalid)
+        refused(Cfg.body(("relay", #"[{"h":"relay.example.invalid","k":"\#(Cfg.key)"}]"#)), .relayEntryShapeInvalid)
     }
 
     // MARK: - The anchor, the hash and the receipt
@@ -1891,7 +1918,7 @@ final class PopopxServerConfigTests: XCTestCase {
             XCTAssertEqual(body, Data(Cfg.canonicalBody.utf8))
             let parsed = try frame(String(decoding: body, as: UTF8.self))
             XCTAssertEqual(parsed.payload.seq, 7)
-            XCTAssertEqual(parsed.payload.smpServers.first?.host, "smp8.simplex.im")
+            XCTAssertEqual(parsed.payload.smpServers.first?.host, "smp8.example.invalid")
             XCTAssertEqual(parsed.bodyHash, Cfg.canonicalHash)
         case let .failure(reason):
             XCTFail("the service's own stream was refused: \(reason.rawValue)")
@@ -1948,7 +1975,7 @@ final class PopopxServerConfigTests: XCTestCase {
     private func iceEntry(_ overrides: (String, String?)...) -> String {
         var fields: [(String, String)] = [
             ("t", "\"turn\""),
-            ("h", "\"turn.simplex.im\""),
+            ("h", "\"turn.example.invalid\""),
             ("p", "3478"),
             ("u", "\"\(Cfg.iat):abcd\""),
             ("c", "\"\(Cfg.credential)\""),
@@ -1970,7 +1997,7 @@ final class PopopxServerConfigTests: XCTestCase {
     func testAStructuredTurnEntryIsReadFieldByField() throws {
         let entry = try XCTUnwrap(frame(iceBody(iceEntry())).payload.iceServers.first)
         XCTAssertEqual(entry.scheme, "turn")
-        XCTAssertEqual(entry.host, "turn.simplex.im")
+        XCTAssertEqual(entry.host, "turn.example.invalid")
         XCTAssertEqual(entry.port, 3_478)
         XCTAssertEqual(entry.username, "\(Cfg.iat):abcd")
         XCTAssertEqual(entry.credential, Cfg.credential)
@@ -1985,7 +2012,8 @@ final class PopopxServerConfigTests: XCTestCase {
         XCTAssertNil(stun.expiresAt)
         // An empty transport is read as absent, which is how the generator writes a field the operator left
         // unset; `udp` and `tcp` are the only values it will carry a value for.
-        XCTAssertNil(try XCTUnwrap(frame(iceBody(iceEntry(("tr", "\"\"")))).payload.iceServers.first?.transport))
+        let unset = try frame(iceBody(iceEntry(("tr", "\"\""))))
+        XCTAssertNil(unset.payload.iceServers.first?.transport)
         XCTAssertEqual(try XCTUnwrap(frame(iceBody(iceEntry(("tr", "\"udp\"")))).payload.iceServers.first?.transport), "udp")
     }
 
@@ -2001,8 +2029,8 @@ final class PopopxServerConfigTests: XCTestCase {
         refused(iceBody(iceEntry(("t", nil))), .iceSchemeUnknown)
         refused(iceBody(iceEntry(("t", "\"foo\""))), .iceSchemeUnknown)
         refused(iceBody(iceEntry(("t", "7"))), .iceSchemeUnknown, "a number is not a scheme either")
-        refused(iceBody("[\"turn\",\"turn.simplex.im\",3478]"), .iceEntryShapeInvalid, "an array is not an entry")
-        refused(iceBody("\"turn.simplex.im\""), .iceEntryShapeInvalid)
+        refused(iceBody("[\"turn\",\"turn.example.invalid\",3478]"), .iceEntryShapeInvalid, "an array is not an entry")
+        refused(iceBody("\"turn.example.invalid\""), .iceEntryShapeInvalid)
         refused(iceBody(iceEntry(("h", nil))), .iceEntryShapeInvalid)
         refused(iceBody(iceEntry(("tr", "\"sctp\""))), .iceTransportUnknown)
         refused(iceBody(iceEntry(("u", nil))), .iceCredentialsMissing)
@@ -2289,21 +2317,28 @@ final class PopopxServerConfigTests: XCTestCase {
         XCTAssertEqual(merged.servers.first?.xftpServers.count, 0)
         // Ownership is a list this mechanism maintains, not a property of a row: a URI that was neither inserted
         // now nor introduced before stays exactly where the user put it, and saying so again does not make it
-        // ours. The row the new roster still names survives the sweep, which is what keeps a rotation from
+        // ours — `installed` here is redelivered, not newly inserted, so repeating its name claims nothing, and
+        // neither does naming the manual row. Ownership then persists across a redelivery: a row this mechanism
+        // introduced earlier and the new roster still names stays ours, which is what keeps a rotation from
         // deleting and re-adding the same server — and with it the core's stored test result for that row.
         XCTAssertEqual(
             PopopxServerConfigSignalHandler.ownedURIs(after: merged, requested: [owned, manual, installed], previouslyOwned: [owned]),
+            [owned],
+            "a redelivered URI and a manual row were neither inserted now nor ours before"
+        )
+        XCTAssertEqual(
+            PopopxServerConfigSignalHandler.ownedURIs(after: merged, requested: [owned, manual, installed], previouslyOwned: [owned, installed]),
             [owned, installed],
-            "the manual row was never ours, and the one present now is ours because it was ours before"
+            "a row the roster still names stays ours once it was ours before"
         )
     }
 
     // MARK: - Merge, hostname half
 
-    /// The generator's own compact roster (`cluster.json`: six hostname-only SMP entries, padded keys)
-    /// against the same machines as the core ships them (`Presets.hs:70-77`: the same keys plus each
-    /// server's onion mirror, dialled on `:443`). String equality appended six rows the core then refused
-    /// as duplicate servers; the host comparison must keep the shipped rows and introduce nothing.
+    /// The preset table's own compact spelling (six hostname-only SMP rows, padded keys) against the
+    /// same machines as the core ships them (`Presets.hs:70-75`: the same keys plus each server's onion
+    /// mirror, dialled on `:443`). String equality appended six rows the core then refused as duplicate
+    /// servers; the host comparison must keep the shipped rows and introduce nothing.
     private var shippedCluster: [(host: String, key: String, onion: String)] {
         [
             ("smp1.example.invalid", "GYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU=", "sasfftgfnmbvgjejmq5622ch4hwflyg4louluoefdpohmzhjmzu6izxg.onion"),
@@ -2378,10 +2413,10 @@ final class PopopxServerConfigTests: XCTestCase {
         )
         // Control: a compact entry (no onion, key unpadded as the signature carries it) names the same
         // port; the two spellings must not disagree about the socket.
-        let compact = try PopopxServerConfigHost.entry(["zOIk60-dMJuscX-njppYeszOxpHOtqMt7m8EUF2d4OY", "smp9.example.invalid"]).get()
+        let compact = try PopopxServerConfigHost.entry(["GYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU", "smp9.example.invalid"]).get()
         XCTAssertEqual(
             PopopxServerConfigSignalHandler.serverURI(for: compact),
-            "smp://GYmDvDVmz-XbdSXaILfFj3hQNbwQRB-6jk7fq1hrTJU=@smp9.example.invalid:443"
+            "smp://\(key)@smp9.example.invalid:443"
         )
     }
 
@@ -2403,10 +2438,11 @@ final class PopopxServerConfigTests: XCTestCase {
     }
 
     func testTheShippedCompactRosterFitsTheWireAndParses() throws {
-        // The exact roster the signing service broadcasts as `entry`: six SMP, two XFTP, two NTF and
-        // one TURN entry. The body is the larger side of the compressed pair, so a body inside the
-        // segment ceiling is the half this process can measure without a compressor; the signed frame
-        // of this same roster measured 967 characters on the wire in the Phase-1 acceptance run.
+        // The roster a fresh install is configured against: six SMP, two XFTP, two NTF and one TURN
+        // entry. The body is the larger side of the compressed pair, so a body inside the segment
+        // ceiling is the half this process can measure without a compressor: it is 1023 characters
+        // here, one under the 1024-scalar ceiling, and the deflated segment travels beside its
+        // 86-character signature inside that same budget.
         let roster = { (entries: [(String, String)]) in
             "[" + entries.map { "[\(Cfg.pair($0.0, key: $0.1))]" }.joined(separator: ",") + "]"
         }
@@ -2420,10 +2456,8 @@ final class PopopxServerConfigTests: XCTestCase {
                 ("ntf1.example.invalid", "aZ6x54Yusmd0WYj4k9uFoWPCJPheM0BHOSxRe5t-Ei3="),
                 ("ntf2.example.invalid", "GrS5SBHOj-v5NNzxZgg4YMJB9sI0lzahTRs7XiX97Bc="),
             ])),
-            // The generator's TURN credential is standard base64 of twenty bytes; `Cfg.credential` is the
-            // sixteen-byte fixture the ICE legs below use, so the exact shape is spelled out here.
             ("ice", "[" + iceEntry(("t", "\"turn\""), ("h", "\"turn1.example.invalid\""), ("p", "5349"),
-                                   ("u", "\"\(Cfg.iat):abcd\""), ("c", "\"AAAAAAAAAAAAAAAAAAAAAAAAAAA=\""),
+                                   ("u", "\"\(Cfg.iat):abcd\""), ("c", "\"\(Cfg.credential)\""),
                                    ("tr", "\"udp\"")) + "]")
         )
         let parsed = try frame(body)
@@ -2435,32 +2469,35 @@ final class PopopxServerConfigTests: XCTestCase {
                                  "the compact roster has to fit the wire budget")
     }
 
+    /// The shipped placeholder roster is what a fresh install dials (`Presets.hs`), and a signed frame
+    /// names the same machines — so every SMP host a frame carries has to be one this device admits.
+    /// The ceiling is ten SMP entries while the preset table offers thirteen, which is exactly why the
+    /// generator splits its roster into the broadcast `entry` block and a `full` block it never signs.
     func testAFrameFromTheShippedClusterNamesServersThisDeviceAdmits() throws {
-        // The alignment this round exists because the allowlist and the published cluster disagreed: were the
-        // admitted suffixes still missing `.simplex.im`, every name below would come back
-        // `.entryHostUnadmitted` and coverage would stay at zero forever. Transcribed from the `entry` block of
-        // the service's own cluster.json — SMP `:11-32`, XFTP `:37-42`, NTF `:47-52` — which is the roster it
-        // broadcasts. The `full` block (`:68` onward) is larger, fourteen SMP names among them, and never
-        // becomes a frame: `models.py:548` describes it as "same grammar, no caps, never broadcast", and
-        // `wire.py:190` demotes names from `entry` into it precisely to stay under the ceilings asserted here.
-        let smp = ["smp8.simplex.im", "smp9.simplex.im", "smp10.simplex.im", "smp11.simplex.im",
-                   "smp12.simplex.im", "smp14.simplex.im", "smp15.simplex.im", "smp16.simplex.im",
-                   "smp17.simplex.im", "smp18.simplex.im"]
-        let xftp = ["xftp1.simplex.im", "xftp2.simplex.im"]
-        let ntf = ["ntf3.simplex.im", "ntf4.simplex.im"]
-        let cluster = try frame(Cfg.body(("smp", Cfg.roster(smp)), ("xftp", Cfg.roster(xftp)), ("ntf", Cfg.roster(ntf))))
-        XCTAssertEqual(cluster.payload.smpServers.map(\.host), smp)
-        XCTAssertEqual(cluster.payload.xftpServers.count, 2)
+        // The first ten of the thirteen SMP rows `Presets.hs` ships (`smp1`…`smp8`, `s1`…`s5`).
+        let shipped = ["smp1", "smp2", "smp3", "smp4", "smp5", "smp6", "smp7", "smp8", "s1", "s2"]
+            .map(Cfg.host)
+        XCTAssertEqual(shipped.count, PopopxServerConfigLimits.maximumSMPServerEntries)
+        for host in shipped {
+            XCTAssertTrue(PopopxServerConfigHost.isAdmitted(host),
+                          "\(host) is outside the domains this build admits")
+        }
+        let cluster = try frame(Cfg.body(
+            ("smp", Cfg.roster(shipped)),
+            ("xftp", Cfg.roster([Cfg.host("xftp1"), Cfg.host("xftp6")])),
+            ("ntf", Cfg.roster([Cfg.host("ntf1"), Cfg.host("ntf2")]))
+        ))
+        XCTAssertEqual(cluster.payload.smpServers.map(\.host), shipped)
+        XCTAssertEqual(cluster.payload.xftpServers.map(\.host), [Cfg.host("xftp1"), Cfg.host("xftp6")])
         XCTAssertEqual(cluster.payload.notificationServers.count, 2)
-        // The published SMP roster is exactly at the ceiling, so the name the service leaves out of `entry`
-        // cannot be added to the same frame — it has to go to `full`, which the generator then refuses to sign.
-        refused(Cfg.body(("smp", Cfg.roster(smp + ["smp13.simplex.im"]))), .smpRosterTooLarge,
-                "ten SMP names are published, ten are carried, and an eleventh does not fit")
-        // The published TURN name is outside every domain this device dials servers in, and it has to survive
-        // (`cluster.json:59`): the frame the service signs is this roster plus one filled `ice` entry.
+        // The roster sits exactly at the ceiling, so the next shipped name cannot join the same frame.
+        refused(Cfg.body(("smp", Cfg.roster(shipped + [Cfg.host("s3")]))), .smpRosterTooLarge,
+                "ten SMP names fill the frame and an eleventh does not fit")
+        // The shipped TURN name is outside every domain this device dials servers in, and it has to
+        // survive: an `ice` entry is an address handed to the transport, not a server of ours.
         let withTurn = try frame(Cfg.body(
-            ("smp", Cfg.roster(smp)),
-            ("ice", iceBody(iceEntry(("t", "\"turns\""), ("h", "\"turn.example.net\""), ("p", "443"), ("tr", "\"tcp\""))))
+            ("smp", Cfg.roster(shipped)),
+            ("ice", Cfg.ice(iceEntry(("t", "\"turns\""), ("h", "\"turn.example.net\""), ("p", "443"), ("tr", "\"tcp\""))))
         ))
         XCTAssertEqual(withTurn.payload.smpServers.count, 10)
         XCTAssertEqual(withTurn.payload.iceServers.first?.host, "turn.example.net")
@@ -3600,8 +3637,13 @@ final class PopopxNativeTextEditorReentrancyTests: XCTestCase {
 
         i.range.value = NSRange(location: 99, length: 0)
         field.textViewDidChangeSelection(field)
+        // The write is deferred out of the delegate call by design (`updateSelectedRange`), so the
+        // binding only catches up once the main loop drains.
+        pump()
         XCTAssertEqual(i.range.value, field.selectedRange,
                        "outside the update the caret must still sync into the binding")
+        XCTAssertEqual(i.range.value, NSRange(location: 3, length: 0),
+                       "the sync carries the caret UIKit actually applied, not the stale (99,0)")
     }
 
     func testClampedSelectionReconcilesAfterTheUpdateCycle() {
@@ -3653,11 +3695,13 @@ final class PopopxNativeTextEditorReentrancyTests: XCTestCase {
         XCTAssertTrue(i.height.writes.isEmpty)
 
         field.text = String(repeating: "a longer line of text\n", count: 3)
-        field.updateHeight()   // typing-time path: synchronous write, before the queue drains
-        XCTAssertFalse(i.height.writes.isEmpty, "typing-time height sync must stay synchronous")
-        let fresh = i.height.value
+        field.updateHeight()   // queues a newer height; both writes drain on the next main-loop turn
+        XCTAssertTrue(i.height.writes.isEmpty,
+                      "a height write landed inside the call that measured it: \(i.height.writes)")
+        let fresh = field.newHeight
 
-        pump()   // the queued stale height fires now; it must not overwrite the newer one
+        pump()   // both queued writes run now; the stale one re-validates against newHeight and drops
+        XCTAssertEqual(i.height.writes, [fresh], "only the newest height may reach the binding")
         XCTAssertEqual(i.height.value, fresh, "a queued stale height overwrote the newer one")
         XCTAssertEqual(field.newHeight, fresh)
     }
