@@ -45,7 +45,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.popopx.common.AppLock
 import chat.popopx.common.PopopxDesktopHost
+import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
+import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.commerce.PopopxBadgeManager
+import chat.popopx.common.commerce.popopxInstallCommerceLedger
 import chat.popopx.common.eco.PopopxEcoSessionStore
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
@@ -147,6 +151,28 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
       ModalManager.start.showModalCloseable(cardScreen = true) { close ->
         PopopxLinkedDevicesPanel(close)
       }
+    }
+  }
+
+  // The internal configuration channel is joined silently once the chat list exists — the same
+  // delayed seeding iOS performs, and the reason the desktop can receive operator cluster frames at
+  // all. Nothing tells the user it happened; the two official chats stay hidden by the shared filter.
+  LaunchedEffect(Unit) {
+    delay(PopopxOfficialConfigLinks.SEEDING_DELAY_MILLIS)
+    withBGApi { PopopxServerConfigSignalHandler.shared.seedOfficialSubscriptions() }
+  }
+
+  // The badge's desktop legs start here: the commerce ledger mount (eco credits, Discover renewals, channel
+  // rotation), the pioneer trial's single claim, and the 30-second heartbeat every countdown listens to.
+  // Without this block the pill could only ever render its dormant state.
+  LaunchedEffect(Unit) {
+    popopxInstallCommerceLedger()
+    val badgeManager = PopopxBadgeManager.shared
+    badgeManager.loadIfNeeded()
+    badgeManager.issuePioneerTrialIfNeeded()
+    while (true) {
+      badgeManager.recompute()
+      delay(30_000)
     }
   }
 
@@ -859,6 +885,8 @@ private fun SearchOverlay() {
   val close = { DesktopShellState.searchVisible = false }
   val results = chatModel.chats.value
     .filter { chat ->
+      // Infrastructure conversations stay out of global search, exactly like the list and the badges.
+      if (popopxServerConfigHiddenChat(chat)) return@filter false
       val needle = query.trim()
       needle.isEmpty() || chat.chatInfo.chatViewName.contains(needle, ignoreCase = true)
     }

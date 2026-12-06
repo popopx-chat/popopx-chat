@@ -38,9 +38,10 @@ import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.components.PopopxToggleRow
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.CreateProfile
-import chat.popopx.common.views.badges.BadgesRedeemCodeView
-import chat.popopx.common.views.badges.BadgesView
-import chat.popopx.common.views.badges.currentShownBadge
+import chat.popopx.common.commerce.PopopxBadgeManager
+import chat.popopx.common.commerce.PopopxBadgePhase
+import chat.popopx.common.commerce.commerceNowMs
+import chat.popopx.common.views.commerce.PopopxEntitlementView
 import chat.popopx.common.views.chatlist.unreadCountStr
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.localauth.PopopxPanicWipeConfirm
@@ -56,9 +57,7 @@ import chat.popopx.common.views.usersettings.doWithAuth
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
-import kotlinx.datetime.Clock
-import kotlin.math.ceil
-import kotlin.math.max
+import kotlinx.coroutines.delay
 
 // The Me page, ported card for card from `apps/ios/Shared/Features/Me/PopopxMeView.swift`:
 // identity header, assets and node benefits, encrypted profile and card vault, preferences, privacy
@@ -304,8 +303,17 @@ private fun MeEmptyIdentityCard() {
 
 @Composable
 private fun MeStatusCapsule() {
-  val badge = currentShownBadge()
-  val lit = badge != null && badge.paidThrough > Clock.System.now()
+  val badgeManager = PopopxBadgeManager.shared
+  var nowMs by remember { mutableStateOf(commerceNowMs()) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      badgeManager.recompute()
+      nowMs = commerceNowMs()
+      delay(30_000)
+    }
+  }
+  val phase = badgeManager.phase
+  val lit = phase.isLit
   val tint = if (lit) PopopxSuccess else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary)
   Row(
     Modifier
@@ -317,9 +325,7 @@ private fun MeStatusCapsule() {
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
   ) {
     val encrypted = stringResource(MR.strings.me_smp_encrypted)
-    val badgeWords =
-      if (badge != null && lit) stringResource(MR.strings.me_badge_routing).format(meDaysLeft(badge))
-      else stringResource(MR.strings.me_badge_dormant)
+    val badgeWords = meBadgeWords(phase, badgeManager.effectivePermanent(nowMs), nowMs)
     Icon(painterResource(MR.images.ic_lock_filled), null, Modifier.size(10.dp), tint = tint)
     Text(
       "$encrypted · $badgeWords",
@@ -401,11 +407,18 @@ private fun showProfileQR() {
 
 @Composable
 private fun MeAssetsCard(overrides: PopopxMeOverrides?) {
-  val badge = currentShownBadge()
-  val active = badge != null && badge.paidThrough > Clock.System.now()
-  val value =
-    if (active) stringResource(MR.strings.me_badge_running).format(meDaysLeft(badge!!))
-    else stringResource(MR.strings.me_badge_dormant)
+  val badgeManager = PopopxBadgeManager.shared
+  var nowMs by remember { mutableStateOf(commerceNowMs()) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      badgeManager.recompute()
+      nowMs = commerceNowMs()
+      delay(30_000)
+    }
+  }
+  val phase = badgeManager.phase
+  val active = phase.isLit
+  val value = meBadgeWords(phase, badgeManager.effectivePermanent(nowMs), nowMs)
   val creditsEnabled = overrides?.creditsEnabled == true
 
   PopopxSection(
@@ -414,14 +427,14 @@ private fun MeAssetsCard(overrides: PopopxMeOverrides?) {
   ) {
     if (creditsEnabled) {
       // Stacked, like iOS: the title keeps its full first line and the balance sits below it.
-      val balance = remember { runCatching { PopopxCreditsManager.shared.balance }.getOrDefault(0) }
+      val balance = runCatching { PopopxCreditsManager.shared.balance }.getOrDefault(0)
       PopopxPickerRow(
         label = stringResource(MR.strings.me_credits_wallet),
         value = stringResource(MR.strings.commerce_credits_amount, balance),
         icon = MR.images.ic_wallet,
         tint = PopopxBrand,
         stacked = true,
-        onClick = { showRedeemCode() }
+        onClick = { showEntitlement() }
       )
       Text(
         stringResource(MR.strings.me_credits_caption),
@@ -437,7 +450,7 @@ private fun MeAssetsCard(overrides: PopopxMeOverrides?) {
       value = value,
       icon = MR.images.ic_shield,
       tint = if (active) PopopxSuccess else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-      onClick = { showBadges() }
+      onClick = { showEntitlement() }
     )
     // The caption that keeps "badge" and "balance" from reading as the same concept
     // (PopopxMeView.swift:293, badgeCaption). The default tree carries no credits row, so only this
@@ -450,7 +463,7 @@ private fun MeAssetsCard(overrides: PopopxMeOverrides?) {
     )
     Spacer(Modifier.height(PopopxSpace.xs))
     PopopxPrimaryButton(stringResource(if (active) MR.strings.me_badge_renew else MR.strings.me_badge_buy), onClick = {
-      showBadges()
+      showEntitlement()
     })
     if (creditsEnabled) {
       PopopxDivider()
@@ -459,26 +472,31 @@ private fun MeAssetsCard(overrides: PopopxMeOverrides?) {
         value = null,
         icon = MR.images.ic_redeem,
         tint = PopopxBrand,
-        onClick = { showRedeemCode() }
+        onClick = { showEntitlement() }
       )
     }
   }
 }
 
-private fun showRedeemCode() {
-  val depth = ModalManager.start.openModalCount()
-  ModalManager.start.showModal(id = ModalViewId.BADGE_REDEEM_CODE) {
-    BadgesRedeemCodeView(ModalManager.start, depth)
+@Composable
+private fun meBadgeWords(phase: PopopxBadgePhase, permanent: Boolean, nowMs: Long): String {
+  val seconds = phase.remainingSeconds(nowMs)
+  val days = maxOf(1L, (seconds + 86_399) / 86_400).toInt()
+  val hours = maxOf(1L, (seconds + 3_599) / 3_600).toInt()
+  return when (phase) {
+    is PopopxBadgePhase.Trial ->
+      if (days >= 2) stringResource(MR.strings.me_badge_pill_trial_days, days)
+      else stringResource(MR.strings.me_badge_pill_trial_hours, hours)
+    is PopopxBadgePhase.Active ->
+      if (permanent) stringResource(MR.strings.ent_state_permanent)
+      else if (days >= 1) stringResource(MR.strings.me_badge_pill_active_days, days)
+      else stringResource(MR.strings.me_badge_pill_active_hours, hours)
+    PopopxBadgePhase.Dormant -> stringResource(MR.strings.me_badge_dormant)
   }
 }
 
-private fun meDaysLeft(badge: BadgeState): Int {
-  val ms = (badge.paidThrough - Clock.System.now()).inWholeMilliseconds
-  return max(1, ceil(ms / 86_400_000.0).toInt())
-}
-
-private fun showBadges() {
-  ModalManager.start.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(ModalManager.start, close) }
+private fun showEntitlement() {
+  ModalManager.start.showCustomModal(id = ModalViewId.ENTITLEMENT) { close -> PopopxEntitlementView(close) }
 }
 
 // MARK: - group 2: encrypted profile and card vault
@@ -512,7 +530,7 @@ private fun MeSpaceCard(startModalCount: Int) {
       value = if (voucherCount > 0) stringResource(MR.strings.me_vouchers_available).format(voucherCount) else null,
       icon = MR.images.ic_redeem,
       tint = PopopxBrand,
-      onClick = { showRedeemCode() }
+      onClick = { showEntitlement() }
     )
   }
 }

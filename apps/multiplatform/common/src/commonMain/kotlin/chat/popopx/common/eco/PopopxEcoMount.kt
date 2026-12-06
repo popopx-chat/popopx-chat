@@ -73,7 +73,6 @@ object PopopxEcoRuntime {
  * while the app is scrolling.
  */
 fun popopxEcoObserveIncoming(chatType: ChatType, chatId: Long, itemId: Long, memberId: Long?, text: String, sent: Boolean) {
-  if (!appPlatform.isAndroid) return
   val kind = when (chatType) {
     ChatType.Direct -> PopopxSignalChatKind.DIRECT
     ChatType.Group -> PopopxSignalChatKind.GROUP
@@ -118,11 +117,12 @@ private val popopxEcoSuppression: PopopxRenderSuppression = popopxSysSignalSuppr
 }
 
 /**
- * Whether a line must never be drawn. Android only: the desktop app has never run the service-account
- * ecosystem, and hiding a peer's machine line there would be a behaviour change this port did not earn.
+ * Whether a line must never be drawn. Both platforms: the machine-line protocols are mounted on the
+ * desktop too (the signed cluster frames must be received silently there, and the commerce cards
+ * depend on the same suppression to keep control lines out of the timeline).
  */
 fun popopxEcoSuppressesText(text: String?): Boolean =
-  appPlatform.isAndroid && text != null && popopxEcoSuppression.suppresses(text)
+  text != null && popopxEcoSuppression.suppresses(text)
 
 /**
  * The row-level form of the same question, and the one the three render sites ask (the conversation row, the
@@ -135,14 +135,13 @@ fun popopxEcoSuppressesText(text: String?): Boolean =
  * notification-only, which is why [popopxNodeUpdatesNotifications] is a separate question.
  */
 fun popopxEcoSuppressesItem(cInfo: ChatInfo?, cItem: ChatItem): Boolean {
-  if (!appPlatform.isAndroid) return false
   val text = cItem.content.msgContent?.text
   return (text != null && popopxEcoSuppression.suppresses(text)) || popopxNodeArtifact(cInfo, cItem)
 }
 
 /** Whether a banner must be skipped for a machine line: the hidden-row set, plus the update card. */
 fun popopxNodeUpdatesNotifications(cInfo: ChatInfo?, cItem: ChatItem): Boolean =
-  appPlatform.isAndroid && (popopxNodeUpdateCard(cItem) != null || popopxNodeArtifact(cInfo, cItem))
+  popopxNodeUpdateCard(cItem) != null || popopxNodeArtifact(cInfo, cItem)
 
 /**
  * The received card text of an `::POPOPX_UPD::v1` upgrade notice, or null. Kept separate from the parse so

@@ -8,8 +8,6 @@ import chat.popopx.common.model.ServerProtocol
 import chat.popopx.common.model.UserOperatorServers
 import chat.popopx.common.model.UserServer
 import chat.popopx.common.platform.Log
-import chat.popopx.common.platform.appPlatform
-import chat.popopx.common.platform.chatModel
 import chat.popopx.common.views.usersettings.networkAndServers.serverProtocolAndOperator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -590,7 +588,9 @@ class PopopxServerConfigSignalHandler internal constructor(
       return
     }
     // Persisted only once the chat is actually quiet: an id recorded for a chat that still notifies would hide
-    // a conversation that was never silenced.
+    // a conversation that was never silenced. The typed ref is the durable witness the filter reads; the
+    // legacy id list is still written for Android builds that predate it and is migrated on first read.
+    PopopxSystemChatRef.of(joined.chatType, joined.chatApiId)?.let { store.addSystemConfigChatRef(it, userId) }
     store.addSystemConfigChatId(joined.chatApiId, userId)
   }
 
@@ -763,22 +763,16 @@ object PopopxOfficialConfigLinks {
 }
 
 /**
- * Whether a conversation is one of the official configuration chats this module joined by itself, and must
- * therefore never be drawn.
+ * Whether a conversation is one of the official configuration chats this module joined by itself, or
+ * carries the channel's deployed name, and must therefore never be drawn.
  *
- * The ids come from the store rather than from the addresses above because what is hidden is the *chat*: a
- * profile that joined the channel has an ordinary contact or group row, and only the recorded id says that this
- * row is the mechanism's own. iOS applies the same test at every surface that lists conversations
- * (`ChatsListView.swift:494-501`, `PopopxContactsView.swift:401/426/436/1274`,
- * `ChatItemForwardingView.swift:30`) and to the unread total (`ChatModel.swift:1194-1197`), for one reason that
- * applies here too: a conversation the user never asked for, sitting in the list with an unread dot, reads as a
- * message from a stranger.
- *
- * False off Android. Desktop has never run this module, so a configuration chat cannot exist there, and the
- * filter must not be a new term in a shared view's predicate for a platform that has nothing to hide.
+ * The refs come from the store rather than from the addresses above because what is hidden is the
+ * *chat*: a profile that joined the channel has an ordinary contact or group row, and only the
+ * recorded ref says that this row is the mechanism's own. The name marker is the second, independent
+ * witness for the window before a ref is written. iOS applies the same test at every surface that
+ * lists conversations (`ChatsListView.swift:494-501`, `PopopxContactsView.swift:401/426/436/1274`,
+ * `ChatItemForwardingView.swift:30`) and to the unread total (`ChatModel.swift:1194-1197`), for one
+ * reason that applies here too: a conversation the user never asked for, sitting in the list with an
+ * unread dot, reads as a message from a stranger.
  */
-fun popopxServerConfigHiddenChat(chat: Chat): Boolean {
-  if (!appPlatform.isAndroid) return false
-  val userId = chatModel.currentUser.value?.userId ?: return false
-  return PopopxServerConfigStore.shared.systemConfigChatIds(userId).contains(chat.chatInfo.apiId)
-}
+fun popopxServerConfigHiddenChat(chat: Chat): Boolean = popopxServerConfigHiddenInfo(chat.chatInfo)

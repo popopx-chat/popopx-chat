@@ -53,6 +53,9 @@ abstract class NtfManager {
     // must not wake them either, because the card itself is the reminder (deviation from a single combined
     // predicate, and the same choice iOS makes at NtfManager.swift:258).
     if (popopxEcoSuppressesText(cItem.content.msgContent?.text) || popopxNodeUpdatesNotifications(cInfo, cItem)) return
+    // The official configuration channel never wakes the user, even for a frame that is not one of the
+    // machine lines above: the conversation itself is infrastructure (NtfManager.swift:263).
+    if (chat.popopx.common.cfgsec.popopxServerConfigHiddenInfo(cInfo)) return
     if (
       cItem.showNotification &&
       cInfo.ntfsEnabled(cItem) &&

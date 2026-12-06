@@ -3,6 +3,9 @@ package chat.popopx.desktop.pairing
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import chat.popopx.common.commerce.PopopxBadgeManager
+import chat.popopx.common.commerce.PopopxCreditsManager
+import chat.popopx.common.commerce.PopopxInheritedEntitlement
 import chat.popopx.common.eco.PopopxEcoSessionStore
 import chat.popopx.common.model.CIContent
 import chat.popopx.common.model.CIDeleted
@@ -79,6 +82,13 @@ object PopopxDeviceSync {
     READ_RECEIPT,
     RECALL,
     HISTORY_SNAPSHOT,
+
+    /**
+     * The phone's commerce entitlement, sealed with the pairing token: `phase`, `tier`, `expiresAtMs`,
+     * `creditsBalance`, `updatedAtMs`. Kept after [HISTORY_SNAPSHOT] rather than next to the profile so the
+     * envelope order of every older kind is untouched.
+     */
+    ENTITLEMENT_SNAPSHOT,
     REVOKE,
   }
 
@@ -215,6 +225,7 @@ object PopopxDeviceSync {
         Kind.READ_RECEIPT -> applyReceipt(envelope)
         Kind.RECALL -> applyRecall(envelope)
         Kind.HISTORY_SNAPSHOT -> applyHistory(envelope)
+        Kind.ENTITLEMENT_SNAPSHOT -> applyEntitlement(envelope)
         Kind.REVOKE -> {
           // Same authentication as the PPX-REVOKE datagram: an unauthenticated LAN peer must not
           // be able to lock this Mac. The token is the one-time pairing secret in the login Keychain.
@@ -223,6 +234,10 @@ object PopopxDeviceSync {
             generalGetString(MR.strings.shell_ds_recall_token)
           } else {
             DesktopPairingStore.clear(locked = true)
+            withContext(Dispatchers.Main) {
+              PopopxBadgeManager.shared.clearInherited()
+              PopopxCreditsManager.shared.clearInheritanceWatermark()
+            }
             DesktopSyncListener.stop()
             generalGetString(MR.strings.shell_ds_locked)
           }
@@ -366,6 +381,55 @@ object PopopxDeviceSync {
     }
     DesktopSyncJournal.bumpHistory(applied)
     return generalGetString(MR.strings.shell_ds_hist_imported).format(applied)
+  }
+
+  /**
+   * The phone's sealed commerce entitlement (`PopopxDeviceSyncOps.swift:370-409`): same `alg`/`iv`/`data` shape
+   * and the same SHA-256(token) AES-GCM key as the history snapshot, so the payload never travels plaintext.
+   *
+   * Acceptance is owned by [PopopxBadgeManager.inheritEntitlement] (strictly newer `updatedAtMs` wins), and the
+   * credits balance is adopted only after that acceptance, with the same timestamp as its watermark. A dormant
+   * frame is a real statement — it carries no expiry and clears the phone's lit state without touching this Mac's
+   * own record.
+   */
+  private suspend fun applyEntitlement(envelope: Envelope): String {
+    val token = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT)
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_key)
+    val b64 = Base64.getUrlDecoder()
+    val data = envelope.payload["data"]?.let { runCatching { b64.decode(it) }.getOrNull() }
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_data)
+    val iv = envelope.payload["iv"]?.let { runCatching { b64.decode(it) }.getOrNull() }
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_iv)
+    val plain = openSnapshot(data, iv, token) ?: return generalGetString(MR.strings.shell_ds_hist_bad_auth)
+    val obj = runCatching { json.parseToJsonElement(String(plain, StandardCharsets.UTF_8)) as? JsonObject }.getOrNull()
+      ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
+    val phase = obj["phase"]?.jsonPrimitiveSafe()?.contentOrNull?.lowercase()
+      ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
+    val tier = obj["tier"]?.jsonPrimitiveSafe()?.contentOrNull.orEmpty()
+    val expiresAtMs = obj["expiresAtMs"]?.jsonPrimitiveSafe()?.longOrNull ?: 0L
+    val creditsBalance = obj["creditsBalance"]?.jsonPrimitiveSafe()?.contentOrNull?.toIntOrNull() ?: 0
+    val updatedAtMs = obj["updatedAtMs"]?.jsonPrimitiveSafe()?.longOrNull
+      ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
+    val incoming = PopopxInheritedEntitlement(
+      phaseWire = phase,
+      tierWire = tier.takeIf { it.isNotEmpty() },
+      expiresAtMs = expiresAtMs,
+      creditsBalance = creditsBalance,
+      updatedAtMs = updatedAtMs,
+    )
+    val accepted = withContext(Dispatchers.Main) { PopopxBadgeManager.shared.inheritEntitlement(incoming) }
+    if (!accepted) return generalGetString(MR.strings.shell_ds_ent_stale)
+    PopopxCreditsManager.shared.reconcileInheritedBalance(
+      creditsBalance,
+      updatedAtMs,
+      generalGetString(MR.strings.shell_ds_ent_credits_note),
+    )
+    val state = when {
+      incoming.isActive -> generalGetString(MR.strings.shell_ds_ent_state_active)
+      incoming.isTrial -> generalGetString(MR.strings.shell_ds_ent_state_trial)
+      else -> generalGetString(MR.strings.shell_ds_ent_state_dormant)
+    }
+    return generalGetString(MR.strings.shell_ds_ent_inherited).format(state, creditsBalance)
   }
 
   private suspend fun insertChatItem(info: ChatInfo, direction: CIDirection, msgId: Long, ts: Long, text: String, sent: Boolean) {
@@ -565,7 +629,7 @@ object DesktopSyncListener {
     return send("127.0.0.1", port, PopopxDeviceSync.encode(envelope))
   }
 
-  private fun handleRevoke(text: String) {
+  private suspend fun handleRevoke(text: String) {
     val parts = text.trim().split(' ')
     val token = parts.getOrNull(2) ?: return
     val stored = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT) ?: return
@@ -574,6 +638,11 @@ object DesktopSyncListener {
       return
     }
     DesktopPairingStore.clear(locked = true)
+    // The phone's entitlement dies with the link. This Mac's own badge record is NOT the phone's and stays.
+    withContext(Dispatchers.Main) {
+      PopopxBadgeManager.shared.clearInherited()
+      PopopxCreditsManager.shared.clearInheritanceWatermark()
+    }
     stop()
     DesktopSyncJournal.record(generalGetString(MR.strings.shell_ds_recall_channel))
   }

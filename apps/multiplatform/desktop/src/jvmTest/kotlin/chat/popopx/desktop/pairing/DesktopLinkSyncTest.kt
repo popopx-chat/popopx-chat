@@ -64,6 +64,15 @@ class DesktopLinkSyncTest {
   }
 
   @Test
+  fun entitlementAndRevokeEnvelopesNeverAdvanceTheImportStage() {
+    DesktopLinkSync.begin("Pixel")
+    DesktopLinkSync.noteEnvelope(PopopxDeviceSync.Kind.ENTITLEMENT_SNAPSHOT)
+    assertEquals(Stage.Tunnel, DesktopLinkSync.stage)
+    DesktopLinkSync.noteEnvelope(PopopxDeviceSync.Kind.REVOKE)
+    assertEquals(Stage.Tunnel, DesktopLinkSync.stage)
+  }
+
+  @Test
   fun anyDirectoryEnvelopeAdvancesToEightyFivePercent() {
     val directoryKinds = listOf(
       PopopxDeviceSync.Kind.CONTACTS_SNAPSHOT,

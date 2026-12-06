@@ -21,10 +21,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxChannelAccessPayload
 import chat.popopx.common.commerce.PopopxCreditGiftPayload
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxGiftCardPayload
+import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxRedPacketPayload
 import chat.popopx.common.commerce.PopopxCommerceLimits
 import chat.popopx.common.commerce.PopopxBadgeCreditsError
@@ -67,10 +69,10 @@ import kotlinx.datetime.toLocalDateTime
 //    not ported with it. What it DOES reproduce is that nothing is deducted until the user confirms, and that
 //    the receipt goes back to the publisher.
 //
-// One deliberate absence: the badge a redemption lights is written by `PopopxBadgeManager.activate(grant:)` on
-// iOS, which has no Android counterpart (the badge display tier was not part of this port). The grant IS filed
-// in the vault and the voucher IS marked redeemed, so a second tap cannot spend it twice; what is missing is
-// the profile mark. Recorded in the commit body, not papered over here.
+// Badge lighting after a redeemed gift card is written here (and in the entitlement panel) by
+// `PopopxBadgeManager.activate(grant:)`, the same call iOS makes from its card view. The gate records the grant
+// and settles the ACK; turning the grant into a lit badge is the view's job. Activation is idempotent per
+// voucher, so a row leaving and re-entering composition never stacks the same days twice.
 
 /** The conversation the card sits in, handed over complete by the mount (router:35-58). */
 class PopopxCommerceCardContext(
@@ -129,6 +131,14 @@ private fun PopopxGiftCardCard(payload: PopopxGiftCardPayload, context: PopopxCo
   var immediate by remember(payload.voucherId) { mutableStateOf<PopopxRedemptionOutcome?>(null) }
   LaunchedEffect(Unit) { credits.loadIfNeeded() }
 
+  val contactId = (context.target as? PopopxSignalTarget.Contact)?.chatId
+  val outcome = immediate ?: router.outcomesByVoucher[payload.voucherId]
+  val completed = outcome is PopopxRedemptionOutcome.Completed
+  LaunchedEffect(completed) {
+    if (completed) {
+      runCatching { PopopxP2PVoucherVault.shared.grant(payload.voucherId)?.let { PopopxBadgeManager.shared.activate(it) } }
+    }
+  }
   CommerceSurface {
     CommerceHeader(
       MR.images.ic_id_card,
@@ -137,8 +147,6 @@ private fun PopopxGiftCardCard(payload: PopopxGiftCardPayload, context: PopopxCo
       PopopxMeshInk,
     )
     Divider(Modifier.fillMaxWidth(), thickness = 0.5.dp, color = PopopxSeparator)
-    val contactId = (context.target as? PopopxSignalTarget.Contact)?.chatId
-    val outcome = immediate ?: router.outcomesByVoucher[payload.voucherId]
     when {
       // Only a card this device minted can be signature-checked here: `verifySelfIssued` verifies against the
       // local key, so every card from another device would fail it. An incoming card's authenticity is the

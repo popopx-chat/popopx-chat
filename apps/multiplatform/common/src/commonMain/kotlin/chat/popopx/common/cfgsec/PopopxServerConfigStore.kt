@@ -324,6 +324,71 @@ class PopopxServerConfigStore(private val defaults: Settings = settings) {
   private fun systemConfigChatRecord(): Map<String, List<Long>> =
     decodeValue(SYSTEM_CONFIG_CHAT_IDS, chatIdRecords) ?: emptyMap()
 
+  // MARK: Typed system config chat refs
+
+  /**
+   * The stored refs for one profile, with the untyped legacy ids migrated on the way out
+   * (`PopopxServerConfigStore.swift:460-497`).
+   *
+   * A legacy id whose chat is not loaded yet stays in the legacy entry and is retried on the next
+   * call, because dropping it would un-hide the official chat permanently. An ambiguous id (two
+   * silenced chats with the same number, or none) resolves nothing: hiding the wrong chat would hide
+   * a user's own conversation, while a visible official chat is noise the user can mute.
+   */
+  fun systemConfigChatRefs(userId: Long, resolveLegacy: (Long) -> PopopxSystemChatRef?): Set<PopopxSystemChatRef> {
+    val profileKey = userId.toString()
+    val refsByUser = decodeValue(SYSTEM_CONFIG_CHAT_REFS, stringListMapRecords)?.toMutableMap() ?: mutableMapOf()
+    val rawRefs = (refsByUser[profileKey] ?: emptyList()).toMutableList()
+
+    val legacyByUser = systemConfigChatRecord().toMutableMap()
+    val legacyIds = legacyByUser[profileKey].orEmpty()
+    if (legacyIds.isNotEmpty()) {
+      val pending = mutableListOf<Long>()
+      var added = false
+      for (id in legacyIds) {
+        val ref = resolveLegacy(id)
+        if (ref == null) {
+          pending.add(id)
+          continue
+        }
+        if (!rawRefs.contains(ref.rawValue)) {
+          rawRefs.add(ref.rawValue)
+          added = true
+        }
+      }
+      if (added) {
+        refsByUser[profileKey] = rawRefs
+        encode(SYSTEM_CONFIG_CHAT_REFS, stringListMapRecords, refsByUser)
+      }
+      if (pending.size != legacyIds.size) {
+        if (pending.isEmpty()) legacyByUser.remove(profileKey) else legacyByUser[profileKey] = pending
+        encode(SYSTEM_CONFIG_CHAT_IDS, chatIdRecords, legacyByUser)
+      }
+    }
+
+    return rawRefs.mapNotNull { PopopxSystemChatRef.fromRaw(it) }.toSet()
+  }
+
+  /** Adds a typed system config chat ref for a profile. */
+  fun addSystemConfigChatRef(ref: PopopxSystemChatRef, userId: Long) {
+    val profileKey = userId.toString()
+    val refsByUser = decodeValue(SYSTEM_CONFIG_CHAT_REFS, stringListMapRecords)?.toMutableMap() ?: mutableMapOf()
+    val rawRefs = (refsByUser[profileKey] ?: emptyList()).toMutableList()
+    if (rawRefs.contains(ref.rawValue)) return
+    rawRefs.add(ref.rawValue)
+    refsByUser[profileKey] = rawRefs
+    encode(SYSTEM_CONFIG_CHAT_REFS, stringListMapRecords, refsByUser)
+  }
+
+  /** Removes every system config chat for a profile, typed and legacy. */
+  fun clearSystemConfigChats(userId: Long) {
+    clearSystemConfigChatIds(userId)
+    val profileKey = userId.toString()
+    val refsByUser = decodeValue(SYSTEM_CONFIG_CHAT_REFS, stringListMapRecords)?.toMutableMap() ?: return
+    if (refsByUser.remove(profileKey) == null) return
+    encode(SYSTEM_CONFIG_CHAT_REFS, stringListMapRecords, refsByUser)
+  }
+
   // MARK: Receipt dedupe
 
   /** Claims the right to send one receipt, returning false when it is already claimed. */
@@ -461,6 +526,7 @@ class PopopxServerConfigStore(private val defaults: Settings = settings) {
     const val PENDING_ACK: String = "serverConfigPendingAck"
     const val OFFICIAL_SUBSCRIPTION: String = "serverConfigOfficialSubscription"
     const val SYSTEM_CONFIG_CHAT_IDS: String = "serverConfigSystemConfigChatIds"
+    const val SYSTEM_CONFIG_CHAT_REFS: String = "serverConfigSystemConfigChatRefs"
 
     /** iOS writes these two as files (`rollback.json`, `staged.json`); here they are protected slots. */
     const val SLOT_ROLLBACK: String = "serverConfigRollback"
@@ -476,6 +542,7 @@ class PopopxServerConfigStore(private val defaults: Settings = settings) {
 
     private val stringRecords = ListSerializer(String.serializer())
     private val chatIdRecords = MapSerializer(String.serializer(), ListSerializer(Long.serializer()))
+    private val stringListMapRecords = MapSerializer(String.serializer(), ListSerializer(String.serializer()))
     private val floorRecords = ListSerializer(PopopxServerConfigFloor.serializer())
     private val ackClaimRecords = ListSerializer(PopopxServerConfigPendingAck.serializer())
 

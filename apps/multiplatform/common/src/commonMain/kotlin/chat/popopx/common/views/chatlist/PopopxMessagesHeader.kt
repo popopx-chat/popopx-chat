@@ -26,11 +26,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxBluetoothState
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
-import chat.popopx.common.model.BadgeState
+import chat.popopx.common.commerce.PopopxBadgeCapsuleState
+import chat.popopx.common.commerce.PopopxBadgeManager
+import chat.popopx.common.commerce.PopopxBadgePhase
+import chat.popopx.common.commerce.commerceNowMs
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
-import chat.popopx.common.views.badges.currentShownBadge
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.ui.components.PopopxStatusPill
@@ -44,11 +46,11 @@ import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
-import chat.popopx.common.views.badges.BadgesView
+import chat.popopx.common.views.helpers.PopopxGuidanceKind
 import chat.popopx.common.views.helpers.AppBarHeight
+import chat.popopx.common.views.commerce.PopopxEntitlementView
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.ModalViewId
-import chat.popopx.common.views.helpers.PopopxGuidanceKind
 import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.helpers.showGuidance
@@ -61,9 +63,6 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlin.math.ceil
-import kotlin.math.max
-import kotlinx.datetime.Clock
 
 // The Android port of iOS `PopopxTelemetryHeader` (apps/ios/Shared/Navigation/PopopxTelemetryHeader.swift):
 // brand mark (panic entry), identity capsule, the network + Bluetooth status cluster in the middle, the
@@ -431,25 +430,38 @@ private fun PopopxMessagesStatusCluster(labelled: Boolean) {
 }
 
 /**
- * The fourth status pill: the dynamic privacy node badge (`me_badge_row`). Lit while the paid-through
- * moment is ahead of the clock, with the routing days the Me page prints; the pill is the same door
- * to the badges page the Me row is.
+ * The fourth status pill: the dynamic privacy node badge. The text comes from the badge manager's effective
+ * phase — a trial and a subscription both print their real remaining time (latest expiry within the class,
+ * subscription always outranking trial), an inherited lifetime tier prints the permanent marker, and the
+ * dormant state is the invitation to light up. Tapping opens the entitlement page, which is where lighting
+ * actually happens: credits checkout, code redemption, and the phone-inheritance status.
  */
 @Composable
 private fun PopopxBadgePill(labelled: Boolean) {
-  var badge by remember { mutableStateOf(currentShownBadge()) }
+  val badgeManager = PopopxBadgeManager.shared
+  var nowMs by remember { mutableStateOf(commerceNowMs()) }
   LaunchedEffect(Unit) {
+    badgeManager.loadIfNeeded()
     while (true) {
-      badge = currentShownBadge()
-      delay(2_000)
+      badgeManager.recompute()
+      nowMs = commerceNowMs()
+      delay(30_000)
     }
   }
-  val b = badge
-  val lit = b != null && b.paidThrough > Clock.System.now()
-  val text = if (b != null && lit) {
-    stringResource(MR.strings.me_badge_routing).format(popopxBadgeDaysLeft(b))
-  } else {
-    stringResource(MR.strings.me_badge_dormant)
+  val phase = badgeManager.phase
+  val permanent = badgeManager.effectivePermanent(nowMs)
+  val seconds = phase.remainingSeconds(nowMs)
+  val days = maxOf(1L, (seconds + 86_399) / 86_400).toInt()
+  val hours = maxOf(1L, (seconds + 3_599) / 3_600).toInt()
+  val text = when (phase) {
+    is PopopxBadgePhase.Trial ->
+      if (days >= 2) stringResource(MR.strings.me_badge_pill_trial_days, days)
+      else stringResource(MR.strings.me_badge_pill_trial_hours, hours)
+    is PopopxBadgePhase.Active ->
+      if (permanent) stringResource(MR.strings.me_badge_pill_permanent)
+      else if (days >= 1) stringResource(MR.strings.me_badge_pill_active_days, days)
+      else stringResource(MR.strings.me_badge_pill_active_hours, hours)
+    PopopxBadgePhase.Dormant -> stringResource(MR.strings.me_badge_pill_dormant)
   }
   Box(
     Modifier.clickable(
@@ -457,21 +469,17 @@ private fun PopopxBadgePill(labelled: Boolean) {
       indication = LocalIndication.current,
       onClickLabel = stringResource(MR.strings.me_badge_row)
     ) {
-      ModalManager.start.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(ModalManager.start, close) }
+      ModalManager.start.showCustomModal(id = ModalViewId.ENTITLEMENT) { close -> PopopxEntitlementView(close) }
     }
   ) {
     PopopxStatusPill(
       icon = MR.images.ic_shield,
-      tint = if (lit) PopopxBrand else PopopxLabelHint,
+      tint = if (phase.isLit) PopopxBrand else PopopxLabelHint,
       text = if (labelled) text else null,
-      spoken = stringResource(MR.strings.me_badge_row)
+      spoken = stringResource(MR.strings.me_badge_row),
+      breathing = phase.capsuleState == PopopxBadgeCapsuleState.TRIAL_PULSING,
     )
   }
-}
-
-private fun popopxBadgeDaysLeft(badge: BadgeState): Int {
-  val ms = (badge.paidThrough - Clock.System.now()).inWholeMilliseconds
-  return max(1, ceil(ms / 86_400_000.0).toInt())
 }
 
 internal data class PopopxNetworkPill(val icon: ImageResource, val tint: Color, val text: String, val breathing: Boolean)

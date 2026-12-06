@@ -101,6 +101,7 @@ object DesktopLinkSync {
       PopopxDeviceSync.Kind.RECALL,
       PopopxDeviceSync.Kind.HISTORY_SNAPSHOT,
       -> advanceTo(Stage.Directory)
+      PopopxDeviceSync.Kind.ENTITLEMENT_SNAPSHOT -> Unit
       PopopxDeviceSync.Kind.REVOKE -> Unit
     }
   }

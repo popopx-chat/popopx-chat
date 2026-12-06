@@ -16,8 +16,8 @@ import chat.popopx.common.eco.PopopxEcoRuntime
  *
  * Called once, from the app entry, after the platform context exists — every singleton touched here reads the
  * platform settings at construction, and a keystore without a context is an exception during `Application.onCreate`.
- * Desktop never calls it, so the desktop app keeps its pre-port behaviour of running no service-account ecosystem
- * at all, which is what its 376 snapshot baselines were taken against.
+ * Desktop's entry is the workbench bootstrap (`PopopxDesktopWorkbench`), added with the entitlement round so the
+ * desktop app runs the same service-account ecosystem instead of answering every card with LEDGER.
  */
 fun popopxInstallCommerceLedger(manager: PopopxCreditsManager = PopopxCreditsManager.shared) {
   PopopxEcoRuntime.credits = manager

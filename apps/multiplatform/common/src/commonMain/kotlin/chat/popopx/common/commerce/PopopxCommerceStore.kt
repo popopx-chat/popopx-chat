@@ -61,19 +61,33 @@ object PopopxCommerceKeys {
   const val DISCOVER_NODE_BINDING = "popopx.commerce.discover-node-binding"
   const val DISCOVER_INBOX = "popopx.commerce.discover-inbox"
 
+  /**
+   * The phone's `ENTITLEMENT_SNAPSHOT`, cached locally between frames. It is a statement about ANOTHER device's
+   * account, not this device's purchase, so PPX-REVOKE clears this slot and never [BADGE_RECORD].
+   */
+  const val INHERITED_ENTITLEMENT = "popopx.commerce.inherited-entitlement"
+
+  /**
+   * The `updatedAtMs` of the last phone snapshot whose credits this wallet consumed. A plain settings row, not a
+   * secret: it is a watermark, not money. It is in [ALL] so a wipe forgets the inheritance as well.
+   */
+  const val INHERITED_CREDITS_WATERMARK = "popopx.commerce.inherited-credits-watermark"
+
   /** Every slot, in the iOS declaration order, which is what [PopopxCommerceStore.wipeAll] iterates. */
   val ALL: List<String> = listOf(
     BADGE_RECORD, TRIAL_GUARD, VOUCHERS, WALLET, LEDGER, REPLAY_GUARD, SIGNING_KEY, PENDING_PACKETS,
     CHANNEL_TICKETS, PROFILE_RECEIPTS, RECEIVED_PAYMENT_TX_HASHES, COSMETICS, EPHEMERAL_CONNECTIONS,
     INSTALL_IDENTITY, GRANTS, CREDIT_GRANTS, VOUCHER_NOTES, DISCOVER_SUBSCRIPTIONS, DISCOVER_NODE_BINDING,
-    DISCOVER_INBOX,
+    DISCOVER_INBOX, INHERITED_ENTITLEMENT, INHERITED_CREDITS_WATERMARK,
   )
 
   /**
    * The slots that hold SECRET material and therefore go through the keystore wrapper instead of plain settings.
    * The list is short on purpose and the reason is stated once, in [PopopxCommerceStore].
    */
-  val SECRET_SLOTS: List<String> = listOf(BADGE_RECORD, TRIAL_GUARD, WALLET, SIGNING_KEY, INSTALL_IDENTITY)
+  val SECRET_SLOTS: List<String> = listOf(
+    BADGE_RECORD, TRIAL_GUARD, WALLET, SIGNING_KEY, INSTALL_IDENTITY, INHERITED_ENTITLEMENT,
+  )
 }
 
 /**
@@ -123,6 +137,18 @@ class PopopxCommerceStore(private val defaults: Settings = settings) {
     }
 
   fun writeBadgeRecord(record: PopopxBadgeRecord): Boolean = writeSecret(encodeRow(PopopxBadgeRecord.serializer(), record), PopopxCommerceKeys.BADGE_RECORD)
+
+  fun readInheritedEntitlement(): PopopxInheritedEntitlement? =
+    readSecret(PopopxCommerceKeys.INHERITED_ENTITLEMENT)?.decodeToString()?.let { text ->
+      try {
+        commerceJson.decodeFromJsonElement(PopopxInheritedEntitlement.serializer(), commerceParse(text))
+      } catch (e: Exception) {
+        null
+      }
+    }
+
+  fun writeInheritedEntitlement(entitlement: PopopxInheritedEntitlement): Boolean =
+    writeSecret(encodeRow(PopopxInheritedEntitlement.serializer(), entitlement), PopopxCommerceKeys.INHERITED_ENTITLEMENT)
 
   fun readWallet(): PopopxCreditsWallet? =
     readSecret(PopopxCommerceKeys.WALLET)?.decodeToString()?.let { text ->

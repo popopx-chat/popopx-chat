@@ -59,6 +59,37 @@ class DeviceSyncEnvelopeTest {
   }
 
   @Test
+  fun entitlementSnapshotFrameMatchesThePhoneSender() {
+    // The phone's tenth envelope (`PopopxDeviceSyncOps.swift:370-409`): five sorted keys sealed with the pairing
+    // token, `alg`/`iv`/`data` carried in the payload, id `ent-<updatedAtMs>`. This test locks the wire spellings
+    // the desktop parser reads; a rename on either side must fail here before it fails silently at runtime.
+    val token = "pair-token-ent"
+    val json = """{"creditsBalance":4500,"expiresAtMs":1712000000000,"phase":"active","tier":"y","updatedAtMs":1700000000000}"""
+    val (sealed, iv) = PopopxDeviceSync.sealSnapshot(json.toByteArray(StandardCharsets.UTF_8), token)
+    val b64 = java.util.Base64.getUrlEncoder().withoutPadding()
+    val text = PopopxDeviceSync.encode(
+      Envelope(
+        Kind.ENTITLEMENT_SNAPSHOT,
+        "ent-1700000000000",
+        mapOf("alg" to "A256GCM", "iv" to b64.encodeToString(iv), "data" to b64.encodeToString(sealed)),
+      )
+    )
+    val back = PopopxDeviceSync.decode(text)!!
+    assertEquals(Kind.ENTITLEMENT_SNAPSHOT, back.kind)
+    assertEquals("ent-1700000000000", back.id)
+
+    val data = java.util.Base64.getUrlDecoder().decode(back.payload["data"]!!)
+    val nonce = java.util.Base64.getUrlDecoder().decode(back.payload["iv"]!!)
+    val opened = PopopxDeviceSync.openSnapshot(data, nonce, token)!!
+    val obj = kotlinx.serialization.json.Json.parseToJsonElement(String(opened, StandardCharsets.UTF_8))
+      .let { it as kotlinx.serialization.json.JsonObject }
+    assertEquals(setOf("phase", "tier", "expiresAtMs", "creditsBalance", "updatedAtMs"), obj.keys)
+    assertEquals("active", (obj["phase"] as kotlinx.serialization.json.JsonPrimitive).content)
+    // The same key as the history snapshot: another token opens nothing.
+    assertNull(PopopxDeviceSync.openSnapshot(data, nonce, "another-token"))
+  }
+
+  @Test
   fun snapshotRejectsWrongTokenAndTampering() {
     val plain = "secret".toByteArray(StandardCharsets.UTF_8)
     val (sealed, iv) = PopopxDeviceSync.sealSnapshot(plain, "right-token")

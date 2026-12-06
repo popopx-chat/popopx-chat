@@ -522,6 +522,10 @@ fun CIMarkdownText(
   val selection = setupItemSelection(LocalSelectionManager.current, LocalItemContext.current.selectionIndex, ci.meta.isLive == true, bases)
   val terminal = LocalTerminalLayout.current
 
+  // Every card below used to be Android-only while desktop had no eco/commerce mounts; the desktop workbench
+  // now mounts the same stacks, so both platforms reach every card. The gates that remain are iOS's own
+  // chat-type and direction gates, not platform gates.
+  //
   // A service-account card replaces the line that carried it, the way iOS's bubble has one branch per item
   // (PopopxMessageBubble.swift:474-480): what the user reads is the store's newest state of the card, not the
   // text of this one frame. The caption the peer put beside the frame therefore goes undrawn — iOS drops it
@@ -530,7 +534,7 @@ fun CIMarkdownText(
   // `chatInfo.apiId` is the contact id for a direct chat and the group id for a group, which reproduces
   // iOS's answer for a group card rather than inventing a third: the sender resolves a contact, finds none,
   // and the button reports it could not be completed. A card in a group has no single contact to send to.
-  val ecoCard = if (appPlatform.isAndroid && !ci.chatDir.sent && (chatInfo is ChatInfo.Direct || chatInfo is ChatInfo.Group))
+  val ecoCard = if (!ci.chatDir.sent && (chatInfo is ChatInfo.Direct || chatInfo is ChatInfo.Group))
     remember(text) { PopopxEcoMarker.parseVisibleCard(text) } else null
 
   // The commerce card, and the two mount-order differences it has to reproduce (PopopxMessageBubble.swift):
@@ -543,7 +547,7 @@ fun CIMarkdownText(
   // Unlike the service card this is NOT restricted to received lines — iOS renders the sender's own copy too,
   // with the "this is the one you sent" state, which is what stops a giver from tapping their own voucher.
   val isChannel = (chatInfo as? ChatInfo.Group)?.groupInfo?.isChannel == true
-  val commerce = if (appPlatform.isAndroid && !isChannel && (chatInfo is ChatInfo.Direct || chatInfo is ChatInfo.Group))
+  val commerce = if (!isChannel && (chatInfo is ChatInfo.Direct || chatInfo is ChatInfo.Group))
     remember(text) { PopopxCommerceContent.detect(text) } else null
   val commerceFirst = commerce != null && (chatInfo is ChatInfo.Direct || ecoCard == null)
 
@@ -551,7 +555,7 @@ fun CIMarkdownText(
   // replaces the line, because what the user must act on is the version and the two answers, not the marker.
   // Direct chats only, and received lines only — `chatInfo.apiId` is the contact the receipt has to go back to,
   // and a group has no single contact to answer for (same guard and same reason as `ecoCard` above).
-  val updateCard = if (appPlatform.isAndroid && !ci.chatDir.sent && chatInfo is ChatInfo.Direct)
+  val updateCard = if (!ci.chatDir.sent && chatInfo is ChatInfo.Direct)
     remember(text) { PopopxNodeUpdateWire.parseVisibleCard(text) } else null
 
   // The bonded Mac's result receipt (`✅ <engine> · <headline> · <ms>`) — the one card whose line has no
@@ -560,7 +564,7 @@ fun CIMarkdownText(
   // text bubble. `recordInboundText` already ran at arrival (`popopxEcoObserveIncoming`), so this detection
   // row is display-only and a recomposition cannot duplicate an inbox row. No buttons: the receipt answers
   // something already sent, and offering a second one here would be an unconfirmed duplicate path.
-  val nodeResultCard = if (appPlatform.isAndroid && !ci.chatDir.sent &&
+  val nodeResultCard = if (!ci.chatDir.sent &&
     (chatInfo as? ChatInfo.Direct)?.apiId == PopopxSubscriptionEngine.shared.nodeContactId
   ) remember(text) { PopopxNodeResultCard.detect(text, fromPairedNode = true, nowMs = ci.meta.itemTs.toEpochMilliseconds()) } else null
 
@@ -571,7 +575,7 @@ fun CIMarkdownText(
   // fallback for builds that predate the agent wire), and the native card is the one the user acts on.
   // Unlike the node update card it renders the sender's own copy too (read-only): seeing the card one sent
   // is what makes "the same card, one step on" legible (PopopxMessageBubble.swift:1103-1115).
-  val agentCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
+  val agentCard = if (chatInfo is ChatInfo.Direct)
     remember(text) { PopopxAgentTaskWire.parseVisibleCard(text) } else null
 
   // The schedule negotiation card and the booking receipt, mounted after the agent card and before the
@@ -579,9 +583,9 @@ fun CIMarkdownText(
   // eco :1131). Both render the sender's own copy too: the person who proposed must see their card, and
   // the agreement half lives in the receipt journal, not in this row. Direct chats only, like the agent
   // card above: "agree" signs a receipt and sends it to the chat's contact.
-  val scheduleCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
+  val scheduleCard = if (chatInfo is ChatInfo.Direct)
     remember(text) { PopopxScheduleWire.parseVisibleCard(text) } else null
-  val bookingCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
+  val bookingCard = if (chatInfo is ChatInfo.Direct)
     remember(text) { PopopxBookingWire.parseVisibleCard(text) } else null
 
   if (commerceFirst) {

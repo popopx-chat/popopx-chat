@@ -50,6 +50,11 @@ class PopopxCreditsManager(
   /** The wall clock in milliseconds; injected so the grace-period and stacking legs are testable (`:498`). */
   private val nowMs: () -> Long = { commerceNowMs() },
   private val newId: () -> String = { commerceNewUuid() },
+  /**
+   * The badge lit by [purchaseBadge]. A seam rather than a direct `PopopxBadgeManager.shared` reference so a test
+   * can drive an isolated pair over one in-memory store; the default is the one instance the app wires.
+   */
+  private val activateBadge: (PopopxNodeBadgePeriod) -> PopopxBadgeRecord = { PopopxBadgeManager.shared.activateWithCredits(it) },
 ) : PopopxCreditSource {
 
   // MARK: State (`:43-53`)
@@ -157,6 +162,47 @@ class PopopxCreditsManager(
     if (ledger.size < PopopxCommerceLimits.MAXIMUM_LEDGER_ENTRIES) return
     wallet.needsReconcile = true
     saveWallet()
+  }
+
+  // MARK: Inherited mobile balance (desktop-only)
+
+  /**
+   * Adopt the balance a phone pushed in `ENTITLEMENT_SNAPSHOT`. The snapshot carries an absolute balance, so the
+   * booking is the DELTA against this wallet: a phone that spent 50 points after the last frame lowers this ledger
+   * by 50, and one that bought 500 raises it by 500.
+   *
+   * `updatedAtMs` is the phone's clock and the staleness key, persisted in a plain watermark row: an older frame can
+   * never overwrite a newer one, in either direction. The ledger row is an [PopopxCreditsEntryKind.ADJUSTMENT]
+   * because a snapshot moves money without a purchase, and its signed amount is the polarity.
+   *
+   * The return value is false for a stale frame, a malformed value or a balance write that failed — in every case
+   * the caller keeps the watermark and the wallet untouched.
+   */
+  @Synchronized
+  fun reconcileInheritedBalance(balance: Int, updatedAtMs: Long, note: String): Boolean {
+    loadIfNeeded()
+    if (updatedAtMs <= 0 || balance < 0 || balance > PopopxCommerceLimits.MAXIMUM_CREDIT_BALANCE) return false
+    val watermark = defaults.getLongOrNull(PopopxCommerceKeys.INHERITED_CREDITS_WATERMARK) ?: 0L
+    if (updatedAtMs <= watermark) return false
+    val delta = balance - wallet.balance
+    if (delta != 0) {
+      val previous = wallet.balance
+      wallet.balance = balance
+      wallet.updatedAtMs = nowMs()
+      if (!saveWallet()) {
+        wallet.balance = previous
+        return false
+      }
+      appendEntry(PopopxCreditsEntry(newId(), delta, PopopxCreditsEntryKind.ADJUSTMENT, note, wallet.updatedAtMs, wallet.balance))
+    }
+    defaults.putLong(PopopxCommerceKeys.INHERITED_CREDITS_WATERMARK, updatedAtMs)
+    return true
+  }
+
+  /** PPX-REVOKE: forget the phone's watermark so a later re-pair inherits a fresh snapshot. */
+  @Synchronized
+  fun clearInheritanceWatermark() {
+    defaults.remove(PopopxCommerceKeys.INHERITED_CREDITS_WATERMARK)
   }
 
   // MARK: The ledger primitives (`:127-186`)
@@ -288,9 +334,52 @@ class PopopxCreditsManager(
     }
   }
 
+  // MARK: Scenario · desktop checkout for a badge stretch
+
+  /**
+   * The desktop's own purchase leg: credits out, a signed local receipt written, the badge lit.
+   *
+   * This build has no store billing lane, so the checkout settles in compute points — the only currency the module
+   * owns — at the calibrated price ([PopopxNodeBadgePeriod.creditsCost]). The `PopopxBadgeGrant` signed here and
+   * stored in [PopopxCommerceKeys.GRANTS] is the "locally persisted encrypted entitlement credential": its canonical
+   * bytes name the period and the expiry, its signature verifies against this device's own key, and it is written
+   * through the keystore wrapper like every other secret row.
+   *
+   * The refund on failure is the same `reverse.<entry id>` income the other exchanges use, so a failed lighting can
+   * never leave the points spent with nothing lit.
+   */
+  @Synchronized
+  fun purchaseBadge(period: PopopxNodeBadgePeriod, note: String): PopopxBadgeRecord {
+    loadIfNeeded()
+    val entry = debit(period.creditsCost, PopopxCreditsEntryKind.BADGE_EXCHANGE, note)
+    return try {
+      val now = nowMs()
+      val signing = PopopxCommerceSignature(defaults)
+      val publicKey = signing.localPublicKeyBase64URL()
+      if (publicKey.isEmpty()) throw PopopxBadgeCreditsError.KeychainUnavailable
+      val expiresAtMs = now + period.days * PopopxCommerceLimits.DAY_MILLIS
+      val signature = signing.signatureBase64URL(
+        PopopxCommerceSignature.canonicalGrant(entry.id, period, now, expiresAtMs),
+      ) ?: throw PopopxBadgeCreditsError.KeychainUnavailable
+      vault.record(
+        PopopxBadgeGrant(
+          voucherId = entry.id,
+          period = period,
+          grantedAtMs = now,
+          expiresAtMs = expiresAtMs,
+          giverPublicKey = publicKey,
+          signature = signature,
+        ),
+      )
+      activateBadge(period)
+    } catch (e: PopopxBadgeCreditsError) {
+      reverse(entry.id, period.creditsCost)
+      throw e
+    }
+  }
+
   /** The `reverse.<entry id>` refund both exchanges share (`:306`, `:323`, `:346`). */
-  private fun reverse(entryId: String, amount: Int) {
-    try {
+  private fun reverse(entryId: String, amount: Int) {    try {
       credit(amount, PopopxCreditsEntryKind.ADJUSTMENT, PopopxCreditsCopy.reversedExchange, "reverse.$entryId")
     } catch (e: PopopxBadgeCreditsError) {
       // The exchange already failed; a failed refund on top of it is reported by the ledger flag, not by a second
