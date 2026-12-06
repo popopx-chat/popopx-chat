@@ -23,8 +23,9 @@ import Foundation
 ///
 /// Rows documented here but still living at their original call sites (not routed through the
 /// executor yet): the 7.5 ms receive breather and the background-task pair declared in
-/// `POPOPXAPI.swift:93-94`, the node wire deadline (`PopopxSilentSignalingRouter.swift:185`) and
-/// the PPX-LINK retry spacing (`PopopxDeviceSyncManager.swift:102/174`).
+/// `POPOPXAPI.swift:93-94`, and the node wire delivery deadline
+/// (`PopopxSilentSignalingRouter.swift:185`). The retry spacings now come from `PopopxBackoff`
+/// (`Shared/Model/Coordination`), which keeps the attempt counts at their call sites.
 public enum PopopxTimeouts {
     /// The core's own receive wait, in microseconds (its public `MESSAGE_TIMEOUT`).
     public static let ffiInternalMicros: Int32 = 15_000_000
@@ -39,6 +40,10 @@ public enum PopopxTimeouts {
     /// Background-task rows, anchored where they are declared today.
     public static let backgroundTaskDelay: TimeInterval = 7.5
     public static let backgroundTaskCeiling: TimeInterval = 15
+    /// The AI runtime's own fence around one task, across all three of its lanes. It is not a
+    /// wire value: the longest lane (node delivery) settles by its 8 s deadline first, and this
+    /// row exists so a wedged adapter can never pin a task-registry entry forever.
+    public static let aiTaskDeadline: Duration = .seconds(30)
 
     /// A `Duration` in seconds, for error messages that must quote the row they came from.
     public static func seconds(_ duration: Duration) -> Double {

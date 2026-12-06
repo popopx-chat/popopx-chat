@@ -158,3 +158,108 @@ final class PopopxCoordinationStatusTests: XCTestCase {
         XCTAssertEqual(PopopxCoordinationStatus.deviceSync(running: false), .idle)
     }
 }
+
+final class PopopxAIRuntimeTests: XCTestCase {
+    private final class FakeExecutor: PopopxAITaskExecuting, @unchecked Sendable {
+        private let lock = NSLock()
+        var result = PopopxAITaskResult(status: .delivered)
+        var delay: Duration = .zero
+        private var lanes: [PopopxAILane] = []
+
+        var laneCount: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return lanes.count
+        }
+
+        func execute(_ lane: PopopxAILane) async -> PopopxAITaskResult {
+            lock.lock()
+            lanes.append(lane)
+            let result = self.result
+            let delay = self.delay
+            lock.unlock()
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            }
+            return result
+        }
+    }
+
+    private func collect(_ stream: AsyncStream<PopopxAITaskEvent>) async -> [PopopxAITaskEvent] {
+        var events: [PopopxAITaskEvent] = []
+        for await event in stream {
+            events.append(event)
+        }
+        return events
+    }
+
+    func testAnswerEmitsQueuedInFlightThenTheTerminalStatus() async {
+        let fake = FakeExecutor()
+        fake.result = PopopxAITaskResult(status: .delivered, note: "done")
+        let runtime = PopopxAIRuntime(executor: fake, registry: PopopxTaskRegistry())
+
+        let stream = await runtime.submit(PopopxAIRuntime.Request(lane: .botStudio(contactId: 7, prompt: "plan my day")))
+        let events = await collect(stream)
+
+        XCTAssertEqual(events.map(\.status), [.queued, .inFlight, .delivered])
+        XCTAssertEqual(events.last?.note, "done")
+        XCTAssertEqual(fake.laneCount, 1)
+    }
+
+    func testExecutorFailureSurfacesAsFailed() async {
+        let fake = FakeExecutor()
+        fake.result = PopopxAITaskResult(status: .failed(reason: "the peer refused"))
+        let runtime = PopopxAIRuntime(executor: fake, registry: PopopxTaskRegistry())
+
+        let events = await collect(await runtime.submit(PopopxAIRuntime.Request(lane: .onDevice(prompt: "hi", history: []))))
+
+        XCTAssertEqual(events.last?.status, .failed(reason: "the peer refused"))
+    }
+
+    func testDeadlineExpiresWithoutAnAnswer() async {
+        let fake = FakeExecutor()
+        fake.delay = .seconds(60)
+        let runtime = PopopxAIRuntime(executor: fake, registry: PopopxTaskRegistry())
+
+        let request = PopopxAIRuntime.Request(lane: .macNode(contactId: 1, command: PopopxNodeCmd(serviceId: PopopxNodeServiceId.allCases[0], action: "briefing")), deadline: .milliseconds(50))
+        let events = await collect(await runtime.submit(request))
+
+        XCTAssertEqual(events.last?.status, .expired)
+    }
+
+    func testCancelDowngradesTheAnswerToCancelled() async {
+        let fake = FakeExecutor()
+        fake.delay = .seconds(60)
+        let runtime = PopopxAIRuntime(executor: fake, registry: PopopxTaskRegistry())
+
+        let request = PopopxAIRuntime.Request(id: "test.ai.cancel", lane: .botStudio(contactId: 2, prompt: "slow"))
+        let stream = await runtime.submit(request)
+        await runtime.cancel(request.id)
+        let events = await collect(stream)
+
+        XCTAssertEqual(events.last?.status, .failed(reason: "cancelled"))
+    }
+
+    func testDrainCancelsEveryTask() async {
+        let fake = FakeExecutor()
+        fake.delay = .seconds(60)
+        let runtime = PopopxAIRuntime(executor: fake, registry: PopopxTaskRegistry())
+
+        let a = PopopxAIRuntime.Request(id: "test.ai.a", lane: .botStudio(contactId: 3, prompt: "a"))
+        let b = PopopxAIRuntime.Request(id: "test.ai.b", lane: .botStudio(contactId: 4, prompt: "b"))
+        let streamA = await runtime.submit(a)
+        let streamB = await runtime.submit(b)
+        await runtime.drain()
+
+        let lastA = await collect(streamA).last
+        let lastB = await collect(streamB).last
+        XCTAssertEqual(lastA?.status, .failed(reason: "cancelled"))
+        XCTAssertEqual(lastB?.status, .failed(reason: "cancelled"))
+    }
+
+    func testBotStudioWireKeepsTheControlMarker() {
+        let line = PopopxAIBotStudioWire.wireText(prompt: "make a todo list")
+        XCTAssertTrue(line.hasPrefix(PopopxSysMarker.marker + "BOT_STUDIO_V1::"))
+        XCTAssertTrue(PopopxSysMarker.isSignalText(line))
+    }
+}
