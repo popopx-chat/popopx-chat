@@ -36,6 +36,8 @@ import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
 import chat.popopx.common.eco.popopxEcoOpenLink
 import chat.popopx.common.embedded.PopopxDevicePairOffer
 import chat.popopx.common.embedded.PopopxDevicePairRequests
+import chat.popopx.common.health.PopopxHealthBriefRequests
+import chat.popopx.common.health.popopxHealthBriefFromLink
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
@@ -880,8 +882,13 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel) {
   // A `popopx://device-pair` code is a PECS embedded-node pairing: same bus pattern, and it must
   // never reach the planner either (the grant is signed from the sheet, nowhere else).
   val pairOffer = PopopxDevicePairOffer.parse(uri)
+  // A `popopx://health-brief` link is a locally-pushed morning briefing (MacroDroid / Tasker /
+  // 华为智慧场景): it opens the import sheet and never the connection planner.
+  val healthOffer = popopxHealthBriefFromLink(uri)
   if (chatModel.currentUser.value == null) {
     chatModel.appOpenUrl.value = rhId to uri
+  } else if (healthOffer != null) {
+    PopopxHealthBriefRequests.pending = healthOffer
   } else if (pairOffer != null) {
     PopopxDevicePairRequests.pending = pairOffer
   } else if (linkOffer != null) {

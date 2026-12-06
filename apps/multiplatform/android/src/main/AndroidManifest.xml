@@ -129,6 +129,18 @@
         <data android:scheme="popopx" android:host="device-pair" />
         <data android:scheme="popopx" android:host="pair" />
       </intent-filter>
+      <!-- open popopx://health-brief a locally-pushed morning health briefing (MacroDroid /
+           Tasker / 华为智慧场景). Lands on the import sheet; the app declares no health
+           permission and never reads a health store — this intent is the only way numbers arrive
+           from automation. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+
+        <data android:scheme="popopx" android:host="health-brief" />
+      </intent-filter>
       <!-- open popopx:/ connection URI -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />

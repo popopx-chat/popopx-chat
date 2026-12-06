@@ -19,10 +19,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.embedded.PopopxDevicePairRequests
+import chat.popopx.common.health.PopopxHealthBriefRequests
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.views.antitheft.PopopxAppLockOverlayHost
 import chat.popopx.common.views.embedded.PopopxDevicePairSheet
+import chat.popopx.common.views.health.PopopxHealthImportSheet
 import chat.popopx.common.views.usersettings.SetDeliveryReceiptsView
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxMembershipGate
@@ -299,6 +301,14 @@ fun MainScreen() {
       PopopxDevicePairSheet(
         offer = offer,
         onDismiss = { PopopxDevicePairRequests.pending = null },
+      )
+    }
+    // A locally-pushed health briefing (VIEW link or a health-app share) lands on the import
+    // sheet; nothing is stored until the owner taps save.
+    PopopxHealthBriefRequests.pending?.let { brief ->
+      PopopxHealthImportSheet(
+        brief = brief,
+        onDismiss = { PopopxHealthBriefRequests.pending = null },
       )
     }
     if (appPlatform.isAndroid) {

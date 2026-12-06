@@ -17,6 +17,9 @@ import chat.popopx.common.antitheft.PopopxAntiTheftMotionGuard
 import chat.popopx.common.antitheft.PopopxAppLockState
 import chat.popopx.common.antitheft.PopopxBehaviorGuard
 import chat.popopx.common.helpers.*
+import chat.popopx.common.health.POPOPX_HEALTH_SOURCE_SHARE
+import chat.popopx.common.health.PopopxHealthBriefRequests
+import chat.popopx.common.health.popopxExtractHealthBrief
 import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.model.*
 import chat.popopx.common.secure.PopopxSecureSignal
@@ -260,8 +263,16 @@ fun processExternalIntent(intent: Intent?) {
             // Shared file that contains plain text, like `*.log` file
             chatModel.sharedContent.value = SharedContent.File(text ?: "", uri.toURI())
           } else if (text != null) {
-            // Shared just a text
-            chatModel.sharedContent.value = SharedContent.Text(text)
+            // A health-app summary shared into POPOPX becomes a local briefing instead of a chat
+            // draft — but only when the text names at least two metric classes, so an ordinary
+            // sentence that merely mentions "steps" still lands in the composer.
+            val extraction = popopxExtractHealthBrief(text, POPOPX_HEALTH_SOURCE_SHARE)
+            if (extraction != null && extraction.strong) {
+              PopopxHealthBriefRequests.pending = extraction.brief
+            } else {
+              // Shared just a text
+              chatModel.sharedContent.value = SharedContent.Text(text)
+            }
           }
         }
         isMediaIntent(intent) -> {
