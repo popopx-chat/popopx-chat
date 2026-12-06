@@ -27,10 +27,10 @@ struct POPOPXApp: App {
     @State private var enteredBackgroundAuthenticated: TimeInterval? = nil
 
     init() {
-        DispatchQueue.global(qos: .background).sync {
-            haskell_init()
-//            hs_init(0, nil)
-        }
+        // The chat core's runtime used to be initialised in a synchronous hop on this thread, so
+        // the first frame waited for the RTS even when no chat-core call was about to happen.
+        // Start it here and let the FFI lanes await readiness at their first use.
+        HaskellFFIExecutor.shared.beginInitialization()
         UserDefaults.standard.register(defaults: appDefaults)
         setGroupDefaults()
         registerGroupDefaults()

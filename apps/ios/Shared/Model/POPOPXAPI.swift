@@ -93,7 +93,7 @@ func beginBGTask(_ handler: (() -> Void)? = nil) -> (() -> Void) {
 let msgDelay: Double = 7.5
 let maxTaskDuration: Double = 15
 
-private func withBGTask<T>(bgDelay: Double? = nil, f: @escaping () -> T) -> T {
+func withBGTask<T>(bgDelay: Double? = nil, f: @escaping () -> T) -> T {
     let endTask = beginBGTask()
     DispatchQueue.global().asyncAfter(deadline: .now() + maxTaskDuration, execute: endTask)
     let r = f()
@@ -114,6 +114,9 @@ func chatSendCmdSync<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, 
 
 // Spec: spec/api.md#chatApiSendCmdSync
 func chatApiSendCmdSync<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDelay: Double? = nil, ctrl: chat_ctrl? = nil, retryNum: Int32 = 0, log: Bool = true) -> APIResult<R> {
+    // Startup no longer blocks the launch path on the runtime, so every synchronous entry point
+    // carries the readiness barrier itself (a no-op once initialised).
+    HaskellFFIExecutor.shared.ensureInitializedSync()
     if log {
         logger.debug("chatSendCmd \(cmd.cmdType, privacy: .public)")
     }
@@ -298,8 +301,15 @@ enum PopopxCreationFailover {
 // Spec: spec/api.md#chatApiSendCmd
 @inline(__always)
 func chatApiSendCmd<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDelay: Double? = nil, ctrl: chat_ctrl? = nil, retryNum: Int32 = 0, log: Bool = true) async -> APIResult<R> {
-    await withCheckedContinuation { cont in
-        cont.resume(returning: chatApiSendCmdSync(cmd, bgTask: bgTask, bgDelay: bgDelay, ctrl: ctrl, retryNum: retryNum, log: log))
+    // The core call blocks its thread for up to its own 15 s receive wait; it runs on the serial
+    // command lane instead of whichever cooperative-pool thread picked the task up.
+    do {
+        return try await HaskellFFIExecutor.shared.runCommand("chat_send_cmd") {
+            chatApiSendCmdSync(cmd, bgTask: bgTask, bgDelay: bgDelay, ctrl: ctrl, retryNum: retryNum, log: log)
+        }
+    } catch {
+        logger.error("chatSendCmd \(cmd.cmdType, privacy: .public) abandoned at the fence: \(String(describing: error), privacy: .public)")
+        return .error(.unexpectedResult(type: "timeout"))
     }
 }
 

@@ -107,30 +107,50 @@ public func decodeAPIResult<R: ChatAPIResult>(_ d: Data) -> APIResult<R> {
 // Stack size must be a multiple of system page size (16kb).
 private let stackSizeLimit: Int = 16 * 1024 * 1024
 
+/// The 16 MB-stack decode thread, with a watchdog.
+///
+/// Each submit gets its own completion semaphore, so a job that outlives its caller can only ever
+/// signal its own semaphore — it cannot wake the next submitter the way one shared semaphore did.
+/// When the watchdog fires the worker is retired (told to exit after the wedged job returns) and a
+/// fresh thread takes over, so one wedged decode cannot park every later one behind it.
 private final class LargeStackRunner: NSObject {
     static let shared = LargeStackRunner()
 
+    private final class Worker {
+        let ready = DispatchSemaphore(value: 0)
+        var job: (() -> Void)?
+        var stop = false
+    }
+
     private let serialize = NSLock()              // serialize submitters
-    private let jobReady = DispatchSemaphore(value: 0)
-    private let jobDone = DispatchSemaphore(value: 0)
-    private var job: (() -> Void)?
-    private var thread: Thread? = nil
+    private let state = NSLock()
+    private var worker: Worker?
 
     private override init() {
         super.init()
-        let t = Thread(target: self, selector: #selector(loop), object: nil)
+        worker = startWorker()
+    }
+
+    private func startWorker() -> Worker {
+        let w = Worker()
+        let t = Thread { [weak self] in self?.loop(w) }
         t.stackSize = stackSizeLimit
         t.name = "com.popopxchat.popopx.decoding"
         t.qualityOfService = .default
         t.start()
-        thread = t
+        return w
     }
 
-    @objc private func loop() {
+    private func loop(_ w: Worker) {
         while true {
-            jobReady.wait()
-            job?()
-            jobDone.signal()
+            w.ready.wait()
+            state.lock()
+            let job = w.job
+            w.job = nil
+            let stop = w.stop
+            state.unlock()
+            if let job { job() }
+            if stop { return }
         }
     }
 
@@ -138,11 +158,34 @@ private final class LargeStackRunner: NSObject {
         serialize.lock()
         defer { serialize.unlock() }
         var result: Result<T, Error>!
-        job = { result = Result(catching: f) }
-        jobReady.signal()
-        jobDone.wait()
-        job = nil
+        let done = DispatchSemaphore(value: 0)
+        state.lock()
+        let w = worker ?? startWorker()
+        w.job = {
+            result = Result(catching: f)
+            done.signal()
+        }
+        state.unlock()
+        w.ready.signal()
+        let watchdog = DispatchTime.now() + .microseconds(Int(PopopxTimeouts.seconds(PopopxTimeouts.stackDecodeWatchdog) * 1_000_000))
+        if done.wait(timeout: watchdog) == .timedOut {
+            retire(w)
+            throw PopopxDeadlineExceeded(
+                operation: "withLargeStack",
+                seconds: PopopxTimeouts.seconds(PopopxTimeouts.stackDecodeWatchdog)
+            )
+        }
         return try result.get()
+    }
+
+    /// Abandons a wedged worker: the blocked thread exits once its current job returns, and the
+    /// next submit starts a fresh one.
+    private func retire(_ w: Worker) {
+        state.lock()
+        w.stop = true
+        worker = nil
+        state.unlock()
+        w.ready.signal()
     }
 }
 
