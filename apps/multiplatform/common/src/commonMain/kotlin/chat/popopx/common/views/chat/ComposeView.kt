@@ -1076,9 +1076,10 @@ fun ComposeView(
   // (`popopxPlusAction(.schedule)`, ComposeView.swift:1831-1840); the cell is already filtered to a
   // direct chat that can send, so they back the narrow window where the chat changed while the
   // panel was open.
-  LaunchedEffect(attachmentOption.value) {
-    if (attachmentOption.value != AttachmentOption.Schedule) return@LaunchedEffect
-    attachmentOption.value = null
+  // One opener for both entry points (the "+" cell and the send key's hold menu): the same gates,
+  // the same sheet, the same non-live send. The alerts are iOS's own order
+  // (`popopxPlusAction(.schedule)`, ComposeView.swift:1831-1840).
+  fun popopxOpenScheduleComposer() {
     when {
       composeState.value.attachmentDisabled -> AlertManager.shared.showAlertMsg(
         title = generalGetString(MR.strings.schedule_send_blocked_title),
@@ -1090,7 +1091,7 @@ fun ComposeView(
       )
       else -> {
         val contactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId
-        if (contactId == null || contactId <= 0) return@LaunchedEffect
+        if (contactId == null || contactId <= 0) return
         ModalManager.center.showCustomModal { close ->
           PopopxScheduleComposerView(close = close, counterOf = null) { proposal ->
             close()
@@ -1103,6 +1104,12 @@ fun ComposeView(
         }
       }
     }
+  }
+
+  LaunchedEffect(attachmentOption.value) {
+    if (attachmentOption.value != AttachmentOption.Schedule) return@LaunchedEffect
+    attachmentOption.value = null
+    popopxOpenScheduleComposer()
   }
 
   // The `Red packet` entry: the sheet owns the debit, the signature and the delivery, and it
@@ -1992,6 +1999,9 @@ fun ComposeView(
         chatModel.removeLiveDummy()
       },
       editPrevMessage = ::editPrevMessage,
+      onScheduleSend = if (chat.chatInfo is ChatInfo.Direct && chat.chatInfo.sendMsgEnabled && sendToConnect == null) {
+        { popopxOpenScheduleComposer() }
+      } else null,
       onFilesPasted = { composeState.onFilesAttached(it) },
       onMessageChange = ::onMessageChange,
       textStyle = textStyle,

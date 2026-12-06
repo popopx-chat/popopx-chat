@@ -68,6 +68,10 @@ fun SendMsgView(
   updateLiveMessage: (suspend () -> Unit)? = null,
   cancelLiveMessage: (() -> Unit)? = null,
   editPrevMessage: () -> Unit,
+  // The send key's hold/right-click menu carries the schedule composer on a direct chat; iOS's send
+  // key is a plain Button and its only schedule entry is the "+" cell, so this item is this tree's
+  // shortcut to the same sheet, not a copy of an iOS gesture.
+  onScheduleSend: (() -> Unit)? = null,
   onFilesPasted: (List<URI>) -> Unit,
   onMessageChange: (ComposeMessage) -> Unit,
   textStyle: MutableState<TextStyle>,
@@ -253,6 +257,22 @@ fun SendMsgView(
 //                  )
 //                }
 //              }
+          }
+
+          if (onScheduleSend != null &&
+            !cs.editing && !cs.forwarding && cs.liveMessage == null &&
+            cs.preview is ComposePreview.NoPreview && cs.contextItem is ComposeContextItem.NoContextItem
+          ) {
+            menuItems.add {
+              ItemAction(
+                generalGetString(MR.strings.plus_panel_schedule),
+                painterResource(MR.images.ic_calendar),
+                onClick = {
+                  showDropdown.value = false
+                  onScheduleSend()
+                }
+              )
+            }
           }
 
           return menuItems
