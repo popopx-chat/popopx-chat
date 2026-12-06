@@ -22,6 +22,7 @@ import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.views.antitheft.PopopxAppLockOverlayHost
 import chat.popopx.common.views.usersettings.SetDeliveryReceiptsView
+import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.commerce.PopopxStoreEntitlements
 import chat.popopx.common.commerce.popopxInstallCommerceLedger
@@ -420,6 +421,9 @@ fun AndroidScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
       // the same two steps onto `PopopxMembershipGate` and `recoverUnfinishedReceipts`).
       PopopxMembershipGate.shared.loadOrRecordFirstEnabledAt()
       PopopxStoreEntitlements.shared.recoverUnfinished()
+      // The Play answer is cached in a volatile flag that a process restart clears; the subscription entitlement
+      // row is the durable half, so seed the flag from it before the first gated action reads the gate.
+      PopopxMembershipGate.shared.refreshSubscription(PopopxBadgeManager.shared.activeSubscription() != null)
     }
     // Draws nothing itself: it turns the two one-shot requests the eco module raises — a signed service page
     // and a channel-key page — into screens. See views/eco/PopopxEcoHosts.kt for why the shell owns them.

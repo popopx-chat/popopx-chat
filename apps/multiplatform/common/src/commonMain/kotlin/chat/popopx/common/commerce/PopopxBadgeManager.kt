@@ -50,16 +50,67 @@ class PopopxBadgeManager(
   /**
    * The phase at [now], demoting on expiry — the ONLY derivation (`:105-116`). A record whose expiry has passed is
    * removed here rather than answered as "0 seconds left".
+   *
+   * A live store subscription outranks every record state (iOS fix `f8f1a2530`): the entitlement row is checked
+   * first, so a running trial countdown — or a record some voucher/gift leg overwrote — can never shadow it. The
+   * displayed expiry is the later of the subscription and a still-live record, so bought time never shrinks.
    */
   @Synchronized
   fun phase(now: Long = nowMs()): PopopxBadgePhase {
-    val existing = store.readBadgeRecord() ?: return PopopxBadgePhase.Dormant
+    val record = store.readBadgeRecord()
+    activeSubscription(now)?.let { subscription ->
+      val recordExpiry = record?.takeIf { it.expiresAtMs > now }?.expiresAtMs ?: 0L
+      return PopopxBadgePhase.Active(PopopxBadgeSource.APPLE_SUBSCRIPTION, maxOf(subscription.expiresAtMs, recordExpiry))
+    }
+    val existing = record ?: return PopopxBadgePhase.Dormant
     val next = PopopxBadgePhase.phaseFor(existing, now)
     if (!next.isLit) {
       demoteExpired()
       return PopopxBadgePhase.Dormant
     }
     return next
+  }
+
+  // MARK: the subscription entitlement
+
+  /** The stored subscription row while it is still in force. An expired row answers null but is kept: its digest is
+   *  still the "same purchase" answer for restore, and deleting it would lose that for no gain. */
+  @Synchronized
+  fun subscriptionEntitlement(now: Long = nowMs()): PopopxSubscriptionEntitlement? =
+    store.readSubscriptionEntitlement()?.takeIf { it.expiresAtMs > now }
+
+  /**
+   * The subscription that outranks every other source. The entitlement row is the answer; a record lit by a
+   * subscription before that row existed is read through as one, so upgrading from the old storage never leaves a
+   * paid subscription dark.
+   */
+  @Synchronized
+  fun activeSubscription(now: Long = nowMs()): PopopxSubscriptionEntitlement? {
+    subscriptionEntitlement(now)?.let { return it }
+    val record = store.readBadgeRecord() ?: return null
+    if (record.source != PopopxBadgeSource.APPLE_SUBSCRIPTION || record.expiresAtMs <= now) return null
+    return PopopxSubscriptionEntitlement(record.period, record.expiresAtMs, record.receiptDigest, record.issuedAtMs)
+  }
+
+  /**
+   * Writes the subscription row. Merge rule: the later expiry wins as a whole row (period and digest follow it);
+   * a shorter delivery only refreshes `updatedAtMs`. The caller treats a failed write as a failed delivery so the
+   * purchase stays unfinished and is retried instead of "paid but unverifiable".
+   */
+  @Synchronized
+  fun noteSubscriptionEntitlement(
+    period: PopopxNodeBadgePeriod,
+    expiresAtMs: Long,
+    receiptDigest: String?,
+    now: Long = nowMs(),
+  ): Boolean {
+    val existing = store.readSubscriptionEntitlement()
+    val candidate = if (existing != null && existing.expiresAtMs > expiresAtMs) {
+      existing.copy(updatedAtMs = now)
+    } else {
+      PopopxSubscriptionEntitlement(period, expiresAtMs, receiptDigest, now)
+    }
+    return store.writeSubscriptionEntitlement(candidate)
   }
 
   private fun demoteExpired() {
@@ -157,6 +208,9 @@ class PopopxBadgeManager(
   /**
    * Subscription delivery (`:238-253`): the store's expiry when it has one, the period's days otherwise. Apple
    * decides how long a subscription is worth; the days are only the fallback.
+   *
+   * The entitlement row is written BEFORE the record: if the record write then fails, [phase] still derives Active
+   * from the entitlement, so the purchase is never "paid and dark", and the failed return keeps it recoverable.
    */
   @Synchronized
   fun activateStoreSubscription(
@@ -168,10 +222,19 @@ class PopopxBadgeManager(
     val existing = store.readBadgeRecord()
     if (existing?.receiptDigest == receiptDigest && existing.expiresAtMs > now) {
       settledReceiptDigests.add(receiptDigest)
+      // Pre-entitlement rows have no subscription slot yet; backfill it so the priority survives a later record
+      // rewrite (a trial cannot overwrite it today, but a gift or credit leg can).
+      noteSubscriptionEntitlement(period, existing.expiresAtMs, receiptDigest, now)
       return existing
     }
-    val expiry = receiptExpiresAtMs
-      ?: (maxOf(now, existing?.expiresAtMs ?: 0L) + period.days * PopopxCommerceLimits.DAY_MILLIS)
+    if (receiptExpiresAtMs != null && receiptExpiresAtMs <= now) return null
+    val subscription = store.readSubscriptionEntitlement()?.takeIf { it.expiresAtMs > now }
+    val stackedBase = maxOf(now, existing?.expiresAtMs ?: 0L, subscription?.expiresAtMs ?: 0L)
+    val expiry = when {
+      receiptExpiresAtMs != null -> maxOf(receiptExpiresAtMs, existing?.expiresAtMs ?: 0L, subscription?.expiresAtMs ?: 0L)
+      else -> stackedBase + period.days * PopopxCommerceLimits.DAY_MILLIS
+    }
+    if (!noteSubscriptionEntitlement(period, expiry, receiptDigest, now)) return null
     return try {
       activate(period, PopopxBadgeSource.APPLE_SUBSCRIPTION, expiry, receiptDigest, now = now)
         .also { settledReceiptDigests.add(receiptDigest) }
@@ -234,6 +297,9 @@ class PopopxBadgeManager(
   /** Refund delivery (`:288-294`): only the record lit by THIS receipt is cleared; the guard is kept. */
   @Synchronized
   fun revokeReceipt(receiptDigest: String) {
+    if (store.readSubscriptionEntitlement()?.receiptDigest == receiptDigest) {
+      store.removeSecret(PopopxCommerceKeys.SUBSCRIPTION_ENTITLEMENT)
+    }
     if (store.readBadgeRecord()?.receiptDigest != receiptDigest) return
     store.removeSecret(PopopxCommerceKeys.BADGE_RECORD)
     settledReceiptDigests.remove(receiptDigest)

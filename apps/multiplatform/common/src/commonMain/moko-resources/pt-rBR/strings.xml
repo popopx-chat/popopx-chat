@@ -4675,4 +4675,20 @@
   <string name="at_retention_note_retain">Keeps only the anonymous profile you chose; every other profile, the offline mesh Bluetooth mappings and every chat trace are physically deleted.</string>
   <string name="at_retention_note_decoy">Rebuilds a lifelike account with an everyday nickname, a few familiar contacts and routine conversations from the last 24 hours.</string>
   <string name="at_retention_note_empty">Opens an app as if it had just been installed, with nothing fabricated in it.</string>
+  <string name="gift_credits_tab">Créditos</string>
+  <string name="gift_credits_subtitle">Crie um código de uso único que adiciona Créditos de Computação à carteira de quem resgatar.</string>
+  <string name="gift_credit_source_footnote">O cartão-presente de créditos é emitido do seu próprio saldo pelo valor nominal — custa exatamente os créditos que carrega.</string>
+  <string name="gift_credit_amount_title">Valor do cartão</string>
+  <string name="gift_mint_credit_format">Emitir com Créditos de Computação · %1$d cartões · %2$d créditos cada · %3$d créditos</string>
+  <string name="gift_confirm_credit_body_format">Gaste %3$d Créditos de Computação em %1$d cartões-presente de %2$d créditos cada.</string>
+  <string name="gift_pending_credit_title_format">Cartões-presente de créditos aguardando um código · %1$d</string>
+  <string name="gift_empty_credit_title">Ainda não há cartões-presente de créditos</string>
+  <string name="gift_empty_credit_footnote">Escolha um valor e emita um acima; o código pode ser resgatado aqui depois.</string>
+  <string name="popopx_paywall_buy_on_web">Comprar na web</string>
+  <string name="popopx_paywall_external_title">Compre sem o Google Play</string>
+  <string name="popopx_paywall_external_body">Abra a página de checkout oficial e pague por lá; ela gera um código de ativação. Insira o código aqui e o selo ou os créditos chegam na hora — nenhum serviço do Google é necessário neste aparelho.</string>
+  <string name="popopx_paywall_open_checkout">Abrir página de checkout</string>
+  <string name="popopx_credits_ledger_title">Movimentação de créditos</string>
+  <string name="popopx_credits_ledger_empty">Ainda não há movimentação de créditos neste aparelho.</string>
+  <string name="popopx_credits_ledger_balance_after_format">Saldo %1$d</string>
 </resources>

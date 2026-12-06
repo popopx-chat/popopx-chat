@@ -314,9 +314,16 @@ private fun checkBillingResult(result: BillingResult) {
 
 fun popopxBillingChannel(): PopopxBillingChannel = PopopxBillingChannel.GOOGLE_PLAY
 
-// Play is present whenever this flavor compiled; a query that still fails surfaces as an empty catalog, and the
-// paywall falls back to the published prices with a store-unavailable note.
-fun popopxBillingReady(): Boolean = true
+// Play is present only if the Play Store package can actually be seen — Android 11+ hides it without the
+// `<queries><package name="com.android.vending">` declaration carried in the google flavor manifest. A device
+// that kept the APK but lost Play services then answers false, which is the switch to the external checkout
+// lane; the previous unconditional `true` left that device with a buy button that could only ever fail.
+fun popopxBillingReady(): Boolean = try {
+  androidAppContext.packageManager.getPackageInfo("com.android.vending", 0)
+  true
+} catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+  false
+}
 
 @Volatile private var popopxBillingClient: BillingClient? = null
 @Volatile private var popopxOffers: Map<PopopxBillingSku, PopopxOffer> = emptyMap()

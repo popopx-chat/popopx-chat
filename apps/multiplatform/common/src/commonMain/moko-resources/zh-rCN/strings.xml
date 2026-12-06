@@ -4675,4 +4675,20 @@
   <string name="at_retention_note_retain">只保留你选定的那个匿名身份；其余所有身份、离线组网的蓝牙映射以及全部聊天痕迹都会被物理删除。</string>
   <string name="at_retention_note_decoy">重建出一个逼真的账户：日常昵称、几个眼熟的联系人，以及过去 24 小时的常规对话。</string>
   <string name="at_retention_note_empty">打开后就像刚安装好的 app，里面没有任何伪造的内容。</string>
+  <string name="gift_credits_tab">算力点</string>
+  <string name="gift_credits_subtitle">生成一次性兑换码，接收方核销后算力点直接进入其钱包。</string>
+  <string name="gift_credit_source_footnote">算力点礼卡按面额从你自己的余额铸造——卡里有多少，就花多少算力点。</string>
+  <string name="gift_credit_amount_title">卡面额度</string>
+  <string name="gift_mint_credit_format">用算力点铸造 · %1$d 张 · 每张 %2$d 算力点 · 共 %3$d 算力点</string>
+  <string name="gift_confirm_credit_body_format">花费 %3$d 算力点，铸造 %1$d 张每张 %2$d 算力点的礼卡。</string>
+  <string name="gift_pending_credit_title_format">等待生成兑换码的算力礼卡 · %1$d</string>
+  <string name="gift_empty_credit_title">还没有算力点礼卡</string>
+  <string name="gift_empty_credit_footnote">在上方选择面额并铸造一张；兑换码可稍后在此核销。</string>
+  <string name="popopx_paywall_buy_on_web">网页购买</string>
+  <string name="popopx_paywall_external_title">无需 Google Play 即可购买</string>
+  <string name="popopx_paywall_external_body">打开官方购买页面完成支付，页面会给出激活码。在此输入激活码，徽章或算力点立即到账——本设备无需 Google 服务。</string>
+  <string name="popopx_paywall_open_checkout">打开购买页面</string>
+  <string name="popopx_credits_ledger_title">算力点收支</string>
+  <string name="popopx_credits_ledger_empty">本设备暂无算力点收支记录。</string>
+  <string name="popopx_credits_ledger_balance_after_format">余额 %1$d</string>
 </resources>

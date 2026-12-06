@@ -124,7 +124,11 @@ class PopopxCreditsManager(
     loaded = true
     wallet = store.readWallet()
       ?: PopopxCreditsWallet(PopopxCreditsWallet.CURRENT_VERSION, 0, nowMs(), false)
-    ledger = store.readList(PopopxCreditsEntry.serializer(), PopopxCommerceKeys.LEDGER)
+    // `null` is "a book exists but cannot be opened" (seal broken, keystore reset), which is precisely not the
+    // complete history [reconcileOnLoad] is allowed to trust — the balance stays as persisted and the marker is
+    // raised for the screen, instead of rebuilding a real account down to zero from a failed decrypt.
+    val unsealed = store.readLedgerEntries()
+    ledger = unsealed ?: mutableListOf()
     replay = store.readObject(PopopxReplayGuard.serializer(), PopopxCommerceKeys.REPLAY_GUARD) ?: PopopxReplayGuard()
     pendingPackets = store.readList(PopopxPendingRedPacket.serializer(), PopopxCommerceKeys.PENDING_PACKETS)
     channelTickets = store.readList(PopopxChannelSubscriptionTicket.serializer(), PopopxCommerceKeys.CHANNEL_TICKETS)
@@ -132,7 +136,12 @@ class PopopxCreditsManager(
     receivedPaymentTxHashes = store.readStringSet(PopopxCommerceKeys.RECEIVED_PAYMENT_TX_HASHES)
     ownedCosmetics = store.readList(String.serializer(), PopopxCommerceKeys.COSMETICS)
       .mapNotNull { PopopxCosmetic.fromWire(it) }.toMutableSet()
-    reconcileOnLoad()
+    if (unsealed == null) {
+      wallet.needsReconcile = true
+      saveWallet()
+    } else {
+      reconcileOnLoad()
+    }
   }
 
   /**
@@ -229,7 +238,7 @@ class PopopxCreditsManager(
 
   private fun saveLedger(): Boolean {
     revision.value++
-    return store.writeList(PopopxCreditsEntry.serializer(), PopopxCommerceKeys.LEDGER, ledger)
+    return store.writeLedgerEntries(ledger)
   }
 
   private fun saveReplay() {

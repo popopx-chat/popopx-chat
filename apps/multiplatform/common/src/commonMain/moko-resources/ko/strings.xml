@@ -4675,4 +4675,20 @@
   <string name="at_retention_note_retain">Keeps only the anonymous profile you chose; every other profile, the offline mesh Bluetooth mappings and every chat trace are physically deleted.</string>
   <string name="at_retention_note_decoy">Rebuilds a lifelike account with an everyday nickname, a few familiar contacts and routine conversations from the last 24 hours.</string>
   <string name="at_retention_note_empty">Opens an app as if it had just been installed, with nothing fabricated in it.</string>
+  <string name="gift_credits_tab">크레딧</string>
+  <string name="gift_credits_subtitle">수령인의 지갑에 컴퓨트 크레딧을 더하는 일회용 코드를 만듭니다.</string>
+  <string name="gift_credit_source_footnote">크레딧 기프트 카드는 내 잔액에서 액면가 그대로 발행됩니다 — 카드에 담긴 만큼만 크레딧이 차감됩니다.</string>
+  <string name="gift_credit_amount_title">카드 금액</string>
+  <string name="gift_mint_credit_format">컴퓨트 크레딧으로 발행 · %1$d장 · 장당 %2$d 크레딧 · 총 %3$d 크레딧</string>
+  <string name="gift_confirm_credit_body_format">컴퓨트 크레딧 %3$d개를 사용해 장당 %2$d 크레딧짜리 기프트 카드 %1$d장을 발행합니다.</string>
+  <string name="gift_pending_credit_title_format">코드 생성을 기다리는 크레딧 기프트 카드 · %1$d</string>
+  <string name="gift_empty_credit_title">아직 크레딧 기프트 카드가 없습니다</string>
+  <string name="gift_empty_credit_footnote">위에서 금액을 선택해 한 장 발행하세요. 코드는 나중에 여기서 사용할 수 있습니다.</string>
+  <string name="popopx_paywall_buy_on_web">웹에서 구매</string>
+  <string name="popopx_paywall_external_title">Google Play 없이 구매</string>
+  <string name="popopx_paywall_external_body">공식 결제 페이지를 열어 결제하면 활성화 코드가 발급됩니다. 여기에 코드를 입력하면 배지나 크레딧이 즉시 도착합니다 — 이 기기에 Google 서비스가 필요하지 않습니다.</string>
+  <string name="popopx_paywall_open_checkout">결제 페이지 열기</string>
+  <string name="popopx_credits_ledger_title">크레딧 내역</string>
+  <string name="popopx_credits_ledger_empty">이 기기에 아직 크레딧 내역이 없습니다.</string>
+  <string name="popopx_credits_ledger_balance_after_format">잔액 %1$d</string>
 </resources>

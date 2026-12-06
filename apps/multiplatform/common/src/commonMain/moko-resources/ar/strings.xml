@@ -4675,4 +4675,20 @@
   <string name="at_retention_note_retain">Keeps only the anonymous profile you chose; every other profile, the offline mesh Bluetooth mappings and every chat trace are physically deleted.</string>
   <string name="at_retention_note_decoy">Rebuilds a lifelike account with an everyday nickname, a few familiar contacts and routine conversations from the last 24 hours.</string>
   <string name="at_retention_note_empty">Opens an app as if it had just been installed, with nothing fabricated in it.</string>
+  <string name="gift_credits_tab">الأرصدة</string>
+  <string name="gift_credits_subtitle">أنشئ رمزًا لمرة واحدة يضيف أرصدة الحوسبة إلى محفظة من يسترده.</string>
+  <string name="gift_credit_source_footnote">تُسك بطاقة هدايا الأرصدة من رصيدك الخاص بالقيمة الاسمية — تكلفتك منها تساوي ما تحمله تمامًا.</string>
+  <string name="gift_credit_amount_title">قيمة البطاقة</string>
+  <string name="gift_mint_credit_format">السك بأرصدة الحوسبة · %1$d بطاقات · %2$d رصيدًا لكل بطاقة · %3$d رصيدًا</string>
+  <string name="gift_confirm_credit_body_format">أنفق %3$d من أرصدة الحوسبة مقابل %1$d بطاقات هدايا بقيمة %2$d رصيدًا لكل منها.</string>
+  <string name="gift_pending_credit_title_format">بطاقات هدايا أرصدة بانتظار رمز · %1$d</string>
+  <string name="gift_empty_credit_title">لا توجد بطاقات هدايا أرصدة بعد</string>
+  <string name="gift_empty_credit_footnote">اختر قيمة واسك واحدة أعلاه؛ يمكن استرداد الرمز هنا لاحقًا.</string>
+  <string name="popopx_paywall_buy_on_web">الشراء عبر الويب</string>
+  <string name="popopx_paywall_external_title">اشترِ دون Google Play</string>
+  <string name="popopx_paywall_external_body">افتح صفحة الدفع الرسمية وادفع هناك؛ ستمنحك رمز تنشيط. أدخل الرمز هنا ليصل الشعار أو الأرصدة فورًا — لا حاجة لخدمات Google على هذا الجهاز.</string>
+  <string name="popopx_paywall_open_checkout">افتح صفحة الدفع</string>
+  <string name="popopx_credits_ledger_title">حركة الأرصدة</string>
+  <string name="popopx_credits_ledger_empty">لا توجد حركة أرصدة على هذا الجهاز بعد.</string>
+  <string name="popopx_credits_ledger_balance_after_format">الرصيد %1$d</string>
 </resources>

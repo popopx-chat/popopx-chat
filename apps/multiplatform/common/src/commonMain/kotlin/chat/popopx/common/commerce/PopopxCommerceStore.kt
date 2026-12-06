@@ -1,6 +1,9 @@
 package chat.popopx.common.commerce
 
+import chat.popopx.common.crypto.base64Decode
+import chat.popopx.common.crypto.base64Encode
 import chat.popopx.common.eco.PopopxEcoSecrets
+import chat.popopx.common.platform.cryptor
 import chat.popopx.common.platform.settings
 import com.russhwolf.settings.Settings
 import kotlinx.serialization.KSerializer
@@ -8,6 +11,9 @@ import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The slot names of this module, spelled exactly as the iOS keychain spells them
@@ -53,6 +59,13 @@ object PopopxCommerceKeys {
   const val CREDIT_GRANTS = "popopx.commerce.credit-grants"
 
   /**
+   * The live store subscription, independent of [BADGE_RECORD] (iOS fix `f8f1a2530`): the record is "what lit the
+   * badge last" and any trial/voucher/gift write may overwrite it, while this row answers "is a subscription paid
+   * up right now" and therefore outranks all of them.
+   */
+  const val SUBSCRIPTION_ENTITLEMENT = "popopx.commerce.subscription-entitlement"
+
+  /**
    * The gift message the giver typed for one card, keyed by voucher id (`:1436-1444`).
    *
    * Its own slot rather than a field of [PopopxNodeVoucher] on purpose: that row's encoding is the double-spend
@@ -74,14 +87,16 @@ object PopopxCommerceKeys {
     BADGE_RECORD, TRIAL_GUARD, VOUCHERS, WALLET, LEDGER, REPLAY_GUARD, SIGNING_KEY, PENDING_PACKETS,
     CHANNEL_TICKETS, PROFILE_RECEIPTS, RECEIVED_PAYMENT_TX_HASHES, COSMETICS, EPHEMERAL_CONNECTIONS,
     INSTALL_IDENTITY, MEMBERSHIP_FIRST_ENABLED, GRANTS, CREDIT_GRANTS, VOUCHER_NOTES, DISCOVER_SUBSCRIPTIONS, DISCOVER_NODE_BINDING,
-    DISCOVER_INBOX,
+    DISCOVER_INBOX, SUBSCRIPTION_ENTITLEMENT,
   )
 
   /**
    * The slots that hold SECRET material and therefore go through the keystore wrapper instead of plain settings.
    * The list is short on purpose and the reason is stated once, in [PopopxCommerceStore].
    */
-  val SECRET_SLOTS: List<String> = listOf(BADGE_RECORD, TRIAL_GUARD, WALLET, SIGNING_KEY, INSTALL_IDENTITY, MEMBERSHIP_FIRST_ENABLED)
+  val SECRET_SLOTS: List<String> = listOf(
+    BADGE_RECORD, TRIAL_GUARD, WALLET, SIGNING_KEY, INSTALL_IDENTITY, MEMBERSHIP_FIRST_ENABLED, SUBSCRIPTION_ENTITLEMENT,
+  )
 }
 
 /**
@@ -94,11 +109,13 @@ object PopopxCommerceKeys {
  *    fingerprint — go through [PopopxEcoSecrets], the app's own keystore wrapper (an AndroidKeyStore AES-GCM key
  *    per alias on Android, the platform pass-through on desktop). That wrapper caps an item at 4096 bytes, which
  *    is exactly the shape of the iOS "one Keychain blob per table" limit it replaces.
- *  - **bulk tables** — vouchers, ledger, replay guard, packets, tickets, receipts, tx hashes, cosmetics, grants and
+ *  - **bulk tables** — vouchers, replay guard, packets, tickets, receipts, tx hashes, cosmetics, grants and
  *    notes — are JSON in plain [Settings]. A 200-voucher table is far over that 4096-byte cap, and inventing a
  *    chunked cipher format to squeeze it in would be a second keystore with a second failure mode. The eco module
  *    made the same call for the same reason (`PopopxEcoStore`), and these tables carry no key material: what is in
- *    them is counts, ids and digests.
+ *    them is counts, ids and digests. The one exception is the credit ledger ([readLedgerEntries]): it is the
+ *    user's full spending history, so it is sealed as a whole through `cryptor` under its own alias instead of
+ *    joining the plaintext rows — size is the reason it cannot use [PopopxEcoSecrets] directly.
  *
  * The `ThisDeviceOnly` half of the iOS attribute — "never let a voucher travel to a second machine, where a double
  * spend would be true on both at once" — is a platform property of the keychain and of Android's
@@ -131,6 +148,18 @@ class PopopxCommerceStore(private val defaults: Settings = settings) {
     }
 
   fun writeBadgeRecord(record: PopopxBadgeRecord): Boolean = writeSecret(encodeRow(PopopxBadgeRecord.serializer(), record), PopopxCommerceKeys.BADGE_RECORD)
+
+  fun readSubscriptionEntitlement(): PopopxSubscriptionEntitlement? =
+    readSecret(PopopxCommerceKeys.SUBSCRIPTION_ENTITLEMENT)?.decodeToString()?.let { text ->
+      try {
+        commerceJson.decodeFromJsonElement(PopopxSubscriptionEntitlement.serializer(), commerceParse(text))
+      } catch (e: Exception) {
+        null
+      }
+    }
+
+  fun writeSubscriptionEntitlement(entitlement: PopopxSubscriptionEntitlement): Boolean =
+    writeSecret(encodeRow(PopopxSubscriptionEntitlement.serializer(), entitlement), PopopxCommerceKeys.SUBSCRIPTION_ENTITLEMENT)
 
   fun readWallet(): PopopxCreditsWallet? =
     readSecret(PopopxCommerceKeys.WALLET)?.decodeToString()?.let { text ->
@@ -197,6 +226,51 @@ class PopopxCommerceStore(private val defaults: Settings = settings) {
   fun <T> writeObject(value: T, serializer: KSerializer<T>, slot: String): Boolean =
     put(slot, encodeRow(serializer, value))
 
+  // MARK: the sealed ledger
+
+  /**
+   * The credit ledger is the one bulk table that holds a user's spending history end to end, so it is sealed as a
+   * whole (`cryptor`, AES-GCM on Android, pass-through on desktop) instead of living as plaintext JSON. The row
+   * is `{"v":2,"iv":…,"data":…}`; a legacy plaintext array is migrated on read. `null` means the row exists but
+   * cannot be opened — an unreadable book is not an empty book, and the caller must not treat it as a complete
+   * history to reconcile the balance against.
+   */
+  fun readLedgerEntries(): MutableList<PopopxCreditsEntry>? {
+    val raw = defaults.getStringOrNull(PopopxCommerceKeys.LEDGER) ?: return mutableListOf()
+    if (raw.trimStart().startsWith("[")) {
+      val legacy = try {
+        commerceJson.decodeFromString(ListSerializer(PopopxCreditsEntry.serializer()), raw).toMutableList()
+      } catch (e: Exception) {
+        return null
+      }
+      // Best effort: a failed seal leaves the plaintext row for the next launch; the parsed rows are still returned.
+      if (legacy.isNotEmpty()) writeLedgerEntries(legacy)
+      return legacy
+    }
+    return try {
+      val body = commerceParse(raw).jsonObject
+      if (body["v"]?.jsonPrimitive?.int != 2) return null
+      val data = base64Decode(body.getValue("data").jsonPrimitive.content) ?: return null
+      val iv = base64Decode(body.getValue("iv").jsonPrimitive.content) ?: return null
+      val plain = cryptor.decryptData(data, iv, LEDGER_SEAL_ALIAS) ?: return null
+      commerceJson.decodeFromString(ListSerializer(PopopxCreditsEntry.serializer()), plain).toMutableList()
+    } catch (e: Exception) {
+      null
+    }
+  }
+
+  fun writeLedgerEntries(entries: List<PopopxCreditsEntry>): Boolean = try {
+    val plain = commerceJson.encodeToString(ListSerializer(PopopxCreditsEntry.serializer()), entries)
+    val (data, iv) = cryptor.encryptText(plain, LEDGER_SEAL_ALIAS)
+    defaults.putString(
+      PopopxCommerceKeys.LEDGER,
+      "{\"v\":2,\"iv\":\"${base64Encode(iv)}\",\"data\":\"${base64Encode(data)}\"}",
+    )
+    true
+  } catch (e: Exception) {
+    false
+  }
+
   private fun <T> encodeRow(serializer: SerializationStrategy<T>, value: T): ByteArray =
     commerceJson.encodeToString(serializer, value).encodeToByteArray()
 
@@ -216,5 +290,15 @@ class PopopxCommerceStore(private val defaults: Settings = settings) {
     for (slot in PopopxCommerceKeys.ALL) {
       if (PopopxCommerceKeys.SECRET_SLOTS.contains(slot)) removeSecret(slot) else defaults.remove(slot)
     }
+    // The sealed ledger's keystore key has no row of its own to enumerate, so the wipe names it here; a surviving
+    // alias would leave the deleted book decryptable for anyone who recovered a preferences backup.
+    try {
+      cryptor.deleteKey(LEDGER_SEAL_ALIAS)
+    } catch (e: Exception) {
+    }
+  }
+
+  private companion object {
+    const val LEDGER_SEAL_ALIAS = "popopx.commerce.ledger-seal"
   }
 }

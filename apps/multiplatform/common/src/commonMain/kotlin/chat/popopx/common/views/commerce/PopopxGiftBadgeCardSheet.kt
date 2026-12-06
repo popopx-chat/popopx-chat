@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -126,8 +128,13 @@ import java.util.Locale
 //    instead of `CIFilter.qrCodeGenerator`; the resolution is unchanged in kind — one bitmap, scaled
 //    to the card face with no interpolation filter.
 
-/** The exact batch the consent dialog shows, captured at request time: Confirm mints the tier and quantity on screen. */
-private data class PopopxGiftBadgeIntent(val period: PopopxNodeBadgePeriod, val quantity: Int)
+/** The exact batch the consent dialog shows, captured at request time: Confirm mints the tier (or the credit
+ *  face value when [creditAmount] is set) and quantity on screen. */
+private data class PopopxGiftBadgeIntent(
+  val period: PopopxNodeBadgePeriod,
+  val quantity: Int,
+  val creditAmount: Int? = null,
+)
 
 /**
  * The at-most-once consent gate from `PopopxBadgeCreditsModels.swift:1870-1892`, reproduced file-locally
@@ -212,6 +219,17 @@ private object PopopxGiftBadgeCopy {
   fun howFour(): String = generalGetString(MR.strings.gift_how_four)
   fun close(): String = generalGetString(MR.strings.gift_sheet_close)
   fun genericFailure(): String = generalGetString(MR.strings.gift_generic_failure)
+  fun creditsSubtitle(): String = generalGetString(MR.strings.gift_credits_subtitle)
+  fun creditSourceFootnote(): String = generalGetString(MR.strings.gift_credit_source_footnote)
+  fun creditAmountTitle(): String = generalGetString(MR.strings.gift_credit_amount_title)
+  fun mintCredit(quantity: Int, amount: Int, cost: Int): String =
+    String.format(generalGetString(MR.strings.gift_mint_credit_format), quantity, amount, cost)
+  fun confirmCreditBody(quantity: Int, amount: Int, cost: Int): String =
+    String.format(generalGetString(MR.strings.gift_confirm_credit_body_format), quantity, amount, cost)
+  fun pendingCreditTitle(quantity: Int): String =
+    String.format(generalGetString(MR.strings.gift_pending_credit_title_format), quantity)
+  fun emptyCreditTitle(): String = generalGetString(MR.strings.gift_empty_credit_title)
+  fun emptyCreditFootnote(): String = generalGetString(MR.strings.gift_empty_credit_footnote)
 }
 
 /** The presenter's copy (:715-737). */
@@ -281,12 +299,18 @@ private fun giftQrBitmap(code: String): ImageBitmap? =
  * `PopopxGiftBadgeCardSheet` (:45-393). `period` is the tier the page works on (the plus panel comes in
  * with the default monthly tier, exactly like iOS `ComposeView.swift:1832`); `contactId` adds the
  * "send in this chat" exit to every card the page mints.
+ *
+ * The sheet has two families behind one segment (`badgeDays` vouchers and compute-point gift cards). The
+ * `Compute Credits gift card` cell of the plus panel opens it with [startWithCredits], which is this
+ * build's stand-in for iOS `PopopxCreditsStoreView(contactId:)`; the presenter below is already
+ * family-aware, so the mint leg is the only new wiring.
  */
 @Composable
 fun PopopxGiftBadgeCardSheet(
   close: () -> Unit,
   period: PopopxNodeBadgePeriod = PopopxNodeBadgePeriod.MONTHLY,
   contactId: Long? = null,
+  startWithCredits: Boolean = false,
 ) {
   val credits = PopopxCreditsManager.shared
   val vault = PopopxP2PVoucherVault.shared
@@ -296,17 +320,25 @@ fun PopopxGiftBadgeCardSheet(
 
   var balance by remember { mutableStateOf(credits.balance) }
   var pendingVouchers by remember { mutableStateOf(listOf<PopopxNodeVoucher>()) }
+  // Face values come from the ledger's own cap list, so a minted card can only carry a denomination the
+  // redemption side already understands (the same constant both mints check).
+  var creditAmount by remember { mutableStateOf(PopopxCommerceLimits.CREDIT_GIFT_AMOUNTS.first()) }
+  var creditsFamily by remember { mutableStateOf(startWithCredits) }
   var quantity by remember { mutableStateOf(1) }
   var note by remember { mutableStateOf("") }
   var busy by remember { mutableStateOf<GiftBadgeWork?>(null) }
   var failure by remember { mutableStateOf<String?>(null) }
   val confirmation = remember { GiftBadgeConfirmation() }
 
-  val totalCost = period.creditsCost * quantity
+  val totalCost = if (creditsFamily) creditAmount * quantity else period.creditsCost * quantity
   val affordable = balance >= totalCost
 
   fun reloadVouchers() {
-    pendingVouchers = vault.badgeVouchers(PopopxVoucherState.UNUSED).filter { it.period == period }
+    pendingVouchers = if (creditsFamily) {
+      vault.creditVouchers(PopopxVoucherState.UNUSED).filter { it.creditsAmount == creditAmount }
+    } else {
+      vault.badgeVouchers(PopopxVoucherState.UNUSED).filter { it.period == period }
+    }
   }
 
   fun presentCard(card: PopopxMintedGiftCard) {
@@ -319,16 +351,25 @@ fun PopopxGiftBadgeCardSheet(
     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
   }
 
-  fun mintWithCredits(intent: PopopxGiftBadgeIntent) {
+  fun mint(intent: PopopxGiftBadgeIntent) {
     busy = GiftBadgeWork.Credits
     failure = null
     scope.launch {
       try {
-        val minted = credits.exchangeCreditsForVoucher(
-          intent.period,
-          intent.quantity,
-          PopopxCreditsCopy.voucherExchange(intent.period, intent.quantity),
-        )
+        val face = intent.creditAmount
+        val minted = if (face != null) {
+          credits.exchangeCreditsForCreditVoucher(
+            face,
+            intent.quantity,
+            PopopxCreditsCopy.creditVoucherExchange(face, intent.quantity),
+          )
+        } else {
+          credits.exchangeCreditsForVoucher(
+            intent.period,
+            intent.quantity,
+            PopopxCreditsCopy.voucherExchange(intent.period, intent.quantity),
+          )
+        }
         successHaptic()
         balance = credits.balance
         reloadVouchers()
@@ -354,13 +395,18 @@ fun PopopxGiftBadgeCardSheet(
   /** What the mint button does: record the batch and open the dialog. No debit happens here (:193-197). */
   fun requestMint() {
     if (!affordable || busy != null) return
-    val intent = PopopxGiftBadgeIntent(period, quantity)
+    val intent = PopopxGiftBadgeIntent(period, quantity, creditAmount.takeIf { creditsFamily })
     confirmation.request(intent)
+    val body = if (intent.creditAmount != null) {
+      PopopxGiftBadgeCopy.confirmCreditBody(intent.quantity, intent.creditAmount, totalCost)
+    } else {
+      PopopxGiftBadgeCopy.confirmBody(intent.quantity, intent.period.days, intent.period.creditsCost * intent.quantity)
+    }
     AlertManager.shared.showAlertDialog(
       title = PopopxGiftBadgeCopy.confirmTitle(),
-      text = PopopxGiftBadgeCopy.confirmBody(intent.quantity, intent.period.days, intent.period.creditsCost * intent.quantity),
+      text = body,
       confirmText = PopopxGiftBadgeCopy.confirmAction(),
-      onConfirm = { confirmation.confirm { confirmed -> mintWithCredits(confirmed) } },
+      onConfirm = { confirmation.confirm { confirmed -> mint(confirmed) } },
       dismissText = PopopxGiftBadgeCopy.cancelAction(),
       onDismiss = { confirmation.cancel() },
       onDismissRequest = { confirmation.cancel() },
@@ -373,7 +419,10 @@ fun PopopxGiftBadgeCardSheet(
     failure = null
     scope.launch {
       try {
-        if (router.mintCode(voucher) != null) {
+        // Each family signs its own envelope; `mintCode` refuses a credit row on purpose ("the two
+        // families never cross"), so the branch is the router's own rule, not a UI preference.
+        val minted = if (voucher.isCreditVoucher) router.mintCreditCode(voucher) else router.mintCode(voucher)
+        if (minted != null) {
           successHaptic()
           // A voucher that already went out with a message keeps it (:380-387): the text field above
           // belongs to whatever the user is doing now. With nothing stored the typed text becomes the
@@ -395,6 +444,10 @@ fun PopopxGiftBadgeCardSheet(
     }
   }
 
+  LaunchedEffect(creditsFamily, creditAmount) {
+    reloadVouchers()
+  }
+
   LaunchedEffect(Unit) {
     credits.loadIfNeeded()
     balance = credits.balance
@@ -412,14 +465,21 @@ fun PopopxGiftBadgeCardSheet(
     ) {
       AppBarTitle(PopopxGiftBadgeCopy.title(), withPadding = false, bottomPadding = PopopxSpace.xs)
       Text(
-        PopopxGiftBadgeCopy.subtitle(period.days),
+        if (creditsFamily) PopopxGiftBadgeCopy.creditsSubtitle() else PopopxGiftBadgeCopy.subtitle(period.days),
         style = PopopxTypeScale.subheadline,
         color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
       )
+      GiftFamilySegmented(creditsFamily = creditsFamily) { creditsFamily = it }
 
       // The source card: quantity, message, balance — one card, in iOS's order (:101-108).
-      PopopxSection(title = PopopxGiftBadgeCopy.sourceTitle(), footnote = PopopxGiftBadgeCopy.sourceFootnote()) {
+      PopopxSection(
+        title = PopopxGiftBadgeCopy.sourceTitle(),
+        footnote = if (creditsFamily) PopopxGiftBadgeCopy.creditSourceFootnote() else PopopxGiftBadgeCopy.sourceFootnote(),
+      ) {
         Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
+          if (creditsFamily) {
+            CreditAmountChooser(selected = creditAmount) { creditAmount = it }
+          }
           GiftStepper(quantity = quantity, onChange = { quantity = it })
           OutlinedTextField(
             value = note,
@@ -460,24 +520,35 @@ fun PopopxGiftBadgeCardSheet(
       // Footer: one primary action. The Apple lane's secondary button is absent in this build
       // (file header), so nothing sits below the credits exchange.
       PopopxPrimaryButton(
-        text = PopopxGiftBadgeCopy.mintWithCredits(quantity, period.days, totalCost),
+        text = if (creditsFamily) PopopxGiftBadgeCopy.mintCredit(quantity, creditAmount, totalCost)
+        else PopopxGiftBadgeCopy.mintWithCredits(quantity, period.days, totalCost),
         icon = MR.images.ic_redeem,
         enabled = affordable,
         loading = busy == GiftBadgeWork.Credits,
         onClick = { requestMint() },
       )
 
-      // The voucher list: unused vouchers of THIS tier only (:317-320).
+      // The voucher list: unused vouchers of THIS tier (or face value) only (:317-320).
       if (pendingVouchers.isEmpty()) {
-        PopopxSection(title = PopopxGiftBadgeCopy.emptyTitle(), footnote = PopopxGiftBadgeCopy.emptyFootnote()) {}
+        if (creditsFamily) {
+          PopopxSection(title = PopopxGiftBadgeCopy.emptyCreditTitle(), footnote = PopopxGiftBadgeCopy.emptyCreditFootnote()) {}
+        } else {
+          PopopxSection(title = PopopxGiftBadgeCopy.emptyTitle(), footnote = PopopxGiftBadgeCopy.emptyFootnote()) {}
+        }
       } else {
         PopopxSection(
-          title = PopopxGiftBadgeCopy.pendingTitle(pendingVouchers.size),
+          title = if (creditsFamily) PopopxGiftBadgeCopy.pendingCreditTitle(pendingVouchers.size)
+          else PopopxGiftBadgeCopy.pendingTitle(pendingVouchers.size),
           footnote = PopopxGiftBadgeCopy.pendingFootnote(),
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
             pendingVouchers.forEachIndexed { index, voucher ->
               VoucherRow(
+                title = if (voucher.isCreditVoucher) {
+                  PopopxGiftCardCopy.creditCardTitle(voucher.creditsAmount ?: 0)
+                } else {
+                  PopopxGiftBadgeCopy.voucherTitle(voucher.badgeDays)
+                },
                 voucher = voucher,
                 busy = busy,
                 onGenerate = { generateCode(voucher) },
@@ -541,6 +612,78 @@ private fun InlineNote(text: String) {
   }
 }
 
+/** The two families on one page: badge-day vouchers and compute-point gift cards. */
+@Composable
+private fun GiftFamilySegmented(creditsFamily: Boolean, onSelect: (Boolean) -> Unit) {
+  val shape = RoundedCornerShape(PopopxRadiusControl)
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = 44.dp)
+      .background(PopopxSurface, shape)
+      .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
+      .padding(2.dp),
+    horizontalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    listOf(
+      false to generalGetString(MR.strings.popopx_paywall_tab_badge),
+      true to generalGetString(MR.strings.gift_credits_tab),
+    ).forEach { (isCredits, label) ->
+      val selected = creditsFamily == isCredits
+      Box(
+        Modifier
+          .weight(1f)
+          .heightIn(min = 40.dp)
+          .clip(shape)
+          .background(if (selected) PopopxBrand else Color.Transparent)
+          .clickable { onSelect(isCredits) },
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          label,
+          style = PopopxTypeScale.callout,
+          fontWeight = FontWeight.SemiBold,
+          color = if (selected) PopopxOnBrand else MaterialTheme.colors.onSurface,
+        )
+      }
+    }
+  }
+}
+
+/** Face-value picker; the three rungs come from the same cap list both mints check. */
+@Composable
+private fun CreditAmountChooser(selected: Int, onSelect: (Int) -> Unit) {
+  Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)) {
+    Text(
+      PopopxGiftBadgeCopy.creditAmountTitle(),
+      style = PopopxTypeScale.callout,
+      color = MaterialTheme.colors.onBackground
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+      PopopxCommerceLimits.CREDIT_GIFT_AMOUNTS.forEach { amount ->
+        val isSelected = amount == selected
+        val shape = RoundedCornerShape(PopopxRadiusControl)
+        Box(
+          Modifier
+            .weight(1f)
+            .clip(shape)
+            .background(if (isSelected) PopopxBrand else PopopxFieldSurface)
+            .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
+            .clickable { onSelect(amount) }
+            .heightIn(min = PopopxSize.control),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            String.format(generalGetString(MR.strings.commerce_credits_amount), amount),
+            style = PopopxTypeScale.headline,
+            color = if (isSelected) PopopxOnBrand else MaterialTheme.colors.onSurface,
+          )
+        }
+      }
+    }
+  }
+}
+
 @Composable
 private fun GiftStepper(quantity: Int, onChange: (Int) -> Unit) {
   Row(
@@ -587,6 +730,7 @@ private fun StepperButton(label: String, enabled: Boolean, onClick: () -> Unit) 
 
 @Composable
 private fun VoucherRow(
+  title: String,
   voucher: PopopxNodeVoucher,
   busy: GiftBadgeWork?,
   onGenerate: () -> Unit,
@@ -595,7 +739,7 @@ private fun VoucherRow(
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
       Text(
-        PopopxGiftBadgeCopy.voucherTitle(voucher.badgeDays),
+        title,
         style = PopopxTypeScale.callout,
         color = MaterialTheme.colors.onBackground
       )
@@ -608,7 +752,8 @@ private fun VoucherRow(
         .heightIn(min = PopopxSize.control)
         .padding(horizontal = PopopxSpace.xs)
         .semantics {
-          contentDescription = PopopxGiftBadgeCopy.generateAccessibility(PopopxGiftBadgeCopy.generate(), voucher.badgeDays)
+          // Name what will be minted, not just the verb: the rows differ only in their title.
+          contentDescription = "${PopopxGiftBadgeCopy.generate()} — $title"
         },
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),

@@ -556,7 +556,9 @@ object PopopxDeviceSyncOps {
   fun currentEntitlementSnapshot(nowMs: Long = System.currentTimeMillis()): PopopxEntitlementSnapshot {
     val badge = PopopxBadgeManager.shared
     val phase = badge.phase(nowMs)
-    val tier = if (phase.isLit) badge.record()?.period else null
+    // A live subscription rides on its own entitlement row, not on whatever record lit the badge last, so its
+    // period is the tier the desktop must show (iOS `f8f1a2530`); every other source reads through the record.
+    val tier = if (phase.isLit) badge.activeSubscription(nowMs)?.period ?: badge.record()?.period else null
     val (phaseWire, tierWire, expiresAtMs) = entitlementFields(phase, tier)
     return PopopxEntitlementSnapshot(
       phase = phaseWire,

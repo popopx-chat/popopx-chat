@@ -102,6 +102,21 @@ data class PopopxBadgeRecord(
   val trialGuard: String? = null,
 )
 
+/**
+ * The store-side subscription, kept as its own row — the Android form of the StoreKit entitlement that outranks
+ * every other badge source (iOS fix `f8f1a2530`). The badge record answers "what lit the badge last"; this row
+ * answers "is a subscription paid up right now", and the second question always wins: a trial record, a gifted
+ * voucher rewrite or a lapsed store pass can never hide a live subscription behind them. It is written before the
+ * badge record so a crash in between still leaves the phase lit.
+ */
+@Serializable
+data class PopopxSubscriptionEntitlement(
+  val period: PopopxNodeBadgePeriod,
+  val expiresAtMs: Long,
+  val receiptDigest: String? = null,
+  val updatedAtMs: Long,
+)
+
 /** The state capsule rendering needs, kept apart from [PopopxBadgePhase] so no view compares dates itself (`:327-335`). */
 enum class PopopxBadgeCapsuleState { TRIAL_PULSING, ACTIVE_LIT, DORMANT }
 

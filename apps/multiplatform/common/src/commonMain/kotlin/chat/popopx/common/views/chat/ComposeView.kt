@@ -1130,24 +1130,25 @@ fun ComposeView(
 
   // The `Gift card` / `Compute Credits gift card` entries. iOS opens the gift sheet for `.giftCard`
   // and `PopopxCreditsStoreView(contactId:)` (the store page's gift segment) for `.creditsGiftCard`
-  // (`ComposeView.swift:1825-1832`); the store page has no Android port, so both cells land on the
-  // one gift surface, whose presenter is family-aware and mints/sends a credit voucher through the
-  // `PPXC1-` legs unchanged. The cells only exist in a direct chat that can send (the plus panel
-  // gates them on `directChat && sendMsgEnabled`), and iOS keeps a `guard let contactId` above the
-  // sheet — that guard is the `return` below, for the window where the chat changed under the panel.
-  // Like Schedule, no platform picker consumes these options, so this effect is the only one that
-  // clears them.
+  // (`ComposeView.swift:1825-1832`); this build's one gift surface now carries both families as a
+  // segment, so the credit cell opens it on the compute-point family (mint face value → PPXC1- card).
+  // The cells only exist in a direct chat that can send (the plus panel gates them on
+  // `directChat && sendMsgEnabled`), and iOS keeps a `guard let contactId` above the sheet — that
+  // guard is the `return` below, for the window where the chat changed under the panel. Like
+  // Schedule, no platform picker consumes these options, so this effect is the only one that clears
+  // them.
   LaunchedEffect(attachmentOption.value) {
     if (attachmentOption.value != AttachmentOption.GiftCard &&
       attachmentOption.value != AttachmentOption.CreditsGiftCard
     ) {
       return@LaunchedEffect
     }
+    val creditsGift = attachmentOption.value == AttachmentOption.CreditsGiftCard
     attachmentOption.value = null
     val direct = chat.chatInfo as? ChatInfo.Direct ?: return@LaunchedEffect
     if (direct.contact.contactId <= 0) return@LaunchedEffect
     ModalManager.center.showCustomModal { close ->
-      PopopxGiftBadgeCardSheet(close = close, contactId = direct.contact.contactId)
+      PopopxGiftBadgeCardSheet(close = close, contactId = direct.contact.contactId, startWithCredits = creditsGift)
     }
   }
 

@@ -75,6 +75,7 @@ import chat.popopx.common.commerce.PopopxBillingRestoreResult
 import chat.popopx.common.commerce.PopopxBillingResult
 import chat.popopx.common.commerce.PopopxBillingSku
 import chat.popopx.common.commerce.PopopxCommerceLimits
+import chat.popopx.common.commerce.PopopxCreditsEntry
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
@@ -83,7 +84,9 @@ import chat.popopx.common.commerce.PopopxRedeemCode
 import chat.popopx.common.commerce.PopopxStoreEntitlements
 import chat.popopx.common.commerce.commerceNowMs
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.appLinkSchemeRegistered
 import chat.popopx.common.platform.appPlatform
+import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.platform
 import chat.popopx.common.platform.settings
 import chat.popopx.common.platform.showToast
@@ -117,12 +120,17 @@ import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.popopxReducedMotion
+import chat.popopx.common.views.badges.ANDROID_FOSS_PAYMENT_URL
+import chat.popopx.common.views.badges.badgePaymentUrl
+import chat.popopx.common.views.badges.fossPaymentIsOpaqueBotLink
 import chat.popopx.common.views.helpers.AppBarHeight
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.ModalView
 import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.helpers.openUriCatching
+import chat.popopx.common.views.helpers.withBGApi
+import chat.popopx.common.views.newchat.planAndConnect
 import chat.popopx.common.views.onboarding.PopopxOnboardingTextField
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
@@ -432,6 +440,35 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
   )
   val canPurchase = channel == PopopxBillingChannel.GOOGLE_PLAY && storeReady
 
+  // The outside-Google lane: this build has no Play Billing (foss), or the store did not answer. Neither case may
+  // leave a dead CTA on the page, so the same cards stay lit and their action becomes the checkout page; the web
+  // side answers with an activation code, which this sheet opens the redeem entry for beside the browser.
+  val externalLane = !canPurchase
+  val uriHandler = LocalUriHandler.current
+  val openRedeem: () -> Unit = {
+    ModalManager.fullscreen.showCustomModal { closeRedeem ->
+      PopopxVoucherRedeemSheet(close = closeRedeem)
+    }
+  }
+  val openCheckout: () -> Unit = {
+    val linkReturns = appLinkSchemeRegistered()
+    if (fossPaymentIsOpaqueBotLink()) {
+      // The sealed billing share is a contact address, not a page: the single funnel opens it and plans the
+      // connection, so no intent resolver sits between the tap and the bot (`BadgesSupportPopopxView`).
+      withBGApi {
+        planAndConnect(
+          chatModel.remoteHostId(),
+          ANDROID_FOSS_PAYMENT_URL,
+          close = { ModalManager.closeAllModalsEverywhere() },
+        )
+      }
+    } else {
+      uriHandler.openUriCatching(badgePaymentUrl(linkReturns, androidFoss = true))
+    }
+    // Without a scheme to bring the code back, the code is pasted into this device — open the entry beside it.
+    if (!linkReturns) openRedeem()
+  }
+
   val buy: (PopopxBillingSku) -> Unit = { sku ->
     if (busySku == null && !restoring) {
       if (sku.isSubscription && liveSubSku != null) {
@@ -516,14 +553,7 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
             PopopxMembershipCard()
           }
 
-          if (channel == PopopxBillingChannel.GOOGLE_PLAY && !storeReady) PopopxStoreUnavailableNote()
-          if (channel == PopopxBillingChannel.VOUCHER) {
-            Text(
-              stringResource(MR.strings.popopx_paywall_voucher_only),
-              style = PopopxTypeScale.subheadline,
-              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
-            )
-          }
+          if (externalLane) PopopxExternalCheckoutCard(onCheckout = openCheckout, onEnterCode = openRedeem)
 
           when (tab) {
             PopopxPaywallTab.BADGE -> {
@@ -535,11 +565,11 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
                 priceText = catalog[PopopxBillingSku.SUBSCRIPTION_MONTHLY]?.priceText
                   ?: PopopxBillingSku.SUBSCRIPTION_MONTHLY.fallbackPriceText,
                 priceSuffix = stringResource(MR.strings.popopx_paywall_price_month),
-                actionText = stringResource(MR.strings.popopx_paywall_light_up),
-                enabled = canPurchase,
+                actionText = stringResource(if (canPurchase) MR.strings.popopx_paywall_light_up else MR.strings.popopx_paywall_buy_on_web),
+                enabled = true,
                 loading = busySku == PopopxBillingSku.SUBSCRIPTION_MONTHLY,
-                statement = if (channel == PopopxBillingChannel.GOOGLE_PLAY) stringResource(MR.strings.popopx_paywall_renewal_statement) else null,
-                onBuy = { buy(PopopxBillingSku.SUBSCRIPTION_MONTHLY) },
+                statement = if (canPurchase) stringResource(MR.strings.popopx_paywall_renewal_statement) else null,
+                onBuy = { if (canPurchase) buy(PopopxBillingSku.SUBSCRIPTION_MONTHLY) else openCheckout() },
               )
               PopopxTierCard(
                 title = stringResource(MR.strings.popopx_paywall_sub_annual),
@@ -548,11 +578,11 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
                 priceText = catalog[PopopxBillingSku.SUBSCRIPTION_ANNUAL]?.priceText
                   ?: PopopxBillingSku.SUBSCRIPTION_ANNUAL.fallbackPriceText,
                 priceSuffix = stringResource(MR.strings.popopx_paywall_price_year),
-                actionText = stringResource(MR.strings.popopx_paywall_light_up),
-                enabled = canPurchase,
+                actionText = stringResource(if (canPurchase) MR.strings.popopx_paywall_light_up else MR.strings.popopx_paywall_buy_on_web),
+                enabled = true,
                 loading = busySku == PopopxBillingSku.SUBSCRIPTION_ANNUAL,
-                statement = if (channel == PopopxBillingChannel.GOOGLE_PLAY) stringResource(MR.strings.popopx_paywall_renewal_statement) else null,
-                onBuy = { buy(PopopxBillingSku.SUBSCRIPTION_ANNUAL) },
+                statement = if (canPurchase) stringResource(MR.strings.popopx_paywall_renewal_statement) else null,
+                onBuy = { if (canPurchase) buy(PopopxBillingSku.SUBSCRIPTION_ANNUAL) else openCheckout() },
               )
               if (channel == PopopxBillingChannel.GOOGLE_PLAY && liveSubSku != null) {
                 // The standing exit to Play's management page while a subscription is live:
@@ -577,11 +607,11 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
                 priceText = catalog[PopopxBillingSku.GIFT_MONTHLY]?.priceText
                   ?: PopopxBillingSku.GIFT_MONTHLY.fallbackPriceText,
                 priceSuffix = null,
-                actionText = stringResource(MR.strings.popopx_paywall_buy_gift_voucher),
-                enabled = canPurchase,
+                actionText = stringResource(if (canPurchase) MR.strings.popopx_paywall_buy_gift_voucher else MR.strings.popopx_paywall_buy_on_web),
+                enabled = true,
                 loading = busySku == PopopxBillingSku.GIFT_MONTHLY,
                 statement = null,
-                onBuy = { buy(PopopxBillingSku.GIFT_MONTHLY) },
+                onBuy = { if (canPurchase) buy(PopopxBillingSku.GIFT_MONTHLY) else openCheckout() },
               )
               PopopxTierCard(
                 title = stringResource(MR.strings.popopx_paywall_gift_annual),
@@ -590,11 +620,11 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
                 priceText = catalog[PopopxBillingSku.GIFT_ANNUAL]?.priceText
                   ?: PopopxBillingSku.GIFT_ANNUAL.fallbackPriceText,
                 priceSuffix = null,
-                actionText = stringResource(MR.strings.popopx_paywall_buy_gift_voucher),
-                enabled = canPurchase,
+                actionText = stringResource(if (canPurchase) MR.strings.popopx_paywall_buy_gift_voucher else MR.strings.popopx_paywall_buy_on_web),
+                enabled = true,
                 loading = busySku == PopopxBillingSku.GIFT_ANNUAL,
                 statement = null,
-                onBuy = { buy(PopopxBillingSku.GIFT_ANNUAL) },
+                onBuy = { if (canPurchase) buy(PopopxBillingSku.GIFT_ANNUAL) else openCheckout() },
               )
             }
           }
@@ -603,14 +633,10 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
         }
       }
       PopopxPaywallFooter(
-        showStoreActions = channel == PopopxBillingChannel.GOOGLE_PLAY,
+        showStoreActions = canPurchase,
         restoring = restoring,
         onRestore = restore,
-        onRedeem = {
-          ModalManager.fullscreen.showCustomModal { closeRedeem ->
-            PopopxVoucherRedeemSheet(close = closeRedeem)
-          }
-        },
+        onRedeem = openRedeem,
         onCredits = { showPopopxCreditsCenter() },
         onClose = close,
       )
@@ -714,22 +740,43 @@ private fun PopopxPaywallGroupHeader(title: String) {
   )
 }
 
-/** `storeUnavailableNote`: the store did not answer — list prices stand, buying waits for the network. */
+/**
+ * The no-store exit (`androidFossPaymentLane` builds and google builds the store has not answered in):
+ * instead of dimming every CTA, the page names the two working routes — the official checkout page,
+ * which hands back an activation code, and the code entry right beside it. Nothing here fails on tap:
+ * both buttons open a surface that can complete the purchase.
+ */
 @Composable
-private fun PopopxStoreUnavailableNote() {
-  Row(
+private fun PopopxExternalCheckoutCard(onCheckout: () -> Unit, onEnterCode: () -> Unit) {
+  Column(
     Modifier
       .fillMaxWidth()
-      .background(PopopxFieldSurface, RoundedCornerShape(PopopxRadiusControl))
-      .padding(PopopxSpace.s),
-    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
-    verticalAlignment = Alignment.CenterVertically,
+      .background(PopopxFieldSurface, RoundedCornerShape(PopopxRadiusCard))
+      .padding(PopopxSpace.m),
+    verticalArrangement = Arrangement.spacedBy(PopopxSpace.s),
   ) {
-    Icon(painterResource(MR.images.ic_wifi_off), null, Modifier.size(PopopxSize.iconM), tint = PopopxLabelHint)
+    Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+      Icon(painterResource(MR.images.ic_secure_shield_lock), null, Modifier.size(PopopxSize.iconM), tint = PopopxLabelHint)
+      Text(
+        stringResource(MR.strings.popopx_paywall_external_title),
+        style = PopopxTypeScale.headline,
+        color = MaterialTheme.colors.onBackground,
+      )
+    }
     Text(
-      stringResource(MR.strings.popopx_paywall_store_note),
-      style = PopopxTypeScale.caption,
-      color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+      stringResource(MR.strings.popopx_paywall_external_body),
+      style = PopopxTypeScale.subheadline,
+      color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+    )
+    PopopxPrimaryButton(
+      text = stringResource(MR.strings.popopx_paywall_open_checkout),
+      onClick = onCheckout,
+      icon = MR.images.ic_cart,
+    )
+    PopopxSecondaryButton(
+      text = stringResource(MR.strings.popopx_paywall_redeem),
+      icon = MR.images.ic_redeem,
+      onClick = onEnterCode,
     )
   }
 }
@@ -987,6 +1034,32 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
     }
   }
   val canPurchase = channel == PopopxBillingChannel.GOOGLE_PLAY && storeReady
+  val uriHandler = LocalUriHandler.current
+  // The code entry is also this page's refresh point: after a redeemed code lands, the balance and the
+  // ledger beside it must show what was actually credited, not what the page loaded with.
+  val openRedeem: () -> Unit = {
+    ModalManager.fullscreen.showCustomModal { closeRedeem ->
+      PopopxVoucherRedeemSheet(close = {
+        closeRedeem()
+        balance = PopopxCreditsManager.shared.balance
+      })
+    }
+  }
+  val openCheckout: () -> Unit = {
+    val linkReturns = appLinkSchemeRegistered()
+    if (fossPaymentIsOpaqueBotLink()) {
+      withBGApi {
+        planAndConnect(
+          chatModel.remoteHostId(),
+          ANDROID_FOSS_PAYMENT_URL,
+          close = { ModalManager.closeAllModalsEverywhere() },
+        )
+      }
+    } else {
+      uriHandler.openUriCatching(badgePaymentUrl(linkReturns, androidFoss = true))
+    }
+    if (!linkReturns) openRedeem()
+  }
   val buy: (PopopxBillingSku) -> Unit = { sku ->
     if (busySku == null) scope.launch {
       busySku = sku
@@ -1040,34 +1113,37 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
             )
           }
           PopopxPaywallGroupHeader(stringResource(MR.strings.popopx_credits_top_up_title))
-          PopopxBillingSku.entries.filter { it.kind == PopopxBillingKind.CREDITS }
-            .forEach { sku ->
-              PopopxTierCard(
-                title = stringResource(MR.strings.popopx_paywall_credits_amount).format(sku.creditAmount ?: 0),
-                note = null,
-                badge = null,
-                priceText = catalog[sku]?.priceText ?: sku.fallbackPriceText,
-                priceSuffix = null,
-                actionText = stringResource(MR.strings.popopx_paywall_buy),
-                enabled = canPurchase,
-                loading = busySku == sku,
-                statement = null,
-                onBuy = { buy(sku) },
-              )
-            }
-          Text(
-            stringResource(MR.strings.popopx_paywall_no_bonus),
-            style = PopopxTypeScale.caption,
-            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
-          )
-          if (channel == PopopxBillingChannel.VOUCHER) {
+          if (canPurchase) {
+            PopopxBillingSku.entries.filter { it.kind == PopopxBillingKind.CREDITS }
+              .forEach { sku ->
+                PopopxTierCard(
+                  title = stringResource(MR.strings.popopx_paywall_credits_amount).format(sku.creditAmount ?: 0),
+                  note = null,
+                  badge = null,
+                  priceText = catalog[sku]?.priceText ?: sku.fallbackPriceText,
+                  priceSuffix = null,
+                  actionText = stringResource(MR.strings.popopx_paywall_buy),
+                  enabled = true,
+                  loading = busySku == sku,
+                  statement = null,
+                  onBuy = { buy(sku) },
+                )
+              }
             Text(
-              stringResource(MR.strings.popopx_paywall_voucher_only),
-              style = PopopxTypeScale.subheadline,
+              stringResource(MR.strings.popopx_paywall_no_bonus),
+              style = PopopxTypeScale.caption,
               color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
             )
+          } else {
+            // No Play Billing here: the packs' cash prices are the store's numbers, and inventing them would be a
+            // second price list. The web checkout sells the same wallet top-ups and answers with a code.
+            PopopxExternalCheckoutCard(onCheckout = openCheckout, onEnterCode = openRedeem)
           }
-          if (channel == PopopxBillingChannel.GOOGLE_PLAY && !storeReady) PopopxStoreUnavailableNote()
+
+          // The ledger is the account's own history: sealed at rest (`PopopxCommerceStore`) and shown newest first,
+          // with the running balance each row recorded, so "where did these credits go" is answered on this page.
+          PopopxPaywallGroupHeader(stringResource(MR.strings.popopx_credits_ledger_title))
+          PopopxCreditsLedger(entries = PopopxCreditsManager.shared.recentEntries)
         }
       }
       Column(
@@ -1083,11 +1159,7 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
         PopopxSecondaryButton(
           text = stringResource(MR.strings.popopx_paywall_redeem),
           icon = MR.images.ic_redeem,
-          onClick = {
-            ModalManager.fullscreen.showCustomModal { closeRedeem ->
-              PopopxVoucherRedeemSheet(close = closeRedeem)
-            }
-          },
+          onClick = openRedeem,
         )
         PopopxFooterAction(
           text = stringResource(MR.strings.popopx_paywall_close),
@@ -1104,6 +1176,53 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
 fun showPopopxCreditsCenter() {
   ModalManager.fullscreen.showCustomModal { close ->
     PopopxCreditsCenterSheet(close = close)
+  }
+}
+
+/**
+ * The ledger half of the credits page: newest first, each row a signed amount, the note the writer
+ * recorded, its timestamp, and the balance the row left behind (hidden on pre-field rows, `:1264`).
+ * A spend is drawn in the page's ordinary ink and an income in the success ink — the sign already
+ * carries the direction for a screen reader, the colour only repeats it.
+ */
+@Composable
+private fun PopopxCreditsLedger(entries: List<PopopxCreditsEntry>) {
+  if (entries.isEmpty()) {
+    Text(
+      stringResource(MR.strings.popopx_credits_ledger_empty),
+      style = PopopxTypeScale.subheadline,
+      color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+    )
+    return
+  }
+  val secondary = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+  Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+    entries.take(50).forEach { entry ->
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+          Text(entry.note, style = PopopxTypeScale.subheadline, color = MaterialTheme.colors.onBackground, maxLines = 2)
+          Text(
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(entry.timestampMs)),
+            style = PopopxTypeScale.caption,
+            color = secondary,
+          )
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+          Text(
+            if (entry.amount > 0) "+${entry.amount}" else "${entry.amount}",
+            style = PopopxTypeScale.headline,
+            color = if (entry.amount > 0) PopopxSuccessInk else MaterialTheme.colors.onBackground,
+          )
+          entry.balanceAfter?.let {
+            Text(
+              stringResource(MR.strings.popopx_credits_ledger_balance_after_format).format(it),
+              style = PopopxTypeScale.caption,
+              color = secondary,
+            )
+          }
+        }
+      }
+    }
   }
 }
 
