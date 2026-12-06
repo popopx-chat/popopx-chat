@@ -17,6 +17,7 @@ import chat.popopx.common.antitheft.PopopxAntiTheftMotionGuard
 import chat.popopx.common.antitheft.PopopxAppLockState
 import chat.popopx.common.antitheft.PopopxBehaviorGuard
 import chat.popopx.common.helpers.*
+import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.model.*
 import chat.popopx.common.secure.PopopxSecureSignal
 import chat.popopx.common.secure.PopopxSecureSignals
@@ -107,6 +108,9 @@ class MainActivity: FragmentActivity() {
     // the corresponding switch is off.
     PopopxAntiTheftMotionGuard.shared.handleDidBecomeActive()
     PopopxBehaviorGuard.shared.handleDidBecomeActive()
+    // The linked desktop may have missed entitlement changes while this app was away; one sealed
+    // snapshot per foreground entry keeps it current (no-op when nothing is linked).
+    PopopxPhoneSync.catchUpEntitlement()
   }
 
   override fun onPause() {

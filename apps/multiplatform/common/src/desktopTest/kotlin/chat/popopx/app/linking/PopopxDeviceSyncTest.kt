@@ -1,6 +1,11 @@
 package chat.popopx.app.linking
 
+import chat.popopx.common.commerce.PopopxBadgePhase
+import chat.popopx.common.commerce.PopopxBadgeSource
+import chat.popopx.common.commerce.PopopxNodeBadgePeriod
+import chat.popopx.common.linking.PopopxDeviceSyncOps
 import chat.popopx.common.linking.PopopxDeviceSyncWire
+import chat.popopx.common.linking.PopopxEntitlementSnapshot
 import chat.popopx.common.linking.PopopxSyncChannel
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -14,21 +19,28 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // The phone half of the PPXSYNC1 wire (`feat/macos-client` .../pairing/PopopxDeviceSync.kt is the
-// producer contract): `PPXSYNC1|<kind>|<id>|urlencoded(payload)` for all nine kinds, the AES-GCM
-// history snapshot keyed by SHA-256(token), and the `PPX-REVOKE 1 <token>` line. The loopback test
-// below drives the real socket, not a mock.
+// producer contract): `PPXSYNC1|<kind>|<id>|urlencoded(payload)` for all ten kinds, the AES-GCM
+// history snapshot keyed by SHA-256(token), the ENTITLEMENT_SNAPSHOT sealed under the same key, and
+// the `PPX-REVOKE 1 <token>` line. The loopback test below drives the real socket, not a mock.
 private const val TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" // 24 zero bytes, unpadded base64url
 
 class PopopxDeviceSyncTest {
   @Test
   fun everyKindRoundTripsThroughTheCodec() {
+    assertEquals(10, PopopxDeviceSyncWire.Kind.values().size)
     val payload = mapOf(
       "text" to "a b&c=d|e",
       "name" to "Zoë 東京",
@@ -94,6 +106,110 @@ class PopopxDeviceSyncTest {
     assertNull(PopopxDeviceSyncWire.openSnapshot(data, ivBack, "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"))
     val tampered = data.copyOf().also { it[0] = (it[0].toInt() xor 0x01).toByte() }
     assertNull(PopopxDeviceSyncWire.openSnapshot(tampered, ivBack, TOKEN))
+  }
+
+  @Test
+  fun theEntitlementMappingCarriesTheWireFields() {
+    // Dormant carries no tier and no expiry — 0 is "no deadline", never 1970 on the desktop.
+    assertEquals(
+      Triple("dormant", "", 0L),
+      PopopxDeviceSyncOps.entitlementFields(PopopxBadgePhase.Dormant, PopopxNodeBadgePeriod.MONTHLY),
+    )
+    assertEquals(
+      Triple("trial", "monthly", 1_795_614_944_123L),
+      PopopxDeviceSyncOps.entitlementFields(PopopxBadgePhase.Trial(1_795_614_944_123), PopopxNodeBadgePeriod.MONTHLY),
+    )
+    assertEquals(
+      Triple("trial", "", 7L),
+      PopopxDeviceSyncOps.entitlementFields(PopopxBadgePhase.Trial(7L), null),
+    )
+    assertEquals(
+      Triple("active", "annual", 9L),
+      PopopxDeviceSyncOps.entitlementFields(PopopxBadgePhase.Active(PopopxBadgeSource.STORE_PASS, 9L), PopopxNodeBadgePeriod.ANNUAL),
+    )
+  }
+
+  @Test
+  fun theEntitlementSnapshotSealsTheFiveFieldsForTheDesktop() {
+    val snapshot = PopopxEntitlementSnapshot("active", "annual", 1_795_614_944_123, 500, 1_795_615_000_000)
+    val envelope = assertNotNull(PopopxDeviceSyncOps.entitlementEnvelope(snapshot, TOKEN))
+    assertEquals(PopopxDeviceSyncWire.Kind.ENTITLEMENT_SNAPSHOT, envelope.kind)
+    assertEquals("ent-1795615000000", envelope.id)
+    assertEquals(listOf("alg", "iv", "data"), envelope.payload.keys.toList())
+    assertEquals("AES-GCM", envelope.payload.getValue("alg"))
+
+    val decoded = assertNotNull(PopopxDeviceSyncWire.decode(PopopxDeviceSyncWire.encode(envelope)))
+    val b64 = Base64.getUrlDecoder()
+    val plain = assertNotNull(
+      PopopxDeviceSyncWire.openSnapshot(
+        b64.decode(decoded.payload.getValue("data")),
+        b64.decode(decoded.payload.getValue("iv")),
+        TOKEN,
+      ),
+    )
+    // Byte-identical to the iOS `JSONEncoder.sortedKeys` output: alphabetical keys, no whitespace.
+    assertEquals(
+      "{\"creditsBalance\":500,\"expiresAtMs\":1795614944123,\"phase\":\"active\"," +
+        "\"tier\":\"annual\",\"updatedAtMs\":1795615000000}",
+      String(plain, Charsets.UTF_8),
+    )
+    val obj = Json.parseToJsonElement(String(plain, Charsets.UTF_8)).jsonObject
+    assertEquals("active", obj.getValue("phase").jsonPrimitive.content)
+    assertEquals("annual", obj.getValue("tier").jsonPrimitive.content)
+    assertEquals(1_795_614_944_123L, obj.getValue("expiresAtMs").jsonPrimitive.long)
+    assertEquals(500, obj.getValue("creditsBalance").jsonPrimitive.int)
+    assertEquals(1_795_615_000_000L, obj.getValue("updatedAtMs").jsonPrimitive.long)
+
+    // An empty token means the link is half-gone; never seal under the SHA-256 of nothing.
+    assertNull(PopopxDeviceSyncOps.entitlementEnvelope(snapshot, ""))
+  }
+
+  @Test
+  fun theEntitlementSnapshotFailsClosedOnTamperAndForeignKeys() {
+    val snapshot = PopopxEntitlementSnapshot("trial", "monthly", 2L, 3, 4L)
+    val envelope = assertNotNull(PopopxDeviceSyncOps.entitlementEnvelope(snapshot, TOKEN))
+    val b64 = Base64.getUrlDecoder()
+    val data = b64.decode(envelope.payload.getValue("data"))
+    val iv = b64.decode(envelope.payload.getValue("iv"))
+    assertNotNull(PopopxDeviceSyncWire.openSnapshot(data, iv, TOKEN))
+    // Flipped ciphertext byte, foreign token and swapped nonce are all refused by GCM.
+    assertNull(
+      PopopxDeviceSyncWire.openSnapshot(
+        data.copyOf().also { it[0] = (it[0].toInt() xor 0x01).toByte() }, iv, TOKEN,
+      ),
+    )
+    assertNull(PopopxDeviceSyncWire.openSnapshot(data, iv, "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"))
+    assertNull(
+      PopopxDeviceSyncWire.openSnapshot(
+        data, iv.copyOf().also { it[0] = (it[0].toInt() xor 0x01).toByte() }, TOKEN,
+      ),
+    )
+  }
+
+  @Test
+  fun theEntitlementSignatureTracksTheFourMutableFields() {
+    val base = PopopxEntitlementSnapshot("active", "monthly", 10L, 20, 30L)
+    // updatedAtMs changes on every snapshot and must not trigger a mirror send by itself.
+    assertEquals(
+      PopopxDeviceSyncOps.entitlementSignature(base),
+      PopopxDeviceSyncOps.entitlementSignature(base.copy(updatedAtMs = 99L)),
+    )
+    assertNotEquals(
+      PopopxDeviceSyncOps.entitlementSignature(base),
+      PopopxDeviceSyncOps.entitlementSignature(base.copy(phase = "trial")),
+    )
+    assertNotEquals(
+      PopopxDeviceSyncOps.entitlementSignature(base),
+      PopopxDeviceSyncOps.entitlementSignature(base.copy(tier = "annual")),
+    )
+    assertNotEquals(
+      PopopxDeviceSyncOps.entitlementSignature(base),
+      PopopxDeviceSyncOps.entitlementSignature(base.copy(expiresAtMs = 11L)),
+    )
+    assertNotEquals(
+      PopopxDeviceSyncOps.entitlementSignature(base),
+      PopopxDeviceSyncOps.entitlementSignature(base.copy(creditsBalance = 21)),
+    )
   }
 
   @Test

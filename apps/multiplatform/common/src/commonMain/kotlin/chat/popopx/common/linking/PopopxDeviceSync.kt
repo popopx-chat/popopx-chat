@@ -3,6 +3,10 @@ package chat.popopx.common.linking
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import chat.popopx.common.commerce.PopopxBadgeManager
+import chat.popopx.common.commerce.PopopxBadgePhase
+import chat.popopx.common.commerce.PopopxCreditsManager
+import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.eco.PopopxEcoSessionStore
 import chat.popopx.common.model.CIContent
 import chat.popopx.common.model.CIDeleted
@@ -60,8 +64,11 @@ import javax.crypto.spec.SecretKeySpec
  * ```text
  * envelope:  PPXSYNC1|<kind>|<id>|urlencoded(k=v&…)
  * kinds:     CONTACTS_SNAPSHOT GROUPS_SNAPSHOT CHANNELS_SNAPSHOT SERVICE_ACCOUNTS_SNAPSHOT
- *            MESSAGE READ_RECEIPT RECALL HISTORY_SNAPSHOT REVOKE
+ *            MESSAGE READ_RECEIPT RECALL HISTORY_SNAPSHOT ENTITLEMENT_SNAPSHOT REVOKE
  * history:   HISTORY_SNAPSHOT payload = alg=AES-GCM&iv=<b64url>&data=<b64url sealed JSON>
+ * entitlement: ENTITLEMENT_SNAPSHOT payload = alg=AES-GCM&iv=<b64url>&data=<b64url sealed JSON>
+ *              (phase / tier / expiresAtMs / creditsBalance / updatedAtMs, keys sorted, same
+ *              SHA-256(token) AES-GCM rule as history; phone → desktop only)
  * revoke:    PPX-REVOKE 1 <token>            (either side, to the other side's sync port)
  * ```
  *
@@ -84,6 +91,7 @@ object PopopxDeviceSyncWire {
     READ_RECEIPT,
     RECALL,
     HISTORY_SNAPSHOT,
+    ENTITLEMENT_SNAPSHOT,
     REVOKE,
   }
 
@@ -351,6 +359,20 @@ class PopopxSyncChannel {
 }
 
 /**
+ * What the linked desktop mirrors about this phone's paid state: the badge phase, the tier it rides on,
+ * its expiry, and the compute-credits balance. Sealed under the pairing token exactly like the history
+ * snapshot — phase/tier/balance never travel as plaintext on the LAN. Field set and JSON key order match
+ * the iOS sender (`PopopxEntitlementSnapshot`, feat/ios-dev `6a5e93db2`) and the desktop reader.
+ */
+data class PopopxEntitlementSnapshot(
+  val phase: String,
+  val tier: String,
+  val expiresAtMs: Long,
+  val creditsBalance: Int,
+  val updatedAtMs: Long,
+)
+
+/**
  * Everything between the model and the wire: roster/history export, inbound apply, and the live
  * mirror diff. No sockets here — [PopopxPhoneSync] owns the channel — so each piece is direct to
  * test.
@@ -476,6 +498,78 @@ object PopopxDeviceSyncOps {
     )
   }
 
+  /**
+   * The wire's four state fields, derived from the one phase source of truth. Dormant carries no tier
+   * and no expiry (0 is "no deadline", never 1970 — the desktop must not render a countdown from it);
+   * trial/active carry the expiry of the phase and the badge period they ride on. The tier string is
+   * the iOS `PopopxNodeBadgePeriod` raw value (`monthly` / `annual`), never the URI letter.
+   */
+  fun entitlementFields(
+    phase: PopopxBadgePhase,
+    tier: PopopxNodeBadgePeriod?,
+  ): Triple<String, String, Long> = when (phase) {
+    is PopopxBadgePhase.Dormant -> Triple("dormant", "", 0L)
+    is PopopxBadgePhase.Trial -> Triple("trial", tier?.name?.lowercase() ?: "", phase.expiresAtMs)
+    is PopopxBadgePhase.Active -> Triple("active", tier?.name?.lowercase() ?: "", phase.expiresAtMs)
+  }
+
+  /**
+   * The change detector the mirror tick compares: every field that can move without the user touching
+   * the link. `updatedAtMs` is deliberately absent — it changes on every snapshot.
+   */
+  fun entitlementSignature(snapshot: PopopxEntitlementSnapshot): String =
+    "${snapshot.phase}|${snapshot.tier}|${snapshot.expiresAtMs}|${snapshot.creditsBalance}"
+
+  /**
+   * Seals one snapshot under the pairing token (AES-GCM, `SHA-256(token)` key, `ciphertext||tag` plus
+   * the 12-byte nonce beside it). Same envelope shape as the history snapshot: `alg` / `iv` / `data`,
+   * everything else inside the ciphertext. Keys are inserted in sorted order so the plaintext is
+   * byte-identical to the iOS `JSONEncoder.sortedKeys` output.
+   */
+  fun entitlementEnvelope(snapshot: PopopxEntitlementSnapshot, token: String): PopopxDeviceSyncWire.Envelope? {
+    if (token.isEmpty()) return null
+    val plain = buildJsonObject {
+      put("creditsBalance", JsonPrimitive(snapshot.creditsBalance))
+      put("expiresAtMs", JsonPrimitive(snapshot.expiresAtMs))
+      put("phase", JsonPrimitive(snapshot.phase))
+      put("tier", JsonPrimitive(snapshot.tier))
+      put("updatedAtMs", JsonPrimitive(snapshot.updatedAtMs))
+    }.toString().toByteArray(StandardCharsets.UTF_8)
+    val sealed = runCatching { PopopxDeviceSyncWire.sealSnapshot(plain, token) }.getOrNull() ?: return null
+    val b64 = Base64.getUrlEncoder().withoutPadding()
+    return PopopxDeviceSyncWire.Envelope(
+      PopopxDeviceSyncWire.Kind.ENTITLEMENT_SNAPSHOT,
+      "ent-${snapshot.updatedAtMs}",
+      mapOf(
+        "alg" to "AES-GCM",
+        "iv" to b64.encodeToString(sealed.second),
+        "data" to b64.encodeToString(sealed.first),
+      ),
+    )
+  }
+
+  /**
+   * The live state: badge phase (subscription priority already folded in by the phase derivation), the
+   * period the entitlement rides on, and the credits wallet. Reads only published values, so the
+   * desktop always sees what this phone displays.
+   */
+  fun currentEntitlementSnapshot(nowMs: Long = System.currentTimeMillis()): PopopxEntitlementSnapshot {
+    val badge = PopopxBadgeManager.shared
+    val phase = badge.phase(nowMs)
+    val tier = if (phase.isLit) badge.record()?.period else null
+    val (phaseWire, tierWire, expiresAtMs) = entitlementFields(phase, tier)
+    return PopopxEntitlementSnapshot(
+      phase = phaseWire,
+      tier = tierWire,
+      expiresAtMs = expiresAtMs,
+      creditsBalance = PopopxCreditsManager.shared.balance,
+      updatedAtMs = nowMs,
+    )
+  }
+
+  fun currentEntitlementSignature(nowMs: Long = System.currentTimeMillis()): String =
+    entitlementSignature(currentEntitlementSnapshot(nowMs))
+
   /** Entry point for inbound datagrams. Safe to call from any dispatcher. */
   suspend fun apply(text: String, token: String?): String {
     val envelope = PopopxDeviceSyncWire.decode(text) ?: return "envelope unparsable"
@@ -490,6 +584,7 @@ object PopopxDeviceSyncOps {
         PopopxDeviceSyncWire.Kind.READ_RECEIPT -> applyReceipt(envelope)
         PopopxDeviceSyncWire.Kind.RECALL -> applyRecall(envelope)
         PopopxDeviceSyncWire.Kind.HISTORY_SNAPSHOT -> applyHistory(envelope, token)
+        PopopxDeviceSyncWire.Kind.ENTITLEMENT_SNAPSHOT -> "entitlement snapshot is phone-to-desktop only"
         PopopxDeviceSyncWire.Kind.REVOKE -> "revoke envelope is not expected on the phone"
       }
     } catch (e: Throwable) {
@@ -673,6 +768,9 @@ object PopopxPhoneSync {
   @Volatile private var mirrorJob: Job? = null
   @Volatile private var target: PopopxLinkedDesktop? = null
 
+  /** Last entitlement signature the desktop was sent; null = this run has not sent one yet. */
+  @Volatile private var entitlementSignature: String? = null
+
   var running by mutableStateOf(false)
     private set
 
@@ -736,9 +834,28 @@ object PopopxPhoneSync {
     if (!channel.open()) return
     target = record
     startLoops(record)
+    // Catch-up: while the phone was stopped the desktop may have missed changes; one sealed snapshot
+    // costs one datagram and makes resume self-healing.
+    scope.launch {
+      runCatching { pushEntitlement(record) }
+        .onFailure { Log.e(TAG, "phone sync resume entitlement: ${it.message}") }
+    }
     // The Mac keeps no phone endpoint across runs in v1, so no handshake is replayed here: the
     // listener waits for anything the Mac sends to this socket's port, and outbound traffic needs
     // no invitation.
+  }
+
+  /**
+   * One sealed entitlement datagram when the app returns to the foreground (the iOS `resume()`
+   * catch-up). A no-op while the sync is not running or no desktop is linked.
+   */
+  fun catchUpEntitlement() {
+    val record = target ?: return
+    if (!running) return
+    scope.launch {
+      runCatching { pushEntitlement(record) }
+        .onFailure { Log.e(TAG, "phone sync foreground entitlement: ${it.message}") }
+    }
   }
 
   fun stop() {
@@ -749,6 +866,7 @@ object PopopxPhoneSync {
     channel.close()
     target = null
     running = false
+    entitlementSignature = null
   }
 
   /** Sends `PPX-REVOKE 1 <token>` to the Mac, then forgets the link locally. */
@@ -796,6 +914,11 @@ object PopopxPhoneSync {
         delay(MIRROR_INTERVAL_MS)
         runCatching { mirror.tick(record) }
           .onFailure { Log.e(TAG, "phone sync mirror: ${it.message}") }
+        // Purchases, voucher redemptions and credits changes all land in the badge phase / credits
+        // wallet; the four-field signature on the existing tick catches them without teaching every
+        // commerce call site about the sync layer.
+        runCatching { diffEntitlement(record) }
+          .onFailure { Log.e(TAG, "phone sync entitlement diff: ${it.message}") }
       }
     }
   }
@@ -810,6 +933,9 @@ object PopopxPhoneSync {
       }
     }
     Log.d(TAG, "phone sync: roster pushed ($rosterSent rows)")
+    // The entitlement rides the first snapshot regardless of the history choice: it is tiny, and the
+    // desktop needs the paid state to render the linked-phone row at all.
+    pushEntitlement(record)
     if (!record.syncHistory || record.token.isEmpty()) return
     var limit = 200
     while (limit >= 10) {
@@ -830,6 +956,25 @@ object PopopxPhoneSync {
     val ok = channel.send(record.lanAddress, record.syncPort, PopopxDeviceSyncWire.encode(envelope))
     if (ok) PopopxSyncJournal.sent(envelope.kind.name)
     return ok
+  }
+
+  /**
+   * One sealed entitlement datagram to the linked desktop. The signature only advances when the
+   * datagram left the socket, so a failed send retries on the next mirror tick instead of being
+   * swallowed as "already told".
+   */
+  private fun pushEntitlement(record: PopopxLinkedDesktop) {
+    val snapshot = PopopxDeviceSyncOps.currentEntitlementSnapshot()
+    val envelope = PopopxDeviceSyncOps.entitlementEnvelope(snapshot, record.token) ?: return
+    if (sendEnvelope(record, envelope)) {
+      entitlementSignature = PopopxDeviceSyncOps.entitlementSignature(snapshot)
+    }
+  }
+
+  private fun diffEntitlement(record: PopopxLinkedDesktop) {
+    if (PopopxDeviceSyncOps.currentEntitlementSignature() != entitlementSignature) {
+      pushEntitlement(record)
+    }
   }
 
   private fun handleInboundRevoke(text: String, record: PopopxLinkedDesktop) {
