@@ -323,12 +323,15 @@ func apiResult<R: ChatAPIResult>(_ res: APIResult<R>) throws -> R {
 }
 
 // Spec: spec/api.md#chatRecvMsg
+//
+// Left for the migration flows only (the app's message loop reads the receive lane). The
+// blocking wait runs on the dedicated waiter queue so a 15 s receive cannot park a
+// cooperative-pool thread or delay commands; a fence timeout reads as "no message yet" and the
+// migration loop simply asks again.
 func chatRecvMsg(_ ctrl: chat_ctrl? = nil) async -> APIResult<ChatEvent>? {
-    await withCheckedContinuation { cont in
-        _  = withBGTask(bgDelay: msgDelay) { () -> APIResult<ChatEvent>? in
-            let evt: APIResult<ChatEvent>? = recvPOPOPXMsg(ctrl)
-            cont.resume(returning: evt)
-            return evt
+    try? await HaskellFFIExecutor.shared.runWaiter("chat_recv_msg") {
+        withBGTask(bgDelay: msgDelay) { () -> APIResult<ChatEvent>? in
+            recvPOPOPXMsg(ctrl)
         }
     }
 }
@@ -2724,31 +2727,34 @@ class ChatReceiver {
         logger.debug("ChatReceiver.start")
         receiveMessages = true
         _lastMsgTime = .now
+        PopopxRecvLaneThread.shared.start()
         if receiveLoop != nil { return }
         receiveLoop = Task { await receiveMsgLoop() }
     }
 
+    /// Consumes the dedicated receive lane. The lane's thread — not this task — owns the blocking
+    /// `recvPOPOPXMsg` wait, so no cooperative-pool thread ever parks inside the core for 15 s,
+    /// and the 7.5 ms breather between yields lives in the lane as well.
     func receiveMsgLoop() async {
-        while self.receiveMessages {
-            if let msg = await chatRecvMsg() {
-                self._lastMsgTime = .now
-                Task { await TerminalItems.shared.addResult(msg) }
-                switch msg {
-                case let .result(evt): await processReceivedMsg(evt)
-                case let .error(err): logger.debug("chatRecvMsg error: \(responseError(err), privacy: .public)")
-                case let .invalid(type, json): logger.debug("chatRecvMsg event: * \(type) \(dataToString(json))")
-                }
-                if let messagesChannel {
-                    messagesChannel(msg)
-                }
+        for await msg in PopopxRecvLaneThread.shared.stream() {
+            guard self.receiveMessages else { break }
+            self._lastMsgTime = .now
+            Task { await TerminalItems.shared.addResult(msg) }
+            switch msg {
+            case let .result(evt): await processReceivedMsg(evt)
+            case let .error(err): logger.debug("chatRecvMsg error: \(responseError(err), privacy: .public)")
+            case let .invalid(type, json): logger.debug("chatRecvMsg event: * \(type) \(dataToString(json))")
             }
-            _ = try? await Task.sleep(nanoseconds: 7_500_000)
+            if let messagesChannel {
+                messagesChannel(msg)
+            }
         }
     }
 
     func stop() {
         logger.debug("ChatReceiver.stop")
         receiveMessages = false
+        PopopxRecvLaneThread.shared.stop()
         receiveLoop?.cancel()
         receiveLoop = nil
     }

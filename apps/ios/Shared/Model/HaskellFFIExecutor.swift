@@ -58,6 +58,14 @@ final class HaskellFFIExecutor: @unchecked Sendable {
         qos: .userInitiated
     )
 
+    /// Separate from the command lane on purpose: a receive wait can hold its thread for the
+    /// core's full 15 s, and sends issued during a migration must not queue behind it. Only the
+    /// device-migration flows use this lane, and only one migration can run at a time.
+    private let waiterQueue = DispatchQueue(
+        label: "com.popopxchat.popopx.ffi.waiter",
+        qos: .userInitiated
+    )
+
     private let initLock = NSLock()
     private var initTask: Task<Void, Never>?
     private var initialized = false
@@ -122,9 +130,27 @@ final class HaskellFFIExecutor: @unchecked Sendable {
         fence: Duration = PopopxTimeouts.ffiFence,
         _ work: @escaping @Sendable () throws -> T
     ) async throws -> T {
+        try await run(operation, on: commandQueue, fence: fence, work)
+    }
+
+    /// Runs one blocking receive wait on the migration lane (see `waiterQueue`).
+    func runWaiter<T>(
+        _ operation: String,
+        fence: Duration = PopopxTimeouts.ffiFence,
+        _ work: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        try await run(operation, on: waiterQueue, fence: fence, work)
+    }
+
+    private func run<T>(
+        _ operation: String,
+        on queue: DispatchQueue,
+        fence: Duration,
+        _ work: @escaping @Sendable () throws -> T
+    ) async throws -> T {
         let gate = OnceGate()
         return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<T, Error>) in
-            commandQueue.async {
+            queue.async {
                 self.ensureInitializedSync()
                 let result = Result { try work() }
                 if gate.claim() {
@@ -211,7 +237,6 @@ final class PopopxRecvLaneThread: @unchecked Sendable {
         while true {
             lock.lock()
             let go = running
-            let cont = continuation
             lock.unlock()
             if !go {
                 Thread.sleep(forTimeInterval: PopopxTimeouts.recvLaneIdlePoll)
@@ -220,8 +245,11 @@ final class PopopxRecvLaneThread: @unchecked Sendable {
             let event: APIResult<ChatEvent>? = withBGTask(bgDelay: msgDelay) {
                 recvPOPOPXMsg(nil)
             }
+            // The continuation is read after the blocking wait, so a stop/start cycle that
+            // replaced the stream during the wait cannot route this event to a dead consumer.
             lock.lock()
             let still = running
+            let cont = continuation
             lock.unlock()
             if still, let event {
                 cont?.yield(event)
