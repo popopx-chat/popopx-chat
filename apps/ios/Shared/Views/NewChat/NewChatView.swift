@@ -632,6 +632,7 @@ private struct ConnectView: View {
     @State var scannerPaused: Bool = false
     @State private var pasteboardHasStrings = UIPasteboard.general.hasStrings
     @ObservedObject private var deviceSync = PopopxDeviceSyncManager.shared
+    @ObservedObject private var pecsInbox = PopopxPECSPairInbox.shared
 
     var body: some View {
         List {
@@ -662,6 +663,16 @@ private struct ConnectView: View {
             set: { deviceSync.pending = $0 }
         )) { pending in
             PopopxLinkDeviceCard(pending: pending)
+                .onDisappear { scannerPaused = false }
+        }
+        // The PECS authorize sheet rides the same nested-sheet slot as the device-link card:
+        // `ConnectView` sits inside the NewChat sheet, so a nested sheet is the one presentation
+        // UIKit will grant while it is up.
+        .sheet(item: Binding(
+            get: { pecsInbox.pending?.attach == .scanner ? pecsInbox.pending : nil },
+            set: { pecsInbox.pending = $0 }
+        )) { pending in
+            PopopxDeviceAuthorizeSheet(request: pending.request)
                 .onDisappear { scannerPaused = false }
         }
     }
@@ -720,6 +731,12 @@ private struct ConnectView: View {
     /// ordinary link classifier.
     private func handleScannedText(_ text: String) {
         if PopopxDeviceSyncManager.shared.handleScanned(text: text) {
+            scannerPaused = true
+            return
+        }
+        // A PECS pairing code opens the authorize sheet the same way: `PopopxPECSPairRequest`
+        // is strict, so an unrelated `popopx://` string falls through to the classifier below.
+        if PopopxPECSPairInbox.shared.handleScanned(text: text) {
             scannerPaused = true
             return
         }

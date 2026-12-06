@@ -22,6 +22,9 @@ struct POPOPXApp: App {
     /// present the authorize card from the root — its own presentation context, separate from the
     /// paywall on `ContentView`'s ZStack and the notice/eco sheets on `mainView()`.
     @ObservedObject private var deviceSync = PopopxDeviceSyncManager.shared
+    /// The same root-only mount for a `popopx://device-pair` URL: the scanner path presents its
+    /// authorize sheet from `ConnectView` instead, so the two never fight over one presentation.
+    @ObservedObject private var pecsInbox = PopopxPECSPairInbox.shared
 
     @Environment(\.scenePhase) var scenePhase
     @State private var enteredBackgroundAuthenticated: TimeInterval? = nil
@@ -175,6 +178,14 @@ struct POPOPXApp: App {
                     set: { deviceSync.pending = $0 }
                 )) { pending in
                     PopopxLinkDeviceCard(pending: pending)
+                }
+                // The PECS authorize sheet for a URL-delivered pairing code, mounted beside the
+                // device-link card above with the same attach-point split.
+                .sheet(item: Binding(
+                    get: { pecsInbox.pending?.attach == .url ? pecsInbox.pending : nil },
+                    set: { pecsInbox.pending = $0 }
+                )) { pending in
+                    PopopxDeviceAuthorizeSheet(request: pending.request)
                 }
                 .task {
                     await PopopxMeshRuntime.shared.bootstrap()

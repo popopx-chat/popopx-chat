@@ -238,6 +238,10 @@ struct PopopxDiscoverView: View {
             // Bonded, the same entry collapses to its compact "usage guide" face.
             PopopxDiscoverGuideEntry { showsGuide = true }
 
+            // The hardware identity wallet: PECS pairing lives next to the node guide because both
+            // answer "what can this phone talk to offline?". Its row carries its own push.
+            PopopxPECSDiscoverEntry()
+
             // The user's own content, published by the bonded Mac — not part of the paid
             // catalogue below, which is why it stays in the devices tier.
             PopopxDiscoverNodeFeed()

@@ -500,6 +500,10 @@ struct ContentView: View {
         // classifier — it is asked before the eco handler for the same reason that handler precedes
         // the scheme branch: an unmatched host would otherwise fall into "URL is invalid".
         if PopopxDeviceSyncManager.shared.handleURLOpen(url) { return }
+        // A PECS device-pairing code is a signed-grant flow, never a chat connection: it is asked
+        // here for the same reason the device-link offer is — an unmatched `popopx://` host would
+        // otherwise fall into "URL is invalid".
+        if PopopxPECSPairInbox.shared.handleURLOpen(url) { return }
         // A broadcast invite is redeemed before any join: the channel keys must land on this phone
         // even if the group join itself is interrupted, and a failed redemption gets its own alert
         // rather than the generic "URL is invalid".

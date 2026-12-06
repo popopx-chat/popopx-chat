@@ -89,6 +89,9 @@ struct PopopxMeView: View {
     /// The number of gift vouchers unused on this device. `PopopxP2PVoucherVault` is an actor and can only be awaited inside `.task`,
     /// never asked synchronously in the body; if the read fails it stays 0, so this row never pretends there "are vouchers".
     @State private var unusedVouchers = 0
+    /// The PECS device wallet: this page reads only the authorized count from the same store the
+    /// management page (`PopopxDevicesView`) binds.
+    @ObservedObject private var pecsDevices = PopopxPECSDeviceStore.shared
     /// The current tier of this device's encrypted personal home page, shaped like "configured · resident card"; `nil` = not read yet (no fake state on the first frame).
     @State private var profileStatusValue: String?
 
@@ -426,6 +429,13 @@ struct PopopxMeView: View {
         unusedVouchers > 0 ? String(format: Copy.vouchersAvailableFormat, unusedVouchers) : nil
     }
 
+    /// Same rule as the voucher count: an empty wallet shows no number, so the row never reads
+    /// "0 authorized" as if something were missing.
+    private var devicesValueTitle: String? {
+        let count = pecsDevices.authorizedCount
+        return count > 0 ? String(format: Copy.devicesAuthorizedFormat, count) : nil
+    }
+
     @MainActor private func refreshVoucherCount() async {
         // Badge cards only, and the reason is the menu above: this row's two actions are "send a gift badge" and "enter a code",
         // so a number here has to mean the cards that row can actually act on. Compute-credit gift cards are inventoried on the
@@ -526,6 +536,20 @@ struct PopopxMeView: View {
                     .modifier(ThemedBackground(grouped: true))
             }
             .accessibilityIdentifier("popopx.me.antiTheft")
+            PopopxMeDivider()
+            // The PECS hardware identities this phone has authorized: a signed-grant wallet, so it
+            // lives beside the other defences rather than with the profile rows.
+            PopopxMeRowLink(
+                Copy.myDevices,
+                value: devicesValueTitle,
+                systemImage: "cpu.fill",
+                tint: .brand
+            ) {
+                PopopxDevicesView()
+                    .navigationTitle(Copy.myDevices)
+                    .modifier(ThemedBackground(grouped: true))
+            }
+            .accessibilityIdentifier("popopx.me.myDevices")
             PopopxMeDivider()
             // The offline-mesh master switch, the real verification block and the pairing policy all used to be on this card; on 2026-11-20 the whole block moved to
             // the settings center at the top-right of the Cabin page (`PopopxCabinMeshSettingsSheet`). What this card keeps are the three defences unrelated
@@ -1269,6 +1293,9 @@ private enum Copy {
     static let antiTheft = key("Anti-theft lock")
     static let antiTheftOn = key("Turned on")
     static let antiTheftOff = key("Turned off")
+    /// The PECS hardware-identity wallet row and the authorized count on its trailing edge.
+    static let myDevices = key("My devices")
+    static let devicesAuthorizedFormat = NSLocalizedString("%d authorized", comment: "Me: authorized PECS devices on this device")
     /// The reason string for presence verification: it goes into the system biometric prompt, so it is visible copy too.
     static let presenceReasonPrivacy = key("Confirm this is you before opening privacy and security settings")
     static let presenceReasonSettings = key("Confirm this is you before opening settings")
