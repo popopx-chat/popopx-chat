@@ -2530,7 +2530,13 @@ fun BoxScope.ChatItemsList(
     chatBottomBar = remember { appPrefs.chatBottomBar.state }
   ) {
     val mergedItemsValue = mergedItems.value
-    itemsIndexed(mergedItemsValue.items, key = { _, merged -> keyForItem(merged.newest().item) }) { index, merged ->
+    itemsIndexed(
+      mergedItemsValue.items,
+      key = { _, merged -> keyForItem(merged.newest().item) },
+      // Two visual shapes share this list; splitting the reuse pools keeps a scrolled-off row slot
+      // reusable for the next row instead of being thrown away when a banner slot passed through.
+      contentType = { _, merged -> if (merged.newest().item.content is CIContent.ChatBanner) "chatBanner" else "chatMessage" },
+    ) { index, merged ->
       val listItem = merged.newest()
       val item = listItem.item
 

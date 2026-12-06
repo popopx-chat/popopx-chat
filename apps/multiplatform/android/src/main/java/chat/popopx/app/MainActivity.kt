@@ -96,6 +96,9 @@ class MainActivity: FragmentActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    // Keep getIntent() in step with what was just delivered; without this a later getIntent() read
+    // (e.g. re-processing after recreation) sees the launch intent instead of this deep link.
+    setIntent(intent)
     processIntent(intent)
     processExternalIntent(intent)
   }

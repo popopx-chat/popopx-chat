@@ -252,10 +252,12 @@
         android:enabled="true"
         android:exported="false" />
 
+    <!-- BOOT_COMPLETED is a protected broadcast: the system still delivers it to a non-exported
+         receiver, while other apps lose the ability to fire this receiver by explicit intent. -->
     <receiver
         android:name=".PopopxService$StartReceiver"
         android:enabled="true"
-        android:exported="true">
+        android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
       </intent-filter>
