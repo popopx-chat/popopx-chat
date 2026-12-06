@@ -1,5 +1,6 @@
 package chat.popopx.common.views.chatlist
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Divider
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
@@ -91,6 +93,13 @@ private val POPOPX_BRAND_MARK_MIN_WIDTH = 390.dp
 private val PopopxIdentityMaxWidth = 115.dp
 private val PopopxIdentityNameMaxWidth = 46.dp
 
+/**
+ * The second header row (status pills) and the blank space ChatListView must reserve for it.
+ * iOS puts `PopopxHomeStatusRow` on its own row below the brand bar; this port keeps the same
+ * hierarchy: row 1 brand + identity + plus, row 2 status capsules, then search, then filters.
+ */
+internal val PopopxMessagesStatusRowHeight = 40.dp
+
 @Composable
 internal fun PopopxMessagesHeader(
   identity: @Composable RowScope.(compact: Boolean) -> Unit,
@@ -119,34 +128,45 @@ internal fun PopopxMessagesHeader(
     val compactIdentity = paneWidth < POPOPX_IDENTITY_NAME_MIN_WIDTH && !appPlatform.isDesktop
     val showStatusBadge = !appPlatform.isDesktop || paneWidth >= POPOPX_IDENTITY_NAME_MIN_WIDTH
     val showBrandMark = appPlatform.isDesktop || paneWidth >= POPOPX_BRAND_MARK_MIN_WIDTH
-    Row(
-      Modifier
-        .fillMaxWidth()
-        .padding(horizontal = PopopxSpace.m)
-        .height(AppBarHeight * fontSizeSqrtMultiplier),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
-    ) {
-      if (showBrandMark) {
-        PopopxBrandMark(panicWipe)
+    Column(Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.m)) {
+      Row(
+        Modifier
+          .fillMaxWidth()
+          .height(AppBarHeight * fontSizeSqrtMultiplier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
+      ) {
+        if (showBrandMark) {
+          PopopxBrandMark(panicWipe)
+        }
+        identity(compactIdentity)
+        Spacer(Modifier.weight(1f))
+        buttons.forEach { it() }
+        if (showNewChat) {
+          PopopxPlusMenu(
+            onAddFriend = onAddFriend,
+            onStartGroupChat = onStartGroupChat,
+            onCreateChannel = onCreateChannel,
+            onScan = onScan,
+            onMyQR = onMyQR,
+            onMintLink = onMintLink,
+          )
+        }
       }
-      identity(compactIdentity)
-      Spacer(Modifier.weight(1f))
-      if (showStatusBadge) {
-        statusBadge()
-      }
-      PopopxMessagesStatusCluster(labelled)
-      Spacer(Modifier.weight(1f))
-      buttons.forEach { it() }
-      if (showNewChat) {
-        PopopxPlusMenu(
-          onAddFriend = onAddFriend,
-          onStartGroupChat = onStartGroupChat,
-          onCreateChannel = onCreateChannel,
-          onScan = onScan,
-          onMyQR = onMyQR,
-          onMintLink = onMintLink,
-        )
+      // Row 2: the subscription entry and the four-in-one status cluster on their own line, never
+      // sharing the width squeeze with the identity capsule and the plus.
+      Row(
+        Modifier
+          .fillMaxWidth()
+          .heightIn(min = PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+      ) {
+        if (showStatusBadge) {
+          statusBadge()
+        }
+        PopopxMessagesStatusCluster(labelled)
+        Spacer(Modifier.weight(1f))
       }
     }
   }
@@ -172,14 +192,15 @@ private fun PopopxBrandMark(panicWipe: PopopxPanicWipeUiState?) {
       },
     contentAlignment = Alignment.Center
   ) {
-    // The tray SVG draws its bubble through an SVG <mask>, and the desktop SVG rasterizer skips masked
-    // shapes — the mark rendered as nothing there. The @4x PNG carries the same silhouette as alpha,
-    // so the brand tint below is the only colour that reaches the pixels on every platform.
-    Icon(
-      painterResource(MR.images.ic_popopx_dark),
+    // iOS `PopopxPanicWipeTrigger` shows `PopopxBrandAsset.mark` ("popopx_app_icon"): the purple
+    // brand tile clipped to continuous corners — not a tinted glyph silhouette. The artwork is a
+    // full-bleed square, so the clip here is what SwiftUI's `.rect(cornerRadius:continuous)` does.
+    Image(
+      painterResource(MR.images.popopx_app_icon),
       "POPOPX",
-      Modifier.size(24.dp),
-      tint = PopopxBrand
+      Modifier
+        .size(24.dp)
+        .clip(RoundedCornerShape(6.dp))
     )
   }
 }

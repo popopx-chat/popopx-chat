@@ -542,7 +542,9 @@ private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFiel
 @Composable
 private fun AndroidOnboardingCards() {
   val oneHandUI = remember { appPrefs.oneHandUI.state }
-  val topPad = topPaddingToContent(false) + if (appPlatform.isAndroid) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
+  val topPad = topPaddingToContent(false) +
+    (if (appPlatform.isAndroid || appPlatform.isDesktop) PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier else 0.dp) +
+    if (appPlatform.isAndroid) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
   val bottomPad = if (oneHandUI.value && !appPlatform.isAndroid) {
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier
   } else {
@@ -1218,7 +1220,10 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val routeFilter = PopopxChatRouteFilter.entries.firstOrNull { it.name == routeFilterName.value } ?: PopopxChatRouteFilter.ALL
   val chats = filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), activeFilter.value, routeFilter)
   val topBarLayout = appPlatform.isAndroid || appPlatform.isDesktop || !oneHandUI.value
-  val topPaddingToContent = topPaddingToContent(false) + if (topBarLayout) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
+  // The popopx header grows by its status row (row 2) on Android/desktop; the list's first spacer
+  // is what keeps content clear of the overlay toolbar, so it must grow by the same amount.
+  val popopxStatusRow = if (appPlatform.isAndroid || appPlatform.isDesktop) PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier else 0.dp
+  val topPaddingToContent = topPaddingToContent(false) + popopxStatusRow + if (topBarLayout) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
   LazyColumnWithScrollBar(
     if (topBarLayout) Modifier.imePadding() else Modifier,
@@ -1259,12 +1264,14 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
           }
         } else {
-          ChatListSearchBar(listState, searchText, searchShowingPopopxLink, searchChatFilteredByPopopxLink, connectNameCandidate)
-          // The route capsules sit under the search field, as on iOS, and step aside while a search
-          // is running so every match is reachable.
+          // Row 3 of the home chrome is the message filter capsules, directly under the header's
+          // status row (iOS `PopopxChatFilterBar` sits right below `PopopxTelemetryHeader`); the
+          // search row follows. The capsules step aside while a search is running so every match
+          // is reachable.
           if (appPlatform.isDesktop && searchText.value.text.isEmpty()) {
             PopopxRouteFilterBar(routeFilter, allChats.value.toList()) { routeFilterName.value = it.name }
           }
+          ChatListSearchBar(listState, searchText, searchShowingPopopxLink, searchChatFilteredByPopopxLink, connectNameCandidate)
           // top toolbar: search bar above, so on desktop the connect row goes above the tags
           TagsOrConnectByName(searchText, connectNameCandidate) { candidate ->
             ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
