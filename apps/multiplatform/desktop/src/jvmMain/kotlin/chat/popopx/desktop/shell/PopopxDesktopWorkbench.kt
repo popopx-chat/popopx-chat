@@ -82,6 +82,7 @@ import chat.popopx.common.views.tabs.PopopxDiscoverTabView
 import chat.popopx.common.views.tabs.PopopxTab
 import chat.popopx.common.views.usersettings.showPopopxMyAddress
 import chat.popopx.desktop.ble.BleHelperLocator
+import chat.popopx.desktop.devices.PopopxEmbeddedDevicesPanel
 import chat.popopx.desktop.node.MacNodeProbe
 import chat.popopx.desktop.pairing.DesktopLinkRecord
 import chat.popopx.desktop.pairing.DesktopPairingStore
@@ -123,6 +124,7 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
   val pendingNewConnection = DesktopShellState.newConnectionRequest
   val pendingVoucher = DesktopShellState.voucherRequest
   val pendingLinkedDevices = DesktopShellState.linkedDevicesRequest
+  val pendingEmbeddedDevices = DesktopShellState.embeddedDevicesRequest
 
   LaunchedEffect(pendingSettings) {
     if (pendingSettings > 0) {
@@ -150,6 +152,13 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
     if (pendingLinkedDevices > 0) {
       ModalManager.start.showModalCloseable(cardScreen = true) { close ->
         PopopxLinkedDevicesPanel(close)
+      }
+    }
+  }
+  LaunchedEffect(pendingEmbeddedDevices) {
+    if (pendingEmbeddedDevices > 0) {
+      ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+        PopopxEmbeddedDevicesPanel(close)
       }
     }
   }
@@ -447,6 +456,7 @@ private fun MiddleColumn(tab: PopopxTab, userPickerState: MutableStateFlow<Anima
             PopopxMeOverrides(
               creditsEnabled = true,
               linkedDevicesCard = { MeLinkedDevicesCard() },
+              embeddedDevicesCard = { MeEmbeddedDevicesCard() },
               openSettings = { DesktopShellState.openSettings() },
               openHelp = {
                 ModalManager.start.showModalCloseable(cardScreen = true) { _ ->
@@ -472,6 +482,20 @@ private fun MeLinkedDevicesCard() {
       icon = MR.images.ic_smartphone,
       tint = PopopxBrand,
       onClick = { DesktopShellState.openLinkedDevices() }
+    )
+  }
+}
+
+/** The Me page's embedded-devices entry — the PECS v1.0 provisioning desk. */
+@Composable
+private fun MeEmbeddedDevicesCard() {
+  PopopxSection {
+    PopopxPickerRow(
+      label = stringResource(MR.strings.pecs_title),
+      value = null,
+      icon = MR.images.ic_usb,
+      tint = PopopxBrand,
+      onClick = { DesktopShellState.openEmbeddedDevices() }
     )
   }
 }

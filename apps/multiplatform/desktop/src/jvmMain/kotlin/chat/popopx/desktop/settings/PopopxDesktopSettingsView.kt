@@ -60,6 +60,7 @@ import chat.popopx.common.views.usersettings.PreferencesView
 import chat.popopx.common.views.usersettings.doWithAuth
 import chat.popopx.common.views.usersettings.networkAndServers.NetworkAndServersView
 import chat.popopx.common.views.database.DatabaseView
+import chat.popopx.desktop.devices.PopopxEmbeddedDevicesPanel
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
@@ -200,6 +201,16 @@ fun PopopxDesktopSettingsView() {
           }
         },
         enabled = !stopped
+      )
+    }
+
+    SectionDividerSpaced()
+    PopopxSection(title = stringResource(MR.strings.pecs_settings_group)) {
+      SettingsRow(
+        label = stringResource(MR.strings.pecs_title),
+        icon = MR.images.ic_usb,
+        note = stringResource(MR.strings.pecs_settings_note),
+        onClick = { showSettingsPage { PopopxEmbeddedDevicesPanel() } }
       )
     }
 

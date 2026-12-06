@@ -22,6 +22,7 @@ object DesktopShellState : PopopxDesktopIntents {
   var newConnectionRequest by mutableStateOf(0)
   var voucherRequest by mutableStateOf(0)
   var linkedDevicesRequest by mutableStateOf(0)
+  var embeddedDevicesRequest by mutableStateOf(0)
 
   val selectedTab: PopopxTab get() = PopopxTab.fromOrdinal(selectedTabOrdinal)
 
@@ -52,6 +53,10 @@ object DesktopShellState : PopopxDesktopIntents {
 
   override fun openLinkedDevices() {
     linkedDevicesRequest++
+  }
+
+  fun openEmbeddedDevices() {
+    embeddedDevicesRequest++
   }
 
   fun openVoucher() {
