@@ -907,6 +907,7 @@
     <string name="scan_QR_code">امسح رمز QR</string>
     <string name="send_us_an_email">أرسل لنا بريداً</string>
     <string name="scan_code_from_contacts_app">مسح رمز الأمان من تطبيق جهة الاتصال</string>
+    <string name="popopx_scan_verifying">جارٍ التحقق من رمز الأمان…</string>
     <string name="share_invitation_link">مشاركة رابط ذو استخدام واحد</string>
     <string name="stop_snd_file__message">سيتم إيقاف إرسال الملف.</string>
     <string name="icon_descr_send_message">إرسال رسالة</string>

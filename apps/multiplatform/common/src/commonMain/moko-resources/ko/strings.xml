@@ -732,6 +732,7 @@
     <string name="remove_member_confirmation">강퇴하기</string>
     <string name="scan_code">코드 스캔하기</string>
     <string name="scan_code_from_contacts_app">대화 상대의 앱에서 보안 코드를 스캔해 주세요.</string>
+    <string name="popopx_scan_verifying">보안 코드 확인 중…</string>
     <string name="saved_ICE_servers_will_be_removed">저장된 통화 연결 서버가 제거될 거예요.</string>
     <string name="save_passphrase_and_open_chat">암호를 저장하고 채팅 열기</string>
     <string name="role_in_group">역할</string>

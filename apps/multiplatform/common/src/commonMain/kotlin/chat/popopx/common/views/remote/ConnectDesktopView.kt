@@ -29,6 +29,7 @@ import chat.popopx.common.model.ChatController.switchToLocalSession
 import chat.popopx.common.model.ChatModel.connectedToRemote
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.platform.*
+import chat.popopx.common.ui.components.PopopxScanGate
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.item.ItemAction
 import chat.popopx.common.views.helpers.*
@@ -361,10 +362,23 @@ private fun DevicesView(deviceName: String, remoteCtrls: SnapshotStateList<Remot
 
 @Composable
 private fun ScanDesktopAddressView(sessionAddress: MutableState<String>) {
+  // One attempt per code: a QR this device cannot use must not be retried (and re-answered) by
+  // the camera once a second — same gate as the security-code scanner.
+  val gate = remember { PopopxScanGate() }
   SectionView(stringResource(MR.strings.scan_qr_code_from_desktop)) {
     QRCodeScanner { text ->
-      sessionAddress.value = text
-      connectDesktopAddress(sessionAddress, text)
+      if (!gate.begin(text)) {
+        false
+      } else {
+        var handled = false
+        try {
+          sessionAddress.value = text
+          handled = connectDesktopAddress(sessionAddress, text)
+        } finally {
+          gate.finish(handled)
+        }
+        handled
+      }
     }
   }
 }

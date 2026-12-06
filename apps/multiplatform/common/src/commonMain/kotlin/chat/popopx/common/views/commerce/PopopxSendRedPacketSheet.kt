@@ -151,6 +151,7 @@ fun ModalData.PopopxSendRedPacketSheet(
   var amount by remember { mutableStateOf(PopopxCommerceLimits.RED_PACKET_AMOUNTS[0]) }
   var note by remember { mutableStateOf("") }
   var stage: PacketStage by remember { mutableStateOf(PacketStage.Idle) }
+  var confirming by remember { mutableStateOf(false) }
 
   fun gloss(error: PopopxBadgeCreditsError): String = when (error) {
     is PopopxBadgeCreditsError.InsufficientCredits ->
@@ -160,8 +161,12 @@ fun ModalData.PopopxSendRedPacketSheet(
   }
 
   fun deliver(packet: PopopxPendingRedPacket, text: String) {
+    // Claimed synchronously at the tap, before the coroutine is dispatched: a same-frame second tap
+    // (the Retry button, or a confirm flushed twice during the dialog's exit animation) must not
+    // hand the same message to the transport twice.
+    if (stage is PacketStage.Busy) return
+    stage = PacketStage.Busy
     scope.launch {
-      stage = PacketStage.Busy
       val delivered = try {
         onSendText(text)
       } catch (error: Exception) {
@@ -174,7 +179,6 @@ fun ModalData.PopopxSendRedPacketSheet(
   fun performSend(intentAmount: Int, intentNote: String) {
     if (stage is PacketStage.Busy) return
     if (balance < intentAmount) return
-    stage = PacketStage.Busy
     val packet = try {
       credits.sendRedPacket(intentAmount, 1, intentNote, PopopxCreditsCopy.packetSent(intentAmount, 1))
     } catch (error: PopopxBadgeCreditsError) {
@@ -332,7 +336,10 @@ fun ModalData.PopopxSendRedPacketSheet(
           loading = stage is PacketStage.Busy,
           loadingText = PopopxRedPacketCopy.sending(),
           onClick = {
-            if (balance >= amount) {
+            // Synchronous dialog gate: the alert stack is append-only, so a same-frame double tap
+            // would otherwise ask twice — and the second confirm would debit a second packet.
+            if (!confirming && balance >= amount) {
+              confirming = true
               // The dialog captures the order as it stands now; the debit follows the snapshot,
               // never a later re-read of the pickers behind the dialog.
               val intentAmount = amount
@@ -341,8 +348,18 @@ fun ModalData.PopopxSendRedPacketSheet(
                 title = PopopxRedPacketCopy.confirmTitle(),
                 text = PopopxRedPacketCopy.confirmBody(intentAmount, destinationName),
                 confirmText = PopopxRedPacketCopy.confirmAction(),
-                onConfirm = { performSend(intentAmount, intentNote) },
+                onConfirm = {
+                  // Read-and-clear in one step: the dialog's own Confirm can be flushed twice
+                  // during its exit animation, and only the invocation that still sees the
+                  // claim taken gets to debit.
+                  if (confirming) {
+                    confirming = false
+                    performSend(intentAmount, intentNote)
+                  }
+                },
                 dismissText = PopopxRedPacketCopy.cancelAction(),
+                onDismiss = { confirming = false },
+                onDismissRequest = { confirming = false },
                 parseHtml = false,
               )
             }

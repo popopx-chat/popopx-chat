@@ -1019,6 +1019,7 @@
   <string name="scan_code">Scan code</string>
   <string name="incorrect_code">Incorrect security code!</string>
   <string name="scan_code_from_contacts_app">Scan security code from your contact\'s app.</string>
+  <string name="popopx_scan_verifying">Verifying security code…</string>
 
   <!-- VerifyCodeView.kt -->
   <string name="security_code">Security code</string>

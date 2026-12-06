@@ -871,3 +871,47 @@ fun PopopxSlideToConfirm(
     }
   }
 }
+
+/**
+ * One-shot latch (`PopopxScanLatch.swift:335-340`): the first [take] wins and every later call is
+ * refused. There is deliberately no reset — re-arming inside a dismiss window is exactly how a second
+ * accepted scan would start a second flow behind the closing sheet.
+ */
+class PopopxScanLatch {
+  var isSpent: Boolean = false
+    private set
+
+  fun take(): Boolean {
+    if (isSpent) return false
+    isSpent = true
+    return true
+  }
+}
+
+/**
+ * Camera-frame admission for one QR verification (`ScanCodeView.swift:20-75`): at most one verify in
+ * flight, at most one attempt per code, and a spent latch once a code verifies. The Android scanner
+ * re-hands every frame it did not accept, so without the per-code memory a wrong code would re-alert
+ * once a second behind the alert dialog.
+ */
+class PopopxScanGate {
+  var verifying by mutableStateOf(false)
+    private set
+  var attemptedCode by mutableStateOf<String?>(null)
+    private set
+  private val done = PopopxScanLatch()
+
+  /** True when this frame may start a verification; the code is recorded before the caller suspends. */
+  fun begin(text: String): Boolean {
+    if (verifying || done.isSpent || attemptedCode == text) return false
+    verifying = true
+    attemptedCode = text
+    return true
+  }
+
+  /** Settles the flight. A failed verdict re-arms the gate for a *different* code; success spends it. */
+  fun finish(success: Boolean) {
+    verifying = false
+    if (success) done.take()
+  }
+}

@@ -246,6 +246,7 @@ private fun PopopxRedPacketCard(payload: PopopxRedPacketPayload, context: Popopx
   // Lives for the life of the process only, exactly as iOS says: "was the receipt delivered" has no locally
   // persistable criterion, so a restart stops prompting rather than pretending to know (Swift:23-26).
   var receiptStuck by remember(payload.packetId) { mutableStateOf(false) }
+  var resending by remember(payload.packetId) { mutableStateOf(false) }
   LaunchedEffect(Unit) { credits.loadIfNeeded() }
   val scope = rememberCoroutineScope()
 
@@ -285,14 +286,29 @@ private fun PopopxRedPacketCard(payload: PopopxRedPacketPayload, context: Popopx
           PopopxSuccessInk,
         )
         if (receiptStuck) {
-          TextButton(onClick = {
-            scope.launch {
-              val delivered = context.target?.let {
-                router.sendRedPacketReceipt(payload.packetId, it)
-              } == true
-              receiptStuck = !delivered
+          TextButton(
+            enabled = !resending,
+            onClick = {
+              // Claimed synchronously: a double tap would send the receipt twice before the
+              // first coroutine even starts (iOS round, bubble re-entry class).
+              if (resending) return@TextButton
+              resending = true
+              scope.launch {
+                try {
+                  val delivered = context.target?.let {
+                    router.sendRedPacketReceipt(payload.packetId, it)
+                  } == true
+                  receiptStuck = !delivered
+                } finally {
+                  resending = false
+                }
+              }
+            },
+          ) {
+            if (resending) {
+              CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colors.primary)
+              Spacer(Modifier.width(6.dp))
             }
-          }) {
             Text(stringResource(MR.strings.commerce_packet_resend_receipt), fontSize = 13.sp)
           }
         }
@@ -549,6 +565,10 @@ private fun CommerceActionButton(label: String, loading: Boolean, primary: Boole
       .background(fill)
       .then(if (primary) Modifier else Modifier.border(1.dp, PopopxLabelHint, shape))
       .then(if (busy) Modifier else Modifier.clickable {
+        // Entry guard on the latch itself: two taps within one frame both see the clickable that
+        // the previous composition attached (`busy` is stale), and without this read the second
+        // tap would launch a second redeem that iOS's `guard !opening` refuses.
+        if (firing) return@clickable
         firing = true
         scope.launch {
           try {

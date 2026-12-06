@@ -686,6 +686,7 @@
     <string name="run_chat_section">运行聊天</string>
     <string name="scan_code">扫码</string>
     <string name="scan_code_from_contacts_app">从你联系人的应用程序中扫描安全码。</string>
+    <string name="popopx_scan_verifying">正在验证安全码…</string>
     <string name="security_code">安全码</string>
     <string name="secret_text">秘密</string>
     <string name="v4_2_security_assessment">安全评估</string>

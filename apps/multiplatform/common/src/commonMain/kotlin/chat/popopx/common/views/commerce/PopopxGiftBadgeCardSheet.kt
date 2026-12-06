@@ -352,6 +352,9 @@ fun PopopxGiftBadgeCardSheet(
   }
 
   fun mint(intent: PopopxGiftBadgeIntent) {
+    // Claimed synchronously: the confirmation gate is at-most-once, and this second lock keeps a
+    // stray re-entry from starting a second debit while the first coroutine is still being dispatched.
+    if (busy != null) return
     busy = GiftBadgeWork.Credits
     failure = null
     scope.launch {
@@ -394,7 +397,10 @@ fun PopopxGiftBadgeCardSheet(
 
   /** What the mint button does: record the batch and open the dialog. No debit happens here (:193-197). */
   fun requestMint() {
-    if (!affordable || busy != null) return
+    // A pending intent means the confirmation dialog is already up; a same-frame second tap must
+    // not stack a second one (the confirmation gate would only let one execute, but the stale
+    // dialog left on screen would then answer "Confirm" to nothing).
+    if (!affordable || busy != null || confirmation.pending != null) return
     val intent = PopopxGiftBadgeIntent(period, quantity, creditAmount.takeIf { creditsFamily })
     confirmation.request(intent)
     val body = if (intent.creditAmount != null) {
@@ -415,6 +421,9 @@ fun PopopxGiftBadgeCardSheet(
   }
 
   fun generateCode(voucher: PopopxNodeVoucher) {
+    // Taken synchronously at the tap: `clickable(enabled = busy == null)` only re-attaches after
+    // recomposition, so a same-frame second tap would otherwise open a second mint/presenter.
+    if (busy != null) return
     busy = GiftBadgeWork.Code(voucher.voucherId)
     failure = null
     scope.launch {
@@ -523,7 +532,9 @@ fun PopopxGiftBadgeCardSheet(
         text = if (creditsFamily) PopopxGiftBadgeCopy.mintCredit(quantity, creditAmount, totalCost)
         else PopopxGiftBadgeCopy.mintWithCredits(quantity, period.days, totalCost),
         icon = MR.images.ic_redeem,
-        enabled = affordable,
+        // Greyed for ANY work in flight, not only its own mint: while a code is being generated the
+        // button must not look tappable either (requestMint would silently refuse).
+        enabled = affordable && busy == null,
         loading = busy == GiftBadgeWork.Credits,
         onClick = { requestMint() },
       )
@@ -818,6 +829,9 @@ fun PopopxGiftCardPresenter(
   val qrSide = PopopxSpace.xxl * 4
 
   fun sendToContact(target: Long) {
+    // Synchronous: `loading = busySending` only disables the button after recomposition, so the
+    // same-frame second tap must find the claim already taken or the card goes out twice.
+    if (busySending) return
     busySending = true
     message = null
     scope.launch {

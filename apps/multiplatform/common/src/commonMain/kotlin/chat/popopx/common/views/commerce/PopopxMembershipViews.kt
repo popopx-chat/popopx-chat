@@ -476,28 +476,39 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
         // group to a second purchase — switching tiers is the store's step, not a second order.
         showToast(generalGetString(MR.strings.popopx_paywall_manage_hint))
         platform.androidManageBadgeSubscription(liveSubSku.productId)
-      } else scope.launch {
+      } else {
+        // Claimed synchronously, before the coroutine is dispatched: the card's `loading` only
+        // re-attaches after recomposition, so a same-frame second tap would start a second
+        // billing flow on top of the one already launching.
         busySku = sku
-        popopxSettleStorePurchase(sku)
-        busySku = null
+        scope.launch {
+          try {
+            popopxSettleStorePurchase(sku)
+          } finally {
+            busySku = null
+          }
+        }
       }
     }
   }
 
   val restore: () -> Unit = {
     if (!restoring && busySku == null) {
+      restoring = true
       scope.launch {
-        restoring = true
-        val message = when (PopopxStoreEntitlements.shared.restore()) {
-          is PopopxStoreEntitlements.RestoreOutcome.Restored -> generalGetString(MR.strings.popopx_paywall_restored)
-          PopopxStoreEntitlements.RestoreOutcome.NothingToRestore -> generalGetString(MR.strings.popopx_paywall_nothing_to_restore)
-          // A restore sweep failure and an unavailable store both mean "the store did not answer" —
-          // the only honest sentence this page owns for it.
-          PopopxStoreEntitlements.RestoreOutcome.StoreUnavailable,
-          PopopxStoreEntitlements.RestoreOutcome.Failed -> generalGetString(MR.strings.popopx_paywall_store_unavailable)
+        try {
+          val message = when (PopopxStoreEntitlements.shared.restore()) {
+            is PopopxStoreEntitlements.RestoreOutcome.Restored -> generalGetString(MR.strings.popopx_paywall_restored)
+            PopopxStoreEntitlements.RestoreOutcome.NothingToRestore -> generalGetString(MR.strings.popopx_paywall_nothing_to_restore)
+            // A restore sweep failure and an unavailable store both mean "the store did not answer" —
+            // the only honest sentence this page owns for it.
+            PopopxStoreEntitlements.RestoreOutcome.StoreUnavailable,
+            PopopxStoreEntitlements.RestoreOutcome.Failed -> generalGetString(MR.strings.popopx_paywall_store_unavailable)
+          }
+          showToast(message)
+        } finally {
+          restoring = false
         }
-        showToast(message)
-        restoring = false
       }
     }
   }
@@ -1061,11 +1072,18 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
     if (!linkReturns) openRedeem()
   }
   val buy: (PopopxBillingSku) -> Unit = { sku ->
-    if (busySku == null) scope.launch {
+    if (busySku == null) {
+      // Claimed synchronously (see the paywall's `buy`): a same-frame second tap must not start
+      // a second billing flow before the card's `loading` re-attaches.
       busySku = sku
-      popopxSettleStorePurchase(sku)
-      balance = PopopxCreditsManager.shared.balance
-      busySku = null
+      scope.launch {
+        try {
+          popopxSettleStorePurchase(sku)
+          balance = PopopxCreditsManager.shared.balance
+        } finally {
+          busySku = null
+        }
+      }
     }
   }
 
@@ -1467,12 +1485,16 @@ fun PopopxVoucherRedeemSheet(close: () -> Unit) {
 
   val submit: () -> Unit = {
     if (!submitting) {
+      // Claimed HERE, synchronously, and before the coroutine is dispatched: setting it inside the
+      // launch left a window where a double tap started two one-shot redemptions (the iOS round's
+      // first real finding, `PopopxVoucherRedeemSheet.submit()`).
+      submitting = true
+      terminal = null
       val normalized = PopopxRedeemCode.normalized(value.value)
       val prefix = PopopxRedeemCode.prefixOf(normalized)
       scope.launch {
-        submitting = true
-        terminal = null
-        val result = when (prefix) {
+        try {
+          val result = when (prefix) {
           PopopxRedeemCode.PREFIX -> {
             val envelope = PopopxRedeemCode.decode(normalized)
             when {
@@ -1496,10 +1518,14 @@ fun PopopxVoucherRedeemSheet(close: () -> Unit) {
             }
           }
           else -> PopopxRedeemTerminal(generalGetString(MR.strings.popopx_redeem_invalid), true)
+          }
+          terminal = result
+          showToast(result.message)
+        } finally {
+          // Runs on every exit — completion, refusal AND an exception — so the button never stays
+          // locked with no way back (a failed redemption may simply be retried after fixing the code).
+          submitting = false
         }
-        terminal = result
-        showToast(result.message)
-        submitting = false
       }
     }
   }
@@ -1536,6 +1562,7 @@ fun PopopxVoucherRedeemSheet(close: () -> Unit) {
               modifier = Modifier.weight(1f),
               enabled = value.value.isNotBlank(),
               loading = submitting,
+              loadingText = stringResource(MR.strings.commerce_sending),
             )
           }
           terminal?.let {

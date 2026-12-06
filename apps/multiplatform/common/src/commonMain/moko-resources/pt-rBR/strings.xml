@@ -758,6 +758,7 @@
     <string name="you_need_to_allow_to_send_voice">Você precisa permitir que seu contato envie mensagens de voz para poder enviá-las também.</string>
     <string name="your_chat_profiles">Seus perfis de chat</string>
     <string name="scan_code_from_contacts_app">Escaneie o código de segurança do aplicativo do seu contato.</string>
+    <string name="popopx_scan_verifying">Verificando o código de segurança…</string>
     <string name="icon_descr_send_message">Enviar mensagem</string>
     <string name="network_use_onion_hosts_required">Requerido</string>
     <string name="network_use_onion_hosts_no">Não</string>
