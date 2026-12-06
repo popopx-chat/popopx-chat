@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -431,6 +432,7 @@ fun PopopxStatusPill(
   spoken: String,
   modifier: Modifier = Modifier,
   breathing: Boolean = false,
+  textPadding: Dp = PopopxSpace.m,
 ) {
   val reduced = popopxReducedMotion()
   val dim by if (breathing && !reduced) {
@@ -451,7 +453,7 @@ fun PopopxStatusPill(
       .clip(shape)
       .background(PopopxSurface, shape)
       .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
-      .then(if (text == null) Modifier else Modifier.padding(horizontal = PopopxSpace.m))
+      .then(if (text == null) Modifier else Modifier.padding(horizontal = textPadding))
       .clearAndSetSemantics { contentDescription = spoken },
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically

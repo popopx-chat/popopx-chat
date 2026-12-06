@@ -3513,6 +3513,10 @@
     <string name="me_badge_pill_active_hours">활성 · %1$d시간 남음</string>
     <string name="me_badge_pill_permanent">영구 점등</string>
     <string name="me_badge_pill_dormant">눌러서 점등</string>
+    <string name="me_badge_chip_trial_days">%1$d일</string>
+    <string name="me_badge_chip_trial_hours">%1$d시간</string>
+    <string name="me_badge_chip_active_days">활성 · %1$d일</string>
+    <string name="me_badge_chip_active_hours">활성 · %1$d시간</string>
     <string name="ent_title">프라이버시 노드 배지</string>
     <string name="ent_subtitle">점등 방법 세 가지: 휴대폰에서 상속, 컴퓨트 크레딧으로 갱신, 코드 사용.</string>
     <string name="ent_state_trial">체험 · %1$d시간 남음</string>

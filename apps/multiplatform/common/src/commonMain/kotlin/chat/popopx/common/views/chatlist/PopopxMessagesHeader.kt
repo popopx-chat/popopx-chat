@@ -83,6 +83,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 private val POPOPX_STATUS_LABEL_MIN_WIDTH = 800.dp
 
+/** The privacy badge keeps its compact chip well below the label tier, so a narrow pane never hides its days. */
+private val POPOPX_BADGE_LABEL_MIN_WIDTH = 300.dp
+
 /** Below this the row keeps every pill by shrinking the identity capsule to its glyph and chevron. */
 private val POPOPX_IDENTITY_NAME_MIN_WIDTH = 480.dp
 
@@ -121,6 +124,9 @@ internal fun PopopxMessagesHeader(
   ) {
     val paneWidth = maxWidth
     val labelled = paneWidth >= POPOPX_STATUS_LABEL_MIN_WIDTH
+    // The macOS workbench mounts this row in a 388dp column, where the full labels never fit but the
+    // badge's days must stay legible: the badge alone steps up to its compact chip at 300dp.
+    val badgeLabelled = labelled || (appPlatform.isDesktop && paneWidth >= POPOPX_BADGE_LABEL_MIN_WIDTH)
     // Phones trade the capsule's name for the pills; the desktop column keeps the name and yields the
     // subscription badge instead — the iOS header this mirrors has no such badge, and the servers
     // summary stays one tap away on Me.
@@ -164,7 +170,7 @@ internal fun PopopxMessagesHeader(
         if (showStatusBadge) {
           statusBadge()
         }
-        PopopxMessagesStatusCluster(labelled)
+        PopopxMessagesStatusCluster(labelled, badgeLabelled)
         Spacer(Modifier.weight(1f))
       }
     }
@@ -394,7 +400,7 @@ private fun PopopxPlusMenuItem(icon: ImageResource, text: String, action: () -> 
  * labels are what wide screens buy. The wording is never truncated, only dropped to the dot tier.
  */
 @Composable
-private fun PopopxMessagesStatusCluster(labelled: Boolean) {
+private fun PopopxMessagesStatusCluster(labelled: Boolean, badgeLabelled: Boolean) {
   val status = rememberPopopxMessagesStatus()
   Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs), verticalAlignment = Alignment.CenterVertically) {
     val network = popopxNetworkPill(status.network, labelled)
@@ -425,7 +431,7 @@ private fun PopopxMessagesStatusCluster(labelled: Boolean) {
       spoken = stringResource(MR.strings.status_bluetooth_spoken, radio.text),
       modifier = radioModifier
     )
-    PopopxBadgePill(labelled)
+    PopopxBadgePill(showLabel = badgeLabelled, fullText = labelled)
   }
 }
 
@@ -437,7 +443,7 @@ private fun PopopxMessagesStatusCluster(labelled: Boolean) {
  * actually happens: credits checkout, code redemption, and the phone-inheritance status.
  */
 @Composable
-private fun PopopxBadgePill(labelled: Boolean) {
+private fun PopopxBadgePill(showLabel: Boolean, fullText: Boolean) {
   val badgeManager = PopopxBadgeManager.shared
   var nowMs by remember { mutableStateOf(commerceNowMs()) }
   LaunchedEffect(Unit) {
@@ -453,14 +459,26 @@ private fun PopopxBadgePill(labelled: Boolean) {
   val seconds = phase.remainingSeconds(nowMs)
   val days = maxOf(1L, (seconds + 86_399) / 86_400).toInt()
   val hours = maxOf(1L, (seconds + 3_599) / 3_600).toInt()
+  val chip = popopxBadgeChipScale(phase is PopopxBadgePhase.Trial, permanent, seconds)
   val text = when (phase) {
     is PopopxBadgePhase.Trial ->
-      if (days >= 2) stringResource(MR.strings.me_badge_pill_trial_days, days)
-      else stringResource(MR.strings.me_badge_pill_trial_hours, hours)
+      if (fullText) {
+        if (days >= 2) stringResource(MR.strings.me_badge_pill_trial_days, days)
+        else stringResource(MR.strings.me_badge_pill_trial_hours, hours)
+      } else when (chip) {
+        PopopxBadgeChipScale.Days -> stringResource(MR.strings.me_badge_chip_trial_days, days)
+        else -> stringResource(MR.strings.me_badge_chip_trial_hours, hours)
+      }
     is PopopxBadgePhase.Active ->
-      if (permanent) stringResource(MR.strings.me_badge_pill_permanent)
-      else if (days >= 1) stringResource(MR.strings.me_badge_pill_active_days, days)
-      else stringResource(MR.strings.me_badge_pill_active_hours, hours)
+      if (fullText) {
+        if (permanent) stringResource(MR.strings.me_badge_pill_permanent)
+        else if (days >= 1) stringResource(MR.strings.me_badge_pill_active_days, days)
+        else stringResource(MR.strings.me_badge_pill_active_hours, hours)
+      } else when (chip) {
+        PopopxBadgeChipScale.Permanent -> stringResource(MR.strings.me_badge_pill_permanent)
+        PopopxBadgeChipScale.Days -> stringResource(MR.strings.me_badge_chip_active_days, days)
+        else -> stringResource(MR.strings.me_badge_chip_active_hours, hours)
+      }
     PopopxBadgePhase.Dormant -> stringResource(MR.strings.me_badge_pill_dormant)
   }
   Box(
@@ -475,10 +493,28 @@ private fun PopopxBadgePill(labelled: Boolean) {
     PopopxStatusPill(
       icon = MR.images.ic_shield,
       tint = if (phase.isLit) PopopxBrand else PopopxLabelHint,
-      text = if (labelled) text else null,
+      text = if (showLabel) text else null,
       spoken = stringResource(MR.strings.me_badge_row),
       breathing = phase.capsuleState == PopopxBadgeCapsuleState.TRIAL_PULSING,
+      textPadding = if (fullText) PopopxSpace.m else PopopxSpace.s,
     )
+  }
+}
+
+/** Which compact chip the privacy badge prints: whole days, whole hours, or the permanent marker. */
+internal enum class PopopxBadgeChipScale { Days, Hours, Permanent }
+
+internal fun popopxBadgeChipScale(
+  isTrial: Boolean,
+  permanent: Boolean,
+  remainingSeconds: Long,
+): PopopxBadgeChipScale {
+  val days = maxOf(1L, (remainingSeconds + 86_399) / 86_400)
+  return when {
+    isTrial -> if (days >= 2) PopopxBadgeChipScale.Days else PopopxBadgeChipScale.Hours
+    permanent -> PopopxBadgeChipScale.Permanent
+    days >= 1 -> PopopxBadgeChipScale.Days
+    else -> PopopxBadgeChipScale.Hours
   }
 }
 

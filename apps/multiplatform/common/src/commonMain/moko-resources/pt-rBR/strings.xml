@@ -3513,6 +3513,10 @@
     <string name="me_badge_pill_active_hours">Ativo · %1$d h restantes</string>
     <string name="me_badge_pill_permanent">Aceso para sempre</string>
     <string name="me_badge_pill_dormant">Toque para acender</string>
+    <string name="me_badge_chip_trial_days">%1$dd</string>
+    <string name="me_badge_chip_trial_hours">%1$dh</string>
+    <string name="me_badge_chip_active_days">Ativo · %1$dd</string>
+    <string name="me_badge_chip_active_hours">Ativo · %1$dh</string>
     <string name="ent_title">Selo de nó de privacidade</string>
     <string name="ent_subtitle">Três formas de acender: herdar do celular, renovar com Créditos de Computação ou resgatar um código.</string>
     <string name="ent_state_trial">Teste · %1$d horas restantes</string>

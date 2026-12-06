@@ -3513,6 +3513,10 @@
     <string name="me_badge_pill_active_hours">مفعّل · تبقّى %1$d ساعة</string>
     <string name="me_badge_pill_permanent">مفعّل دائمًا</string>
     <string name="me_badge_pill_dormant">اضغط للإضاءة</string>
+    <string name="me_badge_chip_trial_days">%1$d يوم</string>
+    <string name="me_badge_chip_trial_hours">%1$d ساعة</string>
+    <string name="me_badge_chip_active_days">مفعّل · %1$d يوم</string>
+    <string name="me_badge_chip_active_hours">مفعّل · %1$d ساعة</string>
     <string name="ent_title">شارة عقدة الخصوصية</string>
     <string name="ent_subtitle">ثلاث طرق للإضاءة: وراثة من هاتفك، أو تجديد بنقاط الحوسبة، أو استرداد رمز.</string>
     <string name="ent_state_trial">تجربة · تبقّى %1$d ساعة</string>

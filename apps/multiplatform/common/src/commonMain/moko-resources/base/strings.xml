@@ -3840,6 +3840,10 @@
   <string name="me_badge_pill_active_hours">Active · %1$d h left</string>
   <string name="me_badge_pill_permanent">Permanently lit</string>
   <string name="me_badge_pill_dormant">Tap to light up</string>
+  <string name="me_badge_chip_trial_days">%1$dd</string>
+  <string name="me_badge_chip_trial_hours">%1$dh</string>
+  <string name="me_badge_chip_active_days">Active · %1$dd</string>
+  <string name="me_badge_chip_active_hours">Active · %1$dh</string>
   <string name="ent_title">Privacy node badge</string>
   <string name="ent_subtitle">Light it three ways: inherit from your phone, renew with Compute Credits, or redeem a code.</string>
   <string name="ent_state_trial">Trial · %1$d hours left</string>

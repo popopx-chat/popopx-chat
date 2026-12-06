@@ -3328,6 +3328,10 @@
   <string name="me_badge_pill_active_hours">已点亮 · 剩 %1$d 小时</string>
   <string name="me_badge_pill_permanent">永久点亮</string>
   <string name="me_badge_pill_dormant">点击点亮</string>
+  <string name="me_badge_chip_trial_days">%1$d天</string>
+  <string name="me_badge_chip_trial_hours">%1$d小时</string>
+  <string name="me_badge_chip_active_days">已点亮 · %1$d天</string>
+  <string name="me_badge_chip_active_hours">已点亮 · %1$d小时</string>
   <string name="ent_title">隐私节点徽章</string>
   <string name="ent_subtitle">三条点亮路径：继承手机权益、用算力点续期、或核销兑换码。</string>
   <string name="ent_state_trial">体验期 · 剩 %1$d 小时</string>
