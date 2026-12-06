@@ -4216,6 +4216,7 @@
   <string name="shell_generating_keys">Generating device keys…</string>
   <string name="shell_link_ttl">The link works on the local network only · rotates in %1$d s</string>
   <string name="shell_lan_address">LAN address %1$s:%2$d</string>
+  <string name="shell_link_no_lan">No Wi-Fi or LAN address found. Connect this Mac and your phone to the same Wi-Fi network.</string>
   <string name="shell_qr_expired">The QR code expired</string>
   <string name="shell_refresh_qr">Refresh QR code</string>
   <string name="shell_copy_link">Copy link</string>

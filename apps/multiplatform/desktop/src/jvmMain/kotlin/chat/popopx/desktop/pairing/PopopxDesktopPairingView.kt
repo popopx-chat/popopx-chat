@@ -539,7 +539,10 @@ private fun QrCard(
         Modifier.size(196.dp).clip(RoundedCornerShape(18.dp)).background(desktopRaisedTint()),
         contentAlignment = Alignment.Center,
       ) {
-        Text(stringResource(MR.strings.shell_qr_expired), color = desktopSecondaryInk())
+        Text(
+          stringResource(if (offer == null) MR.strings.shell_phase_error else MR.strings.shell_qr_expired),
+          color = desktopSecondaryInk(),
+        )
       }
     }
     if (error != null) {

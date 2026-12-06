@@ -3882,6 +3882,7 @@
   <string name="shell_generating_keys">جارٍ إنشاء مفاتيح الجهاز…</string>
   <string name="shell_link_ttl">الرابط صالح على الشبكة المحلية فقط · يتغير بعد %1$d ثانية</string>
   <string name="shell_lan_address">عنوان الشبكة المحلية %1$s:%2$d</string>
+  <string name="shell_link_no_lan">لم يتم العثور على عنوان Wi-Fi أو شبكة محلية. وصّل هذا الـ Mac وهاتفك بشبكة Wi-Fi نفسها.</string>
   <string name="shell_qr_expired">انتهت صلاحية رمز QR</string>
   <string name="shell_refresh_qr">تحديث رمز QR</string>
   <string name="shell_copy_link">نسخ الرابط</string>

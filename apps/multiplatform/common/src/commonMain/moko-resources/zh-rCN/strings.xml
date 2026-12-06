@@ -3079,6 +3079,7 @@
   <string name="shell_generating_keys">正在生成设备密钥…</string>
   <string name="shell_link_ttl">链接仅在局域网内有效 · %1$d 秒后轮换</string>
   <string name="shell_lan_address">局域网地址 %1$s:%2$d</string>
+  <string name="shell_link_no_lan">未找到 Wi-Fi 或局域网地址。请将这台 Mac 与手机连接到同一 Wi-Fi 网络。</string>
   <string name="shell_qr_expired">二维码已过期</string>
   <string name="shell_refresh_qr">刷新二维码</string>
   <string name="shell_copy_link">复制链接</string>

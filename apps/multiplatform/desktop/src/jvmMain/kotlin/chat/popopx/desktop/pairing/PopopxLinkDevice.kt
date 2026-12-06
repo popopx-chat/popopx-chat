@@ -44,12 +44,82 @@ import java.util.Collections
 private const val LINK_SCHEME = "popopx://link-device"
 private const val OFFER_LIFETIME_MS = 5 * 60_000L
 
+/** One interface address as enumerated on this machine, reduced to what LAN selection needs. */
+internal data class LanCandidate(
+  val name: String,
+  val isUp: Boolean,
+  val isLoopback: Boolean,
+  val address: String,
+)
+
+// Interfaces that exist only inside this machine (VPN tunnels, VM/container bridges, Apple
+// peer-to-peer links). A phone on the Wi-Fi cannot route to any address behind them.
+private val VIRTUAL_INTERFACE_PREFIXES = listOf(
+  "utun", "ipsec", "tun", "tap", "bridge", "docker", "vmnet", "vnic", "veth",
+  "gif", "stf", "awdl", "llw", "nan", "p2p", "lxc", "tailscale", "zt", "wg",
+)
+
+private fun isVirtualInterface(name: String): Boolean {
+  val n = name.lowercase()
+  return VIRTUAL_INTERFACE_PREFIXES.any { n.startsWith(it) } || Regex("^ap\\d+$").matches(n)
+}
+
+private fun parseIPv4(text: String): IntArray? {
+  val parts = text.split('.')
+  if (parts.size != 4) return null
+  val octets = IntArray(4)
+  for (i in 0..3) {
+    val p = parts[i]
+    if (p.isEmpty() || p.length > 3 || p.any { it !in '0'..'9' }) return null
+    octets[i] = p.toInt()
+    if (octets[i] > 255) return null
+  }
+  return octets
+}
+
+private fun isLoopbackV4(o: IntArray) = o[0] == 127
+private fun isLinkLocalV4(o: IntArray) = o[0] == 169 && o[1] == 254
+private fun isSiteLocalV4(o: IntArray) =
+  o[0] == 10 || (o[0] == 172 && o[1] in 16..31) || (o[0] == 192 && o[1] == 168)
+
+/**
+ * Picks the IPv4 a phone on the same network can route to. Loopback, link-local and
+ * virtual-interface addresses are never eligible; the active Wi-Fi NIC (`en0`) wins, then any
+ * other physical NIC carrying a site-local address, then any remaining physical address.
+ * Returns null when this machine has no reachable LAN address at all — the caller must surface
+ * that instead of printing a QR with 127.0.0.1.
+ */
+internal fun selectLanAddress(candidates: List<LanCandidate>): String? {
+  val usable = candidates.mapNotNull { c ->
+    if (!c.isUp || c.isLoopback) return@mapNotNull null
+    val o = parseIPv4(c.address) ?: return@mapNotNull null
+    if (isLoopbackV4(o) || isLinkLocalV4(o)) return@mapNotNull null
+    if (isVirtualInterface(c.name)) return@mapNotNull null
+    Triple(c.name, isSiteLocalV4(o), c.address)
+  }
+  return usable.firstOrNull { it.first == "en0" && it.second }?.third
+    ?: usable.firstOrNull { it.second }?.third
+    ?: usable.firstOrNull { it.first == "en0" }?.third
+    ?: usable.firstOrNull()?.third
+}
+
+internal fun probeLanCandidates(): List<LanCandidate> = runCatching {
+  Collections.list(NetworkInterface.getNetworkInterfaces()).flatMap { nif ->
+    val up = runCatching { nif.isUp }.getOrDefault(false)
+    val loop = runCatching { nif.isLoopback }.getOrDefault(false)
+    Collections.list(nif.inetAddresses).filterIsInstance<Inet4Address>().map { addr ->
+      LanCandidate(nif.name ?: "", up, loop, addr.hostAddress ?: "")
+    }
+  }
+}.getOrDefault(emptyList())
+
 /** A pairing offer as printed on screen. `uri` is the only thing a phone needs. */
 data class LinkOffer(
   val uri: String,
   val token: String,
   val lanAddress: String,
   val port: Int,
+  val syncPort: Int,
   val issuedAtMs: Long,
   val expiresAtMs: Long,
 ) {
@@ -69,6 +139,37 @@ data class DesktopLinkRecord(
 enum class LinkPhase { Idle, Waiting, Linked, Locked, Error }
 
 /**
+ * Side effects of a completed handshake. Production writes the pairing store and talks to the
+ * sync listener; tests substitute a recorder so the state machine runs without touching this
+ * machine's real pairing files, Keychain, or sync socket.
+ */
+internal interface LinkSessionEffects {
+  fun syncListenerPort(): Int
+  fun persistLink(record: DesktopLinkRecord, token: String)
+  fun clearLink(locked: Boolean)
+  fun ensureSyncListener()
+  fun sendRoster(host: String, toPort: Int)
+}
+
+private object LiveLinkSessionEffects : LinkSessionEffects {
+  override fun syncListenerPort(): Int {
+    DesktopSyncListener.ensureStarted()
+    return DesktopSyncListener.port
+  }
+
+  override fun persistLink(record: DesktopLinkRecord, token: String) =
+    DesktopPairingStore.save(record, syncToken = token)
+
+  override fun clearLink(locked: Boolean) = DesktopPairingStore.clear(locked)
+
+  override fun ensureSyncListener() = DesktopSyncListener.ensureStarted()
+
+  override fun sendRoster(host: String, toPort: Int) {
+    DesktopSyncListener.sendRoster(host, toPort)
+  }
+}
+
+/**
  * First-run link-a-device session.
  *
  * Wire (v1, platform-agnostic):
@@ -86,8 +187,9 @@ enum class LinkPhase { Idle, Waiting, Linked, Locked, Error }
  * the sync port announced in the offer; the same pairing token is kept in the per-user secret store to
  * authenticate revokes and to key the encrypted history snapshot.
  */
-class PopopxLinkDeviceSession(
+class PopopxLinkDeviceSession internal constructor(
   val identity: DesktopDeviceIdentity,
+  private val effects: LinkSessionEffects = LiveLinkSessionEffects,
 ) {
   var phase by mutableStateOf(LinkPhase.Idle)
     private set
@@ -106,7 +208,7 @@ class PopopxLinkDeviceSession(
   fun start() {
     stopSocket()
     error = null
-    DesktopSyncListener.ensureStarted()
+    val syncPort = effects.syncListenerPort()
     val token = randomToken()
     currentToken = token
     val sock = try {
@@ -117,17 +219,24 @@ class PopopxLinkDeviceSession(
       return
     }
     socket = sock
-    val host = bestLanAddress()
+    val host = selectLanAddress(probeLanCandidates())
+    if (host == null) {
+      stopSocket()
+      phase = LinkPhase.Error
+      error = generalGetString(MR.strings.shell_link_no_lan)
+      return
+    }
     val port = sock.localPort
     val now = System.currentTimeMillis()
     val issued = now
     val expires = now + OFFER_LIFETIME_MS
     val signature = identity.sign(token.toByteArray(StandardCharsets.UTF_8))
     val built = LinkOffer(
-      uri = buildUri(token, host, port, issued, expires, signature),
+      uri = buildUri(token, host, port, syncPort, issued, expires, signature),
       token = token,
       lanAddress = host,
       port = port,
+      syncPort = syncPort,
       issuedAtMs = issued,
       expiresAtMs = expires,
     )
@@ -188,36 +297,51 @@ class PopopxLinkDeviceSession(
     val parts = text.trim().split(' ')
     val token = currentToken ?: return
     if (offer?.isLive() != true) {
-      error = generalGetString(MR.strings.shell_ds_qr_expired_retry)
-      phase = LinkPhase.Error
+      onMain {
+        error = generalGetString(MR.strings.shell_ds_qr_expired_retry)
+        phase = LinkPhase.Error
+      }
       return
     }
     when {
-      parts.size >= 3 && parts[0] == "PPX-LINK" && parts[2] == token -> {
-        val record = DesktopLinkRecord(
-          deviceId = identity.deviceId,
-          phoneName = decodeName(parts.getOrNull(3)) + if (parts.getOrNull(4) == "test") generalGetString(MR.strings.shell_ds_mock_suffix) else "",
-          linkedAtMs = System.currentTimeMillis(),
-          simulated = parts.getOrNull(4) == "test",
-        )
-        linkedRecord = record
-        phase = LinkPhase.Linked
-        DesktopPairingStore.save(record, syncToken = token)
-        ack(record.deviceId, fromAddress, fromPort)
-        // The phone is listening on the socket it linked from: hand it the roster and let the
-        // persistent sync listener take over every later envelope on the announced sync port.
-        DesktopSyncListener.ensureStarted()
-        DesktopSyncListener.sendRoster(fromAddress.hostAddress ?: "127.0.0.1", fromPort)
-        stopSocket()
-      }
+      parts.size >= 3 && parts[0] == "PPX-LINK" && parts[2] == token -> acceptLink(parts, token, fromAddress, fromPort)
       parts.size >= 3 && parts[0] == "PPX-REVOKE" && parts[2] == token -> {
-        linkedRecord = null
-        DesktopPairingStore.clear(locked = true)
-        phase = LinkPhase.Locked
+        effects.clearLink(locked = true)
         stopSocket()
+        onMain {
+          linkedRecord = null
+          phase = LinkPhase.Locked
+        }
       }
       else -> Log.w(TAG, "link-device: ignored datagram with ${parts.firstOrNull() ?: "empty"} op")
     }
+  }
+
+  private fun acceptLink(parts: List<String>, token: String, fromAddress: InetAddress, fromPort: Int) {
+    val record = DesktopLinkRecord(
+      deviceId = identity.deviceId,
+      phoneName = decodeName(parts.getOrNull(3)) + if (parts.getOrNull(4) == "test") generalGetString(MR.strings.shell_ds_mock_suffix) else "",
+      linkedAtMs = System.currentTimeMillis(),
+      simulated = parts.getOrNull(4) == "test",
+    )
+    Log.i(TAG, "link-device: handshake accepted from ${fromAddress.hostAddress}:$fromPort")
+    // ACK the phone on the socket it linked from before anything else: it times out in seconds.
+    ack(record.deviceId, fromAddress, fromPort)
+    // Flip the UI on the main thread so the scan card hands over to the progress card at once.
+    onMain {
+      linkedRecord = record
+      phase = LinkPhase.Linked
+    }
+    effects.persistLink(record, token)
+    // The phone is listening on the socket it linked from: hand it the roster and let the
+    // persistent sync listener take over every later envelope on the announced sync port.
+    effects.ensureSyncListener()
+    effects.sendRoster(fromAddress.hostAddress ?: "127.0.0.1", fromPort)
+    stopSocket()
+  }
+
+  private fun onMain(block: () -> Unit) {
+    javax.swing.SwingUtilities.invokeLater(block)
   }
 
   private fun ack(deviceId: String, toAddress: InetAddress, toPort: Int) {
@@ -234,7 +358,7 @@ class PopopxLinkDeviceSession(
       runCatching { String(Base64.getUrlDecoder().decode(it), StandardCharsets.UTF_8) }.getOrNull()
     } ?: "Primary phone"
 
-  private fun buildUri(token: String, host: String, port: Int, issued: Long, expires: Long, signature: String?): String {
+  private fun buildUri(token: String, host: String, port: Int, syncPort: Int, issued: Long, expires: Long, signature: String?): String {
     fun q(s: String) = URLEncoder.encode(s, StandardCharsets.UTF_8)
     val base = "$LINK_SCHEME?v=1" +
       "&device=${q(identity.publicKeyBase64URL)}" +
@@ -243,7 +367,7 @@ class PopopxLinkDeviceSession(
       "&name=${q(hostName)}" +
       "&lan=${q(host)}" +
       "&port=$port" +
-      "&sync=${DesktopSyncListener.port}" +
+      "&sync=$syncPort" +
       "&iat=$issued&exp=$expires"
     return if (signature != null) "$base&sig=${q(signature)}" else base
   }
@@ -261,24 +385,12 @@ class PopopxLinkDeviceSession(
     return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
   }
 
-  private fun bestLanAddress(): String {
-    val candidates = runCatching {
-      Collections.list(NetworkInterface.getNetworkInterfaces())
-        .flatMap { Collections.list(it.inetAddresses) }
-    }.getOrDefault(emptyList())
-    return candidates
-      .filterIsInstance<Inet4Address>()
-      .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }?.hostAddress
-      ?: candidates.filterIsInstance<Inet4Address>().firstOrNull { !it.isLoopbackAddress }?.hostAddress
-      ?: "127.0.0.1"
-  }
-
   private val hostName: String
     get() = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("POPOPX-Mac")
 }
 
 /** Ed25519 identity of this device. The private half lives in the per-user secret store. */
-class DesktopDeviceIdentity private constructor(
+class DesktopDeviceIdentity internal constructor(
   val deviceId: String,
   val publicKeyBase64URL: String,
   private val privateKey: PrivateKey?,
@@ -466,7 +578,7 @@ private fun writeQaOffer(offer: LinkOffer) {
         appendLine("uri=${offer.uri}")
         appendLine("lan=${offer.lanAddress}")
         appendLine("port=${offer.port}")
-        appendLine("sync=${DesktopPairingStore.syncPort}")
+        appendLine("sync=${offer.syncPort}")
         appendLine("exp=${offer.expiresAtMs}")
       }
     )

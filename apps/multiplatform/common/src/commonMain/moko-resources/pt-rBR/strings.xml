@@ -3882,6 +3882,7 @@
   <string name="shell_generating_keys">Gerando chaves do dispositivo…</string>
   <string name="shell_link_ttl">O link funciona apenas na rede local · gira em %1$d s</string>
   <string name="shell_lan_address">Endereço na rede local %1$s:%2$d</string>
+  <string name="shell_link_no_lan">Nenhum endereço de Wi-Fi ou LAN encontrado. Conecte este Mac e o telefone à mesma rede Wi-Fi.</string>
   <string name="shell_qr_expired">O código QR expirou</string>
   <string name="shell_refresh_qr">Atualizar código QR</string>
   <string name="shell_copy_link">Copiar link</string>
