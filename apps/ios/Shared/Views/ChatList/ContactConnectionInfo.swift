@@ -19,6 +19,7 @@ struct ContactConnectionInfo: View {
     @State private var alert: CCInfoAlert?
     @State private var localAlias = ""
     @State private var showIncognitoSheet = false
+    @State private var toast = PopopxToastModel()
     @FocusState private var aliasTextFieldFocused: Bool
 
     enum CCInfoAlert: Identifiable {
@@ -72,7 +73,7 @@ struct ContactConnectionInfo: View {
                             .id("popopx-invitation-qrcode-\(form.display)")
                         incognitoEnabled()
                         shareLinkButton(form)
-                        copyLinkButton(form)
+                        CopyLinkButton(link: form.display, toast: toast)
                     } else {
                         incognitoEnabled()
                     }
@@ -104,6 +105,7 @@ struct ContactConnectionInfo: View {
                 v.navigationBarHidden(true)
             }
         }
+        .popopxToast(toast)
         .alert(item: $alert) { _alert in
             switch _alert {
             case .deleteInvitationAlert:
@@ -183,12 +185,36 @@ private func shareLinkButton(_ form: PopopxInviteShareForm) -> some View {
 }
 
 /// One tap puts the same code the QR encodes on the pasteboard (Android's `ShareLinkButton` copies
-/// the identical `shareForm.display`, ContactConnectionInfoView.kt:168-180).
-private func copyLinkButton(_ form: PopopxInviteShareForm) -> some View {
-    Button {
-        UIPasteboard.general.string = form.display
-    } label: {
-        Label("Copy link", systemImage: "doc.on.doc")
+/// the identical `shareForm.display`, ContactConnectionInfoView.kt:168-180). The receipt is triple:
+/// the row flips to a checkmark + "Copied" for two seconds, a light impact lands with the tap, and
+/// the standard top capsule confirms what the pasteboard holds.
+private struct CopyLinkButton: View {
+    let link: String
+    let toast: PopopxToastModel
+
+    @State private var copied = false
+    @State private var restoreTask: Task<Void, Never>?
+
+    private static let copyLinkText = NSLocalizedString("Copy link", comment: "invite link copy button")
+    private static let copiedText = NSLocalizedString("Copied", comment: "invite link copied toast")
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = link
+            PopopxHaptics.impact(.light)
+            toast.show(Self.copiedText, kind: .success)
+            withAnimation(.easeOut(duration: 0.15)) { copied = true }
+            restoreTask?.cancel()
+            restoreTask = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.25)) { copied = false }
+            }
+        } label: {
+            Label(copied ? Self.copiedText : Self.copyLinkText, systemImage: copied ? "checkmark" : "doc.on.doc")
+                .contentTransition(.opacity)
+        }
+        .onDisappear { restoreTask?.cancel() }
     }
 }
 
