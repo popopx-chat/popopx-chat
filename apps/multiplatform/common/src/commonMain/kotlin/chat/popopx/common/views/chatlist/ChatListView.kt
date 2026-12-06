@@ -34,6 +34,8 @@ import chat.popopx.common.AppLock
 import chat.popopx.common.BuildConfigCommon
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
 import chat.popopx.common.eco.popopxEcoOpenLink
+import chat.popopx.common.embedded.PopopxDevicePairOffer
+import chat.popopx.common.embedded.PopopxDevicePairRequests
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
@@ -875,8 +877,13 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel) {
   // A `popopx://link-device` offer is a device pairing, not a contact link: it goes to the
   // authorization-card bus that App() renders, and never into the connection planner.
   val linkOffer = PopopxLinkOffer.parse(uri)
+  // A `popopx://device-pair` code is a PECS embedded-node pairing: same bus pattern, and it must
+  // never reach the planner either (the grant is signed from the sheet, nowhere else).
+  val pairOffer = PopopxDevicePairOffer.parse(uri)
   if (chatModel.currentUser.value == null) {
     chatModel.appOpenUrl.value = rhId to uri
+  } else if (pairOffer != null) {
+    PopopxDevicePairRequests.pending = pairOffer
   } else if (linkOffer != null) {
     PopopxLinkDeviceRequests.pending = linkOffer
   } else if (isAppLink(uri)) {

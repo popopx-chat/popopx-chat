@@ -18,9 +18,11 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.embedded.PopopxDevicePairRequests
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.views.antitheft.PopopxAppLockOverlayHost
+import chat.popopx.common.views.embedded.PopopxDevicePairSheet
 import chat.popopx.common.views.usersettings.SetDeliveryReceiptsView
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxMembershipGate
@@ -289,6 +291,14 @@ fun MainScreen() {
         offer = offer,
         phoneDisplayName = chatModel.currentUser.value?.displayName,
         onDismiss = { PopopxLinkDeviceRequests.pending = null },
+      )
+    }
+    // The PECS pairing code (`popopx://device-pair`) lands on its own bus, from the camera, the
+    // clipboard or a VIEW intent alike; the authorization sheet is the only place a grant is signed.
+    PopopxDevicePairRequests.pending?.let { offer ->
+      PopopxDevicePairSheet(
+        offer = offer,
+        onDismiss = { PopopxDevicePairRequests.pending = null },
       )
     }
     if (appPlatform.isAndroid) {

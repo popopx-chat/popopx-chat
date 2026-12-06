@@ -118,6 +118,17 @@
 
         <data android:scheme="popopx" android:host="link-device" />
       </intent-filter>
+      <!-- open popopx://device-pair PECS pairing codes (the docs' spelling `pair` parses too):
+           lands on the embedded-device authorization sheet, never the contact planner. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+
+        <data android:scheme="popopx" android:host="device-pair" />
+        <data android:scheme="popopx" android:host="pair" />
+      </intent-filter>
       <!-- open popopx:/ connection URI -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />

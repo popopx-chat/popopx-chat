@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.embedded.PopopxDevicePairOffer
+import chat.popopx.common.embedded.PopopxDevicePairRequests
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.model.*
@@ -689,11 +691,17 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
     SectionView(stringResource(MR.strings.or_scan_qr_code), headerBottomPadding = 5.dp) {
       QRCodeScanner(showQRCodeScanner) { text ->
         val offer = PopopxLinkOffer.parse(text)
+        val pairOffer = PopopxDevicePairOffer.parse(text)
         if (offer != null) {
           // Same scanner, second kind of code: a Mac pairing QR. Handled here, so the
           // "not a POPOPX link" alert below can never fire on it.
           showQRCodeScanner.value = false
           PopopxLinkDeviceRequests.pending = offer
+          true
+        } else if (pairOffer != null) {
+          // Third kind: a PECS node's `popopx://device-pair` code; the owner sheet signs from App().
+          showQRCodeScanner.value = false
+          PopopxDevicePairRequests.pending = pairOffer
           true
         } else {
           val linkVerified = verifyOnly(text)
@@ -721,6 +729,12 @@ private fun PasteLinkView(rhId: Long?, pastedLink: MutableState<String>, showQRC
       if (offer != null) {
         showQRCodeScanner.value = false
         PopopxLinkDeviceRequests.pending = offer
+        return@SectionItemView
+      }
+      val pairOffer = PopopxDevicePairOffer.parse(str.trim())
+      if (pairOffer != null) {
+        showQRCodeScanner.value = false
+        PopopxDevicePairRequests.pending = pairOffer
         return@SectionItemView
       }
       when (val target = strConnectTarget(str.trim())) {

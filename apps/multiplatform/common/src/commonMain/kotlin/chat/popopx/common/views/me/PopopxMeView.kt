@@ -32,6 +32,7 @@ import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.antitheft.PopopxAntiTheftMotionGuard
+import chat.popopx.common.embedded.PopopxEmbeddedDeviceStore
 import chat.popopx.common.linking.PopopxLinkedDeviceStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.*
@@ -57,6 +58,7 @@ import chat.popopx.common.views.commerce.showPopopxCreditsCenter
 
 import chat.popopx.common.views.chatlist.unreadCountStr
 import chat.popopx.common.views.helpers.*
+import chat.popopx.common.views.embedded.PopopxEmbeddedDevicesView
 import chat.popopx.common.views.linking.PopopxLinkedDevicesSheet
 import chat.popopx.common.views.localauth.PopopxPanicWipeConfirm
 import chat.popopx.common.views.localauth.PopopxPanicWipeUiState
@@ -668,6 +670,22 @@ private fun MeGeneralCard() {
       onClick = {
         ModalManager.start.showModalCloseable(cardScreen = true) { close ->
           PopopxLinkedDevicesSheet(close)
+        }
+      }
+    )
+    PopopxDivider()
+    // The PECS v1.0 embedded wallet: grants are signed by the owner key on this phone, so the row
+    // carries the count of live authorizations and opens the only screen that can mint or revoke one.
+    PopopxPickerRow(
+      label = stringResource(MR.strings.me_embedded_devices),
+      value = PopopxEmbeddedDeviceStore.state.devices.count { !it.isRevoked }.takeIf { it > 0 }?.toString(),
+      icon = MR.images.ic_smartphone,
+      tint = PopopxSeparator,
+      solidIcon = true,
+      note = stringResource(MR.strings.me_embedded_devices_note),
+      onClick = {
+        ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+          PopopxEmbeddedDevicesView(close)
         }
       }
     )
