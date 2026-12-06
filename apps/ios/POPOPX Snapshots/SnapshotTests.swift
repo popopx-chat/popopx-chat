@@ -3406,7 +3406,7 @@ final class PopopxCreationFailoverTests: XCTestCase {
         let calls = Calls()
         let result: Result<Int, Error> = await PopopxCreationFailover.run(
             attempts: 3,
-            pauseNanoseconds: 0,
+            backoff: .immediate,
             isRetryable: { _ in true },
             operation: { () async -> Result<Int, Error> in
                 calls.count += 1
@@ -3421,7 +3421,7 @@ final class PopopxCreationFailoverTests: XCTestCase {
         let calls = Calls()
         let result: Result<Int, Error> = await PopopxCreationFailover.run(
             attempts: 3,
-            pauseNanoseconds: 0,
+            backoff: .immediate,
             isRetryable: { _ in true },
             operation: { () async -> Result<Int, Error> in
                 calls.count += 1
@@ -3436,7 +3436,7 @@ final class PopopxCreationFailoverTests: XCTestCase {
         let calls = Calls()
         let result: Result<Int, Error> = await PopopxCreationFailover.run(
             attempts: PopopxCreationFailover.maximumAttempts,
-            pauseNanoseconds: 0,
+            backoff: .immediate,
             isRetryable: { _ in true },
             operation: { () async -> Result<Int, Error> in
                 calls.count += 1
@@ -3452,7 +3452,7 @@ final class PopopxCreationFailoverTests: XCTestCase {
         let calls = Calls()
         let result: Result<Int, Error> = await PopopxCreationFailover.run(
             attempts: 3,
-            pauseNanoseconds: 0,
+            backoff: .immediate,
             isRetryable: { _ in false },
             operation: { () async -> Result<Int, Error> in
                 calls.count += 1
@@ -3467,7 +3467,7 @@ final class PopopxCreationFailoverTests: XCTestCase {
         let calls = Calls()
         _ = await PopopxCreationFailover.run(
             attempts: 1,
-            pauseNanoseconds: 0,
+            backoff: .immediate,
             isRetryable: { _ in true },
             operation: { () async -> Result<Int, Error> in
                 calls.count += 1

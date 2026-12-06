@@ -250,9 +250,6 @@ func proxyDestinationErrorAlertMessage(proxyServer: String, destServer: String) 
 enum PopopxCreationFailover {
     /// Three attempts covers a transient single-relay failure without keeping the spinner up for long.
     static let maximumAttempts = 3
-    /// Long enough to let the core settle the previous attempt, short enough to keep the 15 s
-    /// creation ceiling in `NewChatView` meaningful.
-    static let pauseNanoseconds: UInt64 = 500_000_000
 
     /// The one sentence every creation failure shows. Deliberately free of any host, domain, onion
     /// address, IP or port — those belong in the log, not in a dialog.
@@ -263,7 +260,7 @@ enum PopopxCreationFailover {
     /// The attempt policy, separated from the chat core so a test can drive it with a fake error.
     static func run<R>(
         attempts: Int = PopopxCreationFailover.maximumAttempts,
-        pauseNanoseconds: UInt64 = PopopxCreationFailover.pauseNanoseconds,
+        backoff: PopopxBackoff = .creationFailover,
         isRetryable: (Error) -> Bool,
         operation: () async -> Result<R, Error>
     ) async -> Result<R, Error> {
@@ -274,9 +271,7 @@ enum PopopxCreationFailover {
             if case let .failure(error) = result,
                attempt < max(1, attempts),
                isRetryable(error) {
-                if pauseNanoseconds > 0 {
-                    try? await Task.sleep(nanoseconds: pauseNanoseconds)
-                }
+                try? await Task.sleep(for: backoff.delay(beforeAttempt: attempt + 1))
                 continue
             }
             return result
@@ -290,7 +285,7 @@ enum PopopxCreationFailover {
             attempt += 1
             let r: APIResult<R> = await chatApiSendCmd(cmd, bgTask: bgTask)
             if case let .error(e) = r, attempt < maximumAttempts, retryableNetworkErrorAlert(e) != nil {
-                try? await Task.sleep(nanoseconds: pauseNanoseconds)
+                try? await Task.sleep(for: PopopxBackoff.creationFailover.delay(beforeAttempt: attempt + 1))
                 continue
             }
             return r

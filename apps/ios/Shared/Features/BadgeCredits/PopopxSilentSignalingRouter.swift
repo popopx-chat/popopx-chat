@@ -779,6 +779,7 @@ final class PopopxSilentSignalingRouter {
     /// is final.
     private func sendTrackedNodeWire(_ text: String, contactId: Int64) async -> PopopxNodeDelivery {
         for attempt in 1...2 {
+            try? await Task.sleep(for: PopopxBackoff.nodeWireRetry.delay(beforeAttempt: attempt))
             guard let items = await sendItems(text: text, to: .contact(contactId)),
                   let item = items.last
             else { return .notDelivered }

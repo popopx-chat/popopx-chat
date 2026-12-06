@@ -32,6 +32,9 @@
 		5C2E260727A2941F00F70299 /* POPOPXAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2E260627A2941F00F70299 /* POPOPXAPI.swift */; };
 		8BDEC0DE2F9C0001002706A2 /* PopopxTimeouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706A1 /* PopopxTimeouts.swift */; };
 		8BDEC0DE2F9C0001002706A4 /* HaskellFFIExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706A3 /* HaskellFFIExecutor.swift */; };
+		8BDEC0DE2F9C0001002706B1 /* PopopxBackoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706B2 /* PopopxBackoff.swift */; };
+		8BDEC0DE2F9C0001002706B3 /* PopopxTaskRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706B4 /* PopopxTaskRegistry.swift */; };
+		8BDEC0DE2F9C0001002706B5 /* PopopxCoordinationStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706B6 /* PopopxCoordinationStatus.swift */; };
 		5C2E260B27A30CFA00F70299 /* ChatListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2E260A27A30CFA00F70299 /* ChatListView.swift */; };
 		5C2E260F27A30FDC00F70299 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2E260E27A30FDC00F70299 /* ChatView.swift */; };
 		5C2E261227A30FEA00F70299 /* TerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2E261127A30FEA00F70299 /* TerminalView.swift */; };
@@ -359,6 +362,7 @@
 		E5AEC0B22F9C000100270665 /* TerminalItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0B12F9C000100270665 /* TerminalItemView.swift */; };
 		E5AEC0C22F9C000100270665 /* SnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0C12F9C000100270665 /* SnapshotTests.swift */; };
 		E5AEC0D32F9C000100270665 /* BadgePriorityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0D22F9C000100270665 /* BadgePriorityTests.swift */; };
+		8BDEC0DE2F9C0001002706B7 /* CoordinationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706B8 /* CoordinationTests.swift */; };
 		8BD0C0DE30C0000000020001 /* PopopxDeviceSyncWireTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000020002 /* PopopxDeviceSyncWireTests.swift */; };
 		8BD0C0DE30C0000000E00003 /* PopopxBroadcastChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000E00002 /* PopopxBroadcastChannelTests.swift */; };
 		E5C0BBE82F82B45500EA7527 /* POPOPXAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5C0BBE72F82B45500EA7527 /* POPOPXAssets.xcassets */; };
@@ -485,6 +489,9 @@
 		5C2E260627A2941F00F70299 /* POPOPXAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = POPOPXAPI.swift; sourceTree = "<group>"; };
 		8BDEC0DE2F9C0001002706A1 /* PopopxTimeouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxTimeouts.swift; sourceTree = "<group>"; };
 		8BDEC0DE2F9C0001002706A3 /* HaskellFFIExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HaskellFFIExecutor.swift; sourceTree = "<group>"; };
+		8BDEC0DE2F9C0001002706B2 /* PopopxBackoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBackoff.swift; sourceTree = "<group>"; };
+		8BDEC0DE2F9C0001002706B4 /* PopopxTaskRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxTaskRegistry.swift; sourceTree = "<group>"; };
+		8BDEC0DE2F9C0001002706B6 /* PopopxCoordinationStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxCoordinationStatus.swift; sourceTree = "<group>"; };
 		5C2E260A27A30CFA00F70299 /* ChatListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListView.swift; sourceTree = "<group>"; };
 		5C2E260E27A30FDC00F70299 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		5C2E261127A30FEA00F70299 /* TerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalView.swift; sourceTree = "<group>"; };
@@ -855,6 +862,7 @@
 		E5AEC0B12F9C000100270665 /* TerminalItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalItemView.swift; sourceTree = "<group>"; };
 		E5AEC0C12F9C000100270665 /* SnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotTests.swift; sourceTree = "<group>"; };
 		E5AEC0D22F9C000100270665 /* BadgePriorityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BadgePriorityTests.swift; sourceTree = "<group>"; };
+		8BDEC0DE2F9C0001002706B8 /* CoordinationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoordinationTests.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000020002 /* PopopxDeviceSyncWireTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxDeviceSyncWireTests.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000E00002 /* PopopxBroadcastChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBroadcastChannelTests.swift; sourceTree = "<group>"; };
 		E5AEC0C32F9C000100270665 /* POPOPX Snapshots.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "POPOPX Snapshots.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1079,6 +1087,16 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
+		8BDEC0DE2F9C0001002706B9 /* Coordination */ = {
+			isa = PBXGroup;
+			children = (
+				8BDEC0DE2F9C0001002706B2 /* PopopxBackoff.swift */,
+				8BDEC0DE2F9C0001002706B4 /* PopopxTaskRegistry.swift */,
+				8BDEC0DE2F9C0001002706B6 /* PopopxCoordinationStatus.swift */,
+			);
+			path = Coordination;
+			sourceTree = "<group>";
+		};
 		5C764E87279CBC8E000C6508 /* Model */ = {
 			isa = PBXGroup;
 			children = (
@@ -1086,6 +1104,7 @@
 				5C764E88279CBCB3000C6508 /* ChatModel.swift */,
 				5C2E260627A2941F00F70299 /* POPOPXAPI.swift */,
 				8BDEC0DE2F9C0001002706A3 /* HaskellFFIExecutor.swift */,
+				8BDEC0DE2F9C0001002706B9 /* Coordination */,
 				5C35CFC727B2782E00FB6C6D /* BGManager.swift */,
 				5C35CFCA27B2E91D00FB6C6D /* NtfManager.swift */,
 				5CB346E42868AA7F001FD2EF /* SuspendChat.swift */,
@@ -1767,6 +1786,7 @@
 			isa = PBXGroup;
 			children = (
 				E5AEC0D22F9C000100270665 /* BadgePriorityTests.swift */,
+				8BDEC0DE2F9C0001002706B8 /* CoordinationTests.swift */,
 				8BD0C0DE30C0000000020002 /* PopopxDeviceSyncWireTests.swift */,
 				8BD0C0DE30C0000000E00002 /* PopopxBroadcastChannelTests.swift */,
 				E5AEC0C12F9C000100270665 /* SnapshotTests.swift */,
@@ -2362,6 +2382,9 @@
 				B70A39732D24090D00E80A5F /* TagListView.swift in Sources */,
 				5C2E260727A2941F00F70299 /* POPOPXAPI.swift in Sources */,
 				8BDEC0DE2F9C0001002706A4 /* HaskellFFIExecutor.swift in Sources */,
+				8BDEC0DE2F9C0001002706B1 /* PopopxBackoff.swift in Sources */,
+				8BDEC0DE2F9C0001002706B3 /* PopopxTaskRegistry.swift in Sources */,
+				8BDEC0DE2F9C0001002706B5 /* PopopxCoordinationStatus.swift in Sources */,
 				64E5E3632DF71A4E00A4D530 /* ContextContactRequestActionsView.swift in Sources */,
 				6440CA00288857A10062C672 /* CIEventView.swift in Sources */,
 				5CB0BA92282713FD00B3292C /* CreateProfile.swift in Sources */,
@@ -2484,6 +2507,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E5AEC0D32F9C000100270665 /* BadgePriorityTests.swift in Sources */,
+				8BDEC0DE2F9C0001002706B7 /* CoordinationTests.swift in Sources */,
 				8BD0C0DE30C0000000020001 /* PopopxDeviceSyncWireTests.swift in Sources */,
 				8BD0C0DE30C0000000E00003 /* PopopxBroadcastChannelTests.swift in Sources */,
 				E5AEC0C22F9C000100270665 /* SnapshotTests.swift in Sources */,

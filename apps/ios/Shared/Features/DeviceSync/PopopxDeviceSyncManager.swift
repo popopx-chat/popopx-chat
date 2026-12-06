@@ -98,8 +98,8 @@ final class PopopxDeviceSyncManager: ObservableObject {
         let datagram = popopxLinkDatagram(offer: offer, phoneName: ChatModel.shared.currentUser?.profile.displayName)
         var sent = false
         for attempt in 0..<3 {
+            try? await Task.sleep(for: PopopxBackoff.deviceSyncHandshake.delay(beforeAttempt: attempt + 1))
             if channel.send(host: offer.lanAddress, port: offer.port, text: datagram) { sent = true }
-            if attempt < 2 { try? await Task.sleep(for: .milliseconds(120)) }
         }
         guard sent else {
             channel.close()
@@ -170,8 +170,8 @@ final class PopopxDeviceSyncManager: ObservableObject {
         if !channel.isOpen { _ = channel.open() }
         let line = "PPX-REVOKE 1 \(storedToken)"
         for attempt in 0..<3 {
+            try? await Task.sleep(for: PopopxBackoff.deviceSyncHandshake.delay(beforeAttempt: attempt + 1))
             _ = channel.send(host: record.lanAddress, port: record.syncPort, text: line)
-            if attempt < 2 { try? await Task.sleep(for: .milliseconds(120)) }
         }
         PopopxLinkedDeviceStore.clear()
         PopopxSyncJournal.shared.reset()
@@ -197,6 +197,9 @@ final class PopopxDeviceSyncManager: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self.diffRoster(record)
             }
+        }
+        if let mirrorTask {
+            Task { await PopopxTaskRegistry.shared.register("deviceSync.mirror", domain: .deviceSync, task: mirrorTask) }
         }
     }
 
