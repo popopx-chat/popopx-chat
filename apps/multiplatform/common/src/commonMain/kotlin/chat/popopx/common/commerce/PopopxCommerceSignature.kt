@@ -19,9 +19,12 @@ import com.russhwolf.settings.Settings
  * ### The trust model, stated once because every judgement below cites it
  * There is no server, no account and no certificate authority in this feature, so these signatures are **not an
  * identity chain**. They attest two things and promise no more: a tamper trail (change an amount, a period or a
- * code's content and verification fails) and origin, for the one external anchor the app does have. Badges are
- * self-issued: the public key in a grant is the giver's own, carried in the message, and nothing here is seeded
- * from a hardcoded root of trust. Do not add one.
+ * code's content and verification fails) and origin, for the one external anchor the app does have — the payment
+ * receipt signer registry [trustedSignerPublicKeys]. That registry is an identity annotation, **not** a validity
+ * shortcut: every payload is still verified against the key it carries, so unlisted keys from earlier deployments
+ * and self-hosted bots keep verifying. Everything else is self-issued: the public key in a grant is the giver's
+ * own, carried in the message, and nothing else here is seeded from a hardcoded root of trust. Do not add one
+ * beyond that receipt signer.
  *
  * ### When this device holds no key
  * Every entry point degrades silently — [signatureBase64URL] returns null, [localPublicKeyBase64URL] returns the
@@ -110,6 +113,37 @@ class PopopxCommerceSignature(private val defaults: Settings = settings) {
 
     /** Bound on [signingScalar]'s draw loop; four failures in a row means the RNG is broken, not unlucky. */
     private const val MINT_ATTEMPTS = 4
+
+    /**
+     * The online `popopx-chat-BTCPay` production receipt signer: its official ECDSA P-256 key in x9.63 form,
+     * unpadded base64url — the `e=` value its receipts carry.
+     */
+    const val BTCPAY_RECEIPT_SIGNER_PUBLIC_KEY_BASE64URL =
+      "BHZHlz4U64c_7ob5GsSZEdVjD8PaJVsLh9KiJVm4VFZFHpbfH9UPNTGq-Zuw0H9V7wBd6zFhRvUEc4uK5nlLWJ4"
+
+    /**
+     * [BTCPAY_RECEIPT_SIGNER_PUBLIC_KEY_BASE64URL]'s fingerprint, formatted exactly as the bot's `keygen` prints
+     * it: SHA-256 over the x9.63 bytes, first 8 digest bytes as hex — the same [shortDigest] recipe.
+     */
+    const val BTCPAY_RECEIPT_SIGNER_FINGERPRINT = "5bd044af12db9ce1"
+
+    /**
+     * Every key recognised as a `popopx-chat-BTCPay` receipt signer; official first, append-only across releases.
+     *
+     * Membership is an identity annotation, **not** a validity shortcut: [verify] still checks every payload
+     * against the key it carries, so an unlisted key from an earlier deployment or a self-hosted bot keeps
+     * verifying. A rotation appends the new key (published together with its fingerprint) and keeps the previous
+     * ones until no receipt signed by them can still be in a chat — never replace an entry.
+     */
+    val trustedSignerPublicKeys: List<String> = listOf(BTCPAY_RECEIPT_SIGNER_PUBLIC_KEY_BASE64URL)
+
+    /** Whether [publicKeyBase64URL] is one of the registered receipt signers (see [trustedSignerPublicKeys]). */
+    fun isTrustedSigner(publicKeyBase64URL: String): Boolean =
+      publicKeyBase64URL in trustedSignerPublicKeys
+
+    /** The fingerprint `keygen` would print for [publicKeyBase64URL], or null when the text is not base64url. */
+    fun trustedSignerFingerprint(publicKeyBase64URL: String): String? =
+      base64UrlDecode(publicKeyBase64URL)?.let { shortDigest(it) }
 
     val shared: PopopxCommerceSignature = PopopxCommerceSignature()
 
