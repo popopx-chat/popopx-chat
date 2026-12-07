@@ -109,6 +109,7 @@ import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.isInDarkTheme
 import chat.popopx.common.views.commerce.showPopopxBadgePaywall
 import chat.popopx.common.views.health.PopopxDiscoverHealthBriefingRow
+import chat.popopx.common.views.localai.PopopxDiscoverAiEngineRow
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.AutoMirroredIcon
 import chat.popopx.common.views.helpers.DefaultBasicTextField
@@ -232,6 +233,7 @@ fun PopopxDiscoverTabView() {
       }
       item(key = "tier3.assistant") { PopopxDiscoverAssistantRow() }
       item(key = "tier3.health") { PopopxDiscoverHealthBriefingRow() }
+      item(key = "tier3.engine") { PopopxDiscoverAiEngineRow() }
       item(key = "tier3.search") {
         PopopxDiscoverSearchField(searchState) { directory.searchText = it }
       }

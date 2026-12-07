@@ -45,6 +45,11 @@ import chat.popopx.common.health.PopopxHealthBrief
 import chat.popopx.common.health.PopopxHealthBriefs
 import chat.popopx.common.health.popopxExtractHealthBrief
 import chat.popopx.common.health.popopxHealthAdviceFor
+import chat.popopx.common.localai.PopopxAIRuntime
+import chat.popopx.common.localai.PopopxHealthTrendFacts
+import chat.popopx.common.localai.PopopxHealthTrends
+import chat.popopx.common.localai.PopopxLocalAIEngineState
+import chat.popopx.common.localai.PopopxLocalAITier
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxCard
@@ -68,6 +73,7 @@ import dev.icerock.moko.resources.StringResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 // 「发现 → 本地健康简报」. Everything on this page is local: the ledger state lives in
 // PopopxHealthBriefs (sealed prefs), the three intake channels converge on the same import sheet,
@@ -189,6 +195,12 @@ fun PopopxHealthBriefingPage(close: () -> Unit) {
           color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
         )
       }
+    }
+
+    val trendFacts = remember(briefs) { PopopxHealthTrends.facts(briefs) }
+    if (trendFacts != null) {
+      Spacer(Modifier.height(PopopxSpace.s))
+      PopopxHealthTrendsCard(trendFacts)
     }
 
     Spacer(Modifier.height(PopopxSpace.m))
@@ -373,6 +385,128 @@ private fun PopopxHealthMetricRow(label: StringResource, value: String) {
     Text(value, style = PopopxTypeScale.body, fontWeight = FontWeight.Medium)
   }
 }
+
+/**
+ * The trends card: window facts first (always local, always deterministic), then — when a model
+ * answers — its prose replaces the rule lines and says so. The Mac button only ever DISPATCHES:
+ * the deep analysis arrives later as a conversation card, so nothing here waits on the network.
+ */
+@Composable
+private fun PopopxHealthTrendsCard(facts: PopopxHealthTrendFacts) {
+  var polished by remember(facts) { mutableStateOf<String?>(null) }
+  var polishChecked by remember(facts) { mutableStateOf(false) }
+  var macLive by remember(facts) { mutableStateOf(false) }
+  var sending by remember(facts) { mutableStateOf(false) }
+  val localeTag = remember { Locale.getDefault().toLanguageTag() }
+  val sentMessage = stringResource(MR.strings.health_trends_sent)
+  val failedMessage = stringResource(MR.strings.health_trends_send_failed)
+
+  LaunchedEffect(facts) {
+    macLive = withContext(Dispatchers.IO) {
+      PopopxAIRuntime.reports().firstOrNull { it.tier == PopopxLocalAITier.MacNode }
+        ?.state is PopopxLocalAIEngineState.Ready
+    }
+    polished = withContext(Dispatchers.IO) { PopopxAIRuntime.healthTrendsPolish(facts, localeTag) }
+    polishChecked = true
+  }
+  LaunchedEffect(sending) {
+    if (!sending) return@LaunchedEffect
+    val ok = withContext(Dispatchers.IO) { PopopxAIRuntime.dispatchHealthTrends(facts) }
+    sending = false
+    showToast(if (ok) sentMessage else failedMessage)
+  }
+
+  PopopxGlassCard(
+    Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(16.dp))
+  ) {
+    Column(Modifier.fillMaxWidth().padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+          stringResource(MR.strings.health_trends_title),
+          style = PopopxTypeScale.headline,
+          fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.weight(1f),
+        )
+        Text(
+          facts.latestDate,
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+        )
+      }
+      val answer = polished
+      if (answer != null) {
+        Text(answer, style = PopopxTypeScale.callout)
+        Text(
+          stringResource(MR.strings.health_trends_model_note),
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.onSurface.copy(alpha = 0.55f),
+        )
+      } else {
+        for (line in popopxHealthTrendsRuleLines(facts)) {
+          Text("· " + line, style = PopopxTypeScale.callout)
+        }
+        if (polishChecked) {
+          Text(
+            stringResource(MR.strings.health_trends_rules_note),
+            style = PopopxTypeScale.caption,
+            color = MaterialTheme.colors.onSurface.copy(alpha = 0.55f),
+          )
+        }
+      }
+      if (macLive) {
+        PopopxGhostButton(
+          text = stringResource(if (sending) MR.strings.health_trends_sending else MR.strings.health_trends_send_mac),
+          modifier = Modifier.padding(top = PopopxSpace.xs),
+          onClick = { if (!sending) sending = true },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun popopxHealthTrendsRuleLines(facts: PopopxHealthTrendFacts): List<String> {
+  val lines = mutableListOf<String>()
+  lines += String.format(stringResource(MR.strings.health_trends_window), facts.sampledDays, facts.windowDays)
+  facts.avgSteps?.let { avg ->
+    lines += if (facts.stepsDeltaPct != null) {
+      String.format(
+        stringResource(MR.strings.health_trends_steps_delta),
+        "$avg",
+        popopxTrendSigned(facts.stepsDeltaPct)
+      )
+    } else {
+      String.format(stringResource(MR.strings.health_trends_steps), "$avg")
+    }
+  }
+  facts.avgSleepMinutes?.let { avg ->
+    lines += if (facts.sleepDeltaPct != null) {
+      String.format(
+        stringResource(MR.strings.health_trends_sleep_delta),
+        popopxHealthSleepText(avg),
+        popopxTrendSigned(facts.sleepDeltaPct)
+      )
+    } else {
+      String.format(stringResource(MR.strings.health_trends_sleep), popopxHealthSleepText(avg))
+    }
+  }
+  facts.avgRestingHrBpm?.let { avg ->
+    lines += if (facts.hrDeltaPct != null) {
+      String.format(
+        stringResource(MR.strings.health_trends_hr_delta),
+        "$avg",
+        popopxTrendSigned(facts.hrDeltaPct)
+      )
+    } else {
+      String.format(stringResource(MR.strings.health_trends_hr), "$avg")
+    }
+  }
+  return lines
+}
+
+private fun popopxTrendSigned(pct: Int): String = if (pct > 0) "+$pct%" else "$pct%"
 
 @Composable
 private fun PopopxHealthHistoryRow(brief: PopopxHealthBrief) {

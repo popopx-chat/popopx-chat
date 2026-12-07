@@ -3,6 +3,7 @@ package com.popopxchat.popopx
 import android.annotation.SuppressLint
 import android.app.*
 import android.content.Context
+import android.content.ComponentCallbacks2
 import chat.popopx.common.platform.Log
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -31,6 +32,7 @@ import chat.popopx.common.antitheft.PopopxAntiTheftEngines
 import chat.popopx.common.secure.PopopxCameraGuardAndroid
 import chat.popopx.common.copilot.installPopopxEcoCopilot
 import chat.popopx.common.copilot.popopxEcoEnteredBackground
+import chat.popopx.common.localai.PopopxAIRuntime
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
@@ -126,6 +128,9 @@ class PopopxApp: Application(), LifecycleEventObserver {
       when (event) {
         Lifecycle.Event.ON_START -> {
           isAppOnForeground = true
+          // A model released during the background grace window reloads on the next completion;
+          // this cancels the pending 30-second timer so a quick switch away and back stays warm.
+          PopopxAIRuntime.onAppForegrounded()
           // The cluster handler's own copy of the same fact: a probe window that expires while the app is not
           // visible leaves the staged frame alone rather than judging it, and that test has to read this process.
           PopopxServerConfigForeground.active = true
@@ -186,12 +191,24 @@ class PopopxApp: Application(), LifecycleEventObserver {
           // 「离开会话或退到后台即释放模型」: the copilot drops its loaded weights and expires every
           // outstanding confirm card, so coming back cannot write against a calendar changed elsewhere.
           popopxEcoEnteredBackground()
+          // The local AI tier keeps its weights for a 30-second grace window, then releases them —
+          // iOS `PopopxMNNEngine.Reclaimer` semantics; a quick return to the app cancels the timer.
+          PopopxAIRuntime.onAppBackgrounded()
         }
         else -> {
           isAppOnForeground = false
           PopopxServerConfigForeground.active = false
         }
       }
+    }
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    // The OS is under pressure NOW: the local AI tier's gigabytes are the largest allocatable
+    // object this process holds, so they go before the system decides to kill the process for us.
+    if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+      PopopxAIRuntime.onTrimMemory()
     }
   }
 
