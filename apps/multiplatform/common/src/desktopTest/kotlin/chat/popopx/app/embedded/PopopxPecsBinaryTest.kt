@@ -166,20 +166,19 @@ class PopopxPecsBinaryTest {
   }
 
   @Test
-  fun thePairUriParserIsStrictAndAcceptsBothHosts() {
+  fun theOfferUriParserIsTheStrictContractNow() {
     assertEquals(pinnedPairUri, popopxPecsPairUri(requireNotNull(PopopxPecsPairOffer.decode(
       requireNotNull(base64UrlDecode(pinnedPairUri.substringAfter("&d=")))
     ))))
     assertNotNull(PopopxPecsPairOffer.fromUri(pinnedPairUri))
-    assertNotNull(PopopxPecsPairOffer.fromUri(pinnedPairUri.replace("popopx://pair?", "popopx://device-pair?")))
-    assertNotNull(PopopxPecsPairOffer.fromUri(" \uFEFF\u200B" + pinnedPairUri + " "))
-    // Parameter order alone must not matter.
-    assertNotNull(
-      PopopxPecsPairOffer.fromUri("popopx://pair?d=" + pinnedPairUri.substringAfter("&d=") + "&v=1")
-    )
 
+    // The v0.3 contract admits exactly one spelling: `popopx://pair?v=1&d=` in that byte order.
+    // The old leniencies (sibling host, trimming, parameter reorder) are rejections now.
     val payload = pinnedPairUri.substringAfter("&d=")
     fun mustReject(uri: String?, why: String) = assertNull(why, PopopxPecsPairOffer.fromUri(uri ?: "null"))
+    mustReject(pinnedPairUri.replace("popopx://pair?", "popopx://device-pair?"), "sibling host alias")
+    mustReject(" \uFEFF\u200B" + pinnedPairUri + " ", "invisible prefix / trailing space")
+    mustReject("popopx://pair?d=$payload&v=1", "parameter reorder")
     mustReject("https://pair?v=1&d=$payload", "https scheme")
     mustReject("POPOPX://pair?v=1&d=$payload", "uppercase scheme")
     mustReject("popopx://pairevil?v=1&d=$payload", "host prefix extension")

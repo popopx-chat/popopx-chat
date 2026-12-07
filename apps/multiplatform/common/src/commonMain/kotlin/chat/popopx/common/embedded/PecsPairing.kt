@@ -1,21 +1,19 @@
 package chat.popopx.common.embedded
 
 import chat.popopx.common.crypto.ED25519_PUBLIC_BYTES
-import chat.popopx.common.crypto.base64UrlDecode
 import chat.popopx.common.crypto.base64UrlEncode
 import chat.popopx.common.crypto.ed25519Verify
 import chat.popopx.common.crypto.hexEncode
 import chat.popopx.common.crypto.sha256
-import java.net.URI
 
 /**
  * PECS v1.2.1 binary pairing wire, the phone-side mirror of `core/pairing.c`:
  *
  * - the 121-byte offer is `0xB8 | peer_pub[32] | nonce[16] | i64le(not_after) | Ed25519 sig[64]`;
- * - the self-signature covers a 96-byte message: a zero-padded 32-byte
+ * - the self-signature covers an 89-byte message: a zero-padded 32-byte
  *   `"POPOPX-PECS-PAIR-v1"` label followed by the 57-byte signed payload
  *   (`0xB8 | peer_pub | nonce | i64le(not_after)`);
- * - `pairing_id = SHA-256` of that 96-byte message, `offer_nonce_hash =
+ * - `pairing_id = SHA-256` of that 89-byte message, `offer_nonce_hash =
  *   SHA-256(label32("POPOPX-PECS-PAIR-NONCE-v1") || nonce)`; both ride the signed grant so a
  *   captured offer cannot be replayed across a device reboot.
  *
@@ -54,7 +52,7 @@ internal fun popopxPecsPairSignedPayload(publicKey: ByteArray, nonce: ByteArray,
   return out
 }
 
-/** The 96-byte self-signature preimage: `label32("POPOPX-PECS-PAIR-v1") || signed payload`. */
+/** The 89-byte self-signature preimage: `label32("POPOPX-PECS-PAIR-v1") || signed payload`. */
 internal fun popopxPecsPairSignedMessage(publicKey: ByteArray, nonce: ByteArray, notAfterSeconds: Long): ByteArray =
   popopxPecsLabel32(POPOPX_PECS_PAIR_LABEL) + popopxPecsPairSignedPayload(publicKey, nonce, notAfterSeconds)
 
@@ -107,8 +105,9 @@ class PopopxPecsPairOffer private constructor(
     get() = PopopxPecsChallengeBinding.create(devicePublicKey, nonce, notAfterSeconds)
       ?: error("offer fields are validated on decode")
 
+  /** The C expiry rule at second precision: stale only once `now_s` has passed `not_after`. */
   fun isLive(nowMs: Long): Boolean =
-    notAfterSeconds == 0L || nowMs < notAfterSeconds * 1000L
+    notAfterSeconds == 0L || nowMs / 1000L <= notAfterSeconds
 
   /** Re-encodes the signed statement; the signature bytes are carried by [signature]. */
   fun signedMessage(): ByteArray = popopxPecsPairSignedMessage(devicePublicKey, nonce, notAfterSeconds)
@@ -131,6 +130,7 @@ class PopopxPecsPairOffer private constructor(
       if (bytes.size != POPOPX_PECS_PAIR_OFFER_BYTES) return null
       if (bytes[0] != POPOPX_PECS_PAIR_MAGIC.toByte()) return null
       val publicKey = bytes.copyOfRange(1, 33)
+      if (popopxPecsIdentityEligible(publicKey) !is PopopxPecsIdentityVerdict.Eligible) return null
       val nonce = bytes.copyOfRange(33, 49)
       var notAfter = 0L
       for (i in 0 until 8) notAfter = notAfter or ((bytes[49 + i].toLong() and 0xFF) shl (8 * i))
@@ -152,48 +152,26 @@ class PopopxPecsPairOffer private constructor(
     }
 
     /**
-     * Parse `popopx://pair?v=1&d=<base64url(121)>` (the C constant `PECS_PAIR_URI_PREFIX`) and the
-     * sibling `device-pair` host. Strict: only `v` and `d` are accepted, `v` must be `1`, and the
-     * payload must decode to exactly one verified offer.
+     * Parse the canonical `popopx://pair?v=1&d=<base64url(121)>` URI through the strict contract
+     * pipeline ([popopxPecsOfferValidate]): literal case-sensitive prefix, C-ordered base64url,
+     * exactly 121 decoded bytes, magic, signature. Clockless — an expired-but-well-signed URI is
+     * still a well-formed offer here; expiry is the caller's [isLive] decision or the clocked
+     * GATT pipeline's. Host aliases, trimming, parameter reordering and padding are all rejected,
+     * exactly like `popopx_pair_offer_from_uri()`.
      */
-    fun fromUri(text: String): PopopxPecsPairOffer? {
-      val trimmed = text.trim { it.isWhitespace() || it == '\uFEFF' || it == '\u200B' || it == '\u200C' || it == '\u200D' }
-      if (trimmed.length > 4096) return null
-      if (!trimmed.startsWith("popopx://")) return null
-      val uri = try {
-        URI(trimmed)
-      } catch (e: Exception) {
-        return null
+    fun fromUri(text: String): PopopxPecsPairOffer? =
+      when (val result = popopxPecsOfferValidate(text.encodeToByteArray(), PopopxPecsOfferInputLayer.URI_BYTES, 0)) {
+        is PopopxPecsOfferResult.Valid -> result.offer
+        is PopopxPecsOfferResult.Rejected -> null
       }
-      if (uri.scheme != "popopx") return null
-      val host = uri.host?.lowercase() ?: return null
-      if (host != "pair" && host != "device-pair") return null
-      if (!uri.path.isNullOrEmpty() && uri.path != "/") return null
-      if (uri.fragment != null) return null
-      val query = uri.rawQuery ?: return null
-      var version: String? = null
-      var encodedOffer: String? = null
-      for (pair in query.split('&')) {
-        val separator = pair.indexOf('=')
-        if (separator <= 0) return null
-        val key = pair.substring(0, separator)
-        val value = pair.substring(separator + 1)
-        when (key) {
-          "v" -> {
-            if (version != null) return null
-            version = value
-          }
-          "d" -> {
-            if (encodedOffer != null) return null
-            encodedOffer = value
-          }
-          else -> return null
-        }
-      }
-      if (version != "1") return null
-      val bytes = base64UrlDecode(encodedOffer ?: return null) ?: return null
-      return decode(bytes)
-    }
+
+    /** The pipeline already verified this record; construct without a second signature check. */
+    internal fun verified(
+      publicKey: ByteArray,
+      nonce: ByteArray,
+      notAfterSeconds: Long,
+      signature: ByteArray,
+    ): PopopxPecsPairOffer = PopopxPecsPairOffer(publicKey, nonce, notAfterSeconds).also { it.signature = signature }
   }
 }
 

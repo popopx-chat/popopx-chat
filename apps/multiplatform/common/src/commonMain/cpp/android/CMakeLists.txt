@@ -81,3 +81,8 @@ add_custom_command(TARGET app-lib POST_BUILD
         COMMAND ${CMAKE_STRIP} --remove-section=.comment $<TARGET_FILE:app-lib>
         COMMENT "Stripping .comment section from app-lib"
 )
+
+# Shared PECS C core identity predicate (Round I-B1). Built from source per ABI;
+# dormant (no .so) when the popopx-embedded checkout is absent, in which case the
+# Kotlin probe reports UNAVAILABLE and production identity gates fail closed.
+add_subdirectory(pecs-identity)

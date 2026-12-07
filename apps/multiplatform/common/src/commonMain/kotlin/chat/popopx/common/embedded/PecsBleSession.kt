@@ -266,6 +266,11 @@ class PopopxPecsBleSession private constructor(
   }
 
   private fun signBind(bindingHash: ByteArray): ByteArray {
+    // Strategy 2 signer gate: never emit a bind signature for an ineligible identity
+    // (`popopx_signer_sign_checked()` semantics).
+    if (popopxPecsIdentityEligible(ownerPublicKey) !is PopopxPecsIdentityVerdict.Eligible) {
+      fail("bind identity ineligible")
+    }
     val message = popopxPecsLabel32(POPOPX_PECS_BIND_LABEL) + bindingHash + ownerPublicKey
     val signature = ed25519Sign(ownerSeed, message) ?: fail("bind signature failed")
     return byteArrayOf(POPOPX_PECS_BIND_MAGIC.toByte()) + ownerPublicKey + signature
@@ -277,6 +282,10 @@ class PopopxPecsBleSession private constructor(
       fail("bind packet malformed")
     }
     val peerEd = body.copyOfRange(1, 1 + ED25519_PUBLIC_BYTES)
+    // Strategy 2 receiver gate before any signature work — `verify_bind()` order in session.c.
+    if (popopxPecsIdentityEligible(peerEd) !is PopopxPecsIdentityVerdict.Eligible) {
+      fail("bind identity ineligible")
+    }
     val signature = body.copyOfRange(1 + ED25519_PUBLIC_BYTES, POPOPX_PECS_BIND_BYTES)
     val message = popopxPecsLabel32(POPOPX_PECS_BIND_LABEL) + bindingHash + peerEd
     if (!ed25519Verify(peerEd, message, signature)) fail("bind signature invalid")

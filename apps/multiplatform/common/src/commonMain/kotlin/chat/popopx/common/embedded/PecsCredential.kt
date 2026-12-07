@@ -174,6 +174,8 @@ class PopopxPecsCredential(
 enum class PopopxPecsArtifactFailure {
   MALFORMED,
   ISSUER_MISMATCH,
+  IDENTITY_INELIGIBLE,
+  IDENTITY_CORE_UNAVAILABLE,
   SIGNATURE,
   TIME,
 }
@@ -235,6 +237,15 @@ fun popopxPecsVerifyCredential(
     if (!issuerEqualsSubject) return PopopxPecsArtifactFailure.ISSUER_MISMATCH
   } else if (issuerEqualsSubject) {
     return PopopxPecsArtifactFailure.ISSUER_MISMATCH
+  }
+  // Strategy 2, both device identities, before any signature work — same predicate and order
+  // as `popopx_credential_verify()` in the shared C core.
+  for (key in listOf(credential.issuer, credential.subject)) {
+    when (val verdict = popopxPecsIdentityEligible(key)) {
+      is PopopxPecsIdentityVerdict.Eligible -> {}
+      is PopopxPecsIdentityVerdict.Ineligible -> return PopopxPecsArtifactFailure.IDENTITY_INELIGIBLE
+      is PopopxPecsIdentityVerdict.Unavailable -> return PopopxPecsArtifactFailure.IDENTITY_CORE_UNAVAILABLE
+    }
   }
   if (!ed25519Verify(trustAnchor, credential.encodedPrefix, credential.signature)) {
     return PopopxPecsArtifactFailure.SIGNATURE
@@ -369,6 +380,12 @@ fun popopxPecsVerifyRevocationList(
 ): PopopxPecsArtifactFailure? {
   if (trustAnchor.size != 32) return PopopxPecsArtifactFailure.MALFORMED
   if (!list.issuer.contentEquals(trustAnchor)) return PopopxPecsArtifactFailure.ISSUER_MISMATCH
+  // Strategy 2 on the signing anchor before any signature work — `popopx_crl_verify()` order.
+  when (val verdict = popopxPecsIdentityEligible(trustAnchor)) {
+    is PopopxPecsIdentityVerdict.Eligible -> {}
+    is PopopxPecsIdentityVerdict.Ineligible -> return PopopxPecsArtifactFailure.IDENTITY_INELIGIBLE
+    is PopopxPecsIdentityVerdict.Unavailable -> return PopopxPecsArtifactFailure.IDENTITY_CORE_UNAVAILABLE
+  }
   if (!ed25519Verify(trustAnchor, list.encodedPrefix, list.signature)) {
     return PopopxPecsArtifactFailure.SIGNATURE
   }

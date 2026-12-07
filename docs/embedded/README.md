@@ -31,6 +31,7 @@ as hardware verification.
 | [crl-fragmentation.md](crl-fragmentation.md) | `5ec50006`: legacy whole-CRL writes vs `BEGIN`/`CHUNK`/`COMPLETE`, per-frame sizing, the C core's acceptance rules, the committed interop vectors. |
 | [auth-status.md](auth-status.md) | `5ec50005`: the six-state wire header, the presented labels, poll window/timeout semantics, the 0005 write-capacity limit. |
 | [interop-vectors.md](interop-vectors.md) | The shared Kotlin ↔ C vector file: format, generator, what each side asserts, how to regenerate. |
+| [identity-eligibility.md](identity-eligibility.md) | Strategy 2 Ed25519 identity eligibility: JNI bridge contract, gate order in offer/credential/CRL/owner-key paths, fail-closed behavior, build wiring, vector parity. |
 | [hardware-test.md](hardware-test.md) | The hardware interop procedure, the evidence matrix (all NOT RUN), PASS/FAIL/NOT RUN rules. |
 | [known-limitations.md](known-limitations.md) | What this round cannot claim and the interface gaps the firmware team must confirm. |
 

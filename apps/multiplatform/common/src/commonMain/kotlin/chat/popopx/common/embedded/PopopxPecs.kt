@@ -324,6 +324,8 @@ fun buildPopopxAuthorizationGrant(
   )
   val canonical = body.canonicalJson()
   val canonicalBytes = canonical.toByteArray(StandardCharsets.UTF_8)
+  // Strategy 2 signer gate (`popopx_signer_sign_checked()`): never sign for an ineligible identity.
+  if (popopxPecsIdentityEligible(ownerPublicKey) !is PopopxPecsIdentityVerdict.Eligible) return null
   val signature = ed25519Sign(ownerSeed, canonicalBytes) ?: return null
   if (!ed25519Verify(ownerPublicKey, canonicalBytes, signature)) return null
   return PopopxPecsGrant(
@@ -402,6 +404,8 @@ fun buildPopopxCrl(
   )
   val canonical = pecsCanonicalJson(bodyFields)
   val canonicalBytes = canonical.toByteArray(StandardCharsets.UTF_8)
+  // Strategy 2 signer gate (`popopx_signer_sign_checked()`): never sign for an ineligible identity.
+  if (popopxPecsIdentityEligible(ownerPublicKey) !is PopopxPecsIdentityVerdict.Eligible) return null
   val signature = ed25519Sign(ownerSeed, canonicalBytes) ?: return null
   if (!ed25519Verify(ownerPublicKey, canonicalBytes, signature)) return null
   return PopopxPecsCrl(
@@ -431,6 +435,8 @@ fun verifyPopopxSignedEnvelope(envelopeJson: String): Boolean {
   val ownerKey = base64UrlDecode(ownerRaw.removePrefix("ed25519:")) ?: return false
   val signature = base64UrlDecode(sigRaw.removePrefix("ed25519:")) ?: return false
   if (ownerKey.size != ED25519_PUBLIC_BYTES || signature.size != 64) return false
+  // Strategy 2: the envelope's claimed signer must be an eligible device identity.
+  if (popopxPecsIdentityEligible(ownerKey) !is PopopxPecsIdentityVerdict.Eligible) return false
   val body = JsonObject(root - "owner_public_key" - "signature")
   // JsonObject is also a Map<String, JsonElement>; the cast picks the element writer (sorted keys
   // through the JSON tree), which is the recipe the signer used.

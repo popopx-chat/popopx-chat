@@ -36,5 +36,9 @@ object PopopxPecsOwnerKey {
     return if (readBack.contentEquals(candidate)) readBack else null
   }
 
-  fun publicKey(seed: ByteArray): ByteArray? = ed25519PublicKey(seed)
+  fun publicKey(seed: ByteArray): ByteArray? {
+    val public = ed25519PublicKey(seed) ?: return null
+    // Strategy 2 (`popopx_init` semantics): an ineligible local identity fails closed.
+    return if (popopxPecsIdentityEligible(public) is PopopxPecsIdentityVerdict.Eligible) public else null
+  }
 }

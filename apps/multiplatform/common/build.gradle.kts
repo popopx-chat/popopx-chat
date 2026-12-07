@@ -367,3 +367,23 @@ afterEvaluate {
     }
   }
 }
+
+// The desktop test lane exercises the shared PECS C core through the same JNI file the
+// Android build compiles (Round I-B1). The host library is rebuilt before desktopTest so
+// the suite never runs against a stale or missing bridge; the script fails loudly when a
+// C compiler or JDK headers are unavailable.
+val popopxRepoRoot = rootProject.projectDir.parentFile.parentFile
+val buildPecsIdentityHost =
+  tasks.register<Exec>("buildPecsIdentityHost") {
+    workingDir = popopxRepoRoot
+    commandLine("sh", "tools/pecs-identity/build-host.sh")
+    inputs.file(
+      "src/commonMain/cpp/android/pecs-identity/pecs_identity_jni.c",
+    )
+    inputs.file(popopxRepoRoot.resolve("tools/pecs-identity/build-host.sh"))
+    outputs.dir(popopxRepoRoot.resolve("build/pecs-identity"))
+    // The C core lives outside this build; never trust an artifact the inputs can't name.
+    outputs.upToDateWhen { false }
+  }
+
+tasks.withType<Test>().configureEach { dependsOn(buildPecsIdentityHost) }
