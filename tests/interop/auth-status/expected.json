@@ -1,0 +1,1 @@
+{"type": "auth-status", "layout": "state(1) | reason(1 signed int8) | UTF-8 text", "states": "0 IDLE, 1 RECEIVED, 2 VERIFYING, 3 STORED, 4 APPLIED, 5 FAILED", "decode_rules": ["unknown state keeps raw byte and is presented as failure", "invalid UTF-8 degrades text to empty", "reason is the low 8 bits of the signed error code"]}

@@ -90,11 +90,11 @@ final class PopopxPECSBLESession {
         case idle
         case sending(sent: Int, total: Int)
         case awaitingReceipt
-        case completed(PopopxPECSBLEReceipt)
+        case completed(PopopxPECSBLEReceipt?)
         case failed(String)
     }
 
-    typealias Completion = (Result<PopopxPECSBLEReceipt, Error>) -> Void
+    typealias Completion = (Result<PopopxPECSBLEReceipt?, Error>) -> Void
 
     private let lock = NSLock()
     private var phaseStorage: Phase = .idle
@@ -203,9 +203,10 @@ final class PopopxPECSBLESession {
     }
 
     /// One exchange's write slicing. The Authorization characteristic
-    /// (5ec50005) carries the credential as raw bytes — no `u16 LE` prefix —
-    /// and the CRL characteristic (5ec50006) keeps the whole-write form
-    /// when the payload fits one ATT window and switches to the v0.3
+    /// (5ec50005) carries one complete credential as raw bytes — no `u16 LE`
+    /// prefix, no fragmentation, refused above the ATT write window — and the
+    /// CRL characteristic (5ec50006) keeps the whole-write form when the
+    /// payload fits one ATT window and switches to the v0.3
     /// BEGIN/CHUNK/COMPLETE protocol when it does not, while the shared RX
     /// channel keeps the framed unit for D2D/control.
     static func chunks(
@@ -217,7 +218,14 @@ final class PopopxPECSBLESession {
     ) throws -> [Data] {
         switch expectation {
         case .grant:
-            return try PopopxPECSBLEFraming.rawFragments(payload: payload, mtu: mtu)
+            guard !payload.isEmpty else {
+                throw PopopxPECSBLEFraming.FramingError.invalidUnitLength(0)
+            }
+            let capacity = PopopxPECSBLEFraming.chunkSize(mtu: mtu)
+            guard payload.count <= capacity else {
+                throw PopopxPECSBLEFraming.FramingError.payloadTooLarge(payload.count)
+            }
+            return [payload]
         case .crl:
             return try PopopxPECSBLEFraming.crlFragments(
                 payload: payload,
@@ -265,13 +273,22 @@ final class PopopxPECSBLESession {
                 }
             }
         } else {
-            phaseStorage = .awaitingReceipt
-            lock.unlock()
-            onPhaseChange?(.awaitingReceipt)
+            // Provisioning pushes have no device receipt in the profile — the
+            // write callback is the whole delivery contract, and the device's
+            // state is polled on 5ec50005 afterwards. Only control traffic
+            // still waits for an ack.
+            if expectedKind == .control {
+                phaseStorage = .awaitingReceipt
+                lock.unlock()
+                onPhaseChange?(.awaitingReceipt)
+            } else {
+                lock.unlock()
+                finish(.success(nil))
+            }
         }
     }
 
-    private func finish(_ result: Result<PopopxPECSBLEReceipt, Error>) {
+    private func finish(_ result: Result<PopopxPECSBLEReceipt?, Error>) {
         lock.lock()
         guard !finished else {
             lock.unlock()
@@ -448,18 +465,25 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
 
     // MARK: Public exchanges
 
-    func sendGrant(_ compactToken: String, timeout: TimeInterval = defaultAckTimeout) async throws -> PopopxPECSBLEReceipt {
+    /// Writes one complete binary 'PC' credential to the Authorization
+    /// characteristic. The profile defines no device receipt for provisioning
+    /// writes: success means the write reached the device, and the device's
+    /// own verdict is read from `5ec50005` afterwards (never equated with it).
+    func sendGrant(_ credential: Data, timeout: TimeInterval = defaultAckTimeout) async throws -> PopopxPECSBLEReceipt? {
         try await send(
-            payload: Data(compactToken.utf8),
+            payload: credential,
             expectation: .grant,
             label: NSLocalizedString("Sending the authorization to the device…", comment: "PECS BLE: grant in flight"),
             timeout: timeout
         )
     }
 
-    func sendCRL(_ compactToken: String, epoch: Int, timeout: TimeInterval = defaultAckTimeout) async throws -> PopopxPECSBLEReceipt {
+    /// Writes one binary 'PR' revocation list to the CRL characteristic:
+    /// verbatim when it fits one ATT write (legacy 'P' form), otherwise the
+    /// v0.3 BEGIN/CHUNK/COMPLETE sequence.
+    func sendCRL(_ payload: Data, epoch: Int, timeout: TimeInterval = defaultAckTimeout) async throws -> PopopxPECSBLEReceipt? {
         try await send(
-            payload: Data(compactToken.utf8),
+            payload: payload,
             expectation: .crl,
             label: NSLocalizedString("Sending the revocation to the device…", comment: "PECS BLE: crl in flight"),
             timeout: timeout,
@@ -469,12 +493,14 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
 
     func sendControl(_ command: PopopxPECSControlCommand, timeout: TimeInterval = defaultAckTimeout) async throws -> PopopxPECSBLEReceipt {
         let payload = command.payload(requestID: UUID().uuidString.lowercased())
-        return try await send(
+        let receipt = try await send(
             payload: payload,
             expectation: .control,
             label: NSLocalizedString("Talking to the device…", comment: "PECS BLE: control in flight"),
             timeout: timeout
         )
+        guard let receipt else { throw PopopxPECSBLECentralError.receiptRejected("") }
+        return receipt
     }
 
     /// Reads the Authorization characteristic (5ec50005): the device's
@@ -611,8 +637,8 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
         label: String,
         timeout: TimeInterval,
         crlEpoch: Int? = nil
-    ) async throws -> PopopxPECSBLEReceipt {
-        try await withCheckedThrowingContinuation { continuation in
+    ) async throws -> PopopxPECSBLEReceipt? {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<PopopxPECSBLEReceipt?, Error>) in
             queue.async {
                 guard let peripheral = self.peripheral, peripheral.state == .connected else {
                     continuation.resume(throwing: PopopxPECSBLECentralError.notConnected)
@@ -664,7 +690,9 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
                         }
                         switch result {
                         case .success(let receipt):
-                            self.publish { $0.lastReceipt = receipt }
+                            if let receipt {
+                                self.publish { $0.lastReceipt = receipt }
+                            }
                             self.publishPhase(.ready)
                         case .failure(let error):
                             if case PopopxPECSBLECentralError.cancelled = error {

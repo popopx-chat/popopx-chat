@@ -757,7 +757,7 @@ struct PopopxDeviceAuthorizeSheet: View {
             PopopxHaptics.notice(.success)
             if let ble {
                 bleStage = .sending
-                sendOverBluetooth(ble, compact: result.device.grantCompact)
+                sendOverBluetooth(ble, deviceID: result.device.deviceID)
             }
         } catch {
             PopopxHaptics.notice(.error)
@@ -765,16 +765,22 @@ struct PopopxDeviceAuthorizeSheet: View {
         }
     }
 
-    private func sendOverBluetooth(_ central: PopopxPECSBLECentral, compact: String?) {
-        guard let compact, !compact.isEmpty else {
-            bleStage = .failed(PopopxPECSBLECentralError.notConnected.errorDescription ?? "")
+    /// The formal BLE authorization payload is the binary 'PC' credential the
+    /// store mints for this device — one complete write, no JSON envelope.
+    private func sendOverBluetooth(_ central: PopopxPECSBLECentral, deviceID: String) {
+        let credential: Data
+        do {
+            credential = try store.binaryCredential(for: deviceID)
+        } catch {
+            bleStage = .failed(error.localizedDescription)
+            PopopxHaptics.notice(.error)
             return
         }
         Task {
             var writeFailed = false
             do {
-                let receipt = try await central.sendGrant(compact)
-                bleStage = .acknowledged(receipt.detail ?? receipt.status)
+                _ = try await central.sendGrant(credential)
+                bleStage = .acknowledged("")
                 PopopxHaptics.notice(.success)
             } catch {
                 writeFailed = true
@@ -1087,18 +1093,15 @@ struct PopopxDeviceDetailSheet: View {
         }
     }
 
-    /// When the direct channel is up, the fresh `POPOPX_CRL` goes to the
+    /// When the direct channel is up, the fresh binary `'PR'` list goes to the
     /// device immediately; QR and LAN stay available regardless.
     private func pushRevocationOverBluetooth() {
-        guard let record = store.device(id: deviceID),
-              let token = record.crlCompact,
-              let epoch = record.crlEpoch
-        else { return }
         switch ble.phase {
         case .ready, .offerReady:
             Task {
                 do {
-                    _ = try await ble.sendCRL(token, epoch: epoch)
+                    let list = try store.binaryRevocationList()
+                    _ = try await ble.sendCRL(list, epoch: store.crlEpoch)
                     toast.show(Copy.revocationDelivered, kind: .success)
                 } catch {
                     toast.show(Copy.revocationNotDelivered, kind: .danger)

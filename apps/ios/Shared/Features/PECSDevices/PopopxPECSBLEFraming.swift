@@ -52,6 +52,9 @@ enum PopopxPECSBluetooth {
     static let defaultMTU = 23
     /// ATT header overhead subtracted from the MTU to get one chunk.
     static let attOverhead = 3
+    /// One ATT attribute value is capped at 512 bytes even when the
+    /// negotiated MTU would permit more (517 → 514 is clamped to 512).
+    static let maxWriteValueBytes = 512
 }
 
 // MARK: - CRL fragment protocol (v0.3)
@@ -112,10 +115,11 @@ enum PopopxPECSBLEFraming {
         }
     }
 
-    /// One chunk never exceeds ATT MTU − 3; the MTU is clamped to the window
-    /// the profile promises (20...512).
+    /// One chunk never exceeds the profile's write window:
+    /// `min(negotiated MTU − 3, 512)`, with the MTU clamped to 20...512.
     static func chunkSize(mtu: Int) -> Int {
-        max(1, min(max(mtu, PopopxPECSBluetooth.minMTU), PopopxPECSBluetooth.maxMTU) - PopopxPECSBluetooth.attOverhead)
+        let window = max(mtu, PopopxPECSBluetooth.minMTU) - PopopxPECSBluetooth.attOverhead
+        return max(1, min(window, PopopxPECSBluetooth.maxWriteValueBytes))
     }
 
     /// Prefix | payload — the profile's `u16 LE length | frame` unit with no

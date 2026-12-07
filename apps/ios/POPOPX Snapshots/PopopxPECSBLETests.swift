@@ -80,10 +80,15 @@ final class PopopxPECSBLETests: XCTestCase {
     }
 
     func testChunkSizeClampsToProfileWindow() {
+        // Write capacity = min(MTU - 3, 512); 517 is the largest MTU the
+        // profile floats, and its 514-byte window is capped by the ATT value
+        // limit at 512. MTU 23 → 20 and MTU 247 → 244 are the interop matrix
+        // rows the Embedded evidence page pins.
         XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 23), 20)
-        XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 1), 17)
         XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 247), 244)
-        XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 1_000), 509)
+        XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 517), 512)
+        XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 1_000), 512)
+        XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 1), 17)
     }
 
     func testFragmentsAdaptToMTUAndReassemble() throws {
@@ -226,69 +231,96 @@ final class PopopxPECSBLETests: XCTestCase {
 
     // MARK: - Session state machine
 
-    func testSessionWritesEveryChunkThenCompletesOnMatchingAck() throws {
+    func testGrantCompletesAfterSingleRawWrite() throws {
         let transport = FakeTransport(mtu: 23)
         let session = PopopxPECSBLESession()
         var phases: [PopopxPECSBLESession.Phase] = []
         session.onPhaseChange = { phases.append($0) }
 
-        var result: Result<PopopxPECSBLEReceipt, Error>?
-        let payload = Data(repeating: 0x5A, count: 100)
+        var result: Result<PopopxPECSBLEReceipt?, Error>?
+        let payload = Data(repeating: 0x50, count: 20)
         session.begin(payload: payload, expectation: .grant, transport: transport, timeout: 0) {
             result = $0
         }
 
-        // A grant targets the Authorization characteristic: raw bytes only.
-        let expected = try PopopxPECSBLEFraming.rawFragments(payload: payload, mtu: 23)
-        XCTAssertEqual(transport.writes, expected)
-        XCTAssertEqual(session.phase, .awaitingReceipt)
-        XCTAssertNil(result)
+        // A grant targets the Authorization characteristic: one complete
+        // credential as raw bytes, and the write callback *is* delivery —
+        // the profile defines no device receipt for provisioning writes.
+        XCTAssertEqual(transport.writes, [payload])
+        XCTAssertEqual(session.phase, .completed(nil))
+        guard case .success(let receipt)? = result else {
+            return XCTFail("expected success, got \(String(describing: result))")
+        }
+        XCTAssertNil(receipt)
         guard case .sending(let sent, let total)? = phases.first else {
             return XCTFail("expected a sending phase first")
         }
         XCTAssertEqual(sent, 1)
-        XCTAssertEqual(total, expected.count)
-
-        session.receive(unit(ack("POPOPX_GRANT_ACK", detail: "ok")))
-        guard case .success(let receipt)? = result else {
-            return XCTFail("expected success, got \(String(describing: result))")
-        }
-        XCTAssertEqual(receipt.kind, .grant)
-        XCTAssertEqual(session.phase, .completed(receipt))
+        XCTAssertEqual(total, 1)
     }
 
-    func testSessionIgnoresAnAckForAnotherExchange() throws {
-        let transport = FakeTransport()
+    func testControlWaitsForMatchingAck() throws {
+        let transport = FakeTransport(mtu: 23)
         let session = PopopxPECSBLESession()
-        var result: Result<PopopxPECSBLEReceipt, Error>?
-        session.begin(payload: Data("grant".utf8), expectation: .grant, transport: transport, timeout: 0) {
+        var result: Result<PopopxPECSBLEReceipt?, Error>?
+        session.begin(payload: Data(repeating: 0x41, count: 25), expectation: .control, transport: transport, timeout: 0) {
             result = $0
         }
+
+        XCTAssertEqual(transport.writes.count, 2)
+        XCTAssertEqual(session.phase, .awaitingReceipt)
+        XCTAssertNil(result)
 
         session.receive(unit(ack("POPOPX_CRL_ACK")))
         XCTAssertNil(result)
         XCTAssertEqual(session.phase, .awaitingReceipt)
 
-        session.receive(unit(ack("POPOPX_GRANT_ACK")))
+        session.receive(unit(ack("POPOPX_CONTROL_ACK")))
         guard case .success(let receipt)? = result else {
             return XCTFail("expected success after the right ack")
         }
-        XCTAssertEqual(receipt.kind, .grant)
+        XCTAssertEqual(receipt?.kind, .control)
+        XCTAssertEqual(session.phase, .completed(receipt))
     }
 
     func testGrantWritesAreRawByteForByte() throws {
-        let payload = Data((0..<50).map { UInt8($0) })
+        // The profile caps one Authorization write at the ATT window; the
+        // canonical 167-byte fixture credential fits a 244-byte window and
+        // goes out as a single unframed write whose first byte is 'P'.
+        let payload = Data((0..<167).map { UInt8(($0 + 0x50) & 0xFF) })
+        let transport = FakeTransport(mtu: 247)
+        let session = PopopxPECSBLESession()
+        var result: Result<PopopxPECSBLEReceipt?, Error>?
+        session.begin(payload: payload, expectation: .grant, transport: transport, timeout: 0) {
+            result = $0
+        }
+
+        // No `u16 LE` length header, no fragmentation.
+        XCTAssertEqual(transport.writes, [payload])
+        XCTAssertEqual(transport.writes.first?.first, payload.first)
+        guard case .success(nil)? = result else {
+            return XCTFail("expected delivered-without-receipt success")
+        }
+    }
+
+    func testGrantAboveTheWriteWindowIsRefusedBeforeAnyWrite() throws {
         let transport = FakeTransport(mtu: 23)
         let session = PopopxPECSBLESession()
-        session.begin(payload: payload, expectation: .grant, transport: transport, timeout: 0) { _ in }
+        var result: Result<PopopxPECSBLEReceipt?, Error>?
+        session.begin(
+            payload: Data(repeating: 0x50, count: 21),
+            expectation: .grant,
+            transport: transport,
+            timeout: 0
+        ) { result = $0 }
 
-        // No `u16 LE` length header: the first wire byte is the payload's
-        // own first byte, and 50 bytes split 20/20/10 at a 20-byte window.
-        XCTAssertEqual(transport.writes.map(\.count), [20, 20, 10])
-        XCTAssertEqual(transport.writes.first?.first, payload.first)
+        XCTAssertEqual(transport.writes, [], "an over-window credential must not be sliced")
+        guard case .failure(let error)? = result else {
+            return XCTFail("expected a capacity refusal")
+        }
         XCTAssertEqual(
-            transport.writes.reduce(into: Data()) { $0.append($1) },
-            payload
+            error as? PopopxPECSBLEFraming.FramingError,
+            .payloadTooLarge(21)
         )
     }
 
@@ -425,16 +457,24 @@ final class PopopxPECSBLETests: XCTestCase {
         let payload = crlPayload(200)
         let transport = FakeTransport(mtu: 23)
         let session = PopopxPECSBLESession()
+        var result: Result<PopopxPECSBLEReceipt?, Error>?
         session.begin(
             payload: payload, expectation: .crl, transport: transport,
             timeout: 0, crlEpoch: 9, transactionID: 0x44
-        ) { _ in }
+        ) { result = $0 }
         XCTAssertEqual(
             transport.writes,
             try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 23, epoch: 9, transactionID: 0x44)
         )
         XCTAssertEqual(transport.writes.filter { $0.first == 0x42 }.count, 3)
         XCTAssertEqual(transport.writes.last, Data([0x45, 0x44]))
+        // The CRL characteristic carries no receipt either: the last write's
+        // callback completes the exchange, and the device verdict is read
+        // back from the Authorization status afterwards.
+        guard case .success(nil)? = result else {
+            return XCTFail("expected delivered-without-receipt success")
+        }
+        XCTAssertEqual(session.phase, .completed(nil))
     }
 
     // MARK: - Authorization status (v0.3)
@@ -494,19 +534,19 @@ final class PopopxPECSBLETests: XCTestCase {
     func testSessionRejectsRefusalAndCorruption() throws {
         let refusalTransport = FakeTransport()
         let refused = PopopxPECSBLESession()
-        var refusalResult: Result<PopopxPECSBLEReceipt, Error>?
-        refused.begin(payload: Data("crl".utf8), expectation: .crl, transport: refusalTransport, timeout: 0) {
+        var refusalResult: Result<PopopxPECSBLEReceipt?, Error>?
+        refused.begin(payload: Data("query".utf8), expectation: .control, transport: refusalTransport, timeout: 0) {
             refusalResult = $0
         }
-        refused.receive(unit(ack("POPOPX_CRL_ACK", status: "denied", detail: "epoch-too-old")))
+        refused.receive(unit(ack("POPOPX_CONTROL_ACK", status: "denied", detail: "epoch-too-old")))
         guard case .failure(let refusal)? = refusalResult else {
             return XCTFail("expected a refusal failure")
         }
         XCTAssertEqual(refusal as? PopopxPECSBLECentralError, .receiptRejected("epoch-too-old"))
 
         let corrupt = PopopxPECSBLESession()
-        var corruptResult: Result<PopopxPECSBLEReceipt, Error>?
-        corrupt.begin(payload: Data("grant".utf8), expectation: .grant, transport: FakeTransport(), timeout: 0) {
+        var corruptResult: Result<PopopxPECSBLEReceipt?, Error>?
+        corrupt.begin(payload: Data("query".utf8), expectation: .control, transport: FakeTransport(), timeout: 0) {
             corruptResult = $0
         }
         // Without a trailer the framing's failure surface is the prefix:
@@ -536,8 +576,8 @@ final class PopopxPECSBLETests: XCTestCase {
     func testSessionWriteFailureFailsFast() {
         let transport = FakeTransport(failAtWrite: 3)
         let session = PopopxPECSBLESession()
-        var result: Result<PopopxPECSBLEReceipt, Error>?
-        session.begin(payload: Data(repeating: 0x33, count: 200), expectation: .grant, transport: transport, timeout: 0) {
+        var result: Result<PopopxPECSBLEReceipt?, Error>?
+        session.begin(payload: Data(repeating: 0x33, count: 200), expectation: .control, transport: transport, timeout: 0) {
             result = $0
         }
         XCTAssertEqual(transport.writes.count, 3)
@@ -552,8 +592,8 @@ final class PopopxPECSBLETests: XCTestCase {
         let done = expectation(description: "timeout completion")
         var completions = 0
         session.begin(
-            payload: Data("grant".utf8),
-            expectation: .grant,
+            payload: Data("query".utf8),
+            expectation: .control,
             transport: FakeTransport(),
             timeout: 0.1
         ) { result in
@@ -566,14 +606,14 @@ final class PopopxPECSBLETests: XCTestCase {
         }
         wait(for: [done], timeout: 5)
         // A late ack after the timeout must not complete twice.
-        session.receive(unit(ack("POPOPX_GRANT_ACK")))
+        session.receive(unit(ack("POPOPX_CONTROL_ACK")))
         XCTAssertEqual(completions, 1)
     }
 
     func testSessionCancelStopsTheExchange() {
         let session = PopopxPECSBLESession()
-        var result: Result<PopopxPECSBLEReceipt, Error>?
-        session.begin(payload: Data("grant".utf8), expectation: .grant, transport: FakeTransport(), timeout: 0) {
+        var result: Result<PopopxPECSBLEReceipt?, Error>?
+        session.begin(payload: Data("query".utf8), expectation: .control, transport: FakeTransport(), timeout: 0) {
             result = $0
         }
         session.cancel()
@@ -581,7 +621,7 @@ final class PopopxPECSBLETests: XCTestCase {
             return XCTFail("expected cancellation")
         }
         XCTAssertEqual(error as? PopopxPECSBLECentralError, .cancelled)
-        session.receive(unit(ack("POPOPX_GRANT_ACK")))
+        session.receive(unit(ack("POPOPX_CONTROL_ACK")))
         guard case .failure = result! else {
             return XCTFail("a cancelled session must not complete")
         }
@@ -589,7 +629,7 @@ final class PopopxPECSBLETests: XCTestCase {
 
     func testSessionFailsOnUnframablePayload() {
         let session = PopopxPECSBLESession()
-        var result: Result<PopopxPECSBLEReceipt, Error>?
+        var result: Result<PopopxPECSBLEReceipt?, Error>?
         session.begin(payload: Data(), expectation: .grant, transport: FakeTransport(), timeout: 0) {
             result = $0
         }

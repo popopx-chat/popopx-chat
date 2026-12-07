@@ -105,6 +105,11 @@ struct PopopxPECSDevice: Codable, Identifiable, Equatable {
     /// CoreBluetooth `CBPeripheral.identifier` of the hardware this record was
     /// paired with over BLE; the detail page's direct channel reconnects by it.
     var blePeripheralID: String?
+    /// Serial inside the binary 'PC' credential minted for this device.
+    /// Absent on records authorized before the binary form existed; it is
+    /// assigned lazily on the first binary push and persisted here, so the
+    /// serial a CRL entry revokes is the serial the credential carried.
+    var credentialSerial: UInt64?
 
     var id: String { deviceID }
 
@@ -148,6 +153,8 @@ final class PopopxPECSDeviceStore: ObservableObject {
         case noScopes
         case deviceNotFound
         case replay
+        case noRevokedDevices
+        case tooManyRevocations
 
         var errorDescription: String? {
             switch self {
@@ -161,6 +168,10 @@ final class PopopxPECSDeviceStore: ObservableObject {
                 return NSLocalizedString("The device record could not be found.", comment: "PECS store: missing device")
             case .replay:
                 return NSLocalizedString("This pairing code was already used. Generate a fresh code on the device.", comment: "PECS store: replayed challenge")
+            case .noRevokedDevices:
+                return NSLocalizedString("There are no revoked devices to put on a list.", comment: "PECS store: empty revocation list")
+            case .tooManyRevocations:
+                return NSLocalizedString("The revocation list holds at most sixteen devices.", comment: "PECS store: revocation list overflow")
             }
         }
     }
@@ -247,7 +258,8 @@ final class PopopxPECSDeviceStore: ObservableObject {
             crlCompact: nil,
             pairingIDHex: binding?.pairingIDHex,
             offerNonceHashHex: binding?.offerNonceHashHex,
-            blePeripheralID: blePeripheralID ?? existingRecord(for: request.deviceID)?.blePeripheralID
+            blePeripheralID: blePeripheralID ?? existingRecord(for: request.deviceID)?.blePeripheralID,
+            credentialSerial: existingRecord(for: request.deviceID)?.credentialSerial ?? Self.freshSerial()
         )
         upsert(record)
         return (record, record.grantToken ?? "")
@@ -291,6 +303,79 @@ final class PopopxPECSDeviceStore: ObservableObject {
         devices[index].crlEpoch = epoch
         persist()
         return token
+    }
+
+    // MARK: Binary provisioning artifacts
+
+    /// The canonical binary 'PC' credential for the Auth characteristic: one
+    /// complete wire message, issuer-signed by the owner key. Serial policy
+    /// matches the Android client: a random non-zero u63 persisted with the
+    /// record so later CRL entries revoke exactly this serial.
+    func binaryCredential(for deviceID: String) throws -> Data {
+        guard let index = devices.firstIndex(where: { $0.deviceID == deviceID }),
+              let subject = devices[index].publicKey
+        else { throw StoreError.deviceNotFound }
+        let owner = PopopxPECSOwnerIdentity.loadOrMake()
+        guard PopopxPECSKeychain.read(PopopxPECSKeychain.ownerSeedAccount) != nil else {
+            throw StoreError.ownerKeyUnavailable
+        }
+        if devices[index].credentialSerial == nil {
+            devices[index].credentialSerial = Self.freshSerial()
+            persist()
+        }
+        let serial = devices[index].credentialSerial ?? Self.freshSerial()
+        let notAfter = devices[index].expiresAt.map {
+            Int64($0.timeIntervalSince1970.rounded(.down))
+        } ?? 0
+        guard let data = PopopxPECSBinaryCredential.issue(
+            issuer: owner,
+            subjectPublicKey: subject,
+            capabilities: PopopxPECSBinaryCaps.capabilities(forScopes: devices[index].scopes),
+            serial: serial,
+            notBefore: 0,
+            notAfter: notAfter,
+            label: Data("device".utf8)
+        ) else { throw StoreError.signingFailed }
+        return data
+    }
+
+    /// The canonical binary 'PR' revocation list carrying every revoked
+    /// device, ordered by device id the way the Android client orders entries.
+    /// Pre-binary records without a persisted serial revoke as the serial-0
+    /// wildcard for their subject.
+    func binaryRevocationList(now: Date = Date()) throws -> Data {
+        let owner = PopopxPECSOwnerIdentity.loadOrMake()
+        guard PopopxPECSKeychain.read(PopopxPECSKeychain.ownerSeedAccount) != nil else {
+            throw StoreError.ownerKeyUnavailable
+        }
+        let revoked = devices.filter { $0.status == .revoked }
+            .sorted { $0.deviceID < $1.deviceID }
+        guard !revoked.isEmpty else { throw StoreError.noRevokedDevices }
+        guard revoked.count <= PopopxPECSBinaryCRL.maxEntries else {
+            throw StoreError.tooManyRevocations
+        }
+        var entries: [PopopxPECSBinaryCRL.Entry] = []
+        entries.reserveCapacity(revoked.count)
+        for record in revoked {
+            guard let key = record.publicKey else { throw StoreError.deviceNotFound }
+            entries.append(.init(subject: key, serial: record.credentialSerial ?? 0))
+        }
+        guard let data = PopopxPECSBinaryCRL.sign(
+            issuer: owner,
+            epoch: UInt32(crlEpoch),
+            issuedAt: Int64(now.timeIntervalSince1970.rounded(.down)),
+            ttl: 0,
+            entries: entries
+        ) else { throw StoreError.signingFailed }
+        return data
+    }
+
+    static func freshSerial() -> UInt64 {
+        var serial: UInt64 = 0
+        while serial == 0 {
+            serial = UInt64.random(in: 1...(UInt64.max >> 1))
+        }
+        return serial
     }
 
     // MARK: Private

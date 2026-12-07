@@ -260,11 +260,15 @@ struct PopopxNoiseSymmetricState {
     private var cipher: PopopxNoiseCipherState?
     private var nonce: UInt64 = 0
 
-    init(protocolName: String) {
+    /// `hashProtocolName` selects the embedded PECS dialect: `core/session.c` bootstraps with
+    /// `h = SHA-256(name)` unconditionally (`session_bootstrap`), while the mesh tells standard
+    /// Noise and takes a name of 32 bytes or less verbatim, zero-padded.
+    init(protocolName: String, hashProtocolName: Bool = false) {
         let name = Data(protocolName.utf8)
         // Spec: a name of 32 bytes or less is the initial h verbatim, zero-padded.
-        // "Noise_XX_25519_ChaChaPoly_SHA256" is exactly 32, so h starts as the ASCII name itself.
-        if name.count <= Self.hashByteCount {
+        // "Noise_XX_25519_ChaChaPoly_SHA256" is exactly 32, so h starts as the ASCII name itself
+        // in the standard dialect.
+        if !hashProtocolName, name.count <= Self.hashByteCount {
             hash = name + Data(repeating: 0, count: Self.hashByteCount - name.count)
         } else {
             hash = Data(SHA256.hash(data: name))
@@ -388,12 +392,42 @@ public struct PopopxNoiseXXHandshake: Sendable {
     /// literal instead of re-derived from random keys. Cleared on use, so it cannot leak onward.
     var ephemeralSeedOverride: Data?
 
+    /// Embedded-C dialect: an empty handshake payload is transmitted as no field at all
+    /// (`write_msg1/2/3` in `core/session.c` append the encrypted payload only when
+    /// `payload_len` is non-zero). Standard Noise instead appends an empty field — zero bytes
+    /// without a key, a bare 16-byte tag with one — and hashes it into the transcript. Defaults
+    /// off, which is the mesh's standard dialect.
+    var omitEmptyPayloadField = false
+
     public init(role: Role, localIdentity: PopopxMeshIdentity) {
         self.init(
             role: role,
             localIdentity: localIdentity,
             symmetric: PopopxNoiseSymmetricState(protocolName: Self.protocolName)
         )
+    }
+
+    /// Hands out a handshake with the embedded-C dialect selectors and a pinned ephemeral,
+    /// mirroring the Android `PopopxNoiseXXHandshake.create`. The PECS D2D session needs both
+    /// selectors; the mesh keeps the public `init(role:localIdentity:)`.
+    public static func create(
+        role: Role,
+        localIdentity: PopopxMeshIdentity,
+        ephemeralSeed: Data? = nil,
+        hashProtocolName: Bool = false,
+        omitEmptyPayloadField: Bool = false
+    ) -> PopopxNoiseXXHandshake {
+        var handshake = PopopxNoiseXXHandshake(
+            role: role,
+            localIdentity: localIdentity,
+            symmetric: PopopxNoiseSymmetricState(
+                protocolName: Self.protocolName,
+                hashProtocolName: hashProtocolName
+            ),
+            ephemeralSeed: ephemeralSeed
+        )
+        handshake.omitEmptyPayloadField = omitEmptyPayloadField
+        return handshake
     }
 
     /// The door a caller uses when the protocol name came from configuration rather than from the
@@ -444,7 +478,9 @@ public struct PopopxNoiseXXHandshake: Sendable {
         for token in Self.messagePatterns[step] {
             try write(token, into: &buffer)
         }
-        buffer.append(try symmetric.encryptAndHash(payload))
+        if !omitEmptyPayloadField || !payload.isEmpty {
+            buffer.append(try symmetric.encryptAndHash(payload))
+        }
         step += 1
         return buffer
     }
@@ -457,7 +493,13 @@ public struct PopopxNoiseXXHandshake: Sendable {
         for token in Self.messagePatterns[step] {
             offset = try read(token, from: bytes, offset: offset)
         }
-        let payload = try symmetric.decryptAndHash(Data(bytes[offset...]))
+        let remainder = Data(bytes[offset...])
+        let payload: Data
+        if omitEmptyPayloadField, remainder.isEmpty {
+            payload = Data()
+        } else {
+            payload = try symmetric.decryptAndHash(remainder)
+        }
         step += 1
         return (payload, step >= Self.messagePatterns.count)
     }

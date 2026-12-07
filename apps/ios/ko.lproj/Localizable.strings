@@ -5473,6 +5473,8 @@
 "Revocation delivered over Bluetooth." = "해지가 블루투스로 전달되었습니다.";
 "Revocation not delivered over Bluetooth — deliver the CRL over QR or LAN." = "해지가 블루투스로 전달되지 않았습니다 — QR 또는 LAN으로 CRL을 전달하세요.";
 "This pairing code was already used. Generate a fresh code on the device." = "이 페어링 코드는 이미 사용되었습니다. 기기에서 새 코드를 생성하세요.";
+"There are no revoked devices to put on a list." = "목록에 추가할 해지된 기기가 없습니다.";
+"The revocation list holds at most sixteen devices." = "해지 목록에는 최대 16대의 기기만 포함할 수 있습니다.";
 
 /* PECS v0.3 mobile profile — CRL fragmentation and credential status */
 "Credential status" = "자격 증명 상태";

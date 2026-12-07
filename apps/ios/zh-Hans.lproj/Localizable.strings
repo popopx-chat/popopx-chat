@@ -10875,6 +10875,8 @@ alert title */
 "Revocation delivered over Bluetooth." = "撤销已通过蓝牙送达。";
 "Revocation not delivered over Bluetooth — deliver the CRL over QR or LAN." = "撤销未通过蓝牙送达——请通过二维码或局域网发送 CRL。";
 "This pairing code was already used. Generate a fresh code on the device." = "此配对码已被使用。请在设备上生成新的配对码。";
+"There are no revoked devices to put on a list." = "没有可列入吊销列表的已吊销设备。";
+"The revocation list holds at most sixteen devices." = "吊销列表最多容纳十六台设备。";
 
 /* PECS v0.3 mobile profile — CRL fragmentation and credential status */
 "Credential status" = "凭证状态";

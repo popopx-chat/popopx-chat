@@ -5473,6 +5473,8 @@
 "Revocation delivered over Bluetooth." = "Revogação entregue via Bluetooth.";
 "Revocation not delivered over Bluetooth — deliver the CRL over QR or LAN." = "Revogação não entregue via Bluetooth — entregue a CRL por QR ou LAN.";
 "This pairing code was already used. Generate a fresh code on the device." = "Este código de emparelhamento já foi usado. Gere um código novo no dispositivo.";
+"There are no revoked devices to put on a list." = "Não há dispositivos revogados para incluir na lista.";
+"The revocation list holds at most sixteen devices." = "A lista de revogação comporta no máximo dezesseis dispositivos.";
 
 /* PECS v0.3 mobile profile — CRL fragmentation and credential status */
 "Credential status" = "Status da credencial";
