@@ -468,6 +468,7 @@ struct PopopxDeviceAuthorizeSheet: View {
     @State private var issued: IssuedGrant?
     @State private var busy = false
     @State private var bleStage: BLEStage = .idle
+    @State private var credentialStatus: PopopxPECSAuthStatus?
     @State private var toast = PopopxToastModel()
 
     private struct IssuedGrant {
@@ -610,55 +611,84 @@ struct PopopxDeviceAuthorizeSheet: View {
 
     @ViewBuilder private var bleCard: some View {
         PopopxSectionCard(Copy.bluetooth) {
-            switch bleStage {
-            case .idle, .sending:
-                HStack(spacing: PopopxMetrics.spaceS) {
-                    ProgressView().tint(PopopxPalette.brand)
-                    Text(Copy.bleSending)
-                        .font(PopopxType.meta)
+            if let credentialStatus {
+                credentialStatusRow(credentialStatus)
+            } else {
+                switch bleStage {
+                case .idle, .sending:
+                    HStack(spacing: PopopxMetrics.spaceS) {
+                        ProgressView().tint(PopopxPalette.brand)
+                        Text(Copy.bleSending)
+                            .font(PopopxType.meta)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, PopopxMetrics.spaceXS)
+                case .acknowledged(let detail):
+                    HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(PopopxType.microTag)
+                            .foregroundStyle(PopopxPalette.successInk)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Copy.bleDelivered)
+                                .font(PopopxType.meta)
+                                .foregroundStyle(PopopxPalette.label)
+                            if !detail.isEmpty, detail.lowercased() != "accepted", detail.lowercased() != "ok" {
+                                Text(detail)
+                                    .font(PopopxType.caption)
+                                    .foregroundStyle(PopopxPalette.labelSecondary)
+                            }
+                        }
+                    }
+                    .padding(.vertical, PopopxMetrics.spaceXS)
+                case .failed(let message):
+                    HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(PopopxType.microTag)
+                            .foregroundStyle(PopopxPalette.dangerInk)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Copy.bleNotDelivered)
+                                .font(PopopxType.meta)
+                                .foregroundStyle(PopopxPalette.label)
+                            Text(message)
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.labelSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(Copy.bleFallback)
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.labelSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.vertical, PopopxMetrics.spaceXS)
+                }
+            }
+        }
+    }
+
+    /// The device's own account of the credential (`5ec50005` status header).
+    /// It outlives the link, so it supersedes the app-private ack whenever it
+    /// could be read.
+    private func credentialStatusRow(_ status: PopopxPECSAuthStatus) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+            Image(systemName: popopxPECSAuthStatusIcon(status))
+                .font(PopopxType.microTag)
+                .foregroundStyle(popopxPECSAuthStatusTint(status))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(status.localizedHeadline)
+                    .font(PopopxType.meta)
+                    .foregroundStyle(PopopxPalette.label)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !status.text.isEmpty {
+                    Text(status.text)
+                        .font(PopopxType.caption)
                         .foregroundStyle(PopopxPalette.labelSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.vertical, PopopxMetrics.spaceXS)
-            case .acknowledged(let detail):
-                HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(PopopxType.microTag)
-                        .foregroundStyle(PopopxPalette.successInk)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(Copy.bleDelivered)
-                            .font(PopopxType.meta)
-                            .foregroundStyle(PopopxPalette.label)
-                        if !detail.isEmpty, detail.lowercased() != "accepted", detail.lowercased() != "ok" {
-                            Text(detail)
-                                .font(PopopxType.caption)
-                                .foregroundStyle(PopopxPalette.labelSecondary)
-                        }
-                    }
-                }
-                .padding(.vertical, PopopxMetrics.spaceXS)
-            case .failed(let message):
-                HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(PopopxType.microTag)
-                        .foregroundStyle(PopopxPalette.dangerInk)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(Copy.bleNotDelivered)
-                            .font(PopopxType.meta)
-                            .foregroundStyle(PopopxPalette.label)
-                        Text(message)
-                            .font(PopopxType.caption)
-                            .foregroundStyle(PopopxPalette.labelSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(Copy.bleFallback)
-                            .font(PopopxType.caption)
-                            .foregroundStyle(PopopxPalette.labelSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.vertical, PopopxMetrics.spaceXS)
             }
         }
+        .padding(.vertical, PopopxMetrics.spaceXS)
+        .accessibilityElement(children: .combine)
     }
 
     private func qrCard(token: String) -> some View {
@@ -741,15 +771,48 @@ struct PopopxDeviceAuthorizeSheet: View {
             return
         }
         Task {
+            var writeFailed = false
             do {
                 let receipt = try await central.sendGrant(compact)
                 bleStage = .acknowledged(receipt.detail ?? receipt.status)
                 PopopxHaptics.notice(.success)
             } catch {
+                writeFailed = true
                 bleStage = .failed(error.localizedDescription)
                 PopopxHaptics.notice(.error)
             }
+            // The v0.3 status header is the device's own account of the write,
+            // and it outlives the link — prefer it over the app-private ack.
+            guard let status = await pollCredentialStatus(central) else { return }
+            credentialStatus = status
+            if status.isApplied, writeFailed {
+                bleStage = .acknowledged("")
+                PopopxHaptics.notice(.success)
+            } else if status.isFailed, !writeFailed {
+                bleStage = .failed(status.localizedHeadline)
+                PopopxHaptics.notice(.error)
+            }
         }
+    }
+
+    /// Reads `5ec50005` until the state settles (applied / stored / failed /
+    /// unknown), so the sheet reports what the device did rather than what the
+    /// write returned.
+    private func pollCredentialStatus(_ central: PopopxPECSBLECentral) async -> PopopxPECSAuthStatus? {
+        var settled: PopopxPECSAuthStatus?
+        for _ in 0..<5 {
+            guard let status = try? await central.readAuthStatus(timeout: 2) else {
+                return settled
+            }
+            settled = status
+            switch status.state {
+            case .idle?, .received?, .verifying?:
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            default:
+                return status
+            }
+        }
+        return settled
     }
 
     private func copy(_ text: String) {
@@ -1027,12 +1090,15 @@ struct PopopxDeviceDetailSheet: View {
     /// When the direct channel is up, the fresh `POPOPX_CRL` goes to the
     /// device immediately; QR and LAN stay available regardless.
     private func pushRevocationOverBluetooth() {
-        guard let token = store.device(id: deviceID)?.crlCompact else { return }
+        guard let record = store.device(id: deviceID),
+              let token = record.crlCompact,
+              let epoch = record.crlEpoch
+        else { return }
         switch ble.phase {
         case .ready, .offerReady:
             Task {
                 do {
-                    _ = try await ble.sendCRL(token)
+                    _ = try await ble.sendCRL(token, epoch: epoch)
                     toast.show(Copy.revocationDelivered, kind: .success)
                 } catch {
                     toast.show(Copy.revocationNotDelivered, kind: .danger)

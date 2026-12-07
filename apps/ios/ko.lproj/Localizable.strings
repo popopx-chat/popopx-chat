@@ -5474,6 +5474,20 @@
 "Revocation not delivered over Bluetooth — deliver the CRL over QR or LAN." = "해지가 블루투스로 전달되지 않았습니다 — QR 또는 LAN으로 CRL을 전달하세요.";
 "This pairing code was already used. Generate a fresh code on the device." = "이 페어링 코드는 이미 사용되었습니다. 기기에서 새 코드를 생성하세요.";
 
+/* PECS v0.3 mobile profile — CRL fragmentation and credential status */
+"Credential status" = "자격 증명 상태";
+"Read credential status" = "자격 증명 상태 읽기";
+"Read how the device applied the last credential it accepted." = "기기가 마지막으로 수락한 자격 증명을 어떻게 적용했는지 읽습니다.";
+"The device is awaiting a credential." = "기기가 자격 증명을 기다리고 있습니다.";
+"The device received the credential and queued it." = "기기가 자격 증명을 받아 대기열에 넣었습니다.";
+"The device is verifying the credential…" = "기기가 자격 증명을 확인하는 중…";
+"Credential stored — the device applies it on its next reload." = "자격 증명이 저장되었습니다 — 기기가 다음 재장전 시 적용합니다.";
+"Credential applied on the device." = "자격 증명이 기기에 적용되었습니다.";
+"The device rejected the credential (code %d)." = "기기가 자격 증명을 거부했습니다(코드 %d).";
+"The device reported an unknown credential state." = "기기가 알 수 없는 자격 증명 상태를 보고했습니다.";
+"The revocation list length is outside the profile window." = "해지 목록 길이가 프로필 범위를 벗어납니다.";
+"The revocation list cannot be fragmented without its epoch." = "에포크 없이는 해지 목록을 분할할 수 없습니다.";
+
 /* Local AI engines */
 "Mac Node" = "Mac 노드";
 "Apple Native" = "Apple 네이티브";

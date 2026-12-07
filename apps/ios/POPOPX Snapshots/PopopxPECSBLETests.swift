@@ -1,12 +1,14 @@
+import CryptoKit
 import XCTest
 @testable import POPOPX
 
-/// Pins the PECS v1.2.1 phone-side BLE layer against the Mobile Profile's own
+/// Pins the PECS phone-side BLE layer against the Mobile Profile's own
 /// contract: `u16 LE | payload` units (no trailer) on the shared RX/TX
-/// channel, raw payload writes (no length prefix) on the dedicated
-/// Authorization/CRL characteristics, and the fixed characteristic UUID set
-/// the device adapter and the Android client share. The session tests drive
-/// the real state machine through a fake transport — the simulator has no
+/// channel, raw payload writes (no length prefix) on the Authorization
+/// characteristic, whole-write or v0.3 BEGIN/CHUNK/COMPLETE framing on the
+/// CRL characteristic, and the fixed characteristic UUID set the device
+/// adapter and the Android client share. The session tests drive the real
+/// state machine through a fake transport — the simulator has no
 /// CoreBluetooth radio — so chunk ordering, ack typing, telemetry delivery
 /// and the exactly-once completion are all observable.
 final class PopopxPECSBLETests: XCTestCase {
@@ -274,23 +276,208 @@ final class PopopxPECSBLETests: XCTestCase {
         XCTAssertEqual(receipt.kind, .grant)
     }
 
-    func testGrantAndCRLWritesAreRawByteForByte() throws {
+    func testGrantWritesAreRawByteForByte() throws {
         let payload = Data((0..<50).map { UInt8($0) })
-        for expectation in [PopopxPECSBLEReceipt.Kind.grant, .crl] {
-            let transport = FakeTransport(mtu: 23)
-            let session = PopopxPECSBLESession()
-            session.begin(payload: payload, expectation: expectation, transport: transport, timeout: 0) { _ in }
+        let transport = FakeTransport(mtu: 23)
+        let session = PopopxPECSBLESession()
+        session.begin(payload: payload, expectation: .grant, transport: transport, timeout: 0) { _ in }
 
-            // No `u16 LE` length header: the first wire byte is the payload's
-            // own first byte, and 50 bytes split 20/20/10 at a 20-byte window.
-            XCTAssertEqual(transport.writes.map(\.count), [20, 20, 10], "\(expectation)")
-            XCTAssertEqual(transport.writes.first?.first, payload.first, "\(expectation)")
-            XCTAssertEqual(
-                transport.writes.reduce(into: Data()) { $0.append($1) },
-                payload,
-                "\(expectation)"
-            )
+        // No `u16 LE` length header: the first wire byte is the payload's
+        // own first byte, and 50 bytes split 20/20/10 at a 20-byte window.
+        XCTAssertEqual(transport.writes.map(\.count), [20, 20, 10])
+        XCTAssertEqual(transport.writes.first?.first, payload.first)
+        XCTAssertEqual(
+            transport.writes.reduce(into: Data()) { $0.append($1) },
+            payload
+        )
+    }
+
+    // MARK: - CRL fragmentation (v0.3)
+
+    private func crlPayload(_ count: Int, first: UInt8 = 0x50) -> Data {
+        var payload = Data((0..<count).map { UInt8(($0 + 1) & 0xFF) })
+        payload[0] = first
+        return payload
+    }
+
+    func testSmallCRLFitsOneWriteVerbatim() throws {
+        // A CRL inside one ATT window keeps the whole-write form the device
+        // has always accepted — first byte included ('P'-leading payloads
+        // stay 'P'-leading on the wire). The 120..760 bounds only govern the
+        // fragment path, so a tiny app-envelope CRL still goes out whole.
+        let tiny = crlPayload(20, first: 0x50)
+        XCTAssertEqual(
+            try PopopxPECSBLEFraming.crlFragments(payload: tiny, mtu: 23, epoch: 4, transactionID: 0x11),
+            [tiny]
+        )
+        // MTU 247 negotiates 244-byte writes, so a minimum-size whole CRL
+        // still fits a single write and never enters the fragment protocol.
+        let real = crlPayload(120, first: 0x50)
+        let frames = try PopopxPECSBLEFraming.crlFragments(payload: real, mtu: 247, epoch: 4, transactionID: 0x11)
+        XCTAssertEqual(frames, [real])
+        XCTAssertEqual(frames.first?.first, 0x50)
+    }
+
+    func testCRLFragmentsFollowTheProfileLayout() throws {
+        let payload = crlPayload(200)
+        let epoch = 7
+        let tx: UInt8 = 0x5A
+        let frames = try PopopxPECSBLEFraming.crlFragments(
+            payload: payload, mtu: 23, epoch: epoch, transactionID: tx
+        )
+
+        // 38-byte BEGIN payload over 17-byte parts = 3 BEGIN frames; 200 bytes
+        // over 14-byte CHUNK data fields = 15 CHUNKs; one COMPLETE.
+        XCTAssertEqual(frames.count, 3 + 15 + 1)
+        for frame in frames {
+            XCTAssertLessThanOrEqual(frame.count, 20, "every frame fits the 20-byte window")
         }
+
+        let begins = frames.filter { $0.first == 0x42 }
+        XCTAssertEqual(begins.map(\.count), [20, 20, 7])
+        XCTAssertEqual(begins.map { $0[2] }, [0, 1, 2])
+
+        var beginPayload = Data()
+        for frame in begins {
+            XCTAssertEqual(frame[1], tx)
+            beginPayload.append(frame.dropFirst(3))
+        }
+        XCTAssertEqual(beginPayload.count, 38)
+        XCTAssertEqual(Array(beginPayload.prefix(2)), [200, 0])               // total u16 LE
+        XCTAssertEqual(Array(beginPayload.dropFirst(2).prefix(4)), [7, 0, 0, 0]) // epoch u32 LE
+        XCTAssertEqual(
+            Data(beginPayload.dropFirst(6)),
+            Data(SHA256.hash(data: payload))
+        )
+
+        let chunks = frames.filter { $0.first == 0x4B }
+        XCTAssertEqual(chunks.count, 15)
+        var data = Data()
+        for (index, frame) in chunks.enumerated() {
+            XCTAssertEqual(frame[1], tx)
+            let seq = UInt16(frame[2]) | UInt16(frame[3]) << 8
+            let offset = UInt16(frame[4]) | UInt16(frame[5]) << 8
+            XCTAssertEqual(seq, UInt16(index), "CHUNK seq counts from 0")
+            XCTAssertEqual(offset, UInt16(data.count), "offsets are absolute u16 LE")
+            data.append(frame.dropFirst(6))
+        }
+        XCTAssertEqual(data, payload)
+
+        XCTAssertEqual(frames.last, Data([0x45, tx]))
+    }
+
+    func testCRLFragmentsAtMinimumWriteWindow() throws {
+        // MTU 20 → 17-byte writes: BEGIN parts 14/14/10, CHUNK data 11 bytes.
+        let payload = crlPayload(120)
+        let frames = try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 20, epoch: 1, transactionID: 0x07)
+        for frame in frames {
+            XCTAssertLessThanOrEqual(frame.count, 17)
+        }
+        XCTAssertEqual(frames.filter { $0.first == 0x42 }.map(\.count), [17, 17, 13])
+        XCTAssertEqual(frames.filter { $0.first == 0x4B }.count, 11) // ceil(120 / 11)
+        XCTAssertEqual(frames.last, Data([0x45, 0x07]))
+    }
+
+    func testCRLFragmentsAtMaximumWriteWindow() throws {
+        // MTU 512 → 509-byte writes: the whole 38-byte BEGIN payload in one
+        // part, the 760-byte CRL maximum in two CHUNKs, then COMPLETE.
+        let payload = crlPayload(760)
+        let frames = try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 512, epoch: 2, transactionID: 0x31)
+        XCTAssertEqual(frames.count, 1 + 2 + 1)
+        XCTAssertEqual(frames.first?.first, 0x42)
+        XCTAssertEqual(frames.first?.count, 3 + 38)
+        XCTAssertEqual(frames.filter { $0.first == 0x4B }.map(\.count), [509, 6 + 257])
+        XCTAssertEqual(frames.reduce(into: Data()) { acc, frame in
+            if frame.first == 0x4B { acc.append(frame.dropFirst(6)) }
+        }, payload)
+    }
+
+    func testCRLFragmentationRequiresAnEpoch() {
+        let payload = crlPayload(200)
+        XCTAssertThrowsError(
+            try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 23, epoch: nil, transactionID: 1)
+        ) { error in
+            XCTAssertEqual(error as? PopopxPECSBLEFraming.FramingError, .crlEpochRequired)
+        }
+        XCTAssertThrowsError(
+            try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 23, epoch: -1, transactionID: 1)
+        ) { error in
+            XCTAssertEqual(error as? PopopxPECSBLEFraming.FramingError, .crlEpochRequired)
+        }
+    }
+
+    func testCRLLengthBounds() {
+        XCTAssertThrowsError(
+            try PopopxPECSBLEFraming.crlFragments(payload: crlPayload(761), mtu: 512, epoch: 1, transactionID: 1)
+        ) { error in
+            XCTAssertEqual(error as? PopopxPECSBLEFraming.FramingError, .crlLengthOutOfRange(761))
+        }
+        // 119 is above the 20-byte window but below the profile's 120-byte
+        // fragment minimum: neither form is legal.
+        XCTAssertThrowsError(
+            try PopopxPECSBLEFraming.crlFragments(payload: crlPayload(119), mtu: 23, epoch: 1, transactionID: 1)
+        ) { error in
+            XCTAssertEqual(error as? PopopxPECSBLEFraming.FramingError, .crlLengthOutOfRange(119))
+        }
+    }
+
+    func testSessionCRLWritesAreTheFragmentedFrames() throws {
+        let payload = crlPayload(200)
+        let transport = FakeTransport(mtu: 23)
+        let session = PopopxPECSBLESession()
+        session.begin(
+            payload: payload, expectation: .crl, transport: transport,
+            timeout: 0, crlEpoch: 9, transactionID: 0x44
+        ) { _ in }
+        XCTAssertEqual(
+            transport.writes,
+            try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 23, epoch: 9, transactionID: 0x44)
+        )
+        XCTAssertEqual(transport.writes.filter { $0.first == 0x42 }.count, 3)
+        XCTAssertEqual(transport.writes.last, Data([0x45, 0x44]))
+    }
+
+    // MARK: - Authorization status (v0.3)
+
+    func testAuthStatusDecodesAllSixStates() throws {
+        let expectations: [(UInt8, PopopxPECSAuthStatus.State)] = [
+            (0, .idle), (1, .received), (2, .verifying), (3, .stored), (4, .applied), (5, .failed)
+        ]
+        for (raw, expected) in expectations {
+            let status = try XCTUnwrap(
+                PopopxPECSAuthStatus.decode(Data([raw, 0x03, 0x6F, 0x6B])) // "ok"
+            )
+            XCTAssertEqual(status.state, expected, "state \(raw)")
+            XCTAssertEqual(status.text, "ok")
+            XCTAssertEqual(status.isApplied, expected == .applied)
+            XCTAssertEqual(status.isFailed, expected == .failed)
+        }
+    }
+
+    func testAuthStatusReasonIsSigned() throws {
+        let status = try XCTUnwrap(PopopxPECSAuthStatus.decode(Data([5, 0xFF, 0x62, 0x61, 0x64])))
+        XCTAssertEqual(status.signedReason, -1)
+        XCTAssertTrue(status.isFailed)
+        XCTAssertEqual(status.text, "bad")
+    }
+
+    func testAuthStatusDecodeDegradesGracefully() throws {
+        // Unknown state byte: raw stays readable, the state is nil and the
+        // surface treats it as a failure rather than pretending success.
+        let unknown = try XCTUnwrap(PopopxPECSAuthStatus.decode(Data([0x09, 0x00, 0x68, 0x69])))
+        XCTAssertNil(unknown.state)
+        XCTAssertTrue(unknown.isFailed)
+        XCTAssertEqual(unknown.text, "hi")
+
+        // No text at all is legal — the header is exactly two bytes.
+        XCTAssertEqual(PopopxPECSAuthStatus.decode(Data([4, 0x00]))?.text, "")
+
+        // An unreadable tail degrades to "" instead of failing the read.
+        XCTAssertEqual(PopopxPECSAuthStatus.decode(Data([4, 0x00, 0xFF, 0xFE]))?.text, "")
+
+        // One byte is not a status.
+        XCTAssertNil(PopopxPECSAuthStatus.decode(Data([4])))
+        XCTAssertNil(PopopxPECSAuthStatus.decode(Data()))
     }
 
     func testControlWritesKeepTheFramedUnit() throws {

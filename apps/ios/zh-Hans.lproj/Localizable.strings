@@ -10876,6 +10876,20 @@ alert title */
 "Revocation not delivered over Bluetooth — deliver the CRL over QR or LAN." = "撤销未通过蓝牙送达——请通过二维码或局域网发送 CRL。";
 "This pairing code was already used. Generate a fresh code on the device." = "此配对码已被使用。请在设备上生成新的配对码。";
 
+/* PECS v0.3 mobile profile — CRL fragmentation and credential status */
+"Credential status" = "凭证状态";
+"Read credential status" = "读取凭证状态";
+"Read how the device applied the last credential it accepted." = "读取设备如何应用最近一次接受的凭证。";
+"The device is awaiting a credential." = "设备正在等待凭证。";
+"The device received the credential and queued it." = "设备已收到凭证并已排队处理。";
+"The device is verifying the credential…" = "设备正在校验凭证…";
+"Credential stored — the device applies it on its next reload." = "凭证已存储——设备将在下次重载时应用。";
+"Credential applied on the device." = "凭证已在设备上生效。";
+"The device rejected the credential (code %d)." = "设备拒绝了该凭证（代码 %d）。";
+"The device reported an unknown credential state." = "设备报告了未知的凭证状态。";
+"The revocation list length is outside the profile window." = "撤销列表长度超出协议规定范围。";
+"The revocation list cannot be fragmented without its epoch." = "缺少纪元时无法对撤销列表进行分片。";
+
 /* Local AI engines */
 "Mac Node" = "Mac 节点";
 "Apple Native" = "Apple 原生";

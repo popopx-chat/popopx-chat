@@ -49,6 +49,9 @@ private enum ScanCopy {
     static let liveReadings = NSLocalizedString("Live readings", comment: "PECS BLE: telemetry section")
     static let lastAnswer = NSLocalizedString("Last answer", comment: "PECS BLE: receipt label")
     static let toggleScopeNote = NSLocalizedString("Sending commands needs the gpio.control permission.", comment: "PECS BLE: toggle scope note")
+    static let credentialStatus = NSLocalizedString("Credential status", comment: "PECS BLE: credential status section")
+    static let readCredentialStatus = NSLocalizedString("Read credential status", comment: "PECS BLE: credential status button")
+    static let credentialStatusHint = NSLocalizedString("Read how the device applied the last credential it accepted.", comment: "PECS BLE: credential status hint")
 }
 
 // MARK: - Scan page
@@ -253,6 +256,24 @@ struct PopopxPECSBLEScanView: View {
 
 // MARK: - Control panel
 
+/// Icon and tint shared by the two surfaces that show the device's
+/// credential status (the authorize sheet and this panel).
+func popopxPECSAuthStatusIcon(_ status: PopopxPECSAuthStatus) -> String {
+    switch status.state {
+    case .applied: return "checkmark.circle.fill"
+    case .failed, nil: return "exclamationmark.triangle.fill"
+    default: return "clock.badge.checkmark"
+    }
+}
+
+func popopxPECSAuthStatusTint(_ status: PopopxPECSAuthStatus) -> Color {
+    switch status.state {
+    case .applied: return PopopxPalette.successInk
+    case .failed, nil: return PopopxPalette.dangerInk
+    default: return PopopxPalette.brand
+    }
+}
+
 /// The direct-channel card inside the device detail sheet. Everything here
 /// talks to the radio, not to the record: telemetry only appears after a
 /// `query` answer, and the toggle only exists when the grant carried the
@@ -268,8 +289,66 @@ struct PopopxPECSBLEControlPanel: View {
             PopopxSectionCard(ScanCopy.channelTitle) {
                 channelContent
             }
+            if central.authStatus != nil || channelUp {
+                PopopxSectionCard(ScanCopy.credentialStatus) {
+                    credentialStatusContent
+                }
+            }
             if !central.telemetry.isEmpty {
                 telemetryCard
+            }
+        }
+        .onChange(of: central.phase) { _, newPhase in
+            // The v0.3 status survives a disconnect, so every fresh link
+            // answers what happened to the last credential push.
+            if case .ready = newPhase {
+                Task { try? await central.readAuthStatus() }
+            }
+        }
+    }
+
+    private var channelUp: Bool {
+        switch central.phase {
+        case .ready, .offerReady, .sending: return true
+        default: return false
+        }
+    }
+
+    @ViewBuilder private var credentialStatusContent: some View {
+        if let status = central.authStatus {
+            VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+                    Image(systemName: popopxPECSAuthStatusIcon(status))
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(popopxPECSAuthStatusTint(status))
+                    Text(status.localizedHeadline)
+                        .font(PopopxType.meta)
+                        .foregroundStyle(PopopxPalette.label)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !status.text.isEmpty {
+                    Text(status.text)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, PopopxMetrics.spaceXL - PopopxMetrics.spaceM)
+                }
+            }
+            .padding(.vertical, PopopxMetrics.space2XS)
+            if channelUp {
+                PopopxSettingsDivider()
+                PopopxButton(ScanCopy.readCredentialStatus, systemImage: "arrow.clockwise", role: .ghost) {
+                    Task { try? await central.readAuthStatus() }
+                }
+            }
+        } else {
+            Text(ScanCopy.credentialStatusHint)
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, PopopxMetrics.space2XS)
+            PopopxButton(ScanCopy.readCredentialStatus, systemImage: "arrow.clockwise", role: .ghost) {
+                Task { try? await central.readAuthStatus() }
             }
         }
     }

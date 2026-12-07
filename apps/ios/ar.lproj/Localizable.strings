@@ -5476,6 +5476,20 @@
 "Revocation not delivered over Bluetooth — deliver the CRL over QR or LAN." = "لم يتم تسليم الإبطال عبر البلوتوث — سلّم CRL عبر رمز QR أو الشبكة المحلية.";
 "This pairing code was already used. Generate a fresh code on the device." = "تم استخدام رمز الاقتران هذا من قبل. أنشئ رمزًا جديدًا على الجهاز.";
 
+/* PECS v0.3 mobile profile — CRL fragmentation and credential status */
+"Credential status" = "حالة بيانات الاعتماد";
+"Read credential status" = "قراءة حالة بيانات الاعتماد";
+"Read how the device applied the last credential it accepted." = "اقرأ كيف طبّق الجهاز آخر بيانات اعتماد قبلها.";
+"The device is awaiting a credential." = "الجهاز بانتظار بيانات اعتماد.";
+"The device received the credential and queued it." = "تلقّى الجهاز بيانات الاعتماد ووضعها في قائمة الانتظار.";
+"The device is verifying the credential…" = "يتحقق الجهاز من بيانات الاعتماد…";
+"Credential stored — the device applies it on its next reload." = "تم تخزين بيانات الاعتماد — سيطبّقها الجهاز عند إعادة التحميل التالية.";
+"Credential applied on the device." = "تم تطبيق بيانات الاعتماد على الجهاز.";
+"The device rejected the credential (code %d)." = "رفض الجهاز بيانات الاعتماد (الرمز %d).";
+"The device reported an unknown credential state." = "أبلغ الجهاز عن حالة بيانات اعتماد غير معروفة.";
+"The revocation list length is outside the profile window." = "طول قائمة الإبطال خارج النطاق المحدد في الملف التعريفي.";
+"The revocation list cannot be fragmented without its epoch." = "لا يمكن تقطيع قائمة الإبطال دون رقم الحقبة.";
+
 /* Local AI engines */
 "Mac Node" = "عقدة Mac";
 "Apple Native" = "Apple الأصلي";

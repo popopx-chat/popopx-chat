@@ -5474,6 +5474,20 @@
 "Revocation not delivered over Bluetooth — deliver the CRL over QR or LAN." = "Revogação não entregue via Bluetooth — entregue a CRL por QR ou LAN.";
 "This pairing code was already used. Generate a fresh code on the device." = "Este código de emparelhamento já foi usado. Gere um código novo no dispositivo.";
 
+/* PECS v0.3 mobile profile — CRL fragmentation and credential status */
+"Credential status" = "Status da credencial";
+"Read credential status" = "Ler status da credencial";
+"Read how the device applied the last credential it accepted." = "Leia como o dispositivo aplicou a última credencial que aceitou.";
+"The device is awaiting a credential." = "O dispositivo está aguardando uma credencial.";
+"The device received the credential and queued it." = "O dispositivo recebeu a credencial e a colocou na fila.";
+"The device is verifying the credential…" = "O dispositivo está verificando a credencial…";
+"Credential stored — the device applies it on its next reload." = "Credencial armazenada — o dispositivo a aplica na próxima recarga.";
+"Credential applied on the device." = "Credencial aplicada no dispositivo.";
+"The device rejected the credential (code %d)." = "O dispositivo rejeitou a credencial (código %d).";
+"The device reported an unknown credential state." = "O dispositivo relatou um estado de credencial desconhecido.";
+"The revocation list length is outside the profile window." = "O comprimento da lista de revogação está fora da janela do perfil.";
+"The revocation list cannot be fragmented without its epoch." = "A lista de revogação não pode ser fragmentada sem o seu epoch.";
+
 /* Local AI engines */
 "Mac Node" = "Nó Mac";
 "Apple Native" = "Apple Nativo";

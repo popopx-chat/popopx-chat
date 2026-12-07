@@ -31,6 +31,7 @@ enum PopopxPECSBLECentralError: LocalizedError, Equatable {
     case offerInvalid
     case offerMismatch
     case receiptRejected(String)
+    case authStatusInvalid
     case cancelled
 
     var errorDescription: String? {
@@ -57,6 +58,8 @@ enum PopopxPECSBLECentralError: LocalizedError, Equatable {
         case .receiptRejected(let detail):
             return NSLocalizedString("The device refused the request.", comment: "PECS BLE: rejected")
                 + (detail.isEmpty ? "" : " (\(detail))")
+        case .authStatusInvalid:
+            return NSLocalizedString("The device's credential status could not be read.", comment: "PECS BLE: bad auth status")
         case .cancelled:
             return NSLocalizedString("The Bluetooth exchange was cancelled.", comment: "PECS BLE: cancelled")
         }
@@ -118,11 +121,19 @@ final class PopopxPECSBLESession {
         expectation: PopopxPECSBLEReceipt.Kind,
         transport: PopopxPECSBLETransporting,
         timeout: TimeInterval,
+        crlEpoch: Int? = nil,
+        transactionID: UInt8 = UInt8.random(in: .min ... .max),
         completion: @escaping Completion
     ) {
         let fragments: [Data]
         do {
-            fragments = try Self.chunks(payload: payload, expectation: expectation, mtu: transport.mtu)
+            fragments = try Self.chunks(
+                payload: payload,
+                expectation: expectation,
+                mtu: transport.mtu,
+                crlEpoch: crlEpoch,
+                transactionID: transactionID
+            )
         } catch {
             completion(.failure(error))
             return
@@ -191,14 +202,29 @@ final class PopopxPECSBLESession {
         }
     }
 
-    /// One exchange's write slicing. The dedicated pairing characteristics
-    /// carry their artifact as raw bytes — the profile's long-write layout
-    /// for Authorization (5ec50005) and CRL (5ec50006), no `u16 LE` prefix —
-    /// while the shared RX channel keeps the framed unit for D2D/control.
-    static func chunks(payload: Data, expectation: PopopxPECSBLEReceipt.Kind, mtu: Int) throws -> [Data] {
+    /// One exchange's write slicing. The Authorization characteristic
+    /// (5ec50005) carries the credential as raw bytes — no `u16 LE` prefix —
+    /// and the CRL characteristic (5ec50006) keeps the whole-write form
+    /// when the payload fits one ATT window and switches to the v0.3
+    /// BEGIN/CHUNK/COMPLETE protocol when it does not, while the shared RX
+    /// channel keeps the framed unit for D2D/control.
+    static func chunks(
+        payload: Data,
+        expectation: PopopxPECSBLEReceipt.Kind,
+        mtu: Int,
+        crlEpoch: Int? = nil,
+        transactionID: UInt8 = UInt8.random(in: .min ... .max)
+    ) throws -> [Data] {
         switch expectation {
-        case .grant, .crl:
+        case .grant:
             return try PopopxPECSBLEFraming.rawFragments(payload: payload, mtu: mtu)
+        case .crl:
+            return try PopopxPECSBLEFraming.crlFragments(
+                payload: payload,
+                mtu: mtu,
+                epoch: crlEpoch,
+                transactionID: transactionID
+            )
         case .control:
             return try PopopxPECSBLEFraming.fragments(payload: payload, mtu: mtu)
         }
@@ -336,6 +362,7 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
     @Published private(set) var connectedName: String?
     @Published private(set) var telemetry: [PopopxPECSTelemetryReading] = []
     @Published private(set) var lastReceipt: PopopxPECSBLEReceipt?
+    @Published private(set) var authStatus: PopopxPECSAuthStatus?
 
     /// Wait windows; the BLE round trip is local, so ten seconds is generous.
     static let connectTimeout: TimeInterval = 10
@@ -362,6 +389,8 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
     private var connectName = ""
     private var connectTimeoutItem: DispatchWorkItem?
     private var offerTimeoutItem: DispatchWorkItem?
+    private var authReadCompletion: ((Result<PopopxPECSAuthStatus, Error>) -> Void)?
+    private var authReadTimeoutItem: DispatchWorkItem?
     private var seenDiscoveries: [UUID: Discovery] = [:]
 
     // MARK: Public control
@@ -428,12 +457,13 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
         )
     }
 
-    func sendCRL(_ compactToken: String, timeout: TimeInterval = defaultAckTimeout) async throws -> PopopxPECSBLEReceipt {
+    func sendCRL(_ compactToken: String, epoch: Int, timeout: TimeInterval = defaultAckTimeout) async throws -> PopopxPECSBLEReceipt {
         try await send(
             payload: Data(compactToken.utf8),
             expectation: .crl,
             label: NSLocalizedString("Sending the revocation to the device…", comment: "PECS BLE: crl in flight"),
-            timeout: timeout
+            timeout: timeout,
+            crlEpoch: epoch
         )
     }
 
@@ -445,6 +475,51 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
             label: NSLocalizedString("Talking to the device…", comment: "PECS BLE: control in flight"),
             timeout: timeout
         )
+    }
+
+    /// Reads the Authorization characteristic (5ec50005): the device's
+    /// `state | reason | text` view of its last credential push. The status
+    /// survives a disconnect on purpose, so this answers both right after
+    /// the grant write and again after reconnecting.
+    func readAuthStatus(timeout: TimeInterval = PopopxPECSBLECentral.defaultAckTimeout) async throws -> PopopxPECSAuthStatus {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                guard let peripheral = self.peripheral, peripheral.state == .connected else {
+                    continuation.resume(throwing: PopopxPECSBLECentralError.notConnected)
+                    return
+                }
+                guard let characteristic = self.authorizationCharacteristic else {
+                    continuation.resume(throwing: PopopxPECSBLECentralError.characteristicMissing)
+                    return
+                }
+                if self.authReadCompletion != nil {
+                    self.finishAuthRead(.failure(PopopxPECSBLECentralError.cancelled))
+                }
+                self.authReadCompletion = { result in
+                    continuation.resume(with: result)
+                }
+                if timeout > 0 {
+                    let item = DispatchWorkItem { [weak self] in
+                        self?.finishAuthRead(.failure(PopopxPECSBLECentralError.timedOut))
+                    }
+                    self.authReadTimeoutItem = item
+                    self.queue.asyncAfter(deadline: .now() + timeout, execute: item)
+                }
+                peripheral.readValue(for: characteristic)
+            }
+        }
+    }
+
+    /// Resolves the one pending status read exactly once; runs on `queue`.
+    private func finishAuthRead(_ result: Result<PopopxPECSAuthStatus, Error>) {
+        authReadTimeoutItem?.cancel()
+        authReadTimeoutItem = nil
+        let completion = authReadCompletion
+        authReadCompletion = nil
+        if case .success(let status) = result {
+            publish { $0.authStatus = status }
+        }
+        completion?(result)
     }
 
     // MARK: Scan internals
@@ -534,7 +609,8 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
         payload: Data,
         expectation: PopopxPECSBLEReceipt.Kind,
         label: String,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        crlEpoch: Int? = nil
     ) async throws -> PopopxPECSBLEReceipt {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
@@ -580,7 +656,7 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
                 session.onTelemetry = { [weak self] readings in
                     self?.publish { $0.telemetry = readings }
                 }
-                session.begin(payload: payload, expectation: expectation, transport: transport, timeout: timeout) { result in
+                session.begin(payload: payload, expectation: expectation, transport: transport, timeout: timeout, crlEpoch: crlEpoch) { result in
                     self.queue.async {
                         if self.session === session {
                             self.session = nil
@@ -639,6 +715,7 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
             self.session = nil
         }
         transport = nil
+        finishAuthRead(.failure(PopopxPECSBLECentralError.notConnected))
         if let peripheral, let manager {
             manager.cancelPeripheralConnection(peripheral)
         }
@@ -666,6 +743,7 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
             self.session = nil
         }
         transport = nil
+        finishAuthRead(.failure(PopopxPECSBLECentralError.notConnected))
         publishPhase(.failed(error.errorDescription ?? "Bluetooth error"))
         if let peripheral, let manager {
             manager.cancelPeripheralConnection(peripheral)
@@ -784,10 +862,13 @@ extension PopopxPECSBLECentral: CBCentralManagerDelegate {
             self.session = nil
         }
         transport = nil
+        finishAuthRead(.failure(PopopxPECSBLECentralError.notConnected))
         self.peripheral = nil
         rxCharacteristic = nil
         txCharacteristic = nil
         offerCharacteristic = nil
+        authorizationCharacteristic = nil
+        crlCharacteristic = nil
         publish { $0.connectedPeripheralID = nil }
         publish { $0.connectedName = nil }
         if case .failed = phaseStorage {
@@ -857,6 +938,16 @@ extension PopopxPECSBLECentral: CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        if characteristic.uuid == PopopxPECSBluetooth.authorizationUUID {
+            if let error {
+                finishAuthRead(.failure(error))
+            } else if let data = characteristic.value, let status = PopopxPECSAuthStatus.decode(data) {
+                finishAuthRead(.success(status))
+            } else {
+                finishAuthRead(.failure(PopopxPECSBLECentralError.authStatusInvalid))
+            }
+            return
+        }
         guard error == nil, let data = characteristic.value else { return }
         switch characteristic.uuid {
         case PopopxPECSBluetooth.offerUUID:
