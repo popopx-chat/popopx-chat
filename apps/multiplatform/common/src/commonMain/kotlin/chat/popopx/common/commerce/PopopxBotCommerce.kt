@@ -25,7 +25,9 @@ import kotlinx.serialization.Serializable
 //    (`s`) covers `popopx|btcpay_receipt|n|sku|q|tx|t`, so altering the sku, the quantity, the tx reference or
 //    the time is one failed verification. There is no trusted root to check the key against — the trust is the
 //    tamper trail plus "the receipt only becomes actionable through the order it names", the same model the rest
-//    of this module states in `PopopxCommerceSignature` ("do not add one").
+//    of this module states in `PopopxCommerceSignature` ("do not add one"). The official online signer's key is
+//    additionally listed in [PopopxBotIssuerTrust] so a card can mark it — an identity annotation, never a
+//    validity shortcut: unlisted keys keep verifying the old way, which is what backward compatibility means here.
 //
 // ### What the anti-replay claim honestly covers
 // The ledger binds a nonce to the chat it was ordered in and to a terminal "activated" state. Re-sending the same
@@ -165,6 +167,18 @@ data class PopopxBotReceiptToken(
   /** The tamper trail: verified against the carried key, exactly the "origin, not an identity chain" model of the module. */
   val isIssuerSignatureValid: Boolean
     get() = PopopxCommerceSignature.shared.verify(signature, canonicalBytes(), issuerPublicKeyBase64URL)
+
+  /**
+   * Whether the carried key is the official online signer's, per [PopopxBotIssuerTrust]. Identity, not validity:
+   * the gate stays [isIssuerSignatureValid], so a receipt carrying this key with a foreign signature still fails
+   * and receipts carrying unlisted keys still verify.
+   */
+  val isTrustedIssuer: Boolean
+    get() = PopopxBotIssuerTrust.isTrustedIssuer(issuerPublicKeyBase64URL)
+
+  /** The 16-hex fingerprint of the carried key (what the bot's `keygen` prints), or null when it is not base64url. */
+  val issuerFingerprint: String?
+    get() = PopopxBotIssuerTrust.fingerprint(issuerPublicKeyBase64URL)
 
   fun wireString(): String =
     "$SCHEME://$HOST?kind=$KIND&v=$VERSION&n=$nonce&sku=${sku.productId}&q=$quantity&tx=$txId&t=$issuedAtMs&e=$issuerPublicKeyBase64URL&s=$signature"

@@ -534,6 +534,15 @@ private fun PopopxBotReceiptCard(payload: PopopxBotReceiptToken, context: Popopx
       fontSize = 13.sp,
       color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
     )
+    // Identity, not validity: this marks the official online signer's key. An unlisted key still verifies the old
+    // way (backward compatibility) and simply carries no marker; the note never appears over a failed signature.
+    if (payload.isTrustedIssuer && payload.isIssuerSignatureValid) {
+      CommerceNote(
+        MR.images.ic_check_circle_filled,
+        stringResource(MR.strings.commerce_bot_receipt_official, payload.issuerFingerprint ?: ""),
+        PopopxSuccessInk,
+      )
+    }
     Divider(Modifier.fillMaxWidth(), thickness = 0.5.dp, color = PopopxSeparator)
     when {
       !context.incoming ->

@@ -5,12 +5,15 @@ import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxBadgePhase
 import chat.popopx.common.commerce.PopopxBillingSku
 import chat.popopx.common.commerce.PopopxBotActivation
+import chat.popopx.common.commerce.PopopxBotIssuerTrust
 import chat.popopx.common.commerce.PopopxBotOrderToken
 import chat.popopx.common.commerce.PopopxBotOrders
 import chat.popopx.common.commerce.PopopxBotReceiptState
 import chat.popopx.common.commerce.PopopxBotReceiptToken
 import chat.popopx.common.commerce.PopopxBotSku
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
+import chat.popopx.common.crypto.base64UrlDecode
+import java.math.BigInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -121,6 +124,41 @@ class PopopxBotCommerceTest {
     assertNotNull(tampered)
     assertNotEquals(receipt.quantity, tampered.quantity)
     assertFalse(tampered.isIssuerSignatureValid, "a field edited after signing must fail verification")
+  }
+
+  // MARK: official issuer trust
+
+  @Test
+  fun theOfficialIssuerKeyIsWhitelistedAndPassesTheVerifyContract() {
+    val key = PopopxBotIssuerTrust.OFFICIAL_ISSUER_PUBLIC_KEY_BASE64URL
+    // The shipped text must be the key the bot's keygen printed: a 65-byte x9.63 point, on the P-256 curve,
+    // whose fingerprint is the quoted `5bd044af12db9ce1`. verify() cannot say these facts out loud — a
+    // malformed key and a wrong signature both answer false — so the shape is asserted directly.
+    val point = assertNotNull(base64UrlDecode(key), "the whitelist entry must be base64url")
+    assertEquals(65, point.size, "x9.63 uncompressed point")
+    assertEquals(0x04, point[0].toInt(), "uncompressed marker")
+    assertTrue(isOnP256Curve(point), "the key must be a point on P-256")
+    assertEquals("5bd044af12db9ce1", PopopxBotIssuerTrust.fingerprint(key), "the fingerprint keygen prints")
+    assertEquals(PopopxBotIssuerTrust.OFFICIAL_ISSUER_FINGERPRINT, PopopxBotIssuerTrust.fingerprint(key))
+    assertNull(PopopxBotIssuerTrust.fingerprint("not*base64"), "undecodable text has no fingerprint")
+
+    // Whitelisted, and the token surfaces that as an identity signal — while the fixture's key is not listed.
+    assertTrue(PopopxBotIssuerTrust.isTrustedIssuer(key))
+    assertFalse(PopopxBotIssuerTrust.isTrustedIssuer(fixture.signature.localPublicKeyBase64URL()))
+    val receipt = fixture.signedReceipt(PopopxBotOrderToken.mintNonce())
+    assertFalse(receipt.isTrustedIssuer, "the fixture signer is not the official issuer")
+    assertEquals(key, PopopxBotIssuerTrust.trustedIssuerPublicKeysBase64URL.first(), "official first")
+
+    // Identity is never a validity shortcut: the official key carried over a foreign signature still fails the
+    // gate, and that run is also the proof the verifier ACCEPTS the key material — the exact point goes through
+    // the EC maths and answers false instead of being refused as malformed or throwing. A literal positive
+    // needs one signature from the bot's private key, which never leaves the deployment; the positive control
+    // of the same verify() call is the fixture roundtrip beside it.
+    val forged = receipt.copy(issuerPublicKeyBase64URL = key)
+    assertTrue(forged.isTrustedIssuer)
+    assertFalse(forged.isIssuerSignatureValid, "carrying the official key does not make a foreign signature pass")
+    assertTrue(receipt.isIssuerSignatureValid, "positive control: same verify() call, signature under its own key")
+    assertFalse(fixture.signature.verify(receipt.signature, receipt.canonicalBytes(), key))
   }
 
   // MARK: activation
@@ -244,4 +282,19 @@ class PopopxBotCommerceTest {
     assertEquals(start, row.activatedAtMs)
     assertIs<PopopxBotReceiptState.AlreadyActivated>(reopened.receiptState(receipt, 7L))
   }
+}
+
+/**
+ * Curve membership for a decoded x9.63 point — `verify()` collapses "key not on the curve" and "signature
+ * wrong" into the same false, so the one fact that must be pinned about the shipped key is checked here.
+ */
+private fun isOnP256Curve(point: ByteArray): Boolean {
+  if (point.size != 65 || point[0] != 0x04.toByte()) return false
+  val p = BigInteger("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff", 16)
+  val a = p.subtract(BigInteger.valueOf(3))
+  val b = BigInteger("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b", 16)
+  val x = BigInteger(1, point.copyOfRange(1, 33))
+  val y = BigInteger(1, point.copyOfRange(33, 65))
+  if (x >= p || y >= p) return false
+  return y.multiply(y).mod(p) == x.multiply(x).multiply(x).add(a.multiply(x)).add(b).mod(p)
 }

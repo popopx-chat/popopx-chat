@@ -5238,6 +5238,7 @@
   <!-- Payment bot commerce: the BTCPay lane's receipt card, tier list and failure copy -->
   <string name="commerce_bot_receipt_title">Payment receipt</string>
   <string name="commerce_bot_receipt_tx">Payment reference %1$s</string>
+  <string name="commerce_bot_receipt_official">Official signer · %1$s</string>
   <string name="commerce_bot_receipt_invalid">The receipt signature does not verify: this card is not the one the payment bot signed.</string>
   <string name="commerce_bot_receipt_unknown">No order on this device names this receipt. Only the device that placed the order can activate it.</string>
   <string name="commerce_bot_receipt_wrong_chat">This receipt belongs to an order placed in a different chat.</string>

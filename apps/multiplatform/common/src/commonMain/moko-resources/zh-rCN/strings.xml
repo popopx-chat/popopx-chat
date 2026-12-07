@@ -4895,6 +4895,7 @@
   <!-- Payment bot commerce: the BTCPay lane's receipt card, tier list and failure copy -->
   <string name="commerce_bot_receipt_title">支付回执</string>
   <string name="commerce_bot_receipt_tx">支付参考号 %1$s</string>
+  <string name="commerce_bot_receipt_official">官方签发方 · %1$s</string>
   <string name="commerce_bot_receipt_invalid">回执签名验证失败：这不是支付机器人签署的那张卡片。</string>
   <string name="commerce_bot_receipt_unknown">本设备上没有与此回执对应的订单。只有下单的设备才能激活它。</string>
   <string name="commerce_bot_receipt_wrong_chat">此回执属于在另一个聊天中下的订单。</string>

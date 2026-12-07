@@ -4895,6 +4895,7 @@
   <!-- Payment bot commerce: the BTCPay lane's receipt card, tier list and failure copy -->
   <string name="commerce_bot_receipt_title">Recibo de pagamento</string>
   <string name="commerce_bot_receipt_tx">Referência do pagamento %1$s</string>
+  <string name="commerce_bot_receipt_official">Signatário oficial · %1$s</string>
   <string name="commerce_bot_receipt_invalid">A assinatura do recibo não é válida: este não é o cartão assinado pelo bot de pagamento.</string>
   <string name="commerce_bot_receipt_unknown">Nenhum pedido neste dispositivo corresponde a este recibo. Só o dispositivo que fez o pedido pode ativá-lo.</string>
   <string name="commerce_bot_receipt_wrong_chat">Este recibo pertence a um pedido feito em outra conversa.</string>
