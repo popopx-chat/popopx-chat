@@ -132,6 +132,17 @@ private enum Copy {
     static let revocationRecord = NSLocalizedString("Revocation record", comment: "PECS: revoked section")
     static let deviceNotFound = NSLocalizedString("The device record could not be found.", comment: "PECS: missing device")
     static let done = NSLocalizedString("Done", comment: "PECS: done button")
+
+    static let scanTitle = NSLocalizedString("Scan nearby hardware", comment: "PECS BLE: entry title")
+    static let scanEntrySubtitle = NSLocalizedString("Find a PECS device advertising over Bluetooth, then authorize it on this phone.", comment: "PECS BLE: entry subtitle")
+    static let pairingID = NSLocalizedString("Pairing ID", comment: "PECS: challenge binding label")
+    static let bluetooth = NSLocalizedString("Bluetooth", comment: "PECS: BLE section label")
+    static let bleSending = NSLocalizedString("Sending the grant over Bluetooth…", comment: "PECS: BLE grant in flight")
+    static let bleDelivered = NSLocalizedString("Delivered over Bluetooth", comment: "PECS: BLE grant acked")
+    static let bleNotDelivered = NSLocalizedString("Not delivered over Bluetooth", comment: "PECS: BLE grant failed")
+    static let bleFallback = NSLocalizedString("You can still deliver the grant with the QR code or over the local network.", comment: "PECS: BLE fallback note")
+    static let revocationDelivered = NSLocalizedString("Revocation delivered over Bluetooth.", comment: "PECS: BLE CRL acked")
+    static let revocationNotDelivered = NSLocalizedString("Revocation not delivered over Bluetooth — deliver the CRL over QR or LAN.", comment: "PECS: BLE CRL failed")
 }
 
 // MARK: - Shared bits
@@ -296,6 +307,7 @@ struct PopopxDevicesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
+                scanEntry
                 if store.devices.isEmpty {
                     emptyCard
                 } else {
@@ -345,6 +357,43 @@ struct PopopxDevicesView: View {
             in: RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard, style: .continuous),
             wash: PopopxPalette.brand
         )
+    }
+
+    private var scanEntry: some View {
+        NavigationLink {
+            PopopxPECSBLEScanView()
+        } label: {
+            HStack(spacing: PopopxMetrics.spaceS) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(PopopxPalette.brand)
+                    .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
+                    .background(PopopxPalette.brand.opacity(0.10), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Copy.scanTitle)
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                    Text(Copy.scanEntrySubtitle)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: PopopxMetrics.spaceXS)
+                Image(systemName: "chevron.right")
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.labelHint)
+            }
+            .padding(PopopxMetrics.spaceM)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+            .overlay(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard, style: .continuous)
+                    .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+            )
+        }
+        .buttonStyle(PopopxPressButtonStyle())
     }
 
     private func deviceCard(_ device: PopopxPECSDevice) -> some View {
@@ -406,6 +455,9 @@ struct PopopxDevicesView: View {
 
 struct PopopxDeviceAuthorizeSheet: View {
     let request: PopopxPECSPairRequest
+    /// Set when this sheet was raised from a live BLE scan: after signing, the
+    /// grant is written to RX in framed fragments and confirmed by its ack.
+    var ble: PopopxPECSBLECentral? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
@@ -415,11 +467,19 @@ struct PopopxDeviceAuthorizeSheet: View {
     @State private var validity: PopopxPECSValidity = .thirtyDays
     @State private var issued: IssuedGrant?
     @State private var busy = false
+    @State private var bleStage: BLEStage = .idle
     @State private var toast = PopopxToastModel()
 
     private struct IssuedGrant {
         let device: PopopxPECSDevice
         let token: String
+    }
+
+    private enum BLEStage: Equatable {
+        case idle
+        case sending
+        case acknowledged(String)
+        case failed(String)
     }
 
     var body: some View {
@@ -464,6 +524,10 @@ struct PopopxDeviceAuthorizeSheet: View {
                         }
                     }
                     .padding(.vertical, PopopxMetrics.spaceXS)
+                }
+                if let binding = request.challengeBinding {
+                    PopopxSettingsDivider()
+                    infoRow(Copy.pairingID, String(binding.pairingIDHex.prefix(12)) + "…", mono: true)
                 }
             }
 
@@ -530,12 +594,69 @@ struct PopopxDeviceAuthorizeSheet: View {
             }
             .padding(.horizontal, PopopxMetrics.gutter)
 
+            if ble != nil {
+                bleCard
+            }
+
             qrCard(token: issued.token)
 
             PopopxSectionCard {
                 infoRow(Copy.deviceID, issued.device.deviceID, mono: true)
                 PopopxSettingsDivider()
                 infoRow(Copy.expires, issued.device.expiresAt.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? Copy.neverExpires)
+            }
+        }
+    }
+
+    @ViewBuilder private var bleCard: some View {
+        PopopxSectionCard(Copy.bluetooth) {
+            switch bleStage {
+            case .idle, .sending:
+                HStack(spacing: PopopxMetrics.spaceS) {
+                    ProgressView().tint(PopopxPalette.brand)
+                    Text(Copy.bleSending)
+                        .font(PopopxType.meta)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, PopopxMetrics.spaceXS)
+            case .acknowledged(let detail):
+                HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(PopopxPalette.successInk)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Copy.bleDelivered)
+                            .font(PopopxType.meta)
+                            .foregroundStyle(PopopxPalette.label)
+                        if !detail.isEmpty, detail.lowercased() != "accepted", detail.lowercased() != "ok" {
+                            Text(detail)
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.labelSecondary)
+                        }
+                    }
+                }
+                .padding(.vertical, PopopxMetrics.spaceXS)
+            case .failed(let message):
+                HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(PopopxPalette.dangerInk)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Copy.bleNotDelivered)
+                            .font(PopopxType.meta)
+                            .foregroundStyle(PopopxPalette.label)
+                        Text(message)
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(Copy.bleFallback)
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, PopopxMetrics.spaceXS)
             }
         }
     }
@@ -599,13 +720,35 @@ struct PopopxDeviceAuthorizeSheet: View {
                 request,
                 name: request.name ?? "",
                 scopes: Array(selectedScopes),
-                validity: validity
+                validity: validity,
+                blePeripheralID: ble?.connectedPeripheralID?.uuidString
             )
             issued = IssuedGrant(device: result.device, token: result.token)
             PopopxHaptics.notice(.success)
+            if let ble {
+                bleStage = .sending
+                sendOverBluetooth(ble, compact: result.device.grantCompact)
+            }
         } catch {
             PopopxHaptics.notice(.error)
             toast.show(error.localizedDescription, kind: .danger)
+        }
+    }
+
+    private func sendOverBluetooth(_ central: PopopxPECSBLECentral, compact: String?) {
+        guard let compact, !compact.isEmpty else {
+            bleStage = .failed(PopopxPECSBLECentralError.notConnected.errorDescription ?? "")
+            return
+        }
+        Task {
+            do {
+                let receipt = try await central.sendGrant(compact)
+                bleStage = .acknowledged(receipt.detail ?? receipt.status)
+                PopopxHaptics.notice(.success)
+            } catch {
+                bleStage = .failed(error.localizedDescription)
+                PopopxHaptics.notice(.error)
+            }
         }
     }
 
@@ -636,6 +779,7 @@ struct PopopxDeviceDetailSheet: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var store = PopopxPECSDeviceStore.shared
+    @StateObject private var ble = PopopxPECSBLECentral()
     @State private var confirmingRevoke = false
     @State private var toast = PopopxToastModel()
 
@@ -650,6 +794,9 @@ struct PopopxDeviceDetailSheet: View {
                 heroCard(device)
                 infoCard(device)
                 scopesCard(device)
+                if device.status == .authorized {
+                    PopopxPECSBLEControlPanel(device: device, central: ble)
+                }
                 if device.status == .authorized, let token = device.grantToken {
                     qrCard(token: token)
                 }
@@ -669,6 +816,9 @@ struct PopopxDeviceDetailSheet: View {
         }
         .popopxToast(toast)
         .presentationDetents([.large])
+        .onDisappear {
+            ble.shutdown()
+        }
         .confirmationDialog(Copy.revokeTitle, isPresented: $confirmingRevoke, titleVisibility: .visible) {
             Button(Copy.revoke, role: .destructive) { revoke() }
             Button("Cancel", role: .cancel) { }
@@ -867,9 +1017,29 @@ struct PopopxDeviceDetailSheet: View {
             _ = try store.revoke(deviceID: deviceID)
             PopopxHaptics.notice(.warning)
             toast.show(Copy.revoked, kind: .danger)
+            pushRevocationOverBluetooth()
         } catch {
             PopopxHaptics.notice(.error)
             toast.show(error.localizedDescription, kind: .danger)
+        }
+    }
+
+    /// When the direct channel is up, the fresh `POPOPX_CRL` goes to the
+    /// device immediately; QR and LAN stay available regardless.
+    private func pushRevocationOverBluetooth() {
+        guard let token = store.device(id: deviceID)?.crlCompact else { return }
+        switch ble.phase {
+        case .ready, .offerReady:
+            Task {
+                do {
+                    _ = try await ble.sendCRL(token)
+                    toast.show(Copy.revocationDelivered, kind: .success)
+                } catch {
+                    toast.show(Copy.revocationNotDelivered, kind: .danger)
+                }
+            }
+        default:
+            break
         }
     }
 }

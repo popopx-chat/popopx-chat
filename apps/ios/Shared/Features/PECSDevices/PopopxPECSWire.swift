@@ -67,11 +67,82 @@ enum PopopxPECS {
 extension Data {
     /// Lowercase hex, the shape `key_sha256` and fingerprints use.
     var popopxPECSHex: String { map { String(format: "%02x", $0) }.joined() }
+
+    /// Strict hex decode: an odd length or any non-hex character yields nil
+    /// (an offer nonce is typed back by a person as often as it is scanned).
+    init?(popopxPECSHex string: String) {
+        guard string.count % 2 == 0, !string.isEmpty else { return nil }
+        var bytes = Data(capacity: string.count / 2)
+        var index = string.startIndex
+        while index < string.endIndex {
+            let next = string.index(index, offsetBy: 2)
+            guard let byte = UInt8(string[index..<next], radix: 16) else { return nil }
+            bytes.append(byte)
+            index = next
+        }
+        self = bytes
+    }
 }
 
 private func popopxPECSAppendLE64(_ value: UInt64, to data: inout Data) {
     var little = value.littleEndian
     withUnsafeBytes(of: &little) { data.append(contentsOf: $0) }
+}
+
+// MARK: - Challenge binding (PECS v1.2.1)
+
+/// The phone-side twin of the embedded SDK's `popopx_pair_binding`, computed
+/// exactly as `core/pairing.c` does so a device and this app agree byte for
+/// byte:
+///
+/// ```
+/// pairing_id       = SHA-256( label32("POPOPX-PECS-PAIR-v1")        ||
+///                             0xB8 || peer_pub[32] || nonce[16] || i64le(not_after) )
+/// offer_nonce_hash = SHA-256( label32("POPOPX-PECS-PAIR-NONCE-v1")   || nonce[16] )
+/// ```
+///
+/// The two digests ride the signed grant, so a captured old offer cannot be
+/// replayed onto a no-RTC device across a reboot: the device compares the
+/// grant's binding against its *live* offer, and this app keeps a consumed
+/// ring so it never signs the same challenge twice either.
+struct PopopxPECSChallengeBinding: Equatable, Sendable {
+    static let pairLabel = "POPOPX-PECS-PAIR-v1"
+    static let nonceLabel = "POPOPX-PECS-PAIR-NONCE-v1"
+    static let offerMagic: UInt8 = 0xB8
+    static let nonceByteCount = 16
+
+    let pairingID: Data
+    let offerNonceHash: Data
+
+    var pairingIDHex: String { pairingID.popopxPECSHex }
+    var offerNonceHashHex: String { offerNonceHash.popopxPECSHex }
+
+    /// nil when the offer's nonce is not the 16-byte one-time challenge that
+    /// v1.2.1 binds (a legacy QR may carry any hex string; that grant then
+    /// keeps the v1 11-field body).
+    init?(publicKey: Data, nonce: Data, notAfter: Int64 = 0) {
+        guard publicKey.count == 32, nonce.count == Self.nonceByteCount else { return nil }
+        var pairDomain = Data(capacity: 32 + 1 + 32 + 16 + 8)
+        pairDomain.append(Self.label32(Self.pairLabel))
+        pairDomain.append(Self.offerMagic)
+        pairDomain.append(publicKey)
+        pairDomain.append(nonce)
+        popopxPECSAppendLE64(UInt64(bitPattern: notAfter), to: &pairDomain)
+        self.pairingID = Data(SHA256.hash(data: pairDomain))
+
+        var nonceDomain = Data(capacity: 32 + 16)
+        nonceDomain.append(Self.label32(Self.nonceLabel))
+        nonceDomain.append(nonce)
+        self.offerNonceHash = Data(SHA256.hash(data: nonceDomain))
+    }
+
+    /// The C SDK zero-pads a label into a 32-byte field (`memset(msg, 0, 32)`).
+    static func label32(_ label: String) -> Data {
+        var out = Data(repeating: 0, count: 32)
+        let bytes = Data(label.utf8).prefix(32)
+        out.replaceSubrange(0..<bytes.count, with: bytes)
+        return out
+    }
 }
 
 // MARK: - RFC 8785 JCS
@@ -260,6 +331,16 @@ struct PopopxPECSPairRequest: Identifiable, Equatable, Sendable {
     var endpoint: String? {
         guard let lanAddress, let lanPort else { return nil }
         return "\(lanAddress):\(lanPort)"
+    }
+
+    /// The one-time challenge when the offer carries the 16-byte v1.2.1
+    /// nonce; nil for legacy codes (shorter or longer hex strings), whose
+    /// grants keep the 11-field body.
+    var challengeBinding: PopopxPECSChallengeBinding? {
+        guard nonce.count == PopopxPECSChallengeBinding.nonceByteCount * 2,
+              let bytes = Data(popopxPECSHex: nonce)
+        else { return nil }
+        return PopopxPECSChallengeBinding(publicKey: publicKey, nonce: bytes)
     }
 
     private static let allowedKeys: Set<String> = [
@@ -509,9 +590,13 @@ struct PopopxPECSGrant {
     let expiresAt: Date?
     let crlEpoch: Int
     let nonce: String
+    /// PECS v1.2.1 challenge binding. nil keeps the v1 11-field body (legacy
+    /// offers); when present the body gains `pairing_id` and
+    /// `offer_nonce_hash`, both inside the signature.
+    var binding: PopopxPECSChallengeBinding? = nil
 
     func bodyValue() -> PopopxPECSJSON.Value {
-        .object([
+        var pairs: [(String, PopopxPECSJSON.Value)] = [
             ("v", .int(Self.version)),
             ("type", .string(Self.type)),
             ("issuer", .string(issuer)),
@@ -523,7 +608,12 @@ struct PopopxPECSGrant {
             ("expires_at", expiresAt.map { .string(PopopxPECSClock.iso($0)) } ?? .null),
             ("crl_epoch", .int(Int64(crlEpoch))),
             ("nonce", .string(nonce))
-        ])
+        ]
+        if let binding {
+            pairs.append(("pairing_id", .string(binding.pairingIDHex)))
+            pairs.append(("offer_nonce_hash", .string(binding.offerNonceHashHex)))
+        }
+        return .object(pairs)
     }
 
     func canonicalBody() -> Data {

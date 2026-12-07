@@ -342,4 +342,106 @@ final class PopopxPECSWireTests: XCTestCase {
         )
         XCTAssertNil(PopopxPECSValidity.permanent.expiry(from: issued))
     }
+
+    // MARK: - Challenge binding (PECS v1.2.1)
+
+    private let challengeNonceHex = "00112233445566778899aabbccddeeff"
+    /// Python `hashlib` over the exact `core/pairing.c` domains — independent
+    /// of this implementation.
+    private let pinnedPairingID = "50d16b30281316147f1d4a8075fe1739264eab19811fcab77376c28a59373e8b"
+    private let pinnedOfferNonceHash = "25a767a367dd18c2a19c8906b17733fb83069c57a4afdc52cb393a8b976db297"
+
+    func testChallengeBindingMatchesPythonReference() {
+        let binding = PopopxPECSChallengeBinding(
+            publicKey: Data((0..<32).map { UInt8($0) }),
+            nonce: Data(popopxPECSHex: challengeNonceHex)!
+        )
+        XCTAssertNotNil(binding)
+        XCTAssertEqual(binding?.pairingIDHex, pinnedPairingID)
+        XCTAssertEqual(binding?.offerNonceHashHex, pinnedOfferNonceHash)
+
+        // The 16-byte challenge is what the parser binds; a legacy 8-byte
+        // nonce keeps the unbound 11-field grant.
+        let bound = PopopxPECSPairRequest(text: pairingURI("v=1&pk=\(publicKeyB64)&n=\(challengeNonceHex)"))
+        XCTAssertEqual(bound?.challengeBinding?.pairingIDHex, pinnedPairingID)
+        XCTAssertNil(PopopxPECSPairRequest(text: pairingURI(validQuery))?.challengeBinding)
+        XCTAssertNil(PopopxPECSChallengeBinding(
+            publicKey: Data((0..<32).map { UInt8($0) }),
+            nonce: Data(popopxPECSHex: "0011223344556677")!
+        ))
+    }
+
+    func testBoundGrantCanonicalBodyPinsChallengeFields() {
+        let request = PopopxPECSPairRequest(text: pairingURI("v=1&pk=\(publicKeyB64)&n=\(challengeNonceHex)"))
+        let binding = request?.challengeBinding
+        XCTAssertNotNil(binding)
+
+        var grant = PopopxPECSGrant(
+            issuer: owner.issuer,
+            subject: "popx:device:\(derivedDeviceID)",
+            devicePublicKey: "ed25519:\(publicKeyB64)",
+            scopes: ["gpio.control", "sensor.read"],
+            transports: ["ble", "wifi"],
+            issuedAt: fixedIssuedAt,
+            expiresAt: nil,
+            crlEpoch: 1,
+            nonce: challengeNonceHex
+        )
+        grant.binding = binding
+        XCTAssertEqual(
+            String(data: grant.canonicalBody(), encoding: .utf8),
+            #"{"crl_epoch":1,"device_public_key":"ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8","expires_at":null,"issued_at":"2027-01-15T08:00:00.000Z","issuer":"popx:owner:56475aa7","nonce":"00112233445566778899aabbccddeeff","offer_nonce_hash":"25a767a367dd18c2a19c8906b17733fb83069c57a4afdc52cb393a8b976db297","pairing_id":"50d16b30281316147f1d4a8075fe1739264eab19811fcab77376c28a59373e8b","scopes":["gpio.control","sensor.read"],"subject":"popx:device:POPX-CC6W-TAB6-RGSP-D48J","transports":["ble","wifi"],"type":"POPOPX_AUTHORIZATION","v":1}"#
+        )
+
+        // Both challenge digests sit inside the owner signature.
+        let signature = owner.sign(grant.canonicalBody())
+        XCTAssertNotNil(signature)
+        XCTAssertTrue(PopopxPECSOwnerIdentity.verify(
+            signature!, for: grant.canonicalBody(), publicKey: owner.publicKey
+        ))
+        let compact = grant.compactToken(signature: signature!)
+        XCTAssertTrue(compact.contains(#""pairing_id":"\#(pinnedPairingID)""#))
+        XCTAssertTrue(compact.contains(#""offer_nonce_hash":"\#(pinnedOfferNonceHash)""#))
+
+        // The unbound grant keeps exactly 11 fields — the legacy body.
+        let unbound = PopopxPECSGrant(
+            issuer: owner.issuer,
+            subject: "popx:device:\(derivedDeviceID)",
+            devicePublicKey: "ed25519:\(publicKeyB64)",
+            scopes: ["gpio.control", "sensor.read"],
+            transports: ["ble", "wifi"],
+            issuedAt: fixedIssuedAt,
+            expiresAt: nil,
+            crlEpoch: 1,
+            nonce: "0011223344556677"
+        )
+        let unboundBody = String(data: unbound.canonicalBody(), encoding: .utf8) ?? ""
+        XCTAssertFalse(unboundBody.contains("pairing_id"))
+        XCTAssertFalse(unboundBody.contains("offer_nonce_hash"))
+    }
+
+    func testReplayRingConsumesEitherDigestAndKeepsFour() {
+        var ring = PopopxPECSReplayRing()
+        func binding(_ keyByte: UInt8, _ nonceByte: UInt8) -> PopopxPECSChallengeBinding {
+            PopopxPECSChallengeBinding(
+                publicKey: Data(repeating: keyByte, count: 32),
+                nonce: Data(repeating: nonceByte, count: 16)
+            )!
+        }
+
+        let first = binding(1, 0x10)
+        XCTAssertFalse(ring.contains(first))
+        ring.consume(first)
+        XCTAssertTrue(ring.contains(first))
+        // The same offer nonce from a different peer key is the same challenge.
+        XCTAssertTrue(ring.contains(binding(2, 0x10)))
+        // A fresh nonce from the same peer is not.
+        XCTAssertFalse(ring.contains(binding(1, 0x11)))
+
+        for index in 0..<4 {
+            ring.consume(binding(UInt8(10 + index), UInt8(0x20 + index)))
+        }
+        XCTAssertEqual(ring.entries.count, PopopxPECSReplayRing.capacity)
+        XCTAssertFalse(ring.contains(first))
+    }
 }

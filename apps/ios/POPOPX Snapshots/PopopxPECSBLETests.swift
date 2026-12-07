@@ -1,0 +1,365 @@
+import XCTest
+@testable import POPOPX
+
+/// Pins the PECS v1.2.1 phone-side BLE layer against independently computed
+/// references: `zlib.crc32` for the checksums and the documented
+/// `u16 LE | payload | u32 LE CRC` unit layout from `mobile-profile.md`. The
+/// session tests drive the real state machine through a fake transport — the
+/// simulator has no CoreBluetooth radio — so fragment ordering, ack typing,
+/// telemetry delivery and the exactly-once completion are all observable.
+final class PopopxPECSBLETests: XCTestCase {
+
+    // MARK: - Fixtures
+
+    private let crcReference = "popopx-pecs-ble"
+
+    private func ack(_ type: String, status: String = "accepted", detail: String? = nil) -> Data {
+        var json: [String: Any] = ["type": type, "status": status]
+        if let detail { json["detail"] = detail }
+        return (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
+    }
+
+    private func unit(_ payload: Data) -> Data {
+        (try? PopopxPECSBLEFraming.unit(payload: payload)) ?? Data()
+    }
+
+    private final class FakeTransport: PopopxPECSBLETransporting {
+        enum Refusal: Error, Equatable {
+            case refused
+        }
+
+        let mtu: Int
+        private(set) var writes: [Data] = []
+        private let failAtWrite: Int?
+
+        init(mtu: Int = 23, failAtWrite: Int? = nil) {
+            self.mtu = mtu
+            self.failAtWrite = failAtWrite
+        }
+
+        func write(_ chunk: Data, completion: @escaping (Error?) -> Void) {
+            writes.append(chunk)
+            if let failAtWrite, writes.count == failAtWrite {
+                completion(Refusal.refused)
+                return
+            }
+            completion(nil)
+        }
+    }
+
+    // MARK: - Framing
+
+    func testCRC32ReferenceVectors() {
+        XCTAssertEqual(PopopxPECSBLEFraming.crc32(Data()), 0x0000_0000)
+        XCTAssertEqual(PopopxPECSBLEFraming.crc32(Data("123456789".utf8)), 0xCBF4_3926)
+        XCTAssertEqual(PopopxPECSBLEFraming.crc32(Data(crcReference.utf8)), 0x2BA1_53EA)
+    }
+
+    func testUnitByteLayout() {
+        let unit = try? PopopxPECSBLEFraming.unit(payload: Data("abc".utf8))
+        XCTAssertEqual(
+            unit.map { Array($0) },
+            [0x03, 0x00, 0x61, 0x62, 0x63, 0xC2, 0x41, 0x24, 0x35]
+        )
+        XCTAssertThrowsError(try PopopxPECSBLEFraming.unit(payload: Data())) { error in
+            XCTAssertEqual(error as? PopopxPECSBLEFraming.FramingError, .invalidUnitLength(0))
+        }
+        XCTAssertThrowsError(try PopopxPECSBLEFraming.unit(
+            payload: Data(repeating: 0, count: PopopxPECSBLEFraming.maxPayloadBytes + 1)
+        )) { error in
+            XCTAssertEqual(
+                error as? PopopxPECSBLEFraming.FramingError,
+                .payloadTooLarge(PopopxPECSBLEFraming.maxPayloadBytes + 1)
+            )
+        }
+    }
+
+    func testChunkSizeClampsToProfileWindow() {
+        XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 23), 20)
+        XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 1), 17)
+        XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 247), 244)
+        XCTAssertEqual(PopopxPECSBLEFraming.chunkSize(mtu: 1_000), 509)
+    }
+
+    func testFragmentsAdaptToMTUAndReassemble() throws {
+        let payload = Data((0..<300).map { UInt8($0 & 0xFF) })
+        let expectations: [(mtu: Int, count: Int)] = [(20, 18), (23, 16), (100, 4), (247, 2), (512, 1)]
+        for (mtu, count) in expectations {
+            let fragments = try PopopxPECSBLEFraming.fragments(payload: payload, mtu: mtu)
+            XCTAssertEqual(fragments.count, count, "MTU \(mtu)")
+            let chunk = PopopxPECSBLEFraming.chunkSize(mtu: mtu)
+            for fragment in fragments {
+                XCTAssertLessThanOrEqual(fragment.count, chunk, "MTU \(mtu)")
+            }
+            XCTAssertEqual(fragments.reduce(into: Data()) { $0.append($1) }, try PopopxPECSBLEFraming.unit(payload: payload))
+
+            var reassembler = PopopxPECSBLEFraming.Reassembler()
+            var completed: [Data] = []
+            for fragment in fragments {
+                if let value = try reassembler.feed(fragment) {
+                    completed.append(value)
+                }
+            }
+            XCTAssertEqual(completed, [payload], "MTU \(mtu)")
+            XCTAssertFalse(reassembler.expectsMore)
+        }
+    }
+
+    func testReassemblerAcceptsByteByByteDelivery() throws {
+        let payload = Data("frame-by-byte".utf8)
+        let wire = try PopopxPECSBLEFraming.unit(payload: payload)
+        var reassembler = PopopxPECSBLEFraming.Reassembler()
+        var completed: Data?
+        for byte in wire {
+            if let value = try reassembler.feed(Data([byte])) {
+                completed = value
+            }
+        }
+        XCTAssertEqual(completed, payload)
+    }
+
+    func testReassemblerRejectsOversizeLengthAndOverrun() {
+        var reassembler = PopopxPECSBLEFraming.Reassembler()
+        XCTAssertThrowsError(try reassembler.feed(Data([0x01, 0x20]))) { error in
+            XCTAssertEqual(
+                error as? PopopxPECSBLEFraming.FramingError,
+                .invalidUnitLength(PopopxPECSBLEFraming.maxPayloadBytes + 1)
+            )
+        }
+        XCTAssertFalse(reassembler.expectsMore)
+
+        // A second unit starting before the first one finished is an overrun:
+        // the declared length says five bytes but seven have arrived.
+        var overrun = PopopxPECSBLEFraming.Reassembler()
+        _ = try? overrun.feed(Data([0x05, 0x00, 0x61]))
+        XCTAssertThrowsError(try overrun.feed(Data(repeating: 0x42, count: 10))) { error in
+            XCTAssertEqual(error as? PopopxPECSBLEFraming.FramingError, .unitOverrun)
+        }
+    }
+
+    func testReassemblerDetectsChecksumMismatch() {
+        var wire = [UInt8](unit(Data("popopx".utf8)))
+        wire[2] ^= 0xFF
+        var reassembler = PopopxPECSBLEFraming.Reassembler()
+        XCTAssertThrowsError(try reassembler.feed(Data(wire))) { error in
+            guard case .checksumMismatch = error as? PopopxPECSBLEFraming.FramingError else {
+                return XCTFail("expected checksumMismatch, got \(error)")
+            }
+        }
+    }
+
+    // MARK: - Messages
+
+    func testDeviceMessageDecodesReceipts() throws {
+        let grant = PopopxPECSBLEDeviceMessage.decode(ack("POPOPX_GRANT_ACK", detail: "welcome"))
+        guard case .receipt(let receipt)? = grant else {
+            return XCTFail("expected grant receipt")
+        }
+        XCTAssertEqual(receipt.kind, .grant)
+        XCTAssertTrue(receipt.isAccepted)
+        XCTAssertEqual(receipt.detail, "welcome")
+
+        let refused = PopopxPECSBLEDeviceMessage.decode(ack("POPOPX_CRL_ACK", status: "refused"))
+        guard case .receipt(let refusedReceipt)? = refused else {
+            return XCTFail("expected crl receipt")
+        }
+        XCTAssertEqual(refusedReceipt.kind, .crl)
+        XCTAssertFalse(refusedReceipt.isAccepted)
+
+        XCTAssertEqual(
+            PopopxPECSBLEDeviceMessage.decode(ack("POPOPX_CONTROL_ACK")),
+            .receipt(PopopxPECSBLEReceipt(kind: .control, status: "accepted", pairingIDHex: nil, requestID: nil, detail: nil))
+        )
+        XCTAssertNil(PopopxPECSBLEDeviceMessage.decode(Data("not json".utf8)))
+    }
+
+    func testDeviceMessageDecodesTelemetryShapes() {
+        let arrayShape = #"{"type":"POPOPX_TELEMETRY","readings":[{"key":"temp","value":21.5,"unit":"C"},{"key":"relay","value":true}]}"#
+        guard case .telemetry(let arrayReadings)? = PopopxPECSBLEDeviceMessage.decode(Data(arrayShape.utf8)) else {
+            return XCTFail("expected telemetry")
+        }
+        XCTAssertEqual(arrayReadings, [
+            PopopxPECSTelemetryReading(key: "temp", value: "21.5", unit: "C"),
+            PopopxPECSTelemetryReading(key: "relay", value: "1", unit: nil)
+        ])
+
+        let mapShape = #"{"type":"POPOPX_TELEMETRY","readings":{"humidity":"40","temp":21}}"#
+        guard case .telemetry(let mapReadings)? = PopopxPECSBLEDeviceMessage.decode(Data(mapShape.utf8)) else {
+            return XCTFail("expected telemetry")
+        }
+        XCTAssertEqual(mapReadings.map(\.key), ["humidity", "temp"])
+        XCTAssertEqual(mapReadings.compactMap(\.unit), [])
+
+        XCTAssertEqual(
+            PopopxPECSBLEDeviceMessage.decode(Data(#"{"type":"POPOPX_FUTURE"}"#.utf8)),
+            .unknown("POPOPX_FUTURE")
+        )
+    }
+
+    func testControlCommandPayloadCarriesRequestID() throws {
+        let payload = PopopxPECSControlCommand.query.payload(requestID: "abc-123")
+        let json = try JSONSerialization.jsonObject(with: payload) as? [String: Any]
+        XCTAssertEqual(json?["type"] as? String, "POPOPX_CONTROL")
+        XCTAssertEqual(json?["command"] as? String, "query")
+        XCTAssertEqual(json?["request_id"] as? String, "abc-123")
+        XCTAssertEqual(PopopxPECSControlCommand.allCases.map(\.rawValue), ["query", "toggle"])
+    }
+
+    // MARK: - Session state machine
+
+    func testSessionWritesEveryFragmentThenCompletesOnMatchingAck() throws {
+        let transport = FakeTransport(mtu: 23)
+        let session = PopopxPECSBLESession()
+        var phases: [PopopxPECSBLESession.Phase] = []
+        session.onPhaseChange = { phases.append($0) }
+
+        var result: Result<PopopxPECSBLEReceipt, Error>?
+        let payload = Data(repeating: 0x5A, count: 100)
+        session.begin(payload: payload, expectation: .grant, transport: transport, timeout: 0) {
+            result = $0
+        }
+
+        let expected = try PopopxPECSBLEFraming.fragments(payload: payload, mtu: 23)
+        XCTAssertEqual(transport.writes, expected)
+        XCTAssertEqual(session.phase, .awaitingReceipt)
+        XCTAssertNil(result)
+        guard case .sending(let sent, let total)? = phases.first else {
+            return XCTFail("expected a sending phase first")
+        }
+        XCTAssertEqual(sent, 1)
+        XCTAssertEqual(total, expected.count)
+
+        session.receive(unit(ack("POPOPX_GRANT_ACK", detail: "ok")))
+        guard case .success(let receipt)? = result else {
+            return XCTFail("expected success, got \(String(describing: result))")
+        }
+        XCTAssertEqual(receipt.kind, .grant)
+        XCTAssertEqual(session.phase, .completed(receipt))
+    }
+
+    func testSessionIgnoresAChecksumForAnotherExchange() throws {
+        let transport = FakeTransport()
+        let session = PopopxPECSBLESession()
+        var result: Result<PopopxPECSBLEReceipt, Error>?
+        session.begin(payload: Data("grant".utf8), expectation: .grant, transport: transport, timeout: 0) {
+            result = $0
+        }
+
+        session.receive(unit(ack("POPOPX_CRL_ACK")))
+        XCTAssertNil(result)
+        XCTAssertEqual(session.phase, .awaitingReceipt)
+
+        session.receive(unit(ack("POPOPX_GRANT_ACK")))
+        guard case .success(let receipt)? = result else {
+            return XCTFail("expected success after the right ack")
+        }
+        XCTAssertEqual(receipt.kind, .grant)
+    }
+
+    func testSessionRejectsRefusalAndCorruption() throws {
+        let refusalTransport = FakeTransport()
+        let refused = PopopxPECSBLESession()
+        var refusalResult: Result<PopopxPECSBLEReceipt, Error>?
+        refused.begin(payload: Data("crl".utf8), expectation: .crl, transport: refusalTransport, timeout: 0) {
+            refusalResult = $0
+        }
+        refused.receive(unit(ack("POPOPX_CRL_ACK", status: "denied", detail: "epoch-too-old")))
+        guard case .failure(let refusal)? = refusalResult else {
+            return XCTFail("expected a refusal failure")
+        }
+        XCTAssertEqual(refusal as? PopopxPECSBLECentralError, .receiptRejected("epoch-too-old"))
+
+        let corrupt = PopopxPECSBLESession()
+        var corruptResult: Result<PopopxPECSBLEReceipt, Error>?
+        corrupt.begin(payload: Data("grant".utf8), expectation: .grant, transport: FakeTransport(), timeout: 0) {
+            corruptResult = $0
+        }
+        var wire = [UInt8](unit(ack("POPOPX_GRANT_ACK")))
+        wire[wire.count - 1] ^= 0xFF
+        corrupt.receive(Data(wire))
+        guard case .failure(let corruption)? = corruptResult else {
+            return XCTFail("expected a framing failure")
+        }
+        guard case .checksumMismatch = corruption as? PopopxPECSBLEFraming.FramingError else {
+            return XCTFail("expected checksumMismatch, got \(corruption)")
+        }
+    }
+
+    func testSessionDeliversTelemetryMidFlight() throws {
+        let transport = FakeTransport()
+        let session = PopopxPECSBLESession()
+        var telemetry: [[PopopxPECSTelemetryReading]] = []
+        session.onTelemetry = { telemetry.append($0) }
+        session.begin(payload: Data("query".utf8), expectation: .control, transport: transport, timeout: 0) { _ in }
+
+        session.receive(unit(Data(#"{"type":"POPOPX_TELEMETRY","readings":{"temp":"21"}}"#.utf8)))
+        XCTAssertEqual(telemetry, [[PopopxPECSTelemetryReading(key: "temp", value: "21", unit: nil)]])
+        XCTAssertEqual(session.phase, .awaitingReceipt)
+    }
+
+    func testSessionWriteFailureFailsFast() {
+        let transport = FakeTransport(failAtWrite: 3)
+        let session = PopopxPECSBLESession()
+        var result: Result<PopopxPECSBLEReceipt, Error>?
+        session.begin(payload: Data(repeating: 0x33, count: 200), expectation: .grant, transport: transport, timeout: 0) {
+            result = $0
+        }
+        XCTAssertEqual(transport.writes.count, 3)
+        guard case .failure(let error)? = result else {
+            return XCTFail("expected failure")
+        }
+        XCTAssertEqual(error as? FakeTransport.Refusal, .refused)
+    }
+
+    func testSessionTimesOutExactlyOnce() {
+        let session = PopopxPECSBLESession()
+        let done = expectation(description: "timeout completion")
+        var completions = 0
+        session.begin(
+            payload: Data("grant".utf8),
+            expectation: .grant,
+            transport: FakeTransport(),
+            timeout: 0.1
+        ) { result in
+            completions += 1
+            guard case .failure(let error) = result else {
+                return XCTFail("expected timeout failure")
+            }
+            XCTAssertEqual(error as? PopopxPECSBLECentralError, .timedOut)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        // A late ack after the timeout must not complete twice.
+        session.receive(unit(ack("POPOPX_GRANT_ACK")))
+        XCTAssertEqual(completions, 1)
+    }
+
+    func testSessionCancelStopsTheExchange() {
+        let session = PopopxPECSBLESession()
+        var result: Result<PopopxPECSBLEReceipt, Error>?
+        session.begin(payload: Data("grant".utf8), expectation: .grant, transport: FakeTransport(), timeout: 0) {
+            result = $0
+        }
+        session.cancel()
+        guard case .failure(let error)? = result else {
+            return XCTFail("expected cancellation")
+        }
+        XCTAssertEqual(error as? PopopxPECSBLECentralError, .cancelled)
+        session.receive(unit(ack("POPOPX_GRANT_ACK")))
+        guard case .failure = result! else {
+            return XCTFail("a cancelled session must not complete")
+        }
+    }
+
+    func testSessionFailsOnUnframablePayload() {
+        let session = PopopxPECSBLESession()
+        var result: Result<PopopxPECSBLEReceipt, Error>?
+        session.begin(payload: Data(), expectation: .grant, transport: FakeTransport(), timeout: 0) {
+            result = $0
+        }
+        guard case .failure(let error)? = result else {
+            return XCTFail("expected an invalid-length failure")
+        }
+        XCTAssertEqual(error as? PopopxPECSBLEFraming.FramingError, .invalidUnitLength(0))
+    }
+}

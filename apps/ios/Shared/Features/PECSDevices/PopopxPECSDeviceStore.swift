@@ -39,6 +39,38 @@ enum PopopxPECSValidity: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+// MARK: - Replay ring
+
+/// The responder-side twin of the embedded SDK's consumed-challenge ring
+/// (`PECS_PAIR_REPLAY_SLOTS` = 4): the last four `(pairing_id,
+/// offer_nonce_hash)` pairs this phone has signed against. A captured offer
+/// that arrives twice — including after an app relaunch — is refused before a
+/// second grant can exist. Either digest matching counts as the same offer,
+/// exactly like `pair_used_contains()` in `core/pairing.c`.
+struct PopopxPECSReplayRing: Codable, Equatable {
+    static let capacity = 4
+
+    struct Entry: Codable, Equatable {
+        let pairingIDHex: String
+        let offerNonceHashHex: String
+    }
+
+    private(set) var entries: [Entry] = []
+
+    func contains(_ binding: PopopxPECSChallengeBinding) -> Bool {
+        entries.contains {
+            $0.pairingIDHex == binding.pairingIDHex || $0.offerNonceHashHex == binding.offerNonceHashHex
+        }
+    }
+
+    mutating func consume(_ binding: PopopxPECSChallengeBinding) {
+        entries.append(Entry(pairingIDHex: binding.pairingIDHex, offerNonceHashHex: binding.offerNonceHashHex))
+        if entries.count > Self.capacity {
+            entries.removeFirst(entries.count - Self.capacity)
+        }
+    }
+}
+
 // MARK: - Record
 
 struct PopopxPECSDevice: Codable, Identifiable, Equatable {
@@ -66,6 +98,13 @@ struct PopopxPECSDevice: Codable, Identifiable, Equatable {
     var revokedAtMs: Int64?
     var crlToken: String?
     var crlCompact: String?
+    /// PECS v1.2.1: the challenge digests the issuing grant carries (absent on
+    /// records authorized before the binding existed).
+    var pairingIDHex: String?
+    var offerNonceHashHex: String?
+    /// CoreBluetooth `CBPeripheral.identifier` of the hardware this record was
+    /// paired with over BLE; the detail page's direct channel reconnects by it.
+    var blePeripheralID: String?
 
     var id: String { deviceID }
 
@@ -95,17 +134,20 @@ final class PopopxPECSDeviceStore: ObservableObject {
 
     private static let devicesKey = "popopx.pecs.devices.v1"
     private static let crlKey = "popopx.pecs.crl.v1"
+    private static let replayRingKey = "popopx.pecs.pairUsed.v1"
 
     @Published private(set) var devices: [PopopxPECSDevice] = []
     /// Starts at 1; every revocation bumps it by exactly one.
     @Published private(set) var crlEpoch = 1
     @Published private(set) var crlEntries: [PopopxPECSCRL.Entry] = []
+    private var replayRing = PopopxPECSReplayRing()
 
     enum StoreError: LocalizedError {
         case ownerKeyUnavailable
         case signingFailed
         case noScopes
         case deviceNotFound
+        case replay
 
         var errorDescription: String? {
             switch self {
@@ -117,6 +159,8 @@ final class PopopxPECSDeviceStore: ObservableObject {
                 return NSLocalizedString("Choose at least one permission.", comment: "PECS store: no scopes")
             case .deviceNotFound:
                 return NSLocalizedString("The device record could not be found.", comment: "PECS store: missing device")
+            case .replay:
+                return NSLocalizedString("This pairing code was already used. Generate a fresh code on the device.", comment: "PECS store: replayed challenge")
             }
         }
     }
@@ -135,12 +179,17 @@ final class PopopxPECSDeviceStore: ObservableObject {
 
     /// Signs a `POPOPX_AUTHORIZATION` for the scanned request and persists the
     /// device. Returns the record and the copyable pretty-JSON token.
+    ///
+    /// A request carrying the v1.2.1 16-byte challenge is one-shot: the two
+    /// digests join the signed body and the ring refuses a second grant for
+    /// the same offer (`StoreError.replay`).
     @discardableResult
     func authorize(
         _ request: PopopxPECSPairRequest,
         name: String,
         scopes: [String],
         validity: PopopxPECSValidity,
+        blePeripheralID: String? = nil,
         now: Date = Date()
     ) throws -> (device: PopopxPECSDevice, token: String) {
         let orderedScopes = PopopxPECS.allScopes.filter(scopes.contains)
@@ -152,7 +201,12 @@ final class PopopxPECSDeviceStore: ObservableObject {
             throw StoreError.ownerKeyUnavailable
         }
 
-        let grant = PopopxPECSGrant(
+        let binding = request.challengeBinding
+        if let binding, replayRing.contains(binding) {
+            throw StoreError.replay
+        }
+
+        var grant = PopopxPECSGrant(
             issuer: owner.issuer,
             subject: "popx:device:\(request.deviceID)",
             devicePublicKey: "ed25519:" + request.publicKeyBase64URL,
@@ -163,7 +217,12 @@ final class PopopxPECSDeviceStore: ObservableObject {
             crlEpoch: crlEpoch,
             nonce: request.nonce
         )
+        grant.binding = binding
         guard let signature = owner.sign(grant.canonicalBody()) else { throw StoreError.signingFailed }
+
+        if let binding {
+            replayRing.consume(binding)
+        }
 
         let record = PopopxPECSDevice(
             deviceID: request.deviceID,
@@ -185,7 +244,10 @@ final class PopopxPECSDeviceStore: ObservableObject {
             grantCompact: grant.compactToken(signature: signature),
             revokedAtMs: nil,
             crlToken: nil,
-            crlCompact: nil
+            crlCompact: nil,
+            pairingIDHex: binding?.pairingIDHex,
+            offerNonceHashHex: binding?.offerNonceHashHex,
+            blePeripheralID: blePeripheralID ?? existingRecord(for: request.deviceID)?.blePeripheralID
         )
         upsert(record)
         return (record, record.grantToken ?? "")
@@ -261,6 +323,10 @@ final class PopopxPECSDeviceStore: ObservableObject {
             crlEpoch = max(1, stored.epoch)
             crlEntries = stored.entries
         }
+        if let data = UserDefaults.standard.data(forKey: Self.replayRingKey),
+           let stored = try? JSONDecoder().decode(PopopxPECSReplayRing.self, from: data) {
+            replayRing = stored
+        }
     }
 
     private func persist() {
@@ -269,6 +335,9 @@ final class PopopxPECSDeviceStore: ObservableObject {
         }
         if let data = try? JSONEncoder().encode(StoredCRL(epoch: crlEpoch, entries: crlEntries)) {
             UserDefaults.standard.set(data, forKey: Self.crlKey)
+        }
+        if let data = try? JSONEncoder().encode(replayRing) {
+            UserDefaults.standard.set(data, forKey: Self.replayRingKey)
         }
     }
 }
