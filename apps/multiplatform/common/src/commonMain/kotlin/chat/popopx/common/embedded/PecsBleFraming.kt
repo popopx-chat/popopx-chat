@@ -55,6 +55,13 @@ object PopopxPecsBleFraming {
     var expectedFrameBytes: Int = -1
       private set
 
+    /** How many times a bad length prefix discarded the buffer (the profile reader resynchronises). */
+    var invalidPrefixResets: Int = 0
+      private set
+
+    /** True while a unit is partially received — a disconnect here drops a fragment. */
+    fun hasPartialUnit(): Boolean = expectedFrameBytes >= 0 || buffer.isNotEmpty()
+
     fun reset() {
       buffer = ByteArray(0)
       expectedFrameBytes = -1
@@ -69,6 +76,7 @@ object PopopxPecsBleFraming {
           if (buffer.size < PREFIX_BYTES) break
           val length = (buffer[0].toInt() and 0xFF) or ((buffer[1].toInt() and 0xFF) shl 8)
           if (length !in MIN_FRAME_BYTES..MAX_FRAME_BYTES) {
+            invalidPrefixResets++
             reset()
             break
           }

@@ -30,6 +30,8 @@ import chat.popopx.common.platform.chatModel
 import chat.popopx.common.views.badges.fossPaymentContactURI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 
@@ -94,14 +96,34 @@ object PopopxBotPay {
    */
   fun botContact(): Contact? {
     val prefix = botLinkPrefix() ?: return null
-    return chatModel.chats.value.firstNotNullOfOrNull { chat ->
+    return selectReadyContact(chatModel.chats.value, prefix)
+  }
+
+  /**
+   * The reuse rule, pure so the desktop tests can pin it without a core: the first direct chat whose
+   * contact link starts with [prefix] and whose CONTACT (not the chat-level compose gate) reports a
+   * working sender queue.
+   */
+  internal fun selectReadyContact(chats: List<Chat>, prefix: String): Contact? =
+    chats.firstNotNullOfOrNull { chat ->
       val direct = chat.chatInfo as? ChatInfo.Direct ?: return@firstNotNullOfOrNull null
       val link = direct.contact.profile.contactLink
       if (link != null && link.startsWith(prefix) && direct.contact.sndReady) direct.contact else null
     }
-  }
 
-  suspend fun placeOrder(sku: PopopxBotSku, quantity: Int): PopopxBotOrderResult {
+  /**
+   * One order at a time: a second tap that lands while the first is still drawing or waiting queues
+   * behind it instead of racing it, so two concurrent calls can never prepare two fresh contacts for
+   * the same bot. The gate is released on every path, including cancellation and exceptions.
+   */
+  private val orderGate = Mutex()
+
+  internal suspend fun <T> serializeOrders(block: suspend () -> T): T = orderGate.withLock { block() }
+
+  suspend fun placeOrder(sku: PopopxBotSku, quantity: Int): PopopxBotOrderResult =
+    serializeOrders { placeOrderLocked(sku, quantity) }
+
+  internal suspend fun placeOrderLocked(sku: PopopxBotSku, quantity: Int): PopopxBotOrderResult {
     if (botLinkPrefix() == null) return PopopxBotOrderResult.NoBotAddress
     val rh = chatModel.remoteHostId()
     var result: PopopxBotOrderResult = PopopxBotOrderResult.ConnectFailed
@@ -165,7 +187,7 @@ object PopopxBotPay {
         Log.i(TAG, "botpay: no reconnect path; waiting for the channel to settle")
       }
     }
-    val sendable = awaitSendable(BOT_CONNECT_TIMEOUT_SECONDS) { chatModel.getContactChat(contact.contactId) }
+    val sendable = awaitSendable(BOT_CONNECT_TIMEOUT_SECONDS * 1000L) { chatModel.getContactChat(contact.contactId) }
     Log.i(TAG, "botpay: sendable=$sendable")
     if (!sendable) {
       return PopopxBotOrderResult.BotUnreachable
@@ -276,12 +298,18 @@ object PopopxBotPay {
    * Polls the live chat list until the CONTACT reports a working sender queue — the chat-level
    * `sendMsgEnabled` gate turns true at prepare time and stays true on a dead channel (measured: sends then
    * answer `contactNotReady` indefinitely), so only `sndReady` means the accept actually came back.
+   * Internal with an explicit window so the deadline/cancellation behaviour is unit-testable; production
+   * passes [BOT_CONNECT_TIMEOUT_SECONDS] × 1000.
    */
-  private suspend fun awaitSendable(timeoutSeconds: Int, find: () -> Chat?): Boolean {
-    val deadline = Clock.System.now().toEpochMilliseconds() + timeoutSeconds * 1000L
+  internal suspend fun awaitSendable(
+    timeoutMs: Long,
+    pollIntervalMs: Long = 500L,
+    find: () -> Chat?,
+  ): Boolean {
+    val deadline = Clock.System.now().toEpochMilliseconds() + timeoutMs
     while (Clock.System.now().toEpochMilliseconds() < deadline) {
       if ((find()?.chatInfo as? ChatInfo.Direct)?.contact?.sndReady == true) return true
-      delay(500)
+      delay(pollIntervalMs)
     }
     return false
   }

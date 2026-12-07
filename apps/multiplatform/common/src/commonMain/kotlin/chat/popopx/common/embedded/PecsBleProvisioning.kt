@@ -1,6 +1,9 @@
 package chat.popopx.common.embedded
 
 import chat.popopx.common.crypto.sha256
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 /**
  * The Mobile Profile v0.3 provisioning wire formats: CRL fragmentation on `5ec50006` and the binary
@@ -139,6 +142,81 @@ class PopopxPecsAuthStatus(
         reason = value[1].toInt() and 0xFF,
         text = value.copyOfRange(2, value.size).decodeToString(throwOnInvalidSequence = false),
       )
+    }
+  }
+}
+
+/**
+ * The six wire values as the UI presents them. The wire names in the profile and the C core are
+ * RECEIVED (1) and STORED (3); the hand-off brief calls those phases RECEIVING and COMMITTING —
+ * same bytes, the labels are wording only. An unknown future state stays [UNKNOWN], never APPLIED.
+ */
+enum class PopopxPecsAuthLine { IDLE, RECEIVING, VERIFYING, COMMITTING, APPLIED, FAILED, UNKNOWN }
+
+fun PopopxPecsAuthStatus.line(): PopopxPecsAuthLine = when (state) {
+  PopopxPecsAuthState.IDLE -> PopopxPecsAuthLine.IDLE
+  PopopxPecsAuthState.RECEIVED -> PopopxPecsAuthLine.RECEIVING
+  PopopxPecsAuthState.VERIFYING -> PopopxPecsAuthLine.VERIFYING
+  PopopxPecsAuthState.STORED -> PopopxPecsAuthLine.COMMITTING
+  PopopxPecsAuthState.APPLIED -> PopopxPecsAuthLine.APPLIED
+  PopopxPecsAuthState.FAILED -> PopopxPecsAuthLine.FAILED
+  null -> PopopxPecsAuthLine.UNKNOWN
+}
+
+/**
+ * The settled answer of one status-polling window. Only [Settled] with APPLIED means the device
+ * accepted the credential; a window that ends without a terminal state is [TimedOut] (neutral, the
+ * device may still apply it), and an unreadable characteristic is [ReadFailed] — a disconnect or an
+ * adapter without the v0.3 read shape — never a device rejection.
+ */
+sealed class PopopxPecsAuthPollOutcome {
+  class Settled(val status: PopopxPecsAuthStatus) : PopopxPecsAuthPollOutcome()
+  class TimedOut(val last: PopopxPecsAuthStatus?) : PopopxPecsAuthPollOutcome()
+  class ReadFailed(val last: PopopxPecsAuthStatus?, val cause: Throwable) : PopopxPecsAuthPollOutcome()
+}
+
+object PopopxPecsAuthPolling {
+  const val WINDOW_MS = 20_000L
+  const val INTERVAL_MS = 500L
+
+  /**
+   * Poll the v0.3 status header until it reports APPLIED or FAILED, the window elapses, or a read
+   * fails (a disconnect surfaces here immediately, which ends the poll). The delay between reads is
+   * cancellable, and a caller-scope cancellation propagates instead of being reported as a read
+   * failure, so closing the page stops the poll with no background task left behind. A window that
+   * ends without a terminal state reports [PopopxPecsAuthPollOutcome.TimedOut] and, when [sink] is
+   * supplied, one non-secret [PopopxPecsBleEventKind.AUTH_POLL_TIMEOUT] event.
+   */
+  suspend fun awaitSettled(
+    link: PopopxPecsBleLink,
+    timeoutMs: Long = WINDOW_MS,
+    intervalMs: Long = INTERVAL_MS,
+    sink: PopopxPecsBleEventSink? = null,
+    generation: Int = 0,
+  ): PopopxPecsAuthPollOutcome {
+    val start = TimeSource.Monotonic.markNow()
+    var last: PopopxPecsAuthStatus? = null
+    while (true) {
+      val status = try {
+        link.readAuthorizationStatus()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        return PopopxPecsAuthPollOutcome.ReadFailed(last, e)
+      }
+      last = status
+      if (status.isTerminal) return PopopxPecsAuthPollOutcome.Settled(status)
+      if (start.elapsedNow().inWholeMilliseconds >= timeoutMs) {
+        sink?.onEvent(
+          PopopxPecsBleEvent(
+            PopopxPecsBleEventKind.AUTH_POLL_TIMEOUT,
+            generation,
+            "last=${status.stateByte}",
+          ),
+        )
+        return PopopxPecsAuthPollOutcome.TimedOut(status)
+      }
+      delay(intervalMs)
     }
   }
 }

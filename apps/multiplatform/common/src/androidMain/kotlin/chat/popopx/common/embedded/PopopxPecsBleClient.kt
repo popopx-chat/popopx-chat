@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Build
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +43,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 class PopopxPecsBleException(message: String) : Exception(message)
 
 @SuppressLint("MissingPermission")
-class PopopxPecsBleClient(private val context: Context) {
+class PopopxPecsBleClient(
+  private val context: Context,
+  private val events: PopopxPecsBleEventSink? = null,
+) {
   companion object {
     val SERVICE_UUID: UUID = UUID.fromString("5ec50001-706f-4f70-8a2b-706f706f7821")
     val RX_UUID: UUID = UUID.fromString("5ec50002-706f-4f70-8a2b-706f706f7821")
@@ -62,7 +66,18 @@ class PopopxPecsBleClient(private val context: Context) {
     const val MAX_CHARACTERISTIC_VALUE = POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE
 
     val SESSION_TIMEOUT_MS = POPOPX_PECS_BLE_SESSION_TIMEOUT_MS
+
+    /**
+     * Monotonic connection generation. Every connect gets the next number and every bridge tags its
+     * events with it, so a callback that outlives its link is visibly older than the live one; the
+     * old bridge object itself is dropped, so a stale callback can never complete a new link's
+     * operation.
+     */
+    private val connectionGeneration = AtomicInteger(0)
   }
+
+  /** The address of the last successful connection, to mark a reconnect in the event stream. */
+  private var lastConnectedAddress: String? = null
 
   private fun adapter() =
     (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -144,7 +159,10 @@ class PopopxPecsBleClient(private val context: Context) {
     } catch (e: IllegalArgumentException) {
       throw PopopxPecsBleException("invalid address")
     }
-    val bridge = PopopxPecsGattBridge()
+    val generation = connectionGeneration.incrementAndGet()
+    val reconnect = address == lastConnectedAddress
+    if (reconnect) events?.onEvent(PopopxPecsBleEvent(PopopxPecsBleEventKind.RECONNECT_STARTED, generation))
+    val bridge = PopopxPecsGattBridge(generation, events)
     val gatt = try {
       device.connectGatt(context, false, bridge, BluetoothDevice.TRANSPORT_LE)
     } catch (e: SecurityException) {
@@ -186,8 +204,11 @@ class PopopxPecsBleClient(private val context: Context) {
       if (cccdStatus != BluetoothGatt.GATT_SUCCESS) {
         throw PopopxPecsBleException("notification subscription failed ($cccdStatus)")
       }
+      lastConnectedAddress = address
+      if (reconnect) events?.onEvent(PopopxPecsBleEvent(PopopxPecsBleEventKind.RECONNECT_COMPLETED, generation))
       PopopxPecsBleConnection(gatt, bridge, rx, offer, authorization, crl, writeCapacity)
     } catch (t: Throwable) {
+      bridge.retire()
       try {
         gatt.disconnect()
       } catch (_: SecurityException) {
@@ -215,9 +236,14 @@ internal object PopopxPecsBle {
 /**
  * The GATT callback surface as channels: one awaitable per operation, a frame channel fed by the
  * profile reassembler, and a single disconnect signal. Operations are serialised by the connection,
- * so one channel per kind is enough.
+ * so one channel per kind is enough. Each bridge belongs to exactly one connection and carries its
+ * [generation]; once [retire]d, late stack callbacks are counted as stale instead of being allowed
+ * to look like live traffic.
  */
-internal class PopopxPecsGattBridge : BluetoothGattCallback() {
+internal class PopopxPecsGattBridge(
+  val generation: Int,
+  internal val events: PopopxPecsBleEventSink? = null,
+) : BluetoothGattCallback() {
   val connected = CompletableDeferred<Int>()
   val servicesDiscovered = CompletableDeferred<Boolean>()
   val mtuChanged = CompletableDeferred<Int>()
@@ -229,28 +255,56 @@ internal class PopopxPecsGattBridge : BluetoothGattCallback() {
   val frames = Channel<ByteArray>(Channel.UNLIMITED)
   private val reassembler = PopopxPecsBleFraming.Reassembler()
 
+  @Volatile
+  private var retired = false
+
+  /**
+   * Drop a partial TX unit and mark the link retired. The Auth status survives on the device, but a
+   * half-received notify frame cannot — the spec clears reassembly on every disconnect.
+   */
+  fun retire() {
+    if (retired) return
+    retired = true
+    if (reassembler.hasPartialUnit()) {
+      reassembler.reset()
+      events?.onEvent(PopopxPecsBleEvent(PopopxPecsBleEventKind.RX_REASSEMBLY_FAILED, generation, "link retired mid-unit"))
+    }
+  }
+
+  private fun live(): Boolean {
+    if (!retired) return true
+    events?.onEvent(PopopxPecsBleEvent(PopopxPecsBleEventKind.STALE_CALLBACK_IGNORED, generation))
+    return false
+  }
+
   override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+    if (!live()) return
     if (newState == android.bluetooth.BluetoothProfile.STATE_CONNECTED) {
       connected.complete(status)
     } else {
+      retire()
       disconnects.complete(status)
       disconnected.complete(status)
     }
   }
 
   override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+    if (!live()) return
     servicesDiscovered.complete(status == BluetoothGatt.GATT_SUCCESS)
   }
 
   override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+    if (!live()) return
     mtuChanged.complete(mtu)
   }
 
   override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+    if (!live()) return
     writes.trySend(status)
   }
 
   override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+    if (!live()) return
     cccdWritten.complete(status)
   }
 
@@ -259,6 +313,7 @@ internal class PopopxPecsGattBridge : BluetoothGattCallback() {
     characteristic: BluetoothGattCharacteristic,
     status: Int,
   ) {
+    if (!live()) return
     @Suppress("DEPRECATION")
     reads.trySend(status to (characteristic.value?.copyOf() ?: ByteArray(0)))
   }
@@ -269,10 +324,12 @@ internal class PopopxPecsGattBridge : BluetoothGattCallback() {
     value: ByteArray,
     status: Int,
   ) {
+    if (!live()) return
     reads.trySend(status to value.copyOf())
   }
 
   override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+    if (!live()) return
     @Suppress("DEPRECATION")
     onNotify(characteristic.value?.copyOf() ?: return)
   }
@@ -282,11 +339,21 @@ internal class PopopxPecsGattBridge : BluetoothGattCallback() {
     characteristic: BluetoothGattCharacteristic,
     value: ByteArray,
   ) {
+    if (!live()) return
     onNotify(value.copyOf())
   }
 
   private fun onNotify(chunk: ByteArray) {
-    for (frame in reassembler.offer(chunk)) frames.trySend(frame)
+    events?.onEvent(PopopxPecsBleEvent(PopopxPecsBleEventKind.RX_FRAGMENT_RECEIVED, generation, "${chunk.size}B"))
+    val resets = reassembler.invalidPrefixResets
+    val completed = reassembler.offer(chunk)
+    if (reassembler.invalidPrefixResets != resets) {
+      events?.onEvent(PopopxPecsBleEvent(PopopxPecsBleEventKind.RX_REASSEMBLY_FAILED, generation, "bad length prefix"))
+    }
+    for (frame in completed) {
+      events?.onEvent(PopopxPecsBleEvent(PopopxPecsBleEventKind.RX_REASSEMBLY_COMPLETED, generation, "${frame.size}B"))
+      frames.trySend(frame)
+    }
   }
 }
 
@@ -309,36 +376,66 @@ class PopopxPecsBleConnection internal constructor(
   private var closed = false
   private val writeQueue = Mutex()
 
-  /** Reads and verifies the 121-byte offer behind characteristic 5ec50004. */
-  override suspend fun readOffer(): PopopxPecsPairOffer = withContext(Dispatchers.IO) {
-    if (!gatt.readCharacteristic(offerCharacteristic)) {
-      throw PopopxPecsBleException("offer read refused")
+  /**
+   * Set once a write or read times out. A timed-out GATT operation can still complete later, and the
+   * late completion would be consumed by the NEXT operation on this link; the honest state of such
+   * a link is "unusable until reconnect", so every later call fails fast instead of reading a stale
+   * reply.
+   */
+  private var unusable: String? = null
+
+  private fun emit(kind: PopopxPecsBleEventKind, detail: String = "") {
+    bridge.events?.onEvent(PopopxPecsBleEvent(kind, bridge.generation, detail))
+  }
+
+  /** One read of a characteristic value, with the shared refusal/timeout/poison handling. */
+  private suspend fun readValue(characteristic: BluetoothGattCharacteristic, label: String): ByteArray =
+    withContext(Dispatchers.IO) {
+      unusable?.let { throw PopopxPecsBleException("link unusable: $it") }
+      if (!gatt.readCharacteristic(characteristic)) {
+        throw PopopxPecsBleException("$label read refused")
+      }
+      val reply = withTimeoutOrNull(5_000) { bridge.reads.receive() }
+      if (reply == null) {
+        unusable = "$label read timed out"
+        emit(PopopxPecsBleEventKind.READ_TIMEOUT, label)
+        throw PopopxPecsBleException("$label read timed out")
+      }
+      val (status, value) = reply
+      if (status != BluetoothGatt.GATT_SUCCESS) throw PopopxPecsBleException("$label read failed ($status)")
+      value
     }
-    val (status, value) = withTimeoutOrNull(5_000) { bridge.reads.receive() }
-      ?: throw PopopxPecsBleException("offer read timed out")
-    if (status != BluetoothGatt.GATT_SUCCESS) throw PopopxPecsBleException("offer read failed ($status)")
+
+  /** Reads and verifies the 121-byte offer behind characteristic 5ec50004. */
+  override suspend fun readOffer(): PopopxPecsPairOffer {
+    val value = readValue(offerCharacteristic, "offer")
     if (value.size != POPOPX_PECS_PAIR_OFFER_BYTES) {
       throw PopopxPecsBleException("offer has ${value.size} bytes")
     }
-    PopopxPecsPairOffer.decode(value) ?: throw PopopxPecsBleException("offer signature invalid")
+    return PopopxPecsPairOffer.decode(value) ?: throw PopopxPecsBleException("offer signature invalid")
   }
 
-  /** Writes the binary PC credential to characteristic 5ec50005. */
+  /**
+   * Writes the binary PC credential to characteristic 5ec50005. The profile defines one complete
+   * attribute write (no length prefix, so no split exists); at a write capacity below the credential
+   * that is undeliverable, and the platform's Prepare/Execute fallback is something the profile
+   * tells phones not to depend on — so this refuses with the reason instead.
+   */
   override suspend fun writeAuthorization(credential: PopopxPecsCredential) {
-    writeValue(authorizationCharacteristic, credential.encoded)
+    val encoded = credential.encoded
+    if (encoded.size > writeCapacity) {
+      throw PopopxPecsBleException(
+        "credential of ${encoded.size} bytes exceeds the $writeCapacity-byte write capacity; " +
+          "the profile defines no split for 5ec50005",
+      )
+    }
+    writeValue(authorizationCharacteristic, encoded)
   }
 
   /** Reads the v0.3 status header from 5ec50005: `state | reason | UTF-8 text`, no terminator. */
-  override suspend fun readAuthorizationStatus(): PopopxPecsAuthStatus = withContext(Dispatchers.IO) {
-    if (!gatt.readCharacteristic(authorizationCharacteristic)) {
-      throw PopopxPecsBleException("authorization status read refused")
-    }
-    val (status, value) = withTimeoutOrNull(5_000) { bridge.reads.receive() }
-      ?: throw PopopxPecsBleException("authorization status read timed out")
-    if (status != BluetoothGatt.GATT_SUCCESS) {
-      throw PopopxPecsBleException("authorization status read failed ($status)")
-    }
-    PopopxPecsAuthStatus.decode(value)
+  override suspend fun readAuthorizationStatus(): PopopxPecsAuthStatus {
+    val value = readValue(authorizationCharacteristic, "authorization status")
+    return PopopxPecsAuthStatus.decode(value)
       ?: throw PopopxPecsBleException("authorization status has ${value.size} bytes")
   }
 
@@ -357,17 +454,21 @@ class PopopxPecsBleConnection internal constructor(
     for (frame in frames) writeValue(crlCharacteristic, frame)
   }
 
-  /** Writes one D2D frame to RX, profile-framed. */
+  /** Writes one D2D frame to RX as one profile unit, split to the negotiated write capacity. */
   internal suspend fun writeFrame(frame: ByteArray) {
     val unit = PopopxPecsBleFraming.encode(frame) ?: throw PopopxPecsBleException("frame out of profile bounds")
-    if (unit.size > POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE) {
-      throw PopopxPecsBleException("unit of ${unit.size} bytes exceeds one GATT value")
-    }
-    writeValue(rxCharacteristic, unit)
+    // The profile rules out GATT long writes on the RX characteristic: a unit that exceeds
+    // ATT MTU - 3 goes out as several consecutive writes and the adapter concatenates the stream.
+    val chunks = PopopxPecsBleFraming.split(unit, writeCapacity)
+      ?: throw PopopxPecsBleException("unit of ${unit.size} bytes cannot be split")
+    for (chunk in chunks) writeValue(rxCharacteristic, chunk)
   }
 
   private suspend fun writeValue(characteristic: BluetoothGattCharacteristic, value: ByteArray) {
     writeQueue.withLock {
+      unusable?.let { throw PopopxPecsBleException("link unusable: $it") }
+      val label = characteristic.uuid.toString().take(8) + " ${value.size}B"
+      emit(PopopxPecsBleEventKind.TX_QUEUED, label)
       val immediate = if (Build.VERSION.SDK_INT >= 33) {
         gatt.writeCharacteristic(characteristic, value, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
       } else {
@@ -378,10 +479,24 @@ class PopopxPecsBleConnection internal constructor(
         @Suppress("DEPRECATION")
         if (gatt.writeCharacteristic(characteristic)) 0 else -1
       }
-      if (immediate != 0) throw PopopxPecsBleException("write refused ($immediate)")
+      if (immediate != 0) {
+        // The stack never took the value (Android: no buffer / controller busy, or the new
+        // BluetoothStatusCodes that are not GATT_SUCCESS). Distinct from TX_SUBMIT_FAILED,
+        // which is the asynchronous verdict of a submit the stack did accept.
+        emit(PopopxPecsBleEventKind.TX_QUEUE_FULL, "$label refused code=$immediate")
+        throw PopopxPecsBleException("write refused ($immediate)")
+      }
       val status = withTimeoutOrNull(5_000) { bridge.writes.receive() }
-        ?: throw PopopxPecsBleException("write timed out")
-      if (status != BluetoothGatt.GATT_SUCCESS) throw PopopxPecsBleException("write failed ($status)")
+      if (status == null) {
+        unusable = "write timed out"
+        emit(PopopxPecsBleEventKind.TX_TIMEOUT, label)
+        throw PopopxPecsBleException("write timed out")
+      }
+      if (status != BluetoothGatt.GATT_SUCCESS) {
+        emit(PopopxPecsBleEventKind.TX_SUBMIT_FAILED, "$label status=$status")
+        throw PopopxPecsBleException("write failed ($status)")
+      }
+      emit(PopopxPecsBleEventKind.TX_COMPLETED, label)
     }
   }
 
@@ -394,7 +509,9 @@ class PopopxPecsBleConnection internal constructor(
     } catch (e: SecurityException) {
     }
     gatt.close()
+    bridge.retire()
     bridge.disconnects.complete(-1)
+    bridge.disconnected.complete(-1)
   }
 
   override fun openSession(
