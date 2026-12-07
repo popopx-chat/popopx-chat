@@ -26,8 +26,14 @@ this document has a bug.
 
 Write capacity = `min(negotiated MTU − 3, 512)` bytes per physical write
 (`PopopxPECSBLEFraming.chunkSize`, clamped to ≥ 1 at MTU 20). The profile has no
-GATT long writes; larger artifacts go out as consecutive `.withResponse` writes at
-offset 0.
+GATT long writes; larger *framed* units (RX/TX) go out as consecutive
+`.withResponse` writes at offset 0. The provisioning characteristics do not slice
+that way — see §2 (refusal above the window on `5ec50005`) and §3 (B/K/E on
+`5ec50006`). iOS cannot request an MTU: CoreBluetooth reports the negotiated
+`maximumWriteValueLength(for: .withResponse)` (already MTU − 3), the central adds
+the 3-byte ATT overhead back to reconstruct the MTU, and `chunkSize` subtracts it
+again — one physical write never exceeds the negotiated payload and never
+exceeds the 512-byte profile cap.
 
 ## 2. Binary `'PC'` credential (core/credential.c)
 
@@ -56,6 +62,13 @@ scopes so MESSAGE is always present and ROUTE/RELAY ride with `d2d.relay`.
 
 Verification mirrors `popopx_credential_verify`: anchor == issuer, Ed25519 valid over
 the prefix, validity window contains now, subject/capability checks by the caller.
+
+Serial semantics: on the wire the serial is an opaque u64 LE — the C Core assigns it
+no range restriction and reads only serial 0 specially, and only in CRL matching
+(wildcard). The iOS store mints non-zero u63 values (Android parity), assigns one
+lazily on the first binary push, persists it with the device record and reuses it
+for later mints and CRL entries. The u63 ceiling is a store minting policy, not a
+protocol rule; a >u63 value would still round-trip through the codec.
 
 ## 3. Binary `'PR'` revocation list (core/revocation.c)
 
@@ -162,6 +175,14 @@ poisons the session.
 Ed25519 → X25519 map (`popopx_identity_to_x25519`): `x_sk = clamp(SHA-512(seed)[0..32))`,
 `x_pk` = Montgomery u of the Ed25519 y: `u = (1+y)/(1−y) mod 2^255−19`, sign bit
 stripped, non-canonical y and y == 1 rejected.
+
+Rekey (v1.2): the C Core implements a role-locked rekey (`POPOPX-PECS-REKEY-v1`):
+only the initiator may start it (`popopx_session_rekey_seal_start` rejects any
+other role), the responder replies/finishes, new TX/RX keys derive via HKDF2 from
+both current keys and two 32-byte salts, the TX sequence resets, and the old RX
+key/window stay usable for a bounded tombstone window. The Swift session does
+not implement rekey and no fixture covers it — recorded as an unresolved gap in
+the audit report; this is not a license to invent a different variant.
 
 ## 7. Swift implementation map
 

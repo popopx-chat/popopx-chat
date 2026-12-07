@@ -309,6 +309,7 @@
 		8BD0C0DE30C0000000030108 /* PopopxPECSBLETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000030008 /* PopopxPECSBLETests.swift */; };
 		8BD0C0DE30C0000000030109 /* PopopxPECSBinary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000030009 /* PopopxPECSBinary.swift */; };
 		8BD0C0DE30C000000003010A /* PopopxPECSInteropTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C000000003000A /* PopopxPECSInteropTests.swift */; };
+		8BD0C0DE30C000000004010A /* PopopxPECSSerialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C000000004000A /* PopopxPECSSerialTests.swift */; };
 		8BD0C0DE30C000000003010B /* PopopxPECSCurve25519.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C000000003000B /* PopopxPECSCurve25519.swift */; };
 		8BD0C0DE30C000000003010C /* PopopxPECSNoiseSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C000000003000C /* PopopxPECSNoiseSession.swift */; };
 		8BD0C0DE30C0000000040101 /* PopopxHealthBriefCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000040001 /* PopopxHealthBriefCore.swift */; };
@@ -849,6 +850,7 @@
 		8BD0C0DE30C0000000030008 /* PopopxPECSBLETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSBLETests.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000030009 /* PopopxPECSBinary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSBinary.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C000000003000A /* PopopxPECSInteropTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSInteropTests.swift; sourceTree = "<group>"; };
+		8BD0C0DE30C000000004000A /* PopopxPECSSerialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSSerialTests.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C000000003000B /* PopopxPECSCurve25519.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSCurve25519.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C000000003000C /* PopopxPECSNoiseSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSNoiseSession.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000040001 /* PopopxHealthBriefCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthBriefCore.swift; sourceTree = "<group>"; };
@@ -1892,6 +1894,7 @@
 				8BD0C0DE30C0000000030004 /* PopopxPECSTests.swift */,
 				8BD0C0DE30C0000000030008 /* PopopxPECSBLETests.swift */,
 				8BD0C0DE30C000000003000A /* PopopxPECSInteropTests.swift */,
+				8BD0C0DE30C000000004000A /* PopopxPECSSerialTests.swift */,
 				8BD0C0DE30C0000000040004 /* PopopxHealthBriefTests.swift */,
 				8BD1A1DE312A000000000009 /* PopopxLocalAITests.swift */,
 				8BD2B2EF312B00000000000B /* PopopxBotIssuerTrustTests.swift */,
@@ -2643,6 +2646,7 @@
 				8BD0C0DE30C0000000030104 /* PopopxPECSTests.swift in Sources */,
 			8BD0C0DE30C0000000030108 /* PopopxPECSBLETests.swift in Sources */,
 				8BD0C0DE30C000000003010A /* PopopxPECSInteropTests.swift in Sources */,
+				8BD0C0DE30C000000004010A /* PopopxPECSSerialTests.swift in Sources */,
 				8BD0C0DE30C0000000040104 /* PopopxHealthBriefTests.swift in Sources */,
 				8BD1A1DE312A000000000109 /* PopopxLocalAITests.swift in Sources */,
 				8BD2B2EF312B00000000010B /* PopopxBotIssuerTrustTests.swift in Sources */,

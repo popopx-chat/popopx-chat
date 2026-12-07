@@ -9,16 +9,18 @@
 //
 //      RX 5ec50002 / TX 5ec50003   u16 LE length | frame   (D2D + control)
 //      Offer 5ec50004              raw bytes               (121-byte 0xB8 offer)
-//      Authorization 5ec50005      raw bytes               (long-write past one ATT payload)
-//      CRL 5ec50006                raw bytes               (long-write past one ATT payload)
+//      Authorization 5ec50005      raw bytes               (one binary 'PC' credential, single write)
+//      CRL 5ec50006                raw bytes               (whole 'P' write or B/K/E fragments)
 //
 //  A framed unit larger than one ATT payload is sliced across consecutive
 //  writes or notifications with no per-chunk header: the receiver
 //  concatenates chunks until the length prefix is satisfied (the profile's
-//  own reassembly rule). Raw writes slice the payload bytes verbatim at the
-//  ATT window and rely on the same GATT write ordering. The chunk size
-//  adapts to the negotiated MTU (20...512 bytes here), so the same codec
-//  works on a 23-byte default connection and on a 517-byte extended one.
+//  own reassembly rule). The provisioning characteristics do not slice that
+//  way: 5ec50005 defines no fragmentation, so a credential larger than the
+//  write window is refused, and 5ec50006 switches to the v0.3 B/K/E
+//  fragment protocol above the window. The chunk size adapts to the
+//  negotiated MTU (20...512 bytes here), so the same codec works on a
+//  23-byte default connection and on a 517-byte extended one.
 //
 
 import CoreBluetooth
@@ -148,11 +150,12 @@ enum PopopxPECSBLEFraming {
         return result
     }
 
-    /// Raw slicing for the dedicated write characteristics (Authorization
-    /// 5ec50005 and CRL 5ec50006): the payload bytes verbatim, split at the
-    /// ATT payload window with no length prefix. Lengths past one write go
-    /// out as consecutive `.withResponse` writes — the profile's long-write
-    /// semantics for these artifacts.
+    /// Raw-slice helper retained for the framing tests: payload bytes
+    /// verbatim, split at the ATT payload window with no length prefix. The
+    /// shipped provisioning push does not use it — a 'PC' credential above
+    /// the window is refused (5ec50005 has no fragmentation) and a 'PR'
+    /// list switches to B/K/E — but the tests pin the raw-slice arithmetic
+    /// against it.
     static func rawFragments(payload: Data, mtu: Int) throws -> [Data] {
         guard !payload.isEmpty else { throw FramingError.invalidUnitLength(0) }
         let chunk = chunkSize(mtu: mtu)

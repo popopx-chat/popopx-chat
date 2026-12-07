@@ -661,6 +661,9 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
                     existing.cancel()
                     self.session = nil
                 }
+                // `maximumWriteValueLength(for:)` is the ATT payload size
+                // (negotiated MTU − 3); `chunkSize` subtracts the 3 again,
+                // so the round trip nets `min(payload, 512)` exactly.
                 let mtu = peripheral.maximumWriteValueLength(for: .withResponse) + PopopxPECSBluetooth.attOverhead
                 let transport = PopopxPECSBLECentralTransport(
                     peripheral: peripheral,
