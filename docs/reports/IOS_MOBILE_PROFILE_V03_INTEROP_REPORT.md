@@ -20,7 +20,7 @@ Nothing in this round is `HARDWARE_VERIFIED`; no real MCU peripheral was attache
 |---|---|
 | Branch | `feat/ios-dev` |
 | Before HEAD (round start) | `2dea629165f61516ec8a1378f0224d1bc5d2fb44` |
-| After HEAD | `PENDING_COMMIT_SHA` (single commit for this round) |
+| After HEAD | `6c506ac07` — the round commit; this report's SHA pin lands in the follow-up docs commit |
 | Frozen refs | `master` = `stable` = `7e8ce3726`; tag `v1.2.0` = `36b3a2e` — untouched (re-verified with `git ls-remote` before finalizing) |
 | Push | none — no push/merge/publish performed (explicit authorization required) |
 
