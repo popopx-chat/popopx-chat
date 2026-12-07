@@ -29,6 +29,7 @@ import chat.popopx.common.commerce.PopopxBadgeCapsuleState
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxBadgePhase
 import chat.popopx.common.commerce.PopopxCreditsManager
+import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.antitheft.PopopxAntiTheftMotionGuard
@@ -117,7 +118,7 @@ fun PopopxMeView() {
         } else {
           MeIdentityCard(user)
         }
-        MeAssetsCard(startModalCount)
+        MeAssetsCard()
         MeSpaceCard(startModalCount)
         MeGeneralCard()
         MeSecurityCard(panic, fuseOn, startModalCount)
@@ -346,14 +347,18 @@ private fun MeEmptyIdentityCard() {
 
 @Composable
 private fun MeStatusCapsule() {
-  val phase = remember { PopopxBadgeManager.shared.phase() }
+  // Observable: a badge or credits purchase completed in a chat repaints this pill immediately.
+  val phase = PopopxBadgeManager.shared.observablePhase()
   val tint = if (phase.isLit) PopopxSuccess else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary)
   // iOS capsules wording: dormant only says "Not activated"; trial and active each name their own
-  // short day count, so the 24h trial never reads as a paid "Routing" period.
+  // short day count, so the 24h trial never reads as a paid "Routing" period. The permanent tier
+  // has no countdown to name: "36525 days" would be a number, not a sentence.
   val badgeWords = when (phase.capsuleState) {
     PopopxBadgeCapsuleState.DORMANT -> stringResource(MR.strings.me_badge_dormant)
     PopopxBadgeCapsuleState.TRIAL_PULSING -> stringResource(MR.strings.me_badge_trial_short).format(meDaysLeft(phase))
-    PopopxBadgeCapsuleState.ACTIVE_LIT -> stringResource(MR.strings.me_badge_routing).format(meDaysLeft(phase))
+    PopopxBadgeCapsuleState.ACTIVE_LIT ->
+      if (meIsLifetime(phase)) stringResource(MR.strings.me_badge_lifetime_short)
+      else stringResource(MR.strings.me_badge_routing).format(meDaysLeft(phase))
   }
   Row(
     Modifier
@@ -444,20 +449,23 @@ private fun showProfileQR() {
 // MARK: - group 1: assets and node benefits
 
 @Composable
-private fun MeAssetsCard(startModalCount: Int) {
+private fun MeAssetsCard() {
   // Unified on the commerce state (PopopxBadgeManager), exactly like the top-bar capsule and the
-  // Settings row: one badge truth, one entry. The legacy badge store no longer answers here.
-  val phase = remember { PopopxBadgeManager.shared.phase() }
-  // iOS writes the row's own sentence per tier: dormant does not say "0 days", and the trial does
-  // not borrow the paid "Running" wording.
+  // Settings row: one badge truth, one entry. The legacy badge store no longer answers here, and the
+  // phase/balance are observed rather than remembered so a purchase repaints this card on the spot.
+  val phase = PopopxBadgeManager.shared.observablePhase()
+  // iOS writes the row's own sentence per tier: dormant does not say "0 days", the trial does
+  // not borrow the paid "Running" wording, and the permanent tier has no countdown to state.
   val value = when (phase.capsuleState) {
     PopopxBadgeCapsuleState.DORMANT -> stringResource(MR.strings.me_badge_dormant)
     PopopxBadgeCapsuleState.TRIAL_PULSING -> stringResource(MR.strings.me_badge_trial).format(meDaysLeft(phase))
-    PopopxBadgeCapsuleState.ACTIVE_LIT -> stringResource(MR.strings.me_badge_running).format(meDaysLeft(phase))
+    PopopxBadgeCapsuleState.ACTIVE_LIT ->
+      if (meIsLifetime(phase)) stringResource(MR.strings.me_badge_lifetime)
+      else stringResource(MR.strings.me_badge_running).format(meDaysLeft(phase))
   }
-  // The ledger, not a purchase callback: iOS rereads `credits.balance` on every recomposition
-  // (PopopxMeView.swift:540). The modal count makes the row correct again once the panel closes.
-  val creditsBalance = remember(startModalCount) { PopopxCreditsManager.shared.balance }
+  // The ledger, not a purchase callback: the credits manager's revision cell is read through
+  // `observableBalance`, so a bot receipt activated in any chat shows here immediately.
+  val creditsBalance = PopopxCreditsManager.shared.observableBalance
 
   PopopxSection(
     title = stringResource(MR.strings.me_group_assets),
@@ -530,6 +538,16 @@ private fun meDaysLeft(phase: PopopxBadgePhase): Int {
   val expires = phase.expiresAtMs ?: return 1
   val ms = expires - Clock.System.now().toEpochMilliseconds()
   return max(1, ceil(ms / 86_400_000.0).toInt())
+}
+
+/**
+ * The permanent tier is stored as 100 years of runway (`PopopxNodeBadgePeriod.LIFETIME`), so its
+ * day count is technically a number and a useless one. Half of that span separates it from every
+ * finite tier (the longest is 365 days) without a second sentinel.
+ */
+private fun meIsLifetime(phase: PopopxBadgePhase): Boolean {
+  val expires = phase.expiresAtMs ?: return false
+  return expires - Clock.System.now().toEpochMilliseconds() >= PopopxNodeBadgePeriod.LIFETIME.days * 86_400_000L / 2
 }
 
 // MARK: - group 2: encrypted profile and card vault

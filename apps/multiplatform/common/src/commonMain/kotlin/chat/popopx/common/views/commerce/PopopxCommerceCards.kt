@@ -21,6 +21,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.commerce.PopopxBotActivation
+import chat.popopx.common.commerce.PopopxBotOrders
+import chat.popopx.common.commerce.PopopxBotReceiptState
+import chat.popopx.common.commerce.PopopxBotReceiptToken
 import chat.popopx.common.commerce.PopopxChannelAccessPayload
 import chat.popopx.common.commerce.PopopxCreditGiftPayload
 import chat.popopx.common.commerce.PopopxCreditsManager
@@ -90,9 +94,15 @@ sealed class PopopxCommerceContent {
   data class Packet(val payload: PopopxRedPacketPayload) : PopopxCommerceContent()
   data class Channel(val payload: PopopxChannelAccessPayload) : PopopxCommerceContent()
 
+  /**
+   * The payment bot's signed receipt. Appended after Channel: `btcpay` is a host of its own, so no existing
+   * branch can claim this line first, and the parser still refuses anything whose signature does not verify.
+   */
+  data class BotReceipt(val payload: PopopxBotReceiptToken) : PopopxCommerceContent()
+
   companion object {
     /**
-     * At most one parse can succeed, because the four hosts are disjoint, so the order is not a correctness
+     * At most one parse can succeed, because the hosts are disjoint, so the order is not a correctness
      * claim (Swift:68-69) — it is kept identical anyway so that a future host that DOES overlap behaves the
      * same on both platforms.
      */
@@ -102,6 +112,7 @@ sealed class PopopxCommerceContent {
       PopopxGiftCardPayload.parse(text)?.let { return Gift(it) }
       PopopxCreditGiftPayload.parse(text)?.let { return CreditGift(it) }
       PopopxChannelAccessPayload.parse(text)?.let { return Channel(it) }
+      PopopxBotReceiptToken.parse(text)?.let { return BotReceipt(it) }
       return null
     }
   }
@@ -114,6 +125,7 @@ fun PopopxCommerceCard(content: PopopxCommerceContent, context: PopopxCommerceCa
     is PopopxCommerceContent.CreditGift -> PopopxCreditGiftCard(content.payload, context)
     is PopopxCommerceContent.Packet -> PopopxRedPacketCard(content.payload, context)
     is PopopxCommerceContent.Channel -> PopopxChannelAccessCard(content.payload, context)
+    is PopopxCommerceContent.BotReceipt -> PopopxBotReceiptCard(content.payload, context)
   }
 }
 
@@ -480,6 +492,96 @@ private fun PopopxChannelAccessCard(payload: PopopxChannelAccessPayload, context
         TextButton(onClick = { confirming = false }) { Text(stringResource(MR.strings.cancel_verb)) }
       },
     )
+  }
+}
+
+// MARK: - Payment-bot receipt
+
+/**
+ * The bot's signed receipt with the one money-moving button in this file that has no counterpart on iOS yet.
+ *
+ * The gate order is the ledger's own (`PopopxBotOrders.activate`): signature against the carried key first, then
+ * "did THIS device place an order with this nonce", then "is that order attached to THIS chat", then sku and
+ * quantity agreement, then still-open. The card merely renders [PopopxBotOrders.receiptState], so a forwarding
+ * or a second card of the same order can never build a live button in the wrong place.
+ *
+ * After activation the ledger row is the durable truth, and the card says exactly that on a later launch. What
+ * a launch cannot know is *which* entitlement the tap produced; [activation] remembers it for this sitting so the
+ * first tap can say "badge active until …" or "points credited, balance …" instead of only "already consumed".
+ */
+@Composable
+private fun PopopxBotReceiptCard(payload: PopopxBotReceiptToken, context: PopopxCommerceCardContext) {
+  val orders = PopopxBotOrders.shared
+  val creditsNote = stringResource(MR.strings.commerce_bot_ledger_note)
+  var activation by remember(payload.signature) { mutableStateOf<PopopxBotActivation?>(null) }
+  val contactId = (context.target as? PopopxSignalTarget.Contact)?.chatId
+  val state = orders.receiptState(payload, contactId)
+  val sku = payload.sku
+  val amountLine = when {
+    sku.isBadge -> stringResource(
+      MR.strings.commerce_badge_days_product,
+      (sku.period?.days ?: 0) * payload.quantity,
+      stringResource(MR.strings.commerce_badge_product_name),
+    )
+    else -> stringResource(MR.strings.commerce_credits_amount, (sku.creditsAmount ?: 0) * payload.quantity)
+  }
+
+  CommerceSurface {
+    CommerceHeader(MR.images.ic_redeem, stringResource(MR.strings.commerce_bot_receipt_title), amountLine, PopopxMeshInk)
+    // The reference the bot keeps: the one id a support conversation about this payment can be held against.
+    Text(
+      stringResource(MR.strings.commerce_bot_receipt_tx, payload.txId),
+      fontSize = 13.sp,
+      color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+    )
+    Divider(Modifier.fillMaxWidth(), thickness = 0.5.dp, color = PopopxSeparator)
+    when {
+      !context.incoming ->
+        CommerceNote(MR.images.ic_arrow_outward, stringResource(MR.strings.commerce_sent_by_you), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+      state is PopopxBotReceiptState.InvalidSignature ->
+        CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_bot_receipt_invalid), MaterialTheme.colors.error)
+      state is PopopxBotReceiptState.UnknownOrder ->
+        CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_bot_receipt_unknown), MaterialTheme.colors.error)
+      context.target == null ->
+        CommerceNote(MR.images.ic_visibility, stringResource(MR.strings.commerce_read_only), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+      state is PopopxBotReceiptState.WrongChat ->
+        CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_bot_receipt_wrong_chat), MaterialTheme.colors.error)
+      state is PopopxBotReceiptState.OrderMismatch ->
+        CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_rejected), MaterialTheme.colors.error)
+      state is PopopxBotReceiptState.AlreadyActivated -> when (val done = activation) {
+        is PopopxBotActivation.BadgeActivated -> CommerceNote(
+          MR.images.ic_check_circle_filled,
+          stringResource(MR.strings.commerce_bot_badge_activated_until, commerceDay(done.record.expiresAtMs)),
+          PopopxSuccessInk,
+        )
+        is PopopxBotActivation.CreditsCredited -> CommerceNote(
+          MR.images.ic_check_circle_filled,
+          stringResource(MR.strings.commerce_bot_credits_credited, done.creditedAmount, done.balance),
+          PopopxSuccessInk,
+        )
+        else -> CommerceNote(
+          MR.images.ic_check_circle_filled,
+          stringResource(MR.strings.commerce_bot_receipt_activated_at, commerceDay(state.activatedAtMs)),
+          PopopxSuccessInk,
+        )
+      }
+      else -> {
+        val id = contactId
+        if (id == null) {
+          // The order row is keyed by the direct chat it was placed in; a group or channel is never that chat.
+          CommerceNote(MR.images.ic_group, stringResource(MR.strings.commerce_group_unsupported), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+        } else {
+          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (activation is PopopxBotActivation.Failed) {
+              CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_gloss_generic), MaterialTheme.colors.error)
+            }
+            CommerceActionButton(stringResource(MR.strings.commerce_bot_activate), loading = false) {
+              activation = orders.activate(payload, id, creditsNote = creditsNote)
+            }
+          }
+        }
+      }
+    }
   }
 }
 

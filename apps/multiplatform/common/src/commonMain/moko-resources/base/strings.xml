@@ -5160,4 +5160,29 @@
   <string name="embedded_transport_ble">BLE nearby</string>
   <string name="embedded_transport_lan">Wi-Fi LAN</string>
   <string name="embedded_transport_qr">QR offline</string>
+  <!-- Payment bot commerce: the BTCPay lane's receipt card, tier list and failure copy -->
+  <string name="commerce_bot_receipt_title">Payment receipt</string>
+  <string name="commerce_bot_receipt_tx">Payment reference %1$s</string>
+  <string name="commerce_bot_receipt_invalid">The receipt signature does not verify: this card is not the one the payment bot signed.</string>
+  <string name="commerce_bot_receipt_unknown">No order on this device names this receipt. Only the device that placed the order can activate it.</string>
+  <string name="commerce_bot_receipt_wrong_chat">This receipt belongs to an order placed in a different chat.</string>
+  <string name="commerce_bot_receipt_activated_at">This order was already activated on %1$s.</string>
+  <string name="commerce_bot_badge_activated_until">Badge active until %1$s.</string>
+  <string name="commerce_bot_credits_credited">%1$d Compute Credits added · balance %2$d.</string>
+  <string name="commerce_bot_activate">Activate now</string>
+  <string name="commerce_bot_ledger_note">Purchased via the POPOPX payment bot</string>
+  <string name="commerce_bot_section_title">Pay with the POPOPX bot</string>
+  <string name="commerce_bot_section_caption">An end-to-end encrypted chat with the official payment bot: one tap sends the order, and the signed receipt arrives in that chat.</string>
+  <string name="commerce_bot_credits_caption">The same bot credits Compute Credits to the wallet on this device; the signed receipt arrives in its chat.</string>
+  <string name="commerce_bot_open">Open the payment bot</string>
+  <string name="commerce_bot_quote_only">Price quoted in chat</string>
+  <string name="commerce_bot_tier_days">%1$d days</string>
+  <string name="commerce_bot_tier_lifetime">Permanent</string>
+  <string name="commerce_bot_tier_statement">One payment, no auto-renewal. Buying again adds time.</string>
+  <string name="commerce_bot_missing">This build has no payment-bot address configured.</string>
+  <string name="commerce_bot_unavailable">The payment bot could not be reached. Try again in a moment.</string>
+  <string name="commerce_bot_order_failed">The order could not be sent to the payment bot. Nothing was charged.</string>
+  <string name="me_badge_lifetime">Lifetime · no expiry</string>
+  <string name="me_badge_lifetime_short">Lifetime</string>
+  <string name="popopx_badge_detail_plan_lifetime">Permanent (no expiry)</string>
 </resources>

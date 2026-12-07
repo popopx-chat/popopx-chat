@@ -35,6 +35,7 @@ import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,7 @@ import chat.popopx.common.commerce.PopopxBillingProduct
 import chat.popopx.common.commerce.PopopxBillingRestoreResult
 import chat.popopx.common.commerce.PopopxBillingResult
 import chat.popopx.common.commerce.PopopxBillingSku
+import chat.popopx.common.commerce.PopopxBotSku
 import chat.popopx.common.commerce.PopopxCommerceLimits
 import chat.popopx.common.commerce.PopopxCreditsEntry
 import chat.popopx.common.commerce.PopopxCreditsManager
@@ -131,14 +133,17 @@ import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.helpers.openUriCatching
 import chat.popopx.common.views.helpers.withBGApi
+import chat.popopx.common.views.newchat.openChat_
 import chat.popopx.common.views.newchat.planAndConnect
 import chat.popopx.common.views.onboarding.PopopxOnboardingTextField
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -221,7 +226,9 @@ fun PopopxBadgeCapsule(
       now = commerceNowMs()
     }
   }
-  val phase = phaseOverride ?: remember(now) { PopopxBadgeManager.shared.phase(now) }
+  // Subscribed to the commerce revision cell rather than remembered: a purchase or expiry while this
+  // capsule is on screen must repaint the disc, not wait for the next 30-second clock tick.
+  val phase = phaseOverride ?: PopopxBadgeManager.shared.observablePhase(now)
   val state = phase.capsuleState
   val lit = phase.isLit
   val reduced = popopxReducedMotion()
@@ -422,6 +429,9 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
   var busySku by remember { mutableStateOf<PopopxBillingSku?>(null) }
   var restoring by remember { mutableStateOf(false) }
   var tab by remember { mutableStateOf(PopopxPaywallTab.BADGE) }
+  // The BTCPay lane's one latch: the tier cards read it for their spinner, and it is claimed
+  // synchronously at the tap (the same anti-double-tap rule as `busySku`).
+  val botBusy = remember { mutableStateOf<PopopxBotSku?>(null) }
 
   LaunchedEffect(Unit) {
     if (channel == PopopxBillingChannel.GOOGLE_PLAY) {
@@ -573,46 +583,66 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
             PopopxMembershipCard()
           }
 
-          if (externalLane) PopopxExternalCheckoutCard(onCheckout = openCheckout, onEnterCode = openRedeem)
+          if (externalLane && tab == PopopxPaywallTab.GIFT) {
+            // Gift vouchers are store SKUs; the bot sells badge time and credits only. Where this build has no
+            // store and no web page (the sealed-funnel foss build) the bot tier group below is the badge lane,
+            // and the code entry sits in the footer.
+            PopopxExternalCheckoutCard(onCheckout = openCheckout, onEnterCode = openRedeem)
+          }
 
           when (tab) {
             PopopxPaywallTab.BADGE -> {
-              PopopxPaywallGroupHeader(stringResource(MR.strings.popopx_paywall_subs_group))
-              PopopxTierCard(
-                title = stringResource(MR.strings.popopx_paywall_sub_monthly),
-                note = null,
-                badge = null,
-                priceText = catalog[PopopxBillingSku.SUBSCRIPTION_MONTHLY]?.priceText
-                  ?: PopopxBillingSku.SUBSCRIPTION_MONTHLY.fallbackPriceText,
-                priceSuffix = stringResource(MR.strings.popopx_paywall_price_month),
-                actionText = stringResource(if (canPurchase) MR.strings.popopx_paywall_light_up else MR.strings.popopx_paywall_buy_on_web),
-                enabled = true,
-                loading = busySku == PopopxBillingSku.SUBSCRIPTION_MONTHLY,
-                statement = if (canPurchase) stringResource(MR.strings.popopx_paywall_renewal_statement) else null,
-                onBuy = { if (canPurchase) buy(PopopxBillingSku.SUBSCRIPTION_MONTHLY) else openCheckout() },
-              )
-              PopopxTierCard(
-                title = stringResource(MR.strings.popopx_paywall_sub_annual),
-                note = stringResource(MR.strings.popopx_paywall_sub_annual_note),
-                badge = saveTag?.let { stringResource(MR.strings.popopx_paywall_save_percent, "$it%") },
-                priceText = catalog[PopopxBillingSku.SUBSCRIPTION_ANNUAL]?.priceText
-                  ?: PopopxBillingSku.SUBSCRIPTION_ANNUAL.fallbackPriceText,
-                priceSuffix = stringResource(MR.strings.popopx_paywall_price_year),
-                actionText = stringResource(if (canPurchase) MR.strings.popopx_paywall_light_up else MR.strings.popopx_paywall_buy_on_web),
-                enabled = true,
-                loading = busySku == PopopxBillingSku.SUBSCRIPTION_ANNUAL,
-                statement = if (canPurchase) stringResource(MR.strings.popopx_paywall_renewal_statement) else null,
-                onBuy = { if (canPurchase) buy(PopopxBillingSku.SUBSCRIPTION_ANNUAL) else openCheckout() },
-              )
-              if (channel == PopopxBillingChannel.GOOGLE_PLAY && liveSubSku != null) {
-                // The standing exit to Play's management page while a subscription is live:
-                // cancelling or switching tiers happens on the store's surface.
-                PopopxSecondaryButton(
-                  text = stringResource(MR.strings.popopx_badge_detail_manage),
-                  icon = MR.images.ic_id_card,
-                  onClick = { platform.androidManageBadgeSubscription(liveSubSku.productId) },
+              // Play's auto-renewing subscriptions exist exactly where Play does; without a store the four
+              // bot tiers are the badge lane, so no "Buy on web" card repeats the bot's job.
+              if (canPurchase) {
+                PopopxPaywallGroupHeader(stringResource(MR.strings.popopx_paywall_subs_group))
+                PopopxTierCard(
+                  title = stringResource(MR.strings.popopx_paywall_sub_monthly),
+                  note = null,
+                  badge = null,
+                  priceText = catalog[PopopxBillingSku.SUBSCRIPTION_MONTHLY]?.priceText
+                    ?: PopopxBillingSku.SUBSCRIPTION_MONTHLY.fallbackPriceText,
+                  priceSuffix = stringResource(MR.strings.popopx_paywall_price_month),
+                  actionText = stringResource(if (canPurchase) MR.strings.popopx_paywall_light_up else MR.strings.popopx_paywall_buy_on_web),
+                  enabled = true,
+                  loading = busySku == PopopxBillingSku.SUBSCRIPTION_MONTHLY,
+                  statement = if (canPurchase) stringResource(MR.strings.popopx_paywall_renewal_statement) else null,
+                  onBuy = { if (canPurchase) buy(PopopxBillingSku.SUBSCRIPTION_MONTHLY) else openCheckout() },
                 )
+                PopopxTierCard(
+                  title = stringResource(MR.strings.popopx_paywall_sub_annual),
+                  note = stringResource(MR.strings.popopx_paywall_sub_annual_note),
+                  badge = saveTag?.let { stringResource(MR.strings.popopx_paywall_save_percent, "$it%") },
+                  priceText = catalog[PopopxBillingSku.SUBSCRIPTION_ANNUAL]?.priceText
+                    ?: PopopxBillingSku.SUBSCRIPTION_ANNUAL.fallbackPriceText,
+                  priceSuffix = stringResource(MR.strings.popopx_paywall_price_year),
+                  actionText = stringResource(if (canPurchase) MR.strings.popopx_paywall_light_up else MR.strings.popopx_paywall_buy_on_web),
+                  enabled = true,
+                  loading = busySku == PopopxBillingSku.SUBSCRIPTION_ANNUAL,
+                  statement = if (canPurchase) stringResource(MR.strings.popopx_paywall_renewal_statement) else null,
+                  onBuy = { if (canPurchase) buy(PopopxBillingSku.SUBSCRIPTION_ANNUAL) else openCheckout() },
+                )
+                if (channel == PopopxBillingChannel.GOOGLE_PLAY && liveSubSku != null) {
+                  // The standing exit to Play's management page while a subscription is live:
+                  // cancelling or switching tiers happens on the store's surface.
+                  PopopxSecondaryButton(
+                    text = stringResource(MR.strings.popopx_badge_detail_manage),
+                    icon = MR.images.ic_id_card,
+                    onClick = { platform.androidManageBadgeSubscription(liveSubSku.productId) },
+                  )
+                }
               }
+
+              // The BTCPay lane: primary where Play is absent, the second channel where it is present. Each
+              // tap sends ONE structured order and lands in the bot chat; a tier with no local price says so
+              // instead of printing a number nobody verified.
+              PopopxPaywallGroupHeader(stringResource(MR.strings.commerce_bot_section_title))
+              Text(
+                stringResource(MR.strings.commerce_bot_section_caption),
+                style = PopopxTypeScale.subheadline,
+                color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+              )
+              PopopxBotTierCards(botBusy = botBusy, place = { launchPopopxBotOrder(botBusy, it) })
             }
 
             PopopxPaywallTab.GIFT -> {
@@ -802,6 +832,86 @@ private fun PopopxExternalCheckoutCard(onCheckout: () -> Unit, onEnterCode: () -
       icon = MR.images.ic_redeem,
       onClick = onEnterCode,
     )
+  }
+}
+
+/**
+ * The BTCPay channel's own price list: 30/90/365 days and the permanent tier, each one tap away from a
+ * structured order in the official bot chat. A tier without a locally verified price prints the
+ * "quoted in chat" sentence rather than a number nobody checked (`PopopxBotSku.fallbackPriceText`).
+ */
+@Composable
+private fun PopopxBotTierCards(botBusy: MutableState<PopopxBotSku?>, place: (PopopxBotSku) -> Unit) {
+  PopopxBotSku.badgeTiers.forEach { botSku ->
+    val period = botSku.period
+    PopopxTierCard(
+      title = when {
+        period == PopopxNodeBadgePeriod.LIFETIME -> stringResource(MR.strings.commerce_bot_tier_lifetime)
+        period != null -> stringResource(MR.strings.commerce_bot_tier_days, period.days)
+        else -> botSku.productId
+      },
+      note = null,
+      badge = null,
+      priceText = botSku.fallbackPriceText ?: stringResource(MR.strings.commerce_bot_quote_only),
+      priceSuffix = null,
+      actionText = stringResource(MR.strings.commerce_bot_open),
+      enabled = botBusy.value == null,
+      loading = botBusy.value == botSku,
+      statement = stringResource(MR.strings.commerce_bot_tier_statement),
+      onBuy = { place(botSku) },
+    )
+  }
+}
+
+/** The three credit packs on the bot channel; they credit the local wallet the moment the receipt is activated. */
+@Composable
+private fun PopopxBotCreditPacks(botBusy: MutableState<PopopxBotSku?>, place: (PopopxBotSku) -> Unit) {
+  PopopxBotSku.creditPacks.forEach { botSku ->
+    PopopxTierCard(
+      title = stringResource(MR.strings.popopx_paywall_credits_amount, botSku.creditsAmount ?: 0),
+      note = null,
+      badge = null,
+      priceText = botSku.fallbackPriceText ?: stringResource(MR.strings.commerce_bot_quote_only),
+      priceSuffix = null,
+      actionText = stringResource(MR.strings.commerce_bot_open),
+      enabled = botBusy.value == null,
+      loading = botBusy.value == botSku,
+      statement = null,
+      onBuy = { place(botSku) },
+    )
+  }
+}
+
+/**
+ * One tap, one order: the latch is claimed before any coroutine starts (the tier card's spinner only
+ * re-attaches after recomposition, so a same-frame second tap would otherwise send a second order),
+ * then the no-dialog opener plans the bot contact, sends the structured order and hands the user to
+ * the bot chat where the signed receipt will arrive. Failures speak in toasts and leave the page alive.
+ */
+private fun launchPopopxBotOrder(busy: MutableState<PopopxBotSku?>, botSku: PopopxBotSku) {
+  if (busy.value != null) return
+  busy.value = botSku
+  withBGApi {
+    val result = PopopxBotPay.placeOrder(botSku, 1)
+    withContext(Dispatchers.Main) {
+      busy.value = null
+      when (result) {
+        is PopopxBotOrderResult.Sent -> {
+          val chat = chatModel.getContactChat(result.contactId)
+          if (chat != null) {
+            openChat_(chatModel, chatModel.remoteHostId(), close = { ModalManager.closeAllModalsEverywhere() }, chat)
+          } else {
+            showToast(generalGetString(MR.strings.commerce_bot_order_failed))
+          }
+        }
+        PopopxBotOrderResult.NoBotAddress -> showToast(generalGetString(MR.strings.commerce_bot_missing))
+        PopopxBotOrderResult.ConnectFailed,
+        PopopxBotOrderResult.BotUnreachable -> showToast(generalGetString(MR.strings.commerce_bot_unavailable))
+        // The row is written, the message is not out: nothing reached the bot, so nothing was charged.
+        PopopxBotOrderResult.LedgerUnavailable,
+        PopopxBotOrderResult.SendFailed -> showToast(generalGetString(MR.strings.commerce_bot_order_failed))
+      }
+    }
   }
 }
 
@@ -1049,7 +1159,10 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
   val admission = remember { PopopxStoreAdmission(channel, PopopxBillingGateway.isStoreReady()) }
   var catalog by remember { mutableStateOf(mapOf<PopopxBillingSku, PopopxBillingProduct>()) }
   var busySku by remember { mutableStateOf<PopopxBillingSku?>(null) }
-  var balance by remember { mutableStateOf(PopopxCreditsManager.shared.balance) }
+  val botBusy = remember { mutableStateOf<PopopxBotSku?>(null) }
+  // The wallet's observed balance: every write in this process (store purchase, code, bot receipt, red
+  // packet) bumps the ledger's revision cell, so this page never shows a pre-purchase number again.
+  val balance = PopopxCreditsManager.shared.observableBalance
 
   LaunchedEffect(Unit) {
     if (channel == PopopxBillingChannel.GOOGLE_PLAY) {
@@ -1067,14 +1180,11 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
   }
   val canPurchase = admission.storeReady
   val uriHandler = LocalUriHandler.current
-  // The code entry is also this page's refresh point: after a redeemed code lands, the balance and the
-  // ledger beside it must show what was actually credited, not what the page loaded with.
+  // The code entry: a redeemed code lands through the credits ledger, whose revision the balance above
+  // already subscribes to — closing the sheet is all this callback still has to do.
   val openRedeem: () -> Unit = {
     ModalManager.fullscreen.showCustomModal { closeRedeem ->
-      PopopxVoucherRedeemSheet(close = {
-        closeRedeem()
-        balance = PopopxCreditsManager.shared.balance
-      })
+      PopopxVoucherRedeemSheet(close = closeRedeem)
     }
   }
   val openCheckout: () -> Unit = {
@@ -1100,7 +1210,6 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
       scope.launch {
         try {
           admission.applyOutcome(popopxSettleStorePurchase(sku))
-          balance = PopopxCreditsManager.shared.balance
         } finally {
           busySku = null
         }
@@ -1173,9 +1282,20 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
               style = PopopxTypeScale.caption,
               color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
             )
-          } else {
-            // No Play Billing here: the packs' cash prices are the store's numbers, and inventing them would be a
-            // second price list. The web checkout sells the same wallet top-ups and answers with a code.
+          }
+
+          // The BTCPay lane: primary where Play Billing is absent, the second channel where it answers.
+          PopopxPaywallGroupHeader(stringResource(MR.strings.commerce_bot_section_title))
+          Text(
+            stringResource(MR.strings.commerce_bot_credits_caption),
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+          )
+          PopopxBotCreditPacks(botBusy = botBusy, place = { launchPopopxBotOrder(botBusy, it) })
+
+          if (!canPurchase && !fossPaymentIsOpaqueBotLink()) {
+            // A build whose sealed billing target is a real checkout page keeps that page as the web exit;
+            // the sealed-funnel build has no page at all, so the bot packs above are its whole lane.
             PopopxExternalCheckoutCard(onCheckout = openCheckout, onEnterCode = openRedeem)
           }
 
@@ -1612,8 +1732,10 @@ fun PopopxVoucherRedeemSheet(close: () -> Unit) {
 @Composable
 fun PopopxBadgeDetailSheet(close: () -> Unit, onOpenPaywall: () -> Unit) {
   val badge = PopopxBadgeManager.shared
-  val record = remember { badge.record() }
-  val phase = remember { badge.phase() }
+  // Observed, not remembered: activating a receipt in the chat behind this sheet must repaint every
+  // provenance row here without a reopen.
+  val record = badge.observableRecord()
+  val phase = badge.observablePhase()
   var now by remember { mutableStateOf(commerceNowMs()) }
   LaunchedEffect(Unit) {
     while (true) {
@@ -1826,10 +1948,12 @@ private fun popopxBadgeSourceName(source: PopopxBadgeSource): String = stringRes
 
 @Composable
 private fun popopxPlanValue(record: PopopxBadgeRecord): String =
-  if (record.source == PopopxBadgeSource.PIONEER_TRIAL) {
-    stringResource(MR.strings.popopx_badge_detail_plan_trial, (PopopxCommerceLimits.TRIAL_SECONDS / DAY_SECONDS).toInt())
-  } else {
-    stringResource(MR.strings.popopx_badge_detail_plan_days, record.period.days)
+  when {
+    record.source == PopopxBadgeSource.PIONEER_TRIAL ->
+      stringResource(MR.strings.popopx_badge_detail_plan_trial, (PopopxCommerceLimits.TRIAL_SECONDS / DAY_SECONDS).toInt())
+    record.period == PopopxNodeBadgePeriod.LIFETIME ->
+      stringResource(MR.strings.popopx_badge_detail_plan_lifetime)
+    else -> stringResource(MR.strings.popopx_badge_detail_plan_days, record.period.days)
   }
 
 /**

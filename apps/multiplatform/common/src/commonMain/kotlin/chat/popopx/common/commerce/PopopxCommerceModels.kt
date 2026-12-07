@@ -28,20 +28,39 @@ enum class PopopxNodeBadgePeriod(val wireValue: String, val days: Int, val credi
   @SerialName("monthly")
   MONTHLY("m", 30, 600),
 
+  /**
+   * The 90-day tier. It has no store SKU (Play sells monthly and annual only); it exists for the payment bot's
+   * channel, so its credit price is the only local price there is.
+   */
+  @SerialName("quarterly")
+  QUARTERLY("q", 90, 1_800),
+
   @SerialName("annual")
-  ANNUAL("y", 365, 4_500);
+  ANNUAL("y", 365, 4_500),
+
+  /**
+   * The permanent tier, expressed as 100 years of runway — the same "far enough that no comparison sees the end"
+   * constant the desktop side uses. It is not purchasable with credits (`creditsCost` 0 is blocked by the exchange
+   * guard), only by whatever real price the bot quotes.
+   */
+  @SerialName("lifetime")
+  LIFETIME("l", 36_525, 0);
 
   companion object {
     /** The single-letter URI form; anything else is not a period, and `null` means "reject the payload". */
     fun fromWire(raw: String?): PopopxNodeBadgePeriod? = when (raw) {
       "m" -> MONTHLY
+      "q" -> QUARTERLY
       "y" -> ANNUAL
+      "l" -> LIFETIME
       else -> null
     }
 
     fun fromRawValue(raw: String?): PopopxNodeBadgePeriod? = when (raw) {
       "monthly" -> MONTHLY
+      "quarterly" -> QUARTERLY
       "annual" -> ANNUAL
+      "lifetime" -> LIFETIME
       else -> null
     }
   }

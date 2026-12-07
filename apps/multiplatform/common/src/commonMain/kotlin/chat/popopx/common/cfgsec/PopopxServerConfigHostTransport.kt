@@ -220,6 +220,14 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
    * user is already in, and an incognito identity would put the receipts somewhere the operator never looks.
    */
   override suspend fun joinOfficial(uri: String): PopopxOfficialJoin {
+    // A `.example.invalid` host can never resolve (RFC 6761 reserves the suffix), so no attempt can ever join:
+    // the cycle would only occupy the agent for ~80 s after every launch and starve whatever the user is doing
+    // — on the measured Huawei device a purchase tapped inside that window lost five of its six plan calls to
+    // `error agent`. The seed marker is left unset either way, so a later launch behaves exactly as before.
+    if (placeholderHost(uri)) {
+      Log.d(TAG, "the official join skipped a placeholder address without dialling")
+      return PopopxOfficialJoin.Failed
+    }
     repeat(JOIN_ATTEMPTS) { attempt ->
       when (val outcome = joinOfficialOnce(uri)) {
         is JoinOutcome.Final -> return outcome.join
@@ -451,4 +459,9 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
   /** Resolved by the type *and* the api id, because the two id spaces overlap by design. */
   private fun chatFor(chatType: ChatType, chatApiId: Long): Chat? =
     ChatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatApiId && it.chatInfo.chatType == chatType }
+
+  /** The host of an `https://host/path…` seed link; the suffix test mirrors `isPlaceholderServer` in the handler. */
+  private fun placeholderHost(uri: String): Boolean =
+    uri.substringAfter("://").substringBefore('/').substringBefore(':').substringBefore('@')
+      .endsWith(".example.invalid")
 }

@@ -4822,4 +4822,29 @@
   <string name="embedded_transport_ble">蓝牙近场直连</string>
   <string name="embedded_transport_lan">Wi-Fi 局域网</string>
   <string name="embedded_transport_qr">二维码离线</string>
+  <!-- Payment bot commerce: the BTCPay lane's receipt card, tier list and failure copy -->
+  <string name="commerce_bot_receipt_title">支付回执</string>
+  <string name="commerce_bot_receipt_tx">支付参考号 %1$s</string>
+  <string name="commerce_bot_receipt_invalid">回执签名验证失败：这不是支付机器人签署的那张卡片。</string>
+  <string name="commerce_bot_receipt_unknown">本设备上没有与此回执对应的订单。只有下单的设备才能激活它。</string>
+  <string name="commerce_bot_receipt_wrong_chat">此回执属于在另一个聊天中下的订单。</string>
+  <string name="commerce_bot_receipt_activated_at">此订单已于 %1$s 激活过。</string>
+  <string name="commerce_bot_badge_activated_until">徽章有效至 %1$s。</string>
+  <string name="commerce_bot_credits_credited">已增加 %1$d 算力点 · 余额 %2$d。</string>
+  <string name="commerce_bot_activate">立即激活</string>
+  <string name="commerce_bot_ledger_note">通过 POPOPX 支付机器人购买</string>
+  <string name="commerce_bot_section_title">使用 POPOPX 机器人支付</string>
+  <string name="commerce_bot_section_caption">与官方支付机器人的端到端加密聊天：轻点一次即发送订单，签名回执会出现在该聊天中。</string>
+  <string name="commerce_bot_credits_caption">同一机器人会把算力点充入本设备钱包；签名回执会出现在它的聊天中。</string>
+  <string name="commerce_bot_open">打开支付机器人</string>
+  <string name="commerce_bot_quote_only">价格由机器人在聊天中报价</string>
+  <string name="commerce_bot_tier_days">%1$d 天</string>
+  <string name="commerce_bot_tier_lifetime">永久</string>
+  <string name="commerce_bot_tier_statement">一次付款，不自动续费。重复购买将叠加时长。</string>
+  <string name="commerce_bot_missing">此版本未配置支付机器人地址。</string>
+  <string name="commerce_bot_unavailable">无法联系到支付机器人，请稍后重试。</string>
+  <string name="commerce_bot_order_failed">订单未能发送到支付机器人，未产生任何扣款。</string>
+  <string name="me_badge_lifetime">永久 · 无到期时间</string>
+  <string name="me_badge_lifetime_short">永久</string>
+  <string name="popopx_badge_detail_plan_lifetime">永久（无到期）</string>
 </resources>

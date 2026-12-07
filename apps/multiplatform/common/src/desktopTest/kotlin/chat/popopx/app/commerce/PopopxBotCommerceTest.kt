@@ -1,0 +1,247 @@
+package chat.popopx.app.commerce
+
+import chat.popopx.common.commerce.PopopxBadgeCreditsError
+import chat.popopx.common.commerce.PopopxBadgeManager
+import chat.popopx.common.commerce.PopopxBadgePhase
+import chat.popopx.common.commerce.PopopxBillingSku
+import chat.popopx.common.commerce.PopopxBotActivation
+import chat.popopx.common.commerce.PopopxBotOrderToken
+import chat.popopx.common.commerce.PopopxBotOrders
+import chat.popopx.common.commerce.PopopxBotReceiptState
+import chat.popopx.common.commerce.PopopxBotReceiptToken
+import chat.popopx.common.commerce.PopopxBotSku
+import chat.popopx.common.commerce.PopopxNodeBadgePeriod
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+// The payment-bot purchase loop, end to end on the ledger: the catalog's overlap with the store, the two wire
+// tokens, and the one activation path. The receipt is signed with the fixture's own P-256 key and verified
+// against the key the token carries, so tampering below is a real failed signature, not a mocked boolean.
+//
+// The anti-replay claim tested here is the one the module states: a nonce is bound to the chat it was ordered
+// in and to a terminal activated state. What is NOT tested (and cannot be, offline) is the same nonce being
+// replayed on a second install — that is the bot's accounting, per the file's own KDoc.
+
+private const val DAY_MS = 86_400_000L
+
+private fun CommerceFixture.signedReceipt(
+  nonce: String,
+  sku: PopopxBotSku = PopopxBotSku.BADGE_MONTHLY,
+  quantity: Int = 1,
+  txId: String = "tx-0001",
+  issuedAtMs: Long = CommerceFixture.START_MS,
+): PopopxBotReceiptToken {
+  val unsigned = PopopxBotReceiptToken(
+    nonce = nonce,
+    sku = sku,
+    quantity = quantity,
+    txId = txId,
+    issuedAtMs = issuedAtMs,
+    issuerPublicKeyBase64URL = signature.localPublicKeyBase64URL(),
+    signature = "",
+  )
+  val signed = signature.signatureBase64URL(unsigned.canonicalBytes()) ?: error("fixture cannot sign")
+  return unsigned.copy(signature = signed)
+}
+
+class PopopxBotCommerceTest {
+  private val fixture = CommerceFixture()
+  private val badge = PopopxBadgeManager(fixture.defaults, fixture.store) { fixture.nowMs() }
+  private val credits = fixture.manager()
+  private val orders = PopopxBotOrders(
+    store = fixture.store,
+    badge = badge,
+    credits = credits,
+    nowMs = { fixture.nowMs() },
+  )
+  private val start = CommerceFixture.START_MS
+
+  // MARK: catalog
+
+  @Test
+  fun theBotCatalogSharesTheStoreIdsItOverlaps() {
+    val storeIds = PopopxBillingSku.entries.map { it.productId }.toSet()
+    val overlap = PopopxBotSku.entries.map { it.productId }.filter { it in storeIds }.toSet()
+    // One entitlement, one id: the five products Play also sells keep their ids; the 90-day and permanent
+    // tiers are bot-only (Play carries no SKU for them).
+    assertEquals(
+      setOf(
+        "com.popopx.badge.node.monthly",
+        "com.popopx.badge.node.annual",
+        "com.popopx.credits.100",
+        "com.popopx.credits.500",
+        "com.popopx.credits.2000",
+      ),
+      overlap,
+    )
+    PopopxBotSku.entries.forEach { bot ->
+      val storeSku = PopopxBillingSku.fromProductId(bot.productId) ?: return@forEach
+      if (bot.isBadge) assertEquals(storeSku.period, bot.period) else assertEquals(storeSku.creditAmount, bot.creditsAmount)
+    }
+    assertEquals(PopopxBotSku.BADGE_QUARTERLY, PopopxBotSku.fromProductId("com.popopx.badge.node.quarterly"))
+    assertEquals(PopopxBotSku.BADGE_LIFETIME, PopopxBotSku.fromProductId("com.popopx.badge.node.lifetime"))
+  }
+
+  // MARK: order token
+
+  @Test
+  fun anOrderTokenRoundTripsAndRefusesBadInput() {
+    val order = PopopxBotOrderToken.make(PopopxBotSku.CREDITS_500, 3, start)
+    assertNotNull(order)
+    val parsed = PopopxBotOrderToken.parse("Order: ${order.wireString()} — sent")
+    assertEquals(order, parsed)
+
+    assertNull(PopopxBotOrderToken.make(PopopxBotSku.CREDITS_500, 0, start), "quantity below 1")
+    assertNull(PopopxBotOrderToken.make(PopopxBotSku.CREDITS_500, PopopxBotSku.MAXIMUM_ORDER_QUANTITY + 1, start), "quantity above the cap")
+    assertNull(PopopxBotOrderToken.parseToken(order.wireString().replace("&q=3&", "&q=10&")), "quantity 10 must be refused, not truncated")
+    assertNull(PopopxBotOrderToken.parseToken(order.wireString().replace("kind=order", "kind=receipt")), "wrong kind")
+    assertNull(PopopxBotOrderToken.parseToken(order.wireString().replace(order.nonce, "not-a-nonce")), "nonce must be lowercase hex")
+    assertNull(PopopxBotOrderToken.parse(order.wireString().replace("btcpay", "example")), "host-only match")
+  }
+
+  // MARK: receipt token
+
+  @Test
+  fun aReceiptVerifiesOnlyAgainstItsOwnContent() {
+    val receipt = fixture.signedReceipt(PopopxBotOrderToken.mintNonce())
+    assertTrue(receipt.isIssuerSignatureValid)
+    assertFalse(receipt.copy(quantity = 2).isIssuerSignatureValid)
+    assertFalse(receipt.copy(txId = "tx-0002").isIssuerSignatureValid)
+    assertFalse(receipt.copy(sku = PopopxBotSku.BADGE_ANNUAL).isIssuerSignatureValid)
+    assertFalse(receipt.copy(issuedAtMs = start + 1).isIssuerSignatureValid)
+
+    val tampered = PopopxBotReceiptToken.parse(receipt.wireString().replace("&q=1&", "&q=2&"))
+    assertNotNull(tampered)
+    assertNotEquals(receipt.quantity, tampered.quantity)
+    assertFalse(tampered.isIssuerSignatureValid, "a field edited after signing must fail verification")
+  }
+
+  // MARK: activation
+
+  @Test
+  fun anOrderActivatesExactlyOnce() {
+    val order = assertNotNull(orders.beginOrder(PopopxBotSku.BADGE_MONTHLY, 1, contactId = 7L))
+    val receipt = fixture.signedReceipt(order.nonce)
+    assertIs<PopopxBotReceiptState.Ready>(orders.receiptState(receipt, 7L))
+
+    val first = assertIs<PopopxBotActivation.BadgeActivated>(orders.activate(receipt, 7L))
+    assertEquals(start + 30 * DAY_MS, first.record.expiresAtMs)
+    assertEquals(first.record.expiresAtMs, badge.record()?.expiresAtMs)
+
+    assertIs<PopopxBotActivation.AlreadyActivated>(orders.activate(receipt, 7L))
+    assertIs<PopopxBotReceiptState.AlreadyActivated>(orders.receiptState(receipt, 7L))
+    // The badge did not move on the second attempt.
+    assertEquals(start + 30 * DAY_MS, badge.record()?.expiresAtMs)
+  }
+
+  @Test
+  fun aReceiptCannotActivateInAnotherChat() {
+    val order = assertNotNull(orders.beginOrder(PopopxBotSku.BADGE_MONTHLY, 1, contactId = 7L))
+    val receipt = fixture.signedReceipt(order.nonce)
+    assertIs<PopopxBotReceiptState.WrongChat>(orders.receiptState(receipt, 8L))
+    assertIs<PopopxBotActivation.WrongChat>(orders.activate(receipt, 8L))
+    assertEquals(PopopxBadgePhase.Dormant, badge.phase())
+  }
+
+  @Test
+  fun aReceiptForNoLocalOrderIsRefused() {
+    val receipt = fixture.signedReceipt(PopopxBotOrderToken.mintNonce())
+    assertIs<PopopxBotReceiptState.UnknownOrder>(orders.receiptState(receipt, 7L))
+    assertIs<PopopxBotActivation.UnknownOrder>(orders.activate(receipt, 7L))
+  }
+
+  @Test
+  fun aReceiptThatDisagreesWithTheOrderIsRefused() {
+    val order = assertNotNull(orders.beginOrder(PopopxBotSku.CREDITS_100, 2, contactId = 7L))
+    val receipt = fixture.signedReceipt(order.nonce, sku = PopopxBotSku.CREDITS_100, quantity = 1)
+    assertIs<PopopxBotReceiptState.OrderMismatch>(orders.receiptState(receipt, 7L))
+    assertIs<PopopxBotActivation.OrderMismatch>(orders.activate(receipt, 7L))
+    assertEquals(0, credits.balance)
+  }
+
+  @Test
+  fun aTamperedReceiptNeverReachesTheActivateButton() {
+    val order = assertNotNull(orders.beginOrder(PopopxBotSku.BADGE_MONTHLY, 1, contactId = 7L))
+    val wire = fixture.signedReceipt(order.nonce).wireString()
+    val tampered = assertNotNull(PopopxBotReceiptToken.parse(wire.replace("&q=1&", "&q=2&")))
+    assertIs<PopopxBotReceiptState.InvalidSignature>(orders.receiptState(tampered, 7L))
+    assertIs<PopopxBotActivation.InvalidSignature>(orders.activate(tampered, 7L))
+    assertEquals(PopopxBadgePhase.Dormant, badge.phase())
+  }
+
+  @Test
+  fun aCreditsReceiptCreditsTheWalletExactlyOnce() {
+    val order = assertNotNull(orders.beginOrder(PopopxBotSku.CREDITS_500, 2, contactId = 7L))
+    val receipt = fixture.signedReceipt(order.nonce, sku = PopopxBotSku.CREDITS_500, quantity = 2)
+    val credited = assertIs<PopopxBotActivation.CreditsCredited>(orders.activate(receipt, 7L))
+    assertEquals(1_000, credited.creditedAmount)
+    assertEquals(1_000, credited.balance)
+    assertEquals(1_000, credits.balance)
+
+    assertIs<PopopxBotActivation.AlreadyActivated>(orders.activate(receipt, 7L))
+    assertEquals(1_000, credits.balance)
+  }
+
+  @Test
+  fun buyingTimeStacksOnTheLaterOfNowAndTheRecord() {
+    assertNotNull(badge.activateStoreSubscription(PopopxNodeBadgePeriod.ANNUAL, "receipt-store", start + 100 * DAY_MS))
+    // A 90-day order placed while 100 days remain adds 90 days to the record, not 90 from today.
+    val order = assertNotNull(orders.beginOrder(PopopxBotSku.BADGE_QUARTERLY, 1, contactId = 7L))
+    val lit = assertIs<PopopxBotActivation.BadgeActivated>(
+      orders.activate(fixture.signedReceipt(order.nonce, sku = PopopxBotSku.BADGE_QUARTERLY), 7L)
+    )
+    assertEquals(start + 190 * DAY_MS, lit.record.expiresAtMs)
+
+    // Quantity multiplies the days: two annual passes add 730 days on top.
+    val bulk = assertNotNull(orders.beginOrder(PopopxBotSku.BADGE_ANNUAL, 2, contactId = 7L))
+    val litBulk = assertIs<PopopxBotActivation.BadgeActivated>(
+      orders.activate(fixture.signedReceipt(bulk.nonce, sku = PopopxBotSku.BADGE_ANNUAL, quantity = 2), 7L)
+    )
+    assertEquals(start + 190 * DAY_MS + 730 * DAY_MS, litBulk.record.expiresAtMs)
+  }
+
+  @Test
+  fun thePermanentTierLightsForItsDeclaredRunway() {
+    val order = assertNotNull(orders.beginOrder(PopopxBotSku.BADGE_LIFETIME, 1, contactId = 7L))
+    val lit = assertIs<PopopxBotActivation.BadgeActivated>(
+      orders.activate(fixture.signedReceipt(order.nonce, sku = PopopxBotSku.BADGE_LIFETIME), 7L)
+    )
+    assertEquals(PopopxNodeBadgePeriod.LIFETIME, lit.record.period)
+    assertEquals(start + PopopxNodeBadgePeriod.LIFETIME.days * DAY_MS, lit.record.expiresAtMs)
+  }
+
+  @Test
+  fun thePermanentTierHasNoCreditPriceAndTheExchangeRefusesIt() {
+    assertEquals(0, PopopxNodeBadgePeriod.LIFETIME.creditsCost)
+    fixture.seed(10_000)
+    assertFailsWith<PopopxBadgeCreditsError> {
+      credits.exchangeCreditsForVoucher(PopopxNodeBadgePeriod.LIFETIME, 1, "lifetime exchange")
+    }
+    assertEquals(10_000, credits.balance)
+  }
+
+  @Test
+  fun theLedgerRowKeepsTheOutcomeAcrossAFreshReader() {
+    val order = assertNotNull(orders.beginOrder(PopopxBotSku.BADGE_MONTHLY, 1, contactId = 7L))
+    val receipt = fixture.signedReceipt(order.nonce, txId = "tx-abc_123")
+    assertIs<PopopxBotActivation.BadgeActivated>(orders.activate(receipt, 7L))
+    // A fresh management instance over the same store is what "relaunch" means here.
+    val reopened = PopopxBotOrders(
+      store = fixture.store,
+      badge = PopopxBadgeManager(fixture.defaults, fixture.store) { fixture.nowMs() },
+      credits = fixture.reopened(),
+      nowMs = { fixture.nowMs() },
+    )
+    val row = assertNotNull(reopened.order(order.nonce))
+    assertNotNull(row.activatedAtMs)
+    assertEquals(start, row.activatedAtMs)
+    assertIs<PopopxBotReceiptState.AlreadyActivated>(reopened.receiptState(receipt, 7L))
+  }
+}

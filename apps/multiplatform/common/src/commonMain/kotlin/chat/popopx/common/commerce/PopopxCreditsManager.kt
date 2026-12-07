@@ -87,6 +87,18 @@ class PopopxCreditsManager(
       return wallet.balance
     }
 
+  /**
+   * The same balance, but subscribing the calling composable to every wallet write first. The Me header's credits
+   * row reads this: a balance that lives in a plain object would otherwise only change on the next unrelated
+   * recomposition, which after a bot activation is exactly the "paid but the number did not move" the feature is
+   * judged on.
+   */
+  val observableBalance: Int
+    get() {
+      revision.value
+      return balance
+    }
+
   /** `wallet.needsReconcile`: the screen's "this account needs a check" marker, never a silent correction. */
   val needsReconcile: Boolean
     get() {
@@ -280,6 +292,9 @@ class PopopxCreditsManager(
   @Synchronized
   fun exchangeCreditsForVoucher(period: PopopxNodeBadgePeriod, quantity: Int, note: String): List<PopopxNodeVoucher> {
     loadIfNeeded()
+    // The permanent tier has no credit price (`creditsCost` 0 by declaration); without this gate a 0-credit debit
+    // would mint a lifetime voucher for nothing. Refused here, where the money moves, not only in any one caller.
+    if (period.creditsCost <= 0) throw PopopxBadgeCreditsError.SignalRejected
     val total = period.creditsCost * maxOf(1, quantity)
     val entry = debit(total, PopopxCreditsEntryKind.GIFT_VOUCHER_EXCHANGE, note)
     return try {

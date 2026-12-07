@@ -4822,4 +4822,29 @@
   <string name="embedded_transport_ble">بلوتوث قريب</string>
   <string name="embedded_transport_lan">شبكة Wi-Fi المحلية</string>
   <string name="embedded_transport_qr">رمز QR دون اتصال</string>
+  <!-- Payment bot commerce: the BTCPay lane's receipt card, tier list and failure copy -->
+  <string name="commerce_bot_receipt_title">إيصال الدفع</string>
+  <string name="commerce_bot_receipt_tx">مرجع الدفع %1$s</string>
+  <string name="commerce_bot_receipt_invalid">توقيع الإيصال لا يُتحقق منه: هذه ليست البطاقة التي وقّعها روبوت الدفع.</string>
+  <string name="commerce_bot_receipt_unknown">لا يوجد على هذا الجهاز طلب يطابق هذا الإيصال. الجهاز الذي أنشأ الطلب وحده يستطيع تفعيله.</string>
+  <string name="commerce_bot_receipt_wrong_chat">هذا الإيصال يخص طلبًا تم إنشاؤه في محادثة أخرى.</string>
+  <string name="commerce_bot_receipt_activated_at">تم تفعيل هذا الطلب سابقًا في %1$s.</string>
+  <string name="commerce_bot_badge_activated_until">الشارة نشطة حتى %1$s.</string>
+  <string name="commerce_bot_credits_credited">تمت إضافة %1$d من أرصدة الحوسبة · الرصيد %2$d.</string>
+  <string name="commerce_bot_activate">فعّل الآن</string>
+  <string name="commerce_bot_ledger_note">تم الشراء عبر روبوت الدفع POPOPX</string>
+  <string name="commerce_bot_section_title">الدفع عبر روبوت POPOPX</string>
+  <string name="commerce_bot_section_caption">محادثة مشفرة من الطرف إلى الطرف مع روبوت الدفع الرسمي: نقرة واحدة ترسل الطلب، ويصل الإيصال الموقّع في تلك المحادثة.</string>
+  <string name="commerce_bot_credits_caption">الروبوت نفسه يضيف أرصدة الحوسبة إلى محفظة هذا الجهاز؛ ويصل الإيصال الموقّع في محادثته.</string>
+  <string name="commerce_bot_open">افتح روبوت الدفع</string>
+  <string name="commerce_bot_quote_only">يُحدَّد السعر في المحادثة</string>
+  <string name="commerce_bot_tier_days">%1$d يومًا</string>
+  <string name="commerce_bot_tier_lifetime">دائم</string>
+  <string name="commerce_bot_tier_statement">دفعة واحدة، دون تجديد تلقائي. الشراء مجددًا يضيف مدة.</string>
+  <string name="commerce_bot_missing">لا يحتوي هذا الإصدار على عنوان لروبوت الدفع.</string>
+  <string name="commerce_bot_unavailable">تعذّر الوصول إلى روبوت الدفع. حاول مجددًا بعد قليل.</string>
+  <string name="commerce_bot_order_failed">تعذّر إرسال الطلب إلى روبوت الدفع. لم يُخصم أي مبلغ.</string>
+  <string name="me_badge_lifetime">دائم · بلا انتهاء</string>
+  <string name="me_badge_lifetime_short">دائم</string>
+  <string name="popopx_badge_detail_plan_lifetime">دائم (بلا انتهاء)</string>
 </resources>

@@ -4822,4 +4822,29 @@
   <string name="embedded_transport_ble">Bluetooth por proximidade</string>
   <string name="embedded_transport_lan">Wi-Fi LAN</string>
   <string name="embedded_transport_qr">QR offline</string>
+  <!-- Payment bot commerce: the BTCPay lane's receipt card, tier list and failure copy -->
+  <string name="commerce_bot_receipt_title">Recibo de pagamento</string>
+  <string name="commerce_bot_receipt_tx">Referência do pagamento %1$s</string>
+  <string name="commerce_bot_receipt_invalid">A assinatura do recibo não é válida: este não é o cartão assinado pelo bot de pagamento.</string>
+  <string name="commerce_bot_receipt_unknown">Nenhum pedido neste dispositivo corresponde a este recibo. Só o dispositivo que fez o pedido pode ativá-lo.</string>
+  <string name="commerce_bot_receipt_wrong_chat">Este recibo pertence a um pedido feito em outra conversa.</string>
+  <string name="commerce_bot_receipt_activated_at">Este pedido já foi ativado em %1$s.</string>
+  <string name="commerce_bot_badge_activated_until">Selo ativo até %1$s.</string>
+  <string name="commerce_bot_credits_credited">%1$d Créditos de Computação adicionados · saldo %2$d.</string>
+  <string name="commerce_bot_activate">Ativar agora</string>
+  <string name="commerce_bot_ledger_note">Comprado pelo bot de pagamento POPOPX</string>
+  <string name="commerce_bot_section_title">Pague com o bot POPOPX</string>
+  <string name="commerce_bot_section_caption">Uma conversa criptografada de ponta a ponta com o bot de pagamento oficial: um toque envia o pedido e o recibo assinado chega nessa conversa.</string>
+  <string name="commerce_bot_credits_caption">O mesmo bot credita Créditos de Computação na carteira deste dispositivo; o recibo assinado chega na conversa dele.</string>
+  <string name="commerce_bot_open">Abrir o bot de pagamento</string>
+  <string name="commerce_bot_quote_only">Preço informado no chat</string>
+  <string name="commerce_bot_tier_days">%1$d dias</string>
+  <string name="commerce_bot_tier_lifetime">Permanente</string>
+  <string name="commerce_bot_tier_statement">Um único pagamento, sem renovação automática. Comprar de novo adiciona tempo.</string>
+  <string name="commerce_bot_missing">Esta versão não tem um endereço de bot de pagamento configurado.</string>
+  <string name="commerce_bot_unavailable">Não foi possível alcançar o bot de pagamento. Tente novamente em instantes.</string>
+  <string name="commerce_bot_order_failed">Não foi possível enviar o pedido ao bot de pagamento. Nada foi cobrado.</string>
+  <string name="me_badge_lifetime">Permanente · sem expiração</string>
+  <string name="me_badge_lifetime_short">Permanente</string>
+  <string name="popopx_badge_detail_plan_lifetime">Permanente (sem expiração)</string>
 </resources>

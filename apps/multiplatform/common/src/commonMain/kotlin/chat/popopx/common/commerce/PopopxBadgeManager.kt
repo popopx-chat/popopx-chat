@@ -1,5 +1,6 @@
 package chat.popopx.common.commerce
 
+import androidx.compose.runtime.mutableStateOf
 import chat.popopx.common.platform.settings
 import com.russhwolf.settings.Settings
 
@@ -34,7 +35,29 @@ class PopopxBadgeManager(
   /** Digests of store receipts already lit in this process (`:60-62`), the first of the two pass re-delivery guards. */
   private val settledReceiptDigests: MutableSet<String> = mutableSetOf()
 
+  /**
+   * Compose observability, the badge twin of the credits ledger's cell: the Me header and the paywall would
+   * otherwise cache `phase()` in a `remember` and keep showing the pre-purchase state after a bot activation.
+   * Every write path bumps this, and the observable readers below touch it before deriving.
+   */
+  private val revision = mutableStateOf(0)
+
   // MARK: reading
+
+  /**
+   * [phase] with a Compose subscription: a composable calling this recomposes after any record/entitlement write
+   * in this process, instead of keeping whatever it happened to read first inside a `remember`.
+   */
+  fun observablePhase(now: Long = nowMs()): PopopxBadgePhase {
+    revision.value
+    return phase(now)
+  }
+
+  /** [record] with the same subscription, for the views that print the record's period rather than the phase. */
+  fun observableRecord(): PopopxBadgeRecord? {
+    revision.value
+    return record()
+  }
 
   /** The record currently in force, demoting an expired one first, so no caller sees a stale lit record. */
   @Synchronized
@@ -110,11 +133,14 @@ class PopopxBadgeManager(
     } else {
       PopopxSubscriptionEntitlement(period, expiresAtMs, receiptDigest, now)
     }
-    return store.writeSubscriptionEntitlement(candidate)
+    val written = store.writeSubscriptionEntitlement(candidate)
+    if (written) revision.value++
+    return written
   }
 
   private fun demoteExpired() {
     store.removeSecret(PopopxCommerceKeys.BADGE_RECORD)
+    revision.value++
   }
 
   /**
@@ -202,6 +228,7 @@ class PopopxBadgeManager(
       trialGuard = trialGuard ?: existing?.trialGuard,
     )
     if (!store.writeBadgeRecord(candidate)) throw PopopxBadgeCreditsError.KeychainUnavailable
+    revision.value++
     return candidate
   }
 
@@ -297,12 +324,17 @@ class PopopxBadgeManager(
   /** Refund delivery (`:288-294`): only the record lit by THIS receipt is cleared; the guard is kept. */
   @Synchronized
   fun revokeReceipt(receiptDigest: String) {
+    var cleared = false
     if (store.readSubscriptionEntitlement()?.receiptDigest == receiptDigest) {
       store.removeSecret(PopopxCommerceKeys.SUBSCRIPTION_ENTITLEMENT)
+      cleared = true
     }
-    if (store.readBadgeRecord()?.receiptDigest != receiptDigest) return
-    store.removeSecret(PopopxCommerceKeys.BADGE_RECORD)
-    settledReceiptDigests.remove(receiptDigest)
+    if (store.readBadgeRecord()?.receiptDigest == receiptDigest) {
+      store.removeSecret(PopopxCommerceKeys.BADGE_RECORD)
+      settledReceiptDigests.remove(receiptDigest)
+      cleared = true
+    }
+    if (cleared) revision.value++
   }
 
   companion object {

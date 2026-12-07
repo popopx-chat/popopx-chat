@@ -82,12 +82,19 @@ object PopopxCommerceKeys {
   const val DISCOVER_NODE_BINDING = "popopx.commerce.discover-node-binding"
   const val DISCOVER_INBOX = "popopx.commerce.discover-inbox"
 
+  /**
+   * The orders this device placed through the payment bot, keyed by the anonymous `order_nonce` the order message
+   * carried. It is what makes "the same order cannot be activated twice" answerable offline: a receipt names its
+   * nonce, and only the order row's status decides whether it was consumed.
+   */
+  const val BTCPAY_ORDERS = "popopx.commerce.btcpay-orders"
+
   /** Every slot, in the iOS declaration order, which is what [PopopxCommerceStore.wipeAll] iterates. */
   val ALL: List<String> = listOf(
     BADGE_RECORD, TRIAL_GUARD, VOUCHERS, WALLET, LEDGER, REPLAY_GUARD, SIGNING_KEY, PENDING_PACKETS,
     CHANNEL_TICKETS, PROFILE_RECEIPTS, RECEIVED_PAYMENT_TX_HASHES, COSMETICS, EPHEMERAL_CONNECTIONS,
     INSTALL_IDENTITY, MEMBERSHIP_FIRST_ENABLED, GRANTS, CREDIT_GRANTS, VOUCHER_NOTES, DISCOVER_SUBSCRIPTIONS, DISCOVER_NODE_BINDING,
-    DISCOVER_INBOX, SUBSCRIPTION_ENTITLEMENT,
+    DISCOVER_INBOX, SUBSCRIPTION_ENTITLEMENT, BTCPAY_ORDERS,
   )
 
   /**
