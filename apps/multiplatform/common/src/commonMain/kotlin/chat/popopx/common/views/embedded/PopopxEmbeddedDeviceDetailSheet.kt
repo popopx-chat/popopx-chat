@@ -9,13 +9,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,20 +26,36 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.crypto.ed25519PublicKey
 import chat.popopx.common.embedded.POPOPX_PECS_AUTH_PREFIX
+import chat.popopx.common.embedded.POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE
+import chat.popopx.common.embedded.POPOPX_PECS_BLE_SESSION_TIMEOUT_MS
 import chat.popopx.common.embedded.POPOPX_PECS_CRL_PREFIX
 import chat.popopx.common.embedded.PopopxEmbeddedDeviceStore
+import chat.popopx.common.embedded.PopopxPecsBleLink
+import chat.popopx.common.embedded.PopopxPecsBleSession
+import chat.popopx.common.embedded.PopopxPecsOwnerKey
+import chat.popopx.common.embedded.PopopxPecsSessionHandle
+import chat.popopx.common.embedded.popopxEmbeddedSessionOffer
+import chat.popopx.common.embedded.popopxMintEmbeddedBinaryCrl
+import chat.popopx.common.embedded.popopxMintEmbeddedBinaryCredential
 import chat.popopx.common.embedded.popopxPecsDatagram
 import chat.popopx.common.embedded.popopxPecsPushDatagram
 import chat.popopx.common.embedded.popopxRevokeEmbeddedDevice
+import chat.popopx.common.embedded.rememberPopopxPecsBle
+import chat.popopx.common.mesh.PopopxRadioReadiness
+import chat.popopx.common.mesh.rememberPopopxMeshRadioGate
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxGhostButton
 import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.theme.PopopxSpace
+import chat.popopx.common.ui.theme.PopopxSuccess
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.helpers.AppBarTitle
+import chat.popopx.common.views.helpers.PopopxGuidanceKind
+import chat.popopx.common.views.helpers.showGuidance
 import chat.popopx.common.views.newchat.QRCode
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.stringResource
@@ -44,13 +63,17 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private enum class PopopxBleLinkPhase { IDLE, CONNECTING, ACTIVE, FAILED }
+
 /**
- * One authorized PECS node: the exact grant envelope it holds (QR + copy + LAN push), the two-step
- * revoke that signs a CRL before anything is persisted, and — once revoked — the CRL envelope to
- * hand over. Every action carries a synchronous busy latch, so a fast double tap can neither sign
- * twice nor race two pushes.
+ * One authorized PECS node: the exact grant envelope it holds (QR + copy + LAN push), the native
+ * BLE lane (encrypted session, credential rewrite, binary CRL push when the record carries a GATT
+ * address), the two-step revoke that signs a CRL before anything is persisted, and — once revoked —
+ * the CRL envelope to hand over. Every action carries a synchronous busy latch, so a fast double
+ * tap can neither sign twice nor race two pushes.
  */
 @Composable
 fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
@@ -68,6 +91,41 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
   val copiedMessage = stringResource(MR.strings.embedded_copied)
   val copiedClipboardMessage = stringResource(MR.strings.copied)
   val revokedMessage = stringResource(MR.strings.embedded_revoked)
+
+  val ble = rememberPopopxPecsBle()
+  val radioGate = rememberPopopxMeshRadioGate()
+  val bleScope = rememberCoroutineScope()
+  var blePhase by remember { mutableStateOf(PopopxBleLinkPhase.IDLE) }
+  var bleSession by remember { mutableStateOf<PopopxPecsSessionHandle?>(null) }
+  var bleSessionLink by remember { mutableStateOf<PopopxPecsBleLink?>(null) }
+  var bleLastTopic by remember { mutableStateOf<String?>(null) }
+  var bleLastPayload by remember { mutableStateOf("") }
+  var bleSending by remember { mutableStateOf(false) }
+  var bleRewriting by remember { mutableStateOf(false) }
+  var bleRewriteOk by remember { mutableStateOf<Boolean?>(null) }
+  var blePushingCrl by remember { mutableStateOf(false) }
+  var bleCrlOk by remember { mutableStateOf<Boolean?>(null) }
+  var bleCrlTooLarge by remember { mutableStateOf(false) }
+
+  val ensureRadioReady: suspend () -> Boolean = remember(radioGate) {
+    {
+      when (radioGate.ensureReady()) {
+        PopopxRadioReadiness.READY -> true
+        PopopxRadioReadiness.PERMISSIONS_MISSING -> {
+          showGuidance(PopopxGuidanceKind.BLUETOOTH_UNAUTHORIZED)
+          false
+        }
+        PopopxRadioReadiness.LOCATION_SERVICES_OFF -> {
+          showGuidance(PopopxGuidanceKind.LOCATION_SERVICES_OFF, onConfirm = { radioGate.openLocationServices() })
+          false
+        }
+        PopopxRadioReadiness.BLUETOOTH_OFF -> {
+          showGuidance(PopopxGuidanceKind.BLUETOOTH_OFF, onConfirm = { radioGate.openBluetoothSwitch() })
+          false
+        }
+      }
+    }
+  }
 
   LaunchedEffect(Unit) {
     while (true) {
@@ -117,6 +175,145 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
       revokeFailed = true
     }
   }
+  DisposableEffect(Unit) {
+    onDispose {
+      bleSession?.close()
+      bleSessionLink?.close()
+    }
+  }
+
+  fun closeBleSession() {
+    bleSession?.close()
+    bleSession = null
+    bleSessionLink?.close()
+    bleSessionLink = null
+    blePhase = PopopxBleLinkPhase.IDLE
+  }
+
+  fun startBleSession() {
+    val host = ble ?: return
+    val target = record ?: return
+    val address = target.bleAddress ?: return
+    if (blePhase == PopopxBleLinkPhase.CONNECTING || blePhase == PopopxBleLinkPhase.ACTIVE) return
+    if (bleRewriting || blePushingCrl) return
+    blePhase = PopopxBleLinkPhase.CONNECTING
+    bleLastTopic = null
+    bleLastPayload = ""
+    bleScope.launch {
+      var link: PopopxPecsBleLink? = null
+      try {
+        if (!ensureRadioReady()) {
+          blePhase = PopopxBleLinkPhase.IDLE
+          return@launch
+        }
+        val seed = PopopxPecsOwnerKey.seed() ?: error("owner key unavailable")
+        val ownerPublic = ed25519PublicKey(seed) ?: error("owner key unavailable")
+        val offer = popopxEmbeddedSessionOffer(target) ?: error("record cannot arm a session")
+        val session = PopopxPecsBleSession.create(seed, ownerPublic, offer)
+          ?: error("session key derivation failed")
+        link = host.connect(address)
+        bleSessionLink = link
+        val open = link
+        link = null
+        // Session state belongs to the pump; these callbacks only mirror it into the sheet.
+        bleSession = open.openSession(
+          bleScope,
+          session,
+          POPOPX_PECS_BLE_SESSION_TIMEOUT_MS,
+          onActive = { blePhase = PopopxBleLinkPhase.ACTIVE },
+          onMessage = { message ->
+            bleLastTopic = message.topic
+            bleLastPayload = message.payload.decodeToString().take(96)
+          },
+          onEnded = { error ->
+            blePhase = if (error == null) PopopxBleLinkPhase.IDLE else PopopxBleLinkPhase.FAILED
+            bleSession = null
+            bleSessionLink?.close()
+            bleSessionLink = null
+          },
+        )
+      } catch (e: Exception) {
+        blePhase = PopopxBleLinkPhase.FAILED
+        bleSessionLink?.close()
+        bleSessionLink = null
+        link?.close()
+      }
+    }
+  }
+
+  fun sendTelemetryRequest() {
+    val handle = bleSession ?: return
+    if (bleSending || blePhase != PopopxBleLinkPhase.ACTIVE) return
+    bleSending = true
+    bleScope.launch {
+      try {
+        // The Mobile Profile leaves topics to the device's application profile; `telemetry` is
+        // the one this client requests, sealed like any other DATA frame.
+        handle.send("telemetry", ByteArray(0))
+      } catch (e: Exception) {
+        closeBleSession()
+      } finally {
+        bleSending = false
+      }
+    }
+  }
+
+  fun rewriteAuthorization() {
+    val host = ble ?: return
+    val target = record ?: return
+    val address = target.bleAddress ?: return
+    if (bleRewriting || blePushingCrl || blePhase == PopopxBleLinkPhase.CONNECTING || blePhase == PopopxBleLinkPhase.ACTIVE) return
+    bleRewriting = true
+    bleRewriteOk = null
+    bleScope.launch {
+      try {
+        if (!ensureRadioReady()) return@launch
+        val credential = popopxMintEmbeddedBinaryCredential(target) ?: error("credential could not be minted")
+        val link = host.connect(address)
+        try {
+          link.writeAuthorization(credential)
+        } finally {
+          link.close()
+        }
+        bleRewriteOk = true
+      } catch (e: Exception) {
+        bleRewriteOk = false
+      } finally {
+        bleRewriting = false
+      }
+    }
+  }
+
+  fun pushBinaryCrl() {
+    val host = ble ?: return
+    val target = record ?: return
+    val address = target.bleAddress ?: return
+    if (blePushingCrl || bleRewriting || blePhase == PopopxBleLinkPhase.CONNECTING || blePhase == PopopxBleLinkPhase.ACTIVE) return
+    blePushingCrl = true
+    bleCrlOk = null
+    bleCrlTooLarge = false
+    bleScope.launch {
+      try {
+        if (!ensureRadioReady()) return@launch
+        val list = popopxMintEmbeddedBinaryCrl() ?: error("no revocation list")
+        if (list.entries.size > POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE) {
+          bleCrlTooLarge = true
+          return@launch
+        }
+        val link = host.connect(address)
+        try {
+          link.writeRevocationList(list)
+        } finally {
+          link.close()
+        }
+        bleCrlOk = true
+      } catch (e: Exception) {
+        bleCrlOk = false
+      } finally {
+        blePushingCrl = false
+      }
+    }
+  }
 
   ColumnWithScrollBar {
     AppBarTitle(record?.displayName ?: stringResource(MR.strings.embedded_title))
@@ -135,6 +332,7 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
           )
         }
+        PopopxEmbeddedTransportBadges(record)
         if (record.chip != null) {
           PopopxEmbeddedDetailRow(stringResource(MR.strings.embedded_pair_chip), record.chip)
         }
@@ -146,6 +344,97 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
             if (scope in record.scopes) labels += stringResource(res)
           }
           PopopxEmbeddedDetailRow(stringResource(MR.strings.embedded_pair_scopes_title), labels.joinToString(" · "))
+        }
+      }
+
+      if (record.bleAddress != null && !record.isRevoked) {
+        PopopxSection(
+          title = stringResource(MR.strings.embedded_ble_section_title),
+          footnote = record.bleAddress,
+        ) {
+          when (blePhase) {
+            PopopxBleLinkPhase.ACTIVE -> {
+              Text(
+                stringResource(MR.strings.embedded_ble_session_active),
+                style = PopopxTypeScale.body,
+                color = PopopxSuccess,
+                fontWeight = FontWeight.Medium,
+              )
+              if (bleLastTopic != null) {
+                Text(
+                  String.format(stringResource(MR.strings.embedded_ble_last_message), "$bleLastTopic · $bleLastPayload"),
+                  style = PopopxTypeScale.caption,
+                  color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+                )
+              }
+              Row(
+                Modifier.fillMaxWidth().padding(top = PopopxSpace.s),
+                horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                PopopxPrimaryButton(
+                  text = stringResource(MR.strings.embedded_ble_send_telemetry),
+                  modifier = Modifier.weight(1f),
+                  enabled = !bleSending,
+                  loading = bleSending,
+                  loadingText = stringResource(MR.strings.embedded_pushing),
+                  onClick = { sendTelemetryRequest() },
+                )
+                PopopxGhostButton(
+                  text = stringResource(MR.strings.embedded_ble_disconnect),
+                  modifier = Modifier.weight(1f),
+                  onClick = { closeBleSession() },
+                )
+              }
+            }
+
+            PopopxBleLinkPhase.CONNECTING -> {
+              LinearProgressIndicator(Modifier.fillMaxWidth())
+              Text(
+                stringResource(MR.strings.embedded_ble_session_connecting),
+                style = PopopxTypeScale.caption,
+                color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+                modifier = Modifier.padding(top = PopopxSpace.xs),
+              )
+            }
+
+            PopopxBleLinkPhase.FAILED, PopopxBleLinkPhase.IDLE -> {
+              if (blePhase == PopopxBleLinkPhase.FAILED) {
+                Text(
+                  stringResource(MR.strings.embedded_ble_session_failed),
+                  style = PopopxTypeScale.caption,
+                  color = MaterialTheme.colors.error,
+                  modifier = Modifier.padding(bottom = PopopxSpace.xs),
+                )
+              }
+              PopopxGhostButton(
+                text = stringResource(MR.strings.embedded_ble_session_probe),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { startBleSession() },
+              )
+              PopopxGhostButton(
+                text = stringResource(
+                  if (bleRewriting) MR.strings.embedded_ble_rewriting else MR.strings.embedded_ble_rewrite,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { rewriteAuthorization() },
+              )
+              when (bleRewriteOk) {
+                true -> Text(
+                  stringResource(MR.strings.embedded_ble_rewrite_ok),
+                  style = PopopxTypeScale.caption,
+                  modifier = Modifier.padding(top = PopopxSpace.xs),
+                )
+                false -> Text(
+                  stringResource(MR.strings.embedded_ble_rewrite_failed),
+                  style = PopopxTypeScale.caption,
+                  color = MaterialTheme.colors.error,
+                  modifier = Modifier.padding(top = PopopxSpace.xs),
+                )
+                null -> {}
+              }
+            }
+          }
         }
       }
 
@@ -277,6 +566,16 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
               )
             }
           }
+          if (record.bleAddress != null) {
+            PopopxPrimaryButton(
+              text = stringResource(MR.strings.embedded_ble_push_crl),
+              modifier = Modifier.fillMaxWidth().padding(top = PopopxSpace.xs),
+              enabled = !blePushingCrl,
+              loading = blePushingCrl,
+              loadingText = stringResource(MR.strings.embedded_pushing),
+              onClick = { pushBinaryCrl() },
+            )
+          }
           when (crlPushOk) {
             true -> Text(
               stringResource(MR.strings.embedded_push_ok),
@@ -285,6 +584,28 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
             )
             false -> Text(
               String.format(stringResource(MR.strings.embedded_push_failed), "${record.lanAddress}:${record.port}"),
+              style = PopopxTypeScale.caption,
+              color = MaterialTheme.colors.error,
+              modifier = Modifier.padding(top = PopopxSpace.xs),
+            )
+            null -> {}
+          }
+          if (bleCrlTooLarge) {
+            Text(
+              stringResource(MR.strings.embedded_ble_crl_too_large),
+              style = PopopxTypeScale.caption,
+              color = MaterialTheme.colors.error,
+              modifier = Modifier.padding(top = PopopxSpace.xs),
+            )
+          }
+          when (bleCrlOk) {
+            true -> Text(
+              stringResource(MR.strings.embedded_ble_crl_pushed),
+              style = PopopxTypeScale.caption,
+              modifier = Modifier.padding(top = PopopxSpace.xs),
+            )
+            false -> Text(
+              stringResource(MR.strings.embedded_ble_push_failed),
               style = PopopxTypeScale.caption,
               color = MaterialTheme.colors.error,
               modifier = Modifier.padding(top = PopopxSpace.xs),

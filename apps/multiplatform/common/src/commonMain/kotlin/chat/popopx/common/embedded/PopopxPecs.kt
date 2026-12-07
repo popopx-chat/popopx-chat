@@ -230,8 +230,11 @@ data class PopopxPecsGrantBody(
   val expiresAt: String,
   val crlEpoch: Long,
   val nonceHex: String,
+  /** v1.2.1 challenge digests; both null (absent) on legacy 11-field grants. */
+  val pairingIdHex: String? = null,
+  val offerNonceHashHex: String? = null,
 ) {
-  internal fun grantFields(): Map<String, Any?> = linkedMapOf(
+  internal fun grantFields(): Map<String, Any?> = linkedMapOf<String, Any?>(
     "v" to 1,
     "type" to POPOPX_PECS_GRANT_TYPE,
     "issuer" to issuer,
@@ -243,7 +246,12 @@ data class PopopxPecsGrantBody(
     "expires_at" to expiresAt,
     "crl_epoch" to crlEpoch,
     "nonce" to nonceHex,
-  )
+  ).apply {
+    if (pairingIdHex != null && offerNonceHashHex != null) {
+      put("pairing_id", pairingIdHex)
+      put("offer_nonce_hash", offerNonceHashHex)
+    }
+  }
 
   fun canonicalJson(): String = pecsCanonicalJson(grantFields())
 }
@@ -280,6 +288,7 @@ fun buildPopopxAuthorizationGrant(
   issuedAtMs: Long,
   expiresAtMs: Long,
   crlEpoch: Long,
+  pairBinding: PopopxPecsChallengeBinding? = null,
 ): PopopxPecsGrant? {
   if (ownerSeed.size != ED25519_PRIVATE_BYTES) return null
   if (ownerPublicKey.size != ED25519_PUBLIC_BYTES) return null
@@ -295,6 +304,10 @@ fun buildPopopxAuthorizationGrant(
   if (canonicalTransports.isEmpty()) return null
   val nonce = hexDecode(nonceHex, 64) ?: return null
   if (nonce.size < 4) return null
+  if (pairBinding != null) {
+    if (!Regex("[0-9a-f]{64}").matches(pairBinding.pairingIdHex)) return null
+    if (!Regex("[0-9a-f]{64}").matches(pairBinding.offerNonceHashHex)) return null
+  }
 
   val body = PopopxPecsGrantBody(
     issuer = popopxPecsOwnerId(ownerPublicKey),
@@ -306,6 +319,8 @@ fun buildPopopxAuthorizationGrant(
     expiresAt = popopxPecsIsoSecond(expiresAtMs),
     crlEpoch = crlEpoch,
     nonceHex = hexEncode(nonce),
+    pairingIdHex = pairBinding?.pairingIdHex,
+    offerNonceHashHex = pairBinding?.offerNonceHashHex,
   )
   val canonical = body.canonicalJson()
   val canonicalBytes = canonical.toByteArray(StandardCharsets.UTF_8)
@@ -453,10 +468,27 @@ class PopopxDevicePairOffer(
   val port: Int?,
   val expiresAtMs: Long?,
   val rawUri: String,
+  /**
+   * The signed `not_after` of a v1.2.1 binary offer, in seconds; `0` for legacy JSON codes (their
+   * grant carries no not_after and the binding defaults it to 0, matching the iOS lane).
+   */
+  val notAfterSeconds: Long = 0L,
 ) {
   val endpoint: String? get() = if (lanAddress != null && port != null) "$lanAddress:$port" else null
 
   fun isLive(nowMs: Long): Boolean = expiresAtMs == null || nowMs < expiresAtMs
+
+  /**
+   * The v1.2.1 challenge binding when the offer carries the 16-byte one-time nonce; null for
+   * legacy codes, whose grants keep the 11-field body. Computed lazily so a parse that is never
+   * signed costs no hashing.
+   */
+  val challengeBinding: PopopxPecsChallengeBinding?
+    get() {
+      if (nonceHex.length != POPOPX_PECS_PAIR_NONCE_BYTES * 2) return null
+      val nonce = hexDecode(nonceHex, POPOPX_PECS_PAIR_NONCE_BYTES) ?: return null
+      return PopopxPecsChallengeBinding.create(devicePublicKey, nonce, notAfterSeconds)
+    }
 
   companion object {
     private val FIELD_NAMES = setOf("v", "id", "pk", "n", "scopes", "caps", "name", "chip", "lan", "port", "exp", "x")
@@ -471,6 +503,9 @@ class PopopxDevicePairOffer(
       // Same BOM / zero-width tolerance as the PPX-LINK offer: clipboard and scanner paths can
       // prepend invisibles that would swallow an otherwise valid pairing code.
       val text = from.trim { it.isWhitespace() || it == '\uFEFF' || it == '\u200B' || it == '\u200C' || it == '\u200D' }
+      // A v1.2.1 firmware prints `popopx://pair?v=1&d=<121-byte offer>`; the binary branch takes
+      // that whole shape (and rejects a tampered signature) before the JSON query parser sees it.
+      PopopxPecsPairOffer.fromUri(text)?.let { return offerFromBinary(it, text) }
       // Case-sensitive on purpose: the docs spell the scheme lowercase and a sibling scheme that
       // only differs by case must not reach the signing path.
       if (!text.startsWith("popopx://")) return null
@@ -564,6 +599,29 @@ class PopopxDevicePairOffer(
         rawUri = text,
       )
     }
+
+    /** The binary offer names no display/capability fields; the device id is derived from its key. */
+    private fun offerFromBinary(binary: PopopxPecsPairOffer, raw: String): PopopxDevicePairOffer =
+      PopopxDevicePairOffer(
+        deviceId = binary.deviceId,
+        devicePublicKey = binary.devicePublicKey,
+        nonceHex = binary.nonceHex,
+        scopes = emptyList(),
+        transports = PopopxPecsTransports.canonical(listOf("wifi", "ble")),
+        displayName = null,
+        chip = null,
+        lanAddress = null,
+        port = null,
+        expiresAtMs = if (binary.notAfterSeconds == 0L) null else binary.notAfterSeconds * 1000L,
+        rawUri = raw,
+        notAfterSeconds = binary.notAfterSeconds,
+      )
+
+    /**
+     * The public shape of a binary offer read straight off a device over GATT (Offer
+     * characteristic): same fields the `popopx://pair` URI path produces, no URI to echo.
+     */
+    fun fromBinary(binary: PopopxPecsPairOffer): PopopxDevicePairOffer = offerFromBinary(binary, "")
 
     /** `pk` is unpadded base64url per the docs; a 64-char hex spelling also decodes. */
     private fun decodePublicKey(raw: String): ByteArray? {

@@ -50,6 +50,9 @@ fun sha256(data: ByteArray): ByteArray =
 
 fun sha256Hex(data: ByteArray): String = hexEncode(sha256(data))
 
+fun sha512(data: ByteArray): ByteArray =
+  MessageDigest.getInstance("SHA-512").digest(data)
+
 fun hmacSha256(key: ByteArray, message: ByteArray): ByteArray? {
   if (key.isEmpty()) return null
   return try {
