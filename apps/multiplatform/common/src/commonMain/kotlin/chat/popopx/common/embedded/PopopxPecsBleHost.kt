@@ -19,10 +19,8 @@ class PopopxPecsNearbyPeripheral(
   val rssi: Int,
 )
 
-/** The largest value one GATT attribute write can carry, and the CRL entries that fit in one. */
+/** The largest value one GATT attribute write can carry. */
 const val POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE = 512
-const val POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE =
-  (POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE - 56 - 64) / 40
 
 /** The Mobile Profile's `session_timeout` for the phone-initiated handshake, in milliseconds. */
 const val POPOPX_PECS_BLE_SESSION_TIMEOUT_MS = 30_000L
@@ -41,7 +39,10 @@ interface PopopxPecsBleLink {
   /** Writes the binary PC credential behind the Authorization characteristic. */
   suspend fun writeAuthorization(credential: PopopxPecsCredential)
 
-  /** Writes the binary PR revocation list behind the CRL characteristic. */
+  /** Reads the binary status header behind the Authorization characteristic (profile v0.3). */
+  suspend fun readAuthorizationStatus(): PopopxPecsAuthStatus
+
+  /** Writes the binary PR revocation list behind the CRL characteristic, fragmenting past one write. */
   suspend fun writeRevocationList(list: PopopxPecsRevocationList)
 
   /** Arms the initiator session and pumps it until ACTIVE, a link drop, or [PopopxPecsSessionHandle.close]. */

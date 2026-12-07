@@ -5224,7 +5224,7 @@
   <string name="embedded_ble_rewrite_ok">Authorization written to the device.</string>
   <string name="embedded_ble_rewrite_failed">Could not write the authorization.</string>
   <string name="embedded_ble_push_crl">Push revocation nearby</string>
-  <string name="embedded_ble_crl_too_large">Too many revoked devices for one Bluetooth write.</string>
+  <string name="embedded_ble_crl_too_large">The revocation list exceeds the Bluetooth profile limit (16 devices).</string>
   <string name="embedded_ble_crl_pushed">Revocation list written to the device.</string>
   <string name="embedded_ble_push_failed">Could not write to the device over Bluetooth.</string>
   <string name="embedded_pair_issued">Authorization signed on this phone.</string>

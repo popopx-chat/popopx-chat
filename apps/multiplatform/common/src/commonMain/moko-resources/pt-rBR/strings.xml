@@ -4881,7 +4881,7 @@
   <string name="embedded_ble_rewrite_ok">Autorização gravada no dispositivo.</string>
   <string name="embedded_ble_rewrite_failed">Não foi possível gravar a autorização.</string>
   <string name="embedded_ble_push_crl">Enviar revogação por proximidade</string>
-  <string name="embedded_ble_crl_too_large">Revogações demais para uma única gravação Bluetooth.</string>
+  <string name="embedded_ble_crl_too_large">A lista de revogações excede o limite do perfil Bluetooth (16 dispositivos).</string>
   <string name="embedded_ble_crl_pushed">Lista de revogação gravada no dispositivo.</string>
   <string name="embedded_ble_push_failed">Não foi possível gravar no dispositivo via Bluetooth.</string>
   <string name="embedded_pair_issued">Autorização assinada neste telefone.</string>

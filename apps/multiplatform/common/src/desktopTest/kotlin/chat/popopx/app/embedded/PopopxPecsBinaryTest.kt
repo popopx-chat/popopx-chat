@@ -5,8 +5,6 @@ import chat.popopx.common.crypto.base64UrlEncode
 import chat.popopx.common.crypto.ed25519PublicKey
 import chat.popopx.common.crypto.hexDecode
 import chat.popopx.common.crypto.hexEncode
-import chat.popopx.common.embedded.POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE
-import chat.popopx.common.embedded.POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE
 import chat.popopx.common.embedded.POPOPX_PECS_BLE_SESSION_TIMEOUT_MS
 import chat.popopx.common.embedded.POPOPX_PECS_PAIR_NONCE_BYTES
 import chat.popopx.common.embedded.POPOPX_PECS_PAIR_OFFER_BYTES
@@ -442,11 +440,12 @@ class PopopxPecsBinaryTest {
   // MARK: - BLE profile boundaries
 
   @Test
-  fun theOneWriteCrlCapFitsTheCharacteristicAndTheNextEntryDoesNot() {
-    assertEquals(9, POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE)
-    val fixed = 56 + 64
-    assertTrue(fixed + POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE * 40 <= POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE)
-    assertTrue(fixed + (POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE + 1) * 40 > POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE)
+  fun theProfileCrlCeilingIsSixteenEntries() {
+    // v0.3: any CRL at or below 760 bytes can be pushed — the 'P' whole-CRL form when it fits one
+    // write, BEGIN/CHUNK/COMPLETE fragments otherwise; the in-memory 64-entry cap is not the wire cap.
+    assertEquals(760, chat.popopx.common.embedded.POPOPX_PECS_CRL_MAX_SIZE)
+    assertEquals(120, chat.popopx.common.embedded.POPOPX_PECS_CRL_MIN_SIZE)
+    assertEquals(16, chat.popopx.common.embedded.POPOPX_PECS_CRL_MAX_ENTRIES)
     assertEquals(30_000L, POPOPX_PECS_BLE_SESSION_TIMEOUT_MS)
   }
 

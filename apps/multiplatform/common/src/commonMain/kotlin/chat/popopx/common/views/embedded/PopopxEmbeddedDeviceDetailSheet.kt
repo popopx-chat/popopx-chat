@@ -28,10 +28,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.crypto.ed25519PublicKey
 import chat.popopx.common.embedded.POPOPX_PECS_AUTH_PREFIX
-import chat.popopx.common.embedded.POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE
 import chat.popopx.common.embedded.POPOPX_PECS_BLE_SESSION_TIMEOUT_MS
+import chat.popopx.common.embedded.POPOPX_PECS_CRL_MAX_SIZE
 import chat.popopx.common.embedded.POPOPX_PECS_CRL_PREFIX
 import chat.popopx.common.embedded.PopopxEmbeddedDeviceStore
+import chat.popopx.common.embedded.PopopxPecsAuthState
+import chat.popopx.common.embedded.PopopxPecsAuthStatus
 import chat.popopx.common.embedded.PopopxPecsBleLink
 import chat.popopx.common.embedded.PopopxPecsBleSession
 import chat.popopx.common.embedded.PopopxPecsOwnerKey
@@ -69,6 +71,29 @@ import kotlinx.coroutines.withContext
 private enum class PopopxBleLinkPhase { IDLE, CONNECTING, ACTIVE, FAILED }
 
 /**
+ * Polls the v0.3 Auth status until the device reports a terminal state (APPLIED or FAILED) or
+ * [timeoutMs] passes. The push is queued and applied on the device's application thread, so the
+ * first read can legitimately answer RECEIVED or VERIFYING. Null means the characteristic could not
+ * be read at all — an adapter older than the profile's read shape; the write itself still stands.
+ */
+private suspend fun awaitSettledAuthStatus(
+  link: PopopxPecsBleLink,
+  timeoutMs: Long = 20_000,
+): PopopxPecsAuthStatus? {
+  val deadline = System.currentTimeMillis() + timeoutMs
+  var last: PopopxPecsAuthStatus? = null
+  while (true) {
+    last = try {
+      link.readAuthorizationStatus()
+    } catch (e: Exception) {
+      return last
+    }
+    if (last.isTerminal || System.currentTimeMillis() >= deadline) return last
+    delay(500)
+  }
+}
+
+/**
  * One authorized PECS node: the exact grant envelope it holds (QR + copy + LAN push), the native
  * BLE lane (encrypted session, credential rewrite, binary CRL push when the record carries a GATT
  * address), the two-step revoke that signs a CRL before anything is persisted, and — once revoked —
@@ -103,6 +128,7 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
   var bleSending by remember { mutableStateOf(false) }
   var bleRewriting by remember { mutableStateOf(false) }
   var bleRewriteOk by remember { mutableStateOf<Boolean?>(null) }
+  var bleAuthStatus by remember { mutableStateOf<PopopxPecsAuthStatus?>(null) }
   var blePushingCrl by remember { mutableStateOf(false) }
   var bleCrlOk by remember { mutableStateOf<Boolean?>(null) }
   var bleCrlTooLarge by remember { mutableStateOf(false) }
@@ -265,6 +291,7 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
     if (bleRewriting || blePushingCrl || blePhase == PopopxBleLinkPhase.CONNECTING || blePhase == PopopxBleLinkPhase.ACTIVE) return
     bleRewriting = true
     bleRewriteOk = null
+    bleAuthStatus = null
     bleScope.launch {
       try {
         if (!ensureRadioReady()) return@launch
@@ -272,10 +299,13 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
         val link = host.connect(address)
         try {
           link.writeAuthorization(credential)
+          // The write only queues the push; the status header is what says whether the device
+          // verified, stored and applied it. Failures here keep the write's own verdict.
+          bleAuthStatus = awaitSettledAuthStatus(link)
         } finally {
           link.close()
         }
-        bleRewriteOk = true
+        bleRewriteOk = bleAuthStatus?.state != PopopxPecsAuthState.FAILED
       } catch (e: Exception) {
         bleRewriteOk = false
       } finally {
@@ -296,7 +326,7 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
       try {
         if (!ensureRadioReady()) return@launch
         val list = popopxMintEmbeddedBinaryCrl() ?: error("no revocation list")
-        if (list.entries.size > POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE) {
+        if (list.encoded.size > POPOPX_PECS_CRL_MAX_SIZE) {
           bleCrlTooLarge = true
           return@launch
         }
@@ -432,6 +462,21 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
                   modifier = Modifier.padding(top = PopopxSpace.xs),
                 )
                 null -> {}
+              }
+              // The device's own status line (v0.3 `state | reason | text`): `credential stored`,
+              // `credential stored; init failed`, `credential rejected (<code>)`, ... Shown verbatim
+              // because it is the application's verdict, not this app's guess.
+              bleAuthStatus?.let { auth ->
+                Text(
+                  auth.text.ifBlank { auth.state?.name ?: "0x${auth.stateByte.toString(16)}" },
+                  style = PopopxTypeScale.caption,
+                  color = when (auth.state) {
+                    PopopxPecsAuthState.APPLIED -> PopopxSuccess
+                    PopopxPecsAuthState.FAILED -> MaterialTheme.colors.error
+                    else -> MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
+                  },
+                  modifier = Modifier.padding(top = PopopxSpace.xs),
+                )
               }
             }
           }

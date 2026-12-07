@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Build
 import java.util.UUID
+import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,15 +23,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Native BLE GATT client for PECS devices, implementing the Mobile Profile v0.1 attribute layout:
+ * Native BLE GATT client for PECS devices, implementing the Mobile Profile v0.3 attribute layout:
  *
  * ```
  * Service 5ec50001-706f-4f70-8a2b-706f706f7821
  *   RX    5ec50002…  Write      phone -> device units (u16 LE length | D2D frame)
  *   TX    5ec50003…  Notify     device -> phone units
  *   Offer 5ec50004…  Read       the raw 121-byte binary pairing offer
- *   Auth  5ec50005…  Write      the binary PC credential minted by the owner key
- *   CRL   5ec50006…  Write      the binary PR revocation list
+ *   Auth  5ec50005…  Read+Write the binary PC credential; reads state | reason | text
+ *   CRL   5ec50006…  Write      the binary PR revocation list ('P' whole, or 'B'/'K'/'E' fragments)
  * ```
  *
  * Permission gate: every call runs behind `PopopxMeshRadioGate.ensureReady()` at the UI layer —
@@ -55,13 +56,10 @@ class PopopxPecsBleClient(private val context: Context) {
     const val REQUESTED_MTU = 517
 
     /**
-     * The largest value one characteristic write can carry (Bluetooth attribute value limit), so
-     * the largest profile unit the RX characteristic accepts and the CRL payload ceiling. A CRL
-     * of `n` entries is `120 + 40n` bytes, so this fits 9 entries.
+     * The largest value one characteristic write can carry (Bluetooth attribute value limit).
+     * A CRL larger than the negotiated write capacity is fragmented per Mobile Profile v0.3.
      */
     const val MAX_CHARACTERISTIC_VALUE = POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE
-
-    const val MAX_CRL_ENTRIES_ONE_WRITE = POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE
 
     val SESSION_TIMEOUT_MS = POPOPX_PECS_BLE_SESSION_TIMEOUT_MS
   }
@@ -161,9 +159,12 @@ class PopopxPecsBleClient(private val context: Context) {
       val servicesOk = withTimeoutOrNull(12_000) { bridge.servicesDiscovered.await() }
         ?: throw PopopxPecsBleException("service discovery timed out")
       if (!servicesOk) throw PopopxPecsBleException("service discovery failed")
-      if (gatt.requestMtu(REQUESTED_MTU)) {
+      val negotiatedMtu = if (gatt.requestMtu(REQUESTED_MTU)) {
         withTimeoutOrNull(3_000) { bridge.mtuChanged.await() }
-      }
+      } else null
+      // ATT MTU - 3 is the most one plain write may carry; without a negotiated MTU the link stays
+      // at the BLE floor of 23. The attribute value limit caps the rest.
+      val writeCapacity = ((negotiatedMtu ?: 23) - 3).coerceIn(20, MAX_CHARACTERISTIC_VALUE)
       val service = gatt.getService(SERVICE_UUID)
         ?: throw PopopxPecsBleException("profile service missing")
       fun requireCharacteristic(uuid: UUID, label: String): BluetoothGattCharacteristic =
@@ -185,7 +186,7 @@ class PopopxPecsBleClient(private val context: Context) {
       if (cccdStatus != BluetoothGatt.GATT_SUCCESS) {
         throw PopopxPecsBleException("notification subscription failed ($cccdStatus)")
       }
-      PopopxPecsBleConnection(gatt, bridge, rx, offer, authorization, crl)
+      PopopxPecsBleConnection(gatt, bridge, rx, offer, authorization, crl, writeCapacity)
     } catch (t: Throwable) {
       try {
         gatt.disconnect()
@@ -301,6 +302,7 @@ class PopopxPecsBleConnection internal constructor(
   private val offerCharacteristic: BluetoothGattCharacteristic,
   private val authorizationCharacteristic: BluetoothGattCharacteristic,
   private val crlCharacteristic: BluetoothGattCharacteristic,
+  private val writeCapacity: Int,
 ) : PopopxPecsBleLink {
   override val address: String get() = gatt.device.address
 
@@ -326,19 +328,33 @@ class PopopxPecsBleConnection internal constructor(
     writeValue(authorizationCharacteristic, credential.encoded)
   }
 
+  /** Reads the v0.3 status header from 5ec50005: `state | reason | UTF-8 text`, no terminator. */
+  override suspend fun readAuthorizationStatus(): PopopxPecsAuthStatus = withContext(Dispatchers.IO) {
+    if (!gatt.readCharacteristic(authorizationCharacteristic)) {
+      throw PopopxPecsBleException("authorization status read refused")
+    }
+    val (status, value) = withTimeoutOrNull(5_000) { bridge.reads.receive() }
+      ?: throw PopopxPecsBleException("authorization status read timed out")
+    if (status != BluetoothGatt.GATT_SUCCESS) {
+      throw PopopxPecsBleException("authorization status read failed ($status)")
+    }
+    PopopxPecsAuthStatus.decode(value)
+      ?: throw PopopxPecsBleException("authorization status has ${value.size} bytes")
+  }
+
   /**
-   * Writes the binary PR revocation list to characteristic 5ec50006. The artifact is self-delimiting
-   * (its entry count fixes its length), so no additional framing is applied; a value larger than one
-   * attribute write cannot be delivered and is refused up front.
+   * Writes the binary PR revocation list to characteristic 5ec50006. A list that fits one write goes
+   * out as the legacy `'P'`-leading whole-CRL form; a longer one is fragmented per Mobile Profile
+   * v0.3 (BEGIN/CHUNK/COMPLETE under one random tx_id), each frame sized to the negotiated write
+   * capacity so the adapter never sees the non-zero offsets of a GATT long write.
    */
   override suspend fun writeRevocationList(list: PopopxPecsRevocationList) {
     val encoded = list.encoded
-    if (encoded.size > POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE) {
-      throw PopopxPecsBleException(
-        "CRL of ${list.entries.size} entries exceeds $POPOPX_PECS_BLE_MAX_CRL_ENTRIES_ONE_WRITE per write",
+    val frames = PopopxPecsCrlFragmenter.frames(encoded, list.epoch, Random.nextInt(256).toByte(), writeCapacity)
+      ?: throw PopopxPecsBleException(
+        "CRL of ${encoded.size} bytes cannot be framed into $writeCapacity-byte writes",
       )
-    }
-    writeValue(crlCharacteristic, encoded)
+    for (frame in frames) writeValue(crlCharacteristic, frame)
   }
 
   /** Writes one D2D frame to RX, profile-framed. */

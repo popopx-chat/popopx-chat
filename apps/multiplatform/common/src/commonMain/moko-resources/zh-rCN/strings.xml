@@ -4881,7 +4881,7 @@
   <string name="embedded_ble_rewrite_ok">授权已写入设备。</string>
   <string name="embedded_ble_rewrite_failed">无法写入授权。</string>
   <string name="embedded_ble_push_crl">近场推送吊销列表</string>
-  <string name="embedded_ble_crl_too_large">吊销条目过多，无法在一次蓝牙写入中下发。</string>
+  <string name="embedded_ble_crl_too_large">吊销条目过多，超出蓝牙协议上限（16 条）。</string>
   <string name="embedded_ble_crl_pushed">吊销列表已写入设备。</string>
   <string name="embedded_ble_push_failed">无法通过蓝牙写入设备。</string>
   <string name="embedded_pair_issued">授权已在本机签发。</string>

@@ -4881,7 +4881,7 @@
   <string name="embedded_ble_rewrite_ok">كُتب التفويض إلى الجهاز.</string>
   <string name="embedded_ble_rewrite_failed">تعذّرت كتابة التفويض.</string>
   <string name="embedded_ble_push_crl">إرسال الإلغاء قريبًا</string>
-  <string name="embedded_ble_crl_too_large">عدد كبير جدًا من الأجهزة الملغاة لعملية كتابة بلوتوث واحدة.</string>
+  <string name="embedded_ble_crl_too_large">تتجاوز قائمة الإلغاء حد ملف تعريف Bluetooth (16 جهازًا).</string>
   <string name="embedded_ble_crl_pushed">كُتبت قائمة الإلغاء إلى الجهاز.</string>
   <string name="embedded_ble_push_failed">تعذّرت الكتابة إلى الجهاز عبر البلوتوث.</string>
   <string name="embedded_pair_issued">وُقّع التفويض على هذا الهاتف.</string>
