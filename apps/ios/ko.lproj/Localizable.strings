@@ -5487,6 +5487,7 @@
 "The device reported an unknown credential state." = "기기가 알 수 없는 자격 증명 상태를 보고했습니다.";
 "The revocation list length is outside the profile window." = "해지 목록 길이가 프로필 범위를 벗어납니다.";
 "The revocation list cannot be fragmented without its epoch." = "에포크 없이는 해지 목록을 분할할 수 없습니다.";
+"The device's credential status could not be read." = "기기의 자격 증명 상태를 읽을 수 없습니다.";
 
 /* Local AI engines */
 "Mac Node" = "Mac 노드";

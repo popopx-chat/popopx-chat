@@ -5489,6 +5489,7 @@
 "The device reported an unknown credential state." = "أبلغ الجهاز عن حالة بيانات اعتماد غير معروفة.";
 "The revocation list length is outside the profile window." = "طول قائمة الإبطال خارج النطاق المحدد في الملف التعريفي.";
 "The revocation list cannot be fragmented without its epoch." = "لا يمكن تقطيع قائمة الإبطال دون رقم الحقبة.";
+"The device's credential status could not be read." = "تعذّرت قراءة حالة بيانات الاعتماد من الجهاز.";
 
 /* Local AI engines */
 "Mac Node" = "عقدة Mac";
