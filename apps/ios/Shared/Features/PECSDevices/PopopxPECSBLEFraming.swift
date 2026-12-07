@@ -5,17 +5,20 @@
 //  PECS v1.2.1 phone-side BLE codec. The embedded Mobile Profile fixes one
 //  vendor service with an RX (write) and a TX (notify) characteristic, and
 //  the v1.2.1 pairing flow adds three more: a read-only Offer, an
-//  Authorization write and a CRL write. Every unit that crosses the wire is:
+//  Authorization write and a CRL write. The characteristic boundary is:
 //
-//      u16 LE payload length | payload
+//      RX 5ec50002 / TX 5ec50003   u16 LE length | frame   (D2D + control)
+//      Offer 5ec50004              raw bytes               (121-byte 0xB8 offer)
+//      Authorization 5ec50005      raw bytes               (long-write past one ATT payload)
+//      CRL 5ec50006                raw bytes               (long-write past one ATT payload)
 //
-//  exactly the profile's `u16 LE length | frame` layout — no trailer, no
-//  checksum. A unit larger than one ATT payload is sliced across consecutive
+//  A framed unit larger than one ATT payload is sliced across consecutive
 //  writes or notifications with no per-chunk header: the receiver
 //  concatenates chunks until the length prefix is satisfied (the profile's
-//  own reassembly rule). The chunk size adapts to the negotiated MTU
-//  (20...512 bytes here), so the same codec works on a 23-byte default
-//  connection and on a 517-byte extended one.
+//  own reassembly rule). Raw writes slice the payload bytes verbatim at the
+//  ATT window and rely on the same GATT write ordering. The chunk size
+//  adapts to the negotiated MTU (20...512 bytes here), so the same codec
+//  works on a 23-byte default connection and on a 517-byte extended one.
 //
 
 import CoreBluetooth
@@ -104,6 +107,24 @@ enum PopopxPECSBLEFraming {
         while offset < unit.count {
             let end = min(offset + chunk, unit.count)
             result.append(unit.subdata(in: offset..<end))
+            offset = end
+        }
+        return result
+    }
+
+    /// Raw slicing for the dedicated write characteristics (Authorization
+    /// 5ec50005 and CRL 5ec50006): the payload bytes verbatim, split at the
+    /// ATT payload window with no length prefix. Lengths past one write go
+    /// out as consecutive `.withResponse` writes — the profile's long-write
+    /// semantics for these artifacts.
+    static func rawFragments(payload: Data, mtu: Int) throws -> [Data] {
+        guard !payload.isEmpty else { throw FramingError.invalidUnitLength(0) }
+        let chunk = chunkSize(mtu: mtu)
+        var result: [Data] = []
+        var offset = 0
+        while offset < payload.count {
+            let end = min(offset + chunk, payload.count)
+            result.append(payload.subdata(in: offset..<end))
             offset = end
         }
         return result

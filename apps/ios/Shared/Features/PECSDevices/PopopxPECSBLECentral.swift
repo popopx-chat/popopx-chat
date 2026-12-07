@@ -66,7 +66,7 @@ enum PopopxPECSBLECentralError: LocalizedError, Equatable {
 // MARK: - Write transport seam
 
 /// What a session needs from the link: the usable single-write size and an
-/// asynchronous framed write. The CoreBluetooth implementation resolves each
+/// asynchronous chunk write. The CoreBluetooth implementation resolves each
 /// write from `didWriteValueFor`; the test transport completes synchronously.
 protocol PopopxPECSBLETransporting: AnyObject {
     var mtu: Int { get }
@@ -75,10 +75,12 @@ protocol PopopxPECSBLETransporting: AnyObject {
 
 // MARK: - Session state machine
 
-/// Sends one framed unit through a transport, then waits for the device's
-/// receipt of the expected kind. Confined by an internal lock so the write
-/// results (CoreBluetooth queue) and the timeout (global queue) can race
-/// safely; completion fires exactly once.
+/// Sends one exchange through a transport — raw payload bytes on the
+/// dedicated Authorization/CRL characteristics, a framed unit on the shared
+/// RX channel — then waits for the device's receipt of the expected kind.
+/// Confined by an internal lock so the write results (CoreBluetooth queue)
+/// and the timeout (global queue) can race safely; completion fires exactly
+/// once.
 final class PopopxPECSBLESession {
 
     enum Phase: Equatable {
@@ -120,7 +122,7 @@ final class PopopxPECSBLESession {
     ) {
         let fragments: [Data]
         do {
-            fragments = try PopopxPECSBLEFraming.fragments(payload: payload, mtu: transport.mtu)
+            fragments = try Self.chunks(payload: payload, expectation: expectation, mtu: transport.mtu)
         } catch {
             completion(.failure(error))
             return
@@ -186,6 +188,19 @@ final class PopopxPECSBLESession {
             onTelemetry?(readings)
         case .unknown:
             break
+        }
+    }
+
+    /// One exchange's write slicing. The dedicated pairing characteristics
+    /// carry their artifact as raw bytes — the profile's long-write layout
+    /// for Authorization (5ec50005) and CRL (5ec50006), no `u16 LE` prefix —
+    /// while the shared RX channel keeps the framed unit for D2D/control.
+    static func chunks(payload: Data, expectation: PopopxPECSBLEReceipt.Kind, mtu: Int) throws -> [Data] {
+        switch expectation {
+        case .grant, .crl:
+            return try PopopxPECSBLEFraming.rawFragments(payload: payload, mtu: mtu)
+        case .control:
+            return try PopopxPECSBLEFraming.fragments(payload: payload, mtu: mtu)
         }
     }
 

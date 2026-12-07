@@ -2,12 +2,13 @@ import XCTest
 @testable import POPOPX
 
 /// Pins the PECS v1.2.1 phone-side BLE layer against the Mobile Profile's own
-/// contract: `u16 LE | payload` units (no trailer) reassembled by the prefix
-/// alone, and the fixed characteristic UUID set the device adapter and the
-/// Android client share. The session tests drive the real state machine
-/// through a fake transport — the simulator has no CoreBluetooth radio — so
-/// fragment ordering, ack typing, telemetry delivery and the exactly-once
-/// completion are all observable.
+/// contract: `u16 LE | payload` units (no trailer) on the shared RX/TX
+/// channel, raw payload writes (no length prefix) on the dedicated
+/// Authorization/CRL characteristics, and the fixed characteristic UUID set
+/// the device adapter and the Android client share. The session tests drive
+/// the real state machine through a fake transport — the simulator has no
+/// CoreBluetooth radio — so chunk ordering, ack typing, telemetry delivery
+/// and the exactly-once completion are all observable.
 final class PopopxPECSBLETests: XCTestCase {
 
     // MARK: - Fixtures
@@ -153,6 +154,17 @@ final class PopopxPECSBLETests: XCTestCase {
         XCTAssertEqual(try second.feed(Data(flipped))?.last, payload.last.map { $0 ^ 0xFF })
     }
 
+    func testRawFragmentsSliceWithoutPrefix() throws {
+        let payload = Data((0..<45).map { UInt8($0) })
+        let parts = try PopopxPECSBLEFraming.rawFragments(payload: payload, mtu: 23)
+        XCTAssertEqual(parts.map(\.count), [20, 20, 5])
+        XCTAssertEqual(parts.reduce(into: Data()) { $0.append($1) }, payload)
+        XCTAssertEqual(parts.first?.first, payload.first)
+        XCTAssertThrowsError(try PopopxPECSBLEFraming.rawFragments(payload: Data(), mtu: 23)) { error in
+            XCTAssertEqual(error as? PopopxPECSBLEFraming.FramingError, .invalidUnitLength(0))
+        }
+    }
+
     // MARK: - Messages
 
     func testDeviceMessageDecodesReceipts() throws {
@@ -212,7 +224,7 @@ final class PopopxPECSBLETests: XCTestCase {
 
     // MARK: - Session state machine
 
-    func testSessionWritesEveryFragmentThenCompletesOnMatchingAck() throws {
+    func testSessionWritesEveryChunkThenCompletesOnMatchingAck() throws {
         let transport = FakeTransport(mtu: 23)
         let session = PopopxPECSBLESession()
         var phases: [PopopxPECSBLESession.Phase] = []
@@ -224,7 +236,8 @@ final class PopopxPECSBLETests: XCTestCase {
             result = $0
         }
 
-        let expected = try PopopxPECSBLEFraming.fragments(payload: payload, mtu: 23)
+        // A grant targets the Authorization characteristic: raw bytes only.
+        let expected = try PopopxPECSBLEFraming.rawFragments(payload: payload, mtu: 23)
         XCTAssertEqual(transport.writes, expected)
         XCTAssertEqual(session.phase, .awaitingReceipt)
         XCTAssertNil(result)
@@ -259,6 +272,36 @@ final class PopopxPECSBLETests: XCTestCase {
             return XCTFail("expected success after the right ack")
         }
         XCTAssertEqual(receipt.kind, .grant)
+    }
+
+    func testGrantAndCRLWritesAreRawByteForByte() throws {
+        let payload = Data((0..<50).map { UInt8($0) })
+        for expectation in [PopopxPECSBLEReceipt.Kind.grant, .crl] {
+            let transport = FakeTransport(mtu: 23)
+            let session = PopopxPECSBLESession()
+            session.begin(payload: payload, expectation: expectation, transport: transport, timeout: 0) { _ in }
+
+            // No `u16 LE` length header: the first wire byte is the payload's
+            // own first byte, and 50 bytes split 20/20/10 at a 20-byte window.
+            XCTAssertEqual(transport.writes.map(\.count), [20, 20, 10], "\(expectation)")
+            XCTAssertEqual(transport.writes.first?.first, payload.first, "\(expectation)")
+            XCTAssertEqual(
+                transport.writes.reduce(into: Data()) { $0.append($1) },
+                payload,
+                "\(expectation)"
+            )
+        }
+    }
+
+    func testControlWritesKeepTheFramedUnit() throws {
+        let payload = Data(repeating: 0x41, count: 25)
+        let transport = FakeTransport(mtu: 23)
+        let session = PopopxPECSBLESession()
+        session.begin(payload: payload, expectation: .control, transport: transport, timeout: 0) { _ in }
+
+        XCTAssertEqual(transport.writes, try PopopxPECSBLEFraming.fragments(payload: payload, mtu: 23))
+        // The RX unit opens with the u16 LE length prefix (25 = 0x19 0x00).
+        XCTAssertEqual(transport.writes.first.map { Array($0.prefix(2)) }, [0x19, 0x00])
     }
 
     func testSessionRejectsRefusalAndCorruption() throws {
