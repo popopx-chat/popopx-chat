@@ -83,6 +83,8 @@ import chat.popopx.common.views.tabs.PopopxTab
 import chat.popopx.common.views.usersettings.showPopopxMyAddress
 import chat.popopx.desktop.ble.BleHelperLocator
 import chat.popopx.desktop.devices.PopopxEmbeddedDevicesPanel
+import chat.popopx.desktop.health.PopopxHealthBriefPanel
+import chat.popopx.desktop.health.PopopxHealthBriefStore
 import chat.popopx.desktop.node.MacNodeProbe
 import chat.popopx.desktop.pairing.DesktopLinkRecord
 import chat.popopx.desktop.pairing.DesktopPairingStore
@@ -457,6 +459,7 @@ private fun MiddleColumn(tab: PopopxTab, userPickerState: MutableStateFlow<Anima
               creditsEnabled = true,
               linkedDevicesCard = { MeLinkedDevicesCard() },
               embeddedDevicesCard = { MeEmbeddedDevicesCard() },
+              localAiCard = { MeLocalAiHealthCard() },
               openSettings = { DesktopShellState.openSettings() },
               openHelp = {
                 ModalManager.start.showModalCloseable(cardScreen = true) { _ ->
@@ -496,6 +499,25 @@ private fun MeEmbeddedDevicesCard() {
       icon = MR.images.ic_usb,
       tint = PopopxBrand,
       onClick = { DesktopShellState.openEmbeddedDevices() }
+    )
+  }
+}
+
+/** The Me page's local-AI entry — the phone's health brief and the on-device deep analysis. */
+@Composable
+private fun MeLocalAiHealthCard() {
+  val latest = PopopxHealthBriefStore.latest
+  PopopxSection {
+    PopopxPickerRow(
+      label = stringResource(MR.strings.local_ai_card_title),
+      value = latest?.day ?: stringResource(MR.strings.local_ai_card_no_brief),
+      icon = MR.images.ic_bolt,
+      tint = PopopxBrand,
+      onClick = {
+        ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+          PopopxHealthBriefPanel(close)
+        }
+      }
     )
   }
 }

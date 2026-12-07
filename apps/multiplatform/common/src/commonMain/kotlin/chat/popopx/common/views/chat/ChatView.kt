@@ -33,6 +33,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import chat.popopx.common.eco.PopopxEcoStore
 import chat.popopx.common.eco.popopxEcoSuppressesItem
+import chat.popopx.common.localai.PopopxLocalAiPortal
+import chat.popopx.common.localai.PopopxLocalAiSummaryView
 import chat.popopx.common.views.eco.PopopxEcoMenuBar
 import chat.popopx.common.views.eco.renderableEcoMenu
 import chat.popopx.common.model.*
@@ -1459,6 +1461,27 @@ fun BoxScope.ChatInfoToolbar(
           scope.launch {
             delay(200)
             changeNtfsState(nextNtfMode)
+          }
+        }
+      )
+    }
+  }
+
+  // Local privacy summary: the desktop's own menu entry, present only where the local-AI router is
+  // installed. It reads the loaded items of this chat and never leaves the machine.
+  if (appPlatform.isDesktop && PopopxLocalAiPortal.available) {
+    menuItems.add {
+      ItemAction(
+        stringResource(MR.strings.local_ai_summary_menu),
+        painterResource(MR.images.ic_bolt),
+        onClick = {
+          showMenu.value = false
+          val messages = chatsCtx.chatItems.value
+            .filter { it.meta.itemDeleted == null && it.content.msgContent != null }
+            .map { it.text }
+            .filter { it.isNotBlank() }
+          ModalManager.start.showModalCloseable(cardScreen = true) { _ ->
+            PopopxLocalAiSummaryView(messages)
           }
         }
       )

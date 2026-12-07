@@ -24,6 +24,7 @@ import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.onboarding.OnboardingStage
 import chat.popopx.desktop.ble.BleHelperLocator
 import chat.popopx.desktop.calendar.DesktopCalendar
+import chat.popopx.desktop.localai.PopopxLocalAiManager
 import chat.popopx.desktop.pairing.DesktopSyncListener
 import chat.popopx.desktop.native.MacAppIcon
 import chat.popopx.desktop.native.MacVibrancy
@@ -147,6 +148,7 @@ private fun windowsLoadRequiredLibs(libsTmpDir: File, vlcDir: File) {
 }
 
 private fun installDesktopHost() {
+  PopopxLocalAiManager.installPortal()
   PopopxDesktopHost.workbench = { userPickerState -> PopopxDesktopWorkbench(userPickerState) }
   PopopxDesktopHost.onboarding = { stage -> PopopxDesktopPairingGate(stage) }
   PopopxDesktopHost.intents = DesktopShellState

@@ -12,6 +12,7 @@
 local.properties
 common/src/commonMain/cpp/android/libs/
 common/src/commonMain/cpp/desktop/libs/
+desktop/mnn_cachefile.bin
 android/build
 android/release
 common/build

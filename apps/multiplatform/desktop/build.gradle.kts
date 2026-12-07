@@ -381,6 +381,21 @@ tasks.withType<AbstractJPackageTask>().configureEach {
         target.setExecutable(true, false)
         project.exec { commandLine(listOf("codesign") + signArgs + target.absolutePath) }
       }
+      // The built-in MNN runtime rides along as one self-contained dylib; PopopxMnnJni loads it
+      // from compose.application.resources.dir. Injected before the bundle is signed below.
+      val mnnSource = project.file("$cppPath/desktop/libs/mac-aarch64/libpopopx-mnn.dylib")
+      if (!mnnSource.isFile || mnnSource.length() < 1_000_000L) {
+        throw GradleException(
+          "DMG packaging: libpopopx-mnn.dylib missing or truncated at ${mnnSource.absolutePath} " +
+            "(run scripts/desktop/build-mnn-mac.sh)"
+        )
+      }
+      val appResources = File(app, "Contents/app/resources")
+      appResources.mkdirs()
+      mnnSource.copyTo(File(appResources, mnnSource.name), overwrite = true)
+      if (File(appResources, mnnSource.name).length() != mnnSource.length()) {
+        throw GradleException("DMG packaging: libpopopx-mnn.dylib did not land in Contents/app/resources")
+      }
       project.exec { commandLine(listOf("codesign") + signArgs + app.absolutePath) }
     }
     doLast {

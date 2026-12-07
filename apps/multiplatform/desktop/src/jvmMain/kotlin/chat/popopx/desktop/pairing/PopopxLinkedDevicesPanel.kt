@@ -75,6 +75,7 @@ fun PopopxLinkedDevicesPanel(close: () -> Unit) {
       InfoRow(stringResource(MR.strings.shell_ld_journal_roster), stringResource(MR.strings.shell_ld_roster_rows, DesktopSyncJournal.rosterRows, DesktopSyncJournal.missingRosterRows))
       InfoRow(stringResource(MR.strings.shell_ld_journal_messages), stringResource(MR.strings.shell_ld_messages_rows, DesktopSyncJournal.appliedMessages, DesktopSyncJournal.appliedReceipts, DesktopSyncJournal.appliedRecalls))
       InfoRow(stringResource(MR.strings.shell_ld_journal_history), "${DesktopSyncJournal.historyMessages}")
+      InfoRow(stringResource(MR.strings.shell_ld_journal_health), "${DesktopSyncJournal.healthBriefs}")
       InfoRow(
         stringResource(MR.strings.shell_ld_journal_recent),
         if (DesktopSyncJournal.lastEnvelopeAtMs > 0) formatter.format(Date(DesktopSyncJournal.lastEnvelopeAtMs)) else stringResource(MR.strings.shell_ld_none),

@@ -7,6 +7,7 @@ import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxInheritedEntitlement
 import chat.popopx.common.eco.PopopxEcoSessionStore
+import chat.popopx.common.localai.PopopxHealthSnapshot
 import chat.popopx.common.model.CIContent
 import chat.popopx.common.model.CIDeleted
 import chat.popopx.common.model.CIDirection
@@ -25,6 +26,7 @@ import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.preferencesDir
 import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.desktop.health.PopopxHealthBriefStore
 import chat.popopx.res.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +92,13 @@ object PopopxDeviceSync {
      */
     ENTITLEMENT_SNAPSHOT,
     REVOKE,
+
+    /**
+     * The phone's daily health brief, sealed like [ENTITLEMENT_SNAPSHOT]: `day`, `steps`,
+     * `restingHeartRate`, `sleepMinutes`, `updatedAtMs`. Appended after [REVOKE] so every older
+     * envelope keeps its position.
+     */
+    HEALTH_SNAPSHOT,
   }
 
   data class Envelope(val kind: Kind, val id: String, val payload: Map<String, String>)
@@ -226,6 +235,7 @@ object PopopxDeviceSync {
         Kind.RECALL -> applyRecall(envelope)
         Kind.HISTORY_SNAPSHOT -> applyHistory(envelope)
         Kind.ENTITLEMENT_SNAPSHOT -> applyEntitlement(envelope)
+        Kind.HEALTH_SNAPSHOT -> applyHealth(envelope)
         Kind.REVOKE -> {
           // Same authentication as the PPX-REVOKE datagram: an unauthenticated LAN peer must not
           // be able to lock this Mac. The token is the one-time pairing secret in the login Keychain.
@@ -432,6 +442,27 @@ object PopopxDeviceSync {
     return generalGetString(MR.strings.shell_ds_ent_inherited).format(state, creditsBalance)
   }
 
+  /**
+   * The phone's sealed daily health brief, same `alg`/`iv`/`data` shape and key as [applyEntitlement].
+   * Metrics are filtered one field at a time by [PopopxHealthSnapshot.normalized]; the accepted day
+   * is kept in [PopopxHealthBriefStore], which never leaves this Mac.
+   */
+  private fun applyHealth(envelope: Envelope): String {
+    val token = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT)
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_key)
+    val b64 = Base64.getUrlDecoder()
+    val data = envelope.payload["data"]?.let { runCatching { b64.decode(it) }.getOrNull() }
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_data)
+    val iv = envelope.payload["iv"]?.let { runCatching { b64.decode(it) }.getOrNull() }
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_iv)
+    val plain = openSnapshot(data, iv, token) ?: return generalGetString(MR.strings.shell_ds_hist_bad_auth)
+    val snapshot = PopopxHealthSnapshot.fromJson(String(plain, StandardCharsets.UTF_8))
+      ?: return generalGetString(MR.strings.shell_ds_health_bad_json)
+    if (!PopopxHealthBriefStore.accept(snapshot)) return generalGetString(MR.strings.shell_ds_health_stale)
+    DesktopSyncJournal.bumpHealth()
+    return generalGetString(MR.strings.shell_ds_health_received).format(snapshot.day)
+  }
+
   private suspend fun insertChatItem(info: ChatInfo, direction: CIDirection, msgId: Long, ts: Long, text: String, sent: Boolean) {
     val status: CIStatus = if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead()
     val item = ChatItem(
@@ -482,6 +513,8 @@ object DesktopSyncJournal {
     private set
   var historyMessages by mutableStateOf(0)
     private set
+  var healthBriefs by mutableStateOf(0)
+    private set
   var lastEnvelopeAtMs by mutableStateOf(0L)
     private set
   var lastNote by mutableStateOf("")
@@ -499,6 +532,7 @@ object DesktopSyncJournal {
       appliedReceipts = n("appliedReceipts")
       appliedRecalls = n("appliedRecalls")
       historyMessages = n("historyMessages")
+      healthBriefs = n("healthBriefs")
       lastEnvelopeAtMs = obj["lastEnvelopeAtMs"]?.jsonPrimitiveSafe()?.longOrNull ?: 0L
       lastNote = obj["lastNote"]?.jsonPrimitiveSafe()?.contentOrNull ?: lastNote
     }
@@ -521,6 +555,8 @@ object DesktopSyncJournal {
   internal fun bumpRecall() { appliedRecalls += 1; save() }
   internal fun bumpHistory(applied: Int) { historyMessages += applied; save() }
 
+  internal fun bumpHealth() { healthBriefs += 1; save() }
+
   internal fun noteMessageApplied() { appliedMessages += 1; save() }
 
   private fun save() {
@@ -534,6 +570,7 @@ object DesktopSyncJournal {
         put("appliedReceipts", JsonPrimitive(appliedReceipts))
         put("appliedRecalls", JsonPrimitive(appliedRecalls))
         put("historyMessages", JsonPrimitive(historyMessages))
+        put("healthBriefs", JsonPrimitive(healthBriefs))
         put("lastEnvelopeAtMs", JsonPrimitive(lastEnvelopeAtMs))
         put("lastNote", JsonPrimitive(lastNote))
       }.toString())

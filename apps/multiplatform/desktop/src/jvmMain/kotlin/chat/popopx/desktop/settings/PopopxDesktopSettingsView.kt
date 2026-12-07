@@ -215,6 +215,16 @@ fun PopopxDesktopSettingsView() {
     }
 
     SectionDividerSpaced()
+    PopopxSection(title = stringResource(MR.strings.local_ai_group)) {
+      SettingsRow(
+        label = stringResource(MR.strings.local_ai_models_title),
+        icon = MR.images.ic_bolt,
+        note = stringResource(MR.strings.local_ai_settings_note),
+        onClick = { showSettingsPage { PopopxLocalAiModelsPage() } }
+      )
+    }
+
+    SectionDividerSpaced()
     MediaCompressionSection()
 
     SectionBottomSpacer()

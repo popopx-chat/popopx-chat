@@ -85,6 +85,8 @@ class PopopxMeOverrides(
   val linkedDevicesCard: (@Composable () -> Unit)? = null,
   /** A second desktop-only card: the PECS v1.0 embedded-devices provisioning desk. */
   val embeddedDevicesCard: (@Composable () -> Unit)? = null,
+  /** A third desktop-only card: the on-device health brief and local-model entry. */
+  val localAiCard: (@Composable () -> Unit)? = null,
   /** Replaces the shared SettingsView modal destination. */
   val openSettings: (() -> Unit)? = null,
   /** Replaces the shared HelpAndSupportView modal destination. */
@@ -115,6 +117,7 @@ fun PopopxMeView(overrides: PopopxMeOverrides? = null) {
         MeAssetsCard(overrides)
         overrides?.linkedDevicesCard?.invoke()
         overrides?.embeddedDevicesCard?.invoke()
+        overrides?.localAiCard?.invoke()
         MeSpaceCard(startModalCount)
         MeGeneralCard(overrides)
         MeSecurityCard(panic, fuseOn, startModalCount)
