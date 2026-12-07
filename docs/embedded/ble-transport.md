@@ -13,23 +13,27 @@ plus the pure framing/diagnostics files in `commonMain/.../embedded/`.
 | `5ec50002` | RX | phone → device | `u16 LE length | D2D frame`; a unit longer than `ATT MTU − 3` is split into consecutive plain writes, each at offset 0. The profile rules out GATT long writes: the Zephyr reference adapter rejects a non-zero offset. Length window 34..1024. |
 | `5ec50003` | TX | device → phone | Notifications of the same unit shape; the client reassembles by the leading length prefix. |
 | `5ec50004` | Offer | read | 121-byte binary offer, verified by the app before a pairing sheet appears. |
-| `5ec50005` | Authorization | write + read | The credential as **one complete attribute write** (no split is defined), read back as `state | reason | UTF-8 text`. See [auth-status.md](auth-status.md). |
+| `5ec50005` | Authorization | write + read | The credential as **one complete attribute write** (no split is defined); an encoded credential larger than the write capacity is refused with both sizes named, never fragmented. Read back as `state | reason | UTF-8 text`. See [auth-status.md](auth-status.md). |
 | `5ec50006` | CRL | write | Legacy whole-CRL write or the v0.3 fragment sequence. See [crl-fragmentation.md](crl-fragmentation.md). |
 
 ## Connect sequence
 
 1. `connectGatt(TRANSPORT_LE)`, wait for the connection callback — 12 s bound.
 2. Service discovery — 12 s bound.
-3. `requestMtu(517)`; the negotiated value is awaited for 3 s. The write capacity is then
-   `((negotiatedMtu ?: 23) − 3).coerceIn(20, 512)` — the BLE floor of 23 when negotiation never
-   answers, and the ATT attribute-value ceiling of 512 above that. The requested 517 is **never**
-   treated as negotiated.
+3. `requestMtu(517)`; the negotiation result is awaited for 3 s. The write capacity of every later
+   operation is recomputed from the stack's **latest reported MTU** as
+   `((negotiatedMtu ?: 23) − 3).coerceIn(20, 512)` — the BLE floor of 23 while no negotiation has
+   answered, and the ATT attribute-value ceiling of 512 above that. The requested 517 is **never**
+   treated as negotiated, so a 517-byte request that negotiates nothing stays at 20 and a real
+   517-byte negotiation yields 512, never 514.
 4. Characteristic discovery, TX notification subscription, CCCD arm — 5 s bound.
 5. Any failure retires the bridge before `disconnect()`/`close()`, so late callbacks from the failed
    attempt are ignored (see generations below).
 
 Resulting capacities for the honest MTU ladder: **MTU 23 → 20, MTU 41 → 38, MTU 247 → 244,
-MTU 517 → 514.** [code]
+MTU 517 → 512.** The last rung is 512, not 514: one GATT attribute value cannot exceed 512 bytes
+(`PECS_BLE_ATT_VALUE_MAX` in the profile, `POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE` on the phone).
+514 (`517 − 3`) is decoder-only arithmetic; no phone link can emit it. [code]
 
 ## Write serialization and timeouts
 

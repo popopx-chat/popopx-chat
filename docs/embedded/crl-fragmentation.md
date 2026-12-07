@@ -37,7 +37,10 @@ A 760-byte CRL at capacity 20 (MTU 23): 3 BEGIN frames (17+17+4 payload bytes) +
 every byte; see [interop-vectors.md](interop-vectors.md).
 
 Capacities exercised by the committed vectors: 20 (MTU 23), 38 (MTU 41), 244 (MTU 247), 514
-(MTU 517); CRL sizes 120, 200, 300, 760; both legacy and fragmented forms.
+(MTU 517); CRL sizes 120, 200, 300, 760; both legacy and fragmented forms. The 514 rung is a
+**decoder-shape input only**: a phone caps one write at 512 bytes (`min(ATT MTU − 3, 512)`), so no
+client-emitted frame ever exceeds 512 even on a 517-byte MTU. The three capacity layers are spelled
+out in [interop-vectors.md](interop-vectors.md#capacity-has-three-different-meanings).
 
 ## The C core's acceptance rules (device side, authoritative)
 
@@ -54,6 +57,10 @@ proves it frame by frame:
 - A reassembly idle for 10 s (`PECS_BLE_CRL_FRAG_TIMEOUT_MS`) is dropped; connect/disconnect clears
   it. A full mailbox keeps the reassembly so a retried COMPLETE can drain it.
 - A failed push can never overwrite the stored CRL.
+- A wrong `tx_id` (a CHUNK from a superseded transaction) drops the **current** reassembly too — the
+  normative profile text lists "a wrong `tx_id`" among the gaps/duplicates that drop it.
+- Dedicated negative tests for the skipped-BEGIN-part, duplicate-CHUNK and stale-tx-CHUNK branches:
+  `tools/pecs-interop/negative_tests.c` (run with `tools/pecs-interop/run-negative-tests.sh`).
 
 ## Status
 

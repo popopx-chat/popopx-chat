@@ -6,8 +6,12 @@ characteristic on a real peripheral is **[unverified]**.
 
 ## The read value
 
-`state (1) | reason (1) | UTF-8 text`, no terminator. `reason` is the signed low byte of the
-applying `POPOPX_ERR_*` code. `text` is decoded lossily — damaged UTF-8 can never crash the read.
+`state (1) | reason (1) | UTF-8 text`, no terminator. `reason` is the **signed** low byte of the
+applying `POPOPX_ERR_*` code: the C core stores it as `int8_t`, so wire byte `0xF4` decodes to −12
+(`POPOPX_ERR_CREDENTIAL`), never to 244. The decode table is pinned by
+`PopopxPecsProvisioningTest.authStatusReasonIsTheSignedLowByteOfTheErrorCode`
+(0x00→0, 0x01→1, 0x7F→127, 0x80→−128, 0xFF→−1, and every 0x80..0xFF wire byte lands in −128..−1).
+`text` is decoded lossily — damaged UTF-8 can never crash the read.
 
 ## Six wire states, six presented labels
 
@@ -67,6 +71,8 @@ GATT write success alone never displays success: `rewriteOk` becomes true only f
 ## Status
 
 - Decode, label mapping, poll outcomes, cancellation, event emission: **[code]** + **[sim]**
-  (`PopopxPecsAuthPollingTest`, 6/6, fake link with a real clock).
+  (`PopopxPecsAuthPollingTest`, 6/6, fake link with a real clock; signed-reason decode and the
+  512-byte write-capacity wire sizes pinned by `PopopxPecsProvisioningTest` and
+  `PopopxBleWriteCapacityTest`).
 - The composed sheet flow (write → poll → render) compiles; its on-device rendering is
   **[unverified]** until [hardware-test.md](hardware-test.md) runs.

@@ -57,15 +57,44 @@ class PopopxPecsProvisioningTest {
     assertEquals(PopopxPecsAuthState.APPLIED, applied.state)
     assertTrue(applied.isTerminal)
 
-    val rejected = assertNotNull(PopopxPecsAuthStatus.decode(authStatus(5, 0x08, "credential rejected (8)")))
+    val rejected = assertNotNull(PopopxPecsAuthStatus.decode(authStatus(5, -12, "credential rejected (-12)")))
     assertEquals(PopopxPecsAuthState.FAILED, rejected.state)
     assertTrue(rejected.isTerminal)
-    assertEquals(0x08, rejected.reason, "the reason byte carries the applying POPOPX_ERR_* code")
-    assertEquals("credential rejected (8)", rejected.text)
+    assertEquals(-12, rejected.reason, "reason is the signed low byte of POPOPX_ERR_CREDENTIAL")
+    assertEquals("credential rejected (-12)", rejected.text)
 
-    val initFailed = assertNotNull(PopopxPecsAuthStatus.decode(authStatus(5, 0x0C, "credential stored; init failed")))
+    val initFailed = assertNotNull(PopopxPecsAuthStatus.decode(authStatus(5, -3, "credential stored; init failed")))
     assertEquals(PopopxPecsAuthState.FAILED, initFailed.state)
-    assertEquals(0x0C, initFailed.reason)
+    assertEquals(-3, initFailed.reason, "POPOPX_ERR_AUTH as the applying code")
+  }
+
+  @Test
+  fun authStatusReasonIsTheSignedLowByteOfTheErrorCode() {
+    // The wire byte -> the value the C core stores (int8_t). Wire 0x80..0xFF are negative.
+    val table = listOf(0x00 to 0, 0x01 to 1, 0x7F to 127, 0x80 to -128, 0xFF to -1)
+    for ((wire, signed) in table) {
+      val status = assertNotNull(
+        PopopxPecsAuthStatus.decode(byteArrayOf(5, wire.toByte())),
+        "wire $wire must decode",
+      )
+      assertEquals(signed, status.reason, "reason wire byte 0x%02X".format(wire))
+    }
+
+    // Negative never surfaces as 128..255 anywhere on the byte range.
+    for (wire in 0x80..0xFF) {
+      val reason = assertNotNull(PopopxPecsAuthStatus.decode(byteArrayOf(5, wire.toByte()))).reason
+      assertTrue(reason in -128..-1, "wire 0x%02X decoded to %d".format(wire, reason))
+    }
+
+    // A reason byte this client has no code for decodes factually, without throwing.
+    assertEquals(66, assertNotNull(PopopxPecsAuthStatus.decode(byteArrayOf(5, 0x42))).reason)
+
+    // The six wire states are unchanged, and only APPLIED/FAILED stay terminal; success remains an
+    // APPLIED-only decision at the call sites, so a signed reason changes no verdict.
+    assertEquals(listOf(0, 1, 2, 3, 4, 5), PopopxPecsAuthState.entries.map { it.wire })
+    assertTrue(assertNotNull(PopopxPecsAuthStatus.decode(byteArrayOf(4, 0))).isTerminal)
+    assertTrue(assertNotNull(PopopxPecsAuthStatus.decode(byteArrayOf(5, 0xF4.toByte()))).isTerminal)
+    assertFalse(assertNotNull(PopopxPecsAuthStatus.decode(byteArrayOf(3, 0))).isTerminal)
   }
 
   @Test

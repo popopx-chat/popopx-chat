@@ -40,8 +40,8 @@ as hardware verification.
   one committed vector file, both sides read it (**[code]**, [interop-vectors.md](interop-vectors.md)).
 - The Auth status decode/label mapping and the 20 s poll (settle / neutral timeout / unreadable /
   cancellation) are pinned by desktop tests with a fake link (**[sim]**, [auth-status.md](auth-status.md)).
-- The RX unit is split to `min(MTU, ...) - 3` before every write, the write path queues at most one
-  in-flight write per link, and a link whose write timed out can no longer be used (**[code]**,
+- The RX unit is split to `min(ATT MTU − 3, 512)` before every write, the write path queues at most
+  one in-flight write per link, and a link whose write timed out can no longer be used (**[code]**,
   [ble-transport.md](ble-transport.md)).
 - Missing: everything [hardware-test.md](hardware-test.md) lists. The phone has never talked to a
   PECS peripheral.

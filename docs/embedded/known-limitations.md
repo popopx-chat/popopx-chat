@@ -14,10 +14,11 @@ will silently fix it — each item names what evidence would close it.
 ## Interface gaps for the firmware team
 
 1. **`5ec50005` has no defined split.** The credential is one complete attribute write; the client
-   throws when `credential bytes > ATT MTU − 3` instead of inventing a fragmentation. Provisioning a
-   credential larger than the negotiated capacity therefore cannot proceed. Either the credential
-   profile guarantees a small size, or firmware must define a document-less split (e.g. GATT long
-   write) for this characteristic. **Do not guess a wire format here.**
+   throws when `credential bytes > write capacity` (`min(ATT MTU − 3, 512)`) instead of inventing a
+   fragmentation. Provisioning a credential larger than the negotiated capacity therefore cannot
+   proceed. Either the credential profile guarantees a small size, or firmware must define a
+   document-less split (e.g. GATT long write) for this characteristic. **Do not guess a wire format
+   here.**
 2. **Server/client epoch agreement.** The CRL `epoch` carried in BEGIN is the app's revocation
    epoch; the device treats it as declared metadata. Replay/ordering policy across epochs is
    firmware-side and was not exercised (no peripheral).

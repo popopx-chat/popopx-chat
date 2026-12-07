@@ -120,7 +120,9 @@ enum class PopopxPecsAuthState(val wire: Int) {
 /**
  * The Auth characteristic's read value: `state (1) | reason (1) | UTF-8 text` with no terminator.
  * [state] is null when the byte names a state this client does not know yet (a newer firmware); the
- * raw byte is kept so the UI can still say something factual.
+ * raw byte is kept so the UI can still say something factual. [reason] is the **signed** low byte of
+ * the applying `POPOPX_ERR_*` code — the C core keeps it as `int8_t`, so wire byte `0xF4` decodes to
+ * −12 (`POPOPX_ERR_CREDENTIAL`), never to 244.
  */
 class PopopxPecsAuthStatus(
   val state: PopopxPecsAuthState?,
@@ -139,7 +141,8 @@ class PopopxPecsAuthStatus(
       return PopopxPecsAuthStatus(
         state = PopopxPecsAuthState.fromWire(stateByte),
         stateByte = stateByte,
-        reason = value[1].toInt() and 0xFF,
+        // Byte.toInt() sign-extends, preserving the profile's int8_t contract (0x80 -> -128).
+        reason = value[1].toInt(),
         text = value.copyOfRange(2, value.size).decodeToString(throwOnInvalidSequence = false),
       )
     }

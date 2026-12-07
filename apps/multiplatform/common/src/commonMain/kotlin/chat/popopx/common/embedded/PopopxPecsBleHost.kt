@@ -22,6 +22,29 @@ class PopopxPecsNearbyPeripheral(
 /** The largest value one GATT attribute write can carry. */
 const val POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE = 512
 
+/**
+ * The most one plain GATT write may carry at [negotiatedMtu]: `min(ATT MTU − 3, 512)`, with the
+ * BLE floor of 23 when the platform never reported a negotiation result. The requested MTU is
+ * never used as a stand-in — a 517-byte request that negotiated 247 yields 244, and even a
+ * negotiated 517 yields **512**, because one attribute value cannot exceed 512 bytes. A capacity of
+ * 514 (`517 − 3`) is decoder-only arithmetic; no phone link can produce it.
+ */
+fun popopxPecsBleWriteCapacity(negotiatedMtu: Int?): Int =
+  ((negotiatedMtu ?: 23) - 3).coerceIn(20, POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE)
+
+/**
+ * The refusal message when a credential does not fit one complete `5ec50005` write, or null when
+ * it does. The profile defines no split for the credential: callers must refuse with both sizes
+ * instead of borrowing the CRL fragmenter.
+ */
+fun popopxPecsCredentialWriteError(encodedSize: Int, writeCapacity: Int): String? =
+  if (encodedSize > writeCapacity) {
+    "credential of $encodedSize bytes exceeds the $writeCapacity-byte write capacity; " +
+      "the profile defines no split for 5ec50005"
+  } else {
+    null
+  }
+
 /** The Mobile Profile's `session_timeout` for the phone-initiated handshake, in milliseconds. */
 const val POPOPX_PECS_BLE_SESSION_TIMEOUT_MS = 30_000L
 

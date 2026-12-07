@@ -59,12 +59,6 @@ class PopopxPecsBleClient(
     /** Requested ATT MTU: the profile asks for at least 247; 517 is the platform maximum. */
     const val REQUESTED_MTU = 517
 
-    /**
-     * The largest value one characteristic write can carry (Bluetooth attribute value limit).
-     * A CRL larger than the negotiated write capacity is fragmented per Mobile Profile v0.3.
-     */
-    const val MAX_CHARACTERISTIC_VALUE = POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE
-
     val SESSION_TIMEOUT_MS = POPOPX_PECS_BLE_SESSION_TIMEOUT_MS
 
     /**
@@ -177,12 +171,11 @@ class PopopxPecsBleClient(
       val servicesOk = withTimeoutOrNull(12_000) { bridge.servicesDiscovered.await() }
         ?: throw PopopxPecsBleException("service discovery timed out")
       if (!servicesOk) throw PopopxPecsBleException("service discovery failed")
-      val negotiatedMtu = if (gatt.requestMtu(REQUESTED_MTU)) {
+      if (gatt.requestMtu(REQUESTED_MTU)) {
+        // Bounded wait for the negotiation result; the write capacity is derived from the bridge's
+        // latest reported MTU at every operation, so a later renegotiation never leaves a stale one.
         withTimeoutOrNull(3_000) { bridge.mtuChanged.await() }
-      } else null
-      // ATT MTU - 3 is the most one plain write may carry; without a negotiated MTU the link stays
-      // at the BLE floor of 23. The attribute value limit caps the rest.
-      val writeCapacity = ((negotiatedMtu ?: 23) - 3).coerceIn(20, MAX_CHARACTERISTIC_VALUE)
+      }
       val service = gatt.getService(SERVICE_UUID)
         ?: throw PopopxPecsBleException("profile service missing")
       fun requireCharacteristic(uuid: UUID, label: String): BluetoothGattCharacteristic =
@@ -206,7 +199,7 @@ class PopopxPecsBleClient(
       }
       lastConnectedAddress = address
       if (reconnect) events?.onEvent(PopopxPecsBleEvent(PopopxPecsBleEventKind.RECONNECT_COMPLETED, generation))
-      PopopxPecsBleConnection(gatt, bridge, rx, offer, authorization, crl, writeCapacity)
+      PopopxPecsBleConnection(gatt, bridge, rx, offer, authorization, crl)
     } catch (t: Throwable) {
       bridge.retire()
       try {
@@ -293,8 +286,14 @@ internal class PopopxPecsGattBridge(
     servicesDiscovered.complete(status == BluetoothGatt.GATT_SUCCESS)
   }
 
+  /** The latest MTU the stack reported for this link; null until the first negotiation callback. */
+  @Volatile
+  var latestMtu: Int? = null
+    private set
+
   override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
     if (!live()) return
+    latestMtu = mtu
     mtuChanged.complete(mtu)
   }
 
@@ -369,9 +368,16 @@ class PopopxPecsBleConnection internal constructor(
   private val offerCharacteristic: BluetoothGattCharacteristic,
   private val authorizationCharacteristic: BluetoothGattCharacteristic,
   private val crlCharacteristic: BluetoothGattCharacteristic,
-  private val writeCapacity: Int,
 ) : PopopxPecsBleLink {
   override val address: String get() = gatt.device.address
+
+  /**
+   * The most one plain write may carry right now: `min(ATT MTU − 3, 512)` over the latest MTU the
+   * stack reported. Reading it per operation (rather than latching it at connect) means a link
+   * whose MTU is renegotiated never keeps a stale capacity.
+   */
+  private val writeCapacity: Int
+    get() = popopxPecsBleWriteCapacity(bridge.latestMtu)
 
   private var closed = false
   private val writeQueue = Mutex()
@@ -423,12 +429,7 @@ class PopopxPecsBleConnection internal constructor(
    */
   override suspend fun writeAuthorization(credential: PopopxPecsCredential) {
     val encoded = credential.encoded
-    if (encoded.size > writeCapacity) {
-      throw PopopxPecsBleException(
-        "credential of ${encoded.size} bytes exceeds the $writeCapacity-byte write capacity; " +
-          "the profile defines no split for 5ec50005",
-      )
-    }
+    popopxPecsCredentialWriteError(encoded.size, writeCapacity)?.let { throw PopopxPecsBleException(it) }
     writeValue(authorizationCharacteristic, encoded)
   }
 
