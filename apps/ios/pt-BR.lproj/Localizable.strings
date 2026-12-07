@@ -5439,7 +5439,6 @@
 "The payload is too large for the Bluetooth channel." = "O conteúdo é grande demais para o canal Bluetooth.";
 "The Bluetooth frame declares an invalid length." = "O quadro Bluetooth declara um comprimento inválido.";
 "The Bluetooth frame stream lost alignment." = "O fluxo de quadros Bluetooth perdeu o alinhamento.";
-"The Bluetooth frame failed its checksum." = "O quadro Bluetooth falhou na soma de verificação.";
 "Scan nearby hardware" = "Procurar hardware por perto";
 "Find a PECS device advertising over Bluetooth, then authorize it on this phone." = "Encontre um dispositivo PECS anunciando via Bluetooth e autorize-o neste telefone.";
 "Nearby devices" = "Dispositivos por perto";

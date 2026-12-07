@@ -3,18 +3,19 @@
 //  POPOPX (iOS)
 //
 //  PECS v1.2.1 phone-side BLE codec. The embedded Mobile Profile fixes one
-//  vendor service with an RX (write) and a TX (notify) characteristic; v1.2.1
-//  adds the read-only Offer characteristic this phone reads after connecting.
-//  Every unit that crosses either characteristic is:
+//  vendor service with an RX (write) and a TX (notify) characteristic, and
+//  the v1.2.1 pairing flow adds three more: a read-only Offer, an
+//  Authorization write and a CRL write. Every unit that crosses the wire is:
 //
-//      u16 LE payload length | payload | u32 LE CRC-32/IEEE(payload)
+//      u16 LE payload length | payload
 //
-//  A unit larger than one ATT payload is sliced across consecutive writes or
-//  notifications with no per-chunk header: the receiver concatenates chunks
-//  until the length prefix is satisfied (the profile's own reassembly rule),
-//  then verifies the checksum before accepting the payload. The chunk size
-//  adapts to the negotiated MTU (20...512 bytes here), so the same codec
-//  works on a 23-byte default connection and on a 517-byte extended one.
+//  exactly the profile's `u16 LE length | frame` layout — no trailer, no
+//  checksum. A unit larger than one ATT payload is sliced across consecutive
+//  writes or notifications with no per-chunk header: the receiver
+//  concatenates chunks until the length prefix is satisfied (the profile's
+//  own reassembly rule). The chunk size adapts to the negotiated MTU
+//  (20...512 bytes here), so the same codec works on a 23-byte default
+//  connection and on a 517-byte extended one.
 //
 
 import CoreBluetooth
@@ -22,19 +23,23 @@ import Foundation
 
 // MARK: - Service contract
 
-/// The Mobile Profile v0.1 GATT allocation plus the v1.2.1 Offer
-/// characteristic. UUIDs are part of the profile and must match the device
-/// adapter verbatim.
+/// The Mobile Profile v0.1 GATT allocation plus the v1.2.1 pairing
+/// characteristics. UUIDs are part of the profile and must match the device
+/// adapter (and the Android client) verbatim.
 enum PopopxPECSBluetooth {
     static let serviceUUIDString = "5ec50001-706f-4f70-8a2b-706f706f7821"
     static let rxUUIDString = "5ec50002-706f-4f70-8a2b-706f706f7821"
     static let txUUIDString = "5ec50003-706f-4f70-8a2b-706f706f7821"
     static let offerUUIDString = "5ec50004-706f-4f70-8a2b-706f706f7821"
+    static let authorizationUUIDString = "5ec50005-706f-4f70-8a2b-706f706f7821"
+    static let crlUUIDString = "5ec50006-706f-4f70-8a2b-706f706f7821"
 
     static let serviceUUID = CBUUID(string: serviceUUIDString)
     static let rxUUID = CBUUID(string: rxUUIDString)
     static let txUUID = CBUUID(string: txUUIDString)
     static let offerUUID = CBUUID(string: offerUUIDString)
+    static let authorizationUUID = CBUUID(string: authorizationUUIDString)
+    static let crlUUID = CBUUID(string: crlUUIDString)
 
     /// The MTU window the framing adapts to; outside it the value is clamped.
     static let minMTU = 20
@@ -49,7 +54,6 @@ enum PopopxPECSBluetooth {
 
 enum PopopxPECSBLEFraming {
     static let headerLength = 2
-    static let crcLength = 4
     /// Bounds reassembly against a hostile peer: a declared length past this
     /// is refused before a single byte is buffered beyond the prefix.
     static let maxPayloadBytes = 8192
@@ -58,7 +62,6 @@ enum PopopxPECSBLEFraming {
         case payloadTooLarge(Int)
         case invalidUnitLength(Int)
         case unitOverrun
-        case checksumMismatch(expected: UInt32, actual: UInt32)
 
         var errorDescription: String? {
             switch self {
@@ -70,8 +73,6 @@ enum PopopxPECSBLEFraming {
                     + " (\(length))"
             case .unitOverrun:
                 return NSLocalizedString("The Bluetooth frame stream lost alignment.", comment: "PECS BLE framing: overrun")
-            case .checksumMismatch:
-                return NSLocalizedString("The Bluetooth frame failed its checksum.", comment: "PECS BLE framing: checksum")
             }
         }
     }
@@ -82,33 +83,16 @@ enum PopopxPECSBLEFraming {
         max(1, min(max(mtu, PopopxPECSBluetooth.minMTU), PopopxPECSBluetooth.maxMTU) - PopopxPECSBluetooth.attOverhead)
     }
 
-    /// Reflected CRC-32/IEEE (poly 0xEDB88320), the same check the v1.2.1
-    /// SDK uses for its persisted records.
-    static func crc32(_ data: Data) -> UInt32 {
-        var crc: UInt32 = 0xFFFF_FFFF
-        for byte in data {
-            crc ^= UInt32(byte)
-            for _ in 0..<8 {
-                crc = (crc >> 1) ^ (0xEDB8_8320 & (0 &- (crc & 1)))
-            }
-        }
-        return crc ^ 0xFFFF_FFFF
-    }
-
-    /// Prefix | payload | little-endian CRC over the payload.
+    /// Prefix | payload — the profile's `u16 LE length | frame` unit with no
+    /// trailing checksum.
     static func unit(payload: Data) throws -> Data {
         guard !payload.isEmpty else { throw FramingError.invalidUnitLength(0) }
         guard payload.count <= maxPayloadBytes else { throw FramingError.payloadTooLarge(payload.count) }
-        var out = Data(capacity: headerLength + payload.count + crcLength)
+        var out = Data(capacity: headerLength + payload.count)
         let length = UInt16(payload.count)
         out.append(UInt8(length & 0xFF))
         out.append(UInt8(length >> 8))
         out.append(payload)
-        let crc = crc32(payload)
-        out.append(UInt8(crc & 0xFF))
-        out.append(UInt8((crc >> 8) & 0xFF))
-        out.append(UInt8((crc >> 16) & 0xFF))
-        out.append(UInt8((crc >> 24) & 0xFF))
         return out
     }
 
@@ -125,18 +109,15 @@ enum PopopxPECSBLEFraming {
         return result
     }
 
-    /// Concatenates chunks until the length prefix is satisfied, then checks
-    /// the CRC. `feed` returns the completed payload exactly once; a stream
-    /// that overruns its own declared length (a new unit starting before the
-    /// previous one finished) is a protocol error and resets the receiver.
+    /// Concatenates chunks until the length prefix is satisfied and hands the
+    /// payload back. `feed` returns the completed payload exactly once; a
+    /// stream that overruns its own declared length (a new unit starting
+    /// before the previous one finished) is a protocol error and resets the
+    /// receiver. The profile carries no trailer, so the completion check is
+    /// the prefix alone.
     struct Reassembler {
         private var buffer: [UInt8] = []
         private var expectedTotal: Int?
-
-        private var expectedPayload: Int? {
-            guard let expectedTotal else { return nil }
-            return expectedTotal - PopopxPECSBLEFraming.headerLength - PopopxPECSBLEFraming.crcLength
-        }
 
         var bufferedBytes: Int { buffer.count }
         var expectsMore: Bool { !buffer.isEmpty || expectedTotal != nil }
@@ -152,7 +133,7 @@ enum PopopxPECSBLEFraming {
                     reset()
                     throw PopopxPECSBLEFraming.FramingError.invalidUnitLength(length)
                 }
-                expectedTotal = PopopxPECSBLEFraming.headerLength + length + PopopxPECSBLEFraming.crcLength
+                expectedTotal = PopopxPECSBLEFraming.headerLength + length
             }
 
             let total = expectedTotal!
@@ -160,19 +141,10 @@ enum PopopxPECSBLEFraming {
                 reset()
                 throw PopopxPECSBLEFraming.FramingError.unitOverrun
             }
-            guard buffer.count == total, let payloadLength = expectedPayload else { return nil }
+            guard buffer.count == total else { return nil }
 
-            let payload = Data(buffer[PopopxPECSBLEFraming.headerLength..<(PopopxPECSBLEFraming.headerLength + payloadLength)])
-            let crcOffset = PopopxPECSBLEFraming.headerLength + payloadLength
-            let declared = UInt32(buffer[crcOffset])
-                | (UInt32(buffer[crcOffset + 1]) << 8)
-                | (UInt32(buffer[crcOffset + 2]) << 16)
-                | (UInt32(buffer[crcOffset + 3]) << 24)
+            let payload = Data(buffer[PopopxPECSBLEFraming.headerLength..<total])
             reset()
-            let actual = PopopxPECSBLEFraming.crc32(payload)
-            guard declared == actual else {
-                throw PopopxPECSBLEFraming.FramingError.checksumMismatch(expected: declared, actual: actual)
-            }
             return payload
         }
 

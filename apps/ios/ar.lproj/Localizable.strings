@@ -5441,7 +5441,6 @@
 "The payload is too large for the Bluetooth channel." = "الحمولة كبيرة جدًا لقناة البلوتوث.";
 "The Bluetooth frame declares an invalid length." = "يعلن إطار البلوتوث عن طول غير صالح.";
 "The Bluetooth frame stream lost alignment." = "فقد تدفق إطارات البلوتوث محاذاته.";
-"The Bluetooth frame failed its checksum." = "فشل التحقق من إطار البلوتوث.";
 "Scan nearby hardware" = "مسح الأجهزة القريبة";
 "Find a PECS device advertising over Bluetooth, then authorize it on this phone." = "اعثر على جهاز PECS يُذيع عبر البلوتوث، ثم فوّضه على هذا الهاتف.";
 "Nearby devices" = "الأجهزة القريبة";

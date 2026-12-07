@@ -10841,7 +10841,6 @@ alert title */
 "The payload is too large for the Bluetooth channel." = "数据对于蓝牙通道来说过大。";
 "The Bluetooth frame declares an invalid length." = "蓝牙帧声明的长度无效。";
 "The Bluetooth frame stream lost alignment." = "蓝牙帧流失去对齐。";
-"The Bluetooth frame failed its checksum." = "蓝牙帧校验和失败。";
 "Scan nearby hardware" = "扫描附近的硬件";
 "Find a PECS device advertising over Bluetooth, then authorize it on this phone." = "查找通过蓝牙广播的 PECS 设备，然后在此手机上授权。";
 "Nearby devices" = "附近的设备";

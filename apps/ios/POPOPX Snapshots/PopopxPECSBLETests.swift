@@ -1,17 +1,16 @@
 import XCTest
 @testable import POPOPX
 
-/// Pins the PECS v1.2.1 phone-side BLE layer against independently computed
-/// references: `zlib.crc32` for the checksums and the documented
-/// `u16 LE | payload | u32 LE CRC` unit layout from `mobile-profile.md`. The
-/// session tests drive the real state machine through a fake transport — the
-/// simulator has no CoreBluetooth radio — so fragment ordering, ack typing,
-/// telemetry delivery and the exactly-once completion are all observable.
+/// Pins the PECS v1.2.1 phone-side BLE layer against the Mobile Profile's own
+/// contract: `u16 LE | payload` units (no trailer) reassembled by the prefix
+/// alone, and the fixed characteristic UUID set the device adapter and the
+/// Android client share. The session tests drive the real state machine
+/// through a fake transport — the simulator has no CoreBluetooth radio — so
+/// fragment ordering, ack typing, telemetry delivery and the exactly-once
+/// completion are all observable.
 final class PopopxPECSBLETests: XCTestCase {
 
     // MARK: - Fixtures
-
-    private let crcReference = "popopx-pecs-ble"
 
     private func ack(_ type: String, status: String = "accepted", detail: String? = nil) -> Data {
         var json: [String: Any] = ["type": type, "status": status]
@@ -49,17 +48,20 @@ final class PopopxPECSBLETests: XCTestCase {
 
     // MARK: - Framing
 
-    func testCRC32ReferenceVectors() {
-        XCTAssertEqual(PopopxPECSBLEFraming.crc32(Data()), 0x0000_0000)
-        XCTAssertEqual(PopopxPECSBLEFraming.crc32(Data("123456789".utf8)), 0xCBF4_3926)
-        XCTAssertEqual(PopopxPECSBLEFraming.crc32(Data(crcReference.utf8)), 0x2BA1_53EA)
+    func testProfileUUIDsMatchMobileProfile() {
+        XCTAssertEqual(PopopxPECSBluetooth.serviceUUIDString, "5ec50001-706f-4f70-8a2b-706f706f7821")
+        XCTAssertEqual(PopopxPECSBluetooth.rxUUIDString, "5ec50002-706f-4f70-8a2b-706f706f7821")
+        XCTAssertEqual(PopopxPECSBluetooth.txUUIDString, "5ec50003-706f-4f70-8a2b-706f706f7821")
+        XCTAssertEqual(PopopxPECSBluetooth.offerUUIDString, "5ec50004-706f-4f70-8a2b-706f706f7821")
+        XCTAssertEqual(PopopxPECSBluetooth.authorizationUUIDString, "5ec50005-706f-4f70-8a2b-706f706f7821")
+        XCTAssertEqual(PopopxPECSBluetooth.crlUUIDString, "5ec50006-706f-4f70-8a2b-706f706f7821")
     }
 
     func testUnitByteLayout() {
         let unit = try? PopopxPECSBLEFraming.unit(payload: Data("abc".utf8))
         XCTAssertEqual(
             unit.map { Array($0) },
-            [0x03, 0x00, 0x61, 0x62, 0x63, 0xC2, 0x41, 0x24, 0x35]
+            [0x03, 0x00, 0x61, 0x62, 0x63]
         )
         XCTAssertThrowsError(try PopopxPECSBLEFraming.unit(payload: Data())) { error in
             XCTAssertEqual(error as? PopopxPECSBLEFraming.FramingError, .invalidUnitLength(0))
@@ -137,15 +139,18 @@ final class PopopxPECSBLETests: XCTestCase {
         }
     }
 
-    func testReassemblerDetectsChecksumMismatch() {
-        var wire = [UInt8](unit(Data("popopx".utf8)))
-        wire[2] ^= 0xFF
+    func testReassemblerReturnsThePayloadByteForByte() throws {
+        let payload = Data((0..<64).map { UInt8($0) })
         var reassembler = PopopxPECSBLEFraming.Reassembler()
-        XCTAssertThrowsError(try reassembler.feed(Data(wire))) { error in
-            guard case .checksumMismatch = error as? PopopxPECSBLEFraming.FramingError else {
-                return XCTFail("expected checksumMismatch, got \(error)")
-            }
-        }
+        XCTAssertEqual(try reassembler.feed(unit(payload)), payload)
+        XCTAssertFalse(reassembler.expectsMore)
+
+        // The profile carries no trailer: a flipped payload byte is data,
+        // not a framing error. Only the prefix bounds the unit.
+        var flipped = [UInt8](try PopopxPECSBLEFraming.unit(payload: payload))
+        flipped[flipped.count - 1] ^= 0xFF
+        var second = PopopxPECSBLEFraming.Reassembler()
+        XCTAssertEqual(try second.feed(Data(flipped))?.last, payload.last.map { $0 ^ 0xFF })
     }
 
     // MARK: - Messages
@@ -237,7 +242,7 @@ final class PopopxPECSBLETests: XCTestCase {
         XCTAssertEqual(session.phase, .completed(receipt))
     }
 
-    func testSessionIgnoresAChecksumForAnotherExchange() throws {
+    func testSessionIgnoresAnAckForAnotherExchange() throws {
         let transport = FakeTransport()
         let session = PopopxPECSBLESession()
         var result: Result<PopopxPECSBLEReceipt, Error>?
@@ -274,15 +279,16 @@ final class PopopxPECSBLETests: XCTestCase {
         corrupt.begin(payload: Data("grant".utf8), expectation: .grant, transport: FakeTransport(), timeout: 0) {
             corruptResult = $0
         }
-        var wire = [UInt8](unit(ack("POPOPX_GRANT_ACK")))
-        wire[wire.count - 1] ^= 0xFF
-        corrupt.receive(Data(wire))
+        // Without a trailer the framing's failure surface is the prefix:
+        // a declared length past the profile bound fails the exchange.
+        corrupt.receive(Data([0x01, 0x20]))
         guard case .failure(let corruption)? = corruptResult else {
             return XCTFail("expected a framing failure")
         }
-        guard case .checksumMismatch = corruption as? PopopxPECSBLEFraming.FramingError else {
-            return XCTFail("expected checksumMismatch, got \(corruption)")
-        }
+        XCTAssertEqual(
+            corruption as? PopopxPECSBLEFraming.FramingError,
+            .invalidUnitLength(PopopxPECSBLEFraming.maxPayloadBytes + 1)
+        )
     }
 
     func testSessionDeliversTelemetryMidFlight() throws {

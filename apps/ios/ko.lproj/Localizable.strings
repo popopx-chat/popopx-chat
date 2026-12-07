@@ -5439,7 +5439,6 @@
 "The payload is too large for the Bluetooth channel." = "블루투스 채널에 비해 페이로드가 너무 큽니다.";
 "The Bluetooth frame declares an invalid length." = "블루투스 프레임이 잘못된 길이를 선언했습니다.";
 "The Bluetooth frame stream lost alignment." = "블루투스 프레임 스트림의 정렬이 어긋났습니다.";
-"The Bluetooth frame failed its checksum." = "블루투스 프레임 체크섬이 실패했습니다.";
 "Scan nearby hardware" = "주변 하드웨어 스캔";
 "Find a PECS device advertising over Bluetooth, then authorize it on this phone." = "블루투스로 광고되는 PECS 기기를 찾은 뒤 이 휴대폰에서 승인하세요.";
 "Nearby devices" = "주변 기기";

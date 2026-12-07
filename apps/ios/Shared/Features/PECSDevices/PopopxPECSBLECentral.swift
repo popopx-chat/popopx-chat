@@ -333,6 +333,8 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
     private var rxCharacteristic: CBCharacteristic?
     private var txCharacteristic: CBCharacteristic?
     private var offerCharacteristic: CBCharacteristic?
+    private var authorizationCharacteristic: CBCharacteristic?
+    private var crlCharacteristic: CBCharacteristic?
 
     private var session: PopopxPECSBLESession?
     private var transport: PopopxPECSBLECentralTransport?
@@ -521,9 +523,21 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
     ) async throws -> PopopxPECSBLEReceipt {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
-                guard let peripheral = self.peripheral, peripheral.state == .connected,
-                      let rx = self.rxCharacteristic else {
+                guard let peripheral = self.peripheral, peripheral.state == .connected else {
                     continuation.resume(throwing: PopopxPECSBLECentralError.notConnected)
+                    return
+                }
+                // The profile dedicates one write characteristic per artifact:
+                // grant → Authorization (5ec50005), CRL → CRL (5ec50006);
+                // control traffic keeps the shared RX channel (5ec50002).
+                let target: CBCharacteristic?
+                switch expectation {
+                case .grant: target = self.authorizationCharacteristic
+                case .crl: target = self.crlCharacteristic
+                case .control: target = self.rxCharacteristic
+                }
+                guard let targetCharacteristic = target else {
+                    continuation.resume(throwing: PopopxPECSBLECentralError.characteristicMissing)
                     return
                 }
                 if let existing = self.session {
@@ -533,7 +547,7 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
                 let mtu = peripheral.maximumWriteValueLength(for: .withResponse) + PopopxPECSBluetooth.attOverhead
                 let transport = PopopxPECSBLECentralTransport(
                     peripheral: peripheral,
-                    characteristic: rx,
+                    characteristic: targetCharacteristic,
                     mtu: mtu,
                     queue: self.queue
                 )
@@ -617,6 +631,8 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
         rxCharacteristic = nil
         txCharacteristic = nil
         offerCharacteristic = nil
+        authorizationCharacteristic = nil
+        crlCharacteristic = nil
         expectedDeviceID = nil
         pendingConnect = nil
         publish { $0.offer = nil }
@@ -783,7 +799,13 @@ extension PopopxPECSBLECentral: CBPeripheralDelegate {
             return
         }
         peripheral.discoverCharacteristics(
-            [PopopxPECSBluetooth.rxUUID, PopopxPECSBluetooth.txUUID, PopopxPECSBluetooth.offerUUID],
+            [
+                PopopxPECSBluetooth.rxUUID,
+                PopopxPECSBluetooth.txUUID,
+                PopopxPECSBluetooth.offerUUID,
+                PopopxPECSBluetooth.authorizationUUID,
+                PopopxPECSBluetooth.crlUUID
+            ],
             for: service
         )
     }
@@ -798,10 +820,13 @@ extension PopopxPECSBLECentral: CBPeripheralDelegate {
             case PopopxPECSBluetooth.rxUUID: rxCharacteristic = characteristic
             case PopopxPECSBluetooth.txUUID: txCharacteristic = characteristic
             case PopopxPECSBluetooth.offerUUID: offerCharacteristic = characteristic
+            case PopopxPECSBluetooth.authorizationUUID: authorizationCharacteristic = characteristic
+            case PopopxPECSBluetooth.crlUUID: crlCharacteristic = characteristic
             default: break
             }
         }
-        guard rxCharacteristic != nil, let tx = txCharacteristic, let offer = offerCharacteristic else {
+        guard rxCharacteristic != nil, let tx = txCharacteristic, let offer = offerCharacteristic,
+              authorizationCharacteristic != nil, crlCharacteristic != nil else {
             fail(PopopxPECSBLECentralError.characteristicMissing)
             return
         }
