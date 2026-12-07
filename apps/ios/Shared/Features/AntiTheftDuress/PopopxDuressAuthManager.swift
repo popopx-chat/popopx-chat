@@ -964,7 +964,7 @@ enum PopopxMeshIdentityWiper {
     static func wipe() async {
         let manager = PopopxPanicWipeManager(
             termination: nil,
-            hostPurges: [PopopxPersonalMemoryStore.shared]
+            hostPurges: [PopopxPersonalMemoryStore.shared, PopopxMNNModelManager.shared]
         )
         _ = await manager.execute(includeApplicationDatabase: false)
         logger.debug("duress wipe: mesh identity burned")

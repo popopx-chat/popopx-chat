@@ -1724,7 +1724,14 @@ final class PopopxCopilotModel: ObservableObject {
         footnote = nil
         let reply = await assistant.onMessage(trimmed, history: history, calendar: calendar)
         isWorking = false
-        answer = reply.text
+        // The ladder's free-chat rung: when the calendar assistant has neither a sentence nor a
+        // card for this turn, the local engines answer in the whisper bar instead. A card-bearing
+        // turn is left untouched — the card is the answer there.
+        var composed = reply.text
+        if composed == nil && reply.proposals.isEmpty {
+            composed = await PopopxLocalAIFreeChat.reply(to: trimmed, history: history)
+        }
+        answer = composed
         pending = assistant.pendingProposals
         observer = assistant.state.observer
         showsLiveIndicator = assistant.liveIndicatorVisible

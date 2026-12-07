@@ -246,6 +246,10 @@ struct PopopxDiscoverView: View {
             // other widgets this phone accepts from the user's own devices.
             PopopxHealthBriefDiscoverEntry()
 
+            // The local inference ladder: which engine answers, and where the open-weight
+            // models come from. Same shelf — everything here runs on hardware the user owns.
+            PopopxLocalAIEnginesEntry()
+
             // The user's own content, published by the bonded Mac — not part of the paid
             // catalogue below, which is why it stays in the devices tier.
             PopopxDiscoverNodeFeed()

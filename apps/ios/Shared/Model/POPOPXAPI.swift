@@ -4057,9 +4057,10 @@ final class PopopxMeshRuntime: ObservableObject {
             recorder: PopopxMediaWipeRecorder(),
             hostDisclosedEffects: [
                 "clear the app's temporary media copies",
-                "erase saved personal memories"
+                "erase saved personal memories",
+                "erase downloaded on-device AI models and their decryption key"
             ],
-            hostPurges: [PopopxPersonalMemoryStore.shared]
+            hostPurges: [PopopxPersonalMemoryStore.shared, PopopxMNNModelManager.shared]
         )
 
         self.core = core

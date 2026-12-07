@@ -74,4 +74,46 @@
 
 @end
 
+// MARK: - MNN LLM bridge (DORMANT)
+//
+// Tier 3 of the local inference ladder. Same trick, same reason as the Cactus bridge above: the
+// declarations live in this already-public header, so Swift sees the class with zero pbxproj
+// changes beyond the .mm file that implements it, and the shipping build links nothing.
+//
+// `PopopxMNNBridge.isCompiledIn` returns NO unless the POPOPXChat target is compiled with
+// POPPX_MNN_ENABLED=1 *and* the vendored MNN static framework is searched and linked. The
+// measured reason it stays off in this round: the official iOS release ships an arm64-only
+// 11.9 MB static archive with no simulator slice, so linking it would break the simulator test
+// gate and grow the .ipa — both forbidden. The activation recipe, including the exact artifact
+// digests, is apps/ios/Vendor/mnn/README.md; `PopopxMNNBridge.mm` holds the real MNN calls
+// behind the same switch.
+//
+// No nullability annotations here either — the note above the Cactus interface applies to this
+// header as a whole.
+@interface PopopxMNNBridge : NSObject
+
+/// NO unless the MNN calls were compiled in. Every other method is safe when this returns NO.
++ (BOOL)isCompiledIn;
+
+/// `MNN::Transformer::Llm::createLLM(configPath)` + `load()`. `configPath` is the model
+/// directory's `config.json` (the one that names llm.mnn / tokenizer.mtok). Returns NO on any
+/// failure and records why in `lastError`.
+- (BOOL)loadModelAtPath:(NSString *)configPath;
+
+- (BOOL)isLoaded;
+
+/// Drops the conversation (KV cache) without unloading the weights.
+- (void)reset;
+
+/// One turn through the model's own chat template. Returns the reply text, or nil.
+- (NSString *)complete:(NSString *)prompt maxNewTokens:(NSInteger)maxNewTokens;
+
+/// Unloads the model and frees its runtime. Safe to call twice, safe when dormant.
+- (void)releaseSession;
+
+/// The last failure, verbatim from MNN when it has one. Empty when nothing failed.
+- (NSString *)lastError;
+
+@end
+
 #endif /* objc_h */

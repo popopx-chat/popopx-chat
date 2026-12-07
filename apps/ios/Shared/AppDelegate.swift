@@ -20,7 +20,18 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         removePasscodesIfReinstalled()
         prepareForLaunch()
         deleteOldChatArchive()
+        // The local ladder's launch wiring: text lanes that ride `.onDevice` answer from the
+        // router (Apple → MNN → rules), and tier 3's memory lifecycle gets its observers.
+        Task { await PopopxAIRuntime.shared.attachOnDeviceSession(PopopxAILiveExecutor.localRouterSession) }
+        PopopxLocalAIReclaimer.shared.start()
         return true
+    }
+
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        logger.debug("AppDelegate: applicationDidReceiveMemoryWarning")
+        // KV cache only: dropping the weights on every pressure event would re-load gigabytes
+        // on the next turn. The 30 s background release is the one that drops everything.
+        PopopxLocalAIReclaimer.shared.memoryWarning()
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

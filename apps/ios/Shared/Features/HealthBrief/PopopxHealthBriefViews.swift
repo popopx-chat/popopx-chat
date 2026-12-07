@@ -50,6 +50,29 @@ private enum PopopxHealthBriefCopy {
     static let eraseFailed = "Health records could not be erased."
     static let cancel = "Cancel"
 
+    static let trendTitle = NSLocalizedString("Weekly trend", comment: "health brief trend")
+    static let trendAnalyzing = NSLocalizedString("Analyzing the last days on this phone…", comment: "health brief trend")
+    static let trendNeedsTwo = NSLocalizedString(
+        "Two briefs from different days unlock the weekly trend.",
+        comment: "health brief trend"
+    )
+    static let trendRulesTag = NSLocalizedString("Rules engine", comment: "health brief trend")
+    static let trendTierFormat = NSLocalizedString("Generated on device — %@", comment: "health brief trend")
+    static let macAnalyze = NSLocalizedString("Analyze this week on my Mac node", comment: "health brief trend")
+    static let macPairFirst = NSLocalizedString("Pair a Mac node in Discover first.", comment: "health brief trend")
+    static let macDelivered = NSLocalizedString(
+        "The deep weekly report is on its way from your Mac node.",
+        comment: "health brief trend"
+    )
+    static let macQueued = NSLocalizedString(
+        "Your Mac node is offline — the request is queued.",
+        comment: "health brief trend"
+    )
+    static let macRefused = NSLocalizedString(
+        "The Mac node did not accept the report request.",
+        comment: "health brief trend"
+    )
+
     static let footerNote = "Briefs are AES-256-GCM sealed with a device-only key, covered by Panic Wipe, and never uploaded."
 }
 
@@ -103,11 +126,15 @@ struct PopopxHealthBriefDiscoverEntry: View {
 
 struct PopopxHealthBriefView: View {
     @State private var briefs: [PopopxHealthBrief] = []
+    @State private var trend: PopopxHealthTrend?
+    @State private var trendBusy = false
+    @State private var sendingToMac = false
     @State private var toast = PopopxToastModel()
     @State private var confirmingErase = false
     @State private var importing = false
 
     private let center = PopopxHealthBriefCenter.shared
+    private let analyzer = PopopxHealthTrendAnalyzer()
 
     private var latest: PopopxHealthBrief? { briefs.first }
 
@@ -116,6 +143,7 @@ struct PopopxHealthBriefView: View {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
                 privacyHero
                 latestCard
+                trendCard
                 guideCard
                 actionsCard
                 eraseCard
@@ -142,6 +170,7 @@ struct PopopxHealthBriefView: View {
             Text(PopopxHealthBriefCopy.eraseMessage)
         }
         .onAppear(perform: reload)
+        .task { await loadTrend() }
     }
 
     // MARK: Sections
@@ -265,6 +294,57 @@ struct PopopxHealthBriefView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var trendCard: some View {
+        PopopxSectionCard(PopopxHealthBriefCopy.trendTitle) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                if briefs.count < 2 {
+                    Text(PopopxHealthBriefCopy.trendNeedsTwo)
+                        .font(PopopxType.secondary)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let trend {
+                    Text(trend.text)
+                        .font(PopopxType.secondary)
+                        .foregroundStyle(PopopxPalette.label)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(trendTag(trend))
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                } else if trendBusy {
+                    HStack(spacing: PopopxMetrics.spaceXS) {
+                        ProgressView()
+                        Text(PopopxHealthBriefCopy.trendAnalyzing)
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                    }
+                } else {
+                    Text(PopopxHealthBriefCopy.trendNeedsTwo)
+                        .font(PopopxType.secondary)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if PopopxHealthTrendAnalyzer.macReportAvailable {
+                    PopopxButton(
+                        PopopxHealthBriefCopy.macAnalyze,
+                        systemImage: "desktopcomputer",
+                        role: .secondary,
+                        fullWidth: true,
+                        isLoading: sendingToMac
+                    ) {
+                        await sendTrendToMac()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func trendTag(_ trend: PopopxHealthTrend) -> String {
+        guard let tier = trend.tier else { return PopopxHealthBriefCopy.trendRulesTag }
+        return String(format: PopopxHealthBriefCopy.trendTierFormat, tier.title)
+    }
+
     private var guideCard: some View {
         PopopxSectionCard(PopopxHealthBriefCopy.guideTitle) {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
@@ -368,9 +448,38 @@ struct PopopxHealthBriefView: View {
             _ = try await center.generate(PopopxHealthBriefTemplate.input)
             PopopxHaptics.notice(.success)
             reload()
+            trend = await analyzer.analyze()
             toast.show(PopopxHealthBriefCopy.testImported)
         } catch {
             toast.show(PopopxHealthBriefCopy.importFailed, kind: .danger)
+        }
+    }
+
+    @MainActor
+    private func loadTrend() async {
+        guard !trendBusy else { return }
+        trendBusy = true
+        defer { trendBusy = false }
+        trend = await analyzer.analyze()
+    }
+
+    @MainActor
+    private func sendTrendToMac() async {
+        guard !sendingToMac else { return }
+        sendingToMac = true
+        defer { sendingToMac = false }
+        guard let result = await analyzer.macDispatch() else {
+            toast.show(PopopxHealthBriefCopy.macPairFirst, kind: .danger)
+            return
+        }
+        switch result.status {
+        case .delivered:
+            PopopxHaptics.notice(.success)
+            toast.show(PopopxHealthBriefCopy.macDelivered)
+        case .queued:
+            toast.show(PopopxHealthBriefCopy.macQueued)
+        default:
+            toast.show(PopopxHealthBriefCopy.macRefused, kind: .danger)
         }
     }
 
@@ -379,6 +488,7 @@ struct PopopxHealthBriefView: View {
         do {
             _ = try center.purge()
             reload()
+            trend = nil
             toast.show(PopopxHealthBriefCopy.erasedToast)
         } catch {
             toast.show(PopopxHealthBriefCopy.eraseFailed, kind: .danger)

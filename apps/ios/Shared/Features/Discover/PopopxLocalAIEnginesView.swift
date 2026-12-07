@@ -1,0 +1,521 @@
+//
+//  PopopxLocalAIEnginesView.swift
+//  POPOPX (iOS)
+//
+//  Discover → "Local AI engines": the glass surface for the inference ladder. It shows the four
+//  rungs (Mac Node, Apple Native, MNN On-Device, Rules), the pinned policy, and the signed
+//  model catalog with download progress, sealed-on-phone state, upgrade and remove. Everything
+//  on this page is honest about the dormant bridge: the engine row says so, and the download
+//  buttons explain why they are disabled instead of quietly doing nothing.
+//
+
+import SwiftUI
+
+// MARK: - Copy
+
+private enum PopopxLocalAIEnginesCopy {
+    static let entryTitle = NSLocalizedString("Local AI engines", comment: "Discover entry")
+    static let entrySubtitle = NSLocalizedString(
+        "A private inference ladder: your Mac, Apple Intelligence, then MNN on this phone. Nothing leaves the device.",
+        comment: "Discover entry"
+    )
+    static let pageTitle = entryTitle
+
+    static let heroTitle = NSLocalizedString("Active inference tier", comment: "engines page")
+    static let heroRulesNote = NSLocalizedString(
+        "No model answered, so the deterministic rules engine is composing text. That is the floor, not an error.",
+        comment: "engines page"
+    )
+    static let macRowNote = NSLocalizedString(
+        "Deep trend analysis and long weekly reports run on your paired Mac. Text polish stays on this phone.",
+        comment: "engines page"
+    )
+    static let appleRowNote = NSLocalizedString(
+        "Apple's on-device foundation model. No download when Apple Intelligence is available.",
+        comment: "engines page"
+    )
+    static let mnnRowNote = NSLocalizedString(
+        "Alibaba MNN runs open-weight Qwen3 models downloaded on demand. The engine stays dormant in this build; no weights ship inside the app.",
+        comment: "engines page"
+    )
+    static let rulesRowNote = NSLocalizedString(
+        "Deterministic templates and thresholds. No model, no download, always available.",
+        comment: "engines page"
+    )
+
+    static let ready = NSLocalizedString("Ready", comment: "engine state")
+    static let alwaysAvailable = NSLocalizedString("Always available", comment: "engine state")
+    static let dormant = NSLocalizedString("Dormant in this build", comment: "engine state")
+
+    static let policyTitle = NSLocalizedString("Preferred tier", comment: "engines page")
+    static let policyAuto = NSLocalizedString("Automatic (recommended)", comment: "engine policy")
+    static let policyAutoNote = NSLocalizedString(
+        "Automatic picks the strongest available tier and degrades silently down the ladder.",
+        comment: "engine policy"
+    )
+    static let policyMac = NSLocalizedString("Prefer Mac Node", comment: "engine policy")
+    static let policyApple = NSLocalizedString("Prefer Apple Native", comment: "engine policy")
+    static let policyMNN = NSLocalizedString("Prefer MNN On-Device", comment: "engine policy")
+    static let policyRules = NSLocalizedString("Rules only", comment: "engine policy")
+
+    static let modelsTitle = NSLocalizedString("On-device models", comment: "engines page")
+    static let licenseTag = NSLocalizedString("Open weights under Apache-2.0", comment: "engines page")
+    static let notDownloaded = NSLocalizedString("Not downloaded", comment: "model state")
+    static let sealedTag = NSLocalizedString("Sealed on this phone", comment: "model state")
+    static let download = NSLocalizedString("Download", comment: "model action")
+    static let upgrade = NSLocalizedString("Upgrade", comment: "model action")
+    static let remove = NSLocalizedString("Remove", comment: "model action")
+    static let downloadingFormat = NSLocalizedString("Downloading… %d%%", comment: "model progress")
+    static let downloadSizeFormat = NSLocalizedString("%@ download", comment: "model size")
+    static let installFailed = NSLocalizedString("The model could not be installed.", comment: "engines page")
+    static let removeFailed = NSLocalizedString("The model could not be removed.", comment: "engines page")
+    static let removedToast = NSLocalizedString("Model removed from this phone.", comment: "engines page")
+    static let catalogInvalid = NSLocalizedString(
+        "The model catalog signature is invalid in this build.",
+        comment: "engines page"
+    )
+
+    static let verificationNote = NSLocalizedString(
+        "Weights are checked against a signed catalog, verified by SHA-256, sealed with AES-256-GCM and covered by Panic Wipe.",
+        comment: "engines page"
+    )
+    static let noBundleNote = NSLocalizedString(
+        "No model weights are bundled in this app. Downloads stream straight from Hugging Face; nothing is uploaded.",
+        comment: "engines page"
+    )
+    static let dormantNote = NSLocalizedString(
+        "This engine is dormant until the MNN bridge is activated (see Vendor/mnn/README.md).",
+        comment: "engines page"
+    )
+}
+
+// MARK: - Entry
+
+struct PopopxLocalAIEnginesEntry: View {
+    var body: some View {
+        NavigationLink {
+            PopopxLocalAIEnginesView()
+                .navigationTitle(PopopxLocalAIEnginesCopy.pageTitle)
+                .modifier(ThemedBackground(grouped: true))
+        } label: {
+            HStack(spacing: PopopxMetrics.spaceS) {
+                Image(systemName: "brain.head.profile")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(PopopxPalette.brand)
+                    .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
+                    .background(PopopxPalette.brand.opacity(0.10), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(PopopxLocalAIEnginesCopy.entryTitle)
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                    Text(PopopxLocalAIEnginesCopy.entrySubtitle)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: PopopxMetrics.spaceXS)
+                Image(systemName: "chevron.right")
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.labelHint)
+            }
+            .padding(PopopxMetrics.spaceM)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .popopxGlass(
+                .lens,
+                in: RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard, style: .continuous),
+                wash: PopopxPalette.brand
+            )
+        }
+        .buttonStyle(PopopxPressButtonStyle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Model
+
+@MainActor
+@Observable
+final class PopopxLocalAIEnginesModel {
+    var policy: PopopxLocalAIPolicy {
+        didSet { PopopxLocalAISettings.setPolicy(policy) }
+    }
+    private(set) var reports: [PopopxLocalAIEngineReport] = []
+    private(set) var catalog: [PopopxMNNModelEntry] = []
+    private(set) var catalogError: String?
+    private(set) var installed: [String: PopopxMNNInstalledModel] = [:]
+    private(set) var installs: [String: Double] = [:]
+    private(set) var busy: Set<String> = []
+    var lastError: String?
+
+    private let router: PopopxLocalAIRouter
+    private let manager: PopopxMNNModelManager
+
+    init(router: PopopxLocalAIRouter = .shared, manager: PopopxMNNModelManager = .shared) {
+        self.router = router
+        self.manager = manager
+        self.policy = PopopxLocalAISettings.policy()
+    }
+
+    var bridgeCompiledIn: Bool { PopopxMNNEngine.bridgeCompiledIn }
+
+    func refresh() async {
+        switch manager.catalog() {
+        case let .success(models):
+            catalog = models
+            catalogError = nil
+        case .failure:
+            catalog = []
+            catalogError = PopopxLocalAIEnginesCopy.catalogInvalid
+        }
+        installed = manager.installed()
+        reports = await router.reports()
+    }
+
+    /// The rung that would answer text under the current policy — same ordering the router
+    /// walks, so the hero never disagrees with the actual answer path.
+    var activeTextReport: PopopxLocalAIEngineReport? {
+        let start = policy.startRank
+        for tier in [PopopxLocalAITier.appleNative, .mnnOnDevice] where tier.rank >= start {
+            if let report = reports.first(where: { $0.tier == tier }), report.state.isReady {
+                return report
+            }
+        }
+        return reports.first { $0.tier == .rulesFallback }
+    }
+
+    func install(_ entry: PopopxMNNModelEntry) async {
+        guard !busy.contains(entry.id), bridgeCompiledIn else { return }
+        busy.insert(entry.id)
+        installs[entry.id] = 0
+        defer {
+            busy.remove(entry.id)
+            installs[entry.id] = nil
+        }
+        do {
+            _ = try await manager.install(entry) { [weak self] fraction in
+                Task { @MainActor in self?.installs[entry.id] = fraction }
+            }
+            lastError = nil
+        } catch {
+            lastError = PopopxLocalAIEnginesCopy.installFailed
+        }
+        installed = manager.installed()
+        reports = await router.reports()
+    }
+
+    func remove(_ entry: PopopxMNNModelEntry) async {
+        guard !busy.contains(entry.id) else { return }
+        busy.insert(entry.id)
+        defer { busy.remove(entry.id) }
+        do {
+            try manager.remove(entry.id)
+            lastError = nil
+        } catch {
+            lastError = PopopxLocalAIEnginesCopy.removeFailed
+        }
+        installed = manager.installed()
+        reports = await router.reports()
+    }
+}
+
+// MARK: - Page
+
+struct PopopxLocalAIEnginesView: View {
+    @State private var model = PopopxLocalAIEnginesModel()
+    @State private var toast = PopopxToastModel()
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
+                heroCard
+                tiersCard
+                policyCard
+                modelsCard
+                Text(PopopxLocalAIEnginesCopy.verificationNote)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, PopopxMetrics.space2XS)
+                Text(PopopxLocalAIEnginesCopy.noBundleNote)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, PopopxMetrics.space2XS)
+            }
+            .padding(.horizontal, PopopxMetrics.gutter)
+            .padding(.vertical, PopopxMetrics.spaceM)
+        }
+        .popopxToast(toast)
+        .task { await model.refresh() }
+        .onChange(of: model.lastError) { _, message in
+            if let message {
+                toast.show(message, kind: .danger)
+                model.lastError = nil
+            }
+        }
+    }
+
+    // MARK: Hero
+
+    private var heroCard: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            Text(PopopxLocalAIEnginesCopy.heroTitle)
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                Image(systemName: activeTier.symbol)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(PopopxPalette.brand)
+                    .accessibilityHidden(true)
+                Text(activeTier.title)
+                    .font(PopopxType.title)
+                    .foregroundStyle(PopopxPalette.label)
+            }
+            if activeTier == .rulesFallback {
+                Text(PopopxLocalAIEnginesCopy.heroRulesNote)
+                    .font(PopopxType.secondary)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let note = activeReport?.state.note {
+                Text(note)
+                    .font(PopopxType.secondary)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(PopopxMetrics.spaceL)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .popopxGlass(
+            .dome,
+            in: RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard, style: .continuous),
+            wash: PopopxPalette.brand
+        )
+    }
+
+    private var activeReport: PopopxLocalAIEngineReport? {
+        model.reports.first { $0.tier == activeTier }
+    }
+
+    private var activeTier: PopopxLocalAITier {
+        model.activeTextReport?.tier ?? .rulesFallback
+    }
+
+    // MARK: Tiers
+
+    private var tiersCard: some View {
+        PopopxSectionCard(PopopxLocalAIEnginesCopy.entryTitle) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                ForEach(model.reports, id: \.tier) { report in
+                    tierRow(report)
+                    if report.tier != model.reports.last?.tier {
+                        Divider().overlay(PopopxPalette.separator)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func tierRow(_ report: PopopxLocalAIEngineReport) -> some View {
+        HStack(alignment: .top, spacing: PopopxMetrics.spaceS) {
+            Image(systemName: report.tier.symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(report.state.isReady ? PopopxPalette.brand : PopopxPalette.labelHint)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: PopopxMetrics.spaceXS) {
+                    Text(report.tier.title)
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                    statusChip(report)
+                }
+                Text(tierNote(report.tier))
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let reason = report.state.reason {
+                    Text(reason)
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(PopopxPalette.labelHint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func statusChip(_ report: PopopxLocalAIEngineReport) -> some View {
+        Text(statusText(report))
+            .font(PopopxType.microTag)
+            .foregroundStyle(report.state.isReady ? PopopxPalette.brand : PopopxPalette.labelSecondary)
+            .padding(.horizontal, PopopxMetrics.spaceXS)
+            .padding(.vertical, 2)
+            .background(
+                (report.state.isReady ? PopopxPalette.brand : PopopxPalette.labelHint).opacity(0.10),
+                in: .capsule
+            )
+    }
+
+    private func statusText(_ report: PopopxLocalAIEngineReport) -> String {
+        if report.tier == .rulesFallback { return PopopxLocalAIEnginesCopy.alwaysAvailable }
+        if report.tier == .mnnOnDevice, !model.bridgeCompiledIn { return PopopxLocalAIEnginesCopy.dormant }
+        if report.state.isReady { return PopopxLocalAIEnginesCopy.ready }
+        return PopopxLocalAIEnginesCopy.notDownloaded
+    }
+
+    private func tierNote(_ tier: PopopxLocalAITier) -> String {
+        switch tier {
+        case .macNode: PopopxLocalAIEnginesCopy.macRowNote
+        case .appleNative: PopopxLocalAIEnginesCopy.appleRowNote
+        case .mnnOnDevice: PopopxLocalAIEnginesCopy.mnnRowNote
+        case .rulesFallback: PopopxLocalAIEnginesCopy.rulesRowNote
+        }
+    }
+
+    // MARK: Policy
+
+    private var policyCard: some View {
+        PopopxSectionCard(PopopxLocalAIEnginesCopy.policyTitle) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                policyRow(.auto, title: PopopxLocalAIEnginesCopy.policyAuto)
+                Text(PopopxLocalAIEnginesCopy.policyAutoNote)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, PopopxMetrics.space2XS)
+                policyRow(.preferred(.macNode), title: PopopxLocalAIEnginesCopy.policyMac)
+                policyRow(.preferred(.appleNative), title: PopopxLocalAIEnginesCopy.policyApple)
+                policyRow(.preferred(.mnnOnDevice), title: PopopxLocalAIEnginesCopy.policyMNN)
+                policyRow(.preferred(.rulesFallback), title: PopopxLocalAIEnginesCopy.policyRules)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func policyRow(_ policy: PopopxLocalAIPolicy, title: String) -> some View {
+        Button {
+            PopopxHaptics.selection()
+            model.policy = policy
+            Task { await model.refresh() }
+        } label: {
+            HStack(spacing: PopopxMetrics.spaceS) {
+                Image(systemName: model.policy == policy ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(model.policy == policy ? PopopxPalette.brand : PopopxPalette.labelHint)
+                Text(title)
+                    .font(PopopxType.secondary)
+                    .foregroundStyle(PopopxPalette.label)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(model.policy == policy ? .isSelected : [])
+    }
+
+    // MARK: Models
+
+    private var modelsCard: some View {
+        PopopxSectionCard(PopopxLocalAIEnginesCopy.modelsTitle) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
+                Text(PopopxLocalAIEnginesCopy.licenseTag)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                if let error = model.catalogError {
+                    Text(error)
+                        .font(PopopxType.secondary)
+                        .foregroundStyle(PopopxPalette.danger)
+                }
+                ForEach(model.catalog) { entry in
+                    modelRow(entry)
+                    if entry.id != model.catalog.last?.id {
+                        Divider().overlay(PopopxPalette.separator)
+                    }
+                }
+                if !model.bridgeCompiledIn {
+                    Text(PopopxLocalAIEnginesCopy.dormantNote)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func modelRow(_ entry: PopopxMNNModelEntry) -> some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+            HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceXS) {
+                Text(entry.displayName)
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(PopopxPalette.label)
+                Text(entry.license)
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .padding(.horizontal, PopopxMetrics.space2XS)
+                    .padding(.vertical, 1)
+                    .background(PopopxPalette.labelHint.opacity(0.10), in: .capsule)
+                Spacer(minLength: 0)
+            }
+            Text("\(entry.quantization) · \(sizeLabel(entry.totalBytes))")
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+
+            if let fraction = model.installs[entry.id] {
+                ProgressView(value: fraction)
+                    .tint(PopopxPalette.brand)
+                Text(String(format: PopopxLocalAIEnginesCopy.downloadingFormat, Int(fraction * 100)))
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+            } else if model.installed[entry.id] != nil {
+                HStack(spacing: PopopxMetrics.spaceXS) {
+                    Label(PopopxLocalAIEnginesCopy.sealedTag, systemImage: "lock.fill")
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(PopopxPalette.brand)
+                    Spacer(minLength: 0)
+                    smallButton(PopopxLocalAIEnginesCopy.upgrade, role: .secondary) {
+                        await model.install(entry)
+                        if model.lastError == nil { toast.show(PopopxLocalAIEnginesCopy.sealedTag) }
+                    }
+                    smallButton(PopopxLocalAIEnginesCopy.remove, role: .destructive) {
+                        await model.remove(entry)
+                        if model.lastError == nil { toast.show(PopopxLocalAIEnginesCopy.removedToast) }
+                    }
+                }
+            } else {
+                HStack(spacing: PopopxMetrics.spaceXS) {
+                    Label(String(format: PopopxLocalAIEnginesCopy.downloadSizeFormat, sizeLabel(entry.totalBytes)), systemImage: "arrow.down.circle")
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                    Spacer(minLength: 0)
+                    smallButton(PopopxLocalAIEnginesCopy.download, role: .primary) {
+                        await model.install(entry)
+                    }
+                    .disabled(!model.bridgeCompiledIn)
+                    .opacity(model.bridgeCompiledIn ? 1 : 0.45)
+                }
+            }
+        }
+        .padding(.vertical, PopopxMetrics.space2XS)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func smallButton(
+        _ title: String,
+        role: PopopxButtonRole,
+        action: @escaping () async -> Void
+    ) -> some View {
+        PopopxButton(title, role: role, fullWidth: false) {
+            await action()
+        }
+        .font(PopopxType.microTag)
+    }
+
+    private func sizeLabel(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}

@@ -33,13 +33,17 @@ enum PopopxAILane: Hashable, Sendable {
 }
 
 /// What one task settles on. Terminal states only — `queued`/`inFlight` belong to the events.
+/// `tier` names the local inference rung that produced the answer (Mac node dispatch, Apple,
+/// MNN); nil when the lane has no local tier to name (bot studio) or the task only failed.
 struct PopopxAITaskResult: Equatable, Sendable {
     let status: PopopxCoordinationStatus
     let note: String?
+    let tier: PopopxLocalAITier?
 
-    init(status: PopopxCoordinationStatus, note: String? = nil) {
+    init(status: PopopxCoordinationStatus, note: String? = nil, tier: PopopxLocalAITier? = nil) {
         self.status = status
         self.note = note
+        self.tier = tier
     }
 }
 
@@ -103,7 +107,7 @@ final class PopopxAILiveExecutor: PopopxAITaskExecuting, @unchecked Sendable {
             return await session(prompt, history)
         case let .macNode(contactId, command):
             let delivery = await PopopxSilentSignalingRouter.shared.sendNodeCommand(command, toContactId: contactId)
-            return PopopxAITaskResult(status: PopopxCoordinationStatus(nodeDelivery: delivery))
+            return PopopxAITaskResult(status: PopopxCoordinationStatus(nodeDelivery: delivery), tier: .macNode)
         case let .botStudio(contactId, prompt):
             let delivery = await PopopxSilentSignalingRouter.shared.sendNodeText(
                 PopopxAIBotStudioWire.wireText(prompt: prompt),
@@ -129,6 +133,18 @@ final class PopopxAILiveExecutor: PopopxAITaskExecuting, @unchecked Sendable {
             }
             return PopopxAITaskResult(status: .failed(reason: "the assistant produced no answer"))
         }
+    }
+
+    /// The default on-device adapter after the local-AI round: one walk down the local ladder
+    /// (Apple → MNN → rules). AppDelegate installs it once at launch, so lanes that ride
+    /// `.onDevice` — the health brief narrator, any future text consumer — get a real sentence
+    /// whenever a local tier is available, and an honest failure when the ladder bottoms out.
+    static let localRouterSession: OnDeviceSession = { prompt, _ in
+        let completion = PopopxLocalAICompletion(prompt: prompt, maxTokens: 256)
+        guard let answer = await PopopxLocalAIRouter.shared.complete(completion) else {
+            return PopopxAITaskResult(status: .failed(reason: "no local text engine is available"))
+        }
+        return PopopxAITaskResult(status: .delivered, note: answer.text, tier: answer.tier)
     }
 }
 
