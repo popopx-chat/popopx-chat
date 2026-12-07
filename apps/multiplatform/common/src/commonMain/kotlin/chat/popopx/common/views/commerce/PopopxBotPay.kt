@@ -107,13 +107,18 @@ object PopopxBotPay {
     var result: PopopxBotOrderResult = PopopxBotOrderResult.ConnectFailed
     var unreachable = 0
     repeat(BOT_PREPARE_ATTEMPTS) { attempt ->
-      // A KNOWN contact can be just as dead as a bad draw: the bot accepts the invitation, but the accept
-      // travels to the receive queue this phone was given at prepare time, and a draw onto a dead server
-      // strands the contact at "invited" forever (measured: the bot auto-accepted within a second, the phone
-      // never became sendable). The known contact gets the first attempt; when it stays unsendable it is left
-      // in place — its chat already holds the one-time-link item, and deleting live chats to unblock a tap
-      // would trade user data for convenience — while the next rounds prepare a fresh invitation alongside it.
-      val known = if (attempt == 0) botContact() else null
+      // A channel that already reached sndReady is always the best one this tap can send on, so every round
+      // asks for it first — including rounds after the first, because an invite prepared by an earlier round
+      // may have been accepted while that round was waiting (a fresh contact appears in the chat list with
+      // sndReady true and qualifies here). Only when none exists does the round draw a new invitation.
+      // A fresh contact can be just as dead as a bad draw: the accept travels to the receive queue this
+      // phone was given at prepare time, and a draw onto a dead server strands the contact at "invited"
+      // forever (measured: the bot auto-accepted within a second, the phone never became sendable). An
+      // unsendable known contact is left in place — its chat already holds the one-time-link item, and
+      // deleting live chats to unblock a tap would trade user data for convenience — and it simply stops
+      // qualifying (botContact requires sndReady), so later rounds prepare a fresh invitation alongside it.
+      val known = botContact()
+      if (known != null) Log.i(TAG, "botpay: reusing ready contact=${known.contactId} attempt=${attempt + 1}/$BOT_PREPARE_ATTEMPTS")
       val contact = known ?: prepareBotContact(rh)
       if (contact == null) {
         Log.i(TAG, "botpay: prepare ${attempt + 1}/$BOT_PREPARE_ATTEMPTS could not resolve the bot address; retrying")
@@ -306,8 +311,13 @@ object PopopxBotPay {
     }
   }
 
-  /** The bot is a machine on the other side; its acceptance can take longer than a human-reading support flow. */
-  private const val BOT_CONNECT_TIMEOUT_SECONDS = 30
+  /**
+   * The bot is a machine on the other side; its acceptance can take longer than a human-reading support flow.
+   * Widened 30 → 60 s (ruled 2026-12-07): every measured accept-free round never produced an arrival event at
+   * all, so this window is sized to rule out a merely-late accept, at the cost of up to 3 × 60 s of spinner
+   * before a BotUnreachable verdict (BOT_UNREACHABLE_ATTEMPTS).
+   */
+  private const val BOT_CONNECT_TIMEOUT_SECONDS = 60
 
   /** How long one minted order token may keep retrying inside the queue-handshake window. */
   private const val BOT_SEND_TIMEOUT_SECONDS = 60
