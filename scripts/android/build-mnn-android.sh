@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
-# build-mnn-android.sh — produces libpopopx-mnn.so for arm64-v8a: the MNN LLM engine (static,
-# Vulkan + OpenCL + CPU backends) linked with the JNI shim in
+# build-mnn-android.sh — produces libpopopx-mnn.so for arm64-v8a: the MNN 3.6.2 LLM engine
+# (Vulkan + OpenCL + CPU backends) linked with the JNI shim in
 # apps/multiplatform/common/src/commonMain/cpp/android/mnn/popopx_mnn_jni.cpp.
 #
 # The artifact is gitignored; an APK built without this script is a rules-only build and says so
-# in the UI (DORMANT_BRIDGE). After building, arm packaging with the one-line guard documented in
-# apps/multiplatform/common/src/commonMain/cpp/android/mnn/CMakeLists.txt.
+# in the UI (DORMANT_BRIDGE). After building, arm the packaging with the one-line guard documented
+# in apps/multiplatform/common/src/commonMain/cpp/android/mnn/CMakeLists.txt.
 #
-# NOT executed by the change that added this script: it needs an MNN checkout and a 30–60 minute
-# native build, and the round that added it shipped the dormant seam. Everything up to the first
-# cmake invocation is checked here; the rest follows MNN's own Android build recipe.
+# NOT executed by the change that added this script, nor by the 3.6.2-alignment round: it needs
+# an MNN checkout and a 30–60 minute native build, so both rounds shipped the dormant seam.
+# Everything up to the first cmake invocation is checked here; the rest follows MNN's own
+# Android LLM build recipe. The link-time shape below — one libMNN.a carrying llm.cpp.o and
+# Expr.cpp.o, no separate Express/LLM archives — is the shape the desktop lane measured with
+# the same MNN 3.6.2 tag (scripts/desktop/build-mnn-mac.sh).
 #
 # Env:
-#   NDK      — Android NDK (default: the ndkVersion pinned in apps/multiplatform/android/build.gradle.kts)
-#   MNN_REF  — alibaba/MNN branch/tag/SHA (default: 3.1.0; the resolved SHA is printed — record it)
+#   NDK      — Android NDK (default: $HOME/Library/Android/sdk/ndk/23.1.7779620)
+#   MNN_REF  — alibaba/MNN branch/tag/SHA (default: 3.6.2; the resolved SHA is printed — record it)
 #   WORK     — scratch dir (default: apps/multiplatform/build/mnn)
 
 set -euo pipefail
@@ -22,7 +25,7 @@ cd "$(dirname "$0")/../.."
 REPO_ROOT=$(pwd)
 MULTIPLATFORM="$REPO_ROOT/apps/multiplatform"
 NDK=${NDK:-$HOME/Library/Android/sdk/ndk/23.1.7779620}
-MNN_REF=${MNN_REF:-3.1.0}
+MNN_REF=${MNN_REF:-3.6.2}
 WORK=${WORK:-$MULTIPLATFORM/build/mnn}
 OUT_DIR="$MULTIPLATFORM/common/src/commonMain/cpp/android/libs/arm64-v8a"
 
@@ -54,6 +57,7 @@ cmake -S "$WORK/MNN" -B "$WORK/build-arm64" \
   -DMNN_SUPPORT_TRANSFORMER_FUSE=ON \
   -DMNN_LOW_MEMORY=ON \
   -DMNN_CPU_WEIGHT_DEQUANT_GEMM=ON \
+  -DMNN_ARM82=ON \
   -DMNN_VULKAN=ON \
   -DMNN_OPENCL=ON \
   -DMNN_BUILD_TEST=OFF \
@@ -61,27 +65,28 @@ cmake -S "$WORK/MNN" -B "$WORK/build-arm64" \
   -DMNN_BUILD_TOOLS=OFF
 cmake --build "$WORK/build-arm64" -j"$(sysctl -n hw.ncpu 2>/dev/null || nproc)"
 
-# The static archives the LLM engine needs. Names vary slightly between MNN refs; this links the
-# ones the official MnnLlmChat build uses and fails loudly if an expected archive is missing.
-ARCHIVES=()
-for name in libMNN.a libMNN_Express.a libllm.a; do
-  found=$(find "$WORK/build-arm64" -name "$name" -print -quit)
-  if [ -z "$found" ]; then
-    echo "build-mnn-android: expected $name under $WORK/build-arm64 — inspect the cmake output" >&2
-    exit 1
-  fi
-  ARCHIVES+=("$found")
-done
+# With MNN_SEP_BUILD=OFF (the default) the top-level build folds the Express and LLM-engine
+# objects into libMNN.a itself — llm_demo links nothing else. Guard that SHAPE, not filenames
+# of archives that never exist in this configuration (the desktop lane measured the same tag).
+CORE_LIB=$(find "$WORK/build-arm64" -name 'libMNN.a' -print -quit)
+if [ -z "$CORE_LIB" ]; then
+  echo "build-mnn-android: libMNN.a missing under $WORK/build-arm64 — inspect the cmake output" >&2
+  exit 1
+fi
+if ! ar t "$CORE_LIB" | grep -qx 'llm.cpp.o' || ! ar t "$CORE_LIB" | grep -qx 'Expr.cpp.o'; then
+  echo "build-mnn-android: $CORE_LIB does not carry the LLM engine objects (MNN_SEP_BUILD=OFF shape expected)" >&2
+  exit 1
+fi
 
 "$TOOL/bin/clang++" \
   --target=aarch64-linux-android26 \
   -std=c++17 -fPIC -O2 \
   -I"$WORK/MNN/include" \
-  -I"$WORK/MNN/transformers/llm/engine" \
+  -I"$WORK/MNN/transformers/llm/engine/include" \
   -shared -o "$WORK/libpopopx-mnn.so" \
   "$MULTIPLATFORM/common/src/commonMain/cpp/android/mnn/popopx_mnn_jni.cpp" \
-  "${ARCHIVES[@]}" \
-  -static-libstdc++ -llog \
+  "$CORE_LIB" \
+  -static-libstdc++ -llog -lvulkan -landroid \
   -Wl,-z,max-page-size=16384 \
   -Wl,--build-id=none \
   -Wl,--gc-sections \

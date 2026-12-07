@@ -4821,6 +4821,7 @@
   <string name="ai_engine_downloading_percent">다운로드 중 %1$s</string>
   <string name="ai_engine_installed">설치됨</string>
   <string name="ai_engine_installed_toast">모델이 설치되었습니다</string>
+  <string name="ai_engine_upgrade">업그레이드</string>
   <string name="ai_engine_remove">삭제</string>
   <string name="ai_engine_removing">삭제 중…</string>
   <string name="ai_engine_removed_toast">모델이 삭제되었습니다</string>

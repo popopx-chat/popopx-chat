@@ -4821,6 +4821,7 @@
   <string name="ai_engine_downloading_percent">正在下载 %1$s</string>
   <string name="ai_engine_installed">已安装</string>
   <string name="ai_engine_installed_toast">模型已安装</string>
+  <string name="ai_engine_upgrade">升级</string>
   <string name="ai_engine_remove">删除</string>
   <string name="ai_engine_removing">正在删除…</string>
   <string name="ai_engine_removed_toast">模型已删除</string>

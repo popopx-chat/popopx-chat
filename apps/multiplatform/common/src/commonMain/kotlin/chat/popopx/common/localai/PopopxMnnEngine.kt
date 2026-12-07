@@ -13,7 +13,7 @@ package chat.popopx.common.localai
 interface PopopxMnnNativeBridge {
   val available: Boolean
 
-  /** Loads the LLM from `config.json` under [modelDirectory]. False on any native refusal. */
+  /** Loads the LLM from [modelDirectory] (MNN 3.6.2 LlmConfig: trailing slash + tokenizer merge). False on any native refusal. */
   fun load(modelDirectory: String): Boolean
 
   /** One completion; null on generation failure. Must not throw. */

@@ -179,6 +179,9 @@ fun PopopxAiEnginePage(close: () -> Unit) {
     genericFailure = false
     val result = withContext(Dispatchers.IO) {
       try {
+        // An install over an already-installed model is an upgrade; the engine may still hold the
+        // decrypted working copy of the old sealed bytes, so drop it first (same as remove).
+        PopopxAIRuntime.engine.release()
         PopopxMnnModels.manager.install(entry) { fraction -> progress = fraction }
         Result.success(Unit)
       } catch (e: Exception) {
@@ -333,6 +336,12 @@ fun PopopxAiEnginePage(close: () -> Unit) {
                   installingId = entry.id
                 }
               },
+              onUpgrade = {
+                if (installingId == null && removingId == null) {
+                  progress = 0.0
+                  installingId = entry.id
+                }
+              },
               onRemove = {
                 if (installingId == null && removingId == null) removingId = entry.id
               },
@@ -463,6 +472,7 @@ private fun PopopxAiModelRow(
   failure: PopopxMnnError?,
   genericFailure: Boolean,
   onDownload: () -> Unit,
+  onUpgrade: () -> Unit,
   onRemove: () -> Unit,
 ) {
   Column(Modifier.fillMaxWidth().padding(vertical = PopopxSpace.xs)) {
@@ -510,18 +520,31 @@ private fun PopopxAiModelRow(
       }
       Spacer(Modifier.width(PopopxSpace.s))
       when {
-        installed != null -> PopopxAiOutlineAction(
-          text = stringResource(if (removeBusy) MR.strings.ai_engine_removing else MR.strings.ai_engine_remove),
-          enabled = !anyBusy || removeBusy,
-          loading = removeBusy,
-          onClick = onRemove,
-        )
+        // Installing covers a first download and an upgrade alike: the row shows the progress bar
+        // and the same percent caption either way.
         installing -> PopopxAiFilledAction(
           text = stringResource(MR.strings.ai_engine_downloading),
           enabled = false,
           loading = true,
           onClick = {},
         )
+        installed != null -> Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
+        ) {
+          PopopxAiOutlineAction(
+            text = stringResource(MR.strings.ai_engine_upgrade),
+            enabled = !anyBusy,
+            loading = false,
+            onClick = onUpgrade,
+          )
+          PopopxAiOutlineAction(
+            text = stringResource(if (removeBusy) MR.strings.ai_engine_removing else MR.strings.ai_engine_remove),
+            enabled = !anyBusy || removeBusy,
+            loading = removeBusy,
+            onClick = onRemove,
+          )
+        }
         else -> PopopxAiFilledAction(
           text = stringResource(MR.strings.ai_engine_download),
           enabled = !anyBusy,

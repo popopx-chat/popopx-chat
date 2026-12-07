@@ -5162,6 +5162,7 @@
   <string name="ai_engine_downloading_percent">Downloading %1$s</string>
   <string name="ai_engine_installed">Installed</string>
   <string name="ai_engine_installed_toast">Model installed</string>
+  <string name="ai_engine_upgrade">Upgrade</string>
   <string name="ai_engine_remove">Remove</string>
   <string name="ai_engine_removing">Removing…</string>
   <string name="ai_engine_removed_toast">Model removed</string>

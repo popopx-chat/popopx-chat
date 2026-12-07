@@ -4821,6 +4821,7 @@
   <string name="ai_engine_downloading_percent">جارٍ التنزيل %1$s</string>
   <string name="ai_engine_installed">مثبّت</string>
   <string name="ai_engine_installed_toast">تم تثبيت النموذج</string>
+  <string name="ai_engine_upgrade">ترقية</string>
   <string name="ai_engine_remove">إزالة</string>
   <string name="ai_engine_removing">جارٍ الإزالة…</string>
   <string name="ai_engine_removed_toast">تمت إزالة النموذج</string>

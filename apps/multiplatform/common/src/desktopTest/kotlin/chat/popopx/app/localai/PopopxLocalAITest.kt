@@ -27,6 +27,7 @@ import chat.popopx.common.localai.PopopxMnnError
 import chat.popopx.common.localai.PopopxMnnFailure
 import chat.popopx.common.localai.PopopxMnnFileEntry
 import chat.popopx.common.localai.PopopxMnnFileTransport
+import chat.popopx.common.localai.PopopxMnnLlmConfig
 import chat.popopx.common.localai.PopopxMnnMemory
 import chat.popopx.common.localai.PopopxMnnModelManager
 import chat.popopx.common.localai.PopopxMnnNativeBridge
@@ -411,6 +412,102 @@ internal class PopopxLocalAITest {
       val failure = assertFailsWith<PopopxMnnFailure> { manager.install(entry) }
       assertEquals(PopopxMnnError.KEY_UNAVAILABLE, failure.error)
     }
+  }
+
+  // MARK: Upgrade (install over an installed model)
+
+  @Test
+  fun upgradeReinstallReplacesSealedBytesAndManifest() {
+    withTempDir { dir ->
+      val keystore = randomBytes(32)
+      val v1 = testManager(dir, TestCatalog.envelope(), FixtureTransport(TestCatalog.contents), keyOverride = keystore)
+      v1.install(v1.catalog().getOrThrow().single())
+
+      val fileA2 = ByteArray(2048) { (it * 13 + 5).toByte() }
+      val v2Entries = listOf(
+        PopopxMnnFileEntry("config.json", fileA2.size.toLong(), sha256Hex(fileA2), TestCatalog.URL_A),
+        PopopxMnnFileEntry(
+          "tokenizer.mtok", TestCatalog.fileB.size.toLong(), sha256Hex(TestCatalog.fileB), TestCatalog.URL_B
+        ),
+      )
+      val v2 = testManager(
+        dir,
+        TestCatalog.envelope(TestCatalog.manifest(v2Entries)),
+        FixtureTransport(mapOf(TestCatalog.URL_A to fileA2, TestCatalog.URL_B to TestCatalog.fileB)),
+        keyOverride = keystore,
+        now = { 2_000L },
+      )
+      v2.install(v2.catalog().getOrThrow().single())
+
+      val record = assertNotNull(v2.installedModel(TestCatalog.MODEL_ID))
+      assertEquals(2_000L, record.sealedAtMs, "the manifest must record the upgrade")
+      assertEquals(sha256Hex(fileA2), record.files.first { it.path == "config.json" }.sha256)
+      val work = v2.prepareWorkingDirectory(TestCatalog.MODEL_ID)
+      assertTrue(
+        File(work, "config.json").readBytes().contentEquals(fileA2),
+        "the working copy must decrypt the upgraded bytes, not the v1 bytes",
+      )
+    }
+  }
+
+  @Test
+  fun failedUpgradeKeepsTheInstalledModelIntact() {
+    withTempDir { dir ->
+      val keystore = randomBytes(32)
+      val v1 = testManager(dir, TestCatalog.envelope(), FixtureTransport(TestCatalog.contents), keyOverride = keystore)
+      v1.install(v1.catalog().getOrThrow().single())
+
+      // A v2 manifest whose digest does not match the bytes the transport delivers. The digest
+      // gate must refuse BEFORE the sealed directory is touched, so the v1 model stays installed
+      // and decryptable — a failed upgrade never costs the working model.
+      val fileA2 = ByteArray(2048) { (it * 13 + 5).toByte() }
+      val v2Entries = listOf(
+        PopopxMnnFileEntry("config.json", fileA2.size.toLong(), sha256Hex(fileA2), TestCatalog.URL_A),
+        PopopxMnnFileEntry(
+          "tokenizer.mtok", TestCatalog.fileB.size.toLong(), sha256Hex(TestCatalog.fileB), TestCatalog.URL_B
+        ),
+      )
+      val v2 = testManager(
+        dir,
+        TestCatalog.envelope(TestCatalog.manifest(v2Entries)),
+        FixtureTransport(TestCatalog.contents),
+        keyOverride = keystore,
+        now = { 2_000L },
+      )
+      val failure = assertFailsWith<PopopxMnnFailure> { v2.install(v2.catalog().getOrThrow().single()) }
+      assertEquals(PopopxMnnError.DIGEST_MISMATCH, failure.error)
+      assertEquals(1_000L, assertNotNull(v2.installedModel(TestCatalog.MODEL_ID)).sealedAtMs)
+      val work = v2.prepareWorkingDirectory(TestCatalog.MODEL_ID)
+      assertTrue(File(work, "config.json").readBytes().contentEquals(TestCatalog.fileA))
+    }
+  }
+
+  // MARK: MNN 3.6.2 LlmConfig construction
+
+  @Test
+  fun mnnConfigKeepsADirectoryTrailingSlash() {
+    assertEquals("/data/models/qwen3-1.7b/", PopopxMnnLlmConfig.normalizedDirectory("/data/models/qwen3-1.7b"))
+    assertEquals("/data/models/qwen3-1.7b/", PopopxMnnLlmConfig.normalizedDirectory("/data/models/qwen3-1.7b/"))
+    assertEquals("", PopopxMnnLlmConfig.normalizedDirectory(""))
+  }
+
+  @Test
+  fun mnnConfigPicksMtokOnlyWhenTheModelCarriesIt() {
+    withTempDir { dir ->
+      val directory = PopopxMnnLlmConfig.normalizedDirectory(dir.absolutePath)
+      assertEquals("tokenizer.txt", PopopxMnnLlmConfig.tokenizerFile(directory))
+      File(dir, "tokenizer.mtok").writeBytes(ByteArray(8))
+      assertEquals("tokenizer.mtok", PopopxMnnLlmConfig.tokenizerFile(directory))
+      assertEquals(
+        """{"tokenizer_file":"tokenizer.mtok","backend_type":"vulkan"}""",
+        PopopxMnnLlmConfig.configJson(directory, "vulkan"),
+      )
+    }
+  }
+
+  @Test
+  fun mnnConfigTriesHardwareBackendsBeforeCpu() {
+    assertEquals(listOf("vulkan", "opencl", "cpu"), PopopxMnnLlmConfig.BACKENDS)
   }
 
   // MARK: Engine state machine
