@@ -10921,7 +10921,7 @@ alert title */
 "No model answered, so the deterministic rules engine is composing text. That is the floor, not an error." = "没有模型作答，因此由确定性规则引擎生成文本。这是保底层级，不是错误。";
 "Deep trend analysis and long weekly reports run on your paired Mac. Text polish stays on this phone." = "深度趋势分析和长周报在你的配对 Mac 上运行；文本润色保留在此手机上。";
 "Apple's on-device foundation model. No download when Apple Intelligence is available." = "Apple 的端侧基础模型。Apple 智能可用时无需下载。";
-"Alibaba MNN runs open-weight Qwen3 models downloaded on demand. The engine stays dormant in this build; no weights ship inside the app." = "阿里 MNN 按需下载开放权重的 Qwen3 模型。此构建中引擎保持休眠；应用内不包含任何权重。";
+"Alibaba MNN runs open-weight Qwen3 models downloaded on demand; no weights ship inside the app." = "阿里 MNN 按需下载开放权重的 Qwen3 模型；应用内不包含任何权重。";
 "Deterministic templates and thresholds. No model, no download, always available." = "确定性模板与阈值。无模型、无需下载、始终可用。";
 "Ready" = "就绪";
 "Always available" = "始终可用";

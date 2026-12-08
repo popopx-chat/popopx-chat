@@ -5519,7 +5519,7 @@
 "No model answered, so the deterministic rules engine is composing text. That is the floor, not an error." = "Nenhum modelo respondeu, então o mecanismo de regras determinístico está compondo o texto. Isso é o piso, não um erro.";
 "Deep trend analysis and long weekly reports run on your paired Mac. Text polish stays on this phone." = "A análise profunda de tendências e os relatórios semanais longos rodam no seu Mac pareado. O polimento do texto fica neste celular.";
 "Apple's on-device foundation model. No download when Apple Intelligence is available." = "O modelo base da Apple no dispositivo. Sem download quando o Apple Intelligence está disponível.";
-"Alibaba MNN runs open-weight Qwen3 models downloaded on demand. The engine stays dormant in this build; no weights ship inside the app." = "O MNN da Alibaba roda modelos Qwen3 de pesos abertos baixados sob demanda. O motor permanece inativo nesta build; nenhum peso vai dentro do app.";
+"Alibaba MNN runs open-weight Qwen3 models downloaded on demand; no weights ship inside the app." = "O MNN da Alibaba roda modelos Qwen3 de pesos abertos baixados sob demanda; nenhum peso vai dentro do app.";
 "Deterministic templates and thresholds. No model, no download, always available." = "Modelos e limites determinísticos. Sem modelo, sem download, sempre disponível.";
 "Ready" = "Pronto";
 "Always available" = "Sempre disponível";

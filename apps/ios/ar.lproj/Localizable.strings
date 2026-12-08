@@ -5521,7 +5521,7 @@
 "No model answered, so the deterministic rules engine is composing text. That is the floor, not an error." = "لم يجب أي نموذج، لذلك يصوغ محرك القواعد الحتمي النص. هذا هو الحد الأدنى، وليس خطأً.";
 "Deep trend analysis and long weekly reports run on your paired Mac. Text polish stays on this phone." = "يعمل تحليل الاتجاهات العميق والتقارير الأسبوعية الطويلة على جهاز Mac المقترن، وتبقى صياغة النص على هذا الهاتف.";
 "Apple's on-device foundation model. No download when Apple Intelligence is available." = "النموذج الأساسي من Apple على الجهاز. لا تنزيل عندما يكون Apple Intelligence متاحًا.";
-"Alibaba MNN runs open-weight Qwen3 models downloaded on demand. The engine stays dormant in this build; no weights ship inside the app." = "يشغّل MNN من علي بابا نماذج Qwen3 المفتوحة الأوزان عند الطلب. يبقى المحرك خاملًا في هذه النسخة؛ ولا تُشحن أي أوزان داخل التطبيق.";
+"Alibaba MNN runs open-weight Qwen3 models downloaded on demand; no weights ship inside the app." = "يشغّل MNN من علي بابا نماذج Qwen3 المفتوحة الأوزان عند الطلب؛ ولا تُشحن أي أوزان داخل التطبيق.";
 "Deterministic templates and thresholds. No model, no download, always available." = "قوالب وحدود حتمية. بلا نموذج، بلا تنزيل، متاح دائمًا.";
 "Ready" = "جاهز";
 "Always available" = "متاح دائمًا";

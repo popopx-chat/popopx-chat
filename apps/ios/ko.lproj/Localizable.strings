@@ -5519,7 +5519,7 @@
 "No model answered, so the deterministic rules engine is composing text. That is the floor, not an error." = "어떤 모델도 답하지 않아 결정론적 규칙 엔진이 문장을 만들고 있습니다. 이는 바닥 단계이며 오류가 아닙니다.";
 "Deep trend analysis and long weekly reports run on your paired Mac. Text polish stays on this phone." = "심층 트렌드 분석과 긴 주간 보고서는 페어링된 Mac에서 실행됩니다. 문장 다듬기는 이 휴대폰에 남습니다.";
 "Apple's on-device foundation model. No download when Apple Intelligence is available." = "Apple의 온디바이스 기반 모델입니다. Apple Intelligence가 있으면 다운로드가 필요 없습니다.";
-"Alibaba MNN runs open-weight Qwen3 models downloaded on demand. The engine stays dormant in this build; no weights ship inside the app." = "Alibaba MNN은 요청 시 다운로드한 오픈 가중치 Qwen3 모델을 실행합니다. 이 빌드에서는 엔진이 휴면 상태이고, 앱 안에 가중치는 포함되지 않습니다.";
+"Alibaba MNN runs open-weight Qwen3 models downloaded on demand; no weights ship inside the app." = "Alibaba MNN은 요청 시 다운로드한 오픈 가중치 Qwen3 모델을 실행합니다. 앱 안에 가중치는 포함되지 않습니다.";
 "Deterministic templates and thresholds. No model, no download, always available." = "결정론적 템플릿과 임계값입니다. 모델도, 다운로드도 없이 항상 사용할 수 있습니다.";
 "Ready" = "준비됨";
 "Always available" = "항상 사용 가능";

@@ -35,7 +35,7 @@ private enum PopopxLocalAIEnginesCopy {
         comment: "engines page"
     )
     static let mnnRowNote = NSLocalizedString(
-        "Alibaba MNN runs open-weight Qwen3 models downloaded on demand. The engine stays dormant in this build; no weights ship inside the app.",
+        "Alibaba MNN runs open-weight Qwen3 models downloaded on demand; no weights ship inside the app.",
         comment: "engines page"
     )
     static let rulesRowNote = NSLocalizedString(
