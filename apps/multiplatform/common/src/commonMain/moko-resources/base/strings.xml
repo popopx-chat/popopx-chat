@@ -4335,6 +4335,10 @@
   <string name="popopx_membership_benefit_badge">An exclusive POPOPX membership badge that shows your member status in the app.</string>
   <string name="popopx_membership_trial_statement">New devices can use the encrypted server network free for 3 days before subscribing. After the 3-day period ends, an active subscription is required to send messages or create channels and groups.</string>
   <string name="popopx_membership_trial_ended_notice">Your 3 days of complimentary server network access have ended. Subscribe to keep sending messages and creating channels or groups.</string>
+  <string name="popopx_trial_expired_badge">Trial expired</string>
+  <string name="popopx_trial_expired_banner_body">Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups.</string>
+  <string name="popopx_trial_expired_compose_title">Trial expired — sending is turned off</string>
+  <string name="popopx_trial_expired_compose_body">You can still read history and open your local data. Subscribe to resume sending messages.</string>
   <string name="popopx_paywall_subs_group">Auto-renewing subscriptions</string>
   <string name="popopx_paywall_sub_monthly">Light up monthly</string>
   <string name="popopx_paywall_sub_annual">Light up annually</string>

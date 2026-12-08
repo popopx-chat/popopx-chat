@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,6 +81,7 @@ import chat.popopx.common.commerce.PopopxCommerceLimits
 import chat.popopx.common.commerce.PopopxCreditsEntry
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.commerce.PopopxMembershipPhase
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxRedeemCode
@@ -95,6 +97,7 @@ import chat.popopx.common.platform.settings
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.signal.PopopxRedemptionOutcome
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
+import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxGhostButton
 import chat.popopx.common.ui.components.PopopxPressable
@@ -105,6 +108,7 @@ import chat.popopx.common.ui.glass.PopopxGlassSurface
 import chat.popopx.common.ui.glass.PopopxGlassTier
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
+import chat.popopx.common.ui.theme.PopopxDangerFill
 import chat.popopx.common.ui.theme.PopopxFieldSurface
 import chat.popopx.common.ui.theme.PopopxHairlineStrong
 import chat.popopx.common.ui.theme.PopopxLabelHint
@@ -1991,3 +1995,126 @@ private fun popopxSavedPercent(monthly: PopopxBillingProduct?, annual: PopopxBil
 /** iOS's `PopopxCommerceFormat.date` (abbreviated date, no time), in the device's locale. */
 private fun popopxDetailDate(atMs: Long): String =
   SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(atMs))
+
+/**
+ * The membership phase with Compose observability: recomposes on any badge/subscription write (the
+ * manager's revision cell) and re-derives every 30 seconds so the trial's end flips the home badge
+ * and the composer lock without waiting for a process restart.
+ */
+@Composable
+fun rememberPopopxMembershipPhase(): PopopxMembershipPhase {
+  var now by remember { mutableStateOf(commerceNowMs()) }
+  PopopxBadgeManager.shared.observablePhase(now)
+  LaunchedEffect(Unit) {
+    while (true) {
+      delay(30_000)
+      now = commerceNowMs()
+    }
+  }
+  return PopopxMembershipGate.shared.phase(now)
+}
+
+/**
+ * `PopopxTrialExpiredBanner`: the high-contrast warning card the session list carries while the
+ * trial is over — danger icon, title, the one-sentence rule, and the subscribe CTA. Tapping
+ * anywhere opens the paywall with the "trial ended" notice.
+ */
+@Composable
+fun PopopxTrialExpiredBanner(onActivate: () -> Unit, modifier: Modifier = Modifier) {
+  val danger = PopopxDangerFill
+  PopopxPressable(onClick = onActivate, modifier = modifier) {
+    PopopxCard(
+      color = danger.copy(alpha = 0.10f),
+      border = BorderStroke(PopopxSize.hairline, danger.copy(alpha = 0.45f)),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)
+      ) {
+        Icon(
+          painterResource(MR.images.ic_warning_filled),
+          contentDescription = null,
+          modifier = Modifier.size(PopopxSize.iconL),
+          tint = danger
+        )
+        Column(
+          Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
+        ) {
+          Text(
+            stringResource(MR.strings.popopx_trial_expired_badge),
+            style = PopopxTypeScale.headline,
+            color = danger
+          )
+          Text(
+            stringResource(MR.strings.popopx_trial_expired_banner_body),
+            style = PopopxTypeScale.caption,
+            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+          )
+        }
+        Text(
+          stringResource(MR.strings.commerce_channel_subscribe),
+          style = PopopxTypeScale.headline,
+          color = PopopxOnBrand,
+          maxLines = 1,
+          modifier = Modifier
+            .clip(RoundedCornerShape(PopopxRadiusChip))
+            .background(PopopxBrand)
+            .padding(horizontal = PopopxSpace.s, vertical = PopopxSpace.xxs)
+        )
+      }
+    }
+  }
+}
+
+/**
+ * `PopopxTrialExpiredComposeLock`: what the composer becomes once the trial is over — the input
+ * field, attachment, voice and send keys are gone, replaced by the notice and the subscribe CTA.
+ * History above the composer stays readable and scrollable; only sending is closed.
+ */
+@Composable
+fun PopopxTrialExpiredComposeLock(onActivate: () -> Unit, modifier: Modifier = Modifier) {
+  val danger = PopopxDangerFill
+  Column(
+    modifier
+      .fillMaxWidth()
+      .padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.s),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+    ) {
+      Icon(
+        painterResource(MR.images.ic_lock),
+        contentDescription = null,
+        modifier = Modifier.size(PopopxSize.iconM),
+        tint = danger
+      )
+      Text(
+        stringResource(MR.strings.popopx_trial_expired_compose_title),
+        style = PopopxTypeScale.subheadline,
+        color = danger,
+        textAlign = TextAlign.Center
+      )
+    }
+    Text(
+      stringResource(MR.strings.popopx_trial_expired_compose_body),
+      style = PopopxTypeScale.caption,
+      color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+      textAlign = TextAlign.Center
+    )
+    Text(
+      stringResource(MR.strings.commerce_channel_subscribe),
+      style = PopopxTypeScale.headline,
+      color = PopopxOnBrand,
+      maxLines = 1,
+      modifier = Modifier
+        .clip(RoundedCornerShape(PopopxRadiusChip))
+        .background(PopopxBrand)
+        .clickable(onClick = onActivate)
+        .padding(horizontal = PopopxSpace.l, vertical = PopopxSpace.xs)
+    )
+  }
+}

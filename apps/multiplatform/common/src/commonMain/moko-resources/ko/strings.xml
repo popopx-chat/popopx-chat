@@ -3999,6 +3999,10 @@
   <string name="popopx_membership_benefit_badge">앱에서 멤버 상태를 보여 주는 전용 POPOPX 멤버십 배지.</string>
   <string name="popopx_membership_trial_statement">새 기기는 구독 전에 암호화 서버 네트워크를 3일 동안 무료로 사용할 수 있습니다. 3일이 끝나면 메시지를 보내거나 채널·그룹을 만들려면 활성 구독이 필요합니다.</string>
   <string name="popopx_membership_trial_ended_notice">3일간의 무상 서버 네트워크 액세스가 종료되었습니다. 계속 메시지를 보내고 채널·그룹을 만들려면 구독하세요.</string>
+  <string name="popopx_trial_expired_badge">체험 기간 만료</string>
+  <string name="popopx_trial_expired_banner_body">무료 서버 네트워크 이용 기간이 끝났습니다. 메시지 기록과 로컬 데이터는 계속 볼 수 있으며, 구독하면 메시지 보내기와 그룹 만들기를 계속할 수 있습니다.</string>
+  <string name="popopx_trial_expired_compose_title">체험 기간이 만료되어 보내기가 꺼졌습니다</string>
+  <string name="popopx_trial_expired_compose_body">기록과 로컬 데이터는 계속 열람할 수 있습니다. 구독하면 메시지 보내기를 재개할 수 있습니다.</string>
   <string name="popopx_paywall_subs_group">자동 갱신 구독</string>
   <string name="popopx_paywall_sub_monthly">월간으로 밝히기</string>
   <string name="popopx_paywall_sub_annual">연간으로 밝히기</string>

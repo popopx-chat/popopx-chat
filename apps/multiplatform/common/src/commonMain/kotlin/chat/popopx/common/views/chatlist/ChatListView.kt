@@ -45,12 +45,16 @@ import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatController.stopRemoteHostAndReloadHosts
 import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
+import chat.popopx.common.commerce.popopxTrialExpiredHomeBadgeVisible
 import chat.popopx.common.ui.theme.*
 import SectionItemView
 import chat.popopx.common.views.agent.PopopxActiveAgentBar
 import chat.popopx.common.views.agent.PopopxAgentTaskStore
+import chat.popopx.common.views.commerce.PopopxTrialExpiredBanner
 import chat.popopx.common.views.commerce.PopopxTrialWelcomeTrigger
+import chat.popopx.common.views.commerce.rememberPopopxMembershipPhase
 import chat.popopx.common.views.commerce.showPopopxBadgePanel
+import chat.popopx.common.views.commerce.showPopopxBadgePaywall
 import chat.popopx.common.views.contacts.showPopopxArchivedContacts
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.platform.*
@@ -1233,6 +1237,8 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     topPaddingToContent(false)
   }
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
+  // Read outside the LazyColumn DSL: the phase needs Compose state, the list lambda is not @Composable.
+  val trialExpiredBannerVisible = popopxTrialExpiredHomeBadgeVisible(rememberPopopxMembershipPhase())
   LazyColumnWithScrollBar(
     if (topBarLayout) Modifier.imePadding() else Modifier,
     listState,
@@ -1374,6 +1380,16 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
               onDismiss = ::showSupportPOPOPXDismissAlert
             )
           }
+        }
+      }
+    }
+    // The expired-trial warning: Android renders no other list banner (ruling ①), so this slot is
+    // this round's own. It scrolls with the list while the status row's expired capsule stays pinned
+    // in the sticky header above.
+    if (trialExpiredBannerVisible) {
+      item(key = "popopxTrialExpiredBanner") {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
+          PopopxTrialExpiredBanner(onActivate = { showPopopxBadgePaywall(notice = true) })
         }
       }
     }

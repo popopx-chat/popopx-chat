@@ -3999,6 +3999,10 @@
   <string name="popopx_membership_benefit_badge">Um selo de assinatura POPOPX exclusivo que mostra seu status de membro no app.</string>
   <string name="popopx_membership_trial_statement">Novos dispositivos podem usar a rede de servidores criptografados gratuitamente por 3 dias antes de assinar. Depois dos 3 dias, é necessária uma assinatura ativa para enviar mensagens ou criar canais e grupos.</string>
   <string name="popopx_membership_trial_ended_notice">Seus 3 dias de acesso cortês à rede de servidores terminaram. Assine para continuar enviando mensagens e criando canais ou grupos.</string>
+  <string name="popopx_trial_expired_badge">Período de teste expirado</string>
+  <string name="popopx_trial_expired_banner_body">Seu acesso cortês à rede de servidores terminou. O histórico de mensagens e os dados locais continuam disponíveis; assine para continuar enviando mensagens e criando grupos.</string>
+  <string name="popopx_trial_expired_compose_title">Período de teste expirado — o envio está desativado</string>
+  <string name="popopx_trial_expired_compose_body">Você ainda pode ler o histórico e abrir seus dados locais. Assine para retomar o envio de mensagens.</string>
   <string name="popopx_paywall_subs_group">Assinaturas com renovação automática</string>
   <string name="popopx_paywall_sub_monthly">Acender mensalmente</string>
   <string name="popopx_paywall_sub_annual">Acender anualmente</string>

@@ -1,5 +1,6 @@
 package chat.popopx.common.commerce
 
+import chat.popopx.common.model.ChatType
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.appPlatform
@@ -15,6 +16,12 @@ enum class PopopxMembershipAction(val rawValue: String) {
   CREATE_CHANNEL("createChannel"),
   CALL("call"),
 }
+
+/**
+ * The three states the UI renders for the entitlement (`:622`): a member (subscription, pass or any
+ * lit badge record), inside the 72-hour trial window, or past it — the state that locks sending.
+ */
+enum class PopopxMembershipPhase { MEMBER, TRIAL_ACTIVE, TRIAL_EXPIRED }
 
 /**
  * The membership entitlement — the Kotlin form of `PopopxMembershipGate` (`PopopxStoreKitManager.swift:537-664`).
@@ -46,6 +53,11 @@ class PopopxMembershipGate(
   private val badge: PopopxBadgeManager = PopopxBadgeManager.shared,
   /** The wall clock in milliseconds; injected so the expiry path is testable (`:618`). */
   private val nowMs: () -> Long = { commerceNowMs() },
+  /**
+   * Whether [allows] enforces the gate. Production reads the platform (Android only); tests inject
+   * `true` so the blocked paths are assertable on the desktop JVM.
+   */
+  private val enforced: Boolean = appPlatform.isAndroid,
 ) {
 
   /**
@@ -73,7 +85,18 @@ class PopopxMembershipGate(
   }
 
   /** The one entitlement predicate every view and interceptor reads (`:622`). */
-  fun isMember(now: Long = nowMs()): Boolean = hasActiveSubscription || isTrialActive(now) || badge.phase(now).isLit
+  fun isMember(now: Long = nowMs()): Boolean = phase(now) != PopopxMembershipPhase.TRIAL_EXPIRED
+
+  /**
+   * The UI-facing state, derived from the same predicate [isMember] uses: a lit subscription/badge is
+   * MEMBER, a running trial window is TRIAL_ACTIVE, and everything else is TRIAL_EXPIRED — the state
+   * the home badge and the composer lock key on.
+   */
+  fun phase(now: Long = nowMs()): PopopxMembershipPhase = when {
+    hasActiveSubscription || badge.phase(now).isLit -> PopopxMembershipPhase.MEMBER
+    isTrialActive(now) -> PopopxMembershipPhase.TRIAL_ACTIVE
+    else -> PopopxMembershipPhase.TRIAL_EXPIRED
+  }
 
   /**
    * The single interception entry (`:629-639`): true = proceed; false = blocked, and the paywall has been requested.
@@ -81,7 +104,7 @@ class PopopxMembershipGate(
    */
   @Synchronized
   fun allows(action: PopopxMembershipAction, now: Long = nowMs()): Boolean {
-    if (!appPlatform.isAndroid) return true
+    if (!enforced) return true
     if (isMember(now)) return true
     Log.i(TAG, "membership: blocked ${action.rawValue}")
     paywallRequested.value = true
@@ -117,3 +140,27 @@ class PopopxMembershipGate(
     val shared: PopopxMembershipGate = PopopxMembershipGate()
   }
 }
+
+/**
+ * The one predicate every outbound message path passes through — compose send, forward, edit, share
+ * and the internal senders. Private notes ([ChatType.Local]) never touch the gate: writing into the
+ * local folder is not server communication, and a paywall in front of data the user already has is
+ * exactly what the product ruling forbids. A refused send never reaches SMP.
+ */
+fun popopxMembershipAllowsSend(
+  chatType: ChatType,
+  gate: PopopxMembershipGate = PopopxMembershipGate.shared,
+): Boolean = chatType == ChatType.Local || gate.allows(PopopxMembershipAction.SEND_MESSAGE)
+
+/** True when the chat composer must replace its input surface with the expired-trial notice. */
+fun popopxComposeSendLocked(
+  chatType: ChatType,
+  phase: PopopxMembershipPhase,
+  android: Boolean = appPlatform.isAndroid,
+): Boolean = android && chatType != ChatType.Local && phase == PopopxMembershipPhase.TRIAL_EXPIRED
+
+/** True when the home surface shows the expired-trial badge and the warning banner. */
+fun popopxTrialExpiredHomeBadgeVisible(
+  phase: PopopxMembershipPhase,
+  android: Boolean = appPlatform.isAndroid,
+): Boolean = android && phase == PopopxMembershipPhase.TRIAL_EXPIRED

@@ -31,6 +31,7 @@ import chat.popopx.common.agent.PopopxAgentReceiptWire
 import chat.popopx.common.agent.PopopxAgentTask
 import chat.popopx.common.commerce.PopopxMembershipAction
 import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.commerce.popopxComposeSendLocked
 import chat.popopx.common.copilot.PopopxEcoAssistantState
 import chat.popopx.common.copilot.PopopxEcoWhisperBar
 import chat.popopx.common.location.PopopxLocationPayload
@@ -53,6 +54,9 @@ import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.schedule.PopopxScheduleComposerView
 import chat.popopx.common.views.commerce.PopopxGiftBadgeCardSheet
 import chat.popopx.common.views.commerce.PopopxSendRedPacketSheet
+import chat.popopx.common.views.commerce.PopopxTrialExpiredComposeLock
+import chat.popopx.common.views.commerce.rememberPopopxMembershipPhase
+import chat.popopx.common.views.commerce.showPopopxBadgePaywall
 import chat.popopx.common.views.newchat.RelayProgressIndicator
 import chat.popopx.common.views.newchat.RelayStatusIndicator
 import chat.popopx.common.views.newchat.noShownBadge
@@ -2227,6 +2231,16 @@ fun ComposeView(
     val fileProhibited = chatsCtx.secondaryContextFilter == null && composeState.value.attachmentPreview && !chat.groupFeatureEnabled(GroupFeature.Files)
     val voiceProhibited = composeState.value.preview is ComposePreview.VoicePreview && !chat.chatInfo.featureEnabled(ChatFeature.Voice)
     val disableSendButton = popopxLinkProhibited || fileProhibited || voiceProhibited
+    // The expired-trial lock replaces the whole composer surface — previews, context, input field,
+    // attachment/voice keys and the send button alike. The message list above stays readable; the
+    // bottom layer's send guard (apiSendMessages) is the backstop for every non-UI path.
+    val trialSendLocked = popopxComposeSendLocked(chat.chatInfo.chatType, rememberPopopxMembershipPhase())
+    if (trialSendLocked) {
+      Surface(color = MaterialTheme.colors.background, contentColor = MaterialTheme.colors.onBackground) {
+        Divider()
+        PopopxTrialExpiredComposeLock(onActivate = { showPopopxBadgePaywall(notice = true) })
+      }
+    } else {
     if (composeState.value.preview !is ComposePreview.VoicePreview || composeState.value.editing) {
       if (popopxLinkProhibited) {
         MsgNotAllowedView(generalGetString(MR.strings.popopx_links_not_allowed), icon = painterResource(MR.images.ic_link))
@@ -2362,6 +2376,7 @@ fun ComposeView(
           }
         }
       }
+    }
     }
   }
 }

@@ -62,7 +62,10 @@ import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.PopopxWarningInk
 import chat.popopx.common.ui.theme.popopxReducedMotion
+import chat.popopx.common.commerce.popopxTrialExpiredHomeBadgeVisible
 import chat.popopx.common.views.commerce.PopopxBadgeCapsule
+import chat.popopx.common.views.commerce.rememberPopopxMembershipPhase
+import chat.popopx.common.views.commerce.showPopopxBadgePaywall
 import chat.popopx.common.views.helpers.AppBarHeight
 import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
@@ -373,7 +376,53 @@ internal fun PopopxHomeStatusRow(onBadgeClick: () -> Unit) {
     Spacer(Modifier.weight(1f).widthIn(min = PopopxSpace.xs))
     PopopxBluetoothCapsule(status.radio, fuseOn)
     PopopxDeviceNetworkCapsule(networkInfo)
-    PopopxBadgeCapsule(onClick = onBadgeClick)
+    // While the trial is over the dormant dashed ring is replaced by the explicit expired pill:
+    // the ring alone never said why sending was closed, and this one names the state on sight.
+    if (popopxTrialExpiredHomeBadgeVisible(rememberPopopxMembershipPhase())) {
+      PopopxTrialExpiredCapsule(onClick = { showPopopxBadgePaywall(notice = true) })
+    } else {
+      PopopxBadgeCapsule(onClick = onBadgeClick)
+    }
+  }
+}
+
+/** The explicit "trial over" pill of the home status row, in the shared 32dp capsule language. */
+@Composable
+private fun PopopxTrialExpiredCapsule(onClick: () -> Unit) {
+  val danger = PopopxDangerFill
+  val shape = RoundedCornerShape(PopopxSpace.l)
+  val glass = PopopxGlassTier.Clear.style()
+  val pressSource = remember { MutableInteractionSource() }
+  val spoken = stringResource(MR.strings.popopx_trial_expired_badge)
+  Box(
+    Modifier
+      .popopxSpringPress(pressSource)
+      .clickable(interactionSource = pressSource, indication = LocalIndication.current) { onClick() }
+  ) {
+    Row(
+      Modifier
+        .height(PopopxSize.pill)
+        .clip(shape)
+        .background(glass.fill, shape)
+        .popopxGlassRim(
+          cornerRadius = PopopxSpace.l,
+          shine = glass.rimShine,
+          edge = glass.edge,
+          topLit = glass.topLitRim,
+        )
+        .padding(horizontal = PopopxSpace.s)
+        .clearAndSetSemantics { contentDescription = spoken },
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs, Alignment.CenterHorizontally),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Box(
+        Modifier
+          .size(PopopxSize.statusDot)
+          .background(danger, CircleShape)
+      )
+      Icon(painterResource(MR.images.ic_warning_filled), null, Modifier.size(PopopxSize.iconM), tint = danger)
+      Text(spoken, style = PopopxTypeScale.micro, color = danger, maxLines = 1)
+    }
   }
 }
 
