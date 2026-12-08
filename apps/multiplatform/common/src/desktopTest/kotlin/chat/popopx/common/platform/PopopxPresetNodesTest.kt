@@ -7,8 +7,8 @@ import kotlin.test.assertTrue
 /**
  * The Kotlin half of the preset-node seam: the payload splitter, the never-throw fallback, and the
  * actual [PopopxPresetNodes] entry points as they behave without the native library loaded (the
- * test JVM never loads `libapp-lib`; the JNI roundtrip itself is driven by the C harness in
- * scripts/presets/test_gen_preset_blob.py).
+ * test JVM never loads `libapp-lib`; the native roundtrip itself is driven by the C harness in
+ * scripts/preset-nodes/test_decoder.py).
  */
 class PopopxPresetNodesTest {
 
@@ -21,17 +21,17 @@ class PopopxPresetNodesTest {
 
   @Test
   fun linesAreTrimmedAndKeepTheirCompiledOrder() {
-    val bytes = "smp://a@smp1.example.invalid:443\r\nsmp://b@smp2.example.invalid:443\n".encodeToByteArray()
+    val bytes = "smp1.example.invalid\r\nsmp2.example.invalid\n".encodeToByteArray()
     assertEquals(
-      listOf("smp://a@smp1.example.invalid:443", "smp://b@smp2.example.invalid:443"),
+      listOf("smp1.example.invalid", "smp2.example.invalid"),
       popopxPresetNodeLines(bytes),
     )
   }
 
   @Test
   fun theJniPayloadIsZeroedOnceDecoded() {
-    val payload = "smp://a@smp1.example.invalid:443\n".encodeToByteArray()
-    assertEquals(listOf("smp://a@smp1.example.invalid:443"), popopxPresetNodeLines(payload))
+    val payload = "smp1.example.invalid\n".encodeToByteArray()
+    assertEquals(listOf("smp1.example.invalid"), popopxPresetNodeLines(payload))
     assertTrue(payload.all { it == 0.toByte() }, "the JNI byte array must be wiped after decoding")
   }
 
@@ -43,8 +43,8 @@ class PopopxPresetNodesTest {
   @Test
   fun theActualSeamNeverThrowsBeforeTheNativeLibraryLoads() {
     // With libapp-lib unloaded both calls hit the UnsatisfiedLinkError branch and return empty;
-    // if this module ever starts loading the library, the values must still be well-formed URIs.
-    assertTrue(PopopxPresetNodes.smp().all { it.startsWith("smp://") })
-    assertTrue(PopopxPresetNodes.xftp().all { it.startsWith("xftp://") })
+    // if this module ever starts loading the library, the values must be bare hostnames.
+    assertTrue(PopopxPresetNodes.smp().all { it.isNotBlank() && !it.contains("://") && it.none(Char::isWhitespace) })
+    assertTrue(PopopxPresetNodes.xftp().all { it.isNotBlank() && !it.contains("://") && it.none(Char::isWhitespace) })
   }
 }

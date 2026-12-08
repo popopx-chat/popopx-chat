@@ -44,32 +44,16 @@ endif()
 # You can define multiple libraries, and CMake builds them for you.
 # Gradle automatically packages shared libraries with your APK.
 
-# Obfuscated preset-node blob (scripts/presets/gen_preset_blob.py). The generator runs at CMake
-# configure time, and Gradle re-runs configure on every build, so a local/private-servers/
-# preset-nodes.env edit (or its deletion) is picked up without cleaning; a private build gets a
-# fresh random key per configure by design. Without python3 the committed placeholder
-# (popopx_presets_default.c) is compiled instead — the golden test keeps the two identical.
-get_filename_component(POPOPX_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../.." ABSOLUTE)
-set(POPOPX_PRESETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
-set(POPOPX_GUARD_SRC "${POPOPX_PRESETS_DIR}/popopx_guard.c")
-set(POPOPX_PRESETS_SRC "${POPOPX_PRESETS_DIR}/popopx_presets.c")
-find_program(POPOPX_PYTHON3 NAMES python3 python py)
-if(POPOPX_PYTHON3)
-    set(POPOPX_PRESET_BLOB "${CMAKE_CURRENT_BINARY_DIR}/generated/popopx_presets_blob.c")
-    execute_process(
-        COMMAND ${POPOPX_PYTHON3} "${POPOPX_REPO_ROOT}/scripts/presets/gen_preset_blob.py"
-                --out "${POPOPX_PRESET_BLOB}.tmp"
-        RESULT_VARIABLE POPOPX_PRESET_RC)
-    if(NOT POPOPX_PRESET_RC EQUAL 0)
-        message(FATAL_ERROR "gen_preset_blob.py failed (rc=${POPOPX_PRESET_RC})")
-    endif()
-    execute_process(
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${POPOPX_PRESET_BLOB}.tmp" "${POPOPX_PRESET_BLOB}")
-    list(APPEND POPOPX_PRESETS_SRC "${POPOPX_PRESET_BLOB}")
-else()
-    message(STATUS "python3 not found: compiling the committed placeholder preset blob")
-    list(APPEND POPOPX_PRESETS_SRC "${POPOPX_PRESETS_DIR}/popopx_presets_default.c")
-endif()
+# Cross-platform preset-node contract (shared with iOS): scripts/preset-nodes/generate.py emits
+# PopopxPresetNodesData.generated.c and PopopxPresetNodes.c decodes it at runtime. The tracked
+# .generated.c carries the deterministic example.invalid fallback; a private build regenerates
+# it in place through scripts/macos/with-prod-overrides.sh, which restores the placeholder
+# (hash-verified) when the build exits.
+set(POPOPX_CPP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(POPOPX_SECURITY_SRC
+    "${POPOPX_CPP_DIR}/popopx_guard.c"
+    "${POPOPX_CPP_DIR}/PopopxPresetNodes.c"
+    "${POPOPX_CPP_DIR}/PopopxPresetNodesData.generated.c")
 
 add_library( # Sets the name of the library.
     app-lib
@@ -80,20 +64,7 @@ add_library( # Sets the name of the library.
     # Provides a relative path to your source file(s).
     popopx-api.c
 
-    ${POPOPX_GUARD_SRC}
-    ${POPOPX_PRESETS_SRC})
-
-if(POPOPX_PYTHON3)
-    # Re-runs on every build so an env-key or config edit is picked up without a clean; the
-    # placeholder is mtime-stable, and copy_if_different keeps unchanged blobs from rebuilding.
-    add_custom_target(popopx_presets_refresh
-        COMMAND ${POPOPX_PYTHON3} "${POPOPX_REPO_ROOT}/scripts/presets/gen_preset_blob.py"
-                --out "${POPOPX_PRESET_BLOB}.tmp"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${POPOPX_PRESET_BLOB}.tmp" "${POPOPX_PRESET_BLOB}"
-        COMMENT "Refreshing the obfuscated preset-node blob"
-        VERBATIM)
-    add_dependencies(app-lib popopx_presets_refresh)
-endif()
+    ${POPOPX_SECURITY_SRC})
 
 # Phase 2: preset decode is refused while a debugger is attached. Debug builds keep the seam
 # open for local development, and POPOPX_PRESETS_ALLOW_DEBUG=1 is the runtime opt-out.

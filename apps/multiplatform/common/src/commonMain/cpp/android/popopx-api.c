@@ -5,7 +5,7 @@
 //#include <android/log.h>
 
 #include "../popopx_guard.h"
-#include "../popopx_presets.h"
+#include "../PopopxPresetNodes.h"
 
 // Runs once per JVM before any native method: apply the Phase 2 load-time hardening.
 JNIEXPORT jint JNICALL
@@ -18,6 +18,7 @@ JNI_OnLoad(JavaVM *vm, void *reserved) {
 
 // from libc (stdlib.h is not included because of the reallocarray stub below)
 void free(void *ptr);
+void *malloc(size_t size);
 
 // from the RTS
 void hs_init_with_rtsopts(int * argc, char **argv[]);
@@ -314,28 +315,42 @@ Java_chat_popopx_common_platform_CoreKt_chatResizeImageFd(JNIEnv *env, jclass cl
     return decode_and_free(env, chat_resize_image_fd(fd, maxSize, png));
 }
 
-// Preset nodes: decoded on demand from the obfuscated, per-build-keyed blob and released (after
-// zeroizing) before returning. Nothing keeps the plaintext beyond this call.
+// Preset nodes: the decoder writes into a caller buffer (grow on -2), the JNI copy is handed to
+// Kotlin, and the native scratch is wiped before it is freed. The anti-debug gate runs first so
+// a traced process gets no plaintext at all.
 static jbyteArray popopx_preset_nodes_bytes(JNIEnv *env, int kind) {
-    char *nodes = popopx_preset_nodes(kind);
-    if (nodes == NULL) return NULL;
-    size_t length = strlen(nodes);
-    jbyteArray arr = (*env)->NewByteArray(env, (jsize)length);
-    if (arr != NULL && length > 0) {
-        (*env)->SetByteArrayRegion(env, arr, 0, (jsize)length, (const jbyte *)nodes);
+    if (!popopx_guard_environment_ok()) return NULL;
+    size_t capacity = 8192;
+    while (capacity <= (size_t)1 << 20) {
+        char *buf = (char *)malloc(capacity);
+        if (buf == NULL) return NULL;
+        int rc = popopx_preset_nodes_copy(kind, buf, capacity);
+        if (rc == 0) {
+            size_t length = strlen(buf);
+            jbyteArray arr = (*env)->NewByteArray(env, (jsize)length);
+            if (arr != NULL && length > 0) {
+                (*env)->SetByteArrayRegion(env, arr, 0, (jsize)length, (const jbyte *)buf);
+            }
+            popopx_secure_wipe(buf, capacity);
+            free(buf);
+            return arr;
+        }
+        popopx_secure_wipe(buf, capacity);
+        free(buf);
+        if (rc != -2) return NULL;
+        capacity *= 8;
     }
-    popopx_preset_nodes_free(nodes);
-    return arr;
+    return NULL;
 }
 
 JNIEXPORT jbyteArray JNICALL
 Java_chat_popopx_common_platform_PopopxPresetNodesJni_nativeSmpPresetNodes(JNIEnv *env, jobject thiz) {
     (void)thiz;
-    return popopx_preset_nodes_bytes(env, POPOPX_PRESET_SMP);
+    return popopx_preset_nodes_bytes(env, POPOPX_PRESET_NODES_SMP);
 }
 
 JNIEXPORT jbyteArray JNICALL
 Java_chat_popopx_common_platform_PopopxPresetNodesJni_nativeXftpPresetNodes(JNIEnv *env, jobject thiz) {
     (void)thiz;
-    return popopx_preset_nodes_bytes(env, POPOPX_PRESET_XFTP);
+    return popopx_preset_nodes_bytes(env, POPOPX_PRESET_NODES_XFTP);
 }

@@ -28,5 +28,7 @@ if [ -n "${ASSETS_DIR:-}" ]; then
 else
   set --
 fi
-./gradlew "$@" packageDmg
-./gradlew "$@" notarizeDmg
+# Build, package and notarize inside one wrapper invocation: when a private
+# preset-nodes env file is present it is compiled into app-lib for the whole
+# chain, and the tracked placeholder is hash-restored the moment it exits.
+../scripts/macos/with-prod-overrides.sh "$PWD/gradlew" -p apps/multiplatform "$@" packageDmg notarizeDmg

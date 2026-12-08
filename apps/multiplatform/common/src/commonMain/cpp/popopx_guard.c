@@ -13,11 +13,10 @@
 #endif
 #endif
 
-static void *(*const volatile popopx_memset_fn)(void *, int, size_t) = memset;
-
 void popopx_secure_wipe(void *ptr, size_t len) {
-    if (ptr == NULL || len == 0) return;
-    popopx_memset_fn(ptr, 0, len);
+    volatile unsigned char *cursor = (volatile unsigned char *)ptr;
+    if (ptr == NULL) return;
+    while (len--) *cursor++ = 0;
 }
 
 /* Accepts 1/true/yes/on in any case, matching the Phase 1 opt-out spelling in the docs. */

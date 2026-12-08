@@ -8,8 +8,9 @@ extern "C" {
 #endif
 
 /*
- * Compiler-proof zeroization. The memset call goes through a volatile function pointer so the
- * compiler cannot fold it away as a dead store on the buffer being freed.
+ * Zero-after-use for native scratch buffers. The volatile-store loop is the portable form:
+ * the compiler cannot elide it as a dead store, and it does not depend on explicit_bzero or
+ * memset_s being exposed under every dialect and C level the sources compile with.
  */
 void popopx_secure_wipe(void *ptr, size_t len);
 
