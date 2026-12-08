@@ -4946,4 +4946,8 @@
   <string name="ai_engine_retry">إعادة المحاولة</string>
   <string name="ai_engine_error_network">تعذر الاتصال بأي مصدر للتنزيل (انتهت مهلة الشبكة). تحقق من اتصالك ثم أعد المحاولة.</string>
   <string name="ai_engine_error_http">أعاد خادم التنزيل خطأ HTTP. أعد المحاولة لاحقًا أو بدّل الشبكة.</string>
+  <string name="ai_engine_error_write">تعذّرت كتابة ملف النموذج على التخزين. تحقق من المساحة المتاحة على الهاتف ثم أعد المحاولة.</string>
+  <string name="ai_engine_latest">أحدث إصدار</string>
+  <string name="ai_engine_usage_title">طريقة استخدام النماذج</string>
+  <string name="ai_engine_usage_body">يُثبَّت النموذج الذي تم تنزيله تلقائيًا كمحرك الذكاء الاصطناعي الخاص للمحادثة على هذا الهاتف: النسخ الصوتي داخل المحادثة وملخصات الرسائل دون اتصال والمساعد الخاص تعمل جميعها محليًا. تبقى كل المعالجة على الجهاز ولا تُرفع أي بيانات.</string>
 </resources>

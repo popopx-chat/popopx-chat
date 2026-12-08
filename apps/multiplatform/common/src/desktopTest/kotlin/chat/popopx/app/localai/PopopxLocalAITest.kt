@@ -36,6 +36,7 @@ import chat.popopx.common.localai.PopopxMnnNativeBridge
 import chat.popopx.common.localai.PopopxMnnSealer
 import chat.popopx.common.localai.PopopxMnnSealFailure
 import chat.popopx.common.localai.PopopxMnnSecrets
+import chat.popopx.common.localai.popopxMnnModelUpToDate
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -462,6 +463,84 @@ internal class PopopxLocalAITest {
       val failure = assertFailsWith<PopopxMnnFailure> { manager.install(manager.catalog().getOrThrow().single()) }
       assertEquals(PopopxMnnError.DIGEST_MISMATCH, failure.error)
       assertFalse(File(dir, "installed.json").exists())
+    }
+  }
+
+  // MARK: Typed reasons, storage gate, upgrade state (Round G)
+
+  @Test
+  fun installReportsWriteFailureAsItsOwnReason() {
+    withTempDir { dir ->
+      val manager = testManager(dir, TestCatalog.envelope(), FixtureTransport(TestCatalog.contents, FixtureTransport.Mode.WRITE))
+      val failure = assertFailsWith<PopopxMnnFailure> { manager.install(manager.catalog().getOrThrow().single()) }
+      assertEquals(
+        PopopxMnnError.WRITE_FAILED, failure.error,
+        "a local disk failure must reach the row as its own reason, not as a network timeout",
+      )
+      assertFalse(File(dir, "installed.json").exists())
+    }
+  }
+
+  @Test
+  fun installStopsBeforeAnyDownloadWhenStorageIsShort() {
+    withTempDir { dir ->
+      val root = object : File(dir, "full-root") {
+        override fun getUsableSpace(): Long = 1L
+      }
+      val transport = FixtureTransport(TestCatalog.contents)
+      val manager = testManager(root, TestCatalog.envelope(), transport)
+      val failure = assertFailsWith<PopopxMnnFailure> { manager.install(manager.catalog().getOrThrow().single()) }
+      assertEquals(PopopxMnnError.NOT_ENOUGH_SPACE, failure.error)
+      assertTrue(transport.requested.isEmpty(), "the space gate must decide before any byte is requested")
+    }
+  }
+
+  @Test
+  fun upToDateComparesTheSealedFileSetWithTheCatalogEntry() {
+    withTempDir { dir ->
+      val manager = testManager(dir, TestCatalog.envelope(), FixtureTransport(TestCatalog.contents))
+      val entry = manager.catalog().getOrThrow().single()
+      val record = manager.install(entry)
+      assertTrue(popopxMnnModelUpToDate(record, entry), "the sealed record must equal the entry it came from")
+      val changedDigest = entry.copy(
+        files = entry.files.map { if (it.path == "config.json") it.copy(sha256 = "ab".repeat(32)) else it },
+      )
+      assertFalse(popopxMnnModelUpToDate(record, changedDigest), "a changed digest is a different version")
+      val changedSize = entry.copy(files = entry.files.map { it.copy(bytes = it.bytes + 1) })
+      assertFalse(popopxMnnModelUpToDate(record, changedSize), "a changed size is a different version")
+      assertFalse(popopxMnnModelUpToDate(record.copy(id = "other-model"), entry))
+      assertFalse(popopxMnnModelUpToDate(record.copy(files = record.files.drop(1)), entry))
+    }
+  }
+
+  @Test
+  fun failedUpgradeLeavesTheInstalledModelIntact() {
+    withTempDir { dir ->
+      val envelope = TestCatalog.envelope()
+      // Both managers must share the seal key — the second one reads the first one's sealed bytes.
+      val key = randomBytes(32)
+      val installed = testManager(dir, envelope, FixtureTransport(TestCatalog.contents), keyOverride = key)
+      val entry = installed.catalog().getOrThrow().single()
+      installed.install(entry)
+
+      // The same catalog, but every source now serves corrupt bytes: the upgrade must fail...
+      val failing = testManager(
+        dir, envelope,
+        FixtureTransport(TestCatalog.contents, FixtureTransport.Mode.WRONG_BYTES),
+        keyOverride = key,
+      )
+      assertEquals(
+        PopopxMnnError.DIGEST_MISMATCH,
+        assertFailsWith<PopopxMnnFailure> { failing.install(entry) }.error,
+      )
+      // ...and the previously sealed model must still be there, decryptable, with no seal debris.
+      assertEquals(TestCatalog.MODEL_ID, failing.installedModel(TestCatalog.MODEL_ID)?.id)
+      val work = failing.prepareWorkingDirectory(TestCatalog.MODEL_ID)
+      assertTrue(File(work, "config.json").readBytes().contentEquals(TestCatalog.fileA))
+      assertTrue(
+        File(dir, "models").listFiles().orEmpty().none { it.name.contains(".staging-") || it.name.contains(".backup-") },
+        "a failed replacement must not leave debris beside the intact model",
+      )
     }
   }
 
@@ -913,7 +992,7 @@ internal class PopopxLocalAITest {
     private val mode: Mode = Mode.OK,
     private val modesByUrl: Map<String, Mode> = emptyMap(),
   ) : PopopxMnnFileTransport {
-    enum class Mode { OK, WRONG_SIZE, WRONG_BYTES, FAIL, HTTP }
+    enum class Mode { OK, WRONG_SIZE, WRONG_BYTES, FAIL, HTTP, WRITE }
 
     /** Every URL the manager asked for, in order — the source-walk record. */
     val requested = mutableListOf<String>()
@@ -923,6 +1002,7 @@ internal class PopopxLocalAITest {
       when (modesByUrl[url] ?: mode) {
         Mode.FAIL -> return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.NETWORK)
         Mode.HTTP -> return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.HTTP)
+        Mode.WRITE -> return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.WRITE)
         else -> {}
       }
       val data = contents[url] ?: return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.NETWORK)

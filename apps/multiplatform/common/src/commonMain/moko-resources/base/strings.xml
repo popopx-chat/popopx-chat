@@ -5289,4 +5289,8 @@
   <string name="ai_engine_retry">Retry</string>
   <string name="ai_engine_error_network">Download could not connect to any source (network timeout). Check your connection, then retry.</string>
   <string name="ai_engine_error_http">The download server returned an HTTP error. Retry later or switch networks.</string>
+  <string name="ai_engine_error_write">The model file could not be written to storage. Check free space on the phone, then retry.</string>
+  <string name="ai_engine_latest">Latest version</string>
+  <string name="ai_engine_usage_title">How models are used</string>
+  <string name="ai_engine_usage_body">A downloaded model is mounted automatically as the on-device privacy AI engine for this conversation: in-chat voice transcription, offline message summaries and the private assistant all run on this phone. Everything stays local — no data is uploaded.</string>
 </resources>

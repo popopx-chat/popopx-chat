@@ -53,6 +53,7 @@ import chat.popopx.common.localai.PopopxMnnMemory
 import chat.popopx.common.localai.PopopxMnnModelEntry
 import chat.popopx.common.localai.PopopxMnnModels
 import chat.popopx.common.localai.popopxLocalAiDownloadGate
+import chat.popopx.common.localai.popopxMnnModelUpToDate
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxCard
@@ -138,6 +139,7 @@ fun PopopxDiscoverAiEngineRow() {
 private class PopopxAiEnginePageState(
   val catalog: List<PopopxMnnModelEntry>,
   val installed: Map<String, PopopxMnnInstalledModel>,
+  val upToDateIds: Set<String>,
   val reports: List<PopopxLocalAIRouteReport>,
   val recommended: Map<String, Boolean>,
   val catalogFailed: Boolean,
@@ -146,9 +148,14 @@ private class PopopxAiEnginePageState(
 private fun loadPopopxAiEnginePageState(): PopopxAiEnginePageState {
   val catalogResult = PopopxMnnModels.manager.catalog()
   val catalog = catalogResult.getOrNull().orEmpty()
+  val installed = PopopxMnnModels.manager.installed()
   return PopopxAiEnginePageState(
     catalog = catalog,
-    installed = PopopxMnnModels.manager.installed(),
+    installed = installed,
+    upToDateIds = catalog
+      .filter { entry -> installed[entry.id]?.let { popopxMnnModelUpToDate(it, entry) } == true }
+      .map { it.id }
+      .toSet(),
     reports = PopopxAIRuntime.reports(),
     recommended = catalog.associate { it.id to PopopxMnnMemory.isRecommended(it.totalBytes) },
     catalogFailed = catalogResult.isFailure,
@@ -244,6 +251,15 @@ fun PopopxAiEnginePage(close: () -> Unit) {
       modifier = Modifier.padding(bottom = PopopxSpace.s),
     )
 
+    PopopxSection(title = stringResource(MR.strings.ai_engine_usage_title)) {
+      Text(
+        stringResource(MR.strings.ai_engine_usage_body),
+        style = PopopxTypeScale.callout,
+        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      )
+    }
+
+    Spacer(Modifier.height(PopopxSpace.m))
     val state = pageState
     val policy = PopopxAIRuntime.policy()
 
@@ -331,6 +347,7 @@ fun PopopxAiEnginePage(close: () -> Unit) {
             PopopxAiModelRow(
               entry = entry,
               installed = state.installed[entry.id],
+              upToDate = entry.id in state.upToDateIds,
               recommended = state.recommended[entry.id] ?: true,
               installing = installingId == entry.id,
               removeBusy = removingId == entry.id,
@@ -502,6 +519,7 @@ private fun popopxAiTierStateText(tier: PopopxLocalAITier, state: PopopxLocalAIE
 private fun PopopxAiModelRow(
   entry: PopopxMnnModelEntry,
   installed: PopopxMnnInstalledModel?,
+  upToDate: Boolean,
   recommended: Boolean,
   installing: Boolean,
   removeBusy: Boolean,
@@ -570,12 +588,23 @@ private fun PopopxAiModelRow(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
         ) {
-          PopopxAiOutlineAction(
-            text = stringResource(MR.strings.ai_engine_upgrade),
-            enabled = !anyBusy,
-            loading = false,
-            onClick = onUpgrade,
-          )
+          if (upToDate) {
+            // The sealed file set already equals the catalog's, so an Upgrade button would
+            // promise a change that does not exist; the row states the truth instead.
+            Text(
+              stringResource(MR.strings.ai_engine_latest),
+              style = PopopxTypeScale.caption,
+              color = PopopxSuccess,
+              maxLines = 1,
+            )
+          } else {
+            PopopxAiOutlineAction(
+              text = stringResource(MR.strings.ai_engine_upgrade),
+              enabled = !anyBusy,
+              loading = false,
+              onClick = onUpgrade,
+            )
+          }
           PopopxAiOutlineAction(
             text = stringResource(if (removeBusy) MR.strings.ai_engine_removing else MR.strings.ai_engine_remove),
             enabled = !anyBusy || removeBusy,
@@ -635,6 +664,7 @@ private fun popopxAiErrorRes(error: PopopxMnnError): StringResource = when (erro
   PopopxMnnError.DOWNLOAD_FAILED -> MR.strings.ai_engine_error_download
   PopopxMnnError.DOWNLOAD_NETWORK -> MR.strings.ai_engine_error_network
   PopopxMnnError.DOWNLOAD_HTTP -> MR.strings.ai_engine_error_http
+  PopopxMnnError.WRITE_FAILED -> MR.strings.ai_engine_error_write
   PopopxMnnError.SIZE_MISMATCH -> MR.strings.ai_engine_error_size
   PopopxMnnError.DIGEST_MISMATCH -> MR.strings.ai_engine_error_digest
   PopopxMnnError.SEAL_FAILED -> MR.strings.ai_engine_error_seal

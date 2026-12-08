@@ -4946,4 +4946,8 @@
   <string name="ai_engine_retry">重试</string>
   <string name="ai_engine_error_network">无法连接下载源（网络超时）。请检查网络后重试。</string>
   <string name="ai_engine_error_http">下载服务器返回 HTTP 错误，请稍后重试或切换网络。</string>
+  <string name="ai_engine_error_write">模型文件写入失败，请检查手机存储空间后重试。</string>
+  <string name="ai_engine_latest">最新版本</string>
+  <string name="ai_engine_usage_title">模型使用说明</string>
+  <string name="ai_engine_usage_body">下载完成的模型会自动挂载为当前对话的端侧隐私 AI 引擎：聊天对话框内的本地语音转写、离线消息摘要与隐私智能助手均在本机完成，全程本地运算，数据零上传。</string>
 </resources>

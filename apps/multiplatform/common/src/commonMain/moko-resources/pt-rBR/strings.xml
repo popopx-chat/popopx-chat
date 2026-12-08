@@ -4946,4 +4946,8 @@
   <string name="ai_engine_retry">Tentar novamente</string>
   <string name="ai_engine_error_network">Não foi possível conectar a nenhuma fonte de download (tempo de rede esgotado). Verifique sua conexão e tente novamente.</string>
   <string name="ai_engine_error_http">O servidor de download retornou um erro HTTP. Tente novamente mais tarde ou troque de rede.</string>
+  <string name="ai_engine_error_write">Não foi possível gravar o arquivo do modelo no armazenamento. Verifique o espaço livre no telefone e tente novamente.</string>
+  <string name="ai_engine_latest">Versão mais recente</string>
+  <string name="ai_engine_usage_title">Como os modelos são usados</string>
+  <string name="ai_engine_usage_body">O modelo baixado é montado automaticamente como o motor de IA de privacidade no aparelho desta conversa: transcrição de voz local no chat, resumos de mensagens offline e o assistente privado rodam todos neste telefone. Tudo permanece local — nenhum dado é enviado.</string>
 </resources>

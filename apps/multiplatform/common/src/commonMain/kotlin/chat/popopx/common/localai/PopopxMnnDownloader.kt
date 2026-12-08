@@ -17,7 +17,10 @@ enum class PopopxMnnDownloadFailureKind {
   /** The server answered, but unusably: non-200/206 status, broken redirect, Range refused. */
   HTTP,
 
-  /** Anything else — a local disk error while assembling, an unusable request. */
+  /** The local side failed: the segment file or the assembled file could not be written. */
+  WRITE,
+
+  /** Anything else — an unusable request, a rename that the filesystem refused for another reason. */
   OTHER,
 }
 
@@ -150,7 +153,8 @@ class PopopxMnnHttpTransport(
       }
       if (!complete) continue
       if (!assemble(partialDir, destination, segmentCount)) {
-        return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.OTHER)
+        // Assembly writes and renames the local file; a failure here is a disk failure.
+        return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.WRITE)
       }
       deleteRecursively(partialDir)
       onProgress(expectedBytes)
@@ -203,6 +207,10 @@ class PopopxMnnHttpTransport(
         streamTo(connection.inputStream, segFile, append = true)
         return RangeOutcome.Done
       }
+    } catch (e: WriteFailure) {
+      // A local write that failed (full disk, read-only storage, closed descriptor) is a disk
+      // problem with its own reason — it must not masquerade as a network timeout.
+      return RangeOutcome.Failed(PopopxMnnDownloadFailureKind.WRITE)
     } catch (e: IOException) {
       return RangeOutcome.Failed(PopopxMnnDownloadFailureKind.NETWORK)
     } finally {
@@ -232,15 +240,39 @@ class PopopxMnnHttpTransport(
     }
   }
 
+  /** Thrown for failures of the LOCAL side of the copy; [fetchRange] maps it to WRITE. */
+  private class WriteFailure(cause: IOException) : IOException(cause)
+
   private fun streamTo(input: InputStream, segFile: File, append: Boolean) {
-    input.use { stream ->
-      FileOutputStream(segFile, append).buffered().use { out ->
+    val out = try {
+      FileOutputStream(segFile, append).buffered()
+    } catch (e: IOException) {
+      throw WriteFailure(e)
+    }
+    try {
+      input.use { stream ->
         val buffer = ByteArray(BUFFER_BYTES)
         while (true) {
+          // Read errors are the network's; write errors are the disk's.
           val read = stream.read(buffer)
           if (read <= 0) break
-          out.write(buffer, 0, read)
+          try {
+            out.write(buffer, 0, read)
+          } catch (e: IOException) {
+            throw WriteFailure(e)
+          }
         }
+      }
+      try {
+        out.flush()
+      } catch (e: IOException) {
+        throw WriteFailure(e)
+      }
+    } finally {
+      try {
+        out.close()
+      } catch (e: IOException) {
+        // The bytes were flushed above; a close failure cannot undo them.
       }
     }
   }

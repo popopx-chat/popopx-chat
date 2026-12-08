@@ -48,12 +48,29 @@ enum class PopopxMnnError {
   DOWNLOAD_FAILED,
   DOWNLOAD_NETWORK,
   DOWNLOAD_HTTP,
+  WRITE_FAILED,
   SIZE_MISMATCH,
   DIGEST_MISMATCH,
   SEAL_FAILED,
   KEY_UNAVAILABLE,
   MANIFEST_UNREADABLE,
   NOT_INSTALLED,
+}
+
+/**
+ * True when the installed record already equals the catalog's latest for this model — same file
+ * set, same sizes, same SHA-256 for every path. The catalog carries no per-model version number
+ * (the envelope's `version` describes the manifest format), so the file set IS the version: a
+ * republished model necessarily changes at least one digest or size.
+ */
+fun popopxMnnModelUpToDate(installed: PopopxMnnInstalledModel, entry: PopopxMnnModelEntry): Boolean {
+  if (installed.id != entry.id) return false
+  if (installed.files.size != entry.files.size) return false
+  val installedByPath = installed.files.associateBy { it.path }
+  return entry.files.all { file ->
+    val have = installedByPath[file.path] ?: return@all false
+    have.bytes == file.bytes && have.sha256.lowercase() == file.sha256.lowercase()
+  }
 }
 
 class PopopxMnnFailure(val error: PopopxMnnError, message: String? = null) : Exception(message ?: error.name)
@@ -141,6 +158,7 @@ class PopopxMnnModelManager(
             is PopopxMnnDownloadResult.Failed -> when (outcome.kind) {
               PopopxMnnDownloadFailureKind.NETWORK -> PopopxMnnError.DOWNLOAD_NETWORK
               PopopxMnnDownloadFailureKind.HTTP -> PopopxMnnError.DOWNLOAD_HTTP
+              PopopxMnnDownloadFailureKind.WRITE -> PopopxMnnError.WRITE_FAILED
               PopopxMnnDownloadFailureKind.OTHER -> PopopxMnnError.DOWNLOAD_FAILED
             }
             PopopxMnnDownloadResult.Downloaded ->
@@ -158,23 +176,30 @@ class PopopxMnnModelManager(
         completed += file.bytes
       }
 
-      val sealedDir = modelDirectory(trusted.id)
-      sealedDir.deleteRecursively()
-      sealedDir.mkdirs()
+      // The replacement is atomic from the model's point of view: every byte is downloaded,
+      // size-checked and SHA-256-checked in staging first, the new sealed tree is assembled
+      // BESIDE the old one, and two renames swap it in. The previously installed model is only
+      // ever touched after the new one is complete, so a failure mid-upgrade cannot destroy it.
+      val modelsDir = File(rootDirectory, MODELS_DIR)
+      modelsDir.mkdirs()
+      cleanSealDebris(modelsDir, trusted.id)
+      val stagingSeal = File(modelsDir, "${trusted.id}.staging-${System.nanoTime()}")
+      stagingSeal.mkdirs()
       try {
         val key = masterKey()
         val sealer = PopopxMnnSealer(key, chunkBytes)
         for (file in trusted.files) {
           val plain = File(staging, file.path)
-          val sealed = File(sealedDir, PopopxMnnSealer.sealedFilenameFor(file.path))
+          val sealed = File(stagingSeal, PopopxMnnSealer.sealedFilenameFor(file.path))
           sealed.parentFile?.mkdirs()
           sealer.sealToFile(plain, sealed, fileAAD(trusted.id, file.path))
         }
       } catch (e: Exception) {
-        sealedDir.deleteRecursively()
+        stagingSeal.deleteRecursively()
         if (e is PopopxMnnFailure) throw e
         throw PopopxMnnFailure(PopopxMnnError.SEAL_FAILED, trusted.id)
       }
+      replaceSealedDirectory(stagingSeal, modelDirectory(trusted.id))
 
       val record = PopopxMnnInstalledModel(
         id = trusted.id,
@@ -260,6 +285,35 @@ class PopopxMnnModelManager(
   }
 
   // MARK: Plumbing
+
+  /** The rename-swap; the old tree is moved aside first and restored if the new one cannot take its place. */
+  private fun replaceSealedDirectory(newDir: File, target: File) {
+    val backup = File(target.parentFile, "${target.name}.backup-${System.nanoTime()}")
+    val hadOld = target.exists()
+    if (hadOld && !target.renameTo(backup)) {
+      newDir.deleteRecursively()
+      throw PopopxMnnFailure(PopopxMnnError.SEAL_FAILED, target.name)
+    }
+    if (!newDir.renameTo(target)) {
+      if (hadOld) backup.renameTo(target)
+      newDir.deleteRecursively()
+      throw PopopxMnnFailure(PopopxMnnError.SEAL_FAILED, target.name)
+    }
+    backup.deleteRecursively()
+  }
+
+  /**
+   * A kill mid-swap leaves `<id>.staging-*` / `<id>.backup-*` beside the model directory. They are
+   * debris, never state — the model directory and the manifest are the only things read — so the
+   * next install sweeps them.
+   */
+  private fun cleanSealDebris(modelsDir: File, id: String) {
+    modelsDir.listFiles()?.forEach { sibling ->
+      if (sibling.name.startsWith("$id.staging-") || sibling.name.startsWith("$id.backup-")) {
+        sibling.deleteRecursively()
+      }
+    }
+  }
 
   private fun masterKey(): ByteArray =
     keyOverride ?: secrets.acquireKey() ?: throw PopopxMnnFailure(PopopxMnnError.KEY_UNAVAILABLE)
