@@ -9719,3 +9719,31 @@ alert title */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "%2$@ rozetini %3$lld gün boyunca yakmak için %1$lld hesaplama kredisi harcanacak. Krediler hemen düşülür.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "%2$@ aboneliği için %3$lld gün boyunca %1$lld hesaplama kredisi harca.";
 "Your bonded Mac will install version %@ and restart its services." = "Bağlı Mac, %@ sürümünü yükleyip hizmetlerini yeniden başlatacak.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Deneme süresi doldu";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Süresi doldu";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Ücretsiz sunucu ağı erişimin sona erdi. Mesaj geçmişi ve yerel veriler kullanılabilir durumda; mesaj göndermeye ve grup oluşturmaya devam etmek için abone ol.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Deneme süresi doldu — gönderim kapatıldı";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Geçmişi okumaya ve yerel verilerini açmaya devam edebilirsin. Mesaj göndermeye devam etmek için abone ol.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Abonelik süresi doldu";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Aboneliğin sona erdi. Mesaj geçmişi ve yerel veriler kullanılabilir durumda; mesaj göndermeye ve grup oluşturmaya devam etmek için yenile.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Abonelik süresi doldu — gönderim kapatıldı";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Geçmişi okumaya ve yerel verilerini açmaya devam edebilirsin. Mesaj göndermeye devam etmek için yenile.";

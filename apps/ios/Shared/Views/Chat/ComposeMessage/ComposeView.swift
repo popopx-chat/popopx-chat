@@ -576,6 +576,10 @@ struct ComposeView: View {
     /// while this cell governs how long the plaintext stays on the peer's screen. Both being non-nil at once is a legal combination (online view-once plus view-once).
     /// These are also all private + with default values, for the same reason as the three above: do not touch the memberwise init's parameter list.
     @State private var popopxSecureTTLSeconds: Int? = nil
+    /// The membership tick that drives the trial-expired composer lock: expiry is a wall-clock
+    /// event, and only a state change redraws this view, so the 30 s stamp is what swaps the
+    /// input bar for the lock card (and back after a redemption) without a relaunch.
+    @State private var popopxMembershipTick = Date()
     @FocusState private var popopxComposerFocused: Bool
     /// Uses the same UserDefaults key as `SendMessageView.swift:51`: the fact that the reminder pops only once should not have two sources of truth.
     @UserDefault(DEFAULT_LIVE_MESSAGE_ALERT_SHOWN) private var liveMessageAlertShown = false
@@ -722,6 +726,15 @@ struct ComposeView: View {
                     ContextContactRequestActionsView(contactRequestId: crId)
                 } else if let ct = contact, ct.nextAcceptContactRequest, let groupDirectInv = ct.groupDirectInv {
                     ContextMemberContactActionsView(contact: ct, groupDirectInv: groupDirectInv)
+                } else if let expiredKind = popopxExpiredKind {
+                    // Android `03-compose-send-locked` parity: while the gate denies membership
+                    // this card replaces the input bar in every chat except local notes. History
+                    // above stays readable, and the accept-request branches above keep their
+                    // rows — redemption signaling never passes through this composer.
+                    PopopxTrialExpiredComposeLock(kind: expiredKind) {
+                        PopopxMembershipGate.shared.paywallPresented = true
+                    }
+                    .padding(.horizontal, 12)
                 } else if popopxBarEligible {
                     // [B6] Bottom input bar reskin: the quote bar (`contextItemView()`) and the attachment preview bar (`previewView()`)
                     // render above exactly as before, and this branch only swaps out the bottom-most strip. For why not every chat is reskinned, see
@@ -814,6 +827,9 @@ struct ComposeView: View {
                 composeState.progressByTimeout = false
             }
         }
+        // Same 30 s membership tick as the home page: the composer lock appears when the
+        // trial lapses mid-session and disappears the moment a redemption raises the gate.
+        .popopxMembershipTick($popopxMembershipTick)
         .confirmationDialog("Attach", isPresented: $showChooseSource, titleVisibility: .visible) {
             Button("Take picture") {
                 showTakePhoto = true
@@ -1482,6 +1498,19 @@ struct ComposeView: View {
 
     private var popopxBarEligible: Bool {
         chat.chatInfo.contact?.active == true && !chat.chatInfo.useCommands
+    }
+
+    /// The trial-expired composer lock. Placed after the connect / accept-request branches in
+    /// `body` and before every composer variant, so the redemption flows keep their own rows
+    /// (an expired user must still accept the one-time contact request that carries a badge
+    /// gift — gating that was the round-C deadlock) while text, voice, attachments and
+    /// forwarding all lose their entry point. The local notes folder never locks. The kind
+    /// picks the words ("trial expired" vs "subscription expired"); the lock itself is the same.
+    private var popopxExpiredKind: PopopxMembershipExpiryKind? {
+        guard PopopxTrialExpiredSurfaces.locksComposer(chatType: chat.chatInfo.chatType, now: popopxMembershipTick) else {
+            return nil
+        }
+        return PopopxTrialExpiredSurfaces.kind(now: popopxMembershipTick)
     }
 
     /// `ComposeState` → `PopopxComposerContext`. The input bar deliberately does not know `ComposeState`,

@@ -6722,3 +6722,31 @@ server test failure */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "%1$lld laskentapistettä käytetään %2$@-merkin sytyttämiseen %3$lld päiväksi. Pisteet vähennetään heti.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "Käytä %1$lld laskentapistettä tilauksen kohteeseen %2$@ ajaksi %3$lld päivää.";
 "Your bonded Mac will install version %@ and restart its services." = "Yhdistetty Mac asentaa version %@ ja käynnistää palvelut uudelleen.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Kokeilujakso päättyi";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Päättynyt";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Maksuton pääsysi palvelinverkkoon on päättynyt. Viestihistoria ja paikalliset tiedot pysyvät saatavilla; tilaa jatkaaksesi viestien lähettämistä ja ryhmien luomista.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Kokeilujakso päättyi — lähettäminen on pois päältä";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Voit yhä lukea historiaa ja avata paikallisia tietojasi. Tilaa jatkaaksesi viestien lähettämistä.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Tilaus päättyi";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Tilauksesi on päättynyt. Viestihistoria ja paikalliset tiedot pysyvät saatavilla; uusi tilaus jatkaaksesi viestien lähettämistä ja ryhmien luomista.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Tilaus päättyi — lähettäminen on pois päältä";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Voit yhä lukea historiaa ja avata paikallisia tietojasi. Uusi tilaus jatkaaksesi viestien lähettämistä.";

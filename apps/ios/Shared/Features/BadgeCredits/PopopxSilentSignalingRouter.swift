@@ -204,6 +204,15 @@ final class PopopxSilentSignalingRouter {
         _ = PopopxCommerceKeychain.encode(pendingRequestsByConnection, .ephemeralConnections)
     }
 
+    /// Whether this connection id was opened by a redemption and is still waiting for its REQ to leave.
+    /// Read from `POPOPXAPI`'s `.contactConnecting`/`.contactConnected` branches: while true, the temporary
+    /// contact must be registered in `PopopxEphemeralChatRegistry` BEFORE the branch's `updateContact` can
+    /// insert its chat row, so the row is hidden from birth (the filter consults the registry directly).
+    func claimsEphemeralConnection(_ connectionId: Int64) -> Bool {
+        loadIfNeeded()
+        return pendingRequestsByConnection[connectionId] != nil
+    }
+
     // MARK: Mount point 1 · the recipient's connection is established
 
     /// Called from `POPOPXAPI`'s `.contactConnected` branch. Only scalars are passed: `Contact` is not Sendable,
@@ -218,6 +227,14 @@ final class PopopxSilentSignalingRouter {
             if await send(text: pending.signalWire, to: .contact(contactId)) == false {
                 awaitingAcks.removeValue(forKey: contactId)
                 record(.failed(.connectionUnavailable), voucherId: pending.voucherId)
+                // No REQ left this device, and the pending entry is consumed: nothing can ever use this
+                // connection again (a retry pastes the code into a fresh one). Delete the temporary contact
+                // instead of parking it in the list as a stranger; the id is tombstoned rather than merely
+                // unregistered, so the delete's own asynchronous SMP events (a nested `.contactDeletedByContact`
+                // re-inserts the row through `updateContact`'s `directOrUsed`) cannot resurrect it even when the
+                // delete itself fails.
+                _ = try? await apiDeleteContact(id: contactId, chatDeleteMode: .full(notify: false))
+                PopopxEphemeralChatRegistry.tombstone(contactId: contactId)
             }
         }
     }
@@ -392,6 +409,13 @@ final class PopopxSilentSignalingRouter {
             // A one-time redemption connection: delete the whole thing, and send no notification either — the other side already has the ACK,
             // and one more "so-and-so deleted you" would just write this transaction back into both timelines.
             _ = try? await apiDeleteContact(id: chatId, chatDeleteMode: .full(notify: false))
+            // The flow is settled: the id moves to the tombstone set, not out of the filter. The delete above
+            // emits its own asynchronous events for this contact — a `.contactDeletedByContact` (or a replayed
+            // connected event) re-inserts the chat row through `updateContact`, whose `addMissing` is
+            // `contact.directOrUsed` and that reads true when `activeConn == nil`, i.e. exactly a deleted
+            // contact. Tombstoned, the resurrected row stays hidden in every list and counter; Android's
+            // real-device run of 2026-12-08 showed the visible form of the leak ("Deleted" zombie row).
+            PopopxEphemeralChatRegistry.tombstone(contactId: chatId)
         }
     }
 
@@ -428,6 +452,9 @@ final class PopopxSilentSignalingRouter {
         _ = await deleteSignal(chatId: chatId, itemId: itemId)
         if inflight.deletesContactAfterAck {
             _ = try? await apiDeleteContact(id: chatId, chatDeleteMode: .full(notify: false))
+            // Tombstoned for the same reason the badge ACK's settle is: the delete's asynchronous events must
+            // not resurrect the row (see `applyRedeemAcknowledgement`).
+            PopopxEphemeralChatRegistry.tombstone(contactId: chatId)
         }
     }
 

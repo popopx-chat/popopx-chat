@@ -10595,3 +10595,31 @@ alert title */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "%1$lld Rechenpunkte ausgeben, um %2$@ für %3$lld Tage leuchten zu lassen. Die Rechenpunkte werden sofort abgebucht.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "%1$lld Rechenpunkte ausgeben, um %2$@ für %3$lld Tage zu abonnieren.";
 "Your bonded Mac will install version %@ and restart its services." = "Ihr verbundener Mac installiert Version %@ und startet seine Dienste neu.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Testzeitraum abgelaufen";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Abgelaufen";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Dein kostenloser Zugang zum Server-Netzwerk ist beendet. Nachrichtenverlauf und lokale Daten bleiben verfügbar; abonniere, um weiter Nachrichten zu senden und Gruppen zu erstellen.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Testzeitraum abgelaufen — Senden ist deaktiviert";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Du kannst den Verlauf weiterhin lesen und deine lokalen Daten öffnen. Abonniere, um wieder Nachrichten zu senden.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Abo abgelaufen";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Dein Abo ist beendet. Nachrichtenverlauf und lokale Daten bleiben verfügbar; verlängere, um weiter Nachrichten zu senden und Gruppen zu erstellen.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Abo abgelaufen — Senden ist deaktiviert";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Du kannst den Verlauf weiterhin lesen und deine lokalen Daten öffnen. Verlängere, um wieder Nachrichten zu senden.";

@@ -1909,10 +1909,10 @@ private let contactRequestAcceptInFlight = PopopxDecidedRequestIDs()
 private let contactRequestRejectInFlight = PopopxDecidedRequestIDs()
 
 func acceptContactRequest(incognito: Bool, contactRequestId: Int64, inProgress: Binding<Bool>? = nil) async {
-    // Accepting is a connection operation, so it carries the membership gate — and the check sits
-    // **before** the in-flight claim: a blocked attempt must not consume this request id's one
-    // decision, or the same row could never be accepted after the user subscribes.
-    guard PopopxMembershipGate.shared.allows(.connect) else { return }
+    // Accepting is NOT gated on membership, deliberately: it completes an inbound connection, and a
+    // redemption's one-time contact request (the badge-gift self-rescue path) must be acceptable by an
+    // expired user — refusing here would deadlock the exact flow that restores their access. Android
+    // parity: it gates user-initiated sends, never connection operations on the receiving side.
     guard contactRequestAcceptInFlight.claim(contactRequestId) else { return }
     await MainActor.run { inProgress?.wrappedValue = true }
     defer {
@@ -2769,6 +2769,14 @@ func processReceivedMsg(_ res: ChatEvent) async {
     case let .contactConnected(user, contact, _):
         if active(user) && contact.directOrUsed {
             await MainActor.run {
+                // A redemption's one-time connection: register the temporary contact BEFORE `updateContact`
+                // inserts its chat row, so the row is hidden from birth (`PopopxSystemChatFilter` consults the
+                // registry). The pending REQ is what marks the connection as ephemeral; once consumed here it
+                // no longer does, hence the same guard also reads true during `.contactConnecting` below.
+                if let connId = contact.activeConn?.connId,
+                   PopopxSilentSignalingRouter.shared.claimsEphemeralConnection(connId) {
+                    PopopxEphemeralChatRegistry.register(contactId: contact.contactId)
+                }
                 m.updateContact(contact)
                 if let conn = contact.activeConn {
                     m.replaceConnReqView(conn.id, contact.id)
@@ -2806,6 +2814,13 @@ func processReceivedMsg(_ res: ChatEvent) async {
     case let .contactConnecting(user, contact):
         if active(user) && contact.directOrUsed {
             await MainActor.run {
+                // The same birth-time registration as `.contactConnected`: a redemption connection usually
+                // announces itself while still connecting, and whichever branch inserts the row first must
+                // find the id already in the registry (consumption happens only in the router's Task).
+                if let connId = contact.activeConn?.connId,
+                   PopopxSilentSignalingRouter.shared.claimsEphemeralConnection(connId) {
+                    PopopxEphemeralChatRegistry.register(contactId: contact.contactId)
+                }
                 m.updateContact(contact)
                 if let conn = contact.activeConn {
                     m.replaceConnReqView(conn.id, contact.id)

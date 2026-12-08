@@ -5549,3 +5549,31 @@
 "The deep weekly report is on its way from your Mac node." = "심층 주간 보고서가 Mac 노드에서 오고 있습니다.";
 "Your Mac node is offline — the request is queued." = "Mac 노드가 오프라인이라 요청을 대기열에 넣었습니다.";
 "The Mac node did not accept the report request." = "Mac 노드가 보고서 요청을 받아들이지 않았습니다.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "체험 기간 만료";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "만료됨";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "무료 서버 네트워크 이용 기간이 끝났습니다. 메시지 기록과 로컬 데이터는 계속 볼 수 있으며, 구독하면 메시지 보내기와 그룹 만들기를 계속할 수 있습니다.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "체험 기간이 만료되어 보내기가 꺼졌습니다";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "기록과 로컬 데이터는 계속 열람할 수 있습니다. 구독하면 메시지 보내기를 재개할 수 있습니다.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "구독 만료";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "구독이 종료되었습니다. 메시지 기록과 로컬 데이터는 계속 볼 수 있으며, 갱신하면 메시지 보내기와 그룹 만들기를 계속할 수 있습니다.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "구독이 만료되어 보내기가 꺼졌습니다";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "기록과 로컬 데이터는 계속 열람할 수 있습니다. 갱신하면 메시지 보내기를 재개할 수 있습니다.";

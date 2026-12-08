@@ -281,6 +281,11 @@ final class PopopxBadgeManager {
         record = candidate
         phase = PopopxBadgePhase.phase(for: candidate, subscriptionExpiresAt: subscriptionExpiryDate, now: now)
         PopopxMembershipGate.shared.noteBadgeEntitlement(candidate.expiresAtMs)
+        // Every source but the pioneer trial is bought time: it must be remembered even after this record is
+        // demoted at expiry, so the expired surfaces say "Subscription expired — renew", never "Trial expired".
+        if source != .pioneerTrial {
+            PopopxMembershipGate.shared.noteBoughtEntitlement()
+        }
         log.info("badge: lit, source \(String(describing: source)) period \(period.rawValue)")
         return candidate
     }

@@ -241,6 +241,10 @@ struct ChatsListView: View {
     /// The badge's "freshness" uses this render-time instant rather than `Date.now`: only a state change redraws the view,
     /// so a 5-second poll lets neighbours silent past the window fade to "Awaiting relay" on their own.
     @State private var clock = Date.now
+    /// The trial-expired surfaces' re-evaluation instant. Expiry is a wall-clock event, so a
+    /// hidden banner/capsule must surface while the app is open; the 30 s cadence is Android's
+    /// `rememberPopopxMembershipPhase` parity (`popopxMembershipTick`).
+    @State private var popopxMembershipTick = Date()
     @State private var agentBarExpanded = false
     /// First-run icebreaker: three one-tap entry points above the plain empty state, dismissible for good.
     @AppStorage(popopxIcebreakerDismissedKey) private var icebreakerDismissed = false
@@ -361,6 +365,24 @@ struct ChatsListView: View {
             filter.matches($0.channel, isChannel: $0.isChannel) && matchesList($0, listFilter)
         }
         List {
+            // The trial-expired banner leads the list, above the agent bar: it is the one row
+            // that explains why sends are off, and hiding it under the task centre would bury
+            // the CTA. It is absent (not collapsed) whenever any entitlement arm is true —
+            // subscription or remaining bought days included (`PopopxTrialExpiredSurfaces`);
+            // the kind picks the words ("trial expired" vs "subscription expired").
+            if let expiredKind = PopopxTrialExpiredSurfaces.kind(now: popopxMembershipTick) {
+                PopopxTrialExpiredBanner(kind: expiredKind) {
+                    PopopxMembershipGate.shared.paywallPresented = true
+                }
+                .listRowInsets(EdgeInsets(
+                    top: PopopxMetrics.space2XS,
+                    leading: PopopxMetrics.gutter,
+                    bottom: PopopxMetrics.space2XS,
+                    trailing: PopopxMetrics.gutter
+                ))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
             if !agentTaskIndex.isEmpty {
                 PopopxActiveAgentBar(
                     index: agentTaskIndex,
@@ -525,6 +547,9 @@ struct ChatsListView: View {
         .popopxToast(toast)
         .task { await startTelemetry() }
         .task { presentTrialWelcomeIfNeeded() }
+        // Membership expiry is date-driven: without this tick a badge that lapses with the app
+        // open would never raise the banner/capsule until the next launch (Android parity).
+        .popopxMembershipTick($popopxMembershipTick)
         .task(id: meshBindingKey) { await reloadMeshBindings() }
         .task(id: runtime.isFuseOn) { await pollMeshFreshness() }
         .onChange(of: currentUserId) { _, userId in
@@ -582,7 +607,7 @@ struct ChatsListView: View {
             // 2026-12-01: the top bar's node badge and the two connection icons moved into this row.
             // It states the connection in words (which the top bar's dot tier never could) on the
             // left and carries the icon cluster + badge on the right; see `PopopxHomeStatusRow`.
-            PopopxHomeStatusRow(badgeSheet: $badgeSheet, onStatusTap: { showsConnectivity = true })
+            PopopxHomeStatusRow(badgeSheet: $badgeSheet, onStatusTap: { showsConnectivity = true }, now: popopxMembershipTick)
                 .padding(.horizontal, PopopxMetrics.gutter)
         }
         .background(PopopxMaterial.bar)

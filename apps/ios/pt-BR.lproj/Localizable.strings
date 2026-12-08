@@ -5549,3 +5549,31 @@
 "The deep weekly report is on its way from your Mac node." = "O relatório semanal profundo está a caminho do seu nó Mac.";
 "Your Mac node is offline — the request is queued." = "Seu nó Mac está offline — o pedido ficou na fila.";
 "The Mac node did not accept the report request." = "O nó Mac não aceitou o pedido de relatório.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Período de teste expirado";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Expirado";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Seu acesso cortês à rede de servidores terminou. O histórico de mensagens e os dados locais continuam disponíveis; assine para continuar enviando mensagens e criando grupos.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Período de teste expirado — o envio está desativado";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Você ainda pode ler o histórico e abrir seus dados locais. Assine para retomar o envio de mensagens.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Assinatura expirada";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Sua assinatura terminou. O histórico de mensagens e os dados locais continuam disponíveis; renove para continuar enviando mensagens e criando grupos.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Assinatura expirada — o envio está desativado";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Você ainda pode ler o histórico e abrir seus dados locais. Renove para retomar o envio de mensagens.";

@@ -257,6 +257,13 @@ enum PopopxSystemConfigChannel {
 enum PopopxSystemChatFilter {
     static func hides(_ info: ChatInfo, refs: Set<PopopxSystemChatRef>) -> Bool {
         if PopopxSystemConfigChannel.matches(info: info) { return true }
+        // A redemption's one-time connection registers its temporary contact here before the core's
+        // `.contactConnecting`/`.contactConnected` branches can insert the chat row
+        // (`PopopxEphemeralChatRegistry`): the redemption runs in the background and its only visible
+        // surface is the result, so the row never renders, in any list or counter, from birth to delete.
+        if case let .direct(contact) = info, PopopxEphemeralChatRegistry.contains(contactId: contact.contactId) {
+            return true
+        }
         guard let ref = PopopxSystemChatRef(chatType: info.chatType, apiId: info.apiId) else { return false }
         return refs.contains(ref)
     }

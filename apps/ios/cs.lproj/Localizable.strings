@@ -7092,3 +7092,31 @@ server test failure */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "Bude utraceno %1$lld výpočetních bodů za rozsvícení %2$@ na %3$lld dní. Body se odečtou okamžitě.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "Utraťte %1$lld výpočetních bodů na předplatné %2$@ na %3$lld dní.";
 "Your bonded Mac will install version %@ and restart its services." = "Váš připojený Mac nainstaluje verzi %@ a restartuje své služby.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Zkušební doba vypršela";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Vypršelo";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Váš bezplatný přístup k serverové síti skončil. Historie zpráv a místní data zůstávají dostupné; předplaťte si, abyste mohli dál odesílat zprávy a vytvářet skupiny.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Zkušební doba vypršela — odesílání je vypnuto";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Historii i místní data si můžete dál číst a otevírat. Předplaťte si, abyste mohli znovu odesílat zprávy.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Předplatné vypršelo";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Vaše předplatné skončilo. Historie zpráv a místní data zůstávají dostupné; obnovte předplatné, abyste mohli dál odesílat zprávy a vytvářet skupiny.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Předplatné vypršelo — odesílání je vypnuto";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Historii i místní data si můžete dál číst a otevírat. Obnovte předplatné, abyste mohli znovu odesílat zprávy.";

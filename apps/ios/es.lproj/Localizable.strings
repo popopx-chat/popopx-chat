@@ -10536,3 +10536,31 @@ alert title */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "Se gastarán %1$lld créditos de cálculo para iluminar %2$@ durante %3$lld días. Los créditos se deducen de inmediato.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "Gastar %1$lld créditos de cálculo para suscribirte a %2$@ durante %3$lld días.";
 "Your bonded Mac will install version %@ and restart its services." = "Tu Mac vinculado instalará la versión %@ y reiniciará sus servicios.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Período de prueba vencido";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Vencido";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Tu acceso gratuito a la red de servidores ha terminado. El historial de mensajes y los datos locales siguen disponibles; suscríbete para seguir enviando mensajes y creando grupos.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Período de prueba vencido — el envío está desactivado";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Puedes seguir leyendo el historial y abrir tus datos locales. Suscríbete para reanudar el envío de mensajes.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Suscripción vencida";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Tu suscripción ha terminado. El historial de mensajes y los datos locales siguen disponibles; renueva para seguir enviando mensajes y creando grupos.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Suscripción vencida — el envío está desactivado";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Puedes seguir leyendo el historial y abrir tus datos locales. Renueva para reanudar el envío de mensajes.";

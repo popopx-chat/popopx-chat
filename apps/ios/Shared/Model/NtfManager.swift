@@ -247,6 +247,10 @@ class NtfManager: NSObject, UNUserNotificationCenterDelegate, ObservableObject {
 
     func notifyContactConnected(_ user: any UserLike, _ contact: Contact) {
         logger.debug("NtfManager.notifyContactConnected")
+        // A redemption's one-time connection is background machinery: the temporary contact's chat row is
+        // hidden by `PopopxEphemeralChatRegistry`, and a "contact connected" banner for a stranger the user
+        // never added would be the same leak in notification form.
+        if PopopxEphemeralChatRegistry.contains(contactId: contact.contactId) { return }
         addNotification(createContactConnectedNtf(user, contact, 0))
     }
 

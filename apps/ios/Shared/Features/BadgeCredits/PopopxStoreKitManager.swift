@@ -17,6 +17,9 @@
 import Foundation
 import os
 import StoreKit
+// `groupDefaults` is a top-level declaration of `POPOPXChat` (`AppGroup.swift:72`): the membership gate
+// persists its "has ever been entitled" memory in the app-group suite, like every other small record.
+import POPOPXChat
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -533,6 +536,15 @@ enum PopopxMembershipAction: String, Sendable {
     case call
 }
 
+/// The two shapes of "nothing entitles", kept apart because the remedy differs: one needs to renew what was
+/// bought, the other never bought at all. Non-nil exactly when `allowsMembership` is false.
+enum PopopxMembershipExpiryKind: Sendable, Equatable {
+    /// Never bought anything: the 72-hour server-access window simply ran out.
+    case trialExpired
+    /// Bought time existed on this device (subscription, pass, credits or voucher) and is all spent.
+    case subscriptionExpired
+}
+
 /// The membership entitlement (product ruling 2026-12-03, amended 2026-12-08): an active StoreKit 2 subscription — Apple's own
 /// introductory free trial is just the first period of that same subscription — **or** any remaining bought badge time
 /// (one-time pass / credit redemption / gift voucher, mirrored from `PopopxBadgeManager.record`) **or** the first 72 hours after
@@ -578,14 +590,30 @@ final class PopopxMembershipGate {
     /// (one-time pass / credit redemption / gift voucher) outranks the trial. Seeded from the Keychain at launch and
     /// pushed by every badge write (activate / demote / revocation).
     private(set) var badgeEntitlementExpiresAtMs: Int64?
+    /// True once this device has ever held BOUGHT time: a subscription seen by any refresh, or a badge record
+    /// written by a paid source (one-time pass / credit exchange / gift voucher / a healed subscription). The
+    /// 72-hour pioneer trial never counts — that is the one source whose expiry must read "trial expired".
+    /// Persisted in the app-group defaults so the distinction survives the relaunch that usually follows expiry
+    /// (the Keychain record itself is cleared on expiry, so it alone cannot answer "was there ever a purchase").
+    private(set) var hasEverBeenEntitled = false
+    /// Flat camelCase, like every other app-group key in the app.
+    static let everEntitledKey = "popopxMembershipEverEntitled"
 
     private var deliveryToken: UUID?
     private let log = Logger(subsystem: "com.popopxchat.popopx", category: "membership")
 
     private init() {
         firstEnabledAt = Self.loadOrRecordFirstEnabledAt()
-        badgeEntitlementExpiresAtMs = PopopxCommerceKeychain
-            .decode(PopopxBadgeRecord.self, .badgeRecord)?.expiresAtMs
+        let storedRecord = PopopxCommerceKeychain.decode(PopopxBadgeRecord.self, .badgeRecord)
+        badgeEntitlementExpiresAtMs = storedRecord?.expiresAtMs
+        // Seed the bought-time memory from the persisted flag and from any record whose source is not the
+        // pioneer trial — an upgrade from a build that predates the flag still classifies correctly.
+        let bought = groupDefaults.bool(forKey: Self.everEntitledKey)
+            || (storedRecord.map { $0.source != .pioneerTrial } ?? false)
+        hasEverBeenEntitled = bought
+        if bought {
+            groupDefaults.set(true, forKey: Self.everEntitledKey)
+        }
         if firstEnabledAt == nil {
             log.error("membership: trial anchor unavailable; treating the trial as running")
         }
@@ -595,6 +623,19 @@ final class PopopxMembershipGate {
     /// nil = no record in force (never claimed, or expired/revoked).
     func noteBadgeEntitlement(_ expiresAtMs: Int64?) {
         badgeEntitlementExpiresAtMs = expiresAtMs
+    }
+
+    /// Called by `PopopxBadgeManager.activate` for every source except the pioneer trial. This is what keeps a
+    /// lapsed payer reading "⚠ Subscription expired — renew" instead of "⚠ Trial expired — buy": once bought
+    /// time has ever existed on this device, the expired state must never claim the user never paid.
+    func noteBoughtEntitlement() {
+        markEverEntitled()
+    }
+
+    private func markEverEntitled() {
+        guard !hasEverBeenEntitled else { return }
+        hasEverBeenEntitled = true
+        groupDefaults.set(true, forKey: Self.everEntitledKey)
     }
 
     /// Called from the app's launch path (same place as the badge/credits managers). Registers for StoreKit
@@ -619,6 +660,9 @@ final class PopopxMembershipGate {
             guard receipt.sku?.isSubscription == true, !receipt.isRevoked else { return false }
             // An entitlement with no expiry date is a lifetime purchase of the same product family; it counts.
             return receipt.expiresAtMs.map { $0 > nowMs } ?? true
+        }
+        if hasActiveSubscription {
+            markEverEntitled()
         }
         lastRefreshAt = now
         log.info("membership: subscription active=\(self.hasActiveSubscription, privacy: .public)")
@@ -647,6 +691,13 @@ final class PopopxMembershipGate {
     /// time, then the trial. The subscription is checked first only for the log; any true arm entitles.
     func allowsMembership(now: Date = Date()) -> Bool {
         hasActiveSubscription || hasRemainingBadgeTime(now: now) || isTrialActive(now: now)
+    }
+
+    /// The expired-state classifier the three surfaces read. The entitlement priority is unchanged — any true
+    /// arm of `allowsMembership` answers nil; the split only refines the all-zero state.
+    func expiredKind(now: Date = Date()) -> PopopxMembershipExpiryKind? {
+        if allowsMembership(now: now) { return nil }
+        return hasEverBeenEntitled ? .subscriptionExpired : .trialExpired
     }
 
     /// The one entitlement predicate every view and interceptor reads.
@@ -700,11 +751,13 @@ final class PopopxMembershipGate {
         firstEnabledAt: Date?,
         hasActiveSubscription: Bool,
         badgeEntitlementExpiresAtMs: Int64?,
+        hasEverBeenEntitled: Bool = false,
         now: Date = Date()
     ) {
         self.firstEnabledAt = firstEnabledAt
         self.hasActiveSubscription = hasActiveSubscription
         self.badgeEntitlementExpiresAtMs = badgeEntitlementExpiresAtMs
+        self.hasEverBeenEntitled = hasEverBeenEntitled
         self.lastRefreshAt = now
         self.paywallPresented = false
     }

@@ -10537,3 +10537,31 @@ alert title */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "將消耗 %1$lld 算力點，為 %2$@ 點亮 %3$lld 天。算力點會立即扣除。";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "將消耗 %1$lld 算力點訂閱 %2$@ %3$lld 天。";
 "Your bonded Mac will install version %@ and restart its services." = "你綁定的 Mac 將安裝版本 %@ 並重新啟動服務。";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "體驗期已過期";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "已過期";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "免費伺服器網路存取期已結束。歷史訊息與本機資料仍可查看；訂閲後可繼續傳送訊息和建立群組。";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "體驗期已過期，傳送功能已關閉";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "歷史訊息與本機資料仍可正常查看。訂閲會員後即可恢復傳送。";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "訂閲已到期";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "訂閲已結束。歷史訊息與本機資料仍可查看；續訂後可繼續傳送訊息和建立群組。";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "訂閲已到期，傳送功能已關閉";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "歷史訊息與本機資料仍可正常查看。續訂會員後即可恢復傳送。";

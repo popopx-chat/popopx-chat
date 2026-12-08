@@ -5551,3 +5551,31 @@
 "The deep weekly report is on its way from your Mac node." = "التقرير الأسبوعي العميق في طريقه من عقدة Mac.";
 "Your Mac node is offline — the request is queued." = "عقدة Mac غير متصلة — الطلب في قائمة الانتظار.";
 "The Mac node did not accept the report request." = "لم تقبل عقدة Mac طلب التقرير.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "انتهت فترة التجربة";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "منتهية";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "انتهت فترة الوصول المجاني إلى شبكة الخوادم. يبقى سجل الرسائل والبيانات المحلية متاحًا؛ اشترك لمتابعة إرسال الرسائل وإنشاء المجموعات.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "انتهت فترة التجربة — تم إيقاف الإرسال";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "لا يزال بإمكانك قراءة السجل والبيانات المحلية. اشترك لاستئناف إرسال الرسائل.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "انتهى الاشتراك";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "انتهى اشتراكك. يبقى سجل الرسائل والبيانات المحلية متاحًا؛ جدّد لمتابعة إرسال الرسائل وإنشاء المجموعات.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "انتهى الاشتراك — تم إيقاف الإرسال";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "لا يزال بإمكانك قراءة السجل والبيانات المحلية. جدّد لاستئناف إرسال الرسائل.";

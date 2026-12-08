@@ -9484,3 +9484,31 @@ server test failure */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "Er worden %1$lld rekenpunten uitgegeven om %2$@ %3$lld dagen te laten oplichten. De punten worden direct afgeschreven.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "Geef %1$lld rekenpunten uit om %2$@ %3$lld dagen te abonneren.";
 "Your bonded Mac will install version %@ and restart its services." = "Je gekoppelde Mac installeert versie %@ en herstart de diensten.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Proefperiode verlopen";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Verlopen";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Je gratis toegang tot het servernetwerk is beëindigd. Berichtgeschiedenis en lokale gegevens blijven beschikbaar; abonneer je om berichten te blijven versturen en groepen aan te maken.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Proefperiode verlopen — verzenden is uitgeschakeld";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Je kunt de geschiedenis nog lezen en je lokale gegevens openen. Abonneer je om weer berichten te versturen.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Abonnement verlopen";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Je abonnement is beëindigd. Berichtgeschiedenis en lokale gegevens blijven beschikbaar; verleng om berichten te blijven versturen en groepen aan te maken.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Abonnement verlopen — verzenden is uitgeschakeld";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Je kunt de geschiedenis nog lezen en je lokale gegevens openen. Verleng om weer berichten te versturen.";

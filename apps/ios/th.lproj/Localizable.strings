@@ -6638,3 +6638,31 @@ server test failure */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "จะใช้ %1$lld เครดิตการประมวลผลเพื่อเปิดป้าย %2$@ เป็นเวลา %3$lld วัน เครดิตจะถูกหักทันที";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "ใช้ %1$lld เครดิตการประมวลผลเพื่อสมัครสมาชิก %2$@ เป็นเวลา %3$lld วัน";
 "Your bonded Mac will install version %@ and restart its services." = "Mac ที่เชื่อมต่อของคุณจะติดตั้งเวอร์ชัน %@ และรีสตาร์ทบริการ";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "ช่วงทดลองใช้สิ้นสุดแล้ว";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "หมดอายุ";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "การเข้าถึงเครือข่ายเซิร์ฟเวอร์ฟรีของคุณสิ้นสุดลงแล้ว ประวัติข้อความและข้อมูลในเครื่องยังใช้งานได้ สมัครสมาชิกเพื่อส่งข้อความและสร้างกลุ่มต่อไป";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "ช่วงทดลองใช้สิ้นสุดแล้ว — ปิดการส่งแล้ว";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "คุณยังอ่านประวัติและเปิดข้อมูลในเครื่องได้ สมัครสมาชิกเพื่อส่งข้อความต่อ";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "การสมัครสมาชิกหมดอายุแล้ว";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "การสมัครสมาชิกของคุณสิ้นสุดลงแล้ว ประวัติข้อความและข้อมูลในเครื่องยังใช้งานได้ ต่ออายุเพื่อส่งข้อความและสร้างกลุ่มต่อไป";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "การสมัครสมาชิกหมดอายุแล้ว — ปิดการส่งแล้ว";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "คุณยังอ่านประวัติและเปิดข้อมูลในเครื่องได้ ต่ออายุเพื่อส่งข้อความต่อ";

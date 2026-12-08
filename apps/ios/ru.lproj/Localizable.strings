@@ -10516,3 +10516,31 @@ alert title */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "Будет потрачено %1$lld вычислительных баллов, чтобы включить %2$@ на %3$lld дней. Баллы списываются сразу.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "Потратить %1$lld вычислительных баллов, чтобы подписаться на %2$@ на %3$lld дней.";
 "Your bonded Mac will install version %@ and restart its services." = "Ваш привязанный Mac установит версию %@ и перезапустит службы.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Пробный период истёк";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Истёк";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Бесплатный доступ к серверной сети завершён. История сообщений и локальные данные остаются доступными; подпишитесь, чтобы продолжать отправлять сообщения и создавать группы.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Пробный период истёк — отправка отключена";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Вы по-прежнему можете читать историю и открывать локальные данные. Подпишитесь, чтобы возобновить отправку сообщений.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Подписка истекла";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Ваша подписка завершилась. История сообщений и локальные данные остаются доступными; продлите подписку, чтобы продолжать отправлять сообщения и создавать группы.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Подписка истекла — отправка отключена";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Вы по-прежнему можете читать историю и открывать локальные данные. Продлите подписку, чтобы возобновить отправку сообщений.";

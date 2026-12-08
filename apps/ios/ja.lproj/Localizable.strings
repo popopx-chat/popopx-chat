@@ -6997,3 +6997,31 @@ server test failure */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "%1$lld 計算クレジットを消費して %2$@ を %3$lld 日間点灯します。クレジットはすぐに差し引かれます。";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "%1$lld 計算クレジットを消費して %2$@ を %3$lld 日間購読します。";
 "Your bonded Mac will install version %@ and restart its services." = "ペアリングされた Mac がバージョン %@ をインストールし、サービスを再起動します。";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "体験版の期限が切れました";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "期限切れ";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "無料のサーバーネットワークアクセスが終了しました。メッセージ履歴とローカルデータは引き続き閲覧できます。購読すると、メッセージの送信とグループの作成を続けられます。";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "体験版の期限が切れました — 送信は無効です";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "履歴とローカルデータは引き続き閲覧できます。購読すると、メッセージの送信を再開できます。";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "サブスクリプションの期限が切れました";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "サブスクリプションが終了しました。メッセージ履歴とローカルデータは引き続き閲覧できます。更新すると、メッセージの送信とグループの作成を続けられます。";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "サブスクリプションの期限が切れました — 送信は無効です";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "履歴とローカルデータは引き続き閲覧できます。更新すると、メッセージの送信を再開できます。";

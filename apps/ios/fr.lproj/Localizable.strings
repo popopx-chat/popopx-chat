@@ -10595,3 +10595,31 @@ alert title */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "Dépenser %1$lld crédits de calcul pour illuminer %2$@ pendant %3$lld jours. Les crédits sont déduits immédiatement.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "Dépenser %1$lld crédits de calcul pour abonner %2$@ pendant %3$lld jours.";
 "Your bonded Mac will install version %@ and restart its services." = "Votre Mac appairé installera la version %@ et redémarrera ses services.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Période d'essai expirée";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Expiré";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Votre accès gratuit au réseau de serveurs est terminé. L'historique des messages et les données locales restent disponibles ; abonnez-vous pour continuer à envoyer des messages et créer des groupes.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Période d'essai expirée — l'envoi est désactivé";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Vous pouvez toujours lire l'historique et ouvrir vos données locales. Abonnez-vous pour reprendre l'envoi de messages.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Abonnement expiré";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Votre abonnement est terminé. L'historique des messages et les données locales restent disponibles ; renouvelez pour continuer à envoyer des messages et créer des groupes.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Abonnement expiré — l'envoi est désactivé";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Vous pouvez toujours lire l'historique et ouvrir vos données locales. Renouvelez pour reprendre l'envoi de messages.";

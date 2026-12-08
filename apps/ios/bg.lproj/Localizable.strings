@@ -7794,3 +7794,31 @@ server test failure */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "Ще бъдат похарчени %1$lld изчислителни точки, за да светне %2$@ за %3$lld дни. Точките се удържат веднага.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "Похарчете %1$lld изчислителни точки за абониране за %2$@ за %3$lld дни.";
 "Your bonded Mac will install version %@ and restart its services." = "Вашият свързан Mac ще инсталира версия %@ и ще рестартира услугите си.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Пробният период изтече";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Изтекъл";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Безплатният достъп до сървърната мрежа приключи. Историята на съобщенията и локалните данни остават достъпни; абонирай се, за да продължиш да изпращаш съобщения и да създаваш групи.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Пробният период изтече — изпращането е изключено";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Все още можеш да четеш историята и да отваряш локалните си данни. Абонирай се, за да възобновиш изпращането на съобщения.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Абонаментът изтече";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Абонаментът ти приключи. Историята на съобщенията и локалните данни остават достъпни; поднови, за да продължиш да изпращаш съобщения и да създаваш групи.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Абонаментът изтече — изпращането е изключено";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Все още можеш да четеш историята и да отваряш локалните си данни. Поднови, за да възобновиш изпращането на съобщения.";

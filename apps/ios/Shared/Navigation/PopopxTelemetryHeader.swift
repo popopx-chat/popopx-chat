@@ -737,6 +737,9 @@ struct PopopxHomeStatusRow: View {
     @State private var model = PopopxTelemetryModel.shared
     @Binding var badgeSheet: PopopxBadgeSheet?
     var onStatusTap: () -> Void
+    /// The host page's membership tick: expiry is date-driven, and only a state change
+    /// redraws this row, so the host's 30 s stamp is what lets the capsule swap in place.
+    var now: Date = Date()
 
     var body: some View {
         HStack(spacing: PopopxMetrics.space2XS) {
@@ -749,9 +752,21 @@ struct PopopxHomeStatusRow: View {
             deviceNetworkCapsule
                 .layoutPriority(2)
 
-            PopopxBadgeHeaderEntry(sheet: $badgeSheet)
+            // The badge slot doubles as the trial-expired slot: while the gate denies membership
+            // (trial over, no subscription, no bought days) the solid danger capsule takes the
+            // badge's place at the same height, and tapping it opens the paywall. Any entitlement
+            // arm true restores the badge — the capsule is `!allowsMembership`, nothing else.
+            if let expiredKind = PopopxTrialExpiredSurfaces.kind(now: now) {
+                PopopxTrialExpiredCapsule(kind: expiredKind) {
+                    PopopxMembershipGate.shared.paywallPresented = true
+                }
                 .fixedSize()
                 .layoutPriority(2)
+            } else {
+                PopopxBadgeHeaderEntry(sheet: $badgeSheet)
+                    .fixedSize()
+                    .layoutPriority(2)
+            }
         }
         .padding(.vertical, PopopxMetrics.space2XS)
         .accessibilityElement(children: .contain)

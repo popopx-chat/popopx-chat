@@ -10951,3 +10951,31 @@ alert title */
 "The deep weekly report is on its way from your Mac node." = "深度周报正从你的 Mac 节点发来。";
 "Your Mac node is offline — the request is queued." = "你的 Mac 节点离线——请求已排队。";
 "The Mac node did not accept the report request." = "Mac 节点未接受报告请求。";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "试用期已过期";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "已过期";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "免费服务器网络访问期已结束。历史消息与本地数据仍可查看；订阅后可继续发送消息和创建群组。";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "试用期已过期，发送功能已关闭";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "历史消息与本地数据仍可正常查看。订阅会员后即可恢复发送。";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "订阅已到期";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "订阅已结束。历史消息与本地数据仍可查看；续订后可继续发送消息和创建群组。";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "订阅已到期，发送功能已关闭";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "历史消息与本地数据仍可正常查看。续订会员后即可恢复发送。";

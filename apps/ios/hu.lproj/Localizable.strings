@@ -10606,3 +10606,31 @@ alert title */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "%1$lld számítási kredit kerül felhasználásra a(z) %2$@ %3$lld napra való felvillantásához. A kreditek azonnal levonásra kerülnek.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "%1$lld számítási kredit felhasználása a(z) %2$@ %3$lld napra szóló előfizetéséhez.";
 "Your bonded Mac will install version %@ and restart its services." = "A csatolt Mac telepíti a(z) %@ verziót, és újraindítja a szolgáltatásait.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Próbaidő lejárt";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Lejárt";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "A ingyenes szerverhálózati hozzáférésed véget ért. Az üzenetelőzmények és a helyi adatok továbbra is elérhetők; előfizetéssel folytathatod az üzenetküldést és a csoportok létrehozását.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Próbaidő lejárt — a küldés kikapcsolva";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Az előzményeket és a helyi adatokat továbbra is olvashatod. Előfizetéssel folytathatod az üzenetküldést.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Előfizetés lejárt";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Az előfizetésed véget ért. Az üzenetelőzmények és a helyi adatok továbbra is elérhetők; új előfizetéssel folytathatod az üzenetküldést és a csoportok létrehozását.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Előfizetés lejárt — a küldés kikapcsolva";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Az előzményeket és a helyi adatokat továbbra is olvashatod. Új előfizetéssel folytathatod az üzenetküldést.";

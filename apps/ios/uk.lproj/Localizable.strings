@@ -9729,3 +9729,31 @@ alert title */
 "Spend %1$lld Compute Credits to light up %2$@ for %3$lld days. The credits are deducted immediately." = "Буде витрачено %1$lld обчислювальних балів, щоб увімкнути %2$@ на %3$lld днів. Бали списуються одразу.";
 "Spend %1$lld Compute Credits to subscribe to %2$@ for %3$lld days." = "Витратити %1$lld обчислювальних балів, щоб підписатися на %2$@ на %3$lld днів.";
 "Your bonded Mac will install version %@ and restart its services." = "Ваш прив'язаний Mac встановить версію %@ і перезапустить служби.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired" = "Пробний період минув";
+
+/* POPOPX trial expired surfaces */
+"Expired" = "Минув";
+
+/* POPOPX trial expired surfaces */
+"Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups." = "Безкоштовний доступ до серверної мережі завершено. Історія повідомлень і локальні дані залишаються доступними; підпишіться, щоб продовжувати надсилати повідомлення та створювати групи.";
+
+/* POPOPX trial expired surfaces */
+"Trial expired — sending is turned off" = "Пробний період минув — надсилання вимкнено";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Subscribe to resume sending messages." = "Ви й надалі можете читати історію та відкривати локальні дані. Підпишіться, щоб відновити надсилання повідомлень.";
+
+
+/* POPOPX trial expired surfaces */
+"Subscription expired" = "Підписка минула";
+
+/* POPOPX trial expired surfaces */
+"Your subscription has ended. Message history and local data stay available; renew to keep sending messages and creating groups." = "Ваша підписка завершилася. Історія повідомлень і локальні дані залишаються доступними; поновіть підписку, щоб продовжувати надсилати повідомлення та створювати групи.";
+
+/* POPOPX trial expired surfaces */
+"Subscription expired — sending is turned off" = "Підписка минула — надсилання вимкнено";
+
+/* POPOPX trial expired surfaces */
+"You can still read history and open your local data. Renew to resume sending messages." = "Ви й надалі можете читати історію та відкривати локальні дані. Поновіть підписку, щоб відновити надсилання повідомлень.";
