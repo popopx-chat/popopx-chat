@@ -130,10 +130,8 @@ import chat.popopx.common.ui.theme.popopxReducedMotion
 import chat.popopx.common.views.badges.ANDROID_FOSS_PAYMENT_URL
 import chat.popopx.common.views.badges.badgePaymentUrl
 import chat.popopx.common.views.badges.fossPaymentIsOpaqueBotLink
-import chat.popopx.common.views.helpers.AppBarHeight
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.ModalView
-import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.helpers.openUriCatching
 import chat.popopx.common.views.helpers.withBGApi
@@ -538,30 +536,32 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
   }
 
   ModalView(close = close) {
-    Column(Modifier.fillMaxSize().padding(top = AppBarHeight * fontSizeSqrtMultiplier)) {
-      // The sheet header stays put while the price list scrolls under it, as `PopopxSheetContainer` does.
-      Column(
-        Modifier
-          .fillMaxWidth()
-          .padding(horizontal = PopopxSpace.m)
-          .padding(top = PopopxSpace.m, bottom = PopopxSpace.s),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
-        Text(stringResource(MR.strings.popopx_paywall_title), style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
-        Text(
-          stringResource(MR.strings.popopx_paywall_subtitle),
-          style = PopopxTypeScale.callout,
-          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
-        )
-      }
+    Column(Modifier.fillMaxSize()) {
+      // One scroll region: `ColumnWithScrollBar` already offsets its content by the app bar
+      // (status bar + bar height), so the header must live INSIDE it. Keeping the header outside
+      // and dropping the list into a weighted scroll column stacked a second app-bar spacer above
+      // the segmented control — the 2026-12-08 blank that pushed the tier cards off the first
+      // screen.
       ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
         Column(
           Modifier
             .fillMaxWidth()
             .padding(horizontal = PopopxSpace.m)
-            .padding(bottom = PopopxSpace.l),
+            .padding(top = PopopxSpace.xs, bottom = PopopxSpace.l),
           verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
         ) {
+          // Title block: the app-bar spacer ends right above it, so only the tight xs pad sits
+          // between the back arrow and the large title (the second 2026-12-08 measurement).
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(MR.strings.popopx_paywall_title), style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
+            Text(
+              stringResource(MR.strings.popopx_paywall_subtitle),
+              style = PopopxTypeScale.callout,
+              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+            )
+          }
+
+          // Subtitle → segmented: the 16 dp item spacing of this column, nothing else in between.
           PopopxPaywallSegmented(selected = tab) { tab = it }
 
           if (notice) {
@@ -1223,29 +1223,26 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
   }
 
   ModalView(close = close) {
-    Column(Modifier.fillMaxSize().padding(top = AppBarHeight * fontSizeSqrtMultiplier)) {
-      Column(
-        Modifier
-          .fillMaxWidth()
-          .padding(horizontal = PopopxSpace.m)
-          .padding(top = PopopxSpace.m, bottom = PopopxSpace.s),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-      ) {
-        Text(stringResource(MR.strings.popopx_paywall_credits_name), style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
-        Text(
-          stringResource(MR.strings.popopx_paywall_subtitle),
-          style = PopopxTypeScale.callout,
-          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
-        )
-      }
+    Column(Modifier.fillMaxSize()) {
+      // Same single-scroll shape as the paywall: the header rides inside `ColumnWithScrollBar`
+      // (its app-bar spacer), so the balance card opens right under the subtitle instead of under
+      // a duplicated 56 dp blank.
       ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
         Column(
           Modifier
             .fillMaxWidth()
             .padding(horizontal = PopopxSpace.m)
-            .padding(bottom = PopopxSpace.l),
+            .padding(top = PopopxSpace.xs, bottom = PopopxSpace.l),
           verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
         ) {
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(MR.strings.popopx_paywall_credits_name), style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
+            Text(
+              stringResource(MR.strings.popopx_paywall_subtitle),
+              style = PopopxTypeScale.callout,
+              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+            )
+          }
           Row(
             Modifier
               .fillMaxWidth()
@@ -1478,108 +1475,108 @@ fun PopopxTrialWelcomeSheet(close: () -> Unit) {
   }
 
   ModalView(close = close) {
-    Column(Modifier.fillMaxSize().padding(top = AppBarHeight * fontSizeSqrtMultiplier)) {
-      ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+    // One scroll region (see the paywall): `ColumnWithScrollBar` owns the app-bar offset, so the
+    // title sits xs under the back arrow instead of a duplicated 56 dp spacer below it.
+    ColumnWithScrollBar(Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
+      Column(
+        Modifier
+          .fillMaxWidth()
+          .padding(horizontal = PopopxSpace.m)
+          .padding(top = PopopxSpace.xs, bottom = PopopxSpace.l),
+        verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)) {
+          Text(stringResource(MR.strings.popopx_trial_title), style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
+          Text(
+            stringResource(MR.strings.popopx_trial_subtitle),
+            style = PopopxTypeScale.callout,
+            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
+          )
+        }
+
+        // Hero: the enlarged capsule preview, so the top bar's new inhabitant is seen before
+        // the claim (`:79-94`).
         Column(
           Modifier
             .fillMaxWidth()
-            .padding(horizontal = PopopxSpace.m)
-            .padding(top = PopopxSpace.m, bottom = PopopxSpace.l),
-          verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
+            .background(PopopxMeshInk.copy(alpha = 0.10f), RoundedCornerShape(PopopxRadiusCard))
+            .padding(PopopxSpace.m),
+          verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
         ) {
-          Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)) {
-            Text(stringResource(MR.strings.popopx_trial_title), style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
-            Text(
-              stringResource(MR.strings.popopx_trial_subtitle),
-              style = PopopxTypeScale.callout,
-              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
-            )
-          }
-
-          // Hero: the enlarged capsule preview, so the top bar's new inhabitant is seen before
-          // the claim (`:79-94`).
-          Column(
-            Modifier
-              .fillMaxWidth()
-              .background(PopopxMeshInk.copy(alpha = 0.10f), RoundedCornerShape(PopopxRadiusCard))
-              .padding(PopopxSpace.m),
-            verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
-          ) {
-            PopopxBadgeCapsule(
-              onClick = null,
-              phaseOverride = if (pioneer) null else PopopxBadgePhase.Trial(commerceNowMs() + PopopxCommerceLimits.TRIAL_SECONDS * 1_000),
-            )
-            Text(
-              stringResource(MR.strings.popopx_trial_hero_note, trialDays),
-              style = PopopxTypeScale.caption,
-              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
-            )
-          }
-
-          PopopxSection(title = stringResource(MR.strings.popopx_trial_benefits_title)) {
-            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
-              PopopxBullet(MR.images.ic_lock, stringResource(MR.strings.popopx_trial_benefit_route))
-              PopopxBullet(MR.images.ic_refresh, stringResource(MR.strings.popopx_trial_benefit_fallback, trialDays))
-              PopopxBullet(MR.images.ic_history, stringResource(MR.strings.popopx_trial_benefit_history))
-            }
-          }
-
-          if (canClaim || pioneer) {
-            PopopxSection(
-              title = stringResource(MR.strings.popopx_trial_boundary_title),
-              footnote = stringResource(MR.strings.popopx_trial_boundary_footnote),
-            ) {
-              Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
-                PopopxBullet(MR.images.ic_id_card, stringResource(MR.strings.popopx_trial_boundary_device))
-                PopopxBullet(MR.images.ic_person_off, stringResource(MR.strings.popopx_trial_boundary_no_account))
-                PopopxBullet(MR.images.ic_redeem, stringResource(MR.strings.popopx_trial_boundary_one_time))
-              }
-            }
-          }
-
-          failure?.let {
-            Row(
-              Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colors.error.copy(alpha = 0.10f), RoundedCornerShape(PopopxRadiusControl))
-                .padding(PopopxSpace.s),
-              horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
-              verticalAlignment = Alignment.Top,
-            ) {
-              Icon(painterResource(MR.images.ic_error), null, Modifier.size(PopopxSize.iconM), tint = MaterialTheme.colors.error)
-              Text(it, style = PopopxTypeScale.caption, color = MaterialTheme.colors.onBackground)
-            }
-          }
-
-          when {
-            // A claimed pioneer trial is a lit badge with a detail page of its own
-            // (`PopopxTrialWelcomeModal.swift:221`: "See badge details"), not only a dead end.
-            pioneer -> PopopxSecondaryButton(
-              text = stringResource(MR.strings.popopx_badge_detail_view),
-              icon = MR.images.ic_visibility,
-              onClick = {
-                close()
-                showPopopxBadgeDetail()
-              }
-            )
-            canClaim -> PopopxPrimaryButton(
-              text = stringResource(MR.strings.popopx_trial_claim, trialDays),
-              onClick = claim,
-              icon = MR.images.ic_star,
-              loading = claiming,
-            )
-            else -> PopopxSecondaryButton(text = stringResource(MR.strings.popopx_trial_close), onClick = close)
-          }
-          // The paid exit stays below the free step in every state (`:168-177`).
-          PopopxSecondaryButton(
-            text = stringResource(MR.strings.popopx_paywall_choose_plan),
-            icon = MR.images.ic_id_card,
-            onClick = {
-              close()
-              showPopopxBadgePaywall(notice = false)
-            }
+          PopopxBadgeCapsule(
+            onClick = null,
+            phaseOverride = if (pioneer) null else PopopxBadgePhase.Trial(commerceNowMs() + PopopxCommerceLimits.TRIAL_SECONDS * 1_000),
+          )
+          Text(
+            stringResource(MR.strings.popopx_trial_hero_note, trialDays),
+            style = PopopxTypeScale.caption,
+            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
           )
         }
+
+        PopopxSection(title = stringResource(MR.strings.popopx_trial_benefits_title)) {
+          Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
+            PopopxBullet(MR.images.ic_lock, stringResource(MR.strings.popopx_trial_benefit_route))
+            PopopxBullet(MR.images.ic_refresh, stringResource(MR.strings.popopx_trial_benefit_fallback, trialDays))
+            PopopxBullet(MR.images.ic_history, stringResource(MR.strings.popopx_trial_benefit_history))
+          }
+        }
+
+        if (canClaim || pioneer) {
+          PopopxSection(
+            title = stringResource(MR.strings.popopx_trial_boundary_title),
+            footnote = stringResource(MR.strings.popopx_trial_boundary_footnote),
+          ) {
+            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
+              PopopxBullet(MR.images.ic_id_card, stringResource(MR.strings.popopx_trial_boundary_device))
+              PopopxBullet(MR.images.ic_person_off, stringResource(MR.strings.popopx_trial_boundary_no_account))
+              PopopxBullet(MR.images.ic_redeem, stringResource(MR.strings.popopx_trial_boundary_one_time))
+            }
+          }
+        }
+
+        failure?.let {
+          Row(
+            Modifier
+              .fillMaxWidth()
+              .background(MaterialTheme.colors.error.copy(alpha = 0.10f), RoundedCornerShape(PopopxRadiusControl))
+              .padding(PopopxSpace.s),
+            horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
+            verticalAlignment = Alignment.Top,
+          ) {
+            Icon(painterResource(MR.images.ic_error), null, Modifier.size(PopopxSize.iconM), tint = MaterialTheme.colors.error)
+            Text(it, style = PopopxTypeScale.caption, color = MaterialTheme.colors.onBackground)
+          }
+        }
+
+        when {
+          // A claimed pioneer trial is a lit badge with a detail page of its own
+          // (`PopopxTrialWelcomeModal.swift:221`: "See badge details"), not only a dead end.
+          pioneer -> PopopxSecondaryButton(
+            text = stringResource(MR.strings.popopx_badge_detail_view),
+            icon = MR.images.ic_visibility,
+            onClick = {
+              close()
+              showPopopxBadgeDetail()
+            }
+          )
+          canClaim -> PopopxPrimaryButton(
+            text = stringResource(MR.strings.popopx_trial_claim, trialDays),
+            onClick = claim,
+            icon = MR.images.ic_star,
+            loading = claiming,
+          )
+          else -> PopopxSecondaryButton(text = stringResource(MR.strings.popopx_trial_close), onClick = close)
+        }
+        // The paid exit stays below the free step in every state (`:168-177`).
+        PopopxSecondaryButton(
+          text = stringResource(MR.strings.popopx_paywall_choose_plan),
+          icon = MR.images.ic_id_card,
+          onClick = {
+            close()
+            showPopopxBadgePaywall(notice = false)
+          }
+        )
       }
     }
   }
@@ -1713,47 +1710,47 @@ fun PopopxVoucherRedeemSheet(close: () -> Unit) {
   }
 
   ModalView(close = close) {
-    Column(Modifier.fillMaxSize().padding(top = AppBarHeight * fontSizeSqrtMultiplier)) {
-      ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
-        Column(
-          Modifier
-            .fillMaxWidth()
-            .padding(horizontal = PopopxSpace.m)
-            .padding(top = PopopxSpace.m, bottom = PopopxSpace.l),
-          verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
-        ) {
-          Text(stringResource(MR.strings.popopx_redeem_title), style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
-          PopopxOnboardingTextField(
-            prompt = stringResource(MR.strings.popopx_redeem_hint),
-            value = value,
-            icon = MR.images.ic_redeem,
+    // One scroll region (see the paywall): the redeem title sits xs under the back arrow, and the
+    // input field follows the title at the column's own 16 dp rhythm.
+    ColumnWithScrollBar(Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
+      Column(
+        Modifier
+          .fillMaxWidth()
+          .padding(horizontal = PopopxSpace.m)
+          .padding(top = PopopxSpace.xs, bottom = PopopxSpace.l),
+        verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
+      ) {
+        Text(stringResource(MR.strings.popopx_redeem_title), style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
+        PopopxOnboardingTextField(
+          prompt = stringResource(MR.strings.popopx_redeem_hint),
+          value = value,
+          icon = MR.images.ic_redeem,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+          PopopxGhostButton(
+            text = stringResource(MR.strings.popopx_redeem_paste),
+            modifier = Modifier.weight(1f),
+            onClick = {
+              val text = clipboard.getText()?.text
+              if (text.isNullOrBlank()) showToast(generalGetString(MR.strings.popopx_redeem_clipboard_empty))
+              else value.value = text
+            }
           )
-          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
-            PopopxGhostButton(
-              text = stringResource(MR.strings.popopx_redeem_paste),
-              modifier = Modifier.weight(1f),
-              onClick = {
-                val text = clipboard.getText()?.text
-                if (text.isNullOrBlank()) showToast(generalGetString(MR.strings.popopx_redeem_clipboard_empty))
-                else value.value = text
-              }
-            )
-            PopopxPrimaryButton(
-              text = stringResource(MR.strings.popopx_redeem_action),
-              onClick = submit,
-              modifier = Modifier.weight(1f),
-              enabled = value.value.isNotBlank(),
-              loading = submitting,
-              loadingText = stringResource(MR.strings.commerce_sending),
-            )
-          }
-          terminal?.let {
-            Text(
-              it.message,
-              style = PopopxTypeScale.subheadline,
-              color = if (it.isError) MaterialTheme.colors.error else PopopxSuccessInk
-            )
-          }
+          PopopxPrimaryButton(
+            text = stringResource(MR.strings.popopx_redeem_action),
+            onClick = submit,
+            modifier = Modifier.weight(1f),
+            enabled = value.value.isNotBlank(),
+            loading = submitting,
+            loadingText = stringResource(MR.strings.commerce_sending),
+          )
+        }
+        terminal?.let {
+          Text(
+            it.message,
+            style = PopopxTypeScale.subheadline,
+            color = if (it.isError) MaterialTheme.colors.error else PopopxSuccessInk
+          )
         }
       }
     }
@@ -1809,146 +1806,147 @@ fun PopopxBadgeDetailSheet(close: () -> Unit, onOpenPaywall: () -> Unit) {
   val secondary = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
 
   ModalView(close = close) {
-    Column(Modifier.fillMaxSize().padding(top = AppBarHeight * fontSizeSqrtMultiplier)) {
-      ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
-        Column(
-          Modifier
-            .fillMaxWidth()
-            .padding(horizontal = PopopxSpace.m)
-            .padding(top = PopopxSpace.m, bottom = PopopxSpace.l),
-          verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
+    // One scroll region (see the paywall): the status card opens directly under the app bar, so
+    // the capsule and the provenance rows are on the first screen instead of under a duplicated
+    // 56 dp spacer.
+    ColumnWithScrollBar(Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
+      Column(
+        Modifier
+          .fillMaxWidth()
+          .padding(horizontal = PopopxSpace.m)
+          .padding(top = PopopxSpace.xs, bottom = PopopxSpace.l),
+        verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
+      ) {
+        // Status card: the capsule itself, the state's name, and the sentence the capsule
+        // compresses into a pill.
+        PopopxGlassSurface(
+          tier = PopopxGlassTier.Tinted,
+          cornerRadius = PopopxRadiusCard,
+          backdrop = null,
+          backdropOrigin = Offset.Unspecified,
+          modifier = Modifier.fillMaxWidth(),
         ) {
-          // Status card: the capsule itself, the state's name, and the sentence the capsule
-          // compresses into a pill.
-          PopopxGlassSurface(
-            tier = PopopxGlassTier.Tinted,
-            cornerRadius = PopopxRadiusCard,
-            backdrop = null,
-            backdropOrigin = Offset.Unspecified,
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
-              PopopxBadgeCapsule(onClick = null)
-              Text(
-                when (phase) {
-                  is PopopxBadgePhase.Trial -> stringResource(MR.strings.popopx_badge_detail_state_trial)
-                  is PopopxBadgePhase.Active -> stringResource(MR.strings.popopx_badge_detail_state_active)
-                  PopopxBadgePhase.Dormant -> stringResource(MR.strings.popopx_badge_detail_state_dormant)
-                },
-                style = PopopxTypeScale.headline,
-                color = MaterialTheme.colors.onBackground
-              )
-              Text(
-                when (phase) {
-                  is PopopxBadgePhase.Trial ->
-                    stringResource(MR.strings.popopx_badge_detail_remaining_trial, popopxCapsuleClock(remaining))
-                  is PopopxBadgePhase.Active -> stringResource(
-                    MR.strings.popopx_badge_detail_remaining_active,
-                    popopxDetailDate(phase.expiresAtMs),
-                    popopxCapsuleClock(remaining),
-                  )
-                  PopopxBadgePhase.Dormant ->
-                    stringResource(MR.strings.popopx_badge_detail_dormant_subtitle)
-                },
-                style = PopopxTypeScale.subheadline,
-                color = secondary
-              )
-            }
-          }
-
-          PopopxMembershipCard()
-
-          if (record != null) {
-            PopopxSection(title = stringResource(MR.strings.popopx_badge_detail_provenance_title)) {
-              Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
-                PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_source), popopxBadgeSourceName(record.source))
-                PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_plan), popopxPlanValue(record))
-                PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_issued), popopxDetailDate(record.issuedAtMs))
-                PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_expires), popopxDetailDate(record.expiresAtMs))
-                val digest = record.receiptDigest
-                if (!digest.isNullOrBlank()) {
-                  PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_digest), digest, monospaced = true)
-                }
-              }
-            }
-          }
-
-          if (subscriptionSource) {
-            PopopxSection(
-              title = stringResource(MR.strings.popopx_badge_detail_subscription_title),
-              footnote = stringResource(MR.strings.popopx_paywall_renewal_statement),
-            ) {
-              Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
-                PopopxDetailRow(
-                  stringResource(MR.strings.popopx_badge_detail_renewal_state),
-                  when (autoRenew) {
-                    true -> stringResource(MR.strings.popopx_badge_detail_renewing)
-                    false -> stringResource(MR.strings.popopx_badge_detail_cancelled)
-                    null -> stringResource(MR.strings.popopx_badge_detail_unknown)
-                  },
-                )
-                if (autoRenew != null) {
-                  PopopxDetailRow(
-                    stringResource(MR.strings.popopx_badge_detail_auto_renew),
-                    stringResource(
-                      if (autoRenew) MR.strings.popopx_badge_detail_on
-                      else MR.strings.popopx_badge_detail_off
-                    ),
-                  )
-                }
-                if (record != null) {
-                  PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_next), popopxDetailDate(record.expiresAtMs))
-                }
-                if (autoRenew == null) {
-                  Text(
-                    stringResource(MR.strings.popopx_badge_detail_status_unavailable),
-                    style = PopopxTypeScale.caption,
-                    color = secondary
-                  )
-                }
-              }
-            }
-          }
-
-          PopopxSection(
-            title = stringResource(MR.strings.popopx_badge_detail_rotation_title),
-            footnote = stringResource(MR.strings.popopx_badge_detail_rotation_footnote),
-          ) {
-            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
-              PopopxDetailRow(
-                stringResource(MR.strings.popopx_badge_detail_rotation_count_label),
-                (record?.rotationIndex ?: 0).toString(),
-              )
-              PopopxDetailRow(
-                stringResource(MR.strings.popopx_badge_detail_rotation_interval_label),
-                stringResource(MR.strings.popopx_badge_detail_interval_value, PopopxCommerceLimits.NODE_ROTATION_SECONDS),
-              )
-            }
-          }
-
-          PopopxSection(title = stringResource(MR.strings.popopx_badge_detail_boundary_title)) {
-            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
-              PopopxBullet(MR.images.ic_check_circle_filled, stringResource(MR.strings.popopx_badge_detail_boundary_local), tint = PopopxSuccessInk)
-              PopopxBullet(MR.images.ic_check_circle_filled, stringResource(MR.strings.popopx_badge_detail_boundary_fallback), tint = PopopxSuccessInk)
-              PopopxBullet(MR.images.ic_check_circle_filled, stringResource(MR.strings.popopx_badge_detail_boundary_no_probe), tint = PopopxSuccessInk)
-            }
-          }
-
-          PopopxPrimaryButton(
-            text = stringResource(MR.strings.popopx_badge_detail_renew),
-            icon = MR.images.ic_refresh,
-            onClick = onOpenPaywall,
-          )
-          val manageSku = if (subscriptionSource) popopxLiveSubscriptionSku() else null
-          if (manageSku != null) {
-            PopopxSecondaryButton(
-              text = stringResource(MR.strings.popopx_badge_detail_manage),
-              icon = MR.images.ic_id_card,
-              onClick = { platform.androidManageBadgeSubscription(manageSku.productId) },
+          Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+            PopopxBadgeCapsule(onClick = null)
+            Text(
+              when (phase) {
+                is PopopxBadgePhase.Trial -> stringResource(MR.strings.popopx_badge_detail_state_trial)
+                is PopopxBadgePhase.Active -> stringResource(MR.strings.popopx_badge_detail_state_active)
+                PopopxBadgePhase.Dormant -> stringResource(MR.strings.popopx_badge_detail_state_dormant)
+              },
+              style = PopopxTypeScale.headline,
+              color = MaterialTheme.colors.onBackground
             )
-          } else {
-            PopopxGhostButton(text = stringResource(MR.strings.popopx_paywall_close), onClick = close)
+            Text(
+              when (phase) {
+                is PopopxBadgePhase.Trial ->
+                  stringResource(MR.strings.popopx_badge_detail_remaining_trial, popopxCapsuleClock(remaining))
+                is PopopxBadgePhase.Active -> stringResource(
+                  MR.strings.popopx_badge_detail_remaining_active,
+                  popopxDetailDate(phase.expiresAtMs),
+                  popopxCapsuleClock(remaining),
+                )
+                PopopxBadgePhase.Dormant ->
+                  stringResource(MR.strings.popopx_badge_detail_dormant_subtitle)
+              },
+              style = PopopxTypeScale.subheadline,
+              color = secondary
+            )
           }
+        }
+
+        PopopxMembershipCard()
+
+        if (record != null) {
+          PopopxSection(title = stringResource(MR.strings.popopx_badge_detail_provenance_title)) {
+            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+              PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_source), popopxBadgeSourceName(record.source))
+              PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_plan), popopxPlanValue(record))
+              PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_issued), popopxDetailDate(record.issuedAtMs))
+              PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_expires), popopxDetailDate(record.expiresAtMs))
+              val digest = record.receiptDigest
+              if (!digest.isNullOrBlank()) {
+                PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_digest), digest, monospaced = true)
+              }
+            }
+          }
+        }
+
+        if (subscriptionSource) {
+          PopopxSection(
+            title = stringResource(MR.strings.popopx_badge_detail_subscription_title),
+            footnote = stringResource(MR.strings.popopx_paywall_renewal_statement),
+          ) {
+            Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+              PopopxDetailRow(
+                stringResource(MR.strings.popopx_badge_detail_renewal_state),
+                when (autoRenew) {
+                  true -> stringResource(MR.strings.popopx_badge_detail_renewing)
+                  false -> stringResource(MR.strings.popopx_badge_detail_cancelled)
+                  null -> stringResource(MR.strings.popopx_badge_detail_unknown)
+                },
+              )
+              if (autoRenew != null) {
+                PopopxDetailRow(
+                  stringResource(MR.strings.popopx_badge_detail_auto_renew),
+                  stringResource(
+                    if (autoRenew) MR.strings.popopx_badge_detail_on
+                    else MR.strings.popopx_badge_detail_off
+                  ),
+                )
+              }
+              if (record != null) {
+                PopopxDetailRow(stringResource(MR.strings.popopx_badge_detail_next), popopxDetailDate(record.expiresAtMs))
+              }
+              if (autoRenew == null) {
+                Text(
+                  stringResource(MR.strings.popopx_badge_detail_status_unavailable),
+                  style = PopopxTypeScale.caption,
+                  color = secondary
+                )
+              }
+            }
+          }
+        }
+
+        PopopxSection(
+          title = stringResource(MR.strings.popopx_badge_detail_rotation_title),
+          footnote = stringResource(MR.strings.popopx_badge_detail_rotation_footnote),
+        ) {
+          Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+            PopopxDetailRow(
+              stringResource(MR.strings.popopx_badge_detail_rotation_count_label),
+              (record?.rotationIndex ?: 0).toString(),
+            )
+            PopopxDetailRow(
+              stringResource(MR.strings.popopx_badge_detail_rotation_interval_label),
+              stringResource(MR.strings.popopx_badge_detail_interval_value, PopopxCommerceLimits.NODE_ROTATION_SECONDS),
+            )
+          }
+        }
+
+        PopopxSection(title = stringResource(MR.strings.popopx_badge_detail_boundary_title)) {
+          Column(Modifier.padding(PopopxSpace.m), verticalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
+            PopopxBullet(MR.images.ic_check_circle_filled, stringResource(MR.strings.popopx_badge_detail_boundary_local), tint = PopopxSuccessInk)
+            PopopxBullet(MR.images.ic_check_circle_filled, stringResource(MR.strings.popopx_badge_detail_boundary_fallback), tint = PopopxSuccessInk)
+            PopopxBullet(MR.images.ic_check_circle_filled, stringResource(MR.strings.popopx_badge_detail_boundary_no_probe), tint = PopopxSuccessInk)
+          }
+        }
+
+        PopopxPrimaryButton(
+          text = stringResource(MR.strings.popopx_badge_detail_renew),
+          icon = MR.images.ic_refresh,
+          onClick = onOpenPaywall,
+        )
+        val manageSku = if (subscriptionSource) popopxLiveSubscriptionSku() else null
+        if (manageSku != null) {
+          PopopxSecondaryButton(
+            text = stringResource(MR.strings.popopx_badge_detail_manage),
+            icon = MR.images.ic_id_card,
+            onClick = { platform.androidManageBadgeSubscription(manageSku.productId) },
+          )
+        } else {
+          PopopxGhostButton(text = stringResource(MR.strings.popopx_paywall_close), onClick = close)
         }
       }
     }
