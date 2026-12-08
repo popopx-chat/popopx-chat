@@ -14,6 +14,9 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.platform.onRightClick
+import chat.popopx.common.ui.theme.LocalPopopxMacMessagesStyle
+import chat.popopx.common.ui.theme.PopopxSeparator
+import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.views.helpers.*
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
@@ -43,6 +46,7 @@ actual fun ChatListNavLinkLayout(
   // appears, and the key opens the same menu the right click does.
   val interaction = remember { MutableInteractionSource() }
   val hovered by interaction.collectIsHoveredAsState()
+  val ios = LocalPopopxMacMessagesStyle.current
   var modifier = Modifier.fillMaxWidth()
   if (!disabled) modifier = modifier
     .combinedClickable(
@@ -62,7 +66,12 @@ actual fun ChatListNavLinkLayout(
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(start = 8.dp, top = 8.dp, end = 12.dp, bottom = 8.dp),
+          .padding(
+            start = if (ios) 16.dp else 8.dp,
+            top = if (ios) 10.dp else 8.dp,
+            end = if (ios) 16.dp else 12.dp,
+            bottom = if (ios) 10.dp else 8.dp,
+          ),
         verticalAlignment = Alignment.Top
       ) {
         chatLinkPreview()
@@ -88,8 +97,9 @@ actual fun ChatListNavLinkLayout(
     }
   }
   if (selectedChat.value || nextChatSelected.value) {
-    Divider()
+    if (ios) Divider(thickness = PopopxSize.hairline, color = PopopxSeparator) else Divider()
   } else {
-    Divider(Modifier.padding(horizontal = 8.dp))
+    if (ios) Divider(Modifier.padding(start = 16.dp), thickness = PopopxSize.hairline, color = PopopxSeparator)
+    else Divider(Modifier.padding(horizontal = 8.dp))
   }
 }

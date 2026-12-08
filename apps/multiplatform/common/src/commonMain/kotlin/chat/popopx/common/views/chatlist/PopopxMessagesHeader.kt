@@ -102,6 +102,19 @@ private val PopopxIdentityNameMaxWidth = 46.dp
  */
 internal val PopopxMessagesStatusRowHeight = 40.dp
 
+/**
+ * Structural decisions for the macOS Messages chrome: one navigation row instead of two, no
+ * one-hand card, no connect banners, and the paste-link route living in the plus menu.
+ */
+internal object PopopxMacMessagesChrome {
+  fun headerRows(desktop: Boolean): Int = if (desktop) 1 else 2
+  fun showsStatusRow(desktop: Boolean): Boolean = !desktop
+  fun showsOneHandToggleCard(desktop: Boolean): Boolean = !desktop
+  fun showsConnectBanner(desktop: Boolean): Boolean = !desktop
+  fun plusMenuShowsPasteLink(desktop: Boolean): Boolean = desktop
+  fun statusRowReserve(android: Boolean, height: androidx.compose.ui.unit.Dp) = if (android) height else 0.dp
+}
+
 @Composable
 internal fun PopopxMessagesHeader(
   identity: @Composable RowScope.(compact: Boolean) -> Unit,
@@ -115,6 +128,7 @@ internal fun PopopxMessagesHeader(
   onScan: () -> Unit,
   onMyQR: () -> Unit,
   onMintLink: () -> Unit,
+  onPasteLink: (() -> Unit)? = null,
 ) {
   BoxWithConstraints(
     Modifier
@@ -122,30 +136,27 @@ internal fun PopopxMessagesHeader(
       .background(PopopxCanvas)
       .statusBarsPadding()
   ) {
-    val paneWidth = maxWidth
-    val labelled = paneWidth >= POPOPX_STATUS_LABEL_MIN_WIDTH
-    // The macOS workbench mounts this row in a 388dp column, where the full labels never fit but the
-    // badge's days must stay legible: the badge alone steps up to its compact chip at 300dp.
-    val badgeLabelled = labelled || (appPlatform.isDesktop && paneWidth >= POPOPX_BADGE_LABEL_MIN_WIDTH)
-    // Phones trade the capsule's name for the pills; the desktop column keeps the name and yields the
-    // subscription badge instead — the iOS header this mirrors has no such badge, and the servers
-    // summary stays one tap away on Me.
-    val compactIdentity = paneWidth < POPOPX_IDENTITY_NAME_MIN_WIDTH && !appPlatform.isDesktop
-    val showStatusBadge = !appPlatform.isDesktop || paneWidth >= POPOPX_IDENTITY_NAME_MIN_WIDTH
-    val showBrandMark = appPlatform.isDesktop || paneWidth >= POPOPX_BRAND_MARK_MIN_WIDTH
-    Column(Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.m)) {
+    if (PopopxMacMessagesChrome.headerRows(appPlatform.isDesktop) == 1) {
+      // macOS navigation head: one row, the screen title on the leading edge and only the controls
+      // that belong to this screen on the trailing edge. The status cluster and membership badge
+      // move off Messages (they stay on Me and the connectivity strip below the search row).
       Row(
         Modifier
           .fillMaxWidth()
-          .height(AppBarHeight * fontSizeSqrtMultiplier),
+          .height(AppBarHeight * fontSizeSqrtMultiplier)
+          .padding(horizontal = PopopxSpace.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
       ) {
-        if (showBrandMark) {
-          PopopxBrandMark(panicWipe)
-        }
-        identity(compactIdentity)
-        Spacer(Modifier.weight(1f))
+        Text(
+          stringResource(MR.strings.your_chats),
+          style = PopopxTypeScale.headline,
+          color = MaterialTheme.colors.onBackground,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f)
+        )
+        identity(true)
         buttons.forEach { it() }
         if (showNewChat) {
           PopopxPlusMenu(
@@ -155,23 +166,60 @@ internal fun PopopxMessagesHeader(
             onScan = onScan,
             onMyQR = onMyQR,
             onMintLink = onMintLink,
+            onPasteLink = onPasteLink,
           )
         }
       }
-      // Row 2: the subscription entry and the four-in-one status cluster on their own line, never
-      // sharing the width squeeze with the identity capsule and the plus.
-      Row(
-        Modifier
-          .fillMaxWidth()
-          .heightIn(min = PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
-      ) {
-        if (showStatusBadge) {
-          statusBadge()
+    } else {
+      val paneWidth = maxWidth
+      val labelled = paneWidth >= POPOPX_STATUS_LABEL_MIN_WIDTH
+      // The badge alone steps up to its compact chip at 300dp so its days stay legible.
+      val badgeLabelled = labelled || (appPlatform.isDesktop && paneWidth >= POPOPX_BADGE_LABEL_MIN_WIDTH)
+      // Phones trade the capsule's name for the pills.
+      val compactIdentity = paneWidth < POPOPX_IDENTITY_NAME_MIN_WIDTH && !appPlatform.isDesktop
+      val showStatusBadge = !appPlatform.isDesktop || paneWidth >= POPOPX_IDENTITY_NAME_MIN_WIDTH
+      val showBrandMark = appPlatform.isDesktop || paneWidth >= POPOPX_BRAND_MARK_MIN_WIDTH
+      Column(Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.m)) {
+        Row(
+          Modifier
+            .fillMaxWidth()
+            .height(AppBarHeight * fontSizeSqrtMultiplier),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
+        ) {
+          if (showBrandMark) {
+            PopopxBrandMark(panicWipe)
+          }
+          identity(compactIdentity)
+          Spacer(Modifier.weight(1f))
+          buttons.forEach { it() }
+          if (showNewChat) {
+            PopopxPlusMenu(
+              onAddFriend = onAddFriend,
+              onStartGroupChat = onStartGroupChat,
+              onCreateChannel = onCreateChannel,
+              onScan = onScan,
+              onMyQR = onMyQR,
+              onMintLink = onMintLink,
+              onPasteLink = onPasteLink,
+            )
+          }
         }
-        PopopxMessagesStatusCluster(labelled, badgeLabelled)
-        Spacer(Modifier.weight(1f))
+        // Row 2: the subscription entry and the four-in-one status cluster on their own line, never
+        // sharing the width squeeze with the identity capsule and the plus.
+        Row(
+          Modifier
+            .fillMaxWidth()
+            .heightIn(min = PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
+        ) {
+          if (showStatusBadge) {
+            statusBadge()
+          }
+          PopopxMessagesStatusCluster(labelled, badgeLabelled)
+          Spacer(Modifier.weight(1f))
+        }
       }
     }
   }
@@ -319,8 +367,9 @@ internal fun PopopxIdentitySwitcher(name: String?, userPickerState: MutableState
 
 /**
  * `PopopxPlusMenu` (:430-495): a plain 44dp plus (label ink, no filled chip) opening the same six
- * entries — add friends, group, public channel, scan, my QR code, separator, one-time link. The host
- * passes the destinations, so the entry stays a control rather than a second navigation tree.
+ * entries — add friends, group, public channel, scan, my QR code, separator, one-time link — plus the
+ * paste-invite entry on the desktop, where the old bottom banner no longer exists. The host passes
+ * the destinations, so the entry stays a control rather than a second navigation tree.
  */
 @Composable
 private fun PopopxPlusMenu(
@@ -330,6 +379,7 @@ private fun PopopxPlusMenu(
   onScan: () -> Unit,
   onMyQR: () -> Unit,
   onMintLink: () -> Unit,
+  onPasteLink: (() -> Unit)? = null,
 ) {
   var expanded by remember { mutableStateOf(false) }
   val haptics = LocalHapticFeedback.current
@@ -358,6 +408,12 @@ private fun PopopxPlusMenu(
       PopopxPlusMenuItem(MR.images.ic_person_add, stringResource(MR.strings.button_add_friends)) {
         expanded = false
         onAddFriend()
+      }
+      if (PopopxMacMessagesChrome.plusMenuShowsPasteLink(appPlatform.isDesktop) && onPasteLink != null) {
+        PopopxPlusMenuItem(MR.images.ic_link, stringResource(MR.strings.paste_link)) {
+          expanded = false
+          onPasteLink()
+        }
       }
       PopopxPlusMenuItem(MR.images.ic_group, stringResource(MR.strings.create_group_button)) {
         expanded = false

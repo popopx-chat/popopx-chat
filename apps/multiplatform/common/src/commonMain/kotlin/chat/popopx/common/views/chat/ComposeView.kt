@@ -3,9 +3,11 @@ package chat.popopx.common.views.chat
 
 import SectionItemView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -2255,8 +2257,12 @@ fun ComposeView(
       }
     }
 
-    Surface(color = MaterialTheme.colors.background, contentColor = MaterialTheme.colors.onBackground) {
-      Divider()
+    val macIosStyle = LocalPopopxMacMessagesStyle.current
+    Surface(
+      color = if (macIosStyle) PopopxCanvas else MaterialTheme.colors.background,
+      contentColor = MaterialTheme.colors.onBackground
+    ) {
+      if (!macIosStyle) Divider()
       if (chat.chatInfo is ChatInfo.Group && chat.chatInfo.groupInfo.nextConnectPrepared) {
         if (chat.chatInfo.groupInfo.businessChat == null) {
           val isChannel = chat.chatInfo.groupInfo.useRelays
@@ -2340,7 +2346,7 @@ fun ComposeView(
             draftText = composeState.value.message.text,
             history = { chatsCtx.chatItems.value.takeLast(PopopxEcoAssistantState.CONTEXT_WINDOW).map { it.text } },
           )
-          Divider()
+          if (!macIosStyle) Divider()
           val broadcastPlaceholder = (chat.chatInfo as? ChatInfo.Group)?.groupInfo?.let { gi ->
             if (gi.useRelays && gi.membership.memberRole >= GroupMemberRole.Owner && chat.chatInfo.groupChatScope() == null) generalGetString(MR.strings.compose_view_broadcast)
             else null
@@ -2357,6 +2363,22 @@ fun ComposeView(
               toolbarActions = { ComposeToolbarActions() },
               primaryOverride = stopSlot
             )
+          } else if (macIosStyle) {
+            // iOS composer: a floating capsule carrying the keys and the inline send arrow, no flat
+            // divider band and no heavy border on the window edge.
+            Row(
+              Modifier
+                .fillMaxWidth()
+                .padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.xs)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(PopopxSurface)
+                .border(PopopxSize.hairline, PopopxHairlineStrong, RoundedCornerShape(percent = 50))
+                .padding(horizontal = PopopxSpace.xxs, vertical = 2.dp),
+              verticalAlignment = Alignment.Bottom
+            ) {
+              ComposeActionButtons()
+              SendMsgView_(disableSendButton = disableSendButton, placeholder = broadcastPlaceholder)
+            }
           } else {
             Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
               ComposeActionButtons()

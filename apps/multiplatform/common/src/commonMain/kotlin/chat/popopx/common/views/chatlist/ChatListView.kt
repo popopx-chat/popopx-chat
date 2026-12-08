@@ -543,7 +543,7 @@ private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFiel
 private fun AndroidOnboardingCards() {
   val oneHandUI = remember { appPrefs.oneHandUI.state }
   val topPad = topPaddingToContent(false) +
-    (if (appPlatform.isAndroid || appPlatform.isDesktop) PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier else 0.dp) +
+    PopopxMacMessagesChrome.statusRowReserve(appPlatform.isAndroid, PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier) +
     if (appPlatform.isAndroid) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
   val bottomPad = if (oneHandUI.value && !appPlatform.isAndroid) {
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier
@@ -732,6 +732,18 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
         }
       }
     }
+    // The old bottom "Paste link" banner connected straight from the clipboard when it held a
+    // connection link; the plus menu keeps that exact route and falls back to the connect screen.
+    val pasteInviteLink: (() -> Unit)? = if (PopopxMacMessagesChrome.plusMenuShowsPasteLink(appPlatform.isDesktop)) {
+      {
+        val text = runCatching { clipboard.getText()?.text }.getOrNull()?.trim().orEmpty()
+        if (isConnectionLink(text)) {
+          connectIfOpenedViaUri(chatModel.remoteHostId(), text, chatModel)
+        } else {
+          openNewChat(NewChatOption.CONNECT, false)()
+        }
+      }
+    } else null
     PopopxMessagesHeader(
       identity = androidIdentity,
       panicWipe = panicWipe,
@@ -756,6 +768,7 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
       onScan = openNewChat(NewChatOption.CONNECT, true),
       onMyQR = { showPopopxMyAddress(chatModel) },
       onMintLink = openNewChat(NewChatOption.INVITE, false),
+      onPasteLink = pasteInviteLink,
     )
   } else {
     DefaultAppBar(
@@ -940,15 +953,15 @@ private fun openAppLink(rhId: Long?, uri: String) {
 private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState<TextFieldValue>, searchShowingPopopxLink: MutableState<Boolean>, searchChatFilteredByPopopxLink: MutableState<Set<String>>, connectNameCandidate: MutableState<String?>) {
   Box {
     // `PopopxChatSearchRow` (ChatsListView.swift:934-985): a card on the page, radius 12, minimum 44 high,
-    // 16pt outer margins and 12pt inner padding. Desktop keeps its full-bleed row so the snapshot baseline
-    // and the window layout are unchanged.
-    val androidCard = appPlatform.isAndroid
+    // 16pt outer margins and 12pt inner padding. The macOS workbench takes the same card; previews keep
+    // the full-bleed row so the snapshot baselines are unchanged.
+    val searchCard = appPlatform.isAndroid || LocalPopopxMacMessagesStyle.current
     Row(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier
         .fillMaxWidth()
         .then(
-          if (androidCard) Modifier
+          if (searchCard) Modifier
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colors.surface)
@@ -962,7 +975,7 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
       Icon(
         painterResource(MR.images.ic_search),
         contentDescription = null,
-        Modifier.padding(start = if (androidCard) 0.dp else DEFAULT_PADDING, end = DEFAULT_PADDING_HALF).size(if (androidCard) 16.dp else 22.dp * fontSizeSqrtMultiplier),
+        Modifier.padding(start = if (searchCard) 0.dp else DEFAULT_PADDING, end = DEFAULT_PADDING_HALF).size(if (searchCard) 16.dp else 22.dp * fontSizeSqrtMultiplier),
         tint = MaterialTheme.colors.secondary
       )
       SearchTextField(
@@ -1049,7 +1062,9 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
       }
     }
     val oneHandUI = remember { appPrefs.oneHandUI.state }
-    Divider(Modifier.align(if (!oneHandUI.value || appPlatform.isAndroid) Alignment.BottomStart else Alignment.TopStart))
+    if (!LocalPopopxMacMessagesStyle.current) {
+      Divider(Modifier.align(if (!oneHandUI.value || appPlatform.isAndroid) Alignment.BottomStart else Alignment.TopStart))
+    }
   }
 }
 
@@ -1220,9 +1235,10 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val routeFilter = PopopxChatRouteFilter.entries.firstOrNull { it.name == routeFilterName.value } ?: PopopxChatRouteFilter.ALL
   val chats = filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), activeFilter.value, routeFilter)
   val topBarLayout = appPlatform.isAndroid || appPlatform.isDesktop || !oneHandUI.value
-  // The popopx header grows by its status row (row 2) on Android/desktop; the list's first spacer
-  // is what keeps content clear of the overlay toolbar, so it must grow by the same amount.
-  val popopxStatusRow = if (appPlatform.isAndroid || appPlatform.isDesktop) PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier else 0.dp
+  // The popopx header grows by its status row (row 2) on Android; the macOS head is a single row.
+  val popopxStatusRow = PopopxMacMessagesChrome.statusRowReserve(
+    appPlatform.isAndroid, PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier
+  )
   val topPaddingToContent = topPaddingToContent(false) + popopxStatusRow + if (topBarLayout) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
   LazyColumnWithScrollBar(
@@ -1285,7 +1301,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
         }
       }
     }
-    if (!oneHandUICardShown.value) {
+    if (!oneHandUICardShown.value && PopopxMacMessagesChrome.showsOneHandToggleCard(appPlatform.isDesktop)) {
       item {
         ToggleChatListCard()
       }
@@ -1388,7 +1404,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
       } }
       ChatListNavLinkView(chat, nextChatSelected)
     }
-    if (!addressCreationCardShown.value) {
+    if (!addressCreationCardShown.value && PopopxMacMessagesChrome.showsConnectBanner(appPlatform.isDesktop)) {
       item {
         ChatListFeatureCards()
       }

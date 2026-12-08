@@ -74,6 +74,7 @@ import chat.popopx.common.views.me.PopopxMeOverrides
 import chat.popopx.common.views.me.PopopxMeView
 import chat.popopx.common.ui.components.PopopxPickerRow
 import chat.popopx.common.ui.components.PopopxSection
+import chat.popopx.common.ui.theme.LocalPopopxMacMessagesStyle
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.views.newchat.NewChatOption
 import chat.popopx.common.views.newchat.NewChatView
@@ -432,10 +433,12 @@ private fun MiddleColumn(tab: PopopxTab, userPickerState: MutableStateFlow<Anima
   Box(Modifier.fillMaxSize().background(desktopPaneTint())) {
     when (tab) {
       PopopxTab.CHATS -> {
-        Box(Modifier.fillMaxSize()) {
-          StartPartOfScreen(userPickerState)
-          tryOrShowError("UserPicker", error = {}) {
-            UserPicker(chatModel, userPickerState, setPerformLA = AppLock::setPerformLA)
+        CompositionLocalProvider(LocalPopopxMacMessagesStyle provides true) {
+          Box(Modifier.fillMaxSize()) {
+            StartPartOfScreen(userPickerState)
+            tryOrShowError("UserPicker", error = {}) {
+              UserPicker(chatModel, userPickerState, setPerformLA = AppLock::setPerformLA)
+            }
           }
         }
       }
@@ -683,32 +686,34 @@ private fun popopxUnreadBadge(): Int {
 
 @Composable
 private fun ChatPane(compact: Boolean) {
-  Box(Modifier.fillMaxSize()) {
-    if (ChatModel.chatId.value != null) {
-      ChatView(
-        chatsCtx = chatModel.chatsContext,
-        staleChatId = ChatModel.chatId,
-        onComposed = {},
-      )
-      ModalManager.center.showInView()
-      if (compact) {
-        Box(
-          Modifier
-            .padding(start = 10.dp, top = 10.dp)
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(desktopGlassTint())
-            .clickable(
-              interactionSource = remember { MutableInteractionSource() },
-              indication = null,
-            ) { ChatModel.chatId.value = null },
-          contentAlignment = Alignment.Center,
-        ) {
-          Text("‹", fontSize = 22.sp, color = MaterialTheme.colors.onBackground)
+  CompositionLocalProvider(LocalPopopxMacMessagesStyle provides true) {
+    Box(Modifier.fillMaxSize()) {
+      if (ChatModel.chatId.value != null) {
+        ChatView(
+          chatsCtx = chatModel.chatsContext,
+          staleChatId = ChatModel.chatId,
+          onComposed = {},
+        )
+        ModalManager.center.showInView()
+        if (compact) {
+          Box(
+            Modifier
+              .padding(start = 10.dp, top = 10.dp)
+              .size(34.dp)
+              .clip(CircleShape)
+              .background(desktopGlassTint())
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+              ) { ChatModel.chatId.value = null },
+            contentAlignment = Alignment.Center,
+          ) {
+            Text("‹", fontSize = 22.sp, color = MaterialTheme.colors.onBackground)
+          }
         }
+      } else {
+        EmptyChatHero()
       }
-    } else {
-      EmptyChatHero()
     }
   }
 }

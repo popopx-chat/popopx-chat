@@ -61,6 +61,7 @@ fun ChatPreviewView(
   defaultClickAction: () -> Unit
 ) {
   val cInfo = chat.chatInfo
+  val macIos = LocalPopopxMacMessagesStyle.current
 
   @Composable
   fun inactiveIcon() {
@@ -97,8 +98,12 @@ fun ChatPreviewView(
       cInfo.chatViewName,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      style = if (appPlatform.isAndroid) MaterialTheme.typography.h3.copy(fontSize = 17.sp) else MaterialTheme.typography.h3,
-      fontWeight = if (appPlatform.isAndroid) FontWeight.SemiBold else FontWeight.Bold,
+      style = when {
+        macIos -> PopopxTypeScale.headline
+        appPlatform.isAndroid -> MaterialTheme.typography.h3.copy(fontSize = 17.sp)
+        else -> MaterialTheme.typography.h3
+      },
+      fontWeight = if (macIos || appPlatform.isAndroid) FontWeight.SemiBold else FontWeight.Bold,
       color = color
     )
   }
@@ -167,8 +172,8 @@ fun ChatPreviewView(
             cInfo.nameBadge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.h3,
-            fontWeight = FontWeight.Bold,
+            style = if (macIos) PopopxTypeScale.headline else MaterialTheme.typography.h3,
+            fontWeight = if (macIos) FontWeight.SemiBold else FontWeight.Bold,
             color = color
           )
         }
@@ -452,12 +457,16 @@ fun ChatPreviewView(
   Box(contentAlignment = Alignment.Center) {
     Row {
       Box(contentAlignment = Alignment.BottomEnd) {
-        ChatInfoImage(cInfo, size = if (appPlatform.isAndroid) 48.dp else 72.dp * fontSizeSqrtMultiplier)
+        ChatInfoImage(cInfo, size = when {
+          macIos -> 46.dp
+          appPlatform.isAndroid -> 48.dp
+          else -> 72.dp * fontSizeSqrtMultiplier
+        })
         Box(Modifier.padding(end = 6.sp.toDp(), bottom = 6.sp.toDp())) {
           chatPreviewImageOverlayIcon()
         }
       }
-      Spacer(Modifier.width(if (appPlatform.isAndroid) 12.dp else 8.dp))
+      Spacer(Modifier.width(if (macIos || appPlatform.isAndroid) 12.dp else 8.dp))
       Column(Modifier.weight(1f)) {
         Row {
           Box(Modifier.weight(1f)) {
