@@ -70,12 +70,14 @@ private final class FakeTextEngine: PopopxLocalTextEngine, @unchecked Sendable {
 }
 
 private final class RecordingTransport: PopopxMNNFileTransport, @unchecked Sendable {
-    private let payloads: [String: Data]
     private let lock = NSLock()
+    private var payloads: [String: Data]
+    private var failure: Error?
     private var recorded: [URL] = []
 
-    init(payloads: [String: Data]) {
+    init(payloads: [String: Data], failure: Error? = nil) {
         self.payloads = payloads
+        self.failure = failure
     }
 
     var callCount: Int {
@@ -84,19 +86,75 @@ private final class RecordingTransport: PopopxMNNFileTransport, @unchecked Senda
         return recorded.count
     }
 
+    var recordedURLs: [URL] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recorded
+    }
+
+    func setFailure(_ next: Error?) {
+        lock.lock()
+        failure = next
+        lock.unlock()
+    }
+
+    func setPayloads(_ next: [String: Data]) {
+        lock.lock()
+        payloads = next
+        lock.unlock()
+    }
+
     func download(_ url: URL, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
         lock.lock()
         recorded.append(url)
+        let injected = failure
+        let payload = payloads[url.absoluteString]
         lock.unlock()
-        guard let data = payloads[url.absoluteString] else {
+        if let injected { throw injected }
+        guard let payload else {
             throw PopopxMNNTransportError.badStatus(404)
         }
         try FileManager.default.createDirectory(
             at: destination.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try data.write(to: destination)
-        progress(Int64(data.count))
+        try payload.write(to: destination)
+        progress(Int64(payload.count))
+    }
+}
+
+/// Fails by host so one test can time out on the primary and succeed on the mirror.
+private final class HostFailureTransport: PopopxMNNFileTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private let payloads: [String: Data]
+    private let failing: [String: Error]
+    private var recorded: [URL] = []
+
+    init(payloads: [String: Data], failing: [String: Error]) {
+        self.payloads = payloads
+        self.failing = failing
+    }
+
+    var recordedURLs: [URL] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recorded
+    }
+
+    func download(_ url: URL, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        lock.lock()
+        recorded.append(url)
+        lock.unlock()
+        if let error = failing[url.host ?? ""] { throw error }
+        guard let payload = payloads[url.absoluteString] else {
+            throw PopopxMNNTransportError.badStatus(404)
+        }
+        try FileManager.default.createDirectory(
+            at: destination.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try payload.write(to: destination)
+        progress(Int64(payload.count))
     }
 }
 
@@ -233,11 +291,12 @@ final class PopopxLocalAITests: XCTestCase {
         path: String,
         data: Data,
         sha256: String? = nil,
-        bytes: Int64? = nil
+        bytes: Int64? = nil,
+        url: String? = nil
     ) -> PopopxMNNModelFile {
         PopopxMNNModelFile(
             path: path,
-            url: "https://models.example.invalid/models/\(path)",
+            url: url ?? "https://models.example.invalid/models/\(path)",
             sha256: sha256 ?? sha256Hex(data),
             bytes: bytes ?? Int64(data.count)
         )
@@ -276,6 +335,10 @@ final class PopopxLocalAITests: XCTestCase {
                 XCTAssertEqual(file.sha256.count, 64)
                 XCTAssertTrue(file.url.hasPrefix("https://"))
                 XCTAssertGreaterThan(file.bytes, 0)
+                XCTAssertEqual(
+                    URL(string: file.url)?.host, "huggingface.co",
+                    "mirror derivation only fires for the known primary host"
+                )
             }
         }
     }
@@ -326,15 +389,36 @@ final class PopopxLocalAITests: XCTestCase {
         root: URL,
         files: [PopopxMNNModelFile],
         payloads: [String: Data],
-        catalogOverride: Data? = nil
+        catalogOverride: Data? = nil,
+        entry: PopopxMNNModelEntry? = nil,
+        key: SymmetricKey? = nil
     ) throws -> (PopopxMNNModelManager, RecordingTransport) {
-        let signer = Curve25519.Signing.PrivateKey()
-        let entry = makeEntry(files: files)
-        let envelope = try catalogOverride ?? signedEnvelope(models: [entry], signer: signer)
         let transport = RecordingTransport(payloads: payloads)
-        let manager = PopopxMNNModelManager(
+        let manager = try makeManager(
+            root: root,
+            files: files,
+            transport: transport,
+            catalogOverride: catalogOverride,
+            entry: entry,
+            key: key
+        )
+        return (manager, transport)
+    }
+
+    private func makeManager(
+        root: URL,
+        files: [PopopxMNNModelFile],
+        transport: any PopopxMNNFileTransport,
+        catalogOverride: Data? = nil,
+        entry: PopopxMNNModelEntry? = nil,
+        key: SymmetricKey? = nil
+    ) throws -> PopopxMNNModelManager {
+        let signer = Curve25519.Signing.PrivateKey()
+        let signedEntry = entry ?? makeEntry(files: files)
+        let envelope = try catalogOverride ?? signedEnvelope(models: [signedEntry], signer: signer)
+        return PopopxMNNModelManager(
             rootDirectory: root,
-            key: SymmetricKey(size: .bits256),
+            key: key ?? SymmetricKey(size: .bits256),
             transport: transport,
             catalogEnvelope: { envelope },
             verifier: PopopxMNNCatalogVerifier(
@@ -343,7 +427,6 @@ final class PopopxLocalAITests: XCTestCase {
             chunkBytes: 1024,
             now: { fixedNow }
         )
-        return (manager, transport)
     }
 
     func testManagerRejectsCatalogBeforeDownloading() async throws {
@@ -448,6 +531,379 @@ final class PopopxLocalAITests: XCTestCase {
             XCTAssertEqual(error, .sizeMismatch(path: "config.json"))
         }
         XCTAssertTrue(manager.installed().isEmpty)
+    }
+
+    // MARK: Mirror fallback and failure surface
+
+    private func huggingFaceFile(path: String, data: Data) -> PopopxMNNModelFile {
+        modelFile(
+            path: path,
+            data: data,
+            url: "https://huggingface.co/taobao-mnn/Qwen3-1.7B-MNN/resolve/main/\(path)"
+        )
+    }
+
+    private func mirrorURL(for file: PopopxMNNModelFile) -> String {
+        PopopxMNNMirrors.candidates(for: URL(string: file.url)!)[1].absoluteString
+    }
+
+    func testMirrorCandidatesKeepTheSignedPath() {
+        let file = huggingFaceFile(path: "config.json", data: Data("x".utf8))
+        let candidates = PopopxMNNMirrors.candidates(for: URL(string: file.url)!)
+        XCTAssertEqual(candidates.map(\.host), ["huggingface.co", "hf-mirror.com"])
+        XCTAssertEqual(candidates[0].path, candidates[1].path, "the mirror must serve the same path")
+        XCTAssertEqual(candidates[0].query, candidates[1].query)
+
+        let foreign = URL(string: "https://models.example.invalid/models/config.json")!
+        XCTAssertEqual(
+            PopopxMNNMirrors.candidates(for: foreign), [foreign],
+            "a non-Hugging-Face URL must not grow mirrors"
+        )
+    }
+
+    func testPrimaryFailureFallsBackToMirrorAndSucceeds() async throws {
+        let root = makeScratchDirectory()
+        let payload = Data("MNN-CONFIG-FALLBACK".utf8)
+        let file = huggingFaceFile(path: "config.json", data: payload)
+        // Only the mirror serves bytes; the primary answers 404 like a dead link.
+        let (manager, transport) = try makeManager(
+            root: root,
+            files: [file],
+            payloads: [mirrorURL(for: file): payload]
+        )
+        let fractions = FractionBox()
+        let record = try await manager.install(makeEntry(files: [file])) { fractions.append($0) }
+
+        XCTAssertEqual(record.id, "test-model")
+        XCTAssertEqual(
+            transport.recordedURLs.map(\.absoluteString),
+            [file.url, mirrorURL(for: file)],
+            "the signed primary is tried first, then the mirror"
+        )
+        XCTAssertEqual(fractions.values.last, 1.0)
+        XCTAssertEqual(fractions.values, fractions.values.sorted(), "progress stays monotonic across the source switch")
+        XCTAssertNotNil(manager.installed()["test-model"])
+    }
+
+    func testPrimaryTimeoutFallsBackToMirror() async throws {
+        let root = makeScratchDirectory()
+        let payload = Data("MNN-CONFIG-TIMEOUT".utf8)
+        let file = huggingFaceFile(path: "config.json", data: payload)
+        let transport = HostFailureTransport(
+            payloads: [mirrorURL(for: file): payload],
+            failing: ["huggingface.co": URLError(.timedOut)]
+        )
+        let manager = try makeManager(root: root, files: [file], transport: transport)
+        let record = try await manager.install(makeEntry(files: [file]))
+        XCTAssertEqual(record.id, "test-model")
+        XCTAssertEqual(transport.recordedURLs.map(\.host), ["huggingface.co", "hf-mirror.com"])
+        XCTAssertNotNil(manager.installed()["test-model"])
+    }
+
+    func testAllSourcesUnreachableSurfacesNetworkFailure() async throws {
+        let root = makeScratchDirectory()
+        let file = huggingFaceFile(path: "config.json", data: Data("MNN".utf8))
+        let transport = HostFailureTransport(
+            payloads: [:],
+            failing: [
+                "huggingface.co": URLError(.timedOut),
+                "hf-mirror.com": URLError(.cannotConnectToHost),
+            ]
+        )
+        let manager = try makeManager(root: root, files: [file], transport: transport)
+        do {
+            _ = try await manager.install(makeEntry(files: [file]))
+            XCTFail("dead sources must never install")
+        } catch {
+            XCTAssertEqual(error as? PopopxMNNError, .downloadFailed(path: "config.json", cause: .unreachable))
+            XCTAssertEqual(PopopxMNNInstallFailure.classify(error), .network)
+        }
+        XCTAssertEqual(transport.recordedURLs.count, 2, "both sources were attempted")
+        XCTAssertTrue(manager.installed().isEmpty)
+    }
+
+    func testAllSourcesFailingWithStatusSurfacesHTTPFailure() async throws {
+        let root = makeScratchDirectory()
+        let file = huggingFaceFile(path: "config.json", data: Data("MNN".utf8))
+        let (manager, transport) = try makeManager(root: root, files: [file], payloads: [:])
+        do {
+            _ = try await manager.install(makeEntry(files: [file]))
+            XCTFail("a 404 on every source must not install")
+        } catch {
+            XCTAssertEqual(error as? PopopxMNNError, .downloadFailed(path: "config.json", cause: .badStatus(404)))
+            XCTAssertEqual(PopopxMNNInstallFailure.classify(error), .http(404))
+        }
+        XCTAssertEqual(transport.recordedURLs.count, 2)
+        XCTAssertTrue(manager.installed().isEmpty)
+    }
+
+    func testAFailedHostIsTriedLastForLaterFiles() async throws {
+        let a = huggingFaceFile(path: "a.bin", data: Data("A".utf8))
+        let b = huggingFaceFile(path: "b.bin", data: Data("BB".utf8))
+        // The mirror serves a but not b, so b exhausts both sources and the order is observable.
+        let (manager, transport) = try makeManager(
+            root: makeScratchDirectory(),
+            files: [a, b],
+            payloads: [mirrorURL(for: a): Data("A".utf8)]
+        )
+        do {
+            _ = try await manager.install(makeEntry(files: [a, b]))
+            XCTFail("b has no serving source, the install must fail")
+        } catch {
+            XCTAssertEqual(error as? PopopxMNNError, .downloadFailed(path: "b.bin", cause: .badStatus(404)))
+        }
+        XCTAssertEqual(
+            transport.recordedURLs.map { $0.host ?? "" },
+            ["huggingface.co", "hf-mirror.com", "hf-mirror.com", "huggingface.co"],
+            "after the primary fails once it goes last for the remaining files"
+        )
+    }
+
+    func testOneSourceServingWrongBytesRetriesTheNextSource() async throws {
+        let good = Data("GOOD-BYTES".utf8)
+        let bad = Data("EVIL-BYTES".utf8)
+        let file = huggingFaceFile(path: "config.json", data: good)
+        let (manager, transport) = try makeManager(
+            root: makeScratchDirectory(),
+            files: [file],
+            payloads: [file.url: bad, mirrorURL(for: file): good]
+        )
+        let record = try await manager.install(makeEntry(files: [file]))
+        XCTAssertEqual(record.id, "test-model")
+        XCTAssertEqual(transport.recordedURLs.count, 2, "a corrupted source is skipped, the next one retried")
+    }
+
+    func testEverySourceServingWrongBytesIsAnIntegrityFailure() async throws {
+        let good = Data("GOOD-BYTES".utf8)
+        let bad = Data("EVIL-BYTES".utf8)
+        let file = huggingFaceFile(path: "config.json", data: good)
+        let (manager, _) = try makeManager(
+            root: makeScratchDirectory(),
+            files: [file],
+            payloads: [file.url: bad, mirrorURL(for: file): bad]
+        )
+        do {
+            _ = try await manager.install(makeEntry(files: [file]))
+            XCTFail("wrong bytes on every source must not install")
+        } catch {
+            XCTAssertEqual(error as? PopopxMNNError, .digestMismatch(path: "config.json"))
+            XCTAssertEqual(PopopxMNNInstallFailure.classify(error), .integrity)
+        }
+        XCTAssertTrue(manager.installed().isEmpty)
+    }
+
+    func testFailureClassificationNamesEveryReason() {
+        XCTAssertEqual(
+            PopopxMNNInstallFailure.classify(PopopxMNNError.downloadFailed(path: "x", cause: .unreachable)),
+            .network
+        )
+        XCTAssertEqual(
+            PopopxMNNInstallFailure.classify(PopopxMNNError.downloadFailed(path: "x", cause: .badStatus(503))),
+            .http(503)
+        )
+        XCTAssertNil(
+            PopopxMNNInstallFailure.classify(PopopxMNNError.downloadFailed(path: "x", cause: .cancelled)),
+            "a cancelled install is not a failure to surface"
+        )
+        XCTAssertEqual(PopopxMNNInstallFailure.classify(PopopxMNNError.notEnoughSpace(required: 1)), .notEnoughSpace)
+        XCTAssertEqual(PopopxMNNInstallFailure.classify(PopopxMNNError.sizeMismatch(path: "x")), .integrity)
+        XCTAssertEqual(PopopxMNNInstallFailure.classify(PopopxMNNError.digestMismatch(path: "x")), .integrity)
+        XCTAssertEqual(PopopxMNNInstallFailure.classify(PopopxMNNError.sealFailed(path: "x")), .saveFailed)
+        XCTAssertEqual(PopopxMNNInstallFailure.classify(PopopxMNNError.catalogUnavailable), .unexpected)
+        XCTAssertEqual(PopopxMNNInstallFailure.classify(URLError(.timedOut)), .unexpected)
+    }
+
+    @MainActor
+    func testFailedInstallKeepsReasonUntilRetrySucceeds() async throws {
+        let root = makeScratchDirectory()
+        let payload = Data("MNN-CONFIG-RETRY".utf8)
+        let file = huggingFaceFile(path: "config.json", data: payload)
+        let transport = RecordingTransport(payloads: [:])
+        let manager = try makeManager(root: root, files: [file], transport: transport)
+        let apple = FakeTextEngine(tier: .appleNative, state: .unavailable(reason: "off"))
+        let mnn = FakeTextEngine(tier: .mnnOnDevice, state: .unavailable(reason: "dormant"))
+        let model = PopopxLocalAIEnginesModel(router: router(apple: apple, mnn: mnn), manager: manager)
+        let entry = makeEntry(files: [file])
+
+        await model.install(entry)
+        XCTAssertEqual(
+            model.failures[entry.id], .http(404),
+            "a failed install must keep a named reason instead of silently resetting to the idle button"
+        )
+        XCTAssertNil(model.installed[entry.id])
+
+        transport.setPayloads([mirrorURL(for: file): payload])
+        await model.install(entry)
+        XCTAssertNil(model.failures[entry.id], "a successful retry clears the failure")
+        XCTAssertNotNil(model.installed[entry.id])
+    }
+
+    // MARK: Upgrade, installed state and the 4B catalog shape
+
+    private func huggingFace4BFile(path: String, data: Data) -> PopopxMNNModelFile {
+        modelFile(
+            path: path,
+            data: data,
+            url: "https://huggingface.co/taobao-mnn/Qwen3-4B-MNN/resolve/main/\(path)"
+        )
+    }
+
+    func testStorageBudgetCountsStagingAndSealedCopies() {
+        let headroom = PopopxMNNStorageBudget.headroomBytes
+        XCTAssertEqual(PopopxMNNStorageBudget.requiredBytes(totalBytes: 1_000, existingBytes: 0), 2_000 + headroom)
+        XCTAssertEqual(
+            PopopxMNNStorageBudget.requiredBytes(totalBytes: 1_000, existingBytes: 500), 2_000 + headroom,
+            "a smaller previous copy is dominated by the new sealed copy"
+        )
+        XCTAssertEqual(
+            PopopxMNNStorageBudget.requiredBytes(totalBytes: 1_000, existingBytes: 4_000), 5_000 + headroom,
+            "an upgrade keeps the old sealed copy until the new one is sealed"
+        )
+        XCTAssertEqual(PopopxMNNStorageBudget.requiredBytes(totalBytes: 0, existingBytes: 0), headroom)
+    }
+
+    func testInstalledRecordMatchesOnlyItsOwnCatalogBytes() throws {
+        let record = PopopxMNNInstalledModel(
+            id: "test-model",
+            displayName: "Test Model",
+            files: [PopopxMNNInstalledFile(path: "config.json", sha256: sha256Hex(Data("A".utf8)), bytes: 1)],
+            sealedAtMs: 0
+        )
+        XCTAssertTrue(record.matches(makeEntry(files: [modelFile(path: "config.json", data: Data("A".utf8))])))
+        XCTAssertFalse(
+            record.matches(makeEntry(files: [modelFile(path: "config.json", data: Data("B".utf8))])),
+            "different signed bytes must not read as the installed version"
+        )
+        XCTAssertFalse(
+            record.matches(makeEntry(files: [modelFile(path: "other.json", data: Data("A".utf8))])),
+            "a different file set must not read as the installed version"
+        )
+        let foreign = PopopxMNNModelEntry(
+            id: "another-model",
+            displayName: "Another",
+            license: "Apache-2.0",
+            quantization: "HQ 4-bit",
+            parametersBillion: 0.1,
+            contextLength: 128,
+            files: [modelFile(path: "config.json", data: Data("A".utf8))]
+        )
+        XCTAssertFalse(record.matches(foreign), "another model id must never match")
+    }
+
+    func testFourBModelInstallsThroughTheMirrorWithDigestCheckedFiles() async throws {
+        let specs: [(String, Data)] = [
+            ("config.json", Data("{}".utf8)),
+            ("llm_config.json", Data("{\"threads\":4}".utf8)),
+            ("llm.mnn", Data(repeating: 0x42, count: 2_048)),
+            ("llm.mnn.weight", Data((0..<5_000).map { UInt8($0 % 241) })),
+            ("tokenizer.mtok", Data("TOKENIZER".utf8)),
+        ]
+        let files = specs.map { huggingFace4BFile(path: $0.0, data: $0.1) }
+        let entry = PopopxMNNModelEntry(
+            id: "qwen3-4b-4bit",
+            displayName: "Qwen3 4B · 4-bit",
+            license: "Apache-2.0",
+            quantization: "HQQ 4-bit, group 64",
+            parametersBillion: 4,
+            contextLength: 40_960,
+            files: files
+        )
+        // The signed primary is dead (no payload); every mirror URL serves the real bytes.
+        var payloads: [String: Data] = [:]
+        for (index, file) in files.enumerated() {
+            payloads[mirrorURL(for: file)] = specs[index].1
+        }
+        let (manager, transport) = try makeManager(
+            root: makeScratchDirectory(),
+            files: files,
+            payloads: payloads,
+            entry: entry
+        )
+
+        let record = try await manager.install(entry)
+        XCTAssertEqual(record.id, "qwen3-4b-4bit")
+        XCTAssertTrue(record.matches(entry), "every sealed digest equals the signed manifest")
+        XCTAssertEqual(record.totalBytes, files.reduce(0) { $0 + $1.bytes })
+        XCTAssertEqual(
+            transport.recordedURLs.map { $0.host ?? "" },
+            ["huggingface.co"] + Array(repeating: "hf-mirror.com", count: files.count),
+            "the dead primary is tried once, then the mirror carries every file"
+        )
+        let work = try manager.prepareWorkingDirectory("qwen3-4b-4bit")
+        defer { manager.releaseWorkingDirectory() }
+        XCTAssertEqual(
+            try Data(contentsOf: work.appendingPathComponent("llm.mnn.weight")),
+            specs[3].1,
+            "the sealed weight decrypts back to the served bytes"
+        )
+    }
+
+    func testUpgradeReplacesTheSealedCopyAtomically() async throws {
+        let root = makeScratchDirectory()
+        let key = SymmetricKey(size: .bits256)
+        let oldBytes = Data(repeating: 0x11, count: 3_000)
+        let newBytes = Data(repeating: 0x22, count: 4_000)
+
+        let oldFile = huggingFaceFile(path: "llm.mnn.weight", data: oldBytes)
+        let (managerOld, _) = try makeManager(
+            root: root,
+            files: [oldFile],
+            payloads: [mirrorURL(for: oldFile): oldBytes],
+            key: key
+        )
+        _ = try await managerOld.install(makeEntry(files: [oldFile]))
+
+        let newFile = huggingFaceFile(path: "llm.mnn.weight", data: newBytes)
+        let (managerNew, _) = try makeManager(root: root, files: [newFile], payloads: [newFile.url: newBytes], key: key)
+        XCTAssertEqual(managerNew.installed()["test-model"]?.matches(makeEntry(files: [oldFile])), true)
+        XCTAssertEqual(managerNew.installed()["test-model"]?.matches(makeEntry(files: [newFile])), false,
+                       "a stale install must read as upgradable, not as current")
+
+        let record = try await managerNew.install(makeEntry(files: [newFile]))
+        XCTAssertTrue(record.matches(makeEntry(files: [newFile])))
+        XCTAssertEqual(managerNew.installed()["test-model"]?.files.map(\.sha256), [newFile.sha256])
+
+        let work = try managerNew.prepareWorkingDirectory("test-model")
+        XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent("llm.mnn.weight")), newBytes,
+                       "the upgrade must swap in the new sealed bytes")
+        managerNew.releaseWorkingDirectory()
+
+        let leftovers = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }
+            .filter { $0.lastPathComponent.contains(".sealing-") || $0.lastPathComponent.contains(".previous-") }
+        XCTAssertEqual(leftovers?.count ?? 0, 0, "a successful upgrade leaves no seal/swap directories behind")
+    }
+
+    @MainActor
+    func testInstalledLatestModelReportsCurrentState() async throws {
+        let payload = Data("MNN-CONFIG-CURRENT".utf8)
+        let file = huggingFaceFile(path: "config.json", data: payload)
+        let (manager, _) = try makeManager(
+            root: makeScratchDirectory(),
+            files: [file],
+            payloads: [mirrorURL(for: file): payload]
+        )
+        let apple = FakeTextEngine(tier: .appleNative, state: .unavailable(reason: "off"))
+        let mnn = FakeTextEngine(tier: .mnnOnDevice, state: .unavailable(reason: "dormant"))
+        let model = PopopxLocalAIEnginesModel(router: router(apple: apple, mnn: mnn), manager: manager)
+        let entry = makeEntry(files: [file])
+
+        await model.install(entry)
+        XCTAssertNil(model.failures[entry.id])
+        XCTAssertTrue(model.isCurrent(entry), "a freshly installed model is up to date — no Upgrade affordance")
+
+        let changed = makeEntry(files: [huggingFaceFile(path: "config.json", data: Data("MNN-CONFIG-NEXT".utf8))])
+        XCTAssertFalse(model.isCurrent(changed), "different signed bytes must surface the Upgrade affordance")
+    }
+
+    func testFailureCopyNamesEveryReasonDistinctly() {
+        let cases: [PopopxMNNInstallFailure] = [.network, .http(404), .notEnoughSpace, .integrity, .saveFailed, .unexpected]
+        let messages = cases.map(PopopxMNNInstallFailureCopy.message)
+        XCTAssertEqual(Set(messages).count, cases.count, "each cause must read differently, never one blanket line")
+        XCTAssertTrue(messages.allSatisfy { !$0.isEmpty })
+        XCTAssertTrue(PopopxMNNInstallFailureCopy.message(.http(404)).contains("404"))
+        XCTAssertFalse(messages.contains { $0.contains("The model could not be installed.") },
+                       "the old generic message must be gone")
     }
 
     func testSealerRejectsWrongAADAndTamperedChunks() throws {

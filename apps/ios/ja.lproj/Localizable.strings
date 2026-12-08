@@ -7025,3 +7025,17 @@ server test failure */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "履歴とローカルデータは引き続き閲覧できます。更新すると、メッセージの送信を再開できます。";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "ダウンロードに失敗しました：ダウンロードサーバーに接続できません。ネットワークを確認して再試行してください。";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "ダウンロードに失敗しました：サーバーがエラーを返しました（HTTP %d）。しばらくしてから再試行してください。";
+"Download failed: not enough free space. Free up storage and tap Retry." = "ダウンロードに失敗しました：空き容量が不足しています。容量を確保して再試行してください。";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "ダウンロードに失敗しました：ダウンロードしたファイルが検証に合格しませんでした。再試行してもう一度ダウンロードしてください。";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "ダウンロードに失敗しました：モデルをこの端末に保存できませんでした。再試行してください。";
+"Download failed: an unexpected error occurred. Tap Retry." = "ダウンロードに失敗しました：予期しないエラーが発生しました。再試行してください。";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "オンデバイスモデルの使い方";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "ダウンロードして検証済みのモデルは、チャットのプライベート AI エンジンとして自動的に組み込まれます。チャット内のローカル音声文字起こし、オフラインのメッセージ要約、プライベートアシスタントを、すべてこの端末上で計算し、データは一切アップロードされません。";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "このビルドはすでにモデルの安全なダウンロードと検証に対応しています。ネイティブ MNN エンジンが有効になると、ローカル推論は自動的に開始されます。";
+"Installed · Latest version" = "インストール済み · 最新バージョン";

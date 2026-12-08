@@ -62,13 +62,25 @@ private enum PopopxLocalAIEnginesCopy {
     static let licenseTag = NSLocalizedString("Open weights under Apache-2.0", comment: "engines page")
     static let notDownloaded = NSLocalizedString("Not downloaded", comment: "model state")
     static let sealedTag = NSLocalizedString("Sealed on this phone", comment: "model state")
+    static let installedLatest = NSLocalizedString("Installed · Latest version", comment: "model state")
     static let download = NSLocalizedString("Download", comment: "model action")
     static let upgrade = NSLocalizedString("Upgrade", comment: "model action")
     static let remove = NSLocalizedString("Remove", comment: "model action")
+    static let retry = NSLocalizedString("Retry", comment: "model action")
     static let downloadingFormat = NSLocalizedString("Downloading… %d%%", comment: "model progress")
     static let downloadSizeFormat = NSLocalizedString("%@ download", comment: "model size")
-    static let installFailed = NSLocalizedString("The model could not be installed.", comment: "engines page")
     static let removeFailed = NSLocalizedString("The model could not be removed.", comment: "engines page")
+
+    static let guideTitle = NSLocalizedString("How on-device models work", comment: "engines page")
+    static let guideBody = NSLocalizedString(
+        "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload.",
+        comment: "engines page"
+    )
+    static let guideBridgeNote = NSLocalizedString(
+        "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled.",
+        comment: "engines page"
+    )
+
     static let subscribe = NSLocalizedString("Subscribe", comment: "engines page")
     static let cancel = NSLocalizedString("Cancel", comment: "engines page")
 
@@ -105,6 +117,46 @@ private enum PopopxLocalAIEnginesCopy {
         "This engine is dormant until the MNN bridge is activated (see Vendor/mnn/README.md).",
         comment: "engines page"
     )
+}
+
+/// One readable line per failed install; every branch names the concrete cause and the remedy
+/// instead of a hardcoded "The model could not be installed." Internal so a unit test can pin
+/// that each cause reads differently — the row and the failure alert both render this.
+enum PopopxMNNInstallFailureCopy {
+    static func message(_ failure: PopopxMNNInstallFailure) -> String {
+        switch failure {
+        case .network:
+            NSLocalizedString(
+                "Download failed: the download server is unreachable. Check your network and tap Retry.",
+                comment: "engines page"
+            )
+        case let .http(code):
+            String(
+                format: NSLocalizedString(
+                    "Download failed: the server answered with an error (HTTP %d). Try again later.",
+                    comment: "engines page"
+                ),
+                code
+            )
+        case .notEnoughSpace:
+            NSLocalizedString(
+                "Download failed: not enough free space. Free up storage and tap Retry.",
+                comment: "engines page"
+            )
+        case .integrity:
+            NSLocalizedString(
+                "Download failed: the downloaded file did not pass verification. Tap Retry to download it again.",
+                comment: "engines page"
+            )
+        case .saveFailed:
+            NSLocalizedString(
+                "Download failed: the model could not be saved on this phone. Tap Retry.",
+                comment: "engines page"
+            )
+        case .unexpected:
+            NSLocalizedString("Download failed: an unexpected error occurred. Tap Retry.", comment: "engines page")
+        }
+    }
 }
 
 // MARK: - Entry
@@ -208,6 +260,9 @@ final class PopopxLocalAIEnginesModel {
     private(set) var installed: [String: PopopxMNNInstalledModel] = [:]
     private(set) var installs: [String: Double] = [:]
     private(set) var busy: Set<String> = []
+    /// The last failed install per model, kept until the next attempt starts. This is the state
+    /// the row renders as reason + Retry — an install must never end silently back at "Download".
+    private(set) var failures: [String: PopopxMNNInstallFailure] = [:]
     var lastError: String?
 
     private let router: PopopxLocalAIRouter
@@ -239,6 +294,13 @@ final class PopopxLocalAIEnginesModel {
     }
 
     var canDownload: Bool { PopopxLocalAIModelGate.canDownload(for: entitlement) }
+
+    /// True when the sealed record on disk is exactly what the signed catalog now lists. The row
+    /// renders "Installed · Latest version" from this instead of an unconditional Upgrade
+    /// button; Upgrade stays reachable only when the catalog really ships different bytes.
+    func isCurrent(_ entry: PopopxMNNModelEntry) -> Bool {
+        installed[entry.id]?.matches(entry) == true
+    }
 
     /// The Download/Upgrade tap. Entitled → the real install; expired → the expiry kind, which
     /// the page turns into "why" plus the one-tap jump to the membership paywall.
@@ -280,6 +342,7 @@ final class PopopxLocalAIEnginesModel {
     func install(_ entry: PopopxMNNModelEntry) async {
         guard !busy.contains(entry.id) else { return }
         busy.insert(entry.id)
+        failures[entry.id] = nil
         installs[entry.id] = 0
         defer {
             busy.remove(entry.id)
@@ -291,7 +354,9 @@ final class PopopxLocalAIEnginesModel {
             }
             lastError = nil
         } catch {
-            lastError = PopopxLocalAIEnginesCopy.installFailed
+            // A user cancellation clears the state; every real failure keeps a named reason
+            // under the row so the remedy is visible without guessing.
+            failures[entry.id] = PopopxMNNInstallFailure.classify(error)
         }
         installed = manager.installed()
         reports = await router.reports()
@@ -314,14 +379,24 @@ final class PopopxLocalAIEnginesModel {
 
 // MARK: - Page
 
+/// The alert payload for a failed download: which model, and the concrete cause. Lives at view
+/// level so every entry point (Download, Retry, Upgrade) surfaces the same specific reason.
+struct PopopxMNNInstallFailureAlert: Identifiable {
+    let entry: PopopxMNNModelEntry
+    let failure: PopopxMNNInstallFailure
+    var id: String { entry.id }
+}
+
 struct PopopxLocalAIEnginesView: View {
     @State private var model = PopopxLocalAIEnginesModel()
     @State private var toast = PopopxToastModel()
     @State private var expiryKind: PopopxMembershipExpiryKind?
+    @State private var failureAlert: PopopxMNNInstallFailureAlert?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
+                usageGuideCard
                 heroCard
                 tiersCard
                 policyCard
@@ -361,12 +436,68 @@ struct PopopxLocalAIEnginesView: View {
         } message: { kind in
             Text(PopopxLocalAIEnginesCopy.expiryMessage(kind))
         }
+        .alert(
+            failureAlert?.entry.displayName ?? "",
+            isPresented: Binding(
+                get: { failureAlert != nil },
+                set: { if !$0 { failureAlert = nil } }
+            ),
+            presenting: failureAlert
+        ) { alert in
+            Button(PopopxLocalAIEnginesCopy.retry) {
+                let entry = alert.entry
+                Task { @MainActor in
+                    // Let the alert's dismissal finish before the row flips back to progress.
+                    try? await Task.sleep(for: .milliseconds(250))
+                    await attemptDownload(entry)
+                }
+            }
+            Button(PopopxLocalAIEnginesCopy.cancel, role: .cancel) {}
+        } message: { alert in
+            Text(PopopxMNNInstallFailureCopy.message(alert.failure))
+        }
         .task { await model.refresh() }
         .onChange(of: model.lastError) { _, message in
             if let message {
                 toast.show(message, kind: .danger)
                 model.lastError = nil
             }
+        }
+    }
+
+    // MARK: Actions
+
+    /// The single entry point behind Download, Retry and Upgrade. A blocked download keeps the
+    /// existing entitlement alert; a real failure raises the specific reason — both in the row
+    /// (persistent) and in this alert (immediate) — so nothing ever ends in a generic message.
+    @MainActor
+    private func attemptDownload(_ entry: PopopxMNNModelEntry) async {
+        if let kind = await model.requestDownload(entry) {
+            expiryKind = kind
+            return
+        }
+        if let failure = model.failures[entry.id] {
+            failureAlert = PopopxMNNInstallFailureAlert(entry: entry, failure: failure)
+        }
+    }
+
+    // MARK: Usage guide
+
+    private var usageGuideCard: some View {
+        PopopxSectionCard(PopopxLocalAIEnginesCopy.guideTitle) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                Text(PopopxLocalAIEnginesCopy.guideBody)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !model.bridgeCompiledIn {
+                    Text(PopopxLocalAIEnginesCopy.guideBridgeNote)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -590,11 +721,19 @@ struct PopopxLocalAIEnginesView: View {
                         .font(PopopxType.microTag)
                         .foregroundStyle(PopopxPalette.brand)
                     Spacer(minLength: 0)
-                    smallButton(PopopxLocalAIEnginesCopy.upgrade, role: .secondary) {
-                        if let kind = await model.requestDownload(entry) {
-                            expiryKind = kind
-                        } else if model.lastError == nil {
-                            toast.show(PopopxLocalAIEnginesCopy.sealedTag)
+                    if model.isCurrent(entry) {
+                        Label(PopopxLocalAIEnginesCopy.installedLatest, systemImage: "checkmark.seal.fill")
+                            .font(PopopxType.microTag)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                    } else {
+                        smallButton(PopopxLocalAIEnginesCopy.upgrade, role: .secondary) {
+                            if let kind = await model.requestDownload(entry) {
+                                expiryKind = kind
+                            } else if let failure = model.failures[entry.id] {
+                                failureAlert = PopopxMNNInstallFailureAlert(entry: entry, failure: failure)
+                            } else {
+                                toast.show(PopopxLocalAIEnginesCopy.sealedTag)
+                            }
                         }
                     }
                     smallButton(PopopxLocalAIEnginesCopy.remove, role: .destructive) {
@@ -608,12 +747,21 @@ struct PopopxLocalAIEnginesView: View {
                         .font(PopopxType.microTag)
                         .foregroundStyle(PopopxPalette.labelSecondary)
                     Spacer(minLength: 0)
-                    smallButton(PopopxLocalAIEnginesCopy.download, role: .primary) {
-                        if let kind = await model.requestDownload(entry) {
-                            expiryKind = kind
-                        }
+                    smallButton(
+                        model.failures[entry.id] == nil
+                            ? PopopxLocalAIEnginesCopy.download
+                            : PopopxLocalAIEnginesCopy.retry,
+                        role: .primary
+                    ) {
+                        await attemptDownload(entry)
                     }
                 }
+            }
+            if let failure = model.failures[entry.id] {
+                Label(PopopxMNNInstallFailureCopy.message(failure), systemImage: "exclamationmark.triangle.fill")
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, PopopxMetrics.space2XS)

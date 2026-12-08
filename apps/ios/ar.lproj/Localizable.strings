@@ -5582,3 +5582,17 @@
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "لا يزال بإمكانك قراءة السجل والبيانات المحلية. جدّد لاستئناف إرسال الرسائل.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "فشل التنزيل: تعذّر الوصول إلى خادم التنزيل. تحقّق من شبكتك ثم اضغط على حاول مجددًا.";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "فشل التنزيل: أعاد الخادم خطأ (HTTP %d). حاول مرة أخرى لاحقًا.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "فشل التنزيل: لا توجد مساحة تخزين كافية. حرّر مساحة ثم اضغط على حاول مجددًا.";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "فشل التنزيل: لم يجتز الملف الذي تم تنزيله التحقق. اضغط على حاول مجددًا لإعادة التنزيل.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "فشل التنزيل: تعذّر حفظ النموذج على هذا الهاتف. اضغط على حاول مجددًا.";
+"Download failed: an unexpected error occurred. Tap Retry." = "فشل التنزيل: حدث خطأ غير متوقع. اضغط على حاول مجددًا.";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "كيف تعمل النماذج على الجهاز";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "يُثبَّت النموذج الذي تم تنزيله والتحقق منه تلقائيًا كمحرك ذكاء اصطناعي خاص بالمحادثات: تحويل صوتي محلي داخل المحادثة وملخصات دون اتصال ومساعد خاص، وكلها تُحسب على هذا الجهاز دون أي رفع للبيانات.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "يتضمن هذا الإصدار أصلًا تنزيل النماذج والتحقق منها بأمان؛ سيُفعَّل الاستدلال المحلي تلقائيًا عند تمكين محرك MNN الأصلي.";
+"Installed · Latest version" = "مثبَّت · أحدث إصدار";

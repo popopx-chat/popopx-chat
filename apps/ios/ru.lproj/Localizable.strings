@@ -10544,3 +10544,17 @@ alert title */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "Вы по-прежнему можете читать историю и открывать локальные данные. Продлите подписку, чтобы возобновить отправку сообщений.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "Не удалось скачать: сервер загрузки недоступен. Проверьте сеть и нажмите «Повторить».";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "Не удалось скачать: сервер вернул ошибку (HTTP %d). Повторите попытку позже.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "Не удалось скачать: недостаточно свободного места. Освободите место и нажмите «Повторить».";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "Не удалось скачать: загруженный файл не прошёл проверку. Нажмите «Повторить», чтобы скачать его заново.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "Не удалось скачать: не удалось сохранить модель на этом телефоне. Нажмите «Повторить».";
+"Download failed: an unexpected error occurred. Tap Retry." = "Не удалось скачать: произошла непредвиденная ошибка. Нажмите «Повторить».";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "Как работают модели на устройстве";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Загруженная и проверенная модель автоматически подключается как приватный ИИ-движок ваших чатов: локальная расшифровка речи, офлайн-сводки и приватный помощник — всё вычисляется на этом устройстве без единой загрузки в сеть.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Эта сборка уже безопасно загружает и проверяет модели; локальный вывод заработает автоматически после включения нативного движка MNN.";
+"Installed · Latest version" = "Установлено · Последняя версия";

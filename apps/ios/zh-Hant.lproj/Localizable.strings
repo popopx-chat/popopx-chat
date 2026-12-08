@@ -10565,3 +10565,17 @@ alert title */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "歷史訊息與本機資料仍可正常查看。續訂會員後即可恢復傳送。";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "下載失敗：無法連線下載伺服器。請檢查網路後重試。";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "下載失敗：伺服器傳回錯誤（HTTP %d）。請稍後重試。";
+"Download failed: not enough free space. Free up storage and tap Retry." = "下載失敗：可用儲存空間不足。請清理空間後重試。";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "下載失敗：下載的檔案未通過驗證。請重試重新下載。";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "下載失敗：模型無法儲存到此手機。請重試。";
+"Download failed: an unexpected error occurred. Tap Retry." = "下載失敗：發生未知錯誤。請重試。";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "端側模型使用說明";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "下載並通過校驗的模型會自動掛載為聊天使用的端側隱私 AI 引擎，用於聊天框內的本地語音轉寫、離線訊息摘要與隱私智慧助理；全部運算在本機完成，資料零上傳。";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "目前建置已完成模型的安全下載與校驗；本機推理將在啟用原生 MNN 推理引擎後自動生效。";
+"Installed · Latest version" = "已安裝 · 最新版本";

@@ -5580,3 +5580,17 @@
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "Você ainda pode ler o histórico e abrir seus dados locais. Renove para retomar o envio de mensagens.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "Falha no download: o servidor de download está inacessível. Verifique sua rede e toque em Tentar novamente.";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "Falha no download: o servidor respondeu com um erro (HTTP %d). Tente novamente mais tarde.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "Falha no download: espaço livre insuficiente. Libere espaço e toque em Tentar novamente.";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "Falha no download: o arquivo baixado não passou na verificação. Toque em Tentar novamente para baixá-lo outra vez.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "Falha no download: não foi possível salvar o modelo neste telefone. Toque em Tentar novamente.";
+"Download failed: an unexpected error occurred. Tap Retry." = "Falha no download: ocorreu um erro inesperado. Toque em Tentar novamente.";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "Como funcionam os modelos no dispositivo";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Um modelo baixado e verificado é conectado automaticamente como o motor de IA privado das suas conversas: transcrição de voz local, resumos offline e o assistente privado, tudo calculado neste dispositivo sem nenhum upload.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Esta versão já baixa e verifica os modelos com segurança; a inferência local será ativada automaticamente quando o motor MNN nativo for habilitado.";
+"Installed · Latest version" = "Instalado · Versão mais recente";

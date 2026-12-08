@@ -5,9 +5,13 @@
 //  Tier 3 of the ladder, the semi-static half: the signed model catalog and the on-demand
 //  weight downloader. No weight byte ever enters the repository or the .ipa — the catalog is a
 //  signed envelope of Hugging Face URLs plus SHA-256 digests, and installation is a streamed
-//  download → size check → SHA-256 check → chunked AES-256-GCM seal, in that order. A byte that
+//  download → size check → SHA-256 check → chunked AES-256-GCM seal, in that order. Each file
+//  walks the signed primary first and reachable mirrors of it second (the payload stays signed
+//  and untouched; size and digest still gate whatever source delivered the bytes). A byte that
 //  fails any check never becomes an installed model, and a half-finished install never becomes
-//  visible because the manifest is written last, atomically.
+//  visible because the manifest is written last, atomically. Download failures carry a typed
+//  cause instead of collapsing into silence, so the engines page can name the reason and offer
+//  Retry.
 //
 //  Storage shape:
 //    Application Support/popopx_models/
@@ -137,6 +141,29 @@ struct PopopxMNNInstalledModel: Codable, Equatable, Sendable, Identifiable {
     let sealedAtMs: Int64
 
     var totalBytes: Int64 { files.reduce(0) { $0 + $1.bytes } }
+
+    /// Whether this sealed record was produced from exactly the given catalog entry — same
+    /// file set, same sizes, same SHA-256 digests. The row's "Installed · Latest" state and the
+    /// Upgrade button both key off this, so a stale record can never masquerade as current.
+    func matches(_ entry: PopopxMNNModelEntry) -> Bool {
+        guard id == entry.id, files.count == entry.files.count else { return false }
+        let mine = Set(files.map { "\($0.path)|\($0.bytes)|\($0.sha256.lowercased())" })
+        let theirs = Set(entry.files.map { "\($0.path)|\($0.bytes)|\($0.sha256.lowercased())" })
+        return mine == theirs
+    }
+}
+
+/// Free-space accounting for one install, as a pure function so the arithmetic is pinned by a
+/// unit test. Peak usage is the staging copy plus the sealed copy living side by side — and on a
+/// reinstall/upgrade the previous sealed copy still exists while the new one is downloaded, so
+/// the sealed side is `max(new, old)` rather than just `new`. The old single-copy check let a
+/// nearly-full phone pass intake and then die mid-seal; that is a confusing install failure.
+enum PopopxMNNStorageBudget {
+    static let headroomBytes: Int64 = 64 * 1024 * 1024
+
+    static func requiredBytes(totalBytes: Int64, existingBytes: Int64) -> Int64 {
+        max(totalBytes, 0) + max(max(totalBytes, 0), max(existingBytes, 0)) + headroomBytes
+    }
 }
 
 // MARK: - Errors
@@ -146,7 +173,7 @@ enum PopopxMNNError: Error, Equatable {
     case unknownModel(String)
     case invalidPath(String)
     case notEnoughSpace(required: Int64)
-    case downloadFailed(path: String)
+    case downloadFailed(path: String, cause: PopopxMNNTransferCause)
     case sizeMismatch(path: String)
     case digestMismatch(path: String)
     case sealFailed(path: String)
@@ -157,6 +184,85 @@ enum PopopxMNNError: Error, Equatable {
 /// The live transport's only non-network failure: a non-200 answer.
 enum PopopxMNNTransportError: Error, Equatable {
     case badStatus(Int)
+}
+
+/// Why one download attempt failed. Carried up so a dead primary and a dead mirror produce a
+/// readable reason instead of the old silent reset to the idle button.
+enum PopopxMNNTransferCause: Equatable, Sendable {
+    case unreachable
+    case badStatus(Int)
+    case cancelled
+    case other
+}
+
+/// Ordered download sources for one signed-catalog file. The signed payload names a Hugging Face
+/// URL; the mirrors are the same path on reachable mirrors of that host, derived client-side so
+/// the signed bytes never change. A mirror cannot inject content: the signed size and SHA-256 are
+/// still enforced on whatever source finally delivered the file.
+enum PopopxMNNMirrors {
+    /// Checked in order after the signed primary. `hf-mirror.com` is the Hugging Face mirror that
+    /// is reachable from mainland China networks where the primary is a black hole.
+    static let alternativeHosts = ["hf-mirror.com"]
+
+    static func candidates(for url: URL) -> [URL] {
+        guard url.host?.lowercased() == "huggingface.co" else { return [url] }
+        var result = [url]
+        for host in alternativeHosts {
+            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { continue }
+            components.host = host
+            if let mirror = components.url, !result.contains(mirror) { result.append(mirror) }
+        }
+        return result
+    }
+}
+
+/// What the engines page shows under a model row after a failed install. `classify` is total:
+/// every error maps to a named reason or — for a user cancellation — to nil, which must not be
+/// surfaced as a failure.
+enum PopopxMNNInstallFailure: Equatable, Sendable {
+    case network
+    case http(Int)
+    case notEnoughSpace
+    case integrity
+    case saveFailed
+    case unexpected
+
+    static func classify(_ error: Error) -> PopopxMNNInstallFailure? {
+        guard let mnn = error as? PopopxMNNError else { return .unexpected }
+        switch mnn {
+        case .notEnoughSpace:
+            return .notEnoughSpace
+        case let .downloadFailed(_, cause):
+            switch cause {
+            case .unreachable: return .network
+            case let .badStatus(code): return .http(code)
+            case .cancelled: return nil
+            case .other: return .unexpected
+            }
+        case .sizeMismatch, .digestMismatch:
+            return .integrity
+        case .sealFailed, .manifestUnreadable:
+            return .saveFailed
+        case .catalogUnavailable, .unknownModel, .invalidPath, .notInstalled:
+            return .unexpected
+        }
+    }
+}
+
+/// Clamps reported progress to a single non-decreasing line: a failed attempt restarts its file
+/// from byte zero, and the bar must not jump backwards when the mirror takes over.
+private final class PopopxMNNProgressCeiling: @unchecked Sendable {
+    private let lock = NSLock()
+    private var best = 0.0
+
+    func accept(_ value: Double) -> Double? {
+        lock.lock()
+        defer { lock.unlock() }
+        let clamped = min(max(value, 0), 1)
+        guard clamped > best else { return nil }
+        best = clamped
+        return clamped
+    }
 }
 
 // MARK: - Chunked AEAD
@@ -336,7 +442,10 @@ final class PopopxURLSessionFileTransport: PopopxMNNFileTransport, @unchecked Se
                 self.continuation = continuation
                 lock.unlock()
                 let configuration = URLSessionConfiguration.ephemeral
-                configuration.timeoutIntervalForRequest = 60
+                // A source that cannot produce bytes for 10 s is treated as dead and the
+                // manager moves on to the next mirror; `hf-mirror.com` answers in well under a
+                // second, so a streaming transfer keeps refreshing this idle timer throughout.
+                configuration.timeoutIntervalForRequest = 10
                 let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
                 self.session = session
                 session.downloadTask(with: url).resume()
@@ -489,7 +598,12 @@ final class PopopxMNNModelManager: @unchecked Sendable {
                 throw PopopxMNNError.invalidPath(file.path)
             }
         }
-        try checkCapacity(required: entry.totalBytes + 64 * 1024 * 1024)
+        Self.sweepStaleWorkingDirectories(in: rootDirectory)
+        let existingBytes = installed()[entry.id]?.totalBytes ?? 0
+        try checkCapacity(required: PopopxMNNStorageBudget.requiredBytes(
+            totalBytes: entry.totalBytes,
+            existingBytes: existingBytes
+        ))
 
         let staging = FileManager.default.temporaryDirectory
             .appendingPathComponent("popopx_mnn_staging-\(UUID().uuidString)", isDirectory: true)
@@ -498,44 +612,86 @@ final class PopopxMNNModelManager: @unchecked Sendable {
 
         let total = max(entry.totalBytes, 1)
         var completed: Int64 = 0
+        let ceiling = PopopxMNNProgressCeiling()
+        // A host that just failed is tried last for the remaining files, so one unreachable
+        // primary costs one timeout per install, not one per file.
+        var failedHosts: Set<String> = []
         for file in entry.files {
-            guard let url = URL(string: file.url) else { throw PopopxMNNError.downloadFailed(path: file.path) }
+            guard let url = URL(string: file.url) else {
+                throw PopopxMNNError.downloadFailed(path: file.path, cause: .other)
+            }
             let destination = staging.appendingPathComponent(file.path)
             try FileManager.default.createDirectory(
                 at: destination.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            do {
+            let candidates = PopopxMNNMirrors.candidates(for: url)
+            let ordered = candidates.filter { !failedHosts.contains($0.host ?? "") }
+                + candidates.filter { failedHosts.contains($0.host ?? "") }
+            var delivered = false
+            var lastCause = PopopxMNNTransferCause.unreachable
+            var verificationFailure: PopopxMNNError?
+            for candidate in ordered {
                 let doneBefore = completed
-                try await transport.download(url, to: destination) { written in
-                    let fraction = Double(doneBefore + min(written, file.bytes)) / Double(total)
-                    progress(min(max(fraction, 0), 1))
+                do {
+                    try await transport.download(candidate, to: destination) { written in
+                        let fraction = Double(doneBefore + min(written, file.bytes)) / Double(total)
+                        if let accepted = ceiling.accept(fraction) { progress(accepted) }
+                    }
+                } catch {
+                    lastCause = Self.transferCause(error)
+                    if lastCause == .cancelled {
+                        throw PopopxMNNError.downloadFailed(path: file.path, cause: .cancelled)
+                    }
+                    failedHosts.insert(candidate.host ?? "")
+                    continue
                 }
-            } catch {
-                throw PopopxMNNError.downloadFailed(path: file.path)
+                // Wrong bytes from one source are a reason to try the next source, not to fail
+                // the install — the signed digest is the same on every source.
+                if try PopopxMNNSealer.fileSize(destination) != file.bytes {
+                    verificationFailure = PopopxMNNError.sizeMismatch(path: file.path)
+                    failedHosts.insert(candidate.host ?? "")
+                    continue
+                }
+                if try Self.sha256Hex(of: destination) != file.sha256.lowercased() {
+                    verificationFailure = PopopxMNNError.digestMismatch(path: file.path)
+                    failedHosts.insert(candidate.host ?? "")
+                    continue
+                }
+                delivered = true
+                break
             }
-            guard try PopopxMNNSealer.fileSize(destination) == file.bytes else {
-                throw PopopxMNNError.sizeMismatch(path: file.path)
-            }
-            guard try Self.sha256Hex(of: destination) == file.sha256.lowercased() else {
-                throw PopopxMNNError.digestMismatch(path: file.path)
+            if !delivered {
+                if let verificationFailure { throw verificationFailure }
+                throw PopopxMNNError.downloadFailed(path: file.path, cause: lastCause)
             }
             completed += file.bytes
         }
 
+        // Seal into a private directory first; the installed copy is only touched at commit time.
+        // A failed seal — or a device that dies mid-write — leaves the previous install intact
+        // instead of the old half-deleted state where the manifest still listed a model whose
+        // sealed bytes were already gone.
         let sealedDir = modelDirectory(entry.id)
-        try? FileManager.default.removeItem(at: sealedDir)
-        try FileManager.default.createDirectory(at: sealedDir, withIntermediateDirectories: true)
+        let sealingDir = rootDirectory.appendingPathComponent(
+            "\(entry.id).sealing-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        let backupDir = rootDirectory.appendingPathComponent(
+            "\(entry.id).previous-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: sealingDir, withIntermediateDirectories: true)
         do {
             let key = try masterKey()
             let sealer = PopopxMNNSealer(key: key, chunkBytes: chunkBytes)
             for file in entry.files {
                 let plain = staging.appendingPathComponent(file.path)
-                let sealed = sealedDir.appendingPathComponent(PopopxMNNSealer.sealedFilename(for: file.path))
+                let sealed = sealingDir.appendingPathComponent(PopopxMNNSealer.sealedFilename(for: file.path))
                 try sealer.seal(plainURL: plain, to: sealed, fileAAD: "\(entry.id)|\(file.path)")
             }
         } catch {
-            try? FileManager.default.removeItem(at: sealedDir)
+            try? FileManager.default.removeItem(at: sealingDir)
             if let known = error as? PopopxMNNError { throw known }
             throw PopopxMNNError.sealFailed(path: entry.id)
         }
@@ -548,11 +704,44 @@ final class PopopxMNNModelManager: @unchecked Sendable {
             },
             sealedAtMs: Int64(now().timeIntervalSince1970 * 1000)
         )
-        var manifest = try readManifest()
-        manifest[entry.id] = record
-        try writeManifest(manifest)
+        // Commit: two renames swap the fully-sealed new copy in, the manifest write is the final
+        // point of no return, and any failure between the renames rolls the previous copy back.
+        let fm = FileManager.default
+        try fm.createDirectory(at: sealedDir.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var hadPrevious = false
+        if fm.fileExists(atPath: sealedDir.path) {
+            try fm.moveItem(at: sealedDir, to: backupDir)
+            hadPrevious = true
+        }
+        do {
+            try fm.moveItem(at: sealingDir, to: sealedDir)
+            var manifest = try readManifest()
+            manifest[entry.id] = record
+            try writeManifest(manifest)
+        } catch {
+            try? fm.removeItem(at: sealedDir)
+            if hadPrevious { try? fm.moveItem(at: backupDir, to: sealedDir) }
+            try? fm.removeItem(at: sealingDir)
+            throw error
+        }
+        if hadPrevious { try? fm.removeItem(at: backupDir) }
         progress(1.0)
         return record
+    }
+
+    /// Removes seal/swap leftovers from an install that was killed mid-flight. Only entries that
+    /// have been untouched for an hour qualify — a live install keeps touching its own directory,
+    /// so two installs running side by side never delete each other's work.
+    private static func sweepStaleWorkingDirectories(in root: URL) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return }
+        let cutoff = Date().addingTimeInterval(-3_600)
+        for name in names where name.contains(".sealing-") || name.contains(".previous-") {
+            let url = root.appendingPathComponent(name)
+            guard let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
+                  modified < cutoff
+            else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     /// Removes one installed model and its sealed bytes. Idempotent.
@@ -679,6 +868,20 @@ final class PopopxMNNModelManager: @unchecked Sendable {
         #else
         try data.write(to: manifestURL(), options: [.atomic, .completeFileProtection])
         #endif
+    }
+
+    private static func transferCause(_ error: Error) -> PopopxMNNTransferCause {
+        if let transport = error as? PopopxMNNTransportError {
+            switch transport {
+            case let .badStatus(code): return .badStatus(code)
+            }
+        }
+        if error is CancellationError { return .cancelled }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            return nsError.code == URLError.cancelled.rawValue ? .cancelled : .unreachable
+        }
+        return .other
     }
 
     private static func sha256Hex(of url: URL) throws -> String {

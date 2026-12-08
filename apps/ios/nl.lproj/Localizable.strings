@@ -9512,3 +9512,17 @@ server test failure */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "Je kunt de geschiedenis nog lezen en je lokale gegevens openen. Verleng om weer berichten te versturen.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "Download mislukt: de downloadserver is niet bereikbaar. Controleer je netwerk en tik op Opnieuw proberen.";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "Download mislukt: de server gaf een fout terug (HTTP %d). Probeer het later opnieuw.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "Download mislukt: niet genoeg vrije ruimte. Maak ruimte vrij en tik op Opnieuw proberen.";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "Download mislukt: het gedownloade bestand is niet goedgekeurd. Tik op Opnieuw proberen om het opnieuw te downloaden.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "Download mislukt: het model kon niet op deze telefoon worden opgeslagen. Tik op Opnieuw proberen.";
+"Download failed: an unexpected error occurred. Tap Retry." = "Download mislukt: er is een onverwachte fout opgetreden. Tik op Opnieuw proberen.";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "Zo werken modellen op het apparaat";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Een gedownload en geverifieerd model wordt automatisch gekoppeld als de privé-AI-engine voor je chats: lokale spraaktranscriptie, offline samenvattingen en de privéassistent, alles berekend op dit apparaat zonder enige upload.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Deze build downloadt en verifieert modellen al veilig; lokale inferentie wordt automatisch geactiveerd zodra de native MNN-engine is ingeschakeld.";
+"Installed · Latest version" = "Geïnstalleerd · Nieuwste versie";

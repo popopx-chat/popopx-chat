@@ -9757,3 +9757,17 @@ alert title */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "Ви й надалі можете читати історію та відкривати локальні дані. Поновіть підписку, щоб відновити надсилання повідомлень.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "Не вдалося завантажити: сервер завантаження недоступний. Перевірте мережу й натисніть «Спробуйте ще раз».";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "Не вдалося завантажити: сервер повернув помилку (HTTP %d). Повторіть спробу пізніше.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "Не вдалося завантажити: недостатньо вільного місця. Звільніть місце й натисніть «Спробуйте ще раз».";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "Не вдалося завантажити: завантажений файл не пройшов перевірку. Натисніть «Спробуйте ще раз», щоб завантажити його знову.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "Не вдалося завантажити: не вдалося зберегти модель на цьому телефоні. Натисніть «Спробуйте ще раз».";
+"Download failed: an unexpected error occurred. Tap Retry." = "Не вдалося завантажити: сталася неочікувана помилка. Натисніть «Спробуйте ще раз».";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "Як працюють моделі на пристрої";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Завантажена й перевірена модель автоматично підключається як приватний ШІ-двигун ваших чатів: локальна транскрипція мовлення, офлайн-зведення та приватний помічник — усе обчислюється на цьому пристрої без жодного завантаження.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Ця збірка вже безпечно завантажує та перевіряє моделі; локальний висновок увімкнеться автоматично після активації нативного двигуна MNN.";
+"Installed · Latest version" = "Встановлено · Остання версія";

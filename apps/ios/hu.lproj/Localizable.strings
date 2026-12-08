@@ -10634,3 +10634,17 @@ alert title */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "Az előzményeket és a helyi adatokat továbbra is olvashatod. Új előfizetéssel folytathatod az üzenetküldést.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "A letöltés nem sikerült: a letöltőkiszolgáló nem érhető el. Ellenőrizd a hálózatodat, és próbáld újra.";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "A letöltés nem sikerült: a kiszolgáló hibát adott vissza (HTTP %d). Próbáld újra később.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "A letöltés nem sikerült: nincs elég szabad tárhely. Szabadíts fel helyet, és próbáld újra.";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "A letöltés nem sikerült: a letöltött fájl nem ment át az ellenőrzésen. Próbáld újra a letöltést.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "A letöltés nem sikerült: a modellt nem sikerült elmenteni erre a telefonra. Próbáld újra.";
+"Download failed: an unexpected error occurred. Tap Retry." = "A letöltés nem sikerült: váratlan hiba történt. Próbáld újra.";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "Így működnek az eszközön futó modellek";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "A letöltött és ellenőrzött modell automatikusan a csevegések privát AI-motorjaként csatolódik: helyi hangátirat, offline összefoglalók és privát asszisztens — minden ezen az eszközön számolódik, feltöltés nélkül.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Ez a build már biztonságosan tölti le és ellenőrzi a modelleket; a helyi következtetés automatikusan aktiválódik, amint a natív MNN-motor engedélyezve lesz.";
+"Installed · Latest version" = "Telepítve · Legújabb verzió";

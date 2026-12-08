@@ -9747,3 +9747,17 @@ alert title */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "Geçmişi okumaya ve yerel verilerini açmaya devam edebilirsin. Mesaj göndermeye devam etmek için yenile.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "İndirme başarısız: indirme sunucusuna ulaşılamıyor. Ağınızı kontrol edin ve Yeniden dene'ye dokunun.";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "İndirme başarısız: sunucu bir hata döndürdü (HTTP %d). Daha sonra tekrar deneyin.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "İndirme başarısız: yeterli boş alan yok. Yer açın ve Yeniden dene'ye dokunun.";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "İndirme başarısız: indirilen dosya doğrulamayı geçemedi. Yeniden indirmek için Yeniden dene'ye dokunun.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "İndirme başarısız: model bu telefona kaydedilemedi. Yeniden dene'ye dokunun.";
+"Download failed: an unexpected error occurred. Tap Retry." = "İndirme başarısız: beklenmeyen bir hata oluştu. Yeniden dene'ye dokunun.";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "Cihaz üzerindeki modeller nasıl çalışır";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "İndirilen ve doğrulanan model, sohbetleriniz için özel yapay zekâ motoru olarak otomatik bağlanır: yerel ses transkripsiyonu, çevrimdışı özetler ve özel asistan — hepsi bu cihazda hesaplanır, hiçbir veri yüklenmez.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Bu sürüm modelleri zaten güvenli şekilde indirip doğrular; yerel çıkarım, yerel MNN motoru etkinleştirildiğinde otomatik olarak devreye girer.";
+"Installed · Latest version" = "Yüklendi · En son sürüm";

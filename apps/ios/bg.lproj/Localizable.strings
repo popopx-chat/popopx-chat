@@ -7822,3 +7822,17 @@ server test failure */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "Все още можеш да четеш историята и да отваряш локалните си данни. Поднови, за да възобновиш изпращането на съобщения.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "Изтеглянето е неуспешно: сървърът за изтегляне е недостъпен. Провери мрежата си и натисни Опитай отново.";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "Изтеглянето е неуспешно: сървърът върна грешка (HTTP %d). Опитай отново по-късно.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "Изтеглянето е неуспешно: недостатъчно свободно място. Освободи място и натисни Опитай отново.";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "Изтеглянето е неуспешно: изтегленият файл не премина проверката. Натисни Опитай отново, за да го изтеглиш пак.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "Изтеглянето е неуспешно: моделът не можа да бъде запазен на този телефон. Натисни Опитай отново.";
+"Download failed: an unexpected error occurred. Tap Retry." = "Изтеглянето е неуспешно: възникна неочаквана грешка. Натисни Опитай отново.";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "Как работят моделите на устройството";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Изтеглен и проверен модел се монтира автоматично като двигател за поверително ИИ в чатовете: локално гласово транскрибиране, офлайн резюмета и частен асистент — всичко се изчислява на това устройство без никакво качване.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Тази версия вече изтегля и проверява моделите сигурно; локалното извеждане се активира автоматично, щом нативният MNN двигател бъде включен.";
+"Installed · Latest version" = "Инсталиран · Последна версия";

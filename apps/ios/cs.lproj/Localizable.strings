@@ -7120,3 +7120,17 @@ server test failure */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "Historii i místní data si můžete dál číst a otevírat. Obnovte předplatné, abyste mohli znovu odesílat zprávy.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "Stahování selhalo: server pro stahování je nedostupný. Zkontroluj připojení a klepni na Opakovat.";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "Stahování selhalo: server vrátil chybu (HTTP %d). Zkus to později znovu.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "Stahování selhalo: není dostatek volného místa. Uvolni místo a klepni na Opakovat.";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "Stahování selhalo: stažený soubor neprošel ověřením. Klepni na Opakovat a stáhni jej znovu.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "Stahování selhalo: model se nepodařilo uložit do tohoto telefonu. Klepni na Opakovat.";
+"Download failed: an unexpected error occurred. Tap Retry." = "Stahování selhalo: došlo k neočekávané chybě. Klepni na Opakovat.";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "Jak fungují modely v zařízení";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Stažený a ověřený model se automaticky připojí jako soukromý AI engine pro chaty: místní přepis hlasu, offline shrnutí a soukromý asistent — vše se počítá na tomto zařízení bez jakéhokoli nahrávání.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Toto sestavení modely bezpečně stahuje a ověřuje; místní inference se aktivuje automaticky po zapnutí nativního enginu MNN.";
+"Installed · Latest version" = "Nainstalováno · Nejnovější verze";

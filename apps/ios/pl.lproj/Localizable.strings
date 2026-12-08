@@ -9810,3 +9810,17 @@ alert title */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "Nadal możesz czytać historię i otwierać swoje dane lokalne. Odśwież subskrypcję, aby wznowić wysyłanie wiadomości.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "Pobieranie nie powiodło się: serwer pobierania jest nieosiągalny. Sprawdź sieć i naciśnij Ponów.";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "Pobieranie nie powiodło się: serwer zwrócił błąd (HTTP %d). Spróbuj ponownie później.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "Pobieranie nie powiodło się: za mało wolnego miejsca. Zwolnij miejsce i naciśnij Ponów.";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "Pobieranie nie powiodło się: pobrany plik nie przeszedł weryfikacji. Naciśnij Ponów, aby pobrać go ponownie.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "Pobieranie nie powiodło się: nie udało się zapisać modelu na tym telefonie. Naciśnij Ponów.";
+"Download failed: an unexpected error occurred. Tap Retry." = "Pobieranie nie powiodło się: wystąpił nieoczekiwany błąd. Naciśnij Ponów.";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "Jak działają modele na urządzeniu";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Pobrany i zweryfikowany model jest automatycznie podłączany jako prywatny silnik AI Twoich czatów: lokalna transkrypcja mowy, podsumowania offline i prywatny asystent — wszystko obliczane na tym urządzeniu bez żadnego przesyłania.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Ta kompilacja już bezpiecznie pobiera i weryfikuje modele; lokalne wnioskowanie włączy się automatycznie po aktywowaniu natywnego silnika MNN.";
+"Installed · Latest version" = "Zainstalowano · Najnowsza wersja";

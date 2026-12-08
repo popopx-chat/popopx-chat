@@ -6750,3 +6750,17 @@ server test failure */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "Voit yhä lukea historiaa ja avata paikallisia tietojasi. Uusi tilaus jatkaaksesi viestien lähettämistä.";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "Lataus epäonnistui: latauspalvelimeen ei saada yhteyttä. Tarkista verkkosi ja napauta Yritä uudelleen.";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "Lataus epäonnistui: palvelin palautti virheen (HTTP %d). Yritä myöhemmin uudelleen.";
+"Download failed: not enough free space. Free up storage and tap Retry." = "Lataus epäonnistui: vapaata tallennustilaa ei ole tarpeeksi. Vapauta tilaa ja napauta Yritä uudelleen.";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "Lataus epäonnistui: ladattu tiedosto ei läpäissyt varmennusta. Napauta Yritä uudelleen ladataksesi sen uudelleen.";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "Lataus epäonnistui: mallia ei voitu tallentaa tähän puhelimeen. Napauta Yritä uudelleen.";
+"Download failed: an unexpected error occurred. Tap Retry." = "Lataus epäonnistui: tapahtui odottamaton virhe. Napauta Yritä uudelleen.";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "Näin laitemallit toimivat";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Ladattu ja vahvistettu malli liitetään automaattisesti chatten yksityiseksi tekoälymoottoriksi: paikallinen puheen litterointi, offline-yhteenvedot ja yksityinen avustaja — kaikki lasketaan tällä laitteella ilman latauksia verkkoon.";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Tämä koontiversio lataa ja vahvistaa mallit jo turvallisesti; paikallinen päättely aktivoituu automaattisesti, kun natiivi MNN-moottori otetaan käyttöön.";
+"Installed · Latest version" = "Asennettu · Uusin versio";

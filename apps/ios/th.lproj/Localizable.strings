@@ -6666,3 +6666,17 @@ server test failure */
 
 /* POPOPX trial expired surfaces */
 "You can still read history and open your local data. Renew to resume sending messages." = "คุณยังอ่านประวัติและเปิดข้อมูลในเครื่องได้ ต่ออายุเพื่อส่งข้อความต่อ";
+
+/* Local AI model download failures */
+"Download failed: the download server is unreachable. Check your network and tap Retry." = "ดาวน์โหลดไม่สำเร็จ: เชื่อมต่อเซิร์ฟเวอร์ดาวน์โหลดไม่ได้ ตรวจสอบเครือข่ายแล้วแตะลองอีกครั้ง";
+"Download failed: the server answered with an error (HTTP %d). Try again later." = "ดาวน์โหลดไม่สำเร็จ: เซิร์ฟเวอร์ตอบกลับข้อผิดพลาด (HTTP %d) โปรดลองอีกครั้งในภายหลัง";
+"Download failed: not enough free space. Free up storage and tap Retry." = "ดาวน์โหลดไม่สำเร็จ: พื้นที่ว่างไม่เพียงพอ เพิ่มพื้นที่แล้วแตะลองอีกครั้ง";
+"Download failed: the downloaded file did not pass verification. Tap Retry to download it again." = "ดาวน์โหลดไม่สำเร็จ: ไฟล์ที่ดาวน์โหลดไม่ผ่านการตรวจสอบ แตะลองอีกครั้งเพื่อดาวน์โหลดใหม่";
+"Download failed: the model could not be saved on this phone. Tap Retry." = "ดาวน์โหลดไม่สำเร็จ: ไม่สามารถบันทึกโมเดลลงในโทรศัพท์เครื่องนี้ได้ แตะลองอีกครั้ง";
+"Download failed: an unexpected error occurred. Tap Retry." = "ดาวน์โหลดไม่สำเร็จ: เกิดข้อผิดพลาดที่ไม่คาดคิด แตะลองอีกครั้ง";
+
+/* On-device model usage guide and installed-state */
+"How on-device models work" = "วิธีใช้งานโมเดลบนอุปกรณ์";
+"A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "โมเดลที่ดาวน์โหลดและตรวจสอบแล้วจะถูกติดตั้งเป็นเอนจิน AI ส่วนตัวสำหรับแชทโดยอัตโนมัติ: ถอดเสียงในเครื่อง สรุขออฟไลน์ และผู้ช่วยส่วนตัว ทั้งหมดประมวลผลบนอุปกรณ์นี้โดยไม่อัปโหลดข้อมูล";
+"This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "บิลด์นี้ดาวน์โหลดและตรวจสอบโมเดลอย่างปลอดภัยแล้ว การประมวลผลในเครื่องจะเริ่มทำงานอัตโนมัติเมื่อเปิดใช้เอนจิน MNN แบบเนทีฟ";
+"Installed · Latest version" = "ติดตั้งแล้ว · เวอร์ชันล่าสุด";
