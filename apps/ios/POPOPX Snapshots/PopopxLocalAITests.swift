@@ -1217,3 +1217,60 @@ final class PopopxLocalAIModelDownloadGateTests: XCTestCase {
         XCTAssertEqual(PopopxLocalAIModelGate.remainingDays(untilMs: 30 * day + 1, nowMs: 0), 31)
     }
 }
+
+// MARK: - MNN memory-fit gate
+
+/// Pins the arithmetic that keeps the send arrow from getting the app jetsam-killed. Measured on
+/// iPhone16,1 (2026-12-08): with 3,460,495,496 bytes free at launch, loading the installed 4B
+/// (2,463,961,383 weight bytes) collapsed the gauge to 1,222,389,616 and the process died with a
+/// per-process-limit SIGKILL. The same gauge comfortably hosts the 1.7B (1,124,274,658).
+final class PopopxMNNMemoryGateTests: XCTestCase {
+    private let qwen4BWeights: Int64 = 2_463_961_383
+    private let qwen1_7BWeights: Int64 = 1_124_274_658
+    private let measuredFreeAtLaunch: Int64 = 3_460_495_496
+
+    func testRequiredBytesIsWeightsPlusSixtyPercentPlusFloor() {
+        let expected = qwen4BWeights + qwen4BWeights * 6 / 10 + 268_435_456
+        XCTAssertEqual(PopopxMNNMemoryGate.requiredBytes(weights: qwen4BWeights), expected)
+    }
+
+    func testTheMeasuredFourBDoesNotFitTheMeasuredPhone() {
+        XCTAssertFalse(
+            PopopxMNNMemoryGate.admits(weights: qwen4BWeights, available: measuredFreeAtLaunch),
+            "the exact combination that SIGKILLed the app must be refused before a load starts"
+        )
+    }
+
+    func testTheOnePointSevenBFitsTheSameGauge() {
+        XCTAssertTrue(PopopxMNNMemoryGate.admits(weights: qwen1_7BWeights, available: measuredFreeAtLaunch))
+    }
+
+    func testBoundaryIsInclusive() {
+        let required = PopopxMNNMemoryGate.requiredBytes(weights: qwen1_7BWeights)
+        XCTAssertTrue(PopopxMNNMemoryGate.admits(weights: qwen1_7BWeights, available: required))
+        XCTAssertFalse(PopopxMNNMemoryGate.admits(weights: qwen1_7BWeights, available: required - 1))
+    }
+
+    func testNegativeWeightsClampToTheFloor() {
+        XCTAssertEqual(PopopxMNNMemoryGate.requiredBytes(weights: -5), 268_435_456)
+    }
+
+    func testRefusalNamesTheModelAndOnlyFiresOnMisfit() {
+        let refusal = PopopxMNNEngine.memoryRefusal(
+            displayName: "Qwen3 4B · 4-bit",
+            weights: qwen4BWeights,
+            available: measuredFreeAtLaunch
+        )
+        XCTAssertNotNil(refusal)
+        XCTAssertTrue(refusal?.contains("Qwen3 4B · 4-bit") == true)
+        XCTAssertNil(PopopxMNNEngine.memoryRefusal(
+            displayName: "Qwen3 1.7B · 4-bit",
+            weights: qwen1_7BWeights,
+            available: measuredFreeAtLaunch
+        ))
+        XCTAssertNil(
+            PopopxMNNEngine.memoryRefusal(displayName: "Qwen3 4B · 4-bit", weights: qwen4BWeights, available: 0),
+            "a platform that reports no limit must never be blocked"
+        )
+    }
+}

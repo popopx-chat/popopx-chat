@@ -20,6 +20,28 @@ enum PopopxMNNEngineError: Error, Equatable {
     case loadFailed
 }
 
+/// The memory-fit arithmetic for tier 3, pure so it is pinned by a unit test instead of tuned by
+/// hand. `os_proc_available_memory` must clear `weights × 1.6 + 256 MiB`: MNN reads the packed
+/// 4-bit weights whole and the executor plus first-turn activations sit on top of them. Measured
+/// on iPhone16,1 (2026-12-08): asking the whisper bar one question loaded the installed 4B
+/// (2.46 GB weights) and the process died with a per-process-limit SIGKILL while the gauge still
+/// read ~3.46 GB free — the load peak clears `weights × 1.4`. This bound keeps another fifth of
+/// the weights as slack for generation. The 1.7B (1.12 GB weights) is verified to fit and run.
+enum PopopxMNNMemoryGate {
+    static let floorBytes: Int64 = 256 * 1024 * 1024
+    static let weightOverheadNumerator: Int64 = 6
+    static let weightOverheadDenominator: Int64 = 10
+
+    static func requiredBytes(weights: Int64) -> Int64 {
+        let packed = max(weights, 0)
+        return packed + packed * weightOverheadNumerator / weightOverheadDenominator + floorBytes
+    }
+
+    static func admits(weights: Int64, available: Int64) -> Bool {
+        available >= requiredBytes(weights: weights)
+    }
+}
+
 final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
     static let shared = PopopxMNNEngine()
 
@@ -54,12 +76,18 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
                 reason: NSLocalizedString("No MNN model is installed.", comment: "local AI tier state")
             )
         }
+        if wouldLoad(model), let reason = memoryRefusal(for: model) {
+            return .unavailable(reason: reason)
+        }
         return .ready(note: model.displayName)
     }
 
     func complete(_ completion: PopopxLocalAICompletion) async -> String? {
         guard PopopxMNNBridge.isCompiledIn() else { return nil }
         guard let model = preferredInstalled() else { return nil }
+        // Refuse the load, not the turn: an oversized model that is already resident can still
+        // answer with small KV growth, but re-loading it is what gets the process jetsam-killed.
+        if wouldLoad(model), memoryRefusal(for: model) != nil { return nil }
         do {
             try loadIfNeeded(model)
         } catch {
@@ -93,6 +121,48 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
             if let model = installed[id] { return model }
         }
         return installed.values.sorted { $0.sealedAtMs > $1.sealedAtMs }.first
+    }
+
+    private func wouldLoad(_ model: PopopxMNNInstalledModel) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return loadedModelId != model.id || !bridge.isLoaded()
+    }
+
+    /// The one silence the whisper bar can explain: a model is installed but cannot fit into the
+    /// per-process memory budget right now. Nil when it fits, when it is already resident, or when
+    /// the platform reports no limit — the gate must never block a device that is not at risk.
+    func memoryRefusalReason() async -> String? {
+        guard PopopxMNNBridge.isCompiledIn(),
+              let model = preferredInstalled(),
+              wouldLoad(model)
+        else { return nil }
+        return memoryRefusal(for: model)
+    }
+
+    private func memoryRefusal(for model: PopopxMNNInstalledModel) -> String? {
+        Self.memoryRefusal(
+            displayName: model.displayName,
+            weights: model.totalBytes,
+            available: Int64(os_proc_available_memory())
+        )
+    }
+
+    static func memoryRefusal(displayName: String, weights: Int64, available: Int64) -> String? {
+        guard available > 0 else { return nil }
+        guard !PopopxMNNMemoryGate.admits(weights: weights, available: available) else { return nil }
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .memory
+        formatter.allowedUnits = [.useGB, .useMB]
+        return String(
+            format: NSLocalizedString(
+                "Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model.",
+                comment: "local AI tier state: an installed MNN model exceeds the per-process memory limit"
+            ),
+            displayName,
+            formatter.string(fromByteCount: PopopxMNNMemoryGate.requiredBytes(weights: weights)),
+            formatter.string(fromByteCount: available)
+        )
     }
 
     private func loadIfNeeded(_ model: PopopxMNNInstalledModel) throws {

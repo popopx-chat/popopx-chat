@@ -1824,6 +1824,12 @@ final class PopopxCopilotModel: ObservableObject {
             // card for this turn, the local engines answer in the whisper bar instead. A card-bearing
             // turn is left untouched — the card is the answer there.
             composed = await PopopxLocalAIFreeChat.reply(to: trimmed, history: history)
+            if composed == nil {
+                // The one silence worth explaining: the installed model exists but does not fit in
+                // memory right now, so the tier refused the load instead of letting jetsam kill
+                // the app mid-sentence.
+                footnote = await PopopxMNNEngine.shared.memoryRefusalReason()
+            }
         }
         answer = composed
         pending = assistant.pendingProposals
