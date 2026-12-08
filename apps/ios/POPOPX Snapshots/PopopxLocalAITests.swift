@@ -906,6 +906,84 @@ final class PopopxLocalAITests: XCTestCase {
                        "the old generic message must be gone")
     }
 
+    // MARK: Inference policy × download decoupling
+
+    /// The preferred tier routes chat answers; it must never gate fetching the weights. A phone
+    /// pinned to the on-device rung (or even rules-only) is exactly the phone whose owner needs
+    /// the download to work, so the Download entry point must keep walking the signed primary
+    /// and the mirror under every pin. The pin is asserted alongside the install — the router's
+    /// plan must really exclude the upper rungs — so the test cannot pass vacuously.
+    @MainActor
+    func testPinnedLocalTiersNeverBlockTheFourBDownload() async throws {
+        let gate = PopopxMembershipGate.shared
+        gate.resetForMembershipTests(firstEnabledAt: Date(), hasActiveSubscription: false, badgeEntitlementExpiresAtMs: nil)
+        defer {
+            gate.resetForMembershipTests(firstEnabledAt: Date(), hasActiveSubscription: false, badgeEntitlementExpiresAtMs: nil)
+        }
+
+        let specs: [(String, Data)] = [
+            ("config.json", Data("{}".utf8)),
+            ("llm.mnn.weight", Data((0..<4_096).map { UInt8($0 % 239) })),
+        ]
+        let files = specs.map { huggingFace4BFile(path: $0.0, data: $0.1) }
+        let entry = PopopxMNNModelEntry(
+            id: "qwen3-4b-4bit",
+            displayName: "Qwen3 4B · 4-bit",
+            license: "Apache-2.0",
+            quantization: "HQQ 4-bit, group 64",
+            parametersBillion: 4,
+            contextLength: 40_960,
+            files: files
+        )
+
+        for pinned: PopopxLocalAIPolicy in [.preferred(.mnnOnDevice), .preferred(.rulesFallback)] {
+            let suite = "popopx.localai.tests.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            PopopxLocalAISettings.setPolicy(pinned, defaults: defaults)
+
+            // The signed primary is dead (no payload); the mirror carries every file.
+            var payloads: [String: Data] = [:]
+            for (index, file) in files.enumerated() {
+                payloads[mirrorURL(for: file)] = specs[index].1
+            }
+            let (manager, transport) = try makeManager(
+                root: makeScratchDirectory(),
+                files: files,
+                payloads: payloads,
+                entry: entry
+            )
+
+            let apple = FakeTextEngine(tier: .appleNative, state: .ready(note: nil), answer: "apple")
+            let mnn = FakeTextEngine(tier: .mnnOnDevice, state: .unavailable(reason: "dormant"))
+            let router = router(apple: apple, mnn: mnn, policy: { PopopxLocalAISettings.policy(defaults: defaults) })
+            // Must-be-true control: the persisted pin really disables the upper rungs.
+            switch pinned {
+            case .preferred(.mnnOnDevice):
+                XCTAssertEqual(router.plan().map { $0.tier }, [.mnnOnDevice],
+                               "the MNN pin must exclude Apple from the answer path")
+            case .preferred(.rulesFallback):
+                XCTAssertTrue(router.plan().isEmpty,
+                              "the rules pin must allow no engine at all")
+            default:
+                XCTFail("unexpected pin in this test")
+            }
+
+            let model = PopopxLocalAIEnginesModel(router: router, manager: manager)
+            let expiry = await model.requestDownload(entry)
+            XCTAssertNil(expiry, "\(pinned.storageValue): the membership gate, never the inference policy, decides downloads")
+            XCTAssertNil(model.failures[entry.id],
+                         "\(pinned.storageValue): the download must not fail at the routing layer")
+            XCTAssertTrue(model.isCurrent(entry),
+                          "\(pinned.storageValue): the install must commit under the pin")
+            XCTAssertEqual(
+                transport.recordedURLs.map { $0.host ?? "" },
+                ["huggingface.co"] + Array(repeating: "hf-mirror.com", count: files.count),
+                "\(pinned.storageValue): the signed primary and mirror walk are untouched by the tier"
+            )
+        }
+    }
+
     func testSealerRejectsWrongAADAndTamperedChunks() throws {
         let key = SymmetricKey(size: .bits256)
         let sealer = PopopxMNNSealer(key: key, chunkBytes: 1024)

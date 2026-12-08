@@ -304,6 +304,9 @@ final class PopopxLocalAIEnginesModel {
 
     /// The Download/Upgrade tap. Entitled → the real install; expired → the expiry kind, which
     /// the page turns into "why" plus the one-tap jump to the membership paywall.
+    /// The preferred-tier policy is deliberately not consulted here: pinning MNN or rules
+    /// reroutes chat answers only, and must never gate fetching the weights that make those
+    /// rungs real (regression: `testPinnedLocalTiersNeverBlockTheFourBDownload`).
     func requestDownload(_ entry: PopopxMNNModelEntry) async -> PopopxMembershipExpiryKind? {
         switch PopopxLocalAIModelGate.decision(for: entitlement) {
         case .allowed:
