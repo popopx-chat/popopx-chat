@@ -21,11 +21,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern const int popopx_preset_nodes_smp_injected;
 extern const uint32_t popopx_preset_nodes_smp_length;
 extern const uint8_t popopx_preset_nodes_smp_order[];
 extern const unsigned char popopx_preset_nodes_smp_stream[];
 extern const unsigned char popopx_preset_nodes_smp_data[];
 
+extern const int popopx_preset_nodes_xftp_injected;
 extern const uint32_t popopx_preset_nodes_xftp_length;
 extern const uint8_t popopx_preset_nodes_xftp_order[];
 extern const unsigned char popopx_preset_nodes_xftp_stream[];

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Native half of the preset-node contract: compiles ``cpp/PopopxPresetNodes.c`` against the
 tracked ``PopopxPresetNodesData.generated.c`` and pins the return-code contract, the buffer
-boundaries, the placeholder roundtrip and the tracked-file golden.
+boundaries, the placeholder roundtrip, the per-kind ``injected`` provenance markers and the
+tracked-file golden.
 
 Run: python3 scripts/preset-nodes/test_decoder.py
 """
@@ -33,6 +34,8 @@ int main(int argc, char **argv) {
     if (argc < 3) return 2;
     int kind = atoi(argv[1]);
     unsigned long requested = strtoul(argv[2], NULL, 10);
+    printf("INJECTED %d %d\\n", popopx_preset_nodes_smp_injected,
+           popopx_preset_nodes_xftp_injected);
     char *buf = requested ? (char *)malloc(requested) : NULL;
     if (buf != NULL) memset(buf, 'S', requested);
     int rc = popopx_preset_nodes_copy(kind, buf, requested);
@@ -59,10 +62,12 @@ int main(int argc, char **argv) {
 
 EMPTY_DATA_C = """\
 #include <stdint.h>
+const int popopx_preset_nodes_smp_injected = 0;
 const uint32_t popopx_preset_nodes_smp_length = 0;
 const uint8_t popopx_preset_nodes_smp_order[1] = { 0 };
 const unsigned char popopx_preset_nodes_smp_stream[1] = { 0 };
 const unsigned char popopx_preset_nodes_smp_data[1] = { 0 };
+const int popopx_preset_nodes_xftp_injected = 0;
 const uint32_t popopx_preset_nodes_xftp_length = 0;
 const uint8_t popopx_preset_nodes_xftp_order[1] = { 0 };
 const unsigned char popopx_preset_nodes_xftp_stream[1] = { 0 };
@@ -142,6 +147,40 @@ class DecoderContractTest(unittest.TestCase):
             empty.write_text(EMPTY_DATA_C, encoding="utf-8")
             binary = compile_harness(directory, (empty,))
             self.assertEqual("-3", run_harness(binary, 0, 64)["RC"])
+
+    def test_tracked_placeholder_markers_are_zero(self) -> None:
+        for kind in (0, 1):
+            fields = run_harness(self.binary, kind, 64)
+            self.assertEqual("0 0", fields["INJECTED"], f"kind {kind}: placeholder must not claim injection")
+
+    def test_injected_marker_flips_per_kind(self) -> None:
+        cases = (
+            ("smp", "NODE_SMP_SERVERS=smp9.example.org,smp10.example.org\n",
+             ["smp9.example.org", "smp10.example.org"], "1 0"),
+            ("xftp", "NODE_XFTP_SERVERS=xftp9.example.org\n",
+             ["xftp9.example.org"], "0 1"),
+        )
+        for kind_name, env_line, hosts, markers in cases:
+            with self.subTest(kind=kind_name), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                env_path = directory / "preset.env"
+                env_path.write_text(env_line, encoding="utf-8")
+                fresh = directory / "fresh.c"
+                result = subprocess.run(
+                    [sys.executable, str(GEN), "--env", str(env_path), "--out", str(fresh)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(0, result.returncode, result.stderr)
+                binary = compile_harness(directory, (fresh,))
+                fields = run_harness(binary, 0, 64)
+                self.assertEqual(markers, fields["INJECTED"],
+                                 f"{kind_name}-only env must flip exactly one marker")
+                for kind, name in ((0, "smp"), (1, "xftp")):
+                    decoded = run_harness(binary, kind, 8192)
+                    self.assertEqual("0", decoded["RC"])
+                    expected = "\n".join(hosts if name == kind_name else generate.FALLBACK[name])
+                    self.assertEqual(expected.encode(), bytes.fromhex(decoded["HEX"].strip()),
+                                     f"{kind_name} env, decode {name}")
 
     def test_the_tracked_file_matches_fresh_fallback_generation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

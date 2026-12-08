@@ -11,6 +11,14 @@ extern "C" {
 #define POPOPX_PRESET_NODES_XFTP 1
 
 /*
+ * Provenance markers carried by the generated table: 1 only when that kind's
+ * payload came from the build-time env file, 0 for the compiled placeholder.
+ * Consumers that substitute their own lists read these per kind.
+ */
+extern const int popopx_preset_nodes_smp_injected;
+extern const int popopx_preset_nodes_xftp_injected;
+
+/*
  * Decodes a build-time obfuscated preset node list -- kind 0 = SMP, kind 1 = XFTP.
  * On success returns 0 and NUL-terminates buf with the "\n"-separated bare host list.
  * Returns -1 for an unknown kind, -2 when buf is NULL or cap < length + 1 (grow the
