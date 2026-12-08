@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.IntSize
 import chat.popopx.common.AppLock
 import chat.popopx.common.BuildConfigCommon
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.commerce.rememberPopopxMembershipExpired
+import chat.popopx.common.commerce.showPopopxMembershipBlockedAlert
 import chat.popopx.common.eco.popopxEcoOpenLink
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
@@ -732,6 +735,14 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
         }
       }
     }
+    // New-chat entries close behind the trial gate (the API guards still enforce it for any caller
+    // that gets past this UI layer); My QR stays open — it creates no chat.
+    val guardedNewChat: ((() -> Unit) -> (() -> Unit)) = { action ->
+      {
+        if (PopopxMembershipGate.shared.blocksCreateChat()) showPopopxMembershipBlockedAlert()
+        else action()
+      }
+    }
     // The old bottom "Paste link" banner connected straight from the clipboard when it held a
     // connection link; the plus menu keeps that exact route and falls back to the connect screen.
     val pasteInviteLink: (() -> Unit)? = if (PopopxMacMessagesChrome.plusMenuShowsPasteLink(appPlatform.isDesktop)) {
@@ -744,32 +755,37 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
         }
       }
     } else null
-    PopopxMessagesHeader(
-      identity = androidIdentity,
-      panicWipe = panicWipe,
-      statusBadge = {
-        if (!shouldShowOnboarding()) {
-          SubscriptionStatusIndicator(click = showServersSummary)
-        }
-      },
-      buttons = barButtons,
-      showNewChat = !stopped,
-      onAddFriend = openNewChat(NewChatOption.CONNECT, false),
-      onStartGroupChat = {
-        ModalManager.start.showCustomModal { close ->
-          AddGroupView(chatModel, chatModel.currentRemoteHost.value, close) { ModalManager.start.closeModals() }
-        }
-      },
-      onCreateChannel = {
-        ModalManager.start.showCustomModal { close ->
-          AddChannelView(chatModel, chatModel.currentRemoteHost.value, close) { ModalManager.start.closeModals() }
-        }
-      },
-      onScan = openNewChat(NewChatOption.CONNECT, true),
-      onMyQR = { showPopopxMyAddress(chatModel) },
-      onMintLink = openNewChat(NewChatOption.INVITE, false),
-      onPasteLink = pasteInviteLink,
-    )
+    Column {
+      PopopxMessagesHeader(
+        identity = androidIdentity,
+        panicWipe = panicWipe,
+        statusBadge = {
+          if (!shouldShowOnboarding()) {
+            SubscriptionStatusIndicator(click = showServersSummary)
+          }
+        },
+        buttons = barButtons,
+        showNewChat = !stopped,
+        onAddFriend = guardedNewChat(openNewChat(NewChatOption.CONNECT, false)),
+        onStartGroupChat = guardedNewChat {
+          ModalManager.start.showCustomModal { close ->
+            AddGroupView(chatModel, chatModel.currentRemoteHost.value, close) { ModalManager.start.closeModals() }
+          }
+        },
+        onCreateChannel = guardedNewChat {
+          ModalManager.start.showCustomModal { close ->
+            AddChannelView(chatModel, chatModel.currentRemoteHost.value, close) { ModalManager.start.closeModals() }
+          }
+        },
+        onScan = guardedNewChat(openNewChat(NewChatOption.CONNECT, true)),
+        onMyQR = { showPopopxMyAddress(chatModel) },
+        onMintLink = guardedNewChat(openNewChat(NewChatOption.INVITE, false)),
+        onPasteLink = pasteInviteLink?.let { guardedNewChat(it) },
+      )
+      if (appPlatform.isDesktop) {
+        PopopxTrialExpiredBanner()
+      }
+    }
   } else {
     DefaultAppBar(
       navigationButton = navigationButton,
@@ -1239,7 +1255,11 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val popopxStatusRow = PopopxMacMessagesChrome.statusRowReserve(
     appPlatform.isAndroid, PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier
   )
-  val topPaddingToContent = topPaddingToContent(false) + popopxStatusRow + if (topBarLayout) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
+  // And by the trial-expiry strip when it is up, so the list never slides under it.
+  val popopxTrialBanner =
+    if (appPlatform.isDesktop && rememberPopopxMembershipExpired()) PopopxTrialExpiredBannerHeight * fontSizeSqrtMultiplier
+    else 0.dp
+  val topPaddingToContent = topPaddingToContent(false) + popopxStatusRow + popopxTrialBanner + if (topBarLayout) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
   LazyColumnWithScrollBar(
     if (topBarLayout) Modifier.imePadding() else Modifier,

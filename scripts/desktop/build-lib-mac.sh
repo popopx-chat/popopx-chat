@@ -31,7 +31,10 @@ if [[ "$DATABASE_BACKEND" == "postgres" ]]; then
     cabal build lib:popopx-chat lib:popopx-chat --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'popopxmq +client_library +client_postgres' --constraint 'popopx-chat +client_library +client_postgres'
 else
     echo "Building with sqlite backend..."
-    cabal build lib:popopx-chat lib:popopx-chat --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'popopxmq +client_library' --constraint 'popopx-chat +client_library'
+    # direct-sqlcipher's crypto provider is flag-gated (manual/default, both False); without one,
+    # `PRAGMA key` is a no-op and the database stays plaintext. Flake.nix has always set
+    # commoncrypto for darwin, the release script did not.
+    cabal build lib:popopx-chat lib:popopx-chat --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'popopxmq +client_library' --constraint 'popopx-chat +client_library' --constraint 'direct-sqlcipher +commoncrypto'
 fi
 
 cd $BUILD_DIR/build

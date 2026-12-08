@@ -142,6 +142,13 @@
     <string name="feature_cancelled_item">已取消 %s</string>
     <string name="icon_descr_cancel_file_preview">取消文件预览</string>
     <string name="cannot_access_keychain">无法访问密钥库来保存数据库密码</string>
+    <string name="database_encryption_unavailable">数据库加密不可用</string>
+    <string name="database_encryption_unavailable_desc">无法在此设备上应用数据库密钥，因此未打开数据库。为兑现「数据库保存在钥匙串中」的承诺，应用不会以明文读写数据库。</string>
+    <string name="trial_expired_banner_title">试用期已过期</string>
+    <string name="trial_expired_banner_desc">发送与新建会话已暂停，历史记录仍可查看。</string>
+    <string name="trial_expired_send_paused">试用期已过期——发送已暂停</string>
+    <string name="trial_expired_send_paused_desc">3 天先锋试用已结束，发送与新建会话已暂停。历史记录与设置仍可使用。激活后即可继续。</string>
+    <string name="trial_expired_cta">激活</string>
     <string name="cannot_receive_file">无法接收文件</string>
     <string name="database_initialization_error_title">无法初始化数据库</string>
     <string name="rcv_group_event_changed_member_role">将 %s 的角色更改为 %s</string>

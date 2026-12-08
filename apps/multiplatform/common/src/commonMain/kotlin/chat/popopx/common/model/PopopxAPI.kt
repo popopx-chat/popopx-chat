@@ -21,6 +21,8 @@ import chat.popopx.common.model.ChatController.getNetCfg
 import chat.popopx.common.model.ChatController.setNetCfg
 import chat.popopx.common.model.ChatModel.changingActiveUserMutex
 import chat.popopx.common.model.GroupFeature.Files
+import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.commerce.showPopopxMembershipBlockedAlert
 import chat.popopx.common.eco.PopopxEcoRuntime
 import chat.popopx.common.eco.popopxEcoObserveIncoming
 import chat.popopx.common.eco.popopxNodeArtifact
@@ -1267,6 +1269,12 @@ object ChatController {
   suspend fun apiReorderChatTags(rh: Long?, tagIds: List<Long>) = sendCommandOkResp(rh, CC.ApiReorderChatTags(tagIds))
 
   suspend fun apiSendMessages(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, sendAsGroup: Boolean = false, live: Boolean = false, ttl: Int? = null, sign: Boolean = false, composedMessages: List<ComposedMessage>): List<AChatItem>? {
+    // Trial guard at the business layer: every caller (composer, shortcuts, internal sends) funnels
+    // through here, so an expired trial cannot send even if a UI gate is bypassed.
+    if (PopopxMembershipGate.shared.blocksSend(type)) {
+      showPopopxMembershipBlockedAlert()
+      return null
+    }
     val cmd = CC.ApiSendMessages(type, id, scope, sendAsGroup, live, ttl, sign, composedMessages)
     return processSendMessageCmd(rh, cmd)
   }
@@ -1326,11 +1334,19 @@ object ChatController {
   }
 
   suspend fun apiForwardChatItems(rh: Long?, toChatType: ChatType, toChatId: Long, toScope: GroupChatScope?, sendAsGroup: Boolean = false, fromChatType: ChatType, fromChatId: Long, fromScope: GroupChatScope?, itemIds: List<Long>, ttl: Int?): List<ChatItem>? {
+    if (PopopxMembershipGate.shared.blocksSend(toChatType)) {
+      showPopopxMembershipBlockedAlert()
+      return null
+    }
     val cmd = CC.ApiForwardChatItems(toChatType, toChatId, toScope, sendAsGroup, fromChatType, fromChatId, fromScope, itemIds, ttl)
     return processSendMessageCmd(rh, cmd)?.map { it.chatItem }
   }
 
   suspend fun apiShareChatMsgContent(rh: Long?, shareChatType: ChatType, shareChatId: Long, toChatType: ChatType, toChatId: Long, toScope: GroupChatScope?, sendAsGroup: Boolean): MsgContent? {
+    if (PopopxMembershipGate.shared.blocksSend(toChatType)) {
+      showPopopxMembershipBlockedAlert()
+      return null
+    }
     val r = sendCmd(rh, CC.ApiShareChatMsgContent(shareChatType, shareChatId, toChatType, toChatId, toScope, sendAsGroup))
     if (r is API.Result && r.res is CR.ChatMsgContent) return r.res.msgContent
     apiErrorAlert("apiShareChatMsgContent", generalGetString(MR.strings.error_sharing_channel), r)
@@ -1338,6 +1354,10 @@ object ChatController {
   }
 
   suspend fun apiShareMyAddress(rh: Long?, toChatType: ChatType, toChatId: Long, toScope: GroupChatScope?, sendAsGroup: Boolean): MsgContent? {
+    if (PopopxMembershipGate.shared.blocksSend(toChatType)) {
+      showPopopxMembershipBlockedAlert()
+      return null
+    }
     val r = sendCmd(rh, CC.ApiShareMyAddress(toChatType, toChatId, toScope, sendAsGroup))
     if (r is API.Result && r.res is CR.ChatMsgContent) return r.res.msgContent
     apiErrorAlert("apiShareMyAddress", generalGetString(MR.strings.error_sharing_address), r)
@@ -1352,6 +1372,10 @@ object ChatController {
   }
 
   suspend fun apiUpdateChatItem(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemId: Long, updatedMessage: UpdatedMessage, live: Boolean = false): AChatItem? {
+    if (PopopxMembershipGate.shared.blocksSend(type)) {
+      showPopopxMembershipBlockedAlert()
+      return null
+    }
     val r = sendCmd(rh, CC.ApiUpdateChatItem(type, id, scope, itemId, updatedMessage, live))
     when {
       r is API.Result && r.res is CR.ChatItemUpdated -> return r.res.chatItem
@@ -2437,6 +2461,11 @@ object ChatController {
   }
 
   suspend fun apiNewGroup(rh: Long?, incognito: Boolean, groupProfile: GroupProfile): GroupInfo? {
+    // New chats are part of the trial gate: creating one is a write into the network just like a send.
+    if (PopopxMembershipGate.shared.blocksCreateChat()) {
+      showPopopxMembershipBlockedAlert()
+      return null
+    }
     val userId = kotlin.runCatching { currentUserId("apiNewGroup") }.getOrElse { return null }
     val r = sendCmd(rh, CC.ApiNewGroup(userId, incognito, groupProfile))
     if (r is API.Result && r.res is CR.GroupCreated) return r.res.groupInfo
@@ -2450,6 +2479,10 @@ object ChatController {
   }
 
   suspend fun apiNewPublicGroup(rh: Long?, incognito: Boolean, relayIds: List<Long>, groupProfile: GroupProfile): PublicGroupCreationResult? {
+    if (PopopxMembershipGate.shared.blocksCreateChat()) {
+      showPopopxMembershipBlockedAlert()
+      return null
+    }
     val userId = kotlin.runCatching { currentUserId("apiNewPublicGroup") }.getOrElse { return null }
     val r = sendCmdWithRetry(rh, CC.ApiNewPublicGroup(userId, incognito, relayIds, groupProfile))
     if (r is API.Result && r.res is CR.PublicGroupCreated) return PublicGroupCreationResult.Created(r.res.groupInfo, r.res.groupLink, r.res.groupRelays)

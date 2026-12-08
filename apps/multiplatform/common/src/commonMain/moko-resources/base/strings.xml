@@ -1734,6 +1734,13 @@
   <string name="database_passphrase_is_required">Database passphrase is required to open chat.</string>
   <string name="error_with_info">Error: %s</string>
   <string name="cannot_access_keychain">Cannot access Keystore to save database password</string>
+  <string name="database_encryption_unavailable">Database encryption unavailable</string>
+  <string name="database_encryption_unavailable_desc">The database key could not be applied on this device, so your database was not opened. To honour the promise that it is held in the keychain, the app will not read or write it in plaintext.</string>
+  <string name="trial_expired_banner_title">Trial expired</string>
+  <string name="trial_expired_banner_desc">Sending and new chats are paused. History stays readable.</string>
+  <string name="trial_expired_send_paused">Trial expired — sending is paused</string>
+  <string name="trial_expired_send_paused_desc">Your 3-day pioneer trial has ended, so sending and creating chats are paused. Your history and settings stay available. Activate to keep going.</string>
+  <string name="trial_expired_cta">Activate</string>
   <string name="unknown_database_error_with_info">Unknown database error: %s</string>
   <string name="wrong_passphrase_title">Wrong passphrase!</string>
   <string name="enter_correct_passphrase">Enter correct passphrase.</string>

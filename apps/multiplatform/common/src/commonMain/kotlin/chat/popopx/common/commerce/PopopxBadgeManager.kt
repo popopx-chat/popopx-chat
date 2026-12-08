@@ -110,6 +110,17 @@ class PopopxBadgeManager(
   }
 
   /**
+   * True once the 72-hour trial was claimed on this install — the guard token survives every
+   * downgrade (`:136-137`), so Dormant + guard = the trial ran out, which is what the send gate
+   * treats as TRIAL_EXPIRED.
+   */
+  @Synchronized
+  fun hasClaimedTrial(): Boolean {
+    loadIfNeeded()
+    return record != null || store.containsSecret(PopopxCommerceKeys.TRIAL_GUARD)
+  }
+
+  /**
    * The record that describes the effective phase, synthesised for an inherited entitlement so the detail sheet can
    * print a source and a period without knowing where the truth came from. Nil for dormant.
    */

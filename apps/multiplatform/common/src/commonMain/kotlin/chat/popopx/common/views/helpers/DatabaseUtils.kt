@@ -76,6 +76,102 @@ object DatabaseUtils {
     return s.toBase64StringForPassphrase().replace("\n", "")
   }
 
+  // The exact 16-byte header SQLite writes to a plaintext database file. SQLCipher encrypts page 1
+  // (including these bytes) with the key-derived pages, so an encrypted file never starts with them.
+  private val sqlitePlaintextHeader = byteArrayOf(
+    0x53, 0x51, 0x4C, 0x69, 0x74, 0x65, 0x20, 0x66, 0x6F, 0x72, 0x6D, 0x61, 0x74, 0x20, 0x33, 0x00,
+  )
+
+  fun isPlaintextSqliteHeader(header: ByteArray): Boolean =
+    header.size >= sqlitePlaintextHeader.size && sqlitePlaintextHeader.indices.all { header[it] == sqlitePlaintextHeader[it] }
+
+  /**
+   * What a database file's first 16 bytes say about encryption. A file shorter than the header is
+   * [DatabaseFileEncryption.Absent]: either it does not exist, or it is a zero-byte leftover — page 1
+   * may still be sitting in the `-wal` sidecar, so no byte-level verdict is possible until the next
+   * checkpoint. The open wrapper treats Absent as "no evidence", never as "known plaintext".
+   */
+  fun databaseFileEncryption(file: File): DatabaseFileEncryption {
+    if (!file.isFile || file.length() < sqlitePlaintextHeader.size) return DatabaseFileEncryption.Absent
+    val header = ByteArray(sqlitePlaintextHeader.size)
+    val read = file.inputStream().use { input ->
+      var total = 0
+      while (total < header.size) {
+        val n = input.read(header, total, header.size - total)
+        if (n <= 0) break
+        total += n
+      }
+      total
+    }
+    return if (read < header.size || !isPlaintextSqliteHeader(header)) DatabaseFileEncryption.Encrypted
+    else DatabaseFileEncryption.Plaintext
+  }
+
+  fun plaintextMainDatabaseFiles(rootDir: String): List<File> =
+    listOf(chatDatabaseFileName, agentDatabaseFileName)
+      .map { File(rootDir, it) }
+      .filter { databaseFileEncryption(it) == DatabaseFileEncryption.Plaintext }
+
+  /**
+   * Fail-closed key strategy for the desktop app-managed pair (the "held in the keychain" promise).
+   *
+   * An encrypted pair without a readable Keychain key is [DesktopDatabaseKeyPlan.MissingKey] — never a
+   * silent `""` that would downgrade the store to plaintext, and never the NOTADB self-heal (renaming
+   * an encrypted pair aside would destroy data the keychain may still recover). A plaintext pair is
+   * opened with the empty key and must be exported under a real key right after the open; a pair that
+   * does not exist yet is created with a key. Pure so the whole matrix is unit-testable.
+   */
+  fun desktopDatabaseKeyPlan(hasEncrypted: Boolean, hasPlaintext: Boolean, hasStoredKey: Boolean): DesktopDatabaseKeyPlan =
+    when {
+      hasEncrypted -> if (hasStoredKey) DesktopDatabaseKeyPlan.Open(migratePlaintext = false) else DesktopDatabaseKeyPlan.MissingKey
+      hasPlaintext -> if (hasStoredKey) DesktopDatabaseKeyPlan.Open(migratePlaintext = true) else DesktopDatabaseKeyPlan.Mint(migratePlaintext = true)
+      else -> if (hasStoredKey) DesktopDatabaseKeyPlan.Open(migratePlaintext = false) else DesktopDatabaseKeyPlan.Mint(migratePlaintext = false)
+    }
+
+  /** The live form of [desktopDatabaseKeyPlan]: probes the pair on disk and reads the Keychain slot. */
+  fun prepareDesktopDatabaseKey(): DesktopDatabaseKeyReadiness {
+    val rootDir = dataDir.absolutePath
+    val states = listOf(chatDatabaseFileName, agentDatabaseFileName).map { databaseFileEncryption(File(rootDir, it)) }
+    val storedKey = runCatching { ksDatabasePassword.get() }.getOrNull()
+    val plan = desktopDatabaseKeyPlan(
+      hasEncrypted = states.contains(DatabaseFileEncryption.Encrypted),
+      hasPlaintext = states.contains(DatabaseFileEncryption.Plaintext),
+      hasStoredKey = storedKey != null,
+    )
+    return when (plan) {
+      DesktopDatabaseKeyPlan.MissingKey -> DesktopDatabaseKeyReadiness.MissingKey
+      is DesktopDatabaseKeyPlan.Open -> DesktopDatabaseKeyReadiness.Ready(storedKey!!, plan.migratePlaintext)
+      is DesktopDatabaseKeyPlan.Mint -> {
+        val freshKey = mintDatabaseKey()
+        if (freshKey != null) DesktopDatabaseKeyReadiness.Ready(freshKey, plan.migratePlaintext)
+        else DesktopDatabaseKeyReadiness.MissingKey
+      }
+    }
+  }
+
+  /**
+   * Mint a random master key, store it in the Keychain and prove it reads back before returning it.
+   * A key that cannot be read back is as good as lost: opening a fresh pair with it would write a
+   * database nothing can ever open again, so the caller must fail closed instead.
+   */
+  private fun mintDatabaseKey(): String? {
+    val dbKey = randomDatabasePassword()
+    return try {
+      ksDatabasePassword.set(dbKey)
+      if (ksDatabasePassword.get() == dbKey) {
+        appPreferences.initialRandomDBPassphrase.set(true)
+        appPreferences.storeDBPassphrase.set(true)
+        dbKey
+      } else {
+        Log.e(TAG, "Database key was written but does not read back from the keychain; refusing to open")
+        null
+      }
+    } catch (e: Exception) {
+      Log.e(TAG, "Unable to store the database key in the keychain: ${e.message}")
+      null
+    }
+  }
+
   /**
    * Key/database mismatch self-heal: an unreadable database set is renamed aside (never deleted),
    * so a master key that no longer matches the files — lost Keychain entry, a key generated for
@@ -114,6 +210,27 @@ object DatabaseUtils {
       .filter { it.isFile && it.length() == 0L }
 }
 
+/** What the first 16 bytes of a database file prove about at-rest encryption (see [DatabaseUtils.databaseFileEncryption]). */
+enum class DatabaseFileEncryption { Absent, Plaintext, Encrypted }
+
+/** The pure key-strategy outcome for the desktop app-managed database pair. */
+sealed class DesktopDatabaseKeyPlan {
+  /** Open with the prepared key; when [migratePlaintext] the on-disk pair is plaintext and must be exported under the key right after the open. */
+  data class Open(val migratePlaintext: Boolean) : DesktopDatabaseKeyPlan()
+
+  /** No stored key exists and the pair is absent or plaintext: mint and store one first. */
+  data class Mint(val migratePlaintext: Boolean) : DesktopDatabaseKeyPlan()
+
+  /** The pair is encrypted but the Keychain key is unreadable: refuse to open rather than downgrade. */
+  object MissingKey : DesktopDatabaseKeyPlan()
+}
+
+/** What [DatabaseUtils.prepareDesktopDatabaseKey] found to open the pair with. */
+sealed class DesktopDatabaseKeyReadiness {
+  data class Ready(val key: String, val migratePlaintext: Boolean) : DesktopDatabaseKeyReadiness()
+  object MissingKey : DesktopDatabaseKeyReadiness()
+}
+
 // Spec: spec/database.md#DBMigrationResult
 @Serializable
 sealed class DBMigrationResult {
@@ -123,6 +240,7 @@ sealed class DBMigrationResult {
   @Serializable @SerialName("errorMigration") data class ErrorMigration(val dbFile: String, val migrationError: MigrationError): DBMigrationResult()
   @Serializable @SerialName("errorSQL") data class ErrorSQL(val dbFile: String, val migrationSQLError: String): DBMigrationResult()
   @Serializable @SerialName("errorKeychain") object ErrorKeychain: DBMigrationResult()
+  @Serializable @SerialName("errorEncryption") object ErrorEncryption: DBMigrationResult()
   @Serializable @SerialName("unknown") data class Unknown(val json: String): DBMigrationResult()
 }
 

@@ -164,6 +164,13 @@
     <string name="it_can_disabled_via_settings_notifications_still_shown"><![CDATA[<b>설정을 통해 비활성화할 수 있습니다.</b> – 앱이 실행되는 동안 알림이 표시됩니다.]]></string>
     <string name="both_you_and_your_contact_can_send_disappearing">당신과 대화 상대 모두 사라지는 메시지를 보낼 수 있습니다.</string>
     <string name="cannot_access_keychain">데이터베이스 암호를 저장하고 있는 암호 저장소에 접근할 수 없습니다.</string>
+    <string name="database_encryption_unavailable">데이터베이스 암호화를 사용할 수 없습니다</string>
+    <string name="database_encryption_unavailable_desc">이 기기에서 데이터베이스 키를 적용하지 못해 데이터베이스를 열지 않았습니다. 키체인 보관 약속을 지키기 위해 앱은 데이터베이스를 평문으로 읽거나 쓰지 않습니다.</string>
+    <string name="trial_expired_banner_title">체험 기간이 만료되었습니다</string>
+    <string name="trial_expired_banner_desc">메시지 전송과 새 채팅이 일시 중지되었습니다. 기록은 계속 읽을 수 있습니다.</string>
+    <string name="trial_expired_send_paused">체험 만료 — 전송이 일시 중지되었습니다</string>
+    <string name="trial_expired_send_paused_desc">3일 파이오니어 체험이 종료되어 전송과 채팅 생성이 일시 중지되었습니다. 기록과 설정은 그대로 사용할 수 있습니다. 계속하려면 활성화하세요.</string>
+    <string name="trial_expired_cta">활성화</string>
     <string name="onboarding_notifications_mode_service_desc"><![CDATA[<b>배터리를 더욱 사용함</b>! 앱이 항상 백그라운드에서 실행됩니다. - 수신되는 즉시 알림이 표시됩니다.]]></string>
     <string name="callstatus_ended">통화 종료됨 %1$s</string>
     <string name="callstatus_calling">전화 중…</string>

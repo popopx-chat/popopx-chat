@@ -164,6 +164,12 @@ fun DatabaseErrorView(
         }
         OpenDatabaseDirectoryButton()
       }
+      is DBMigrationResult.ErrorEncryption -> {
+        DatabaseErrorDetails(MR.strings.database_encryption_unavailable) {
+          Text(generalGetString(MR.strings.database_encryption_unavailable_desc))
+        }
+        OpenDatabaseDirectoryButton()
+      }
       is DBMigrationResult.InvalidConfirmation -> {
         DatabaseErrorDetails(MR.strings.invalid_migration_confirmation) {
           // this can only happen if incorrect parameter is passed
@@ -246,6 +252,8 @@ fun showErrorOnMigrationIfNeeded(status: DBMigrationResult) =
       AlertManager.shared.showAlertMsg(generalGetString(MR.strings.database_error), status.migrationSQLError)
     is DBMigrationResult.ErrorKeychain ->
       AlertManager.shared.showAlertMsg(generalGetString(MR.strings.keychain_error))
+    is DBMigrationResult.ErrorEncryption ->
+      AlertManager.shared.showAlertMsg(generalGetString(MR.strings.database_encryption_unavailable), generalGetString(MR.strings.database_encryption_unavailable_desc))
     is DBMigrationResult.Unknown ->
       AlertManager.shared.showAlertMsg(generalGetString(MR.strings.unknown_error), status.json)
     is DBMigrationResult.InvalidConfirmation ->

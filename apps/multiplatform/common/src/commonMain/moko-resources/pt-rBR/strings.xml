@@ -57,6 +57,13 @@
     <string name="keychain_is_storing_securely">O Android Keystore%s é usado para armazenar a senha com segurança. Isso permite que o serviço de notificações funcione.</string>
     <string name="keychain_allows_to_receive_ntfs">O Android Keystore será usado para armazenar a senha com segurança após você reiniciar o aplicativo ou alterar a senha, permitindo continuar recebendo notificações.</string>
     <string name="cannot_access_keychain">Não é possível acessar a Keystore para salvar a senha do banco de dados</string>
+    <string name="database_encryption_unavailable">Criptografia do banco de dados indisponível</string>
+    <string name="database_encryption_unavailable_desc">Não foi possível aplicar a chave do banco de dados neste dispositivo, então o banco não foi aberto. Para cumprir a promessa de que ele fica no chaveiro, o app não o lerá nem gravará em texto simples.</string>
+    <string name="trial_expired_banner_title">Período de teste expirado</string>
+    <string name="trial_expired_banner_desc">O envio e novas conversas estão pausados. O histórico continua legível.</string>
+    <string name="trial_expired_send_paused">Teste expirado — envio pausado</string>
+    <string name="trial_expired_send_paused_desc">Seu período de teste pioneiro de 3 dias terminou, então o envio e a criação de conversas estão pausados. Seu histórico e ajustes continuam disponíveis. Ative para continuar.</string>
+    <string name="trial_expired_cta">Ativar</string>
     <string name="chat_is_stopped_indication">O chat está parado</string>
     <string name="clear_contacts_selection_button">Limpar</string>
     <string name="chat_preferences">Preferências do chat</string>

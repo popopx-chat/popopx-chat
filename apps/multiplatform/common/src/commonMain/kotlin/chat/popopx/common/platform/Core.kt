@@ -85,6 +85,8 @@ internal data class DatabaseOpen(
   val ctrl: ChatCtrl?,
   /** The key the pair was actually opened with — after a heal this is the freshly generated one. */
   val key: String,
+  /** The pair on disk is plaintext and must be exported under [key] before the app may use it. */
+  val migratePlaintext: Boolean = false,
 )
 
 private fun decodeMigrationResult(migrated: Array<Any>): DBMigrationResult = runCatching {
@@ -112,19 +114,39 @@ private fun decodeMigrationResult(migrated: Array<Any>): DBMigrationResult = run
  * pair aside and rebuilds on a fresh key, exactly like NOTADB.
  */
 private fun openDatabases(useKey: String?, confirm: MigrationConfirmation): DatabaseOpen {
-  var key = useKey ?: DatabaseUtils.useDatabaseKey()
+  val appManaged = useKey == null && appPlatform.isDesktop && databaseBackend != "postgres"
+  var key: String
+  var migratePlaintext = false
+  if (appManaged) {
+    // Fail-closed key preparation: an encrypted pair without a readable Keychain key refuses to open
+    // (never `""`), a plaintext pair opens with `""` only to be exported under a real key right after,
+    // and a fresh pair is created under a minted, read-back-verified key.
+    when (val readiness = DatabaseUtils.prepareDesktopDatabaseKey()) {
+      is DesktopDatabaseKeyReadiness.MissingKey -> {
+        Log.e(TAG, "Database pair is encrypted but the keychain key is unavailable; refusing to open")
+        return DatabaseOpen(DBMigrationResult.ErrorKeychain, null, "")
+      }
+      is DesktopDatabaseKeyReadiness.Ready -> {
+        key = readiness.key
+        migratePlaintext = readiness.migratePlaintext
+      }
+    }
+  } else {
+    key = useKey ?: DatabaseUtils.useDatabaseKey()
+  }
   fun attempt(): Array<Any> = if (databaseBackend == "postgres") {
     chatMigrateInit("popopx_v1", "postgresql://popopx@/popopx_v1", confirm.value)
   } else {
-    chatMigrateInit(dbAbsolutePrefixPath, key, confirm.value)
+    chatMigrateInit(dbAbsolutePrefixPath, if (migratePlaintext) "" else key, confirm.value)
   }
-  val appManaged = useKey == null && appPlatform.isDesktop && databaseBackend != "postgres"
   if (appManaged) {
     val truncated = DatabaseUtils.truncatedDatabaseFiles(dataDir.absolutePath)
     if (truncated.isNotEmpty()) {
       val moved = DatabaseUtils.backupUnreadableDatabases(dataDir.absolutePath)
       Log.w(TAG, "Truncated database file(s) ${truncated.joinToString { it.name }}: moved ${moved.size} file(s) aside, re-opening with a fresh key")
-      key = DatabaseUtils.useDatabaseKey()
+      // The prepared key still applies: it was read back from the keychain (or freshly minted and
+      // stored) before the truncated files were moved, and the retry creates a new encrypted pair.
+      migratePlaintext = false
     }
   }
   var migrated = attempt()
@@ -132,13 +154,32 @@ private fun openDatabases(useKey: String?, confirm: MigrationConfirmation): Data
   if (result is DBMigrationResult.ErrorNotADatabase && appManaged) {
     val moved = DatabaseUtils.backupUnreadableDatabases(dataDir.absolutePath)
     Log.w(TAG, "ErrorNotADatabase: moved ${moved.size} unreadable database file(s) aside, re-opening with a fresh key")
-    // The files just moved away, so the key strategy mints and stores a new random key here.
-    key = DatabaseUtils.useDatabaseKey()
+    // The files just moved away and the pair is recreated under the prepared key; there is no
+    // plaintext left to export.
+    migratePlaintext = false
     migrated = attempt()
     result = decodeMigrationResult(migrated)
   }
   val ctrl = if (result is DBMigrationResult.OK) migrated[1] as Long else null
-  return DatabaseOpen(result, ctrl, key)
+  return DatabaseOpen(result, ctrl, key, migratePlaintext)
+}
+
+/**
+ * Export a legacy plaintext pair into SQLCipher under [key] (`sqlcipher_export` on the core side:
+ * backup, export to `.exported`, reopen-test with the key, then rename over the original). The core
+ * cannot tell an inert `PRAGMA key` from a working one when it verifies the exported file, so the
+ * result is re-proven here by the file header; only an encrypted pair returns true.
+ */
+private suspend fun encryptLegacyPlaintextDatabases(key: String): Boolean {
+  val error = runCatching { chatController.apiStorageEncryption(currentKey = "", newKey = key) }
+    .getOrElse { e -> Log.e(TAG, "Plaintext database export failed: ${e.message}"); return false }
+  val stillPlaintext = DatabaseUtils.plaintextMainDatabaseFiles(dataDir.absolutePath)
+  if (error != null || stillPlaintext.isNotEmpty()) {
+    Log.e(TAG, "Plaintext database still plaintext after export (${error ?: stillPlaintext.joinToString { it.name }}); refusing to continue")
+    return false
+  }
+  Log.i(TAG, "Plaintext database migrated to SQLCipher under the keychain key")
+  return true
 }
 
 // Spec: spec/architecture.md#initChatController
@@ -165,6 +206,22 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
     chatController.setChatCtrl(open.ctrl)
     chatModel.chatDbEncrypted.value = open.key != ""
     chatModel.chatDbStatus.value = open.result
+    // Fail-closed encryption gate. The UI promises the database is held in the keychain, so a pair
+    // that is readable in plaintext must never reach the chat screens: a legacy plaintext pair is
+    // exported under the keychain key right here, and either path verifies the file header afterwards
+    // (a SQLCipher build without a crypto provider accepts `PRAGMA key` and still writes plaintext).
+    if (open.result is DBMigrationResult.OK && open.key != "" && appPlatform.isDesktop && databaseBackend != "postgres" && useKey == null) {
+      val encrypted = if (open.migratePlaintext) encryptLegacyPlaintextDatabases(open.key)
+      else DatabaseUtils.plaintextMainDatabaseFiles(dataDir.absolutePath).also {
+        if (it.isNotEmpty()) Log.e(TAG, "Opened under a key but ${it.joinToString { f -> f.name }} is still plaintext")
+      }.isEmpty()
+      if (!encrypted) {
+        chatModel.chatDbEncrypted.value = false
+        chatModel.chatDbStatus.value = DBMigrationResult.ErrorEncryption
+        Log.e(TAG, "Refusing to run on a plaintext database while a keychain key is configured")
+        return
+      }
+    }
     if (open.result != DBMigrationResult.OK) {
       Log.d(TAG, "Unable to migrate successfully: ${open.result}")
       if (!appPrefs.newDatabaseInitialized.get() && DatabaseUtils.hasOnlyOneDatabase(dataDir.absolutePath)) {
