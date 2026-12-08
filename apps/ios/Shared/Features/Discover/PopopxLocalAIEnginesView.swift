@@ -403,6 +403,7 @@ struct PopopxLocalAIEnginesView: View {
                 heroCard
                 tiersCard
                 policyCard
+                autoReplyCard
                 modelsCard
                 Text(PopopxLocalAIEnginesCopy.verificationNote)
                     .font(PopopxType.caption)
@@ -662,6 +663,36 @@ struct PopopxLocalAIEnginesView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(model.policy == policy ? .isSelected : [])
+    }
+
+    // MARK: Auto-Reply
+
+    /// The page's other client of the same ladder: replies the assistant drafts (or sends, when
+    /// whitelisted) to incoming chat messages. One NavigationLink row, full settings behind it.
+    private var autoReplyCard: some View {
+        PopopxSectionCard(PopopxAutoReplyCopy.title) {
+            NavigationLink {
+                PopopxAutoReplySettingsView()
+            } label: {
+                HStack(spacing: PopopxMetrics.spaceS) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(PopopxAutoReplyCopy.title)
+                            .font(PopopxType.emphasis)
+                            .foregroundStyle(PopopxPalette.label)
+                        Text(PopopxAutoReplyCopy.subtitle)
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelHint)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     // MARK: Models

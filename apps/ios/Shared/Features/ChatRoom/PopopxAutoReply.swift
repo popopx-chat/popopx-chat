@@ -1,0 +1,840 @@
+//
+//  PopopxAutoReply.swift
+//  POPOPX (iOS)
+//
+//  The on-device auto-reply, in three tiers: draft-only by default, whitelist auto-send on top,
+//  and a hard downgrade back to draft whenever a reply would be risky, quiet hours are on, or the
+//  per-conversation loop breaker has tripped. Every sentence is composed by the local inference
+//  ladder, which never touches the network; the coordinator never reads the calendar or files.
+//
+
+import SwiftUI
+
+// MARK: - Settings
+
+/// One persisted settings blob. The whole value round-trips as JSON under a single key so a
+/// partially written page can never leave two fields disagreeing between launches.
+struct PopopxAutoReplySettings: Codable, Equatable {
+    enum Mode: String, Codable, CaseIterable {
+        case off
+        case draft
+    }
+
+    /// The per-chat override. `.off` silences one conversation; `.draft` forces the safe tier even
+    /// when the contact is whitelisted. There is deliberately no `.autoSend` case: auto-send only
+    /// ever comes from the whitelist, so a per-chat switch cannot smuggle a contact past it.
+    enum ChatOverride: String, Codable, CaseIterable {
+        case off
+        case draft
+    }
+
+    enum Role: String, Codable, CaseIterable {
+        case professional
+        case friend
+        case support
+    }
+
+    var mode: Mode = .draft
+    var whitelist: [Int64] = []
+    var overrides: [String: ChatOverride] = [:]
+    var role: Role = .professional
+    var customPrompt: String = ""
+    var norms: [String] = PopopxAutoReplySettings.defaultNorms
+    var quietEnabled: Bool = true
+    var quietStartMinute: Int = 22 * 60
+    var quietEndMinute: Int = 8 * 60
+    var markerEnabled: Bool = true
+
+    private enum CodingKeys: String, CodingKey {
+        case mode, whitelist, overrides, role, customPrompt, norms
+        case quietEnabled, quietStartMinute, quietEndMinute, markerEnabled
+    }
+
+    init() {}
+
+    /// Field-by-field fallback so a blob written by an older build keeps answering instead of
+    /// resetting the page; a key that is missing takes its default, not a decode failure.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mode = try c.decodeIfPresent(Mode.self, forKey: .mode) ?? .draft
+        whitelist = try c.decodeIfPresent([Int64].self, forKey: .whitelist) ?? []
+        overrides = try c.decodeIfPresent([String: ChatOverride].self, forKey: .overrides) ?? [:]
+        role = try c.decodeIfPresent(Role.self, forKey: .role) ?? .professional
+        customPrompt = try c.decodeIfPresent(String.self, forKey: .customPrompt) ?? ""
+        norms = try c.decodeIfPresent([String].self, forKey: .norms) ?? Self.defaultNorms
+        quietEnabled = try c.decodeIfPresent(Bool.self, forKey: .quietEnabled) ?? true
+        quietStartMinute = try c.decodeIfPresent(Int.self, forKey: .quietStartMinute) ?? 22 * 60
+        quietEndMinute = try c.decodeIfPresent(Int.self, forKey: .quietEndMinute) ?? 8 * 60
+        markerEnabled = try c.decodeIfPresent(Bool.self, forKey: .markerEnabled) ?? true
+    }
+
+    func isWhitelisted(_ contactId: Int64) -> Bool { whitelist.contains(contactId) }
+
+    func override(for contactId: Int64) -> ChatOverride? { overrides[String(contactId)] }
+
+    mutating func setOverride(_ value: ChatOverride?, for contactId: Int64) {
+        if let value {
+            overrides[String(contactId)] = value
+        } else {
+            overrides[String(contactId)] = nil
+        }
+    }
+
+    mutating func setWhitelisted(_ on: Bool, contactId: Int64) {
+        if on {
+            if !whitelist.contains(contactId) { whitelist.append(contactId) }
+        } else {
+            whitelist.removeAll { $0 == contactId }
+        }
+    }
+
+    /// Editable norms, one line each. The defaults are localized at first launch; once the blob
+    /// exists the user's own list is what ships.
+    static var defaultNorms: [String] {
+        [
+            NSLocalizedString("Keep replies short — at most three sentences.", comment: "auto-reply default norm"),
+            NSLocalizedString("Never promise payments, prices or any transfer of money.", comment: "auto-reply default norm"),
+            NSLocalizedString("Never share verification codes, passwords, addresses or the owner's calendar.", comment: "auto-reply default norm"),
+            NSLocalizedString("Answer only what was asked; never invent facts about the owner.", comment: "auto-reply default norm"),
+            NSLocalizedString("If the message needs the owner's decision, say they will reply personally.", comment: "auto-reply default norm")
+        ]
+    }
+}
+
+// MARK: - Store
+
+@MainActor
+final class PopopxAutoReplyStore: ObservableObject {
+    static let shared = PopopxAutoReplyStore()
+
+    static let settingsKey = "popopx.autoreply.settings.v1"
+
+    /// Bindable by the settings page; every write immediately re-serialises the whole blob.
+    @Published var settings: PopopxAutoReplySettings {
+        didSet { Self.save(settings, to: defaults) }
+    }
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        settings = Self.load(from: defaults)
+    }
+
+    static func load(from defaults: UserDefaults) -> PopopxAutoReplySettings {
+        guard let data = defaults.data(forKey: settingsKey),
+              let decoded = try? JSONDecoder().decode(PopopxAutoReplySettings.self, from: data)
+        else { return PopopxAutoReplySettings() }
+        return decoded
+    }
+
+    static func save(_ settings: PopopxAutoReplySettings, to defaults: UserDefaults) {
+        guard let data = try? JSONEncoder().encode(settings) else { return }
+        defaults.set(data, forKey: settingsKey)
+    }
+}
+
+// MARK: - Risk
+
+/// The high-risk ladder. A tripped category turns a would-be auto-send into a draft; it never
+/// blocks the draft itself, because answering by hand is exactly what the downgrade is for.
+enum PopopxAutoReplyRisk {
+    enum Category: String, Equatable {
+        case credentials
+        case money
+        case privateSchedule
+    }
+
+    struct Hit: Equatable {
+        let category: Category
+        let term: String
+    }
+
+    private static let credentials = [
+        "验证码", "密码", "口令", "动态码", "校验码", "短信码", "登录码", "身份证", "验证身份",
+        "verification code", "password", "passcode", "otp", "2fa", "one-time code",
+        "security code", "cvv", "pin code", "login code", "social security"
+    ]
+    private static let money = [
+        "转账", "汇款", "付款", "支付", "打钱", "借钱", "还钱", "红包", "银行卡", "卡号",
+        "账号", "金额", "收款", "手续费", "付款码", "转我", "借我", "给我转",
+        "transfer", "payment", "pay me", "paypal", "wire transfer", "bank account",
+        "card number", "invoice", "refund", "deposit", "crypto", "bitcoin", "usdt",
+        "iban", "western union", "gift card"
+    ]
+    private static let privateSchedule = [
+        "日程", "日历", "行程", "安排", "会议", "日程表", "几点有空", "有空吗", "在家",
+        "住址", "家庭地址", "地址", "行踪", "出差",
+        "schedule", "calendar", "availability", "appointment", "meeting",
+        "are you home", "home address", "where are you", "your address", "free time", "free tomorrow"
+    ]
+
+    static func classify(_ text: String) -> Hit? {
+        let lowered = text.lowercased()
+        for (category, terms) in [(Category.credentials, credentials), (.money, money), (.privateSchedule, privateSchedule)] {
+            for term in terms where contains(term, in: lowered) {
+                return Hit(category: category, term: term)
+            }
+        }
+        return nil
+    }
+
+    /// CJK terms match as substrings; Latin terms need word boundaries so `otp` does not fire
+    /// inside `prototype` and `pin code` does not fire inside `shipping code`.
+    private static func contains(_ term: String, in lowered: String) -> Bool {
+        let isLatin = term.unicodeScalars.allSatisfy { $0.isASCII }
+        if isLatin {
+            let pattern = "\\b" + NSRegularExpression.escapedPattern(for: term) + "\\b"
+            return lowered.range(of: pattern, options: .regularExpression) != nil
+        }
+        return lowered.contains(term)
+    }
+}
+
+// MARK: - Loop ledger
+
+/// Per-conversation auto-send timestamps. Persisted so a relaunch cannot hand a looping peer a
+/// fresh allowance; pruned to the decision window on every read and capped at ten rows.
+enum PopopxAutoReplyLoopLedger {
+    static let window: TimeInterval = 30 * 60
+    static let limit = 3
+
+    static func key(_ contactId: Int64) -> String { "popopx.autoreply.loop.\(contactId)" }
+
+    static func recentSends(contactId: Int64, now: Date, defaults: UserDefaults = .standard) -> [Date] {
+        let raw = defaults.array(forKey: key(contactId)) as? [Double] ?? []
+        return raw
+            .map(Date.init(timeIntervalSince1970:))
+            .filter { now.timeIntervalSince($0) < window && $0.timeIntervalSince(now) < 60 }
+    }
+
+    static func noteSend(contactId: Int64, at date: Date, defaults: UserDefaults = .standard) {
+        var recent = recentSends(contactId: contactId, now: date, defaults: defaults)
+        recent.append(date)
+        defaults.set(recent.suffix(10).map(\.timeIntervalSince1970), forKey: key(contactId))
+    }
+}
+
+// MARK: - Policy
+
+enum PopopxAutoReplyDraftTrigger: Equatable {
+    case globalDefault
+    case forcedPerChat
+    case risky(PopopxAutoReplyRisk.Category)
+    case quietHours
+    case loopBreaker
+    case sendFailed
+}
+
+enum PopopxAutoReplyDecision: Equatable {
+    case silent
+    case draft(PopopxAutoReplyDraftTrigger)
+    case autoSend
+}
+
+/// The whole decision table, pure and total so every branch is unit-testable without a model,
+/// a network, or a real clock.
+enum PopopxAutoReplyPolicy {
+    struct Evaluation {
+        var settings: PopopxAutoReplySettings
+        var contactId: Int64
+        var text: String
+        var now: Date
+        var minuteOfDay: Int
+        var recentAutoSends: [Date]
+        var membershipAllowed: Bool
+    }
+
+    static func decide(_ e: Evaluation) -> PopopxAutoReplyDecision {
+        guard e.membershipAllowed else { return .silent }
+        guard e.settings.mode != .off else { return .silent }
+        let text = e.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !PopopxAutoReplyComposer.carriesMarker(text) else { return .silent }
+
+        let override = e.settings.override(for: e.contactId)
+        if override == .off { return .silent }
+
+        if e.settings.isWhitelisted(e.contactId), override != .draft {
+            if let hit = PopopxAutoReplyRisk.classify(text) { return .draft(.risky(hit.category)) }
+            if e.settings.quietEnabled,
+               isQuiet(e.minuteOfDay, start: e.settings.quietStartMinute, end: e.settings.quietEndMinute) {
+                return .draft(.quietHours)
+            }
+            if recentCount(e.recentAutoSends, now: e.now) >= PopopxAutoReplyLoopLedger.limit {
+                return .draft(.loopBreaker)
+            }
+            return .autoSend
+        }
+        if override == .draft { return .draft(.forcedPerChat) }
+        return .draft(.globalDefault)
+    }
+
+    /// Wrap-around aware: 22:00 → 08:00 covers the night, and an equal pair counts as no window
+    /// rather than as a whole-day mute.
+    static func isQuiet(_ minuteOfDay: Int, start: Int, end: Int) -> Bool {
+        if start == end { return false }
+        if start < end { return minuteOfDay >= start && minuteOfDay < end }
+        return minuteOfDay >= start || minuteOfDay < end
+    }
+
+    static func recentCount(_ sends: [Date], now: Date) -> Int {
+        sends.filter { now.timeIntervalSince($0) >= 0 && now.timeIntervalSince($0) < PopopxAutoReplyLoopLedger.window }.count
+    }
+}
+
+// MARK: - Composer
+
+enum PopopxAutoReplyComposer {
+    /// The marker is a wire literal, never localized: both devices match it verbatim, and
+    /// `carriesMarker` is what stops two assistants from answering each other forever.
+    static let markerTag = "[本机助理·自动应答]"
+    static let marker = "\n\n" + markerTag
+
+    static func carriesMarker(_ text: String) -> Bool { text.contains(markerTag) }
+
+    static func outgoing(_ body: String, settings: PopopxAutoReplySettings) -> String {
+        settings.markerEnabled ? body + marker : body
+    }
+
+    static func roleLine(_ role: PopopxAutoReplySettings.Role) -> String {
+        switch role {
+        case .professional: "Write as a professional assistant: precise, courteous, no small talk."
+        case .friend: "Write in a warm, casual tone, like a close friend of the owner."
+        case .support: "Write as a patient, solution-oriented on-duty support agent."
+        }
+    }
+
+    /// One prompt string on purpose: the MNN C API applies its chat template to a single user
+    /// turn, so a separate system slot would be honored by one engine and dropped by another.
+    static func prompt(incoming: String, history: [String], settings: PopopxAutoReplySettings) -> String {
+        let language = incoming.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } ? "Simplified Chinese" : "English"
+        let context = history.suffix(5).joined(separator: "\n")
+        var lines = [
+            "You are drafting a chat reply on behalf of the account owner, inside a private messenger.",
+            roleLine(settings.role)
+        ]
+        let custom = settings.customPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !custom.isEmpty { lines.append("Extra instructions from the owner: \(custom)") }
+        lines.append("Rules you must follow:")
+        for norm in settings.norms where !norm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.append("- \(norm)")
+        }
+        lines.append("- Never mention or reveal the owner's calendar, files, passwords, verification codes or location.")
+        lines.append("- Never promise payments, prices or any transfer of money.")
+        lines.append("Reply in \(language), at most 80 words. Output only the reply text: no quotes, no prefix.")
+        lines.append("")
+        lines.append("Recent conversation (oldest first, may be empty):")
+        lines.append(context.isEmpty ? "(none)" : context)
+        lines.append("")
+        lines.append("New message: \(incoming)")
+        return lines.joined(separator: "\n")
+    }
+
+    /// The generation rung. It goes through the local router, whose text path is Apple's
+    /// on-device model and the bundled MNN engine only — the Mac node is a dispatch target and
+    /// is never asked for a sentence, so auto-reply content cannot leave this phone.
+    static func generate(incoming: String, history: [String], settings: PopopxAutoReplySettings) async -> String? {
+        let completion = PopopxLocalAICompletion(
+            prompt: prompt(incoming: incoming, history: history, settings: settings),
+            maxTokens: 220
+        )
+        guard let text = await PopopxLocalAIRouter.shared.complete(completion)?.text else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+// MARK: - Coordinator
+
+/// One staged Auto-Reply draft, as the whisper bar renders it. Keyed by conversation, so the bar
+/// under chat A can never show the suggestion produced for chat B.
+struct PopopxAutoReplySuggestion: Identifiable, Equatable {
+    var id: Int64 { contactId }
+    let contactId: Int64
+    let recipient: String
+    let body: String
+    let trigger: PopopxAutoReplyDraftTrigger
+}
+
+/// What the decision needs to know about one conversation, resolved through a seam so tests can
+/// hand over facts without building a `ChatModel`.
+struct PopopxAutoReplyChatFacts: Equatable {
+    let recipientName: String
+    let history: [String]
+}
+
+@MainActor
+enum PopopxAutoReplyChatFactsResolver {
+    static func live(_ contactId: Int64) -> PopopxAutoReplyChatFacts? {
+        guard let chat = ChatModel.shared.getContactChat(contactId),
+              case let .direct(contact) = chat.chatInfo,
+              !contact.chatDeleted, !chat.chatInfo.contactCard,
+              chat.chatInfo.sendMsgEnabled,
+              !PopopxSystemChatFilter.hides(chat.chatInfo, refs: ChatModel.shared.systemConfigChatRefs())
+        else { return nil }
+        let history = chat.chatItems
+            .compactMap { $0.content.msgContent?.text }
+            .filter { !$0.isEmpty }
+            .suffix(5)
+        return PopopxAutoReplyChatFacts(recipientName: chat.chatInfo.chatViewName, history: Array(history))
+    }
+}
+
+/// Watches incoming direct-chat lines, decides, and either stages a draft in the whisper bar or
+/// sends the reply itself. Holds no calendar and no file access by construction — the only inputs
+/// are the incoming text, five lines of chat history, and the settings blob.
+@MainActor
+final class PopopxAutoReplyCoordinator {
+    static let shared = PopopxAutoReplyCoordinator()
+
+    private let store: PopopxAutoReplyStore
+    private let defaults: UserDefaults
+    private let nowProvider: () -> Date
+    private let factsProvider: (Int64) -> PopopxAutoReplyChatFacts?
+    private let membershipProvider: () -> Bool
+    private let generator: (String, [String], PopopxAutoReplySettings) async -> String?
+    private let sender: (String, Int64) async -> PopopxAssistantMessageSender.Outcome
+    private let stage: (PopopxAutoReplySuggestion) -> Void
+    /// One turn per conversation at a time: a burst of messages must not fan out into parallel
+    /// generations, and the later message regenerates once the earlier turn finishes.
+    private var inFlight: Set<Int64> = []
+
+    init(
+        store: PopopxAutoReplyStore? = nil,
+        defaults: UserDefaults = .standard,
+        now: (() -> Date)? = nil,
+        facts: ((Int64) -> PopopxAutoReplyChatFacts?)? = nil,
+        membership: (() -> Bool)? = nil,
+        generator: ((String, [String], PopopxAutoReplySettings) async -> String?)? = nil,
+        sender: ((String, Int64) async -> PopopxAssistantMessageSender.Outcome)? = nil,
+        stage: ((PopopxAutoReplySuggestion) -> Void)? = nil
+    ) {
+        self.store = store ?? .shared
+        self.defaults = defaults
+        nowProvider = now ?? { Date() }
+        factsProvider = facts ?? { contactId in PopopxAutoReplyChatFactsResolver.live(contactId) }
+        membershipProvider = membership ?? { PopopxMembershipGate.shared.allows(.sendMessage) }
+        self.generator = generator ?? { incoming, history, settings in
+            await PopopxAutoReplyComposer.generate(incoming: incoming, history: history, settings: settings)
+        }
+        self.sender = sender ?? { text, contactId in
+            await PopopxAssistantMessageSender.send(text, toContactId: contactId)
+        }
+        self.stage = stage ?? { suggestion in PopopxCopilotModel.shared.stageAutoDraft(suggestion) }
+    }
+
+    /// The mount point's entry. Cheap pre-filters only; the decision happens in the task.
+    func observeIncoming(contactId: Int64, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        // Machine envelopes (`::popopx_sys::`, broadcast carriers) are not conversation; a draft
+        // replying to a protocol line would be noise at best.
+        guard !trimmed.hasPrefix("::"), !trimmed.hasPrefix("PPXBC1|") else { return }
+        Task { @MainActor [weak self] in
+            await self?.handle(contactId: contactId, text: trimmed)
+        }
+    }
+
+    /// The testable turn. Everything the decision reads is a parameter or an injected seam.
+    func handle(contactId: Int64, text: String) async {
+        guard !inFlight.contains(contactId) else { return }
+        guard let facts = factsProvider(contactId) else { return }
+        let now = nowProvider()
+        let calendar = Calendar.current
+        let minuteOfDay = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        let recent = PopopxAutoReplyLoopLedger.recentSends(contactId: contactId, now: now, defaults: defaults)
+        let evaluation = PopopxAutoReplyPolicy.Evaluation(
+            settings: store.settings,
+            contactId: contactId,
+            text: text,
+            now: now,
+            minuteOfDay: minuteOfDay,
+            recentAutoSends: recent,
+            membershipAllowed: membershipProvider()
+        )
+        switch PopopxAutoReplyPolicy.decide(evaluation) {
+        case .silent:
+            return
+        case let .draft(trigger):
+            inFlight.insert(contactId)
+            defer { inFlight.remove(contactId) }
+            guard let body = await generateDraft(text, facts: facts) else { return }
+            stage(PopopxAutoReplySuggestion(contactId: contactId, recipient: facts.recipientName, body: body, trigger: trigger))
+        case .autoSend:
+            inFlight.insert(contactId)
+            defer { inFlight.remove(contactId) }
+            guard let body = await generateDraft(text, facts: facts) else { return }
+            // Re-read the gate immediately before the send: membership can lapse between the
+            // decision and the generation, and when it has, the draft tier is still allowed.
+            guard membershipProvider() else {
+                stage(PopopxAutoReplySuggestion(contactId: contactId, recipient: facts.recipientName, body: body, trigger: .globalDefault))
+                return
+            }
+            let outgoing = PopopxAutoReplyComposer.outgoing(body, settings: store.settings)
+            switch await sender(outgoing, contactId) {
+            case .sent, .queued:
+                PopopxAutoReplyLoopLedger.noteSend(contactId: contactId, at: now, defaults: defaults)
+            case .failed:
+                stage(PopopxAutoReplySuggestion(contactId: contactId, recipient: facts.recipientName, body: body, trigger: .sendFailed))
+            }
+        }
+    }
+
+    private func generateDraft(_ text: String, facts: PopopxAutoReplyChatFacts) async -> String? {
+        guard let raw = await generator(text, facts.history, store.settings) else { return nil }
+        let body = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return body.isEmpty ? nil : body
+    }
+}
+
+// MARK: - Copy
+
+enum PopopxAutoReplyCopy {
+    static let title = NSLocalizedString("Auto-Reply", comment: "auto-reply entry and page title")
+    static let subtitle = NSLocalizedString("Drafts, whitelist, roles and quiet hours.", comment: "auto-reply entry subtitle")
+    static let modeTitle = NSLocalizedString("Mode", comment: "auto-reply settings section")
+    static let modeDraft = NSLocalizedString("Draft mode", comment: "auto-reply mode option")
+    static let modeOff = NSLocalizedString("Off", comment: "auto-reply mode option")
+    static let modeFooter = NSLocalizedString("Drafts appear in the whisper bar; you send them with one tap.", comment: "auto-reply mode footer")
+    static let whitelistTitle = NSLocalizedString("Auto-send whitelist", comment: "auto-reply settings section")
+    static let whitelistFooter = NSLocalizedString("Only these contacts receive replies the assistant sends on its own. Everything else stays a draft.", comment: "auto-reply whitelist footer")
+    static let addContact = NSLocalizedString("Add a contact", comment: "auto-reply whitelist action")
+    static let whitelistEmpty = NSLocalizedString("No contacts on the whitelist yet.", comment: "auto-reply whitelist empty")
+    static let roleTitle = NSLocalizedString("Assistant role", comment: "auto-reply settings section")
+    static let roleProfessional = NSLocalizedString("Professional assistant", comment: "auto-reply role")
+    static let roleFriend = NSLocalizedString("Friend tone", comment: "auto-reply role")
+    static let roleSupport = NSLocalizedString("On-duty support", comment: "auto-reply role")
+    static let customTitle = NSLocalizedString("Extra instructions", comment: "auto-reply settings section")
+    static let customFooter = NSLocalizedString("Appended to every draft. Optional.", comment: "auto-reply custom prompt footer")
+    static let normsTitle = NSLocalizedString("Reply norms", comment: "auto-reply settings section")
+    static let addRule = NSLocalizedString("Add a rule", comment: "auto-reply norms action")
+    static let resetRules = NSLocalizedString("Reset to default rules", comment: "auto-reply norms action")
+    static let quietTitle = NSLocalizedString("Quiet hours", comment: "auto-reply settings section")
+    static let quietFooter = NSLocalizedString("No auto-send while quiet; drafts still appear.", comment: "auto-reply quiet footer")
+    static let fromLabel = NSLocalizedString("From", comment: "auto-reply quiet window start")
+    static let toLabel = NSLocalizedString("To", comment: "auto-reply quiet window end")
+    static let markerTitle = NSLocalizedString("Assistant marker", comment: "auto-reply settings section")
+    static let markerFooter = NSLocalizedString("Auto-sent replies carry a marker so another assistant never answers them.", comment: "auto-reply marker footer")
+    static let suggestionLabel = NSLocalizedString("Auto-Reply suggestion", comment: "auto-reply suggestion card label")
+    static let triggerRisky = NSLocalizedString("Kept as a draft: the message mentions money, codes or private plans.", comment: "auto-reply downgrade reason")
+    static let triggerQuiet = NSLocalizedString("Kept as a draft: quiet hours are on.", comment: "auto-reply downgrade reason")
+    static let triggerLoop = NSLocalizedString("Kept as a draft: the assistant paused after three automatic replies.", comment: "auto-reply downgrade reason")
+    static let triggerSendFailed = NSLocalizedString("Kept as a draft: the automatic send did not go through.", comment: "auto-reply downgrade reason")
+    static let chatTitle = NSLocalizedString("Auto-Reply in this chat", comment: "auto-reply per-chat override")
+    static let followGlobal = NSLocalizedString("Follow global", comment: "auto-reply override option")
+    static let privacyFooter = NSLocalizedString("Drafts use the on-device model only. The assistant never reads your calendar or files for auto-replies.", comment: "auto-reply privacy footer")
+
+    static func triggerCaption(_ trigger: PopopxAutoReplyDraftTrigger) -> String? {
+        switch trigger {
+        case .globalDefault, .forcedPerChat: nil
+        case .risky: triggerRisky
+        case .quietHours: triggerQuiet
+        case .loopBreaker: triggerLoop
+        case .sendFailed: triggerSendFailed
+        }
+    }
+}
+
+// MARK: - Contact directory
+
+@MainActor
+enum PopopxAutoReplyContactDirectory {
+    struct Entry: Identifiable {
+        let id: Int64
+        let name: String
+    }
+
+    static func contacts() -> [Entry] {
+        var seen = Set<Int64>()
+        var entries: [Entry] = []
+        for chat in ChatModel.shared.chats {
+            guard case let .direct(contact) = chat.chatInfo,
+                  !contact.chatDeleted, !chat.chatInfo.contactCard
+            else { continue }
+            guard seen.insert(contact.contactId).inserted else { continue }
+            let name = chat.chatInfo.chatViewName
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            entries.append(Entry(id: contact.contactId, name: name))
+        }
+        return entries.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    static func name(for contactId: Int64) -> String? {
+        contacts().first { $0.id == contactId }?.name
+    }
+}
+
+// MARK: - Settings page
+
+struct PopopxAutoReplySettingsView: View {
+    @ObservedObject private var store: PopopxAutoReplyStore
+    @State private var newRule = ""
+
+    @MainActor
+    init(store: PopopxAutoReplyStore? = nil) {
+        _store = ObservedObject(wrappedValue: store ?? .shared)
+    }
+
+    var body: some View {
+        List {
+            modeSection
+            whitelistSection
+            roleSection
+            customSection
+            normsSection
+            quietSection
+            markerSection
+            Section {
+                Text(PopopxAutoReplyCopy.privacyFooter)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelHint)
+            }
+        }
+        .navigationTitle(PopopxAutoReplyCopy.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // MARK: Mode
+
+    private var modeSection: some View {
+        Section {
+            Picker(PopopxAutoReplyCopy.modeTitle, selection: $store.settings.mode) {
+                Text(PopopxAutoReplyCopy.modeOff).tag(PopopxAutoReplySettings.Mode.off)
+                Text(PopopxAutoReplyCopy.modeDraft).tag(PopopxAutoReplySettings.Mode.draft)
+            }
+            .pickerStyle(.segmented)
+        } header: {
+            Text(PopopxAutoReplyCopy.modeTitle)
+        } footer: {
+            Text(PopopxAutoReplyCopy.modeFooter)
+        }
+    }
+
+    // MARK: Whitelist
+
+    private var whitelistSection: some View {
+        Section {
+            if store.settings.whitelist.isEmpty {
+                Text(PopopxAutoReplyCopy.whitelistEmpty)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+            }
+            ForEach(store.settings.whitelist.sorted(), id: \.self) { contactId in
+                HStack {
+                    Text(verbatim: PopopxAutoReplyContactDirectory.name(for: contactId) ?? String(contactId))
+                        .font(PopopxType.body)
+                    Spacer()
+                    Button(PopopxAutoReplyCopy.modeOff) {
+                        store.settings.setWhitelisted(false, contactId: contactId)
+                    }
+                    .font(PopopxType.caption)
+                    .buttonStyle(.borderless)
+                }
+            }
+            NavigationLink(PopopxAutoReplyCopy.addContact) {
+                PopopxAutoReplyWhitelistPicker(store: store)
+            }
+            .font(PopopxType.body)
+        } header: {
+            Text(PopopxAutoReplyCopy.whitelistTitle)
+        } footer: {
+            Text(PopopxAutoReplyCopy.whitelistFooter)
+        }
+    }
+
+    // MARK: Role
+
+    private var roleSection: some View {
+        Section(PopopxAutoReplyCopy.roleTitle) {
+            Picker(PopopxAutoReplyCopy.roleTitle, selection: $store.settings.role) {
+                Text(PopopxAutoReplyCopy.roleProfessional).tag(PopopxAutoReplySettings.Role.professional)
+                Text(PopopxAutoReplyCopy.roleFriend).tag(PopopxAutoReplySettings.Role.friend)
+                Text(PopopxAutoReplyCopy.roleSupport).tag(PopopxAutoReplySettings.Role.support)
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        }
+    }
+
+    private var customSection: some View {
+        Section {
+            TextEditor(text: $store.settings.customPrompt)
+                .font(PopopxType.body)
+                .frame(minHeight: 72)
+        } header: {
+            Text(PopopxAutoReplyCopy.customTitle)
+        } footer: {
+            Text(PopopxAutoReplyCopy.customFooter)
+        }
+    }
+
+    // MARK: Norms
+
+    private var normsSection: some View {
+        Section {
+            ForEach(Array(store.settings.norms.enumerated()), id: \.offset) { index, _ in
+                TextField(PopopxAutoReplyCopy.normsTitle, text: Binding(
+                    get: { index < store.settings.norms.count ? store.settings.norms[index] : "" },
+                    set: { value in
+                        if index < store.settings.norms.count { store.settings.norms[index] = value }
+                    }
+                ))
+                .font(PopopxType.body)
+            }
+            .onDelete { offsets in
+                store.settings.norms.remove(atOffsets: offsets)
+            }
+            HStack {
+                TextField(PopopxAutoReplyCopy.addRule, text: $newRule)
+                    .font(PopopxType.body)
+                Button(PopopxAutoReplyCopy.addRule) {
+                    let rule = newRule.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !rule.isEmpty else { return }
+                    store.settings.norms.append(rule)
+                    newRule = ""
+                }
+                .font(PopopxType.caption)
+                .buttonStyle(.borderless)
+                .disabled(newRule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            Button(PopopxAutoReplyCopy.resetRules) {
+                store.settings.norms = PopopxAutoReplySettings.defaultNorms
+            }
+            .font(PopopxType.caption)
+        } header: {
+            Text(PopopxAutoReplyCopy.normsTitle)
+        }
+    }
+
+    // MARK: Quiet hours
+
+    private var quietSection: some View {
+        Section {
+            Toggle(PopopxAutoReplyCopy.quietTitle, isOn: $store.settings.quietEnabled)
+                .font(PopopxType.body)
+            if store.settings.quietEnabled {
+                DatePicker(
+                    PopopxAutoReplyCopy.fromLabel,
+                    selection: timeBinding($store.settings.quietStartMinute),
+                    displayedComponents: .hourAndMinute
+                )
+                DatePicker(
+                    PopopxAutoReplyCopy.toLabel,
+                    selection: timeBinding($store.settings.quietEndMinute),
+                    displayedComponents: .hourAndMinute
+                )
+            }
+        } header: {
+            Text(PopopxAutoReplyCopy.quietTitle)
+        } footer: {
+            Text(PopopxAutoReplyCopy.quietFooter)
+        }
+    }
+
+    private var markerSection: some View {
+        Section {
+            Toggle(PopopxAutoReplyCopy.markerTitle, isOn: $store.settings.markerEnabled)
+                .font(PopopxType.body)
+        } header: {
+            Text(PopopxAutoReplyCopy.markerTitle)
+        } footer: {
+            Text(PopopxAutoReplyCopy.markerFooter)
+        }
+    }
+
+    /// Minutes-of-day in, a `Date` the picker can show out. Keeps the stored value stable across
+    /// time zones: only the wall-clock fields are read back.
+    private func timeBinding(_ minutes: Binding<Int>) -> Binding<Date> {
+        Binding(
+            get: {
+                var components = DateComponents()
+                components.hour = minutes.wrappedValue / 60
+                components.minute = minutes.wrappedValue % 60
+                return Calendar.current.date(from: components) ?? Date()
+            },
+            set: { date in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                minutes.wrappedValue = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+            }
+        )
+    }
+}
+
+struct PopopxAutoReplyWhitelistPicker: View {
+    @ObservedObject private var store: PopopxAutoReplyStore
+
+    @MainActor
+    init(store: PopopxAutoReplyStore? = nil) {
+        _store = ObservedObject(wrappedValue: store ?? .shared)
+    }
+
+    var body: some View {
+        List {
+            ForEach(PopopxAutoReplyContactDirectory.contacts()) { entry in
+                Button {
+                    store.settings.setWhitelisted(!store.settings.isWhitelisted(entry.id), contactId: entry.id)
+                } label: {
+                    HStack {
+                        Text(verbatim: entry.name)
+                            .font(PopopxType.body)
+                            .foregroundStyle(PopopxPalette.label)
+                        Spacer()
+                        if store.settings.isWhitelisted(entry.id) {
+                            Image(systemName: "checkmark")
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.label)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .navigationTitle(PopopxAutoReplyCopy.addContact)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The per-chat switch the conversation sheet mounts. Three states, none of which can bypass the
+/// whitelist: follow the global page, silence this chat, or force the draft tier here.
+struct PopopxAutoReplyChatOverridePicker: View {
+    @ObservedObject private var store: PopopxAutoReplyStore
+    let contactId: Int64?
+
+    @MainActor
+    init(contactId: Int64?, store: PopopxAutoReplyStore? = nil) {
+        self.contactId = contactId
+        _store = ObservedObject(wrappedValue: store ?? .shared)
+    }
+
+    var body: some View {
+        if let contactId {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                Text(PopopxAutoReplyCopy.chatTitle)
+                    .font(PopopxType.meta)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                Picker(PopopxAutoReplyCopy.chatTitle, selection: binding(contactId)) {
+                    Text(PopopxAutoReplyCopy.followGlobal).tag(nil as PopopxAutoReplySettings.ChatOverride?)
+                    Text(PopopxAutoReplyCopy.modeOff).tag(PopopxAutoReplySettings.ChatOverride.off as PopopxAutoReplySettings.ChatOverride?)
+                    Text(PopopxAutoReplyCopy.modeDraft).tag(PopopxAutoReplySettings.ChatOverride.draft as PopopxAutoReplySettings.ChatOverride?)
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+            .padding(PopopxMetrics.spaceS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl, style: .continuous)
+                    .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+            )
+        }
+    }
+
+    private func binding(_ contactId: Int64) -> Binding<PopopxAutoReplySettings.ChatOverride?> {
+        Binding(
+            get: { store.settings.override(for: contactId) },
+            set: { store.settings.setOverride($0, for: contactId) }
+        )
+    }
+}

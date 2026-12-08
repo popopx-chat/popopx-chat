@@ -1058,6 +1058,13 @@ struct PopopxDiscoverOfficialShelf: View {
     let onTools: () -> Void
     let onChannel: () -> Void
 
+    private enum LinkEntry: Hashable {
+        case guide
+        case channel
+    }
+
+    @State private var pendingLink: LinkEntry?
+
     var body: some View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
             HStack(spacing: PopopxMetrics.spaceXS) {
@@ -1078,16 +1085,20 @@ struct PopopxDiscoverOfficialShelf: View {
                 row(symbol: "bubble.left.and.text.bubble.right",
                     title: DiscoverCopy.officialGuideTitle,
                     detail: DiscoverCopy.officialGuideDetail,
-                    action: onGuide)
+                    isPending: pendingLink == .guide,
+                    action: { openLink(.guide, action: onGuide) })
                 row(symbol: "wand.and.stars",
                     title: DiscoverCopy.officialToolsTitle,
                     detail: DiscoverCopy.officialToolsDetail,
-                    action: onTools)
+                    isPending: false,
+                    action: { if pendingLink == nil { onTools() } })
                 row(symbol: "antenna.radiowaves.left.and.right",
                     title: DiscoverCopy.officialChannelTitle,
                     detail: DiscoverCopy.officialChannelDetail,
-                    action: onChannel)
+                    isPending: pendingLink == .channel,
+                    action: { openLink(.channel, action: onChannel) })
             }
+            .disabled(pendingLink != nil)
 
             if !serviceReady {
                 Text(DiscoverCopy.officialNotReady)
@@ -1101,30 +1112,62 @@ struct PopopxDiscoverOfficialShelf: View {
         .accessibilityIdentifier("popopx.discover.officialShelf")
     }
 
-    private func row(symbol: String, title: String, detail: String, action: @escaping () -> Void) -> some View {
+    /// One connect flow at a time: a burst of taps would otherwise queue one flow per tap. The row
+    /// stays busy until ContentView consumes the handoff (`appOpenUrl` clears) plus a short grace
+    /// for the connect sheet to cover the shelf, so the second tap of a double-tap is always eaten.
+    private func openLink(_ entry: LinkEntry, action: @escaping () -> Void) {
+        guard pendingLink == nil,
+              ChatModel.shared.appOpenUrl == nil,
+              ChatModel.shared.appOpenUrlLater == nil else { return }
+        withAnimation(.easeOut(duration: 0.15)) { pendingLink = entry }
+        action()
+        Task { @MainActor in
+            for _ in 0..<160 {
+                if ChatModel.shared.appOpenUrl == nil { break }
+                try? await Task.sleep(nanoseconds: 50 * 1_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 900 * 1_000_000)
+            withAnimation(.easeIn(duration: 0.2)) { pendingLink = nil }
+        }
+    }
+
+    private func row(symbol: String, title: String, detail: String, isPending: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: PopopxMetrics.spaceS) {
-                Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(PopopxPalette.brand)
-                    .frame(width: 38, height: 38)
-                    .background(PopopxPalette.brand.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(PopopxType.emphasis)
-                        .foregroundStyle(PopopxPalette.label)
-                        .multilineTextAlignment(.leading)
-                    Text(detail)
-                        .font(PopopxType.caption)
-                        .foregroundStyle(PopopxPalette.labelSecondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: PopopxMetrics.spaceXS) {
+                HStack(spacing: PopopxMetrics.spaceS) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(PopopxPalette.brand)
+                        .frame(width: 38, height: 38)
+                        .background(PopopxPalette.brand.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(PopopxType.emphasis)
+                            .foregroundStyle(PopopxPalette.label)
+                            .multilineTextAlignment(.leading)
+                        Text(detail)
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: PopopxMetrics.spaceXS)
+                    if isPending {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(PopopxPalette.brand)
+                    } else {
+                        Image(systemName: "chevron.forward")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PopopxPalette.labelHint)
+                    }
                 }
-                Spacer(minLength: PopopxMetrics.spaceXS)
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(PopopxPalette.labelHint)
+                if isPending {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .tint(PopopxPalette.brand)
+                }
             }
             .padding(PopopxMetrics.spaceS)
             .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))

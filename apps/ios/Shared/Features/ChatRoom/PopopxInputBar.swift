@@ -714,9 +714,15 @@ struct PopopxInputBar: View {
             inputRow
             // The whisper bar is a sibling of the composer, not part of it: it reads `text` and writes
             // nothing to it, and it has no send closure in scope, so a token typed for the assistant can
-            // only ever reach the assistant.
-            if copilot.showsBar(for: text) {
-                PopopxWhisperBar(model: copilot, draft: text, sessionId: String(context.contactId ?? 0))
+            // only ever reach the assistant. An Auto-Reply suggestion for this conversation raises the
+            // bar too — that draft is the whole point of the default draft mode.
+            if copilot.showsBar(for: text) || copilot.autoDraft(for: context.contactId) != nil {
+                PopopxWhisperBar(
+                    model: copilot,
+                    draft: text,
+                    sessionId: String(context.contactId ?? 0),
+                    contactId: context.contactId
+                )
             }
             if showsEmojiTray { emojiTray }
             if showsPlusPanel { plusPanel }
@@ -1710,6 +1716,9 @@ final class PopopxCopilotModel: ObservableObject {
     /// A message the assistant staged for a contact, waiting for the send tap. Cleared on send,
     /// dismiss, or background expiry — nothing is sent until the tap.
     @Published private(set) var messagePending: PopopxPendingMessage?
+    /// Auto-Reply suggestions, one per conversation, written by `PopopxAutoReplyCoordinator` when
+    /// an incoming message lands in draft mode. The bar shows only the entry for its own chat.
+    @Published private(set) var autoDrafts: [Int64: PopopxAutoReplySuggestion] = [:]
 
     let calendar = PopopxEventKitCalendar()
     private let assistant = PopopxEcoAssistant.shared
@@ -1883,6 +1892,47 @@ final class PopopxCopilotModel: ObservableObject {
             return
         }
         messagePending = nil
+        await deliver(message, restore: { self.messagePending = message })
+    }
+
+    func dismissMessage() { messagePending = nil }
+
+    // MARK: Auto-Reply suggestions
+
+    func stageAutoDraft(_ suggestion: PopopxAutoReplySuggestion) {
+        autoDrafts[suggestion.contactId] = suggestion
+    }
+
+    /// Scoped by conversation on purpose: a suggestion produced for one chat is drawn only under
+    /// that chat's whisper bar, never under whichever conversation happens to be open.
+    func autoDraft(for contactId: Int64?) -> PopopxAutoReplySuggestion? {
+        contactId.flatMap { autoDrafts[$0] }
+    }
+
+    func dismissAutoDraft(contactId: Int64) { autoDrafts[contactId] = nil }
+
+    /// The suggestion card's send tap. Same gates as the staged-message card; a refusal restores
+    /// the suggestion, because the card is the only place the text lives.
+    func sendAutoDraft(_ suggestion: PopopxAutoReplySuggestion) async {
+        guard !isWorking else { return }
+        guard PopopxMembershipGate.shared.allows(.sendMessage) else {
+            footnote = PopopxCopilotCopy.messageRefused
+            return
+        }
+        guard let chat = ChatModel.shared.getContactChat(suggestion.contactId), chat.chatInfo.sendMsgEnabled else {
+            footnote = PopopxCopilotCopy.messageRefused
+            return
+        }
+        autoDrafts[suggestion.contactId] = nil
+        let message = PopopxPendingMessage(
+            contactId: suggestion.contactId,
+            recipient: suggestion.recipient,
+            body: suggestion.body
+        )
+        await deliver(message, restore: { self.autoDrafts[suggestion.contactId] = suggestion })
+    }
+
+    private func deliver(_ message: PopopxPendingMessage, restore: @escaping () -> Void) async {
         isWorking = true
         let outcome = await PopopxAssistantMessageSender.send(message.body, toContactId: message.contactId)
         isWorking = false
@@ -1895,13 +1945,11 @@ final class PopopxCopilotModel: ObservableObject {
             footnote = PopopxCopilotCopy.sending
         case .failed:
             // The text survives a refused send: the card is the only place it lives.
-            messagePending = message
+            restore()
             footnote = PopopxCopilotCopy.messageRefused
             PopopxHaptics.impact(.light)
         }
     }
-
-    func dismissMessage() { messagePending = nil }
 
     /// The one-tap off on the green indicator. Turning real-time assist off is the only direction this
     /// exposes; turning it on is a deliberate switch in the sheet, so the indicator can never be a toggle
@@ -1961,6 +2009,7 @@ final class PopopxCopilotModel: ObservableObject {
         assistant.enteredBackground()
         answer = nil
         messagePending = nil
+        autoDrafts = [:]
         pending = assistant.pendingProposals
         observer = assistant.state.observer
         showsLiveIndicator = assistant.liveIndicatorVisible
@@ -2117,6 +2166,9 @@ private struct PopopxWhisperBar: View {
     /// Which conversation the bar is sitting under, handed to `ask` as the summon's key. It is a `String`
     /// derived from `contactId` and there is no code path in this type that resolves it back into one.
     var sessionId: String
+    /// The conversation as a real id, used for exactly two things: scoping the Auto-Reply suggestion
+    /// shown here, and keying the per-chat override in the conversation sheet.
+    var contactId: Int64?
 
     @State private var whisper = ""
     @State private var showsConversation = false
@@ -2206,10 +2258,15 @@ private struct PopopxWhisperBar: View {
                 PopopxCopilotMessageCard(message: message, model: model)
             }
 
+            if let suggestion = model.autoDraft(for: contactId) {
+                PopopxCopilotSuggestionCard(suggestion: suggestion, model: model)
+            }
+
             // The tokens are the other way in, shown only while there is nothing to read yet, so a
             // turn that already answered does not have the manual printed over it. Never localized: the
             // tokens are matched verbatim by `PopopxEcoCommand.parse`.
-            if model.answer == nil && model.pending.isEmpty && model.messagePending == nil {
+            if model.answer == nil && model.pending.isEmpty && model.messagePending == nil
+                && model.autoDraft(for: contactId) == nil {
                 Text(PopopxCopilotCopy.slashTokens)
                     .font(PopopxType.caption)
                     .foregroundStyle(PopopxPalette.labelHint)
@@ -2241,14 +2298,16 @@ private struct PopopxWhisperBar: View {
             whisper = next
         }
         .sheet(isPresented: $showsConversation) {
-            PopopxCopilotConversationSheet(model: model, sessionId: sessionId)
+            PopopxCopilotConversationSheet(model: model, sessionId: sessionId, contactId: contactId)
         }
     }
 
-    /// The sheet is reachable while there is a turn on screen — working, answered, a card, or a
-    /// staged message. Once the turn is cleared the entry point goes with it.
+    /// The sheet is reachable while there is a turn on screen — working, answered, a card, a
+    /// staged message, or an Auto-Reply suggestion for this chat. Once they are cleared the entry
+    /// point goes with them.
     private var showsConversationAffordance: Bool {
-        model.isWorking || model.answer != nil || model.messagePending != nil || !model.pending.isEmpty
+        model.isWorking || model.answer != nil || model.messagePending != nil
+            || model.autoDraft(for: contactId) != nil || !model.pending.isEmpty
     }
 
     private func send() {
@@ -2396,6 +2455,62 @@ private struct PopopxCopilotMessageCard: View {
     }
 }
 
+/// The Auto-Reply draft. The same tap-to-send shape as the staged message card, with the reason a
+/// would-be auto-send was kept back printed underneath, so the downgrade is visible rather than
+/// mysterious.
+private struct PopopxCopilotSuggestionCard: View {
+    let suggestion: PopopxAutoReplySuggestion
+    @ObservedObject var model: PopopxCopilotModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+            Label(PopopxAutoReplyCopy.suggestionLabel, systemImage: "sparkles")
+                .font(PopopxType.meta)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+
+            Text(verbatim: suggestion.body)
+                .font(PopopxType.emphasis)
+                .foregroundStyle(PopopxPalette.label)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let caption = PopopxAutoReplyCopy.triggerCaption(suggestion.trigger) {
+                Text(caption)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelHint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                Button {
+                    Task { await model.sendAutoDraft(suggestion) }
+                } label: {
+                    Text(PopopxCopilotCopy.send)
+                        .font(PopopxType.emphasis)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, PopopxMetrics.spaceXS)
+                }
+                .buttonStyle(PopopxPressButtonStyle(feedback: .medium))
+
+                Button {
+                    model.dismissAutoDraft(contactId: suggestion.contactId)
+                } label: {
+                    Text(PopopxCopilotCopy.dismissProposal)
+                        .font(PopopxType.secondary)
+                        .padding(.vertical, PopopxMetrics.spaceXS)
+                }
+                .buttonStyle(PopopxPressButtonStyle(feedback: .light))
+            }
+        }
+        .padding(PopopxMetrics.spaceS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl, style: .continuous)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        )
+    }
+}
+
 /// 「本机助理实时协助中 · 数据不出设备」, with the off button next to it rather than three taps away.
 private struct PopopxCopilotLiveIndicator: View {
     @ObservedObject var model: PopopxCopilotModel
@@ -2432,11 +2547,23 @@ private struct PopopxCopilotLiveIndicator: View {
 private struct PopopxCopilotConversationSheet: View {
     @ObservedObject var model: PopopxCopilotModel
     var sessionId: String
+    /// The conversation the sheet was opened over; keys the Auto-Reply suggestion and the per-chat
+    /// override mounted at the bottom.
+    var contactId: Int64?
+    @ObservedObject private var autoReply: PopopxAutoReplyStore
 
     @Environment(\.dismiss) private var dismissSheet
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var turns: [Turn] = []
     @State private var input = ""
+
+    @MainActor
+    init(model: PopopxCopilotModel, sessionId: String, contactId: Int64?) {
+        _model = ObservedObject(wrappedValue: model)
+        _autoReply = ObservedObject(wrappedValue: PopopxAutoReplyStore.shared)
+        self.sessionId = sessionId
+        self.contactId = contactId
+    }
 
     private struct Turn: Identifiable {
         let id = UUID()
@@ -2460,17 +2587,22 @@ private struct PopopxCopilotConversationSheet: View {
                             }
                             .accessibilityElement(children: .combine)
                         }
+                        if let suggestion = model.autoDraft(for: contactId) {
+                            PopopxCopilotSuggestionCard(suggestion: suggestion, model: model)
+                        }
                         if let message = model.messagePending {
                             PopopxCopilotMessageCard(message: message, model: model)
                         }
                         ForEach(model.pending) { item in
                             PopopxCopilotConfirmCard(item: item, model: model)
                         }
-                        if turns.isEmpty, model.answer == nil, model.pending.isEmpty, model.messagePending == nil {
+                        if turns.isEmpty, model.answer == nil, model.pending.isEmpty, model.messagePending == nil,
+                           model.autoDraft(for: contactId) == nil {
                             Text(PopopxCopilotCopy.whisperFootnote)
                                 .font(PopopxType.caption)
                                 .foregroundStyle(PopopxPalette.labelHint)
                         }
+                        PopopxAutoReplyChatOverridePicker(contactId: contactId, store: autoReply)
                         if let footnote = model.footnote {
                             Text(footnote)
                                 .font(PopopxType.caption)
@@ -2623,6 +2755,22 @@ struct PopopxCopilotAssistantView: View {
                         .foregroundStyle(PopopxPalette.labelHint)
                 } footer: {
                     Text(model.calendarGranted ? PopopxCopilotCopy.whisperFootnote : PopopxCopilotCopy.permissionDenied)
+                }
+
+                // The shortcut entry the ruling asks the Discover page to carry; the full page
+                // also lives under Settings → Local AI engines.
+                Section(PopopxAutoReplyCopy.title) {
+                    NavigationLink {
+                        PopopxAutoReplySettingsView()
+                    } label: {
+                        VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                            Text(PopopxAutoReplyCopy.title)
+                                .font(PopopxType.emphasis)
+                            Text(PopopxAutoReplyCopy.subtitle)
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.labelSecondary)
+                        }
+                    }
                 }
 
                 Section(PopopxCopilotCopy.sheetTitle) {

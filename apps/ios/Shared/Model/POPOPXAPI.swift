@@ -3057,6 +3057,13 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     if signalIncoming && signalChatType == .direct {
                         DiscoverSubscriptionManager.shared.observeIncomingReceipt(contactId: signalChatId, text: text)
                     }
+                    // Mount point of the on-device auto-reply (drafts, and whitelisted direct sends).
+                    // Fifth in the same block, same reason as the four above: one site owns the text
+                    // read and the main-actor hop. Only an incoming direct line can be answered — sent
+                    // echoes and group traffic never reach the coordinator; it re-checks the gates.
+                    if signalIncoming && signalChatType == .direct {
+                        PopopxAutoReplyCoordinator.shared.observeIncoming(contactId: signalChatId, text: text)
+                    }
                 }
             }
             if cItem.showNotification {

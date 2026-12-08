@@ -94,6 +94,7 @@ struct PopopxSettingsView: View {
                 headerCard
                 appearanceCard
                 callsAndNtfsCard
+                localAICard
                 networkCard
                 dataCard
 
@@ -269,6 +270,23 @@ struct PopopxSettingsView: View {
         case .off: return "bell.slash"
         case .periodic: return "timer"
         case .instant: return "bolt.fill"
+        }
+    }
+
+    // MARK: Local AI
+
+    /// 「设置 → 端侧 AI 引擎」: the same page the Discover shelf mounts through
+    /// `PopopxLocalAIEnginesEntry`, and the full Auto-Reply settings sit one level further in.
+    private var localAICard: some View {
+        PopopxSectionCard {
+            PopopxSettingsRowLink(
+                NSLocalizedString("Local AI engines", comment: "settings tree"),
+                systemImage: "cpu"
+            ) {
+                PopopxLocalAIEnginesView()
+                    .navigationTitle(NSLocalizedString("Local AI engines", comment: "settings tree"))
+                    .modifier(ThemedBackground(grouped: true))
+            }
         }
     }
 
