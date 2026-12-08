@@ -33,7 +33,9 @@ import chat.popopx.common.agent.PopopxAgentReceiptWire
 import chat.popopx.common.agent.PopopxAgentTask
 import chat.popopx.common.copilot.PopopxEcoAssistantState
 import chat.popopx.common.copilot.PopopxEcoWhisperBar
-import chat.popopx.common.commerce.rememberPopopxMembershipSendBlocked
+import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.commerce.popopxMembershipCopy
+import chat.popopx.common.commerce.rememberPopopxMembershipPhase
 import chat.popopx.common.location.PopopxLocationPayload
 import chat.popopx.common.media.*
 import chat.popopx.common.model.*
@@ -1599,12 +1601,17 @@ fun ComposeView(
   val ownerRelayState = ownerRelayState(chat, chatModel)
   val subscriberRelayState = subscriberRelayState(chat, chatModel)
 
-  // Trial expiry closes the composer the same way a broken relay does: the disabled overlay, the
-  // tap alert, Enter/Cmd+Enter and the attachment/emoji buttons all key off this one pair.
-  val membershipSendBlocked = rememberPopopxMembershipSendBlocked(chat.chatInfo.chatType)
+  // Membership expiry closes the composer the same way a broken relay does: the disabled overlay,
+  // the tap alert, Enter/Cmd+Enter and the attachment/emoji buttons all key off this one pair. The
+  // copy follows the phase, so a lapsed subscription never borrows the trial's sentence.
+  val membershipPhase = rememberPopopxMembershipPhase()
+  val membershipSendBlocked = remember(membershipPhase, chat.chatInfo.chatType) {
+    PopopxMembershipGate.shared.blocksSend(chat.chatInfo.chatType)
+  }
   val userCantSendReason = rememberUpdatedState(
     if (membershipSendBlocked) {
-      generalGetString(MR.strings.trial_expired_send_paused) to generalGetString(MR.strings.trial_expired_send_paused_desc)
+      val copy = popopxMembershipCopy(membershipPhase)
+      generalGetString(copy.sendPaused) to generalGetString(copy.sendPausedDesc)
     } else {
       chat.chatInfo.userCantSendReason((ownerRelayState?.noActiveRelays ?: subscriberRelayState?.noActiveRelays) == true)
     }

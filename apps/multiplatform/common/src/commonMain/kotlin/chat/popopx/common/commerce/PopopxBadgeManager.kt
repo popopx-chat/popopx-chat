@@ -81,6 +81,14 @@ class PopopxBadgeManager(
   var inherited by mutableStateOf<PopopxInheritedEntitlement?>(null)
     private set
 
+  /**
+   * Ever bought or redeemed badge time, loaded once from its own slot and kept after demotion —
+   * the demotion deletes [record], so this flag is what still separates a lapsed subscription from
+   * an ended trial when the next launch asks the membership gate.
+   */
+  var paidHistory by mutableStateOf(false)
+    private set
+
   private var loaded = false
 
   @Synchronized
@@ -89,6 +97,7 @@ class PopopxBadgeManager(
     loaded = true
     record = store.readBadgeRecord()
     inherited = store.readInheritedEntitlement()
+    paidHistory = store.containsSecret(PopopxCommerceKeys.PAID_HISTORY)
     val now = nowMs()
     demoteExpiredLocked(now)
     recomputeStateLocked(now)
@@ -118,6 +127,13 @@ class PopopxBadgeManager(
   fun hasClaimedTrial(): Boolean {
     loadIfNeeded()
     return record != null || store.containsSecret(PopopxCommerceKeys.TRIAL_GUARD)
+  }
+
+  /** True once any non-trial badge was ever lit here or inherited from the phone; survives demotion. */
+  @Synchronized
+  fun hasPaidHistory(): Boolean {
+    loadIfNeeded()
+    return paidHistory
   }
 
   /**
@@ -207,6 +223,7 @@ class PopopxBadgeManager(
       trialGuard = trialGuard ?: record?.trialGuard,
     )
     if (!store.writeBadgeRecord(candidate)) throw PopopxBadgeCreditsError.KeychainUnavailable
+    if (source != PopopxBadgeSource.PIONEER_TRIAL) markPaidHistoryLocked()
     record = candidate
     recomputeStateLocked(now)
     Log.i(TAG, "badge: lit, source ${source.name} period ${period.wireValue}")
@@ -277,6 +294,7 @@ class PopopxBadgeManager(
     if (current != null && incoming.updatedAtMs <= current.updatedAtMs) return false
     if (!store.writeInheritedEntitlement(incoming)) return false
     inherited = incoming
+    if (incoming.isActive) markPaidHistoryLocked()
     recomputeStateLocked(now)
     Log.i(TAG, "badge: inherited ${incoming.phaseWire} entitlement, expires ${incoming.expiresAtMs}")
     return true
@@ -315,6 +333,7 @@ class PopopxBadgeManager(
     store.wipeAll()
     record = null
     inherited = null
+    paidHistory = false
     phase = PopopxBadgePhase.Dormant
     loaded = true
   }
@@ -324,9 +343,25 @@ class PopopxBadgeManager(
   private fun demoteExpiredLocked(now: Long) {
     val existing = record ?: return
     if (existing.expiresAtMs > now) return
+    // The record still names its source here, which is the one chance to remember a paid badge lit
+    // by an install that predates the marker: after the deletion below the evidence is gone.
+    if (existing.source != PopopxBadgeSource.PIONEER_TRIAL) markPaidHistoryLocked()
     record = null
     store.removeSecret(PopopxCommerceKeys.BADGE_RECORD)
     Log.i(TAG, "badge: demoted to free public relays; expired source was ${existing.source.name}")
+  }
+
+  /**
+   * Persist "this account has paid or redeemed before". Best effort: while the badge is lit the
+   * record is the truth, and a failed write is retried by [demoteExpiredLocked]; only [wipe] forgets it.
+   */
+  private fun markPaidHistoryLocked() {
+    if (paidHistory) return
+    if (!store.writeSecret(byteArrayOf(1), PopopxCommerceKeys.PAID_HISTORY)) {
+      Log.e(TAG, "badge: paid history marker could not be written")
+      return
+    }
+    paidHistory = true
   }
 
   private fun recomputeStateLocked(now: Long) {

@@ -19,6 +19,13 @@ import kotlinx.serialization.builtins.serializer
 object PopopxCommerceKeys {
   const val BADGE_RECORD = "popopx.commerce.badge"
   const val TRIAL_GUARD = "popopx.commerce.trial"
+
+  /**
+   * "This account has ever bought or redeemed badge time." Expiry deletes [BADGE_RECORD], so this
+   * row is the only durable evidence left when the record is gone; a dormant install carrying it
+   * expired a subscription, one without it only ever ran out its pioneer trial.
+   */
+  const val PAID_HISTORY = "popopx.commerce.paid-history"
   const val VOUCHERS = "popopx.commerce.vouchers"
   const val WALLET = "popopx.commerce.wallet"
   const val LEDGER = "popopx.commerce.ledger"
@@ -75,7 +82,7 @@ object PopopxCommerceKeys {
 
   /** Every slot, in the iOS declaration order, which is what [PopopxCommerceStore.wipeAll] iterates. */
   val ALL: List<String> = listOf(
-    BADGE_RECORD, TRIAL_GUARD, VOUCHERS, WALLET, LEDGER, REPLAY_GUARD, SIGNING_KEY, PENDING_PACKETS,
+    BADGE_RECORD, TRIAL_GUARD, PAID_HISTORY, VOUCHERS, WALLET, LEDGER, REPLAY_GUARD, SIGNING_KEY, PENDING_PACKETS,
     CHANNEL_TICKETS, PROFILE_RECEIPTS, RECEIVED_PAYMENT_TX_HASHES, COSMETICS, EPHEMERAL_CONNECTIONS,
     INSTALL_IDENTITY, GRANTS, CREDIT_GRANTS, VOUCHER_NOTES, DISCOVER_SUBSCRIPTIONS, DISCOVER_NODE_BINDING,
     DISCOVER_INBOX, INHERITED_ENTITLEMENT, INHERITED_CREDITS_WATERMARK,
@@ -86,7 +93,7 @@ object PopopxCommerceKeys {
    * The list is short on purpose and the reason is stated once, in [PopopxCommerceStore].
    */
   val SECRET_SLOTS: List<String> = listOf(
-    BADGE_RECORD, TRIAL_GUARD, WALLET, SIGNING_KEY, INSTALL_IDENTITY, INHERITED_ENTITLEMENT,
+    BADGE_RECORD, TRIAL_GUARD, PAID_HISTORY, WALLET, SIGNING_KEY, INSTALL_IDENTITY, INHERITED_ENTITLEMENT,
   )
 }
 

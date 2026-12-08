@@ -1741,6 +1741,11 @@
   <string name="trial_expired_send_paused">Trial expired — sending is paused</string>
   <string name="trial_expired_send_paused_desc">Your 3-day pioneer trial has ended, so sending and creating chats are paused. Your history and settings stay available. Activate to keep going.</string>
   <string name="trial_expired_cta">Activate</string>
+  <string name="subscription_expired_banner_title">Subscription expired</string>
+  <string name="subscription_expired_banner_desc">Sending and new chats are paused. History stays readable.</string>
+  <string name="subscription_expired_send_paused">Subscription expired — sending is paused</string>
+  <string name="subscription_expired_send_paused_desc">Your subscription has run out, so sending and creating chats are paused. Your history and settings stay available. Renew to keep going.</string>
+  <string name="subscription_expired_cta">Renew</string>
   <string name="unknown_database_error_with_info">Unknown database error: %s</string>
   <string name="wrong_passphrase_title">Wrong passphrase!</string>
   <string name="enter_correct_passphrase">Enter correct passphrase.</string>

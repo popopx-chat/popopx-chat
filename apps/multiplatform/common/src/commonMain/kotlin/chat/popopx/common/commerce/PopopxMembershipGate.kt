@@ -14,27 +14,49 @@ import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.ModalViewId
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
+import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.delay
 
 /**
- * The membership phases the trial gate distinguishes, mirroring Android `PopopxMembershipPhase`:
- * a lit subscription (MEMBER) always wins over the 72-hour pioneer trial; the trial itself is
- * TRIAL_ACTIVE until it runs out, and TRIAL_EXPIRED only after a trial was actually claimed —
- * before the first claim the gate stays open (the trial is issued during onboarding).
+ * The membership phases the trial gate distinguishes, mirroring Android `PopopxMembershipPhase` and
+ * adding the paid flavour of expiry: a lit subscription (MEMBER) always wins over the 72-hour pioneer
+ * trial, the trial itself is TRIAL_ACTIVE until it runs out, a dormant install that has ever bought or
+ * redeemed badge time is SUBSCRIPTION_EXPIRED, and one that never spent anything is TRIAL_EXPIRED —
+ * only after a trial was actually claimed; before the first claim the gate stays open.
  */
-enum class PopopxMembershipPhase { MEMBER, TRIAL_ACTIVE, TRIAL_EXPIRED }
+enum class PopopxMembershipPhase {
+  MEMBER,
+  TRIAL_ACTIVE,
+  TRIAL_EXPIRED,
+  SUBSCRIPTION_EXPIRED;
 
-/** The pure phase mapping; [badgePhase] is never an expired Trial — `phaseFor` demotes those to Dormant. */
-fun popopxMembershipPhase(badgePhase: PopopxBadgePhase, trialClaimed: Boolean): PopopxMembershipPhase =
+  /** Both dormant flavours pause writes; they differ only in the copy that explains why. */
+  val isExpired: Boolean get() = this == TRIAL_EXPIRED || this == SUBSCRIPTION_EXPIRED
+}
+
+/**
+ * The pure phase mapping. [badgePhase] is never an expired Active — `phaseFor` demotes those to
+ * Dormant — so any lit stamp (trial days, bought or redeemed 1000+ days) stays MEMBER/TRIAL_ACTIVE,
+ * and the dormant flavour is decided by history: paid before means the subscription ran out.
+ */
+fun popopxMembershipPhase(
+  badgePhase: PopopxBadgePhase,
+  trialClaimed: Boolean,
+  paidHistory: Boolean,
+): PopopxMembershipPhase =
   when (badgePhase) {
     is PopopxBadgePhase.Active -> PopopxMembershipPhase.MEMBER
     is PopopxBadgePhase.Trial -> PopopxMembershipPhase.TRIAL_ACTIVE
-    PopopxBadgePhase.Dormant -> if (trialClaimed) PopopxMembershipPhase.TRIAL_EXPIRED else PopopxMembershipPhase.TRIAL_ACTIVE
+    PopopxBadgePhase.Dormant -> when {
+      paidHistory -> PopopxMembershipPhase.SUBSCRIPTION_EXPIRED
+      trialClaimed -> PopopxMembershipPhase.TRIAL_EXPIRED
+      else -> PopopxMembershipPhase.TRIAL_ACTIVE
+    }
   }
 
 private fun popopxMembershipPhaseFromBadge(): PopopxMembershipPhase {
   val badge = PopopxBadgeManager.shared
-  return popopxMembershipPhase(badge.effectivePhase(), badge.hasClaimedTrial())
+  return popopxMembershipPhase(badge.effectivePhase(), badge.hasClaimedTrial(), badge.hasPaidHistory())
 }
 
 /**
@@ -49,50 +71,82 @@ class PopopxMembershipGate(
   fun phase(): PopopxMembershipPhase = phaseProvider()
 
   fun blocksSend(chatType: ChatType?): Boolean =
-    enforced && chatType != ChatType.Local && phase() == PopopxMembershipPhase.TRIAL_EXPIRED
+    enforced && chatType != ChatType.Local && phase().isExpired
 
-  fun blocksCreateChat(): Boolean = enforced && phase() == PopopxMembershipPhase.TRIAL_EXPIRED
+  fun blocksCreateChat(): Boolean = enforced && phase().isExpired
 
   companion object {
     val shared: PopopxMembershipGate by lazy { PopopxMembershipGate() }
   }
 }
 
-/** The one "trial expired" dialog: explains the pause and leads to the entitlement page. */
+/**
+ * The copy each dormant flavour prints. Banner, blocked alert and composer lock all read from here,
+ * so a subscription expiry can never borrow the trial's wording or the other way round.
+ */
+class PopopxMembershipCopy(
+  val bannerTitle: StringResource,
+  val bannerDesc: StringResource,
+  val sendPaused: StringResource,
+  val sendPausedDesc: StringResource,
+  val cta: StringResource,
+)
+
+fun popopxMembershipCopy(phase: PopopxMembershipPhase): PopopxMembershipCopy =
+  if (phase == PopopxMembershipPhase.SUBSCRIPTION_EXPIRED) {
+    PopopxMembershipCopy(
+      bannerTitle = MR.strings.subscription_expired_banner_title,
+      bannerDesc = MR.strings.subscription_expired_banner_desc,
+      sendPaused = MR.strings.subscription_expired_send_paused,
+      sendPausedDesc = MR.strings.subscription_expired_send_paused_desc,
+      cta = MR.strings.subscription_expired_cta,
+    )
+  } else {
+    PopopxMembershipCopy(
+      bannerTitle = MR.strings.trial_expired_banner_title,
+      bannerDesc = MR.strings.trial_expired_banner_desc,
+      sendPaused = MR.strings.trial_expired_send_paused,
+      sendPausedDesc = MR.strings.trial_expired_send_paused_desc,
+      cta = MR.strings.trial_expired_cta,
+    )
+  }
+
+/** The one "expired" dialog: explains the pause in the right flavour and leads to the entitlement page. */
 fun showPopopxMembershipBlockedAlert() {
+  val copy = popopxMembershipCopy(PopopxMembershipGate.shared.phase())
   AlertManager.shared.showAlertDialogStacked(
-    title = generalGetString(MR.strings.trial_expired_banner_title),
-    text = generalGetString(MR.strings.trial_expired_send_paused_desc),
-    confirmText = generalGetString(MR.strings.trial_expired_cta),
+    title = generalGetString(copy.bannerTitle),
+    text = generalGetString(copy.sendPausedDesc),
+    confirmText = generalGetString(copy.cta),
     onConfirm = { ModalManager.start.showCustomModal(id = ModalViewId.ENTITLEMENT) { close -> PopopxEntitlementView(close) } },
     dismissText = generalGetString(MR.strings.cancel_verb),
   )
 }
 
 /**
- * Composition mirror of the gate with a 30-second heartbeat, so a trial that runs out while the
- * screen is open closes the composer and raises the banner without a restart.
+ * The live phase, recomposed two ways: a 30-second heartbeat catches time running out while the
+ * screen is open, and because the badge manager's phase/record/inherited are Compose state, reading
+ * them here also subscribes this call to activation — a redeemed gift card opens the composer in the
+ * same frame instead of waiting for the next tick.
  */
 @Composable
-fun rememberPopopxMembershipExpired(gate: PopopxMembershipGate = PopopxMembershipGate.shared): Boolean {
+fun rememberPopopxMembershipPhase(gate: PopopxMembershipGate = PopopxMembershipGate.shared): PopopxMembershipPhase {
   var tick by remember { mutableStateOf(0) }
   LaunchedEffect(Unit) {
+    PopopxBadgeManager.shared.loadIfNeeded()
     while (true) {
       delay(30_000)
       tick += 1
     }
   }
-  return remember(tick) { gate.enforced && gate.phase() == PopopxMembershipPhase.TRIAL_EXPIRED }
+  val live = Triple(
+    PopopxBadgeManager.shared.phase,
+    PopopxBadgeManager.shared.record,
+    PopopxBadgeManager.shared.inherited,
+  )
+  return remember(tick, live) { gate.phase() }
 }
 
 @Composable
-fun rememberPopopxMembershipSendBlocked(chatType: ChatType?, gate: PopopxMembershipGate = PopopxMembershipGate.shared): Boolean {
-  var tick by remember { mutableStateOf(0) }
-  LaunchedEffect(Unit) {
-    while (true) {
-      delay(30_000)
-      tick += 1
-    }
-  }
-  return remember(tick, chatType) { gate.blocksSend(chatType) }
-}
+fun rememberPopopxMembershipExpired(gate: PopopxMembershipGate = PopopxMembershipGate.shared): Boolean =
+  gate.enforced && rememberPopopxMembershipPhase(gate).isExpired

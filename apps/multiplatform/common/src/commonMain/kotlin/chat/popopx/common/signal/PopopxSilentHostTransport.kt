@@ -65,7 +65,10 @@ class PopopxSilentHostTransport : PopopxSilentTransport {
       live = live,
       ttl = ttlSeconds,
       sign = false,
-      composedMessages = listOf(ComposedMessage(null, null, MsgContent.MCText(text), mapOf()))
+      composedMessages = listOf(ComposedMessage(null, null, MsgContent.MCText(text), mapOf())),
+      // A redemption REQ/ACK is commerce traffic, not a user message: it must ride out while the
+      // membership gate has user sends paused, or an expired member could never claim a gift card.
+      commerceSignal = true
     )
     if (items.isNullOrEmpty()) return false
     for (item in items) ChatModel.chatsContext.addChatItem(rhId, item.chatInfo, item.chatItem)

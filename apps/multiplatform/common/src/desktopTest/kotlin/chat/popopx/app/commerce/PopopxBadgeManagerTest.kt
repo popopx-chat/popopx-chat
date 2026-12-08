@@ -4,6 +4,7 @@ import chat.popopx.common.commerce.PopopxBadgeCreditsError
 import chat.popopx.common.commerce.PopopxBadgeGrant
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxBadgePhase
+import chat.popopx.common.commerce.PopopxBadgeRecord
 import chat.popopx.common.commerce.PopopxBadgeSource
 import chat.popopx.common.commerce.PopopxCommerceKeys
 import chat.popopx.common.commerce.PopopxCommerceLimits
@@ -274,5 +275,115 @@ class PopopxBadgeManagerTest {
     assertEquals(PopopxBadgeSource.APPLE_SUBSCRIPTION, record.source)
     assertEquals(PopopxNodeBadgePeriod.ANNUAL, record.period)
     assertTrue(PopopxInheritedEntitlement("active", "lifetime", 0, 0, 1).isPermanent)
+  }
+
+  // The paid-history marker: expiry DELETES the record, so this slot is the only durable evidence
+  // that separates SUBSCRIPTION_EXPIRED from TRIAL_EXPIRED on the launch after the days ran out.
+
+  @Test
+  fun aTrialOnlyLifecycleNeverWritesThePaidHistoryMarker() {
+    val fixture = CommerceFixture()
+    val manager = badge(fixture)
+    manager.issuePioneerTrialIfNeeded()
+    assertFalse(manager.hasPaidHistory())
+    assertFalse(fixture.store.containsSecret(PopopxCommerceKeys.PAID_HISTORY))
+    fixture.advanceMs(trialMs + 1)
+    manager.recompute()
+    assertFalse(manager.hasPaidHistory(), "an ended pioneer trial must never claim paid history")
+  }
+
+  @Test
+  fun aPaidActivationWritesTheMarkerAndDemotionKeepsIt() {
+    val fixture = CommerceFixture()
+    val manager = badge(fixture)
+    manager.activate(
+      period = PopopxNodeBadgePeriod.MONTHLY,
+      source = PopopxBadgeSource.CREDITS_EXCHANGE,
+      expiresAtMs = fixture.nowMs() + dayMs,
+      receiptDigest = null,
+    )
+    assertTrue(manager.hasPaidHistory())
+    assertTrue(fixture.store.containsSecret(PopopxCommerceKeys.PAID_HISTORY))
+    // Expiry deletes the record; the marker is what makes the next launch report SUBSCRIPTION_EXPIRED.
+    fixture.advanceMs(dayMs + 1)
+    manager.recompute()
+    assertNull(manager.record)
+    assertFalse(fixture.store.containsSecret(PopopxCommerceKeys.BADGE_RECORD))
+    assertTrue(manager.hasPaidHistory())
+    assertTrue(badge(fixture).hasPaidHistory(), "a relaunch over the same store must still know")
+  }
+
+  @Test
+  fun demotingARecordFromAnOlderInstallStillWritesTheMarker() {
+    // The upgrade path: an install that paid before this flag existed has a stored record but no
+    // marker. The demotion still sees the source, so it catches up before deleting the row.
+    val fixture = CommerceFixture()
+    val manager = badge(fixture)
+    assertTrue(
+      fixture.store.writeBadgeRecord(
+        PopopxBadgeRecord(
+          period = PopopxNodeBadgePeriod.MONTHLY,
+          source = PopopxBadgeSource.STORE_PASS,
+          issuedAtMs = fixture.nowMs() - 40 * dayMs,
+          expiresAtMs = fixture.nowMs() - dayMs,
+          rotationIndex = 0,
+        )
+      )
+    )
+    manager.loadIfNeeded()
+    assertNull(manager.record)
+    assertTrue(fixture.store.containsSecret(PopopxCommerceKeys.PAID_HISTORY))
+    assertTrue(manager.hasPaidHistory())
+  }
+
+  @Test
+  fun aDemotedTrialRecordDoesNotWriteTheMarker() {
+    val fixture = CommerceFixture()
+    val manager = badge(fixture)
+    assertTrue(
+      fixture.store.writeBadgeRecord(
+        PopopxBadgeRecord(
+          period = PopopxNodeBadgePeriod.MONTHLY,
+          source = PopopxBadgeSource.PIONEER_TRIAL,
+          issuedAtMs = fixture.nowMs() - 4 * dayMs,
+          expiresAtMs = fixture.nowMs() - dayMs,
+          rotationIndex = 0,
+        )
+      )
+    )
+    manager.loadIfNeeded()
+    assertNull(manager.record)
+    assertFalse(manager.hasPaidHistory())
+  }
+
+  @Test
+  fun anInheritedActiveSnapshotAlsoCountsAsPaidHistory() {
+    val fixture = CommerceFixture()
+    val manager = badge(fixture)
+    manager.inheritEntitlement(PopopxInheritedEntitlement("trial", "m", fixture.nowMs() + dayMs, 0, fixture.nowMs() + 1_000))
+    assertFalse(manager.hasPaidHistory(), "an inherited trial is a trial, not a payment")
+    manager.inheritEntitlement(PopopxInheritedEntitlement("active", "y", fixture.nowMs() + 30 * dayMs, 0, fixture.nowMs() + 2_000))
+    assertTrue(manager.hasPaidHistory())
+    // The phone's subscription lapses too: once the inherited row is past, the marker stays.
+    fixture.advanceMs(31 * dayMs)
+    manager.recompute()
+    assertEquals(PopopxBadgePhase.Dormant, manager.effectivePhase())
+    assertTrue(manager.hasPaidHistory())
+  }
+
+  @Test
+  fun wipeForgetsThePaidHistoryMarker() {
+    val fixture = CommerceFixture()
+    val manager = badge(fixture)
+    manager.activate(
+      period = PopopxNodeBadgePeriod.MONTHLY,
+      source = PopopxBadgeSource.CREDITS_EXCHANGE,
+      expiresAtMs = fixture.nowMs() + dayMs,
+      receiptDigest = null,
+    )
+    assertTrue(manager.hasPaidHistory())
+    manager.wipe()
+    assertFalse(manager.hasPaidHistory())
+    assertFalse(fixture.store.containsSecret(PopopxCommerceKeys.PAID_HISTORY))
   }
 }

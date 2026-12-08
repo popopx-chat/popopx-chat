@@ -783,7 +783,7 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
         onPasteLink = pasteInviteLink?.let { guardedNewChat(it) },
       )
       if (appPlatform.isDesktop) {
-        PopopxTrialExpiredBanner()
+        PopopxMembershipBanner()
       }
     }
   } else {
@@ -1255,9 +1255,9 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val popopxStatusRow = PopopxMacMessagesChrome.statusRowReserve(
     appPlatform.isAndroid, PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier
   )
-  // And by the trial-expiry strip when it is up, so the list never slides under it.
+  // And by the membership-expiry strip when it is up, so the list never slides under it.
   val popopxTrialBanner =
-    if (appPlatform.isDesktop && rememberPopopxMembershipExpired()) PopopxTrialExpiredBannerHeight * fontSizeSqrtMultiplier
+    if (appPlatform.isDesktop && rememberPopopxMembershipExpired()) PopopxMembershipBannerHeight * fontSizeSqrtMultiplier
     else 0.dp
   val topPaddingToContent = topPaddingToContent(false) + popopxStatusRow + popopxTrialBanner + if (topBarLayout) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent

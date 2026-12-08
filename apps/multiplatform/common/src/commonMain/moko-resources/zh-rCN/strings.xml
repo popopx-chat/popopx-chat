@@ -149,6 +149,11 @@
     <string name="trial_expired_send_paused">试用期已过期——发送已暂停</string>
     <string name="trial_expired_send_paused_desc">3 天先锋试用已结束，发送与新建会话已暂停。历史记录与设置仍可使用。激活后即可继续。</string>
     <string name="trial_expired_cta">激活</string>
+    <string name="subscription_expired_banner_title">订阅已到期</string>
+    <string name="subscription_expired_banner_desc">发送与新建会话已暂停，历史记录仍可查看。</string>
+    <string name="subscription_expired_send_paused">订阅已到期——发送已暂停</string>
+    <string name="subscription_expired_send_paused_desc">订阅余额已耗尽，发送与新建会话已暂停。历史记录与设置仍可使用。续订后即可继续。</string>
+    <string name="subscription_expired_cta">续订</string>
     <string name="cannot_receive_file">无法接收文件</string>
     <string name="database_initialization_error_title">无法初始化数据库</string>
     <string name="rcv_group_event_changed_member_role">将 %s 的角色更改为 %s</string>

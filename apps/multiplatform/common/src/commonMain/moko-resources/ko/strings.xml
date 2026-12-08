@@ -171,6 +171,11 @@
     <string name="trial_expired_send_paused">체험 만료 — 전송이 일시 중지되었습니다</string>
     <string name="trial_expired_send_paused_desc">3일 파이오니어 체험이 종료되어 전송과 채팅 생성이 일시 중지되었습니다. 기록과 설정은 그대로 사용할 수 있습니다. 계속하려면 활성화하세요.</string>
     <string name="trial_expired_cta">활성화</string>
+    <string name="subscription_expired_banner_title">구독이 만료되었습니다</string>
+    <string name="subscription_expired_banner_desc">메시지 전송과 새 채팅이 일시 중지되었습니다. 기록은 계속 읽을 수 있습니다.</string>
+    <string name="subscription_expired_send_paused">구독 만료 — 전송이 일시 중지되었습니다</string>
+    <string name="subscription_expired_send_paused_desc">구독이 만료되어 전송과 채팅 생성이 일시 중지되었습니다. 기록과 설정은 그대로 사용할 수 있습니다. 계속하려면 갱신하세요.</string>
+    <string name="subscription_expired_cta">갱신</string>
     <string name="onboarding_notifications_mode_service_desc"><![CDATA[<b>배터리를 더욱 사용함</b>! 앱이 항상 백그라운드에서 실행됩니다. - 수신되는 즉시 알림이 표시됩니다.]]></string>
     <string name="callstatus_ended">통화 종료됨 %1$s</string>
     <string name="callstatus_calling">전화 중…</string>

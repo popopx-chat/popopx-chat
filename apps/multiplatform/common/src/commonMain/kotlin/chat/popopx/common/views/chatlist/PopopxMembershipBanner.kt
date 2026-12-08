@@ -12,7 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import chat.popopx.common.commerce.rememberPopopxMembershipExpired
+import chat.popopx.common.commerce.popopxMembershipCopy
+import chat.popopx.common.commerce.rememberPopopxMembershipPhase
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxSpace
@@ -25,21 +26,25 @@ import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 
-/** Height the chat list must reserve under the header while the trial-expiry strip is shown. */
-internal val PopopxTrialExpiredBannerHeight = 52.dp
+/** Height the chat list must reserve under the header while the membership-expiry strip is shown. */
+internal val PopopxMembershipBannerHeight = 52.dp
 
 /**
- * The macOS trial-expired strip: one line under the Messages nav head with the one-click route to
- * the entitlement page (Android draws the same fact as a capsule + banner on its home screen). The
- * banner itself performs no blocking — the gate lives in the composer and the send/create APIs.
+ * The macOS membership-expiry strip: one line under the Messages nav head with the one-click route
+ * to the entitlement page (Android draws the same fact as a capsule + banner on its home screen).
+ * Trial and subscription expiries share the strip but not the sentence — [popopxMembershipCopy]
+ * picks the flavour. The banner itself performs no blocking — the gate lives in the composer and
+ * the send/create APIs.
  */
 @Composable
-internal fun PopopxTrialExpiredBanner() {
-  if (!rememberPopopxMembershipExpired()) return
+internal fun PopopxMembershipBanner() {
+  val phase = rememberPopopxMembershipPhase()
+  if (!phase.isExpired) return
+  val copy = popopxMembershipCopy(phase)
   Row(
     Modifier
       .fillMaxWidth()
-      .height(PopopxTrialExpiredBannerHeight * fontSizeSqrtMultiplier)
+      .height(PopopxMembershipBannerHeight * fontSizeSqrtMultiplier)
       .background(MaterialTheme.colors.error.copy(alpha = 0.10f))
       .padding(horizontal = PopopxSpace.m),
     verticalAlignment = Alignment.CenterVertically,
@@ -53,7 +58,7 @@ internal fun PopopxTrialExpiredBanner() {
     )
     Column(Modifier.weight(1f)) {
       Text(
-        stringResource(MR.strings.trial_expired_banner_title),
+        stringResource(copy.bannerTitle),
         style = PopopxTypeScale.subheadline,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colors.error,
@@ -61,7 +66,7 @@ internal fun PopopxTrialExpiredBanner() {
         overflow = TextOverflow.Ellipsis
       )
       Text(
-        stringResource(MR.strings.trial_expired_banner_desc),
+        stringResource(copy.bannerDesc),
         style = PopopxTypeScale.caption,
         color = PopopxLabelHint,
         maxLines = 1,
@@ -72,7 +77,7 @@ internal fun PopopxTrialExpiredBanner() {
       ModalManager.start.showCustomModal(id = ModalViewId.ENTITLEMENT) { close -> PopopxEntitlementView(close) }
     }, contentPadding = PaddingValues(horizontal = PopopxSpace.xs)) {
       Text(
-        stringResource(MR.strings.trial_expired_cta),
+        stringResource(copy.cta),
         style = PopopxTypeScale.subheadline,
         fontWeight = FontWeight.SemiBold,
         color = PopopxBrand

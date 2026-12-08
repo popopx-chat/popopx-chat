@@ -64,6 +64,11 @@
     <string name="trial_expired_send_paused">Teste expirado — envio pausado</string>
     <string name="trial_expired_send_paused_desc">Seu período de teste pioneiro de 3 dias terminou, então o envio e a criação de conversas estão pausados. Seu histórico e ajustes continuam disponíveis. Ative para continuar.</string>
     <string name="trial_expired_cta">Ativar</string>
+    <string name="subscription_expired_banner_title">Assinatura expirada</string>
+    <string name="subscription_expired_banner_desc">O envio e novas conversas estão pausados. O histórico continua legível.</string>
+    <string name="subscription_expired_send_paused">Assinatura expirada — envio pausado</string>
+    <string name="subscription_expired_send_paused_desc">Sua assinatura terminou, então o envio e a criação de conversas estão pausados. Seu histórico e ajustes continuam disponíveis. Renove para continuar.</string>
+    <string name="subscription_expired_cta">Renovar</string>
     <string name="chat_is_stopped_indication">O chat está parado</string>
     <string name="clear_contacts_selection_button">Limpar</string>
     <string name="chat_preferences">Preferências do chat</string>

@@ -86,6 +86,15 @@ private val POPOPX_STATUS_LABEL_MIN_WIDTH = 800.dp
 /** The privacy badge keeps its compact chip well below the label tier, so a narrow pane never hides its days. */
 private val POPOPX_BADGE_LABEL_MIN_WIDTH = 300.dp
 
+/**
+ * The single-row head's badge-chip gate. There the screen title shares the line with the controls,
+ * unlike the two-row head where only pills compete: the longest chip ("Active · 1000d", ~150dp)
+ * plus the two status dots, the compact identity capsule and the plus already need ~345dp of the
+ * 388dp Messages column, leaving the 17sp title nothing. Below this width the badge stays its
+ * compact dot and its days live one tap away on the entitlement page.
+ */
+private val POPOPX_NAV_BADGE_CHIP_MIN_WIDTH = 560.dp
+
 /** Below this the row keeps every pill by shrinking the identity capsule to its glyph and chevron. */
 private val POPOPX_IDENTITY_NAME_MIN_WIDTH = 480.dp
 
@@ -137,9 +146,12 @@ internal fun PopopxMessagesHeader(
       .statusBarsPadding()
   ) {
     if (PopopxMacMessagesChrome.headerRows(appPlatform.isDesktop) == 1) {
-      // macOS navigation head: one row, the screen title on the leading edge and only the controls
-      // that belong to this screen on the trailing edge. The status cluster and membership badge
-      // move off Messages (they stay on Me and the connectivity strip below the search row).
+      // macOS navigation head: one row, the screen title on the leading edge and the controls that
+      // belong to this screen on the trailing edge. The compact iOS status cluster and the
+      // membership badge sit between the title and the plus, as on iOS — dots plus the badge chip,
+      // never the two-row head's labelled tier.
+      val paneWidth = maxWidth
+      val labelled = paneWidth >= POPOPX_STATUS_LABEL_MIN_WIDTH
       Row(
         Modifier
           .fillMaxWidth()
@@ -155,6 +167,10 @@ internal fun PopopxMessagesHeader(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f)
+        )
+        PopopxMessagesStatusCluster(
+          labelled = labelled,
+          badgeLabelled = labelled || paneWidth >= POPOPX_NAV_BADGE_CHIP_MIN_WIDTH
         )
         identity(true)
         buttons.forEach { it() }

@@ -148,6 +148,11 @@
     <string name="trial_expired_send_paused">انتهت الفترة التجريبية — الإرسال متوقف</string>
     <string name="trial_expired_send_paused_desc">انتهت فترة التجربة الرائدة (3 أيام)، لذا توقف الإرسال وإنشاء المحادثات مؤقتًا. يبقى سجلك وإعداداتك متاحة. فعّل للمتابعة.</string>
     <string name="trial_expired_cta">تفعيل</string>
+    <string name="subscription_expired_banner_title">انتهى الاشتراك</string>
+    <string name="subscription_expired_banner_desc">الإرسال والمحادثات الجديدة متوقفة مؤقتًا. يبقى سجلك قابلًا للقراءة.</string>
+    <string name="subscription_expired_send_paused">انتهى الاشتراك — الإرسال متوقف</string>
+    <string name="subscription_expired_send_paused_desc">انتهى اشتراكك، لذا توقف الإرسال وإنشاء المحادثات مؤقتًا. يبقى سجلك وإعداداتك متاحة. جدّد للمتابعة.</string>
+    <string name="subscription_expired_cta">تجديد</string>
     <string name="icon_descr_cancel_file_preview">ألغِ معاينة الملف</string>
     <string name="app_version_title">نُسخة التطبيق</string>
     <string name="color_background">الخلفية</string>

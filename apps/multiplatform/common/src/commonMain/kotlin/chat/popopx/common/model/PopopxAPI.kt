@@ -1268,10 +1268,12 @@ object ChatController {
 
   suspend fun apiReorderChatTags(rh: Long?, tagIds: List<Long>) = sendCommandOkResp(rh, CC.ApiReorderChatTags(tagIds))
 
-  suspend fun apiSendMessages(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, sendAsGroup: Boolean = false, live: Boolean = false, ttl: Int? = null, sign: Boolean = false, composedMessages: List<ComposedMessage>): List<AChatItem>? {
+  suspend fun apiSendMessages(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, sendAsGroup: Boolean = false, live: Boolean = false, ttl: Int? = null, sign: Boolean = false, composedMessages: List<ComposedMessage>, commerceSignal: Boolean = false): List<AChatItem>? {
     // Trial guard at the business layer: every caller (composer, shortcuts, internal sends) funnels
-    // through here, so an expired trial cannot send even if a UI gate is bypassed.
-    if (PopopxMembershipGate.shared.blocksSend(type)) {
+    // through here, so an expired trial cannot send even if a UI gate is bypassed. Commerce signals
+    // are the one exception: a gift card's redemption REQ and its ACK are how an expired member
+    // spends what they already own, so the silent-signalling transport marks them and they ride out.
+    if (!commerceSignal && PopopxMembershipGate.shared.blocksSend(type)) {
       showPopopxMembershipBlockedAlert()
       return null
     }
