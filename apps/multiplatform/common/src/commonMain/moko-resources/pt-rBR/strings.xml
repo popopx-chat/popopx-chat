@@ -4044,6 +4044,7 @@
   <string name="popopx_redeem_initiated">Resgatando… o resultado chega com a confirmação de quem enviou.</string>
   <string name="popopx_redeem_failed">Não foi possível iniciar a troca segura.</string>
   <string name="popopx_redeem_done">Resgatado.</string>
+  <string name="popopx_redeem_success_days">Selo resgatado (+%d dias).</string>
   <string name="popopx_redeem_paste">Colar</string>
   <string name="popopx_redeem_clipboard_empty">A área de transferência está vazia.</string>
   <string name="popopx_paywall_choose_plan">Escolher um plano</string>

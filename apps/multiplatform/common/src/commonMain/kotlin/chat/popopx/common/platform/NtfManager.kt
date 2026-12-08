@@ -8,6 +8,7 @@ import chat.popopx.common.eco.popopxNodeUpdatesNotifications
 import chat.popopx.common.model.*
 import chat.popopx.common.schedule.PopopxBookingWire
 import chat.popopx.common.schedule.PopopxScheduleWire
+import chat.popopx.common.signal.popopxHidesSilentChat
 import chat.popopx.common.views.call.RcvCallInvitation
 import chat.popopx.common.views.chatlist.acceptContactRequest
 import chat.popopx.common.views.chatlist.openChat
@@ -26,12 +27,17 @@ enum class NotificationAction {
 lateinit var ntfManager: NtfManager
 
 abstract class NtfManager {
-  fun notifyContactConnected(user: UserLike, contact: Contact) = displayNotification(
-    user = user,
-    chatId = contact.id,
-    displayName = contact.displayName,
-    msgText = generalGetString(MR.strings.notification_contact_connected)
-  )
+  fun notifyContactConnected(user: UserLike, contact: Contact) {
+    // The one-time redemption leg's contact is not a person the user met: waking them with "new contact
+    // connected" would announce the mechanism the whole leg exists to keep invisible.
+    if (popopxHidesSilentChat(ChatInfo.Direct(contact))) return
+    displayNotification(
+      user = user,
+      chatId = contact.id,
+      displayName = contact.displayName,
+      msgText = generalGetString(MR.strings.notification_contact_connected)
+    )
+  }
 
   fun notifyContactRequestReceived(user: UserLike, cInfo: ChatInfo.ContactRequest) = displayNotification(
     user = user,
@@ -47,8 +53,9 @@ abstract class NtfManager {
   fun notifyMessageReceived(rhId: Long?, user: UserLike, cInfo: ChatInfo, cItem: ChatItem) {
     // The id gate: a conversation whose whole row is hidden from every list must not wake the user either.
     // The text gate below already covers the signed configuration frames themselves; this one also covers
-    // anything else the channel may carry and the window between joining it and recording its id.
-    if (popopxServerConfigHiddenChatId(user.userId, cInfo.apiId)) return
+    // anything else the channel may carry and the window between joining it and recording its id. The silent
+    // redemption leg is hidden by the same rule for the same reason.
+    if (popopxServerConfigHiddenChatId(user.userId, cInfo.apiId) || popopxHidesSilentChat(cInfo)) return
     // The banner fires synchronously, before this device's row deletion, so it is the only moment a machine
     // line could ever reach the user's screen — and waking them for it would announce the ecosystem the line
     // is meant to be invisible to (NtfManager.swift:258).

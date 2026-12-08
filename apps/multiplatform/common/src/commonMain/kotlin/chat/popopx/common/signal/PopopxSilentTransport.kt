@@ -82,6 +82,16 @@ interface PopopxSilentTransport {
    * "so-and-so deleted you" would write this transaction back into both timelines.
    */
   suspend fun deleteContact(contactId: Long, notifyPeer: Boolean): Boolean
+
+  /**
+   * Bound to `apiDeleteChat(rh, ChatType.ContactConnection, connId, Full(notify = false))` — the
+   * PENDING-connection row, which the accept event already replaces with a contact row in the normal
+   * flow but which lingers when the peer never accepts. Best effort by construction: a row that is
+   * already gone answers false and that is fine. Divergence from iOS, stated: iOS leaves the pending
+   * connection to `connect()` failure clean-up only; here the cleanup legs (send failure, failed
+   * settle, connect/ack timeout) all end by removing it, so a failed redemption leaves no trace.
+   */
+  suspend fun deleteConnection(connId: Long): Boolean
 }
 
 /**
@@ -99,6 +109,8 @@ class PopopxSilentTransportAdapter : PopopxSilentTransport {
   override suspend fun connect(incognito: Boolean, connFullLink: String): Long? = null
 
   override suspend fun deleteContact(contactId: Long, notifyPeer: Boolean): Boolean = false
+
+  override suspend fun deleteConnection(connId: Long): Boolean = false
 }
 
 /**

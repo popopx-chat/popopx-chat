@@ -26,7 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.eco.PopopxEcoSessionStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.*
@@ -94,7 +94,7 @@ private fun PopopxIdentityGrouping.label(): String = stringResource(
  */
 internal fun popopxContactChat(
   chat: Chat,
-  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
   hasEcoSession: (Long) -> Boolean = { PopopxEcoSessionStore.hasSession(it) },
 ): Boolean {
   val info = chat.chatInfo
@@ -111,7 +111,7 @@ internal fun popopxContactChat(
 /** `isPopopxChannel(_:)` (PopopxContactsView.swift:1434-1440): a channel still joined. Hidden sys-cfg excluded. */
 internal fun popopxChannelChat(
   chat: Chat,
-  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
 ): Boolean {
   val info = chat.chatInfo
   if (info.chatDeleted || info.contactCard || hidden(chat)) return false
@@ -122,7 +122,7 @@ internal fun popopxChannelChat(
 /** `serviceAccountChats` (PopopxContactsView.swift:538-548): an eco-handshaked direct contact. */
 internal fun popopxServiceAccountChat(
   chat: Chat,
-  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
   hasEcoSession: (Long) -> Boolean = { PopopxEcoSessionStore.hasSession(it) },
 ): Boolean {
   val info = chat.chatInfo
@@ -135,13 +135,13 @@ internal fun popopxServiceAccountChat(
 
 internal fun popopxArchivedContactChat(
   chat: Chat,
-  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
 ): Boolean = !hidden(chat) && chatContactType(chat) == ContactType.CHAT_DELETED
 
 /** The `contactRequests` category: pending requests, with the hidden sys-cfg channel excluded like every other. */
 internal fun popopxContactRequestChats(
   chats: List<Chat>,
-  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
 ): List<Chat> = chats.filter { chat ->
   !hidden(chat) &&
     !chat.chatInfo.chatDeleted &&
@@ -202,7 +202,7 @@ private fun popopxContactSections(
 internal fun popopxRecentContacts(
   chats: List<Chat>,
   limit: Int = 5,
-  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
   hasEcoSession: (Long) -> Boolean = { PopopxEcoSessionStore.hasSession(it) },
 ): List<Chat> =
   chats
@@ -1224,7 +1224,7 @@ private fun PopopxGroupsPage() {
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.l),
     ) {
       val rows = chatModel.chats.value
-        .filter { !popopxServerConfigHiddenChat(it) }
+        .filter { !popopxHiddenChat(it) }
         .mapNotNull { chat ->
           val info = chat.chatInfo
           val group = info.groupInfo_ ?: return@mapNotNull null
@@ -1657,7 +1657,7 @@ private fun popopxIdentityUnread(info: UserInfo): Int {
   if (!info.user.activeUser) return info.unreadCount
   var unread = 0
   chatModel.chats.value.forEach { chat ->
-    if (popopxServerConfigHiddenChat(chat)) return@forEach
+    if (popopxHiddenChat(chat)) return@forEach
     when (chat.chatInfo.chatSettings?.enableNtfs) {
       MsgFilter.All -> unread += chat.chatStats.unreadCount
       MsgFilter.Mentions -> unread += chat.chatStats.unreadMentions

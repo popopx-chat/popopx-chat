@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.sp
 import chat.popopx.common.StartPartOfScreen
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
 import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
-import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.components.PopopxBadge
@@ -233,7 +233,7 @@ private fun popopxTabBadge(): Int {
  */
 internal fun popopxChatsUnread(
   chats: List<Chat>,
-  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
 ): Int {
   var unread = 0
   chats.forEach { chat ->

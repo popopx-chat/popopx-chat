@@ -35,6 +35,8 @@ import chat.popopx.common.model.SMPProxyFallback.AllowProtected
 import chat.popopx.common.model.SMPProxyMode.Always
 import dev.icerock.moko.resources.compose.painterResource
 import chat.popopx.common.platform.*
+import chat.popopx.common.signal.PopopxSilentSignalingRouter
+import chat.popopx.common.signal.popopxHidesSilentChat
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.badges.BadgeStore
 import chat.popopx.common.views.badges.BadgeStoreError
@@ -740,6 +742,10 @@ object ChatController {
         getUserChatData(null)
         appPrefs.chatLastStart.set(Clock.System.now())
         chatModel.chatRunning.value = true
+        // Restore the silent-signalling pending table (and mask the connections it names) before the
+        // receiver starts: a redemption leg interrupted by a process death resumes here, and its temp
+        // rows must not flash into a list while the events below are already flowing.
+        PopopxSilentSignalingRouter.shared.loadIfNeeded()
         startReceiver()
         setLocalDeviceName(appPrefs.deviceNameForRemoteAccess.get()!!)
         if (appPreferences.onboardingStage.get() == OnboardingStage.OnboardingComplete && !chatModel.controller.appPrefs.privacyDeliveryReceiptsSet.get()) {
@@ -775,6 +781,7 @@ object ChatController {
       chatModel.localUserCreated.value = false
       appPrefs.chatLastStart.set(Clock.System.now())
       chatModel.chatRunning.value = true
+      PopopxSilentSignalingRouter.shared.loadIfNeeded()
       startReceiver()
       setLocalDeviceName(appPrefs.deviceNameForRemoteAccess.get()!!)
       Log.d(TAG, "startChat: started without user")
@@ -1281,8 +1288,10 @@ object ChatController {
     // The fail-closed guard of the expired trial sits at this dispatch, not only in the composer:
     // share intents, notification replies and internal senders all funnel through here, and a
     // refused send must never reach SMP. A blocked call answers the "trial expired" error state
-    // (null result + the paywall requested by the gate).
-    if (!popopxMembershipAllowsSend(type)) return null
+    // (null result + the paywall requested by the gate). Protocol machine lines (redemption
+    // REQ/ACK receipts, badge grants) are exempt inside the predicate — a locked trial must still
+    // be able to redeem its way out.
+    if (!popopxMembershipAllowsSend(type, composedMessages = composedMessages)) return null
     val cmd = CC.ApiSendMessages(type, id, scope, sendAsGroup, live, ttl, sign, composedMessages)
     return processSendMessageCmd(rh, cmd)
   }
@@ -3000,6 +3009,13 @@ object ChatController {
         }
       }
       is CR.ContactConnected -> {
+        // Mount point 1's pre-check, run BEFORE any row reaches the model: when this connection
+        // belongs to a pending redemption REQ, both ids are masked first, so the temp contact row
+        // never flashes into any list even for the one frame between insert and the router's own
+        // masking (which happens after this handler returns).
+        val connectionId = r.contact.activeConn?.connId
+        val silentRedemption = connectionId != null &&
+          PopopxEcoRuntime.signaling.maskSilentConnectIfPending(connectionId, r.contact.contactId)
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateContact(rhId, r.contact)
@@ -3019,11 +3035,13 @@ object ChatController {
           // connection id can only go out once the peer has actually accepted, which is precisely what this
           // event says. The router ignores the call when no pending REQ names this connection, so an ordinary
           // new contact costs one map lookup.
-          val connectionId = r.contact.activeConn?.connId
           if (connectionId != null) {
             withBGApi { PopopxEcoRuntime.signaling.contactConnected(connectionId, r.contact.contactId) }
           }
-          ntfManager.notifyContactConnected(r.user, r.contact)
+          // The one-time redemption contact is not a person the user met: the router's settle listener
+          // tells the user the redemption's result, and a "new contact connected" banner would announce
+          // the machinery the whole leg exists to keep invisible.
+          if (!silentRedemption) ntfManager.notifyContactConnected(r.user, r.contact)
         }
       }
       is CR.ContactConnecting -> {
@@ -3116,7 +3134,7 @@ object ChatController {
               }
               chatModel.secondaryChatsContext.value?.addChatItem(rhId, cInfo, cItem)
             }
-          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem) && !popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId)) {
+          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem) && !popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId) && !popopxHidesSilentChat(cInfo)) {
             withContext(Dispatchers.Main) {
               chatModel.chatsContext.increaseUnreadCounter(rhId, r.user)
             }
@@ -3188,7 +3206,8 @@ object ChatController {
         if (!active(r.user)) {
           r.chatItemDeletions.forEach { (deletedChatItem, toChatItem) ->
             if (toChatItem == null && deletedChatItem.chatItem.isRcvNew && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem)
-              && !popopxServerConfigHiddenChatId(r.user.userId, deletedChatItem.chatInfo.apiId)) {
+              && !popopxServerConfigHiddenChatId(r.user.userId, deletedChatItem.chatInfo.apiId)
+              && !popopxHidesSilentChat(deletedChatItem.chatInfo)) {
               withContext(Dispatchers.Main) {
                 chatModel.chatsContext.decreaseUnreadCounter(rhId, r.user)
               }
@@ -3210,7 +3229,7 @@ object ChatController {
           }
           val isLastChatItem = chatModel.getChat(cInfo.id)?.chatItems?.lastOrNull()?.id == cItem.id
           // A hidden configuration chat never had a banner, so it must never get the "message deleted" one either.
-          if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
+          if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId) && !popopxHidesSilentChat(cInfo) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
             ntfManager.cancelNotificationsForChat(cInfo.id)
             ntfManager.displayNotification(
               r.user,
@@ -3861,7 +3880,7 @@ object ChatController {
           AudioPlayer.stop(cItem)
         }
         val isLastChatItem = chatsCtx.getChat(cInfo.id)?.chatItems?.lastOrNull()?.id == cItem.id
-        if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
+        if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId) && !popopxHidesSilentChat(cInfo) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
           ntfManager.cancelNotificationsForChat(cInfo.id)
           ntfManager.displayNotification(
             r.user,

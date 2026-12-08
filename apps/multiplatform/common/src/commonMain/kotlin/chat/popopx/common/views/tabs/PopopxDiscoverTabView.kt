@@ -41,7 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
-import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.copilot.PopopxEcoAssistantHost
 import chat.popopx.common.copilot.showPopopxEcoAssistantSheet
@@ -2119,7 +2119,7 @@ private class PopopxNodePickableContact(val contactId: Long, val displayName: St
 private fun popopxNodePickableContacts(): List<PopopxNodePickableContact> =
   chatModel.chats.value.mapNotNull { chat ->
     val info = chat.chatInfo
-    if (popopxServerConfigHiddenChat(chat)) return@mapNotNull null
+    if (popopxHiddenChat(chat)) return@mapNotNull null
     if (info !is ChatInfo.Direct || !info.contact.active || info.chatDeleted) return@mapNotNull null
     PopopxNodePickableContact(info.apiId, info.displayName)
   }

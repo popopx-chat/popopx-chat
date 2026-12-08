@@ -25,7 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
@@ -107,7 +107,7 @@ fun chatContactType(chat: Chat): ContactType {
 internal fun filterContactTypes(
   c: List<Chat>,
   contactTypes: List<ContactType>,
-  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
 ): List<Chat> {
   return c.filter { chat -> !hidden(chat) && contactTypes.contains(chatContactType(chat)) }
 }

@@ -13,8 +13,18 @@ import chat.popopx.common.commerce.PopopxRedeemEnvelope
 import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.crypto.base64UrlEncode
 import chat.popopx.common.crypto.randomBytes
+import chat.popopx.common.platform.Log
+import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.settings
 import com.russhwolf.settings.Settings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
 
 // Ported from apps/ios/Shared/Features/BadgeCredits/PopopxSilentSignalingRouter.swift.
 //
@@ -83,10 +93,29 @@ class PopopxSilentSignalingRouter(
    * Unbound means "nobody may publish", the refusing direction.
    */
   private val channelAdminAt: (groupId: Long) -> Boolean = { false },
+  /**
+   * How long a pending REQ may wait for `contactConnected` before the leg counts as dead and is cleaned
+   * up. iOS has no such timer (it leaves the pending connection to the host); the 2026-12-08 ruling
+   * requires "完成或失败后清理", and a peer that never accepts is a failure with no event — this timer
+   * is the only thing that ends it. Generous by design: the peer has to come online and accept.
+   */
+  private val connectTimeoutMs: Long = PopopxSilentSignalTimeouts.CONNECT_TIMEOUT_MS,
+  /** The same bound for a REQ that went out and whose ACK never arrives. */
+  private val ackTimeoutMs: Long = PopopxSilentSignalTimeouts.ACK_TIMEOUT_MS,
+  /** The dispatcher the two timers run on; injected so a test can drive them deterministically. */
+  private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
   /** The most recent redemption result, for the redemption panel to subscribe to (router:117-119). */
   var lastOutcome: PopopxRedemptionOutcome? = null
     private set
+
+  /**
+   * One-shot terminal listener for the silent external legs (the paste-a-code sheet installs it):
+   * fires on completion, failure AND timeout with `isCredit` telling the two code families apart,
+   * and clears itself so a second toast is impossible. In-conversation redemptions do not fire it —
+   * their card reads `outcomesByVoucher`, and deleting a friend's chat is not part of that flow.
+   */
+  var onRedemptionSettled: ((voucherId: String, outcome: PopopxRedemptionOutcome, isCredit: Boolean) -> Unit)? = null
 
   /**
    * voucherId → that gift card's result, for the bubbles to subscribe to. Relying on [lastOutcome]
@@ -103,24 +132,62 @@ class PopopxSilentSignalingRouter(
   private val awaitingAcks = LinkedHashMap<Long, PopopxInflightRedeem>()
 
   /**
+   * Guards every structural mutation of the two maps above. The timeout coroutines (added 2026-12-08)
+   * make genuinely concurrent mutation possible for the first time — the send legs and the inbound
+   * pipeline already ran from different contexts before that. [publishSnapshots] republishes the
+   * immutable copies the non-suspend readers use, so a `LinkedHashMap` never crosses a thread boundary.
+   */
+  private val stateLock = Mutex()
+
+  @Volatile private var pendingSnapshot: Map<Long, PopopxPendingRedeem> = emptyMap()
+  @Volatile private var awaitingSnapshot: Map<Long, PopopxInflightRedeem> = emptyMap()
+
+  /** Caller must hold [stateLock] or be on the single-threaded start-up path (see [loadIfNeeded]). */
+  private fun publishSnapshots() {
+    pendingSnapshot = pendingRequests.toMap()
+    awaitingSnapshot = awaitingAcks.toMap()
+  }
+
+  /**
    * The voucher this device is waiting an ACK for in that chat, if any. Read by
    * [chat.popopx.common.commerce.PopopxCommerceSignalGate] BEFORE it spends a vault row: iOS matches the
    * initiation at router:318-321 before it records the grant, and the split between router and gate here would
    * otherwise let a third party's ACK flip this device's voucher before the router got to say it was nobody's.
    */
-  fun awaitingVoucherId(chatId: Long): String? = awaitingAcks[chatId]?.voucherId
+  fun awaitingVoucherId(chatId: Long): String? = awaitingSnapshot[chatId]?.voucherId
+
+  /**
+   * The pre-check the app layer's `contactConnected` handler runs BEFORE it inserts the contact row: a
+   * connection that belongs to a pending redemption REQ answers true with both ids masked first, so the
+   * temp contact row never flashes into the list even for one frame.
+   */
+  fun maskSilentConnectIfPending(connectionId: Long, contactId: Long): Boolean {
+    loadIfNeeded()
+    if (!pendingSnapshot.containsKey(connectionId)) return false
+    PopopxSilentChatMask.maskConnection(connectionId)
+    PopopxSilentChatMask.maskContact(contactId)
+    return true
+  }
 
   private val pendingStore = PopopxSignalPendingStore(defaults)
   private var loaded = false
 
+  /**
+   * Restore the persisted pending table once. Start-up only: the one non-suspend writer, justified
+   * because every leg calls this before scheduling a timer, and no timer exists before a leg starts.
+   * Restored connections are masked too — a process killed mid-leg must not show its pending row
+   * after relaunch.
+   */
   fun loadIfNeeded() {
     if (loaded) return
     loaded = true
     pendingRequests.clear()
     pendingRequests.putAll(pendingStore.load())
+    publishSnapshots()
+    for (connectionId in pendingRequests.keys) PopopxSilentChatMask.maskConnection(connectionId)
   }
 
-  private fun savePendingRequests() = pendingStore.save(pendingRequests.toMap())
+  private fun savePendingRequests() = pendingStore.save(pendingSnapshot)
 
   /** Router:126-137. Both copies must be written in the same pass, or the panel and the card tell different stories. */
   private fun record(outcome: PopopxRedemptionOutcome, voucherId: String?) {
@@ -146,9 +213,26 @@ class PopopxSilentSignalingRouter(
    */
   suspend fun contactConnected(connectionId: Long, contactId: Long) {
     loadIfNeeded()
-    val pending = pendingRequests.remove(connectionId) ?: return
+    val pending = stateLock.withLock {
+      pendingRequests.remove(connectionId)?.also { publishSnapshots() }
+    } ?: return
     savePendingRequests()
-    awaitingAcks[contactId] = PopopxInflightRedeem(pending.voucherId, deletesContactAfterAck = true)
+    // Masked at the earliest suspend-free moment of this leg; idempotent with the pre-check the CR
+    // handler runs, and the reason an ordinary contact's event costs two map lookups and nothing else.
+    PopopxSilentChatMask.maskConnection(connectionId)
+    PopopxSilentChatMask.maskContact(contactId)
+    // The two EXT REQ kinds are the only wires that can be pending here; the credit family answers
+    // with a different ACK, and the settle listener needs to know which one this was.
+    val isCredit = PopopxSysMarker.parse(pending.signalWire)?.kind == PopopxSignalKind.CREDIT_EXT_REDEEM_REQ
+    stateLock.withLock {
+      awaitingAcks[contactId] = PopopxInflightRedeem(
+        pending.voucherId,
+        deletesContactAfterAck = true,
+        isCredit = isCredit,
+        connectionId = connectionId,
+      )
+      publishSnapshots()
+    }
     // The stored wire is replayed byte-for-byte and never re-assembled (router:762-767): these two
     // must be identical, and the voucher digest the giver checks is a digest of THIS string.
     val delivered = transport.send(
@@ -159,9 +243,19 @@ class PopopxSilentSignalingRouter(
       ttlSeconds = PopopxSignalLimits.DEFAULT_TTL_SECONDS,
     )
     if (!delivered) {
-      awaitingAcks.remove(contactId)
-      val outcome = PopopxRedemptionOutcome.Failed(PopopxSignalFailure.CONNECTION_UNAVAILABLE)
-      record(outcome, pending.voucherId)
+      val owned = stateLock.withLock {
+        awaitingAcks.remove(contactId)?.also { publishSnapshots() }
+      }
+      if (owned != null) {
+        // Failure ends the leg: the temp contact and its pending row go, the ids unmask, and — per the
+        // 2026-12-08 ruling that a failed redemption leaves no trace — the settle listener hears it.
+        cleanupSilentLeg(contactId, owned)
+        val outcome = PopopxRedemptionOutcome.Failed(PopopxSignalFailure.CONNECTION_UNAVAILABLE)
+        record(outcome, pending.voucherId)
+        notifySettled(owned, outcome)
+      }
+    } else {
+      scheduleTimeout(ackTimeoutMs) { onAckTimeout(contactId) }
     }
   }
 
@@ -206,24 +300,43 @@ class PopopxSilentSignalingRouter(
       }
 
       is PopopxSignalDisposition.SettleAck -> {
-        val inflight = awaitingAcks[chatId]
-        if (inflight == null || inflight.voucherId != disposition.voucherId) {
+        // Match-and-remove under the state lock; a mismatch (someone else's ACK) leaves the real entry
+        // exactly where it was for its own ACK to find (router:318-321).
+        val inflight = stateLock.withLock {
+          val entry = awaitingAcks[chatId]
+          if (entry == null || entry.voucherId != disposition.voucherId) {
+            null
+          } else {
+            awaitingAcks.remove(chatId)
+            publishSnapshots()
+            entry
+          }
+        }
+        if (inflight == null) {
           // Router:318-321: the whole thing is dropped and not even deleted — we do not clean up
           // somebody else's timeline. The entry that DOES exist stays untouched for its real ACK.
           return PopopxInboundVerdict.AckWithoutInitiation(signal.kind, disposition.voucherId)
         }
-        awaitingAcks.remove(chatId)
         record(disposition.outcome, disposition.voucherId)
+        notifySettled(inflight, disposition.outcome)
         if (disposition.outcome is PopopxRedemptionOutcome.Failed) {
-          // Router:323-326, :333-336, :370-373: a failed settle returns before any deletion.
-          return PopopxInboundVerdict.Handled(signal.kind, disposition, rowDeleted = false)
+          // Router:323-326, :333-336, :370-373: a failed settle deletes nothing. Divergence stated
+          // (2026-12-08 ruling "无论成功或失败…清理"): for the one-time leg the temp CONTACT is still
+          // removed — it is this device's own leg, invisible to nobody, and leaving it behind is the
+          // defect being fixed. The friend of an in-chat card is never touched.
+          val contactDeleted = if (inflight.deletesContactAfterAck) {
+            cleanupSilentLeg(chatId, inflight)
+          } else {
+            false
+          }
+          return PopopxInboundVerdict.Handled(signal.kind, disposition, rowDeleted = false, contactDeleted = contactDeleted)
         }
         // Order ported as measured (router:337-342, :375-378): delete the row, THEN drop the
         // one-time contact, and never notify — the peer already has the ACK, and "so-and-so
         // deleted you" would write this transaction back into both timelines.
         val rowDeleted = deleteRow(chatId, itemId)
         val contactDeleted = if (inflight.deletesContactAfterAck) {
-          transport.deleteContact(chatId, notifyPeer = false)
+          cleanupSilentLeg(chatId, inflight)
         } else {
           false
         }
@@ -261,9 +374,16 @@ class PopopxSilentSignalingRouter(
     loadIfNeeded()
     val connectionId = transport.connect(incognito = true, connFullLink = inviteLink)
       ?: return failed(PopopxSignalFailure.CONNECTION_UNAVAILABLE)
-    pendingRequests[connectionId] = PopopxPendingRedeem(voucherId, PopopxSysMarker.wireString(kind, voucherId))
+    // The transport masks before it inserts its pending row; repeating it here keeps the desktop
+    // transports (and the tests that drive them) on the same masking contract.
+    PopopxSilentChatMask.maskConnection(connectionId)
+    stateLock.withLock {
+      pendingRequests[connectionId] = PopopxPendingRedeem(voucherId, PopopxSysMarker.wireString(kind, voucherId))
+      publishSnapshots()
+    }
     savePendingRequests()
     record(PopopxRedemptionOutcome.Initiated, voucherId)
+    scheduleTimeout(connectTimeoutMs) { onConnectTimeout(connectionId) }
     return PopopxRedemptionOutcome.Initiated
   }
 
@@ -284,8 +404,15 @@ class PopopxSilentSignalingRouter(
     if (!sendSignal(PopopxSignal(kind, voucherId), target)) {
       return failed(PopopxSignalFailure.CONNECTION_UNAVAILABLE)
     }
-    awaitingAcks[contactId] = PopopxInflightRedeem(voucherId, deletesContactAfterAck = false)
+    val isCredit = kind == PopopxSignalKind.CREDIT_CHAT_REDEEM_REQ
+    stateLock.withLock {
+      awaitingAcks[contactId] = PopopxInflightRedeem(voucherId, deletesContactAfterAck = false, isCredit = isCredit)
+      publishSnapshots()
+    }
     record(PopopxRedemptionOutcome.Initiated, voucherId)
+    // An in-chat card whose ACK never arrives stops waiting too; its cleanup removes a book entry
+    // only — the friend's contact is never deleted on this leg.
+    scheduleTimeout(ackTimeoutMs) { onAckTimeout(contactId) }
     return PopopxRedemptionOutcome.Initiated
   }
 
@@ -580,6 +707,85 @@ class PopopxSilentSignalingRouter(
   /** INTERNAL and nothing else (router:694-721); a failed delete leaves the row suppressed but present. */
   private suspend fun deleteRow(chatId: Long, itemId: Long): Boolean =
     transport.delete(chatId, listOf(itemId), PopopxSilentDeleteMode.INTERNAL)
+
+  /**
+   * Ends a one-time leg by removing everything it created: the temp contact (`notify = false` — the
+   * peer already has its ACK, and "so-and-so deleted you" would write this transaction into both
+   * timelines, router:338-342), the pending connection row, and both mask entries so no id leaks
+   * into the next session. Best effort on the wire; the masks are cleared regardless, because a
+   * delete the host refused is still a row that now has nothing on its way to explain it.
+   */
+  private suspend fun cleanupSilentLeg(contactId: Long, inflight: PopopxInflightRedeem): Boolean {
+    val contactDeleted = transport.deleteContact(contactId, notifyPeer = false)
+    inflight.connectionId?.let { connectionId ->
+      transport.deleteConnection(connectionId)
+      PopopxSilentChatMask.unmaskConnection(connectionId)
+    }
+    PopopxSilentChatMask.unmaskContact(contactId)
+    return contactDeleted
+  }
+
+  /**
+   * One-shot terminal notification for the paste-a-code sheet. Cleared BEFORE the callback runs, so
+   * a listener that throws or re-enters cannot produce a second toast, and only the one-time legs
+   * fire it — an in-chat card's ACK must never consume a sheet's waiting listener.
+   */
+  private fun notifySettled(voucherId: String, outcome: PopopxRedemptionOutcome, isCredit: Boolean) {
+    val listener = onRedemptionSettled ?: return
+    onRedemptionSettled = null
+    listener(voucherId, outcome, isCredit)
+  }
+
+  private fun notifySettled(inflight: PopopxInflightRedeem, outcome: PopopxRedemptionOutcome) {
+    if (!inflight.deletesContactAfterAck) return
+    notifySettled(inflight.voucherId, outcome, inflight.isCredit)
+  }
+
+  /** Fire-and-forget leg timer: a late fire finds its map entry already gone and does nothing. */
+  private fun scheduleTimeout(millis: Long, block: suspend () -> Unit) {
+    scope.launch {
+      delay(millis)
+      try {
+        block()
+      } catch (e: Exception) {
+        Log.e(TAG, "silent signalling timeout: ${e.message}")
+      }
+    }
+  }
+
+  /**
+   * The peer never accepted the one-time link within [PopopxSilentSignalTimeouts.CONNECT_TIMEOUT_MS].
+   * The pending row is removed under the state lock first, so a `contactConnected` that lands in the
+   * same instant either already took the entry (and this method finds nothing) or finds nothing
+   * (and is a no-op) — the two paths cannot both clean up.
+   */
+  internal suspend fun onConnectTimeout(connectionId: Long) {
+    val owned = stateLock.withLock {
+      pendingRequests.remove(connectionId)?.also { publishSnapshots() }
+    } ?: return
+    savePendingRequests()
+    transport.deleteConnection(connectionId)
+    PopopxSilentChatMask.unmaskConnection(connectionId)
+    val outcome = failed(PopopxSignalFailure.CONNECTION_UNAVAILABLE)
+    record(outcome, owned.voucherId)
+    val isCredit = PopopxSysMarker.parse(owned.signalWire)?.kind == PopopxSignalKind.CREDIT_EXT_REDEEM_REQ
+    notifySettled(owned.voucherId, outcome, isCredit)
+  }
+
+  /**
+   * The ACK never arrived within [PopopxSilentSignalTimeouts.ACK_TIMEOUT_MS]. Same remove-first
+   * discipline as [onConnectTimeout]; a one-time leg additionally runs [cleanupSilentLeg], an
+   * in-chat leg only forgets its book entry (the friend is never deleted by a timeout).
+   */
+  internal suspend fun onAckTimeout(contactId: Long) {
+    val owned = stateLock.withLock {
+      awaitingAcks.remove(contactId)?.also { publishSnapshots() }
+    } ?: return
+    if (owned.deletesContactAfterAck) cleanupSilentLeg(contactId, owned)
+    val outcome = failed(PopopxSignalFailure.CONNECTION_UNAVAILABLE)
+    record(outcome, owned.voucherId)
+    notifySettled(owned, outcome)
+  }
 
   private fun failed(reason: PopopxSignalFailure): PopopxRedemptionOutcome =
     PopopxRedemptionOutcome.Failed(reason)

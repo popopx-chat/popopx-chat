@@ -186,8 +186,28 @@ data class PopopxPendingRedeem(val voucherId: String, val signalWire: String)
  * `deletesContactAfterAck` separates the two kinds of redemption: the one-time link one has to
  * delete the contact along with it (no trace left), while the in-conversation gift card one must
  * never delete it — that is the friend itself.
+ *
+ * `isCredit` names the code family for the settle listener (badge days vs compute credits render
+ * different toasts), and `connectionId` is the one-time link's pending row this entry owns — the
+ * cleanup deletes both the contact and that connection.
  */
-data class PopopxInflightRedeem(val voucherId: String, val deletesContactAfterAck: Boolean)
+data class PopopxInflightRedeem(
+  val voucherId: String,
+  val deletesContactAfterAck: Boolean,
+  val isCredit: Boolean = false,
+  val connectionId: Long? = null,
+)
+
+/**
+ * How long a silent leg may wait before it counts as failed. iOS has no such bounds — it leaves
+ * the pending connection to the host — but the 2026-12-08 ruling requires a failed redemption to
+ * leave no trace, and "the peer never accepted / never answered" is a failure with no event to
+ * hang cleanup on. Generous by design: the peer has to come online.
+ */
+object PopopxSilentSignalTimeouts {
+  const val CONNECT_TIMEOUT_MS = 180_000L
+  const val ACK_TIMEOUT_MS = 180_000L
+}
 
 /** Storage slots of this layer. */
 object PopopxSignalKeys {

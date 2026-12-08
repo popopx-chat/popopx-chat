@@ -8,8 +8,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
-import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChatId
+import chat.popopx.common.signal.popopxHidesSilentChat
 import chat.popopx.common.model.MsgFilter.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
@@ -328,7 +329,7 @@ object ChatModel {
 
     // The filter menu must not count conversations the list will not show: a tag whose count comes from a
     // hidden configuration chat opens a filter that is guaranteed to render empty.
-    for (chat in chats.value.filter { it.remoteHostId == rhId && !popopxServerConfigHiddenChat(it) }) {
+    for (chat in chats.value.filter { it.remoteHostId == rhId && !popopxHiddenChat(it) }) {
       for (tag in PresetTagKind.entries) {
         if (presetTagMatchesChat(tag, chat.chatInfo, chat.chatStats)) {
           newPresetTags[tag] = (newPresetTags[tag] ?: 0) + 1
@@ -367,7 +368,7 @@ object ChatModel {
 
   private fun addPresetChatTags(chatInfo: ChatInfo, chatStats: Chat.ChatStats) {
     val userId = currentUser.value?.userId ?: return
-    if (popopxServerConfigHiddenChatId(userId, chatInfo.apiId)) return
+    if (popopxServerConfigHiddenChatId(userId, chatInfo.apiId) || popopxHidesSilentChat(chatInfo)) return
     for (tag in PresetTagKind.entries) {
       if (presetTagMatchesChat(tag, chatInfo, chatStats)) {
         presetTags[tag] = (presetTags[tag] ?: 0) + 1
@@ -624,7 +625,7 @@ object ChatModel {
           // iOS closes the same hole at this counter (`ChatModel.swift:1175-1185`): a hidden operator
           // conversation must not raise its own unread count or the profile's stored total, because the
           // lists filter the row but the number would still be read by the badge and identity rows.
-          val hiddenSysCfg = popopxServerConfigHiddenChat(chat)
+          val hiddenSysCfg = popopxHiddenChat(chat)
           chats[i] = chat.copy(
             chatItems = arrayListOf(newPreviewItem),
             chatStats =

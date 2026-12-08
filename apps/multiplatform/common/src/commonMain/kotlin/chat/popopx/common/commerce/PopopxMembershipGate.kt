@@ -1,6 +1,8 @@
 package chat.popopx.common.commerce
 
 import chat.popopx.common.model.ChatType
+import chat.popopx.common.model.ComposedMessage
+import chat.popopx.common.model.MsgContent
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.appPlatform
@@ -146,11 +148,31 @@ class PopopxMembershipGate(
  * and the internal senders. Private notes ([ChatType.Local]) never touch the gate: writing into the
  * local folder is not server communication, and a paywall in front of data the user already has is
  * exactly what the product ruling forbids. A refused send never reaches SMP.
+ *
+ * Protocol machine lines are exempt: when every [composedMessages] entry is a text the shared
+ * suppression criterion ([PopopxSysMarker.isSignalText] — commerce frames, eco control frames,
+ * eco uplinks) recognises, the send is background signalling (redemption REQ/ACK receipts, badge
+ * grants), not the user speaking. iOS never blocks these because its gate sits on user-action
+ * choke points only; Android's gate sits at the send dispatch every path funnels through, so the
+ * machine-line exemption is what keeps the trial lock from strangling redemption itself
+ * (2026-12-08: a locked trial could neither paste-redeem nor tap the in-chat badge card).
  */
 fun popopxMembershipAllowsSend(
   chatType: ChatType,
   gate: PopopxMembershipGate = PopopxMembershipGate.shared,
-): Boolean = chatType == ChatType.Local || gate.allows(PopopxMembershipAction.SEND_MESSAGE)
+  composedMessages: List<ComposedMessage>? = null,
+): Boolean = chatType == ChatType.Local || popopxIsMachineLineSend(composedMessages) ||
+  gate.allows(PopopxMembershipAction.SEND_MESSAGE)
+
+/** True when the whole send is protocol signalling: non-empty, all plain texts, all machine lines. */
+fun popopxIsMachineLineSend(composedMessages: List<ComposedMessage>?): Boolean {
+  val messages = composedMessages ?: return false
+  if (messages.isEmpty()) return false
+  return messages.all { composed ->
+    val content = composed.msgContent
+    content is MsgContent.MCText && PopopxSysMarker.isSignalText(content.text)
+  }
+}
 
 /** True when the chat composer must replace its input surface with the expired-trial notice. */
 fun popopxComposeSendLocked(

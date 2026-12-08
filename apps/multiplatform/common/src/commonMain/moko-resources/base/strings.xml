@@ -4380,6 +4380,7 @@
   <string name="popopx_redeem_initiated">Redeeming… the result arrives with the sender\'s confirmation.</string>
   <string name="popopx_redeem_failed">The secure exchange could not be started.</string>
   <string name="popopx_redeem_done">Redeemed.</string>
+  <string name="popopx_redeem_success_days">Badge redeemed (+%d days).</string>
   <string name="popopx_redeem_paste">Paste</string>
   <string name="popopx_redeem_clipboard_empty">The clipboard is empty.</string>
   <string name="popopx_paywall_choose_plan">Choose a plan</string>

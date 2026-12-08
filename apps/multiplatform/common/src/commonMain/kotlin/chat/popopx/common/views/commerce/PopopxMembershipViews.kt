@@ -144,6 +144,7 @@ import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1616,6 +1617,36 @@ private suspend fun popopxRedemptionTerminal(call: suspend () -> PopopxRedemptio
   }
 
 /**
+ * The REAL terminal line of a pasted code arrives long after this sheet's first toast: the leg ends
+ * when the peer's ACK lands (or a leg timer fires), which is when the badge actually lights up. The
+ * router's one-shot listener is installed here so that moment produces one toast — success with the
+ * days the code added, or the failure sentence — and then clears itself.
+ *
+ * The listener runs from the signalling pump, not from the UI: `Toast` there would have no Looper on
+ * Android, so the toast hop to Main is explicit and per-event (the sheet may already be closed; the
+ * listener outlives it on purpose).
+ */
+private fun popopxInstallRedemptionToast() {
+  PopopxSilentSignalingRouter.shared.onRedemptionSettled = { _, outcome, isCredit ->
+    val message = when (outcome) {
+      is PopopxRedemptionOutcome.Completed ->
+        if (isCredit) {
+          generalGetString(MR.strings.popopx_redeem_done)
+        } else {
+          // The commerce gate activated the grant before this fires, so `record()` is the row that
+          // just landed. Its period is "how many days this code adds" — the amount asked for.
+          val days = PopopxBadgeManager.shared.record()?.period?.days
+          if (days != null) String.format(generalGetString(MR.strings.popopx_redeem_success_days), days)
+          else generalGetString(MR.strings.popopx_redeem_done)
+        }
+      is PopopxRedemptionOutcome.Failed -> generalGetString(MR.strings.popopx_redeem_failed)
+      is PopopxRedemptionOutcome.Initiated -> generalGetString(MR.strings.popopx_redeem_initiated)
+    }
+    CoroutineScope(Dispatchers.Main).launch { showToast(message) }
+  }
+}
+
+/**
  * `PopopxVoucherRedeemSheet`: paste a `PPX1-` badge code or `PPXC1-` credit code, verify it
  * locally, then hand the voucher identity to the silent signaling router — the code text itself
  * never leaves this screen (`PopopxVoucherRedeemSheet.swift:220-300`).
@@ -1646,8 +1677,11 @@ fun PopopxVoucherRedeemSheet(close: () -> Unit) {
               envelope == null -> PopopxRedeemTerminal(generalGetString(MR.strings.popopx_redeem_invalid), true)
               PopopxP2PVoucherVault.shared.grant(envelope.voucherId) != null ->
                 PopopxRedeemTerminal(generalGetString(MR.strings.popopx_redeem_already), true)
-              else -> popopxRedemptionTerminal {
-                PopopxSilentSignalingRouter.shared.startExternalRedeem(envelope.voucherId, envelope.inviteLink)
+              else -> {
+                popopxInstallRedemptionToast()
+                popopxRedemptionTerminal {
+                  PopopxSilentSignalingRouter.shared.startExternalRedeem(envelope.voucherId, envelope.inviteLink)
+                }
               }
             }
           }
@@ -1657,8 +1691,11 @@ fun PopopxVoucherRedeemSheet(close: () -> Unit) {
               envelope == null -> PopopxRedeemTerminal(generalGetString(MR.strings.popopx_redeem_invalid), true)
               PopopxP2PVoucherVault.shared.creditGrant(envelope.voucherId) != null ->
                 PopopxRedeemTerminal(generalGetString(MR.strings.popopx_redeem_already), true)
-              else -> popopxRedemptionTerminal {
-                PopopxSilentSignalingRouter.shared.startExternalCreditRedeem(envelope.voucherId, envelope.inviteLink)
+              else -> {
+                popopxInstallRedemptionToast()
+                popopxRedemptionTerminal {
+                  PopopxSilentSignalingRouter.shared.startExternalCreditRedeem(envelope.voucherId, envelope.inviteLink)
+                }
               }
             }
           }

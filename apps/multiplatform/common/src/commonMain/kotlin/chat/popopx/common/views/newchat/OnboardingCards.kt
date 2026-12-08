@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import chat.popopx.common.BuildConfigCommon
-import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
@@ -69,7 +69,7 @@ fun bannerBadgeAlert(): BadgeAlert? {
 fun noShownBadge(): Boolean =
   BadgeModel.badgeState.value?.shown != true && BadgeModel.isCurrent(chatModel.remoteHostId(), chatModel.currentUser.value?.userId)
 
-fun hasConversations(chats: List<Chat>, hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat): Boolean =
+fun hasConversations(chats: List<Chat>, hidden: (Chat) -> Boolean = ::popopxHiddenChat): Boolean =
   chats.any { chat ->
     if (hidden(chat)) return@any false
     when (val c = chat.chatInfo) {

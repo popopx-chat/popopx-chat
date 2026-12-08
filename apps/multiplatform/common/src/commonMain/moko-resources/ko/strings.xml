@@ -4044,6 +4044,7 @@
   <string name="popopx_redeem_initiated">교환 중… 결과는 보내는 쪽의 확인과 함께 도착합니다.</string>
   <string name="popopx_redeem_failed">보안 교환을 시작하지 못했습니다.</string>
   <string name="popopx_redeem_done">교환했습니다.</string>
+  <string name="popopx_redeem_success_days">배지 교환 완료 (+%d일).</string>
   <string name="popopx_redeem_paste">붙여넣기</string>
   <string name="popopx_redeem_clipboard_empty">클립보드가 비어 있습니다.</string>
   <string name="popopx_paywall_choose_plan">요금제 선택</string>

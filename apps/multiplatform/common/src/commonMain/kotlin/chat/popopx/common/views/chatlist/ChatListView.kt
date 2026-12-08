@@ -32,7 +32,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import chat.popopx.common.AppLock
 import chat.popopx.common.BuildConfigCommon
-import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.eco.popopxEcoOpenLink
 import chat.popopx.common.embedded.PopopxDevicePairOffer
 import chat.popopx.common.embedded.PopopxDevicePairRequests
@@ -1905,7 +1905,7 @@ fun filteredChats(
   searchText: String,
   chats: List<Chat>,
   activeFilter: ActiveFilter? = null,
-  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
 ): List<Chat> {
   // The official configuration conversations never enter this list, whichever branch builds it. iOS states the
   // exclusion once for the same reason: its Messages list and its search results are both produced by

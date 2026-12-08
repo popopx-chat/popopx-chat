@@ -4043,6 +4043,7 @@
   <string name="popopx_redeem_initiated">جارٍ الاستبدال… تصل النتيجة بتأكيد المرسل.</string>
   <string name="popopx_redeem_failed">تعذّر بدء التبادل الآمن.</string>
   <string name="popopx_redeem_done">تم الاستبدال.</string>
+  <string name="popopx_redeem_success_days">تم استبدال الشارة (+%d أيام).</string>
   <string name="popopx_redeem_paste">لصق</string>
   <string name="popopx_redeem_clipboard_empty">الحافظة فارغة.</string>
   <string name="popopx_paywall_activation_failed">تمّت عملية الشراء، لكن هذا الجهاز لم يتمكّن من تسجيلها بعد. ستُعاد المحاولة تلقائيًا.</string>

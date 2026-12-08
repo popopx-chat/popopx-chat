@@ -3136,6 +3136,7 @@
   <string name="popopx_redeem_initiated">兑换中……结果将随对方的确认送达。</string>
   <string name="popopx_redeem_failed">无法启动安全交换。</string>
   <string name="popopx_redeem_done">已兑换。</string>
+  <string name="popopx_redeem_success_days">徽章兑换成功（+%d 天）。</string>
   <string name="popopx_redeem_paste">粘贴</string>
   <string name="popopx_redeem_clipboard_empty">剪贴板为空。</string>
   <string name="popopx_paywall_choose_plan">选择方案</string>

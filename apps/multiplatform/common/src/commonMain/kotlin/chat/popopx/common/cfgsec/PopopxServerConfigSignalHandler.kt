@@ -12,6 +12,7 @@ import chat.popopx.common.model.UserServer
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
+import chat.popopx.common.signal.popopxHidesSilentChat
 import chat.popopx.common.views.usersettings.networkAndServers.serverProtocolAndOperator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -915,3 +916,12 @@ fun popopxServerConfigHiddenChatId(userId: Long, chatApiId: Long): Boolean {
   if (!appPlatform.isAndroid) return false
   return PopopxServerConfigStore.shared.systemConfigChatIds(userId).contains(chatApiId)
 }
+
+/**
+ * The ONE visibility predicate every conversation list applies: the server-configuration chats above plus the
+ * one-time redemption leg ([popopxHidesSilentChat], signal package). The silent rows exist in the model — ACK
+ * routing and deletion need them — but pasting a redemption code must never surface a contact or conversation
+ * anywhere, and the two mechanisms hide rows at exactly the same sites, so they share one term instead of two
+ * that can drift apart at the next new list surface.
+ */
+fun popopxHiddenChat(chat: Chat): Boolean = popopxServerConfigHiddenChat(chat) || popopxHidesSilentChat(chat.chatInfo)

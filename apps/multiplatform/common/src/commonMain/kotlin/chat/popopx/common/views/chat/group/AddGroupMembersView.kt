@@ -23,7 +23,7 @@ import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.model.*
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.ChatInfoToolbarTitle
@@ -103,7 +103,7 @@ internal fun popopxContactsToAdd(
   chats: List<Chat>,
   memberContactIds: Set<Long>,
   search: String,
-  hidden: (Chat) -> Boolean = ::popopxServerConfigHiddenChat,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
 ): List<Contact> {
   val s = search.trim().lowercase()
   return chats
