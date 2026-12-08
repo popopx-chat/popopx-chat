@@ -271,8 +271,13 @@ object PopopxDeviceSync {
     val remoteId = envelope.payload["id"]?.toLongOrNull()
     val local = remoteId != null && chatModel.chats.value.any { it.chatInfo.apiId == remoteId }
     DesktopSyncJournal.bumpRoster(remote = !local)
+    // The row is durable from here on: merged by (kind, id) into desktop-linked-roster.json, so a
+    // Mac restart still lists the phone's roster and the lists observing it refresh this frame.
+    val imported = PopopxLinkedRoster.ingest(envelope.kind, envelope.payload)
     val presence = generalGetString(if (local) MR.strings.shell_ds_roster_present else MR.strings.shell_ds_roster_missing)
-    return generalGetString(MR.strings.shell_ds_roster_note).format(kindLabel, envelope.payload["name"] ?: envelope.id, presence)
+    return generalGetString(
+      if (imported) MR.strings.shell_ds_roster_note_imported else MR.strings.shell_ds_roster_note
+    ).format(kindLabel, envelope.payload["name"] ?: envelope.id, presence)
   }
 
   /**
@@ -413,25 +418,12 @@ object PopopxDeviceSync {
     val plain = openSnapshot(data, iv, token) ?: return generalGetString(MR.strings.shell_ds_hist_bad_auth)
     val obj = runCatching { json.parseToJsonElement(String(plain, StandardCharsets.UTF_8)) as? JsonObject }.getOrNull()
       ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
-    val phase = obj["phase"]?.jsonPrimitiveSafe()?.contentOrNull?.lowercase()
-      ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
-    val tier = obj["tier"]?.jsonPrimitiveSafe()?.contentOrNull.orEmpty()
-    val expiresAtMs = obj["expiresAtMs"]?.jsonPrimitiveSafe()?.longOrNull ?: 0L
-    val creditsBalance = obj["creditsBalance"]?.jsonPrimitiveSafe()?.contentOrNull?.toIntOrNull() ?: 0
-    val updatedAtMs = obj["updatedAtMs"]?.jsonPrimitiveSafe()?.longOrNull
-      ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
-    val incoming = PopopxInheritedEntitlement(
-      phaseWire = phase,
-      tierWire = tier.takeIf { it.isNotEmpty() },
-      expiresAtMs = expiresAtMs,
-      creditsBalance = creditsBalance,
-      updatedAtMs = updatedAtMs,
-    )
+    val incoming = parseInheritedEntitlement(obj) ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
     val accepted = withContext(Dispatchers.Main) { PopopxBadgeManager.shared.inheritEntitlement(incoming) }
     if (!accepted) return generalGetString(MR.strings.shell_ds_ent_stale)
     PopopxCreditsManager.shared.reconcileInheritedBalance(
-      creditsBalance,
-      updatedAtMs,
+      incoming.creditsBalance,
+      incoming.updatedAtMs,
       generalGetString(MR.strings.shell_ds_ent_credits_note),
     )
     val state = when {
@@ -439,7 +431,26 @@ object PopopxDeviceSync {
       incoming.isTrial -> generalGetString(MR.strings.shell_ds_ent_state_trial)
       else -> generalGetString(MR.strings.shell_ds_ent_state_dormant)
     }
-    return generalGetString(MR.strings.shell_ds_ent_inherited).format(state, creditsBalance)
+    return generalGetString(MR.strings.shell_ds_ent_inherited).format(state, incoming.creditsBalance)
+  }
+
+  /**
+   * The phone's sealed entitlement payload, decoded. Pure so tests can drive the exact object the
+   * phone seals into [PopopxInheritedEntitlement] without a Keychain token.
+   */
+  internal fun parseInheritedEntitlement(obj: JsonObject): PopopxInheritedEntitlement? {
+    val phase = obj["phase"]?.jsonPrimitiveSafe()?.contentOrNull?.lowercase() ?: return null
+    val tier = obj["tier"]?.jsonPrimitiveSafe()?.contentOrNull.orEmpty()
+    val expiresAtMs = obj["expiresAtMs"]?.jsonPrimitiveSafe()?.longOrNull ?: 0L
+    val creditsBalance = obj["creditsBalance"]?.jsonPrimitiveSafe()?.contentOrNull?.toIntOrNull() ?: 0
+    val updatedAtMs = obj["updatedAtMs"]?.jsonPrimitiveSafe()?.longOrNull ?: return null
+    return PopopxInheritedEntitlement(
+      phaseWire = phase,
+      tierWire = tier.takeIf { it.isNotEmpty() },
+      expiresAtMs = expiresAtMs,
+      creditsBalance = creditsBalance,
+      updatedAtMs = updatedAtMs,
+    )
   }
 
   /**

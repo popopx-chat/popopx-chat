@@ -3998,6 +3998,10 @@
   <string name="shell_ld_journal_envelopes">봉투</string>
   <string name="shell_ld_journal_roster">명부</string>
   <string name="shell_ld_roster_rows">%1$d행 · 로컬 누락 %2$d</string>
+  <string name="shell_ld_linked_roster">휴대폰에서 동기화됨</string>
+  <string name="shell_ld_linked_roster_note">이름과 상태만: 휴대폰 명부에는 주소가 없어 여기에만 표시되고 대화로 추가되지 않습니다.</string>
+  <string name="shell_ld_roster_more">외 %1$d개</string>
+  <string name="shell_ds_roster_note_imported">명부 동기화: %1$s %2$s(%3$s) · 이 Mac에 저장됨</string>
   <string name="shell_ld_journal_messages">메시지</string>
   <string name="shell_ld_messages_rows">%1$d개 · 영수증 %2$d · 회수 %3$d</string>
   <string name="shell_ld_journal_history">기록</string>

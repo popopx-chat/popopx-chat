@@ -44,6 +44,14 @@ import java.util.Collections
 private const val LINK_SCHEME = "popopx://link-device"
 private const val OFFER_LIFETIME_MS = 5 * 60_000L
 
+/**
+ * How long the handshake socket stays open after linking. The phone retransmits its PPX-LINK
+ * (it gives up after three sends) and waits 3 s for the ACK; a receipt lost in that window used
+ * to strand the phone on the authorize page, so retransmits are re-answered from the cached
+ * receipt for a generous multiple of the phone's timeout.
+ */
+private const val RECEIPT_LINGER_MS = 30_000L
+
 /** One interface address as enumerated on this machine, reduced to what LAN selection needs. */
 internal data class LanCandidate(
   val name: String,
@@ -148,7 +156,9 @@ internal interface LinkSessionEffects {
   fun persistLink(record: DesktopLinkRecord, token: String)
   fun clearLink(locked: Boolean)
   fun ensureSyncListener()
-  fun sendRoster(host: String, toPort: Int)
+
+  /** Number of roster envelopes actually sent; it is reported back to the phone in the receipt. */
+  fun sendRoster(host: String, toPort: Int): Int
 }
 
 private object LiveLinkSessionEffects : LinkSessionEffects {
@@ -164,9 +174,8 @@ private object LiveLinkSessionEffects : LinkSessionEffects {
 
   override fun ensureSyncListener() = DesktopSyncListener.ensureStarted()
 
-  override fun sendRoster(host: String, toPort: Int) {
+  override fun sendRoster(host: String, toPort: Int): Int =
     DesktopSyncListener.sendRoster(host, toPort)
-  }
 }
 
 /**
@@ -177,7 +186,8 @@ private object LiveLinkSessionEffects : LinkSessionEffects {
  *                          &token=<one-time-b64url>&name=<mac-name>&lan=<ip>&port=<udp>
  *                          &sync=<sync-udp-port>&exp=<epoch-ms>&sig=<ed25519(token)>
  *   phone -> mac (UDP):  "PPX-LINK 1 <token> <phone-name-b64url>"   (from the socket it will sync with)
- *   mac -> phone (UDP):  "PPX-LINK-ACK 1 <desktop-device-id>"        (to that same socket)
+ *   mac -> phone (UDP):  "PPX-LINK-ACK 1 <desktop-device-id> <urlencoded-json-receipt>"
+ *                        receipt: {"status":"authorized","deviceId":…,"sync":<port>,"roster":<rows>,…}
  *   both ways (sync port): PPXSYNC1 envelopes and "PPX-REVOKE 1 <token>"
  *
  * The token is single-use and expires with the offer. No central service is contacted: the first
@@ -204,6 +214,7 @@ class PopopxLinkDeviceSession internal constructor(
   private val random = SecureRandom()
   @Volatile private var socket: DatagramSocket? = null
   @Volatile private var currentToken: String? = null
+  @Volatile private var linkedReceipt: String? = null
 
   fun start() {
     stopSocket()
@@ -296,6 +307,14 @@ class PopopxLinkDeviceSession internal constructor(
   private fun handle(text: String, fromAddress: InetAddress, fromPort: Int) {
     val parts = text.trim().split(' ')
     val token = currentToken ?: return
+    val receipt = linkedReceipt
+    if (receipt != null && parts.size >= 3 && parts[0] == "PPX-LINK" && parts[2] == token) {
+      // Retransmit of a handshake that already completed (the phone lost our receipt). Answer
+      // again from the cache instead of touching the store or flipping the phase to Error.
+      Log.i(TAG, "link-device: re-sending receipt to ${fromAddress.hostAddress}:$fromPort")
+      deliver(receipt, fromAddress, fromPort)
+      return
+    }
     if (offer?.isLive() != true) {
       onMain {
         error = generalGetString(MR.strings.shell_ds_qr_expired_retry)
@@ -325,31 +344,56 @@ class PopopxLinkDeviceSession internal constructor(
       simulated = parts.getOrNull(4) == "test",
     )
     Log.i(TAG, "link-device: handshake accepted from ${fromAddress.hostAddress}:$fromPort")
-    // ACK the phone on the socket it linked from before anything else: it times out in seconds.
-    ack(record.deviceId, fromAddress, fromPort)
-    // Flip the UI on the main thread so the scan card hands over to the progress card at once.
+    // Order matters: persist the link and hand over the roster BEFORE the receipt leaves, so the
+    // phone's "authorized" confirmation can never describe a Mac that failed to store the link.
+    effects.persistLink(record, token)
     onMain {
       linkedRecord = record
       phase = LinkPhase.Linked
     }
-    effects.persistLink(record, token)
-    // The phone is listening on the socket it linked from: hand it the roster and let the
-    // persistent sync listener take over every later envelope on the announced sync port.
     effects.ensureSyncListener()
-    effects.sendRoster(fromAddress.hostAddress ?: "127.0.0.1", fromPort)
-    stopSocket()
+    val host = fromAddress.hostAddress ?: "127.0.0.1"
+    val rosterRows = runCatching { effects.sendRoster(host, fromPort) }.getOrDefault(0)
+    val receipt = buildReceipt(record, rosterRows, offer?.syncPort ?: 0)
+    linkedReceipt = receipt
+    deliver(receipt, fromAddress, fromPort)
+    // Keep the socket open briefly so retransmitted handshakes (phone-side timeout) are re-ACKed
+    // from the cache; closing it immediately is what stranded the phone before. The guard keeps
+    // a linger from a previous session from closing a freshly bound socket after a refresh.
+    val lingerFor = socket
+    scope.launch {
+      kotlinx.coroutines.delay(RECEIPT_LINGER_MS)
+      if (socket === lingerFor) stopSocket()
+    }
   }
 
   private fun onMain(block: () -> Unit) {
     javax.swing.SwingUtilities.invokeLater(block)
   }
 
-  private fun ack(deviceId: String, toAddress: InetAddress, toPort: Int) {
-    val payload = "PPX-LINK-ACK 1 $deviceId".toByteArray(StandardCharsets.UTF_8)
+  /**
+   * The complete link receipt. The first three tokens keep the v1 ACK shape the phone already
+   * parses (`PPX-LINK-ACK 1 <deviceId>`); the fourth token is a URL-encoded JSON body so the
+   * phone can show "authorized", name the Mac, and display how many roster rows arrived.
+   */
+  private fun buildReceipt(record: DesktopLinkRecord, rosterRows: Int, syncPort: Int): String {
+    val body = buildJsonObject {
+      put("status", JsonPrimitive("authorized"))
+      put("deviceId", JsonPrimitive(record.deviceId))
+      put("name", JsonPrimitive(hostName))
+      put("sync", JsonPrimitive(syncPort))
+      put("roster", JsonPrimitive(rosterRows))
+      put("linkedAtMs", JsonPrimitive(record.linkedAtMs))
+    }.toString()
+    return "PPX-LINK-ACK 1 ${record.deviceId} " + URLEncoder.encode(body, StandardCharsets.UTF_8)
+  }
+
+  /** Sends from the pairing socket itself so the phone sees the ACK from the port it offered. */
+  private fun deliver(text: String, toAddress: InetAddress, toPort: Int) {
+    val payload = text.toByteArray(StandardCharsets.UTF_8)
     runCatching {
-      DatagramSocket().use { sender ->
-        sender.send(DatagramPacket(payload, payload.size, toAddress, toPort))
-      }
+      val active = socket ?: return
+      active.send(DatagramPacket(payload, payload.size, toAddress, toPort))
     }
   }
 
@@ -378,6 +422,7 @@ class PopopxLinkDeviceSession internal constructor(
     }
     socket = null
     currentToken = null
+    linkedReceipt = null
   }
 
   private fun randomToken(): String {
@@ -505,6 +550,8 @@ object DesktopPairingStore {
     record = null
     lockedByPrimary = locked
     write(null, mockEnabled, locked)
+    // A locked or unlinked Mac must not keep the phone's roster names around.
+    PopopxLinkedRoster.clear()
     if (locked) PairingKeychain.delete("device-key")
     PairingKeychain.delete(SYNC_TOKEN_ACCOUNT)
   }

@@ -3998,6 +3998,10 @@
   <string name="shell_ld_journal_envelopes">المظاريف</string>
   <string name="shell_ld_journal_roster">القائمة</string>
   <string name="shell_ld_roster_rows">%1$d صفًا · %2$d مفقود محليًا</string>
+  <string name="shell_ld_linked_roster">منسوخ من الهاتف</string>
+  <string name="shell_ld_linked_roster_note">الأسماء والحالة فقط: صفوف الهاتف لا تحمل عناوين، لذا تُعرض هنا ولا تُضاف كمحادثات.</string>
+  <string name="shell_ld_roster_more">و%1$d إضافية</string>
+  <string name="shell_ds_roster_note_imported">مزامنة القائمة: %1$s %2$s (%3$s) · حُفظت على هذا الـ Mac</string>
   <string name="shell_ld_journal_messages">الرسائل</string>
   <string name="shell_ld_messages_rows">%1$d رسالة · %2$d إيصال · %3$d استدعاء</string>
   <string name="shell_ld_journal_history">السجل</string>

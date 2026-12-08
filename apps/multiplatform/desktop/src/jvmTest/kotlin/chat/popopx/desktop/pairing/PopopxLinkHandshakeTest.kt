@@ -3,6 +3,7 @@ package chat.popopx.desktop.pairing
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import kotlin.test.AfterTest
@@ -13,27 +14,40 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 // Transport-level proof of the LAN pairing handshake inside this machine's real network stack:
 // a wildcard-bound session socket must receive a PPX-LINK datagram addressed to the machine's
-// LAN IPv4 (not 127.0.0.1), ACK the sender, flip to Linked on the main thread, and hand the sync
-// listener the roster target. Effects are recorded, so the test never touches the real pairing
-// store, Keychain, or sync socket.
+// LAN IPv4 (not 127.0.0.1), answer with the complete receipt FROM THE OFFER PORT, flip to Linked,
+// and hand the sync listener the roster target. Effects are recorded, so the test never touches
+// the real pairing store, Keychain, or sync socket.
 
 class PopopxLinkHandshakeTest {
   private class Recorder : LinkSessionEffects {
     val saved = mutableListOf<Pair<DesktopLinkRecord, String>>()
     val rosters = mutableListOf<Pair<String, Int>>()
+    val order = mutableListOf<String>()
 
     override fun syncListenerPort(): Int = 47_100
     override fun persistLink(record: DesktopLinkRecord, token: String) {
       saved += record to token
+      order += "save"
     }
 
     override fun clearLink(locked: Boolean) = Unit
-    override fun ensureSyncListener() = Unit
-    override fun sendRoster(host: String, toPort: Int) {
+    override fun ensureSyncListener() {
+      order += "listener"
+    }
+
+    override fun sendRoster(host: String, toPort: Int): Int {
       rosters += host to toPort
+      order += "roster"
+      return 2
     }
   }
 
@@ -43,6 +57,24 @@ class PopopxLinkHandshakeTest {
   @AfterTest
   fun stop() {
     session?.stop()
+  }
+
+  private fun receive(socket: DatagramSocket, bufferSize: Int = 512): String {
+    val buf = ByteArray(bufferSize)
+    val packet = DatagramPacket(buf, buf.size)
+    socket.receive(packet)
+    return String(packet.data, 0, packet.length, StandardCharsets.UTF_8)
+  }
+
+  private fun parseReceipt(ackText: String): JsonObject {
+    // "PPX-LINK-ACK 1 <deviceId> <urlencoded-json>": an older phone reads token 2 and stops,
+    // a newer one can decode the status body; both must see this same prefix.
+    val parts = ackText.split(' ')
+    assertEquals(4, parts.size, "receipt must keep the 3-token ACK prefix plus the JSON body")
+    assertEquals("PPX-LINK-ACK", parts[0])
+    assertEquals("1", parts[1])
+    val decoded = URLDecoder.decode(parts[3], StandardCharsets.UTF_8)
+    return Json.parseToJsonElement(decoded).jsonObject
   }
 
   @Test
@@ -71,17 +103,36 @@ class PopopxLinkHandshakeTest {
     DatagramSocket().use { sender ->
       sender.soTimeout = 4_000
       sender.send(DatagramPacket(payload, payload.size, InetAddress.getByName(offer.lanAddress), offer.port))
-      val ackBuf = ByteArray(256)
+      val ackBuf = ByteArray(512)
       val ack = DatagramPacket(ackBuf, ackBuf.size)
       sender.receive(ack)
+      assertEquals(offer.port, ack.port, "the receipt must come from the port the phone offered")
       val ackText = String(ack.data, 0, ack.length, StandardCharsets.UTF_8)
-      assertEquals("PPX-LINK-ACK 1 ${identity.deviceId}", ackText)
+
+      // The complete authorization receipt: status, Mac device id, sync port and roster summary.
+      assertTrue(ackText.startsWith("PPX-LINK-ACK 1 ${identity.deviceId} "), "ACK prefix changed: $ackText")
+      val body = parseReceipt(ackText)
+      assertEquals("authorized", body["status"]?.jsonPrimitive?.contentOrNull)
+      assertEquals(identity.deviceId, body["deviceId"]?.jsonPrimitive?.contentOrNull)
+      assertEquals(offer.syncPort, body["sync"]?.jsonPrimitive?.intOrNull)
+      assertEquals(2, body["roster"]?.jsonPrimitive?.intOrNull, "receipt must carry the rows the Mac actually sent")
+      assertTrue((body["linkedAtMs"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L) > 0L)
+
+      // A phone that missed the first datagram retransmits; the Mac must re-answer the same
+      // receipt without persisting or re-sending the roster again.
+      sender.send(DatagramPacket(payload, payload.size, InetAddress.getByName(offer.lanAddress), offer.port))
+      val again = receive(sender)
+      assertEquals(ackText, again, "a retransmitted handshake must receive the identical receipt")
+
       // The roster goes back to the exact socket the phone linked from, not the offer port.
       senderPort = sender.localPort
     }
     withTimeout(5_000) {
       while (s.phase != LinkPhase.Linked) delay(25)
     }
+    // Persist and listener handover happen BEFORE the receipt leaves, so "authorized" can
+    // never describe a Mac that dropped the link.
+    assertEquals(listOf("save", "listener", "roster"), effects.order)
     assertEquals("Pixel-9", s.linkedRecord?.phoneName)
     assertEquals(1, effects.saved.size)
     assertEquals(offer.token, effects.saved.single().second)

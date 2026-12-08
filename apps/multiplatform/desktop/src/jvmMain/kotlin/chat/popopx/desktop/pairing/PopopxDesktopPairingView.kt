@@ -58,6 +58,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
+ * The waiting page's action controls share one vertical policy: a minimum height and real content
+ * padding instead of a fixed box just taller than a 13sp glyph. A fixed `.height(32.dp)` clipped
+ * the second line once a locale's label wrapped (or squeezed it into an ellipsis), and five
+ * locales have five different label lengths; the min-height form lets the Material button keep
+ * its single-line centring and grow if a font scale needs it.
+ */
+internal object PopopxPairingActionMetrics {
+  val minHeight = 36.dp
+  val contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+}
+
+/**
  * The first-run gate. It replaces the desktop onboarding wizard for Step1/LinkAMobile only; the
  * database passphrase stage is never intercepted (App.kt) and profile/network steps continue
  * through the existing wizard once a link exists.
@@ -332,7 +344,11 @@ private fun LinkedCard(record: DesktopLinkRecord, onEnter: () -> Unit) {
       )
     }
     TextButton(onClick = onEnter) { Text(stringResource(MR.strings.shell_enter_app)) }
-    TextButton(onClick = { DesktopPairingStore.clear(locked = false) }) { Text(stringResource(MR.strings.shell_unlink), color = Color(0xFFD70015)) }
+    // Full-strength system red (iOS `systemRed` in dark appearance): the old #D70015 sat close to
+    // the glass panel's luminance and read as body text instead of a destructive action.
+    TextButton(onClick = { DesktopPairingStore.clear(locked = false) }) {
+      Text(stringResource(MR.strings.shell_unlink), color = Color(0xFFFF453A), fontWeight = FontWeight.Medium)
+    }
   }
 }
 
@@ -455,6 +471,47 @@ private fun SyncProgressCard(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PairingActionButtons(
+  offerPresent: Boolean,
+  onRefresh: () -> Unit,
+  onCopy: () -> Unit,
+  onSelfTest: () -> Unit,
+) {
+  FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+    itemVerticalAlignment = Alignment.CenterVertically,
+  ) {
+    Button(
+      onClick = onRefresh,
+      modifier = Modifier.indigoButton().heightIn(min = PopopxPairingActionMetrics.minHeight),
+      colors = ButtonDefaults.buttonColors(backgroundColor = Color.Transparent, contentColor = Color.White),
+      elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp),
+      contentPadding = PopopxPairingActionMetrics.contentPadding,
+    ) {
+      Text(stringResource(MR.strings.shell_refresh_qr), fontSize = 13.sp, maxLines = 1)
+    }
+    OutlinedButton(
+      onClick = onCopy,
+      enabled = offerPresent,
+      modifier = Modifier.heightIn(min = PopopxPairingActionMetrics.minHeight),
+      contentPadding = PopopxPairingActionMetrics.contentPadding,
+    ) {
+      Text(stringResource(MR.strings.shell_copy_link), fontSize = 13.sp, maxLines = 1)
+    }
+    OutlinedButton(
+      onClick = onSelfTest,
+      enabled = offerPresent,
+      modifier = Modifier.heightIn(min = PopopxPairingActionMetrics.minHeight),
+      contentPadding = PopopxPairingActionMetrics.contentPadding,
+    ) {
+      Text(stringResource(MR.strings.shell_mock_handshake), fontSize = 13.sp, maxLines = 1)
+    }
+  }
+}
+
 @Composable
 private fun QrCard(
   session: PopopxLinkDeviceSession?,
@@ -554,20 +611,14 @@ private fun QrCard(
       Text(it, fontSize = 11.sp, color = Color(0xFFFF9F0A), textAlign = TextAlign.Center)
     }
     Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-      Button(
-        onClick = onRefresh,
-        modifier = Modifier.indigoButton().height(32.dp),
-        colors = ButtonDefaults.buttonColors(backgroundColor = Color.Transparent, contentColor = Color.White),
-        elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp),
-      ) { Text(stringResource(MR.strings.shell_refresh_qr), fontSize = 13.sp) }
-      OutlinedButton(onClick = onCopy, enabled = offer != null, modifier = Modifier.height(32.dp)) {
-        Text(stringResource(MR.strings.shell_copy_link), fontSize = 13.sp)
-      }
-      OutlinedButton(onClick = onSelfTest, enabled = offer != null, modifier = Modifier.height(32.dp)) {
-        Text(stringResource(MR.strings.shell_mock_handshake), fontSize = 13.sp)
-      }
-    }
+    // FlowRow, not Row: with the fixed 32dp height gone, a long locale must be allowed to move a
+    // whole button to the next line instead of squeezing three labels into one line and clipping.
+    PairingActionButtons(
+      offerPresent = offer != null,
+      onRefresh = onRefresh,
+      onCopy = onCopy,
+      onSelfTest = onSelfTest,
+    )
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
       TextButton(onClick = onVoucher) { Text(stringResource(MR.strings.shell_use_voucher), fontSize = 12.sp) }

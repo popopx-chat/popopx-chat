@@ -3191,6 +3191,10 @@
   <string name="shell_ld_journal_envelopes">信封</string>
   <string name="shell_ld_journal_roster">名录</string>
   <string name="shell_ld_roster_rows">%1$d 行 · 本机缺 %2$d</string>
+  <string name="shell_ld_linked_roster">手机同步的名录</string>
+  <string name="shell_ld_linked_roster_note">仅名称与状态：手机名录不含地址，因此在此列出而不会创建会话。</string>
+  <string name="shell_ld_roster_more">另有 %1$d 个</string>
+  <string name="shell_ds_roster_note_imported">名录同步: %1$s %2$s（%3$s）· 已保存到本机</string>
   <string name="shell_ld_journal_messages">消息</string>
   <string name="shell_ld_messages_rows">%1$d 条 · 回执 %2$d · 撤回 %3$d</string>
   <string name="shell_ld_journal_history">历史</string>

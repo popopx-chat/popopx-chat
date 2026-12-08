@@ -4332,6 +4332,10 @@
   <string name="shell_ld_journal_envelopes">Envelopes</string>
   <string name="shell_ld_journal_roster">Roster</string>
   <string name="shell_ld_roster_rows">%1$d rows · %2$d missing locally</string>
+  <string name="shell_ld_linked_roster">Synced from the phone</string>
+  <string name="shell_ld_linked_roster_note">Names and status only: phone rows carry no addresses, so they are listed here and are not added as chats.</string>
+  <string name="shell_ld_roster_more">+%1$d more</string>
+  <string name="shell_ds_roster_note_imported">Roster sync: %1$s %2$s (%3$s) · saved to this Mac</string>
   <string name="shell_ld_journal_messages">Messages</string>
   <string name="shell_ld_messages_rows">%1$d messages · %2$d receipts · %3$d recalls</string>
   <string name="shell_ld_journal_history">History</string>

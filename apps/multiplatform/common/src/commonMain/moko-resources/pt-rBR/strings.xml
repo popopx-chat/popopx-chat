@@ -3998,6 +3998,10 @@
   <string name="shell_ld_journal_envelopes">Envelopes</string>
   <string name="shell_ld_journal_roster">Lista</string>
   <string name="shell_ld_roster_rows">%1$d linhas · %2$d ausentes localmente</string>
+  <string name="shell_ld_linked_roster">Sincronizado do telefone</string>
+  <string name="shell_ld_linked_roster_note">Apenas nomes e status: as linhas do telefone não trazem endereços, por isso aparecem aqui e não viram conversas.</string>
+  <string name="shell_ld_roster_more">mais %1$d</string>
+  <string name="shell_ds_roster_note_imported">Sincronização da lista: %1$s %2$s (%3$s) · salva neste Mac</string>
   <string name="shell_ld_journal_messages">Mensagens</string>
   <string name="shell_ld_messages_rows">%1$d mensagens · %2$d recibos · %3$d recolhimentos</string>
   <string name="shell_ld_journal_history">Histórico</string>

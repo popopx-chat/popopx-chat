@@ -90,7 +90,11 @@ import chat.popopx.desktop.node.MacNodeProbe
 import chat.popopx.desktop.pairing.DesktopLinkRecord
 import chat.popopx.desktop.pairing.DesktopPairingStore
 import chat.popopx.desktop.pairing.DesktopSyncJournal
+import chat.popopx.desktop.pairing.PopopxDeviceSync
 import chat.popopx.desktop.pairing.PopopxLinkedDevicesPanel
+import chat.popopx.desktop.pairing.PopopxLinkedRoster
+import chat.popopx.desktop.pairing.PopopxLinkedRosterRow
+import chat.popopx.desktop.pairing.kindLabel
 import chat.popopx.desktop.settings.PopopxDesktopHelpView
 import chat.popopx.desktop.settings.PopopxDesktopSettingsView
 import chat.popopx.res.*
@@ -444,12 +448,20 @@ private fun MiddleColumn(tab: PopopxTab, userPickerState: MutableStateFlow<Anima
       }
       PopopxTab.CONTACTS -> WithAppBar { ContactsPane() }
       PopopxTab.CABIN -> {
-        WithAppBar { PopopxCabinView(onBack = { DesktopShellState.selectTab(PopopxTab.CHATS.ordinal) }) }
-        // The room pins its footer and composer to the bottom (iOS parity); this card spans the same
-        // width and would paint over them. It only floats while the fuse is off, when the room shows
-        // the turn-on section instead of a composer and the helper status has room to be read.
+        // The helper card lives in the layout flow beneath the room instead of floating over it:
+        // while the fuse is off the room shows the #MESH header and the turn-on section, and a
+        // floating card (whatever its height) painted over exactly those two controls. Giving the
+        // card its own row makes overlap impossible by construction; with the fuse on the row is
+        // absent and the room — footer and composer included — takes the full height as before.
         val meshOn by PopopxMeshKillSwitch.shared.isEnabled.collectAsState()
-        if (!meshOn) BottomOverlay { BleHelperCard() }
+        Column(Modifier.fillMaxSize()) {
+          Box(Modifier.weight(1f)) {
+            WithAppBar { PopopxCabinView(onBack = { DesktopShellState.selectTab(PopopxTab.CHATS.ordinal) }) }
+          }
+          if (!meshOn) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp)) { BleHelperCard() }
+          }
+        }
       }
       PopopxTab.DISCOVER -> {
         WithAppBar { PopopxDiscoverTabView() }
@@ -577,6 +589,7 @@ private fun ContactsPane() {
   var category by remember { mutableStateOf(ContactsCategory.ALL) }
   val archivedCount = remember { derivedStateOf { contactCategoryChats(ContactsCategory.ARCHIVED).size } }
   val chats = remember(category) { derivedStateOf { contactCategoryChats(category) } }
+  val linkedRoster = remember(category) { derivedStateOf { linkedRosterFor(category) } }
   Column(Modifier.fillMaxSize()) {
     Row(
       Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp),
@@ -619,7 +632,7 @@ private fun ContactsPane() {
       }
     }
     Spacer(Modifier.height(6.dp))
-    if (chats.value.isEmpty()) {
+    if (chats.value.isEmpty() && linkedRoster.value.isEmpty()) {
       Column(
         Modifier.fillMaxSize().padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center,
@@ -642,6 +655,11 @@ private fun ContactsPane() {
       }
     } else {
       LazyColumn(Modifier.fillMaxSize()) {
+        if (linkedRoster.value.isNotEmpty()) {
+          item(key = "linked-roster-header") { LinkedRosterHeader() }
+          linkedRoster.value.forEach { row -> item(key = "linked-roster:${row.kind.name}:${row.id}") { LinkedRosterContactRow(row) } }
+          item(key = "linked-roster-gap") { Spacer(Modifier.height(8.dp)) }
+        }
         itemsIndexed(chats.value, key = { _, chat -> chat.remoteHostId to chat.id }) { index, chat ->
           val nextChatSelected = remember(chat.id, chats.value) {
             derivedStateOf {
@@ -655,6 +673,63 @@ private fun ContactsPane() {
         item { Spacer(Modifier.height(72.dp)) }
       }
     }
+  }
+}
+
+/**
+ * The roster rows the phone pushed, filtered to the open category. Names and statuses only — the
+ * wire rows carry no SMP addresses, so these cannot be Chat rows and live beside them instead.
+ */
+private fun linkedRosterFor(category: ContactsCategory): List<PopopxLinkedRosterRow> {
+  if (DesktopPairingStore.record == null) return emptyList()
+  val kinds = when (category) {
+    ContactsCategory.ALL -> setOf(
+      PopopxDeviceSync.Kind.CONTACTS_SNAPSHOT,
+      PopopxDeviceSync.Kind.GROUPS_SNAPSHOT,
+      PopopxDeviceSync.Kind.CHANNELS_SNAPSHOT,
+    )
+    ContactsCategory.GROUPS -> setOf(PopopxDeviceSync.Kind.GROUPS_SNAPSHOT)
+    ContactsCategory.CHANNELS -> setOf(PopopxDeviceSync.Kind.CHANNELS_SNAPSHOT)
+    ContactsCategory.SERVICE_ACCOUNTS -> setOf(PopopxDeviceSync.Kind.SERVICE_ACCOUNTS_SNAPSHOT)
+    ContactsCategory.NEW_CONNECTIONS, ContactsCategory.ARCHIVED -> emptySet()
+  }
+  return PopopxLinkedRoster.rowsOf(kinds).sortedByDescending { it.updatedAtMs }
+}
+
+@Composable
+private fun LinkedRosterHeader() {
+  Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Text(stringResource(MR.strings.shell_ld_linked_roster), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    Text(stringResource(MR.strings.shell_ld_linked_roster_note), fontSize = 10.sp, color = desktopSecondaryInk())
+  }
+}
+
+@Composable
+private fun LinkedRosterContactRow(row: PopopxLinkedRosterRow) {
+  Row(
+    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      Modifier.size(30.dp).clip(CircleShape).background(DesktopIndigo.copy(alpha = if (row.listed) 0.20f else 0.08f)),
+      contentAlignment = Alignment.Center,
+    ) {
+      Text(
+        row.name.take(1).uppercase(),
+        fontSize = 13.sp,
+        color = if (row.listed) DesktopIndigoLight else desktopSecondaryInk(),
+      )
+    }
+    Spacer(Modifier.width(10.dp))
+    Text(
+      row.name,
+      fontSize = 14.sp,
+      color = if (row.listed) MaterialTheme.colors.onBackground else desktopSecondaryInk(),
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+    Text(row.kindLabel(), fontSize = 11.sp, color = desktopSecondaryInk(), maxLines = 1)
   }
 }
 
@@ -796,7 +871,18 @@ private fun StatusDot(pair: Pair<String, Color>) {
   ) {
     Box(Modifier.size(6.dp).clip(CircleShape).background(pair.second))
     Spacer(Modifier.width(6.dp))
-    Text(pair.first, fontSize = 10.sp, color = pair.second)
+    // The label is bounded and ellipsised on purpose. In a Row the unconstrained Text measured at
+    // its full intrinsic width first and starved the sibling `Column(weight(1f))` — in the wide
+    // layout's 388dp middle column the detail text then collapsed to a word-per-line tower tall
+    // enough to cover the #MESH header behind the card.
+    Text(
+      pair.first,
+      fontSize = 10.sp,
+      color = pair.second,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.widthIn(max = 132.dp),
+    )
   }
 }
 
@@ -857,7 +943,13 @@ private fun BleHelperCard() {
     )
     Spacer(Modifier.width(10.dp))
     Column(Modifier.weight(1f)) {
-      Text(stringResource(MR.strings.shell_ble_dataplane), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+      Text(
+        stringResource(MR.strings.shell_ble_dataplane),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
       Text(
         if (!available) {
           stringResource(MR.strings.shell_ble_dev_hint)
@@ -870,7 +962,10 @@ private fun BleHelperCard() {
         overflow = TextOverflow.Ellipsis,
       )
     }
-    TextButton(onClick = { DesktopShellState.selectTab(2) }) { Text(stringResource(MR.strings.shell_open_cabin), fontSize = 11.sp) }
+    TextButton(
+      onClick = { DesktopShellState.selectTab(2) },
+      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+    ) { Text(stringResource(MR.strings.shell_open_cabin), fontSize = 11.sp, maxLines = 1) }
   }
 }
 

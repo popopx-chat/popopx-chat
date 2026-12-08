@@ -83,6 +83,21 @@ fun PopopxLinkedDevicesPanel(close: () -> Unit) {
     }
     Spacer(Modifier.height(6.dp))
     Text(DesktopSyncJournal.lastNote.ifEmpty { stringResource(MR.strings.shell_ld_journal_empty) }, fontSize = 10.sp, color = desktopSecondaryInk())
+    val rosterRows = PopopxLinkedRoster.rows
+    if (rosterRows.isNotEmpty()) {
+      Spacer(Modifier.height(16.dp))
+      Text(stringResource(MR.strings.shell_ld_linked_roster), fontWeight = FontWeight.Medium, fontSize = 13.sp)
+      Text(stringResource(MR.strings.shell_ld_linked_roster_note), fontSize = 11.sp, color = desktopSecondaryInk())
+      Spacer(Modifier.height(6.dp))
+      Column(Modifier.fillMaxWidth().glassPanel(desktopRaisedTint(), 14.dp).padding(14.dp)) {
+        val ordered = rosterRows.sortedByDescending { it.updatedAtMs }
+        ordered.take(8).forEach { row -> LinkedRosterLine(row) }
+        val extra = ordered.size - 8
+        if (extra > 0) {
+          Text(stringResource(MR.strings.shell_ld_roster_more, extra), fontSize = 11.sp, color = desktopSecondaryInk())
+        }
+      }
+    }
     Spacer(Modifier.height(8.dp))
     OutlinedButton(onClick = { DesktopSyncListener.runSelfTest() }) {
       Text(stringResource(MR.strings.shell_ld_self_test), fontSize = 12.sp)
@@ -131,6 +146,20 @@ fun PopopxLinkedDevicesPanel(close: () -> Unit) {
       fontSize = 10.sp,
       color = desktopSecondaryInk(),
     )
+  }
+}
+
+@Composable
+private fun LinkedRosterLine(row: PopopxLinkedRosterRow) {
+  val ink = if (row.listed) MaterialTheme.colors.onBackground else desktopSecondaryInk()
+  Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(
+      Modifier.size(6.dp).clip(CircleShape)
+        .background(if (row.listed) Color(0xFF34C759) else desktopSecondaryInk().copy(alpha = 0.5f))
+    )
+    Spacer(Modifier.width(8.dp))
+    Text(row.name, fontSize = 11.sp, color = ink, maxLines = 1, modifier = Modifier.weight(1f))
+    Text(row.kindLabel(), fontSize = 10.sp, color = desktopSecondaryInk(), maxLines = 1)
   }
 }
 
