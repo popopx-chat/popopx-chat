@@ -82,6 +82,7 @@ import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSlideToConfirm
 import chat.popopx.common.ui.components.PopopxToggleRow
 import chat.popopx.common.ui.components.PopopxToastTone
+import chat.popopx.common.ui.components.rememberAsyncActionGuard
 import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
 import chat.popopx.common.ui.glass.PopopxGlassCard
 import chat.popopx.common.ui.theme.PopopxAlpha
@@ -2234,6 +2235,10 @@ private fun popopxNodeFeedTarget(link: String): String? {
 
 // MARK: - Official shelf
 
+/** Row ids of the two shelf entries that start a connection flow (tools opens a local sheet). */
+private const val SHELF_ROW_GUIDE = 0
+private const val SHELF_ROW_CHANNEL = 2
+
 /**
  * `PopopxDiscoverOfficialShelf` (PopopxDiscoverView.swift:629-708): three official entries pinned above
  * the node feed, each with the 「Official · Zero retention」 micro-badge in its header. Every row reaches
@@ -2244,6 +2249,22 @@ private fun popopxNodeFeedTarget(link: String): String? {
 @Composable
 private fun PopopxDiscoverOfficialShelf() {
   val serviceReady = chatModel.chatRunning.value == true
+  // One connection flow at a time from this shelf: the guard takes its lock synchronously at the tap,
+  // so taps while the planner's dialogs are open are dropped instead of stacking a second flow. The
+  // row that took the lock shows the wait in place of its chevron; the lock releases when the flow
+  // reports done, or by the guard's ceiling if it never does.
+  val connectGuard = rememberAsyncActionGuard()
+  var connectingRow by remember { mutableStateOf<Int?>(null) }
+  fun connectFromRow(row: Int, link: String) {
+    connectGuard.launch {
+      connectingRow = row
+      try {
+        connectIfOpenedViaUri(null, link, chatModel)?.await()
+      } finally {
+        connectingRow = null
+      }
+    }
+  }
   Column(
     Modifier.fillMaxWidth().padding(top = PopopxSpace.s),
     verticalArrangement = Arrangement.spacedBy(PopopxSpace.s),
@@ -2272,7 +2293,8 @@ private fun PopopxDiscoverOfficialShelf() {
       MR.images.ic_forum,
       stringResource(MR.strings.discover_official_guide_title),
       stringResource(MR.strings.discover_official_guide_detail),
-    ) { connectIfOpenedViaUri(null, popopxTeamUri, chatModel) }
+      busy = connectGuard.isRunning && connectingRow == SHELF_ROW_GUIDE,
+    ) { connectFromRow(SHELF_ROW_GUIDE, popopxTeamUri) }
     PopopxOfficialShelfRow(
       MR.images.ic_checklist,
       stringResource(MR.strings.discover_official_tools_title),
@@ -2282,7 +2304,8 @@ private fun PopopxDiscoverOfficialShelf() {
       MR.images.ic_wifi_tethering,
       stringResource(MR.strings.discover_official_channel_title),
       stringResource(MR.strings.discover_official_channel_detail),
-    ) { connectIfOpenedViaUri(null, PopopxOfficialConfigLinks.CHANNEL_URI, chatModel) }
+      busy = connectGuard.isRunning && connectingRow == SHELF_ROW_CHANNEL,
+    ) { connectFromRow(SHELF_ROW_CHANNEL, PopopxOfficialConfigLinks.CHANNEL_URI) }
     if (!serviceReady) {
       Text(
         stringResource(MR.strings.discover_official_not_ready),
@@ -2295,13 +2318,19 @@ private fun PopopxDiscoverOfficialShelf() {
 }
 
 @Composable
-private fun PopopxOfficialShelfRow(icon: ImageResource, title: String, detail: String, onClick: () -> Unit) {
+private fun PopopxOfficialShelfRow(
+  icon: ImageResource,
+  title: String,
+  detail: String,
+  busy: Boolean = false,
+  onClick: () -> Unit,
+) {
   PopopxCard(
     modifier = Modifier.padding(horizontal = PopopxSpace.gutter),
     contentPadding = PaddingValues(PopopxSpace.s),
   ) {
     Row(
-      Modifier.fillMaxWidth().clickable(onClick = onClick),
+      Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = onClick),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Box(
@@ -2316,15 +2345,29 @@ private fun PopopxOfficialShelfRow(icon: ImageResource, title: String, detail: S
       Spacer(Modifier.width(PopopxSpace.s))
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
-        Text(detail, style = PopopxTypeScale.caption, color = MaterialTheme.colors.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+          if (busy) stringResource(MR.strings.in_progress) else detail,
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.secondary,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis
+        )
       }
       Spacer(Modifier.width(PopopxSpace.xs))
-      AutoMirroredIcon(
-        painterResource(MR.images.ic_chevron_right),
-        null,
-        Modifier.size(PopopxSize.iconS),
-        tint = PopopxLabelHint,
-      )
+      if (busy) {
+        CircularProgressIndicator(
+          Modifier.size(PopopxSize.iconS),
+          color = PopopxBrand,
+          strokeWidth = 2.dp,
+        )
+      } else {
+        AutoMirroredIcon(
+          painterResource(MR.images.ic_chevron_right),
+          null,
+          Modifier.size(PopopxSize.iconS),
+          tint = PopopxLabelHint,
+        )
+      }
     }
   }
 }

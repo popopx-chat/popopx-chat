@@ -186,6 +186,9 @@ buildConfig {
   val popopxConfigChannelUri = (rootProject.findProperty("popopx.config.channel.uri") as String?).orEmpty()
   val popopxConfigBotUri = (rootProject.findProperty("popopx.config.bot.uri") as String?).orEmpty()
   val popopxAdmittedHostnameSuffixes = (rootProject.findProperty("popopx.admitted.hostname.suffixes") as String?).orEmpty()
+  // The support contact Settings and Discover connect to. iOS reads the same value from the git-ignored
+  // apps/ios/Local.xcconfig as `$(POPOPX_TEAM_URL)`; a clone or CI gets the shipped placeholder.
+  val popopxTeamUri = (rootProject.findProperty("popopx.team.uri") as String?).orEmpty()
   forClass("BuildConfigCommon") {
     buildConfigField("String", "ANDROID_VERSION_NAME", "\"${extra["android.version_name"]}\"")
     buildConfigField("int", "ANDROID_VERSION_CODE", "${extra["android.version_code"]}")
@@ -196,6 +199,7 @@ buildConfig {
     buildConfigField("String", "POPOPX_CONFIG_CHANNEL_URI", "\"$popopxConfigChannelUri\"")
     buildConfigField("String", "POPOPX_CONFIG_BOT_URI", "\"$popopxConfigBotUri\"")
     buildConfigField("String", "POPOPX_ADMITTED_HOSTNAME_SUFFIXES", "\"$popopxAdmittedHostnameSuffixes\"")
+    buildConfigField("String", "POPOPX_TEAM_URI", "\"$popopxTeamUri\"")
   }
 }
 

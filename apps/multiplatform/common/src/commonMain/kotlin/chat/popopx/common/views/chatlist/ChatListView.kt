@@ -878,7 +878,13 @@ private fun ToggleFilterEnabledButton() {
 @Composable
 expect fun ActiveCallInteractiveArea(call: Call)
 
-fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel) {
+/**
+ * Hands a tapped link to its destination. A connection link goes to the planner, and the returned
+ * handle completes when that flow does - confirmed, cancelled or failed - so the surface that took
+ * the tap can stay locked while the dialogs are open (Discover's official shelf). Every other link
+ * shape routes elsewhere and returns null: there is no flow to wait for.
+ */
+fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel): CompletableDeferred<Boolean>? {
   Log.d(TAG, "connectIfOpenedViaUri: opened via link")
   // A `popopx://link-device` offer is a device pairing, not a contact link: it goes to the
   // authorization-card bus that App() renders, and never into the connection planner.
@@ -905,11 +911,20 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel) {
     // an eco link carries a payload beside its address, so it owns its own connection:
     // the generic branch below would plan the address and silently lose the payload
   } else {
+    val finished = CompletableDeferred<Boolean>()
+    chatModel.appOpenUrlConnecting.value = true
     withBGApi {
-      chatModel.appOpenUrlConnecting.value = true
-      planAndConnect(rhId, uri, close = { ModalManager.closeAllModalsEverywhere() }, cleanup = { chatModel.appOpenUrlConnecting.value = false })
+      try {
+        finished.complete(
+          planAndConnect(rhId, uri, close = { ModalManager.closeAllModalsEverywhere() }, cleanup = { chatModel.appOpenUrlConnecting.value = false }).await()
+        )
+      } finally {
+        finished.cancel()
+      }
     }
+    return finished
   }
+  return null
 }
 
 // the app's own scheme, for every link that is not a connection link, which stays on popopx:

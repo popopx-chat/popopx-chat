@@ -11,6 +11,7 @@
 #   popopx.config.channel.uri          PopopxOfficialConfigLinks.CHANNEL_URI   (signed cluster config channel)
 #   popopx.config.bot.uri              PopopxOfficialConfigLinks.BOT_URI       (receipts for applied configs)
 #   popopx.admitted.hostname.suffixes  PopopxServerConfigLimits.ADMITTED_HOSTNAME_SUFFIXES
+#   popopx.team.uri                    popopxTeamUri (Settings support contact; iOS: POPOPX_TEAM_URL)
 #
 # The two halves are built separately because they need different hosts: the core libraries are x86_64-linux
 # derivations (build-local-prod-libs.sh, run there), while the APK assembles natively here. If the libraries in
@@ -37,6 +38,17 @@ done
 # Read into variables and never echo: a printed address lives on in scrollback and every pasted log.
 CHANNEL="$(sed -nE 's/.*officialConfigChannelURI = "([^"]*)".*/\1/p' "$SWIFT")"
 BOT="$(sed -nE 's/.*officialConfigBotURI = "([^"]*)".*/\1/p' "$SWIFT")"
+# The support contact is not in the overrides tree: iOS reads it straight from the git-ignored
+# apps/ios/Local.xcconfig into Info.plist as `$(POPOPX_TEAM_URL)`. Take it from, in order, an override
+# copy, this checkout's own Local.xcconfig, or the sibling checkout this worktree was cut from.
+TEAM_XC="$OVERRIDES/apps/ios/Local.xcconfig"
+[ -f "$TEAM_XC" ] || TEAM_XC="$REPO_ROOT/apps/ios/Local.xcconfig"
+[ -f "$TEAM_XC" ] || TEAM_XC="$REPO_ROOT/../popopx-chat/apps/ios/Local.xcconfig"
+if [ ! -f "$TEAM_XC" ]; then
+  echo "error: Local.xcconfig with POPOPX_TEAM_URL not found (checked the overrides tree, this checkout and ../popopx-chat)" >&2
+  exit 1
+fi
+TEAM="$(sed -nE 's/^[[:space:]]*POPOPX_TEAM_URL[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' "$TEAM_XC")"
 SUFFIXES="$(python3 - "$PRESETS" <<'EOF'
 import re, sys
 hs = open(sys.argv[1]).read()
@@ -46,7 +58,7 @@ print(",".join("." + i.strip(".") for i in items if i.strip()))
 EOF
 )"
 
-for name_value in "channel:$CHANNEL" "bot:$BOT" "suffixes:$SUFFIXES"; do
+for name_value in "channel:$CHANNEL" "bot:$BOT" "suffixes:$SUFFIXES" "team:$TEAM"; do
   if [ -z "${name_value#*:}" ]; then
     echo "error: could not extract ${name_value%%:*} from $OVERRIDES" >&2
     exit 1
@@ -102,6 +114,7 @@ cd apps/multiplatform
   "-Ppopopx.config.channel.uri=$CHANNEL" \
   "-Ppopopx.config.bot.uri=$BOT" \
   "-Ppopopx.admitted.hostname.suffixes=$SUFFIXES" \
+  "-Ppopopx.team.uri=$TEAM" \
   "${tasks[@]}"
 
 for flavor in "${flavors[@]}"; do
