@@ -36,6 +36,29 @@ data class PopopxLocalModel(
   }
 }
 
+/**
+ * Ordered download sources for one catalog file, mirroring iOS `PopopxMNNMirrors`.
+ *
+ * The pinned URL names huggingface.co; `hf-mirror.com` serves the same path on networks where the
+ * primary is a black hole. A mirror cannot change what is installed: the pinned byte size and
+ * SHA-256 are still enforced on whatever source finally delivered the file.
+ */
+object PopopxLocalModelMirrors {
+  val alternativeHosts: List<String> = listOf("hf-mirror.com")
+
+  fun candidates(url: String): List<String> {
+    val primary = "https://${PopopxLocalModel.POPOPX_HF_BASE.removePrefix("https://")}/"
+    if (!url.startsWith(primary)) return listOf(url)
+    val path = url.removePrefix(primary)
+    val result = mutableListOf(url)
+    for (host in alternativeHosts) {
+      val mirror = "https://$host/$path"
+      if (mirror !in result) result += mirror
+    }
+    return result
+  }
+}
+
 object PopopxLocalModelCatalog {
   const val QWEN17_ID = "qwen3-1.7b-int4"
   const val QWEN4B_ID = "qwen3-4b-int4"

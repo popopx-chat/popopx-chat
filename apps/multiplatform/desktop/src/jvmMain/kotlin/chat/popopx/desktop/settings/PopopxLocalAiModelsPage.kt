@@ -1,5 +1,6 @@
 package chat.popopx.desktop.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.Button
 import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.OutlinedButton
@@ -25,11 +27,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.autoreply.PopopxAutoReplySettings
+import chat.popopx.common.autoreply.popopxAutoReplyModeLabel
 import chat.popopx.common.localai.PopopxLocalModel
 import chat.popopx.common.localai.PopopxLocalModelCatalog
 import chat.popopx.common.platform.ColumnWithScrollBarNoAppBar
+import chat.popopx.common.views.localai.showPopopxAutoReplySettings
 import chat.popopx.desktop.localai.PopopxLocalAiManager
 import chat.popopx.desktop.localai.PopopxLocalAiStatus
+import chat.popopx.desktop.localai.PopopxModelInstallFailure
 import chat.popopx.desktop.localai.PopopxModelUiState
 import chat.popopx.desktop.shell.desktopRaisedTint
 import chat.popopx.desktop.shell.desktopSecondaryInk
@@ -87,11 +93,51 @@ fun PopopxLocalAiModelsPage() {
       Spacer(Modifier.height(12.dp))
     }
 
+    AutoReplyEntry()
+    Spacer(Modifier.height(12.dp))
+
     Text(stringResource(MR.strings.local_ai_privacy), fontSize = 10.sp, color = desktopSecondaryInk())
   }
 }
 
 private val MaterialError = androidx.compose.ui.graphics.Color(0xFFFF453A)
+
+/** Typed download failures, mirroring the iOS taxonomy: network, HTTP status, disk, integrity, write. */
+@Composable
+private fun failureText(cause: PopopxModelInstallFailure): String = when (cause) {
+  PopopxModelInstallFailure.Network -> stringResource(MR.strings.local_ai_failure_network)
+  is PopopxModelInstallFailure.Http -> stringResource(MR.strings.local_ai_failure_http, cause.status)
+  PopopxModelInstallFailure.NotEnoughSpace -> stringResource(MR.strings.local_ai_failure_disk)
+  PopopxModelInstallFailure.Integrity -> stringResource(MR.strings.local_ai_failure_integrity)
+  PopopxModelInstallFailure.SaveFailed -> stringResource(MR.strings.local_ai_failure_write)
+  PopopxModelInstallFailure.Unexpected -> stringResource(MR.strings.local_ai_failure_unexpected)
+}
+
+/** The auto-reply entry the Android engines page hosts; the Mac page hosts the same one. */
+@Composable
+private fun AutoReplyEntry() {
+  Column(Modifier.fillMaxWidth().glassPanel(desktopRaisedTint(), 14.dp).padding(14.dp)) {
+    Text(stringResource(MR.strings.autoreply_title), fontWeight = FontWeight.Medium, fontSize = 13.sp)
+    Spacer(Modifier.height(6.dp))
+    Row(
+      Modifier.fillMaxWidth().clickable { showPopopxAutoReplySettings() },
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        stringResource(MR.strings.autoreply_entry_note),
+        fontSize = 11.sp,
+        color = desktopSecondaryInk(),
+        modifier = Modifier.weight(1f),
+      )
+      Spacer(Modifier.width(8.dp))
+      Text(
+        stringResource(popopxAutoReplyModeLabel(PopopxAutoReplySettings.config.mode)),
+        fontSize = 11.sp,
+        color = desktopSecondaryInk(),
+      )
+    }
+  }
+}
 
 @Composable
 private fun ModelCard(model: PopopxLocalModel) {
@@ -152,7 +198,7 @@ private fun ModelCard(model: PopopxLocalModel) {
       }
       is PopopxModelUiState.Failed -> {
         Text(stringResource(MR.strings.local_ai_model_failed), fontSize = 11.sp, color = MaterialError)
-        Text(state.reason, fontSize = 10.sp, color = desktopSecondaryInk())
+        Text(failureText(state.cause), fontSize = 10.sp, color = desktopSecondaryInk())
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(onClick = { PopopxLocalAiManager.install(model) }) {

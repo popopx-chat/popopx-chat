@@ -7,6 +7,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import chat.popopx.common.model.ChatType
+import chat.popopx.common.platform.Log
+import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.views.commerce.PopopxEntitlementView
 import chat.popopx.common.views.helpers.AlertManager
@@ -16,6 +18,16 @@ import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.delay
+
+/** The server-communication operation a blocked user attempted; mirrors the Android line. */
+enum class PopopxMembershipAction(val rawValue: String) {
+  SEND_MESSAGE("sendMessage"),
+  CONNECT("connect"),
+  CREATE_GROUP("createGroup"),
+  CREATE_CHANNEL("createChannel"),
+  CALL("call"),
+  ;
+}
 
 /**
  * The membership phases the trial gate distinguishes, mirroring Android `PopopxMembershipPhase` and
@@ -69,6 +81,16 @@ class PopopxMembershipGate(
   private val phaseProvider: () -> PopopxMembershipPhase = ::popopxMembershipPhaseFromBadge,
 ) {
   fun phase(): PopopxMembershipPhase = phaseProvider()
+
+  /** The one entitlement predicate the assistant's send paths read; mirrors the Android line. */
+  fun isMember(): Boolean = !phase().isExpired
+
+  /** Action-shaped gate for the confirmed-send paths; same rule as [blocksSend], named per action. */
+  fun allows(action: PopopxMembershipAction): Boolean {
+    if (!enforced || !phase().isExpired) return true
+    Log.i(TAG, "membership: blocked ${action.rawValue}")
+    return false
+  }
 
   fun blocksSend(chatType: ChatType?): Boolean =
     enforced && chatType != ChatType.Local && phase().isExpired

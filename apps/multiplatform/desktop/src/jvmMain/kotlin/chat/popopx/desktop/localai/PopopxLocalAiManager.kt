@@ -1,5 +1,6 @@
 package chat.popopx.desktop.localai
 
+import chat.popopx.common.autoreply.PopopxAutoReplyInference
 import chat.popopx.common.localai.PopopxLocalAiPortal
 import chat.popopx.common.localai.PopopxLocalModel
 import chat.popopx.common.localai.PopopxLocalModelCatalog
@@ -21,7 +22,7 @@ sealed class PopopxModelUiState {
   data class Downloading(val received: Long, val total: Long) : PopopxModelUiState()
   data object Verifying : PopopxModelUiState()
   data object Installed : PopopxModelUiState()
-  data class Failed(val reason: String) : PopopxModelUiState()
+  data class Failed(val cause: PopopxModelInstallFailure) : PopopxModelUiState()
 }
 
 /**
@@ -56,15 +57,16 @@ object PopopxLocalAiManager {
     setState(model, PopopxModelUiState.Downloading(0, model.totalBytes))
     scope.launch {
       try {
-        val ok = installer.install(
+        val result = installer.install(
           model = model,
           isCancelled = { cancel.get() },
           onProgress = { received, total -> setState(model, PopopxModelUiState.Downloading(received, total)) },
         )
-        when {
-          cancel.get() -> setState(model, if (installer.isInstalled(model)) PopopxModelUiState.Installed else PopopxModelUiState.NotInstalled)
-          ok -> setState(model, PopopxModelUiState.Installed)
-          else -> setState(model, PopopxModelUiState.Failed("download or digest failed"))
+        when (result) {
+          PopopxModelInstallResult.Installed -> setState(model, PopopxModelUiState.Installed)
+          PopopxModelInstallResult.Cancelled ->
+            setState(model, if (installer.isInstalled(model)) PopopxModelUiState.Installed else PopopxModelUiState.NotInstalled)
+          is PopopxModelInstallResult.Failed -> setState(model, PopopxModelUiState.Failed(result.cause))
         }
       } finally {
         cancels.remove(model.id, cancel)
@@ -88,7 +90,11 @@ object PopopxLocalAiManager {
     setState(model, PopopxModelUiState.Verifying)
     scope.launch {
       val ok = installer.verify(model)
-      setState(model, if (ok) PopopxModelUiState.Installed else PopopxModelUiState.Failed("digest mismatch"))
+      setState(
+        model,
+        if (ok) PopopxModelUiState.Installed
+        else PopopxModelUiState.Failed(PopopxModelInstallFailure.Integrity),
+      )
     }
   }
 
@@ -101,5 +107,7 @@ object PopopxLocalAiManager {
   /** Called once from `Main` so commonMain screens reach the router through the portal seam. */
   fun installPortal() {
     PopopxLocalAiPortal.install(router)
+    // The auto-reply drafter's completion tier: the same router the digest and health actions use.
+    PopopxAutoReplyInference.complete = { prompt, tokens -> router.complete(prompt, tokens) }
   }
 }

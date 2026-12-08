@@ -4,29 +4,36 @@ import chat.popopx.common.localai.PopopxLocalModel
 import chat.popopx.common.localai.PopopxLocalModelFile
 import com.sun.net.httpserver.HttpServer
 import java.io.File
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.security.MessageDigest
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 /**
- * Drives [PopopxModelInstaller] against a loopback HTTP server with real Range handling: the
+ * Drives [PopopxModelInstaller] against loopback HTTP servers with real Range handling: the
  * descriptors here are generated, not the pinned catalog — the catalog's digests are checked in
- * their own test, and these tests are about the transport and the gate.
+ * their own test, and these tests are about the transport, the mirror demotion and the gate.
  */
 class PopopxModelInstallerTest {
   private var server: HttpServer? = null
+  private val brokenServers = ArrayList<ServerSocket>()
   private val tempRoots = ArrayList<File>()
 
   @AfterTest
   fun tearDown() {
     server?.stop(0)
+    brokenServers.forEach { runCatching { it.close() } }
     tempRoots.forEach { it.deleteRecursively() }
   }
 
@@ -48,6 +55,12 @@ class PopopxModelInstallerTest {
       commit = "0000",
       files = entries.map { it.first },
     )
+
+  private fun installer(
+    root: File,
+    segments: Int,
+    sources: (String) -> List<String> = { listOf(it) },
+  ) = PopopxModelInstaller(root, segments, sources)
 
   /** A server that honours `Range`; `ignoreRange` flips it into the always-200 mode. */
   private fun serve(
@@ -91,6 +104,25 @@ class PopopxModelInstallerTest {
     return "http://127.0.0.1:${http.address.port}" to stats
   }
 
+  /** Accepts a TCP connection, then hangs up before any bytes — a black-holed source with a port. */
+  private fun brokenSource(): Pair<Int, AtomicInteger> {
+    val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    brokenServers += socket
+    val accepts = AtomicInteger()
+    thread(isDaemon = true) {
+      while (!socket.isClosed) {
+        runCatching {
+          socket.accept().close()
+          accepts.incrementAndGet()
+        }
+      }
+    }
+    return socket.localPort to accepts
+  }
+
+  /** A port with nothing listening: immediate ECONNREFUSED, the true unreachable case. */
+  private fun deadPort(): Int = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+
   class ServedStats {
     val requests: MutableList<Pair<Long, Int>> = Collections.synchronizedList(ArrayList())
     private val served = java.util.concurrent.atomic.AtomicLong(0)
@@ -113,11 +145,11 @@ class PopopxModelInstallerTest {
     )
     val (base, stats) = serve(mapOf("alpha.bin" to alpha, "beta.bin" to beta))
     val root = tempDir()
-    val installer = PopopxModelInstaller(root, segments = 4)
+    val installer = installer(root, segments = 4)
 
-    val installed = installer.install(model, baseUrl = base)
+    val result = installer.install(model, baseUrl = base)
 
-    assertTrue(installed, "install must succeed against a range-capable server")
+    assertTrue(result.ok, "install must succeed against a range-capable server")
     assertTrue(installer.isInstalled(model))
     assertTrue(installer.verify(model))
     assertTrue(File(installer.dir(model), "alpha.bin").readBytes().contentEquals(alpha))
@@ -126,17 +158,21 @@ class PopopxModelInstallerTest {
   }
 
   @Test
-  fun digestMismatchInstallsNothing() = runBlocking {
+  fun digestMismatchInstallsNothingAndReportsIntegrity() = runBlocking {
     val bytes = Random(3).nextBytes(64_000)
     val badDigest = "0".repeat(64)
     val model = model("bad", file("data.bin", bytes, digestOverride = badDigest) to bytes)
     val (base, _) = serve(mapOf("data.bin" to bytes))
     val root = tempDir()
-    val installer = PopopxModelInstaller(root, segments = 2)
+    val installer = installer(root, segments = 2)
 
-    val installed = installer.install(model, baseUrl = base)
+    val result = installer.install(model, baseUrl = base)
 
-    assertFalse(installed)
+    assertEquals(
+      PopopxModelInstallResult.Failed(PopopxModelInstallFailure.Integrity),
+      result,
+      "wrong bytes from every source are an integrity failure, not a transport one",
+    )
     assertFalse(installer.isInstalled(model), "nothing may enter the install directory")
     assertFalse(File(installer.dir(model), "data.bin").exists())
     assertFalse(installer.verify(model))
@@ -148,16 +184,16 @@ class PopopxModelInstallerTest {
     val model = model("resume", file("part.bin", bytes) to bytes)
     val (base, stats) = serve(mapOf("part.bin" to bytes))
     val root = tempDir()
-    val installer = PopopxModelInstaller(root, segments = 2)
+    val installer = installer(root, segments = 2)
 
     // Simulate an interrupted run: segment 0 complete (50 000 B), segment 1 half done (20 000 B).
     val segDir = File(installer.partialDir(model), "part.bin.segments").apply { mkdirs() }
     File(segDir, "seg000").writeBytes(bytes.copyOfRange(0, 50_000))
     File(segDir, "seg001").writeBytes(bytes.copyOfRange(50_000, 70_000))
 
-    val installed = installer.install(model, baseUrl = base)
+    val result = installer.install(model, baseUrl = base)
 
-    assertTrue(installed)
+    assertTrue(result.ok)
     assertTrue(installer.verify(model))
     assertEquals(30_000L, stats.bytes, "only the missing tail may be fetched")
     assertTrue(stats.requests.any { it.first == 70_000L }, "resume must ask from the first missing byte")
@@ -169,11 +205,15 @@ class PopopxModelInstallerTest {
     val model = model("norange", file("x.bin", bytes) to bytes)
     val (base, _) = serve(mapOf("x.bin" to bytes), ignoreRange = true)
     val root = tempDir()
-    val installer = PopopxModelInstaller(root, segments = 2)
+    val installer = installer(root, segments = 2)
 
-    val installed = installer.install(model, baseUrl = base)
+    val result = installer.install(model, baseUrl = base)
 
-    assertFalse(installed, "a server that ignores Range must not yield a corrupt install")
+    assertEquals(
+      PopopxModelInstallResult.Failed(PopopxModelInstallFailure.Integrity),
+      result,
+      "a server that ignores Range must not yield a corrupt install",
+    )
     assertFalse(File(installer.dir(model), "x.bin").exists())
   }
 
@@ -183,8 +223,8 @@ class PopopxModelInstallerTest {
     val model = model("drop", file("y.bin", bytes) to bytes)
     val (base, _) = serve(mapOf("y.bin" to bytes))
     val root = tempDir()
-    val installer = PopopxModelInstaller(root, segments = 2)
-    assertTrue(installer.install(model, baseUrl = base))
+    val installer = installer(root, segments = 2)
+    assertTrue(installer.install(model, baseUrl = base).ok)
 
     installer.uninstall(model)
 
@@ -199,14 +239,109 @@ class PopopxModelInstallerTest {
     val model = model("cancel", file("z.bin", bytes) to bytes)
     val (base, _) = serve(mapOf("z.bin" to bytes))
     val root = tempDir()
-    val installer = PopopxModelInstaller(root, segments = 2)
+    val installer = installer(root, segments = 2)
 
     val cancelled = installer.install(model, baseUrl = base, isCancelled = { true })
-    assertFalse(cancelled)
+    assertEquals(PopopxModelInstallResult.Cancelled, cancelled, "a user cancel is not a failure")
     assertFalse(installer.isInstalled(model))
 
-    val installed = installer.install(model, baseUrl = base)
-    assertTrue(installed)
+    val result = installer.install(model, baseUrl = base)
+    assertTrue(result.ok)
     assertTrue(installer.verify(model))
+  }
+
+  @Test
+  fun unreachableSourcesFailWithTheNetworkCause() = runBlocking {
+    val bytes = Random(8).nextBytes(10_000)
+    val model = model("unreachable", file("n.bin", bytes) to bytes)
+    val root = tempDir()
+    val port = deadPort()
+    val installer = PopopxModelInstaller(root, segments = 2) { url ->
+      listOf(url, url.replace(Regex("127\\.0\\.0\\.1:\\d+"), "127.0.0.1:$port"))
+    }
+
+    val result = installer.install(model, baseUrl = "http://127.0.0.1:${deadPort()}")
+
+    assertEquals(PopopxModelInstallResult.Failed(PopopxModelInstallFailure.Network), result)
+  }
+
+  @Test
+  fun httpStatusFailureCarriesTheCode() = runBlocking {
+    val model = model("missing", file("absent.bin", Random(9).nextBytes(200)) to ByteArray(200))
+    val (base, stats) = serve(emptyMap())
+    val root = tempDir()
+    val installer = installer(root, segments = 2)
+
+    val result = installer.install(model, baseUrl = base)
+
+    assertEquals(PopopxModelInstallResult.Failed(PopopxModelInstallFailure.Http(404)), result)
+    assertTrue(stats.bytes == 0L, "a 404 delivers no bytes")
+  }
+
+  @Test
+  fun diskPreflightRefusesBeforeAnyByteMoves() = runBlocking {
+    val fake = PopopxLocalModelFile("huge.bin", 5_000_000_000_000_000, "0".repeat(64))
+    val model = PopopxLocalModel("huge", "Huge", "1T", "test/huge", "0000", listOf(fake))
+    val (base, stats) = serve(mapOf("huge.bin" to ByteArray(8)))
+    val root = tempDir()
+    val installer = installer(root, segments = 2)
+
+    val result = installer.install(model, baseUrl = base)
+
+    assertEquals(PopopxModelInstallResult.Failed(PopopxModelInstallFailure.NotEnoughSpace), result)
+    assertEquals(0L, stats.bytes, "the budget must refuse before the network is touched")
+  }
+
+  @Test
+  fun finalizeWriteFailureIsTyped() = runBlocking {
+    val bytes = Random(10).nextBytes(32_000)
+    val model = model("blocked", file("w.bin", bytes) to bytes)
+    val (base, _) = serve(mapOf("w.bin" to bytes))
+    val root = tempDir()
+    val installer = installer(root, segments = 2)
+    // The install directory cannot exist: a plain file occupies its path, so the finalize move fails.
+    installer.dir(model).apply { parentFile.mkdirs(); writeText("occupied") }
+
+    val result = installer.install(model, baseUrl = base)
+
+    assertEquals(PopopxModelInstallResult.Failed(PopopxModelInstallFailure.SaveFailed), result)
+  }
+
+  @Test
+  fun aDeadPrimaryDemotesToTheMirrorWithinABoundedNumberOfAttempts() = runBlocking {
+    val alpha = Random(11).nextBytes(90_000)
+    val beta = Random(12).nextBytes(30_000)
+    val model = model(
+      "mirror",
+      file("alpha.bin", alpha) to alpha,
+      file("beta.bin", beta) to beta,
+    )
+    val (good, stats) = serve(mapOf("alpha.bin" to alpha, "beta.bin" to beta))
+    val (brokenPort, accepts) = brokenSource()
+    val root = tempDir()
+    val installer = PopopxModelInstaller(root, segments = 2) { url ->
+      listOf(url.replace(Regex("127\\.0\\.0\\.1:\\d+"), "127.0.0.1:$brokenPort"), url)
+    }
+
+    val result = installer.install(model, baseUrl = good)
+
+    assertTrue(result.ok, "the second source must deliver the same pinned bytes")
+    assertTrue(installer.verify(model))
+    assertEquals(alpha.size + beta.size, stats.bytes.toInt())
+    // 2 segments × 4 bounded attempts = 8 request attempts; HttpURLConnection retries an idempotent
+    // GET once on a corrupt connection, so the socket sees up to 16. The demotion means the second
+    // file never touches the dead host at all — without it the count would double again.
+    assertTrue(
+      accepts.get() <= 20,
+      "a dead source must cost a bounded number of connections, saw ${accepts.get()}",
+    )
+  }
+
+  @Test
+  fun resultTypesStayDistinct() {
+    assertIs<PopopxModelInstallResult.Failed>(PopopxModelInstallResult.Failed(PopopxModelInstallFailure.Unexpected))
+    assertFalse(PopopxModelInstallResult.Cancelled.ok)
+    assertFalse(PopopxModelInstallResult.Failed(PopopxModelInstallFailure.Network).ok)
+    assertTrue(PopopxModelInstallResult.Installed.ok)
   }
 }

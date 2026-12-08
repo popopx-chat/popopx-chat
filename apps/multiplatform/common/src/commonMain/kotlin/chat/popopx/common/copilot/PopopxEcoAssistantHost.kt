@@ -5,6 +5,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import chat.popopx.common.autoreply.PopopxAutoReplyDraft
+import chat.popopx.common.autoreply.PopopxAutoReplyInbox
 
 /**
  * What a platform must hand over for the whisper bar to exist, and the seam that keeps the bar in
@@ -29,16 +31,25 @@ class PopopxEcoGlue(
   val permissionUi: (@Composable (PopopxEcoSession) -> Unit)? = null,
   /** Whether the OS has the calendar permissions right now; a plain read, safe off the main thread. */
   val permissionsGranted: () -> Boolean = { calendar.permissionsGranted() },
-)
+  sender: PopopxEcoMessageSender? = null,
+) {
+  /**
+   * The send seam for a confirmed 「发给某人」 card. Built on first use so a surface that never stages
+   * a message never touches the membership gate or `ChatModel` — the desktop trees and the
+   * calendar-only tests included.
+   */
+  val messageSender: PopopxEcoMessageSender by lazy { sender ?: PopopxEcoMessageSender() }
+}
 
 /**
  * One assistant per surface, and the only place the assistant's state is held.
  *
  * The map is keyed by a caller-chosen string that names a *local* surface — a chat id, or the
  * discover tab — and nothing else. That key is not an address, a contact, or a session on the wire,
- * and it is the only identity the bar is given. This is the structural half of 「数据不出设备」: a
- * component that cannot name a recipient cannot message one, so the whisper bar has no way to reach
- * the peer even by passing the wrong argument.
+ * and it is the only identity the bar is given. The one path to a peer is the staged
+ * 「发给某人」 card: the user names the recipient in words, sees exactly what will be sent, and the
+ * message travels only after the 发送 tap — so no component can deliver anything by passing the
+ * wrong argument, because no argument ever is a recipient.
  */
 @Stable
 class PopopxEcoSession internal constructor(
@@ -72,16 +83,59 @@ class PopopxEcoSession internal constructor(
   var permissionsGranted by mutableStateOf(false)
     private set
 
+  /**
+   * Bumped when a turn needed the calendar without the permission: the platform slot observes it and
+   * opens the system dialog directly — the brief's 「直接发起系统日历权限请求」 — instead of the bar
+   * answering 「没有安排」 over a calendar it could not read.
+   */
+  var permissionRequestTick by mutableStateOf(0)
+    private set
+
+  /**
+   * A parsed 「发给某人」 request waiting on its confirm card — the brief's 暂存确认卡. Staged by
+   * [ask] from the intent grammar, immutable afterwards: what the card showed is what sends.
+   */
+  var stagedMessage by mutableStateOf<PopopxEcoMessageIntent?>(null)
+    private set
+
+  /** Why the last staged send failed, as a typed reason; the bar localizes it. */
+  var messageFailure by mutableStateOf<PopopxEcoMessageFailure?>(null)
+    private set
+
+  /** The recipient of the last successful staged send, for the localized 「已发送给…」 line. */
+  var messageSentTo by mutableStateOf<String?>(null)
+    private set
+
   /** The bar's own text, always processed, with no authorisation needed for it. */
   suspend fun ask(text: String, history: List<String> = emptyList()) {
     if (text.isBlank() || working) return
+    // A message-to-contact request stages a confirm card instead of a model turn: nothing leaves
+    // the phone until the user taps 发送, and the engine is never asked to "answer" a delivery
+    // command. `working` was not taken, so the card's buttons stay live.
+    PopopxEcoMessageIntents.parse(text)?.let {
+      stagedMessage = it
+      messageFailure = null
+      messageSentTo = null
+      reply = null
+      notice = null
+      return
+    }
+    messageSentTo = null
     working = true
     notice = null
     refreshPermissions()
     val outcome = runCatching { assistant.onMessage(text, history.filter { it.isNotBlank() }) }
     working = false
     outcome.fold(
-      onSuccess = { reply = it; notice = null; refreshCards() },
+      onSuccess = {
+        reply = it
+        notice = null
+        refreshCards()
+        if (it.permissionsNeeded) {
+          refreshPermissions()
+          if (!permissionsGranted) permissionRequestTick++
+        }
+      },
       onFailure = { reply = null; notice = FALLBACK_NOTICE },
     )
   }
@@ -114,6 +168,9 @@ class PopopxEcoSession internal constructor(
     assistant.enteredBackground()
     reply = null
     notice = null
+    stagedMessage = null
+    messageFailure = null
+    messageSentTo = null
     refreshCards()
   }
 
@@ -126,6 +183,9 @@ class PopopxEcoSession internal constructor(
     assistant.enteredBackground()
     reply = null
     notice = null
+    stagedMessage = null
+    messageFailure = null
+    messageSentTo = null
     refreshCards()
   }
 
@@ -140,6 +200,81 @@ class PopopxEcoSession internal constructor(
   fun onPermissionResult(granted: Boolean) {
     permissionsGranted = granted
     if (!granted) notice = PERMISSION_DENIED_NOTICE
+  }
+
+  /**
+   * The only path from the staged card to the wire — reached by the card's 发送 tap and nothing else.
+   *
+   * It runs the same checks the composer runs (the chat's own send switch, the bot `sndReady` rule,
+   * the membership gate) and pushes the returned row into the model exactly like the composer does.
+   * [working] locks the bar for the whole attempt, so a second tap cannot send twice; a failure keeps
+   * the card and names its reason instead of clearing it.
+   */
+  suspend fun sendStagedMessage() {
+    val intent = stagedMessage ?: return
+    if (working) return
+    working = true
+    messageFailure = null
+    val outcome = runCatching { glue.messageSender.send(intent) }
+    working = false
+    outcome.fold(
+      onSuccess = {
+        when (it) {
+          PopopxEcoMessageOutcome.Sent -> {
+            stagedMessage = null
+            messageFailure = null
+            messageSentTo = intent.recipient
+          }
+          is PopopxEcoMessageOutcome.Failed -> messageFailure = it.failure
+        }
+      },
+      onFailure = { messageFailure = PopopxEcoMessageFailure.SEND_REFUSED },
+    )
+  }
+
+  /** 取消 on the staged card: the request is dropped and nothing was ever sent. */
+  fun dismissStagedMessage() {
+    stagedMessage = null
+    messageFailure = null
+  }
+
+  /** The auto-reply draft waiting in this chat, if any — a background turn put it there. */
+  val autoReplyDraft: PopopxAutoReplyDraft?
+    get() = PopopxAutoReplyInbox.drafts[key]
+
+  /** Why the last auto-reply draft send failed, as a typed reason; the bar localizes it. */
+  var autoReplyFailure by mutableStateOf<PopopxEcoMessageFailure?>(null)
+    private set
+
+  /**
+   * 发送 on the auto-reply draft card: the same ladder as the staged message (send switch, bot
+   * sndReady, membership, the composer's own delivery), under the same [working] lock.
+   */
+  suspend fun sendAutoReplyDraft() {
+    val draft = autoReplyDraft ?: return
+    if (working) return
+    working = true
+    autoReplyFailure = null
+    val outcome = runCatching { glue.messageSender.sendTo(draft.contactId, draft.text) }
+    working = false
+    outcome.fold(
+      onSuccess = {
+        when (it) {
+          PopopxEcoMessageOutcome.Sent -> {
+            PopopxAutoReplyInbox.clear(key)
+            autoReplyFailure = null
+          }
+          is PopopxEcoMessageOutcome.Failed -> autoReplyFailure = it.failure
+        }
+      },
+      onFailure = { autoReplyFailure = PopopxEcoMessageFailure.SEND_REFUSED },
+    )
+  }
+
+  /** 忽略 on the auto-reply draft card: the draft is dropped; nothing was sent. */
+  fun dismissAutoReplyDraft() {
+    PopopxAutoReplyInbox.clear(key)
+    autoReplyFailure = null
   }
 
   /**

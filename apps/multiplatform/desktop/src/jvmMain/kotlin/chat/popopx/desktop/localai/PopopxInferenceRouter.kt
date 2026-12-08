@@ -55,6 +55,33 @@ class PopopxInferenceRouter(
     installedModels = PopopxLocalModelCatalog.all.filter { installer.isInstalled(it) }.map { it.id },
   )
 
+  /**
+   * One bounded completion for the on-device auto-reply drafter: both tiers are the user's own
+   * machine (loopback Ollama, then installed MNN weights), and a blank answer from either counts
+   * as "no model spoke" so the drafter uses its templates. Blocking by contract — the host calls
+   * this from its IO worker.
+   */
+  fun complete(prompt: String, maxTokens: Int = 320): String? {
+    if (prompt.isBlank()) return null
+    val external = ollama.probe()
+    if (external.running && external.models.isNotEmpty()) {
+      val model = chooseOllamaModel(external.models)
+      val text = runCatching { kotlinx.coroutines.runBlocking { ollama.generate(model, prompt, maxTokens) } }.getOrNull()
+      if (!text.isNullOrBlank()) return text
+    }
+    for (model in PopopxLocalModelCatalog.all) {
+      if (!installer.isInstalled(model)) continue
+      if (model.id !in verifiedThisSession) {
+        if (!installer.verify(model)) continue
+        verifiedThisSession.add(model.id)
+      }
+      if (!mnn.load(model.id, installer.dir(model))) continue
+      val text = mnn.generate(prompt, maxTokens)
+      if (!text.isNullOrBlank()) return text
+    }
+    return null
+  }
+
   private fun route(
     prompt: String,
     truncated: Boolean,
