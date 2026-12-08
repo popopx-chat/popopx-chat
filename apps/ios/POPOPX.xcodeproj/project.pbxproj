@@ -3288,7 +3288,15 @@
 				ENABLE_BITCODE = NO;
 				ENABLE_MODULE_VERIFIER = YES;
 				GCC_OPTIMIZATION_LEVEL = s;
+				"GCC_PREPROCESSOR_DEFINITIONS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"POPPX_MNN_ENABLED=1",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
+				"HEADER_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor/mnn/include",
+				);
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 POPOPX";
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
@@ -3308,6 +3316,30 @@
 				LLVM_LTO = YES;
 				MARKETING_VERSION = 7.1.2;
 				MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = "gnu11 gnu++17";
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-lc++",
+					"-F",
+					"$(PROJECT_DIR)/Vendor/mnn/MNN-iOS-CPU-GPU/Static",
+					"-framework",
+					"MNN",
+					"-framework",
+					"Metal",
+					"-framework",
+					"MetalKit",
+					"-framework",
+					"Accelerate",
+					"-framework",
+					"CoreML",
+					"-framework",
+					"CoreGraphics",
+					"-framework",
+					"CoreVideo",
+					"-framework",
+					"Foundation",
+					"-framework",
+					"Security",
+				);
 				OTHER_LDFLAGS = "-lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.popopxchat.popopx.POPOPXChat;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
@@ -3343,7 +3375,15 @@
 				ENABLE_CODE_COVERAGE = NO;
 				ENABLE_MODULE_VERIFIER = YES;
 				EXPORTED_SYMBOLS_FILE = "$(PROJECT_DIR)/POPOPXChat/exported_symbols.txt";
+				"GCC_PREPROCESSOR_DEFINITIONS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"POPPX_MNN_ENABLED=1",
+				);
 				GENERATE_INFOPLIST_FILE = YES;
+				"HEADER_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor/mnn/include",
+				);
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 POPOPX";
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				IPHONEOS_DEPLOYMENT_TARGET = "$(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)";
@@ -3363,6 +3403,30 @@
 				LLVM_LTO = YES;
 				MARKETING_VERSION = 7.1.2;
 				MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = "gnu11 gnu++17";
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"-lc++",
+					"-F",
+					"$(PROJECT_DIR)/Vendor/mnn/MNN-iOS-CPU-GPU/Static",
+					"-framework",
+					"MNN",
+					"-framework",
+					"Metal",
+					"-framework",
+					"MetalKit",
+					"-framework",
+					"Accelerate",
+					"-framework",
+					"CoreML",
+					"-framework",
+					"CoreGraphics",
+					"-framework",
+					"CoreVideo",
+					"-framework",
+					"Foundation",
+					"-framework",
+					"Security",
+				);
 				OTHER_LDFLAGS = "-lc++";
 				PRODUCT_BUNDLE_IDENTIFIER = com.popopxchat.popopx.POPOPXChat;
 				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";

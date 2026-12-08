@@ -62,6 +62,10 @@
         _lastError = @"MNN createLLM returned null";
         return NO;
     }
+    // The vendored archive is the CPU+Metal build, but the published model configs carry no
+    // backend_type and LlmConfig defaults to cpu; request Metal before load() builds the
+    // executor. Ops the Metal backend lacks fall back per-op to CPU inside MNN.
+    llm->set_config(R"({"backend_type":"metal"})");
     llm->load();
     _llm = std::shared_ptr<MNN::Transformer::Llm>(llm);
     _lastError = @"";
