@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <stdint.h>
 
+#include "../popopx_presets.h"
+
 // from the RTS
 void hs_init_with_rtsopts(int * argc, char **argv[]);
 
@@ -307,4 +309,30 @@ Java_chat_popopx_common_platform_CoreKt_chatResizeImageFile(JNIEnv *env, jclass 
     jstring res = decode_to_utf8_string(env, chat_resize_image_file(_path, maxSize, png));
     (*env)->ReleaseStringUTFChars(env, path, _path);
     return res;
+}
+
+// Preset nodes: decoded on demand from the obfuscated, per-build-keyed blob and released (after
+// zeroizing) before returning. Nothing keeps the plaintext beyond this call.
+static jbyteArray popopx_preset_nodes_bytes(JNIEnv *env, int kind) {
+    char *nodes = popopx_preset_nodes(kind);
+    if (nodes == NULL) return NULL;
+    size_t length = strlen(nodes);
+    jbyteArray arr = (*env)->NewByteArray(env, (jsize)length);
+    if (arr != NULL && length > 0) {
+        (*env)->SetByteArrayRegion(env, arr, 0, (jsize)length, (const jbyte *)nodes);
+    }
+    popopx_preset_nodes_free(nodes);
+    return arr;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_chat_popopx_common_platform_PopopxPresetNodesJni_nativeSmpPresetNodes(JNIEnv *env, jobject thiz) {
+    (void)thiz;
+    return popopx_preset_nodes_bytes(env, POPOPX_PRESET_SMP);
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_chat_popopx_common_platform_PopopxPresetNodesJni_nativeXftpPresetNodes(JNIEnv *env, jobject thiz) {
+    (void)thiz;
+    return popopx_preset_nodes_bytes(env, POPOPX_PRESET_XFTP);
 }

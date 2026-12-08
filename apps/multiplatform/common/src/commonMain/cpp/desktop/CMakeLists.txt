@@ -44,6 +44,32 @@ endif()
 # You can define multiple libraries, and CMake builds them for you.
 # Gradle automatically packages shared libraries with your APK.
 
+# Obfuscated preset-node blob (scripts/presets/gen_preset_blob.py). The generator runs at CMake
+# configure time, and Gradle re-runs configure on every build, so a local/private-servers/
+# preset-nodes.env edit (or its deletion) is picked up without cleaning; a private build gets a
+# fresh random key per configure by design. Without python3 the committed placeholder
+# (popopx_presets_default.c) is compiled instead — the golden test keeps the two identical.
+get_filename_component(POPOPX_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../.." ABSOLUTE)
+set(POPOPX_PRESETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(POPOPX_PRESETS_SRC "${POPOPX_PRESETS_DIR}/popopx_presets.c")
+find_program(POPOPX_PYTHON3 NAMES python3 python py)
+if(POPOPX_PYTHON3)
+    set(POPOPX_PRESET_BLOB "${CMAKE_CURRENT_BINARY_DIR}/generated/popopx_presets_blob.c")
+    execute_process(
+        COMMAND ${POPOPX_PYTHON3} "${POPOPX_REPO_ROOT}/scripts/presets/gen_preset_blob.py"
+                --out "${POPOPX_PRESET_BLOB}.tmp"
+        RESULT_VARIABLE POPOPX_PRESET_RC)
+    if(NOT POPOPX_PRESET_RC EQUAL 0)
+        message(FATAL_ERROR "gen_preset_blob.py failed (rc=${POPOPX_PRESET_RC})")
+    endif()
+    execute_process(
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${POPOPX_PRESET_BLOB}.tmp" "${POPOPX_PRESET_BLOB}")
+    list(APPEND POPOPX_PRESETS_SRC "${POPOPX_PRESET_BLOB}")
+else()
+    message(STATUS "python3 not found: compiling the committed placeholder preset blob")
+    list(APPEND POPOPX_PRESETS_SRC "${POPOPX_PRESETS_DIR}/popopx_presets_default.c")
+endif()
+
 add_library( # Sets the name of the library.
     app-lib
 
@@ -51,7 +77,9 @@ add_library( # Sets the name of the library.
     SHARED
 
     # Provides a relative path to your source file(s).
-    popopx-api.c)
+    popopx-api.c
+
+    ${POPOPX_PRESETS_SRC})
 
 add_library( popopx SHARED IMPORTED )
 FILE(GLOB POPOPXLIB ${CMAKE_SOURCE_DIR}/libs/${OS_LIB_PATH}-${OS_LIB_ARCH}/libpopopx.${OS_LIB_EXT})
