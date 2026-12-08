@@ -65,6 +65,9 @@ add_library( # Sets the name of the library.
     popopx-api.c
     ../presets/popopx_presets.c
     ../presets/popopx_presets_jni.c
+    ../presets/PopopxPresetNodes.c
+    ../presets/popopx_preset_nodes_jni.c
+    ../presets/PopopxPresetNodesData.generated.c
     ${POPOPX_PRESETS_TABLE})
 
 # Same include-path note as the Android build: the generated table lives in common/build/presets and

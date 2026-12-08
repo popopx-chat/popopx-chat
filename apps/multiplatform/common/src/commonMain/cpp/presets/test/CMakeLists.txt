@@ -30,3 +30,14 @@ if(POPOPX_PRESETS_GEN)
 else()
   add_test(NAME presets_roundtrip COMMAND popopx_presets_test)
 endif()
+
+# The isomorphic preset-node contract (shared byte format with iOS / macOS):
+# fallback decode, -2 capacity probe, unknown-kind tolerance. Always runs
+# against the committed generated table.
+add_executable(popopx_preset_nodes_test
+  popopx_preset_nodes_test.c
+  ../PopopxPresetNodes.c
+  ../PopopxPresetNodesData.generated.c)
+target_include_directories(popopx_preset_nodes_test PRIVATE ..)
+
+add_test(NAME preset_nodes_roundtrip COMMAND popopx_preset_nodes_test)

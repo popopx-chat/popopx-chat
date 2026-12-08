@@ -126,7 +126,10 @@ fi
 export PATH="/opt/homebrew/bin:$PATH"
 
 cd apps/multiplatform
-./gradlew --no-daemon \
+# Route gradle through the preset-node wrapper: with a private env it generates the
+# obfuscated node tables for this build and restores the committed fallback on exit;
+# without one it is a passthrough (CI / F-Droid / clones behave exactly as before).
+"$REPO_ROOT/scripts/android/with-prod-overrides.sh" ./gradlew --no-daemon \
   -Pandroid.injected.build.abi=arm64-v8a \
   "-Ppopopx.admitted.hostname.suffixes=$SUFFIXES" \
   "${tasks[@]}"
