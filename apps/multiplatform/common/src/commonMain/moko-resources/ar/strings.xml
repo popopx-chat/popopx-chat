@@ -4000,6 +4000,7 @@
   <string name="popopx_membership_trial_statement">يمكن للأجهزة الجديدة استخدام شبكة الخوادم المشفّرة مجانًا لمدة 3 أيام قبل الاشتراك. بعد انتهاء فترة الأيام الثلاثة، يلزم اشتراك نشط لإرسال الرسائل أو إنشاء القنوات والمجموعات.</string>
   <string name="popopx_membership_trial_ended_notice">انتهت أيام الوصول الثلاثة المجانية إلى شبكة الخوادم. اشترك لمواصلة إرسال الرسائل وإنشاء القنوات والمجموعات.</string>
   <string name="popopx_trial_expired_badge">انتهت فترة التجربة</string>
+  <string name="popopx_trial_expired_capsule">منتهية</string>
   <string name="popopx_trial_expired_banner_body">انتهت فترة الوصول المجاني إلى شبكة الخوادم. يبقى سجل الرسائل والبيانات المحلية متاحًا؛ اشترك لمتابعة إرسال الرسائل وإنشاء المجموعات.</string>
   <string name="popopx_trial_expired_compose_title">انتهت فترة التجربة — تم إيقاف الإرسال</string>
   <string name="popopx_trial_expired_compose_body">لا يزال بإمكانك قراءة السجل والبيانات المحلية. اشترك لاستئناف إرسال الرسائل.</string>

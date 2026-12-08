@@ -393,6 +393,9 @@ private fun PopopxTrialExpiredCapsule(onClick: () -> Unit) {
   val shape = RoundedCornerShape(PopopxSpace.l)
   val glass = PopopxGlassTier.Clear.style()
   val pressSource = remember { MutableInteractionSource() }
+  // The pill carries the short label (the row has no slack for the full sentence across five
+  // locales); the accessibility text keeps the full state name.
+  val label = stringResource(MR.strings.popopx_trial_expired_capsule)
   val spoken = stringResource(MR.strings.popopx_trial_expired_badge)
   Box(
     Modifier
@@ -410,18 +413,13 @@ private fun PopopxTrialExpiredCapsule(onClick: () -> Unit) {
           edge = glass.edge,
           topLit = glass.topLitRim,
         )
-        .padding(horizontal = PopopxSpace.s)
+        .padding(horizontal = PopopxSpace.xs)
         .clearAndSetSemantics { contentDescription = spoken },
-      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs, Alignment.CenterHorizontally),
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs, Alignment.CenterHorizontally),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      Box(
-        Modifier
-          .size(PopopxSize.statusDot)
-          .background(danger, CircleShape)
-      )
       Icon(painterResource(MR.images.ic_warning_filled), null, Modifier.size(PopopxSize.iconM), tint = danger)
-      Text(spoken, style = PopopxTypeScale.micro, color = danger, maxLines = 1)
+      Text(label, style = PopopxTypeScale.micro, color = danger, maxLines = 1)
     }
   }
 }
