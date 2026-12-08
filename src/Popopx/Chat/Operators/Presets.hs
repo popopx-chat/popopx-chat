@@ -1,18 +1,23 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedLists #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Popopx.Chat.Operators.Presets where
 
+import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty)
 import qualified Data.List.NonEmpty as L
+import qualified Data.Text as T
 import Popopx.Chat.Operators
+import Popopx.Chat.Operators.PresetNodes (PresetNodeHosts (..))
 import Popopx.Chat.Protocol (mkRelayProfile)
 import Popopx.Messaging.Agent.Env.SQLite (allRoles)
 import Popopx.Messaging.Agent.Store.Entity
 import Popopx.Messaging.Encoding.String (strDecode)
-import Popopx.Messaging.Protocol (ProtocolType (..), SMPServer, XFTPServerWithAuth)
+import Popopx.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..), ProtocolType (..), SMPServer, XFTPServerWithAuth)
+import Popopx.Messaging.Transport.Client (TransportHost (..))
 
 operatorPopopxChat :: NewServerOperator
 operatorPopopxChat =
@@ -101,6 +106,47 @@ popopxXFTPServers =
     "xftp://ADNACGGvTB-Vq0zdFobUIWy6_uW5OuYN5hAxBZRCUzc=@x1.example.invalid,mnr66jx224btvgo64i4ff2do5oamzndxrhrdaz77hunqbiwehfbfgxqd.onion:443",
     "xftp://f-ia0_cgRPsw5YZ3Wwjn1tTt-TjXoiDhiohrqfghA4A=@x2.example.invalid,kyybfm6ecp2cijpdvtq2mdlkyq3kicijk62amatwnppfwp7rkuffwkad.onion:443"
   ]
+
+-- Injected variants. The literals above stay the compiled placeholders: these replace only the
+-- clearnet domain of each template, positionally, and only when the injected list matches the
+-- template count. A host paired with another server's key hash would silently dial the wrong
+-- TLS identity, so any disagreement (missing tables, guard refusal, a stale env file) keeps the
+-- placeholder list for that kind instead of guessing.
+setClearnetHost :: String -> ProtocolServer p -> ProtocolServer p
+setClearnetHost h srv = srv {host = fmap replace (host srv)}
+  where
+    replace = \case
+      THDomainName _ -> THDomainName h
+      other -> other
+
+enabledPopopxChatSMPServersWith :: PresetNodeHosts -> NonEmpty SMPServer
+enabledPopopxChatSMPServersWith PresetNodeHosts {smpHosts = hosts} =
+  case (L.nonEmpty hosts, length hosts == L.length enabledPopopxChatSMPServers) of
+    (Just hs, True) -> L.zipWith setClearnetHost hs enabledPopopxChatSMPServers
+    _ -> enabledPopopxChatSMPServers
+
+popopxXFTPServersWith :: PresetNodeHosts -> NonEmpty XFTPServerWithAuth
+popopxXFTPServersWith PresetNodeHosts {xftpHosts = hosts} =
+  case (L.nonEmpty hosts, length hosts == L.length popopxXFTPServers) of
+    (Just hs, True) -> L.zipWith (\srv h -> srv {protoServer = setClearnetHost h (protoServer srv)}) popopxXFTPServers hs
+    _ -> popopxXFTPServers
+
+popopxChatSMPServersWith :: PresetNodeHosts -> [NewUserServer 'PSMP]
+popopxChatSMPServersWith = map (presetServer' True) . L.toList . enabledPopopxChatSMPServersWith
+
+-- Relays are not part of the env contract (generate.py carries SMP and XFTP hosts only), so the
+-- relay rows and their example.invalid links stay placeholders in every build.
+allPresetServersWith :: PresetNodeHosts -> NonEmpty SMPServer
+allPresetServersWith hosts = enabledPopopxChatSMPServersWith hosts <> chatRelaySMPServers
+
+-- Every offered host must be covered by the operator's domains or the launch-after-next hits
+-- the UNIQUE constraint explained above. matchingHost compares suffixes, so each injected host
+-- covers itself; example.invalid stays for the relay rows and the fallback templates.
+operatorPopopxChatWith :: PresetNodeHosts -> NewServerOperator
+operatorPopopxChatWith PresetNodeHosts {smpHosts = hosts}
+  | length hosts == L.length enabledPopopxChatSMPServers =
+      operatorPopopxChat {serverDomains = nub (map T.pack hosts <> serverDomains operatorPopopxChat)}
+  | otherwise = operatorPopopxChat
 
 -- The cluster's chat relays. A relay is a different transport from an SMP server, so none of these
 -- addresses is offered to new users as an SMP server; each appears in chatRelaySMPServers below, where

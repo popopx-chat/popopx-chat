@@ -475,6 +475,7 @@
                   "chat_parse_server"
                   "chat_parse_uri"
                   "chat_password_hash"
+                  "chat_preset_nodes"
                   "chat_read_file"
                   "chat_recv_msg"
                   "chat_recv_msg_wait"

@@ -26,15 +26,47 @@ for elem in "${exports[@]}"; do count=$(grep -R "\"$elem\"" flake.nix | wc -l); 
 
 rm -rf $BUILD_DIR
 
+# macOS 27's /usr/lib/libcrypto.dylib aborts the process when another OpenSSL is
+# already loaded. GHC's TemplateHaskell loader preloads each package's
+# extra-libraries by leaf name, so building any module with TH dlopens
+# "libcrypto.dylib" and dyld picks Apple's stub even though pppxmq already
+# linked a real OpenSSL 3. cabal strips DYLD_* from the environments it hands
+# to child processes, so the redirect ships as a compiler wrapper selected
+# with --with-ghc (see scripts/desktop/ghc-dyld-crypto.sh).
+export POPOPX_REAL_GHC="$(command -v ghc)"
+GHC_WRAPPER="$(pwd)/scripts/desktop/ghc-dyld-crypto.sh"
+
+# cabal runs hsc2hs as its own program, outside the compiler wrapper, and pppxmq's
+# extra-libraries put -lcrypto on that link too (as well as on the final one). The
+# CLT SDK ships no libcrypto stub, so seed ld with the OpenSSL 3 directories the
+# store's pppxmq units reference. This decides only what the helper links against at
+# build time; the image the app loads is the one rewritten to @rpath below, and the
+# TH loader's leaf-name dlopen is steered by the wrapper with the exact unit.
+CRYPTO_LIB_PATH=
+for pppxmq_lib in $(find "${XDG_STATE_HOME:-$HOME/.local/state}/cabal/store" "$HOME/.cabal/store" -name 'libHSpppxmq-*-ghc*.dylib' 2>/dev/null); do
+    crypto_ref=$(otool -L "$pppxmq_lib" | awk '/\/libcrypto[^ ]*\.dylib/ {print $1; exit}')
+    [ -n "$crypto_ref" ] || continue
+    crypto_dir=$(dirname "$crypto_ref")
+    [ -e "$crypto_dir/libcrypto.dylib" ] || continue
+    case ":$CRYPTO_LIB_PATH:" in *":$crypto_dir:"*) continue ;; esac
+    case "$crypto_dir" in
+        /nix/*) CRYPTO_LIB_PATH="$crypto_dir${CRYPTO_LIB_PATH:+:$CRYPTO_LIB_PATH}" ;;
+        *) CRYPTO_LIB_PATH="${CRYPTO_LIB_PATH:+$CRYPTO_LIB_PATH:}$crypto_dir" ;;
+    esac
+done
+if [ -n "$CRYPTO_LIB_PATH" ]; then
+    export LIBRARY_PATH="$CRYPTO_LIB_PATH${LIBRARY_PATH:+:$LIBRARY_PATH}"
+fi
+
 if [[ "$DATABASE_BACKEND" == "postgres" ]]; then
     echo "Building with postgres backend..."
-    cabal build lib:popopx-chat lib:popopx-chat --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'popopxmq +client_library +client_postgres' --constraint 'popopx-chat +client_library +client_postgres'
+    cabal build lib:popopx-chat lib:popopx-chat --with-ghc="$GHC_WRAPPER" --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'popopxmq +client_library +client_postgres' --constraint 'popopx-chat +client_library +client_postgres'
 else
     echo "Building with sqlite backend..."
     # direct-sqlcipher's crypto provider is flag-gated (manual/default, both False); without one,
     # `PRAGMA key` is a no-op and the database stays plaintext. Flake.nix has always set
     # commoncrypto for darwin, the release script did not.
-    cabal build lib:popopx-chat lib:popopx-chat --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'popopxmq +client_library' --constraint 'popopx-chat +client_library' --constraint 'direct-sqlcipher +commoncrypto'
+    cabal build lib:popopx-chat lib:popopx-chat --with-ghc="$GHC_WRAPPER" --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'popopxmq +client_library' --constraint 'popopx-chat +client_library' --constraint 'direct-sqlcipher +commoncrypto'
 fi
 
 cd $BUILD_DIR/build
@@ -142,6 +174,15 @@ for lib in $(find . -type f -name "*.$LIB_EXT"); do
     for RPATH in $RPATHS; do
         install_name_tool -delete_rpath $RPATH $lib
     done
+done
+
+# install_name_tool rewrites the Mach-O and invalidates whatever signature the dylib had.
+# On Apple Silicon dyld refuses to load an image whose signature no longer matches its bytes
+# (the process is SIGKILLed), so every dylib edited above - and every copy that may have been
+# carried along - must be ad-hoc signed again before packaging. Release builds replace this
+# ad-hoc signature with the Developer ID one in sign-libs-mac.sh.
+for lib in $(find . -type f -name "*.$LIB_EXT"); do
+    codesign --force --sign - --timestamp=none "$lib" || exit 1
 done
 
 LOCAL_DIRS=`for lib in $(find . -type f -name "*.$LIB_EXT"); do otool -l $lib | grep -E "/Users|/opt/|/usr/local" && echo $lib || true; done`

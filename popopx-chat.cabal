@@ -66,6 +66,7 @@ library
       Popopx.Chat.Mobile.WebRTC
       Popopx.Chat.Operators
       Popopx.Chat.Operators.Conditions
+      Popopx.Chat.Operators.PresetNodes
       Popopx.Chat.Operators.Presets
       Popopx.Chat.Options
       Popopx.Chat.Options.DB

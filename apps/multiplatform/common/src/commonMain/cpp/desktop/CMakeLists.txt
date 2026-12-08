@@ -71,7 +71,14 @@ add_library( # Sets the name of the library.
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_definitions(app-lib PRIVATE POPOPX_ANTIDEBUG_ENFORCE=1)
 endif()
-option(POPOPX_PTRACE_DENY_ATTACH "Call ptrace(PT_DENY_ATTACH) when the library loads" OFF)
+# Phase 3: non-Debug builds also refuse debugger attaches outright. Debug builds default this
+# off, but -DPOPOPX_PTRACE_DENY_ATTACH=ON (or the runtime opt-out above) can still flip it.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(POPOPX_PTRACE_DENY_ATTACH_DEFAULT OFF)
+else()
+    set(POPOPX_PTRACE_DENY_ATTACH_DEFAULT ON)
+endif()
+option(POPOPX_PTRACE_DENY_ATTACH "Call ptrace(PT_DENY_ATTACH) when the library loads" ${POPOPX_PTRACE_DENY_ATTACH_DEFAULT})
 if(POPOPX_PTRACE_DENY_ATTACH)
     target_compile_definitions(app-lib PRIVATE POPOPX_PTRACE_DENY_ATTACH=1)
 endif()

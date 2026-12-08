@@ -33,6 +33,7 @@ import Popopx.Chat.Call (supportedCallVRange)
 import Popopx.Chat.Controller
 import Popopx.Chat.Library.Commands
 import Popopx.Chat.Operators
+import Popopx.Chat.Operators.PresetNodes (PresetNodeHosts (..))
 import Popopx.Chat.Operators.Presets
 import Popopx.Chat.Options
 import Popopx.Chat.Options.DB
@@ -59,8 +60,14 @@ import qualified Popopx.Messaging.TMap as TM
 import qualified UnliftIO.Exception as E
 import UnliftIO.STM
 
+-- | The pure default: compiled placeholder nodes only. Anything that starts a real client
+-- goes through 'defaultChatConfigWithPresetNodes' with the tables the native library
+-- resolved (see Popopx.Chat.Mobile).
 defaultChatConfig :: ChatConfig
-defaultChatConfig =
+defaultChatConfig = defaultChatConfigWithPresetNodes (PresetNodeHosts [] [])
+
+defaultChatConfigWithPresetNodes :: PresetNodeHosts -> ChatConfig
+defaultChatConfigWithPresetNodes presetHosts =
   ChatConfig
     { agentConfig =
         defaultAgentConfig
@@ -83,10 +90,10 @@ defaultChatConfig =
         PresetServers
           { operators =
               [ PresetOperator
-                  { operator = Just operatorPopopxChat,
-                    smp = popopxChatSMPServers,
+                  { operator = Just (operatorPopopxChatWith presetHosts),
+                    smp = popopxChatSMPServersWith presetHosts,
                     useSMP = 4,
-                    xftp = map (presetServer True) $ L.toList popopxXFTPServers,
+                    xftp = map (presetServer True) $ L.toList (popopxXFTPServersWith presetHosts),
                     useXFTP = 3,
                     chatRelays = popopxChatRelays,
                     useChatRelays = 3
@@ -98,7 +105,7 @@ defaultChatConfig =
       -- please note: if these servers are changed, this option needs to be split to two,
       -- to have a different set of servers on the receiving end and on the sending end.
       -- To preserve backward compatibility receiving end should update before the sending.
-      shortLinkPresetServers = allPresetServers,
+      shortLinkPresetServers = allPresetServersWith presetHosts,
       presetDomains = [],
       tbqSize = 1024,
       maxChats = 5000,
@@ -285,14 +292,14 @@ newChatController
       randomServerCfgs name p opDomains rndSrvs =
         toJustOrError name $ L.nonEmpty $ agentServerCfgs p opDomains $ concatMap (pServers p) rndSrvs
       agentServers :: DB.Connection -> ChatConfig -> NonEmpty PresetOperator -> RandomAgentServers -> IO InitialAgentServers
-      agentServers db ChatConfig {presetServers = PresetServers {ntf, netCfg}, presetDomains} presetOps as = do
+      agentServers db ChatConfig {presetServers = PresetServers {ntf, netCfg}, presetDomains, shortLinkPresetServers} presetOps as = do
         users <- getUsers db
         ops <- getUpdateServerOperators db presetOps (null users)
         let opDomains = operatorDomains $ mapMaybe snd ops
         (smp', xftp') <- unzip <$> mapM (getServers ops opDomains) users
         let useServices = M.fromList $ map (\User {agentUserId = AgentUserId uId, clientService} -> (uId, isTrue clientService)) users
             entitlements = M.fromList $ mapMaybe (\User {agentUserId = AgentUserId uId, profile = LocalProfile {localBadge}} -> (uId,) <$> badgeServerCredential localBadge) users
-        pure InitialAgentServers {smp = M.fromList (optServers smp' smpServers), xftp = M.fromList (optServers xftp' xftpServers), entitlements, ntf, netCfg, useServices, presetDomains, presetServers = L.toList allPresetServers}
+        pure InitialAgentServers {smp = M.fromList (optServers smp' smpServers), xftp = M.fromList (optServers xftp' xftpServers), entitlements, ntf, netCfg, useServices, presetDomains, presetServers = L.toList shortLinkPresetServers}
         where
           optServers :: [(UserId, NonEmpty (ServerCfg p))] -> [ProtoServerWithAuth p] -> [(UserId, NonEmpty (ServerCfg p))]
           optServers srvs overrides_ = case L.nonEmpty overrides_ of

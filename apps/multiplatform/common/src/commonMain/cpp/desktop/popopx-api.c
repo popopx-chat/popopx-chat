@@ -49,6 +49,7 @@ extern char *chat_recv_msg(chat_ctrl ctrl); // deprecated
 extern char *chat_recv_msg_wait(chat_ctrl ctrl, const int wait);
 extern char *chat_parse_markdown(const char *str);
 extern char *chat_parse_server(const char *str);
+extern char *chat_preset_nodes(void);
 extern char *chat_parse_uri(const char *str, const int safe);
 extern char *chat_password_hash(const char *pwd, const char *salt);
 extern char *chat_valid_name(const char *name);
@@ -347,6 +348,14 @@ static jbyteArray popopx_preset_nodes_bytes(JNIEnv *env, int kind) {
         capacity *= 8;
     }
     return NULL;
+}
+
+// What the Haskell core itself decoded through the native tables (guard included). This is
+// the seam probe: it proves the core dylib resolves popopx_preset_nodes_copy from this image
+// and returns the tables that were compiled in here, not a copy of its own.
+JNIEXPORT jstring JNICALL
+Java_chat_popopx_common_platform_CoreKt_chatPresetNodes(JNIEnv *env, jclass clazz) {
+    return decode_to_utf8_string(env, chat_preset_nodes());
 }
 
 JNIEXPORT jbyteArray JNICALL

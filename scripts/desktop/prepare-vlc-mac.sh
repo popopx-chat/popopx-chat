@@ -28,12 +28,17 @@ cd tmp
 curl --tlsv1.2 "${vlc_url}" -L -o vlc
 unzip -oqq vlc
 install_name_tool -add_rpath "@loader_path/VLC.app/Contents/MacOS/lib" vlc-cache-gen
+# install_name_tool invalidates the existing signature; arm64 dyld kills the process on load
+# of an image whose signature no longer matches, so re-sign everything we just edited.
+codesign --force --sign - --timestamp=none vlc-cache-gen || exit 1
 cd VLC.app/Contents/MacOS/lib
 for lib in $(ls *.dylib); do install_name_tool -add_rpath "@loader_path" $lib 2> /dev/null || true; done
+for lib in $(ls *.dylib); do codesign --force --sign - --timestamp=none $lib || exit 1; done
 cd ../plugins
 for lib in $(ls *.dylib); do
     install_name_tool -add_rpath "@loader_path/../../" $lib 2> /dev/null || true
 done
+for lib in $(ls *.dylib); do codesign --force --sign - --timestamp=none $lib || exit 1; done
 cd ..
 ../../../vlc-cache-gen plugins
 cp lib/* $vlc_dir/

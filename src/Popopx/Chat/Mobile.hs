@@ -45,6 +45,7 @@ import Popopx.Chat.Markdown (parseUri, parsedMarkdown, sanitizeUri)
 import Popopx.Chat.Mobile.File
 import Popopx.Chat.Mobile.Shared
 import Popopx.Chat.Mobile.WebRTC
+import Popopx.Chat.Operators.PresetNodes (PresetNodeHosts (..), readPresetNodeHosts)
 import Popopx.Chat.Options
 import Popopx.Chat.Options.DB
 import Popopx.Chat.Remote.Types
@@ -136,6 +137,7 @@ foreign export ccall "chat_recv_msg_wait" cChatRecvMsgWait :: StablePtr ChatCont
 foreign export ccall "chat_parse_markdown" cChatParseMarkdown :: CString -> IO CJSONString
 
 foreign export ccall "chat_parse_server" cChatParseServer :: CString -> IO CJSONString
+foreign export ccall "chat_preset_nodes" cChatPresetNodes :: IO CJSONString
 
 foreign export ccall "chat_parse_uri" cChatParseUri :: CString -> CInt -> IO CJSONString
 
@@ -249,6 +251,14 @@ cChatParseMarkdown s = newCStringFromLazyBS . chatParseMarkdown =<< B.packCStrin
 cChatParseServer :: CString -> IO CJSONString
 cChatParseServer s = newCStringFromLazyBS . chatParseServer =<< B.packCString s
 
+-- | the preset-node tables the core resolved through the native decoder, as
+-- {"smp":[...],"xftp":[...]}. Empty lists mean the guard refused the process or the
+-- native tables were unreachable; the compiled placeholders stay in effect then.
+cChatPresetNodes :: IO CJSONString
+cChatPresetNodes = do
+  PresetNodeHosts {smpHosts, xftpHosts} <- readPresetNodeHosts
+  newCStringFromLazyBS $ J.encode $ J.object ["smp" J..= smpHosts, "xftp" J..= xftpHosts]
+
 -- | parse web URI - returns ParsedUri JSON
 cChatParseUri :: CString -> CInt -> IO CJSONString
 cChatParseUri s safe = newCStringFromLazyBS . chatParseUri (safe /= 0) =<< B.packCString s
@@ -320,8 +330,11 @@ mobileChatOpts dbOptions tbqSize =
     }
 
 defaultMobileConfig :: ChatConfig
-defaultMobileConfig =
-  defaultChatConfig
+defaultMobileConfig = defaultMobileConfigWithPresetNodes (PresetNodeHosts [] [])
+
+defaultMobileConfigWithPresetNodes :: PresetNodeHosts -> ChatConfig
+defaultMobileConfigWithPresetNodes presetHosts =
+  (defaultChatConfigWithPresetNodes presetHosts)
     { confirmMigrations = MCYesUp,
       logLevel = CLLError,
       deviceNameForRemote = "Mobile"
@@ -350,7 +363,8 @@ chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExce
     opts = mobileChatOpts (removeDbKey chatDbOpts) (fromIntegral queueSize)
     initialize st db = do
       user_ <- liftIO $ getActiveUser_ st
-      first DBMAgentError <$> newChatController db user_ defaultMobileConfig opts backgroundMode
+      presetHosts <- readPresetNodeHosts
+      first DBMAgentError <$> newChatController db user_ (defaultMobileConfigWithPresetNodes presetHosts) opts backgroundMode
     migrate createStore dbOpts confirmMigrations =
       ExceptT $
         (first (DBMErrorMigration errDbStr) <$> createStore dbOpts confirmMigrations)

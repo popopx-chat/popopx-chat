@@ -30,6 +30,9 @@ external fun chatRecvMsg(ctrl: ChatCtrl): String
 external fun chatRecvMsgWait(ctrl: ChatCtrl, timeout: Int): String
 external fun chatParseMarkdown(str: String): String
 external fun chatParseServer(str: String): String
+// {"smp":[...],"xftp":[...]} decoded by the Haskell core through the native tables; empty
+// lists mean the anti-debug guard refused the process or the native image was unreachable.
+external fun chatPresetNodes(): String
 external fun chatParseUri(str: String, safe: Int): String
 external fun chatPasswordHash(pwd: String, salt: String): String
 external fun chatValidName(name: String): String
