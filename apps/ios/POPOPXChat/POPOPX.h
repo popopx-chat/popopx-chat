@@ -18,6 +18,12 @@
 // Returns 0 on success with buf NUL-terminated ("\n"-separated hostnames), negative on failure.
 extern int popopx_preset_nodes_copy(int kind, char *buf, size_t cap);
 
+// Integration probe from the Haskell core: writes the primary hosts of the
+// effective (post-substitution) preset rows, "\n"-joined, same kind codes and
+// return contract as popopx_preset_nodes_copy. 0 success, -1 unknown kind,
+// -2 null buffer or too small.
+extern int popopx_chat_preset_effective_hosts(int kind, char *buf, size_t cap);
+
 extern void hs_init(int argc, char **argv[]);
 
 typedef void* chat_ctrl;
