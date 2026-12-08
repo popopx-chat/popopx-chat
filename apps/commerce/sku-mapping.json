@@ -121,6 +121,28 @@
       "unmatchedReason": "the node-badge subscription is the App Store tier; Android badges are the supporter/legend Play family (badge_* / subscr_badge_*), and no node badge product exists on Play"
     },
     {
+      "intent": "node.badge.pass.days30",
+      "kind": "oneTimePass",
+      "ios": {
+        "family": "nodeBadge",
+        "case": "pass30Days",
+        "productId": "com.popopx.badge.node.pass.30d"
+      },
+      "android": null,
+      "unmatchedReason": "the node-badge time pass is the App Store tier (non-renewing subscription); Android lights badges through its ledger and voucher channel, not a Play product"
+    },
+    {
+      "intent": "node.badge.pass.days365",
+      "kind": "oneTimePass",
+      "ios": {
+        "family": "nodeBadge",
+        "case": "pass365Days",
+        "productId": "com.popopx.badge.node.pass.365d"
+      },
+      "android": null,
+      "unmatchedReason": "the node-badge time pass is the App Store tier (non-renewing subscription); Android lights badges through its ledger and voucher channel, not a Play product"
+    },
+    {
       "intent": "node.gift.annual",
       "kind": "giftCard",
       "ios": {

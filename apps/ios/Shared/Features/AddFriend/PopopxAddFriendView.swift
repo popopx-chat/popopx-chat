@@ -184,7 +184,9 @@ struct PopopxAddFriendView: View {
         .popopxToast(toast)
         .sheet(isPresented: $showsScanner) {
             PopopxScannerSheet(onScan: { scanned in
-                linkText = scanned
+                // A scanned link carries the relay hostname; echo nothing into the field so the
+                // UI never shows smp*/xftp* hosts. The submit toast states the outcome instead.
+                linkText = ""
                 Task { @MainActor in await submit(scanned) }
             })
         }

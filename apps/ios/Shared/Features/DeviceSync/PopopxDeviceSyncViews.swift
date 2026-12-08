@@ -22,8 +22,12 @@ struct PopopxLinkDeviceCard: View {
     @State private var syncHistory = true
     @State private var note = ""
     @State private var authorizing = false
+    @State private var toast = PopopxToastModel()
 
     private var offer: PopopxLinkOffer { pending.offer }
+
+    /// How long the success receipt stays on screen before the sheet closes itself.
+    private static let successDismissDelay: Duration = .milliseconds(900)
 
     var body: some View {
         PopopxSheetContainer(
@@ -76,28 +80,41 @@ struct PopopxLinkDeviceCard: View {
         } footer: {
             VStack(spacing: PopopxMetrics.spaceS) {
                 PopopxButton(Copy.authorize, systemImage: "checkmark.shield", isLoading: authorizing) {
-                    authorizing = true
-                    let ok = await manager.authorize(pending, syncHistory: syncHistory, note: note)
-                    authorizing = false
-                    if ok {
-                        manager.lastNote = nil
-                        manager.pending = nil
-                        dismiss()
-                    }
+                    await authorize()
                 }
-                .disabled(!offer.isLive())
+                .disabled(!offer.isLive() || authorizing)
                 PopopxButton(Copy.cancel, role: .secondary) {
                     manager.lastNote = nil
                     manager.pending = nil
                     dismiss()
                 }
+                .disabled(authorizing)
             }
             .padding(.horizontal, PopopxMetrics.gutter)
             .padding(.vertical, PopopxMetrics.spaceM)
         }
+        .popopxToast(toast)
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled(authorizing)
+    }
+
+    /// One submit at a time: the guard keeps a double tap from ever starting a second handshake,
+    /// `authorizing` keeps the button disabled, and every exit path re-enables it via `defer`.
+    /// Success is the Mac's `PPX-LINK-ACK` receipt — the toast confirms it and the sheet closes
+    /// itself; a failure leaves the specific reason in `manager.lastNote` and stays open.
+    private func authorize() async {
+        guard !authorizing else { return }
+        authorizing = true
+        defer { authorizing = false }
+        let result = await manager.authorize(pending, syncHistory: syncHistory, note: note)
+        guard result == .linked else { return }
+        PopopxHaptics.notice(.success)
+        toast.show(String(format: Copy.linkedToastFormat, offer.macName ?? Copy.unknownDesktop))
+        manager.lastNote = nil
+        try? await Task.sleep(for: Self.successDismissDelay)
+        manager.pending = nil
+        dismiss()
     }
 
     private func expiryText(now: Date) -> String {
@@ -144,6 +161,7 @@ struct PopopxLinkDeviceCard: View {
         static let syncHistoryNote = NSLocalizedString("Sends a sealed snapshot of recent text messages; it can only be opened with this pairing code.", comment: "linking card: history note")
         static let securityNote = NSLocalizedString("The link is created over your local network. To unlink later, use Me → Settings → Linked devices.", comment: "linking card: security note")
         static let authorize = NSLocalizedString("Authorize", comment: "linking card: authorize button")
+        static let linkedToastFormat = NSLocalizedString("Linked to %@", comment: "linking card: success toast")
         static let cancel = NSLocalizedString("Cancel", comment: "linking card: cancel button")
     }
 }

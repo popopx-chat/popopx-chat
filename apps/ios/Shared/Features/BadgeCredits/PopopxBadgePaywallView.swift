@@ -18,10 +18,18 @@
 //  So the layout here is first written as the fixed table `PopopxPaywallPlan.sections(tab:)` (tiers, order, titles, notes
 //  are all decided by code), and StoreKit only answers a price string; `PopopxNodeBadgeSku.allCases` appears in this file
 //  not even once.
-//  When the store is not ready yet (offline, StoreKit failure, first load in flight), cards are still drawn and buttons still disabled,
-//  and the price slot shows each SKU's own `fallbackPriceText` — that is a **known list price**, not a guess:
+//  When the store is not ready yet (offline, StoreKit failure, first load in flight), cards are still drawn, the price slot
+//  shows each SKU's own `fallbackPriceText` — that is a **known list price**, not a guess:
 //  it equals the face value configured in App Store Connect, and once a real price is fetched it is displaced by `displayPrice`.
-//  This way the two common failures, "a completely blank page" or "a button that taps but does nothing", cannot occur.
+//  The buy buttons stay live in that state (product ruling 2026-12-08): a tap asks the store manager to refetch, and a
+//  failed load answers with an honest error toast — never with a greyed-out button the user cannot interpret. What may
+//  disable a button is stated once, in `PopopxPaywallPurchaseRules`: an active subscription of the same period, or a
+//  transaction in flight. Remaining badge days never block a new purchase; stacking is the product's intent.
+//
+//  ### Two payment paths, stated side by side (product ruling 2026-12-08)
+//  The badge tab shows the auto-renewing pair **and** the "按天数购买（一次性时长包）" day packs: a one-time pass buys
+//  `period.days` days that stack on the time left, and its card carries `oneTimePurchaseStatement` in the same footnote
+//  slot where a subscription carries the 3.1.2(c) renewal text. The two paths differ only in "will it charge again".
 //
 //  ### Three things that must be said clearly, none of them allowed to be vague
 //  1. **Auto-renewal**: `PopopxCommerceCopy.renewalStatement` (the full 3.1.2(c) wording) appears only on subscription tiers,
@@ -59,6 +67,10 @@ import POPOPXChat
 struct PopopxPaywallSection: Identifiable, Hashable {
     enum Kind: Hashable {
         case subscription(PopopxNodeBadgePeriod)
+        /// One-time duration pack: pay once, get `period.days` days, **never auto-renews**.
+        /// It is a separate case from `.subscription` (rather than a bool on the subscription) because these two families'
+        /// renewal wording, restore semantics and accounting paths all differ — only distinguishing them by type makes a missing branch a compile error.
+        case oneTimePass(PopopxNodeBadgePeriod)
         case giftCard(PopopxNodeBadgePeriod)
     }
 
@@ -73,15 +85,17 @@ struct PopopxPaywallSection: Identifiable, Hashable {
     var period: PopopxNodeBadgePeriod? {
         switch kind {
         case let .subscription(period): period
+        case let .oneTimePass(period): period
         case let .giftCard(period): period
         }
     }
 
-    /// The button verb is chosen per tier: subscription is "light up", the gift is "buy one voucher".
-    /// Two actions are two different things for the user, and sharing one "buy now" would make "buy for someone else" read as "buy for yourself".
+    /// The button verb is chosen per tier: subscription is "light up", the pass is "buy pass", the gift is "buy one voucher".
+    /// Three actions are three different things for the user, and sharing one "buy now" would make "buy for someone else" read as "buy for yourself".
     var actionTitle: String {
         switch kind {
         case .subscription: NSLocalizedString("Light up", comment: "")
+        case .oneTimePass: PopopxCommerceCopy.passActionTitle
         case .giftCard: NSLocalizedString("Buy gift voucher", comment: "")
         }
     }
@@ -122,6 +136,16 @@ enum PopopxPaywallPlan {
                                                             note: NSLocalizedString("One annual tier; renew any time before it expires", comment: ""),
                                                             badge: nil,
                                                             sku: .subscriptionAnnual)
+                                   ]),
+                // Second group: the tiers that end after one payment. Its title is the opposite of the first group's,
+                // and so is the card footnote (see `tierCard`). The durations share the subscription group's cycle
+                // (30/365 days) and the prices are the same tiers $6.99 / $49.99 — the two paths differ only in
+                // "will it charge again", not in what you get. A pass stacks on the days already left.
+                PopopxPaywallGroup(id: "oneTime",
+                                   title: PopopxCommerceCopy.paywallOneTimeGroupTitle,
+                                   sections: [
+                                       passSection(.monthly, .pass30Days),
+                                       passSection(.annual, .pass365Days)
                                    ])
             ]
         case .giftCard:
@@ -146,10 +170,51 @@ enum PopopxPaywallPlan {
         groups(tab: tab).flatMap(\.sections)
     }
 
+    /// The pass tier card: the title is generated from a localized format string ("30-day pass" / "365-day pass"),
+    /// and the day count has only one source, `PopopxNodeBadgePeriod`, so what the row writes and what is actually granted cannot diverge.
+    private static func passSection(_ period: PopopxNodeBadgePeriod, _ sku: PopopxNodeBadgeSku) -> PopopxPaywallSection {
+        PopopxPaywallSection(kind: .oneTimePass(period),
+                             title: String(format: PopopxCommerceCopy.passTierTitleFormat, period.days),
+                             note: nil,
+                             badge: nil,
+                             sku: sku)
+    }
+
     // The compute-point cash pack table used to live in `PopopxPaywallPlan` itself (`creditPacks` / `creditsPack(_:_:)`).
     // Device round 8 · task three moved the whole group to the compute-points page, and its home is now `PopopxCreditPlan`
     // (`PopopxBadgeCreditsModels.swift`): keeping another set of top-up tiers in the badge page's model
     // is the starting point of the next "two products on one screen".
+}
+
+/// The one enablement rule for a tier's buy button (product ruling 2026-12-08).
+///
+/// Reported defect: a user holding remaining badge days (a pass, a credit redemption, a voucher) found the
+/// monthly/annual buttons unclickable, when what they wanted was to buy an auto-renewing tier **on top**. The rule
+/// now stated once and tested directly:
+/// - remaining badge days never matter — stacking is intended;
+/// - a subscription of the same period disables its own tier only (switching tiers belongs to Apple's
+///   management sheet, which `buy(_:)` opens for the other tier);
+/// - an in-flight transaction disables everything until it settles.
+enum PopopxPaywallPurchaseRules {
+    static func isDisabled(_ kind: PopopxPaywallSection.Kind,
+                           activeSubscriptionPeriods: Set<PopopxNodeBadgePeriod>,
+                           isPurchasing: Bool) -> Bool {
+        if isPurchasing { return true }
+        if case let .subscription(period) = kind {
+            return activeSubscriptionPeriods.contains(period)
+        }
+        return false
+    }
+
+    /// The auto-renewable tier's own reading of the rule. Deliberately independent of `remainingDays`:
+    /// the parameter does not exist, so no future caller can gate the button on it again.
+    static func canPurchaseAutoRenewable(period: PopopxNodeBadgePeriod,
+                                         activeSubscriptionPeriods: Set<PopopxNodeBadgePeriod>,
+                                         isPurchasing: Bool = false) -> Bool {
+        !isDisabled(.subscription(period),
+                    activeSubscriptionPeriods: activeSubscriptionPeriods,
+                    isPurchasing: isPurchasing)
+    }
 }
 
 /// The paywall's two segments. The names follow the product, not "for whom":
@@ -195,6 +260,9 @@ struct PopopxBadgePaywallView: View {
     @State private var showsGiftQueue = false
     @State private var giftQueuePeriod: PopopxNodeBadgePeriod = .monthly
     @State private var isRestoring = false
+    /// The periods Apple currently vouches for. Feeds `PopopxPaywallPurchaseRules` so a tier is disabled only when
+    /// its **own** period is already subscribed; remaining badge days deliberately play no part.
+    @State private var activeSubscriptionPeriods: Set<PopopxNodeBadgePeriod> = []
 
     var body: some View {
         PopopxSheetContainer(PopopxCommerceCopy.paywallTitle,
@@ -209,7 +277,10 @@ struct PopopxBadgePaywallView: View {
         .sheet(isPresented: $showsWallet) { PopopxCreditsStoreView() }
         .sheet(item: $legalDocument) { PopopxLegalDocumentSheet(document: $0, english: true) }
         .sheet(isPresented: $showsGiftQueue) { PopopxGiftBadgeCardSheet(period: giftQueuePeriod) }
-        .task { await store.loadProducts() }
+        .task {
+            await store.loadProducts()
+            activeSubscriptionPeriods = await store.activeSubscriptionPeriods()
+        }
     }
 
     private var content: some View {
@@ -227,11 +298,6 @@ struct PopopxBadgePaywallView: View {
 
                 if tab == .badge {
                     membershipCard
-                }
-
-                if !canPurchase {
-                    // The same rule as the CTA's: this sentence and a live buy button must not appear together.
-                    storeUnavailableNote
                 }
 
                 ForEach(PopopxPaywallPlan.groups(tab: tab)) { group in
@@ -266,9 +332,12 @@ struct PopopxBadgePaywallView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// Whether a tier's buy button may be tapped: the store's answer, and an unloaded store greys the CTA out — that is the honest answer.
-    private var canPurchase: Bool {
-        store.isStoreReady
+    /// Whether a tier's buy button may be tapped: the rule lives in `PopopxPaywallPurchaseRules` and reads only the
+    /// active same-period subscription and the in-flight transaction — never the store's readiness or remaining days.
+    private func isPurchaseDisabled(_ section: PopopxPaywallSection) -> Bool {
+        PopopxPaywallPurchaseRules.isDisabled(section.kind,
+                                              activeSubscriptionPeriods: activeSubscriptionPeriods,
+                                              isPurchasing: busySkuId != nil)
     }
 
     private func tierCard(_ section: PopopxPaywallSection) -> some View {
@@ -313,8 +382,8 @@ struct PopopxBadgePaywallView: View {
                         .frame(height: PopopxMetrics.minHitTarget)
                         .background(PopopxPalette.card, in: .capsule)
                 }
-                .disabled(!canPurchase || busySkuId != nil)
-                .opacity(canPurchase ? 1 : 0.5)
+                .disabled(isPurchaseDisabled(section))
+                .opacity(isPurchaseDisabled(section) ? 0.5 : 1)
                 .accessibilityLabel(Text(verbatim: "\(section.actionTitle) \(section.title)"))
             }
 
@@ -336,6 +405,7 @@ struct PopopxBadgePaywallView: View {
     private func renewalStatement(for section: PopopxPaywallSection) -> String? {
         switch section.kind {
         case .subscription: PopopxCommerceCopy.renewalStatement
+        case .oneTimePass: PopopxCommerceCopy.oneTimePurchaseStatement
         case .giftCard: nil
         }
     }
@@ -347,6 +417,8 @@ struct PopopxBadgePaywallView: View {
         switch section.kind {
         case .subscription(.annual):
             percentSaved(monthly: .subscriptionMonthly, annual: .subscriptionAnnual)
+        case .oneTimePass(.annual):
+            percentSaved(monthly: .pass30Days, annual: .pass365Days)
         default:
             section.badge
         }
@@ -428,21 +500,6 @@ struct PopopxBadgePaywallView: View {
             }
         }
     }
-
-    // MARK: Store not ready
-
-    private var storeUnavailableNote: some View {
-        HStack(spacing: PopopxMetrics.spaceXS) {
-            Image(systemName: "wifi.slash").foregroundStyle(PopopxPalette.labelHint)
-            Text(verbatim: Copy.storeUnavailable).font(PopopxType.caption)
-                .foregroundStyle(PopopxPalette.labelSecondary)
-        }
-        .padding(PopopxMetrics.spaceS)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PopopxPalette.separator.opacity(0.5), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
-    }
-
-    // MARK: Debug settlement note (only Debug builds compile this whole section)
 
     // MARK: Secondary actions
 
@@ -548,6 +605,10 @@ struct PopopxBadgePaywallView: View {
                 PopopxHaptics.notice(.success)
                 toast.show(Copy.purchased(sku), kind: .encrypted)
             }
+            if sku.isSubscription {
+                // The just-bought tier's button must grey out on the same frame Apple's entitlement becomes visible.
+                activeSubscriptionPeriods = await store.activeSubscriptionPeriods()
+            }
         case .success(.pending):
             toast.show(Copy.pending, kind: .success)
         case .success(.cancelled):
@@ -591,7 +652,6 @@ private extension PopopxBadgePaywallView {
         static let benefitNoAccount = NSLocalizedString("No account and no central ledger: badges, vouchers and Compute Credits all live in this device's Keychain.", comment: "")
         // There used to be two more lines here, `wallet = "compute points"` and `creditsTitle = creditsName`, serving the top-up cards;
         // after the whole top-up group moved away they had no readers (leaving an unread Chinese constant in `Copy` is the source of the next round's missing translations).
-        static let storeUnavailable = NSLocalizedString("The store cannot be read right now: cards still show their list prices, and buying works again once the network is back.", comment: "")
         static let manageHint = NSLocalizedString("You are already subscribed. Apple manages this subscription: switching between monthly and annual takes effect at the end of the current billing period.", comment: "")
         static let pending = NSLocalizedString("Apple is still confirming this purchase; the badge lights up automatically once it is approved.", comment: "")
         static let genericFailure = NSLocalizedString("That did not complete.", comment: "")

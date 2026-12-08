@@ -353,12 +353,15 @@ enum PopopxDeviceSyncOps {
 // MARK: - Entitlement snapshot
 
 /// What the linked desktop mirrors about this phone's paid state: the badge phase, the tier it
-/// rides on, its expiry, and the compute-credits balance. Sealed under the pairing token exactly
-/// like the history snapshot — phase/tier/balance never travel as plaintext on the LAN.
+/// rides on, its expiry, how many whole days it has left, and the compute-credits balance. Sealed
+/// under the pairing token exactly like the history snapshot — none of it travels as plaintext.
 struct PopopxEntitlementSnapshot: Codable, Equatable, Sendable {
     let phase: String
     let tier: String
     let expiresAtMs: Int64
+    /// Whole badge days left, rounded up (12 h left reads as 1). Dormant carries 0, never a
+    /// countdown. `expiresAtMs` is the instant; this is the number the desktop renders.
+    let remainingDays: Int
     let creditsBalance: Int
     let updatedAtMs: Int64
 }
@@ -386,10 +389,17 @@ extension PopopxDeviceSyncOps {
         Int64((date.timeIntervalSince1970 * 1000).rounded())
     }
 
+    /// Whole days until `untilMs`, rounded up so any live remainder still reads as a day;
+    /// 0 when the deadline is absent (dormant's `0`) or already past.
+    static func remainingDays(untilMs: Int64, nowMs: Int64) -> Int {
+        guard untilMs > nowMs else { return 0 }
+        return Int((untilMs - nowMs + 86_399_999) / 86_400_000)
+    }
+
     /// The change detector the mirror tick compares: every field that can move without the user
     /// touching the link. `updatedAtMs` is deliberately absent — it changes on every snapshot.
     static func entitlementSignature(_ snapshot: PopopxEntitlementSnapshot) -> String {
-        "\(snapshot.phase)|\(snapshot.tier)|\(snapshot.expiresAtMs)|\(snapshot.creditsBalance)"
+        "\(snapshot.phase)|\(snapshot.tier)|\(snapshot.expiresAtMs)|\(snapshot.remainingDays)|\(snapshot.creditsBalance)"
     }
 
     /// Seals one snapshot under the pairing token (AES-GCM, `SHA-256(token)` key, `ciphertext||tag`
@@ -431,6 +441,7 @@ extension PopopxDeviceSyncOps {
             phase: fields.phase,
             tier: fields.tier,
             expiresAtMs: fields.expiresAtMs,
+            remainingDays: remainingDays(untilMs: fields.expiresAtMs, nowMs: nowMs),
             creditsBalance: PopopxCreditsManager.shared.balance,
             updatedAtMs: nowMs
         )

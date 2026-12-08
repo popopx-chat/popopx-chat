@@ -5282,6 +5282,9 @@
 "The link record could not be saved." = "Não foi possível salvar o registro do vínculo.";
 "The link was revoked on this phone." = "O vínculo foi revogado neste telefone.";
 "The desktop revoked this link." = "O desktop revogou este vínculo.";
+"The Mac did not confirm the link. Keep its linking screen open and try again." = "O Mac não confirmou o vínculo. Mantenha a tela de vinculação do Mac aberta e tente novamente.";
+"Trial expired — subscribe to download on-device models." = "Período de teste expirado — assine para baixar modelos no dispositivo.";
+"Subscription expired — renew to download on-device models." = "Assinatura expirada — renove para baixar modelos no dispositivo.";
 
 /* Broadcast channel */
 "Broadcast channel" = "Canal de transmissão";

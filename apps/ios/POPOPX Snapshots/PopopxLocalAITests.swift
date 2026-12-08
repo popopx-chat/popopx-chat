@@ -622,3 +622,64 @@ final class PopopxLocalAITests: XCTestCase {
         XCTAssertEqual(mnn.calls, 0)
     }
 }
+
+// MARK: - On-device model download gate
+
+/// The engines page renders each idle model's Download button from this decision, so a passing
+/// test here is the button being clickable — not merely enabled-looking. The rule under test is
+/// Entitlement-First: any of an active subscription, remaining bought days, or the running trial
+/// allows the download; the all-zero state is expired and its split names the remedy.
+final class PopopxLocalAIModelDownloadGateTests: XCTestCase {
+    private func entitlement(
+        subscription: Bool = false,
+        days: Int = 0,
+        trial: Bool = false,
+        everEntitled: Bool = false
+    ) -> PopopxLocalAIModelGate.Entitlement {
+        PopopxLocalAIModelGate.Entitlement(
+            hasActiveSubscription: subscription,
+            remainingDays: days,
+            isTrialActive: trial,
+            hasEverBeenEntitled: everEntitled
+        )
+    }
+
+    func testTrialActiveDownloadButtonIsClickable() {
+        let trial = entitlement(trial: true)
+        XCTAssertEqual(PopopxLocalAIModelGate.decision(for: trial), .allowed)
+        XCTAssertTrue(PopopxLocalAIModelGate.canDownload(for: trial))
+    }
+
+    func testRemainingDaysDownloadButtonIsClickable() {
+        // No subscription, no trial — the bought time pack alone must keep the button live.
+        let bought = entitlement(days: 30, trial: false, everEntitled: true)
+        XCTAssertEqual(PopopxLocalAIModelGate.decision(for: bought), .allowed)
+        XCTAssertTrue(PopopxLocalAIModelGate.canDownload(for: bought))
+    }
+
+    func testActiveSubscriptionDownloadButtonIsClickable() {
+        let member = entitlement(subscription: true)
+        XCTAssertEqual(PopopxLocalAIModelGate.decision(for: member), .allowed)
+        XCTAssertTrue(PopopxLocalAIModelGate.canDownload(for: member))
+    }
+
+    func testAllArmsZeroIsTheExpiredSplit() {
+        XCTAssertEqual(PopopxLocalAIModelGate.decision(for: entitlement()), .expired(.trialExpired))
+        XCTAssertFalse(PopopxLocalAIModelGate.canDownload(for: entitlement()))
+        XCTAssertEqual(
+            PopopxLocalAIModelGate.decision(for: entitlement(everEntitled: true)),
+            .expired(.subscriptionExpired)
+        )
+        XCTAssertFalse(PopopxLocalAIModelGate.canDownload(for: entitlement(everEntitled: true)))
+    }
+
+    func testRemainingDaysRoundsUpAndClamps() {
+        let day: Int64 = 86_400_000
+        XCTAssertEqual(PopopxLocalAIModelGate.remainingDays(untilMs: nil, nowMs: 0), 0)
+        XCTAssertEqual(PopopxLocalAIModelGate.remainingDays(untilMs: 1_000, nowMs: 1_000), 0)
+        XCTAssertEqual(PopopxLocalAIModelGate.remainingDays(untilMs: 999, nowMs: 1_000), 0)
+        XCTAssertEqual(PopopxLocalAIModelGate.remainingDays(untilMs: 1_001, nowMs: 1_000), 1)
+        XCTAssertEqual(PopopxLocalAIModelGate.remainingDays(untilMs: 30 * day, nowMs: 0), 30)
+        XCTAssertEqual(PopopxLocalAIModelGate.remainingDays(untilMs: 30 * day + 1, nowMs: 0), 31)
+    }
+}

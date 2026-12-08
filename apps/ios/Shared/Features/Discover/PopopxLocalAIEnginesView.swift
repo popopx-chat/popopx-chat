@@ -5,8 +5,8 @@
 //  Discover → "Local AI engines": the glass surface for the inference ladder. It shows the four
 //  rungs (Mac Node, Apple Native, MNN On-Device, Rules), the pinned policy, and the signed
 //  model catalog with download progress, sealed-on-phone state, upgrade and remove. Everything
-//  on this page is honest about the dormant bridge: the engine row says so, and the download
-//  buttons explain why they are disabled instead of quietly doing nothing.
+//  on this page is honest about the dormant bridge: the engine row says so, while downloads stay
+//  live because the bridge is only needed to run a model, not to fetch and seal one.
 //
 
 import SwiftUI
@@ -69,6 +69,24 @@ private enum PopopxLocalAIEnginesCopy {
     static let downloadSizeFormat = NSLocalizedString("%@ download", comment: "model size")
     static let installFailed = NSLocalizedString("The model could not be installed.", comment: "engines page")
     static let removeFailed = NSLocalizedString("The model could not be removed.", comment: "engines page")
+    static let subscribe = NSLocalizedString("Subscribe", comment: "engines page")
+    static let cancel = NSLocalizedString("Cancel", comment: "engines page")
+
+    static func expiryTitle(_ kind: PopopxMembershipExpiryKind) -> String {
+        switch kind {
+        case .trialExpired: NSLocalizedString("Trial expired", comment: "engines page")
+        case .subscriptionExpired: NSLocalizedString("Subscription expired", comment: "engines page")
+        }
+    }
+
+    static func expiryMessage(_ kind: PopopxMembershipExpiryKind) -> String {
+        switch kind {
+        case .trialExpired:
+            NSLocalizedString("Trial expired — subscribe to download on-device models.", comment: "engines page")
+        case .subscriptionExpired:
+            NSLocalizedString("Subscription expired — renew to download on-device models.", comment: "engines page")
+        }
+    }
     static let removedToast = NSLocalizedString("Model removed from this phone.", comment: "engines page")
     static let catalogInvalid = NSLocalizedString(
         "The model catalog signature is invalid in this build.",
@@ -133,6 +151,49 @@ struct PopopxLocalAIEnginesEntry: View {
     }
 }
 
+// MARK: - Download gate
+
+/// The Download button's decision, one pure function so the entitlement rule is unit-tested
+/// instead of inferred from how a button looks. Entitlement-First, the same union the membership
+/// gate already applies everywhere: an active subscription, any remaining bought days, or the
+/// running trial allows the download. Only the all-zero state is expired, split the app-wide way
+/// (ever bought → subscription expired, else trial expired) so the alert can name the remedy.
+///
+/// The MNN bridge is deliberately not part of this decision: the bridge is only needed to RUN a
+/// model, while downloading and sealing work without it — gating the download on the bridge left
+/// every button gray in builds where the engine is dormant.
+enum PopopxLocalAIModelGate {
+    struct Entitlement: Equatable, Sendable {
+        let hasActiveSubscription: Bool
+        let remainingDays: Int
+        let isTrialActive: Bool
+        let hasEverBeenEntitled: Bool
+    }
+
+    enum Decision: Equatable, Sendable {
+        case allowed
+        case expired(PopopxMembershipExpiryKind)
+    }
+
+    static func decision(for entitlement: Entitlement) -> Decision {
+        if entitlement.hasActiveSubscription || entitlement.remainingDays > 0 || entitlement.isTrialActive {
+            return .allowed
+        }
+        return .expired(entitlement.hasEverBeenEntitled ? .subscriptionExpired : .trialExpired)
+    }
+
+    static func canDownload(for entitlement: Entitlement) -> Bool {
+        decision(for: entitlement) == .allowed
+    }
+
+    /// Whole days left, rounded up. 0 means "no bought time left" — the same reading the Device
+    /// Sync entitlement envelope ships, so the Mac and this page never disagree about the number.
+    static func remainingDays(untilMs: Int64?, nowMs: Int64) -> Int {
+        guard let untilMs, untilMs > nowMs else { return 0 }
+        return Int((untilMs - nowMs + 86_399_999) / 86_400_000)
+    }
+}
+
 // MARK: - Model
 
 @MainActor
@@ -160,6 +221,37 @@ final class PopopxLocalAIEnginesModel {
 
     var bridgeCompiledIn: Bool { PopopxMNNEngine.bridgeCompiledIn }
 
+    /// The live entitlement the Download buttons read, mirrored from `PopopxMembershipGate`'s
+    /// cached fields. Bought time is converted to whole days so the rule matches the Device Sync
+    /// envelope and the unit tests can pin the boundary without a clock.
+    var entitlement: PopopxLocalAIModelGate.Entitlement {
+        let gate = PopopxMembershipGate.shared
+        let now = Date()
+        return PopopxLocalAIModelGate.Entitlement(
+            hasActiveSubscription: gate.hasActiveSubscription,
+            remainingDays: PopopxLocalAIModelGate.remainingDays(
+                untilMs: gate.badgeEntitlementExpiresAtMs,
+                nowMs: Int64(now.timeIntervalSince1970 * 1_000)
+            ),
+            isTrialActive: gate.isTrialActive(now: now),
+            hasEverBeenEntitled: gate.hasEverBeenEntitled
+        )
+    }
+
+    var canDownload: Bool { PopopxLocalAIModelGate.canDownload(for: entitlement) }
+
+    /// The Download/Upgrade tap. Entitled → the real install; expired → the expiry kind, which
+    /// the page turns into "why" plus the one-tap jump to the membership paywall.
+    func requestDownload(_ entry: PopopxMNNModelEntry) async -> PopopxMembershipExpiryKind? {
+        switch PopopxLocalAIModelGate.decision(for: entitlement) {
+        case .allowed:
+            await install(entry)
+            return nil
+        case let .expired(kind):
+            return kind
+        }
+    }
+
     func refresh() async {
         switch manager.catalog() {
         case let .success(models):
@@ -186,7 +278,7 @@ final class PopopxLocalAIEnginesModel {
     }
 
     func install(_ entry: PopopxMNNModelEntry) async {
-        guard !busy.contains(entry.id), bridgeCompiledIn else { return }
+        guard !busy.contains(entry.id) else { return }
         busy.insert(entry.id)
         installs[entry.id] = 0
         defer {
@@ -225,6 +317,7 @@ final class PopopxLocalAIEnginesModel {
 struct PopopxLocalAIEnginesView: View {
     @State private var model = PopopxLocalAIEnginesModel()
     @State private var toast = PopopxToastModel()
+    @State private var expiryKind: PopopxMembershipExpiryKind?
 
     var body: some View {
         ScrollView {
@@ -248,6 +341,26 @@ struct PopopxLocalAIEnginesView: View {
             .padding(.vertical, PopopxMetrics.spaceM)
         }
         .popopxToast(toast)
+        .alert(
+            expiryKind.map(PopopxLocalAIEnginesCopy.expiryTitle) ?? "",
+            isPresented: Binding(
+                get: { expiryKind != nil },
+                set: { if !$0 { expiryKind = nil } }
+            ),
+            presenting: expiryKind
+        ) { _ in
+            Button(PopopxLocalAIEnginesCopy.subscribe) {
+                // Present the paywall only after the alert's dismissal finishes; a sheet raised
+                // from inside an alert action can otherwise be dropped by the dismissal.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    PopopxMembershipGate.shared.paywallPresented = true
+                }
+            }
+            Button(PopopxLocalAIEnginesCopy.cancel, role: .cancel) {}
+        } message: { kind in
+            Text(PopopxLocalAIEnginesCopy.expiryMessage(kind))
+        }
         .task { await model.refresh() }
         .onChange(of: model.lastError) { _, message in
             if let message {
@@ -478,8 +591,11 @@ struct PopopxLocalAIEnginesView: View {
                         .foregroundStyle(PopopxPalette.brand)
                     Spacer(minLength: 0)
                     smallButton(PopopxLocalAIEnginesCopy.upgrade, role: .secondary) {
-                        await model.install(entry)
-                        if model.lastError == nil { toast.show(PopopxLocalAIEnginesCopy.sealedTag) }
+                        if let kind = await model.requestDownload(entry) {
+                            expiryKind = kind
+                        } else if model.lastError == nil {
+                            toast.show(PopopxLocalAIEnginesCopy.sealedTag)
+                        }
                     }
                     smallButton(PopopxLocalAIEnginesCopy.remove, role: .destructive) {
                         await model.remove(entry)
@@ -493,10 +609,10 @@ struct PopopxLocalAIEnginesView: View {
                         .foregroundStyle(PopopxPalette.labelSecondary)
                     Spacer(minLength: 0)
                     smallButton(PopopxLocalAIEnginesCopy.download, role: .primary) {
-                        await model.install(entry)
+                        if let kind = await model.requestDownload(entry) {
+                            expiryKind = kind
+                        }
                     }
-                    .disabled(!model.bridgeCompiledIn)
-                    .opacity(model.bridgeCompiledIn ? 1 : 0.45)
                 }
             }
         }

@@ -5284,6 +5284,9 @@
 "The link record could not be saved." = "تعذر حفظ سجل الربط.";
 "The link was revoked on this phone." = "تم إلغاء الربط على هذا الهاتف.";
 "The desktop revoked this link." = "ألغى سطح المكتب هذا الربط.";
+"The Mac did not confirm the link. Keep its linking screen open and try again." = "لم يؤكد جهاز Mac الربط. أبقِ شاشة الربط على جهاز Mac مفتوحة وحاول مرة أخرى.";
+"Trial expired — subscribe to download on-device models." = "انتهت فترة التجربة — اشترك لتنزيل النماذج على الجهاز.";
+"Subscription expired — renew to download on-device models." = "انتهى الاشتراك — جدّد لتنزيل النماذج على الجهاز.";
 
 /* Broadcast channel */
 "Broadcast channel" = "قناة بث";

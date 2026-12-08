@@ -134,6 +134,31 @@ func popopxLinkDatagram(offer: PopopxLinkOffer, phoneName: String?) -> String {
     return "PPX-LINK 1 \(offer.token) \(encoded)"
 }
 
+// MARK: - Acknowledgement
+
+/// The Mac's receipt to a link request: `PPX-LINK-ACK 1 <desktop-device-id>`, sent to the socket
+/// the handshake came from. This line — not "the datagram left the phone" — is what makes an
+/// authorization real, so the card waits for it before reporting success.
+struct PopopxLinkAck: Equatable {
+    let deviceId: String?
+
+    static func parse(_ text: String) -> PopopxLinkAck? {
+        let parts = text.split(separator: " ", omittingEmptySubsequences: true)
+        guard parts.count >= 2, parts[0] == "PPX-LINK-ACK", parts[1] == "1" else { return nil }
+        let deviceId = parts.count > 2 ? String(parts[2]) : nil
+        if let deviceId, deviceId.count > 64 { return nil }
+        return PopopxLinkAck(deviceId: deviceId)
+    }
+
+    /// The offer's `did` names the one desktop the user scanned; a receipt carrying any other id
+    /// is not this link's. An old offer without `did` leaves the single-use token as the only
+    /// guard, so any v1 ACK to that socket counts.
+    func matches(expectedDeviceId: String?) -> Bool {
+        guard let expected = expectedDeviceId, !expected.isEmpty else { return true }
+        return deviceId == expected
+    }
+}
+
 // MARK: - PPXSYNC1 envelope
 
 enum PopopxSyncKind: String, CaseIterable {
@@ -145,9 +170,10 @@ enum PopopxSyncKind: String, CaseIterable {
     case readReceipt = "READ_RECEIPT"
     case recall = "RECALL"
     case historySnapshot = "HISTORY_SNAPSHOT"
-    /// Phone → desktop entitlement state (badge phase / tier / expiry / credits), sealed under the
-    /// pairing token like the history snapshot. A kind the original nine-kind table does not carry:
-    /// a desktop that predates it decodes the kind string and ignores the envelope.
+    /// Phone → desktop entitlement state (badge phase / tier / expiry / remaining days / credits),
+    /// sealed under the pairing token like the history snapshot. A kind the original nine-kind
+    /// table does not carry: a desktop that predates it decodes the kind string and ignores the
+    /// envelope.
     case entitlementSnapshot = "ENTITLEMENT_SNAPSHOT"
     case revoke = "REVOKE"
 }

@@ -198,16 +198,17 @@ final class PopopxDeviceSyncWireTests: XCTestCase {
         phase: String = "active",
         tier: String = "annual",
         expiresAtMs: Int64 = 1_795_614_944_000,
+        remainingDays: Int = 30,
         creditsBalance: Int = 500,
         updatedAtMs: Int64 = 1_795_614_950_000
     ) -> PopopxEntitlementSnapshot {
         PopopxEntitlementSnapshot(
             phase: phase, tier: tier, expiresAtMs: expiresAtMs,
-            creditsBalance: creditsBalance, updatedAtMs: updatedAtMs
+            remainingDays: remainingDays, creditsBalance: creditsBalance, updatedAtMs: updatedAtMs
         )
     }
 
-    /// The sealed envelope must carry exactly the five agreed fields, all inside the ciphertext,
+    /// The sealed envelope must carry exactly the six agreed fields, all inside the ciphertext,
     /// and open back to the identical snapshot under the pairing token.
     func testEntitlementEnvelopeSealsFields() throws {
         let snapshot = entitlementSnapshot()
@@ -234,8 +235,8 @@ final class PopopxDeviceSyncWireTests: XCTestCase {
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: plain) as? [String: Any])
         XCTAssertEqual(
             Set(object.keys),
-            ["phase", "tier", "expiresAtMs", "creditsBalance", "updatedAtMs"],
-            "the sealed document carries exactly the five agreed fields"
+            ["phase", "tier", "expiresAtMs", "remainingDays", "creditsBalance", "updatedAtMs"],
+            "the sealed document carries exactly the six agreed fields"
         )
     }
 
@@ -275,7 +276,7 @@ final class PopopxDeviceSyncWireTests: XCTestCase {
         XCTAssertEqual(missingTier.tier, "")
     }
 
-    /// The mirror tick sends exactly when one of the four mirrored fields moved; a fresh
+    /// The mirror tick sends exactly when one of the five mirrored fields moved; a fresh
     /// `updatedAtMs` alone must not count as a change.
     func testEntitlementSignatureTracksEveryField() {
         let base = entitlementSnapshot()
@@ -284,7 +285,56 @@ final class PopopxDeviceSyncWireTests: XCTestCase {
         XCTAssertNotEqual(signature, PopopxDeviceSyncOps.entitlementSignature(entitlementSnapshot(phase: "trial")))
         XCTAssertNotEqual(signature, PopopxDeviceSyncOps.entitlementSignature(entitlementSnapshot(tier: "monthly")))
         XCTAssertNotEqual(signature, PopopxDeviceSyncOps.entitlementSignature(entitlementSnapshot(expiresAtMs: base.expiresAtMs + 1)))
+        XCTAssertNotEqual(signature, PopopxDeviceSyncOps.entitlementSignature(entitlementSnapshot(remainingDays: base.remainingDays - 1)))
         XCTAssertNotEqual(signature, PopopxDeviceSyncOps.entitlementSignature(entitlementSnapshot(creditsBalance: base.creditsBalance + 1)))
+    }
+
+    /// Whole badge days, rounded up; a dormant snapshot's `0` expiry is "no deadline", not 1970,
+    /// so it must clamp to 0 rather than produce a giant negative day count.
+    func testRemainingDaysRoundsUpAndClamps() {
+        func days(_ untilMs: Int64, nowMs: Int64 = 1_000_000) -> Int {
+            PopopxDeviceSyncOps.remainingDays(untilMs: untilMs, nowMs: nowMs)
+        }
+        XCTAssertEqual(days(0), 0, "dormant carries no deadline")
+        XCTAssertEqual(days(1_000_000), 0, "expiring exactly now reads as no time left")
+        XCTAssertEqual(days(999_999), 0, "already past clamps to 0")
+        XCTAssertEqual(days(1_000_001), 1, "1 ms left still reads as a day")
+        XCTAssertEqual(days(1_000_000 + 86_400_000), 1)
+        XCTAssertEqual(days(1_000_000 + 86_400_000 + 1), 2)
+        XCTAssertEqual(days(1_000_000 + 30 * 86_400_000), 30)
+    }
+
+    /// The live snapshot derives `remainingDays` from the same phase source the paywall uses, so
+    /// the Mac sees the badge's real remaining time in the authorization envelope.
+    @MainActor
+    func testCurrentEntitlementSnapshotCarriesRemainingDays() throws {
+        let now = Date()
+        let nowMsValue = Int64(now.timeIntervalSince1970 * 1000)
+        let badge = PopopxBadgeManager.shared
+        defer {
+            _ = PopopxCommerceKeychain.remove(.badgeRecord)
+            badge.resetForBadgeTests()
+            PopopxMembershipGate.shared.resetForMembershipTests(
+                firstEnabledAt: Date(),
+                hasActiveSubscription: false,
+                badgeEntitlementExpiresAtMs: nil
+            )
+        }
+        _ = PopopxCommerceKeychain.remove(.badgeRecord)
+        badge.resetForBadgeTests()
+
+        let dormant = PopopxDeviceSyncOps.currentEntitlementSnapshot(nowMs: nowMsValue)
+        XCTAssertEqual(dormant.phase, "dormant")
+        XCTAssertEqual(dormant.remainingDays, 0)
+
+        _ = try badge.activate(period: .monthly, source: .storePass,
+                               expiresAtMs: nowMsValue + 30 * 86_400_000,
+                               receiptDigest: "device-sync-days-30", now: now)
+        let active = PopopxDeviceSyncOps.currentEntitlementSnapshot(nowMs: nowMsValue)
+        XCTAssertEqual(active.phase, "active")
+        XCTAssertEqual(active.tier, "monthly")
+        XCTAssertEqual(active.remainingDays, 30)
+        XCTAssertEqual(active.expiresAtMs, nowMsValue + 30 * 86_400_000)
     }
 
     // MARK: - Manager entry points
@@ -311,6 +361,41 @@ final class PopopxDeviceSyncWireTests: XCTestCase {
         XCTAssertFalse(manager.handleURLOpen(try XCTUnwrap(URL(string: "popopx://chat/contact/abc"))))
         XCTAssertFalse(manager.handleURLOpen(try XCTUnwrap(URL(string: "https://popopx.chat/link-device?v=1"))))
         manager.pending = nil
+    }
+}
+
+/// Pins the Mac's `PPX-LINK-ACK 1 <desktop-device-id>` receipt: the authorize card reports success
+/// only for this line, matched against the `did` of the scanned offer, so a heuristically-timed
+/// "the bytes left the socket" can never be mistaken for an authorized link.
+final class PopopxLinkAckTests: XCTestCase {
+
+    func testAckParsesTheWireShape() {
+        XCTAssertEqual(PopopxLinkAck.parse("PPX-LINK-ACK 1 DID-1"), PopopxLinkAck(deviceId: "DID-1"))
+        XCTAssertEqual(PopopxLinkAck.parse("PPX-LINK-ACK  1   DID-1"), PopopxLinkAck(deviceId: "DID-1"))
+        // The id may be absent (older Macs answered without one); the line is still a receipt.
+        XCTAssertEqual(PopopxLinkAck.parse("PPX-LINK-ACK 1"), PopopxLinkAck(deviceId: nil))
+    }
+
+    func testAckRejectsLookalikes() {
+        XCTAssertNil(PopopxLinkAck.parse("PPX-LINK-ACK"))
+        XCTAssertNil(PopopxLinkAck.parse("PPX-LINK-ACK 2 DID-1"), "unknown version")
+        XCTAssertNil(PopopxLinkAck.parse("PPX-LINK 1 token name"), "the handshake itself is not a receipt")
+        XCTAssertNil(PopopxLinkAck.parse("PPX-LINK-ACKED 1 DID-1"))
+        XCTAssertNil(PopopxLinkAck.parse(""))
+        XCTAssertNil(PopopxLinkAck.parse("PPX-LINK-ACK 1 " + String(repeating: "D", count: 65)),
+                     "over-long device ids are malformed")
+    }
+
+    func testAckMatchesTheOffersDesktopId() {
+        let ack = PopopxLinkAck(deviceId: "DID-1")
+        XCTAssertTrue(ack.matches(expectedDeviceId: "DID-1"))
+        XCTAssertFalse(ack.matches(expectedDeviceId: "DID-2"), "a receipt from another desktop is not this link's")
+        XCTAssertTrue(ack.matches(expectedDeviceId: ""), "an empty expectation is no guard")
+        XCTAssertTrue(ack.matches(expectedDeviceId: nil), "an offer without did falls back to the single-use token")
+
+        let anonymous = PopopxLinkAck(deviceId: nil)
+        XCTAssertFalse(anonymous.matches(expectedDeviceId: "DID-1"), "an id-less receipt cannot prove which desktop answered")
+        XCTAssertTrue(anonymous.matches(expectedDeviceId: nil))
     }
 }
 

@@ -14,10 +14,10 @@
 //  rename/removal is the only roster event without a dedicated model hook.
 //
 //  Lifecycle: `authorize` opens the channel, sends `PPX-LINK` three times from the socket that
-//  keeps listening (the Mac answers ACK and its roster to that very socket), persists the link,
-//  then pushes the roster and the optional sealed history snapshot to `<lan>:<syncPort>`.
-//  `resume` restarts the loops for an already-linked phone; `revoke` sends `PPX-REVOKE` and
-//  forgets the link. Every inbound datagram is a full envelope; nothing is acknowledged.
+//  keeps listening, waits for the Mac's `PPX-LINK-ACK` receipt, and only then persists the link;
+//  the contacts roster and the sealed entitlement (with the badge's remaining days) go out right
+//  after the receipt, and the optional sealed history snapshot follows. `resume` restarts the
+//  loops for an already-linked phone; `revoke` sends `PPX-REVOKE` and forgets the link.
 //
 
 import Foundation
@@ -26,6 +26,17 @@ import SwiftUI
 @MainActor
 final class PopopxDeviceSyncManager: ObservableObject {
     static let shared = PopopxDeviceSyncManager()
+
+    /// How `authorize` ends. The card keeps its submit lock until this returns, shows the success
+    /// receipt only for `.linked`, and leaves `lastNote` set with the specific reason otherwise.
+    enum AuthorizeResult: Equatable {
+        case linked
+        case offerExpired
+        case socketUnavailable
+        case recordNotSaved
+        case handshakeNotSent
+        case noAcknowledgement
+    }
 
     enum AttachPoint {
         /// The offer arrived from the in-app QR scanner (ConnectView).
@@ -57,10 +68,13 @@ final class PopopxDeviceSyncManager: ObservableObject {
     /// Last entitlement signature the desktop acknowledged by datagram leaving the socket; nil =
     /// nothing sent since this link session started, so the first diff tick sends.
     private var entitlementSignature: String?
+    /// When the Mac's `PPX-LINK-ACK` receipt landed for the current link attempt; nil until then.
+    private var ackReceivedAtMs: Int64?
     private let startedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
 
     private static let rosterTickInterval: Duration = .seconds(5)
-    private static let initialSyncDelay: Duration = .milliseconds(900)
+    private static let ackWaitWindow: Duration = .seconds(2.5)
+    private static let ackPollInterval: Duration = .milliseconds(50)
     private static let historyDatagramBudget = 60_000
     private static let signatureCap = 8_192
 
@@ -85,32 +99,22 @@ final class PopopxDeviceSyncManager: ObservableObject {
 
     // MARK: - Authorize / lifecycle
 
-    /// Sends the PPX-LINK handshake from the long-lived socket, persists the link and starts both
-    /// loops. Returns true when the handshake bytes left the phone — UDP says nothing more.
-    func authorize(_ request: PendingLinkOffer, syncHistory: Bool, note: String) async -> Bool {
+    /// Links this phone to the scanned desktop. `.linked` means the Mac acknowledged the handshake
+    /// (`PPX-LINK-ACK`) and the contacts snapshot plus the sealed entitlement have been pushed; it
+    /// does not mean "the datagram left the socket" — that only earns a wait for the receipt.
+    func authorize(_ request: PendingLinkOffer, syncHistory: Bool, note: String) async -> AuthorizeResult {
         let offer = request.offer
         guard offer.isLive() else {
             lastNote = NSLocalizedString("The linking code has expired — generate a new one on the Mac.", comment: "device sync: expired offer")
-            return false
+            return .offerExpired
         }
         stop()
         guard channel.open() else {
             lastNote = NSLocalizedString("Could not open a local network socket.", comment: "device sync: socket error")
-            return false
+            return .socketUnavailable
         }
-        let datagram = popopxLinkDatagram(offer: offer, phoneName: ChatModel.shared.currentUser?.profile.displayName)
-        var sent = false
-        for attempt in 0..<3 {
-            try? await Task.sleep(for: PopopxBackoff.deviceSyncHandshake.delay(beforeAttempt: attempt + 1))
-            if channel.send(host: offer.lanAddress, port: offer.port, text: datagram) { sent = true }
-        }
-        guard sent else {
-            channel.close()
-            // No address in the note: the token and endpoint belong to one 5-minute pairing window.
-            lastNote = NSLocalizedString("The handshake could not be sent. Check that the Mac is on the same network.", comment: "device sync: handshake send error")
-            return false
-        }
-        let recordToken = offer.token
+        // The link record is persisted only once the Mac's receipt arrives: a failed attempt must
+        // leave a previously linked desktop (and the store) exactly as it was.
         let record = PopopxLinkedDesktop(
             deviceId: offer.deviceId,
             macName: offer.macName,
@@ -121,19 +125,56 @@ final class PopopxDeviceSyncManager: ObservableObject {
             syncHistory: syncHistory,
             localNote: note
         )
-        guard PopopxLinkedDeviceStore.save(record, token: recordToken) else {
-            channel.close()
-            lastNote = NSLocalizedString("The link record could not be saved.", comment: "device sync: save error")
-            return false
-        }
         target = record
-        token = recordToken
-        linkedDevice = record
+        token = offer.token
         PopopxSyncJournal.shared.reset()
+        ackReceivedAtMs = nil
+        // Receiving starts before the first datagram leaves: the Mac answers the handshake on this
+        // very socket, and an ACK must never be dropped just because it arrived ahead of a loop.
         startLoops(record)
-        Task { [weak self] in
-            try? await Task.sleep(for: Self.initialSyncDelay)
-            await self?.pushInitialSync(record)
+        let datagram = popopxLinkDatagram(offer: offer, phoneName: ChatModel.shared.currentUser?.profile.displayName)
+        var sent = false
+        for attempt in 0..<3 {
+            try? await Task.sleep(for: PopopxBackoff.deviceSyncHandshake.delay(beforeAttempt: attempt + 1))
+            if channel.send(host: offer.lanAddress, port: offer.port, text: datagram) { sent = true }
+        }
+        guard sent else {
+            endFailedAttempt()
+            // No address in the note: the token and endpoint belong to one 5-minute pairing window.
+            lastNote = NSLocalizedString("The handshake could not be sent. Check that the Mac is on the same network.", comment: "device sync: handshake send error")
+            return .handshakeNotSent
+        }
+        guard await awaitDesktopAck(timeout: Self.ackWaitWindow) else {
+            endFailedAttempt()
+            lastNote = NSLocalizedString("The Mac did not confirm the link. Keep its linking screen open and try again.", comment: "device sync: no acknowledgement")
+            return .noAcknowledgement
+        }
+        guard PopopxLinkedDeviceStore.save(record, token: offer.token) else {
+            endFailedAttempt()
+            lastNote = NSLocalizedString("The link record could not be saved.", comment: "device sync: save error")
+            return .recordNotSaved
+        }
+        linkedDevice = record
+        // The receipt is in: the authorization envelope is the contacts snapshot plus the sealed
+        // entitlement (badge remaining days included), so the Mac can render the phone immediately.
+        await pushInitialSync(record)
+        return .linked
+    }
+
+    /// Tears down an unconfirmed attempt without persisting anything: the store keeps whatever it
+    /// held before (nothing, or an earlier desktop), and the published device row follows it.
+    private func endFailedAttempt() {
+        stop()
+        linkedDevice = PopopxLinkedDeviceStore.record
+    }
+
+    /// Bounded wait for the receipt stamped by `handleInbound`. The ACK may have landed while the
+    /// handshake was still being retried, so the outcome is checked before ever sleeping.
+    private func awaitDesktopAck(timeout: Duration) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ackReceivedAtMs == nil {
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: Self.ackPollInterval)
         }
         return true
     }
@@ -165,6 +206,7 @@ final class PopopxDeviceSyncManager: ObservableObject {
         itemSignatures.removeAll()
         itemSignatureOrder.removeAll()
         entitlementSignature = nil
+        ackReceivedAtMs = nil
     }
 
     func appBecameActive() { resume() }
@@ -219,9 +261,13 @@ final class PopopxDeviceSyncManager: ObservableObject {
                 let note = await PopopxDeviceSyncOps.apply(text: text, token: recordToken)
                 PopopxSyncJournal.shared.note(note)
             }
-        } else if text.hasPrefix("PPX-LINK-ACK ") {
-            let did = text.split(separator: " ").dropFirst(2).first.map(String.init)
-            PopopxSyncJournal.shared.note("Desktop acknowledged (\(did?.prefix(16) ?? "unknown"))")
+        } else if let ack = PopopxLinkAck.parse(text) {
+            if ack.matches(expectedDeviceId: target?.deviceId) {
+                ackReceivedAtMs = nowMs()
+                PopopxSyncJournal.shared.note("Desktop acknowledged (\(ack.deviceId?.prefix(16) ?? "unknown"))")
+            } else {
+                PopopxSyncJournal.shared.note("Link receipt from another desktop ignored")
+            }
         } else if text.hasPrefix("PPX-REVOKE ") {
             let revokeToken = text.split(separator: " ").dropFirst(2).first.map(String.init)
             guard revokeToken == token ?? PopopxLinkedDeviceStore.token else {

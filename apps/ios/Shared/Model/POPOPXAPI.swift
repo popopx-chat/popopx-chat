@@ -1703,6 +1703,70 @@ func standaloneFileInfo(url: String, ctrl: chat_ctrl? = nil) async -> MigrationF
     }
 }
 
+// Relays on the operator's own infrastructure are trusted by default: the
+// "unknown server" warning exists to flag third-party relays that can see the
+// user's IP, not our own file relays. The suffix list is the module's single
+// source for official hosts (`PopopxServerConfigLimits.admittedHostnameSuffixes`):
+// `.popopx.chat` in every build, plus whatever the git-ignored `Local.xcconfig`
+// injects through `POPOPX_ADMITTED_HOSTNAME_SUFFIXES` for a production build.
+// The production-only suffix is deliberately not spelled here — the
+// no-prod-servers gate keeps that domain out of tracked files.
+enum PopopxRelayPrivacy {
+    static var trustedHostnameSuffixes: [String] { PopopxServerConfigLimits.admittedHostnameSuffixes }
+
+    /// Extracts the hostname from an XFTP server entry (`xftp://KEY@host:port`,
+    /// `KEY@host:port` or `host:port`). Unparseable entries return nil and are
+    /// treated as untrusted.
+    static func host(of server: String) -> String? {
+        var s = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let schemeEnd = s.range(of: "://") {
+            s = String(s[schemeEnd.upperBound...])
+        }
+        if let boundary = s.firstIndex(where: { $0 == "/" || $0 == "#" || $0 == "?" }) {
+            s = String(s[..<boundary])
+        }
+        if let at = s.lastIndex(of: "@") {
+            s = String(s[s.index(after: at)...])
+        }
+        if s.hasPrefix("[") {
+            guard let close = s.firstIndex(of: "]") else { return nil }
+            s = String(s[s.index(after: s.startIndex)..<close])
+        } else if let colon = s.lastIndex(of: ":"), s[s.index(after: colon)...].allSatisfy(\.isNumber) {
+            s = String(s[..<colon])
+        }
+        let host = s.lowercased()
+        return host.isEmpty ? nil : host
+    }
+
+    /// Dot-boundary suffix match: the suffixes all start with `.`, and the host must
+    /// be longer than its suffix, so `smp1.popopx.chat` matches while a bare domain,
+    /// `evilpopopx.chat` and `popopx.chat.evil.com` do not.
+    static func isTrustedHost(_ host: String, suffixes: [String] = trustedHostnameSuffixes) -> Bool {
+        let lowered = host.lowercased()
+        return suffixes.contains { suffix in
+            lowered.count > suffix.count && lowered.hasSuffix(suffix)
+        }
+    }
+
+    static func isTrustedRelay(_ server: String, suffixes: [String] = trustedHostnameSuffixes) -> Bool {
+        guard let host = host(of: server) else { return false }
+        return isTrustedHost(host, suffixes: suffixes)
+    }
+}
+
+enum PopopxFileRelayApproval: Equatable {
+    case silentlyApprove
+    case askUser
+
+    static func decision(unknownServers: [String],
+                         suffixes: [String] = PopopxRelayPrivacy.trustedHostnameSuffixes) -> PopopxFileRelayApproval {
+        guard !unknownServers.isEmpty else { return .askUser }
+        return unknownServers.allSatisfy { PopopxRelayPrivacy.isTrustedRelay($0, suffixes: suffixes) }
+            ? .silentlyApprove
+            : .askUser
+    }
+}
+
 // Spec: spec/services/files.md#receiveFile
 func receiveFile(user: any UserLike, fileId: Int64, userApprovedRelays: Bool = false, auto: Bool = false) async {
     await receiveFiles(
@@ -1716,6 +1780,7 @@ func receiveFile(user: any UserLike, fileId: Int64, userApprovedRelays: Bool = f
 func receiveFiles(user: any UserLike, fileIds: [Int64], userApprovedRelays: Bool = false, auto: Bool = false) async {
     var fileIdsToApprove: [Int64] = []
     var srvsToApprove: Set<String> = []
+    var silentFileIds: [Int64] = []
     var otherFileErrs: [APIResult<ChatResponse2>] = []
 
     for fileId in fileIds {
@@ -1735,11 +1800,21 @@ func receiveFiles(user: any UserLike, fileIds: [Int64], userApprovedRelays: Bool
             //            await chatItemSimpleUpdate(user, aChatItem)
             //            Task { cleanupFile(aChatItem) }
         case let .error(.error(.fileNotApproved(fileId, unknownServers))):
-            fileIdsToApprove.append(fileId)
-            srvsToApprove.formUnion(unknownServers)
+            if !userApprovedRelays, PopopxFileRelayApproval.decision(unknownServers: unknownServers) == .silentlyApprove {
+                silentFileIds.append(fileId)
+            } else {
+                fileIdsToApprove.append(fileId)
+                srvsToApprove.formUnion(unknownServers)
+            }
         default:
             otherFileErrs.append(r)
         }
+    }
+
+    if !silentFileIds.isEmpty {
+        // Official relays only: retry without confirmation so voice/attachments
+        // play immediately. The retry passes userApprovedRelays, so it cannot recurse.
+        await receiveFiles(user: user, fileIds: silentFileIds, userApprovedRelays: true, auto: auto)
     }
 
     if !auto {

@@ -27,8 +27,9 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
     /// the 4B is a deliberate upgrade the user can keep side by side.
     static let preferredModelIds = ["qwen3-1.7b-4bit", "qwen3-4b-4bit"]
 
-    /// Whether this build links the MNN bridge. The engines page reads this to explain why the
-    /// download buttons are disabled instead of leaving them silently inert.
+    /// Whether this build links the MNN bridge. The engines page reads this to explain why
+    /// inference stays dormant; downloads and seals still work, because the bridge is only
+    /// needed to RUN a model, not to fetch and store it.
     static var bridgeCompiledIn: Bool { PopopxMNNBridge.isCompiledIn() }
 
     let tier: PopopxLocalAITier = .mnnOnDevice

@@ -406,6 +406,7 @@
 		8BD6E4DF31300000000000E1 /* PopopxVoiceRecordingFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD6E4DF31300000000001E1 /* PopopxVoiceRecordingFlow.swift */; };
 		8BD7F5E031310000000000F2 /* PopopxVoiceRecordingFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD7F5E031310000000001F2 /* PopopxVoiceRecordingFlowTests.swift */; };
 		8BD7F5E031310000000000F3 /* PopopxMembershipEntitlementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD7F5E031310000000001F3 /* PopopxMembershipEntitlementTests.swift */; };
+		8BD7F5E031310000000000F5 /* PopopxPaywallAndRelayPrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD7F5E031310000000001F5 /* PopopxPaywallAndRelayPrivacyTests.swift */; };
 		8BEC0C0031310000000000A5 /* PopopxBadgeRedemptionSilenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BEC0C0031310000000000A6 /* PopopxBadgeRedemptionSilenceTests.swift */; };
 		8BDEC0DE2F9C0001002706B7 /* CoordinationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706B8 /* CoordinationTests.swift */; };
 		8BDEC0DE2F9C0001002706D3 /* PopopxPersonalMemoryStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706D4 /* PopopxPersonalMemoryStoreTests.swift */; };
@@ -951,6 +952,7 @@
 		8BD6E4DF31300000000001E1 /* PopopxVoiceRecordingFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxVoiceRecordingFlow.swift; sourceTree = "<group>"; };
 		8BD7F5E031310000000001F2 /* PopopxVoiceRecordingFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxVoiceRecordingFlowTests.swift; sourceTree = "<group>"; };
 		8BD7F5E031310000000001F3 /* PopopxMembershipEntitlementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxMembershipEntitlementTests.swift; sourceTree = "<group>"; };
+		8BD7F5E031310000000001F5 /* PopopxPaywallAndRelayPrivacyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPaywallAndRelayPrivacyTests.swift; sourceTree = "<group>"; };
 		8BEC0C0031310000000000A6 /* PopopxBadgeRedemptionSilenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBadgeRedemptionSilenceTests.swift; sourceTree = "<group>"; };
 		8BDEC0DE2F9C0001002706B8 /* CoordinationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoordinationTests.swift; sourceTree = "<group>"; };
 		8BDEC0DE2F9C0001002706D4 /* PopopxPersonalMemoryStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPersonalMemoryStoreTests.swift; sourceTree = "<group>"; };
@@ -1927,6 +1929,7 @@
 				E5AEC0D22F9C000100270665 /* BadgePriorityTests.swift */,
 				8BD7F5E031310000000001F2 /* PopopxVoiceRecordingFlowTests.swift */,
 				8BD7F5E031310000000001F3 /* PopopxMembershipEntitlementTests.swift */,
+				8BD7F5E031310000000001F5 /* PopopxPaywallAndRelayPrivacyTests.swift */,
 				8BEC0C0031310000000000A6 /* PopopxBadgeRedemptionSilenceTests.swift */,
 				8BDEC0DE2F9C0001002706B8 /* CoordinationTests.swift */,
 				8BDEC0DE2F9C0001002706D4 /* PopopxPersonalMemoryStoreTests.swift */,
@@ -2712,6 +2715,7 @@
 				E5AEC0D32F9C000100270665 /* BadgePriorityTests.swift in Sources */,
 				8BD7F5E031310000000000F2 /* PopopxVoiceRecordingFlowTests.swift in Sources */,
 				8BD7F5E031310000000000F3 /* PopopxMembershipEntitlementTests.swift in Sources */,
+				8BD7F5E031310000000000F5 /* PopopxPaywallAndRelayPrivacyTests.swift in Sources */,
 				8BEC0C0031310000000000A5 /* PopopxBadgeRedemptionSilenceTests.swift in Sources */,
 				8BDEC0DE2F9C0001002706B7 /* CoordinationTests.swift in Sources */,
 				8BDEC0DE2F9C0001002706D3 /* PopopxPersonalMemoryStoreTests.swift in Sources */,

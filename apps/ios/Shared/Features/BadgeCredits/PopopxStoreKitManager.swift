@@ -1,6 +1,6 @@
 //  PopopxStoreKitManager.swift
 //
-//  StoreKit 2 engine: loading the 7 SKUs, purchase, background renewal listening, entitlement reconciliation and restoring purchases.
+//  StoreKit 2 engine: loading the 9 SKUs, purchase, background renewal listening, entitlement reconciliation and restoring purchases.
 //
 //  The division of labour with `Shared/Views/Badges/BadgeStore.swift` (the upstream supporter badges) must be spelled out,
 //  because both use StoreKit inside the same app yet mean the opposite:
@@ -360,6 +360,26 @@ final class PopopxStoreKitManager {
             return true
         }
         return false
+    }
+
+    /// The auto-renewable periods Apple currently reports as active.
+    ///
+    /// `hasActiveSubscriptionEntitlement` answers "any period active" and is what diverts a tap to Apple's management
+    /// sheet; the paywall needs the per-period fact instead, because a tier is disabled only when **its own** period is
+    /// already subscribed (product ruling 2026-12-08: remaining badge days never disable a purchase). The filter is
+    /// the same one the boolean uses — revoked and expired receipts are not subscriptions.
+    func activeSubscriptionPeriods(now: Date = Date()) async -> Set<PopopxNodeBadgePeriod> {
+        let nowMs = Int64(now.timeIntervalSince1970 * 1_000)
+        var periods: Set<PopopxNodeBadgePeriod> = []
+        for receipt in await currentEntitlementReceipts() {
+            guard !receipt.isRevoked,
+                  let kind = receipt.sku?.kind,
+                  case let .subscription(period) = kind
+            else { continue }
+            if let expiresAtMs = receipt.expiresAtMs, expiresAtMs <= nowMs { continue }
+            periods.insert(period)
+        }
+        return periods
     }
 
     /// Among the transactions not yet finished, the ones this module recognises.

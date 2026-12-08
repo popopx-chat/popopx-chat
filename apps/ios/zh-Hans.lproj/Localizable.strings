@@ -10684,6 +10684,9 @@ alert title */
 "The link record could not be saved." = "无法保存关联记录。";
 "The link was revoked on this phone." = "已在此手机上解除关联。";
 "The desktop revoked this link." = "桌面端已解除此关联。";
+"The Mac did not confirm the link. Keep its linking screen open and try again." = "Mac 未确认此次关联。请保持 Mac 上的关联界面打开后重试。";
+"Trial expired — subscribe to download on-device models." = "试用期已过期——订阅后即可下载端侧模型。";
+"Subscription expired — renew to download on-device models." = "订阅已过期——续订后即可下载端侧模型。";
 "Broadcast channel" = "广播频道";
 "Posts are sealed on this phone and opened on your subscribers' phones. The group only carries ciphertext." = "帖子在这台手机上加密，在订阅者的手机上解密。群组中只传输密文。";
 "Turn on encryption" = "开启加密";
