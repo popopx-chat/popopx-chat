@@ -5283,4 +5283,7 @@
   <string name="popopx_badge_detail_plan_lifetime">Permanent (no expiry)</string>
   <string name="popopx_relay_network_neutral">POPOPX encrypted relay network</string>
   <string name="link_device_linked_toast">Authorized and synced to your Mac</string>
+  <string name="ai_engine_expired_prompt_title">Membership needed for model downloads</string>
+  <string name="ai_engine_expired_prompt_body">Your trial or subscription has ended, so new model downloads are paused. Chat history and already-installed models stay available — activate your membership to download again.</string>
+  <string name="ai_engine_expired_prompt_cta">Activate / Renew</string>
 </resources>

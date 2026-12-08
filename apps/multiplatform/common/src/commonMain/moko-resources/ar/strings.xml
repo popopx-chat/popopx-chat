@@ -4940,4 +4940,7 @@
   <string name="popopx_badge_detail_plan_lifetime">دائم (بلا انتهاء)</string>
     <string name="popopx_relay_network_neutral">شبكة ترحيل POPOPX المشفّرة</string>
   <string name="link_device_linked_toast">تم التفويض والمزامنة مع جهاز Mac</string>
+  <string name="ai_engine_expired_prompt_title">العضوية مطلوبة لتنزيل النماذج</string>
+  <string name="ai_engine_expired_prompt_body">انتهت فترتك التجريبية أو اشتراكك، لذا تم إيقاف تنزيل النماذج الجديدة مؤقتًا. يظل سجل المحادثات والنماذج المثبّتة متاحًا — فعّل عضويتك للتنزيل مرة أخرى.</string>
+  <string name="ai_engine_expired_prompt_cta">تفعيل / تجديد</string>
 </resources>

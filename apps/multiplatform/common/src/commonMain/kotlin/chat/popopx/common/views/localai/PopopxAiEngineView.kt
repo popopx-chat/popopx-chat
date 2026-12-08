@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.AlertDialog
 import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
+import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.localai.PopopxAIRuntime
+import chat.popopx.common.localai.PopopxLocalAIDownloadGate
 import chat.popopx.common.localai.PopopxLocalAIEngineState
 import chat.popopx.common.localai.PopopxLocalAIPolicy
 import chat.popopx.common.localai.PopopxLocalAIRouteReport
@@ -49,6 +52,7 @@ import chat.popopx.common.localai.PopopxMnnInstalledModel
 import chat.popopx.common.localai.PopopxMnnMemory
 import chat.popopx.common.localai.PopopxMnnModelEntry
 import chat.popopx.common.localai.PopopxMnnModels
+import chat.popopx.common.localai.popopxLocalAiDownloadGate
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxCard
@@ -66,6 +70,8 @@ import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSuccess
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
+import chat.popopx.common.views.commerce.rememberPopopxMembershipPhase
+import chat.popopx.common.views.commerce.showPopopxBadgePaywall
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.res.*
@@ -159,6 +165,8 @@ fun PopopxAiEnginePage(close: () -> Unit) {
   var failedId by remember { mutableStateOf<String?>(null) }
   var failedError by remember { mutableStateOf<PopopxMnnError?>(null) }
   var genericFailure by remember { mutableStateOf(false) }
+  val membershipPhase = rememberPopopxMembershipPhase()
+  var expiredPrompt by remember { mutableStateOf(false) }
 
   val installedMessage = stringResource(MR.strings.ai_engine_installed_toast)
   val removedMessage = stringResource(MR.strings.ai_engine_removed_toast)
@@ -332,8 +340,13 @@ fun PopopxAiEnginePage(close: () -> Unit) {
               genericFailure = failedId == entry.id && genericFailure,
               onDownload = {
                 if (installingId == null && removingId == null) {
-                  progress = 0.0
-                  installingId = entry.id
+                  when (popopxLocalAiDownloadGate(membershipPhase)) {
+                    PopopxLocalAIDownloadGate.START -> {
+                      progress = 0.0
+                      installingId = entry.id
+                    }
+                    PopopxLocalAIDownloadGate.ASK_TO_RENEW -> expiredPrompt = true
+                  }
                 }
               },
               onUpgrade = {
@@ -359,6 +372,31 @@ fun PopopxAiEnginePage(close: () -> Unit) {
     )
     Spacer(Modifier.height(PopopxSpace.s))
     SectionBottomSpacer()
+  }
+
+  // The download tap of an expired membership lands here: an explicit expiry prompt whose CTA is
+  // the one-tap activate/renew jump — the button itself never greys out by entitlement.
+  if (expiredPrompt) {
+    AlertDialog(
+      onDismissRequest = { expiredPrompt = false },
+      title = { Text(stringResource(MR.strings.ai_engine_expired_prompt_title)) },
+      text = { Text(stringResource(MR.strings.ai_engine_expired_prompt_body)) },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            expiredPrompt = false
+            showPopopxBadgePaywall(notice = true)
+          }
+        ) {
+          Text(stringResource(MR.strings.ai_engine_expired_prompt_cta), color = MaterialTheme.colors.primary)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { expiredPrompt = false }) {
+          Text(stringResource(MR.strings.cancel_verb))
+        }
+      },
+    )
   }
 }
 

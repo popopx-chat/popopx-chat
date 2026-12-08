@@ -4940,4 +4940,7 @@
   <string name="popopx_badge_detail_plan_lifetime">永久（无到期）</string>
     <string name="popopx_relay_network_neutral">POPOPX 加密中继网络</string>
   <string name="link_device_linked_toast">已成功授权并同步至 Mac</string>
+  <string name="ai_engine_expired_prompt_title">下载模型需要有效会员</string>
+  <string name="ai_engine_expired_prompt_body">您的试用或订阅已到期，新的模型下载已暂停。聊天记录与已安装的模型不受影响——激活会员后即可继续下载。</string>
+  <string name="ai_engine_expired_prompt_cta">激活 / 续费</string>
 </resources>

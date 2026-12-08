@@ -4940,4 +4940,7 @@
   <string name="popopx_badge_detail_plan_lifetime">Permanente (sem expiração)</string>
     <string name="popopx_relay_network_neutral">Rede de retransmissão criptografada POPOPX</string>
   <string name="link_device_linked_toast">Autorizado e sincronizado com seu Mac</string>
+  <string name="ai_engine_expired_prompt_title">É necessário ser membro para baixar modelos</string>
+  <string name="ai_engine_expired_prompt_body">Seu teste ou assinatura terminou, então novos downloads de modelos estão pausados. O histórico de conversas e os modelos já instalados continuam disponíveis — ative sua assinatura para baixar novamente.</string>
+  <string name="ai_engine_expired_prompt_cta">Ativar / Renovar</string>
 </resources>

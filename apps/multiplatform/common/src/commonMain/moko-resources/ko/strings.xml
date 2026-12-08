@@ -4940,4 +4940,7 @@
   <string name="popopx_badge_detail_plan_lifetime">영구(만료 없음)</string>
     <string name="popopx_relay_network_neutral">POPOPX 암호화 중계 네트워크</string>
   <string name="link_device_linked_toast">Mac에 승인되어 동기화되었습니다</string>
+  <string name="ai_engine_expired_prompt_title">모델 다운로드에는 멤버십이 필요합니다</string>
+  <string name="ai_engine_expired_prompt_body">체험 기간 또는 구독이 만료되어 새 모델 다운로드가 일시 중지되었습니다. 채팅 기록과 이미 설치된 모델은 그대로 사용할 수 있습니다 — 멤버십을 활성화하면 다시 다운로드할 수 있습니다.</string>
+  <string name="ai_engine_expired_prompt_cta">활성화 / 갱신</string>
 </resources>
