@@ -22,6 +22,8 @@ import chat.popopx.common.localai.PopopxMnnCatalog
 import chat.popopx.common.localai.PopopxMnnCatalogError
 import chat.popopx.common.localai.PopopxMnnCatalogFailure
 import chat.popopx.common.localai.PopopxMnnCatalogVerifier
+import chat.popopx.common.localai.PopopxMnnDownloadFailureKind
+import chat.popopx.common.localai.PopopxMnnDownloadResult
 import chat.popopx.common.localai.PopopxMnnEngine
 import chat.popopx.common.localai.PopopxMnnError
 import chat.popopx.common.localai.PopopxMnnFailure
@@ -342,8 +344,123 @@ internal class PopopxLocalAITest {
       val entry = short.catalog().getOrThrow().single()
       assertEquals(PopopxMnnError.SIZE_MISMATCH, assertFailsWith<PopopxMnnFailure> { short.install(entry) }.error)
 
+      // Round F: a transport that cannot connect now carries NETWORK, so the row can say "network
+      // timeout, retry" instead of the old catch-all DOWNLOAD_FAILED.
       val dead = testManager(dir, TestCatalog.envelope(), FixtureTransport(emptyMap(), FixtureTransport.Mode.FAIL))
-      assertEquals(PopopxMnnError.DOWNLOAD_FAILED, assertFailsWith<PopopxMnnFailure> { dead.install(entry) }.error)
+      assertEquals(PopopxMnnError.DOWNLOAD_NETWORK, assertFailsWith<PopopxMnnFailure> { dead.install(entry) }.error)
+      assertFalse(File(dir, "installed.json").exists())
+    }
+  }
+
+  // MARK: Source fallback (Round F)
+
+  @Test
+  fun installFallsBackToTheMirrorWhenThePrimaryHostIsUnreachable() {
+    withTempDir { dir ->
+      val files = TestCatalog.huggingFaceFiles()
+      // Only the mirror answers: both primary URLs are absent from the contents map.
+      val transport = FixtureTransport(
+        mapOf(
+          TestCatalog.MIRROR_A to TestCatalog.fileA,
+          TestCatalog.MIRROR_B to TestCatalog.fileB,
+        )
+      )
+      val manager = testManager(dir, TestCatalog.envelope(TestCatalog.manifest(files)), transport)
+      val record = manager.install(manager.catalog().getOrThrow().single())
+      assertEquals(TestCatalog.MODEL_ID, record.id)
+      assertEquals(
+        listOf(TestCatalog.URL_A_HF, TestCatalog.MIRROR_A, TestCatalog.URL_B_HF, TestCatalog.MIRROR_B),
+        transport.requested,
+        "each file must try the primary first and only then the mirror",
+      )
+      val work = manager.prepareWorkingDirectory(TestCatalog.MODEL_ID)
+      assertTrue(File(work, "config.json").readBytes().contentEquals(TestCatalog.fileA))
+      assertTrue(File(work, "tokenizer.mtok").readBytes().contentEquals(TestCatalog.fileB))
+    }
+  }
+
+  @Test
+  fun installFallsBackToTheMirrorWhenThePrimaryServesCorruptBytes() {
+    withTempDir { dir ->
+      val files = TestCatalog.huggingFaceFiles()
+      val transport = FixtureTransport(
+        mapOf(
+          TestCatalog.URL_A_HF to TestCatalog.fileA,
+          TestCatalog.URL_B_HF to TestCatalog.fileB,
+          TestCatalog.MIRROR_A to TestCatalog.fileA,
+          TestCatalog.MIRROR_B to TestCatalog.fileB,
+        ),
+        modesByUrl = mapOf(
+          TestCatalog.URL_A_HF to FixtureTransport.Mode.WRONG_BYTES,
+          TestCatalog.URL_B_HF to FixtureTransport.Mode.WRONG_BYTES,
+        ),
+      )
+      val manager = testManager(dir, TestCatalog.envelope(TestCatalog.manifest(files)), transport)
+      manager.install(manager.catalog().getOrThrow().single())
+      assertEquals(
+        listOf(TestCatalog.URL_A_HF, TestCatalog.MIRROR_A, TestCatalog.URL_B_HF, TestCatalog.MIRROR_B),
+        transport.requested,
+        "a digest-failing primary must be judged on its own bytes and then replaced by the mirror",
+      )
+      val work = manager.prepareWorkingDirectory(TestCatalog.MODEL_ID)
+      assertTrue(File(work, "config.json").readBytes().contentEquals(TestCatalog.fileA), "only mirror bytes may be sealed")
+    }
+  }
+
+  @Test
+  fun installKeepsTheTypedFailureAfterEverySourceFailsAndRetrySucceeds() {
+    withTempDir { dir ->
+      val files = TestCatalog.huggingFaceFiles()
+      val envelope = TestCatalog.envelope(TestCatalog.manifest(files))
+      val entry = testManager(dir, envelope, FixtureTransport(emptyMap())).catalog().getOrThrow().single()
+
+      val dead = testManager(dir, envelope, FixtureTransport(emptyMap()))
+      val failure = assertFailsWith<PopopxMnnFailure> { dead.install(entry) }
+      assertEquals(
+        PopopxMnnError.DOWNLOAD_NETWORK, failure.error,
+        "the last source's failure class must survive to the UI, not collapse into a generic reset",
+      )
+      assertFalse(File(dir, "installed.json").exists())
+
+      // The retry the row now offers: the same install, once the network answers again.
+      val alive = testManager(
+        dir, envelope,
+        FixtureTransport(mapOf(TestCatalog.URL_A_HF to TestCatalog.fileA, TestCatalog.URL_B_HF to TestCatalog.fileB)),
+      )
+      assertEquals(TestCatalog.MODEL_ID, alive.install(entry).id)
+    }
+  }
+
+  @Test
+  fun installDistinguishesHttpErrorsFromNetworkFailures() {
+    withTempDir { dir ->
+      val manager = testManager(
+        dir, TestCatalog.envelope(TestCatalog.manifest(TestCatalog.huggingFaceFiles())),
+        FixtureTransport(emptyMap(), FixtureTransport.Mode.HTTP),
+      )
+      val failure = assertFailsWith<PopopxMnnFailure> { manager.install(manager.catalog().getOrThrow().single()) }
+      assertEquals(PopopxMnnError.DOWNLOAD_HTTP, failure.error)
+    }
+  }
+
+  @Test
+  fun installReportsDigestMismatchWhenEverySourceServesCorruptBytes() {
+    withTempDir { dir ->
+      val files = TestCatalog.huggingFaceFiles()
+      val manager = testManager(
+        dir, TestCatalog.envelope(TestCatalog.manifest(files)),
+        FixtureTransport(
+          mapOf(
+            TestCatalog.URL_A_HF to TestCatalog.fileA,
+            TestCatalog.URL_B_HF to TestCatalog.fileB,
+            TestCatalog.MIRROR_A to TestCatalog.fileA,
+            TestCatalog.MIRROR_B to TestCatalog.fileB,
+          ),
+          FixtureTransport.Mode.WRONG_BYTES,
+        ),
+      )
+      val failure = assertFailsWith<PopopxMnnFailure> { manager.install(manager.catalog().getOrThrow().single()) }
+      assertEquals(PopopxMnnError.DIGEST_MISMATCH, failure.error)
       assertFalse(File(dir, "installed.json").exists())
     }
   }
@@ -794,13 +911,22 @@ internal class PopopxLocalAITest {
   private class FixtureTransport(
     private val contents: Map<String, ByteArray>,
     private val mode: Mode = Mode.OK,
+    private val modesByUrl: Map<String, Mode> = emptyMap(),
   ) : PopopxMnnFileTransport {
-    enum class Mode { OK, WRONG_SIZE, WRONG_BYTES, FAIL }
+    enum class Mode { OK, WRONG_SIZE, WRONG_BYTES, FAIL, HTTP }
 
-    override fun download(url: String, destination: File, expectedBytes: Long, onProgress: (Long) -> Unit): Boolean {
-      if (mode == Mode.FAIL) return false
-      val data = contents[url] ?: return false
-      val bytes = when (mode) {
+    /** Every URL the manager asked for, in order — the source-walk record. */
+    val requested = mutableListOf<String>()
+
+    override fun download(url: String, destination: File, expectedBytes: Long, onProgress: (Long) -> Unit): PopopxMnnDownloadResult {
+      requested += url
+      when (modesByUrl[url] ?: mode) {
+        Mode.FAIL -> return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.NETWORK)
+        Mode.HTTP -> return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.HTTP)
+        else -> {}
+      }
+      val data = contents[url] ?: return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.NETWORK)
+      val bytes = when (modesByUrl[url] ?: mode) {
         Mode.WRONG_SIZE -> data.copyOf((data.size - 10).coerceAtLeast(0))
         Mode.WRONG_BYTES -> data.copyOf().also { it[0] = (it[0].toInt() xor 0x55).toByte() }
         else -> data
@@ -808,7 +934,7 @@ internal class PopopxLocalAITest {
       destination.parentFile?.mkdirs()
       destination.writeBytes(bytes)
       onProgress(bytes.size.toLong())
-      return true
+      return PopopxMnnDownloadResult.Downloaded
     }
   }
 
@@ -818,11 +944,23 @@ internal class PopopxLocalAITest {
     const val URL_A = "https://xftp1.example.invalid/model/config.json"
     const val URL_B = "https://xftp1.example.invalid/model/tokenizer.mtok"
 
+    // Round F fixtures: the same files under a Hugging Face primary and its mirror twin, so the
+    // fallback walk can be exercised host-for-host without touching the network.
+    const val URL_A_HF = "https://huggingface.co/taobao-mnn/Test-Model/resolve/main/config.json"
+    const val URL_B_HF = "https://huggingface.co/taobao-mnn/Test-Model/resolve/main/tokenizer.mtok"
+    const val MIRROR_A = "https://hf-mirror.com/taobao-mnn/Test-Model/resolve/main/config.json"
+    const val MIRROR_B = "https://hf-mirror.com/taobao-mnn/Test-Model/resolve/main/tokenizer.mtok"
+
     private val keyPair = ed25519KeyPair()
     val publicKeyBase64: String = base64Encode(keyPair.second)
     val fileA: ByteArray = ByteArray(2048) { (it * 31 + 7).toByte() }
     val fileB: ByteArray = ByteArray(700) { (it * 17 + 3).toByte() }
     val contents: Map<String, ByteArray> = mapOf(URL_A to fileA, URL_B to fileB)
+
+    fun huggingFaceFiles(): List<PopopxMnnFileEntry> = listOf(
+      PopopxMnnFileEntry("config.json", fileA.size.toLong(), sha256Hex(fileA), URL_A_HF),
+      PopopxMnnFileEntry("tokenizer.mtok", fileB.size.toLong(), sha256Hex(fileB), URL_B_HF),
+    )
 
     private val baseFiles = listOf(
       PopopxMnnFileEntry("config.json", fileA.size.toLong(), sha256Hex(fileA), URL_A),

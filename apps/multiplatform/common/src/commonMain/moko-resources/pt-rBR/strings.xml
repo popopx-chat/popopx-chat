@@ -4943,4 +4943,7 @@
   <string name="ai_engine_expired_prompt_title">É necessário ser membro para baixar modelos</string>
   <string name="ai_engine_expired_prompt_body">Seu teste ou assinatura terminou, então novos downloads de modelos estão pausados. O histórico de conversas e os modelos já instalados continuam disponíveis — ative sua assinatura para baixar novamente.</string>
   <string name="ai_engine_expired_prompt_cta">Ativar / Renovar</string>
+  <string name="ai_engine_retry">Tentar novamente</string>
+  <string name="ai_engine_error_network">Não foi possível conectar a nenhuma fonte de download (tempo de rede esgotado). Verifique sua conexão e tente novamente.</string>
+  <string name="ai_engine_error_http">O servidor de download retornou um erro HTTP. Tente novamente mais tarde ou troque de rede.</string>
 </resources>

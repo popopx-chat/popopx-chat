@@ -4943,4 +4943,7 @@
   <string name="ai_engine_expired_prompt_title">العضوية مطلوبة لتنزيل النماذج</string>
   <string name="ai_engine_expired_prompt_body">انتهت فترتك التجريبية أو اشتراكك، لذا تم إيقاف تنزيل النماذج الجديدة مؤقتًا. يظل سجل المحادثات والنماذج المثبّتة متاحًا — فعّل عضويتك للتنزيل مرة أخرى.</string>
   <string name="ai_engine_expired_prompt_cta">تفعيل / تجديد</string>
+  <string name="ai_engine_retry">إعادة المحاولة</string>
+  <string name="ai_engine_error_network">تعذر الاتصال بأي مصدر للتنزيل (انتهت مهلة الشبكة). تحقق من اتصالك ثم أعد المحاولة.</string>
+  <string name="ai_engine_error_http">أعاد خادم التنزيل خطأ HTTP. أعد المحاولة لاحقًا أو بدّل الشبكة.</string>
 </resources>

@@ -5286,4 +5286,7 @@
   <string name="ai_engine_expired_prompt_title">Membership needed for model downloads</string>
   <string name="ai_engine_expired_prompt_body">Your trial or subscription has ended, so new model downloads are paused. Chat history and already-installed models stay available — activate your membership to download again.</string>
   <string name="ai_engine_expired_prompt_cta">Activate / Renew</string>
+  <string name="ai_engine_retry">Retry</string>
+  <string name="ai_engine_error_network">Download could not connect to any source (network timeout). Check your connection, then retry.</string>
+  <string name="ai_engine_error_http">The download server returned an HTTP error. Retry later or switch networks.</string>
 </resources>

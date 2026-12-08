@@ -584,7 +584,11 @@ private fun PopopxAiModelRow(
           )
         }
         else -> PopopxAiFilledAction(
-          text = stringResource(MR.strings.ai_engine_download),
+          // After a failure the same button stays tappable and says Retry, so a network blip is
+          // one tap away from resuming — never a silent reset to an indistinguishable Download.
+          text = stringResource(
+            if (failure != null || genericFailure) MR.strings.ai_engine_retry else MR.strings.ai_engine_download
+          ),
           enabled = !anyBusy,
           loading = false,
           onClick = onDownload,
@@ -629,6 +633,8 @@ private fun popopxAiModelMeta(entry: PopopxMnnModelEntry): String {
 private fun popopxAiErrorRes(error: PopopxMnnError): StringResource = when (error) {
   PopopxMnnError.NOT_ENOUGH_SPACE -> MR.strings.ai_engine_error_space
   PopopxMnnError.DOWNLOAD_FAILED -> MR.strings.ai_engine_error_download
+  PopopxMnnError.DOWNLOAD_NETWORK -> MR.strings.ai_engine_error_network
+  PopopxMnnError.DOWNLOAD_HTTP -> MR.strings.ai_engine_error_http
   PopopxMnnError.SIZE_MISMATCH -> MR.strings.ai_engine_error_size
   PopopxMnnError.DIGEST_MISMATCH -> MR.strings.ai_engine_error_digest
   PopopxMnnError.SEAL_FAILED -> MR.strings.ai_engine_error_seal

@@ -4943,4 +4943,7 @@
   <string name="ai_engine_expired_prompt_title">下载模型需要有效会员</string>
   <string name="ai_engine_expired_prompt_body">您的试用或订阅已到期，新的模型下载已暂停。聊天记录与已安装的模型不受影响——激活会员后即可继续下载。</string>
   <string name="ai_engine_expired_prompt_cta">激活 / 续费</string>
+  <string name="ai_engine_retry">重试</string>
+  <string name="ai_engine_error_network">无法连接下载源（网络超时）。请检查网络后重试。</string>
+  <string name="ai_engine_error_http">下载服务器返回 HTTP 错误，请稍后重试或切换网络。</string>
 </resources>

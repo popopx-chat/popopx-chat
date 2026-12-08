@@ -46,6 +46,8 @@ enum class PopopxMnnError {
   INVALID_PATH,
   NOT_ENOUGH_SPACE,
   DOWNLOAD_FAILED,
+  DOWNLOAD_NETWORK,
+  DOWNLOAD_HTTP,
   SIZE_MISMATCH,
   DIGEST_MISMATCH,
   SEAL_FAILED,
@@ -120,17 +122,39 @@ class PopopxMnnModelManager(
         val destination = File(staging, file.path)
         destination.parentFile?.mkdirs()
         val doneBefore = completed
-        val moved = transport.download(file.url, destination, file.bytes) { written ->
-          val fraction = (doneBefore + minOf(written, file.bytes)).toDouble() / total.toDouble()
-          onProgress(fraction.coerceIn(0.0, 1.0))
+        // Every source from [popopxMnnDownloadSources] is tried in order; each attempt is judged
+        // on its own bytes (size, then SHA-256), so a mirror is accepted only if it serves the
+        // exact object the signed manifest describes. The failure kept for the UI is the LAST
+        // source's, which is the one that actually ended the install.
+        var failure: PopopxMnnError? = null
+        for ((index, source) in popopxMnnDownloadSources(file.url).withIndex()) {
+          if (index > 0) {
+            // The partial bytes a failed host wrote must never be resumed against another host.
+            destination.delete()
+            popopxMnnPartialDir(destination).deleteRecursively()
+          }
+          val outcome = transport.download(source, destination, file.bytes) { written ->
+            val fraction = (doneBefore + minOf(written, file.bytes)).toDouble() / total.toDouble()
+            onProgress(fraction.coerceIn(0.0, 1.0))
+          }
+          failure = when (outcome) {
+            is PopopxMnnDownloadResult.Failed -> when (outcome.kind) {
+              PopopxMnnDownloadFailureKind.NETWORK -> PopopxMnnError.DOWNLOAD_NETWORK
+              PopopxMnnDownloadFailureKind.HTTP -> PopopxMnnError.DOWNLOAD_HTTP
+              PopopxMnnDownloadFailureKind.OTHER -> PopopxMnnError.DOWNLOAD_FAILED
+            }
+            PopopxMnnDownloadResult.Downloaded ->
+              if (destination.length() != file.bytes) {
+                PopopxMnnError.SIZE_MISMATCH
+              } else if (sha256HexOfFile(destination) != file.sha256.lowercase()) {
+                PopopxMnnError.DIGEST_MISMATCH
+              } else {
+                null
+              }
+          }
+          if (failure == null) break
         }
-        if (!moved) throw PopopxMnnFailure(PopopxMnnError.DOWNLOAD_FAILED, file.path)
-        if (destination.length() != file.bytes) {
-          throw PopopxMnnFailure(PopopxMnnError.SIZE_MISMATCH, file.path)
-        }
-        if (sha256HexOfFile(destination) != file.sha256.lowercase()) {
-          throw PopopxMnnFailure(PopopxMnnError.DIGEST_MISMATCH, file.path)
-        }
+        failure?.let { throw PopopxMnnFailure(it, file.path) }
         completed += file.bytes
       }
 

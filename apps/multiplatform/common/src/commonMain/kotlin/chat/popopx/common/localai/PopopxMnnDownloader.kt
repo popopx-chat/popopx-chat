@@ -9,10 +9,68 @@ import java.net.Proxy
 import java.net.URI
 import java.net.URL
 
+/** Why a transport could not deliver a file; the manager turns this into the row's failure copy. */
+enum class PopopxMnnDownloadFailureKind {
+  /** No usable answer at all: connect/read timeout, DNS failure, connection reset. */
+  NETWORK,
+
+  /** The server answered, but unusably: non-200/206 status, broken redirect, Range refused. */
+  HTTP,
+
+  /** Anything else — a local disk error while assembling, an unusable request. */
+  OTHER,
+}
+
+sealed class PopopxMnnDownloadResult {
+  object Downloaded : PopopxMnnDownloadResult()
+  data class Failed(val kind: PopopxMnnDownloadFailureKind) : PopopxMnnDownloadResult()
+}
+
+/** The mainland-reachable mirror of Hugging Face, path-for-path (hf-mirror.com). */
+const val POPOPX_MNN_MIRROR_HOST = "hf-mirror.com"
+
 /**
- * Moves bytes from the catalog's https URLs onto disk — nothing else. Size and SHA-256 are the
- * manager's gates ([PopopxMnnModelManager.install]), exactly as on iOS where the transport only
- * has to answer "did every byte arrive".
+ * The per-file source list the manager walks: the catalog URL itself first, then — for Hugging
+ * Face URLs — the same path on [POPOPX_MNN_MIRROR_HOST]. The derivation is a pure host swap, so
+ * the mirror is asked for the exact object the signed manifest describes; the size and SHA-256
+ * gates downstream still have the last word over whatever either host actually serves.
+ */
+fun popopxMnnDownloadSources(primaryUrl: String): List<String> {
+  val parsed = try {
+    URI(primaryUrl)
+  } catch (e: Exception) {
+    return listOf(primaryUrl)
+  }
+  if (!parsed.host.equals("huggingface.co", ignoreCase = true)) return listOf(primaryUrl)
+  val mirror = try {
+    URI("https", POPOPX_MNN_MIRROR_HOST, parsed.path ?: "", parsed.query, null).toString()
+  } catch (e: Exception) {
+    return listOf(primaryUrl)
+  }
+  return listOf(primaryUrl, mirror)
+}
+
+/**
+ * The transport's disk layout for one file's resumable state, exposed so the manager can discard
+ * it when it abandons one source and starts another — the segments a failed host wrote must never
+ * be resumed against a different host.
+ */
+fun popopxMnnPartialDir(destination: File): File =
+  File(destination.parentFile, "${destination.name}.partial")
+
+interface PopopxMnnFileTransport {
+  /**
+   * Downloads [url] to [destination]. [PopopxMnnDownloadResult.Downloaded] only when every
+   * segment is complete; otherwise [PopopxMnnDownloadResult.Failed] carries the reason class.
+   * [onProgress] reports the bytes of THIS file present on disk so far, monotonically.
+   */
+  fun download(url: String, destination: File, expectedBytes: Long, onProgress: (Long) -> Unit = {}): PopopxMnnDownloadResult
+}
+
+/**
+ * The HTTP transport behind the catalog URLs. Size and SHA-256 are the manager's gates
+ * ([PopopxMnnModelManager.install]); this class only has to answer "did every byte arrive" and,
+ * when it did not, why — [PopopxMnnDownloadFailureKind].
  *
  * The resumable-download requirement is implemented as SEGMENTED Range requests, ported from the
  * macOS lane's installer: each file is split into up to [SEGMENTS] ranges, each range accumulates
@@ -25,25 +83,17 @@ import java.net.URL
  * A 200 answer to a ranged request means the server ignored Range: the partial state cannot be
  * trusted and is discarded, and three of those in one download abort instead of looping.
  */
-interface PopopxMnnFileTransport {
-  /**
-   * Downloads [url] to [destination]. Returns true only when every segment is complete.
-   * [onProgress] reports the bytes of THIS file present on disk so far, monotonically.
-   */
-  fun download(url: String, destination: File, expectedBytes: Long, onProgress: (Long) -> Unit = {}): Boolean
-}
-
 class PopopxMnnHttpTransport(
   private val segments: Int = SEGMENTS,
-  private val connectTimeoutMs: Int = 15_000,
+  private val connectTimeoutMs: Int = 10_000,
   private val readTimeoutMs: Int = 30_000,
 ) : PopopxMnnFileTransport {
 
-  override fun download(url: String, destination: File, expectedBytes: Long, onProgress: (Long) -> Unit): Boolean {
-    if (expectedBytes <= 0L) return false
-    if (destination.isFile && destination.length() == expectedBytes) return true
+  override fun download(url: String, destination: File, expectedBytes: Long, onProgress: (Long) -> Unit): PopopxMnnDownloadResult {
+    if (expectedBytes <= 0L) return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.OTHER)
+    if (destination.isFile && destination.length() == expectedBytes) return PopopxMnnDownloadResult.Downloaded
     destination.parentFile?.mkdirs()
-    val partialDir = File(destination.parentFile, "${destination.name}.partial")
+    val partialDir = popopxMnnPartialDir(destination)
     partialDir.mkdirs()
 
     val segmentCount = minOf(segments, maxOf(1, (expectedBytes / MIN_SEGMENT_BYTES).toInt()))
@@ -64,12 +114,12 @@ class PopopxMnnHttpTransport(
           if (have == target) continue
           val outcome = fetchRange(url, segFile, start + have, end)
           when (outcome) {
-            RangeOutcome.DONE -> progressed = true
-            RangeOutcome.RANGE_IGNORED -> {
+            RangeOutcome.Done -> progressed = true
+            RangeOutcome.RangeIgnored -> {
               rangeIgnoredStrikes += 1
               if (rangeIgnoredStrikes >= RANGE_STRIKES) {
                 deleteRecursively(partialDir)
-                return false
+                return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.HTTP)
               }
               // Drop the untrusted offsets and start the file over; the next round re-requests
               // every range from zero.
@@ -78,9 +128,9 @@ class PopopxMnnHttpTransport(
               progressed = false
               break
             }
-            RangeOutcome.FAILED -> {
+            is RangeOutcome.Failed -> {
               onProgress(minOf(present, expectedBytes))
-              return false
+              return PopopxMnnDownloadResult.Failed(outcome.kind)
             }
           }
           present += (segFile.length() - have)
@@ -99,15 +149,20 @@ class PopopxMnnHttpTransport(
         }
       }
       if (!complete) continue
-      if (!assemble(partialDir, destination, segmentCount)) return false
-      if (destination.length() != expectedBytes) return false
+      if (!assemble(partialDir, destination, segmentCount)) {
+        return PopopxMnnDownloadResult.Failed(PopopxMnnDownloadFailureKind.OTHER)
+      }
       deleteRecursively(partialDir)
       onProgress(expectedBytes)
-      return true
+      return PopopxMnnDownloadResult.Downloaded
     }
   }
 
-  private enum class RangeOutcome { DONE, RANGE_IGNORED, FAILED }
+  private sealed class RangeOutcome {
+    object Done : RangeOutcome()
+    object RangeIgnored : RangeOutcome()
+    data class Failed(val kind: PopopxMnnDownloadFailureKind) : RangeOutcome()
+  }
 
   /** One ranged GET. Appends to [segFile]; resumes from wherever the body starts. */
   private fun fetchRange(url: String, segFile: File, from: Long, endExclusiveInclusive: Long): RangeOutcome {
@@ -126,29 +181,30 @@ class PopopxMnnHttpTransport(
         }
         val status = connection.responseCode
         if (status in 300..399) {
-          val location = connection.getHeaderField("Location") ?: return RangeOutcome.FAILED
-          if (++hops > MAX_REDIRECTS) return RangeOutcome.FAILED
+          val location = connection.getHeaderField("Location")
+            ?: return RangeOutcome.Failed(PopopxMnnDownloadFailureKind.HTTP)
+          if (++hops > MAX_REDIRECTS) return RangeOutcome.Failed(PopopxMnnDownloadFailureKind.HTTP)
           target = URI(target).resolve(location).toString()
           connection.disconnect()
           continue
         }
-        if (status == HttpURLConnection.HTTP_OK && from > 0L) return RangeOutcome.RANGE_IGNORED
+        if (status == HttpURLConnection.HTTP_OK && from > 0L) return RangeOutcome.RangeIgnored
         if (status == HttpURLConnection.HTTP_OK) {
           // A full-body 200 for a from-zero range is a valid answer (servers may decline to say 206).
           streamTo(connection.inputStream, segFile, append = false)
-          return RangeOutcome.DONE
+          return RangeOutcome.Done
         }
         if (status != 206) {
           // 416 means the segment thinks it is further along than the object; drop the offset so
           // the next round re-requests from zero instead of retrying forever.
           if (status == 416 && segFile.length() > 0) segFile.delete()
-          return RangeOutcome.FAILED
+          return RangeOutcome.Failed(PopopxMnnDownloadFailureKind.HTTP)
         }
         streamTo(connection.inputStream, segFile, append = true)
-        return RangeOutcome.DONE
+        return RangeOutcome.Done
       }
     } catch (e: IOException) {
-      return RangeOutcome.FAILED
+      return RangeOutcome.Failed(PopopxMnnDownloadFailureKind.NETWORK)
     } finally {
       connection?.disconnect()
     }
