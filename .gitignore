@@ -66,3 +66,8 @@ libcactus.a
 # Local private production server topology. Holds the real cluster hosts, onions and
 # fingerprints that local production builds inject; never committed.
 local/private-servers/
+
+# Generated static XCFramework for the pinned Embedded identity slice. Rebuilt from
+# apps/ios/Vendor/PopopxPECSCore by scripts/ios/build-pecs-identity-xcframework.sh;
+# never committed (D2).
+apps/ios/Vendor/generated/

@@ -279,7 +279,10 @@ private func popopxPECSSendPayload(
         completion(false)
         return
     }
-    let owner = PopopxPECSOwnerIdentity.loadOrMake()
+    guard let owner = PopopxPECSOwnerIdentity.loadOrMake() else {
+        completion(false)
+        return
+    }
     guard let frame = PopopxPECSD2D.controlFrame(
         payload: payload,
         ownerPublicKey: owner.publicKey,

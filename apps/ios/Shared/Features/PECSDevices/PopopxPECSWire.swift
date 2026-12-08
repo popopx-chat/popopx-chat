@@ -430,6 +430,12 @@ struct PopopxPECSPairRequest: Identifiable, Equatable, Sendable {
             return nil
         }
 
+        // Strategy 2 gate: structure first, then the shared-core eligibility
+        // verdict. A key the C core rejects never becomes a pairing request,
+        // so no offer path (QR, deep link, GATT read, LAN) can carry it past
+        // this point.
+        guard PopopxPECSIdentityGate.isEligible(publicKey) else { return nil }
+
         self.deviceID = deviceID
         self.publicKey = publicKey
         self.x25519Key = x25519Key
@@ -560,12 +566,18 @@ struct PopopxPECSOwnerIdentity {
     /// Cold-start invariant, same as the mesh group identity: a key that cannot
     /// be re-read from the Keychain would silently rotate the owner identity
     /// and orphan every grant this phone ever signed.
-    static func loadOrMake() -> PopopxPECSOwnerIdentity {
+    ///
+    /// Returns nil when the shared core rejects the key (existing seed) or a
+    /// freshly generated one; an ineligible identity must never sign, and an
+    /// ineligible fresh key is never written to the Keychain.
+    static func loadOrMake() -> PopopxPECSOwnerIdentity? {
         if let stored = PopopxPECSKeychain.read(PopopxPECSKeychain.ownerSeedAccount),
            let restored = PopopxPECSOwnerIdentity(seed: stored) {
+            guard PopopxPECSIdentityGate.isEligible(restored.publicKey) else { return nil }
             return restored
         }
         let fresh = PopopxPECSOwnerIdentity(key: Curve25519.Signing.PrivateKey())
+        guard PopopxPECSIdentityGate.isEligible(fresh.publicKey) else { return nil }
         PopopxPECSKeychain.write(fresh.seed, account: PopopxPECSKeychain.ownerSeedAccount)
         return fresh
     }

@@ -1,0 +1,123 @@
+{
+  "corpus": {
+    "path": "tests/interop/ed25519-identity-eligibility/vectors.tsv",
+    "rows": 22,
+    "sha256": "09b1ca03a04cc34fa8f71900502a31086c090c9a16aa44cc94a58aeecd4b1418"
+  },
+  "embedded_commit": "31ed6e5b4caa82ef756908c2b6186c5bba4f91bb",
+  "embedded_repository": "https://github.com/popopx-chat/popopx-embedded.git",
+  "embedded_tag": "round-i-b1-identity-eligibility",
+  "files": [
+    {
+      "path": "sources/core/ed25519.c",
+      "sha256": "b049b2c2d81248f3f08357b0b1ac36a774c2360cd67d83aa911f17e366524be0"
+    },
+    {
+      "path": "sources/core/curve25519.c",
+      "sha256": "a70561360f1a64dd431b71390cc0de09618870d93ca4b081b0528185d895873e"
+    },
+    {
+      "path": "sources/core/sha256.c",
+      "sha256": "79750e30dc78b7602a0bf913564cfad66e4f26ac08ea49683320002fe2b42fdb"
+    },
+    {
+      "path": "sources/core/sha512.c",
+      "sha256": "26c6b3f0f86e7a49a80e0ae458032edd2d1c82106b524710b07bbf8592574f73"
+    },
+    {
+      "path": "sources/core/hmac.c",
+      "sha256": "89adcd491e99bb8d4caf591c1e618583f5c621ffab9f4890f68c801dbfea7c65"
+    },
+    {
+      "path": "sources/core/pal.c",
+      "sha256": "a03aac4cce54a63f5929bd673c10a2875791a0fc4769f4e3534e7eaf73174c33"
+    },
+    {
+      "path": "sources/core/internal.h",
+      "sha256": "27a3f1f741e2e1b745b52d03c8eceba49c0f5ddeec0ccaa947c99eb80cfade37"
+    },
+    {
+      "path": "sources/core/curve_tables.h",
+      "sha256": "dbac0fe67d3ffe163c3c2cd4c7b077ed705bbabebe75dcbf21f5ccaa19b9a22f"
+    },
+    {
+      "path": "sources/core/sha256_tables.h",
+      "sha256": "9fb07f4a50a84b8f774bec3ef03086eaa13c24db9ba5a997b8e0825f3dd0e6fe"
+    },
+    {
+      "path": "sources/core/sha512_tables.h",
+      "sha256": "0e9fdef5edfb6a0900b866fa7baa8927a1971bf8cf0ef33438942616fe5e97cc"
+    },
+    {
+      "path": "include/popopx/pecs.h",
+      "sha256": "9887ce973d1a4d0e33fb4d9c1c76b20642b0292d922f6b389900bcbc3fa843f7"
+    },
+    {
+      "path": "include/popopx/pecs_config.h",
+      "sha256": "eb8d4c58a5f3188b413f1bec6482480ce386cceb522c4002a565791692052c20"
+    },
+    {
+      "path": "include/popopx/pecs_credential.h",
+      "sha256": "f79ad9e1cd9d588d46a2020c0fcae3abc8000c555a61339c7b54c26ad43b3a7a"
+    },
+    {
+      "path": "include/popopx/pecs_crypto.h",
+      "sha256": "6861260ba0185e0d7a3aad93aedbdd86a5e7cee9276d520880dbb902ed559a59"
+    },
+    {
+      "path": "include/popopx/pecs_d2d.h",
+      "sha256": "bfce4d77416ea7d4af35d43c3b5d0afa449b22ef0248ff004b0f406caaf574da"
+    },
+    {
+      "path": "include/popopx/pecs_identity.h",
+      "sha256": "254701ad4dfe1d0a9a148c21a34aa8bd3a9aadf1ea9dcdb2ccb43c6a694f0da9"
+    },
+    {
+      "path": "include/popopx/pecs_ota.h",
+      "sha256": "27f416c73772e30e82cbf06c50305d900616508128b6c3ed7c3742949fd476ed"
+    },
+    {
+      "path": "include/popopx/pecs_pairing.h",
+      "sha256": "4be7f1ae2374fa24b1bbaf9bc82e73aa7227ba4d9d0d3c7e64cce1845dcfbe1c"
+    },
+    {
+      "path": "include/popopx/pecs_pal.h",
+      "sha256": "984d4b31fff7a4690364fc947a28fcd114f306972dcc504f6cdf801da6b01bdd"
+    },
+    {
+      "path": "include/popopx/pecs_replay.h",
+      "sha256": "9124542693db4444f3a58c4bb16cdeaff6c4735e5a4a646cc9292bb7c6bed32f"
+    },
+    {
+      "path": "include/popopx/pecs_revocation.h",
+      "sha256": "dca9634149b0f7bd7edd530fcd1d88a2a1d2bc689c0f3bd72ac1e706b96d3570"
+    },
+    {
+      "path": "include/popopx/pecs_ringbuf.h",
+      "sha256": "33e29ee8948541e4a7db825fedfd32ebd988c242ba46f8a01d7e31ab2cca23a3"
+    },
+    {
+      "path": "include/popopx/pecs_session.h",
+      "sha256": "b47caa8b1ed58136a0567cebd929bcd2c243caf2f845a835d261a1e537d3aab3"
+    },
+    {
+      "path": "include/popopx/popopx.h",
+      "sha256": "d490d772904f60277ab37b56347a7a14f352c3fc8ef9e1d4c62ffebc0c142044"
+    },
+    {
+      "path": "include/popopx/secure_storage.h",
+      "sha256": "b0256bcfc98f69f4700f9cf4d0dadef9ea1047ba7054ae9ff251b5e305b87fd6"
+    },
+    {
+      "path": "include/popopx/storage.h",
+      "sha256": "cc0f5f62faf6a48eeaf829f3894b5423ad177b94d771b9fc3986ac72b4dce4c2"
+    },
+    {
+      "path": "include/popopx/transport.h",
+      "sha256": "e04125140c366e9be6fdadcd436f5a1cb337ec4edbab643aca6745a3fb4215f9"
+    }
+  ],
+  "name": "PopopxPECSCore",
+  "purpose": "Pinned byte-for-byte snapshot of the Embedded C Core identity-eligibility slice",
+  "vendored_at": "2026-12-08"
+}

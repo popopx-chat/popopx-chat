@@ -419,6 +419,11 @@ final class PopopxPECSNoiseSession {
         }
         let peerED = Data(body.dropFirst().prefix(32))
         let signature = Data(body.dropFirst(1 + 32))
+        // Strategy 2: the bind identity must be eligible before its signature
+        // is considered.
+        guard PopopxPECSIdentityGate.isEligible(peerED) else {
+            throw fail(.bindInvalid("bind identity is ineligible"))
+        }
         var message = Self.label32(Self.bindLabel)
         message.append(bindingHash)
         message.append(peerED)
@@ -465,6 +470,9 @@ final class PopopxPECSNoiseSession {
         }
         guard credential.subject == devicePublicKey else {
             throw fail(.credentialRejected("device credential is for another subject"))
+        }
+        guard PopopxPECSIdentityGate.isEligible(credential.subject) else {
+            throw fail(.credentialRejected("device credential subject is ineligible"))
         }
         guard credential.capabilities & PopopxPECSBinaryCaps.message != 0 else {
             throw fail(.credentialRejected("device credential lacks the message capability"))

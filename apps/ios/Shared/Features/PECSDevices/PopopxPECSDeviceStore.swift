@@ -205,7 +205,15 @@ final class PopopxPECSDeviceStore: ObservableObject {
     ) throws -> (device: PopopxPECSDevice, token: String) {
         let orderedScopes = PopopxPECS.allScopes.filter(scopes.contains)
         guard !orderedScopes.isEmpty else { throw StoreError.noScopes }
-        let owner = PopopxPECSOwnerIdentity.loadOrMake()
+        // Intake already gates the key (PairRequest parsing); this is the
+        // persistence boundary's own check so no state can be written for an
+        // identity the shared core rejects.
+        guard PopopxPECSIdentityGate.isEligible(request.publicKey) else {
+            throw PopopxPECSIneligibleIdentityError()
+        }
+        guard let owner = PopopxPECSOwnerIdentity.loadOrMake() else {
+            throw StoreError.ownerKeyUnavailable
+        }
         // A Keychain the process cannot write must not mint a throwaway key:
         // last round's grants would stop verifying at the next launch.
         guard PopopxPECSKeychain.read(PopopxPECSKeychain.ownerSeedAccount) != nil else {
@@ -277,7 +285,9 @@ final class PopopxPECSDeviceStore: ObservableObject {
               let publicKey = devices[index].publicKey
         else { throw StoreError.deviceNotFound }
 
-        let owner = PopopxPECSOwnerIdentity.loadOrMake()
+        guard let owner = PopopxPECSOwnerIdentity.loadOrMake() else {
+            throw StoreError.ownerKeyUnavailable
+        }
         let epoch = crlEpoch + 1
         let entry = PopopxPECSCRL.Entry(
             deviceID: deviceID,
@@ -315,7 +325,9 @@ final class PopopxPECSDeviceStore: ObservableObject {
         guard let index = devices.firstIndex(where: { $0.deviceID == deviceID }),
               let subject = devices[index].publicKey
         else { throw StoreError.deviceNotFound }
-        let owner = PopopxPECSOwnerIdentity.loadOrMake()
+        guard let owner = PopopxPECSOwnerIdentity.loadOrMake() else {
+            throw StoreError.ownerKeyUnavailable
+        }
         guard PopopxPECSKeychain.read(PopopxPECSKeychain.ownerSeedAccount) != nil else {
             throw StoreError.ownerKeyUnavailable
         }
@@ -344,7 +356,9 @@ final class PopopxPECSDeviceStore: ObservableObject {
     /// Pre-binary records without a persisted serial revoke as the serial-0
     /// wildcard for their subject.
     func binaryRevocationList(now: Date = Date()) throws -> Data {
-        let owner = PopopxPECSOwnerIdentity.loadOrMake()
+        guard let owner = PopopxPECSOwnerIdentity.loadOrMake() else {
+            throw StoreError.ownerKeyUnavailable
+        }
         guard PopopxPECSKeychain.read(PopopxPECSKeychain.ownerSeedAccount) != nil else {
             throw StoreError.ownerKeyUnavailable
         }

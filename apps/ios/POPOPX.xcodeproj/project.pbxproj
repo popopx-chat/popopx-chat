@@ -312,6 +312,10 @@
 		8BD0C0DE30C000000004010A /* PopopxPECSSerialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C000000004000A /* PopopxPECSSerialTests.swift */; };
 		8BD0C0DE30C000000003010B /* PopopxPECSCurve25519.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C000000003000B /* PopopxPECSCurve25519.swift */; };
 		8BD0C0DE30C000000003010C /* PopopxPECSNoiseSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C000000003000C /* PopopxPECSNoiseSession.swift */; };
+		8BD3C1BE30C0000000F10101 /* PopopxPECSIdentityCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD3C1BE30C0000000F10001 /* PopopxPECSIdentityCore.swift */; };
+		8BD3C1BE30C0000000F10102 /* PopopxPECSIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD3C1BE30C0000000F10002 /* PopopxPECSIdentityTests.swift */; };
+		8BD3C1BE30C0000000F10103 /* PopopxPECSCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8BD3C1BE30C0000000F10003 /* PopopxPECSCore.xcframework */; };
+		8BD3C1BE30C0000000F10104 /* PopopxPECSCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8BD3C1BE30C0000000F10003 /* PopopxPECSCore.xcframework */; };
 		8BD0C0DE30C0000000040101 /* PopopxHealthBriefCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000040001 /* PopopxHealthBriefCore.swift */; };
 		8BD0C0DE30C0000000040102 /* PopopxHealthBriefIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000040002 /* PopopxHealthBriefIntent.swift */; };
 		8BD0C0DE30C0000000040103 /* PopopxHealthBriefViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000040003 /* PopopxHealthBriefViews.swift */; };
@@ -853,6 +857,9 @@
 		8BD0C0DE30C000000004000A /* PopopxPECSSerialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSSerialTests.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C000000003000B /* PopopxPECSCurve25519.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSCurve25519.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C000000003000C /* PopopxPECSNoiseSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSNoiseSession.swift; sourceTree = "<group>"; };
+		8BD3C1BE30C0000000F10001 /* PopopxPECSIdentityCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSIdentityCore.swift; sourceTree = "<group>"; };
+		8BD3C1BE30C0000000F10002 /* PopopxPECSIdentityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSIdentityTests.swift; sourceTree = "<group>"; };
+		8BD3C1BE30C0000000F10003 /* PopopxPECSCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = generated/PopopxPECSCore.xcframework; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000040001 /* PopopxHealthBriefCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthBriefCore.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000040002 /* PopopxHealthBriefIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthBriefIntent.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000040003 /* PopopxHealthBriefViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthBriefViews.swift; sourceTree = "<group>"; };
@@ -996,6 +1003,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8BD3C1BE30C0000000F10103 /* PopopxPECSCore.xcframework in Frameworks */,
 				5CE2BA702845308900EC33A6 /* POPOPXChat.framework in Frameworks */,
 				B728945B2D0C62BF00F7A19A /* ElegantEmojiPicker in Frameworks */,
 				8C8118722C220B5B00E6FC94 /* Yams in Frameworks */,
@@ -1046,6 +1054,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8BD3C1BE30C0000000F10104 /* PopopxPECSCore.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1236,6 +1245,7 @@
 				5CE2BA692845308900EC33A6 /* POPOPXChat */,
 				5CA059CB279559F40002BEB4 /* Products */,
 				5C764E7A279C71D4000C6508 /* Frameworks */,
+				8BD3C1BE30C0000000F10011 /* Vendor */,
 			);
 			sourceTree = "<group>";
 		};
@@ -1674,6 +1684,7 @@
 				8BD0C0DE30C0000000E00001 /* BroadcastChannel */,
 				8BD0C0DE30C0000000F00001 /* PECSDevices */,
 				8BD0C0DE30C0000000F00002 /* HealthBrief */,
+				8BD3C1BE30C0000000F10010 /* Embedded */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -1898,9 +1909,26 @@
 				8BD0C0DE30C0000000040004 /* PopopxHealthBriefTests.swift */,
 				8BD1A1DE312A000000000009 /* PopopxLocalAITests.swift */,
 				8BD2B2EF312B00000000000B /* PopopxBotIssuerTrustTests.swift */,
+				8BD3C1BE30C0000000F10002 /* PopopxPECSIdentityTests.swift */,
 				E5AEC0C12F9C000100270665 /* SnapshotTests.swift */,
 			);
 			path = "POPOPX Snapshots";
+			sourceTree = "<group>";
+		};
+		8BD3C1BE30C0000000F10010 /* Embedded */ = {
+			isa = PBXGroup;
+			children = (
+				8BD3C1BE30C0000000F10001 /* PopopxPECSIdentityCore.swift */,
+			);
+			path = Embedded;
+			sourceTree = "<group>";
+		};
+		8BD3C1BE30C0000000F10011 /* Vendor */ = {
+			isa = PBXGroup;
+			children = (
+				8BD3C1BE30C0000000F10003 /* PopopxPECSCore.xcframework */,
+			);
+			path = Vendor;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -2260,6 +2288,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8BD3C1BE30C0000000F10101 /* PopopxPECSIdentityCore.swift in Sources */,
 				64C06EB52A0A4A7C00792D4D /* ChatItemInfoView.swift in Sources */,
 				8CC317442D4FEB9B00292A20 /* EndlessScrollView.swift in Sources */,
 				640417CE2B29B8C200CCB412 /* NewChatView.swift in Sources */,
@@ -2638,6 +2667,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8BD3C1BE30C0000000F10102 /* PopopxPECSIdentityTests.swift in Sources */,
 				E5AEC0D32F9C000100270665 /* BadgePriorityTests.swift in Sources */,
 				8BDEC0DE2F9C0001002706B7 /* CoordinationTests.swift in Sources */,
 				8BDEC0DE2F9C0001002706D3 /* PopopxPersonalMemoryStoreTests.swift in Sources */,
@@ -3021,6 +3051,10 @@
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64-simulator";
+				"HEADER_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64/Headers";
+				"HEADER_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64-simulator/Headers";
 			};
 			name = Debug;
 		};
@@ -3072,6 +3106,10 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				VALIDATE_PRODUCT = YES;
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64-simulator";
+				"HEADER_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64/Headers";
+				"HEADER_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64-simulator/Headers";
 			};
 			name = Release;
 		};
@@ -3375,6 +3413,10 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/POPOPX.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/POPOPX";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64-simulator";
+				"HEADER_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64/Headers";
+				"HEADER_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64-simulator/Headers";
 			};
 			name = Debug;
 		};
@@ -3393,6 +3435,10 @@
 				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/POPOPX.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/POPOPX";
 				VALIDATE_PRODUCT = YES;
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64-simulator";
+				"HEADER_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64/Headers";
+				"HEADER_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) $(SRCROOT)/Vendor/generated/PopopxPECSCore.xcframework/ios-arm64-simulator/Headers";
 			};
 			name = Release;
 		};

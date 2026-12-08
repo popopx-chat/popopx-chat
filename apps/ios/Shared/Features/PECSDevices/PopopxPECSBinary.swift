@@ -211,6 +211,9 @@ struct PopopxPECSBinaryCredential {
               credential.issuer == anchor,
               let base = Optional(data.startIndex)
         else { return nil }
+        // Strategy 2: the issuer identity must be eligible before its
+        // signature is considered — a verifying signature is not eligibility.
+        guard PopopxPECSIdentityGate.isEligible(credential.issuer) else { return nil }
         let prefix = data[base..<(base + credential.signedPrefixLength)]
         let signature = data[(base + credential.signedPrefixLength)..<(base + credential.signatureLength)]
         guard PopopxPECSOwnerIdentity.verify(
@@ -353,6 +356,8 @@ struct PopopxPECSBinaryCRL {
               crl.issuer == anchor,
               let base = Optional(data.startIndex)
         else { return nil }
+        // Strategy 2 gate on the CRL anchor before its signature is checked.
+        guard PopopxPECSIdentityGate.isEligible(crl.issuer) else { return nil }
         let prefix = data[base..<(base + crl.signedPrefixLength)]
         let signature = data[(base + crl.signedPrefixLength)..<(base + crl.signedPrefixLength + signatureSize)]
         guard PopopxPECSOwnerIdentity.verify(

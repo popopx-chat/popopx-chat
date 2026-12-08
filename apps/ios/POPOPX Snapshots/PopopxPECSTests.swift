@@ -6,14 +6,19 @@ import XCTest
 /// (`popopx-embedded-web`). The literals below were produced by independent
 /// references, not by this implementation:
 ///
-/// - the device ID and node ID come from the provisioning demo's own
-///   `crockford()` routine executed under Node (`crypto.createHash('sha256')`
-///   plus the exact JS from `popopx-embedded-web/src/components/
-///   ProvisioningDemo.tsx`) over the fixed key bytes `0x00…0x1f`;
+/// - the fixture device key is the Ed25519 public key of the seed bytes
+///   `0x21…0x40` (`Python cryptography`, RFC 8032); it must pass the shared
+///   C core's Strategy 2 eligibility predicate before a pairing request
+///   exists, so a raw seed-shaped byte string cannot stand in for it;
+/// - the device ID comes from the provisioning demo's own `crockford()`
+///   routine executed under Node (`crypto.createHash('sha256')` plus the
+///   exact JS from `popopx-embedded-web/src/components/
+///   ProvisioningDemo.tsx`) over those 32 public-key bytes; the node ID pin
+///   is `LE64(SHA-256)` over the raw bytes `0x00…0x1f` (Node reference);
 /// - the canonical JSON line is Python `json.dumps(sort_keys=True,
 ///   separators=(",", ":"), ensure_ascii=False)` — RFC 8785 in practice;
 /// - the owner public key and issuer prefix come from Python `cryptography`'s
-///   Ed25519 over the same seed, i.e. RFC 8032.
+///   Ed25519 over the seed bytes `0x00…0x1f`, i.e. RFC 8032.
 ///
 /// A drift in key order, escaping, base32 alphabet or signature domain fails
 /// here before any device on a bench can notice.
@@ -22,8 +27,11 @@ final class PopopxPECSWireTests: XCTestCase {
     // MARK: - Fixtures
 
     private let seedBytes = Data((0..<32).map { UInt8($0) })
-    private let publicKeyB64 = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
-    private let derivedDeviceID = "POPX-CC6W-TAB6-RGSP-D48J"
+    /// Ed25519 public key of seed bytes `0x21…0x40` (the interop `deviceA`
+    /// identity); a prime-order point, so the Strategy 2 intake gate accepts it.
+    private let publicKeyHex = "e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f0"
+    private var publicKeyB64: String { Data(popopxPECSHex: publicKeyHex)!.popopxBase64URL }
+    private let derivedDeviceID = "POPX-S52W-QWN5-C0G0-450Y"
     private let fixedIssuedAt = Date(timeIntervalSince1970: 1_800_000_000)
 
     private var owner: PopopxPECSOwnerIdentity {
@@ -31,7 +39,7 @@ final class PopopxPECSWireTests: XCTestCase {
     }
 
     private var validQuery: String {
-        "v=1&id=POPX-CC6W-TAB6-RGSP-D48J&pk=ed25519:\(publicKeyB64)"
+        "v=1&id=POPX-S52W-QWN5-C0G0-450Y&pk=ed25519:\(publicKeyB64)"
             + "&x=x25519:\(publicKeyB64)&n=0011223344556677"
             + "&caps=wifi,ble,wifi&name=Greenhouse%20Hub&chip=ESP32-S3"
             + "&lan=192.168.4.1&port=47474"
@@ -46,7 +54,7 @@ final class PopopxPECSWireTests: XCTestCase {
     func testPairingRequestParsesValidDeviceQR() {
         let request = PopopxPECSPairRequest(text: pairingURI(validQuery))
         XCTAssertNotNil(request)
-        XCTAssertEqual(request?.deviceID, "POPX-CC6W-TAB6-RGSP-D48J")
+        XCTAssertEqual(request?.deviceID, "POPX-S52W-QWN5-C0G0-450Y")
         XCTAssertEqual(request?.publicKeyBase64URL, publicKeyB64)
         XCTAssertEqual(request?.publicKey.count, 32)
         XCTAssertEqual(request?.x25519Key?.count, 32)
@@ -157,12 +165,12 @@ final class PopopxPECSWireTests: XCTestCase {
     }
 
     func testDeviceIDDerivationMatchesCrockfordReference() {
-        let publicKey = Data((0..<32).map { UInt8($0) })
+        let publicKey = Data(popopxPECSHex: publicKeyHex)!
         XCTAssertEqual(PopopxPECSDeviceID.make(publicKey: publicKey), derivedDeviceID)
-        XCTAssertTrue(PopopxPECSDeviceID.isValid("POPX-CC6W-TAB6-RGSP-D48J"))
-        XCTAssertTrue(PopopxPECSDeviceID.isValid("popx-cc6w-tab6-rgsp-d48j"))
-        XCTAssertFalse(PopopxPECSDeviceID.isValid("POPX-CC6W-TAB6-RGSP-D48"))
-        XCTAssertFalse(PopopxPECSDeviceID.isValid("POPX-CC6W-TAB6-RGSP-D48O"))
+        XCTAssertTrue(PopopxPECSDeviceID.isValid("POPX-S52W-QWN5-C0G0-450Y"))
+        XCTAssertTrue(PopopxPECSDeviceID.isValid("popx-s52w-qwn5-c0g0-450y"))
+        XCTAssertFalse(PopopxPECSDeviceID.isValid("POPX-S52W-QWN5-C0G0-450"))
+        XCTAssertFalse(PopopxPECSDeviceID.isValid("POPX-S52W-QWN5-C0G0-450O"))
     }
 
     func testClockISOShape() {
@@ -191,7 +199,7 @@ final class PopopxPECSWireTests: XCTestCase {
         let body = String(data: grant.canonicalBody(), encoding: .utf8)
         XCTAssertEqual(
             body,
-            #"{"crl_epoch":1,"device_public_key":"ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8","expires_at":null,"issued_at":"2027-01-15T08:00:00.000Z","issuer":"popx:owner:56475aa7","nonce":"0011223344556677","scopes":["gpio.control","sensor.read"],"subject":"popx:device:POPX-CC6W-TAB6-RGSP-D48J","transports":["ble","wifi"],"type":"POPOPX_AUTHORIZATION","v":1}"#
+            #"{"crl_epoch":1,"device_public_key":"ed25519:5_FioQvsVZr-oZXk3OhLaVaNXSywlj60RsBoXisX8vA","expires_at":null,"issued_at":"2027-01-15T08:00:00.000Z","issuer":"popx:owner:56475aa7","nonce":"0011223344556677","scopes":["gpio.control","sensor.read"],"subject":"popx:device:POPX-S52W-QWN5-C0G0-450Y","transports":["ble","wifi"],"type":"POPOPX_AUTHORIZATION","v":1}"#
         )
 
         // The same body with a real expiry carries the ISO timestamp instead of null.
@@ -349,6 +357,8 @@ final class PopopxPECSWireTests: XCTestCase {
     /// Python `hashlib` over the exact `core/pairing.c` domains — independent
     /// of this implementation.
     private let pinnedPairingID = "50d16b30281316147f1d4a8075fe1739264eab19811fcab77376c28a59373e8b"
+    /// Same Python recipe over the shipped fixture key `0x21…`'s public key.
+    private let pinnedBoundPairingID = "8c5e909d33412ca7cbc544c637e568629a13dd7899b09e477d5c05c847d4a68f"
     private let pinnedOfferNonceHash = "25a767a367dd18c2a19c8906b17733fb83069c57a4afdc52cb393a8b976db297"
 
     func testChallengeBindingMatchesPythonReference() {
@@ -363,7 +373,7 @@ final class PopopxPECSWireTests: XCTestCase {
         // The 16-byte challenge is what the parser binds; a legacy 8-byte
         // nonce keeps the unbound 11-field grant.
         let bound = PopopxPECSPairRequest(text: pairingURI("v=1&pk=\(publicKeyB64)&n=\(challengeNonceHex)"))
-        XCTAssertEqual(bound?.challengeBinding?.pairingIDHex, pinnedPairingID)
+        XCTAssertEqual(bound?.challengeBinding?.pairingIDHex, pinnedBoundPairingID)
         XCTAssertNil(PopopxPECSPairRequest(text: pairingURI(validQuery))?.challengeBinding)
         XCTAssertNil(PopopxPECSChallengeBinding(
             publicKey: Data((0..<32).map { UInt8($0) }),
@@ -390,7 +400,7 @@ final class PopopxPECSWireTests: XCTestCase {
         grant.binding = binding
         XCTAssertEqual(
             String(data: grant.canonicalBody(), encoding: .utf8),
-            #"{"crl_epoch":1,"device_public_key":"ed25519:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8","expires_at":null,"issued_at":"2027-01-15T08:00:00.000Z","issuer":"popx:owner:56475aa7","nonce":"00112233445566778899aabbccddeeff","offer_nonce_hash":"25a767a367dd18c2a19c8906b17733fb83069c57a4afdc52cb393a8b976db297","pairing_id":"50d16b30281316147f1d4a8075fe1739264eab19811fcab77376c28a59373e8b","scopes":["gpio.control","sensor.read"],"subject":"popx:device:POPX-CC6W-TAB6-RGSP-D48J","transports":["ble","wifi"],"type":"POPOPX_AUTHORIZATION","v":1}"#
+            #"{"crl_epoch":1,"device_public_key":"ed25519:5_FioQvsVZr-oZXk3OhLaVaNXSywlj60RsBoXisX8vA","expires_at":null,"issued_at":"2027-01-15T08:00:00.000Z","issuer":"popx:owner:56475aa7","nonce":"00112233445566778899aabbccddeeff","offer_nonce_hash":"25a767a367dd18c2a19c8906b17733fb83069c57a4afdc52cb393a8b976db297","pairing_id":"8c5e909d33412ca7cbc544c637e568629a13dd7899b09e477d5c05c847d4a68f","scopes":["gpio.control","sensor.read"],"subject":"popx:device:POPX-S52W-QWN5-C0G0-450Y","transports":["ble","wifi"],"type":"POPOPX_AUTHORIZATION","v":1}"#
         )
 
         // Both challenge digests sit inside the owner signature.
@@ -400,7 +410,7 @@ final class PopopxPECSWireTests: XCTestCase {
             signature!, for: grant.canonicalBody(), publicKey: owner.publicKey
         ))
         let compact = grant.compactToken(signature: signature!)
-        XCTAssertTrue(compact.contains(#""pairing_id":"\#(pinnedPairingID)""#))
+        XCTAssertTrue(compact.contains(#""pairing_id":"\#(pinnedBoundPairingID)""#))
         XCTAssertTrue(compact.contains(#""offer_nonce_hash":"\#(pinnedOfferNonceHash)""#))
 
         // The unbound grant keeps exactly 11 fields — the legacy body.
