@@ -44,6 +44,8 @@
 		8BD1A1DE312A000000000105 /* PopopxMNNEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE312A000000000005 /* PopopxMNNEngine.swift */; };
 		8BD1A1DE412A000000000101 /* PopopxPresetNodes.c in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE412A000000000201 /* PopopxPresetNodes.c */; };
 		8BD1A1DE412A000000000102 /* PopopxPresetNodesData.generated.c in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE412A000000000202 /* PopopxPresetNodesData.generated.c */; };
+		8BD1A1DE412A000000000103 /* PopopxPresetNodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE412A000000000203 /* PopopxPresetNodes.swift */; };
+		8BD1A1DE412A000000000104 /* PopopxPresetNodesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE412A000000000204 /* PopopxPresetNodesTests.swift */; };
 		8BD1A1DE312A000000000106 /* PopopxHealthTrendAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE312A000000000006 /* PopopxHealthTrendAnalyzer.swift */; };
 		8BD1A1DE312A000000000107 /* PopopxLocalAIEnginesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE312A000000000007 /* PopopxLocalAIEnginesView.swift */; };
 		8BD1A1DE312A000000000109 /* PopopxLocalAITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE312A000000000009 /* PopopxLocalAITests.swift */; };
@@ -553,6 +555,8 @@
 		8BD1A1DE312A000000000005 /* PopopxMNNEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxMNNEngine.swift; sourceTree = "<group>"; };
 		8BD1A1DE412A000000000201 /* PopopxPresetNodes.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PopopxPresetNodes.c; sourceTree = "<group>"; };
 		8BD1A1DE412A000000000202 /* PopopxPresetNodesData.generated.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "PopopxPresetNodesData.generated.c"; sourceTree = "<group>"; };
+		8BD1A1DE412A000000000203 /* PopopxPresetNodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPresetNodes.swift; sourceTree = "<group>"; };
+		8BD1A1DE412A000000000204 /* PopopxPresetNodesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPresetNodesTests.swift; sourceTree = "<group>"; };
 		8BD1A1DE312A000000000006 /* PopopxHealthTrendAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthTrendAnalyzer.swift; sourceTree = "<group>"; };
 		8BD1A1DE312A000000000007 /* PopopxLocalAIEnginesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxLocalAIEnginesView.swift; sourceTree = "<group>"; };
 		8BD1A1DE312A000000000008 /* PopopxMNNBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = PopopxMNNBridge.mm; sourceTree = "<group>"; };
@@ -1205,6 +1209,7 @@
 				8BD1A1DE312A000000000003 /* PopopxMNNModelManager.swift */,
 				8BD1A1DE312A000000000004 /* PopopxMNNBundledCatalog.swift */,
 				8BD1A1DE312A000000000005 /* PopopxMNNEngine.swift */,
+				8BD1A1DE412A000000000203 /* PopopxPresetNodes.swift */,
 			);
 			path = Coordination;
 			sourceTree = "<group>";
@@ -1956,6 +1961,7 @@
 				8BD0C0DE30C000000004000A /* PopopxPECSSerialTests.swift */,
 				8BD0C0DE30C0000000040004 /* PopopxHealthBriefTests.swift */,
 				8BD1A1DE312A000000000009 /* PopopxLocalAITests.swift */,
+				8BD1A1DE412A000000000204 /* PopopxPresetNodesTests.swift */,
 				8BD2B2EF312B00000000000B /* PopopxBotIssuerTrustTests.swift */,
 				8BD3C1BE30C0000000F10002 /* PopopxPECSIdentityTests.swift */,
 				8BD4C2BE30C0000000F20002 /* PopopxPECSOfferTests.swift */,
@@ -2602,6 +2608,7 @@
 				8BD1A1DE312A000000000103 /* PopopxMNNModelManager.swift in Sources */,
 				8BD1A1DE312A000000000104 /* PopopxMNNBundledCatalog.swift in Sources */,
 				8BD1A1DE312A000000000105 /* PopopxMNNEngine.swift in Sources */,
+				8BD1A1DE412A000000000103 /* PopopxPresetNodes.swift in Sources */,
 				64E5E3632DF71A4E00A4D530 /* ContextContactRequestActionsView.swift in Sources */,
 				6440CA00288857A10062C672 /* CIEventView.swift in Sources */,
 				5CB0BA92282713FD00B3292C /* CreateProfile.swift in Sources */,
@@ -2747,6 +2754,7 @@
 				8BD0C0DE30C000000004010A /* PopopxPECSSerialTests.swift in Sources */,
 				8BD0C0DE30C0000000040104 /* PopopxHealthBriefTests.swift in Sources */,
 				8BD1A1DE312A000000000109 /* PopopxLocalAITests.swift in Sources */,
+				8BD1A1DE412A000000000104 /* PopopxPresetNodesTests.swift in Sources */,
 				8BD2B2EF312B00000000010B /* PopopxBotIssuerTrustTests.swift in Sources */,
 				E5AEC0C22F9C000100270665 /* SnapshotTests.swift in Sources */,
 			);
