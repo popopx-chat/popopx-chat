@@ -7836,3 +7836,10 @@ server test failure */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Изтеглен и проверен модел се монтира автоматично като двигател за поверително ИИ в чатовете: локално гласово транскрибиране, офлайн резюмета и частен асистент — всичко се изчислява на това устройство без никакво качване.";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Тази версия вече изтегля и проверява моделите сигурно; локалното извеждане се активира автоматично, щом нативният MNN двигател бъде включен.";
 "Installed · Latest version" = "Инсталиран · Последна версия";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "Нищо не е заето.";
+"Booked: %@" = "Заето: %@";
+"Free: %@" = "Свободно: %@";
+"No contact named “%@”." = "Няма контакт с име „%@“.";
+"More than one contact matches “%@”. Use the full name." = "Повече от един контакт отговаря на „%@“. Използвайте пълното име.";

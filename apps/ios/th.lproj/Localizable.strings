@@ -6680,3 +6680,10 @@ server test failure */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "โมเดลที่ดาวน์โหลดและตรวจสอบแล้วจะถูกติดตั้งเป็นเอนจิน AI ส่วนตัวสำหรับแชทโดยอัตโนมัติ: ถอดเสียงในเครื่อง สรุขออฟไลน์ และผู้ช่วยส่วนตัว ทั้งหมดประมวลผลบนอุปกรณ์นี้โดยไม่อัปโหลดข้อมูล";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "บิลด์นี้ดาวน์โหลดและตรวจสอบโมเดลอย่างปลอดภัยแล้ว การประมวลผลในเครื่องจะเริ่มทำงานอัตโนมัติเมื่อเปิดใช้เอนจิน MNN แบบเนทีฟ";
 "Installed · Latest version" = "ติดตั้งแล้ว · เวอร์ชันล่าสุด";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "ไม่มีนัดหมายใด ๆ";
+"Booked: %@" = "ไม่ว่าง: %@";
+"Free: %@" = "ว่าง: %@";
+"No contact named “%@”." = "ไม่พบผู้ติดต่อชื่อ “%@”";
+"More than one contact matches “%@”. Use the full name." = "มีผู้ติดต่อมากกว่าหนึ่งรายตรงกับ “%@” โปรดใช้ชื่อเต็ม";

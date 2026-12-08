@@ -1390,10 +1390,49 @@ enum PopopxCopilotCopy {
     static let whisperFootnote = NSLocalizedString("Whispered to the assistant only. Nothing here is sent to the other side.", comment: "copilot whisper bar footnote")
     static let askPrompt = NSLocalizedString("Ask about your day", comment: "copilot whisper field prompt")
     static let realAskPrompt = NSLocalizedString("What should the assistant do?", comment: "copilot assistant field prompt")
+    /// Reuses the existing exported key so the working row needs no new locale entries.
+    static let generating = NSLocalizedString("Generating…", comment: "copilot whisper working indicator")
+    /// Reuses the existing exported key for the conversation sheet's dismiss button.
+    static let close = NSLocalizedString("Close", comment: "copilot conversation close")
 
-    /// The five slash tokens. **Never localized** — they are matched verbatim by `PopopxEcoCommand.parse`,
+    /// Existing exported keys, reused so the message card needs no new translations for its verbs.
+    static let send = NSLocalizedString("Send", comment: "copilot message card send")
+    static let sending = NSLocalizedString("Sending", comment: "copilot message card queued")
+    static let messageSent = NSLocalizedString("Sent", comment: "copilot message card result")
+    static let messageRefused = NSLocalizedString("Cannot send right now", comment: "copilot message card refusal")
+
+    static let scheduleEmpty = NSLocalizedString("Nothing is booked.", comment: "copilot availability empty")
+    static let bookedFormat = NSLocalizedString("Booked: %@", comment: "copilot availability busy intervals")
+    static let freeFormat = NSLocalizedString("Free: %@", comment: "copilot availability free intervals")
+    static let messageNoMatchFormat = NSLocalizedString("No contact named “%@”.", comment: "copilot message recipient not found")
+    static let messageAmbiguousFormat = NSLocalizedString("More than one contact matches “%@”. Use the full name.", comment: "copilot message recipient ambiguous")
+
+    static func messageNoMatch(_ name: String) -> String { String(format: messageNoMatchFormat, name) }
+    static func messageAmbiguous(_ name: String) -> String { String(format: messageAmbiguousFormat, name) }
+
+    /// The availability answer in the user's language, phrased from intervals only.
+    static func availabilityText(_ answer: PopopxEcoAvailabilityAnswer) -> String {
+        guard !answer.busy.isEmpty else { return scheduleEmpty }
+        var lines = [String(format: bookedFormat, intervals(answer.busy))]
+        if !answer.free.isEmpty { lines.append(String(format: freeFormat, intervals(answer.free))) }
+        return lines.joined(separator: "\n")
+    }
+
+    /// 「09:00 – 10:00, 14:30 – 15:00」. Wall clocks, so a span that crosses midnight keeps both.
+    private static func intervals(_ slots: [PopopxEcoBusySlot]) -> String {
+        slots.map { slot in
+            let range = slot.toLocalRange
+            return "\(clock(range.start.minuteOfDay)) – \(clock(range.end.minuteOfDay))"
+        }.joined(separator: ", ")
+    }
+
+    private static func clock(_ minuteOfDay: Int) -> String {
+        String(format: "%02d:%02d", minuteOfDay / 60, minuteOfDay % 60)
+    }
+
+    /// The six slash tokens. **Never localized** — they are matched verbatim by `PopopxEcoCommand.parse`,
     /// the same way `PopopxNodeServiceId.nodeDisplayName` is a wire literal.
-    static let slashTokens = "/查空闲 /约时间 /改时间 /取消日程 /总结文件"
+    static let slashTokens = "/查空闲 /约时间 /改时间 /取消日程 /总结文件 /发消息"
 
     static let summonHint = NSLocalizedString("Start with @助理, or use one of the commands above.", comment: "copilot hint")
     static let permissionTitle = NSLocalizedString("Allow calendar access", comment: "copilot permission button")
@@ -1665,6 +1704,12 @@ final class PopopxCopilotModel: ObservableObject {
     @Published private(set) var showsLiveIndicator = false
     @Published private(set) var calendarGranted = false
     @Published private(set) var isWorking = false
+    /// The question behind `answer`, so the conversation sheet can open on a finished turn. Not
+    /// published: nothing draws it, the sheet reads it once at presentation time.
+    private(set) var lastQuestion: String?
+    /// A message the assistant staged for a contact, waiting for the send tap. Cleared on send,
+    /// dismiss, or background expiry — nothing is sent until the tap.
+    @Published private(set) var messagePending: PopopxPendingMessage?
 
     let calendar = PopopxEventKitCalendar()
     private let assistant = PopopxEcoAssistant.shared
@@ -1716,7 +1761,7 @@ final class PopopxCopilotModel: ObservableObject {
     /// assistant's still on screen. Once a card is answered or dismissed and the draft carries no token,
     /// the whole bar goes away — it is not a persistent panel that can be left open by accident.
     func showsBar(for draft: String) -> Bool {
-        whispers(to: draft) || !pending.isEmpty || showsLiveIndicator || answer != nil
+        whispers(to: draft) || !pending.isEmpty || showsLiveIndicator || answer != nil || messagePending != nil
     }
 
     // MARK: Turns
@@ -1731,20 +1776,53 @@ final class PopopxCopilotModel: ObservableObject {
     /// conversation it was typed in — used only as the key of the summon, never as a destination.
     func ask(_ text: String, sessionId: String = "") async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !isWorking else { return }
+        // Kept for the conversation sheet's seed: the sheet opens from the bar's answer and needs
+        // the question that produced it. Not published — read once at sheet open.
+        lastQuestion = trimmed
+        footnote = nil
+
+        // A message request stages a card and sends nothing yet; it never reaches the calendar
+        // engine, so a contact name cannot be parsed into an event title.
+        if let intent = PopopxAssistantMessageIntent.parse(trimmed) {
+            let matches = PopopxAssistantRecipients.matches(intent.recipient)
+            switch matches.count {
+            case 0:
+                messagePending = nil
+                answer = PopopxCopilotCopy.messageNoMatch(intent.recipient)
+            case 1:
+                messagePending = PopopxPendingMessage(
+                    contactId: matches[0].contactId,
+                    recipient: matches[0].name,
+                    body: intent.body
+                )
+                answer = nil
+            default:
+                messagePending = nil
+                answer = PopopxCopilotCopy.messageAmbiguous(intent.recipient)
+            }
+            return
+        }
+        messagePending = nil
+
         // 「@助理」 is the summon: it authorizes this turn to read the five messages before it, and chooses
         // no tool. It is set before the turn so the context window the engine sees is the one the token
         // asked for; a plain message leaves the observer exactly as it was.
         if PopopxEcoCommand.isSummon(trimmed) { assistant.observe(sessionId: sessionId, mode: .summonLastMessages) }
         isWorking = true
-        footnote = nil
         let reply = await assistant.onMessage(trimmed, history: history, calendar: calendar)
-        isWorking = false
-        // The ladder's free-chat rung: when the calendar assistant has neither a sentence nor a
-        // card for this turn, the local engines answer in the whisper bar instead. A card-bearing
-        // turn is left untouched — the card is the answer there.
+        // The spinner must live across the whole turn, the local fallback generation included — that
+        // is the multi-second rung. Clearing `isWorking` before the fallback re-enabled the send
+        // arrow mid-generation and invited exactly the duplicate taps this guards against.
         var composed = reply.text
-        if composed == nil && reply.proposals.isEmpty {
+        if reply.needsCalendarPermission {
+            composed = PopopxCopilotCopy.permissionDenied
+        } else if let availability = reply.availability {
+            composed = PopopxCopilotCopy.availabilityText(availability)
+        } else if composed == nil && reply.proposals.isEmpty {
+            // The ladder's free-chat rung: when the calendar assistant has neither a sentence nor a
+            // card for this turn, the local engines answer in the whisper bar instead. A card-bearing
+            // turn is left untouched — the card is the answer there.
             composed = await PopopxLocalAIFreeChat.reply(to: trimmed, history: history)
         }
         answer = composed
@@ -1754,6 +1832,7 @@ final class PopopxCopilotModel: ObservableObject {
         calendarGranted = calendar.permissionsGranted()
         await refreshBusy()
         for task in reply.computeTasks { footnote = await dispatch(task) }
+        isWorking = false
     }
 
     func confirm(_ item: PopopxEcoConfirmGate.Pending) async {
@@ -1768,10 +1847,55 @@ final class PopopxCopilotModel: ObservableObject {
         calendarGranted = calendar.permissionsGranted()
     }
 
+    /// The 「确认写入日历」 tap. A missing OS grant is the reason the button looked dead, so the tap
+    /// asks for the permission right there and writes only when the grant is real.
+    func confirmOrAsk(_ item: PopopxEcoConfirmGate.Pending) async {
+        if !calendarGranted { await askPermission() }
+        guard calendarGranted else {
+            footnote = PopopxCopilotCopy.permissionDenied
+            return
+        }
+        await confirm(item)
+    }
+
     func dismiss(_ item: PopopxEcoConfirmGate.Pending) {
         assistant.dismiss(id: item.id)
         pending = assistant.pendingProposals
     }
+
+    /// The staged message card's send tap — the only path in this feature that writes into a
+    /// conversation. Both gates are re-read at the tap: membership can lapse between staging and
+    /// sending, and `sendMsgEnabled` is the chat-level verdict the composer itself honours.
+    func sendMessage(_ message: PopopxPendingMessage) async {
+        guard !isWorking else { return }
+        guard PopopxMembershipGate.shared.allows(.sendMessage) else {
+            footnote = PopopxCopilotCopy.messageRefused
+            return
+        }
+        guard let chat = ChatModel.shared.getContactChat(message.contactId), chat.chatInfo.sendMsgEnabled else {
+            footnote = PopopxCopilotCopy.messageRefused
+            return
+        }
+        messagePending = nil
+        isWorking = true
+        let outcome = await PopopxAssistantMessageSender.send(message.body, toContactId: message.contactId)
+        isWorking = false
+        switch outcome {
+        case .sent:
+            footnote = PopopxCopilotCopy.messageSent
+            PopopxHaptics.notice(.success)
+        case .queued:
+            // Held in the mesh queue and retried; the row appears when it lands.
+            footnote = PopopxCopilotCopy.sending
+        case .failed:
+            // The text survives a refused send: the card is the only place it lives.
+            messagePending = message
+            footnote = PopopxCopilotCopy.messageRefused
+            PopopxHaptics.impact(.light)
+        }
+    }
+
+    func dismissMessage() { messagePending = nil }
 
     /// The one-tap off on the green indicator. Turning real-time assist off is the only direction this
     /// exposes; turning it on is a deliberate switch in the sheet, so the indicator can never be a toggle
@@ -1830,11 +1954,148 @@ final class PopopxCopilotModel: ObservableObject {
         if !pending.isEmpty { footnote = PopopxCopilotCopy.expired }
         assistant.enteredBackground()
         answer = nil
+        messagePending = nil
         pending = assistant.pendingProposals
         observer = assistant.state.observer
         showsLiveIndicator = assistant.liveIndicatorVisible
         busySnapshot = []
         history = []
+    }
+}
+
+// ---------------------------------------------------------------- Message requests
+
+/// A staged 「给张三发消息」: the recipient resolved to exactly one contact, and nothing is sent
+/// until the card's send tap.
+struct PopopxPendingMessage: Identifiable, Equatable {
+    var id: Int64 { contactId }
+    let contactId: Int64
+    let recipient: String
+    let body: String
+}
+
+/// The message-intent grammar. Conservative on purpose: a phrase that could read as two different
+/// intents is not parsed, and the turn falls through to the calendar grammar rather than guessing
+/// a recipient or a body.
+enum PopopxAssistantMessageIntent {
+    struct Parsed: Equatable {
+        let recipient: String
+        let body: String
+    }
+
+    private static let command = PopopxEcoPattern(#"^/发消息[\s：:]+(.{1,40}?)(?:[：:]\s*|\s+)([\s\S]{1,2000})$"#)
+    private static let giveVerb = PopopxEcoPattern(#"^给(.{1,40}?)发消息\s*(?:说|：|:)?\s*([\s\S]{1,2000})$"#)
+    private static let sendTo = PopopxEcoPattern(#"^发消息给(.{1,40}?)\s*(?:说|：|:)\s*([\s\S]{1,2000})$"#)
+    private static let english = PopopxEcoPattern(#"^send\s+(?:a\s+)?message\s+to\s+(.{1,60}?)\s*(?:saying|that says|:)\s*([\s\S]{1,2000})$"#, ignoreCase: true)
+
+    static func parse(_ text: String) -> Parsed? {
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A summon prefix addresses the assistant, not the recipient.
+        for token in ["@assistant", "@助理"] where trimmed.lowercased().hasPrefix(token) {
+            trimmed = String(trimmed.dropFirst(token.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            break
+        }
+        guard !trimmed.isEmpty else { return nil }
+        for pattern in [command, giveVerb, sendTo, english] {
+            guard let groups = pattern.firstGroups(in: trimmed), groups.count > 2 else { continue }
+            let recipient = groups[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            let body = groups[2].trimmingCharacters(in: .whitespacesAndNewlines)
+            // 「给张三发消息」 with nothing after the keyword is a half sentence, not a send.
+            if !recipient.isEmpty, !body.isEmpty { return Parsed(recipient: recipient, body: body) }
+        }
+        return nil
+    }
+}
+
+/// Contact resolution for a message request: exact match over every spelling, then prefix, then
+/// contains — applied in that order across all chats, so 「张三」 finds 「张三」 before 「张三丰」
+/// and the model never guesses.
+@MainActor
+enum PopopxAssistantRecipients {
+    struct Match: Equatable {
+        let contactId: Int64
+        let name: String
+    }
+
+    static func matches(_ needle: String) -> [Match] {
+        let query = needle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return [] }
+        var exact: [Match] = []
+        var prefix: [Match] = []
+        var contains: [Match] = []
+        var seen = Set<Int64>()
+        for chat in ChatModel.shared.chats {
+            guard case let .direct(contact) = chat.chatInfo else { continue }
+            guard !contact.chatDeleted, !chat.chatInfo.contactCard else { continue }
+            guard seen.insert(contact.contactId).inserted else { continue }
+            let name = chat.chatInfo.chatViewName
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            let spellings = [name, contact.displayName, contact.fullName].map { $0.lowercased() }
+            let match = Match(contactId: contact.contactId, name: name)
+            if spellings.contains(query) {
+                exact.append(match)
+            } else if spellings.contains(where: { $0.hasPrefix(query) }) {
+                prefix.append(match)
+            } else if spellings.contains(where: { $0.contains(query) }) {
+                contains.append(match)
+            }
+        }
+        if !exact.isEmpty { return exact }
+        if !prefix.isEmpty { return prefix }
+        return contains
+    }
+}
+
+/// The confirmed message's exit. Mirrors `PopopxEcoRouter.send`: the app's own routing table
+/// decides mesh vs SMP, so a staged message reaches a Cabin-bound contact exactly the way a typed
+/// one would.
+@MainActor
+enum PopopxAssistantMessageSender {
+    enum Outcome { case sent, queued, failed }
+
+    static func send(_ text: String, toContactId contactId: Int64) async -> Outcome {
+        let eligibility = await PopopxInputBarModel.resolveFromRuntime(contactId: Optional(contactId))
+        switch PopopxComposerRouting.dispatch(
+            text: text,
+            context: .directContact(contactId),
+            eligibility: eligibility,
+            ttlSeconds: nil
+        ) {
+        case let .routeViaMesh(message):
+            let routed = await PopopxMeshRuntime.shared.router.send(message)
+            switch routed.outcome {
+            case .smpAcknowledged, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh, .meshSent:
+                return .sent
+            case .queuedOffline:
+                return .queued
+            case .refusedUnboundStranger, .duplicate, .nothingToReroute:
+                return .failed
+            }
+        case .hostShouldSend:
+            return await sendViaSMP(text, contactId: contactId) ? .sent : .failed
+        case .ignoreEmptyDraft:
+            return .failed
+        }
+    }
+
+    /// The plain `apiSendMessages` text send, spelled exactly as `PopopxEcoRouter.sendViaSMP`
+    /// spells it; the returned items must be pushed into `ChatModel` by hand or the row exists on
+    /// the server and in the database but not in the open conversation.
+    private static func sendViaSMP(_ text: String, contactId: Int64) async -> Bool {
+        guard let chat = ChatModel.shared.getContactChat(contactId) else { return false }
+        let items = await apiSendMessages(
+            type: chat.chatInfo.chatType,
+            id: chat.chatInfo.apiId,
+            scope: chat.chatInfo.groupChatScope(),
+            sendAsGroup: chat.chatInfo.sendAsGroup,
+            live: false,
+            ttl: nil,
+            sign: false,
+            composedMessages: [ComposedMessage(msgContent: .text(text))]
+        )
+        guard let items, !items.isEmpty else { return false }
+        for item in items { ChatModel.shared.addChatItem(chat.chatInfo, item) }
+        return true
     }
 }
 
@@ -1852,6 +2113,7 @@ private struct PopopxWhisperBar: View {
     var sessionId: String
 
     @State private var whisper = ""
+    @State private var showsConversation = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
@@ -1873,32 +2135,75 @@ private struct PopopxWhisperBar: View {
                     .disabled(model.isWorking)
 
                 Button(action: send) {
-                    Image(systemName: model.isWorking ? "hourglass" : "arrow.up.circle.fill")
-                        .font(PopopxType.sectionHeader)
-                        .foregroundStyle(PopopxPalette.label)
-                        .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
-                        .contentShape(Rectangle())
+                    Group {
+                        if model.isWorking {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.up.circle.fill")
+                                .font(PopopxType.sectionHeader)
+                                .foregroundStyle(PopopxPalette.label)
+                        }
+                    }
+                    .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PopopxPressButtonStyle(feedback: .light))
                 .accessibilityLabel(PopopxCopilotCopy.askPrompt)
                 .disabled(model.isWorking || whisper.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
+            if showsConversationAffordance {
+                HStack(spacing: PopopxMetrics.spaceXS) {
+                    if model.isWorking {
+                        HStack(spacing: PopopxMetrics.spaceXS) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(PopopxCopilotCopy.generating)
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.labelSecondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    Spacer(minLength: PopopxMetrics.spaceXS)
+                    Button { showsConversation = true } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PopopxPressButtonStyle(feedback: .light))
+                    .accessibilityLabel(PopopxCopilotCopy.sheetTitle)
+                }
+            }
+
             if let answer = model.answer {
-                Text(answer)
-                    .font(PopopxType.secondary)
-                    .foregroundStyle(PopopxPalette.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                // Long answers must stay readable: the bar caps the viewport and lets the text scroll
+                // instead of clipping the tail below the composer.
+                ScrollView(.vertical) {
+                    Text(answer)
+                        .font(PopopxType.secondary)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 220)
+                .scrollIndicators(.visible)
             }
 
             ForEach(model.pending) { item in
                 PopopxCopilotConfirmCard(item: item, model: model)
             }
 
-            // The five tokens are the other way in, shown only while there is nothing to read yet, so a
+            if let message = model.messagePending {
+                PopopxCopilotMessageCard(message: message, model: model)
+            }
+
+            // The tokens are the other way in, shown only while there is nothing to read yet, so a
             // turn that already answered does not have the manual printed over it. Never localized: the
             // tokens are matched verbatim by `PopopxEcoCommand.parse`.
-            if model.answer == nil && model.pending.isEmpty {
+            if model.answer == nil && model.pending.isEmpty && model.messagePending == nil {
                 Text(PopopxCopilotCopy.slashTokens)
                     .font(PopopxType.caption)
                     .foregroundStyle(PopopxPalette.labelHint)
@@ -1929,6 +2234,15 @@ private struct PopopxWhisperBar: View {
             guard model.whispers(to: next), !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             whisper = next
         }
+        .sheet(isPresented: $showsConversation) {
+            PopopxCopilotConversationSheet(model: model, sessionId: sessionId)
+        }
+    }
+
+    /// The sheet is reachable while there is a turn on screen — working, answered, a card, or a
+    /// staged message. Once the turn is cleared the entry point goes with it.
+    private var showsConversationAffordance: Bool {
+        model.isWorking || model.answer != nil || model.messagePending != nil || !model.pending.isEmpty
     }
 
     private func send() {
@@ -1983,7 +2297,7 @@ private struct PopopxCopilotConfirmCard: View {
 
             HStack(spacing: PopopxMetrics.spaceXS) {
                 Button {
-                    Task { await model.confirm(item) }
+                    Task { await model.confirmOrAsk(item) }
                 } label: {
                     Text(PopopxCopilotCopy.confirmWrite)
                         .font(PopopxType.emphasis)
@@ -1991,7 +2305,6 @@ private struct PopopxCopilotConfirmCard: View {
                         .padding(.vertical, PopopxMetrics.spaceXS)
                 }
                 .buttonStyle(PopopxPressButtonStyle(feedback: .medium))
-                .disabled(!model.calendarGranted)
 
                 Button {
                     model.dismiss(item)
@@ -2030,6 +2343,53 @@ private struct PopopxCopilotConfirmCard: View {
     }
 }
 
+/// The staged message card. Sending is a tap, and its button is the only code path in this feature
+/// that reaches a conversation — the whisper bar itself still cannot send.
+private struct PopopxCopilotMessageCard: View {
+    let message: PopopxPendingMessage
+    @ObservedObject var model: PopopxCopilotModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+            Text(verbatim: message.recipient)
+                .font(PopopxType.meta)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+            Text(verbatim: message.body)
+                .font(PopopxType.emphasis)
+                .foregroundStyle(PopopxPalette.label)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                Button {
+                    Task { await model.sendMessage(message) }
+                } label: {
+                    Text(PopopxCopilotCopy.send)
+                        .font(PopopxType.emphasis)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, PopopxMetrics.spaceXS)
+                }
+                .buttonStyle(PopopxPressButtonStyle(feedback: .medium))
+
+                Button {
+                    model.dismissMessage()
+                } label: {
+                    Text(PopopxCopilotCopy.dismissProposal)
+                        .font(PopopxType.secondary)
+                        .padding(.vertical, PopopxMetrics.spaceXS)
+                }
+                .buttonStyle(PopopxPressButtonStyle(feedback: .light))
+            }
+        }
+        .padding(PopopxMetrics.spaceS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl, style: .continuous)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        )
+    }
+}
+
 /// 「本机助理实时协助中 · 数据不出设备」, with the off button next to it rather than three taps away.
 private struct PopopxCopilotLiveIndicator: View {
     @ObservedObject var model: PopopxCopilotModel
@@ -2055,6 +2415,168 @@ private struct PopopxCopilotLiveIndicator: View {
         .padding(.horizontal, PopopxMetrics.spaceS)
         .padding(.vertical, PopopxMetrics.spaceXS)
         .background(PopopxPalette.success, in: .rect(cornerRadius: PopopxMetrics.radiusChip, style: .continuous))
+    }
+}
+
+// ---------------------------------------------------------------- The conversation sheet
+
+/// The dedicated assistant conversation, expanded from the whisper bar. The bar stays a glance;
+/// the sheet is where a long answer is readable above the keyboard, follow-up turns continue with
+/// the same model and history, and the same confirm cards gate every write or send.
+private struct PopopxCopilotConversationSheet: View {
+    @ObservedObject var model: PopopxCopilotModel
+    var sessionId: String
+
+    @Environment(\.dismiss) private var dismissSheet
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var turns: [Turn] = []
+    @State private var input = ""
+
+    private struct Turn: Identifiable {
+        let id = UUID()
+        let isUser: Bool
+        let text: String
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                        ForEach(turns) { bubble($0) }
+                        if model.isWorking {
+                            HStack(spacing: PopopxMetrics.spaceXS) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text(PopopxCopilotCopy.generating)
+                                    .font(PopopxType.caption)
+                                    .foregroundStyle(PopopxPalette.labelSecondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                        if let message = model.messagePending {
+                            PopopxCopilotMessageCard(message: message, model: model)
+                        }
+                        ForEach(model.pending) { item in
+                            PopopxCopilotConfirmCard(item: item, model: model)
+                        }
+                        if turns.isEmpty, model.answer == nil, model.pending.isEmpty, model.messagePending == nil {
+                            Text(PopopxCopilotCopy.whisperFootnote)
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.labelHint)
+                        }
+                        if let footnote = model.footnote {
+                            Text(footnote)
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.labelHint)
+                        }
+                        Color.clear.frame(height: 1).id("bottom")
+                    }
+                    .padding(PopopxMetrics.spaceS)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onAppear(perform: seed)
+                .onChange(of: turns.count) { _, _ in scrollToBottom(proxy) }
+                .onChange(of: model.isWorking) { _, working in
+                    if !working, turns.last?.isUser == true, let answer = model.answer {
+                        turns.append(Turn(isUser: false, text: answer))
+                    }
+                    scrollToBottom(proxy)
+                }
+            }
+            .safeAreaInset(edge: .bottom) { composer }
+            .navigationTitle(PopopxCopilotCopy.sheetTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(PopopxCopilotCopy.close) { dismissSheet() }
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var composer: some View {
+        HStack(spacing: PopopxMetrics.spaceXS) {
+            Image(systemName: "sparkles")
+                .font(PopopxType.sectionHeader)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .accessibilityHidden(true)
+
+            TextField(PopopxCopilotCopy.realAskPrompt, text: $input)
+                .font(PopopxType.body)
+                .textFieldStyle(.plain)
+                .submitLabel(.send)
+                .onSubmit { send() }
+                .disabled(model.isWorking)
+                .accessibilityLabel(PopopxCopilotCopy.realAskPrompt)
+
+            Button(action: send) {
+                Group {
+                    if model.isWorking {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(PopopxType.sectionHeader)
+                            .foregroundStyle(PopopxPalette.label)
+                    }
+                }
+                .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PopopxPressButtonStyle(feedback: .light))
+            .disabled(model.isWorking || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(.horizontal, PopopxMetrics.spaceS)
+        .padding(.vertical, PopopxMetrics.spaceXS)
+        .background(PopopxPalette.cardHigh)
+    }
+
+    private func bubble(_ turn: Turn) -> some View {
+        Text(verbatim: turn.text)
+            .font(PopopxType.secondary)
+            .foregroundStyle(turn.isUser ? PopopxPalette.label : PopopxPalette.labelSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(PopopxMetrics.spaceS)
+            .background(
+                turn.isUser ? PopopxPalette.cardHigh : PopopxPalette.card,
+                in: .rect(cornerRadius: PopopxMetrics.radiusControl, style: .continuous)
+            )
+            .frame(maxWidth: .infinity, alignment: turn.isUser ? .trailing : .leading)
+    }
+
+    private func send() {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !model.isWorking else { return }
+        input = ""
+        turns.append(Turn(isUser: true, text: text))
+        Task {
+            await model.ask(text, sessionId: sessionId)
+            // Turns that never flip `isWorking` — a staged message card, a no-contact answer —
+            // reach here without the onChange append; this closes that gap and skips prose the
+            // onChange already appended.
+            if turns.last?.isUser == true, let answer = model.answer {
+                turns.append(Turn(isUser: false, text: answer))
+            }
+        }
+    }
+
+    /// The bar may already have answered before the sheet opened; its last question and answer
+    /// become the first two turns. `turns.isEmpty` guards against re-seeding on a re-appear.
+    private func seed() {
+        guard turns.isEmpty, let question = model.lastQuestion, !question.isEmpty else { return }
+        turns.append(Turn(isUser: true, text: question))
+        if let answer = model.answer, !model.isWorking {
+            turns.append(Turn(isUser: false, text: answer))
+        }
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : Animation.easeOut(duration: 0.2)) {
+            proxy.scrollTo("bottom", anchor: .bottom)
+        }
     }
 }
 
@@ -2123,6 +2645,10 @@ struct PopopxCopilotAssistantView: View {
 
                     ForEach(model.pending) { item in
                         PopopxCopilotConfirmCard(item: item, model: model)
+                    }
+
+                    if let message = model.messagePending {
+                        PopopxCopilotMessageCard(message: message, model: model)
                     }
 
                     if let footnote = model.footnote {

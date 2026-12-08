@@ -10637,3 +10637,10 @@ alert title */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Un modèle téléchargé et vérifié s'installe automatiquement comme moteur d'IA privé de vos conversations : transcription vocale locale, résumés hors ligne et assistant privé, le tout calculé sur cet appareil sans aucun envoi.";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Cette version télécharge et vérifie déjà les modèles en toute sécurité ; l'inférence locale s'activera automatiquement dès que le moteur MNN natif sera activé.";
 "Installed · Latest version" = "Installé · Dernière version";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "Rien n'est réservé.";
+"Booked: %@" = "Réservé : %@";
+"Free: %@" = "Libre : %@";
+"No contact named “%@”." = "Aucun contact nommé « %@ ».";
+"More than one contact matches “%@”. Use the full name." = "Plusieurs contacts correspondent à « %@ ». Utilisez le nom complet.";

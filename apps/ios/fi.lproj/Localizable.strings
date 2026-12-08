@@ -6764,3 +6764,10 @@ server test failure */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Ladattu ja vahvistettu malli liitetään automaattisesti chatten yksityiseksi tekoälymoottoriksi: paikallinen puheen litterointi, offline-yhteenvedot ja yksityinen avustaja — kaikki lasketaan tällä laitteella ilman latauksia verkkoon.";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Tämä koontiversio lataa ja vahvistaa mallit jo turvallisesti; paikallinen päättely aktivoituu automaattisesti, kun natiivi MNN-moottori otetaan käyttöön.";
 "Installed · Latest version" = "Asennettu · Uusin versio";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "Mitään ei ole varattu.";
+"Booked: %@" = "Varattu: %@";
+"Free: %@" = "Vapaa: %@";
+"No contact named “%@”." = "Ei kontaktia nimeltä ”%@”.";
+"More than one contact matches “%@”. Use the full name." = "Useampi kuin yksi kontakti vastaa hakua ”%@”. Käytä koko nimeä.";

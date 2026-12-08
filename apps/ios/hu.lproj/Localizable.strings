@@ -10648,3 +10648,10 @@ alert title */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "A letöltött és ellenőrzött modell automatikusan a csevegések privát AI-motorjaként csatolódik: helyi hangátirat, offline összefoglalók és privát asszisztens — minden ezen az eszközön számolódik, feltöltés nélkül.";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Ez a build már biztonságosan tölti le és ellenőrzi a modelleket; a helyi következtetés automatikusan aktiválódik, amint a natív MNN-motor engedélyezve lesz.";
 "Installed · Latest version" = "Telepítve · Legújabb verzió";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "Nincs semmi lefoglalva.";
+"Booked: %@" = "Foglalt: %@";
+"Free: %@" = "Szabad: %@";
+"No contact named “%@”." = "Nincs „%@” nevű névjegy.";
+"More than one contact matches “%@”. Use the full name." = "Több névjegy is megfelel a „%@” keresésnek. Használja a teljes nevet.";

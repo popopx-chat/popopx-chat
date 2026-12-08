@@ -9761,3 +9761,10 @@ alert title */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "İndirilen ve doğrulanan model, sohbetleriniz için özel yapay zekâ motoru olarak otomatik bağlanır: yerel ses transkripsiyonu, çevrimdışı özetler ve özel asistan — hepsi bu cihazda hesaplanır, hiçbir veri yüklenmez.";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Bu sürüm modelleri zaten güvenli şekilde indirip doğrular; yerel çıkarım, yerel MNN motoru etkinleştirildiğinde otomatik olarak devreye girer.";
 "Installed · Latest version" = "Yüklendi · En son sürüm";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "Takvimde bir şey yok.";
+"Booked: %@" = "Dolu: %@";
+"Free: %@" = "Boş: %@";
+"No contact named “%@”." = "“%@” adlı kişi bulunamadı.";
+"More than one contact matches “%@”. Use the full name." = "“%@” ile birden fazla kişi eşleşiyor. Tam adı kullanın.";

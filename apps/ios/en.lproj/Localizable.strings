@@ -264,3 +264,10 @@
 "A resource quota for paid services and renewals — not a supporter badge." = "A resource quota for paid services and renewals — not a supporter badge.";
 "Identity and supporter benefits — not your compute balance." = "Identity and supporter benefits — not your compute balance.";
 "Got it" = "Got it";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "Nothing is booked.";
+"Booked: %@" = "Booked: %@";
+"Free: %@" = "Free: %@";
+"No contact named “%@”." = "No contact named “%@”.";
+"More than one contact matches “%@”. Use the full name." = "More than one contact matches “%@”. Use the full name.";

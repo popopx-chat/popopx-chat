@@ -412,6 +412,7 @@
 		8BDEC0DE2F9C0001002706D3 /* PopopxPersonalMemoryStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706D4 /* PopopxPersonalMemoryStoreTests.swift */; };
 		8BD0C0DE30C0000000020001 /* PopopxDeviceSyncWireTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000020002 /* PopopxDeviceSyncWireTests.swift */; };
 		8BD0C0DE30C0000000E00003 /* PopopxBroadcastChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000E00002 /* PopopxBroadcastChannelTests.swift */; };
+		8BDEC0DE2F9C000100270A01 /* PopopxAssistantIntentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C000100270A02 /* PopopxAssistantIntentTests.swift */; };
 		E5C0BBE82F82B45500EA7527 /* POPOPXAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5C0BBE72F82B45500EA7527 /* POPOPXAssets.xcassets */; };
 		E5C0BBE92F82B45500EA7527 /* POPOPXAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5C0BBE72F82B45500EA7527 /* POPOPXAssets.xcassets */; };
 		E5C0BBEB2F82B45500EA7527 /* SharedAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5C0BBEA2F82B45500EA7527 /* SharedAssets.xcassets */; };
@@ -958,6 +959,7 @@
 		8BDEC0DE2F9C0001002706D4 /* PopopxPersonalMemoryStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPersonalMemoryStoreTests.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000020002 /* PopopxDeviceSyncWireTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxDeviceSyncWireTests.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000E00002 /* PopopxBroadcastChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBroadcastChannelTests.swift; sourceTree = "<group>"; };
+		8BDEC0DE2F9C000100270A02 /* PopopxAssistantIntentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxAssistantIntentTests.swift; sourceTree = "<group>"; };
 		E5AEC0C32F9C000100270665 /* POPOPX Snapshots.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "POPOPX Snapshots.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5C0BBE72F82B45500EA7527 /* POPOPXAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = POPOPXAssets.xcassets; sourceTree = "<group>"; };
 		E5C0BBEA2F82B45500EA7527 /* SharedAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = SharedAssets.xcassets; sourceTree = "<group>"; };
@@ -1935,6 +1937,7 @@
 				8BDEC0DE2F9C0001002706D4 /* PopopxPersonalMemoryStoreTests.swift */,
 				8BD0C0DE30C0000000020002 /* PopopxDeviceSyncWireTests.swift */,
 				8BD0C0DE30C0000000E00002 /* PopopxBroadcastChannelTests.swift */,
+				8BDEC0DE2F9C000100270A02 /* PopopxAssistantIntentTests.swift */,
 				8BD0C0DE30C0000000030004 /* PopopxPECSTests.swift */,
 				8BD0C0DE30C0000000030008 /* PopopxPECSBLETests.swift */,
 				8BD0C0DE30C000000003000A /* PopopxPECSInteropTests.swift */,
@@ -2721,6 +2724,7 @@
 				8BDEC0DE2F9C0001002706D3 /* PopopxPersonalMemoryStoreTests.swift in Sources */,
 				8BD0C0DE30C0000000020001 /* PopopxDeviceSyncWireTests.swift in Sources */,
 				8BD0C0DE30C0000000E00003 /* PopopxBroadcastChannelTests.swift in Sources */,
+				8BDEC0DE2F9C000100270A01 /* PopopxAssistantIntentTests.swift in Sources */,
 				8BD0C0DE30C0000000030104 /* PopopxPECSTests.swift in Sources */,
 			8BD0C0DE30C0000000030108 /* PopopxPECSBLETests.swift in Sources */,
 				8BD0C0DE30C000000003010A /* PopopxPECSInteropTests.swift in Sources */,

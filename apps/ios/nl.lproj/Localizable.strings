@@ -9526,3 +9526,10 @@ server test failure */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Een gedownload en geverifieerd model wordt automatisch gekoppeld als de privé-AI-engine voor je chats: lokale spraaktranscriptie, offline samenvattingen en de privéassistent, alles berekend op dit apparaat zonder enige upload.";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Deze build downloadt en verifieert modellen al veilig; lokale inferentie wordt automatisch geactiveerd zodra de native MNN-engine is ingeschakeld.";
 "Installed · Latest version" = "Geïnstalleerd · Nieuwste versie";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "Er is niets geboekt.";
+"Booked: %@" = "Geboekt: %@";
+"Free: %@" = "Vrij: %@";
+"No contact named “%@”." = "Geen contact met de naam ‘%@’.";
+"More than one contact matches “%@”. Use the full name." = "Meer dan één contact komt overeen met ‘%@’. Gebruik de volledige naam.";

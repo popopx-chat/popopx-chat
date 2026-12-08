@@ -9771,3 +9771,10 @@ alert title */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Завантажена й перевірена модель автоматично підключається як приватний ШІ-двигун ваших чатів: локальна транскрипція мовлення, офлайн-зведення та приватний помічник — усе обчислюється на цьому пристрої без жодного завантаження.";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Ця збірка вже безпечно завантажує та перевіряє моделі; локальний висновок увімкнеться автоматично після активації нативного двигуна MNN.";
 "Installed · Latest version" = "Встановлено · Остання версія";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "Нічого не зайнято.";
+"Booked: %@" = "Зайнято: %@";
+"Free: %@" = "Вільно: %@";
+"No contact named “%@”." = "Немає контакту з іменем «%@».";
+"More than one contact matches “%@”. Use the full name." = "Кілька контактів відповідають «%@». Вкажіть повне ім'я.";

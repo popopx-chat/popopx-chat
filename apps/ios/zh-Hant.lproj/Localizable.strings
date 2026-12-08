@@ -10579,3 +10579,10 @@ alert title */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "下載並通過校驗的模型會自動掛載為聊天使用的端側隱私 AI 引擎，用於聊天框內的本地語音轉寫、離線訊息摘要與隱私智慧助理；全部運算在本機完成，資料零上傳。";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "目前建置已完成模型的安全下載與校驗；本機推理將在啟用原生 MNN 推理引擎後自動生效。";
 "Installed · Latest version" = "已安裝 · 最新版本";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "目前沒有任何行程。";
+"Booked: %@" = "已佔用：%@";
+"Free: %@" = "空閒：%@";
+"No contact named “%@”." = "找不到名為「%@」的聯絡人。";
+"More than one contact matches “%@”. Use the full name." = "有多個聯絡人符合「%@」，請使用全名。";

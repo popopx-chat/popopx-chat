@@ -7134,3 +7134,10 @@ server test failure */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "Stažený a ověřený model se automaticky připojí jako soukromý AI engine pro chaty: místní přepis hlasu, offline shrnutí a soukromý asistent — vše se počítá na tomto zařízení bez jakéhokoli nahrávání.";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "Toto sestavení modely bezpečně stahuje a ověřuje; místní inference se aktivuje automaticky po zapnutí nativního enginu MNN.";
 "Installed · Latest version" = "Nainstalováno · Nejnovější verze";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "Nic není obsazeno.";
+"Booked: %@" = "Obsazeno: %@";
+"Free: %@" = "Volno: %@";
+"No contact named “%@”." = "Žádný kontakt se jménem „%@“.";
+"More than one contact matches “%@”. Use the full name." = "Více kontaktů odpovídá „%@“. Použijte celé jméno.";

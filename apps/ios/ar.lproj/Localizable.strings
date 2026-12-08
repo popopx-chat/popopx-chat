@@ -5596,3 +5596,10 @@
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "يُثبَّت النموذج الذي تم تنزيله والتحقق منه تلقائيًا كمحرك ذكاء اصطناعي خاص بالمحادثات: تحويل صوتي محلي داخل المحادثة وملخصات دون اتصال ومساعد خاص، وكلها تُحسب على هذا الجهاز دون أي رفع للبيانات.";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "يتضمن هذا الإصدار أصلًا تنزيل النماذج والتحقق منها بأمان؛ سيُفعَّل الاستدلال المحلي تلقائيًا عند تمكين محرك MNN الأصلي.";
 "Installed · Latest version" = "مثبَّت · أحدث إصدار";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "لا توجد أي مواعيد محجوزة.";
+"Booked: %@" = "محجوز: %@";
+"Free: %@" = "متاح: %@";
+"No contact named “%@”." = "لا توجد جهة اتصال بالاسم «%@».";
+"More than one contact matches “%@”. Use the full name." = "أكثر من جهة اتصال تطابق «%@». استخدم الاسم الكامل.";

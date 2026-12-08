@@ -7039,3 +7039,10 @@ server test failure */
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "ダウンロードして検証済みのモデルは、チャットのプライベート AI エンジンとして自動的に組み込まれます。チャット内のローカル音声文字起こし、オフラインのメッセージ要約、プライベートアシスタントを、すべてこの端末上で計算し、データは一切アップロードされません。";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "このビルドはすでにモデルの安全なダウンロードと検証に対応しています。ネイティブ MNN エンジンが有効になると、ローカル推論は自動的に開始されます。";
 "Installed · Latest version" = "インストール済み · 最新バージョン";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "予定はありません。";
+"Booked: %@" = "予定あり：%@";
+"Free: %@" = "空き：%@";
+"No contact named “%@”." = "「%@」という連絡先は見つかりません。";
+"More than one contact matches “%@”. Use the full name." = "「%@」に一致する連絡先が複数あります。フルネームで指定してください。";

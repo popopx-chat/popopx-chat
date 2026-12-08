@@ -5594,3 +5594,10 @@
 "A downloaded and verified model attaches automatically as the privacy AI engine for your chats: local voice transcription, offline message summaries and the private assistant, all computed on this device with zero upload." = "다운로드하고 검증된 모델은 채팅의 프라이빗 AI 엔진으로 자동 연결됩니다. 채팅창의 로컬 음성 전사, 오프라인 메시지 요약, 프라이빗 어시스턴트가 모두 이 기기에서 계산되며 데이터는 전혀 업로드되지 않습니다.";
 "This build already downloads and verifies models securely; local inference activates automatically once the native MNN engine is enabled." = "이 빌드는 이미 모델을 안전하게 다운로드하고 검증합니다. 네이티브 MNN 엔진이 활성화되면 로컬 추론이 자동으로 시작됩니다.";
 "Installed · Latest version" = "설치됨 · 최신 버전";
+
+/* Assistant availability and message cards */
+"Nothing is booked." = "예약된 일정이 없습니다.";
+"Booked: %@" = "예약됨: %@";
+"Free: %@" = "비어 있음: %@";
+"No contact named “%@”." = "'%@'라는 연락처가 없습니다.";
+"More than one contact matches “%@”. Use the full name." = "'%@'와 일치하는 연락처가 여러 개입니다. 전체 이름을 사용하세요.";

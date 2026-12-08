@@ -1216,6 +1216,9 @@ enum PopopxEcoCommand: String, CaseIterable, Sendable {
     case moveTime = "/改时间"
     case cancelTime = "/取消日程"
     case summarizeFile = "/总结文件"
+    /// Not a calendar tool: the app layer parses this before the engine runs, and the engine's
+    /// match arm answers `.empty` so the grammar itself stays calendar-only.
+    case sendMessage = "/发消息"
 
     var literal: String { rawValue }
 
@@ -1596,8 +1599,10 @@ final class PopopxDeterministicEngine: PopopxEdgeCopilotEngine {
             let resolved = Self.resolveTime(text, facts)
             switch command {
             case .checkAvailability:
-                guard let resolved else { return emptyWithReason("no window") }
-                return call(.getAvailability(from: resolved.start.isoLocal(), to: resolved.end.isoLocal()), facts: facts)
+                // A query with no clock still names a day: 「今天有什么安排」 reads today from
+                // midnight to midnight instead of dying on "no window".
+                let window = resolved ?? Self.dayWindow(text, facts)
+                return call(.getAvailability(from: window.start.isoLocal(), to: window.end.isoLocal()), facts: facts)
             case .bookTime:
                 guard let resolved else { return emptyWithReason("no time") }
                 return call(
@@ -1615,6 +1620,8 @@ final class PopopxDeterministicEngine: PopopxEdgeCopilotEngine {
             case .summarizeFile:
                 guard let file = Self.fileRefOf(text) else { return emptyWithReason("no file") }
                 return call(.dispatchTask(task: "summarize", payloadRef: file, priority: nil), facts: facts)
+            case .sendMessage:
+                return .empty
             }
         }
 
@@ -1628,8 +1635,9 @@ final class PopopxDeterministicEngine: PopopxEdgeCopilotEngine {
         if Self.dispatch.matches(in: lowered), let file = Self.fileRefOf(text) {
             return call(.dispatchTask(task: "summarize", payloadRef: file, priority: nil), facts: facts)
         }
-        if Self.availability.matches(in: lowered), let when {
-            return call(.getAvailability(from: when.start.isoLocal(), to: when.end.isoLocal()), facts: facts)
+        if Self.availability.matches(in: lowered) {
+            let window = when ?? Self.dayWindow(text, facts)
+            return call(.getAvailability(from: window.start.isoLocal(), to: window.end.isoLocal()), facts: facts)
         }
         if Self.create.matches(in: lowered), let when {
             return call(
@@ -1660,6 +1668,14 @@ final class PopopxDeterministicEngine: PopopxEdgeCopilotEngine {
         return end.minuteOfDay <= start.minuteOfDay && end.date == start.date
             ? (start, start.plusMinutes(facts.defaultEventMinutes))
             : (start, end)
+    }
+
+    /// The window of a calendar question that names no clock: the named day, or today, from
+    /// midnight to the next midnight. The end is the following day's 00:00, so the window is a
+    /// full day and never reads back as a zero-width 「00:00–00:00」.
+    static func dayWindow(_ text: String, _ facts: PopopxEcoFacts) -> (start: PopopxEcoDateTime, end: PopopxEcoDateTime) {
+        let start = facts.at(0, day: resolveDay(text, facts.today) ?? facts.today)
+        return (start, start.plusMinutes(24 * 60))
     }
 
     static func resolveDay(_ text: String, _ today: PopopxEcoDate) -> PopopxEcoDate? {
@@ -1834,7 +1850,11 @@ final class PopopxDeterministicEngine: PopopxEdgeCopilotEngine {
     static let cancel = PopopxEcoPattern(#"\b(cancel|call off|drop)\b|删除|取消|把.+(取消|删掉)"#, ignoreCase: true)
     static let reschedule = PopopxEcoPattern(#"\b(move|push|shift|reschedule|postpone)\b|改到|改期|挪到|推到"#, ignoreCase: true)
     static let dispatch = PopopxEcoPattern(#"\b(summari[sz]e|digest|read|translate|compress)\b|总结|摘要|翻译"#, ignoreCase: true)
-    static let availability = PopopxEcoPattern(#"\b(free|available|busy|open|when can)\b|有空|有没空|查空闲|几点有空"#, ignoreCase: true)
+    /// The calendar-query vocabulary beyond the Kotlin parity set: plain questions about the day
+    /// («今天有什么安排», «查一下日历», "what's on my calendar") are the way users actually ask, and
+    /// none of these phrases collide with the create grammar's verbs — 「安排一个日程」 still reads
+    /// as a booking because it matches none of the query tokens.
+    static let availability = PopopxEcoPattern(#"\b(free|available|busy|open|when can|calendar|agenda)\b|有空|有没空|查空闲|几点有空|查日历|看日历|看看日历|日历里|日历上|有什么安排|什么安排|日程是什么|我的日程|查看日程|今天日程|今日日程|明日日程|明天的日程|议程"#, ignoreCase: true)
     static let create = PopopxEcoPattern(#"\b(meet|meeting|book|schedule|set up|reserve|add|grab)\b|约|安排|订|加个"#, ignoreCase: true)
 
     static let englishVerbs = PopopxEcoPattern(#"\b(cancel|move|reschedule|postpone|shift|push|delete|drop|call off)\b"#, ignoreCase: true)
@@ -2070,6 +2090,38 @@ enum PopopxCalendarPrivacy {
 
     private static func addAtLeast(_ out: inout [PopopxEcoBusySlot], from: Int64, to: Int64, eventMinutes: Int, minimumMinutes: Int) {
         if to - from >= Int64(max(eventMinutes, minimumMinutes)) { out.append(PopopxEcoBusySlot(startEpochMinutes: from, endEpochMinutes: to)) }
+    }
+
+    /// The same complement taken from an already-computed busy set — the whisper bar's answer to
+    /// 「今天有什么安排」 is phrased from these numbers plus `busy`. The buffer is applied here too,
+    /// so displayed free time respects the same protection a proposal would.
+    static func freeIntervals(
+        busy: [PopopxEcoBusySlot],
+        windowStart: Int64,
+        windowEnd: Int64,
+        preferences: PopopxTimePreferences = .defaults,
+        eventMinutes: Int = popopxEcoDefaultEventMinutes
+    ) -> [PopopxEcoBusySlot] {
+        guard windowEnd > windowStart, eventMinutes > 0 else { return [] }
+        let buffer = Int64(preferences.bufferMinutes)
+        let widened = merge(busy
+            .map {
+                PopopxEcoBusySlot(
+                    startEpochMinutes: max($0.startEpochMinutes - buffer, windowStart),
+                    endEpochMinutes: min($0.endEpochMinutes + buffer, windowEnd)
+                )
+            }
+            .filter { $0.startEpochMinutes < $0.endEpochMinutes })
+        var out: [PopopxEcoBusySlot] = []
+        for allowed in preferences.allowedRanges(windowStart: windowStart, windowEnd: windowEnd) {
+            var cursor = allowed.startEpochMinutes
+            for block in widened.filter({ $0.endEpochMinutes > cursor && $0.startEpochMinutes < allowed.endEpochMinutes }) {
+                addAtLeast(&out, from: cursor, to: min(block.startEpochMinutes, allowed.endEpochMinutes), eventMinutes: eventMinutes, minimumMinutes: preferences.minimumSlotMinutes)
+                cursor = max(cursor, block.endEpochMinutes)
+            }
+            addAtLeast(&out, from: cursor, to: allowed.endEpochMinutes, eventMinutes: eventMinutes, minimumMinutes: preferences.minimumSlotMinutes)
+        }
+        return out
     }
 
     /// Whether a proposal at `start` for `minutes` collides with anything already in the calendar.
@@ -2704,6 +2756,22 @@ struct PopopxEcoReply {
     /// costs one array and changes no decision: these still go only to a paired service offering the
     /// action, and they still cannot become a chat message.
     var computeTasks: [PopopxEcoCall] = []
+    /// True when the turn wanted the calendar but the OS grant is missing. The caller asks for the
+    /// permission instead of answering — an unpermitted store returns no events, and a reply built on
+    /// that would say 「nothing is booked」 with full confidence.
+    var needsCalendarPermission = false
+    /// The numbers behind a calendar query, when this turn was one. The sentence shown to the user is
+    /// phrased by the UI in the user's language; the planner's fixed English rendering is not used.
+    var availability: PopopxEcoAvailabilityAnswer?
+}
+
+/// A calendar read as pure intervals — `PopopxEcoAvailabilityAnswer`. Nothing in it can hold a
+/// word, so it is safe to hand to any view and to keep after the turn.
+struct PopopxEcoAvailabilityAnswer: Equatable, Sendable {
+    var windowStartEpochMinutes: Int64
+    var windowEndEpochMinutes: Int64
+    var busy: [PopopxEcoBusySlot]
+    var free: [PopopxEcoBusySlot]
 }
 
 /// The turn: read the calendar, drop it, plan, and hand back a card — `PopopxEcoAssistant`.
@@ -2743,10 +2811,39 @@ final class PopopxEcoAssistant {
         preferences: PopopxTimePreferences = .defaults
     ) async -> PopopxEcoReply {
         let facts = PopopxEcoFacts.now()
-        let windowStart = facts.now.epochMinutes
-        let windowEnd = windowStart + Int64(facts.defaultWindowHours) * PopopxTimePreferences.dayMinutes
+        let defaultStart = facts.now.epochMinutes
+        let defaultEnd = defaultStart + Int64(facts.defaultWindowHours) * PopopxTimePreferences.dayMinutes
         let loaded = state.ensureEngineLoaded()
         let envelope = state.engine.parse(input: state.contextWindow(all: history, typed: text).joined(separator: "\n"), facts: facts)
+        let suggestions = envelope.suggestions()
+
+        // A getAvailability call names the window it wants read; the query below uses that window,
+        // not the default 24 hours, so 「明天有什么安排」 reads tomorrow and the answer covers the
+        // day the user asked about.
+        var windowStart = defaultStart
+        var windowEnd = defaultEnd
+        var queryingAvailability = false
+        let availabilityCall = suggestions.first { if case .getAvailability = $0 { return true } else { return false } }
+        if case let .getAvailability(from, to)? = availabilityCall,
+           let start = PopopxEcoDateTime.parse(from),
+           let end = PopopxEcoDateTime.parse(to),
+           end.epochMinutes > start.epochMinutes {
+            windowStart = start.epochMinutes
+            windowEnd = end.epochMinutes
+            queryingAvailability = true
+        }
+
+        // Checked before any read: an unpermitted store answers [], which would otherwise become a
+        // confident 「nothing is booked」.
+        if queryingAvailability && !calendar.permissionsGranted() {
+            return PopopxEcoReply(
+                text: nil,
+                proposals: [],
+                usedFallback: !loaded || state.engine.kind == .deterministic,
+                computeTasks: [],
+                needsCalendarPermission: true
+            )
+        }
 
         let busy = PopopxCalendarPrivacy.busySlots(
             events: await calendar.rawEvents(windowStartEpochMinutes: windowStart, windowEndEpochMinutes: windowEnd),
@@ -2757,7 +2854,7 @@ final class PopopxEcoAssistant {
         var answer: String?
         var proposals: [PopopxEcoProposal] = []
         var computeTasks: [PopopxEcoCall] = []
-        for call in envelope.suggestions() {
+        for call in suggestions {
             // A compute task is not a calendar change, so it is diverted before the planner rather than
             // rejected by it; the planner's 「a compute task is not a calendar change」 path stays exactly
             // as the Kotlin wrote it for any caller that hands it one anyway.
@@ -2765,6 +2862,9 @@ final class PopopxEcoAssistant {
                 computeTasks.append(call)
                 continue
             }
+            // The availability sentence is numbers phrased by the UI in the user's language; the
+            // planner's fixed English rendering of it is not used.
+            if case .getAvailability = call { continue }
             switch PopopxEcoPlanner.plan(call, facts: facts, busy: busy) {
             case .answer(let text): answer = text
             case .reject: break
@@ -2776,11 +2876,28 @@ final class PopopxEcoAssistant {
         }
         proposals.forEach { _ = gate.propose($0, nowEpochMinutes: facts.now.epochMinutes) }
 
+        var availability: PopopxEcoAvailabilityAnswer?
+        if queryingAvailability {
+            availability = PopopxEcoAvailabilityAnswer(
+                windowStartEpochMinutes: windowStart,
+                windowEndEpochMinutes: windowEnd,
+                busy: busy,
+                free: PopopxCalendarPrivacy.freeIntervals(
+                    busy: busy,
+                    windowStart: windowStart,
+                    windowEnd: windowEnd,
+                    preferences: preferences
+                )
+            )
+        }
+
         return PopopxEcoReply(
-            text: answer ?? (proposals.isEmpty && computeTasks.isEmpty && !envelope.isEmpty ? envelope.reasoning : nil),
+            text: answer ?? (proposals.isEmpty && computeTasks.isEmpty && !envelope.isEmpty && availability == nil ? envelope.reasoning : nil),
             proposals: proposals,
             usedFallback: !loaded || state.engine.kind == .deterministic,
-            computeTasks: computeTasks
+            computeTasks: computeTasks,
+            needsCalendarPermission: false,
+            availability: availability
         )
     }
 
