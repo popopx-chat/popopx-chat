@@ -40,6 +40,10 @@ struct ComposeVoiceView: View {
     var levels: [CGFloat] = []
     var cancelArmed: Bool = false
     var cancelHint: String = ""
+    /// Stop the live recording and send it now. Non-nil only while a recording
+    /// is running (tap-to-record mode), where it is the explicit exit next to
+    /// cancel — the composer's send key stays disabled until `.finished`.
+    var finishRecordingAndSend: (() -> Void)? = nil
 
     @Binding var stopPlayback: Bool // value is not taken into account, only the fact it switches
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -80,7 +84,22 @@ struct ComposeVoiceView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 26)
             if cancelEnabled {
-                cancelButton()
+                cancelButton(prominent: true)
+            }
+            // The tap-to-record control bar's send key: stops the capture,
+            // packages the take and sends it without a second tap elsewhere.
+            if cancelEnabled, let finishRecordingAndSend {
+                Button(action: finishRecordingAndSend) {
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(PopopxPalette.onBrand)
+                        .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
+                        .background(theme.colors.primary, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Send"))
+                .accessibilityIdentifier("popopx.voice.sendButton")
             }
         }
         .padding(.trailing, 12)
@@ -155,14 +174,21 @@ struct ComposeVoiceView: View {
             .padding(.leading, 12)
     }
 
-    private func cancelButton() -> some View {
+    private func cancelButton(prominent: Bool = false) -> some View {
         Button {
             audioPlayer?.stop()
             cancelVoiceMessage(recordingFileName)
         } label: {
             Image(systemName: "multiply")
+                .font(.system(size: prominent ? 15 : 13, weight: .semibold))
+                .foregroundStyle(prominent ? Color.red : theme.colors.primary)
+                .frame(width: prominent ? PopopxMetrics.minHitTarget : nil,
+                       height: prominent ? PopopxMetrics.minHitTarget : nil)
+                .contentShape(Circle())
         }
-        .tint(theme.colors.primary)
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Cancel"))
+        .accessibilityIdentifier("popopx.voice.cancelButton")
     }
 
     struct SliderBar: View {

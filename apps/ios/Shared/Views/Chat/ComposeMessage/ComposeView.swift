@@ -496,6 +496,9 @@ struct ComposeView: View {
     @State var cancelledLinks: Set<String> = []
 
     @Environment(\.colorScheme) private var colorScheme
+    /// Backgrounding must stop a live recording (`popopxVoiceInterrupted`), so
+    /// the recorder can never keep running behind a dismissed app.
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showChooseSource = false
     @State private var showMediaPicker = false
     @State private var showTakePhoto = false
@@ -549,6 +552,10 @@ struct ComposeView: View {
     // fails to stop on ComposeVoiceView.playbackMode().onDisappear,
     // this is a workaround to fire an explicit event in certain cases
     @State private var stopPlayback: Bool = false
+    /// The recording state machine (`PopopxVoiceRecordingFlow`): owns the
+    /// tap/hold/start races so a release that lands before the async start
+    /// never leaves the mic stuck in `.recording`.
+    @State private var voiceFlow = PopopxVoiceRecordingFlow()
 
     @UserDefault(DEFAULT_PRIVACY_SAVE_LAST_DRAFT) private var saveLastDraft = true
     @UserDefault(DEFAULT_TOOLBAR_MATERIAL) private var toolbarMaterial = ToolbarMaterial.defaultMaterial
@@ -999,6 +1006,13 @@ struct ComposeView: View {
                let fileName = composeState.voiceMessageRecordingFileName {
                 cancelVoiceMessageRecording(fileName)
                 clearState()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Backgrounding (or an incoming call taking the screen) must not
+            // leave the recorder running with no visible gesture.
+            if phase != .active, voiceFlow.isRecording || voiceFlow.starting {
+                popopxVoiceInterrupted()
             }
         }
         .onAppear {
@@ -1671,24 +1685,25 @@ struct ComposeView: View {
         }
     }
 
-    /// The bar owns the gesture, the host still owns the recorder: a press starts, a release
-    /// either sends the finished file or throws it away. `startingRecording` is checked so that a
-    /// second press while the permission sheet is up cannot open a second recorder.
+    /// The bar owns the gesture, the flow owns the recorder. A second press while the permission
+    /// sheet is up must not open a second recorder (`startingRecording` / `starting`).
     private func popopxVoiceHoldStart() {
         guard !startingRecording else { return }
-        if case .recording = composeState.voiceMessageRecordingState { return }
+        if voiceFlow.isRecording { return }
         Task { await startVoiceMessageRecording() }
     }
 
-    private func popopxVoiceHoldEnd(cancelled: Bool) {
+    /// A cancel slide throws the take away; a tap leaves the control bar in charge;
+    /// any other release sends — including a release that lands before the async
+    /// start has finished, which the flow applies once the capture exists.
+    private func popopxVoiceHoldEnd(cancelled: Bool, isTap: Bool = false) {
         if cancelled {
             cancelCurrentVoiceRecording()
             clearState()
             return
         }
-        if case .recording = composeState.voiceMessageRecordingState {
-            finishAndSendVoiceMessageRecording()
-        }
+        if isTap { return }
+        voiceFlow.finishAndSend()
     }
 
     /// The newest live card in this chat, unless the user already signed a stop for it. The
@@ -2576,6 +2591,10 @@ struct ComposeView: View {
                 levels: voiceRecordingLevels,
                 cancelArmed: voiceCancelArmed,
                 cancelHint: NSLocalizedString("Release to cancel", comment: "voice recording slide"),
+                finishRecordingAndSend: {
+                    // The control bar's send key: stop, package and send.
+                    voiceFlow.finishAndSend()
+                },
                 stopPlayback: $stopPlayback
             )
             Divider()
@@ -3022,50 +3041,118 @@ struct ComposeView: View {
 
     // Spec: spec/client/compose.md#startVoiceMessageRecording
     private func startVoiceMessageRecording() async {
+        guard !startingRecording else { return }
         startingRecording = true
-        let fileName = generateNewFileName("voice", "m4a")
-        chatModel.stopPreviousRecPlay = getAppFilePath(fileName)
         voiceRecordingLevels = []
         voiceCancelArmed = false
-        audioRecorder = AudioRecorder(
+        popopxInstallVoiceFlow()
+        let failure = await voiceFlow.start()
+        startingRecording = false
+        switch failure {
+        case nil:
+            // A release or cancel that raced this start was already applied
+            // inside `start()`; only a still-live capture enters the control bar.
+            if case let .recording(fileName) = voiceFlow.phase {
+                composeState = composeState.copy(
+                    preview: .voicePreview(recordingFileName: fileName, duration: 0),
+                    voiceMessageRecordingState: .recording
+                )
+            }
+        case .permission?:
+            AlertManager.shared.showAlert(Alert(
+                title: Text("No permission to record voice message"),
+                message: Text("To record voice message please grant permission to use Microphone."),
+                primaryButton: .default(Text("Open Settings")) {
+                    DispatchQueue.main.async {
+                        UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!, options: [:], completionHandler: nil)
+                    }
+                },
+                secondaryButton: .cancel()
+            ))
+        case let .error(error)?:
+            AlertManager.shared.showAlertMsg(
+                title: "Unable to record voice message",
+                message: "Error: \(error)"
+            )
+        }
+    }
+
+    /// Bind the state machine to the real recorder, file store and send. Called
+    /// right before every start so the closures see the current view value (the
+    /// `@State` storage they write is the same one the UI reads).
+    private func popopxInstallVoiceFlow() {
+        voiceFlow.generateFileName = { generateNewFileName("voice", "m4a") }
+        voiceFlow.startCapture = { fileName in await popopxStartVoiceCapture(fileName) }
+        voiceFlow.stopCapture = {
+            audioRecorder?.stop()
+            audioRecorder = nil
+            voiceCancelArmed = false
+        }
+        voiceFlow.discardFile = { fileName in cancelVoiceMessageRecording(fileName) }
+        voiceFlow.deliver = { fileName in
+            popopxMirrorVoiceFinished(fileName)
+            sendMessage(ttl: nil)
+        }
+    }
+
+    private func popopxStartVoiceCapture(_ fileName: String) async -> PopopxVoiceRecordingFlow.StartFailure? {
+        chatModel.stopPreviousRecPlay = getAppFilePath(fileName)
+        let recorder = AudioRecorder(
             onTimer: { voiceMessageRecordingTime = $0 },
-            onFinishRecording: {
-                finishAndSendVoiceMessageRecording()
-                if let fileSize = fileSize(getAppFilePath(fileName)) {
-                    logger.debug("onFinishRecording recording file size = \(fileSize)")
-                }
-            },
+            onFinishRecording: popopxVoiceRecordingReachedLimit,
             onLevel: { level in
                 voiceRecordingLevels.append(CGFloat(level))
                 if voiceRecordingLevels.count > 48 {
                     voiceRecordingLevels.removeFirst(voiceRecordingLevels.count - 48)
                 }
-            }
+            },
+            onInterruption: popopxVoiceInterrupted
         )
-        if let recStartError = await audioRecorder?.start(fileName: fileName) {
+        audioRecorder = recorder
+        if let recStartError = await recorder.start(fileName: fileName) {
+            audioRecorder = nil
             switch recStartError {
-            case .permission:
-                AlertManager.shared.showAlert(Alert(
-                    title: Text("No permission to record voice message"),
-                    message: Text("To record voice message please grant permission to use Microphone."),
-                    primaryButton: .default(Text("Open Settings")) {
-                        DispatchQueue.main.async {
-                            UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!, options: [:], completionHandler: nil)
-                        }
-                    },
-                    secondaryButton: .cancel()
-                ))
-            case let .error(error):
-                AlertManager.shared.showAlertMsg(
-                    title: "Unable to record voice message",
-                    message: "Error: \(error)"
-                )
+            case .permission: return .permission
+            case let .error(error): return .error(error)
             }
-        } else {
-            composeState = composeState.copy(
-                preview: .voicePreview(recordingFileName: fileName, duration: 0),
-                voiceMessageRecordingState: .recording
-            )
+        }
+        return nil
+    }
+
+    /// The recorder's own five-minute cap fired; leave through the same
+    /// stop-and-send path a release uses.
+    private func popopxVoiceRecordingReachedLimit() {
+        voiceFlow.finishAndSend()
+        if let fileName = voiceFlow.currentFileName,
+           let fileSize = fileSize(getAppFilePath(fileName)) {
+            logger.debug("onFinishRecording recording file size = \(fileSize)")
+        }
+    }
+
+    /// Incoming call or backgrounding: stop, keep the take, and move the
+    /// composer to its finished preview — the recorder never stays live.
+    private func popopxVoiceInterrupted() {
+        if voiceFlow.isRecording {
+            voiceFlow.finish()
+            if let fileName = voiceFlow.currentFileName {
+                popopxMirrorVoiceFinished(fileName)
+            }
+        } else if voiceFlow.starting {
+            voiceFlow.finish()
+        }
+    }
+
+    /// Put the composer into the finished voice preview from the flow's file.
+    /// Built from the flow rather than from `composeState`, so it also works
+    /// when a release raced the start and the preview was never written.
+    private func popopxMirrorVoiceFinished(_ fileName: String) {
+        let duration = Int((voiceMessageRecordingTime ?? 0).rounded())
+        composeState = composeState.copy(
+            preview: .voicePreview(recordingFileName: fileName, duration: duration),
+            voiceMessageRecordingState: .finished
+        )
+        if let fileSize = fileSize(getAppFilePath(fileName)) {
+            logger.debug("finishVoiceMessageRecording recording file size = \(fileSize)")
         }
     }
 
@@ -3074,18 +3161,13 @@ struct ComposeView: View {
     /// recording the user just made leaves without a second tap. Draft saving and
     /// `onDisappear` still call `finishVoiceMessageRecording()` and keep their own rules.
     private func finishAndSendVoiceMessageRecording() {
-        finishVoiceMessageRecording()
-        sendMessage(ttl: nil)
+        voiceFlow.finishAndSend()
     }
 
     private func finishVoiceMessageRecording() {
-        audioRecorder?.stop()
-        audioRecorder = nil
-        voiceCancelArmed = false
-        updateComposeVMRFinished()
-        if let fileName = composeState.voiceMessageRecordingFileName,
-           let fileSize = fileSize(getAppFilePath(fileName)) {
-            logger.debug("finishVoiceMessageRecording recording file size = \(fileSize)")
+        voiceFlow.finish()
+        if let fileName = voiceFlow.currentFileName ?? composeState.voiceMessageRecordingFileName {
+            popopxMirrorVoiceFinished(fileName)
         }
     }
 
@@ -3096,22 +3178,12 @@ struct ComposeView: View {
         }
     }
 
-    // ? maybe we shouldn't have duration in ComposePreview.voicePreview
-    private func updateComposeVMRFinished() {
-        var preview = composeState.preview
-        if let recordingFileName = composeState.voiceMessageRecordingFileName,
-           let recordingTime = voiceMessageRecordingTime {
-            preview = .voicePreview(recordingFileName: recordingFileName, duration: Int(recordingTime.rounded()))
-        }
-        composeState = composeState.copy(
-            preview: preview,
-            voiceMessageRecordingState: .finished
-        )
-    }
-
     private func cancelCurrentVoiceRecording() {
         voiceCancelArmed = false
-        if let fileName = composeState.voiceMessageRecordingFileName {
+        if voiceFlow.phase != .idle || voiceFlow.starting {
+            voiceFlow.cancel()
+        } else if let fileName = composeState.voiceMessageRecordingFileName {
+            // A preview without a live flow (defensive): still owns its file.
             cancelVoiceMessageRecording(fileName)
         }
     }
@@ -3136,6 +3208,7 @@ struct ComposeView: View {
         audioRecorder = nil
         voiceMessageRecordingTime = nil
         startingRecording = false
+        voiceFlow.reset()
     }
 
     // Spec: spec/client/compose.md#saveCurrentDraft

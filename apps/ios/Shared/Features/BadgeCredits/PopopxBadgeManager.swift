@@ -189,6 +189,7 @@ final class PopopxBadgeManager {
         phase = .dormant
         subscriptionSnapshot = nil
         _ = PopopxCommerceKeychain.remove(.badgeRecord)
+        PopopxMembershipGate.shared.noteBadgeEntitlement(nil)
         // `trialGuard` is kept: its only purpose is 'this device has claimed it', and deleting it along with the badge would amount to allowing a re-claim.
         log.info("badge: demoted to free public relays; expired source was \(String(describing: expired.source))")
     }
@@ -279,6 +280,7 @@ final class PopopxBadgeManager {
         }
         record = candidate
         phase = PopopxBadgePhase.phase(for: candidate, subscriptionExpiresAt: subscriptionExpiryDate, now: now)
+        PopopxMembershipGate.shared.noteBadgeEntitlement(candidate.expiresAtMs)
         log.info("badge: lit, source \(String(describing: source)) period \(period.rawValue)")
         return candidate
     }
@@ -369,6 +371,8 @@ final class PopopxBadgeManager {
         }
         // With the entitlement gone, a record masked behind it (e.g. a trial) becomes visible again — that is the correct state now.
         recompute()
+        // `recompute` only pushes on demote; a cleared record on this path must drop the gate's mirror too.
+        PopopxMembershipGate.shared.noteBadgeEntitlement(record?.expiresAtMs)
         await PopopxStoreKitManager.shared.finish(receipt)
         log.info("badge: cleared because its source receipt was revoked")
     }
@@ -481,6 +485,7 @@ final class PopopxBadgeManager {
         subscriptionEntitlement = nil
         subscriptionSnapshot = nil
         appliedPassDigests.removeAll()
+        PopopxMembershipGate.shared.noteBadgeEntitlement(nil)
     }
     #endif
 
@@ -490,6 +495,7 @@ final class PopopxBadgeManager {
     /// which binds 'emergency escape' to 'property loss'. Wiring it would require an explicit user decision plus a separately designed irrevocable confirmation.
     static func eraseAllCommerceState() {
         PopopxCommerceKeychain.removeAll()
+        PopopxMembershipGate.shared.noteBadgeEntitlement(nil)
     }
 }
 

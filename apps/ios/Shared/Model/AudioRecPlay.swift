@@ -18,19 +18,26 @@ class AudioRecorder {
     var onFinishRecording: (() -> Void)?
     /// 0…1 loudness for the live waveform, sampled every fifth tick (50 ms).
     var onLevel: ((Float) -> Void)?
+    /// The audio session was taken away (incoming call, another app claiming
+    /// the input). Fired after the recorder has already stopped, so the host
+    /// only has to move its own state out of `.recording`.
+    var onInterruption: (() -> Void)?
 
     var audioRecorder: AVAudioRecorder?
     var recordingTimer: Timer?
     private var levelTicks = 0
+    private var interruptionObserver: NSObjectProtocol?
 
     init(
         onTimer: @escaping ((TimeInterval) -> Void),
         onFinishRecording: @escaping (() -> Void),
-        onLevel: ((Float) -> Void)? = nil
+        onLevel: ((Float) -> Void)? = nil,
+        onInterruption: (() -> Void)? = nil
     ) {
         self.onTimer = onTimer
         self.onFinishRecording = onFinishRecording
         self.onLevel = onLevel
+        self.onInterruption = onInterruption
     }
 
     enum StartError {
@@ -55,6 +62,19 @@ class AudioRecorder {
             audioRecorder = try AVAudioRecorder(url: url, settings: settings)
             audioRecorder?.isMeteringEnabled = true
             audioRecorder?.record(forDuration: MAX_VOICE_MESSAGE_LENGTH)
+            // An incoming call or another app taking the input stops the
+            // recorder without any gesture of ours; without this observer the
+            // host would only learn about it when the five-minute cap ends.
+            interruptionObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                guard let self else { return }
+                MainActor.assumeIsolated {
+                    self.handleInterruption(notification)
+                }
+            }
 
             await MainActor.run {
                 AppDelegate.keepScreenOn(true)
@@ -99,8 +119,20 @@ class AudioRecorder {
             timer.invalidate()
         }
         recordingTimer = nil
+        if let observer = interruptionObserver {
+            NotificationCenter.default.removeObserver(observer)
+            interruptionObserver = nil
+        }
         AppDelegate.keepScreenOn(false)
         try? AVAudioSession.sharedInstance().setCategory(AVAudioSession.Category.soloAmbient)
+    }
+
+    private func handleInterruption(_ notification: Notification) {
+        guard let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              AVAudioSession.InterruptionType(rawValue: rawType) == .began
+        else { return }
+        stop()
+        onInterruption?()
     }
 
     private func checkPermission() async -> Bool {

@@ -533,9 +533,15 @@ enum PopopxMembershipAction: String, Sendable {
     case call
 }
 
-/// The membership entitlement (product ruling 2026-12-03): an active StoreKit 2 subscription — Apple's own
-/// introductory free trial is just the first period of that same subscription — **or** the first 72 hours after
+/// The membership entitlement (product ruling 2026-12-03, amended 2026-12-08): an active StoreKit 2 subscription — Apple's own
+/// introductory free trial is just the first period of that same subscription — **or** any remaining bought badge time
+/// (one-time pass / credit redemption / gift voucher, mirrored from `PopopxBadgeManager.record`) **or** the first 72 hours after
 /// this installation first opened the app.
+///
+/// ### Entitlement first
+/// A user who has paid and still has time left must never be asked to buy again, whatever the 72-hour trial says. The badge
+/// record's expiry is the only local truth for the bought legs that are not a subscription, so it is mirrored here at launch
+/// (Keychain) and pushed on every badge write; the unified predicate is `allowsMembership`.
 ///
 /// ### The trial anchor is written once, to the Keychain, and never rewritten
 /// `membershipFirstEnabled` is a `ThisDeviceOnly` Keychain slot, which outlives deleting and reinstalling the app
@@ -568,15 +574,27 @@ final class PopopxMembershipGate {
     /// The Keychain-held first-enabled instant; nil only when the Keychain could neither be read nor written (fail-open).
     private(set) var firstEnabledAt: Date?
     private(set) var lastRefreshAt: Date?
+    /// The badge record's expiry (`PopopxBadgeManager.record.expiresAtMs`), mirrored so paid non-subscription time
+    /// (one-time pass / credit redemption / gift voucher) outranks the trial. Seeded from the Keychain at launch and
+    /// pushed by every badge write (activate / demote / revocation).
+    private(set) var badgeEntitlementExpiresAtMs: Int64?
 
     private var deliveryToken: UUID?
     private let log = Logger(subsystem: "com.popopxchat.popopx", category: "membership")
 
     private init() {
         firstEnabledAt = Self.loadOrRecordFirstEnabledAt()
+        badgeEntitlementExpiresAtMs = PopopxCommerceKeychain
+            .decode(PopopxBadgeRecord.self, .badgeRecord)?.expiresAtMs
         if firstEnabledAt == nil {
             log.error("membership: trial anchor unavailable; treating the trial as running")
         }
+    }
+
+    /// Mirror of the badge record's expiry, written by `PopopxBadgeManager` on every record change.
+    /// nil = no record in force (never claimed, or expired/revoked).
+    func noteBadgeEntitlement(_ expiresAtMs: Int64?) {
+        badgeEntitlementExpiresAtMs = expiresAtMs
     }
 
     /// Called from the app's launch path (same place as the badge/credits managers). Registers for StoreKit
@@ -618,15 +636,28 @@ final class PopopxMembershipGate {
         return now < trialEndsAt
     }
 
+    /// Remaining bought badge time (time pack, credit redemption, gift voucher). The comparison uses the same
+    /// millisecond clock the record stores, so a record expiring exactly now does not count.
+    func hasRemainingBadgeTime(now: Date = Date()) -> Bool {
+        guard let expiresAtMs = badgeEntitlementExpiresAtMs else { return false }
+        return expiresAtMs > Int64(now.timeIntervalSince1970 * 1_000)
+    }
+
+    /// The unified entitlement predicate — the Entitlement-First order: paid subscription, then bought badge
+    /// time, then the trial. The subscription is checked first only for the log; any true arm entitles.
+    func allowsMembership(now: Date = Date()) -> Bool {
+        hasActiveSubscription || hasRemainingBadgeTime(now: now) || isTrialActive(now: now)
+    }
+
     /// The one entitlement predicate every view and interceptor reads.
-    var isMember: Bool { hasActiveSubscription || isTrialActive() }
+    var isMember: Bool { allowsMembership() }
 
     /// The single interception entry: true = the operation may proceed; false = it must not, and the membership
     /// paywall has been requested. Callers are the user-action choke points only (composer send, connect, create,
     /// call) — never the background receipt paths, which are not the user speaking.
     @discardableResult
     func allows(_ action: PopopxMembershipAction, now: Date = Date()) -> Bool {
-        if hasActiveSubscription || isTrialActive(now: now) { return true }
+        if allowsMembership(now: now) { return true }
         log.notice("membership: blocked \(action.rawValue, privacy: .public)")
         if Thread.isMainThread {
             paywallPresented = true
@@ -661,4 +692,21 @@ final class PopopxMembershipGate {
         guard PopopxCommerceKeychain.write(Data(String(ms).utf8), .membershipFirstEnabled) else { return nil }
         return now
     }
+
+    #if DEBUG
+    /// Test seam (Debug builds only): stage the cached answers so each priority scenario runs on a known state
+    /// without waiting for real anchors, receipts or Keychain writes.
+    func resetForMembershipTests(
+        firstEnabledAt: Date?,
+        hasActiveSubscription: Bool,
+        badgeEntitlementExpiresAtMs: Int64?,
+        now: Date = Date()
+    ) {
+        self.firstEnabledAt = firstEnabledAt
+        self.hasActiveSubscription = hasActiveSubscription
+        self.badgeEntitlementExpiresAtMs = badgeEntitlementExpiresAtMs
+        self.lastRefreshAt = now
+        self.paywallPresented = false
+    }
+    #endif
 }

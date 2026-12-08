@@ -620,10 +620,12 @@ struct PopopxInputBar: View {
     private let isSendEnabled: Bool
     private let placeholder: String
     private let onSend: (PopopxComposerSend) -> Void
-    /// The press and the release of the hold-to-record key. The release carries `true` when the
-    /// finger slid past the cancel threshold, so the recorder is thrown away instead of sent.
+    /// The press and the release of the hold-to-record key. The release carries
+    /// `cancelled` when the finger slid past the cancel threshold, and `isTap`
+    /// when it was a short press without a slide — a tap leaves the recording
+    /// running under the control bar instead of ending it.
     private let onVoiceHoldStart: () -> Void
-    private let onVoiceHoldEnd: (Bool) -> Void
+    private let onVoiceHoldEnd: (Bool, Bool) -> Void
     private let onPlusTap: (PopopxPlusAction) -> Void
     private let isIncognito: Bool
     private let onIncognitoChange: (Bool) -> Void
@@ -644,6 +646,9 @@ struct PopopxInputBar: View {
     @State private var showsEmojiTray = false
     @State private var voicePressed = false
     @State private var voiceCancelArmed = false
+    /// Monotonic instant of the current press, so the release can tell a tap
+    /// (keep recording under the control bar) from a hold (release sends).
+    @State private var voicePressBeganAt: TimeInterval?
     @State private var stopAcknowledged = false
 
     /// How many lines the text box grows to at most; beyond that it scrolls on its own.
@@ -662,7 +667,7 @@ struct PopopxInputBar: View {
         placeholder: String = "Message…",
         onSend: @escaping (PopopxComposerSend) -> Void,
         onVoiceHoldStart: @escaping () -> Void = {},
-        onVoiceHoldEnd: @escaping (Bool) -> Void = { _ in },
+        onVoiceHoldEnd: @escaping (Bool, Bool) -> Void = { _, _ in },
         onPlusTap: @escaping (PopopxPlusAction) -> Void = { _ in },
         onTTLChange: @escaping (Int?) -> Void = { _ in },
         onSecureTTLChange: @escaping (Int?) -> Void = { _ in },
@@ -988,8 +993,11 @@ struct PopopxInputBar: View {
         .accessibilityIdentifier("popopx.inputBar.stopAgentButton")
     }
 
-    /// Hold to record, slide away from the composer to cancel. The recorder still lives in the
-    /// host; this key only turns the gesture into a start / end pair and never keeps a filename.
+    /// Hold to record, slide away from the composer to cancel. A quick tap
+    /// without a slide keeps the recording alive under the host's control bar
+    /// instead of ending it, so a tap can no longer strand the recorder.
+    /// The recorder still lives in the host; this key only turns the gesture
+    /// into a start / end pair and never keeps a filename.
     private var voiceKey: some View {
         let armed = voiceCancelArmed
         return Image(systemName: armed ? "mic.slash.fill" : "mic.fill")
@@ -1005,6 +1013,7 @@ struct PopopxInputBar: View {
                     .onChanged { value in
                         if !voicePressed {
                             voicePressed = true
+                            voicePressBeganAt = ProcessInfo.processInfo.systemUptime
                             PopopxHaptics.impact(.medium)
                             onVoiceHoldStart()
                         }
@@ -1021,11 +1030,18 @@ struct PopopxInputBar: View {
                         let inward = layoutDirection == .rightToLeft
                             ? value.translation.width
                             : -value.translation.width
+                        let pressedFor = voicePressBeganAt
+                            .map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
+                        voicePressBeganAt = nil
                         let cancelled = voiceCancelArmed || inward > Self.voiceCancelThreshold
+                        let isTap = PopopxVoiceRecordingFlow.isTap(
+                            pressSeconds: pressedFor,
+                            cancelled: cancelled
+                        )
                         voicePressed = false
                         voiceCancelArmed = false
                         PopopxHaptics.impact(cancelled ? .light : .medium)
-                        onVoiceHoldEnd(cancelled)
+                        onVoiceHoldEnd(cancelled, isTap)
                     }
             )
             .accessibilityLabel(Text(armed
