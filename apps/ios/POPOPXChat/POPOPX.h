@@ -12,6 +12,11 @@
 
 #include <POPOPXChat/hs_init.h>
 #include <POPOPXChat/objc.h>
+#include <stddef.h>
+
+// Decodes a build-time obfuscated preset node list: kind 0 = SMP, kind 1 = XFTP.
+// Returns 0 on success with buf NUL-terminated ("\n"-separated hostnames), negative on failure.
+extern int popopx_preset_nodes_copy(int kind, char *buf, size_t cap);
 
 extern void hs_init(int argc, char **argv[]);
 

@@ -42,6 +42,8 @@
 		8BD1A1DE312A000000000103 /* PopopxMNNModelManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE312A000000000003 /* PopopxMNNModelManager.swift */; };
 		8BD1A1DE312A000000000104 /* PopopxMNNBundledCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE312A000000000004 /* PopopxMNNBundledCatalog.swift */; };
 		8BD1A1DE312A000000000105 /* PopopxMNNEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE312A000000000005 /* PopopxMNNEngine.swift */; };
+		8BD1A1DE412A000000000101 /* PopopxPresetNodes.c in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE412A000000000201 /* PopopxPresetNodes.c */; };
+		8BD1A1DE412A000000000102 /* PopopxPresetNodesData.generated.c in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE412A000000000202 /* PopopxPresetNodesData.generated.c */; };
 		8BD1A1DE312A000000000106 /* PopopxHealthTrendAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE312A000000000006 /* PopopxHealthTrendAnalyzer.swift */; };
 		8BD1A1DE312A000000000107 /* PopopxLocalAIEnginesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE312A000000000007 /* PopopxLocalAIEnginesView.swift */; };
 		8BD1A1DE312A000000000109 /* PopopxLocalAITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE312A000000000009 /* PopopxLocalAITests.swift */; };
@@ -549,6 +551,8 @@
 		8BD1A1DE312A000000000003 /* PopopxMNNModelManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxMNNModelManager.swift; sourceTree = "<group>"; };
 		8BD1A1DE312A000000000004 /* PopopxMNNBundledCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxMNNBundledCatalog.swift; sourceTree = "<group>"; };
 		8BD1A1DE312A000000000005 /* PopopxMNNEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxMNNEngine.swift; sourceTree = "<group>"; };
+		8BD1A1DE412A000000000201 /* PopopxPresetNodes.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PopopxPresetNodes.c; sourceTree = "<group>"; };
+		8BD1A1DE412A000000000202 /* PopopxPresetNodesData.generated.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "PopopxPresetNodesData.generated.c"; sourceTree = "<group>"; };
 		8BD1A1DE312A000000000006 /* PopopxHealthTrendAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthTrendAnalyzer.swift; sourceTree = "<group>"; };
 		8BD1A1DE312A000000000007 /* PopopxLocalAIEnginesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxLocalAIEnginesView.swift; sourceTree = "<group>"; };
 		8BD1A1DE312A000000000008 /* PopopxMNNBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = PopopxMNNBridge.mm; sourceTree = "<group>"; };
@@ -1458,6 +1462,8 @@
 				8C01E9BF2C8EFBB6008A4B0A /* objc.h */,
 				8C01E9C02C8EFC33008A4B0A /* objc.m */,
 				8BD1A1DE312A000000000008 /* PopopxMNNBridge.mm */,
+				8BD1A1DE412A000000000201 /* PopopxPresetNodes.c */,
+				8BD1A1DE412A000000000202 /* PopopxPresetNodesData.generated.c */,
 			);
 			path = POPOPXChat;
 			sourceTree = "<group>";
@@ -2683,6 +2689,8 @@
 				5CE2BA922845340900EC33A6 /* FileUtils.swift in Sources */,
 				8C74C3E72C1B901900039E77 /* Color.swift in Sources */,
 				5CD67B902B0E858A00C510B1 /* hs_init.c in Sources */,
+				8BD1A1DE412A000000000101 /* PopopxPresetNodes.c in Sources */,
+				8BD1A1DE412A000000000102 /* PopopxPresetNodesData.generated.c in Sources */,
 				5CE2BA91284533A300EC33A6 /* Notifications.swift in Sources */,
 				8C01E9C12C8EFC33008A4B0A /* objc.m in Sources */,
 				8BD1A1DE312A000000000108 /* PopopxMNNBridge.mm in Sources */,
