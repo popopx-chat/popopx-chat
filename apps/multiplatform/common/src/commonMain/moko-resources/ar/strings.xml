@@ -4004,6 +4004,11 @@
   <string name="popopx_trial_expired_banner_body">انتهت فترة الوصول المجاني إلى شبكة الخوادم. يبقى سجل الرسائل والبيانات المحلية متاحًا؛ اشترك لمتابعة إرسال الرسائل وإنشاء المجموعات.</string>
   <string name="popopx_trial_expired_compose_title">انتهت فترة التجربة — تم إيقاف الإرسال</string>
   <string name="popopx_trial_expired_compose_body">لا يزال بإمكانك قراءة السجل والبيانات المحلية. اشترك لاستئناف إرسال الرسائل.</string>
+  <string name="popopx_subscription_expired_badge">انتهى الاشتراك</string>
+  <string name="popopx_subscription_expired_capsule">انتهى الاشتراك</string>
+  <string name="popopx_subscription_expired_banner_body">انتهى اشتراك العضوية أو الوقت الذي تم شراؤه. جدّد الاشتراك أو استبدل شارة لاستئناف الإرسال فورًا.</string>
+  <string name="popopx_subscription_expired_compose_title">انتهى الاشتراك — تم إيقاف الإرسال</string>
+  <string name="popopx_subscription_expired_compose_body">لا يزال بإمكانك قراءة السجل والبيانات المحلية. جدّد الاشتراك أو استبدل شارة لاستئناف الإرسال.</string>
   <string name="popopx_paywall_subs_group">اشتراكات تتجدد تلقائيًا</string>
   <string name="popopx_paywall_sub_monthly">أضئ شهريًا</string>
   <string name="popopx_paywall_sub_annual">أضئ سنويًا</string>

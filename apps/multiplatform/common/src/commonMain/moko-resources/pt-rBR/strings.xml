@@ -4004,6 +4004,11 @@
   <string name="popopx_trial_expired_banner_body">Seu acesso cortês à rede de servidores terminou. O histórico de mensagens e os dados locais continuam disponíveis; assine para continuar enviando mensagens e criando grupos.</string>
   <string name="popopx_trial_expired_compose_title">Período de teste expirado — o envio está desativado</string>
   <string name="popopx_trial_expired_compose_body">Você ainda pode ler o histórico e abrir seus dados locais. Assine para retomar o envio de mensagens.</string>
+  <string name="popopx_subscription_expired_badge">Assinatura expirada</string>
+  <string name="popopx_subscription_expired_capsule">Assin. expirada</string>
+  <string name="popopx_subscription_expired_banner_body">Sua assinatura de membro ou o tempo adquirido expirou. Renove ou resgate um selo para voltar a enviar mensagens imediatamente.</string>
+  <string name="popopx_subscription_expired_compose_title">Assinatura expirada — o envio está pausado</string>
+  <string name="popopx_subscription_expired_compose_body">Você ainda pode ler o histórico e abrir seus dados locais. Renove ou resgate um selo para retomar o envio.</string>
   <string name="popopx_paywall_subs_group">Assinaturas com renovação automática</string>
   <string name="popopx_paywall_sub_monthly">Acender mensalmente</string>
   <string name="popopx_paywall_sub_annual">Acender anualmente</string>

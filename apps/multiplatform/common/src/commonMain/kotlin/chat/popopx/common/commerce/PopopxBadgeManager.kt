@@ -228,8 +228,18 @@ class PopopxBadgeManager(
       trialGuard = trialGuard ?: existing?.trialGuard,
     )
     if (!store.writeBadgeRecord(candidate)) throw PopopxBadgeCreditsError.KeychainUnavailable
+    // The pioneer trial is not a purchase and not a redemption — it must NOT mark the install as
+    // ever-entitled, or every trial user would be told "subscription expired" after 72 hours.
+    // Every other source (store subscription/pass, gifted voucher, credit exchange) does, write-once.
+    if (source != PopopxBadgeSource.PIONEER_TRIAL) noteEverEntitled()
     revision.value++
     return candidate
+  }
+
+  /** Write-once marker for "this install has ever held a paid or redeemed entitlement". Best effort. */
+  private fun noteEverEntitled() {
+    if (store.containsSecret(PopopxCommerceKeys.MEMBERSHIP_EVER_ENTITLED)) return
+    store.writeSecret("1".encodeToByteArray(), PopopxCommerceKeys.MEMBERSHIP_EVER_ENTITLED)
   }
 
   /**

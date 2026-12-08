@@ -3096,6 +3096,11 @@
   <string name="popopx_trial_expired_banner_body">免费服务器网络访问期已结束。历史消息与本地数据仍可查看；订阅后可继续发送消息和创建群组。</string>
   <string name="popopx_trial_expired_compose_title">试用期已过期，发送功能已关闭</string>
   <string name="popopx_trial_expired_compose_body">历史消息与本地数据仍可正常查看。订阅会员后即可恢复发送。</string>
+  <string name="popopx_subscription_expired_badge">订阅已到期</string>
+  <string name="popopx_subscription_expired_capsule">订阅已到期</string>
+  <string name="popopx_subscription_expired_banner_body">您的会员订阅/时长已到期，续费或兑换徽章即可立即恢复发送。</string>
+  <string name="popopx_subscription_expired_compose_title">订阅已到期，发送功能已暂停</string>
+  <string name="popopx_subscription_expired_compose_body">您仍可阅读历史记录和本地数据。续费或兑换徽章即可恢复发送。</string>
   <string name="popopx_paywall_subs_group">自动续期订阅</string>
   <string name="popopx_paywall_sub_monthly">按月点亮</string>
   <string name="popopx_paywall_sub_annual">按年点亮</string>

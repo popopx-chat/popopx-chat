@@ -10,7 +10,7 @@ import chat.popopx.common.commerce.PopopxMembershipPhase
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.commerce.popopxComposeSendLocked
 import chat.popopx.common.commerce.popopxMembershipAllowsSend
-import chat.popopx.common.commerce.popopxTrialExpiredHomeBadgeVisible
+import chat.popopx.common.commerce.popopxExpiredHomeBadgeVisible
 import chat.popopx.common.model.ChatType
 import com.russhwolf.settings.PropertiesSettings
 import com.russhwolf.settings.Settings
@@ -61,7 +61,7 @@ class PopopxTrialExpiredLockTest {
     assertFalse(env.gate.paywallRequested.value)
     assertTrue(popopxMembershipAllowsSend(ChatType.Direct, env.gate))
     assertFalse(popopxComposeSendLocked(ChatType.Direct, env.gate.phase(), android = true))
-    assertFalse(popopxTrialExpiredHomeBadgeVisible(env.gate.phase(), android = true))
+    assertFalse(popopxExpiredHomeBadgeVisible(env.gate.phase(), android = true))
   }
 
   @Test
@@ -80,8 +80,8 @@ class PopopxTrialExpiredLockTest {
     assertTrue(popopxComposeSendLocked(ChatType.Direct, env.gate.phase(), android = true))
     assertTrue(popopxComposeSendLocked(ChatType.Group, env.gate.phase(), android = true))
     assertFalse(popopxComposeSendLocked(ChatType.Direct, env.gate.phase(), android = false))
-    assertTrue(popopxTrialExpiredHomeBadgeVisible(env.gate.phase(), android = true))
-    assertFalse(popopxTrialExpiredHomeBadgeVisible(env.gate.phase(), android = false))
+    assertTrue(popopxExpiredHomeBadgeVisible(env.gate.phase(), android = true))
+    assertFalse(popopxExpiredHomeBadgeVisible(env.gate.phase(), android = false))
   }
 
   @Test
@@ -110,7 +110,7 @@ class PopopxTrialExpiredLockTest {
     assertEquals(PopopxMembershipPhase.MEMBER, env.gate.phase())
     assertTrue(env.gate.allows(PopopxMembershipAction.SEND_MESSAGE))
     assertFalse(popopxComposeSendLocked(ChatType.Direct, env.gate.phase(), android = true))
-    assertFalse(popopxTrialExpiredHomeBadgeVisible(env.gate.phase(), android = true))
+    assertFalse(popopxExpiredHomeBadgeVisible(env.gate.phase(), android = true))
   }
 
   @Test

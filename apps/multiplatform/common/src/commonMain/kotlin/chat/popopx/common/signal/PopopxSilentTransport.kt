@@ -132,3 +132,23 @@ class PopopxSignalPendingStore(private val defaults: Settings = settings) {
 
   fun clear() = defaults.remove(PopopxSignalKeys.PENDING_REDEEMS)
 }
+
+/**
+ * The retired-ids table as durable state (2026-12-08 P0). A consumed one-time leg retires its
+ * contact id and connection id here, and the predicate keeps answering "hidden" for them for the
+ * life of the install — a late async event or a chat-list reload that still carries one of the rows
+ * can never surface it again, which the in-memory mask alone could not promise across a restart.
+ */
+class PopopxSignalTombstoneStore(private val defaults: Settings = settings) {
+  fun loadContactIds(): List<Long> =
+    PopopxSignalTombstoneWire.contactIds(defaults.getStringOrNull(PopopxSignalKeys.TOMBSTONES))
+
+  fun loadConnectionIds(): List<Long> =
+    PopopxSignalTombstoneWire.connectionIds(defaults.getStringOrNull(PopopxSignalKeys.TOMBSTONES))
+
+  fun save(contactIds: Collection<Long>, connectionIds: Collection<Long>) {
+    defaults.putString(PopopxSignalKeys.TOMBSTONES, PopopxSignalTombstoneWire.encode(contactIds, connectionIds))
+  }
+
+  fun clear() = defaults.remove(PopopxSignalKeys.TOMBSTONES)
+}

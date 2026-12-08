@@ -62,7 +62,8 @@ import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.PopopxWarningInk
 import chat.popopx.common.ui.theme.popopxReducedMotion
-import chat.popopx.common.commerce.popopxTrialExpiredHomeBadgeVisible
+import chat.popopx.common.commerce.PopopxMembershipPhase
+import chat.popopx.common.commerce.popopxExpiredHomeBadgeVisible
 import chat.popopx.common.views.commerce.PopopxBadgeCapsule
 import chat.popopx.common.views.commerce.rememberPopopxMembershipPhase
 import chat.popopx.common.views.commerce.showPopopxBadgePaywall
@@ -376,27 +377,34 @@ internal fun PopopxHomeStatusRow(onBadgeClick: () -> Unit) {
     Spacer(Modifier.weight(1f).widthIn(min = PopopxSpace.xs))
     PopopxBluetoothCapsule(status.radio, fuseOn)
     PopopxDeviceNetworkCapsule(networkInfo)
-    // While the trial is over the dormant dashed ring is replaced by the explicit expired pill:
-    // the ring alone never said why sending was closed, and this one names the state on sight.
-    if (popopxTrialExpiredHomeBadgeVisible(rememberPopopxMembershipPhase())) {
-      PopopxTrialExpiredCapsule(onClick = { showPopopxBadgePaywall(notice = true) })
+    // While the membership is over the dormant dashed ring is replaced by the explicit expired
+    // pill: the ring alone never said why sending was closed, and this one names the state on
+    // sight — "trial expired" or "subscription expired", whichever is this install's story.
+    val phase = rememberPopopxMembershipPhase()
+    if (popopxExpiredHomeBadgeVisible(phase)) {
+      PopopxMembershipExpiredCapsule(phase, onClick = { showPopopxBadgePaywall(notice = true) })
     } else {
       PopopxBadgeCapsule(onClick = onBadgeClick)
     }
   }
 }
 
-/** The explicit "trial over" pill of the home status row, in the shared 32dp capsule language. */
+/** The explicit expired-membership pill of the home status row, in the shared 32dp capsule language. */
 @Composable
-private fun PopopxTrialExpiredCapsule(onClick: () -> Unit) {
+private fun PopopxMembershipExpiredCapsule(phase: PopopxMembershipPhase, onClick: () -> Unit) {
   val danger = PopopxDangerFill
   val shape = RoundedCornerShape(PopopxSpace.l)
   val glass = PopopxGlassTier.Clear.style()
   val pressSource = remember { MutableInteractionSource() }
   // The pill carries the short label (the row has no slack for the full sentence across five
   // locales); the accessibility text keeps the full state name.
-  val label = stringResource(MR.strings.popopx_trial_expired_capsule)
-  val spoken = stringResource(MR.strings.popopx_trial_expired_badge)
+  val subscription = phase == PopopxMembershipPhase.SUBSCRIPTION_EXPIRED
+  val label = stringResource(
+    if (subscription) MR.strings.popopx_subscription_expired_capsule else MR.strings.popopx_trial_expired_capsule
+  )
+  val spoken = stringResource(
+    if (subscription) MR.strings.popopx_subscription_expired_badge else MR.strings.popopx_trial_expired_badge
+  )
   Box(
     Modifier
       .popopxSpringPress(pressSource)

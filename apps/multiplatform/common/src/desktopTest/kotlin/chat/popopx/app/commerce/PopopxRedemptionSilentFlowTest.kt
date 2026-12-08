@@ -13,17 +13,21 @@ import chat.popopx.common.commerce.PopopxMembershipPhase
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.commerce.popopxComposeSendLocked
 import chat.popopx.common.commerce.popopxMembershipAllowsSend
-import chat.popopx.common.commerce.popopxTrialExpiredHomeBadgeVisible
+import chat.popopx.common.commerce.popopxExpiredHomeBadgeVisible
 import chat.popopx.common.discover.PopopxSubscriptionEngine
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatType
 import chat.popopx.common.model.ComposedMessage
+import chat.popopx.common.model.ConnStatus
 import chat.popopx.common.model.Contact
+import chat.popopx.common.model.ContactStatus
 import chat.popopx.common.model.MsgContent
+import chat.popopx.common.model.PendingContactConnection
 import chat.popopx.common.signal.PopopxInboundVerdict
 import chat.popopx.common.signal.PopopxRedemptionOutcome
 import chat.popopx.common.signal.PopopxSignalChatKind
 import chat.popopx.common.signal.PopopxSignalFailure
+import chat.popopx.common.signal.PopopxSignalKeys
 import chat.popopx.common.signal.PopopxSignalKind
 import chat.popopx.common.signal.PopopxSilentChatMask
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
@@ -142,11 +146,13 @@ class PopopxRedemptionSilentFlowTest {
     val handled = assertIs<PopopxInboundVerdict.Handled>(verdict)
     assertTrue(handled.rowDeleted)
     assertTrue(handled.contactDeleted)
-    // Temp contact deleted without notifying, pending connection deleted, masks cleared.
+    // Temp contact deleted without notifying, pending connection deleted, live masks cleared — the
+    // ids move into the persisted tombstone table instead of being forgotten (2026-12-08 P0), so
+    // they still answer "hidden" here; the restart behaviour is pinned by the ghost-row test below.
     assertEquals(listOf(RecordingTransport.ContactDeleted(500L, false)), env.transport.contactsDeleted)
     assertEquals(listOf(88L), env.transport.connectionsDeleted)
-    assertFalse(PopopxSilentChatMask.hidesConnection(88L))
-    assertFalse(PopopxSilentChatMask.hidesContact(500L))
+    assertTrue(PopopxSilentChatMask.hidesConnection(88L))
+    assertTrue(PopopxSilentChatMask.hidesContact(500L))
     // The sheet's one-shot listener got exactly one terminal line, and cleared itself.
     assertEquals(Triple("voucher.silent", PopopxRedemptionOutcome.Completed("voucher.silent"), false), settled)
     assertNull(env.router.onRedemptionSettled)
@@ -169,8 +175,9 @@ class PopopxRedemptionSilentFlowTest {
     assertEquals(listOf(RecordingTransport.ContactDeleted(500L, false)), env.transport.contactsDeleted)
     assertEquals(listOf(88L), env.transport.connectionsDeleted)
     assertTrue(env.transport.deleted.isEmpty(), "a timeout deletes no timeline row")
-    assertFalse(PopopxSilentChatMask.hidesConnection(88L))
-    assertFalse(PopopxSilentChatMask.hidesContact(500L))
+    // Same retirement as the success leg: no longer live-masked, still permanently hidden.
+    assertTrue(PopopxSilentChatMask.hidesConnection(88L))
+    assertTrue(PopopxSilentChatMask.hidesContact(500L))
     // The entry is gone: a second fire (a racing timer) must not settle or clean up twice.
     env.router.onAckTimeout(500L)
     assertEquals(1, env.transport.contactsDeleted.size)
@@ -183,7 +190,7 @@ class PopopxRedemptionSilentFlowTest {
     assertEquals(PopopxMembershipPhase.TRIAL_EXPIRED, env.membership.phase())
     assertFalse(popopxMembershipAllowsSend(ChatType.Direct, env.membership))
     assertTrue(popopxComposeSendLocked(ChatType.Direct, env.membership.phase(), android = true))
-    assertTrue(popopxTrialExpiredHomeBadgeVisible(env.membership.phase(), android = true))
+    assertTrue(popopxExpiredHomeBadgeVisible(env.membership.phase(), android = true))
     // The blocked send above asked for the paywall; the user dismissed it, and the redemption runs
     // from the paywall's own entry — dismissal must not change anything that follows.
     env.membership.acknowledgePaywall()
@@ -203,7 +210,7 @@ class PopopxRedemptionSilentFlowTest {
     // badge, and the send predicate every outbound path funnels through.
     assertEquals(PopopxMembershipPhase.MEMBER, env.membership.phase())
     assertFalse(popopxComposeSendLocked(ChatType.Direct, env.membership.phase(), android = true))
-    assertFalse(popopxTrialExpiredHomeBadgeVisible(env.membership.phase(), android = true))
+    assertFalse(popopxExpiredHomeBadgeVisible(env.membership.phase(), android = true))
     assertFalse(env.membership.paywallRequested.value)
     assertTrue(popopxMembershipAllowsSend(ChatType.Direct, env.membership))
   }
@@ -238,5 +245,90 @@ class PopopxRedemptionSilentFlowTest {
     // The card tap itself runs: the router dispatches the REQ frame to the host.
     assertIs<PopopxRedemptionOutcome.Initiated>(env.router.redeemInChat("voucher.card", 7L))
     assertEquals(signalWire(PopopxSignalKind.CHAT_REDEEM_REQ, "voucher.card"), env.transport.sent.single().text)
+  }
+
+  @Test
+  fun aFinishedLegNeverLeavesAGhostRowEvenAfterALateDeletedEventAndARestart() = runBlocking<Unit> {
+    val env = Env()
+    env.router.startExternalRedeem("voucher.ghost", "popopx://invite/one-time")
+    env.router.contactConnected(88L, 500L)
+    val expiresAt = env.fixture.nowMs() + 30 * DAY_MS
+    env.router.observeIncoming(
+      PopopxSignalChatKind.DIRECT, 500L, 61L, env.ackWire("voucher.ghost", expiresAt),
+    )
+    assertEquals(listOf(RecordingTransport.ContactDeleted(500L, false)), env.transport.contactsDeleted)
+
+    // The host's async "Deleted" update — the exact row shape `updateContact(addMissing =
+    // directOrUsed)` used to push back into the home list: status Deleted, activeConn already null,
+    // so `directOrUsed` is true and a naive re-add resurrects the conversation. The retired-id
+    // predicate must filter it on sight, in every row shape the list can hand us.
+    val ghostContact = ChatInfo.Direct(
+      Contact.sampleData.copy(contactId = 500L, activeConn = null, contactStatus = ContactStatus.Deleted)
+    )
+    val pendingSample = PendingContactConnection.getSampleData()
+    val ghostConnection = ChatInfo.ContactConnection(
+      PendingContactConnection(
+        pccConnId = 88L,
+        pccAgentConnId = pendingSample.pccAgentConnId,
+        pccConnStatus = ConnStatus.Deleted,
+        viaContactUri = false,
+        localAlias = "",
+        createdAt = pendingSample.createdAt,
+        updatedAt = pendingSample.updatedAt,
+      )
+    )
+    assertTrue(popopxHidesSilentChat(ghostContact))
+    assertTrue(popopxHidesSilentChat(ghostConnection))
+
+    // A process restart: every in-memory mask is gone, and with it the live hide ...
+    PopopxSilentChatMask.clear()
+    assertFalse(
+      popopxHidesSilentChat(ghostContact),
+      "control: memory-only masking is exactly how the ghost reappeared after a restart",
+    )
+    // ... but the persisted tombstone table is rehydrated at start-up, so a reload from the
+    // pre-delete snapshot (or any late event naming these ids) still renders nothing.
+    val restarted = PopopxSilentSignalingRouter(
+      RecordingTransport(), env.commerceGate, env.fixture.defaults, nowMs = { env.fixture.nowMs() },
+    )
+    restarted.loadIfNeeded()
+    assertTrue(popopxHidesSilentChat(ghostContact))
+    assertTrue(popopxHidesSilentChat(ghostConnection))
+    // And the ids really are on disk, not only in memory.
+    val persisted = assertNotNull(env.fixture.defaults.getStringOrNull(PopopxSignalKeys.TOMBSTONES))
+    assertTrue(persisted.contains("500"), persisted)
+    assertTrue(persisted.contains("88"), persisted)
+  }
+
+  @Test
+  fun aRedeemedThirtyDayBadgeThatRanOutReadsSubscriptionExpiredNotTrialExpired() = runBlocking<Unit> {
+    val env = Env()
+    env.seedTrialAnchor(73 * HOUR_MS)
+    assertEquals(PopopxMembershipPhase.TRIAL_EXPIRED, env.membership.phase())
+    assertFalse(env.membership.hasEverBeenEntitled())
+
+    assertIs<PopopxRedemptionOutcome.Initiated>(env.router.startExternalRedeem("voucher.split", "popopx://invite/z"))
+    env.router.contactConnected(88L, 500L)
+    val expiresAt = env.fixture.nowMs() + 30 * DAY_MS
+    env.router.observeIncoming(PopopxSignalChatKind.DIRECT, 500L, 61L, env.ackWire("voucher.split", expiresAt))
+    assertEquals(PopopxMembershipPhase.MEMBER, env.membership.phase())
+
+    // Thirty days pass and the redeemed record demotes. This install DID once hold an entitlement,
+    // so the copy must say "subscription expired" — not the "trial expired" line reserved for a
+    // user who never paid or redeemed anything.
+    env.fixture.advanceMs(30 * DAY_MS + 1_000L)
+    assertEquals(PopopxMembershipPhase.SUBSCRIPTION_EXPIRED, env.membership.phase())
+    assertTrue(env.membership.hasEverBeenEntitled())
+    assertFalse(env.membership.isMember())
+    // Both expired phases lock the same doors; only the words differ.
+    assertTrue(popopxComposeSendLocked(ChatType.Direct, env.membership.phase(), android = true))
+    assertTrue(popopxExpiredHomeBadgeVisible(env.membership.phase(), android = true))
+    assertFalse(popopxMembershipAllowsSend(ChatType.Direct, env.membership))
+
+    // Control: the same 72-hour story with no entitlement ever lights stays on TRIAL_EXPIRED.
+    val control = Env()
+    control.seedTrialAnchor(73 * HOUR_MS)
+    assertEquals(PopopxMembershipPhase.TRIAL_EXPIRED, control.membership.phase())
+    assertFalse(control.membership.hasEverBeenEntitled())
   }
 }

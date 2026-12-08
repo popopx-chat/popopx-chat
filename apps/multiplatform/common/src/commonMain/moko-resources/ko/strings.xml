@@ -4004,6 +4004,11 @@
   <string name="popopx_trial_expired_banner_body">무료 서버 네트워크 이용 기간이 끝났습니다. 메시지 기록과 로컬 데이터는 계속 볼 수 있으며, 구독하면 메시지 보내기와 그룹 만들기를 계속할 수 있습니다.</string>
   <string name="popopx_trial_expired_compose_title">체험 기간이 만료되어 보내기가 꺼졌습니다</string>
   <string name="popopx_trial_expired_compose_body">기록과 로컬 데이터는 계속 열람할 수 있습니다. 구독하면 메시지 보내기를 재개할 수 있습니다.</string>
+  <string name="popopx_subscription_expired_badge">구독 만료</string>
+  <string name="popopx_subscription_expired_capsule">구독 만료</string>
+  <string name="popopx_subscription_expired_banner_body">멤버십 구독 또는 구매한 이용 시간이 만료되었습니다. 갱신하거나 배지를 교환하면 바로 다시 보낼 수 있습니다.</string>
+  <string name="popopx_subscription_expired_compose_title">구독이 만료되어 보내기가 일시 중지되었습니다</string>
+  <string name="popopx_subscription_expired_compose_body">기록과 로컬 데이터는 계속 열람할 수 있습니다. 갱신하거나 배지를 교환하면 보내기를 재개할 수 있습니다.</string>
   <string name="popopx_paywall_subs_group">자동 갱신 구독</string>
   <string name="popopx_paywall_sub_monthly">월간으로 밝히기</string>
   <string name="popopx_paywall_sub_annual">연간으로 밝히기</string>

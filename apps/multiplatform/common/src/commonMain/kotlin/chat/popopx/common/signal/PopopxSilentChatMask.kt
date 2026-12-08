@@ -14,11 +14,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 // list surface filters it out and the unread/notification paths skip it. The rows are then deleted
 // for real when the leg ends (settle, send failure, or timeout), so nothing accumulates.
 //
-// The mask itself carries no persistence: a process killed mid-leg keeps the pending table
-// (`PopopxSignalKeys.PENDING_REDEEMS`), and `loadIfNeeded` re-masks the connection ids it restores.
-// A contact id is only known once `contactConnected` fires; a process killed between the temp
-// contact's creation and that event can leave one visible contact — the same leftover iOS has, and
-// the 180 s connect timeout's cleanup when the app is running.
+// Two kinds of hidden ids, and the difference is what a terminal leg does with them:
+// * the LIVE masks — ids of a leg that is still running; a leg that ends clears its own entries;
+// * the RETIRED tombstones (2026-12-08 P0) — ids of a leg that has ENDED. They are pushed in by
+//   the router after the host was asked to delete the rows, persist in
+//   `PopopxSignalKeys.TOMBSTONES`, and are loaded back by `loadIfNeeded` on the next launch. A row
+//   or async event still naming one of them (a `Deleted`-status contact record the host re-sent,
+//   a chat-list reload that read the pre-delete snapshot, an event racing the removal) stays
+//   invisible forever. That durability is the point: the in-memory masks alone expire with the
+//   process, which is exactly how the "deleted" ghost row reached the home list on a restart.
 //
 // Thread-safety: MutableStateFlow so the router (background coroutines) and recomposition (main)
 // never race on a plain set; `.value` in-place mutation is replaced by immutable copies.
@@ -26,6 +30,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object PopopxSilentChatMask {
   private val connections = MutableStateFlow<Set<Long>>(emptySet())
   private val contacts = MutableStateFlow<Set<Long>>(emptySet())
+  private val retiredConnections = MutableStateFlow<Set<Long>>(emptySet())
+  private val retiredContacts = MutableStateFlow<Set<Long>>(emptySet())
 
   fun maskConnection(connId: Long) {
     connections.value = connections.value + connId
@@ -44,14 +50,28 @@ object PopopxSilentChatMask {
     contacts.value = contacts.value - contactId
   }
 
-  fun hidesConnection(connId: Long): Boolean = connId in connections.value
+  /**
+   * Replaces the retired table wholesale — the router is its only writer, and a full replacement
+   * keeps this object free of a second storage contract (the router already owns loading, capping
+   * and saving it). Called on start-up and after every retirement.
+   */
+  fun setRetired(contactIds: Set<Long>, connectionIds: Set<Long>) {
+    retiredContacts.value = contactIds
+    retiredConnections.value = connectionIds
+  }
 
-  fun hidesContact(contactId: Long): Boolean = contactId in contacts.value
+  fun hidesConnection(connId: Long): Boolean =
+    connId in connections.value || connId in retiredConnections.value
 
-  /** Test/`PanicWipe`-style reset; production legs always unmask their own ids on terminal paths. */
+  fun hidesContact(contactId: Long): Boolean =
+    contactId in contacts.value || contactId in retiredContacts.value
+
+  /** Test/`PanicWipe`-style reset. Memory only: the persisted table is the router's to wipe. */
   fun clear() {
     connections.value = emptySet()
     contacts.value = emptySet()
+    retiredConnections.value = emptySet()
+    retiredContacts.value = emptySet()
   }
 }
 

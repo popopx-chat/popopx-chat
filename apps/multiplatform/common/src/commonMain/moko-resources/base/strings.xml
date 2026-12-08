@@ -4340,6 +4340,11 @@
   <string name="popopx_trial_expired_banner_body">Your complimentary server network access has ended. Message history and local data stay available; subscribe to keep sending messages and creating groups.</string>
   <string name="popopx_trial_expired_compose_title">Trial expired — sending is turned off</string>
   <string name="popopx_trial_expired_compose_body">You can still read history and open your local data. Subscribe to resume sending messages.</string>
+  <string name="popopx_subscription_expired_badge">Subscription expired</string>
+  <string name="popopx_subscription_expired_capsule">Subs expired</string>
+  <string name="popopx_subscription_expired_banner_body">Your membership subscription or purchased time has run out. Renew or redeem a badge to start sending again right away.</string>
+  <string name="popopx_subscription_expired_compose_title">Subscription expired — sending is paused</string>
+  <string name="popopx_subscription_expired_compose_body">You can still read history and open your local data. Renew or redeem a badge to resume sending.</string>
   <string name="popopx_paywall_subs_group">Auto-renewing subscriptions</string>
   <string name="popopx_paywall_sub_monthly">Light up monthly</string>
   <string name="popopx_paywall_sub_annual">Light up annually</string>

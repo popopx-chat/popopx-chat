@@ -2052,13 +2052,20 @@ fun rememberPopopxMembershipPhase(): PopopxMembershipPhase {
 }
 
 /**
- * `PopopxTrialExpiredBanner`: the high-contrast warning card the session list carries while the
- * trial is over — danger icon, title, the one-sentence rule, and the subscribe CTA. Tapping
- * anywhere opens the paywall with the "trial ended" notice.
+ * `PopopxMembershipExpiredBanner`: the high-contrast warning card the session list carries while
+ * the membership is over — danger icon, title, the one-sentence rule, and the subscribe CTA. The
+ * words follow [phase]: a never-paying install reads "trial expired", an install that once held a
+ * paid or redeemed entitlement reads "subscription expired" (2026-12-08 split). Tapping anywhere
+ * opens the paywall with the "ended" notice.
  */
 @Composable
-fun PopopxTrialExpiredBanner(onActivate: () -> Unit, modifier: Modifier = Modifier) {
+fun PopopxMembershipExpiredBanner(
+  phase: PopopxMembershipPhase,
+  onActivate: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
   val danger = PopopxDangerFill
+  val subscription = phase == PopopxMembershipPhase.SUBSCRIPTION_EXPIRED
   PopopxPressable(onClick = onActivate, modifier = modifier) {
     PopopxCard(
       color = danger.copy(alpha = 0.10f),
@@ -2079,12 +2086,18 @@ fun PopopxTrialExpiredBanner(onActivate: () -> Unit, modifier: Modifier = Modifi
           verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
         ) {
           Text(
-            stringResource(MR.strings.popopx_trial_expired_badge),
+            stringResource(
+              if (subscription) MR.strings.popopx_subscription_expired_badge
+              else MR.strings.popopx_trial_expired_badge
+            ),
             style = PopopxTypeScale.headline,
             color = danger
           )
           Text(
-            stringResource(MR.strings.popopx_trial_expired_banner_body),
+            stringResource(
+              if (subscription) MR.strings.popopx_subscription_expired_banner_body
+              else MR.strings.popopx_trial_expired_banner_body
+            ),
             style = PopopxTypeScale.caption,
             color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
           )
@@ -2105,13 +2118,19 @@ fun PopopxTrialExpiredBanner(onActivate: () -> Unit, modifier: Modifier = Modifi
 }
 
 /**
- * `PopopxTrialExpiredComposeLock`: what the composer becomes once the trial is over — the input
- * field, attachment, voice and send keys are gone, replaced by the notice and the subscribe CTA.
- * History above the composer stays readable and scrollable; only sending is closed.
+ * `PopopxMembershipExpiredComposeLock`: what the composer becomes once the membership is over — the
+ * input field, attachment, voice and send keys are gone, replaced by the notice and the subscribe
+ * CTA. History above the composer stays readable and scrollable; only sending is closed. As with the
+ * banner, the words are the phase's (trial vs subscription).
  */
 @Composable
-fun PopopxTrialExpiredComposeLock(onActivate: () -> Unit, modifier: Modifier = Modifier) {
+fun PopopxMembershipExpiredComposeLock(
+  phase: PopopxMembershipPhase,
+  onActivate: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
   val danger = PopopxDangerFill
+  val subscription = phase == PopopxMembershipPhase.SUBSCRIPTION_EXPIRED
   Column(
     modifier
       .fillMaxWidth()
@@ -2130,14 +2149,20 @@ fun PopopxTrialExpiredComposeLock(onActivate: () -> Unit, modifier: Modifier = M
         tint = danger
       )
       Text(
-        stringResource(MR.strings.popopx_trial_expired_compose_title),
+        stringResource(
+          if (subscription) MR.strings.popopx_subscription_expired_compose_title
+          else MR.strings.popopx_trial_expired_compose_title
+        ),
         style = PopopxTypeScale.subheadline,
         color = danger,
         textAlign = TextAlign.Center
       )
     }
     Text(
-      stringResource(MR.strings.popopx_trial_expired_compose_body),
+      stringResource(
+        if (subscription) MR.strings.popopx_subscription_expired_compose_body
+        else MR.strings.popopx_trial_expired_compose_body
+      ),
       style = PopopxTypeScale.caption,
       color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
       textAlign = TextAlign.Center

@@ -54,7 +54,7 @@ import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.schedule.PopopxScheduleComposerView
 import chat.popopx.common.views.commerce.PopopxGiftBadgeCardSheet
 import chat.popopx.common.views.commerce.PopopxSendRedPacketSheet
-import chat.popopx.common.views.commerce.PopopxTrialExpiredComposeLock
+import chat.popopx.common.views.commerce.PopopxMembershipExpiredComposeLock
 import chat.popopx.common.views.commerce.rememberPopopxMembershipPhase
 import chat.popopx.common.views.commerce.showPopopxBadgePaywall
 import chat.popopx.common.views.newchat.RelayProgressIndicator
@@ -2231,14 +2231,16 @@ fun ComposeView(
     val fileProhibited = chatsCtx.secondaryContextFilter == null && composeState.value.attachmentPreview && !chat.groupFeatureEnabled(GroupFeature.Files)
     val voiceProhibited = composeState.value.preview is ComposePreview.VoicePreview && !chat.chatInfo.featureEnabled(ChatFeature.Voice)
     val disableSendButton = popopxLinkProhibited || fileProhibited || voiceProhibited
-    // The expired-trial lock replaces the whole composer surface — previews, context, input field,
-    // attachment/voice keys and the send button alike. The message list above stays readable; the
-    // bottom layer's send guard (apiSendMessages) is the backstop for every non-UI path.
-    val trialSendLocked = popopxComposeSendLocked(chat.chatInfo.chatType, rememberPopopxMembershipPhase())
-    if (trialSendLocked) {
+    // The expired-membership lock replaces the whole composer surface — previews, context, input
+    // field, attachment/voice keys and the send button alike. The message list above stays readable;
+    // the bottom layer's send guard (apiSendMessages) is the backstop for every non-UI path. The
+    // lock's words follow the phase (trial expired vs subscription expired).
+    val membershipPhase = rememberPopopxMembershipPhase()
+    val membershipSendLocked = popopxComposeSendLocked(chat.chatInfo.chatType, membershipPhase)
+    if (membershipSendLocked) {
       Surface(color = MaterialTheme.colors.background, contentColor = MaterialTheme.colors.onBackground) {
         Divider()
-        PopopxTrialExpiredComposeLock(onActivate = { showPopopxBadgePaywall(notice = true) })
+        PopopxMembershipExpiredComposeLock(membershipPhase, onActivate = { showPopopxBadgePaywall(notice = true) })
       }
     } else {
     if (composeState.value.preview !is ComposePreview.VoicePreview || composeState.value.editing) {

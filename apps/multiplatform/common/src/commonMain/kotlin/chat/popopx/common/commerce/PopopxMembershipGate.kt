@@ -20,10 +20,21 @@ enum class PopopxMembershipAction(val rawValue: String) {
 }
 
 /**
- * The three states the UI renders for the entitlement (`:622`): a member (subscription, pass or any
- * lit badge record), inside the 72-hour trial window, or past it — the state that locks sending.
+ * The four states the UI renders for the entitlement: a member (subscription, pass or any lit badge
+ * record), inside the 72-hour trial window, past it having never paid (the pioneer-trial state), or
+ * past a once-live entitlement — the 2026-12-08 three-platform split: a user whose subscription,
+ * pass or redeemed days have run out must be told THAT, not told their never-tried trial expired.
  */
-enum class PopopxMembershipPhase { MEMBER, TRIAL_ACTIVE, TRIAL_EXPIRED }
+enum class PopopxMembershipPhase {
+  MEMBER,
+  TRIAL_ACTIVE,
+  TRIAL_EXPIRED,
+  SUBSCRIPTION_EXPIRED,
+  ;
+
+  /** Both post-entitlement states lock sending; they differ only in the words shown. */
+  val isExpired: Boolean get() = this == TRIAL_EXPIRED || this == SUBSCRIPTION_EXPIRED
+}
 
 /**
  * The membership entitlement — the Kotlin form of `PopopxMembershipGate` (`PopopxStoreKitManager.swift:537-664`).
@@ -87,18 +98,33 @@ class PopopxMembershipGate(
   }
 
   /** The one entitlement predicate every view and interceptor reads (`:622`). */
-  fun isMember(now: Long = nowMs()): Boolean = phase(now) != PopopxMembershipPhase.TRIAL_EXPIRED
+  fun isMember(now: Long = nowMs()): Boolean = !phase(now).isExpired
 
   /**
    * The UI-facing state, derived from the same predicate [isMember] uses: a lit subscription/badge is
-   * MEMBER, a running trial window is TRIAL_ACTIVE, and everything else is TRIAL_EXPIRED — the state
-   * the home badge and the composer lock key on.
+   * MEMBER, a running trial window is TRIAL_ACTIVE, and everything else is expired — TRIAL_EXPIRED
+   * when this install never held a paid or redeemed entitlement, SUBSCRIPTION_EXPIRED when it did
+   * (the 2026-12-08 split: "your subscription ran out" and "your free trial ran out" are different
+   * sentences, and the send lock, home capsule, banner and composer copy all name the right one).
    */
   fun phase(now: Long = nowMs()): PopopxMembershipPhase = when {
     hasActiveSubscription || badge.phase(now).isLit -> PopopxMembershipPhase.MEMBER
     isTrialActive(now) -> PopopxMembershipPhase.TRIAL_ACTIVE
+    hasEverBeenEntitled() -> PopopxMembershipPhase.SUBSCRIPTION_EXPIRED
     else -> PopopxMembershipPhase.TRIAL_EXPIRED
   }
+
+  /**
+   * "Was this install ever a customer": the write-once marker every non-trial activation writes
+   * ([PopopxBadgeManager.activate]), or an expired store-subscription row (kept after expiry on
+   * purpose, `PopopxBadgeManager.subscriptionEntitlement`). Both survive the record demotion that
+   * erases the badge itself. A storage hiccup answers false, which only degrades the copy to the
+   * trial wording — it never changes whether sending is allowed ([isMember] is the same for both).
+   */
+  @Synchronized
+  fun hasEverBeenEntitled(): Boolean =
+    store.containsSecret(PopopxCommerceKeys.MEMBERSHIP_EVER_ENTITLED) ||
+      store.readSubscriptionEntitlement() != null
 
   /**
    * The single interception entry (`:629-639`): true = proceed; false = blocked, and the paywall has been requested.
@@ -174,15 +200,15 @@ fun popopxIsMachineLineSend(composedMessages: List<ComposedMessage>?): Boolean {
   }
 }
 
-/** True when the chat composer must replace its input surface with the expired-trial notice. */
+/** True when the chat composer must replace its input surface with the expired notice (either kind). */
 fun popopxComposeSendLocked(
   chatType: ChatType,
   phase: PopopxMembershipPhase,
   android: Boolean = appPlatform.isAndroid,
-): Boolean = android && chatType != ChatType.Local && phase == PopopxMembershipPhase.TRIAL_EXPIRED
+): Boolean = android && chatType != ChatType.Local && phase.isExpired
 
-/** True when the home surface shows the expired-trial badge and the warning banner. */
-fun popopxTrialExpiredHomeBadgeVisible(
+/** True when the home surface shows the expired capsule and the warning banner (either kind). */
+fun popopxExpiredHomeBadgeVisible(
   phase: PopopxMembershipPhase,
   android: Boolean = appPlatform.isAndroid,
-): Boolean = android && phase == PopopxMembershipPhase.TRIAL_EXPIRED
+): Boolean = android && phase.isExpired

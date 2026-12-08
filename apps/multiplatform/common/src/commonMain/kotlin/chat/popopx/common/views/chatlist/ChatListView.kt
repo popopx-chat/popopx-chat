@@ -45,12 +45,12 @@ import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatController.stopRemoteHostAndReloadHosts
 import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
-import chat.popopx.common.commerce.popopxTrialExpiredHomeBadgeVisible
+import chat.popopx.common.commerce.popopxExpiredHomeBadgeVisible
 import chat.popopx.common.ui.theme.*
 import SectionItemView
 import chat.popopx.common.views.agent.PopopxActiveAgentBar
 import chat.popopx.common.views.agent.PopopxAgentTaskStore
-import chat.popopx.common.views.commerce.PopopxTrialExpiredBanner
+import chat.popopx.common.views.commerce.PopopxMembershipExpiredBanner
 import chat.popopx.common.views.commerce.PopopxTrialWelcomeTrigger
 import chat.popopx.common.views.commerce.rememberPopopxMembershipPhase
 import chat.popopx.common.views.commerce.showPopopxBadgePanel
@@ -1238,7 +1238,8 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   }
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
   // Read outside the LazyColumn DSL: the phase needs Compose state, the list lambda is not @Composable.
-  val trialExpiredBannerVisible = popopxTrialExpiredHomeBadgeVisible(rememberPopopxMembershipPhase())
+  val membershipPhase = rememberPopopxMembershipPhase()
+  val membershipExpiredBannerVisible = popopxExpiredHomeBadgeVisible(membershipPhase)
   LazyColumnWithScrollBar(
     if (topBarLayout) Modifier.imePadding() else Modifier,
     listState,
@@ -1383,13 +1384,13 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
         }
       }
     }
-    // The expired-trial warning: Android renders no other list banner (ruling ①), so this slot is
+    // The expired-membership warning: Android renders no other list banner (ruling ①), so this slot is
     // this round's own. It scrolls with the list while the status row's expired capsule stays pinned
-    // in the sticky header above.
-    if (trialExpiredBannerVisible) {
-      item(key = "popopxTrialExpiredBanner") {
+    // in the sticky header above. The words are the phase's (trial vs subscription).
+    if (membershipExpiredBannerVisible) {
+      item(key = "popopxMembershipExpiredBanner") {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
-          PopopxTrialExpiredBanner(onActivate = { showPopopxBadgePaywall(notice = true) })
+          PopopxMembershipExpiredBanner(membershipPhase, onActivate = { showPopopxBadgePaywall(notice = true) })
         }
       }
     }

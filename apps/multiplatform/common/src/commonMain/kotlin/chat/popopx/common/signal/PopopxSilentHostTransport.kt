@@ -126,9 +126,18 @@ class PopopxSilentHostTransport : PopopxSilentTransport {
 
   override suspend fun deleteContact(contactId: Long, notifyPeer: Boolean): Boolean {
     val rhId = ChatModel.currentUser.value?.remoteHostId
+    // Resolved BEFORE the deletion: after it the contact is gone, and the row to remove is this
+    // device's chat, whose local id only the current model row knows.
+    val chatInfoId = chatFor(contactId, isGroup = false)?.chatInfo?.id
     val contact = ChatModel.controller.apiDeleteContact(rhId, contactId, chatDeleteMode = chatDeleteMode(notifyPeer))
     if (contact == null) return false
-    ChatModel.chatsContext.updateContact(rhId, contact)
+    // REMOVE the chat row — never `updateContact(returnedContact)`. The returned contact has
+    // `contactStatus = Deleted`, and `updateContact` re-adds/keeps it with `addMissing =
+    // directOrUsed`, which is true exactly when `activeConn == null` (ChatModel.kt:1990). Pushing
+    // it back is how the finished redemption left a "deleted" conversation row in the home list.
+    // This mirrors the normal user path, `deleteChat()`: the core deleted the contact, and the
+    // model row goes with it.
+    chatInfoId?.let { ChatModel.chatsContext.removeChat(rhId, it) }
     return true
   }
 

@@ -52,6 +52,16 @@ object PopopxCommerceKeys {
    */
   const val MEMBERSHIP_FIRST_ENABLED = "popopx.commerce.membership-first-enabled"
 
+  /**
+   * Write-once "this install has ever held a paid or redeemed entitlement" marker (`"1"`), set by
+   * [PopopxBadgeManager.activate] for every source except the pioneer trial. It is what tells an
+   * EXPIRED membership apart from a never-paying trial: the badge record itself is deleted on
+   * expiry (`demoteExpired`), and an expired store subscription keeps only its entitlement row, so
+   * neither of those alone answers "was this ever a customer". Falls back to the entitlement row in
+   * the predicate; failure to write it only ever downgrades the copy, never the send gate.
+   */
+  const val MEMBERSHIP_EVER_ENTITLED = "popopx.commerce.membership-ever-entitled"
+
   /** The authorisation text (grant) whose signature the receiving side verified (`:1430-1432`). */
   const val GRANTS = "popopx.commerce.grants"
 
@@ -94,7 +104,7 @@ object PopopxCommerceKeys {
     BADGE_RECORD, TRIAL_GUARD, VOUCHERS, WALLET, LEDGER, REPLAY_GUARD, SIGNING_KEY, PENDING_PACKETS,
     CHANNEL_TICKETS, PROFILE_RECEIPTS, RECEIVED_PAYMENT_TX_HASHES, COSMETICS, EPHEMERAL_CONNECTIONS,
     INSTALL_IDENTITY, MEMBERSHIP_FIRST_ENABLED, GRANTS, CREDIT_GRANTS, VOUCHER_NOTES, DISCOVER_SUBSCRIPTIONS, DISCOVER_NODE_BINDING,
-    DISCOVER_INBOX, SUBSCRIPTION_ENTITLEMENT, BTCPAY_ORDERS,
+    DISCOVER_INBOX, SUBSCRIPTION_ENTITLEMENT, BTCPAY_ORDERS, MEMBERSHIP_EVER_ENTITLED,
   )
 
   /**
@@ -103,6 +113,7 @@ object PopopxCommerceKeys {
    */
   val SECRET_SLOTS: List<String> = listOf(
     BADGE_RECORD, TRIAL_GUARD, WALLET, SIGNING_KEY, INSTALL_IDENTITY, MEMBERSHIP_FIRST_ENABLED, SUBSCRIPTION_ENTITLEMENT,
+    MEMBERSHIP_EVER_ENTITLED,
   )
 }
 

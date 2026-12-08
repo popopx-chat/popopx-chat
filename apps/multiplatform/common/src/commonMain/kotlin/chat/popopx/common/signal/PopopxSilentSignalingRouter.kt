@@ -170,13 +170,22 @@ class PopopxSilentSignalingRouter(
   }
 
   private val pendingStore = PopopxSignalPendingStore(defaults)
+  private val tombstoneStore = PopopxSignalTombstoneStore(defaults)
+
+  /**
+   * Consumed ids, oldest first, capped at [PopopxSignalLimits.MAXIMUM_TOMBSTONES] by dropping from
+   * the front. Written by [retireSilentIds] only (under [stateLock]); [loadIfNeeded] seeds them.
+   */
+  private val retiredContacts = LinkedHashSet<Long>()
+  private val retiredConnections = LinkedHashSet<Long>()
   private var loaded = false
 
   /**
    * Restore the persisted pending table once. Start-up only: the one non-suspend writer, justified
    * because every leg calls this before scheduling a timer, and no timer exists before a leg starts.
    * Restored connections are masked too — a process killed mid-leg must not show its pending row
-   * after relaunch.
+   * after relaunch. The retired table is restored in the same pass, so a row a previous session
+   * consumed stays hidden from the first frame of this one.
    */
   fun loadIfNeeded() {
     if (loaded) return
@@ -185,6 +194,11 @@ class PopopxSilentSignalingRouter(
     pendingRequests.putAll(pendingStore.load())
     publishSnapshots()
     for (connectionId in pendingRequests.keys) PopopxSilentChatMask.maskConnection(connectionId)
+    retiredContacts.clear()
+    retiredContacts.addAll(tombstoneStore.loadContactIds())
+    retiredConnections.clear()
+    retiredConnections.addAll(tombstoneStore.loadConnectionIds())
+    PopopxSilentChatMask.setRetired(retiredContacts.toSet(), retiredConnections.toSet())
   }
 
   private fun savePendingRequests() = pendingStore.save(pendingSnapshot)
@@ -711,18 +725,45 @@ class PopopxSilentSignalingRouter(
   /**
    * Ends a one-time leg by removing everything it created: the temp contact (`notify = false` — the
    * peer already has its ACK, and "so-and-so deleted you" would write this transaction into both
-   * timelines, router:338-342), the pending connection row, and both mask entries so no id leaks
-   * into the next session. Best effort on the wire; the masks are cleared regardless, because a
-   * delete the host refused is still a row that now has nothing on its way to explain it.
+   * timelines, router:338-342), the pending connection row, and then RETIRES both ids — they move
+   * from the live masks into the persisted tombstone table instead of being forgotten, so a chat
+   * row or async event still naming them (the `Deleted`-status contact record the host re-sends,
+   * a list reload from the pre-delete snapshot, an event racing the removal) can never surface the
+   * leg again. Best effort on the wire; the retirement happens regardless of what the host answered,
+   * because a delete the host refused still leaves a row with nothing on its way to explain it.
    */
   private suspend fun cleanupSilentLeg(contactId: Long, inflight: PopopxInflightRedeem): Boolean {
     val contactDeleted = transport.deleteContact(contactId, notifyPeer = false)
     inflight.connectionId?.let { connectionId ->
       transport.deleteConnection(connectionId)
-      PopopxSilentChatMask.unmaskConnection(connectionId)
     }
-    PopopxSilentChatMask.unmaskContact(contactId)
+    retireSilentIds(contactId, inflight.connectionId)
     return contactDeleted
+  }
+
+  /**
+   * Moves consumed ids out of the live masks into the retired table and persists it. The mutation
+   * is serialized under [stateLock] (the inbound pump and a leg timer can settle concurrently);
+   * the settings write and the mask push run outside it, off the published copies.
+   */
+  private suspend fun retireSilentIds(contactId: Long?, connectionId: Long?) {
+    val (contacts, connections) = stateLock.withLock {
+      contactId?.let {
+        retiredContacts.remove(it)
+        retiredContacts.add(it)
+      }
+      connectionId?.let {
+        retiredConnections.remove(it)
+        retiredConnections.add(it)
+      }
+      while (retiredContacts.size > PopopxSignalLimits.MAXIMUM_TOMBSTONES) retiredContacts.remove(retiredContacts.first())
+      while (retiredConnections.size > PopopxSignalLimits.MAXIMUM_TOMBSTONES) retiredConnections.remove(retiredConnections.first())
+      retiredContacts.toSet() to retiredConnections.toSet()
+    }
+    tombstoneStore.save(contacts, connections)
+    PopopxSilentChatMask.setRetired(contacts, connections)
+    contactId?.let { PopopxSilentChatMask.unmaskContact(it) }
+    connectionId?.let { PopopxSilentChatMask.unmaskConnection(it) }
   }
 
   /**
@@ -765,7 +806,9 @@ class PopopxSilentSignalingRouter(
     } ?: return
     savePendingRequests()
     transport.deleteConnection(connectionId)
-    PopopxSilentChatMask.unmaskConnection(connectionId)
+    // The link never became a contact, so only the connection id is retired: any late row naming
+    // this pending connection stays invisible, and the id is remembered across restarts.
+    retireSilentIds(contactId = null, connectionId = connectionId)
     val outcome = failed(PopopxSignalFailure.CONNECTION_UNAVAILABLE)
     record(outcome, owned.voucherId)
     val isCredit = PopopxSysMarker.parse(owned.signalWire)?.kind == PopopxSignalKind.CREDIT_EXT_REDEEM_REQ
