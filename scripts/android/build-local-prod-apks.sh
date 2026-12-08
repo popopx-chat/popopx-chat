@@ -1,23 +1,29 @@
 #!/usr/bin/env bash
-# Build the debug APKs with the operator's real bootstrap values compiled in.
+# Build the debug APKs for an operator checkout (round decision 2026-12-08, A + B + C).
 #
-# The tracked sources carry placeholder addresses only (build-local-prod-libs.sh covers the core library half of
-# the same problem). This script reads the real values from the git-ignored local/private-servers/overrides/ -
-# the same copies the Nix/CI builds swap in - and passes them to the gradle build as -P properties, which
-# :common bakes into BuildConfigCommon. Nothing is printed and nothing is written to the tracked tree; the
-# generated BuildConfig and the APKs under build/ hold the values, as any operator build's outputs do.
+# Address policy: the dex carries no production address at all. The operator's real values live in the
+# git-ignored local/private-servers/ tree and reach a device only through the obfuscated native preset
+# table: popopx-presets-gen.py reads channel/bot (private Swift handler copy), team (git-ignored
+# Local.xcconfig) and the optional offline-bootstrap node lists (preset-nodes.env), and writes an
+# untracked C table that :common's CMake compiles into libapp-lib.so. PopopxPresetUris decodes each
+# entry on demand through JNI and wipes the plaintext buffer after copying it into Kotlin.
+# The one value still injected into BuildConfigCommon is popopx.admitted.hostname.suffixes - bare
+# domain suffixes carry no address, and the signed-channel hostname check needs them at build time.
 #
-# What the values feed:
-#   popopx.config.channel.uri          PopopxOfficialConfigLinks.CHANNEL_URI   (signed cluster config channel)
-#   popopx.config.bot.uri              PopopxOfficialConfigLinks.BOT_URI       (receipts for applied configs)
-#   popopx.admitted.hostname.suffixes  PopopxServerConfigLimits.ADMITTED_HOSTNAME_SUFFIXES
-#   popopx.team.uri                    popopxTeamUri (Settings support contact; iOS: POPOPX_TEAM_URL)
+# The generated table is a build artifact, not a source: this script removes it (and the CMake cache
+# that selected it) on exit, so a later plain ./gradlew build reconfigures against the tracked
+# placeholder default instead of silently linking a stale operator table.
 #
-# The two halves are built separately because they need different hosts: the core libraries are x86_64-linux
-# derivations (build-local-prod-libs.sh, run there), while the APK assembles natively here. If the libraries in
-# the tree still carry placeholder presets this script says so up front - the APK will run, the runtime signed
-# channel can still deliver the real roster as frames, but the compiled-in relay roster stays a placeholder
-# roster until the library half is built with overrides and the APK rebuilt.
+# The Haskell core is built separately on an x86_64-linux host by build-local-prod-libs.sh and is
+# always sanitized (A layer); this script only assembles the APK. If the libraries in the tree still
+# carry production literals (a stale override build), that is reported as a warning - the dex and
+# glue-library guarantees below are independent of it.
+#
+# Post-build probe, per flavor, on the APK itself: the dex must still name example.invalid (positive
+# control for the Kotlin fallbacks), libapp-lib.so must carry the preset table, and every literal in
+# local/private-servers/forbidden-literals.txt that the deliberately-injected hostname suffixes do not
+# carry must appear zero times across classes*.dex and libapp-lib.so. Only counts are printed; the
+# values never reach the log.
 #
 # usage: build-local-prod-apks.sh [flavor...]   (flavors: foss google; default: both)
 set -euo pipefail
@@ -35,20 +41,7 @@ for f in "$SWIFT" "$PRESETS"; do
   fi
 done
 
-# Read into variables and never echo: a printed address lives on in scrollback and every pasted log.
-CHANNEL="$(sed -nE 's/.*officialConfigChannelURI = "([^"]*)".*/\1/p' "$SWIFT")"
-BOT="$(sed -nE 's/.*officialConfigBotURI = "([^"]*)".*/\1/p' "$SWIFT")"
-# The support contact is not in the overrides tree: iOS reads it straight from the git-ignored
-# apps/ios/Local.xcconfig into Info.plist as `$(POPOPX_TEAM_URL)`. Take it from, in order, an override
-# copy, this checkout's own Local.xcconfig, or the sibling checkout this worktree was cut from.
-TEAM_XC="$OVERRIDES/apps/ios/Local.xcconfig"
-[ -f "$TEAM_XC" ] || TEAM_XC="$REPO_ROOT/apps/ios/Local.xcconfig"
-[ -f "$TEAM_XC" ] || TEAM_XC="$REPO_ROOT/../popopx-chat/apps/ios/Local.xcconfig"
-if [ ! -f "$TEAM_XC" ]; then
-  echo "error: Local.xcconfig with POPOPX_TEAM_URL not found (checked the overrides tree, this checkout and ../popopx-chat)" >&2
-  exit 1
-fi
-TEAM="$(sed -nE 's/^[[:space:]]*POPOPX_TEAM_URL[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' "$TEAM_XC")"
+# The signed-channel hostname check stays a build-time config: those are bare suffixes, not addresses.
 SUFFIXES="$(python3 - "$PRESETS" <<'EOF'
 import re, sys
 hs = open(sys.argv[1]).read()
@@ -57,13 +50,25 @@ items = re.findall(r'"([^"]*)"', m.group(1)) if m else []
 print(",".join("." + i.strip(".") for i in items if i.strip()))
 EOF
 )"
+if [ -z "$SUFFIXES" ]; then
+  echo "error: could not extract suffixes from $PRESETS" >&2
+  exit 1
+fi
 
-for name_value in "channel:$CHANNEL" "bot:$BOT" "suffixes:$SUFFIXES" "team:$TEAM"; do
-  if [ -z "${name_value#*:}" ]; then
-    echo "error: could not extract ${name_value%%:*} from $OVERRIDES" >&2
-    exit 1
-  fi
-done
+GEN_C="$REPO_ROOT/apps/multiplatform/common/build/presets/popopx_presets_gen.c"
+CXX_CACHE="$REPO_ROOT/apps/multiplatform/android/.cxx"
+
+# Absolute paths on purpose: the gradle step below runs from apps/multiplatform, and the EXIT trap must
+# still find the same files if that step fails.
+cleanup() {
+  rm -f "$GEN_C"
+  rm -rf "$CXX_CACHE"
+}
+trap cleanup EXIT
+
+# The generator resolves the private sources itself (overrides copy, this checkout, sibling checkout
+# for Local.xcconfig; preset-nodes.env is optional). It prints only counts and byte sizes.
+python3 scripts/android/popopx-presets-gen.py --out "$GEN_C"
 
 flavors=("$@")
 if [ ${#flavors[@]} -eq 0 ]; then
@@ -78,20 +83,32 @@ for flavor in "${flavors[@]}"; do
   esac
 done
 
+# A fresh configure is what selects the generated table; a cached one would keep the previous answer.
+rm -rf "$CXX_CACHE"
+
 LIBS_DIR="apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a"
 # grep -c rather than -q: an early-exiting grep hands `strings` a SIGPIPE, and pipefail then reports the
 # pipeline as failed even though the match was found.
-placeholder_rows=0
+core_hits=0
 if [ -d "$LIBS_DIR" ]; then
-  placeholder_rows="$(strings -a "$LIBS_DIR"/*.so 2>/dev/null | grep -c 'example\.invalid' || true)"
+  manifest="local/private-servers/forbidden-literals.txt"
+  if [ -f "$manifest" ]; then
+    while IFS= read -r literal; do
+      [ -n "$literal" ] || continue
+      n="$(LC_ALL=C grep -a -F -c -e "$literal" "$LIBS_DIR"/libpopopx.so 2>/dev/null || true)"
+      if [ "${n:-0}" -gt 0 ]; then
+        core_hits=$((core_hits + 1))
+      fi
+    done <"$manifest"
+  fi
 fi
-if [ "${placeholder_rows:-0}" -gt 0 ]; then
-  echo "warning: the core libraries still carry placeholder presets; the compiled-in relay roster will be" >&2
-  echo "         placeholders until scripts/android/build-local-prod-libs.sh runs on an x86_64-linux host" >&2
-  echo "         and this script rebuilds the APK from the installed libraries." >&2
+if [ "$core_hits" -gt 0 ]; then
+  echo "warning: the installed core library still carries production literals ($core_hits manifest entr(y/ies))." >&2
+  echo "         That is a stale override build; run scripts/android/build-local-prod-libs.sh --install on the" >&2
+  echo "         x86_64-linux host and rebuild. The dex and glue-library guarantees are unaffected." >&2
 fi
 
-echo "building ${flavors[*]} with the real bootstrap (injected, not printed): $(date '+%F %T')"
+echo "building ${flavors[*]} with the native preset table (generated, not printed): $(date '+%F %T')"
 
 # This Mac has no system Java and the Android SDK sits outside the default lookup; both fallbacks are the ones
 # the dmg and APK rounds on this machine were built with. A caller who exported either keeps their value.
@@ -111,17 +128,57 @@ export PATH="/opt/homebrew/bin:$PATH"
 cd apps/multiplatform
 ./gradlew --no-daemon \
   -Pandroid.injected.build.abi=arm64-v8a \
-  "-Ppopopx.config.channel.uri=$CHANNEL" \
-  "-Ppopopx.config.bot.uri=$BOT" \
   "-Ppopopx.admitted.hostname.suffixes=$SUFFIXES" \
-  "-Ppopopx.team.uri=$TEAM" \
   "${tasks[@]}"
+cd "$REPO_ROOT"
 
+manifest="local/private-servers/forbidden-literals.txt"
 for flavor in "${flavors[@]}"; do
-  apk="android/build/intermediates/apk/$flavor/debug/android-$flavor-arm64-v8a-debug.apk"
+  apk="apps/multiplatform/android/build/intermediates/apk/$flavor/debug/android-$flavor-arm64-v8a-debug.apk"
   if [ ! -f "$apk" ]; then
     echo "error: expected APK $apk; the output layout changed" >&2
     exit 1
   fi
+
+  probe="$(mktemp -d "${TMPDIR:-/tmp}/popopx-apkprobe.XXXXXX")"
+  unzip -o -q "$apk" 'classes*.dex' 'lib/arm64-v8a/libapp-lib.so' -d "$probe"
+
+  placeholders="$(LC_ALL=C grep -a -F -c 'example.invalid' "$probe"/classes*.dex 2>/dev/null || true)"
+  placeholders="$(printf '%s\n' "$placeholders" | awk -F: '{s += $NF} END {print s + 0}')"
+  blob="$(LC_ALL=C grep -a -F -c 'popopx_presets_cipher' "$probe/lib/arm64-v8a/libapp-lib.so" 2>/dev/null || true)"
+  if [ "${placeholders:-0}" -eq 0 ] || [ "${blob:-0}" -eq 0 ]; then
+    echo "error: $flavor probe failed (placeholder control $placeholders, preset table $blob)" >&2
+    rm -rf "$probe"
+    exit 1
+  fi
+
+  if [ -f "$manifest" ]; then
+    checked=0
+    exempted=0
+    leaked=0
+    while IFS= read -r literal; do
+      [ -n "$literal" ] || continue
+      # The bare-domain suffixes are injected on purpose; a manifest entry they carry cannot be gated.
+      if [[ "$SUFFIXES" == *"$literal"* ]]; then
+        exempted=$((exempted + 1))
+        continue
+      fi
+      checked=$((checked + 1))
+      n="$(cat "$probe"/classes*.dex "$probe/lib/arm64-v8a/libapp-lib.so" 2>/dev/null | LC_ALL=C grep -a -F -c -e "$literal" || true)"
+      if [ "${n:-0}" -gt 0 ]; then
+        leaked=$((leaked + 1))
+        echo "error: $flavor carries a production literal in the dex or glue library ($n occurrence(s); value withheld)" >&2
+      fi
+    done <"$manifest"
+    echo "$flavor probe: $checked literal(s) checked, $exempted exempted by the injected suffixes, $leaked leaked"
+    if [ "$leaked" -ne 0 ]; then
+      rm -rf "$probe"
+      exit 1
+    fi
+  else
+    echo "$flavor probe: private manifest absent (public clone); placeholder and table controls only"
+  fi
+  rm -rf "$probe"
+
   printf '%s  %s bytes  %s\n' "$(shasum -a 256 "$apk" | cut -d' ' -f1)" "$(stat -f%z "$apk")" "$apk"
 done

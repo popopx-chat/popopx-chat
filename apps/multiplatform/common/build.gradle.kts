@@ -178,17 +178,14 @@ multiplatformResources {
 }
 
 buildConfig {
-  // The signed cluster-configuration bootstrap is injected at build time, the way iOS injects
-  // `$(POPOPX_ADMITTED_HOSTNAME_SUFFIXES)` through the git-ignored `Local.xcconfig`: a `-P` on a local
-  // production build names the operator's real addresses, a clone or CI gets the shipped placeholders.
+  // The signed cluster-configuration bootstrap hostname suffixes are injected at build time, the way iOS
+  // injects `$(POPOPX_ADMITTED_HOSTNAME_SUFFIXES)` through the git-ignored `Local.xcconfig`: a `-P` on a
+  // local production build names the operator's real domains, a clone or CI gets the shipped placeholders.
   // Passed as gradle properties rather than `local.properties` on purpose - a value persisted there
   // would also reach `:common:desktopTest`, whose fixtures describe the sanitized defaults.
-  val popopxConfigChannelUri = (rootProject.findProperty("popopx.config.channel.uri") as String?).orEmpty()
-  val popopxConfigBotUri = (rootProject.findProperty("popopx.config.bot.uri") as String?).orEmpty()
+  // Every address URI (channel, bot, team) stays out of the dex entirely: those are decoded at runtime
+  // from the native preset table in libapp-lib.so (see PopopxPresetUris).
   val popopxAdmittedHostnameSuffixes = (rootProject.findProperty("popopx.admitted.hostname.suffixes") as String?).orEmpty()
-  // The support contact Settings and Discover connect to. iOS reads the same value from the git-ignored
-  // apps/ios/Local.xcconfig as `$(POPOPX_TEAM_URL)`; a clone or CI gets the shipped placeholder.
-  val popopxTeamUri = (rootProject.findProperty("popopx.team.uri") as String?).orEmpty()
   forClass("BuildConfigCommon") {
     buildConfigField("String", "ANDROID_VERSION_NAME", "\"${extra["android.version_name"]}\"")
     buildConfigField("int", "ANDROID_VERSION_CODE", "${extra["android.version_code"]}")
@@ -196,10 +193,7 @@ buildConfig {
     buildConfigField("int", "DESKTOP_VERSION_CODE", "${extra["desktop.version_code"]}")
     buildConfigField("String", "DATABASE_BACKEND", "\"${extra["database.backend"]}\"")
     buildConfigField("Boolean", "POPOPX_ASSETS", "$hasPopopxAssets")
-    buildConfigField("String", "POPOPX_CONFIG_CHANNEL_URI", "\"$popopxConfigChannelUri\"")
-    buildConfigField("String", "POPOPX_CONFIG_BOT_URI", "\"$popopxConfigBotUri\"")
     buildConfigField("String", "POPOPX_ADMITTED_HOSTNAME_SUFFIXES", "\"$popopxAdmittedHostnameSuffixes\"")
-    buildConfigField("String", "POPOPX_TEAM_URI", "\"$popopxTeamUri\"")
   }
 }
 

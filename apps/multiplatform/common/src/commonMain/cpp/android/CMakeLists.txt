@@ -14,6 +14,18 @@ project("app")
 # You can define multiple libraries, and CMake builds them for you.
 # Gradle automatically packages shared libraries with your APK.
 
+# The operator preset table: the generated one (written by scripts/android/build-local-prod-apks.sh from the
+# git-ignored operator config) when present, else the tracked example.invalid default. Public clones, CI and
+# F-Droid never see the generated file, so they keep the default. See cpp/presets/popopx_presets.h.
+set(POPOPX_PRESETS_GEN "${CMAKE_SOURCE_DIR}/../../../../build/presets/popopx_presets_gen.c")
+if(EXISTS "${POPOPX_PRESETS_GEN}")
+  set(POPOPX_PRESETS_TABLE "${POPOPX_PRESETS_GEN}")
+  message(STATUS "popopx presets: generated table (operator build)")
+else()
+  set(POPOPX_PRESETS_TABLE "../presets/popopx_presets_default.c")
+  message(STATUS "popopx presets: placeholder default table")
+endif()
+
 add_library( # Sets the name of the library.
     app-lib
 
@@ -21,7 +33,15 @@ add_library( # Sets the name of the library.
     SHARED
 
     # Provides a relative path to your source file(s).
-    popopx-api.c)
+    popopx-api.c
+    ../presets/popopx_presets.c
+    ../presets/popopx_presets_jni.c
+    ${POPOPX_PRESETS_TABLE})
+
+# The generated table lives outside this directory (common/build/presets), so its `#include
+# "popopx_presets.h"` needs the presets directory on the include path; the tracked default table sits
+# next to the header and did not expose the gap.
+target_include_directories(app-lib PRIVATE ../presets)
 
 # Searches for a specified prebuilt library and stores the path as a
 # variable. Because CMake includes system libraries in the search path by

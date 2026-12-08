@@ -23,7 +23,7 @@ import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import chat.popopx.common.BuildConfigCommon
+import chat.popopx.common.cfgsec.PopopxPresetUris
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
@@ -75,15 +75,12 @@ fun SettingsView(chatModel: ChatModel, setPerformLA: (Boolean) -> Unit, close: (
 }
 
 // The POPOPX support contact, the same address iOS carries as `popopxTeamURL` (SettingsView.swift:23-31).
-// A production build bakes in the operator's real address the way iOS does: `POPOPX_TEAM_URL` lives in
-// the git-ignored apps/ios/Local.xcconfig and reaches Android through
-// `scripts/android/build-local-prod-apks.sh` -> `-Ppopopx.team.uri` -> `BuildConfigCommon.POPOPX_TEAM_URI`.
-// A clone and CI compile only the sanitized placeholder below, so the operator's address never enters
-// the repository. "Send questions and ideas" (chat_with_the_founder) and
-// you_can_connect_to_popopx_chat_founder reach this fork's own account.
-val popopxTeamUri: String = BuildConfigCommon.POPOPX_TEAM_URI.ifEmpty {
-  "https://smp1.example.invalid/a#SsLIdDvTvQtPg4_956_5FngpRhnvmlo1cDvm6NPpcOg?c=zOIk60-dMJuscX-njppYeszOxpHOtqMt7m8EUF2d4OY"
-}
+// A production build decodes the operator's real address at runtime from the native preset table
+// (`scripts/android/build-local-prod-apks.sh` -> popopx-presets-gen.py -> libapp-lib.so, never the dex);
+// a clone and CI compile the sanitized placeholder, so the operator's address never enters the repository.
+// "Send questions and ideas" (chat_with_the_founder) and you_can_connect_to_popopx_chat_founder reach
+// this fork's own account.
+val popopxTeamUri: String = PopopxPresetUris.teamUri
 
 @Composable
 fun SettingsLayout(

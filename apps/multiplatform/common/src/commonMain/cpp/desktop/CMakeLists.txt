@@ -44,6 +44,17 @@ endif()
 # You can define multiple libraries, and CMake builds them for you.
 # Gradle automatically packages shared libraries with your APK.
 
+# The operator preset table, same rule as the Android build: the generated table when the operator build
+# wrote one into the shared build directory, else the tracked example.invalid default.
+set(POPOPX_PRESETS_GEN "${CMAKE_SOURCE_DIR}/../../../../build/presets/popopx_presets_gen.c")
+if(EXISTS "${POPOPX_PRESETS_GEN}")
+  set(POPOPX_PRESETS_TABLE "${POPOPX_PRESETS_GEN}")
+  message(STATUS "popopx presets: generated table (operator build)")
+else()
+  set(POPOPX_PRESETS_TABLE "../presets/popopx_presets_default.c")
+  message(STATUS "popopx presets: placeholder default table")
+endif()
+
 add_library( # Sets the name of the library.
     app-lib
 
@@ -51,7 +62,14 @@ add_library( # Sets the name of the library.
     SHARED
 
     # Provides a relative path to your source file(s).
-    popopx-api.c)
+    popopx-api.c
+    ../presets/popopx_presets.c
+    ../presets/popopx_presets_jni.c
+    ${POPOPX_PRESETS_TABLE})
+
+# Same include-path note as the Android build: the generated table lives in common/build/presets and
+# includes the header by name.
+target_include_directories(app-lib PRIVATE ../presets)
 
 add_library( popopx SHARED IMPORTED )
 FILE(GLOB POPOPXLIB ${CMAKE_SOURCE_DIR}/libs/${OS_LIB_PATH}-${OS_LIB_ARCH}/libpopopx.${OS_LIB_EXT})

@@ -1,6 +1,8 @@
 package chat.popopx.app.cfgsec
 
 import chat.popopx.common.model.SMPProxyMode
+import chat.popopx.common.model.ServerOperator
+import chat.popopx.common.model.ServerProtocol
 import chat.popopx.common.model.UserOperatorServers
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,13 +19,18 @@ import kotlinx.coroutines.runBlocking
 private const val PLACEHOLDER_URI = "smp://aaaa@smp2.example.invalid"
 private const val PLACEHOLDER_URI_2 = "smp://cccc@smp4.example.invalid"
 private const val DIALABLE_URI = "smp://bbbb@smp1.test.invalid"
+private const val BOOTSTRAP_URI = "smp://dddd@smp3.test.invalid"
 
 class PopopxServerConfigBootstrapTest {
-  private class Drive(table: List<UserOperatorServers>) {
+  private class Drive(
+    table: List<UserOperatorServers>,
+    placement: (String, List<UserOperatorServers>) -> Pair<ServerProtocol, ServerOperator?>? =
+      { _, _ -> ServerProtocol.SMP to null },
+  ) {
     val transport = CfgTransportDouble(table = table)
     val store = cfgStore()
     val logs = mutableListOf<String>()
-    val handler = cfgHandler(store, transport, log = { logs.add(it) })
+    val handler = cfgHandler(store, transport, placement = placement, log = { logs.add(it) })
   }
 
   @Test
@@ -101,5 +108,42 @@ class PopopxServerConfigBootstrapTest {
       listOf(SMPProxyMode.Never, SMPProxyMode.Unknown, SMPProxyMode.Never),
       drive.transport.appliedProxyModes,
     )
+  }
+
+  // MARK: - The offline bootstrap roster (operator builds only; empty everywhere else)
+
+  @Test
+  fun theOfflineBootstrapRosterIsInsertedIntoTheLiveTable() = runBlocking {
+    // The operator build's preset table carries NODE_SMP_SERVERS so a fresh install can dial real servers
+    // before the signed channel has delivered anything. The rows must reach the core's table through the
+    // same replaceTable path a signed roster takes - anything less is a list the dialler never sees.
+    val drive = Drive(cfgTable(PLACEHOLDER_URI))
+    drive.handler.ensureBootstrapDial(bootstrap = listOf(BOOTSTRAP_URI, DIALABLE_URI))
+    assertEquals(1, drive.transport.replacedTables.size)
+    val rows = drive.transport.table.flatMap { group -> group.smpServers }.map { it.server }
+    assertTrue(rows.containsAll(listOf(PLACEHOLDER_URI, BOOTSTRAP_URI, DIALABLE_URI)))
+    // The inserted rows land in the unowned group (the placement said "self-hosted"), not in one a signed
+    // frame owns and may later delete from.
+    assertEquals(listOf<ServerOperator?>(null), drive.transport.table.map { it.operator })
+  }
+
+  @Test
+  fun aBootstrapUriAlreadyInTheTableIsNotInsertedTwice() = runBlocking {
+    val drive = Drive(cfgTable(DIALABLE_URI))
+    drive.handler.ensureBootstrapDial(bootstrap = listOf(DIALABLE_URI))
+    assertEquals(emptyList(), drive.transport.replacedTables)
+    // A dialable table stays dialable: no proxy override is applied or restored.
+    assertEquals(emptyList(), drive.transport.appliedProxyModes)
+  }
+
+  @Test
+  fun aBootstrapRosterTheTableCannotPlaceIsSkippedWithoutLosingDirectDial() = runBlocking {
+    // A URI the placement refuses must not take the whole bootstrap down with it, and it must not
+    // prevent the direct-dial decision the placeholder roster still needs.
+    val drive = Drive(cfgTable(PLACEHOLDER_URI), placement = { _, _ -> null })
+    drive.handler.ensureBootstrapDial(bootstrap = listOf(BOOTSTRAP_URI))
+    assertEquals(emptyList(), drive.transport.replacedTables)
+    assertTrue(drive.logs.any { it.contains("no group to join") })
+    assertEquals(listOf(SMPProxyMode.Never), drive.transport.appliedProxyModes)
   }
 }

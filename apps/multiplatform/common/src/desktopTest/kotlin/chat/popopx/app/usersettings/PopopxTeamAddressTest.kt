@@ -1,21 +1,22 @@
 package chat.popopx.app.usersettings
 
-import chat.popopx.common.BuildConfigCommon
+import chat.popopx.common.cfgsec.PopopxPresetUris
 import chat.popopx.common.views.usersettings.popopxTeamUri
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
  * The support-contact address every "connect to POPOPX" entry opens (Discover guide, Settings founder
- * row, help text). A production build bakes in the operator's real value the way iOS does — the
- * git-ignored `POPOPX_TEAM_URL` from apps/ios/Local.xcconfig, passed by
- * `scripts/android/build-local-prod-apks.sh` as `-Ppopopx.team.uri`. This desktop build carries no
- * such property, so what is pinned here is the sanitized fallback a clone and CI compile.
+ * row, help text). A production build decodes the operator's real value at runtime from the native
+ * preset table — `POPOPX_TEAM_URL` in the git-ignored apps/ios/Local.xcconfig feeds
+ * `scripts/android/build-local-prod-apks.sh` -> popopx-presets-gen.py -> libapp-lib.so — so the dex
+ * carries no address at all. This desktop build has no native library, so what is pinned here is the
+ * sanitized fallback a clone and CI compile.
  *
- * Exact equality is deliberate: the point is that the tracked value can never become a real host,
- * and that the fallback stays reachable only by its absence from `BuildConfigCommon`. Like the
- * CHANNEL_URI placeholder pin in PopopxServerConfigHandlerTest, running this suite with the
- * production `-P` injection changes the premise.
+ * Exact equality is deliberate: the point is that the tracked value can never become a real host, and
+ * that the settings entry point answers exactly what the preset accessor answers, so the two cannot
+ * drift apart. Like the CHANNEL_URI placeholder pin in PopopxServerConfigHandlerTest, running this
+ * suite against a production-injected native table changes the premise.
  */
 class PopopxTeamAddressTest {
   private val sanitized =
@@ -23,7 +24,8 @@ class PopopxTeamAddressTest {
 
   @Test
   fun theTrackedSupportAddressIsTheSanitizedPlaceholder() {
-    assertEquals("", BuildConfigCommon.POPOPX_TEAM_URI, "desktopTest is built without -Ppopopx.team.uri")
+    assertEquals(sanitized, PopopxPresetUris.TEAM_PLACEHOLDER)
+    assertEquals(sanitized, PopopxPresetUris.teamUri, "desktopTest has no native preset table, so the fallback answers")
     assertEquals(sanitized, popopxTeamUri)
   }
 }

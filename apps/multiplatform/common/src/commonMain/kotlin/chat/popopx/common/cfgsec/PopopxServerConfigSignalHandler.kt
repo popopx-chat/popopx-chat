@@ -1,6 +1,5 @@
 package chat.popopx.common.cfgsec
 
-import chat.popopx.common.BuildConfigCommon
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatType
 import chat.popopx.common.model.SMPServerSummary
@@ -675,9 +674,16 @@ class PopopxServerConfigSignalHandler internal constructor(
    * re-pushes it on the next start. Once the pool is dialable the configured mode goes back.
    *
    * [installed] is the table a caller has just written and read back; null asks the transport for the live one.
+   * [bootstrap] is the offline roster the native preset table carries (`NODE_SMP_SERVERS` in the operator
+   * build's preset-nodes env); it is offered to the server table first, so a fresh install can dial real
+   * servers before the signed channel has delivered anything. Empty on sanitized builds - no change there.
    */
-  internal suspend fun ensureBootstrapDial(installed: List<UserOperatorServers>? = null) {
-    val rows = installed ?: transport.serverTable() ?: return
+  internal suspend fun ensureBootstrapDial(
+    installed: List<UserOperatorServers>? = null,
+    bootstrap: List<String> = PopopxPresetUris.smpServers,
+  ) {
+    var rows = installed ?: transport.serverTable() ?: return
+    rows = withBootstrapServers(rows, bootstrap)
     val smpRows = rows.flatMap { group -> group.smpServers }
     val poolDialable = smpRows.isNotEmpty() && smpRows.all { !isPlaceholderServer(it.server) }
     if (!poolDialable) {
@@ -695,6 +701,33 @@ class PopopxServerConfigSignalHandler internal constructor(
         log("the proxy pool is dialable: proxy mode restored")
       }
     }
+  }
+
+  /**
+   * Offers the offline bootstrap roster to the server table, insert-only.
+   *
+   * Idempotent by address: a row already present is left alone, and a URI the table placement cannot hold is
+   * skipped with the rest of the bootstrap applied - a bootstrap row that cannot be placed must not take the
+   * whole roster down with it. The rows are not owned by the signed channel's ledger: that machinery may
+   * delete only what a frame introduced, so these stay until the user removes them.
+   */
+  private suspend fun withBootstrapServers(
+    rows: List<UserOperatorServers>,
+    bootstrap: List<String>,
+  ): List<UserOperatorServers> {
+    if (bootstrap.isEmpty()) return rows
+    val missing = bootstrap.filter { uri -> rows.none { group -> group.smpServers.any { it.server == uri } } }
+    if (missing.isEmpty()) return rows
+    val merge = mergedServers(rows, missing, emptyList()) { uri -> placement(uri, rows) }
+    if (merge == null) {
+      log("the bootstrap servers had no group to join")
+      return rows
+    }
+    if (!transport.replaceTable(merge.servers)) {
+      log("the core rejected the bootstrap server table")
+      return rows
+    }
+    return transport.serverTable() ?: merge.servers
   }
 
   private fun isPlaceholderServer(uri: String): Boolean =
@@ -857,11 +890,10 @@ class PopopxServerConfigSignalHandler internal constructor(
  * selects the conversation and the `?c=` query carries the SMP server key hash, so a dropped query leaves the
  * address without the key it has to be dialled with.
  *
- * A local production build replaces both through the same seam iOS uses for them (the git-ignored xcconfig read
- * back into `Info.plist`): `scripts/android/build-local-prod-apks.sh` passes the operator's real addresses as
- * `-Ppopopx.config.channel.uri` / `-Ppopopx.config.bot.uri`, and the gradle build bakes them into
- * `BuildConfigCommon`. A clone or CI gets the two placeholders below, which is what the sanitized preset rows
- * name as well.
+ * A production build carries the operator's real addresses in the obfuscated native preset table, never in
+ * Kotlin or the dex: `scripts/android/build-local-prod-apks.sh` runs `popopx-presets-gen.py` over the
+ * git-ignored config, and the table is decoded on demand through [PopopxPresetUris]. A clone or CI compiles
+ * the placeholder defaults below, which is what the sanitized preset rows name as well.
  */
 object PopopxOfficialConfigLinks {
   /** Placeholder channel URI: read-only configuration channel; the server pins the member role to `observer`. */
@@ -873,10 +905,10 @@ object PopopxOfficialConfigLinks {
     "https://smp6.example.invalid/a#BLThX4F_pNo91hHeslnkxxoRvgCWFNLLakoZYGAaH4M?c=YS1wNI3JLDo2bDtGHCeQr1mqvJ2TWKipfg2x-e8k15k"
 
   /** Read-only configuration channel; the server pins the member role to `observer`. */
-  val CHANNEL_URI: String = BuildConfigCommon.POPOPX_CONFIG_CHANNEL_URI.ifEmpty { DEFAULT_CHANNEL_URI }
+  val CHANNEL_URI: String = PopopxPresetUris.channelUri
 
   /** One-to-one service account: silent delivery, and where a receipt for an applied generation goes. */
-  val BOT_URI: String = BuildConfigCommon.POPOPX_CONFIG_BOT_URI.ifEmpty { DEFAULT_BOT_URI }
+  val BOT_URI: String = PopopxPresetUris.botUri
 
   /** How long the app waits after the chat list appears before joining anything. The list is the first point
    * at which a profile is certainly loaded, and the core is still finishing its own start-up work inside that
