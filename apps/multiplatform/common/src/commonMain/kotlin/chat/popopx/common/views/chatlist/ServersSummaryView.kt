@@ -39,6 +39,7 @@ import chat.popopx.common.model.ChatController.chatModel
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.PresentedServersSummary
 import chat.popopx.common.model.RemoteHostInfo
+import chat.popopx.common.model.popopxDisplayServer
 import chat.popopx.common.model.SMPServerSubs
 import chat.popopx.common.model.SMPServerSummary
 import chat.popopx.common.model.SMPTotals
@@ -190,7 +191,7 @@ private fun SMPServerView(srvSumm: SMPServerSummary, statsStartedAt: Instant, rh
     }
   ) {
     Text(
-      serverAddress(srvSumm.smpServer),
+      popopxDisplayServer(srvSumm.smpServer),
       style = TextStyle(textDirection = TextDirection.Ltr),
       modifier = Modifier.weight(10f, fill = true)
     )
@@ -265,7 +266,7 @@ private fun XFTPServerView(srvSumm: XFTPServerSummary, statsStartedAt: Instant, 
     }
   ) {
     Text(
-      serverAddress(srvSumm.xftpServer),
+      popopxDisplayServer(srvSumm.xftpServer),
       style = TextStyle(textDirection = TextDirection.Ltr),
       modifier = Modifier.weight(10f, fill = true)
     )

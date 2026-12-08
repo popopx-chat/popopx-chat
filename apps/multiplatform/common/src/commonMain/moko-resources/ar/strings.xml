@@ -4938,4 +4938,5 @@
   <string name="me_badge_lifetime">دائم · بلا انتهاء</string>
   <string name="me_badge_lifetime_short">دائم</string>
   <string name="popopx_badge_detail_plan_lifetime">دائم (بلا انتهاء)</string>
+    <string name="popopx_relay_network_neutral">شبكة ترحيل POPOPX المشفّرة</string>
 </resources>

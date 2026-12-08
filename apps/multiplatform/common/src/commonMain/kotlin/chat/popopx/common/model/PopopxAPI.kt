@@ -50,7 +50,6 @@ import chat.popopx.common.views.migration.MigrationFileLinkData
 import chat.popopx.common.views.onboarding.OnboardingStage
 import chat.popopx.common.views.usersettings.*
 import chat.popopx.common.views.usersettings.networkAndServers.defaultConditionsLink
-import chat.popopx.common.views.usersettings.networkAndServers.serverHostname
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration
 import chat.popopx.res.*
@@ -968,7 +967,7 @@ object ChatController {
     val e = err.agentError
     when (e) {
       is AgentErrorType.BROKER -> {
-        val message = { String.format(generalGetString(MR.strings.network_error_desc), serverHostname(e.brokerAddress)) }
+        val message = { String.format(generalGetString(MR.strings.network_error_desc), popopxDisplayServer(e.brokerAddress)) }
         return when (e.brokerErr) {
           is BrokerErrorType.TIMEOUT -> MR.strings.connection_timeout to message()
           is BrokerErrorType.NETWORK -> if (e.brokerErr.networkError is NetworkError.UnknownCAError) null else MR.strings.connection_error to message()
@@ -977,7 +976,7 @@ object ChatController {
       }
       is AgentErrorType.SMP ->
         if (e.smpErr is SMPErrorType.PROXY && e.smpErr.proxyErr is ProxyError.BROKER) {
-          val message = { String.format(generalGetString(MR.strings.smp_proxy_error_connecting), serverHostname(e.serverAddress)) }
+          val message = { String.format(generalGetString(MR.strings.smp_proxy_error_connecting), popopxDisplayServer(e.serverAddress)) }
           return when (e.smpErr.proxyErr.brokerErr) {
             is BrokerErrorType.TIMEOUT -> MR.strings.private_routing_timeout to message()
             is BrokerErrorType.NETWORK -> if (e.smpErr.proxyErr.brokerErr.networkError is NetworkError.UnknownCAError) null else MR.strings.private_routing_error to message()
@@ -986,7 +985,7 @@ object ChatController {
         }
       is AgentErrorType.PROXY ->
         if (e.proxyErr is ProxyClientError.ProxyProtocolError && e.proxyErr.protocolErr is SMPErrorType.PROXY) {
-          val message = { String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), serverHostname(e.proxyServer), serverHostname(e.relayServer)) }
+          val message = { String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), popopxDisplayServer(e.proxyServer), popopxDisplayServer(e.relayServer)) }
           return when (e.proxyErr.protocolErr.proxyErr) {
             is ProxyError.BROKER ->
               when (e.proxyErr.protocolErr.proxyErr.brokerErr) {
@@ -1798,7 +1797,7 @@ object ChatController {
           )
           is NameErrorType.NO_RESOLVER -> AlertManager.shared.showAlertMsg(
             generalGetString(MR.strings.popopx_name_error),
-            generalGetString(MR.strings.popopx_name_server_no_resolver_desc).format(r.err.agentError.serverAddress)
+            generalGetString(MR.strings.popopx_name_server_no_resolver_desc).format(popopxDisplayServerAddress(r.err.agentError.serverAddress))
           )
           is NameErrorType.RESOLVER -> AlertManager.shared.showAlertMsg(
             generalGetString(MR.strings.popopx_name_error),
@@ -2340,8 +2339,27 @@ object ChatController {
       } else {
         val maybeChatError = apiChatErrorType(r)
         if (maybeChatError is ChatErrorType.FileNotApproved) {
-          fileIdsToApprove.add(maybeChatError.fileId)
-          srvsToApprove.addAll(maybeChatError.unknownServers.map { serverHostname(it) })
+          if (popopxOfficialFileRelaysOnly(maybeChatError.unknownServers)) {
+            // Official POPOPX relays are the app's own infrastructure: the user has nothing to
+            // decide about, and the prompt would only spell out our internal node names — approve
+            // the file silently so receiving a voice message never interrupts the conversation.
+            val silent = sendCmd(
+              rhId, CC.ReceiveFile(
+                maybeChatError.fileId,
+                userApprovedRelays = true,
+                encrypt = appPrefs.privacyEncryptLocalFiles.get(),
+                inline = null
+              )
+            )
+            if (silent is API.Result && silent.res is CR.RcvFileAccepted) {
+              chatItemSimpleUpdate(rhId, user, silent.res.chatItem)
+            } else {
+              otherFileErrs.add(silent)
+            }
+          } else {
+            fileIdsToApprove.add(maybeChatError.fileId)
+            srvsToApprove.addAll(maybeChatError.unknownServers.map { popopxDisplayServer(it) })
+          }
         } else {
           otherFileErrs.add(r)
         }
@@ -2846,7 +2864,7 @@ object ChatController {
           && e.agentError.brokerErr is BrokerErrorType.TIMEOUT -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.connection_timeout),
-          String.format(generalGetString(MR.strings.network_error_desc), serverHostname(e.agentError.brokerAddress))
+          String.format(generalGetString(MR.strings.network_error_desc), popopxDisplayServer(e.agentError.brokerAddress))
         )
         true
       }
@@ -2857,7 +2875,7 @@ object ChatController {
           generalGetString(MR.strings.connection_error),
           String.format(
             generalGetString(if (e.agentError.brokerErr.networkError is NetworkError.UnknownCAError) MR.strings.network_error_unknown_ca else MR.strings.network_error_desc),
-            serverHostname(e.agentError.brokerAddress)
+            popopxDisplayServer(e.agentError.brokerAddress)
           )
         )
         true
@@ -2867,7 +2885,7 @@ object ChatController {
           && e.agentError.brokerErr is BrokerErrorType.HOST -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.connection_error),
-          String.format(generalGetString(MR.strings.network_error_broker_host_desc), serverHostname(e.agentError.brokerAddress))
+          String.format(generalGetString(MR.strings.network_error_broker_host_desc), popopxDisplayServer(e.agentError.brokerAddress))
         )
         true
       }
@@ -2877,7 +2895,7 @@ object ChatController {
           && e.agentError.brokerErr.transportErr is SMPTransportError.Version -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.connection_error),
-          String.format(generalGetString(MR.strings.network_error_broker_version_desc), serverHostname(e.agentError.brokerAddress))
+          String.format(generalGetString(MR.strings.network_error_broker_version_desc), popopxDisplayServer(e.agentError.brokerAddress))
         )
         true
       }
@@ -2904,7 +2922,7 @@ object ChatController {
           && pe.brokerErr is BrokerErrorType.TIMEOUT -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.smp_proxy_error_connecting), serverHostname(srvAddr))
+          String.format(generalGetString(MR.strings.smp_proxy_error_connecting), popopxDisplayServer(srvAddr))
         )
         true
       }
@@ -2914,7 +2932,7 @@ object ChatController {
           generalGetString(MR.strings.private_routing_error),
           String.format(
             generalGetString(if (pe.brokerErr.networkError is NetworkError.UnknownCAError) MR.strings.smp_proxy_error_unknown_ca else MR.strings.smp_proxy_error_connecting),
-            serverHostname(srvAddr)
+            popopxDisplayServer(srvAddr)
           )
         )
         true
@@ -2923,7 +2941,7 @@ object ChatController {
           && pe.brokerErr is BrokerErrorType.HOST -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.smp_proxy_error_broker_host), serverHostname(srvAddr))
+          String.format(generalGetString(MR.strings.smp_proxy_error_broker_host), popopxDisplayServer(srvAddr))
         )
         true
       }
@@ -2932,7 +2950,7 @@ object ChatController {
           && pe.brokerErr.transportErr is SMPTransportError.Version -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.smp_proxy_error_broker_version), serverHostname(srvAddr))
+          String.format(generalGetString(MR.strings.smp_proxy_error_broker_version), popopxDisplayServer(srvAddr))
         )
         true
       }
@@ -2946,7 +2964,7 @@ object ChatController {
           && pe.brokerErr is BrokerErrorType.TIMEOUT -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), serverHostname(proxyServer), serverHostname(relayServer))
+          String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), popopxDisplayServer(proxyServer), popopxDisplayServer(relayServer))
         )
         true
       }
@@ -2954,15 +2972,15 @@ object ChatController {
           && pe.brokerErr is BrokerErrorType.NETWORK -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          if (pe.brokerErr.networkError is NetworkError.UnknownCAError) String.format(generalGetString(MR.strings.proxy_destination_error_unknown_ca), serverHostname(relayServer))
-          else String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), serverHostname(proxyServer), serverHostname(relayServer))
+          if (pe.brokerErr.networkError is NetworkError.UnknownCAError) String.format(generalGetString(MR.strings.proxy_destination_error_unknown_ca), popopxDisplayServer(relayServer))
+          else String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), popopxDisplayServer(proxyServer), popopxDisplayServer(relayServer))
         )
         true
       }
       pe is ProxyError.NO_SESSION -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), serverHostname(proxyServer), serverHostname(relayServer))
+          String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), popopxDisplayServer(proxyServer), popopxDisplayServer(relayServer))
         )
         true
       }
@@ -2970,7 +2988,7 @@ object ChatController {
           && pe.brokerErr is BrokerErrorType.HOST -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.proxy_destination_error_broker_host), serverHostname(relayServer), serverHostname(proxyServer))
+          String.format(generalGetString(MR.strings.proxy_destination_error_broker_host), popopxDisplayServer(relayServer), popopxDisplayServer(proxyServer))
         )
         true
       }
@@ -2979,7 +2997,7 @@ object ChatController {
           && pe.brokerErr.transportErr is SMPTransportError.Version -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.proxy_destination_error_broker_version), serverHostname(relayServer), serverHostname(proxyServer))
+          String.format(generalGetString(MR.strings.proxy_destination_error_broker_version), popopxDisplayServer(relayServer), popopxDisplayServer(proxyServer))
         )
         true
       }
@@ -5131,7 +5149,7 @@ sealed class UserServersError {
         is ProxyMissing -> this.user?.let { "${userStr(it)} ${generalGetString(MR.strings.no_message_servers_configured_for_private_routing)}" }
           ?: generalGetString(MR.strings.no_message_servers_configured_for_private_routing)
 
-        is TooManyHosts -> String.format(generalGetString(MR.strings.server_has_too_many_hosts), ServerAddress.parseServerAddress(this.tooManyHostsServer)?.hostnames?.firstOrNull() ?: this.tooManyHostsServer)
+        is TooManyHosts -> String.format(generalGetString(MR.strings.server_has_too_many_hosts), popopxDisplayServer(this.tooManyHostsServer))
 
         else -> null
       }

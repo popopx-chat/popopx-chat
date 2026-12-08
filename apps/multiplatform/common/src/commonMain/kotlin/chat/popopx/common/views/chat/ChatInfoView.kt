@@ -1175,10 +1175,12 @@ private fun ServerImage(subStatus: SubscriptionStatus) {
 
 @Composable
 fun PopopxServers(text: String, servers: List<String>) {
-  val info = servers.joinToString(separator = ", ") { it.substringAfter("@") }
+  val neutral = stringResource(MR.strings.popopx_relay_network_neutral)
+  fun display(server: String) = if (popopxIsOfficialRelay(server)) neutral else server.substringAfter("@")
+  val info = servers.joinToString(separator = ", ") { display(it) }
   val clipboardManager: ClipboardManager = LocalClipboardManager.current
   InfoRowEllipsis(text, info) {
-    clipboardManager.setText(AnnotatedString(servers.joinToString(separator = ",")))
+    clipboardManager.setText(AnnotatedString(servers.joinToString(separator = ",") { display(it) }))
     showToast(generalGetString(MR.strings.copied))
   }
 }

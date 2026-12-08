@@ -4938,4 +4938,5 @@
   <string name="me_badge_lifetime">Permanente · sem expiração</string>
   <string name="me_badge_lifetime_short">Permanente</string>
   <string name="popopx_badge_detail_plan_lifetime">Permanente (sem expiração)</string>
+    <string name="popopx_relay_network_neutral">Rede de retransmissão criptografada POPOPX</string>
 </resources>

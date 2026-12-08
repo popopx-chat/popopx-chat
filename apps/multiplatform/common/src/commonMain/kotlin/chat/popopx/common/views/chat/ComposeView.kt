@@ -2591,7 +2591,7 @@ private fun SubscriberChannelRelayBar(
         hostnames.forEach { relay ->
           RelayBarDetailRow {
             Text(
-              String.format(generalGetString(MR.strings.via_relay_hostname), hostFromRelayLink(relay)),
+              String.format(generalGetString(MR.strings.via_relay_hostname), popopxDisplayServerHost(hostFromRelayLink(relay))),
               color = MaterialTheme.colors.secondary,
               fontSize = 12.sp
             )
@@ -2613,7 +2613,7 @@ private fun SubscriberChannelRelayBar(
             } else null
           ) {
             Text(
-              String.format(generalGetString(MR.strings.via_relay_hostname), host ?: m.chatViewName),
+              String.format(generalGetString(MR.strings.via_relay_hostname), host?.let { popopxDisplayServerHost(it) } ?: m.chatViewName),
               color = MaterialTheme.colors.secondary,
               fontSize = 12.sp
             )

@@ -32,7 +32,6 @@ import chat.popopx.common.views.chat.item.*
 import chat.popopx.common.views.badges.openBadgesView
 import chat.popopx.common.views.chatlist.*
 import chat.popopx.common.views.newchat.noShownBadge
-import chat.popopx.common.views.usersettings.networkAndServers.serverHostname
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import kotlinx.serialization.encodeToString
@@ -310,7 +309,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
       SectionView(stringResource(MR.strings.info_row_file_servers)) {
         ciInfo.fileXftpServers.forEach { server ->
           SectionItemView {
-            Text(serverHostname(server), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+            Text(popopxDisplayServer(server), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
           }
         }
       }
@@ -615,7 +614,7 @@ fun itemInfoShareText(chatModel: ChatModel, ci: ChatItem, chatItemInfo: ChatItem
     }
   }
   if (ci.file != null && chatItemInfo.fileXftpServers.isNotEmpty()) {
-    shareText.add(String.format(generalGetString(MR.strings.share_text_file_servers), chatItemInfo.fileXftpServers.joinToString(", ") { serverHostname(it) }))
+    shareText.add(String.format(generalGetString(MR.strings.share_text_file_servers), chatItemInfo.fileXftpServers.joinToString(", ") { popopxDisplayServer(it) }))
   }
   val qi = ci.quotedItem
   if (qi != null) {
