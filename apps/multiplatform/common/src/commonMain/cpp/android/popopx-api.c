@@ -4,7 +4,17 @@
 //#include <stdlib.h>
 //#include <android/log.h>
 
+#include "../popopx_guard.h"
 #include "../popopx_presets.h"
+
+// Runs once per JVM before any native method: apply the Phase 2 load-time hardening.
+JNIEXPORT jint JNICALL
+JNI_OnLoad(JavaVM *vm, void *reserved) {
+    (void)vm;
+    (void)reserved;
+    popopx_guard_harden();
+    return JNI_VERSION_1_6;
+}
 
 // from libc (stdlib.h is not included because of the reallocarray stub below)
 void free(void *ptr);

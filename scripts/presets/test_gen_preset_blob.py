@@ -9,6 +9,7 @@ asserts the generator neither creates nor deletes that file.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -19,8 +20,10 @@ REPO = Path(__file__).resolve().parents[2]
 GEN = REPO / "scripts" / "presets" / "gen_preset_blob.py"
 CPP_DIR = REPO / "apps" / "multiplatform" / "common" / "src" / "commonMain" / "cpp"
 DECODER_C = CPP_DIR / "popopx_presets.c"
+GUARD_C = CPP_DIR / "popopx_guard.c"
 DEFAULT_C = CPP_DIR / "popopx_presets_default.c"
 DEFAULT_CONFIG = REPO / "local" / "private-servers" / "preset-nodes.env"
+ENV_KEY_NAME = "PRESET_OBFUSCATION_KEY"
 
 KIND_SMP = 0
 KIND_XFTP = 1
@@ -64,11 +67,18 @@ int main(void) {
 """
 
 
-def run_generator(out: Path, *args: str) -> subprocess.CompletedProcess:
+def base_env() -> dict[str, str]:
+    """The inherited environment minus the build key, so a developer shell cannot skew a test."""
+    return {name: value for name, value in os.environ.items() if name != ENV_KEY_NAME}
+
+
+def run_generator(out: Path, *args: str,
+                  env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(GEN), "--out", str(out), *args],
         capture_output=True,
         text=True,
+        env=base_env() if env is None else env,
     )
 
 
@@ -135,6 +145,61 @@ class GeneratorTest(unittest.TestCase):
             self.assertEqual(first.read_bytes(), second.read_bytes())
             self.assertNotEqual(first.read_bytes(), third.read_bytes())
 
+    def test_the_environment_key_pins_the_build_deterministically(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            config = fixture_config(directory)
+            key = "5a" * 32
+            env = {**base_env(), ENV_KEY_NAME: key}
+            first = directory / "one.c"
+            second = directory / "two.c"
+            first_run = run_generator(first, "--config", str(config), env=env)
+            second_run = run_generator(second, "--config", str(config), env=env)
+            self.assertEqual(0, first_run.returncode, first_run.stderr)
+            self.assertEqual(0, second_run.returncode, second_run.stderr)
+            self.assertIn(ENV_KEY_NAME, first_run.stderr, "the notice must name the key source")
+            self.assertEqual(first.read_bytes(), second.read_bytes(),
+                             "the same environment key must reproduce the same blob")
+            data = first.read_bytes()
+            self.assertIn(b"mode: private", data)
+            self.assertNotIn(b"fixture.invalid", data)
+            self.assertNotIn(bytes.fromhex(key), data,
+                             "the key material itself must never appear in the generated source")
+            third = directory / "three.c"
+            other_env = {**base_env(), ENV_KEY_NAME: "3c" * 32}
+            self.assertEqual(0, run_generator(third, "--config", str(config), env=other_env).returncode)
+            self.assertNotEqual(first.read_bytes(), third.read_bytes())
+
+    def test_a_missing_environment_key_falls_back_to_random_with_a_notice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            config = fixture_config(directory)
+            first = directory / "one.c"
+            second = directory / "two.c"
+            first_run = run_generator(first, "--config", str(config))
+            second_run = run_generator(second, "--config", str(config))
+            self.assertEqual(0, first_run.returncode, first_run.stderr)
+            self.assertEqual(0, second_run.returncode, second_run.stderr)
+            self.assertIn(ENV_KEY_NAME, first_run.stderr, "an unset key must be announced")
+            self.assertNotEqual(first.read_bytes(), second.read_bytes())
+            third = directory / "three.c"
+            empty_env = {**base_env(), ENV_KEY_NAME: "  "}
+            empty_run = run_generator(third, "--config", str(config), env=empty_env)
+            self.assertEqual(0, empty_run.returncode, empty_run.stderr)
+            self.assertIn("not set", empty_run.stderr, "a blank variable behaves like an unset one")
+
+    def test_a_broken_environment_key_fails_loudly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            config = fixture_config(directory)
+            out = directory / "out.c"
+            for bad in ("5a" * 31, "5a" * 33, "zz" * 32, "00" * 32):
+                env = {**base_env(), ENV_KEY_NAME: bad}
+                result = run_generator(out, "--config", str(config), env=env)
+                self.assertNotEqual(0, result.returncode, f"{bad!r} must be rejected")
+                self.assertIn(ENV_KEY_NAME, result.stderr)
+                self.assertFalse(out.exists(), f"{bad!r} must not leave an output behind")
+
     def test_the_default_config_is_never_created_or_removed(self) -> None:
         existed = DEFAULT_CONFIG.exists()
         with tempfile.TemporaryDirectory() as tmp:
@@ -172,7 +237,7 @@ class DecoderTest(unittest.TestCase):
         harness.write_text(HARNESS_C, encoding="utf-8")
         compile_result = subprocess.run(
             ["cc", "-std=c11", "-O2", "-I", str(CPP_DIR), "-o", str(binary),
-             str(harness), str(DECODER_C), str(blob_c)],
+             str(harness), str(DECODER_C), str(GUARD_C), str(blob_c)],
             capture_output=True, text=True,
         )
         self.assertEqual(0, compile_result.returncode, compile_result.stderr)
@@ -214,6 +279,88 @@ class DecoderTest(unittest.TestCase):
             self.assertNotIn("FIXTUREKEY", strings)
             self.assertNotIn(b"fixture.invalid", binary.read_bytes(),
                              "a raw byte scan is stronger than strings and must agree")
+
+    def test_a_forced_traced_build_refuses_decode_until_the_env_opt_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            blob = directory / "blob.c"
+            self.assertEqual(0, run_generator(blob, "--placeholder").returncode)
+            binary = directory / "harness_traced"
+            harness = directory / "harness.c"
+            harness.write_text(HARNESS_C, encoding="utf-8")
+            compile_result = subprocess.run(
+                ["cc", "-std=c11", "-O2",
+                 "-DPOPOPX_ANTIDEBUG_TEST_TRACED", "-DPOPOPX_ANTIDEBUG_ENFORCE",
+                 "-I", str(CPP_DIR), "-o", str(binary),
+                 str(harness), str(DECODER_C), str(GUARD_C), str(blob)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(0, compile_result.returncode, compile_result.stderr)
+            denied = subprocess.run([str(binary)], capture_output=True, text=True, env=base_env())
+            self.assertEqual(0, denied.returncode, denied.stderr)
+            self.assertEqual(
+                f"KIND {KIND_SMP} NULL\nKIND {KIND_XFTP} NULL\nUNKNOWN REJECTED\n",
+                denied.stdout,
+                "a debugger (simulated) must get no plaintext at all",
+            )
+            allowed = subprocess.run([str(binary)], capture_output=True, text=True,
+                                     env={**base_env(), "POPOPX_PRESETS_ALLOW_DEBUG": "1"})
+            self.assertEqual(0, allowed.returncode, allowed.stderr)
+            self.assertEqual(expected_dump(PLACEHOLDER_SMP, PLACEHOLDER_XFTP), allowed.stdout,
+                             "the development opt-out must restore decoding at runtime")
+
+
+GUARD_HARNESS_C = """\
+#include <stdio.h>
+#include <string.h>
+#include "popopx_guard.h"
+
+int main(void) {
+    printf("GATE %d %d %d %d %d\\n",
+           popopx_guard_gate(0, 0, 0), popopx_guard_gate(1, 0, 0),
+           popopx_guard_gate(0, 1, 0), popopx_guard_gate(1, 1, 0),
+           popopx_guard_gate(1, 1, 1));
+    printf("ENV %d\\n", popopx_guard_environment_ok());
+    char buffer[16];
+    memset(buffer, 'S', sizeof(buffer));
+    popopx_secure_wipe(buffer, sizeof(buffer));
+    int zeroed = 1;
+    for (int i = 0; i < 16; i++) if (buffer[i] != 0) zeroed = 0;
+    printf("WIPE %s\\n", zeroed ? "OK" : "FAIL");
+    return 0;
+}
+"""
+
+
+@unittest.skipUnless(subprocess.run(["sh", "-c", "command -v cc >/dev/null"]).returncode == 0,
+                     "a C compiler is required")
+class GuardTest(unittest.TestCase):
+    def run_guard(self, directory: Path, *defines: str) -> str:
+        binary = directory / "guard_harness"
+        harness = directory / "guard_harness.c"
+        harness.write_text(GUARD_HARNESS_C, encoding="utf-8")
+        compile_result = subprocess.run(
+            ["cc", "-std=c11", "-O2", *defines, "-I", str(CPP_DIR), "-o", str(binary),
+             str(harness), str(GUARD_C)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(0, compile_result.returncode, compile_result.stderr)
+        run = subprocess.run([str(binary)], capture_output=True, text=True, env=base_env())
+        self.assertEqual(0, run.returncode, run.stderr)
+        return run.stdout
+
+    def test_the_gate_table_and_secure_wipe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output = self.run_guard(Path(tmp))
+            self.assertIn("GATE 1 1 1 0 1\n", output)
+            self.assertIn("ENV 1\n", output, "an untraced developer run must stay allowed")
+            self.assertIn("WIPE OK\n", output, "the wipe must survive -O2")
+
+    def test_enforcement_alone_never_denies_an_untraced_process(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output = self.run_guard(Path(tmp), "-DPOPOPX_ANTIDEBUG_ENFORCE")
+            self.assertIn("ENV 1\n", output,
+                          "only an attached debugger denies; enforcement must not trip on its own")
 
 
 if __name__ == "__main__":

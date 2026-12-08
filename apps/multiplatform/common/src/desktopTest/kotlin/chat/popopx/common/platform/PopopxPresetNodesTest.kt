@@ -29,6 +29,13 @@ class PopopxPresetNodesTest {
   }
 
   @Test
+  fun theJniPayloadIsZeroedOnceDecoded() {
+    val payload = "smp://a@smp1.example.invalid:443\n".encodeToByteArray()
+    assertEquals(listOf("smp://a@smp1.example.invalid:443"), popopxPresetNodeLines(payload))
+    assertTrue(payload.all { it == 0.toByte() }, "the JNI byte array must be wiped after decoding")
+  }
+
+  @Test
   fun aNativeFailureYieldsNothingInsteadOfThrowing() {
     assertEquals(emptyList(), popopxPresetNodesRead("smp") { throw UnsatisfiedLinkError("no library") })
   }

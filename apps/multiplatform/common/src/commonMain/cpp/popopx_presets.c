@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "popopx_guard.h"
+
 /* Emitted by cpp/{desktop,android}/CMakeLists.txt: the generated blob, or the committed
  * placeholder (cpp/popopx_presets_default.c) when CMake cannot find python3. */
 extern const unsigned char popopx_presets_smp_blob[];
@@ -60,6 +62,7 @@ static uint32_t popopx_le32(const unsigned char *bytes) {
 }
 
 char *popopx_preset_nodes(int kind) {
+    if (!popopx_guard_environment_ok()) return NULL;
     popopx_preset_set set;
     if (!popopx_preset_lookup(kind, &set)) return NULL;
     const unsigned char *blob = set.blob;
@@ -122,6 +125,6 @@ char *popopx_preset_nodes(int kind) {
 
 void popopx_preset_nodes_free(char *nodes) {
     if (nodes == NULL) return;
-    memset(nodes, 0, strlen(nodes));
+    popopx_secure_wipe(nodes, strlen(nodes));
     free(nodes);
 }

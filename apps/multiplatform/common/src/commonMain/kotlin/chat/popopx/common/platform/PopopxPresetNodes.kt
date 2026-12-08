@@ -17,9 +17,17 @@ expect object PopopxPresetNodes {
   fun xftp(): List<String>
 }
 
-/** Splits the decoded newline-separated payload; blank lines and stray `\r` never become nodes. */
-internal fun popopxPresetNodeLines(bytes: ByteArray?): List<String> =
-  bytes?.decodeToString()?.split('\n')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+/**
+ * Splits the decoded newline-separated payload; blank lines and stray `\r` never become nodes.
+ * The JNI byte array is the native copy of the plaintext, so it is zeroed as soon as the string
+ * has been built.
+ */
+internal fun popopxPresetNodeLines(bytes: ByteArray?): List<String> {
+  if (bytes == null) return emptyList()
+  val text = bytes.decodeToString()
+  bytes.fill(0)
+  return text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+}
 
 /**
  * The one place a missing/unloaded native library turns into an empty list instead of a crash:

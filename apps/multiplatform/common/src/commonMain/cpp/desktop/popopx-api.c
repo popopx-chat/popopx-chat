@@ -3,7 +3,17 @@
 #include <stdlib.h>
 #include <stdint.h>
 
+#include "../popopx_guard.h"
 #include "../popopx_presets.h"
+
+// Runs once per JVM before any native method: apply the Phase 2 load-time hardening.
+JNIEXPORT jint JNICALL
+JNI_OnLoad(JavaVM *vm, void *reserved) {
+    (void)vm;
+    (void)reserved;
+    popopx_guard_harden();
+    return JNI_VERSION_1_6;
+}
 
 // from the RTS
 void hs_init_with_rtsopts(int * argc, char **argv[]);

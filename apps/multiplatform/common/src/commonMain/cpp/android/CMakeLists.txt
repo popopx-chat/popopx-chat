@@ -21,6 +21,7 @@ project("app")
 # (popopx_presets_default.c) is compiled instead — the golden test keeps the two identical.
 get_filename_component(POPOPX_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../.." ABSOLUTE)
 set(POPOPX_PRESETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(POPOPX_GUARD_SRC "${POPOPX_PRESETS_DIR}/popopx_guard.c")
 set(POPOPX_PRESETS_SRC "${POPOPX_PRESETS_DIR}/popopx_presets.c")
 find_program(POPOPX_PYTHON3 NAMES python3 python py)
 if(POPOPX_PYTHON3)
@@ -49,7 +50,30 @@ add_library( # Sets the name of the library.
     # Provides a relative path to your source file(s).
     popopx-api.c
 
+    ${POPOPX_GUARD_SRC}
     ${POPOPX_PRESETS_SRC})
+
+if(POPOPX_PYTHON3)
+    # Re-runs on every build so an env-key or config edit is picked up without a clean; the
+    # placeholder is mtime-stable, and copy_if_different keeps unchanged blobs from rebuilding.
+    add_custom_target(popopx_presets_refresh
+        COMMAND ${POPOPX_PYTHON3} "${POPOPX_REPO_ROOT}/scripts/presets/gen_preset_blob.py"
+                --out "${POPOPX_PRESET_BLOB}.tmp"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${POPOPX_PRESET_BLOB}.tmp" "${POPOPX_PRESET_BLOB}"
+        COMMENT "Refreshing the obfuscated preset-node blob"
+        VERBATIM)
+    add_dependencies(app-lib popopx_presets_refresh)
+endif()
+
+# Phase 2: preset decode is refused while a debugger is attached. Debug builds keep the seam
+# open for local development, and POPOPX_PRESETS_ALLOW_DEBUG=1 is the runtime opt-out.
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_compile_definitions(app-lib PRIVATE POPOPX_ANTIDEBUG_ENFORCE=1)
+endif()
+option(POPOPX_PTRACE_DENY_ATTACH "Call ptrace(PT_DENY_ATTACH) when the library loads" OFF)
+if(POPOPX_PTRACE_DENY_ATTACH)
+    target_compile_definitions(app-lib PRIVATE POPOPX_PTRACE_DENY_ATTACH=1)
+endif()
 
 # Searches for a specified prebuilt library and stores the path as a
 # variable. Because CMake includes system libraries in the search path by

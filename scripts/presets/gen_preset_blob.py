@@ -5,7 +5,10 @@ The blob is a C translation unit (untracked; it lives in the CMake build directo
 runtime by ``cpp/popopx_presets.c``. Given the git-ignored build config
 (``local/private-servers/preset-nodes.env``) the generator emits:
 
-  * one fresh 32-byte key per build, XORed over the plaintext by *logical* byte position;
+  * one key per build, XORed over the plaintext by *logical* byte position — taken from
+    ``PRESET_OBFUSCATION_KEY`` (64 hex characters) when the build environment provides it, so
+    the key never lives in a tracked file and repeated builds stay byte-identical; unset, a
+    fresh random key is generated and a notice is printed to stderr;
   * segments split on line boundaries, stored length-prefixed (LE32) and shuffled, with an
     ``order[]`` array carrying the storage-slot -> logical-segment mapping;
   * two decoy byte arrays so the real blob is not the only high-entropy array in the image.
@@ -32,6 +35,7 @@ random key on every configure, which is intended: the key exists only in that bu
 from __future__ import annotations
 
 import argparse
+import os
 import random
 import secrets
 import sys
@@ -42,6 +46,7 @@ VERSION = 1
 KEY_SIZE = 32
 MAX_SEGMENTS = 16
 MAX_PLAINTEXT = 1 << 20  # sanity bound; the config never holds more than a handful of URIs
+ENV_KEY_NAME = "PRESET_OBFUSCATION_KEY"
 
 KIND_SMP = 0
 KIND_XFTP = 1
@@ -175,7 +180,24 @@ def private_decoys(rng) -> list[bytes]:
             bytes(rng.getrandbits(8) for _ in range(rng.randint(17, 64)))]
 
 
-def generate(config_path: Path | None, force_placeholder: bool, seed: int | None) -> str:
+def parse_env_key(environ) -> bytes | None:
+    """The build-environment key, or None when the variable is unset or empty."""
+    value = environ.get(ENV_KEY_NAME, "").strip()
+    if not value:
+        return None
+    if len(value) != KEY_SIZE * 2 or any(char not in "0123456789abcdefABCDEF" for char in value):
+        raise PresetError(f"{ENV_KEY_NAME} must be exactly {KEY_SIZE * 2} hexadecimal characters")
+    key = bytes.fromhex(value)
+    if not any(key):
+        raise PresetError(f"refusing to build a private blob with an all-zero {ENV_KEY_NAME}")
+    return key
+
+
+def generate(config_path: Path | None, force_placeholder: bool, seed: int | None,
+             environ=None) -> str:
+    if environ is None:
+        environ = os.environ
+    env_key = parse_env_key(environ)
     configured: dict[int, list[str]] = {}
     if config_path is not None and not force_placeholder:
         if config_path.exists():
@@ -188,10 +210,24 @@ def generate(config_path: Path | None, force_placeholder: bool, seed: int | None
             raise PresetError(f"config {config_path} does not exist")
     mode = "private" if configured else "placeholder"
     if mode == "private":
-        rng = random.Random(seed) if seed is not None else secrets.SystemRandom()
-        key = bytes(rng.getrandbits(8) for _ in range(KEY_SIZE))
-        if not any(key):
-            raise PresetError("refusing to build a private blob with an all-zero key")
+        if seed is not None:
+            rng = random.Random(seed)
+            key = bytes(rng.getrandbits(8) for _ in range(KEY_SIZE))
+            if not any(key):
+                raise PresetError("refusing to build a private blob with an all-zero key")
+        elif env_key is not None:
+            # Deterministic key and shuffle: repeated builds from the same environment are
+            # byte-identical, and CI can pin the key without storing it in a tracked file.
+            rng = random.Random(int.from_bytes(env_key, "big"))
+            key = env_key
+            print(f"gen_preset_blob: using {ENV_KEY_NAME} from the environment", file=sys.stderr)
+        else:
+            rng = secrets.SystemRandom()
+            key = bytes(rng.getrandbits(8) for _ in range(KEY_SIZE))
+            if not any(key):
+                raise PresetError("refusing to build a private blob with an all-zero key")
+            print(f"gen_preset_blob: {ENV_KEY_NAME} is not set; generated a fresh random "
+                  "build key (controlled local-development fallback)", file=sys.stderr)
     else:
         key = bytes(KEY_SIZE)
     chunks = []
@@ -218,7 +254,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--placeholder", action="store_true",
                         help="force placeholder mode even if a config file exists")
     parser.add_argument("--seed", type=int, default=None,
-                        help="deterministic key and shuffle for tests (never used by builds)")
+                        help="deterministic key and shuffle for tests (never used by builds; "
+                             "takes precedence over the environment key)")
     args = parser.parse_args(argv)
     try:
         output = generate(Path(args.config), args.placeholder, args.seed)
