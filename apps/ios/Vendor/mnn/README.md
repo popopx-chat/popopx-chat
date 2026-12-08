@@ -1,20 +1,10 @@
-# MNN on-device LLM (DORMANT)
+# MNN on-device LLM (LINKED IN DEVICE BUILDS)
 
-Tier 3 of the local inference ladder. The Swift side (`PopopxMNNEngine`, `PopopxMNNModelManager`)
-and the Objective-C++ bridge (`POPOPXChat/PopopxMNNBridge.mm`) are complete and tested; the
-vendored engine itself is **not** linked in the shipping build. This file is the activation
-recipe, written from measurements taken on 2026-12-07, so it can be re-run rather than guessed.
-
-## Why it is dormant
-
-- `mnn_3.6.2_ios_armv82_cpu_metal.zip` (3,639,079 B,
-  sha256 `e095b387a85339d3926ba090e2d48fa2303a43f11e1cb3115f91b77174c9b9dd`) ships a static
-  `MNN.framework` whose binary is **11,882,016 B and arm64-only** (`lipo -info`: `arm64`), with no
-  simulator slice.
-- Linking it therefore (a) breaks every simulator test target, and (b) grows the `.ipa` by ~12 MB
-  before any model exists — both explicitly out of scope for this round ("零安装包体积膨胀").
-- `PopopxMNNBridge.isCompiledIn` returns NO, every bridge call degrades to "not loaded", and the
-  ladder skips tier 3. No `MNN::` symbol is named, so the linker never asks for the library.
+Tier 3 of the local inference ladder. The Swift side (`PopopxMNNEngine`, `PopopxMNNModelManager`),
+the Objective-C++ bridge (`POPOPXChat/PopopxMNNBridge.mm`) and the vendor wiring below are live in
+**device** builds since 2026-12-08; simulator builds keep the dormant stub so the test suite never
+links the arm64-only archive. This file is the activation recipe, written from measurements, so it
+can be re-run rather than guessed.
 
 ## Artifact
 
@@ -24,9 +14,10 @@ Bytes  3639079
 SHA256 e095b387a85339d3926ba090e2d48fa2303a43f11e1cb3115f91b77174c9b9dd
 ```
 
-The zip extracts `MNN.framework/` (device arm64, CPU + Metal) and a header tree whose root
-contains `Transformer/llm.hpp` — **not** an `MNN/` directory, while `llm.hpp` includes
-`<MNN/expr/Expr.hpp>`. The include layout below creates the expected `MNN/` prefix as a symlink.
+The zip extracts `MNN-iOS-CPU-GPU/Static/MNN.framework/` — a static framework whose binary is
+**11,882,016 B and arm64-only** (`lipo -info`: `arm64`), no simulator slice. Its headers live in
+`Headers/` with `llm/llm.hpp`; there is no separate include root and no `libMNN.a`, so the link
+uses `-F …/Static -framework MNN`, not `-lMNN`.
 
 ## Activation steps (device builds only)
 
@@ -35,25 +26,37 @@ cd apps/ios
 curl -LO https://github.com/alibaba/MNN/releases/download/3.6.2/mnn_3.6.2_ios_armv82_cpu_metal.zip
 shasum -a 256 mnn_3.6.2_ios_armv82_cpu_metal.zip      # must equal the digest above
 mkdir -p Vendor/mnn && unzip -q mnn_3.6.2_ios_armv82_cpu_metal.zip -d Vendor/mnn
-# headers: make <MNN/...> resolve to the extracted include root
-ln -s . Vendor/mnn/include/MNN
+# headers: <MNN/...> resolves into the framework's Headers/, llm.hpp as Transformer/llm.hpp
+mkdir -p Vendor/mnn/include
+ln -s ../MNN-iOS-CPU-GPU/Static/MNN.framework/Headers Vendor/mnn/include/MNN
+ln -s llm Vendor/mnn/MNN-iOS-CPU-GPU/Static/MNN.framework/Headers/Transformer
 ```
 
-Then, on the **POPOPXChat** target only:
+Then, on the **POPOPXChat** target, all settings are sdk-conditional so simulator builds stay
+dormant:
 
-1. `GCC_PREPROCESSOR_DEFINITIONS += POPPX_MNN_ENABLED=1`
-2. `LIBRARY_SEARCH_PATHS += $(SRCROOT)/Vendor/mnn/ios/arm64`
-3. `OTHER_LDFLAGS += -lMNN -lc++`
-4. Link frameworks: `Metal`, `MetalKit`, `Accelerate`, `CoreML`, `CoreGraphics`, `CoreVideo`,
-   `Foundation`, `Security`.
-5. Because the archive is arm64-only, build and test **device destinations only** while it is
-   linked, or replace it with an xcframework that carries a simulator slice. Do not "fix" the
-   simulator failure by disabling test targets.
+1. `GCC_PREPROCESSOR_DEFINITIONS[sdk=iphoneos*] += POPPX_MNN_ENABLED=1`
+2. `HEADER_SEARCH_PATHS[sdk=iphoneos*] += $(PROJECT_DIR)/Vendor/mnn/include`
+3. `OTHER_LDFLAGS[sdk=iphoneos*] += -lc++ -F $(PROJECT_DIR)/Vendor/mnn/MNN-iOS-CPU-GPU/Static
+   -framework MNN` plus `Metal`, `MetalKit`, `Accelerate`, `CoreML`, `CoreGraphics`, `CoreVideo`,
+   `Foundation`, `Security` (transitive needs of the archive).
+4. `OTHER_LDFLAGS += -lc++` (all SDKs; the bridge stub still compiles as ObjC++).
 
-`PopopxMNNBridge.mm` reaches the header as `#import "../Vendor/mnn/include/MNN/Transformer/llm.hpp"`,
-so no header-search paths are needed once step 4's layout exists. The framework binary and the
-zip stay untracked — add `apps/ios/Vendor/mnn/` (minus this README) to `.git/info/exclude` before
-extracting.
+`PopopxMNNBridge.mm` reaches the header as `#import "../Vendor/mnn/include/MNN/Transformer/llm.hpp"`;
+`llm.hpp`'s `<MNN/expr/Expr.hpp>` resolves through the same `include/` root. The framework binary
+and the zip stay untracked — keep `apps/ios/Vendor/mnn/` (minus this README) in
+`.git/info/exclude`. Because the archive is arm64-only, device builds link it and simulator builds
+compile the stub; do not "fix" the simulator by disabling test targets.
+
+## Runtime backend: CPU, on purpose
+
+`PopopxMNNBridge` pins `{"backend_type":"cpu"}` before `load()`. Measured on 2026-12-08 (iPhone17,2,
+iOS 27.2.1): with `backend_type=metal`, asking the whisper bar one question loaded the 1.7B model
+and the app died with SIGKILL — the jetsam report reads `reason: per-process-limit`, high-water
+≈3.5 GB (rpages 218,046 lifetimeMax 221,028). The Metal backend materializes the HQQ 4-bit weights
+as fp16 at load (~3.4 GB for 1.7B); the CPU backend keeps them int4 (~1.1 GB resident) and stays
+under the limit. The archive's Metal kernels are simply not reachable this way for these weight
+files; do not "restore" metal without a weight format that Metal runs natively.
 
 Known layout facts the .mm relies on (measured against the 3.6.2 headers):
 `MNN::Transformer::Llm::createLLM(const std::string& config_path)` takes the path of the model

@@ -62,10 +62,12 @@
         _lastError = @"MNN createLLM returned null";
         return NO;
     }
-    // The vendored archive is the CPU+Metal build, but the published model configs carry no
-    // backend_type and LlmConfig defaults to cpu; request Metal before load() builds the
-    // executor. Ops the Metal backend lacks fall back per-op to CPU inside MNN.
-    llm->set_config(R"({"backend_type":"metal"})");
+    // CPU is deliberate. The vendored archive is the CPU+Metal build and the 4-bit weight
+    // files run natively on CPU, but the Metal backend materializes those int4 weights as
+    // fp16 at load: 1.7B alone becomes ~3.4 GB and iOS kills the process at its per-process
+    // jetsam limit (measured 2026-12-08: reason per-process-limit, ~3.5 GB high-water).
+    // Pinning cpu keeps the weights int4 and the process under the limit.
+    llm->set_config(R"({"backend_type":"cpu"})");
     llm->load();
     _llm = std::shared_ptr<MNN::Transformer::Llm>(llm);
     _lastError = @"";
