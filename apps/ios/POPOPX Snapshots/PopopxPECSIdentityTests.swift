@@ -327,7 +327,7 @@ final class PopopxPECSIdentityTests: XCTestCase {
         let vectors = try loadVectors()
         func request(for publicKey: Data) -> PopopxPECSPairRequest? {
             PopopxPECSPairRequest(
-                text: "popopx://device-pair?v=1&pk=ed25519:\(publicKey.popopxBase64URL)&n=0011223344556677"
+                legacyText: "popopx://device-pair?v=1&pk=ed25519:\(publicKey.popopxBase64URL)&n=0011223344556677"
             )
         }
         let a1 = try XCTUnwrap(vectors.first { $0.caseID == "A1_prime_key_valid_sig" })

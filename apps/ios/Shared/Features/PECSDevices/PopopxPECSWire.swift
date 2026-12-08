@@ -309,14 +309,19 @@ enum PopopxPECSDeviceID {
 
 // MARK: - Pairing request
 
-/// One parsed `popopx://device-pair` / `popopx://pair` QR. Strict by design:
-/// unknown query keys, malformed base64url, a non-hex nonce or a mismatched
-/// version all fail the parse instead of being guessed around.
+/// One pairing request, from either the v0.3 binary offer
+/// (`PopopxPECSOffer`) or the legacy query-code format
+/// (`init?(legacyText:)`). The legacy initializer is isolated on purpose: the
+/// binary offer never degrades into it, and a `pk`/`n` code is never
+/// reinterpreted as a `d=` payload.
 struct PopopxPECSPairRequest: Identifiable, Equatable, Sendable {
     let deviceID: String
     let publicKey: Data
     let x25519Key: Data?
     let nonce: String
+    /// The signed `not_after` of a v0.3 offer, 0 for legacy codes. It feeds
+    /// the challenge binding, so it must travel with the request.
+    let notAfter: Int64
     let transports: [String]
     let name: String?
     let chip: String?
@@ -340,15 +345,33 @@ struct PopopxPECSPairRequest: Identifiable, Equatable, Sendable {
         guard nonce.count == PopopxPECSChallengeBinding.nonceByteCount * 2,
               let bytes = Data(popopxPECSHex: nonce)
         else { return nil }
-        return PopopxPECSChallengeBinding(publicKey: publicKey, nonce: bytes)
+        return PopopxPECSChallengeBinding(publicKey: publicKey, nonce: bytes, notAfter: notAfter)
     }
 
     private static let allowedKeys: Set<String> = [
         "v", "id", "pk", "x", "n", "caps", "name", "chip", "lan", "port"
     ]
 
-    init?(text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The production constructor: every invariant already held by a parsed
+    /// `PopopxPECSOffer` (121-byte record verified by the shared C core).
+    init(offer: PopopxPECSOffer, transports: [String] = ["ble"]) {
+        self.deviceID = offer.derivedDeviceID
+        self.publicKey = offer.peerPublicKey
+        self.x25519Key = nil
+        self.nonce = offer.nonce.popopxPECSHex
+        self.notAfter = offer.notAfter
+        self.transports = transports
+        self.name = nil
+        self.chip = nil
+        self.lanAddress = nil
+        self.lanPort = nil
+        self.raw = offer.rawURI
+    }
+
+    /// The pre-v0.3 `?v=1&pk=…&n=…` code. Kept for devices in the field; no
+    /// path turns a binary offer into this format or vice versa.
+    init?(legacyText: String) {
+        let trimmed = legacyText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 4096,
               let components = URLComponents(string: trimmed),
               components.scheme?.lowercased() == PopopxPECS.pairingScheme,
@@ -440,6 +463,7 @@ struct PopopxPECSPairRequest: Identifiable, Equatable, Sendable {
         self.publicKey = publicKey
         self.x25519Key = x25519Key
         self.nonce = nonce.lowercased()
+        self.notAfter = 0
         self.transports = transports
         self.name = name
         self.chip = chip

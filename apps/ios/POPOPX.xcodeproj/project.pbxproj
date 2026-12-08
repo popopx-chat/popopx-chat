@@ -313,6 +313,8 @@
 		8BD0C0DE30C000000003010B /* PopopxPECSCurve25519.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C000000003000B /* PopopxPECSCurve25519.swift */; };
 		8BD0C0DE30C000000003010C /* PopopxPECSNoiseSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C000000003000C /* PopopxPECSNoiseSession.swift */; };
 		8BD3C1BE30C0000000F10101 /* PopopxPECSIdentityCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD3C1BE30C0000000F10001 /* PopopxPECSIdentityCore.swift */; };
+		8BD4C2BE30C0000000F20101 /* PopopxPECSOffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD4C2BE30C0000000F20001 /* PopopxPECSOffer.swift */; };
+		8BD4C2BE30C0000000F20102 /* PopopxPECSOfferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD4C2BE30C0000000F20002 /* PopopxPECSOfferTests.swift */; };
 		8BD3C1BE30C0000000F10102 /* PopopxPECSIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD3C1BE30C0000000F10002 /* PopopxPECSIdentityTests.swift */; };
 		8BD3C1BE30C0000000F10103 /* PopopxPECSCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8BD3C1BE30C0000000F10003 /* PopopxPECSCore.xcframework */; };
 		8BD3C1BE30C0000000F10104 /* PopopxPECSCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8BD3C1BE30C0000000F10003 /* PopopxPECSCore.xcframework */; };
@@ -858,6 +860,8 @@
 		8BD0C0DE30C000000003000B /* PopopxPECSCurve25519.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSCurve25519.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C000000003000C /* PopopxPECSNoiseSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSNoiseSession.swift; sourceTree = "<group>"; };
 		8BD3C1BE30C0000000F10001 /* PopopxPECSIdentityCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSIdentityCore.swift; sourceTree = "<group>"; };
+		8BD4C2BE30C0000000F20001 /* PopopxPECSOffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSOffer.swift; sourceTree = "<group>"; };
+		8BD4C2BE30C0000000F20002 /* PopopxPECSOfferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSOfferTests.swift; sourceTree = "<group>"; };
 		8BD3C1BE30C0000000F10002 /* PopopxPECSIdentityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSIdentityTests.swift; sourceTree = "<group>"; };
 		8BD3C1BE30C0000000F10003 /* PopopxPECSCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = generated/PopopxPECSCore.xcframework; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000040001 /* PopopxHealthBriefCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthBriefCore.swift; sourceTree = "<group>"; };
@@ -1784,6 +1788,7 @@
 				8BD0C0DE30C0000000030009 /* PopopxPECSBinary.swift */,
 				8BD0C0DE30C000000003000B /* PopopxPECSCurve25519.swift */,
 				8BD0C0DE30C000000003000C /* PopopxPECSNoiseSession.swift */,
+				8BD4C2BE30C0000000F20001 /* PopopxPECSOffer.swift */,
 			);
 			path = PECSDevices;
 			sourceTree = "<group>";
@@ -1910,6 +1915,7 @@
 				8BD1A1DE312A000000000009 /* PopopxLocalAITests.swift */,
 				8BD2B2EF312B00000000000B /* PopopxBotIssuerTrustTests.swift */,
 				8BD3C1BE30C0000000F10002 /* PopopxPECSIdentityTests.swift */,
+				8BD4C2BE30C0000000F20002 /* PopopxPECSOfferTests.swift */,
 				E5AEC0C12F9C000100270665 /* SnapshotTests.swift */,
 			);
 			path = "POPOPX Snapshots";
@@ -2289,6 +2295,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8BD3C1BE30C0000000F10101 /* PopopxPECSIdentityCore.swift in Sources */,
+				8BD4C2BE30C0000000F20101 /* PopopxPECSOffer.swift in Sources */,
 				64C06EB52A0A4A7C00792D4D /* ChatItemInfoView.swift in Sources */,
 				8CC317442D4FEB9B00292A20 /* EndlessScrollView.swift in Sources */,
 				640417CE2B29B8C200CCB412 /* NewChatView.swift in Sources */,
@@ -2668,6 +2675,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8BD3C1BE30C0000000F10102 /* PopopxPECSIdentityTests.swift in Sources */,
+				8BD4C2BE30C0000000F20102 /* PopopxPECSOfferTests.swift in Sources */,
 				E5AEC0D32F9C000100270665 /* BadgePriorityTests.swift in Sources */,
 				8BDEC0DE2F9C0001002706B7 /* CoordinationTests.swift in Sources */,
 				8BDEC0DE2F9C0001002706D3 /* PopopxPersonalMemoryStoreTests.swift in Sources */,

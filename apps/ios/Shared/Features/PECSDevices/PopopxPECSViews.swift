@@ -55,7 +55,9 @@ final class PopopxPECSPairInbox: ObservableObject {
     private init() {}
 
     func handleScanned(text: String) -> Bool {
-        guard let request = PopopxPECSPairRequest(text: text) else { return false }
+        guard let request = Self.strictRequest(from: text)
+            ?? PopopxPECSPairRequest(legacyText: text)
+        else { return false }
         pending = Pending(request: request, attach: .scanner)
         return true
     }
@@ -64,10 +66,21 @@ final class PopopxPECSPairInbox: ObservableObject {
         guard url.scheme?.lowercased() == PopopxPECS.pairingScheme,
               let host = url.host?.lowercased(),
               PopopxPECS.pairingHosts.contains(host),
-              let request = PopopxPECSPairRequest(text: url.absoluteString)
+              let request = Self.strictRequest(from: url.absoluteString)
+                ?? PopopxPECSPairRequest(legacyText: url.absoluteString)
         else { return false }
         pending = Pending(request: request, attach: .url)
         return true
+    }
+
+    /// The v0.3 binary offer is tried first and byte-strict; only if the text
+    /// is not one does the legacy query-code parser get a look.
+    private static func strictRequest(from text: String) -> PopopxPECSPairRequest? {
+        guard let offer = try? PopopxPECSOffer.parse(
+            uri: text,
+            nowSeconds: Int64(Date().timeIntervalSince1970)
+        ) else { return nil }
+        return PopopxPECSPairRequest(offer: offer)
     }
 }
 

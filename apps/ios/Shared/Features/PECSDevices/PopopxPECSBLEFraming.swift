@@ -8,7 +8,7 @@
 //  Authorization write and a CRL write. The characteristic boundary is:
 //
 //      RX 5ec50002 / TX 5ec50003   u16 LE length | frame   (D2D + control)
-//      Offer 5ec50004              raw bytes               (121-byte 0xB8 offer)
+//      Offer 5ec50004              raw bytes               (UTF-8 pair URI, ≤288 bytes, no terminator)
 //      Authorization 5ec50005      raw bytes               (one binary 'PC' credential, single write)
 //      CRL 5ec50006                raw bytes               (whole 'P' write or B/K/E fragments)
 //

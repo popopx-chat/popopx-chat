@@ -52,7 +52,7 @@ final class PopopxPECSWireTests: XCTestCase {
     // MARK: - Pairing request
 
     func testPairingRequestParsesValidDeviceQR() {
-        let request = PopopxPECSPairRequest(text: pairingURI(validQuery))
+        let request = PopopxPECSPairRequest(legacyText: pairingURI(validQuery))
         XCTAssertNotNil(request)
         XCTAssertEqual(request?.deviceID, "POPX-S52W-QWN5-C0G0-450Y")
         XCTAssertEqual(request?.publicKeyBase64URL, publicKeyB64)
@@ -71,7 +71,7 @@ final class PopopxPECSWireTests: XCTestCase {
         // `popopx://pair` is the embedded-web demo's own spelling; a code with no
         // `id` still parses and the ID is derived from the key.
         let request = PopopxPECSPairRequest(
-            text: pairingURI("v=1&pk=\(publicKeyB64)&n=abcd", host: "pair")
+            legacyText: pairingURI("v=1&pk=\(publicKeyB64)&n=abcd", host: "pair")
         )
         XCTAssertNotNil(request)
         XCTAssertEqual(request?.deviceID, derivedDeviceID)
@@ -82,7 +82,7 @@ final class PopopxPECSWireTests: XCTestCase {
 
     func testPairingRequestDefaultsPortWhenLANHasNone() {
         let request = PopopxPECSPairRequest(
-            text: pairingURI("v=1&pk=\(publicKeyB64)&n=abcd&lan=10.0.0.7")
+            legacyText: pairingURI("v=1&pk=\(publicKeyB64)&n=abcd&lan=10.0.0.7")
         )
         XCTAssertEqual(request?.lanPort, PopopxPECS.lanDefaultPort)
         XCTAssertEqual(request?.endpoint, "10.0.0.7:\(PopopxPECS.lanDefaultPort)")
@@ -105,7 +105,7 @@ final class PopopxPECSWireTests: XCTestCase {
             pairingURI("v=1&pk=\(publicKeyB64)&n=abcd&caps=wifi,bluetooth!")     // bad caps token
         ]
         for text in bad {
-            XCTAssertNil(PopopxPECSPairRequest(text: text), "should reject: \(text)")
+            XCTAssertNil(PopopxPECSPairRequest(legacyText: text), "should reject: \(text)")
         }
     }
 
@@ -372,9 +372,9 @@ final class PopopxPECSWireTests: XCTestCase {
 
         // The 16-byte challenge is what the parser binds; a legacy 8-byte
         // nonce keeps the unbound 11-field grant.
-        let bound = PopopxPECSPairRequest(text: pairingURI("v=1&pk=\(publicKeyB64)&n=\(challengeNonceHex)"))
+        let bound = PopopxPECSPairRequest(legacyText: pairingURI("v=1&pk=\(publicKeyB64)&n=\(challengeNonceHex)"))
         XCTAssertEqual(bound?.challengeBinding?.pairingIDHex, pinnedBoundPairingID)
-        XCTAssertNil(PopopxPECSPairRequest(text: pairingURI(validQuery))?.challengeBinding)
+        XCTAssertNil(PopopxPECSPairRequest(legacyText: pairingURI(validQuery))?.challengeBinding)
         XCTAssertNil(PopopxPECSChallengeBinding(
             publicKey: Data((0..<32).map { UInt8($0) }),
             nonce: Data(popopxPECSHex: "0011223344556677")!
@@ -382,7 +382,7 @@ final class PopopxPECSWireTests: XCTestCase {
     }
 
     func testBoundGrantCanonicalBodyPinsChallengeFields() {
-        let request = PopopxPECSPairRequest(text: pairingURI("v=1&pk=\(publicKeyB64)&n=\(challengeNonceHex)"))
+        let request = PopopxPECSPairRequest(legacyText: pairingURI("v=1&pk=\(publicKeyB64)&n=\(challengeNonceHex)"))
         let binding = request?.challengeBinding
         XCTAssertNotNil(binding)
 

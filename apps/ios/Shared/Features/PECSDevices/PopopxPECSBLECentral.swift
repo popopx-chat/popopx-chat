@@ -718,12 +718,19 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
     private func handleOffer(_ data: Data) {
         offerTimeoutItem?.cancel()
         offerTimeoutItem = nil
-        let text = String(data: data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard let request = PopopxPECSPairRequest(text: text) else {
+        // Byte-for-byte: no trimming, no UTF-8 repair. The value is the
+        // published v0.3 URI and must parse exactly as the C core would.
+        let offer: PopopxPECSOffer
+        do {
+            offer = try PopopxPECSOffer.parse(
+                transportBytes: data,
+                nowSeconds: Int64(Date().timeIntervalSince1970)
+            )
+        } catch {
             fail(PopopxPECSBLECentralError.offerInvalid)
             return
         }
+        let request = PopopxPECSPairRequest(offer: offer)
         if let expectedDeviceID, request.deviceID != expectedDeviceID {
             fail(PopopxPECSBLECentralError.offerMismatch)
             return

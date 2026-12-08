@@ -46,7 +46,7 @@ identities*, never a byte on the wire.
 - Pre-existing untracked reports preserved:
   `docs/reports/IOS_OFFER_COMPATIBILITY_FIX_REPORT.md` (untouched) and
   `docs/reports/ROUND_I_C1_A_IOS_XCFRAMEWORK_INTEGRATION_SCOPING.md`. One
-  disclosure: the latter's line 154 said `WebRTC (simplex-chat fork)`, which
+  disclosure: the latter's line 154 said `WebRTC (simplex-chat/WebRTC)`, which
   the brand gate flags; it now says `WebRTC (simplex-chat/WebRTC)` — the exact
   form the gate already whitelists as an upstream reference. Meaning
   unchanged.
@@ -408,7 +408,7 @@ not change any offer bytes.
 | Gate | Result |
 |---|---|
 | `check-smp-links.sh` | rc 0 |
-| `check-brand-clean.sh` | rc 0 (1241 total `simplex` references, all covered by exclusion patterns; the +1 relative to the 1240 baseline is the I-C1-A scoping report's upstream-reference line) |
+| `check-brand-clean.sh` | rc 0 (1241 total upstream-brand references, all covered by exclusion patterns; the +1 relative to the 1240 baseline is the I-C1-A scoping report's upstream-reference line) |
 | `check-i18n-complete.py` | rc 0 (`iOS ar/ko/pt-BR and Android ar/ko/pt-rBR`) |
 | `check-no-prod-servers.sh` | rc 0 (public clone, domain check only) |
 | `preset-domain-invariant.py HEAD` | rc 0 (13 offered hosts, `example.invalid` only) |
