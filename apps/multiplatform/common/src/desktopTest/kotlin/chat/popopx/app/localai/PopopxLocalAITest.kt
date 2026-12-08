@@ -37,6 +37,7 @@ import chat.popopx.common.localai.PopopxMnnSealer
 import chat.popopx.common.localai.PopopxMnnSealFailure
 import chat.popopx.common.localai.PopopxMnnSecrets
 import chat.popopx.common.localai.popopxMnnModelUpToDate
+import chat.popopx.common.platform.settings
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -429,6 +430,50 @@ internal class PopopxLocalAITest {
         FixtureTransport(mapOf(TestCatalog.URL_A_HF to TestCatalog.fileA, TestCatalog.URL_B_HF to TestCatalog.fileB)),
       )
       assertEquals(TestCatalog.MODEL_ID, alive.install(entry).id)
+    }
+  }
+
+  // MARK: Route policy vs. model downloads (FIX_LOCAL_MODEL_DOWNLOAD_BLOCKED_IN_LOCAL_TIER_MODE)
+
+  @Test
+  fun aPinnedOnDeviceTierNeverBlocksTheModelDownloadOrItsMirrorFallback() {
+    // The field repro: with 首选层级 = 优先 MNN 端侧, a download tap failed before any byte left
+    // the phone, as if the inference route guard had intercepted a model-asset fetch. The tier
+    // policy only decides who answers chat; the models list must stay downloadable in every
+    // tier — downloading the package is what makes the pinned tier usable at all.
+    val hadPolicyKey = settings.hasKey(PopopxAIRuntime.POLICY_KEY)
+    val previous = PopopxAIRuntime.policy()
+    try {
+      PopopxAIRuntime.setPolicy(PopopxLocalAIPolicy.Preferred(PopopxLocalAITier.MnnOnDevice))
+      assertEquals(
+        PopopxLocalAIPolicy.Preferred(PopopxLocalAITier.MnnOnDevice),
+        PopopxAIRuntime.policy(),
+        "the pinned tier must actually be live while the download runs",
+      )
+      withTempDir { dir ->
+        val files = TestCatalog.huggingFaceFiles()
+        // Only the mirror answers: the walk must still start and fall back while the tier is pinned.
+        val transport = FixtureTransport(
+          mapOf(TestCatalog.MIRROR_A to TestCatalog.fileA, TestCatalog.MIRROR_B to TestCatalog.fileB)
+        )
+        val manager = testManager(dir, TestCatalog.envelope(TestCatalog.manifest(files)), transport)
+        val record = manager.install(manager.catalog().getOrThrow().single())
+        assertEquals(TestCatalog.MODEL_ID, record.id)
+        assertEquals(
+          listOf(TestCatalog.URL_A_HF, TestCatalog.MIRROR_A, TestCatalog.URL_B_HF, TestCatalog.MIRROR_B),
+          transport.requested,
+          "the pinned tier must not intercept the fetch: primary first, then the mirror fallback",
+        )
+        val work = manager.prepareWorkingDirectory(TestCatalog.MODEL_ID)
+        assertTrue(File(work, "config.json").readBytes().contentEquals(TestCatalog.fileA))
+        assertTrue(File(work, "tokenizer.mtok").readBytes().contentEquals(TestCatalog.fileB))
+      }
+    } finally {
+      if (hadPolicyKey) {
+        PopopxAIRuntime.setPolicy(previous)
+      } else {
+        settings.remove(PopopxAIRuntime.POLICY_KEY)
+      }
     }
   }
 

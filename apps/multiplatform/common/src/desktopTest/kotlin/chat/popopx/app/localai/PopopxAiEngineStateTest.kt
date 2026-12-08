@@ -5,6 +5,7 @@ import chat.popopx.common.localai.popopxMnnDownloadSources
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -74,6 +75,26 @@ class PopopxAiEngineStateTest {
   }
 
   @Test
+  fun theDownloadPathNeverConsultsTheInferenceTierPolicy() {
+    // FIX_LOCAL_MODEL_DOWNLOAD_BLOCKED_IN_LOCAL_TIER_MODE: model weights are an asset fetch, not
+    // a chat request. The tier policy may only steer inference; if a future edit routes the
+    // download through the policy (or through the AIRuntime facade that owns it), the pinned
+    // 优先 MNN 端侧 tier would again be unable to fetch the very package it needs.
+    for (relative in listOf(
+      "common/src/commonMain/kotlin/chat/popopx/common/localai/PopopxMnnModelManager.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/localai/PopopxMnnDownloader.kt",
+    )) {
+      val code = codeOnly(sources(relative))
+      for (guard in listOf("PopopxLocalAIPolicy", "PopopxAIRuntime", "POLICY_KEY")) {
+        assertFalse(
+          guard in code,
+          "$relative must not consult $guard — model downloads run in every tier",
+        )
+      }
+    }
+  }
+
+  @Test
   fun theFourBModelManifestPinsThePublishedFiles() {
     val models = PopopxMnnCatalogVerifier().verify().getOrThrow()
     val fourB = models.single { it.id == "qwen3-4b-4bit" }
@@ -112,4 +133,8 @@ class PopopxAiEngineStateTest {
     }
     error("$relative not found walking up from ${System.getProperty("user.dir")}")
   }
+
+  /** Strip comments before absence censuses; `//` inside URLs must survive. */
+  private fun codeOnly(text: String): String =
+    text.replace(Regex("/\\*[\\s\\S]*?\\*/"), "").replace(Regex("(?<!:)\\/\\/[^\\n]*"), "")
 }
