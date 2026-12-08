@@ -2352,6 +2352,7 @@ fun ComposeView(
             sessionKey = if (rhId == null) chat.id else "$rhId:${chat.id}",
             draftText = composeState.value.message.text,
             history = { chatsCtx.chatItems.value.takeLast(PopopxEcoAssistantState.CONTEXT_WINDOW).map { it.text } },
+            autoReplyContactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId,
           )
           Divider()
           val broadcastPlaceholder = (chat.chatInfo as? ChatInfo.Group)?.groupInfo?.let { gi ->

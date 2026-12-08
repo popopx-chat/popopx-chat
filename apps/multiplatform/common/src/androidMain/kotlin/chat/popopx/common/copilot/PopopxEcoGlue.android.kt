@@ -19,6 +19,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +76,17 @@ private fun PopopxEcoCalendarPermissionRow(session: PopopxEcoSession) {
     // A partial grant is a denial for this feature: READ without WRITE means a card that cannot be
     // confirmed, and telling the user the assistant is ready would be the wrong answer.
     session.onPermissionResult(results.values.all { it })
+  }
+  // 「若未授予日历权限，直接发起系统日历权限请求」: a turn that needed the calendar without the
+  // permission bumps the session's tick, and the system dialog opens without a second tap. The
+  // handled-tick memory keeps a recomposition (or returning to the chat) from re-prompting.
+  var handledTick by rememberSaveable(session.key) { mutableStateOf(0) }
+  LaunchedEffect(session.permissionRequestTick) {
+    val tick = session.permissionRequestTick
+    if (tick > handledTick && !session.permissionsGranted) {
+      handledTick = tick
+      launcher.launch(PopopxAndroidCalendar.POPOPX_CALENDAR_PERMISSIONS)
+    }
   }
   Row(
     Modifier

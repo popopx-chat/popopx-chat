@@ -25,6 +25,7 @@ import chat.popopx.common.model.ChatController.getNetCfg
 import chat.popopx.common.model.ChatController.setNetCfg
 import chat.popopx.common.model.ChatModel.changingActiveUserMutex
 import chat.popopx.common.model.GroupFeature.Files
+import chat.popopx.common.autoreply.popopxAutoReplyObserveIncoming
 import chat.popopx.common.eco.PopopxEcoRuntime
 import chat.popopx.common.eco.popopxEcoObserveIncoming
 import chat.popopx.common.eco.popopxNodeArtifact
@@ -3191,6 +3192,10 @@ object ChatController {
                 cItem.chatDir.sent,
               )
             }
+            // The on-device auto-reply mount, beside the machine-line observers for the same
+            // reason: one read of the codebase-visible message shape, one serialized BG hop.
+            // Received 1:1 text only; the decider re-checks shape, activity and trust itself.
+            popopxAutoReplyObserveIncoming(rhId, cInfo, cItem)
           }
           ntfManager.notifyMessageReceived(rhId, r.user, cInfo, cItem)
         }

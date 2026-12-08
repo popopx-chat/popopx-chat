@@ -118,6 +118,18 @@ sealed interface PopopxCalendarWrite {
 }
 
 /**
+ * The answer to 「今天有什么安排」 as data instead of a sentence: the window the user asked about and
+ * the busy intervals inside it. The bar renders the localized summary from these fields
+ * ([popopxEcoScheduleSummary]); [PopopxEcoPlan.Answer.text] carries only an internal English fallback,
+ * because the planner runs headless on the desktop JVM where moko has no locale to resolve.
+ */
+data class PopopxEcoSchedule(
+  val from: EcoDateTime,
+  val to: EcoDateTime,
+  val busy: List<PopopxEcoBusySlot>,
+)
+
+/**
  * A card the UI can render, or the reason there is no card.
  *
  * The rejection is a value rather than a silent no-op because the user has to be told why the
@@ -133,7 +145,7 @@ sealed interface PopopxEcoPlan {
   data class Reject(val reason: String) : PopopxEcoPlan
 
   /** Nothing to do: the turn asked a question rather than proposing a change. */
-  data class Answer(val text: String) : PopopxEcoPlan
+  data class Answer(val text: String, val schedule: PopopxEcoSchedule? = null) : PopopxEcoPlan
 }
 
 object PopopxEcoPlanner {
@@ -143,7 +155,21 @@ object PopopxEcoPlanner {
    */
   fun plan(call: PopopxEcoCall, facts: PopopxEcoFacts, busy: List<PopopxEcoBusySlot> = emptyList()): PopopxEcoPlan {
     return when (call) {
-      is EcoGetAvailability -> PopopxEcoPlan.Answer(freeText(facts, busy))
+      is EcoGetAvailability -> {
+        // The answer describes the window the CALL named — 「今天有什么安排」 must read today, not the
+        // old hardcoded now..+24h. A window that fails to parse falls back to the legacy sentence.
+        val from = EcoDateTime.parse(call.from)
+        val to = EcoDateTime.parse(call.to)?.takeIf { from != null && it.epochMinutes > from.epochMinutes }
+        if (from != null && to != null) {
+          val inside = busy
+            .filter { it.endEpochMinutes > from.epochMinutes && it.startEpochMinutes < to.epochMinutes }
+            .map { PopopxEcoBusySlot(max(it.startEpochMinutes, from.epochMinutes), min(it.endEpochMinutes, to.epochMinutes)) }
+          val schedule = PopopxEcoSchedule(from, to, inside)
+          PopopxEcoPlan.Answer(windowText(from, to, inside), schedule)
+        } else {
+          PopopxEcoPlan.Answer(freeText(facts, busy))
+        }
+      }
 
       is EcoProposeCreate -> {
         val normalized = call.normalized(facts)
@@ -183,6 +209,13 @@ object PopopxEcoPlanner {
     }
     if (cursor < horizon) free.add(span(cursor, horizon))
     return if (free.isEmpty()) "no free time in the next ${facts.defaultWindowHours} hours" else free.joinToString(", ")
+  }
+
+  /** The English fallback for the answer's own window; the bar localizes from [PopopxEcoSchedule]. */
+  private fun windowText(from: EcoDateTime, to: EcoDateTime, busy: List<PopopxEcoBusySlot>): String {
+    val label = "${from.isoLocal()} – ${to.isoLocal()}"
+    if (busy.isEmpty()) return "nothing is booked in $label"
+    return "booked in $label: " + busy.joinToString(", ") { span(it.startEpochMinutes, it.endEpochMinutes) }
   }
 
   private fun span(from: Long, to: Long): String =

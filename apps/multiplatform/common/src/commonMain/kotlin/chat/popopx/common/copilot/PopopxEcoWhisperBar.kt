@@ -32,6 +32,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.autoreply.PopopxAutoReplyDraft
+import chat.popopx.common.autoreply.PopopxAutoReplyMode
+import chat.popopx.common.autoreply.PopopxAutoReplySettings
+import chat.popopx.common.autoreply.popopxAutoReplyModeLabel
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.AppBarTitle
@@ -39,6 +43,7 @@ import chat.popopx.common.views.helpers.DefaultBasicTextField
 import chat.popopx.common.views.helpers.DefaultSwitch
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.common.views.localai.showPopopxAutoReplySettings
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -47,12 +52,13 @@ import kotlinx.coroutines.launch
 /**
  * The Private Whisper Bar.
  *
- * It sits above the user's own message input, and it is not a second way to talk to the contact. That
- * is a property of the signature, not of an internal rule: this composable takes a **local state key**
- * (`sessionKey`, which is a chat id or the string "discover"), the draft text as a value, and a
- * function that reads recent message text. There is no `Chat`, no `ChatRef`, no recipient, no
- * `apiSendMessages` and no `ChatModel` in scope, so there is nothing here that could be called to
- * send. The assistant's output goes into the bar's own composable state and nowhere else.
+ * It sits above the user's own message input, and it is not a second way to talk to the contact. The
+ * signature proves it: this composable takes a **local state key** (`sessionKey`, which is a chat id
+ * or the string "discover"), the draft text as a value, and a function that reads recent message
+ * text. There is no `Chat`, no `ChatRef`, no `apiSendMessages` and no `ChatModel` in scope. The one
+ * thing that can reach a peer is the staged 「发给某人」 card, and it sends only through
+ * [PopopxEcoSession.sendStagedMessage] after the user tap — the same confirmed pipeline as the
+ * composer, never a side effect of the assistant answering.
  *
  * Three things are separate and stay separate:
  * - the bar's own text, which is always processed (it is the user typing to the phone, and
@@ -74,6 +80,11 @@ fun PopopxEcoWhisperBar(
   sessionKey: String,
   draftText: String,
   history: () -> List<String> = { emptyList() },
+  /**
+   * The 1:1 contact whose auto-reply mode this bar may switch, or null outside a direct chat. The id
+   * is a setting key, never a recipient: the only path to the peer stays the confirmed cards.
+   */
+  autoReplyContactId: Long? = null,
 ) {
   val session = remember(sessionKey) { PopopxEcoAssistantHost.session(sessionKey) } ?: return
   val scope = rememberCoroutineScope()
@@ -87,7 +98,8 @@ fun PopopxEcoWhisperBar(
   LaunchedEffect(session) { session.refreshPermissions() }
 
   LaunchedEffect(draftText) {
-    val summoned = PopopxEcoCommand.isSummon(draftText) || PopopxEcoCommand.parse(draftText) != null
+    val summoned = PopopxEcoCommand.isSummon(draftText) || PopopxEcoCommand.parse(draftText) != null ||
+      PopopxEcoMessageIntents.parse(draftText) != null
     if (summoned && lastSummoned.value != draftText) {
       lastSummoned.value = draftText
       session.summon()
@@ -154,9 +166,34 @@ fun PopopxEcoWhisperBar(
         )
       }
     }
-    session.reply?.text?.takeIf { it.isNotBlank() }?.let { answer ->
+    // An availability answer renders its localized schedule summary from the structured fields; every
+    // other answer keeps its engine text. 「今天有什么安排」 must read 「今天没有安排」 in the user's own
+    // language, not an English sentence about "the next 24 hours".
+    session.reply?.schedule?.let { schedule ->
+      val labels = PopopxEcoScheduleLabels(
+        today = stringResource(MR.strings.copilot_schedule_today),
+        tomorrow = stringResource(MR.strings.copilot_schedule_tomorrow),
+        free = stringResource(MR.strings.copilot_schedule_free),
+        busy = stringResource(MR.strings.copilot_schedule_busy),
+        joiner = stringResource(MR.strings.copilot_schedule_joiner),
+      )
+      Text(
+        popopxEcoScheduleSummary(schedule, labels),
+        style = PopopxTypeScale.callout,
+        color = MaterialTheme.colors.secondary,
+        modifier = Modifier.padding(top = 6.dp)
+      )
+    } ?: session.reply?.text?.takeIf { it.isNotBlank() }?.let { answer ->
       Text(
         answer,
+        style = PopopxTypeScale.callout,
+        color = MaterialTheme.colors.secondary,
+        modifier = Modifier.padding(top = 6.dp)
+      )
+    }
+    if (session.reply?.permissionsNeeded == true) {
+      Text(
+        stringResource(MR.strings.copilot_permission_needed_note),
         style = PopopxTypeScale.callout,
         color = MaterialTheme.colors.secondary,
         modifier = Modifier.padding(top = 6.dp)
@@ -177,7 +214,33 @@ fun PopopxEcoWhisperBar(
         onCancel = { session.dismiss(pending.id) },
       )
     }
-    if (session.reply == null && session.cards.isEmpty()) {
+    session.stagedMessage?.let { staged ->
+      PopopxEcoMessageCard(
+        staged = staged,
+        failure = session.messageFailure,
+        working = session.working,
+        onSend = { scope.launch { session.sendStagedMessage() } },
+        onCancel = { session.dismissStagedMessage() },
+      )
+    }
+    session.messageSentTo?.let { recipient ->
+      Text(
+        stringResource(MR.strings.copilot_message_sent_format, recipient),
+        style = PopopxTypeScale.callout,
+        color = PopopxSuccessInk,
+        modifier = Modifier.padding(top = 6.dp)
+      )
+    }
+    session.autoReplyDraft?.let { draft ->
+      PopopxEcoAutoReplyCard(
+        draft = draft,
+        failure = session.autoReplyFailure,
+        working = session.working,
+        onSend = { scope.launch { session.sendAutoReplyDraft() } },
+        onIgnore = { session.dismissAutoReplyDraft() },
+      )
+    }
+    if (session.reply == null && session.cards.isEmpty() && session.stagedMessage == null && session.autoReplyDraft == null) {
       Text(
         stringResource(MR.strings.copilot_summon_hint),
         style = PopopxTypeScale.caption,
@@ -192,6 +255,52 @@ fun PopopxEcoWhisperBar(
       modifier = Modifier.padding(top = 4.dp)
     )
     session.PermissionAffordance()
+    autoReplyContactId?.let { contactId ->
+      PopopxEcoAutoReplySwitchRow(contactId)
+    }
+  }
+}
+
+/**
+ * The per-chat 「自动应答」 switch — 「单个一对一会话可独立开关自动应答，覆盖全局状态」.
+ *
+ * Checked means the chat's *effective* mode is not OFF; the caption names that mode so a whitelist
+ * chat is distinguishable from a draft one. Turning it off writes an OFF override for this chat
+ * only; turning it back on removes the override (following the global mode) unless the global mode
+ * itself is OFF, in which case this chat opts into drafts.
+ */
+@Composable
+private fun PopopxEcoAutoReplySwitchRow(contactId: Long) {
+  val config = PopopxAutoReplySettings.config
+  val effective = config.modeFor(contactId)
+  val toggle = {
+    PopopxAutoReplySettings.update { current ->
+      when {
+        current.modeFor(contactId) != PopopxAutoReplyMode.OFF -> current.withChatOverride(contactId, PopopxAutoReplyMode.OFF)
+        current.mode == PopopxAutoReplyMode.OFF -> current.withChatOverride(contactId, PopopxAutoReplyMode.DRAFT)
+        else -> current.withChatOverride(contactId, null)
+      }
+    }
+  }
+  Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) {
+      Text(
+        stringResource(MR.strings.copilot_autoreply_row_label),
+        style = PopopxTypeScale.callout,
+        color = MaterialTheme.colors.onBackground
+      )
+      Text(
+        stringResource(popopxAutoReplyModeLabel(effective)),
+        style = PopopxTypeScale.caption,
+        color = PopopxLabelHint,
+        modifier = Modifier.padding(top = 2.dp)
+      )
+    }
+    Spacer(Modifier.width(DEFAULT_PADDING_HALF))
+    DefaultSwitch(
+      checked = effective != PopopxAutoReplyMode.OFF,
+      onCheckedChange = { toggle() },
+    )
   }
 }
 
@@ -326,13 +435,157 @@ fun PopopxEcoConfirmCard(
   }
 }
 
+/**
+ * The staging card for 「发给某人」 — the brief's 暂存确认卡.
+ *
+ * It shows the recipient as the user typed it and the exact body that was parsed, and both taps are
+ * dead while [working]: the same lock that serializes model turns also covers the send, so a double
+ * tap cannot deliver twice. The failure line is a typed reason mapped to the user's language here,
+ * never an English machine string.
+ */
 @Composable
-private fun CardAction(text: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun PopopxEcoMessageCard(
+  staged: PopopxEcoMessageIntent,
+  failure: PopopxEcoMessageFailure?,
+  working: Boolean,
+  onSend: () -> Unit,
+  onCancel: () -> Unit,
+) {
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .padding(vertical = 4.dp)
+      .clip(RoundedCornerShape(10.dp))
+      .background(PopopxSurface)
+      .padding(10.dp)
+  ) {
+    Text(
+      stringResource(MR.strings.copilot_message_stage_title),
+      fontSize = 11.sp,
+      color = MaterialTheme.colors.secondary,
+    )
+    Text(
+      stringResource(MR.strings.copilot_message_recipient_format, staged.recipient),
+      style = MaterialTheme.typography.body1,
+      color = MaterialTheme.colors.onBackground,
+      modifier = Modifier.padding(top = 2.dp)
+    )
+    Text(
+      staged.body,
+      style = PopopxTypeScale.callout,
+      color = MaterialTheme.colors.onBackground,
+      modifier = Modifier.padding(top = 2.dp)
+    )
+    failure?.let {
+      Text(
+        stringResource(messageFailureText(it)),
+        fontSize = 11.sp,
+        color = MaterialTheme.colors.secondary,
+        modifier = Modifier.padding(top = 4.dp)
+      )
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+      CardAction(
+        text = stringResource(MR.strings.copilot_message_send),
+        color = if (working) PopopxLabelHint else MaterialTheme.colors.primary,
+        enabled = !working,
+        modifier = Modifier.weight(1f),
+        onClick = onSend,
+      )
+      Spacer(Modifier.width(8.dp))
+      CardAction(
+        text = generalGetString(MR.strings.copilot_cancel),
+        color = MaterialTheme.colors.secondary,
+        enabled = !working,
+        modifier = Modifier.weight(1f),
+        onClick = onCancel,
+      )
+    }
+  }
+}
+
+private fun messageFailureText(failure: PopopxEcoMessageFailure) = when (failure) {
+  PopopxEcoMessageFailure.RECIPIENT_NOT_FOUND -> MR.strings.copilot_message_failed_recipient
+  PopopxEcoMessageFailure.AMBIGUOUS_RECIPIENT -> MR.strings.copilot_message_failed_ambiguous
+  PopopxEcoMessageFailure.NO_ACTIVE_CHAT -> MR.strings.copilot_message_failed_nochat
+  PopopxEcoMessageFailure.SEND_DISABLED -> MR.strings.copilot_message_failed_disabled
+  PopopxEcoMessageFailure.MEMBER_REQUIRED -> MR.strings.copilot_message_failed_member
+  PopopxEcoMessageFailure.SEND_REFUSED -> MR.strings.copilot_message_failed_refused
+}
+
+/**
+ * The draft a level-1 or downgraded level-2 turn left in this chat. Sending is the same confirmed
+ * ladder as the staged message (a draft send can itself be refused by the membership gate or the
+ * chat's send switch, and the typed failure line says which); 忽略 drops it and nothing was sent.
+ */
+@Composable
+private fun PopopxEcoAutoReplyCard(
+  draft: PopopxAutoReplyDraft,
+  failure: PopopxEcoMessageFailure?,
+  working: Boolean,
+  onSend: () -> Unit,
+  onIgnore: () -> Unit,
+) {
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .padding(top = 6.dp)
+      .clip(RoundedCornerShape(10.dp))
+      .background(PopopxSurface)
+      .padding(10.dp)
+  ) {
+    Text(
+      stringResource(MR.strings.copilot_autoreply_draft_title),
+      fontSize = 11.sp,
+      color = MaterialTheme.colors.secondary,
+    )
+    Text(
+      draft.text,
+      style = PopopxTypeScale.callout,
+      color = MaterialTheme.colors.onBackground,
+      modifier = Modifier.padding(top = 2.dp)
+    )
+    failure?.let {
+      Text(
+        stringResource(messageFailureText(it)),
+        fontSize = 11.sp,
+        color = MaterialTheme.colors.secondary,
+        modifier = Modifier.padding(top = 4.dp)
+      )
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+      CardAction(
+        text = stringResource(MR.strings.copilot_message_send),
+        color = if (working) PopopxLabelHint else MaterialTheme.colors.primary,
+        enabled = !working,
+        modifier = Modifier.weight(1f),
+        onClick = onSend,
+      )
+      Spacer(Modifier.width(8.dp))
+      CardAction(
+        text = stringResource(MR.strings.copilot_autoreply_ignore),
+        color = MaterialTheme.colors.secondary,
+        enabled = !working,
+        modifier = Modifier.weight(1f),
+        onClick = onIgnore,
+      )
+    }
+  }
+}
+
+@Composable
+private fun CardAction(
+  text: String,
+  color: Color,
+  enabled: Boolean = true,
+  modifier: Modifier = Modifier,
+  onClick: () -> Unit,
+) {
   Box(
     modifier
       .clip(RoundedCornerShape(8.dp))
       .background(MaterialTheme.colors.background)
-      .clickable(onClick = onClick)
+      .clickable(enabled = enabled, onClick = onClick)
       .padding(vertical = 8.dp),
     contentAlignment = Alignment.Center
   ) {
@@ -364,6 +617,13 @@ fun PopopxEcoAssistantSheet(close: () -> Unit) {
         PopopxEcoObserverControls(session)
       }
       PopopxEcoWhisperBar(sessionKey = DISCOVER_SESSION_KEY, draftText = "")
+      Spacer(Modifier.height(DEFAULT_PADDING_HALF))
+      Text(
+        generalGetString(MR.strings.autoreply_title),
+        fontSize = 14.sp,
+        color = MaterialTheme.colors.primary,
+        modifier = Modifier.clickable { showPopopxAutoReplySettings() }.padding(vertical = 8.dp)
+      )
       Spacer(Modifier.height(DEFAULT_PADDING))
       Text(
         generalGetString(MR.strings.copilot_sheet_done),

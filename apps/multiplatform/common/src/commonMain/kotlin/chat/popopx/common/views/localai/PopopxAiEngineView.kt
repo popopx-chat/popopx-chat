@@ -40,6 +40,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.localai.PopopxAIRuntime
+import chat.popopx.common.autoreply.PopopxAutoReplySettings
+import chat.popopx.common.autoreply.popopxAutoReplyModeLabel
 import chat.popopx.common.localai.PopopxLocalAIDownloadGate
 import chat.popopx.common.localai.PopopxLocalAIEngineState
 import chat.popopx.common.localai.PopopxLocalAIPolicy
@@ -377,6 +379,29 @@ fun PopopxAiEnginePage(close: () -> Unit) {
               },
             )
           }
+        }
+      }
+    }
+
+    Spacer(Modifier.height(PopopxSpace.m))
+    PopopxSection(title = stringResource(MR.strings.autoreply_title)) {
+      PopopxPressable(onClick = { showPopopxAutoReplySettings() }) {
+        Row(
+          Modifier.fillMaxWidth().padding(vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            stringResource(MR.strings.autoreply_entry_note),
+            style = PopopxTypeScale.callout,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+            modifier = Modifier.weight(1f),
+          )
+          Spacer(Modifier.width(PopopxSpace.s))
+          Text(
+            stringResource(popopxAutoReplyModeLabel(PopopxAutoReplySettings.config.mode)),
+            style = PopopxTypeScale.caption,
+            color = PopopxLabelHint,
+          )
         }
       }
     }
