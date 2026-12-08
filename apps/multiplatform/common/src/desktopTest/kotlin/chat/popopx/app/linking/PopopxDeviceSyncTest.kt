@@ -8,13 +8,16 @@ import chat.popopx.common.linking.PopopxDeviceSyncOps
 import chat.popopx.common.linking.PopopxDeviceSyncWire
 import chat.popopx.common.linking.PopopxEntitlementSnapshot
 import chat.popopx.common.linking.PopopxLinkOffer
+import chat.popopx.common.linking.PopopxLinkedDesktop
 import chat.popopx.common.linking.PopopxLinkedDeviceStore
 import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.linking.PopopxSyncChannel
+import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +34,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -361,5 +365,140 @@ class PopopxDeviceSyncTest {
       PopopxPhoneSync.persistOnAuthorize = prior
       PopopxPhoneSync.stop()
     }
+  }
+
+  @Test
+  fun aSecondAuthorizeWhileOneIsInFlightReturnsBusyAndSendsNothing() = runBlocking {
+    // The card locks its button on tap; this is the engine-level lock behind it. A second submit
+    // while the first waits for the ACK must be refused outright — no second handshake burst on
+    // the wire, and the first call's own outcome unchanged.
+    DatagramSocket(InetSocketAddress(InetAddress.getLoopbackAddress(), 0)).use { mac ->
+      mac.soTimeout = 5_000
+      val offer = linkOffer("127.0.0.1", mac.localPort)
+      val priorPersist = PopopxPhoneSync.persistOnAuthorize
+      val priorTimeout = PopopxPhoneSync.ackTimeoutMs
+      PopopxPhoneSync.persistOnAuthorize = false
+      PopopxPhoneSync.ackTimeoutMs = 700
+      try {
+        val first = async(Dispatchers.IO) { PopopxPhoneSync.authorize(offer, null, syncHistory = false) }
+        repeat(3) { mac.receive(DatagramPacket(ByteArray(1024), 1024)) }
+        // The first call is now parked in its ACK window; a duplicate submit is refused at once.
+        assertEquals(
+          PopopxAuthorizeResult.Busy,
+          withTimeout(5_000) { PopopxPhoneSync.authorize(offer, null, syncHistory = false) },
+        )
+        // Nothing new reached the wire: the refused call must not replay the handshake.
+        mac.soTimeout = 400
+        assertFailsWith<SocketTimeoutException> { mac.receive(DatagramPacket(ByteArray(1024), 1024)) }
+        // The first call still owns the outcome: a silent Mac is NoAck, never a fake link.
+        assertEquals(PopopxAuthorizeResult.NoAck, withTimeout(10_000) { first.await() })
+      } finally {
+        PopopxPhoneSync.persistOnAuthorize = priorPersist
+        PopopxPhoneSync.ackTimeoutMs = priorTimeout
+        PopopxPhoneSync.stop()
+      }
+    }
+  }
+
+  @Test
+  fun theAuthorizationPayloadIsTheRosterPlusTheSealedEntitlementDays() {
+    // What the Mac receives the moment a link exists: every roster row (the contacts snapshot)
+    // followed by the sealed entitlement, whose expiresAtMs IS the remaining-days source the
+    // desktop renders (e.g. a 30-day badge). Driven through the recording sender, so the test
+    // composes the real envelopes without a socket or the host's journal file.
+    val seen = ArrayList<String>()
+    val priorRoster = PopopxPhoneSync.rosterSource
+    val priorChats = PopopxPhoneSync.chatSource
+    val priorEnt = PopopxPhoneSync.entitlementSource
+    val priorSender = PopopxPhoneSync.envelopeSender
+    val expiry = 1_795_614_944_123L
+    PopopxPhoneSync.rosterSource = {
+      listOf(
+        PopopxDeviceSyncWire.Envelope(
+          PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT, "c1", mapOf("id" to "1", "name" to "Alice"),
+        ),
+        PopopxDeviceSyncWire.Envelope(
+          PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT, "c2", mapOf("id" to "2", "name" to "Bob"),
+        ),
+      )
+    }
+    PopopxPhoneSync.chatSource = { emptyList() }
+    PopopxPhoneSync.entitlementSource = {
+      PopopxEntitlementSnapshot("active", "monthly", expiry, 42, 1_795_615_000_000)
+    }
+    PopopxPhoneSync.envelopeSender = { _, text ->
+      seen += text
+      true
+    }
+    try {
+      val record = PopopxLinkedDesktop(
+        deviceId = "mac-1",
+        macName = "Mac Studio",
+        lanAddress = "127.0.0.1",
+        handshakePort = 9,
+        syncPort = 9,
+        token = TOKEN,
+        linkedAtMs = 0,
+        syncHistory = false,
+      )
+      PopopxPhoneSync.pushAuthorizationPayload(record)
+      assertEquals(3, seen.size)
+      val decoded = seen.map { assertNotNull(PopopxDeviceSyncWire.decode(it)) }
+      assertEquals(
+        listOf(
+          PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT,
+          PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT,
+          PopopxDeviceSyncWire.Kind.ENTITLEMENT_SNAPSHOT,
+        ),
+        decoded.map { it.kind },
+      )
+      assertEquals(listOf("c1", "c2"), decoded.take(2).map { it.id })
+      // The entitlement is sealed under the pairing token; opening it is exactly what the Mac does.
+      val ent = decoded[2]
+      val b64 = Base64.getUrlDecoder()
+      val plain = assertNotNull(
+        PopopxDeviceSyncWire.openSnapshot(
+          b64.decode(ent.payload.getValue("data")),
+          b64.decode(ent.payload.getValue("iv")),
+          TOKEN,
+        ),
+      )
+      val obj = Json.parseToJsonElement(String(plain, Charsets.UTF_8)).jsonObject
+      assertEquals("active", obj.getValue("phase").jsonPrimitive.content)
+      assertEquals("monthly", obj.getValue("tier").jsonPrimitive.content)
+      assertEquals(expiry, obj.getValue("expiresAtMs").jsonPrimitive.long)
+      assertEquals(42, obj.getValue("creditsBalance").jsonPrimitive.int)
+    } finally {
+      PopopxPhoneSync.rosterSource = priorRoster
+      PopopxPhoneSync.chatSource = priorChats
+      PopopxPhoneSync.entitlementSource = priorEnt
+      PopopxPhoneSync.envelopeSender = priorSender
+    }
+  }
+
+  @Test
+  fun authorizeShipsThePayloadBeforeItReportsLinked() {
+    // The ordering the Mac relies on: "authorized" on this phone must imply "the Mac already has
+    // the contacts and the paid state". Census the engine source: the payload push sits inside
+    // the persisted authorize path, after the journal reset and before the final Linked return.
+    val src = sources("common/src/commonMain/kotlin/chat/popopx/common/linking/PopopxDeviceSync.kt")
+    assertTrue(src.contains("authorizeLock.tryLock()"), "the engine-level re-entry lock is gone")
+    assertTrue(src.contains("PopopxAuthorizeResult.Busy"), "the duplicate submit must surface as Busy")
+    val persistGate = src.indexOf("if (!persistOnAuthorize)")
+    val push = src.indexOf("runCatching { pushAuthorizationPayload(record) }")
+    val linked = src.lastIndexOf("PopopxAuthorizeResult.Linked(did)")
+    assertTrue(persistGate in 1 until push, "payload push must stay inside the persisted path")
+    assertTrue(push in persistGate until linked, "payload must leave before Linked is reported")
+  }
+
+  private fun sources(relative: String): String {
+    var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+    while (dir != null) {
+      for (candidate in listOf(File(dir, "apps/multiplatform/$relative"), File(dir, relative))) {
+        if (candidate.isFile) return candidate.readText()
+      }
+      dir = dir.parentFile
+    }
+    error("$relative not found walking up from ${System.getProperty("user.dir")}")
   }
 }

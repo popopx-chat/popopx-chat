@@ -1,5 +1,6 @@
 package chat.popopx.common.model
 
+import chat.popopx.common.cfgsec.PopopxServerConfigLimits
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 
@@ -7,8 +8,18 @@ import chat.popopx.res.*
 // infrastructure: ordinary users must never see them in prompts, dialogs or status screens — the
 // copy collapses them to "POPOPX encrypted relay network" instead. Third-party relays keep their
 // hostnames, because approving an unknown relay is exactly the decision those prompts ask for.
+//
+// The domain list is derived from the app's own admission seam
+// (`PopopxServerConfigLimits.ADMITTED_HOSTNAME_SUFFIXES`): every build carries the factory preset
+// domains, and a local production build additionally bakes the operator's real preset domains in
+// through `-Ppopopx.admitted.hostname.suffixes` — so this tracked file names no production
+// topology, while a production build still recognizes its own relays as official.
 
-val POPOPX_OFFICIAL_RELAY_DOMAINS = listOf("popopx.im", "popopx.chat")
+val POPOPX_OFFICIAL_RELAY_DOMAINS: List<String> =
+  PopopxServerConfigLimits.ADMITTED_HOSTNAME_SUFFIXES
+    .map { it.trim().trimStart('.').lowercase() }
+    .filter { it.isNotEmpty() }
+    .distinct()
 
 private fun popopxRelayHosts(server: String): List<String> {
   var hostSection = server.trim()

@@ -4939,4 +4939,5 @@
   <string name="me_badge_lifetime_short">영구</string>
   <string name="popopx_badge_detail_plan_lifetime">영구(만료 없음)</string>
     <string name="popopx_relay_network_neutral">POPOPX 암호화 중계 네트워크</string>
+  <string name="link_device_linked_toast">Mac에 승인되어 동기화되었습니다</string>
 </resources>

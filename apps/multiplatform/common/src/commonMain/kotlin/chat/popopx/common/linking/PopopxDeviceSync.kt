@@ -33,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
@@ -174,6 +175,13 @@ sealed class PopopxAuthorizeResult {
 
   /** The handshake socket could not be opened or no datagram could be sent at all. */
   object SendFailed : PopopxAuthorizeResult()
+
+  /**
+   * Another authorize is still in flight; this call sent nothing and changed nothing. The card
+   * locks its button while sending, so this can only surface when two entry surfaces submit at
+   * once — exactly the re-submission the lock exists to refuse.
+   */
+  object Busy : PopopxAuthorizeResult()
 }
 
 /**
@@ -791,6 +799,9 @@ object PopopxPhoneSync {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val channel = PopopxSyncChannel()
 
+  /** One authorize at a time: a second submit while the first is in flight is refused, not interleaved. */
+  private val authorizeLock = Mutex()
+
   @Volatile private var listenJob: Job? = null
   @Volatile private var mirrorJob: Job? = null
   @Volatile private var target: PopopxLinkedDesktop? = null
@@ -807,6 +818,14 @@ object PopopxPhoneSync {
     { chats, token, limit -> PopopxDeviceSyncOps.exportHistory(chats, token, limit) }
   internal var chatSource: () -> List<Chat> = { chatModel.chats.value }
 
+  /** Test seam for the authorized payload: production reads the live badge/credits state. */
+  internal var entitlementSource: () -> PopopxEntitlementSnapshot = {
+    PopopxDeviceSyncOps.currentEntitlementSnapshot()
+  }
+
+  /** Test seam: a recording sender replaces the socket (and the host's journal file) under test. */
+  internal var envelopeSender: ((PopopxLinkedDesktop, String) -> Boolean)? = null
+
   /**
    * Authorizes a scanned offer the honest way: up to [HANDSHAKE_ATTEMPTS] handshake datagrams
    * [POPOPX_LINK_ATTEMPT_GAP_MS] apart from the long-lived socket, then a bounded wait for the
@@ -817,9 +836,14 @@ object PopopxPhoneSync {
    */
   suspend fun authorize(offer: PopopxLinkOffer, phoneName: String?, syncHistory: Boolean): PopopxAuthorizeResult =
     withContext(Dispatchers.IO) {
-      // Re-pairing must not cost an existing link: a scan that times out leaves the phone unlinked
-      // at runtime until the next app start, so the old record is restored on every failure below.
-      val prior = PopopxLinkedDeviceStore.record
+      if (!authorizeLock.tryLock()) {
+        Log.w(TAG, "phone sync: authorize already in flight, duplicate submit refused")
+        return@withContext PopopxAuthorizeResult.Busy
+      }
+      try {
+        // Re-pairing must not cost an existing link: a scan that times out leaves the phone unlinked
+        // at runtime until the next app start, so the old record is restored on every failure below.
+        val prior = PopopxLinkedDeviceStore.record
       stop()
       if (!channel.open()) {
         Log.e(TAG, "phone sync: handshake socket could not be opened (${offer.endpoint})")
@@ -877,14 +901,26 @@ object PopopxPhoneSync {
       PopopxSyncJournal.reset()
       running = true
       startMirror(record)
-      scope.launch {
-        delay(INITIAL_SYNC_DELAY_MS)
-        // An uncaught throw in this scope kills the process (no CoroutineExceptionHandler), and
-        // the initial push is best-effort like every other UDP send.
-        runCatching { pushInitialSync(record) }
-          .onFailure { Log.e(TAG, "phone sync initial push: ${it.message}") }
+      // The authorization payload is not complete until the Mac holds the roster and the paid
+      // state: the contacts snapshot and the sealed entitlement (badge expiry — the Mac renders
+      // the remaining days from it) leave the socket before this phone reports success, so the
+      // card's "linked" always means "the Mac already has the data". Best-effort like every UDP
+      // send: a drop is retried by the mirror diff and the resume catch-up.
+      runCatching { pushAuthorizationPayload(record) }
+        .onFailure { Log.e(TAG, "phone sync authorization payload: ${it.message}") }
+      if (record.syncHistory && record.token.isNotEmpty()) {
+        scope.launch {
+          delay(INITIAL_SYNC_DELAY_MS)
+          // An uncaught throw in this scope kills the process (no CoroutineExceptionHandler), and
+          // the history push is best-effort like every other UDP send.
+          runCatching { pushHistory(record) }
+            .onFailure { Log.e(TAG, "phone sync initial history: ${it.message}") }
+        }
       }
       PopopxAuthorizeResult.Linked(did)
+      } finally {
+        authorizeLock.unlock()
+      }
     }
 
   /**
@@ -1017,8 +1053,12 @@ object PopopxPhoneSync {
     }
   }
 
-  private suspend fun pushInitialSync(record: PopopxLinkedDesktop) {
-    if (target?.token != record.token) return
+  /**
+   * The contacts snapshot and the sealed entitlement — the two pieces the Mac needs the moment a
+   * link exists. [authorize] runs this BEFORE it reports [PopopxAuthorizeResult.Linked]; the
+   * mirror diff and the resume catch-up retry it if a datagram dropped.
+   */
+  internal fun pushAuthorizationPayload(record: PopopxLinkedDesktop) {
     var rosterSent = 0
     rosterSource(chatSource()).forEach { envelope ->
       if (sendEnvelope(record, envelope)) {
@@ -1027,9 +1067,14 @@ object PopopxPhoneSync {
       }
     }
     Log.d(TAG, "phone sync: roster pushed ($rosterSent rows)")
-    // The entitlement rides the first snapshot regardless of the history choice: it is tiny, and the
-    // desktop needs the paid state to render the linked-phone row at all.
+    // The entitlement rides the authorization payload regardless of the history choice: it is
+    // tiny, and the desktop needs the paid state to render the linked-phone row at all.
     pushEntitlement(record)
+  }
+
+  /** The optional sealed history backfill, sent after the payload so the link is usable first. */
+  private suspend fun pushHistory(record: PopopxLinkedDesktop) {
+    if (target?.token != record.token) return
     if (!record.syncHistory || record.token.isEmpty()) return
     var limit = 200
     while (limit >= 10) {
@@ -1047,7 +1092,11 @@ object PopopxPhoneSync {
   }
 
   private fun sendEnvelope(record: PopopxLinkedDesktop, envelope: PopopxDeviceSyncWire.Envelope): Boolean {
-    val ok = channel.send(record.lanAddress, record.syncPort, PopopxDeviceSyncWire.encode(envelope))
+    val text = PopopxDeviceSyncWire.encode(envelope)
+    // Test seam: a recording sender proves the payload composition without a socket or the
+    // host's journal file. Production runs with the seam null.
+    envelopeSender?.let { sender -> return sender(record, text) }
+    val ok = channel.send(record.lanAddress, record.syncPort, text)
     if (ok) PopopxSyncJournal.sent(envelope.kind.name)
     return ok
   }
@@ -1058,7 +1107,7 @@ object PopopxPhoneSync {
    * swallowed as "already told".
    */
   private fun pushEntitlement(record: PopopxLinkedDesktop) {
-    val snapshot = PopopxDeviceSyncOps.currentEntitlementSnapshot()
+    val snapshot = entitlementSource()
     val envelope = PopopxDeviceSyncOps.entitlementEnvelope(snapshot, record.token) ?: return
     if (sendEnvelope(record, envelope)) {
       entitlementSignature = PopopxDeviceSyncOps.entitlementSignature(snapshot)

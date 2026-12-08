@@ -140,4 +140,45 @@ class PopopxLinkDeviceTest {
     assertEquals(51234, offer.port)
     assertEquals(TOKEN, offer.token)
   }
+
+  @Test
+  fun theCardLocksTheButtonOnTapAndClosesItselfOnlyAfterTheAck() {
+    // Compose UI runs on-device, so the card's contract is pinned at its source: the submit lock
+    // (button disabled while sending + a same-frame re-entry guard), the success receipt path
+    // (toast + self-close only for Linked), and the failure path (error text, button restored).
+    val src = sources("common/src/commonMain/kotlin/chat/popopx/common/views/linking/PopopxLinkDeviceCard.kt")
+    assertTrue(
+      "if (sending || outcome is PopopxAuthorizeResult.Linked) return@send" in src,
+      "the same-frame re-entry guard is gone: a double tap could start two handshake bursts",
+    )
+    assertTrue(
+      "enabled = live && !sending && outcome !is PopopxAuthorizeResult.Linked" in src,
+      "the Authorize button must stay disabled while a submit is in flight",
+    )
+    assertTrue(
+      "showToast(generalGetString(MR.strings.link_device_linked_toast))" in src,
+      "the success receipt must confirm with the linked toast",
+    )
+    val linkedEffect = src.indexOf("outcome is PopopxAuthorizeResult.Linked -> Text")
+    assertTrue(linkedEffect > 0, "the Linked outcome row is gone")
+    assertTrue(
+      Regex("""showToast\([^\n]*\)\s*\n\s*delay\(900\)\s*\n\s*onDismiss\(\)""").containsMatchIn(src),
+      "the Linked effect must toast and then close the card by itself",
+    )
+    for (failure in listOf("NoAck", "SendFailed")) {
+      assertTrue("outcome is PopopxAuthorizeResult.$failure ->" in src, "$failure path is gone")
+    }
+    assertTrue("outcome is PopopxAuthorizeResult.Busy ->" in src, "the Busy outcome has no row")
+  }
+
+  private fun sources(relative: String): String {
+    var dir: java.io.File? = java.io.File(System.getProperty("user.dir")).absoluteFile
+    while (dir != null) {
+      for (candidate in listOf(java.io.File(dir, "apps/multiplatform/$relative"), java.io.File(dir, relative))) {
+        if (candidate.isFile) return candidate.readText()
+      }
+      dir = dir.parentFile
+    }
+    error("$relative not found walking up from ${System.getProperty("user.dir")}")
+  }
 }

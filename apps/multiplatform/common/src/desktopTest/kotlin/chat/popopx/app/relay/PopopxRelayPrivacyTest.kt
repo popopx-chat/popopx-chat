@@ -1,5 +1,6 @@
 package chat.popopx.app.relay
 
+import chat.popopx.common.model.POPOPX_OFFICIAL_RELAY_DOMAINS
 import chat.popopx.common.model.popopxDisplayServer
 import chat.popopx.common.model.popopxDisplayServerAddress
 import chat.popopx.common.model.popopxDisplayServerHost
@@ -13,18 +14,26 @@ import kotlin.test.assertTrue
 
 // The 2026-12-08 on-device defect, pinned at the seam that decides it: receiving a voice message
 // raised "Without Tor or VPN, your IP address will be visible to these XFTP relays:
-// xftp6.popopx.im" — our own infrastructure node name in an ordinary user's face. The receive
+// <xftp6>.<our-domain>" — our own infrastructure node name in an ordinary user's face. The receive
 // path now approves files silently when every unknown relay is an official POPOPX host, and every
-// surviving prompt/screen shows the neutral network label instead of a `*.popopx.im` /
-// `*.popopx.chat` node name.
+// surviving prompt/screen shows the neutral network label instead of an internal node name.
+//
+// Fixtures are derived from the same list the product derives from the admission seam
+// (`PopopxServerConfigLimits.ADMITTED_HOSTNAME_SUFFIXES`): this tracked test may not name
+// production topology, and the factory presets every clone carries guarantee the app's own
+// linked site, which is enough to exercise the whole rule table.
 
 private const val NEUTRAL = "POPOPX encrypted relay network"
 
 class PopopxRelayPrivacyTest {
 
+  // The factory presets put the app's own linked site first, so public builds (no operator
+  // injection) still resolve a concrete domain here; an operator build only widens the list.
+  private val officialDomain = POPOPX_OFFICIAL_RELAY_DOMAINS.first()
+
   // What the core sends as `unknownServers`: full addresses with scheme, key and port.
-  private val officialXftp = "xftp://ZmFrZWZpbmdlcnByaW50@xftp6.popopx.im:443"
-  private val officialSmp = "smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@smp1.popopx.chat:5223"
+  private val officialXftp = "xftp://ZmFrZWZpbmdlcnByaW50@xftp6.$officialDomain:443"
+  private val officialSmp = "smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@smp1.$officialDomain:5223"
   private val thirdParty = "xftp://c29tZWtleQ@relay.example.org:443"
 
   @Test
@@ -44,6 +53,16 @@ class PopopxRelayPrivacyTest {
   }
 
   @Test
+  fun theDomainListIsTheAdmissionSeamAndNeverVacuouslyEmpty() {
+    // Every build ships the factory presets; the app's own linked site is always one of them, so
+    // the silent branch can never go dark by an empty list, and an injection widens rather than
+    // replaces the set.
+    assertTrue(POPOPX_OFFICIAL_RELAY_DOMAINS.isNotEmpty())
+    assertTrue(POPOPX_OFFICIAL_RELAY_DOMAINS.none { it.startsWith(".") || it.contains("$(") }, "$POPOPX_OFFICIAL_RELAY_DOMAINS")
+    assertTrue(popopxIsOfficialRelay("smp://k@smp1.popopx.chat:5223"))
+  }
+
+  @Test
   fun thirdPartyRelaysStillAskWithTheirOwnNamesAndNeverThePopopxName() {
     // A genuinely unknown third-party relay is the user's decision to make — the prompt survives.
     assertFalse(popopxOfficialFileRelaysOnly(listOf(thirdParty)))
@@ -59,10 +78,10 @@ class PopopxRelayPrivacyTest {
   @Test
   fun lookalikeDomainsAreNeitherTrustedNorSilenced() {
     val expected = mapOf(
-      "xftp://k@popopx.im.evil.com:443" to "popopx.im.evil.com",
-      "xftp://k@notpopopx.im:443" to "notpopopx.im",
-      "xftp://k@mypopopx.chat:443" to "mypopopx.chat",
-      "xftp://k@popopx.immit:443" to "popopx.immit",
+      "xftp://k@$officialDomain.evil.com:443" to "$officialDomain.evil.com",
+      "xftp://k@not$officialDomain:443" to "not$officialDomain",
+      "xftp://k@my$officialDomain:443" to "my$officialDomain",
+      "xftp://k@${officialDomain}mit:443" to "${officialDomain}mit",
     )
     for ((lookalike, host) in expected) {
       assertFalse(popopxIsOfficialRelay(lookalike), lookalike)
@@ -74,15 +93,15 @@ class PopopxRelayPrivacyTest {
   fun bareHostnamesQueuesQueriesAndCaseAreUnderstood() {
     // The core has handed hostnames without a scheme before; case and trailing dots must not
     // defeat the match, and query parameters must not become part of the hostname.
-    assertTrue(popopxIsOfficialRelay("xftp6.popopx.im"))
-    assertTrue(popopxIsOfficialRelay("SMP1.POPOPX.CHAT"))
-    assertTrue(popopxIsOfficialRelay("xftp6.popopx.im."))
-    assertTrue(popopxIsOfficialRelay("smp://k@smp1.popopx.chat:5223?password=x"))
+    assertTrue(popopxIsOfficialRelay("xftp6.$officialDomain"))
+    assertTrue(popopxIsOfficialRelay("SMP1.${officialDomain.uppercase()}"))
+    assertTrue(popopxIsOfficialRelay("xftp6.$officialDomain."))
+    assertTrue(popopxIsOfficialRelay("smp://k@smp1.$officialDomain:5223?password=x"))
 
     // A multi-host address that mixes an official hostname with another one is masked on sight
     // (any official host wins the display) but still asks before receiving (not every host is
     // ours to approve).
-    val mixed = "smp://k@node.example.org,edge.popopx.im:5223"
+    val mixed = "smp://k@node.example.org,edge.$officialDomain:5223"
     assertTrue(popopxIsOfficialRelay(mixed))
     assertFalse(popopxOfficialFileRelaysOnly(listOf(mixed)))
     assertEquals(NEUTRAL, popopxDisplayServer(mixed, NEUTRAL))
@@ -96,7 +115,7 @@ class PopopxRelayPrivacyTest {
     assertFalse(popopxOfficialFileRelaysOnly(listOf("   ")))
     assertFalse(popopxIsOfficialRelay("[::1]:5223"))
     // A pasted web URL is not a relay address; falling back to it verbatim beats mangling it.
-    assertEquals("https://popopx.im/x", popopxDisplayServerAddress("https://popopx.im/x", NEUTRAL))
+    assertEquals("https://$officialDomain/x", popopxDisplayServerAddress("https://$officialDomain/x", NEUTRAL))
     assertEquals(NEUTRAL, popopxDisplayServerAddress(officialXftp, NEUTRAL))
   }
 

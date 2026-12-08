@@ -5282,4 +5282,5 @@
   <string name="me_badge_lifetime_short">Lifetime</string>
   <string name="popopx_badge_detail_plan_lifetime">Permanent (no expiry)</string>
   <string name="popopx_relay_network_neutral">POPOPX encrypted relay network</string>
+  <string name="link_device_linked_toast">Authorized and synced to your Mac</string>
 </resources>

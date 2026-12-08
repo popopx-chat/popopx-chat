@@ -24,8 +24,10 @@ import androidx.compose.ui.unit.dp
 import chat.popopx.common.linking.PopopxAuthorizeResult
 import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.linking.PopopxPhoneSync
+import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxTypeScale
+import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.stringResource
 import java.text.SimpleDateFormat
@@ -43,9 +45,11 @@ import kotlinx.coroutines.withTimeout
  *
  * Authorizing hands the offer to [PopopxPhoneSync], which sends the PPX-LINK handshake from the
  * socket it keeps listening on and then waits (bounded) for the Mac's `PPX-LINK-ACK` on that same
- * socket. States stay honest: Authorize → "Authorizing…" (progress running) → "Authorized, the
- * Mac confirmed" only when the ACK arrived; a silent network shows the target `IP:Port` and the
- * timeout instead of a fake success.
+ * socket. One authorize runs at a time: the button locks on tap and the engine refuses a second
+ * submit while the first is in flight. States stay honest: Authorize → "Authorizing…" (progress
+ * running) → success toast + the card closes itself, only when the ACK arrived and the contacts
+ * snapshot plus the sealed entitlement left the phone; a silent network shows the target `IP:Port`
+ * and the timeout instead of a fake success and re-enables the button.
  */
 @Composable
 fun PopopxLinkDeviceCard(
@@ -67,12 +71,18 @@ fun PopopxLinkDeviceCard(
   }
   LaunchedEffect(outcome) {
     if (outcome is PopopxAuthorizeResult.Linked) {
-      delay(1400)
+      // Success receipt: the Mac's PPX-LINK-ACK arrived and PopopxPhoneSync already pushed the
+      // contacts snapshot and the sealed entitlement — confirm it and close the page by itself.
+      showToast(generalGetString(MR.strings.link_device_linked_toast))
+      delay(900)
       onDismiss()
     }
   }
 
-  val send: () -> Unit = {
+  val send: () -> Unit = send@{
+    // Re-entry guard on top of the disabled button: a tap that lands before the disable
+    // recomposes must not start a second handshake burst.
+    if (sending || outcome is PopopxAuthorizeResult.Linked) return@send
     sending = true
     outcome = null
   }
@@ -142,6 +152,11 @@ fun PopopxLinkDeviceCard(
           outcome is PopopxAuthorizeResult.Linked -> Text(
             stringResource(MR.strings.link_device_linked),
             style = PopopxTypeScale.subheadline,
+          )
+          outcome is PopopxAuthorizeResult.Busy -> Text(
+            stringResource(MR.strings.link_device_sending),
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
           )
           outcome is PopopxAuthorizeResult.NoAck -> Text(
             String.format(stringResource(MR.strings.link_device_no_ack), offer.endpoint),
