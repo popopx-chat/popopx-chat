@@ -76,6 +76,43 @@ protocol PopopxPECSBLETransporting: AnyObject {
     func write(_ chunk: Data, completion: @escaping (Error?) -> Void)
 }
 
+// MARK: - Provisioning epoch ledger
+
+/// Per-device monotonic CRL epoch ledger. The device applies a 'PR' list
+/// only when its epoch is not older than the one already held, so the sender
+/// must never regress: an epoch below the last successfully delivered one is
+/// refused before a single write. Equal epochs are allowed so a failed
+/// transfer of the same list can be retried verbatim. Persisted per
+/// peripheral identifier under `PopopxPECS.crlEpoch.<uuid>`.
+enum PopopxPECSProvisioningEpochLedger {
+    static let keyPrefix = "PopopxPECS.crlEpoch."
+
+    static func lastEpoch(for device: UUID?, defaults: UserDefaults = .standard) -> Int? {
+        guard let device else { return nil }
+        return defaults.object(forKey: keyPrefix + device.uuidString) as? Int
+    }
+
+    static func guardMonotonic(
+        _ epoch: Int,
+        for device: UUID?,
+        defaults: UserDefaults = .standard
+    ) throws {
+        guard let last = lastEpoch(for: device, defaults: defaults), epoch < last else { return }
+        throw PopopxPECSBLEFraming.FramingError.crlEpochRegression(last: last, attempted: epoch)
+    }
+
+    static func record(
+        _ epoch: Int,
+        for device: UUID?,
+        defaults: UserDefaults = .standard
+    ) {
+        guard let device else { return }
+        let key = keyPrefix + device.uuidString
+        if let last = defaults.object(forKey: key) as? Int, last >= epoch { return }
+        defaults.set(epoch, forKey: key)
+    }
+}
+
 // MARK: - Session state machine
 
 /// Sends one exchange through a transport — raw payload bytes on the
@@ -203,12 +240,14 @@ final class PopopxPECSBLESession {
     }
 
     /// One exchange's write slicing. The Authorization characteristic
-    /// (5ec50005) carries one complete credential as raw bytes — no `u16 LE`
-    /// prefix, no fragmentation, refused above the ATT write window — and the
-    /// CRL characteristic (5ec50006) keeps the whole-write form when the
-    /// payload fits one ATT window and switches to the v0.3
+    /// (5ec50005) carries one complete binary 'PC' credential as raw bytes —
+    /// no `u16 LE` prefix, no fragmentation, refused above the ATT write
+    /// window — and the CRL characteristic (5ec50006) carries one 'PR'
+    /// list: whole when it fits one ATT window, the v0.3
     /// BEGIN/CHUNK/COMPLETE protocol when it does not, while the shared RX
-    /// channel keeps the framed unit for D2D/control.
+    /// channel keeps the framed unit for D2D/control. Both provisioning
+    /// characteristics accept only their binary artifact; the legacy JSON
+    /// envelopes are refused here and never reach the wire.
     static func chunks(
         payload: Data,
         expectation: PopopxPECSBLEReceipt.Kind,
@@ -220,6 +259,9 @@ final class PopopxPECSBLESession {
         case .grant:
             guard !payload.isEmpty else {
                 throw PopopxPECSBLEFraming.FramingError.invalidUnitLength(0)
+            }
+            guard PopopxPECSBinaryCredential(decoding: payload) != nil else {
+                throw PopopxPECSBLEFraming.FramingError.credentialPayloadInvalid(payload.count)
             }
             let capacity = PopopxPECSBLEFraming.chunkSize(mtu: mtu)
             guard payload.count <= capacity else {
@@ -480,15 +522,20 @@ final class PopopxPECSBLECentral: NSObject, ObservableObject {
 
     /// Writes one binary 'PR' revocation list to the CRL characteristic:
     /// verbatim when it fits one ATT write (legacy 'P' form), otherwise the
-    /// v0.3 BEGIN/CHUNK/COMPLETE sequence.
+    /// v0.3 BEGIN/CHUNK/COMPLETE sequence. The epoch may not precede the
+    /// highest one already delivered to this radio (generation-only
+    /// revocation must not undo a newer list).
     func sendCRL(_ payload: Data, epoch: Int, timeout: TimeInterval = defaultAckTimeout) async throws -> PopopxPECSBLEReceipt? {
-        try await send(
+        try PopopxPECSProvisioningEpochLedger.guardMonotonic(epoch, for: connectedPeripheralID)
+        let receipt = try await send(
             payload: payload,
             expectation: .crl,
             label: NSLocalizedString("Sending the revocation to the device…", comment: "PECS BLE: crl in flight"),
             timeout: timeout,
             crlEpoch: epoch
         )
+        PopopxPECSProvisioningEpochLedger.record(epoch, for: connectedPeripheralID)
+        return receipt
     }
 
     func sendControl(_ command: PopopxPECSControlCommand, timeout: TimeInterval = defaultAckTimeout) async throws -> PopopxPECSBLEReceipt {

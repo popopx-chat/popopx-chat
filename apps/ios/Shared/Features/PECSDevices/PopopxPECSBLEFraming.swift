@@ -97,6 +97,10 @@ enum PopopxPECSBLEFraming {
         case unitOverrun
         case crlLengthOutOfRange(Int)
         case crlEpochRequired
+        case credentialPayloadInvalid(Int)
+        case crlPayloadInvalid(Int)
+        case crlEpochMismatch(record: Int, header: Int)
+        case crlEpochRegression(last: Int, attempted: Int)
 
         var errorDescription: String? {
             switch self {
@@ -113,6 +117,18 @@ enum PopopxPECSBLEFraming {
                     + " (\(size))"
             case .crlEpochRequired:
                 return NSLocalizedString("The revocation list cannot be fragmented without its epoch.", comment: "PECS BLE framing: CRL epoch missing")
+            case .credentialPayloadInvalid(let size):
+                return NSLocalizedString("The authorization payload is not a PECS credential.", comment: "PECS BLE framing: credential type")
+                    + " (\(size))"
+            case .crlPayloadInvalid(let size):
+                return NSLocalizedString("The revocation payload is not a PECS revocation list.", comment: "PECS BLE framing: CRL type")
+                    + " (\(size))"
+            case .crlEpochMismatch(let record, let header):
+                return NSLocalizedString("The revocation epoch does not match its fragment header.", comment: "PECS BLE framing: CRL epoch mismatch")
+                    + " (\(record) / \(header))"
+            case .crlEpochRegression(let last, let attempted):
+                return NSLocalizedString("The device already holds a newer revocation epoch.", comment: "PECS BLE framing: CRL epoch regression")
+                    + " (\(last) / \(attempted))"
             }
         }
     }
@@ -169,16 +185,20 @@ enum PopopxPECSBLEFraming {
         return result
     }
 
-    /// One CRL push as its physical writes. A payload that fits a single
-    /// write goes out whole and verbatim — first byte included, which keeps
-    /// the 'P'-leading whole-CRL form working against pre-v0.3 devices.
-    /// Anything larger is the v0.3 fragment protocol on 5ec50006:
-    /// BEGIN (`'B' | tx_id | part | slice` over the 38-byte logical payload
-    /// total u16 LE | epoch u32 LE | SHA-256 of the whole CRL), ordered
-    /// CHUNKs (`'K' | tx_id | seq u16 LE | offset u16 LE | data`), then
-    /// COMPLETE (`'E' | tx_id`). The device drops a reassembly on a gap, a
-    /// duplicate, a wrong tx_id or a digest mismatch, so only the exact
-    /// frame sequence below is accepted.
+    /// One CRL push as its physical writes. Only a structurally valid 'PR'
+    /// list is accepted — the payload type gate is what keeps the legacy
+    /// JSON envelope off this characteristic. The 120-byte profile floor
+    /// (`PECS_BLE_CRL_LEGACY_MIN`) and 760-byte ceiling hold in both forms:
+    /// a payload that fits a single write goes out whole and verbatim — first
+    /// byte included, which keeps the 'P'-leading whole-CRL form working
+    /// against pre-v0.3 devices. Anything larger is the v0.3 fragment
+    /// protocol on 5ec50006: BEGIN (`'B' | tx_id | part | slice` over the
+    /// 38-byte logical payload total u16 LE | epoch u32 LE | SHA-256 of the
+    /// whole CRL), ordered CHUNKs (`'K' | tx_id | seq u16 LE | offset u16 LE
+    /// | data`), then COMPLETE (`'E' | tx_id`). The BEGIN epoch must equal
+    /// the epoch carried inside the record itself. The device drops a
+    /// reassembly on a gap, a duplicate, a wrong tx_id, a stale epoch or a
+    /// digest mismatch, so only the exact frame sequence below is accepted.
     static func crlFragments(
         payload: Data,
         mtu: Int,
@@ -186,15 +206,21 @@ enum PopopxPECSBLEFraming {
         transactionID: UInt8
     ) throws -> [Data] {
         guard !payload.isEmpty else { throw FramingError.invalidUnitLength(0) }
+        guard payload.count >= PopopxPECSBLECRLFragment.minPayloadBytes,
+              payload.count <= PopopxPECSBLECRLFragment.maxPayloadBytes
+        else { throw FramingError.crlLengthOutOfRange(payload.count) }
+        guard let crl = PopopxPECSBinaryCRL(decoding: payload) else {
+            throw FramingError.crlPayloadInvalid(payload.count)
+        }
         let capacity = chunkSize(mtu: mtu)
         if payload.count <= capacity {
             return [payload]
         }
-        guard payload.count >= PopopxPECSBLECRLFragment.minPayloadBytes,
-              payload.count <= PopopxPECSBLECRLFragment.maxPayloadBytes
-        else { throw FramingError.crlLengthOutOfRange(payload.count) }
         guard let epoch, (0...Int(UInt32.max)).contains(epoch) else {
             throw FramingError.crlEpochRequired
+        }
+        guard UInt32(epoch) == crl.epoch else {
+            throw FramingError.crlEpochMismatch(record: Int(crl.epoch), header: epoch)
         }
 
         var beginPayload = Data(capacity: PopopxPECSBLECRLFragment.beginPayloadLength)

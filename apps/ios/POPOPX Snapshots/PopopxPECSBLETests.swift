@@ -25,6 +25,18 @@ final class PopopxPECSBLETests: XCTestCase {
         (try? PopopxPECSBLEFraming.unit(payload: payload)) ?? Data()
     }
 
+    // apps/ios/POPOPX Snapshots/<this file> → repo root → tests/interop
+    private static let fixtureRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appendingPathComponent("tests/interop")
+
+    private func fixture(_ relative: String) throws -> Data {
+        try Data(contentsOf: Self.fixtureRoot.appendingPathComponent(relative))
+    }
+
     private final class FakeTransport: PopopxPECSBLETransporting {
         enum Refusal: Error, Equatable {
             case refused
@@ -232,21 +244,24 @@ final class PopopxPECSBLETests: XCTestCase {
     // MARK: - Session state machine
 
     func testGrantCompletesAfterSingleRawWrite() throws {
-        let transport = FakeTransport(mtu: 23)
+        // The canonical 167-byte C-authored credential fits the 244-byte
+        // write window a 247 MTU negotiates and goes out as one raw write.
+        let credential = try fixture("credential/valid.bin")
+        XCTAssertEqual(credential.count, 167)
+        let transport = FakeTransport(mtu: 247)
         let session = PopopxPECSBLESession()
         var phases: [PopopxPECSBLESession.Phase] = []
         session.onPhaseChange = { phases.append($0) }
 
         var result: Result<PopopxPECSBLEReceipt?, Error>?
-        let payload = Data(repeating: 0x50, count: 20)
-        session.begin(payload: payload, expectation: .grant, transport: transport, timeout: 0) {
+        session.begin(payload: credential, expectation: .grant, transport: transport, timeout: 0) {
             result = $0
         }
 
         // A grant targets the Authorization characteristic: one complete
         // credential as raw bytes, and the write callback *is* delivery —
         // the profile defines no device receipt for provisioning writes.
-        XCTAssertEqual(transport.writes, [payload])
+        XCTAssertEqual(transport.writes, [credential])
         XCTAssertEqual(session.phase, .completed(nil))
         guard case .success(let receipt)? = result else {
             return XCTFail("expected success, got \(String(describing: result))")
@@ -285,30 +300,37 @@ final class PopopxPECSBLETests: XCTestCase {
 
     func testGrantWritesAreRawByteForByte() throws {
         // The profile caps one Authorization write at the ATT window; the
-        // canonical 167-byte fixture credential fits a 244-byte window and
-        // goes out as a single unframed write whose first byte is 'P'.
-        let payload = Data((0..<167).map { UInt8(($0 + 0x50) & 0xFF) })
-        let transport = FakeTransport(mtu: 247)
-        let session = PopopxPECSBLESession()
-        var result: Result<PopopxPECSBLEReceipt?, Error>?
-        session.begin(payload: payload, expectation: .grant, transport: transport, timeout: 0) {
-            result = $0
-        }
+        // canonical 167-byte fixture credential fits a 244-byte window (and
+        // the 512-byte cap above it) and goes out as a single unframed write
+        // whose bytes are the record verbatim, first byte 'P' included.
+        let credential = try fixture("credential/valid.bin")
+        for mtu in [247, 517] {
+            let transport = FakeTransport(mtu: mtu)
+            let session = PopopxPECSBLESession()
+            var result: Result<PopopxPECSBLEReceipt?, Error>?
+            session.begin(payload: credential, expectation: .grant, transport: transport, timeout: 0) {
+                result = $0
+            }
 
-        // No `u16 LE` length header, no fragmentation.
-        XCTAssertEqual(transport.writes, [payload])
-        XCTAssertEqual(transport.writes.first?.first, payload.first)
-        guard case .success(nil)? = result else {
-            return XCTFail("expected delivered-without-receipt success")
+            // No `u16 LE` length header, no fragmentation.
+            XCTAssertEqual(transport.writes, [credential], "MTU \(mtu)")
+            XCTAssertEqual(transport.writes.first?.first, 0x50, "MTU \(mtu)")
+            guard case .success(nil)? = result else {
+                return XCTFail("expected delivered-without-receipt success at MTU \(mtu)")
+            }
         }
     }
 
     func testGrantAboveTheWriteWindowIsRefusedBeforeAnyWrite() throws {
+        // A 23 MTU window is 20 bytes — no PCI passes the *decoder* at that
+        // size, and the real 167-byte credential cannot be sliced: 5ec50005
+        // has no fragmentation, so the send is refused before any write.
+        let credential = try fixture("credential/valid.bin")
         let transport = FakeTransport(mtu: 23)
         let session = PopopxPECSBLESession()
         var result: Result<PopopxPECSBLEReceipt?, Error>?
         session.begin(
-            payload: Data(repeating: 0x50, count: 21),
+            payload: credential,
             expectation: .grant,
             transport: transport,
             timeout: 0
@@ -320,38 +342,61 @@ final class PopopxPECSBLETests: XCTestCase {
         }
         XCTAssertEqual(
             error as? PopopxPECSBLEFraming.FramingError,
-            .payloadTooLarge(21)
+            .payloadTooLarge(credential.count)
         )
+    }
+
+    func testGrantRejectsNonCredentialPayloads() throws {
+        // The legacy 14-key JSON grant never reaches 5ec50005: the type gate
+        // refuses anything that is not a structural 'PC' record.
+        let cases: [Data] = [
+            Data(repeating: 0x50, count: 20),
+            Data(#"{"type":"POPOPX_GRANT","pairing_id":"00","capabilities":["d2d.relay"]}"#.utf8)
+        ]
+        for payload in cases {
+            XCTAssertThrowsError(
+                try PopopxPECSBLESession.chunks(
+                    payload: payload, expectation: .grant, mtu: 517
+                )
+            ) { error in
+                XCTAssertEqual(
+                    error as? PopopxPECSBLEFraming.FramingError,
+                    .credentialPayloadInvalid(payload.count)
+                )
+            }
+        }
     }
 
     // MARK: - CRL fragmentation (v0.3)
 
-    private func crlPayload(_ count: Int, first: UInt8 = 0x50) -> Data {
-        var payload = Data((0..<count).map { UInt8(($0 + 1) & 0xFF) })
-        payload[0] = first
-        return payload
+    /// Junk of a given length for the bounds tests; the bytes never decode as
+    /// a 'PR' record, so they exercise the profile-window gate that runs
+    /// ahead of the type gate.
+    private func crlPayload(_ count: Int) -> Data {
+        Data((0..<count).map { UInt8(($0 + 1) & 0xFF) })
     }
 
     func testSmallCRLFitsOneWriteVerbatim() throws {
         // A CRL inside one ATT window keeps the whole-write form the device
-        // has always accepted — first byte included ('P'-leading payloads
-        // stay 'P'-leading on the wire). The 120..760 bounds only govern the
-        // fragment path, so a tiny app-envelope CRL still goes out whole.
-        let tiny = crlPayload(20, first: 0x50)
-        XCTAssertEqual(
-            try PopopxPECSBLEFraming.crlFragments(payload: tiny, mtu: 23, epoch: 4, transactionID: 0x11),
-            [tiny]
-        )
-        // MTU 247 negotiates 244-byte writes, so a minimum-size whole CRL
-        // still fits a single write and never enters the fragment protocol.
-        let real = crlPayload(120, first: 0x50)
-        let frames = try PopopxPECSBLEFraming.crlFragments(payload: real, mtu: 247, epoch: 4, transactionID: 0x11)
-        XCTAssertEqual(frames, [real])
-        XCTAssertEqual(frames.first?.first, 0x50)
+        // has always accepted — first byte included ('P'-leading stays
+        // 'P'-leading). The 120-byte profile minimum and the canonical list
+        // both fit a 244-byte write, and the whole form needs no BEGIN
+        // header, so no epoch is required.
+        let minimum = try fixture("crl/valid_120.bin")
+        let canonical = try fixture("crl/valid.bin")
+        for payload in [minimum, canonical] {
+            let frames = try PopopxPECSBLEFraming.crlFragments(
+                payload: payload, mtu: 247, epoch: nil, transactionID: 0x11
+            )
+            XCTAssertEqual(frames, [payload])
+            XCTAssertEqual(frames.first?.first, 0x50)
+        }
     }
 
     func testCRLFragmentsFollowTheProfileLayout() throws {
-        let payload = crlPayload(200)
+        // The canonical C-authored list: 200 bytes, epoch 7, two entries.
+        let payload = try fixture("crl/valid.bin")
+        XCTAssertEqual(payload.count, 200)
         let epoch = 7
         let tx: UInt8 = 0x5A
         let frames = try PopopxPECSBLEFraming.crlFragments(
@@ -400,8 +445,9 @@ final class PopopxPECSBLETests: XCTestCase {
 
     func testCRLFragmentsAtMinimumWriteWindow() throws {
         // MTU 20 → 17-byte writes: BEGIN parts 14/14/10, CHUNK data 11 bytes.
-        let payload = crlPayload(120)
-        let frames = try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 20, epoch: 1, transactionID: 0x07)
+        // The 120-byte minimum-size list carries epoch 8 in its record.
+        let payload = try fixture("crl/valid_120.bin")
+        let frames = try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 20, epoch: 8, transactionID: 0x07)
         for frame in frames {
             XCTAssertLessThanOrEqual(frame.count, 17)
         }
@@ -412,9 +458,11 @@ final class PopopxPECSBLETests: XCTestCase {
 
     func testCRLFragmentsAtMaximumWriteWindow() throws {
         // MTU 512 → 509-byte writes: the whole 38-byte BEGIN payload in one
-        // part, the 760-byte CRL maximum in two CHUNKs, then COMPLETE.
-        let payload = crlPayload(760)
-        let frames = try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 512, epoch: 2, transactionID: 0x31)
+        // part, the 760-byte CRL maximum (epoch 9) in two CHUNKs, then
+        // COMPLETE.
+        let payload = try fixture("crl/valid_760.bin")
+        XCTAssertEqual(payload.count, 760)
+        let frames = try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 512, epoch: 9, transactionID: 0x31)
         XCTAssertEqual(frames.count, 1 + 2 + 1)
         XCTAssertEqual(frames.first?.first, 0x42)
         XCTAssertEqual(frames.first?.count, 3 + 38)
@@ -424,8 +472,8 @@ final class PopopxPECSBLETests: XCTestCase {
         }, payload)
     }
 
-    func testCRLFragmentationRequiresAnEpoch() {
-        let payload = crlPayload(200)
+    func testCRLFragmentationRequiresAnEpoch() throws {
+        let payload = try fixture("crl/valid.bin")
         XCTAssertThrowsError(
             try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 23, epoch: nil, transactionID: 1)
         ) { error in
@@ -438,7 +486,56 @@ final class PopopxPECSBLETests: XCTestCase {
         }
     }
 
+    func testCRLEpochMustMatchTheRecord() throws {
+        // The record inside the payload is authoritative: the BEGIN header
+        // epoch (which the device applies monotonically) must equal it, so a
+        // disagreeing header is refused before a single frame is built.
+        let payload = try fixture("crl/valid.bin") // epoch 7
+        for header in [0, 6, 8] {
+            XCTAssertThrowsError(
+                try PopopxPECSBLEFraming.crlFragments(
+                    payload: payload, mtu: 23, epoch: header, transactionID: 1
+                )
+            ) { error in
+                XCTAssertEqual(
+                    error as? PopopxPECSBLEFraming.FramingError,
+                    .crlEpochMismatch(record: 7, header: header)
+                )
+            }
+        }
+    }
+
+    func testCRLRejectsNonListPayloads() throws {
+        // The legacy JSON CRL envelope never reaches 5ec50006: in-window
+        // bytes of the wrong type are refused as a type violation, not
+        // sliced into frames.
+        let json = Data((
+            #"{"type":"POPOPX_CRL","epoch":7,"entries":[]}"# + String(repeating: " ", count: 512)
+        ).utf8)
+        XCTAssertTrue((120...760).contains(json.count))
+        XCTAssertThrowsError(
+            try PopopxPECSBLEFraming.crlFragments(payload: json, mtu: 517, epoch: 7, transactionID: 1)
+        ) { error in
+            XCTAssertEqual(
+                error as? PopopxPECSBLEFraming.FramingError,
+                .crlPayloadInvalid(json.count)
+            )
+        }
+        // A blob with the wrong magic is structurally invalid too.
+        let badMagic = try fixture("crl/invalid_magic.bin")
+        XCTAssertThrowsError(
+            try PopopxPECSBLEFraming.crlFragments(payload: badMagic, mtu: 517, epoch: 7, transactionID: 1)
+        ) { error in
+            XCTAssertEqual(
+                error as? PopopxPECSBLEFraming.FramingError,
+                .crlPayloadInvalid(badMagic.count)
+            )
+        }
+    }
+
     func testCRLLengthBounds() {
+        // Bounds are checked before the type gate: an undersized or oversized
+        // blob is a profile-window violation whichever bytes it holds.
         XCTAssertThrowsError(
             try PopopxPECSBLEFraming.crlFragments(payload: crlPayload(761), mtu: 512, epoch: 1, transactionID: 1)
         ) { error in
@@ -454,17 +551,17 @@ final class PopopxPECSBLETests: XCTestCase {
     }
 
     func testSessionCRLWritesAreTheFragmentedFrames() throws {
-        let payload = crlPayload(200)
+        let payload = try fixture("crl/valid.bin") // epoch 7
         let transport = FakeTransport(mtu: 23)
         let session = PopopxPECSBLESession()
         var result: Result<PopopxPECSBLEReceipt?, Error>?
         session.begin(
             payload: payload, expectation: .crl, transport: transport,
-            timeout: 0, crlEpoch: 9, transactionID: 0x44
+            timeout: 0, crlEpoch: 7, transactionID: 0x44
         ) { result = $0 }
         XCTAssertEqual(
             transport.writes,
-            try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 23, epoch: 9, transactionID: 0x44)
+            try PopopxPECSBLEFraming.crlFragments(payload: payload, mtu: 23, epoch: 7, transactionID: 0x44)
         )
         XCTAssertEqual(transport.writes.filter { $0.first == 0x42 }.count, 3)
         XCTAssertEqual(transport.writes.last, Data([0x45, 0x44]))

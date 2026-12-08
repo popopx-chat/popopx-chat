@@ -15,6 +15,27 @@
 
 import CryptoKit
 import Foundation
+import PopopxPECSCore
+
+/// Shared-core Ed25519 verification for the two binary artifacts. No
+/// CryptoKit fallback exists on these paths: a signature is valid only when
+/// the pinned C core says so.
+func popopxPECSCoreVerify(publicKey: Data, message: Data, signature: Data) -> Bool {
+    guard publicKey.count == PopopxPECSBinaryCredential.publicKeySize,
+          signature.count == PopopxPECSBinaryCredential.signatureSize
+    else { return false }
+    return publicKey.withUnsafeBytes { key in
+        message.withUnsafeBytes { msg in
+            signature.withUnsafeBytes { sig in
+                guard let keyBase = key.bindMemory(to: UInt8.self).baseAddress,
+                      let msgBase = msg.bindMemory(to: UInt8.self).baseAddress,
+                      let sigBase = sig.bindMemory(to: UInt8.self).baseAddress
+                else { return false }
+                return Int(popopx_ed25519_verify(keyBase, msgBase, msg.count, sigBase)) == POPOPX_OK
+            }
+        }
+    }
+}
 
 // MARK: - Capabilities
 
@@ -113,7 +134,7 @@ extension Data {
 ///     96   1     label_len
 ///     97   N     label (0..32 bytes, UTF-8)
 ///     97+N 64    Ed25519 signature over bytes [0, 97+N)
-struct PopopxPECSBinaryCredential {
+struct PopopxPECSBinaryCredential: Equatable {
     static let magic: [UInt8] = [0x50, 0x43] // "PC"
     static let version: UInt8 = 1
     static let flagSelfIssued: UInt8 = 0x01
@@ -202,34 +223,117 @@ struct PopopxPECSBinaryCredential {
         return out
     }
 
-    /// `popopx_credential_verify()` without the self-issued bootstrap special
-    /// case: the anchor must equal the issuer, the Ed25519 signature must
-    /// verify over the prefix, and the validity window must contain `now`.
-    /// The credential is not returned when any check fails.
+    /// `popopx_credential_verify()` step for step. The credential is not
+    /// returned when any check fails; `verifyTyped` exposes which step and
+    /// the protocol rc.
     static func verify(_ data: Data, anchor: Data, now: Int64) -> PopopxPECSBinaryCredential? {
-        guard let credential = PopopxPECSBinaryCredential(decoding: data),
-              credential.issuer == anchor,
-              let base = Optional(data.startIndex)
-        else { return nil }
-        // Strategy 2: the issuer identity must be eligible before its
-        // signature is considered — a verifying signature is not eligibility.
-        guard PopopxPECSIdentityGate.isEligible(credential.issuer) else { return nil }
+        try? verifyTyped(data, anchor: anchor, now: now)
+    }
+
+    /// Decode → anchor → flag semantics → Strategy 2 eligibility on issuer
+    /// *and* subject → shared-core Ed25519 → validity window. The order is
+    /// the C core's (`core/credential.c:179`); the corpus pins each step's
+    /// rc. Time is strict: `now == not_after` is still valid
+    /// (`now_s > not_after` fails), and a zero `not_after` means no expiry.
+    static func verifyTyped(_ data: Data, anchor: Data, now: Int64) throws -> PopopxPECSBinaryCredential {
+        guard let credential = PopopxPECSBinaryCredential(decoding: data) else {
+            throw PopopxPECSCredentialVerifyError.malformed
+        }
+        guard credential.issuer == anchor else {
+            throw PopopxPECSCredentialVerifyError.anchorMismatch
+        }
+        // `popopx_credential_issue` sets SELF_ISSUED exactly when the issuer
+        // equals the subject, so a flag that disagrees with the keys is a
+        // tampered body even under a valid signature.
+        if credential.flags & Self.flagSelfIssued != 0 {
+            guard credential.issuer == credential.subject else {
+                throw PopopxPECSCredentialVerifyError.flagMismatch
+            }
+        } else {
+            guard credential.issuer != credential.subject else {
+                throw PopopxPECSCredentialVerifyError.flagMismatch
+            }
+        }
+        // Strategy 2 before the signature: both identities must be eligible
+        // device keys. `.unavailable` rejects — never falls back.
+        switch PopopxPECSIdentityGate.verdict(for: credential.issuer) {
+        case .eligible:
+            break
+        case .ineligible(let reason):
+            throw PopopxPECSCredentialVerifyError.issuerNotEligible(reason: reason)
+        case .unavailable:
+            throw PopopxPECSCredentialVerifyError.coreUnavailable
+        }
+        switch PopopxPECSIdentityGate.verdict(for: credential.subject) {
+        case .eligible:
+            break
+        case .ineligible(let reason):
+            throw PopopxPECSCredentialVerifyError.subjectNotEligible(reason: reason)
+        case .unavailable:
+            throw PopopxPECSCredentialVerifyError.coreUnavailable
+        }
+        let base = data.startIndex
         let prefix = data[base..<(base + credential.signedPrefixLength)]
         let signature = data[(base + credential.signedPrefixLength)..<(base + credential.signatureLength)]
-        guard PopopxPECSOwnerIdentity.verify(
-            Data(signature), for: Data(prefix), publicKey: credential.issuer
-        ) else { return nil }
-        if credential.notBefore != 0, now < credential.notBefore { return nil }
-        if credential.notAfter != 0, now >= credential.notAfter { return nil }
+        guard popopxPECSCoreVerify(
+            publicKey: anchor, message: Data(prefix), signature: Data(signature)
+        ) else {
+            throw PopopxPECSCredentialVerifyError.signatureInvalid
+        }
+        if now < credential.notBefore {
+            throw PopopxPECSCredentialVerifyError.notYetValid
+        }
+        if credential.notAfter != 0, now > credential.notAfter {
+            throw PopopxPECSCredentialVerifyError.expired
+        }
         return credential
     }
 
-    /// Byte offset where the 64-byte signature starts.
+    /// Byte offset just past the 64-byte signature (record size).
     var signatureLength: Int { signedPrefixLength + Self.signatureSize }
 
     /// `popopx_cap_permits` shape: every bit in `required` is present.
     func permits(_ required: UInt16) -> Bool {
         capabilities & required == required
+    }
+}
+
+/// The failing step of `popopx_credential_verify`. `coreRc` is the protocol
+/// rc the C core returns for the same input (nil where the failure is framed
+/// before a C call — an unavailable shared core has no C verdict to quote).
+enum PopopxPECSCredentialVerifyError: Error, Equatable {
+    /// `popopx_credential_decode`: magic, version, label bound or length.
+    case malformed
+    /// The issuer does not equal the trust anchor.
+    case anchorMismatch
+    /// SELF_ISSUED disagrees with `issuer == subject`.
+    case flagMismatch
+    /// Strategy 2 rejects the issuer key.
+    case issuerNotEligible(reason: PopopxPECSIdentityReason)
+    /// Strategy 2 rejects the subject key.
+    case subjectNotEligible(reason: PopopxPECSIdentityReason)
+    /// Shared-core Ed25519 verification failed.
+    case signatureInvalid
+    /// `now < not_before`.
+    case notYetValid
+    /// `not_after != 0 && now > not_after`.
+    case expired
+    /// The verified subject is not the peer key the session is bound to
+    /// (`popopx_pair_respond` / `popopx_pairing_complete` re-check). Produced
+    /// by the pairing-level verification, never by `verifyTyped` alone.
+    case subjectMismatch
+    /// The shared core could not reach a verdict. Always a rejection.
+    case coreUnavailable
+
+    var coreRc: Int? {
+        switch self {
+        case .notYetValid, .expired:
+            return Int(POPOPX_ERR_TIME)
+        case .coreUnavailable:
+            return nil
+        default:
+            return Int(POPOPX_ERR_CREDENTIAL)
+        }
     }
 }
 
@@ -360,8 +464,8 @@ struct PopopxPECSBinaryCRL {
         guard PopopxPECSIdentityGate.isEligible(crl.issuer) else { return nil }
         let prefix = data[base..<(base + crl.signedPrefixLength)]
         let signature = data[(base + crl.signedPrefixLength)..<(base + crl.signedPrefixLength + signatureSize)]
-        guard PopopxPECSOwnerIdentity.verify(
-            Data(signature), for: Data(prefix), publicKey: crl.issuer
+        guard popopxPECSCoreVerify(
+            publicKey: crl.issuer, message: Data(prefix), signature: Data(signature)
         ) else { return nil }
         if maxAge != 0, crl.issuedAt > 0, crl.ttl != 0 {
             let age = now - crl.issuedAt

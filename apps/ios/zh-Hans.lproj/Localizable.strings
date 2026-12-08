@@ -10891,6 +10891,10 @@ alert title */
 "The device reported an unknown credential state." = "设备报告了未知的凭证状态。";
 "The revocation list length is outside the profile window." = "撤销列表长度超出协议规定范围。";
 "The revocation list cannot be fragmented without its epoch." = "缺少纪元时无法对撤销列表进行分片。";
+"The authorization payload is not a PECS credential." = "授权载荷不是 PECS 凭证。";
+"The revocation payload is not a PECS revocation list." = "撤销载荷不是 PECS 撤销列表。";
+"The revocation epoch does not match its fragment header." = "撤销纪元与分片头不一致。";
+"The device already holds a newer revocation epoch." = "设备已持有更新的撤销纪元。";
 "The device's credential status could not be read." = "无法读取设备的凭证状态。";
 
 /* Local AI engines */
