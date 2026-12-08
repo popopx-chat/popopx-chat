@@ -4,6 +4,7 @@ import chat.popopx.common.embedded.POPOPX_PECS_BLE_MAX_CHARACTERISTIC_VALUE
 import chat.popopx.common.embedded.POPOPX_PECS_CRL_MAX_SIZE
 import chat.popopx.common.embedded.PopopxPecsCrlFragmenter
 import chat.popopx.common.embedded.PopopxPecsBleFraming
+import chat.popopx.common.embedded.popopxPecsBleSessionMtuError
 import chat.popopx.common.embedded.popopxPecsBleWriteCapacity
 import chat.popopx.common.embedded.popopxPecsCredentialWriteError
 import kotlin.test.Test
@@ -79,5 +80,26 @@ class PopopxBleWriteCapacityTest {
     assertTrue(refusal.contains("193"), "names the credential size: $refusal")
     assertTrue(refusal.contains("20"), "names the write capacity: $refusal")
     assertTrue(refusal.contains("no split"), "states the profile gap: $refusal")
+  }
+
+  @Test
+  fun theSessionIsNeverArmedAtTheUnnegotiatedBleFloor() {
+    // The 69-byte first handshake unit (2 framing + 34 header + kind + 32 ephemeral) cannot cross
+    // a 20-byte floor window, so arming the session at MTU 23 (or no negotiation result at all)
+    // is refused outright; every negotiated window above the floor arms.
+    val atFloor = assertNotNull(popopxPecsBleSessionMtuError(23), "MTU 23 must refuse")
+    assertTrue(atFloor.contains("MTU 23"), "names the floor: $atFloor")
+    assertTrue(atFloor.contains("69"), "names the handshake unit that cannot fit: $atFloor")
+    val unnegotiated = assertNotNull(popopxPecsBleSessionMtuError(null), "no negotiation result must refuse")
+    assertTrue(unnegotiated.contains("MTU 23"), "treats an unnegotiated link as the floor: $unnegotiated")
+
+    assertNull(popopxPecsBleSessionMtuError(41), "38-byte capacity arms the session")
+    assertNull(popopxPecsBleSessionMtuError(247))
+    assertNull(popopxPecsBleSessionMtuError(517))
+    // The credential and CRL characteristics keep their floor slicing: this rule judges only the
+    // session handshake, so the capacity ladder is unchanged by it.
+    assertEquals(20, popopxPecsBleWriteCapacity(23))
+    assertEquals(244, popopxPecsBleWriteCapacity(247))
+    assertEquals(512, popopxPecsBleWriteCapacity(517))
   }
 }

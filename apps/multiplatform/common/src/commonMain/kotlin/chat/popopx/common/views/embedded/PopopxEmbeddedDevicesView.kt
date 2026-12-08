@@ -41,15 +41,20 @@ import chat.popopx.common.embedded.PopopxEmbeddedIssueResult
 import chat.popopx.common.embedded.PopopxDevicePairRequests
 import chat.popopx.common.embedded.PopopxPecsBleLink
 import chat.popopx.common.embedded.PopopxPecsNearbyPeripheral
+import chat.popopx.common.embedded.PopopxPecsOfferInputLayer
+import chat.popopx.common.embedded.PopopxPecsOfferResult
 import chat.popopx.common.embedded.PopopxPecsScopes
 import chat.popopx.common.embedded.PopopxPecsValidity
 import chat.popopx.common.embedded.popopxAttachEmbeddedBleAddress
 import chat.popopx.common.embedded.popopxIssueEmbeddedGrantChecked
 import chat.popopx.common.embedded.popopxPecsKeySha256
+import chat.popopx.common.embedded.popopxPecsOfferValidate
 import chat.popopx.common.embedded.rememberPopopxPecsBle
 import chat.popopx.common.mesh.PopopxRadioReadiness
 import chat.popopx.common.mesh.rememberPopopxMeshRadioGate
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.Log
+import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxChip
@@ -194,10 +199,30 @@ fun PopopxEmbeddedDevicesView(close: () -> Unit) {
       try {
         if (!ensureRadioReady()) return@launch
         link = host.connect(peripheral.address)
-        val binary = link.readOffer()
-        blePairing = PopopxDevicePairOffer.fromBinary(binary) to link
-        // Ownership moved to the sheet; the finally block must not close it.
-        link = null
+        val value = link.readOfferValue()
+        // A device this phone already knows is pinned to its recorded key; a first pairing has no
+        // known key yet and relies on the signed offer itself.
+        val trustedKey = ledger.devices.firstOrNull { it.bleAddress == peripheral.address }?.devicePublicKeyBytes
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        val result = popopxPecsOfferValidate(
+          value = value,
+          layer = PopopxPecsOfferInputLayer.GATT_CHARACTERISTIC_BYTES,
+          nowSeconds = nowSeconds,
+          expectedDeviceKey = trustedKey,
+        )
+        when (result) {
+          is PopopxPecsOfferResult.Valid -> {
+            blePairing = PopopxDevicePairOffer.fromBinary(result.offer) to link
+            // Ownership moved to the sheet; the finally block must not close it.
+            link = null
+          }
+
+          is PopopxPecsOfferResult.Rejected -> {
+            // Category and byte count only — never the value, key or binding material.
+            Log.w(TAG, "pecs: offer rejected at ${result.stage} (${result.error}, ${value.size}B)")
+            bleConnectFailed = true
+          }
+        }
       } catch (e: Exception) {
         bleConnectFailed = true
       } finally {

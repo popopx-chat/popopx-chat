@@ -45,6 +45,23 @@ fun popopxPecsCredentialWriteError(encodedSize: Int, writeCapacity: Int): String
     null
   }
 
+/**
+ * The session-arming MTU rule: null when the link negotiated a real ATT window, or the refusal
+ * message when it sits at the BLE floor (`MTU 23`, or never reported). The packet-time session's
+ * opening unit is 69 bytes (2-byte framing prefix + 34-byte header + kind byte + 32-byte
+ * ephemeral key), so a 20-byte floor window cannot carry it; the profile expects a negotiated
+ * window for the handshake, and this lane refuses to arm the session rather than start it in
+ * floor-sized pieces. The credential and CRL characteristics are unaffected — the profile's CRL
+ * slicing explicitly works at the 20-byte floor.
+ */
+fun popopxPecsBleSessionMtuError(negotiatedMtu: Int?): String? =
+  if (popopxPecsBleWriteCapacity(negotiatedMtu) > 20) {
+    null
+  } else {
+    "PECS session not armed at MTU 23 (or an unnegotiated MTU): the 20-byte floor write " +
+      "cannot carry the 69-byte first handshake unit; negotiate a larger ATT MTU first"
+  }
+
 /** The Mobile Profile's `session_timeout` for the phone-initiated handshake, in milliseconds. */
 const val POPOPX_PECS_BLE_SESSION_TIMEOUT_MS = 30_000L
 
@@ -56,8 +73,13 @@ const val POPOPX_PECS_BLE_SESSION_TIMEOUT_MS = 30_000L
 interface PopopxPecsBleLink {
   val address: String
 
-  /** Reads and verifies the 121-byte binary offer behind the Offer characteristic. */
-  suspend fun readOffer(): PopopxPecsPairOffer
+  /**
+   * Reads the Offer characteristic (5ec50004) once and returns the exact value bytes: the
+   * canonical `popopx://pair?v=1&d=…` URI, no terminator, never trimmed or normalized. Empty
+   * means the device bridge has not published an offer yet. Verification is the caller's job —
+   * `popopxPecsOfferValidate` — and never happens inside the transport call.
+   */
+  suspend fun readOfferValue(): ByteArray
 
   /** Writes the binary PC credential behind the Authorization characteristic. */
   suspend fun writeAuthorization(credential: PopopxPecsCredential)

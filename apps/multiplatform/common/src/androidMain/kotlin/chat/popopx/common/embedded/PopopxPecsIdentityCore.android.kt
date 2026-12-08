@@ -21,6 +21,8 @@ internal object PopopxPecsIdentityJni {
 
   external fun nativeEligible(publicKey: ByteArray): Int
 
+  external fun nativeVerify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Int
+
   private const val PECS_IDENTITY_LIBRARY = "popopx-pecs-identity"
 }
 
@@ -33,6 +35,20 @@ private object AndroidIdentityBridge : PopopxPecsIdentityBridge {
       runCatching { PopopxPecsIdentityJni.nativeEligible(publicKey) }
         .getOrElse { return PopopxPecsIdentityVerdict.Unavailable("jni call failed: ${it.javaClass.simpleName}") }
     return popopxPecsIdentityVerdictFromCode(code)
+  }
+
+  override fun verify(
+    publicKey: ByteArray,
+    message: ByteArray,
+    signature: ByteArray,
+  ): PopopxPecsVerifyVerdict {
+    if (!PopopxPecsIdentityJni.available()) {
+      return PopopxPecsVerifyVerdict.Unavailable("libpopopx-pecs-identity.so not packaged")
+    }
+    val code =
+      runCatching { PopopxPecsIdentityJni.nativeVerify(publicKey, message, signature) }
+        .getOrElse { return PopopxPecsVerifyVerdict.Unavailable("jni call failed: ${it.javaClass.simpleName}") }
+    return popopxPecsVerifyVerdictFromCode(code)
   }
 }
 

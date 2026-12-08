@@ -30,7 +30,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Service 5ec50001-706f-4f70-8a2b-706f706f7821
  *   RX    5ec50002…  Write      phone -> device units (u16 LE length | D2D frame)
  *   TX    5ec50003…  Notify     device -> phone units
- *   Offer 5ec50004…  Read       the raw 121-byte binary pairing offer
+ *   Offer 5ec50004…  Read       the canonical `popopx://pair?v=1&d=…` URI bytes (182 B, no NUL)
  *   Auth  5ec50005…  Read+Write the binary PC credential; reads state | reason | text
  *   CRL   5ec50006…  Write      the binary PR revocation list ('P' whole, or 'B'/'K'/'E' fragments)
  * ```
@@ -142,8 +142,8 @@ class PopopxPecsBleClient(
 
   /**
    * Connect, discover, raise the MTU to [REQUESTED_MTU] and switch on TX notifications. The offer
-   * is read separately with [PopopxPecsBleConnection.readOffer] so the pairing sheet only appears
-   * once a verified offer exists.
+   * is read separately with [PopopxPecsBleConnection.readOfferValue] and verified by
+   * `popopxPecsOfferValidate` so the pairing sheet only appears once a verified offer exists.
    */
   suspend fun connect(address: String): PopopxPecsBleConnection = withContext(Dispatchers.IO) {
     val adapter = adapter() ?: throw PopopxPecsBleException("bluetooth unavailable")
@@ -233,6 +233,19 @@ internal object PopopxPecsBle {
  * [generation]; once [retire]d, late stack callbacks are counted as stale instead of being allowed
  * to look like live traffic.
  */
+/** One `onCharacteristicRead` delivery, tagged with the characteristic it belongs to. */
+internal class PopopxPecsGattReply(
+  val characteristicUuid: String,
+  val status: Int,
+  val value: ByteArray,
+)
+
+/** What a pending read can observe: a tagged callback or the link dropping under it. */
+internal sealed class PopopxPecsReadEvent {
+  class Reply(val reply: PopopxPecsGattReply) : PopopxPecsReadEvent()
+  object Disconnected : PopopxPecsReadEvent()
+}
+
 internal class PopopxPecsGattBridge(
   val generation: Int,
   internal val events: PopopxPecsBleEventSink? = null,
@@ -242,7 +255,7 @@ internal class PopopxPecsGattBridge(
   val mtuChanged = CompletableDeferred<Int>()
   val cccdWritten = CompletableDeferred<Int>()
   val writes = Channel<Int>(Channel.UNLIMITED)
-  val reads = Channel<Pair<Int, ByteArray>>(Channel.UNLIMITED)
+  val reads = Channel<PopopxPecsGattReply>(Channel.UNLIMITED)
   val disconnects = CompletableDeferred<Int>()
   val disconnected = CompletableDeferred<Int>()
   val frames = Channel<ByteArray>(Channel.UNLIMITED)
@@ -314,7 +327,7 @@ internal class PopopxPecsGattBridge(
   ) {
     if (!live()) return
     @Suppress("DEPRECATION")
-    reads.trySend(status to (characteristic.value?.copyOf() ?: ByteArray(0)))
+    reads.trySend(PopopxPecsGattReply(characteristic.uuid.toString(), status, characteristic.value?.copyOf() ?: ByteArray(0)))
   }
 
   override fun onCharacteristicRead(
@@ -324,7 +337,7 @@ internal class PopopxPecsGattBridge(
     status: Int,
   ) {
     if (!live()) return
-    reads.trySend(status to value.copyOf())
+    reads.trySend(PopopxPecsGattReply(characteristic.uuid.toString(), status, value.copyOf()))
   }
 
   override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
@@ -382,6 +395,10 @@ class PopopxPecsBleConnection internal constructor(
   private var closed = false
   private val writeQueue = Mutex()
 
+  /** One GATT read at a time; the profile's callbacks are correlated by characteristic UUID. */
+  private val readQueue = Mutex()
+  private val readCorrelator = PopopxPecsGattReadCorrelator()
+
   /**
    * Set once a write or read times out. A timed-out GATT operation can still complete later, and the
    * late completion would be consumed by the NEXT operation on this link; the honest state of such
@@ -394,32 +411,77 @@ class PopopxPecsBleConnection internal constructor(
     bridge.events?.onEvent(PopopxPecsBleEvent(kind, bridge.generation, detail))
   }
 
-  /** One read of a characteristic value, with the shared refusal/timeout/poison handling. */
+  /**
+   * One read of a characteristic value, with the shared refusal/timeout/poison handling. Reads are
+   * serialised per link, callbacks are correlated by characteristic UUID (a sibling's reply or a
+   * duplicated delivery is discarded, never consumed as this read's data), and a disconnect ends
+   * the wait immediately instead of surfacing as a timeout. A timed-out read still poisons the
+   * link: the late completion would otherwise be consumed by the next operation on it.
+   */
   private suspend fun readValue(characteristic: BluetoothGattCharacteristic, label: String): ByteArray =
     withContext(Dispatchers.IO) {
-      unusable?.let { throw PopopxPecsBleException("link unusable: $it") }
-      if (!gatt.readCharacteristic(characteristic)) {
-        throw PopopxPecsBleException("$label read refused")
+      readQueue.withLock {
+        unusable?.let { throw PopopxPecsBleException("link unusable: $it") }
+        val uuid = characteristic.uuid.toString()
+        // Anything already queued predates this request and cannot be its reply.
+        while (true) {
+          val stale = bridge.reads.tryReceive().getOrNull() ?: break
+          emit(PopopxPecsBleEventKind.STALE_CALLBACK_IGNORED, "$label pre-queued ${stale.characteristicUuid.take(8)}")
+        }
+        if (!readCorrelator.begin(uuid)) throw PopopxPecsBleException("$label read already in flight")
+        val value = try {
+          if (!gatt.readCharacteristic(characteristic)) {
+            throw PopopxPecsBleException("$label read refused")
+          }
+          withTimeoutOrNull(5_000) {
+            while (true) {
+              val event = select<PopopxPecsReadEvent> {
+                bridge.reads.onReceive { PopopxPecsReadEvent.Reply(it) }
+                bridge.disconnected.onAwait { PopopxPecsReadEvent.Disconnected }
+              }
+              when (event) {
+                is PopopxPecsReadEvent.Disconnected -> {
+                  unusable = "link disconnected"
+                  throw PopopxPecsBleException("$label read interrupted by disconnect")
+                }
+
+                is PopopxPecsReadEvent.Reply -> when (readCorrelator.classify(event.reply.characteristicUuid)) {
+                  PopopxPecsGattReadCorrelator.Verdict.ACCEPT -> {
+                    if (event.reply.status != BluetoothGatt.GATT_SUCCESS) {
+                      throw PopopxPecsBleException("$label read failed (${event.reply.status})")
+                    }
+                    return@withTimeoutOrNull event.reply.value
+                  }
+
+                  PopopxPecsGattReadCorrelator.Verdict.DUPLICATE,
+                  PopopxPecsGattReadCorrelator.Verdict.FOREIGN,
+                  PopopxPecsGattReadCorrelator.Verdict.IDLE,
+                  -> emit(PopopxPecsBleEventKind.STALE_CALLBACK_IGNORED, "$label ${event.reply.characteristicUuid.take(8)}")
+                }
+              }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            ByteArray(0)
+          }
+        } finally {
+          readCorrelator.finish()
+        }
+        if (value == null) {
+          unusable = "$label read timed out"
+          emit(PopopxPecsBleEventKind.READ_TIMEOUT, label)
+          throw PopopxPecsBleException("$label read timed out")
+        }
+        value
       }
-      val reply = withTimeoutOrNull(5_000) { bridge.reads.receive() }
-      if (reply == null) {
-        unusable = "$label read timed out"
-        emit(PopopxPecsBleEventKind.READ_TIMEOUT, label)
-        throw PopopxPecsBleException("$label read timed out")
-      }
-      val (status, value) = reply
-      if (status != BluetoothGatt.GATT_SUCCESS) throw PopopxPecsBleException("$label read failed ($status)")
-      value
     }
 
-  /** Reads and verifies the 121-byte offer behind characteristic 5ec50004. */
-  override suspend fun readOffer(): PopopxPecsPairOffer {
-    val value = readValue(offerCharacteristic, "offer")
-    if (value.size != POPOPX_PECS_PAIR_OFFER_BYTES) {
-      throw PopopxPecsBleException("offer has ${value.size} bytes")
-    }
-    return PopopxPecsPairOffer.decode(value) ?: throw PopopxPecsBleException("offer signature invalid")
-  }
+  /**
+   * Reads characteristic 5ec50004 once and returns the value exactly as the stack delivered it:
+   * the canonical `popopx://pair?v=1&d=…` URI bytes, no terminator, never trimmed. An empty value
+   * means the device bridge has not published an offer yet ("not ready"). Parsing, decoding and
+   * signature verification belong to `popopxPecsOfferValidate`, never to this transport call.
+   */
+  override suspend fun readOfferValue(): ByteArray = readValue(offerCharacteristic, "offer")
 
   /**
    * Writes the binary PC credential to characteristic 5ec50005. The profile defines one complete
@@ -542,6 +604,9 @@ internal fun PopopxPecsBleConnection.openBleSession(
   onMessage: (PopopxPecsMessage) -> Unit = {},
   onEnded: (Throwable?) -> Unit = {},
 ): PopopxPecsSessionHandle {
+  // The session never arms at the BLE floor: the opening handshake unit needs a negotiated ATT
+  // window, and the refusal happens before any frame reaches the link.
+  popopxPecsBleSessionMtuError(bridge.latestMtu)?.let { throw PopopxPecsBleException(it) }
   val requests = Channel<OutboundRequest>(Channel.UNLIMITED)
   val job = scope.launch(Dispatchers.IO) {
     var ended: Throwable? = null

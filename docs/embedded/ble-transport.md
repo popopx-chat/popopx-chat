@@ -12,7 +12,7 @@ plus the pure framing/diagnostics files in `commonMain/.../embedded/`.
 | --- | --- | --- | --- |
 | `5ec50002` | RX | phone → device | `u16 LE length | D2D frame`; a unit longer than `ATT MTU − 3` is split into consecutive plain writes, each at offset 0. The profile rules out GATT long writes: the Zephyr reference adapter rejects a non-zero offset. Length window 34..1024. |
 | `5ec50003` | TX | device → phone | Notifications of the same unit shape; the client reassembles by the leading length prefix. |
-| `5ec50004` | Offer | read | 121-byte binary offer, verified by the app before a pairing sheet appears. |
+| `5ec50004` | Offer | read | The canonical `popopx://pair?v=1&d=…` URI bytes (182 B canonical, no terminator; empty before the device signer exists). The app parses/decodes/verifies it through the strict Offer contract pipeline (`popopxPecsOfferValidate`) before a pairing sheet appears; the 121-byte binary offer is the decoded interior, never the characteristic value. |
 | `5ec50005` | Authorization | write + read | The credential as **one complete attribute write** (no split is defined); an encoded credential larger than the write capacity is refused with both sizes named, never fragmented. Read back as `state | reason | UTF-8 text`. See [auth-status.md](auth-status.md). |
 | `5ec50006` | CRL | write | Legacy whole-CRL write or the v0.3 fragment sequence. See [crl-fragmentation.md](crl-fragmentation.md). |
 
@@ -37,8 +37,9 @@ MTU 517 → 512.** The last rung is 512, not 514: one GATT attribute value canno
 
 ## Write serialization and timeouts
 
-- One `Mutex` per connection serializes every GATT operation (writes and reads). Services are used
-  with response (`WRITE_TYPE_DEFAULT`).
+- One `Mutex` serializes all writes and a second `Mutex` serializes all reads; no two GATT
+  operations of a kind are ever in flight together. Services are used with response
+  (`WRITE_TYPE_DEFAULT`).
 - A write is submitted and its completion awaited for 5 s. A timeout marks the link **unusable**
   (every later operation throws immediately) and emits `TX_TIMEOUT`. A late completion after a
   timeout cannot pollute the next operation because the link is never used again.
@@ -46,6 +47,11 @@ MTU 517 → 512.** The last rung is 512, not 514: one GATT attribute value canno
   `BluetoothStatusCodes` ≠ SUCCESS) emits `TX_QUEUE_FULL` and throws. A submit the stack accepted
   but later failed emits `TX_SUBMIT_FAILED` with the GATT status. A read that times out emits
   `READ_TIMEOUT` and poisons the link the same way as a write timeout.
+- Read replies are correlated by characteristic UUID (`PopopxPecsGattReadCorrelator`): a callback
+  for a sibling characteristic, a duplicated delivery, or one arriving with no outstanding request
+  is discarded as `STALE_CALLBACK_IGNORED`, never consumed as the pending read's data. Callbacks
+  already queued before a read is issued are drained first for the same reason. A disconnect ends
+  the pending read immediately instead of surfacing as a timeout.
 
 ## Connection generations and stale callbacks
 

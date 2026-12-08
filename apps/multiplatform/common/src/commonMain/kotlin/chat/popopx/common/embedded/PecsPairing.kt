@@ -2,7 +2,6 @@ package chat.popopx.common.embedded
 
 import chat.popopx.common.crypto.ED25519_PUBLIC_BYTES
 import chat.popopx.common.crypto.base64UrlEncode
-import chat.popopx.common.crypto.ed25519Verify
 import chat.popopx.common.crypto.hexEncode
 import chat.popopx.common.crypto.sha256
 
@@ -136,7 +135,10 @@ class PopopxPecsPairOffer private constructor(
       for (i in 0 until 8) notAfter = notAfter or ((bytes[49 + i].toLong() and 0xFF) shl (8 * i))
       val signature = bytes.copyOfRange(POPOPX_PECS_PAIR_SIGNED_BYTES, POPOPX_PECS_PAIR_OFFER_BYTES)
       val message = popopxPecsPairSignedMessage(publicKey, nonce, notAfter)
-      if (!ed25519Verify(publicKey, message, signature)) return null
+      // Shared-core verifier; an unreachable core fails closed exactly like a bad signature.
+      if (popopxPecsEd25519Verify(publicKey, message, signature) != PopopxPecsVerifyVerdict.Valid) {
+        return null
+      }
       return PopopxPecsPairOffer(publicKey, nonce, notAfter).also { it.signature = signature }
     }
 

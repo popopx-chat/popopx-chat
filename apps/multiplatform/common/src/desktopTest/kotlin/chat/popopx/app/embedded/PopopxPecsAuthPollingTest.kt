@@ -12,7 +12,6 @@ import chat.popopx.common.embedded.PopopxPecsBleLink
 import chat.popopx.common.embedded.PopopxPecsBleSession
 import chat.popopx.common.embedded.PopopxPecsCredential
 import chat.popopx.common.embedded.PopopxPecsMessage
-import chat.popopx.common.embedded.PopopxPecsPairOffer
 import chat.popopx.common.embedded.PopopxPecsRevocationList
 import chat.popopx.common.embedded.PopopxPecsSessionHandle
 import chat.popopx.common.embedded.line
@@ -39,7 +38,7 @@ private fun status(state: PopopxPecsAuthState?, letter: Int = 0, text: String = 
 private class FakeLink(private val read: suspend (Int) -> PopopxPecsAuthStatus) : PopopxPecsBleLink {
   var reads = 0
   override val address = "fake"
-  override suspend fun readOffer(): PopopxPecsPairOffer = error("unused")
+  override suspend fun readOfferValue(): ByteArray = error("unused")
   override suspend fun writeAuthorization(credential: PopopxPecsCredential) = error("unused")
   override suspend fun readAuthorizationStatus(): PopopxPecsAuthStatus = read(reads++)
   override suspend fun writeRevocationList(list: PopopxPecsRevocationList) = error("unused")

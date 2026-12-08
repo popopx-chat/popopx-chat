@@ -16,6 +16,7 @@ import chat.popopx.common.embedded.PopopxPecsOfferInputLayer
 import chat.popopx.common.embedded.PopopxPecsOfferResult
 import chat.popopx.common.embedded.PopopxPecsOfferStage
 import chat.popopx.common.embedded.PopopxPecsRevocationList
+import chat.popopx.common.embedded.PopopxPecsVerifyVerdict
 import chat.popopx.common.embedded.popopxPecsIdentityBridge
 import chat.popopx.common.embedded.popopxPecsIdentityBridgeOverride
 import chat.popopx.common.embedded.popopxPecsIdentityEligible
@@ -240,6 +241,9 @@ class PopopxPecsIdentityEligibilityTest {
       object : PopopxPecsIdentityBridge {
         override fun eligible(publicKey: ByteArray) =
           PopopxPecsIdentityVerdict.Unavailable("simulated missing core")
+
+        override fun verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray) =
+          PopopxPecsVerifyVerdict.Unavailable("simulated missing core")
       }
     try {
       val offer =

@@ -1,15 +1,17 @@
 package chat.popopx.common.embedded
 
 /**
- * Strategy 2 identity eligibility, as decided by the shared PECS C core
- * (`popopx_ed25519_public_key_eligible()`, popopx-embedded). Android reaches it through
- * `libpopopx-pecs-identity` (JNI marshaling only); the desktop lane loads the same
- * library built for the host. There is no second Ed25519 implementation, and no point
- * validation lives in Kotlin.
+ * Strategy 2 identity eligibility and Ed25519 verification, as decided by the shared
+ * PECS C core (`popopx_ed25519_public_key_eligible()` / `popopx_ed25519_verify()`,
+ * popopx-embedded). Android reaches both through `libpopopx-pecs-identity` (JNI
+ * marshaling only); the desktop lane loads the same library built for the host. There
+ * is no second Ed25519 implementation, and no signature or point validation lives in
+ * Kotlin.
  *
- * Production rule: [PopopxPecsIdentityVerdict.Unavailable] is a REJECTION with its own
- * diagnostic. No production path may fall back to BouncyCastle when the core is absent -
- * BouncyCastle stays a test oracle and diagnostics-only reference.
+ * Production rule: [PopopxPecsIdentityVerdict.Unavailable] and
+ * [PopopxPecsVerifyVerdict.Unavailable] are REJECTIONS with their own diagnostic. No
+ * production path may fall back to BouncyCastle when the core is absent - BouncyCastle
+ * stays a test oracle and diagnostics-only reference.
  */
 
 /** Numeric values are pinned to `popopx_ed25519_key_reason_t` in pecs_crypto.h. */
@@ -38,8 +40,19 @@ sealed interface PopopxPecsIdentityVerdict {
   data class Unavailable(val detail: String) : PopopxPecsIdentityVerdict
 }
 
+/** The shared core's signature decision; [Unavailable] is a rejection (fail closed). */
+sealed interface PopopxPecsVerifyVerdict {
+  data object Valid : PopopxPecsVerifyVerdict
+
+  data object Invalid : PopopxPecsVerifyVerdict
+
+  data class Unavailable(val detail: String) : PopopxPecsVerifyVerdict
+}
+
 interface PopopxPecsIdentityBridge {
   fun eligible(publicKey: ByteArray): PopopxPecsIdentityVerdict
+
+  fun verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): PopopxPecsVerifyVerdict
 }
 
 expect fun popopxPecsIdentityBridge(): PopopxPecsIdentityBridge
@@ -47,6 +60,17 @@ expect fun popopxPecsIdentityBridge(): PopopxPecsIdentityBridge
 /** The app-wide identity-eligibility authority; all gates call this. */
 fun popopxPecsIdentityEligible(publicKey: ByteArray): PopopxPecsIdentityVerdict =
   popopxPecsIdentityBridge().eligible(publicKey)
+
+/**
+ * The app-wide Ed25519 verifier; every PECS signature decision calls this. [publicKey]
+ * must already have passed [popopxPecsIdentityEligible] - the pipeline order is the
+ * caller's contract, exactly as in the C core.
+ */
+fun popopxPecsEd25519Verify(
+  publicKey: ByteArray,
+  message: ByteArray,
+  signature: ByteArray,
+): PopopxPecsVerifyVerdict = popopxPecsIdentityBridge().verify(publicKey, message, signature)
 
 /**
  * The JNI return contract, shared by both platform lanes:
@@ -63,4 +87,12 @@ internal fun popopxPecsIdentityVerdictFromCode(code: Int): PopopxPecsIdentityVer
         PopopxPecsIdentityVerdict.Unavailable("jni rc=$code")
       }
     }
+  }
+
+/** The nativeVerify contract: 0 = valid, 1 = rejected, anything else = marshaling failure. */
+internal fun popopxPecsVerifyVerdictFromCode(code: Int): PopopxPecsVerifyVerdict =
+  when (code) {
+    0 -> PopopxPecsVerifyVerdict.Valid
+    1 -> PopopxPecsVerifyVerdict.Invalid
+    else -> PopopxPecsVerifyVerdict.Unavailable("jni rc=$code")
   }

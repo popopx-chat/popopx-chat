@@ -9,7 +9,6 @@ import chat.popopx.common.crypto.base64UrlDecode
 import chat.popopx.common.crypto.base64UrlEncode
 import chat.popopx.common.crypto.ed25519PublicKey
 import chat.popopx.common.crypto.ed25519Sign
-import chat.popopx.common.crypto.ed25519Verify
 import chat.popopx.common.crypto.hexDecode
 import chat.popopx.common.crypto.hexEncode
 import chat.popopx.common.crypto.sha256Hex
@@ -327,7 +326,10 @@ fun buildPopopxAuthorizationGrant(
   // Strategy 2 signer gate (`popopx_signer_sign_checked()`): never sign for an ineligible identity.
   if (popopxPecsIdentityEligible(ownerPublicKey) !is PopopxPecsIdentityVerdict.Eligible) return null
   val signature = ed25519Sign(ownerSeed, canonicalBytes) ?: return null
-  if (!ed25519Verify(ownerPublicKey, canonicalBytes, signature)) return null
+  // The self-check runs the shared C core verifier, never a second Ed25519 implementation.
+  if (popopxPecsEd25519Verify(ownerPublicKey, canonicalBytes, signature) != PopopxPecsVerifyVerdict.Valid) {
+    return null
+  }
   return PopopxPecsGrant(
     body = body,
     canonicalBody = canonical,
@@ -407,7 +409,9 @@ fun buildPopopxCrl(
   // Strategy 2 signer gate (`popopx_signer_sign_checked()`): never sign for an ineligible identity.
   if (popopxPecsIdentityEligible(ownerPublicKey) !is PopopxPecsIdentityVerdict.Eligible) return null
   val signature = ed25519Sign(ownerSeed, canonicalBytes) ?: return null
-  if (!ed25519Verify(ownerPublicKey, canonicalBytes, signature)) return null
+  if (popopxPecsEd25519Verify(ownerPublicKey, canonicalBytes, signature) != PopopxPecsVerifyVerdict.Valid) {
+    return null
+  }
   return PopopxPecsCrl(
     epoch = epoch,
     issuedAt = popopxPecsIsoSecond(issuedAtMs),
@@ -441,7 +445,11 @@ fun verifyPopopxSignedEnvelope(envelopeJson: String): Boolean {
   // JsonObject is also a Map<String, JsonElement>; the cast picks the element writer (sorted keys
   // through the JSON tree), which is the recipe the signer used.
   val canonical = pecsCanonicalJson(body as JsonElement)
-  return ed25519Verify(ownerKey, canonical.toByteArray(StandardCharsets.UTF_8), signature)
+  return popopxPecsEd25519Verify(
+    ownerKey,
+    canonical.toByteArray(StandardCharsets.UTF_8),
+    signature,
+  ) == PopopxPecsVerifyVerdict.Valid
 }
 
 /** The `type` member of an envelope, for callers that must refuse the wrong document kind. */
@@ -618,7 +626,13 @@ class PopopxDevicePairOffer(
         chip = null,
         lanAddress = null,
         port = null,
-        expiresAtMs = if (binary.notAfterSeconds == 0L) null else binary.notAfterSeconds * 1000L,
+        // `not_after * 1000` overflows for large-but-valid seconds (INT64_MAX would wrap to a
+        // negative millisecond value and present a live offer as expired); saturate instead.
+        expiresAtMs = when {
+          binary.notAfterSeconds == 0L -> null
+          binary.notAfterSeconds > Long.MAX_VALUE / 1000L -> Long.MAX_VALUE
+          else -> binary.notAfterSeconds * 1000L
+        },
         rawUri = raw,
         notAfterSeconds = binary.notAfterSeconds,
       )

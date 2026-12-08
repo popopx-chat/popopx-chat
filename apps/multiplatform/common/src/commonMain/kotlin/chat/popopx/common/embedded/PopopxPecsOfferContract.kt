@@ -1,7 +1,5 @@
 package chat.popopx.common.embedded
 
-import chat.popopx.common.crypto.ed25519Verify
-
 /**
  * The strict Offer pipeline of the POPOPX Mobile Profile v0.3, a byte-level mirror of
  * `popopx_pair_offer_from_uri()` in the audited Embedded core (`core/pairing.c`):
@@ -35,6 +33,7 @@ enum class PopopxPecsOfferError(val coreRc: Int?) {
   OFFER_IDENTITY_MISMATCH(0),
   OFFER_IDENTITY_INELIGIBLE(-12),
   OFFER_IDENTITY_CORE_UNAVAILABLE(null),
+  OFFER_SIGNATURE_CORE_UNAVAILABLE(null),
   OFFER_VALUE_INVALID(null),
   OFFER_GATT_READ_FAILED(null),
   OFFER_GATT_DISCONNECTED(null),
@@ -60,6 +59,7 @@ enum class PopopxPecsOfferDetail {
   IDENTITY_MISMATCH,
   IDENTITY_INELIGIBLE,
   IDENTITY_CORE_UNAVAILABLE,
+  SIGNATURE_CORE_UNAVAILABLE,
 }
 
 /** The three input layers the interop corpus executes; the names are the corpus literals. */
@@ -70,7 +70,7 @@ const val POPOPX_PECS_PAIR_URI_MAX = 288
 
 private val popopxPecsOfferPrefixBytes = POPOPX_PECS_PAIR_URI_PREFIX.encodeToByteArray()
 
-private fun popopxPecsIsB64UrlByte(byte: Byte): Boolean {
+internal fun popopxPecsIsB64UrlByte(byte: Byte): Boolean {
   val value = byte.toInt() and 0xFF
   return value in 'A'.code..'Z'.code ||
     value in 'a'.code..'z'.code ||
@@ -80,7 +80,7 @@ private fun popopxPecsIsB64UrlByte(byte: Byte): Boolean {
 }
 
 /** The C `need` arithmetic, before the alphabet is ever consulted. */
-private fun popopxPecsB64UrlNeedPayload(length: Int): Int {
+internal fun popopxPecsB64UrlNeedPayload(length: Int): Int {
   if (length % 4 == 1) return -1
   var need = (length / 4) * 3
   if (length % 4 == 2) need += 1
@@ -88,7 +88,7 @@ private fun popopxPecsB64UrlNeedPayload(length: Int): Int {
   return need
 }
 
-private fun popopxPecsB64UrlDecode(payload: ByteArray, from: Int): ByteArray {
+internal fun popopxPecsB64UrlDecode(payload: ByteArray, from: Int): ByteArray {
   val out = ByteArray(popopxPecsB64UrlNeedPayload(payload.size - from))
   var o = 0
   var i = from
@@ -265,12 +265,20 @@ fun popopxPecsOfferValidate(
   }
 
   val message = popopxPecsPairSignedMessage(offer.publicKey, offer.nonce, offer.notAfterSeconds)
-  if (!ed25519Verify(offer.publicKey, message, offer.signature)) {
-    return popopxPecsOfferReject(
-      PopopxPecsOfferError.OFFER_SIGNATURE_INVALID,
-      PopopxPecsOfferStage.SIGNATURE,
-      PopopxPecsOfferDetail.INVALID_SIGNATURE,
-    )
+  when (popopxPecsEd25519Verify(offer.publicKey, message, offer.signature)) {
+    PopopxPecsVerifyVerdict.Valid -> {}
+    PopopxPecsVerifyVerdict.Invalid ->
+      return popopxPecsOfferReject(
+        PopopxPecsOfferError.OFFER_SIGNATURE_INVALID,
+        PopopxPecsOfferStage.SIGNATURE,
+        PopopxPecsOfferDetail.INVALID_SIGNATURE,
+      )
+    is PopopxPecsVerifyVerdict.Unavailable ->
+      return popopxPecsOfferReject(
+        PopopxPecsOfferError.OFFER_SIGNATURE_CORE_UNAVAILABLE,
+        PopopxPecsOfferStage.SIGNATURE,
+        PopopxPecsOfferDetail.SIGNATURE_CORE_UNAVAILABLE,
+      )
   }
 
   if (nowSeconds != 0L && offer.notAfterSeconds != 0L && nowSeconds > offer.notAfterSeconds) {

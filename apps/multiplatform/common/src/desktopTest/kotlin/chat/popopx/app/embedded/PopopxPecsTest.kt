@@ -14,17 +14,22 @@ import chat.popopx.common.embedded.PopopxEmbeddedDeviceRecord
 import chat.popopx.common.embedded.PopopxEmbeddedDeviceStore
 import chat.popopx.common.embedded.PopopxEmbeddedLedger
 import chat.popopx.common.embedded.PopopxPecsCrlEntry
+import chat.popopx.common.embedded.PopopxPecsCrlFragmenter
 import chat.popopx.common.embedded.PopopxPecsOwnerKey
+import chat.popopx.common.embedded.PopopxPecsRevocationList
 import chat.popopx.common.embedded.PopopxPecsScopes
 import chat.popopx.common.embedded.PopopxPecsTransports
 import chat.popopx.common.embedded.PopopxPecsValidity
 import chat.popopx.common.embedded.buildPopopxAuthorizationGrant
 import chat.popopx.common.embedded.buildPopopxCrl
+import chat.popopx.common.embedded.embeddedBinaryCrlEntries
 import chat.popopx.common.embedded.embeddedCrlEntries
+import chat.popopx.common.embedded.popopxPecsBleWriteCapacity
 import chat.popopx.common.embedded.popopxPecsDatagram
 import chat.popopx.common.embedded.popopxPecsEnvelopeType
 import chat.popopx.common.embedded.popopxPecsIsoSecond
 import chat.popopx.common.embedded.popopxPecsOwnerId
+import chat.popopx.common.embedded.popopxPecsSignRevocationList
 import chat.popopx.common.embedded.revokeEmbeddedDevice
 import chat.popopx.common.embedded.verifyPopopxSignedEnvelope
 import com.popopxchat.popopx.withTempDir
@@ -410,6 +415,56 @@ class PopopxPecsTest {
     assertEquals(revokeMs, twice.devices[0].revokedAtMs)
     val unknown = revokeEmbeddedDevice(ledger, "POPX-NOPE", revokeMs)
     assertEquals(3L, unknown.epoch)
+  }
+
+  @Test
+  fun twoRevocationsRaiseTheEpochStrictlyAndTheBeginHeaderCarriesIt() {
+    // The device rejects a CRL whose epoch does not strictly increase, so each distinct revocation
+    // must move the ledger epoch exactly one step: 0 -> 1 -> 2.
+    val base = PopopxEmbeddedLedger(epoch = 0, devices = listOf(record("POPX-A"), record("POPX-B")), crlJson = null)
+    val first = revokeEmbeddedDevice(base, "POPX-A", revokeMs)
+    assertEquals(1L, first.epoch)
+    val second = revokeEmbeddedDevice(first, "POPX-B", revokeMs + 1_000)
+    assertEquals(2L, second.epoch)
+
+    // The mint signs whatever epoch the ledger holds (same wiring as popopxMintEmbeddedBinaryCrl,
+    // exercised with the test's pinned owner key instead of the machine's global owner seed).
+    val crl1 = requireNotNull(
+      popopxPecsSignRevocationList(
+        ownerSeed, ownerPublic, first.epoch, revokeMs / 1000, 0, embeddedBinaryCrlEntries(first.devices),
+      ),
+    )
+    val crl2 = requireNotNull(
+      popopxPecsSignRevocationList(
+        ownerSeed, ownerPublic, second.epoch, (revokeMs + 1_000) / 1000, 0, embeddedBinaryCrlEntries(second.devices),
+      ),
+    )
+    assertEquals(1L, crl1.epoch)
+    assertEquals(2L, crl2.epoch)
+    assertTrue(crl2.epoch > crl1.epoch)
+    assertEquals(1L, requireNotNull(PopopxPecsRevocationList.decode(crl1.encoded)).epoch)
+    assertEquals(2L, requireNotNull(PopopxPecsRevocationList.decode(crl2.encoded)).epoch)
+
+    // At the 20-byte floor the BEGIN payload (total u16LE | epoch u32LE | SHA-256) splits 17/17/4;
+    // the reassembled epoch field is the ledger's, so a device sees the strictly larger value.
+    val frames = requireNotNull(
+      PopopxPecsCrlFragmenter.frames(
+        crl2.encoded, crl2.epoch, 0x5A, popopxPecsBleWriteCapacity(23),
+      ),
+    )
+    val beginPayload = java.io.ByteArrayOutputStream()
+    var beginParts = 0
+    for (frame in frames) {
+      if (frame[0] != PopopxPecsCrlFragmenter.OPCODE_BEGIN) break
+      beginPayload.write(frame, 3, frame.size - 3)
+      beginParts++
+    }
+    assertEquals(3, beginParts)
+    val begin = beginPayload.toByteArray()
+    assertEquals(38, begin.size)
+    assertEquals(crl2.encoded.size, (begin[0].toInt() and 0xFF) or ((begin[1].toInt() and 0xFF) shl 8))
+    val epochOnWire = (0 until 4).fold(0L) { acc, i -> acc or ((begin[2 + i].toLong() and 0xFF) shl (8 * i)) }
+    assertEquals(2L, epochOnWire)
   }
 
   @Test

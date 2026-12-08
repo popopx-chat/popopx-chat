@@ -23,6 +23,8 @@ internal object PopopxPecsIdentityJni {
 
   external fun nativeEligible(publicKey: ByteArray): Int
 
+  external fun nativeVerify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Int
+
   private fun resolveLibrary(): String {
     val explicit = System.getenv("POPOPX_PECS_IDENTITY_JNI")
     if (!explicit.isNullOrBlank() && File(explicit).isFile) return explicit
@@ -58,6 +60,20 @@ private object DesktopIdentityBridge : PopopxPecsIdentityBridge {
       runCatching { PopopxPecsIdentityJni.nativeEligible(publicKey) }
         .getOrElse { return PopopxPecsIdentityVerdict.Unavailable("jni call failed: ${it.javaClass.simpleName}") }
     return popopxPecsIdentityVerdictFromCode(code)
+  }
+
+  override fun verify(
+    publicKey: ByteArray,
+    message: ByteArray,
+    signature: ByteArray,
+  ): PopopxPecsVerifyVerdict {
+    if (!PopopxPecsIdentityJni.available()) {
+      return PopopxPecsVerifyVerdict.Unavailable("host libpopopx-pecs-identity not built")
+    }
+    val code =
+      runCatching { PopopxPecsIdentityJni.nativeVerify(publicKey, message, signature) }
+        .getOrElse { return PopopxPecsVerifyVerdict.Unavailable("jni call failed: ${it.javaClass.simpleName}") }
+    return popopxPecsVerifyVerdictFromCode(code)
   }
 }
 

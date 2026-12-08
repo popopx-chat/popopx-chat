@@ -5,7 +5,6 @@ import chat.popopx.common.crypto.ED25519_SIGNATURE_BYTES
 import chat.popopx.common.crypto.chacha20Poly1305Open
 import chat.popopx.common.crypto.chacha20Poly1305Seal
 import chat.popopx.common.crypto.ed25519Sign
-import chat.popopx.common.crypto.ed25519Verify
 import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxNoiseXXHandshake
 
@@ -288,7 +287,10 @@ class PopopxPecsBleSession private constructor(
     }
     val signature = body.copyOfRange(1 + ED25519_PUBLIC_BYTES, POPOPX_PECS_BIND_BYTES)
     val message = popopxPecsLabel32(POPOPX_PECS_BIND_LABEL) + bindingHash + peerEd
-    if (!ed25519Verify(peerEd, message, signature)) fail("bind signature invalid")
+    // Shared-core verifier; an unreachable core fails closed exactly like a bad signature.
+    if (popopxPecsEd25519Verify(peerEd, message, signature) != PopopxPecsVerifyVerdict.Valid) {
+      fail("bind signature invalid")
+    }
     if (!peerEd.contentEquals(devicePublicKey)) fail("bind identity is not the offer's device")
     val mapped = popopxPecsEd25519ToX25519Public(peerEd) ?: fail("bind key unusable")
     if (!mapped.contentEquals(peerStaticKey)) {

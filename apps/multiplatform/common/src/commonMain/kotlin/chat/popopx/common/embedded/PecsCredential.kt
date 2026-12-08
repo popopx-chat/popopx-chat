@@ -3,7 +3,6 @@ package chat.popopx.common.embedded
 import chat.popopx.common.crypto.ED25519_PUBLIC_BYTES
 import chat.popopx.common.crypto.ED25519_SIGNATURE_BYTES
 import chat.popopx.common.crypto.ed25519Sign
-import chat.popopx.common.crypto.ed25519Verify
 import chat.popopx.common.crypto.sha512
 import java.math.BigInteger
 import org.bouncycastle.math.ec.rfc7748.X25519
@@ -177,6 +176,7 @@ enum class PopopxPecsArtifactFailure {
   IDENTITY_INELIGIBLE,
   IDENTITY_CORE_UNAVAILABLE,
   SIGNATURE,
+  SIGNATURE_CORE_UNAVAILABLE,
   TIME,
 }
 
@@ -247,8 +247,10 @@ fun popopxPecsVerifyCredential(
       is PopopxPecsIdentityVerdict.Unavailable -> return PopopxPecsArtifactFailure.IDENTITY_CORE_UNAVAILABLE
     }
   }
-  if (!ed25519Verify(trustAnchor, credential.encodedPrefix, credential.signature)) {
-    return PopopxPecsArtifactFailure.SIGNATURE
+  when (popopxPecsEd25519Verify(trustAnchor, credential.encodedPrefix, credential.signature)) {
+    PopopxPecsVerifyVerdict.Valid -> {}
+    PopopxPecsVerifyVerdict.Invalid -> return PopopxPecsArtifactFailure.SIGNATURE
+    is PopopxPecsVerifyVerdict.Unavailable -> return PopopxPecsArtifactFailure.SIGNATURE_CORE_UNAVAILABLE
   }
   if (nowSeconds < credential.notBeforeSeconds) return PopopxPecsArtifactFailure.TIME
   if (credential.notAfterSeconds != 0L && nowSeconds > credential.notAfterSeconds) {
@@ -386,8 +388,10 @@ fun popopxPecsVerifyRevocationList(
     is PopopxPecsIdentityVerdict.Ineligible -> return PopopxPecsArtifactFailure.IDENTITY_INELIGIBLE
     is PopopxPecsIdentityVerdict.Unavailable -> return PopopxPecsArtifactFailure.IDENTITY_CORE_UNAVAILABLE
   }
-  if (!ed25519Verify(trustAnchor, list.encodedPrefix, list.signature)) {
-    return PopopxPecsArtifactFailure.SIGNATURE
+  when (popopxPecsEd25519Verify(trustAnchor, list.encodedPrefix, list.signature)) {
+    PopopxPecsVerifyVerdict.Valid -> {}
+    PopopxPecsVerifyVerdict.Invalid -> return PopopxPecsArtifactFailure.SIGNATURE
+    is PopopxPecsVerifyVerdict.Unavailable -> return PopopxPecsArtifactFailure.SIGNATURE_CORE_UNAVAILABLE
   }
   if (nowSeconds != 0L) {
     if (nowSeconds < list.issuedAtSeconds) return PopopxPecsArtifactFailure.TIME
