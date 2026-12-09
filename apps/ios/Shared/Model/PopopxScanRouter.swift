@@ -1,0 +1,82 @@
+//
+//  PopopxScanRouter.swift
+//  POPOPX (iOS)
+//
+//  Copyright © 2026 POPOPX Chat. All rights reserved.
+//  SPDX-License-Identifier: AGPL-3.0-only
+//
+
+import Foundation
+import PopopxMeshKit
+
+/// One classification of a scanned or pasted code, shared by every scanner in the app.
+///
+/// The generic Scan page (`ConnectView` inside `NewChatView`) and the desktop pairing page
+/// (`ConnectDesktopView`) both classify first and hand the payload to the flow that owns its
+/// shape, so the same QR code behaves the same wherever it is scanned.
+enum PopopxScannedPayload: Equatable {
+    /// A desktop pairing invitation in the core's `xrcp:/…` wire form (`RCSignedInvitation`
+    /// once signed). The string travels unchanged to `connectRemoteCtrl(desktopAddress:)`.
+    case desktopPairing(String)
+    /// `popopx://link-device…` — opens the DeviceSync authorize card.
+    case deviceLinkOffer(String)
+    /// A PECS hardware pairing code (`popopx://pair…`).
+    case pecsPairing(String)
+    /// A sealed `/i/v1/` invite; the connect plan opens the envelope.
+    case opaqueChatLink(String)
+    /// A plain POPOPX connection link.
+    case chatLink(String)
+    /// A `@name` reference to a contact or group.
+    case contactName(String)
+    /// Matches none of the above.
+    case unknown
+
+    /// The text as scanned, trimmed the same way the parsers trim it.
+    var text: String {
+        switch self {
+        case let .desktopPairing(t), let .deviceLinkOffer(t), let .pecsPairing(t),
+             let .opaqueChatLink(t), let .chatLink(t), let .contactName(t):
+            return t
+        case .unknown:
+            return ""
+        }
+    }
+}
+
+/// The shared classifier behind both scanners. Pure: no side effects and no singletons, so the
+/// hosts act on the result and the table itself is unit-testable.
+enum PopopxScanRouter {
+    /// - Parameter nowSeconds: injected so the expiry-sensitive PECS parser is deterministic in tests.
+    static func classify(
+        _ raw: String,
+        nowSeconds: Int64 = Int64(Date().timeIntervalSince1970)
+    ) -> PopopxScannedPayload {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isDesktopPairingInvitation(text) { return .desktopPairing(text) }
+        if PopopxLinkOffer.parse(from: text) != nil { return .deviceLinkOffer(text) }
+        if (try? PopopxPECSOffer.parse(uri: text, nowSeconds: nowSeconds)) != nil
+            || PopopxPECSPairRequest(legacyText: text) != nil {
+            return .pecsPairing(text)
+        }
+        if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(text) { return .opaqueChatLink(text) }
+        switch strConnectTarget(text) {
+        case .link: return .chatLink(text)
+        case let .name(text: name, nameInfo: _): return .contactName(name)
+        case .none: return .unknown
+        }
+    }
+
+    /// Coarse shape of the invitation `RCInvitation.strEncode` produces and the core's parser
+    /// accepts: `xrcp:/<ca>@<host>:<port>#/?<query>`, the signed form adding `&ssig=…&idsig=…`.
+    /// Deliberately not a full parse — the core re-parses strictly and answers `badInvitation`;
+    /// this check only decides which flow a scanned code belongs to.
+    static func isDesktopPairingInvitation(_ text: String) -> Bool {
+        guard text.hasPrefix("xrcp:/") else { return false }
+        guard let marker = text.range(of: "#/?") else { return false }
+        let authority = text[text.index(text.startIndex, offsetBy: 6)..<marker.lowerBound]
+        guard authority.contains("@"), authority.contains(":") else { return false }
+        return text[marker.upperBound...]
+            .split(separator: "&", omittingEmptySubsequences: false)
+            .contains { $0.hasPrefix("v=") }
+    }
+}

@@ -15,6 +15,13 @@ struct ConnectDesktopView: View {
     @EnvironmentObject var m: ChatModel
     @EnvironmentObject var theme: AppTheme
     @Environment(\.dismiss) var dismiss: DismissAction
+    /// A desktop invitation handed over by another scanner: connected once on first appearance,
+    /// exactly as if `processDesktopQRCode` had received it here.
+    var initialAddress: String = ""
+    /// Codes from this page's own scanner that belong to another flow (chat links, names,
+    /// device-link offers, PECS codes). Hosts route them; nil keeps the pre-router behaviour of
+    /// sending everything to the core, which answers `badInvitation` for non-invitations.
+    var onScannedNonDesktopPayload: ((PopopxScannedPayload) -> Void)? = nil
     @AppStorage(DEFAULT_DEVICE_NAME_FOR_REMOTE_ACCESS) private var deviceName = remoteAccessDeviceName()
     @AppStorage(DEFAULT_CONFIRM_REMOTE_SESSIONS) private var confirmRemoteSessions = false
     @AppStorage(DEFAULT_CONNECT_REMOTE_VIA_MULTICAST) private var connectRemoteViaMulticast = true
@@ -26,6 +33,7 @@ struct ConnectDesktopView: View {
     @State private var showConnectScreen = true
     @State private var showQRCodeScanner = true
     @State private var firstAppearance = true
+    @State private var initialAddressConsumed = false
 
     private var useMulticast: Bool {
         connectRemoteViaMulticast && !remoteCtrls.isEmpty
@@ -89,7 +97,14 @@ struct ConnectDesktopView: View {
             setDeviceName(deviceName)
             updateRemoteCtrls()
             showConnectScreen = !useMulticast
-            if m.remoteCtrlSession != nil {
+            if !initialAddressConsumed, !initialAddress.isEmpty {
+                // A scanned invitation skips discovery entirely: the address is the destination.
+                initialAddressConsumed = true
+                if m.remoteCtrlSession != nil {
+                    disconnectDesktop()
+                }
+                connectDesktopAddress(initialAddress)
+            } else if m.remoteCtrlSession != nil {
                 disconnectDesktop()
             } else if useMulticast {
                 findKnownDesktop()
@@ -406,8 +421,27 @@ struct ConnectDesktopView: View {
 
     private func processDesktopQRCode(_ resp: Result<ScanResult, ScanError>) {
         switch resp {
-        case let .success(r): connectDesktopAddress(r.string)
+        case let .success(r): handleDesktopScannedText(r.string)
         case let .failure(e): errorAlert(e)
+        }
+    }
+
+    /// Same classifier as the generic Scan page: a desktop invitation connects here, any other
+    /// POPOPX code goes to the hosting scanner flow through `onScannedNonDesktopPayload`, and
+    /// text the table does not know keeps the old path — the core answers `badInvitation`.
+    private func handleDesktopScannedText(_ text: String) {
+        let payload = PopopxScanRouter.classify(text)
+        switch payload {
+        case .desktopPairing:
+            connectDesktopAddress(payload.text)
+        case .deviceLinkOffer, .pecsPairing, .chatLink, .opaqueChatLink, .contactName:
+            if let onScannedNonDesktopPayload {
+                onScannedNonDesktopPayload(payload)
+            } else {
+                connectDesktopAddress(text)
+            }
+        case .unknown:
+            connectDesktopAddress(text)
         }
     }
 

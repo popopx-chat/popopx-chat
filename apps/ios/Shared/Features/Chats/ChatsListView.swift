@@ -225,6 +225,10 @@ struct ChatsListView: View {
     @State private var showsMyAddressQR = false
     /// "Use from desktop" from the "+": the same `ConnectDesktopView` pairing page the user picker opens.
     @State private var showsConnectDesktop = false
+    /// Codes the desktop pairing page's own scanner hands back (chat links, device-link offers,
+    /// PECS codes): the NewChat page routes them through the shared `PopopxScanRouter`.
+    @State private var desktopHandoffText: String?
+    @State private var pendingScanText: String?
     /// The "Configure relays" row in the create-channel page pushes `NetworkAndServers` by value (`AddChannelView.swift:85`),
     /// the same policy as the Me tab's stack (`MainTabView.swift:121`): whoever hosts the stack holds the `SaveableSettings`.
     @StateObject private var serversSettings = SaveableSettings()
@@ -483,7 +487,9 @@ struct ChatsListView: View {
                 .toolbar(.hidden, for: .tabBar)
         }
         .navigationDestination(isPresented: $showsScan) {
-            NewChatView(selection: .connect, showQRCodeScanner: true)
+            NewChatView(selection: .connect, showQRCodeScanner: true,
+                        initialScanText: pendingScanText,
+                        onInitialScanConsumed: { pendingScanText = nil })
                 .navigationTitle(Copy.scanTitle)
                 .modifier(ThemedBackground(grouped: true))
                 .navigationBarTitleDisplayMode(.inline)
@@ -522,10 +528,20 @@ struct ChatsListView: View {
         }
         // Desktop pairing: the same `ConnectDesktopView` the user picker opens. The page carries its own
         // per-state navigation titles and disconnects any session on disappear; this sheet only hosts the stack.
-        .sheet(isPresented: $showsConnectDesktop) {
+        // A non-desktop code scanned on that page is routed through the NewChat page after the sheet is gone.
+        .sheet(isPresented: $showsConnectDesktop, onDismiss: {
+            if let text = desktopHandoffText {
+                desktopHandoffText = nil
+                pendingScanText = text
+                showsScan = true
+            }
+        }) {
             NavigationStack {
-                ConnectDesktopView()
-                    .modifier(ThemedBackground(grouped: true))
+                ConnectDesktopView(onScannedNonDesktopPayload: { payload in
+                    desktopHandoffText = payload.text
+                    showsConnectDesktop = false
+                })
+                .modifier(ThemedBackground(grouped: true))
             }
         }
         .sheet(isPresented: $showsPrivateTools) {

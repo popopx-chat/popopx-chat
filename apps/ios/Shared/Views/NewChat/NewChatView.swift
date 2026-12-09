@@ -83,6 +83,10 @@ struct NewChatView: View {
     @State var selection: NewChatOption
     @State var showQRCodeScanner = false
     var onboarding: Bool = false
+    /// A code handed over by another scanner host (the desktop pairing page): classified and
+    /// routed once on first appearance, the same way a live scan would be.
+    var initialScanText: String? = nil
+    var onInitialScanConsumed: (() -> Void)? = nil
     @State private var invitationUsed: Bool = false
     @State private var connLinkInvitation: CreatedConnLink = CreatedConnLink(connFullLink: "", connShortLink: nil)
     @State private var showShortLink = true
@@ -121,7 +125,8 @@ struct NewChatView: View {
                         }
                 }
                 if case .connect = selection {
-                    ConnectView(showQRCodeScanner: $showQRCodeScanner, pastedLink: $pastedLink, alert: $alert, onboarding: onboarding)
+                    ConnectView(showQRCodeScanner: $showQRCodeScanner, pastedLink: $pastedLink, alert: $alert, onboarding: onboarding,
+                                initialScanText: initialScanText, onInitialScanConsumed: onInitialScanConsumed)
                         .transition(.move(edge: .trailing))
                 }
             }
@@ -629,7 +634,15 @@ private struct ConnectView: View {
     @Binding var pastedLink: String
     @Binding var alert: NewChatViewAlert?
     var onboarding: Bool = false
+    var initialScanText: String? = nil
+    var onInitialScanConsumed: (() -> Void)? = nil
     @State var scannerPaused: Bool = false
+    @State private var initialScanConsumed = false
+    /// The desktop pairing page scanned into this page: presented in a sheet, and any code that
+    /// belongs to a different flow is handed back through `desktopHandoffText` for re-routing.
+    @State private var showsDesktopPairing = false
+    @State private var scannedDesktopAddress = ""
+    @State private var desktopHandoffText: String?
     @State private var pasteboardHasStrings = UIPasteboard.general.hasStrings
     @ObservedObject private var deviceSync = PopopxDeviceSyncManager.shared
     @ObservedObject private var pecsInbox = PopopxPECSPairInbox.shared
@@ -652,6 +665,12 @@ private struct ConnectView: View {
             // The pasteboard can change while this page sits in a tab or returns from the scanner,
             // so the "paste" affordance is re-read every time the page appears.
             pasteboardHasStrings = UIPasteboard.general.hasStrings
+            // A handover from another scanner host runs once, through the same router a live scan uses.
+            if !initialScanConsumed, let text = initialScanText {
+                initialScanConsumed = true
+                onInitialScanConsumed?()
+                handleScannedText(text)
+            }
         }
         .onDisappear {
             connectProgressManager.cancelConnectProgress()
@@ -674,6 +693,26 @@ private struct ConnectView: View {
         )) { pending in
             PopopxDeviceAuthorizeSheet(request: pending.request)
                 .onDisappear { scannerPaused = false }
+        }
+        // A desktop pairing invitation scanned here opens the same pairing page the "+" menu
+        // opens, already pointed at the address. Codes that belong to another flow are handed
+        // back after the sheet is gone, so the authorize cards have a free presentation slot.
+        .sheet(isPresented: $showsDesktopPairing, onDismiss: {
+            if let text = desktopHandoffText {
+                desktopHandoffText = nil
+                handleScannedText(text)
+            }
+        }) {
+            NavigationStack {
+                ConnectDesktopView(
+                    initialAddress: scannedDesktopAddress,
+                    onScannedNonDesktopPayload: { payload in
+                        desktopHandoffText = payload.text
+                        showsDesktopPairing = false
+                    }
+                )
+                .modifier(ThemedBackground(grouped: true))
+            }
         }
     }
 
@@ -726,30 +765,45 @@ private struct ConnectView: View {
         }
     }
 
-    /// One routing entry for text from the live camera and from a picked photo. A device-link offer
-    /// opens the authorize card (the camera is paused until it closes); everything else takes the
-    /// ordinary link classifier.
+    /// One routing entry for text from the live camera, from a picked photo, and from another
+    /// scanner host. `PopopxScanRouter` decides the flow: a desktop pairing invitation opens the
+    /// pairing page already pointed at its address (the page sends it to `connectRemoteCtrl`), a
+    /// device-link offer or PECS code opens its authorize card, and the rest takes the ordinary
+    /// link classifier, which also accepts plain names.
     private func handleScannedText(_ text: String) {
-        if PopopxDeviceSyncManager.shared.handleScanned(text: text) {
+        switch PopopxScanRouter.classify(text) {
+        case let .desktopPairing(address):
             scannerPaused = true
-            return
-        }
-        // A PECS pairing code opens the authorize sheet the same way: `PopopxPECSPairRequest`
-        // is strict, so an unrelated `popopx://` string falls through to the classifier below.
-        if PopopxPECSPairInbox.shared.handleScanned(text: text) {
-            scannerPaused = true
-            return
-        }
-        // Asked before the classifier: `parsePOPOPXMarkdown` recognises the plain link shapes, and
-        // an `/i/v1/` code is a valid invite precisely because its address is not readable here.
-        if strIsPopopxLink(text) || PopopxOpaqueInviteCodec.looksLikeOpaqueLink(text) {
+            showQRCodeScanner = false
+            scannedDesktopAddress = address
+            showsDesktopPairing = true
+        case .deviceLinkOffer:
+            // A PECS-style race only: the offer's expiry is re-read with a fresh clock here.
+            if PopopxDeviceSyncManager.shared.handleScanned(text: text) {
+                scannerPaused = true
+            } else {
+                invalidCodeAlert()
+            }
+        case .pecsPairing:
+            if PopopxPECSPairInbox.shared.handleScanned(text: text) {
+                scannerPaused = true
+            } else {
+                invalidCodeAlert()
+            }
+        case .chatLink, .opaqueChatLink:
             connect(text)
-        } else {
-            alert = .newChatSomeAlert(alert: SomeAlert(
-                alert: mkAlert(title: "Invalid QR code", message: "The code you scanned is not a POPOPX link QR code."),
-                id: "processQRCode: code is not a POPOPX link"
-            ))
+        case let .contactName(name):
+            connect(name)
+        case .unknown:
+            invalidCodeAlert()
         }
+    }
+
+    private func invalidCodeAlert() {
+        alert = .newChatSomeAlert(alert: SomeAlert(
+            alert: mkAlert(title: "Invalid QR code", message: "The code you scanned is not a POPOPX link QR code."),
+            id: "processQRCode: code is not a POPOPX link"
+        ))
     }
 
     private func processQRCode(_ resp: Result<ScanResult, ScanError>) {

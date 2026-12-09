@@ -324,6 +324,7 @@
 		8BD0C0DE30C000000003010C /* PopopxPECSNoiseSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C000000003000C /* PopopxPECSNoiseSession.swift */; };
 		8BD3C1BE30C0000000F10101 /* PopopxPECSIdentityCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD3C1BE30C0000000F10001 /* PopopxPECSIdentityCore.swift */; };
 		8BD4C2BE30C0000000F20101 /* PopopxPECSOffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD4C2BE30C0000000F20001 /* PopopxPECSOffer.swift */; };
+		8BD7C0DE30C0000000A10101 /* PopopxScanRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD7C0DE30C0000000A10001 /* PopopxScanRouter.swift */; };
 		8BD4C2BE30C0000000F20102 /* PopopxPECSOfferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD4C2BE30C0000000F20002 /* PopopxPECSOfferTests.swift */; };
 		8BD5D3CF312C00000000010C /* PopopxPECSCredentialURITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD5D3CF312C00000000000C /* PopopxPECSCredentialURITests.swift */; };
 		8BD5D3CF312C00000000010D /* PopopxPECSProvisioningParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD5D3CF312C00000000000D /* PopopxPECSProvisioningParityTests.swift */; };
@@ -418,6 +419,7 @@
 		8BDEC0DE2F9C0001002706B7 /* CoordinationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706B8 /* CoordinationTests.swift */; };
 		8BDEC0DE2F9C0001002706D3 /* PopopxPersonalMemoryStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C0001002706D4 /* PopopxPersonalMemoryStoreTests.swift */; };
 		8BD0C0DE30C0000000020001 /* PopopxDeviceSyncWireTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000020002 /* PopopxDeviceSyncWireTests.swift */; };
+		8BD7C0DE30C0000000A20001 /* PopopxScanRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD7C0DE30C0000000A20002 /* PopopxScanRouterTests.swift */; };
 		8BD0C0DE30C0000000E00003 /* PopopxBroadcastChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000E00002 /* PopopxBroadcastChannelTests.swift */; };
 		8BDEC0DE2F9C000100270A01 /* PopopxAssistantIntentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C000100270A02 /* PopopxAssistantIntentTests.swift */; };
 		8BDEC0DE2F9C000100270B03 /* PopopxAutoReplyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BDEC0DE2F9C000100270B04 /* PopopxAutoReplyTests.swift */; };
@@ -890,6 +892,7 @@
 		8BD0C0DE30C000000003000C /* PopopxPECSNoiseSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSNoiseSession.swift; sourceTree = "<group>"; };
 		8BD3C1BE30C0000000F10001 /* PopopxPECSIdentityCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSIdentityCore.swift; sourceTree = "<group>"; };
 		8BD4C2BE30C0000000F20001 /* PopopxPECSOffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSOffer.swift; sourceTree = "<group>"; };
+		8BD7C0DE30C0000000A10001 /* PopopxScanRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxScanRouter.swift; sourceTree = "<group>"; };
 		8BD4C2BE30C0000000F20002 /* PopopxPECSOfferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSOfferTests.swift; sourceTree = "<group>"; };
 		8BD5D3CF312C00000000000C /* PopopxPECSCredentialURITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSCredentialURITests.swift; sourceTree = "<group>"; };
 		8BD5D3CF312C00000000000D /* PopopxPECSProvisioningParityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPECSProvisioningParityTests.swift; sourceTree = "<group>"; };
@@ -973,6 +976,7 @@
 		8BDEC0DE2F9C0001002706B8 /* CoordinationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoordinationTests.swift; sourceTree = "<group>"; };
 		8BDEC0DE2F9C0001002706D4 /* PopopxPersonalMemoryStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxPersonalMemoryStoreTests.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000020002 /* PopopxDeviceSyncWireTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxDeviceSyncWireTests.swift; sourceTree = "<group>"; };
+		8BD7C0DE30C0000000A20002 /* PopopxScanRouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxScanRouterTests.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000E00002 /* PopopxBroadcastChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBroadcastChannelTests.swift; sourceTree = "<group>"; };
 		8BDEC0DE2F9C000100270A02 /* PopopxAssistantIntentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxAssistantIntentTests.swift; sourceTree = "<group>"; };
 		8BDEC0DE2F9C000100270B04 /* PopopxAutoReplyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxAutoReplyTests.swift; sourceTree = "<group>"; };
@@ -1233,6 +1237,7 @@
 				5CB346E82869E8BA001FD2EF /* PushEnvironment.swift */,
 				5C93293E2928E0FD0090FFF9 /* AudioRecPlay.swift */,
 				8CC956ED2BC0041000412A11 /* NetworkObserver.swift */,
+				8BD7C0DE30C0000000A10001 /* PopopxScanRouter.swift */,
 			);
 			path = Model;
 			sourceTree = "<group>";
@@ -1956,6 +1961,7 @@
 				8BDEC0DE2F9C0001002706B8 /* CoordinationTests.swift */,
 				8BDEC0DE2F9C0001002706D4 /* PopopxPersonalMemoryStoreTests.swift */,
 				8BD0C0DE30C0000000020002 /* PopopxDeviceSyncWireTests.swift */,
+				8BD7C0DE30C0000000A20002 /* PopopxScanRouterTests.swift */,
 				8BD0C0DE30C0000000E00002 /* PopopxBroadcastChannelTests.swift */,
 				8BDEC0DE2F9C000100270A02 /* PopopxAssistantIntentTests.swift */,
 				8BDEC0DE2F9C000100270B04 /* PopopxAutoReplyTests.swift */,
@@ -2353,6 +2359,7 @@
 			files = (
 				8BD3C1BE30C0000000F10101 /* PopopxPECSIdentityCore.swift in Sources */,
 				8BD4C2BE30C0000000F20101 /* PopopxPECSOffer.swift in Sources */,
+				8BD7C0DE30C0000000A10101 /* PopopxScanRouter.swift in Sources */,
 				64C06EB52A0A4A7C00792D4D /* ChatItemInfoView.swift in Sources */,
 				8CC317442D4FEB9B00292A20 /* EndlessScrollView.swift in Sources */,
 				640417CE2B29B8C200CCB412 /* NewChatView.swift in Sources */,
@@ -2751,6 +2758,7 @@
 				8BDEC0DE2F9C0001002706B7 /* CoordinationTests.swift in Sources */,
 				8BDEC0DE2F9C0001002706D3 /* PopopxPersonalMemoryStoreTests.swift in Sources */,
 				8BD0C0DE30C0000000020001 /* PopopxDeviceSyncWireTests.swift in Sources */,
+				8BD7C0DE30C0000000A20001 /* PopopxScanRouterTests.swift in Sources */,
 				8BD0C0DE30C0000000E00003 /* PopopxBroadcastChannelTests.swift in Sources */,
 				8BDEC0DE2F9C000100270A01 /* PopopxAssistantIntentTests.swift in Sources */,
 				8BDEC0DE2F9C000100270B03 /* PopopxAutoReplyTests.swift in Sources */,
