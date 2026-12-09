@@ -25,6 +25,13 @@ name: build-android-core-so
 # that run) so nix build skips those fetchgit FODs instead of fetching them in-sandbox. The rewrite is
 # removed by a trap before the step exits; the token is never printed.
 #
+# FOD content shape (established against run 48207283306 and the public popopxmq pin): the fetchgit
+# export is the checked-out tree WITH recursively initialised submodule contents and every .git
+# removed - the top-level directory and the submodule gitdir files alike. popopxmq's pin only
+# reproduces with cbits/libbbs and cbits/blst initialised (sha256-6keolrl...); a plain checkout of the
+# same rev hashes differently (sha256-Gsl/Xz...). The seeding step replicates that shape; the hash
+# assertion then passes.
+#
 # Cache: GitHub-native actions/cache through nix-community/cache-nix-action (the FlakeHub-backed magic
 # nix cache degraded to an auth error at run 48195288389 and is gone). The first cold run still
 # compiles the full dependency closure; later runs start from the restored store.
@@ -138,8 +145,10 @@ jobs:
           print(f'parsed {rows} private git FOD(s)', file=sys.stderr)
           PY
 
-          # The token lives only in this global rewrite; the trap removes it before the step exits.
-          git config --global url."https://x-access-token:${GH_PAT}@github.com/".insteadOf "https://github.com/"
+          # The token lives only in these global rewrites; the trap removes them before the step exits.
+          # The git@ rewrite covers forks whose .gitmodules uses SSH submodule URLs.
+          git config --global --add url."https://x-access-token:${GH_PAT}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${GH_PAT}@github.com/".insteadOf "git@github.com:"
           cleanup() {
             git config --global --unset-all "url.https://x-access-token:${GH_PAT}@github.com/.insteadOf" >/dev/null 2>&1 || true
             rm -rf "$RUNNER_TEMP/private-git-fods.tsv" "$RUNNER_TEMP"/seed-checkout.*
@@ -155,7 +164,11 @@ jobs:
               || git -C "$work" fetch -q origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
             git -C "$work" -c advice.detachedHead=false checkout -q "$rev" \
               || { git -C "$work" fetch -q origin "$rev"; git -C "$work" -c advice.detachedHead=false checkout -q FETCH_HEAD; }
+            # Reproduce the nix fetchgit export exactly: recursive submodule contents, every .git
+            # removed (top-level directory and submodule gitdir files alike; -prune keeps find quiet).
+            git -C "$work" submodule update --init --recursive -q
             rm -rf "$work/.git"
+            find "$work" -name .git -prune -exec rm -rf {} +
             got="$(nixx hash path "$work")"
             want="$(nixx hash convert --to sri --hash-algo sha256 "$sha")"
             if [ "$got" != "$want" ]; then
