@@ -62,11 +62,29 @@ class EncodeRoundtripTests(unittest.TestCase):
     def test_rendered_c_parses_back(self):
         payloads = {kind: "\n".join(generate.FALLBACK[kind]) for kind in generate.KINDS}
         encoded = {kind: generate.encode(payloads[kind], kind) for kind in generate.KINDS}
-        text = generate.render_c(encoded, "fallback")
+        text = generate.render_c(encoded, "fallback", {"smp": False, "xftp": False})
         landed = generate.parse_rendered(text)
         for kind in generate.KINDS:
             self.assertEqual(generate.decode_reference(landed[kind]), payloads[kind])
-            self.assertEqual(landed[kind], encoded[kind])
+            self.assertEqual(landed[kind]["injected"], 0)
+            self.assertEqual(
+                {k: v for k, v in landed[kind].items() if k != "injected"}, encoded[kind]
+            )
+
+    def test_marker_off_for_entire_fallback(self):
+        payloads, injected, label = generate.load_payloads(
+            "/nonexistent/preset-nodes.env", require_env=False
+        )
+        self.assertEqual(label, "fallback")
+        self.assertEqual(injected, {"smp": False, "xftp": False})
+        text = generate.render_c(
+            {kind: generate.encode(payloads[kind], kind) for kind in generate.KINDS},
+            label,
+            injected,
+        )
+        landed = generate.parse_rendered(text)
+        for kind in generate.KINDS:
+            self.assertEqual(landed[kind]["injected"], 0, kind)
 
 
 class EnvContractTests(unittest.TestCase):
@@ -95,8 +113,9 @@ class EnvContractTests(unittest.TestCase):
             generate.parse_env_text("NODE_SMP_SERVERS=SMP1.example.org\n")
 
     def test_fallback_when_missing(self):
-        payloads, label = generate.load_payloads("/nonexistent/preset-nodes.env", require_env=False)
+        payloads, injected, label = generate.load_payloads("/nonexistent/preset-nodes.env", require_env=False)
         self.assertEqual(label, "fallback")
+        self.assertEqual(injected, {"smp": False, "xftp": False})
         self.assertEqual(payloads["smp"], "\n".join(generate.FALLBACK["smp"]))
         self.assertEqual(payloads["xftp"], "\n".join(generate.FALLBACK["xftp"]))
 
@@ -120,6 +139,28 @@ class EnvContractTests(unittest.TestCase):
             # XFTP falls back independently when its key is absent from the env file.
             self.assertEqual(generate.decode_reference(landed["xftp"]),
                              "\n".join(generate.FALLBACK["xftp"]))
+            # The provenance marker follows per kind: injected SMP only.
+            self.assertEqual(landed["smp"]["injected"], 1)
+            self.assertEqual(landed["xftp"]["injected"], 0)
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_marker_per_kind_injection(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            env_path = os.path.join(tmp, "preset-nodes.env")
+            out_path = os.path.join(tmp, "out.c")
+            with open(env_path, "w") as f:
+                f.write("NODE_XFTP_SERVERS=xftp9.example.org\n")
+            rc = generate.main(["--env", env_path, "--out", out_path, "--require-env"])
+            self.assertEqual(rc, 0)
+            with open(out_path) as f:
+                landed = generate.parse_rendered(f.read())
+            self.assertEqual(landed["smp"]["injected"], 0)
+            self.assertEqual(landed["xftp"]["injected"], 1)
+            self.assertEqual(generate.decode_reference(landed["xftp"]), "xftp9.example.org")
+            self.assertEqual(generate.decode_reference(landed["smp"]),
+                             "\n".join(generate.FALLBACK["smp"]))
         finally:
             shutil.rmtree(tmp)
 

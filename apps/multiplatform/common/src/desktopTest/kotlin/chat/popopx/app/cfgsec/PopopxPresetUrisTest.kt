@@ -1,6 +1,7 @@
 package chat.popopx.app.cfgsec
 
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
+import chat.popopx.common.cfgsec.PopopxPresetNodes
 import chat.popopx.common.cfgsec.PopopxPresetUris
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,11 +35,11 @@ class PopopxPresetUrisTest {
   }
 
   @Test
-  fun withoutANativeTableTheBootstrapListsAreEmpty() {
-    // Empty is the whole safety property on sanitized builds: the SMP bootstrap insert does nothing,
-    // and no XFTP row can land anywhere. A non-empty fallback would quietly point a clone at real hosts.
-    assertEquals(emptyList(), PopopxPresetUris.smpServers)
-    assertEquals(emptyList(), PopopxPresetUris.xftpServers)
+  fun theCanonicalNodeAccessorIsEmptyWithoutANativeTable() {
+    // The SMP/XFTP lists retired from this table for the canonical preset-nodes contract (bare
+    // hostnames). Without a native library the accessor's failure branch must answer empty, never crash.
+    assertEquals(emptyList(), PopopxPresetNodes.hosts(PopopxPresetNodes.Kind.SMP))
+    assertEquals(emptyList(), PopopxPresetNodes.hosts(PopopxPresetNodes.Kind.XFTP))
   }
 
   @Test
@@ -52,7 +53,5 @@ class PopopxPresetUrisTest {
     assertEquals(PopopxPresetUris.channelUri, PopopxPresetUris.channelUri)
     assertEquals(PopopxPresetUris.botUri, PopopxPresetUris.botUri)
     assertEquals(PopopxPresetUris.teamUri, PopopxPresetUris.teamUri)
-    assertEquals(PopopxPresetUris.smpServers, PopopxPresetUris.smpServers)
-    assertEquals(PopopxPresetUris.xftpServers, PopopxPresetUris.xftpServers)
   }
 }

@@ -10,6 +10,8 @@
  * from the git-ignored operator config: five entries (channel, bot, team, SMP list, XFTP list), each
  * XOR-obfuscated with a keystream derived from a seed over the plaintext itself, and the segments stored
  * out of order. The same private input always yields the same table, so the artifact stays reproducible.
+ * The SMP/XFTP list kinds (3, 4) are retired and always empty: NODE_SMP_SERVERS / NODE_XFTP_SERVERS
+ * belong to the canonical preset-nodes contract (scripts/preset-nodes/generate.py, bare hostnames).
  *
  * Threat model: this defeats plain `strings` extraction from the library and the APK. It is obfuscation,
  * not encryption - the keystream ships beside the ciphertext, so a reverse engineer who decodes the arrays
@@ -33,8 +35,8 @@ int popopx_preset_decode(int kind, char **out, size_t *out_len);
 /* Wipes the decoded plaintext and releases it. */
 void popopx_preset_free(char *buffer, size_t len);
 
-/* Bitmap of the kinds whose plaintext is non-empty: bit (1 << kind). The placeholder default reports
- * channel|bot|team; a generated table with node lists reports all five. Leaks nothing about values. */
+/* Bitmap of the kinds whose plaintext is non-empty: bit (1 << kind). Every table reports at least
+ * channel|bot|team; the retired list kinds 3/4 stay clear. Leaks nothing about values. */
 unsigned int popopx_preset_mask(void);
 
 /* Both tables (default and generated) provide these four arrays. The table is the concatenation of the

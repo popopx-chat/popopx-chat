@@ -22,6 +22,19 @@ extern "C" {
  */
 int popopx_preset_nodes_copy(int kind, char *buf, size_t cap);
 
+/* Per-kind provenance markers emitted by scripts/preset-nodes/generate.py next
+ * to the tables: 1 when that kind's payload was generated from the operator's
+ * env file at build time, 0 for the committed example.invalid fallback. The
+ * Haskell core (src/Popopx/Chat/Operators/PresetNodes.hs) gates substitution on
+ * these, and cbits/preset_nodes_stub.c supplies weak zero definitions for
+ * consumers that link the core without the app-layer data. */
+extern const int popopx_preset_nodes_smp_injected;
+extern const int popopx_preset_nodes_xftp_injected;
+
+/* Query form of the markers: the marker for the kind (0 or 1), or -1 for an
+ * unknown kind. Never touches any table. */
+int popopx_preset_nodes_injected(int kind);
+
 #ifdef __cplusplus
 }
 #endif

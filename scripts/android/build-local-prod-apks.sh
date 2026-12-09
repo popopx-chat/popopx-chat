@@ -3,10 +3,11 @@
 #
 # Address policy: the dex carries no production address at all. The operator's real values live in the
 # git-ignored local/private-servers/ tree and reach a device only through the obfuscated native preset
-# table: popopx-presets-gen.py reads channel/bot (private Swift handler copy), team (git-ignored
-# Local.xcconfig) and the optional offline-bootstrap node lists (preset-nodes.env), and writes an
-# untracked C table that :common's CMake compiles into libapp-lib.so. PopopxPresetUris decodes each
-# entry on demand through JNI and wipes the plaintext buffer after copying it into Kotlin.
+# tables: popopx-presets-gen.py reads channel/bot (private Swift handler copy) and team (git-ignored
+# Local.xcconfig) into an untracked C table that :common's CMake compiles into libapp-lib.so, while the
+# gradle step runs through with-prod-overrides.sh, which generates the canonical SMP/XFTP hostname table
+# (scripts/preset-nodes/generate.py) from preset-nodes.env when one is present. PopopxPresetUris decodes
+# each URI on demand through JNI and wipes the plaintext buffer after copying it into Kotlin.
 # The one value still injected into BuildConfigCommon is popopx.admitted.hostname.suffixes - bare
 # domain suffixes carry no address, and the signed-channel hostname check needs them at build time.
 #
@@ -149,8 +150,10 @@ for flavor in "${flavors[@]}"; do
   placeholders="$(LC_ALL=C grep -a -F -c 'example.invalid' "$probe"/classes*.dex 2>/dev/null || true)"
   placeholders="$(printf '%s\n' "$placeholders" | awk -F: '{s += $NF} END {print s + 0}')"
   blob="$(LC_ALL=C grep -a -F -c 'popopx_presets_cipher' "$probe/lib/arm64-v8a/libapp-lib.so" 2>/dev/null || true)"
-  if [ "${placeholders:-0}" -eq 0 ] || [ "${blob:-0}" -eq 0 ]; then
-    echo "error: $flavor probe failed (placeholder control $placeholders, preset table $blob)" >&2
+  markers="$(LC_ALL=C grep -a -c 'popopx_preset_nodes_smp_injected' "$probe/lib/arm64-v8a/libapp-lib.so" 2>/dev/null || true)"
+  markers="${markers:-0}"
+  if [ "${placeholders:-0}" -eq 0 ] || [ "${blob:-0}" -eq 0 ] || [ "$markers" -eq 0 ]; then
+    echo "error: $flavor probe failed (placeholder control $placeholders, preset table $blob, node markers $markers)" >&2
     rm -rf "$probe"
     exit 1
   fi

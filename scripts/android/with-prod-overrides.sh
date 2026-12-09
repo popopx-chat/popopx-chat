@@ -64,6 +64,10 @@ restore() {
 trap restore EXIT INT TERM
 
 python3 "$REPO_ROOT/scripts/preset-nodes/generate.py" --env "$NODE_ENV_FILE" --require-env --out "$GENERATED_FILE"
+if ! grep -qE 'popopx_preset_nodes_(smp|xftp)_injected = 1' "$GENERATED_FILE"; then
+  echo "error: $NODE_ENV_FILE injected no kinds (both provenance markers are 0); refusing a silent placeholder build" >&2
+  exit 1
+fi
 echo "generated preset-node obfuscation tables from $NODE_ENV_FILE (values withheld)" >&2
 
 "$@"

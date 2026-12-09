@@ -9,6 +9,13 @@
 # real presets into libpopopx.so; that is exactly the plaintext this layer removes, so the wrapper is
 # gone and the tracked sources go in as they are.
 #
+# Since the preset-node core-prep round the core also consumes the *app layer's* canonical node table
+# at runtime: src/Popopx/Chat/Operators/PresetNodes.hs decodes through `popopx_preset_nodes_copy` only
+# when the per-kind `popopx_preset_nodes_<kind>_injected` marker reads 1, and cbits/preset_nodes_stub.c
+# supplies the weak stub + strong volatile wipe. The core itself still carries no node table - the
+# strong decoder and the markers live in libapp-lib.so, and their build-time injected values must win
+# at load time (the probe below asserts the weak/strong topology of what was installed).
+#
 # usage: build-local-prod-libs.sh [--install <hold-dir>]
 #   --install <hold-dir>  after the build, install the archives into
 #                         apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/,
@@ -81,6 +88,36 @@ if [ -n "$INSTALL_HOLD" ]; then
     exit 1
   fi
   echo "sanitized-core probe: placeholder control hit"
+
+  # Cross-library symbol topology (the preset-node seam needs exactly this shape):
+  # the effective-hosts probe is exported, the decoder and both provenance markers are the WEAK
+  # stub definitions (the strong ones - and the build-time injected values - live in libapp-lib.so),
+  # and no static node table is compiled into the core.
+  READELF=""
+  if command -v readelf >/dev/null 2>&1; then
+    READELF=readelf
+  elif command -v llvm-readelf >/dev/null 2>&1; then
+    READELF=llvm-readelf
+  fi
+  if [ -n "$READELF" ]; then
+    dyn="$("$READELF" --dyn-syms --wide "$LIBS_DIR/libpopopx.so")"
+    missing=""
+    printf '%s\n' "$dyn" | LC_ALL=C grep -q 'popopx_chat_preset_effective_hosts' || missing="$missing export"
+    printf '%s\n' "$dyn" | LC_ALL=C grep -qE 'WEAK.*popopx_preset_nodes_copy' || missing="$missing weak-copy"
+    printf '%s\n' "$dyn" | LC_ALL=C grep -qE 'WEAK.*popopx_preset_nodes_smp_injected' || missing="$missing weak-smp-marker"
+    printf '%s\n' "$dyn" | LC_ALL=C grep -qE 'WEAK.*popopx_preset_nodes_xftp_injected' || missing="$missing weak-xftp-marker"
+    if [ -n "$missing" ]; then
+      echo "error: libpopopx.so lacks preset-node seam symbols:$missing" >&2
+      exit 1
+    fi
+    if printf '%s\n' "$dyn" | LC_ALL=C grep -q 'popopx_preset_nodes_smp_data'; then
+      echo "error: libpopopx.so defines a static preset-node table; the core must not carry one" >&2
+      exit 1
+    fi
+    echo "seam probe: effective-hosts export, weak decoder + weak markers, no static node table"
+  else
+    echo "seam probe: readelf/llvm-readelf absent; run the handoff-listed readelf checks before installing" >&2
+  fi
 
   manifest="local/private-servers/forbidden-literals.txt"
   if [ -f "$manifest" ]; then

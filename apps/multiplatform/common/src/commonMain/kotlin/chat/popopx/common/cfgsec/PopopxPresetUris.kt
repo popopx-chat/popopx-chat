@@ -3,7 +3,7 @@ package chat.popopx.common.cfgsec
 import chat.popopx.common.platform.popopxGluePresetUri
 
 /**
- * The five operator values this installation carries, decoded on demand from the native preset table.
+ * The three operator URIs this installation carries, decoded on demand from the native preset table.
  *
  * Production builds embed the operator's addresses in `libapp-lib.so` as an obfuscated table
  * (`scripts/android/popopx-presets-gen.py`, see `cpp/presets/popopx_presets.h` for the threat model: this
@@ -12,6 +12,10 @@ import chat.popopx.common.platform.popopxGluePresetUri
  * that carries no private config this object answers the sanitized values, and the Kotlin fallbacks only
  * matter where the native library is absent altogether (desktop JVM tests).
  *
+ * The table's SMP/XFTP list kinds are retired: `NODE_SMP_SERVERS` / `NODE_XFTP_SERVERS` belong to the
+ * canonical preset-nodes contract (`PopopxPresetNodes`, bare hostnames with no dialable key), so those
+ * segments always decode empty and no accessor surfaces them here.
+ *
  * Decoding happens once per process per entry; the native side wipes its plaintext buffer before freeing it.
  */
 object PopopxPresetUris {
@@ -19,8 +23,6 @@ object PopopxPresetUris {
   private const val KIND_CHANNEL = 0
   private const val KIND_BOT = 1
   private const val KIND_TEAM = 2
-  private const val KIND_SMP = 3
-  private const val KIND_XFTP = 4
 
   /** The sanitized support contact: what a build without the operator's table falls back to. */
   const val TEAM_PLACEHOLDER =
@@ -35,12 +37,6 @@ object PopopxPresetUris {
   /** The POPOPX support contact, the same address iOS carries as `popopxTeamURL`. */
   val teamUri: String by lazy { load(KIND_TEAM, TEAM_PLACEHOLDER) }
 
-  /** Offline bootstrap roster (`NODE_SMP_SERVERS` in the private preset-nodes env). Empty when absent. */
-  val smpServers: List<String> by lazy { split(load(KIND_SMP, "")) }
-
-  /** Offline bootstrap transfer servers (`NODE_XFTP_SERVERS`). Empty when absent. */
-  val xftpServers: List<String> by lazy { split(load(KIND_XFTP, "")) }
-
   private fun load(kind: Int, fallback: String): String =
     try {
       popopxGluePresetUri(kind)?.takeIf { it.isNotEmpty() } ?: fallback
@@ -48,7 +44,4 @@ object PopopxPresetUris {
       // No native library (desktop JVM tests) or no JNI binding: the tracked placeholder is the answer.
       fallback
     }
-
-  private fun split(raw: String): List<String> =
-    raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 }

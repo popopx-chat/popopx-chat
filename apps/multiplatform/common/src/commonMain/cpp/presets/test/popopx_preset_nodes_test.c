@@ -99,6 +99,16 @@ int main(void) {
     check(popopx_preset_nodes_copy(99, buf, sizeof buf) == -1, "kind 99 -> -1");
     check((unsigned char)buf[0] == 0xBB, "buffer untouched on unknown kind");
 
+    /* Provenance markers: the committed table is the fallback for both kinds,
+     * exported under the names the Haskell seam binds to. */
+    check(popopx_preset_nodes_injected(0) == 0, "smp marker is fallback (0)");
+    check(popopx_preset_nodes_injected(1) == 0, "xftp marker is fallback (0)");
+    check(popopx_preset_nodes_smp_injected == 0, "smp marker symbol exports 0");
+    check(popopx_preset_nodes_xftp_injected == 0, "xftp marker symbol exports 0");
+    check(popopx_preset_nodes_injected(2) == -1, "marker query kind 2 -> -1");
+    check(popopx_preset_nodes_injected(-1) == -1, "marker query kind -1 -> -1");
+    check(popopx_preset_nodes_injected(99) == -1, "marker query kind 99 -> -1");
+
     if (failures == 0) {
         printf("popopx_preset_nodes_test: all checks passed\n");
         return 0;

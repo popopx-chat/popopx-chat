@@ -674,13 +674,14 @@ class PopopxServerConfigSignalHandler internal constructor(
    * re-pushes it on the next start. Once the pool is dialable the configured mode goes back.
    *
    * [installed] is the table a caller has just written and read back; null asks the transport for the live one.
-   * [bootstrap] is the offline roster the native preset table carries (`NODE_SMP_SERVERS` in the operator
-   * build's preset-nodes env); it is offered to the server table first, so a fresh install can dial real
-   * servers before the signed channel has delivered anything. Empty on sanitized builds - no change there.
+   * [bootstrap] is a caller-supplied offline roster of dialable URIs, offered to the server table before the
+   * signed channel has delivered anything. It defaults to empty: `NODE_SMP_SERVERS`/`NODE_XFTP_SERVERS` now
+   * belong to the canonical preset-nodes contract (bare hostnames, no key to dial), so the offline preset
+   * rows reach the core through its own config, not through this parameter.
    */
   internal suspend fun ensureBootstrapDial(
     installed: List<UserOperatorServers>? = null,
-    bootstrap: List<String> = PopopxPresetUris.smpServers,
+    bootstrap: List<String> = emptyList(),
   ) {
     var rows = installed ?: transport.serverTable() ?: return
     rows = withBootstrapServers(rows, bootstrap)

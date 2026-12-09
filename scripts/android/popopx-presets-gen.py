@@ -4,13 +4,15 @@
 Reads the git-ignored operator config:
   * channel / bot URIs from the private copy of PopopxServerConfigSignalHandler.swift
   * the team URI from the git-ignored apps/ios/Local.xcconfig (POPOPX_TEAM_URL)
-  * optional offline-bootstrap node lists from local/private-servers/preset-nodes.env:
-        NODE_SMP_SERVERS=smp://key@host1,smp://key@host2
-        NODE_XFTP_SERVERS=xftp://key@host1
 
 and writes a C table of five entries (channel, bot, team, SMP list, XFTP list), each XOR-obfuscated with a
 keystream derived from a seed over the plaintext bundle and stored out of order. The same private input
 always produces byte-identical output, so the artifact is reproducible.
+
+The SMP/XFTP list kinds (3 and 4) are retired: `NODE_SMP_SERVERS` / `NODE_XFTP_SERVERS` belong to the
+canonical preset-nodes contract (scripts/preset-nodes/generate.py - bare hostnames, no dialable key),
+so this table always emits those two segments empty and never reads the env file. The five-kind wire
+shape stays as-is for popopx_presets.h and the JNI decoder.
 
 Threat model: this keeps the values out of plain `strings` output of the library and the APK. It is
 obfuscation, not encryption - the keystream ships beside the ciphertext. The values the app dials are
@@ -19,7 +21,7 @@ delivered at runtime by the signed configuration channel either way; this table 
 Never prints a value: only counts and byte sizes. A missing/unreadable source is an error; this script is
 only ever run for operator builds (scripts/android/build-local-prod-apks.sh).
 
-usage: popopx-presets-gen.py --out <file> [--swift <file>] [--xcconfig <file>] [--env <file>]
+usage: popopx-presets-gen.py --out <file> [--swift <file>] [--xcconfig <file>]
 """
 
 import argparse
@@ -62,27 +64,6 @@ def extract_team_uri(path):
     if not match:
         fail(f"no POPOPX_TEAM_URL value in {path}")
     return match.group(1)
-
-
-def extract_env_lists(path):
-    """NODE_SMP_SERVERS / NODE_XFTP_SERVERS, comma-separated. Absent file means empty lists; a file present
-    without either key is treated as a mistake, not as 'no lists'."""
-    if not os.path.isfile(path):
-        return "", ""
-    values = {}
-    for line in read_text(path, "the preset-nodes env").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        name, sep, value = line.partition("=")
-        if not sep:
-            fail(f"preset-nodes env line without '=': {path}")
-        name = name.strip()
-        if name in ("NODE_SMP_SERVERS", "NODE_XFTP_SERVERS"):
-            values[name] = value.strip()
-    if not values:
-        fail(f"preset-nodes env has neither NODE_SMP_SERVERS nor NODE_XFTP_SERVERS: {path}")
-    return values.get("NODE_SMP_SERVERS", ""), values.get("NODE_XFTP_SERVERS", "")
 
 
 def normalize(value, what):
@@ -132,7 +113,6 @@ def main():
     parser.add_argument("--out", required=True, help="the popopx_presets_gen.c to write")
     parser.add_argument("--swift", default=None, help="private PopopxServerConfigSignalHandler.swift")
     parser.add_argument("--xcconfig", default=None, help="Local.xcconfig carrying POPOPX_TEAM_URL")
-    parser.add_argument("--env", default=None, help="preset-nodes.env with the node lists (optional)")
     args = parser.parse_args()
 
     repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -147,17 +127,16 @@ def main():
             os.path.join(repo_root, "..", "popopx-chat", "apps/ios/Local.xcconfig"),
         ]
         xcconfig = next((c for c in candidates if os.path.isfile(c)), candidates[0])
-    env = args.env or os.path.join(repo_root, "local/private-servers/preset-nodes.env")
 
     channel, bot = extract_swift_uris(swift)
     team = extract_team_uri(xcconfig)
-    smp, xftp = extract_env_lists(env)
+    # Kinds 3/4 (the SMP/XFTP lists) are retired; they stay in the wire shape, always empty.
     plain = [
         normalize(channel, "channel"),
         normalize(bot, "bot"),
         normalize(team, "team"),
-        normalize(smp, "NODE_SMP_SERVERS"),
-        normalize(xftp, "NODE_XFTP_SERVERS"),
+        b"",
+        b"",
     ]
 
     seed = seed_for(plain)

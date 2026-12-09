@@ -86,3 +86,14 @@ int popopx_preset_nodes_copy(int kind, char *buf, size_t cap) {
             return -1;
     }
 }
+
+int popopx_preset_nodes_injected(int kind) {
+    switch (kind) {
+        case 0:
+            return popopx_preset_nodes_smp_injected;
+        case 1:
+            return popopx_preset_nodes_xftp_injected;
+        default:
+            return -1;
+    }
+}

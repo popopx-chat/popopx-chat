@@ -110,13 +110,13 @@ class PopopxServerConfigBootstrapTest {
     )
   }
 
-  // MARK: - The offline bootstrap roster (operator builds only; empty everywhere else)
+  // MARK: - The offline bootstrap roster (caller-supplied dialable URIs; empty by default)
 
   @Test
   fun theOfflineBootstrapRosterIsInsertedIntoTheLiveTable() = runBlocking {
-    // The operator build's preset table carries NODE_SMP_SERVERS so a fresh install can dial real servers
-    // before the signed channel has delivered anything. The rows must reach the core's table through the
-    // same replaceTable path a signed roster takes - anything less is a list the dialler never sees.
+    // A caller holding dialable URIs can offer them before the signed channel has delivered anything.
+    // The rows must reach the core's table through the same replaceTable path a signed roster takes -
+    // anything less is a list the dialler never sees.
     val drive = Drive(cfgTable(PLACEHOLDER_URI))
     drive.handler.ensureBootstrapDial(bootstrap = listOf(BOOTSTRAP_URI, DIALABLE_URI))
     assertEquals(1, drive.transport.replacedTables.size)
