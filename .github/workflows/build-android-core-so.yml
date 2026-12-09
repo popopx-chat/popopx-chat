@@ -34,7 +34,10 @@ name: build-android-core-so
 #
 # Cache: GitHub-native actions/cache through nix-community/cache-nix-action (the FlakeHub-backed magic
 # nix cache degraded to an auth error at run 48195288389 and is gone). The first cold run still
-# compiles the full dependency closure; later runs start from the restored store.
+# compiles the full dependency closure; later runs start from the restored store. The build step's
+# 310-minute step-level timeout deliberately undercuts the job's 360 minutes so that a cold build
+# that outruns the budget still reaches the cache-saving post step instead of being cancelled with
+# the whole job (the failure mode observed in run 48209534207).
 
 on:
   push:
@@ -182,40 +185,31 @@ jobs:
           done < "$RUNNER_TEMP/private-git-fods.tsv"
           echo "pre-materialized $seeded private git FOD(s); the build will not fetch them in-sandbox"
 
-      - name: Verify the seeded FODs cover the planned closure
-        run: |
-          set -euo pipefail
-          nixx() { nix --extra-experimental-features "nix-command flakes" "$@"; }
-          popopx_drv="$(nixx eval --raw '.#hydraJobs.x86_64-linux.aarch64-android:lib:popopx-chat.drvPath')"
-          support_drv="$(nixx eval --raw '.#hydraJobs.x86_64-linux.aarch64-android:lib:support.drvPath')"
-          nixx derivation show -r "$popopx_drv" "$support_drv" > "$RUNNER_TEMP/fod-closure.json"
-          # Every fixed-output derivation in the plan that references a popopx-chat repo must already
-          # be in the store - that is the whole point of the seeding step. Public repos (e.g.
-          # yesodweb/wai) are still fetched anonymously inside the sandbox and are not checked here.
-          rows="$(jq -r 'to_entries[]
-            | .value
-            | select(.outputHash != null)
-            | select((tostring) | contains("github.com/popopx-chat/"))
-            | [.name, .outputs.out.path] | @tsv' "$RUNNER_TEMP/fod-closure.json")"
-          checked=0
-          missing=0
-          while IFS="$(printf '\t')" read -r name path; do
-            [ -n "$name" ] || continue
-            checked=$((checked + 1))
-            if ! nixx path-info "$path" >/dev/null 2>&1; then
-              missing=$((missing + 1))
-              echo "::error::planned FOD $name ($path) is absent from the store"
-            fi
-          done <<< "$rows"
-          echo "fod closure check: $checked planned popopx-chat fetch drv(s), $missing missing"
-          if [ "$checked" -eq 0 ] || [ "$missing" -ne 0 ]; then
-            echo "::error::seeded FODs do not cover the planned closure; refusing to start the long build"
-            exit 1
-          fi
-          rm -f "$RUNNER_TEMP/fod-closure.json"
+      # No separate closure-verification step: a cold `nix eval …drvPath` + `derivation show -r`
+      # sat silent for 5h58m (IFD/plan-to-nix evaluation prints nothing off a TTY) until the job's
+      # 360-minute timeout killed it before the build (run 48209534207). The seeding step already
+      # asserts every private pin by NAR hash, and a missing seed fails the build itself in
+      # ~1.5 minutes (run 48195288389: the in-sandbox git asks for credentials), so the long
+      # build is never started on a broken seed state.
 
       - name: Build and install the sanitized core
-        run: ./scripts/android/build-local-prod-libs.sh --install /tmp/popopx-libs-hold
+        # 310 < the job's 360 minutes on purpose: if the first cold build outruns the remaining
+        # budget, a *step*-level timeout still lets the action post steps run, so
+        # cache-nix-action saves the partial store for the next incremental run. A job-level
+        # timeout cancels those post steps and forfeits the cache (run 48209534207).
+        timeout-minutes: 310
+        env:
+          # Fetch stalls fail fast instead of hanging silently: connect-timeout bounds new
+          # connections and stalled-download-timeout bounds a transfer that stops moving.
+          # Nix has no config-file equivalent of -L, so that flag is injected through the
+          # wrapper below (the script's only direct nix invocation is its `nix build`).
+          NIX_CONFIG: |
+            connect-timeout = 30
+            stalled-download-timeout = 120
+        run: |
+          nix() { command nix --print-build-logs "$@"; }
+          export -f nix
+          ./scripts/android/build-local-prod-libs.sh --install /tmp/popopx-libs-hold
 
       - name: Print the seam symbol re-check
         run: |
