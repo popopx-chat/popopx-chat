@@ -44,7 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ConnectDesktopView(close: () -> Unit) {
+fun ConnectDesktopView(close: () -> Unit, initialAddress: String = "", onScannedNonDesktopPayload: ((PopopxScannedPayload) -> Unit)? = null) {
   val deviceName = remember { controller.appPrefs.deviceNameForRemoteAccess.state }
   val closeWithAlert = {
     if (!connectedToRemote()) {
@@ -56,7 +56,9 @@ fun ConnectDesktopView(close: () -> Unit) {
   ModalView(close = closeWithAlert, cardScreen = true) {
     ConnectDesktopLayout(
       deviceName = deviceName.value!!,
-      close
+      close,
+      initialAddress,
+      onScannedNonDesktopPayload,
     )
   }
   val ntfModeService = remember { chatModel.controller.appPrefs.notificationsMode.get() == NotificationsMode.SERVICE }
@@ -71,7 +73,12 @@ fun ConnectDesktopView(close: () -> Unit) {
 }
 
 @Composable
-private fun ConnectDesktopLayout(deviceName: String, close: () -> Unit) {
+private fun ConnectDesktopLayout(
+  deviceName: String,
+  close: () -> Unit,
+  initialAddress: String,
+  onScannedNonDesktopPayload: ((PopopxScannedPayload) -> Unit)?,
+) {
   val showConnectScreen = remember { mutableStateOf(true) }
   val sessionAddress = remember { mutableStateOf("") }
   val remoteCtrls = remember { mutableStateListOf<RemoteCtrlInfo>() }
@@ -100,7 +107,7 @@ private fun ConnectDesktopLayout(deviceName: String, close: () -> Unit) {
         is UIRemoteCtrlSessionState.Connected -> ActiveSession(session, session.sessionState.remoteCtrl, close)
       }
     } else {
-      ConnectDesktop(deviceName, remoteCtrls, sessionAddress)
+      ConnectDesktop(deviceName, remoteCtrls, sessionAddress, onScannedNonDesktopPayload)
     }
     SectionBottomSpacer()
   }
@@ -109,7 +116,13 @@ private fun ConnectDesktopLayout(deviceName: String, close: () -> Unit) {
     updateRemoteCtrls(remoteCtrls)
     val useMulticast = useMulticast(remoteCtrls)
     showConnectScreen.value = !useMulticast
-    if (chatModel.remoteCtrlSession.value != null) {
+    if (initialAddress.isNotEmpty()) {
+      // A desktop invitation scanned on another entry: it replaces whatever session is showing and
+      // skips the multicast discovery, the same first-appearance precedence as the iOS page.
+      if (chatModel.remoteCtrlSession.value != null) disconnectDesktopAwait()
+      sessionAddress.value = initialAddress
+      connectDesktopAddress(sessionAddress, initialAddress)
+    } else if (chatModel.remoteCtrlSession.value != null) {
       disconnectDesktop()
     } else if (useMulticast) {
       findKnownDesktop(showConnectScreen)
@@ -126,7 +139,12 @@ private fun ConnectDesktopLayout(deviceName: String, close: () -> Unit) {
 }
 
 @Composable
-private fun ConnectDesktop(deviceName: String, remoteCtrls: SnapshotStateList<RemoteCtrlInfo>, sessionAddress: MutableState<String>) {
+private fun ConnectDesktop(
+  deviceName: String,
+  remoteCtrls: SnapshotStateList<RemoteCtrlInfo>,
+  sessionAddress: MutableState<String>,
+  onScannedNonDesktopPayload: ((PopopxScannedPayload) -> Unit)?,
+) {
   AppBarTitle(stringResource(MR.strings.connect_to_desktop))
   SectionView(stringResource(MR.strings.this_device_name)) {
     DevicesView(deviceName, remoteCtrls) {
@@ -137,7 +155,7 @@ private fun ConnectDesktop(deviceName: String, remoteCtrls: SnapshotStateList<Re
     }
   }
   SectionDividerSpaced()
-  ScanDesktopAddressView(sessionAddress)
+  ScanDesktopAddressView(sessionAddress, onScannedNonDesktopPayload)
   if (controller.appPrefs.developerTools.get()) {
     SectionDividerSpaced()
     DesktopAddressView(sessionAddress)
@@ -361,7 +379,7 @@ private fun DevicesView(deviceName: String, remoteCtrls: SnapshotStateList<Remot
 }
 
 @Composable
-private fun ScanDesktopAddressView(sessionAddress: MutableState<String>) {
+private fun ScanDesktopAddressView(sessionAddress: MutableState<String>, onScannedNonDesktopPayload: ((PopopxScannedPayload) -> Unit)?) {
   // One attempt per code: a QR this device cannot use must not be retried (and re-answered) by
   // the camera once a second — same gate as the security-code scanner.
   val gate = remember { PopopxScanGate() }
@@ -372,8 +390,31 @@ private fun ScanDesktopAddressView(sessionAddress: MutableState<String>) {
       } else {
         var handled = false
         try {
-          sessionAddress.value = text
-          handled = connectDesktopAddress(sessionAddress, text)
+          // The same classifier as the generic scan page: only a desktop invitation connects here.
+          // Any other code the classifier knows is handed to the hosting entry, which closes this
+          // page first and re-routes — this page must never try to open a chat link or a pairing
+          // code as a desktop address.
+          when (val payload = PopopxScanRouter.classify(text)) {
+            is PopopxScannedPayload.RemoteCtrl -> {
+              sessionAddress.value = payload.text
+              handled = connectDesktopAddress(sessionAddress, payload.text)
+            }
+            PopopxScannedPayload.Invalid -> {
+              AlertManager.shared.showAlertMsg(
+                title = generalGetString(MR.strings.invalid_qr_code),
+                text = generalGetString(MR.strings.code_you_scanned_is_not_popopx_link_qr_code)
+              )
+            }
+            else -> {
+              if (onScannedNonDesktopPayload != null) {
+                handled = true
+                onScannedNonDesktopPayload(payload)
+              } else {
+                sessionAddress.value = payload.text
+                handled = connectDesktopAddress(sessionAddress, payload.text)
+              }
+            }
+          }
         } finally {
           gate.finish(handled)
         }
@@ -571,6 +612,16 @@ private fun disconnectDesktop(close: (() -> Unit)? = null) {
       chatModel.remoteCtrlSession.value = null
     }
     close?.invoke()
+  }
+}
+
+/** [disconnectDesktop] awaited in the caller's coroutine: a follow-up connect must not race the stop. */
+private suspend fun disconnectDesktopAwait() {
+  withContext(Dispatchers.Default) { controller.stopRemoteCtrl() }
+  if (chatModel.remoteCtrlSession.value?.sessionState is UIRemoteCtrlSessionState.Connected) {
+    switchToLocalSession()
+  } else {
+    chatModel.remoteCtrlSession.value = null
   }
 }
 

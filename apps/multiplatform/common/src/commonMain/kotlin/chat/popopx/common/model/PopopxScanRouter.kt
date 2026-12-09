@@ -1,0 +1,87 @@
+package chat.popopx.common.model
+
+import chat.popopx.common.embedded.PopopxDevicePairOffer
+import chat.popopx.common.invite.looksLikePopopxInviteLink
+import chat.popopx.common.linking.PopopxLinkOffer
+import chat.popopx.common.views.newchat.ConnectTarget
+import chat.popopx.common.views.newchat.strConnectTarget
+
+/** The four routes a scanned or pasted code can take; the twin of `PopopxScannedPayload` in apps/ios. */
+enum class PopopxLinkKind { RemoteCtrl, DeviceSync, Connection, Invalid }
+
+sealed class PopopxScannedPayload {
+  abstract val kind: PopopxLinkKind
+  open val text: String get() = ""
+
+  data class RemoteCtrl(override val text: String) : PopopxScannedPayload() {
+    override val kind get() = PopopxLinkKind.RemoteCtrl
+  }
+
+  data class DeviceLink(override val text: String, val offer: PopopxLinkOffer) : PopopxScannedPayload() {
+    override val kind get() = PopopxLinkKind.DeviceSync
+  }
+
+  data class PecsPairing(override val text: String, val offer: PopopxDevicePairOffer) : PopopxScannedPayload() {
+    override val kind get() = PopopxLinkKind.DeviceSync
+  }
+
+  data class ChatLink(override val text: String) : PopopxScannedPayload() {
+    override val kind get() = PopopxLinkKind.Connection
+  }
+
+  data class ContactName(override val text: String) : PopopxScannedPayload() {
+    override val kind get() = PopopxLinkKind.Connection
+  }
+
+  object Invalid : PopopxScannedPayload() {
+    override val kind get() = PopopxLinkKind.Invalid
+  }
+}
+
+/**
+ * One classifier for every entry that reads attacker-controlled text (`PopopxScanRouter.swift`): the
+ * generic scan page, its paste row, and the desktop pairing page. The order is the contract: the
+ * sub-protocols are recognised before the plain-link classifier, so a pairing code can never be
+ * stolen by the chat flow — the sheets behind them authorize very different things.
+ */
+object PopopxScanRouter {
+  enum class ConnectionShape { Link, Name }
+
+  /**
+   * [connectionShape] exists so desktop JVM tests can classify without the native markdown parser;
+   * production call sites always use the default, which is `strConnectTarget`.
+   */
+  fun classify(raw: String, connectionShape: (String) -> ConnectionShape? = ::classifyConnection): PopopxScannedPayload {
+    val text = raw.trim().trimStart('\uFEFF', '\u200B')
+    if (text.isEmpty()) return PopopxScannedPayload.Invalid
+    if (isDesktopPairingInvitation(text)) return PopopxScannedPayload.RemoteCtrl(text)
+    PopopxLinkOffer.parse(text)?.let { return PopopxScannedPayload.DeviceLink(text, it) }
+    PopopxDevicePairOffer.parse(text)?.let { return PopopxScannedPayload.PecsPairing(text, it) }
+    if (looksLikePopopxInviteLink(text)) return PopopxScannedPayload.ChatLink(text)
+    return when (connectionShape(text)) {
+      ConnectionShape.Link -> PopopxScannedPayload.ChatLink(text)
+      ConnectionShape.Name -> PopopxScannedPayload.ContactName(text)
+      null -> PopopxScannedPayload.Invalid
+    }
+  }
+
+  /**
+   * The Mac desktop-pairing invitation shape (`xrcp:/<id>@<host>:<port>#/?v=…`), ported from
+   * `PopopxScanRouter.swift`. Shape only — the core verifies the signature when it connects.
+   */
+  fun isDesktopPairingInvitation(text: String): Boolean {
+    if (!text.startsWith("xrcp:/")) return false
+    val marker = text.indexOf("#/?")
+    if (marker < 0) return false
+    val authority = text.substring(6, marker)
+    if (!authority.contains("@") || !authority.contains(":")) return false
+    return text.substring(marker + 3).split("&").any { it.startsWith("v=") }
+  }
+
+  private fun classifyConnection(text: String): ConnectionShape? =
+    when (strConnectTarget(text)) {
+      is ConnectTarget.Link -> ConnectionShape.Link
+      is ConnectTarget.Name -> ConnectionShape.Name
+      null -> null
+    }
+}
