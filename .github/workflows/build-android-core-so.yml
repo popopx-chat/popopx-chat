@@ -1,0 +1,99 @@
+name: build-android-core-so
+
+# Cross-compile the sanitized Haskell core for Android (arm64-v8a) on a native x86_64-linux runner.
+#
+# No preset-nodes.env is ever injected here: scripts/android/build-local-prod-libs.sh builds the core
+# from the tracked sources with the example.invalid placeholders only, and gates the install with its
+# own three probes (placeholder positive control, weak/strong seam topology, zero forbidden literals).
+#
+# The built libraries are git-ignored and libpopopx.so exceeds GitHub's 100 MB per-file limit with no
+# LFS in this repository, so the raw binaries are delivered as a workflow artifact. The commit_back
+# input records an auditable manifest (sha256 + byte size per library) on the triggering branch instead
+# of the binaries themselves; the [skip ci] marker keeps push-triggered workflows from re-running.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_back:
+        description: Commit the rebuilt-library manifest back to the triggering branch
+        type: boolean
+        default: false
+
+permissions:
+  # Needed only by the commit_back push; GitHub cannot make permissions conditional per input.
+  contents: write
+
+concurrency:
+  group: build-android-core-so-${{ github.ref }}
+  # Dispatch-only, like desktop-linux.yml: a newer run only supersedes a second dispatch's evidence.
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: cross-compile arm64-v8a libpopopx.so
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: sudo bash scripts/ci/linux_util_free_space.sh
+
+      - name: Install Determinate Nix
+        uses: DeterminateSystems/nix-installer-action@main
+        with:
+          # The build fetches the popopx-chat dependency forks pinned in scripts/nix/sha256map.nix;
+          # most of them are private, so the anonymous fetchers fail without a token. GH_PAT may stay
+          # unset only for checkouts whose pinned sources are all public.
+          extra-conf: ${{ secrets.GH_PAT != '' && format('access-tokens = github.com={0}', secrets.GH_PAT) || '' }}
+
+      - name: Enable the Magic Nix Cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Build and install the sanitized core
+        run: ./scripts/android/build-local-prod-libs.sh --install /tmp/popopx-libs-hold
+
+      - name: Print the seam symbol re-check
+        run: |
+          LIB=apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/libpopopx.so
+          echo '--- seam symbols (expected: the hosts export, three WEAK definitions, no static node table) ---'
+          readelf --dyn-syms --wide "$LIB" | LC_ALL=C grep -E 'popopx_chat_preset_effective_hosts|popopx_preset_nodes_(copy|smp_injected|xftp_injected)' || true
+          if readelf --dyn-syms --wide "$LIB" | LC_ALL=C grep -q 'popopx_preset_nodes_smp_data'; then
+            echo '::error::libpopopx.so defines a static preset-node table; the core must not carry one'
+            exit 1
+          fi
+          ls -l apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/
+
+      - name: Upload the arm64-v8a core libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-core-arm64-v8a
+          path: |
+            apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/libpopopx.so
+            apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/libsupport.so
+          if-no-files-found: error
+
+      - name: Commit the rebuilt-library manifest
+        if: inputs.commit_back == true
+        run: |
+          LIB=apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a
+          ls "$LIB"/*.so >/dev/null 2>&1 || {
+            echo "::error::no installed libraries under $LIB"
+            exit 1
+          }
+          {
+            echo "# Rebuilt by .github/workflows/build-android-core-so.yml, run ${GITHUB_RUN_ID}, ref ${GITHUB_SHA}"
+            for f in "$LIB"/*.so; do
+              printf '%s  %s  %s\n' "$(basename "$f")" "$(sha256sum "$f" | cut -d' ' -f1)" "$(wc -c < "$f" | tr -d ' ')"
+            done
+          } > scripts/android/built-libs.manifest
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add scripts/android/built-libs.manifest
+          if git diff --cached --quiet; then
+            echo 'manifest unchanged; nothing to commit'
+            exit 0
+          fi
+          git commit -m 'chore(android): record rebuilt sanitized core libraries [skip ci]'
+          git push origin "HEAD:${GITHUB_REF_NAME}"
