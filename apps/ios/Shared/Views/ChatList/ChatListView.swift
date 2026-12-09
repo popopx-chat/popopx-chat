@@ -80,6 +80,9 @@ struct ServerSettings {
 
 struct UserPickerSheetView: View {
     let sheet: UserPickerSheet
+    /// A code handed back by the desktop pairing page's scanner (chat links, names, device-link
+    /// offers, PECS codes). The host dismisses the sheet first and routes the code on a Scan page.
+    var onScannedNonDesktopPayload: ((PopopxScannedPayload) -> Void)? = nil
     @EnvironmentObject var chatModel: ChatModel
     @StateObject private var ss = SaveableSettings()
 
@@ -108,7 +111,7 @@ struct UserPickerSheetView: View {
                     case .currentProfile:
                         UserProfile()
                     case .useFromDesktop:
-                        ConnectDesktopView()
+                        ConnectDesktopView(onScannedNonDesktopPayload: onScannedNonDesktopPayload)
                     case .settings:
                         PopopxSettingsView()
                     }
@@ -182,6 +185,11 @@ struct ChatListView: View {
     @State private var searchChatFilteredByPopopxLink: Set<String> = []
     @State private var scrollToSearchBar = false
     @State private var userPickerShown: Bool = false
+    /// A non-desktop code scanned on the "Use from desktop" page: that sheet closes first
+    /// (the `appSheet` onDismiss below), then the Scan page routes it through `PopopxScanRouter`.
+    @State private var handoffScanText: String?
+    @State private var pendingScanText: String?
+    @State private var showsScan = false
     @State private var sheet: SomeSheet<AnyView>? = nil
     @StateObject private var chatTagsModel = ChatTagsModel.shared
     @State private var scrollToItemId: ChatItem.ID? = nil
@@ -228,12 +236,34 @@ struct ChatListView: View {
         )
         .appSheet(
             item: $activeUserPickerSheet,
-            onDismiss: { chatModel.laRequest = nil },
-            content: { UserPickerSheetView(sheet: $0) }
+            onDismiss: {
+                chatModel.laRequest = nil
+                if let text = handoffScanText {
+                    handoffScanText = nil
+                    pendingScanText = text
+                    showsScan = true
+                }
+            },
+            content: { sheet in
+                UserPickerSheetView(sheet: sheet, onScannedNonDesktopPayload: { payload in
+                    handoffScanText = payload.text
+                    activeUserPickerSheet = nil
+                })
+            }
         )
         .appSheet(isPresented: $showNewChatSheet) {
             NewChatSheet()
                 .environment(\EnvironmentValues.refresh as! WritableKeyPath<EnvironmentValues, RefreshAction?>, nil)
+        }
+        .appSheet(isPresented: $showsScan) {
+            NavigationStack {
+                NewChatView(selection: .connect, showQRCodeScanner: true,
+                            initialScanText: pendingScanText,
+                            onInitialScanConsumed: { pendingScanText = nil })
+                    .navigationTitle(Text("Scan QR code"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .modifier(ThemedBackground(grouped: true))
+            }
         }
         .appSheet(isPresented: $showBadgesSheet) {
             NavigationStack {

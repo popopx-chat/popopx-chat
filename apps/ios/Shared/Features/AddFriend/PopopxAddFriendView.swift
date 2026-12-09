@@ -745,11 +745,36 @@ private struct PopopxIdentityPickerSheet: View {
     @Binding var showsPicker: Bool
 
     @State private var nestedSheet: UserPickerSheet?
+    /// A non-desktop code scanned on the "Use from desktop" page. It rides that sheet's dismissal
+    /// (onDismiss, the same switch the Messages "+" entry uses) and then opens on a Scan page that
+    /// routes it through `PopopxScanRouter`; the pairing page never sees the core's badInvitation.
+    @State private var handoffScanText: String?
+    @State private var pendingScanText: String?
+    @State private var showsScan = false
 
     var body: some View {
         UserPicker(userPickerShown: $showsPicker, activeSheet: $nestedSheet)
-            .appSheet(item: $nestedSheet) { sheet in
-                UserPickerSheetView(sheet: sheet)
+            .appSheet(item: $nestedSheet, onDismiss: {
+                if let text = handoffScanText {
+                    handoffScanText = nil
+                    pendingScanText = text
+                    showsScan = true
+                }
+            }) { sheet in
+                UserPickerSheetView(sheet: sheet, onScannedNonDesktopPayload: { payload in
+                    handoffScanText = payload.text
+                    nestedSheet = nil
+                })
+            }
+            .appSheet(isPresented: $showsScan) {
+                NavigationStack {
+                    NewChatView(selection: .connect, showQRCodeScanner: true,
+                                initialScanText: pendingScanText,
+                                onInitialScanConsumed: { pendingScanText = nil })
+                        .navigationTitle(Text("Scan QR code"))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .modifier(ThemedBackground(grouped: true))
+                }
             }
     }
 }
