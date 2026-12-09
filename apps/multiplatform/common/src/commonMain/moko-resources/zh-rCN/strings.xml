@@ -3264,6 +3264,7 @@
   <string name="shell_ds_apply_failed">应用失败: %1$s</string>
   <string name="shell_ds_kind_services">服务号</string>
   <string name="shell_ds_roster_note">名录同步: %1$s %2$s（%3$s）</string>
+  <string name="shell_ds_sync_held">同步已暂停：待手机在「设备」中扫描本机（Use from desktop）后开始同步</string>
   <string name="shell_ds_roster_present">本机已有</string>
   <string name="shell_ds_roster_missing">本机缺少</string>
   <string name="shell_ds_msg_no_chat">消息缺少 chat</string>

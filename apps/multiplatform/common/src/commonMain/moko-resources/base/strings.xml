@@ -4405,6 +4405,7 @@
   <string name="shell_ds_apply_failed">Apply failed: %1$s</string>
   <string name="shell_ds_kind_services">Service accounts</string>
   <string name="shell_ds_roster_note">Roster sync: %1$s %2$s (%3$s)</string>
+  <string name="shell_ds_sync_held">Sync paused: it starts after the phone scans this Mac in Devices (Use from desktop)</string>
   <string name="shell_ds_roster_present">already local</string>
   <string name="shell_ds_roster_missing">missing locally</string>
   <string name="shell_ds_msg_no_chat">Message is missing chat</string>

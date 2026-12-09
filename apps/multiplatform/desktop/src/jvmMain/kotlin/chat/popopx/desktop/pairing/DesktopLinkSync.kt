@@ -3,6 +3,7 @@ package chat.popopx.desktop.pairing
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.Profile
 import chat.popopx.common.model.ServerOperator
@@ -11,7 +12,11 @@ import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.views.mkValidName
 import chat.popopx.common.views.onboarding.OnboardingStage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -72,6 +77,8 @@ object DesktopLinkSync {
   /** Matches [DesktopLinkRecord.displayName]'s fallback so the gate and the profile agree. */
   const val FALLBACK_DISPLAY_NAME = "Primary phone"
 
+  private const val MAX_HELD_FRAMES = 512
+
   var stage by mutableStateOf(Stage.Idle)
     private set
   var snapshot by mutableStateOf<PhoneProfileSnapshot?>(null)
@@ -83,6 +90,8 @@ object DesktopLinkSync {
     phoneName = name
     snapshot = null
     stage = Stage.Tunnel
+    // A fresh handshake starts locked: roster and chat-plane frames wait for the devices-QR session.
+    lockSessionSync()
   }
 
   fun advanceTo(target: Stage) {
@@ -120,6 +129,63 @@ object DesktopLinkSync {
     stage = Stage.Idle
     snapshot = null
     phoneName = ""
+    lockSessionSync()
+  }
+
+  // ------------------------------------------------------------------ phase-two sync gate
+
+  /**
+   * Phase-one scan = device binding only. Roster and chat-plane frames (contacts, groups,
+   * channels, services, messages, receipts, recalls, history) arriving before the phone
+   * authorizes a desktop session are held here (merged by `(kind, id)` like the roster store
+   * itself); nothing reaches [PopopxLinkedRoster], the chat model or the journal's counters until
+   * [PopopxDeviceSync.authorizeDeviceSession] releases them. The unlock event is the remote-control
+   * session connecting — the phone scanned this Mac's Devices QR and used "Use from desktop".
+   */
+  var sessionSyncReady by mutableStateOf(false)
+    private set
+  var heldFrameCount by mutableStateOf(0)
+    private set
+  private val heldFrames = LinkedHashMap<Pair<PopopxDeviceSync.Kind, String>, PopopxDeviceSync.Envelope>()
+
+  internal fun holdFrame(envelope: PopopxDeviceSync.Envelope) {
+    val key = envelope.kind to envelope.id
+    heldFrames.remove(key)
+    heldFrames[key] = envelope
+    while (heldFrames.size > MAX_HELD_FRAMES) heldFrames.remove(heldFrames.keys.first())
+    heldFrameCount = heldFrames.size
+  }
+
+  /** Flips the gate live and hands back everything held; the caller replays the frames. */
+  internal fun authorizeSession(): List<PopopxDeviceSync.Envelope> {
+    sessionSyncReady = true
+    val held = heldFrames.values.toList()
+    heldFrames.clear()
+    heldFrameCount = 0
+    return held
+  }
+
+  /** A fresh handshake, a sign-out or an unlink all mean: hold everything again. */
+  internal fun lockSessionSync() {
+    sessionSyncReady = false
+    heldFrames.clear()
+    heldFrameCount = 0
+  }
+
+  // CR.RemoteHostConnected (PopopxAPI) raises currentRemoteHost for both a new device's QR and a
+  // known host's reconnect; the app's Recomposer dispatches the apply notifications snapshotFlow
+  // waits for, so no composition is needed here.
+  private val sessionObserverScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  @Volatile private var sessionObserverStarted = false
+
+  fun installSessionObserver() {
+    if (sessionObserverStarted) return
+    sessionObserverStarted = true
+    sessionObserverScope.launch {
+      snapshotFlow { chatModel.currentRemoteHost.value?.remoteHostId }
+        .distinctUntilChanged()
+        .collect { rhId -> if (rhId != null) PopopxDeviceSync.authorizeDeviceSession() }
+    }
   }
 
   /**

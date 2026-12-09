@@ -4071,6 +4071,7 @@
   <string name="shell_ds_apply_failed">فشل التطبيق: %1$s</string>
   <string name="shell_ds_kind_services">حسابات الخدمة</string>
   <string name="shell_ds_roster_note">مزامنة القائمة: %1$s %2$s (%3$s)</string>
+  <string name="shell_ds_sync_held">تم تعليق المزامنة: تبدأ بعد أن يمسح الهاتف هذا الـ Mac في «الأجهزة» (Use from desktop)</string>
   <string name="shell_ds_roster_present">موجود محليًا</string>
   <string name="shell_ds_roster_missing">مفقود محليًا</string>
   <string name="shell_ds_msg_no_chat">الرسالة تفتقد chat</string>

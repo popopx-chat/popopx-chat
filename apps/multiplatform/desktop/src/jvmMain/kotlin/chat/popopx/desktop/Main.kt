@@ -29,6 +29,7 @@ import chat.popopx.desktop.pairing.DesktopSyncListener
 import chat.popopx.desktop.native.MacAppIcon
 import chat.popopx.desktop.native.MacVibrancy
 import chat.popopx.desktop.native.UiProbe
+import chat.popopx.desktop.pairing.DesktopLinkSync
 import chat.popopx.desktop.pairing.DesktopPairingStore
 import chat.popopx.desktop.pairing.PopopxDesktopPairingGate
 import chat.popopx.desktop.shell.DesktopShellState
@@ -62,6 +63,9 @@ fun main(args: Array<String>) {
     // The post-link sync channel: binds the persisted UDP port so a linked phone can reach this Mac
     // across app restarts without re-pairing.
     DesktopSyncListener.ensureStarted()
+    // Phase two of the sync boundary: the phone's devices-QR session ("Use from desktop") is the
+    // only event that releases the roster frames held since the initial scan.
+    DesktopLinkSync.installSessionObserver()
     runMigrations()
     setupUpdateChecker()
     initApp()

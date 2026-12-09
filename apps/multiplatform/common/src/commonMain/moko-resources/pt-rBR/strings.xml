@@ -4071,6 +4071,7 @@
   <string name="shell_ds_apply_failed">Falha ao aplicar: %1$s</string>
   <string name="shell_ds_kind_services">Contas de serviço</string>
   <string name="shell_ds_roster_note">Sincronização da lista: %1$s %2$s (%3$s)</string>
+  <string name="shell_ds_sync_held">Sincronização pausada: começa depois que o celular escanear este Mac em Dispositivos (Use from desktop)</string>
   <string name="shell_ds_roster_present">já local</string>
   <string name="shell_ds_roster_missing">ausente localmente</string>
   <string name="shell_ds_msg_no_chat">A mensagem não tem chat</string>

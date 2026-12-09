@@ -4071,6 +4071,7 @@
   <string name="shell_ds_apply_failed">적용 실패: %1$s</string>
   <string name="shell_ds_kind_services">서비스 계정</string>
   <string name="shell_ds_roster_note">명부 동기화: %1$s %2$s(%3$s)</string>
+  <string name="shell_ds_sync_held">동기화 보류: 휴대폰이 ‘기기’에서 이 Mac을 스캔(Use from desktop)한 뒤 시작됩니다</string>
   <string name="shell_ds_roster_present">로컬에 있음</string>
   <string name="shell_ds_roster_missing">로컬에 없음</string>
   <string name="shell_ds_msg_no_chat">메시지에 chat이 없습니다</string>

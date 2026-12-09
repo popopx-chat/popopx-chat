@@ -537,6 +537,11 @@ object DesktopPairingStore {
   var syncPort by mutableStateOf(loadSyncPort())
     private set
 
+  /** Test seam: installs a link record without the state file, Keychain or sync listener. */
+  internal fun replaceRecordForTest(linked: DesktopLinkRecord?) {
+    record = linked
+  }
+
   fun save(linked: DesktopLinkRecord, syncToken: String? = null) {
     record = linked
     lockedByPrimary = false
@@ -552,6 +557,8 @@ object DesktopPairingStore {
     write(null, mockEnabled, locked)
     // A locked or unlinked Mac must not keep the phone's roster names around.
     PopopxLinkedRoster.clear()
+    // The next link starts locked again: roster import waits for the phone's devices-QR session.
+    DesktopLinkSync.lockSessionSync()
     if (locked) PairingKeychain.delete("device-key")
     PairingKeychain.delete(SYNC_TOKEN_ACCOUNT)
   }

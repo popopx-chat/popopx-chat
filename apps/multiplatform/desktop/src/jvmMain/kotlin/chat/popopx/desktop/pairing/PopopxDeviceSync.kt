@@ -103,6 +103,21 @@ object PopopxDeviceSync {
 
   data class Envelope(val kind: Kind, val id: String, val payload: Map<String, String>)
 
+  /** The phone's address-book families. */
+  fun Kind.isRoster(): Boolean = this == Kind.CONTACTS_SNAPSHOT || this == Kind.GROUPS_SNAPSHOT ||
+    this == Kind.CHANNELS_SNAPSHOT || this == Kind.SERVICE_ACCOUNTS_SNAPSHOT
+
+  /** Chat content: held by the same phase-two gate, so nothing is mirrored before the session lands. */
+  fun Kind.isChatPlane(): Boolean = this == Kind.MESSAGE || this == Kind.READ_RECEIPT ||
+    this == Kind.RECALL || this == Kind.HISTORY_SNAPSHOT
+
+  /**
+   * Everything the initial authorization must not import: rosters and chat content. Identity
+   * ([Kind.PROFILE_SNAPSHOT]) still lands during phase one, and commerce/health/revoke frames are
+   * not chat data — they stay on the live path.
+   */
+  fun Kind.isGatedByPhaseTwo(): Boolean = isRoster() || isChatPlane()
+
   private val json = Json { ignoreUnknownKeys = true }
 
   fun encode(envelope: Envelope): String {
@@ -224,41 +239,70 @@ object PopopxDeviceSync {
   suspend fun apply(text: String): String {
     val envelope = decode(text) ?: return generalGetString(MR.strings.shell_ds_bad_envelope)
     if (DesktopPairingStore.record == null) return generalGetString(MR.strings.shell_ds_not_linked)
+    // Phase-one gate: the initial scan only binds this Mac to the phone. Roster and chat-plane
+    // frames wait for the phone's devices-QR session ("Use from desktop"); held frames reach
+    // neither the stores nor the journal's counters until [authorizeDeviceSession] replays them.
+    if (envelope.kind.isGatedByPhaseTwo() && !DesktopLinkSync.sessionSyncReady) {
+      DesktopLinkSync.holdFrame(envelope)
+      val held = generalGetString(MR.strings.shell_ds_sync_held)
+      DesktopSyncJournal.record(held)
+      return held
+    }
+    return applyEnvelope(envelope)
+  }
+
+  /** One frame through the live path: stage note, dispatch, journal record. */
+  private suspend fun applyEnvelope(envelope: Envelope): String {
     DesktopLinkSync.noteEnvelope(envelope.kind)
     val note = try {
-      when (envelope.kind) {
-        Kind.CONTACTS_SNAPSHOT, Kind.GROUPS_SNAPSHOT, Kind.CHANNELS_SNAPSHOT, Kind.SERVICE_ACCOUNTS_SNAPSHOT ->
-          applyRoster(envelope)
-        Kind.PROFILE_SNAPSHOT -> applyProfile(envelope)
-        Kind.MESSAGE -> applyMessage(envelope)
-        Kind.READ_RECEIPT -> applyReceipt(envelope)
-        Kind.RECALL -> applyRecall(envelope)
-        Kind.HISTORY_SNAPSHOT -> applyHistory(envelope)
-        Kind.ENTITLEMENT_SNAPSHOT -> applyEntitlement(envelope)
-        Kind.HEALTH_SNAPSHOT -> applyHealth(envelope)
-        Kind.REVOKE -> {
-          // Same authentication as the PPX-REVOKE datagram: an unauthenticated LAN peer must not
-          // be able to lock this Mac. The token is the one-time pairing secret in the login Keychain.
-          val stored = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT)
-          if (stored == null || envelope.payload["token"] != stored) {
-            generalGetString(MR.strings.shell_ds_recall_token)
-          } else {
-            DesktopPairingStore.clear(locked = true)
-            withContext(Dispatchers.Main) {
-              PopopxBadgeManager.shared.clearInherited()
-              PopopxCreditsManager.shared.clearInheritanceWatermark()
-            }
-            DesktopSyncListener.stop()
-            generalGetString(MR.strings.shell_ds_locked)
-          }
-        }
-      }
+      dispatch(envelope)
     } catch (e: Throwable) {
       Log.e(TAG, "device sync apply ${envelope.kind}: ${e.message}")
       generalGetString(MR.strings.shell_ds_apply_failed).format(e.message ?: "")
     }
     DesktopSyncJournal.record(note)
     return note
+  }
+
+  private suspend fun dispatch(envelope: Envelope): String = when (envelope.kind) {
+    Kind.CONTACTS_SNAPSHOT, Kind.GROUPS_SNAPSHOT, Kind.CHANNELS_SNAPSHOT, Kind.SERVICE_ACCOUNTS_SNAPSHOT ->
+      applyRoster(envelope)
+    Kind.PROFILE_SNAPSHOT -> applyProfile(envelope)
+    Kind.MESSAGE -> applyMessage(envelope)
+    Kind.READ_RECEIPT -> applyReceipt(envelope)
+    Kind.RECALL -> applyRecall(envelope)
+    Kind.HISTORY_SNAPSHOT -> applyHistory(envelope)
+    Kind.ENTITLEMENT_SNAPSHOT -> applyEntitlement(envelope)
+    Kind.HEALTH_SNAPSHOT -> applyHealth(envelope)
+    Kind.REVOKE -> {
+      // Same authentication as the PPX-REVOKE datagram: an unauthenticated LAN peer must not
+      // be able to lock this Mac. The token is the one-time pairing secret in the login Keychain.
+      val stored = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT)
+      if (stored == null || envelope.payload["token"] != stored) {
+        generalGetString(MR.strings.shell_ds_recall_token)
+      } else {
+        DesktopPairingStore.clear(locked = true)
+        withContext(Dispatchers.Main) {
+          PopopxBadgeManager.shared.clearInherited()
+          PopopxCreditsManager.shared.clearInheritanceWatermark()
+        }
+        DesktopSyncListener.stop()
+        generalGetString(MR.strings.shell_ds_locked)
+      }
+    }
+  }
+
+  /**
+   * The phone authorized a desktop session — it scanned this Mac's Devices QR and "Use from
+   * desktop" connected ([chatModel].currentRemoteHost). Everything held during phase one is
+   * replayed through the live path now, roster and chat-plane frames alike; frames landing from
+   * here on apply directly. Live frames may overtake the flush for the same `(kind, id)`; the
+   * phone's next push merges over the stale row.
+   */
+  suspend fun authorizeDeviceSession() {
+    val held = DesktopLinkSync.authorizeSession()
+    held.forEach { envelope -> applyEnvelope(envelope) }
+    Log.i(TAG, "device sync: phase-two session authorized, released ${held.size} held frame(s)")
   }
 
   private fun applyRoster(envelope: Envelope): String {
@@ -507,7 +551,9 @@ object PopopxDeviceSync {
 
 /** What the sync channel has imported so far, surviving restarts in desktop-sync.json. */
 object DesktopSyncJournal {
-  private val file = File(preferencesDir, "desktop-sync.json")
+  /** Test seam: redirects reads/writes away from the live journal file. */
+  internal var fileOverride: File? = null
+  private val file: File get() = fileOverride ?: File(preferencesDir, "desktop-sync.json")
   private val json = Json { ignoreUnknownKeys = true }
 
   var envelopes by mutableStateOf(0)
