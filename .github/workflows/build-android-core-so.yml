@@ -45,19 +45,24 @@ name: build-android-core-so
 # the save window.
 #
 # Cache GC vs GC roots: the libs script builds with --no-link, so freshly built outputs carry no GC
-# root and `nix store gc --max 6GiB` (run by the action before saving) would see the whole store as
-# garbage and trim by age - it could evict exactly the heavy core derivations the next relay round
-# needs. Two pinning steps fix this: a successful build roots the final outputs via `--out-link`, and
-# a timed-out build roots every already-built output in the two drv reference closures
-# (`nix-store -qR` + `-q --outputs` + `--add-root --indirect`). With the reference chain rooted, the
-# 6 GiB budget only trims paths outside that chain.
+# root. Worse, run 48327493898 showed that a client killed at the step timeout leaves the
+# daemon-side build alive (active-builds/5223-244 and stale temproots were present at save time), and
+# the daemon protects the entire closure of an active build - `nix store gc` on a 25.4 GiB store
+# freed zero bytes. The failure path therefore: (1) pins every locally-built store path
+# (`ultimate == true` from one `nix path-info --json --all`; substitutes are re-downloadable and are
+# deliberately left as garbage), (2) restarts the daemon to kill the orphaned build and its GC
+# protection, and removes stale /nix/store/*.{chroot,lock} junk, (3) opens up the daemon-owned files
+# under /nix/var that made the save's tar exit 2 with "Permission denied" (which silently forfeited
+# the whole upload in run 48327493898). A successful build instead roots the final outputs via
+# --out-link. gc-max-store-size-linux takes a byte count - the earlier "6GiB" literal was parsed as
+# six bytes (MAX_STORE_SIZE=6 in the run log); 6442450944 is the intended 6 GiB budget.
 #
 # Cache key rotation: the primary key hashes this file, so each relay round that touches this header
 # re-keys the cache. Restore still matches by the `nix-${os}-` prefix (newest first), and the fresh
 # key lets the post step save the grown store as a new entry - a primary-key hit would skip the save
 # and freeze progress at the first round's content.
 #
-# Relay round: 1
+# Relay round: 2
 
 on:
   push:
@@ -114,8 +119,10 @@ jobs:
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'cabal.project', 'scripts/nix/**', '.github/workflows/build-android-core-so.yml') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
-          # GitHub caches share a 10 GB repository quota; bound what this job may store.
-          gc-max-store-size-linux: 6GiB
+          # Byte count, not a "6GiB" literal: the action parses a plain number as bytes and turned
+          # the old literal into MAX_STORE_SIZE=6 (run 48327493898). 6442450944 = 6 GiB, the bound
+          # kept under the shared 10 GB repository cache quota.
+          gc-max-store-size-linux: 6442450944
 
       - name: Pre-materialize private git FODs
         env:
@@ -264,14 +271,14 @@ jobs:
             --out-link "$RUNNER_TEMP/gc-roots/core-libsupport"
           ls -l "$RUNNER_TEMP/gc-roots/"
 
-      - name: Pin the built prefix of the core reference closure as GC roots
+      - name: Pin every locally-built store path as a GC root
         id: pin-partial
-        # After a timed-out build there is no output path to root yet, and an unrooted store
-        # is *all garbage* to `nix store gc --max 6GiB`: it trims by age and could discard
-        # exactly the heavy core derivations the relay round is supposed to continue from.
-        # Walk the drv reference closure (a warm eval cache makes this seconds, bounded here
-        # to minutes) and root every output that already exists, so the 6 GiB budget only
-        # evicts paths outside the core reference chain.
+        # After a timed-out build there is no output path to root yet. `ultimate == true` marks
+        # paths this runner's own daemon built (substitutes from cache.nixos.org / the sjtu mirror
+        # are false), which is exactly the expensive prefix a relay round must keep. One
+        # `nix path-info --json --all` query replaces the drv-closure eval, and (unlike the eval)
+        # it is invocable: run 48327493898 died in 100 ms because `timeout` cannot execute a
+        # shell-function wrapper ("timeout: failed to execute process").
         if: always() && steps.build.outcome != 'success'
         env:
           NIX_CONFIG: |
@@ -279,31 +286,71 @@ jobs:
             stalled-download-timeout = 120
         run: |
           set -euo pipefail
-          nixx() { nix --extra-experimental-features "nix-command flakes" "$@"; }
           root_dir="$RUNNER_TEMP/gc-roots"
           mkdir -p "$root_dir"
-          if ! popopx_drv="$(timeout 300 nixx eval --raw '.#hydraJobs.x86_64-linux.aarch64-android:lib:popopx-chat.drvPath')"; then
-            echo "::warning::eval cache is cold (popopx-chat drvPath); skipping GC-root pinning for this round"
+          if ! timeout 180 nix path-info --json --all > "$RUNNER_TEMP/all-paths.json"; then
+            echo "::warning::nix path-info --all failed; skipping GC-root pinning for this round"
             exit 0
           fi
-          if ! support_drv="$(timeout 300 nixx eval --raw '.#hydraJobs.x86_64-linux.aarch64-android:lib:support.drvPath')"; then
-            echo "::warning::eval cache is cold (support drvPath); skipping GC-root pinning for this round"
-            exit 0
-          fi
-          echo "rooting: popopx-chat=$popopx_drv support=$support_drv"
+          jq -r '.[] | select(.ultimate == true) | .path' "$RUNNER_TEMP/all-paths.json" | LC_ALL=C sort -u > "$RUNNER_TEMP/ultimate.txt"
+          echo "locally-built (ultimate) paths: $(wc -l < "$RUNNER_TEMP/ultimate.txt"), narSize sum: $(jq '[.[] | select(.ultimate == true) | .narSize] | add // 0' "$RUNNER_TEMP/all-paths.json") bytes"
           kept=0
-          while IFS= read -r drv; do
-            while IFS= read -r out; do
-              [ -e "$out" ] || continue
-              if nix-store --add-root "$root_dir/$(basename "$out")" --indirect --realise "$out" >/dev/null 2>&1; then
-                kept=$((kept + 1))
-              fi
-            done < <(nix-store -q --outputs "$drv" 2>/dev/null || true)
-          done < <(nix-store -qR "$popopx_drv" "$support_drv")
-          echo "pinned $kept already-built store path(s) from the core reference closure"
+          while IFS= read -r out; do
+            if nix-store --add-root "$root_dir/$(basename "$out")" --indirect --realise "$out" >/dev/null 2>&1; then
+              kept=$((kept + 1))
+            fi
+          done < "$RUNNER_TEMP/ultimate.txt"
+          echo "pinned $kept locally-built store path(s) as indirect GC roots"
           if [ "$kept" -eq 0 ]; then
-            echo "::warning::nothing was pinned; the pre-save gc may trim the partial store by age"
+            echo "::warning::nothing was pinned; the pre-save gc would trim the partial store to nothing"
           fi
+
+      - name: Kill the orphaned daemon-side build and open up the save
+        id: unblock-save
+        # A nix client killed by the step timeout leaves its build running in the daemon, and the
+        # daemon protects an active build's entire closure from GC (run 48327493898: `nix store gc`
+        # freed zero of 25.4 GiB, with active-builds/ and stale temproots present at save time).
+        # Restarting the unit kills the orphan; the rm drops stale build junk gc never touches; the
+        # chmod clears daemon-owned files that made the save's tar exit 2 "Permission denied" and
+        # forfeited the upload. Runs on both paths: even a clean store keeps a root-only gc.lock
+        # that would break the tar.
+        if: always()
+        run: |
+          restarted=0
+          for u in nix-daemon.service determinate-nixd.service nix-daemon.socket; do
+            if sudo systemctl restart "$u" 2>/dev/null; then
+              echo "restarted $u"
+              restarted=1
+              break
+            fi
+          done
+          if [ "$restarted" -eq 0 ]; then
+            echo "::warning::no nix daemon unit restarted; falling back to pkill + socket activation"
+            sudo systemctl list-units --all 2>/dev/null | LC_ALL=C grep -i nix | head -5 || true
+            sudo pkill -9 -f 'determinate-nixd|nix-daemon' 2>/dev/null || true
+            sudo systemctl start nix-daemon.socket 2>/dev/null || true
+          fi
+          sleep 3
+          sudo bash -c 'rm -rf /nix/store/*.chroot /nix/store/*.lock'
+          sudo chmod -R a+rX /nix/var/nix/temproots /nix/var/nix/active-builds /nix/var/nix/userpool /nix/var/nix/builds 2>/dev/null || true
+          sudo chmod a+r /nix/var/nix/gc.lock /nix/var/nix/db/reserved /nix/var/nix/db/big-lock 2>/dev/null || true
+          echo '--- daemon smoke test ---'
+          timeout 30 nix --extra-experimental-features nix-command store ping || echo "::warning::nix store ping failed after the daemon restart"
+
+      - name: Record the GC picture for the cache save
+        id: gc-picture
+        # Decisive diagnostics for the following round: who protects the store right before save.
+        if: always()
+        run: |
+          {
+            echo '--- roots reported by the daemon (first 20) ---'
+            nix-store --gc --print-roots 2>/dev/null | head -20 || true
+            echo "--- root count: $(nix-store --gc --print-roots 2>/dev/null | wc -l) ---"
+            echo '--- live temp roots ---'
+            sudo cat /nix/var/nix/temproots/* 2>/dev/null | head -5 || true
+            echo '--- store narSize sum now ---'
+            timeout 120 nix path-info --json --all 2>/dev/null | jq '[.[] | .narSize] | add' || true
+          } | tee "$RUNNER_TEMP/gc-picture.txt"
 
       - name: Print the seam symbol re-check
         # A tolerated build failure leaves steps.build.outcome == 'failure'; never probe or
