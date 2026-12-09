@@ -24,24 +24,26 @@ class CallManager {
         if let call = m.activeCall, call.callUUID == callUUID {
             m.showCallView = true
             Task { await m.callCommand.processCommand(.capabilities(media: call.initialCallType)) }
-            scheduleUnansweredTimeout(callUUID)
+            scheduleEstablishmentTimeout(callUUID)
             return true
         }
         return false
     }
 
     // A callee that rejects, or never comes online, sends the caller no signal: the core keeps
-    // a reject local (no wire message) and an offline callee obviously cannot answer. Without a
-    // bound, the outgoing "waiting for answer…" UI would ring forever, so cancel it like a phone.
-    private static let unansweredTimeout: TimeInterval = 60
+    // a reject local (no wire message) and an offline callee obviously cannot answer. A call that
+    // negotiated but never connects looks the same - a peer that stalls or fails ICE sends no end
+    // either. Without a bound, the "waiting for answer…" / "connecting…" UI would hang forever,
+    // so cancel it like a phone.
+    private static let establishmentTimeout: TimeInterval = 60
 
-    private func scheduleUnansweredTimeout(_ callUUID: String) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + CallManager.unansweredTimeout) { [weak self] in
+    private func scheduleEstablishmentTimeout(_ callUUID: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + CallManager.establishmentTimeout) { [weak self] in
             let m = ChatModel.shared
             guard let call = m.activeCall, call.callUUID == callUUID else { return }
             switch call.callState {
-            case .waitCapabilities, .invitationSent:
-                logger.debug("CallManager: outgoing call timed out unanswered")
+            case .waitCapabilities, .invitationSent, .invitationAccepted, .offerSent, .offerReceived, .answerReceived, .negotiated:
+                logger.debug("CallManager: call timed out before connecting")
                 self?.endCall(call: call) {}
             default:
                 break
@@ -74,9 +76,12 @@ class CallManager {
         logger.debug("answerIncomingCall useRelay: \(useRelay)")
         logger.debug("answerIncomingCall iceServers: \(String(describing: iceServers))")
         // When in active call user wants to accept another call, this can only work after delay (to hide and show activeCallView)
-        DispatchQueue.main.asyncAfter(deadline: .now() + (m.activeCall == nil ? 0 : 1)) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (m.activeCall == nil ? 0 : 1)) { [weak self] in
             m.activeCall = call
             m.showCallView = true
+            if let callUUID = invitation.callUUID {
+                self?.scheduleEstablishmentTimeout(callUUID)
+            }
 
             Task {
                 await m.callCommand.processCommand(.start(
