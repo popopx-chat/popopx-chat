@@ -3472,6 +3472,9 @@ server test failure */
 "Use for new connections" = "Použít pro nová připojení";
 
 /* No comment provided by engineer. */
+"Use from desktop" = "Použít z počítače";
+
+/* No comment provided by engineer. */
 "Use iOS call interface" = "Použít rozhraní volání iOS";
 
 /* new chat action */

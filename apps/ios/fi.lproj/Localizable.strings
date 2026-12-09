@@ -3021,6 +3021,9 @@ server test failure */
 "Use for new connections" = "Käytä uusiin yhteyksiin";
 
 /* No comment provided by engineer. */
+"Use from desktop" = "Käytä työpöytäsovelluksesta";
+
+/* No comment provided by engineer. */
 "Use iOS call interface" = "Käytä iOS:n puhelujen käyttöliittymää";
 
 /* new chat action */

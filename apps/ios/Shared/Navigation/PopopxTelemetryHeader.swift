@@ -541,7 +541,9 @@ struct PopopxPlusMenu: View {
     var onCreateChannel: (() -> Void)? = nil
     var onScan: (() -> Void)? = nil
     var onMyQR: (() -> Void)? = nil
-    /// Archived contacts. Unlike the five above this item is **absent** (not disabled) while the host passes nil:
+    /// Desktop pairing (`ConnectDesktopView`: multicast discovery + QR scan). Disabled while unwired, like the five above it.
+    var onConnectDesktop: (() -> Void)? = nil
+    /// Archived contacts. Unlike the six above this item is **absent** (not disabled) while the host passes nil:
     /// the host only passes a closure when `ChatModel.hasArchivedContacts` is true, so an empty archive adds no entry.
     var onArchivedContacts: (() -> Void)? = nil
 
@@ -562,6 +564,8 @@ struct PopopxPlusMenu: View {
                 .disabled(onScan == nil)
             Button(PopopxTelemetryCopy.myQRCode, systemImage: "qrcode") { onMyQR?() }
                 .disabled(onMyQR == nil)
+            Button(PopopxTelemetryCopy.useFromDesktop, systemImage: "desktopcomputer") { onConnectDesktop?() }
+                .disabled(onConnectDesktop == nil)
             if let onArchivedContacts {
                 Button(PopopxTelemetryCopy.archivedContacts, systemImage: "archivebox") { onArchivedContacts() }
             }
@@ -673,6 +677,8 @@ struct PopopxTelemetryHeader: View {
     var onCreateChannel: (() -> Void)? = nil
     var onScan: (() -> Void)? = nil
     var onMyQR: (() -> Void)? = nil
+    /// Desktop pairing screen; see `PopopxPlusMenu.onConnectDesktop`.
+    var onConnectDesktop: (() -> Void)? = nil
     /// Passed only while the archive is non-empty (see `PopopxPlusMenu.onArchivedContacts`): the
     /// "+" gains an "Archived contacts" row exactly when there is something to restore.
     var onArchivedContacts: (() -> Void)? = nil
@@ -694,7 +700,7 @@ struct PopopxTelemetryHeader: View {
                 .layoutPriority(0)
                 .accessibilityIdentifier("popopx.header.identity")
             Spacer(minLength: PopopxMetrics.space2XS)
-            PopopxPlusMenu(onAddFriend: onAddFriend, onStartGroupChat: onStartGroupChat, onCreateChannel: onCreateChannel, onScan: onScan, onMyQR: onMyQR, onArchivedContacts: onArchivedContacts)
+            PopopxPlusMenu(onAddFriend: onAddFriend, onStartGroupChat: onStartGroupChat, onCreateChannel: onCreateChannel, onScan: onScan, onMyQR: onMyQR, onConnectDesktop: onConnectDesktop, onArchivedContacts: onArchivedContacts)
                 .fixedSize()
                 .layoutPriority(2)
                 .accessibilityIdentifier("popopx.header.plus")
@@ -988,6 +994,9 @@ enum PopopxTelemetryCopy {
     static let createChannel = key("Create public channel")
     static let scan = key("Scan")
     static let myQRCode = key("My QR Code")
+    /// Reuses an existing entry: `"Use from desktop"` is the same sentence as the user-picker row that
+    /// opens the same `ConnectDesktopView` page.
+    static let useFromDesktop = key("Use from desktop")
     /// Reuses an existing entry: `"Archived contacts"` already has a translation in every locale (the
     /// `DeletedChats` page title uses it), so the menu item stays reachable in the user's language.
     static let archivedContacts = key("Archived contacts")

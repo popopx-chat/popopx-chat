@@ -223,6 +223,8 @@ struct ChatsListView: View {
     @State private var showsCreateChannel = false
     @State private var showsScan = false
     @State private var showsMyAddressQR = false
+    /// "Use from desktop" from the "+": the same `ConnectDesktopView` pairing page the user picker opens.
+    @State private var showsConnectDesktop = false
     /// The "Configure relays" row in the create-channel page pushes `NetworkAndServers` by value (`AddChannelView.swift:85`),
     /// the same policy as the Me tab's stack (`MainTabView.swift:121`): whoever hosts the stack holds the `SaveableSettings`.
     @StateObject private var serversSettings = SaveableSettings()
@@ -518,6 +520,14 @@ struct ChatsListView: View {
         .sheet(isPresented: $showsMyAddressQR) {
             PopopxMyAddressQRSheet()
         }
+        // Desktop pairing: the same `ConnectDesktopView` the user picker opens. The page carries its own
+        // per-state navigation titles and disconnects any session on disappear; this sheet only hosts the stack.
+        .sheet(isPresented: $showsConnectDesktop) {
+            NavigationStack {
+                ConnectDesktopView()
+                    .modifier(ThemedBackground(grouped: true))
+            }
+        }
         .sheet(isPresented: $showsPrivateTools) {
             PopopxPrivateToolsSheet()
         }
@@ -580,6 +590,7 @@ struct ChatsListView: View {
                 onCreateChannel: { showsCreateChannel = true },
                 onScan: { showsScan = true },
                 onMyQR: { showsMyAddressQR = true },
+                onConnectDesktop: { showsConnectDesktop = true },
                 // Gated on a non-empty archive (the closure stays nil otherwise and the menu row is
                 // absent rather than dead); `DeletedChats` is the same page the old menu opened.
                 onArchivedContacts: chatModel.hasArchivedContacts ? { showsArchivedContacts = true } : nil,

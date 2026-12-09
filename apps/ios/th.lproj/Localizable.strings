@@ -2928,6 +2928,9 @@ server test failure */
 "Use for new connections" = "ใช้สำหรับการเชื่อมต่อใหม่";
 
 /* No comment provided by engineer. */
+"Use from desktop" = "ใช้งานจากเดสก์ท็อป";
+
+/* No comment provided by engineer. */
 "Use iOS call interface" = "ใช้อินเทอร์เฟซการโทร iOS";
 
 /* No comment provided by engineer. */

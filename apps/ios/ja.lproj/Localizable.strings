@@ -3354,6 +3354,9 @@ server test failure */
 "Use for new connections" = "新しい接続に使う";
 
 /* No comment provided by engineer. */
+"Use from desktop" = "デスクトップから使用";
+
+/* No comment provided by engineer. */
 "Use iOS call interface" = "iOS通話インターフェースを使用する";
 
 /* new chat action */
