@@ -355,6 +355,7 @@
 		E5AEC0AF2F91A73500270665 /* ComposeChatLinkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0AE2F91A73500270665 /* ComposeChatLinkView.swift */; };
 		E5AEC0B22F9C000100270665 /* TerminalItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0B12F9C000100270665 /* TerminalItemView.swift */; };
 		E5AEC0C22F9C000100270665 /* SnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0C12F9C000100270665 /* SnapshotTests.swift */; };
+		8BD1A1DE412A000000000106 /* PopopxIceServerConfigTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1A1DE412A000000000206 /* PopopxIceServerConfigTests.swift */; };
 		E5C0BBE82F82B45500EA7527 /* POPOPXAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5C0BBE72F82B45500EA7527 /* POPOPXAssets.xcassets */; };
 		E5C0BBE92F82B45500EA7527 /* POPOPXAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5C0BBE72F82B45500EA7527 /* POPOPXAssets.xcassets */; };
 		E5C0BBEB2F82B45500EA7527 /* SharedAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E5C0BBEA2F82B45500EA7527 /* SharedAssets.xcassets */; };
@@ -845,6 +846,7 @@
 		E5AEC0AE2F91A73500270665 /* ComposeChatLinkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeChatLinkView.swift; sourceTree = "<group>"; };
 		E5AEC0B12F9C000100270665 /* TerminalItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalItemView.swift; sourceTree = "<group>"; };
 		E5AEC0C12F9C000100270665 /* SnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotTests.swift; sourceTree = "<group>"; };
+		8BD1A1DE412A000000000206 /* PopopxIceServerConfigTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxIceServerConfigTests.swift; sourceTree = "<group>"; };
 		E5AEC0C32F9C000100270665 /* POPOPX Snapshots.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "POPOPX Snapshots.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5C0BBE72F82B45500EA7527 /* POPOPXAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = POPOPXAssets.xcassets; sourceTree = "<group>"; };
 		E5C0BBEA2F82B45500EA7527 /* SharedAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = SharedAssets.xcassets; sourceTree = "<group>"; };
@@ -1736,6 +1738,7 @@
 			isa = PBXGroup;
 			children = (
 				E5AEC0C12F9C000100270665 /* SnapshotTests.swift */,
+				8BD1A1DE412A000000000206 /* PopopxIceServerConfigTests.swift */,
 			);
 			path = "POPOPX Snapshots";
 			sourceTree = "<group>";
@@ -2447,6 +2450,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E5AEC0C22F9C000100270665 /* SnapshotTests.swift in Sources */,
+				8BD1A1DE412A000000000106 /* PopopxIceServerConfigTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

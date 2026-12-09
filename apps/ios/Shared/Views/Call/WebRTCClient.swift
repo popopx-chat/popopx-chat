@@ -118,31 +118,128 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
     }
 
     static var stunURIs: [String] {
-        let configured = iceEndpoints(infoPlistSecret(stunURIKey) ?? "")
-        return configured.isEmpty ? [stunFallbackURI] : configured
+        let parsed = iceEndpoints(infoPlistSecret(stunURIKey) ?? "").compactMap(parseIceEndpoint).filter { $0.isSTUN }
+        return parsed.isEmpty ? [stunFallbackURI] : parsed.map { $0.urlString }
     }
 
-    static var turnEndpoints: [(host: String, port: Int)] {
+    static var turnEndpoints: [IceEndpoint] {
         let parsed = iceEndpoints(infoPlistSecret(turnURIKey) ?? "").compactMap(parseIceEndpoint)
-        return parsed.isEmpty ? [(turnFallbackHost, turnFallbackPort)] : parsed
+        return parsed.isEmpty
+            ? [IceEndpoint(scheme: "turn", host: turnFallbackHost, port: turnFallbackPort)]
+            : parsed
     }
 
-    static var turnEndpoint: (host: String, port: Int) { turnEndpoints[0] }
-    static var turnHost: String { turnEndpoint.host }
-    static var turnPort: Int { turnEndpoint.port }
+    /// One entry of a comma-separated ICE list: `scheme:[user[:credential]@]host[:port][?query]`.
+    /// A missing port is a build-configuration error — the old 5349 default is deliberately not
+    /// reintroduced — except behind the operator's `https://host` spelling, a TLS front that
+    /// always lands on 443.
+    struct IceEndpoint: Equatable {
+        let scheme: String
+        let host: String
+        let port: Int
+        var username: String? = nil
+        var credential: String? = nil
 
-    /// Split `scheme:host:port?transport=…` without URLComponents: `turn:`/`stun:` are not
-    /// hierarchical URLs, and a value that does not parse is a build-configuration error this side
-    /// cannot fix at runtime, so the caller falls back to the placeholder endpoint.
-    static func parseIceEndpoint(_ raw: String) -> (host: String, port: Int)? {
+        var urlString: String { "\(scheme):\(host):\(port)" }
+        var isSTUN: Bool { scheme == "stun" || scheme == "stuns" }
+        var isTurn: Bool { scheme == "turn" || scheme == "turns" }
+        var hasInlineCredentials: Bool { username != nil && credential != nil }
+    }
+
+    /// Split without URLComponents: `turn:`/`stun:` are not hierarchical URLs. A `user:credential@`
+    /// prefix is stripped into the fields — native WebRTC refuses credentials inside an ICE URL — and
+    /// an `https://` authority contributes port 443 unless it names a port itself.
+    static func parseIceEndpoint(_ raw: String) -> IceEndpoint? {
         guard let colon = raw.firstIndex(of: ":") else { return nil }
         let scheme = raw[..<colon].lowercased()
         guard ["stun", "stuns", "turn", "turns"].contains(String(scheme)) else { return nil }
-        let hostPort = raw[raw.index(after: colon)...].split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)[0]
-        let parts = hostPort.split(separator: ":")
-        guard parts.count == 2, !parts[0].isEmpty,
-              let port = Int(parts[1]), (1...65535).contains(port) else { return nil }
-        return (String(parts[0]), port)
+
+        var rest = raw[raw.index(after: colon)...]
+        rest = rest.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)[0]
+
+        var username: String?
+        var credential: String?
+        if let at = rest.lastIndex(of: "@") {
+            let credentials = rest[..<at]
+            rest = rest[rest.index(after: at)...]
+            if let separator = credentials.firstIndex(of: ":") {
+                let user = credentials[..<separator]
+                let password = credentials[credentials.index(after: separator)...]
+                username = user.isEmpty ? nil : String(user)
+                credential = password.isEmpty ? nil : String(password)
+            } else {
+                username = credentials.isEmpty ? nil : String(credentials)
+            }
+        }
+
+        var authority = rest
+        var shorthandPort: Int?
+        if authority.lowercased().hasPrefix("https://") {
+            authority = authority.dropFirst("https://".count)
+            shorthandPort = 443
+        }
+
+        let parts = authority.split(separator: ":", omittingEmptySubsequences: false)
+        guard !parts.isEmpty, let first = parts.first, !first.isEmpty, parts.count <= 2 else { return nil }
+        let port: Int
+        if parts.count == 2 {
+            guard let explicit = Int(parts[1]), (1...65535).contains(explicit) else { return nil }
+            port = explicit
+        } else if let shorthandPort {
+            port = shorthandPort
+        } else {
+            return nil
+        }
+        return IceEndpoint(scheme: String(scheme), host: String(first), port: port,
+                           username: username, credential: credential)
+    }
+
+    /// A distinct relay credential pair and the endpoints it covers.
+    struct IceServerGroup: Equatable {
+        let username: String
+        let credential: String
+        let endpoints: [IceEndpoint]
+
+        var urlStrings: [String] {
+            endpoints.flatMap { endpoint in
+                [
+                    "turn:\(endpoint.host):\(endpoint.port)?transport=tcp",
+                    "turns:\(endpoint.host):\(endpoint.port)?transport=tcp",
+                ]
+            }
+        }
+    }
+
+    /// Groups TURN endpoints by the pair that will actually be sent to them: a complete inline
+    /// `user:credential@` pair wins for its own endpoint, otherwise the build-wide pair covers it,
+    /// otherwise it cannot authenticate and is dropped. Order is first-seen, so the diagnostic
+    /// summary and the injected list agree.
+    static func iceServerGroups(_ endpoints: [IceEndpoint],
+                                sharedUsername: String?,
+                                sharedCredential: String?) -> [IceServerGroup] {
+        let shared: (username: String, credential: String)? = {
+            guard let username = sharedUsername, let credential = sharedCredential,
+                  !username.isEmpty, !credential.isEmpty else { return nil }
+            return (username, credential)
+        }()
+        var groups: [IceServerGroup] = []
+        for endpoint in endpoints where endpoint.isTurn {
+            let pair: (username: String, credential: String)?
+            if let username = endpoint.username, let credential = endpoint.credential {
+                pair = (username, credential)
+            } else {
+                pair = shared
+            }
+            guard let pair else { continue }
+            if let index = groups.firstIndex(where: { $0.username == pair.username && $0.credential == pair.credential }) {
+                groups[index] = IceServerGroup(username: pair.username, credential: pair.credential,
+                                               endpoints: groups[index].endpoints + [endpoint])
+            } else {
+                groups.append(IceServerGroup(username: pair.username, credential: pair.credential,
+                                             endpoints: [endpoint]))
+            }
+        }
+        return groups
     }
 
     var defaultIceServers: [WebRTC.RTCIceServer] {
@@ -170,6 +267,11 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
     static let turnConfiguration: TurnConfiguration = {
         let username = WebRTCClient.infoPlistSecret(turnUsernameKey)
         let credential = WebRTCClient.infoPlistSecret(turnCredentialKey)
+        // An endpoint with its own inline pair needs no build-wide pair at all; the four messages
+        // below only describe the missing-build-pair half of the contract.
+        if !WebRTCClient.iceServerGroups(WebRTCClient.turnEndpoints, sharedUsername: username, sharedCredential: credential).isEmpty {
+            return .configured
+        }
         switch (username != nil, credential != nil) {
         case (true, true):
             return .configured
@@ -182,34 +284,36 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
         }
     }()
 
-    /// TURN servers from the build configuration, or nil when this binary carries no credentials.
+    /// TURN servers from the build configuration, or nil when no relay endpoint resolves to a
+    /// complete credential pair.
     ///
     /// A half-configured relay is worse than none: under `iceTransportPolicy = .relay` a TURN server
     /// that cannot authenticate ends the call. A build made without `Local.xcconfig` arrives as two
     /// empty strings (measured on a clean build), and a variable that fails to expand at all arrives as
-    /// the literal `$(POPOPX_TURN_USERNAME)` — either way it authenticates as garbage. So both values have
-    /// to be present, non-empty and expanded, and an entry is never built from a missing credential.
+    /// the literal `$(POPOPX_TURN_USERNAME)` — either way it authenticates as garbage. So an endpoint
+    /// resolves only when some complete pair covers it: its own inline `user:credential@`, else the
+    /// build-wide pair, else it is dropped.
+    ///
+    /// Endpoints are grouped by their effective pair — one `RTCIceServer` per distinct pair, urls
+    /// naming each cluster — because native WebRTC does not accept `user:password@host` inside an
+    /// ICE URL, the way `parseRTCIceServer` (`WebRTC.swift:469`) splits a hand-entered server. The
+    /// transport is named explicitly because 443 is the only port this deployment listens on for both.
     private func injectedTurnIceServers() -> [WebRTC.RTCIceServer]? {
-        guard let username = Self.infoPlistSecret(Self.turnUsernameKey),
-              let credential = Self.infoPlistSecret(Self.turnCredentialKey) else { return nil }
-        // Endpoints only in `urls`: native WebRTC does not accept `user:password@host` inside an ICE URL,
-        // the way `parseRTCIceServer` (`WebRTC.swift:469`) splits a hand-entered server. The transport is
-        // named explicitly because 443 is the only port this deployment listens on for both. Every
-        // endpoint shares the one username/credential pair from the build, so they form a single
-        // RTCIceServer whose urls name each cluster.
-        let urls = Self.turnEndpoints.flatMap { endpoint in
-            [
-                "turn:\(endpoint.host):\(endpoint.port)?transport=tcp",
-                "turns:\(endpoint.host):\(endpoint.port)?transport=tcp",
-            ]
+        let groups = Self.iceServerGroups(
+            Self.turnEndpoints,
+            sharedUsername: Self.infoPlistSecret(Self.turnUsernameKey),
+            sharedCredential: Self.infoPlistSecret(Self.turnCredentialKey)
+        )
+        guard !groups.isEmpty else { return nil }
+        let relays = groups.map { group in
+            WebRTC.RTCIceServer(urlStrings: group.urlStrings, username: group.username, credential: group.credential)
         }
-        let relay = WebRTC.RTCIceServer(urlStrings: urls, username: username, credential: credential)
         // The STUN floor is kept, otherwise a relay-bearing build could never see the peer's real address
         // and every call would pay the relay's latency.
-        return defaultIceServers + [relay]
+        return defaultIceServers + relays
     }
 
-    private static func infoPlistSecret(_ key: String) -> String? {
+    static func infoPlistSecret(_ key: String) -> String? {
         guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         // A setting that fails to expand survives as `$(POPOPX_…)` mid-string as well as at the
