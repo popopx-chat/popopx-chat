@@ -87,13 +87,13 @@ private val POPOPX_STATUS_LABEL_MIN_WIDTH = 800.dp
 private val POPOPX_BADGE_LABEL_MIN_WIDTH = 300.dp
 
 /**
- * The single-row head's badge-chip gate. There the screen title shares the line with the controls,
- * unlike the two-row head where only pills compete: the longest chip ("Active · 1000d", ~150dp)
- * plus the two status dots, the compact identity capsule and the plus already need ~345dp of the
- * 388dp Messages column, leaving the 17sp title nothing. Below this width the badge stays its
- * compact dot and its days live one tap away on the entitlement page.
+ * The macOS head's dedicated status lines gate. Line 2 holds the two status pills alone and line 3 the
+ * privacy badge alone, so a line never competes with the title, the identity capsule or the plus: two
+ * labelled pills need ~240dp and the longest badge chip ~150dp — both fit the 388dp Messages column.
+ * Below this floor the lines fall back to the dot tier; the list reserve keeps the labelled height
+ * either way, so a narrower pane only gains slack, never an overlap.
  */
-private val POPOPX_NAV_BADGE_CHIP_MIN_WIDTH = 560.dp
+private val POPOPX_STATUS_LINE_LABEL_MIN_WIDTH = 300.dp
 
 /** Below this the row keeps every pill by shrinking the identity capsule to its glyph and chevron. */
 private val POPOPX_IDENTITY_NAME_MIN_WIDTH = 480.dp
@@ -122,7 +122,18 @@ internal object PopopxMacMessagesChrome {
   fun showsConnectBanner(desktop: Boolean): Boolean = !desktop
   fun plusMenuShowsPasteLink(desktop: Boolean): Boolean = desktop
   fun statusRowReserve(android: Boolean, height: androidx.compose.ui.unit.Dp) = if (android) height else 0.dp
+  fun statusStackReserve(desktop: Boolean, height: androidx.compose.ui.unit.Dp) = if (desktop) height else 0.dp
 }
+
+/**
+ * The macOS head stacks the status capsules and the privacy badge each on their own line below the
+ * navigation row — one capsule (network + Bluetooth) per the brief, then the badge — because sharing
+ * the 388dp row with the title and the controls squeezed all of them. The lines take the labelled
+ * tier wherever [POPOPX_STATUS_LINE_LABEL_MIN_WIDTH] allows; the reserve uses the labelled height
+ * unconditionally so docking the list under the head never depends on the tier that renders.
+ */
+internal fun popopxDesktopStatusStackHeight(): androidx.compose.ui.unit.Dp =
+  PopopxSpace.xxs + PopopxSize.hitTarget + PopopxSpace.xxs + PopopxSize.hitTarget + PopopxSpace.xs
 
 @Composable
 internal fun PopopxMessagesHeader(
@@ -146,44 +157,50 @@ internal fun PopopxMessagesHeader(
       .statusBarsPadding()
   ) {
     if (PopopxMacMessagesChrome.headerRows(appPlatform.isDesktop) == 1) {
-      // macOS navigation head: one row, the screen title on the leading edge and the controls that
-      // belong to this screen on the trailing edge. The compact iOS status cluster and the
-      // membership badge sit between the title and the plus, as on iOS — dots plus the badge chip,
-      // never the two-row head's labelled tier.
+      // macOS navigation head: the title row keeps the identity capsule, the bar buttons and the
+      // plus, and the status controls move to their own lines below it — the capsules on one line,
+      // the privacy badge on the next — so the 388dp Messages column never has to squeeze the title.
       val paneWidth = maxWidth
-      val labelled = paneWidth >= POPOPX_STATUS_LABEL_MIN_WIDTH
-      Row(
-        Modifier
-          .fillMaxWidth()
-          .height(AppBarHeight * fontSizeSqrtMultiplier)
-          .padding(horizontal = PopopxSpace.m),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
-      ) {
-        Text(
-          stringResource(MR.strings.your_chats),
-          style = PopopxTypeScale.headline,
-          color = MaterialTheme.colors.onBackground,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f)
-        )
-        PopopxMessagesStatusCluster(
-          labelled = labelled,
-          badgeLabelled = labelled || paneWidth >= POPOPX_NAV_BADGE_CHIP_MIN_WIDTH
-        )
-        identity(true)
-        buttons.forEach { it() }
-        if (showNewChat) {
-          PopopxPlusMenu(
-            onAddFriend = onAddFriend,
-            onStartGroupChat = onStartGroupChat,
-            onCreateChannel = onCreateChannel,
-            onScan = onScan,
-            onMyQR = onMyQR,
-            onMintLink = onMintLink,
-            onPasteLink = onPasteLink,
+      val linesLabelled = paneWidth >= POPOPX_STATUS_LINE_LABEL_MIN_WIDTH
+      Column(Modifier.fillMaxWidth()) {
+        Row(
+          Modifier
+            .fillMaxWidth()
+            .height(AppBarHeight * fontSizeSqrtMultiplier)
+            .padding(horizontal = PopopxSpace.m),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
+        ) {
+          Text(
+            stringResource(MR.strings.your_chats),
+            style = PopopxTypeScale.headline,
+            color = MaterialTheme.colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
           )
+          identity(true)
+          buttons.forEach { it() }
+          if (showNewChat) {
+            PopopxPlusMenu(
+              onAddFriend = onAddFriend,
+              onStartGroupChat = onStartGroupChat,
+              onCreateChannel = onCreateChannel,
+              onScan = onScan,
+              onMyQR = onMyQR,
+              onMintLink = onMintLink,
+              onPasteLink = onPasteLink,
+            )
+          }
+        }
+        Column(
+          Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PopopxSpace.m)
+            .padding(top = PopopxSpace.xxs, bottom = PopopxSpace.xs),
+          verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
+        ) {
+          PopopxMessagesStatusCluster(labelled = linesLabelled, badgeLabelled = linesLabelled, stacked = true)
         }
       }
     } else {
@@ -472,10 +489,20 @@ private fun PopopxPlusMenuItem(icon: ImageResource, text: String, action: () -> 
  * labels are what wide screens buy. The wording is never truncated, only dropped to the dot tier.
  */
 @Composable
-private fun PopopxMessagesStatusCluster(labelled: Boolean, badgeLabelled: Boolean) {
+private fun PopopxMessagesStatusCluster(labelled: Boolean, badgeLabelled: Boolean, stacked: Boolean = false) {
   val status = rememberPopopxMessagesStatus()
-  Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs), verticalAlignment = Alignment.CenterVertically) {
-    val network = popopxNetworkPill(status.network, labelled)
+  val network = popopxNetworkPill(status.network, labelled)
+  val radio = popopxRadioPill(status.radio)
+  // The unauthorized pill is the door to the only fix - granting the missing permission - so it
+  // reuses the same one-tap settings guidance as the lock and biometric prompts.
+  val radioModifier = if (status.radio == PopopxBluetoothState.UNAUTHORIZED) {
+    Modifier.clickable(
+      interactionSource = remember { MutableInteractionSource() },
+      indication = LocalIndication.current,
+      onClickLabel = stringResource(MR.strings.permissions_open_settings),
+    ) { showGuidance(PopopxGuidanceKind.BLUETOOTH_UNAUTHORIZED) }
+  } else Modifier
+  val networkPill: @Composable () -> Unit = {
     // The network pill is the explainer's door, as on iOS (`PopopxTelemetryHeader.onStatusTap`).
     Box(Modifier.clickable { showPopopxConnectivityExplainer() }) {
       PopopxStatusPill(
@@ -486,16 +513,8 @@ private fun PopopxMessagesStatusCluster(labelled: Boolean, badgeLabelled: Boolea
         breathing = network.breathing
       )
     }
-    val radio = popopxRadioPill(status.radio)
-    // The unauthorized pill is the door to the only fix - granting the missing permission - so it
-    // reuses the same one-tap settings guidance as the lock and biometric prompts.
-    val radioModifier = if (status.radio == PopopxBluetoothState.UNAUTHORIZED) {
-      Modifier.clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = LocalIndication.current,
-        onClickLabel = stringResource(MR.strings.permissions_open_settings),
-      ) { showGuidance(PopopxGuidanceKind.BLUETOOTH_UNAUTHORIZED) }
-    } else Modifier
+  }
+  val radioPill: @Composable () -> Unit = {
     PopopxStatusPill(
       icon = radio.icon,
       tint = radio.tint,
@@ -503,7 +522,24 @@ private fun PopopxMessagesStatusCluster(labelled: Boolean, badgeLabelled: Boolea
       spoken = stringResource(MR.strings.status_bluetooth_spoken, radio.text),
       modifier = radioModifier
     )
-    PopopxBadgePill(showLabel = badgeLabelled, fullText = labelled)
+  }
+  val badgePill: @Composable () -> Unit = { PopopxBadgePill(showLabel = badgeLabelled, fullText = labelled) }
+  if (stacked) {
+    // macOS head: the capsules own one line and the badge owns the next, so neither shares width
+    // with the title row.
+    Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+        networkPill()
+        radioPill()
+      }
+      Row(verticalAlignment = Alignment.CenterVertically) { badgePill() }
+    }
+  } else {
+    Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+      networkPill()
+      radioPill()
+      badgePill()
+    }
   }
 }
 

@@ -1251,15 +1251,17 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val routeFilter = PopopxChatRouteFilter.entries.firstOrNull { it.name == routeFilterName.value } ?: PopopxChatRouteFilter.ALL
   val chats = filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), activeFilter.value, routeFilter)
   val topBarLayout = appPlatform.isAndroid || appPlatform.isDesktop || !oneHandUI.value
-  // The popopx header grows by its status row (row 2) on Android; the macOS head is a single row.
+  // The popopx header grows by its status row (row 2) on Android; the macOS head keeps the
+  // navigation row and stacks the capsules and the badge each on their own line below it.
   val popopxStatusRow = PopopxMacMessagesChrome.statusRowReserve(
     appPlatform.isAndroid, PopopxMessagesStatusRowHeight * fontSizeSqrtMultiplier
   )
+  val popopxStatusStack = PopopxMacMessagesChrome.statusStackReserve(appPlatform.isDesktop, popopxDesktopStatusStackHeight())
   // And by the membership-expiry strip when it is up, so the list never slides under it.
   val popopxTrialBanner =
     if (appPlatform.isDesktop && rememberPopopxMembershipExpired()) PopopxMembershipBannerHeight * fontSizeSqrtMultiplier
     else 0.dp
-  val topPaddingToContent = topPaddingToContent(false) + popopxStatusRow + popopxTrialBanner + if (topBarLayout) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
+  val topPaddingToContent = topPaddingToContent(false) + popopxStatusRow + popopxStatusStack + popopxTrialBanner + if (topBarLayout) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
   LazyColumnWithScrollBar(
     if (topBarLayout) Modifier.imePadding() else Modifier,

@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.semantics.Role
@@ -68,10 +69,13 @@ import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.views.cabin.PopopxCabinStore
 import chat.popopx.common.views.chat.ChatView
 import chat.popopx.common.views.chatlist.UserPicker
+import chat.popopx.common.views.chatlist.openChat
 import chat.popopx.common.views.contacts.ContactListNavLinkView
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.me.PopopxMeOverrides
 import chat.popopx.common.views.me.PopopxMeView
+import chat.popopx.common.views.newchat.ContactType
+import chat.popopx.common.views.newchat.chatContactType
 import chat.popopx.common.ui.components.PopopxPickerRow
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.theme.LocalPopopxMacMessagesStyle
@@ -232,6 +236,9 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
 private fun openConversation(chat: Chat) {
   ChatModel.chatId.value = chat.id
   DesktopShellState.selectedTabOrdinal = PopopxTab.CHATS.ordinal
+  // The pane switches on the tap itself; the message load runs after it, so a slow or failing
+  // core round-trip can never leave a contact-row click without a visible response.
+  withBGApi { openChat(secondaryChatsCtx = null, chat.remoteHostId, chat.chatInfo) }
 }
 
 /**
@@ -239,16 +246,22 @@ private fun openConversation(chat: Chat) {
  * unavailable items hidden instead of dimmed, and every item also reachable from the main
  * interface — a row click opens the chat exactly like the first item). Anchored to the row, the
  * closest stable anchor Compose offers without a native NSMenu.
+ *
+ * With [preOpenOnPrimary] the row also opens on the left press itself, anywhere on the row,
+ * before any child gesture chain runs: [onOpen] is idempotent, and not consuming the press keeps
+ * the child clicks (hover buttons, the row's own handler) and the right-click menu working.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun DesktopChatRow(chat: Chat, onOpen: () -> Unit, content: @Composable () -> Unit) {
+private fun DesktopChatRow(chat: Chat, onOpen: () -> Unit, preOpenOnPrimary: Boolean = false, content: @Composable () -> Unit) {
   var menuOpen by remember { mutableStateOf(false) }
   Box(
     Modifier.onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { event ->
       if (event.buttons.isSecondaryPressed) {
         event.changes.forEach { it.consume() }
         menuOpen = true
+      } else if (preOpenOnPrimary && event.buttons.isPrimaryPressed) {
+        onOpen()
       }
     }
   ) {
@@ -666,7 +679,14 @@ private fun ContactsPane() {
               chatModel.chatId.value != null && chats.value.getOrNull(index + 1)?.id == chatModel.chatId.value
             }
           }
-          DesktopChatRow(chat, onOpen = { openConversation(chat) }) {
+          // Every contact whose own click opens the chat opens on the press already; rows whose
+          // click means something else (a connection dialog, nothing) keep their own semantics.
+          val disabled = chatModel.chatRunning.value == false || chatModel.deletedChats.value.contains(chat.remoteHostId to chat.chatInfo.id)
+          val opensOnClick = !disabled && when (chatContactType(chat)) {
+            ContactType.RECENT, ContactType.CONTACT_WITH_REQUEST, ContactType.CHAT_DELETED -> true
+            else -> false
+          }
+          DesktopChatRow(chat, onOpen = { openConversation(chat) }, preOpenOnPrimary = opensOnClick) {
             ContactListNavLinkView(chat, nextChatSelected, showDeletedChatIcon = category != ContactsCategory.ARCHIVED)
           }
         }

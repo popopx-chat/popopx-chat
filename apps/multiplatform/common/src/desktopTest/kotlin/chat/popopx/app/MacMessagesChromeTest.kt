@@ -2,6 +2,7 @@ package chat.popopx.app
 
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.views.chatlist.PopopxMacMessagesChrome
+import chat.popopx.common.views.chatlist.popopxDesktopStatusStackHeight
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -34,5 +35,13 @@ class MacMessagesChromeTest {
   fun statusRowIsReservedOnAndroidOnly() {
     assertEquals(40.dp, PopopxMacMessagesChrome.statusRowReserve(android = true, height = 40.dp))
     assertEquals(0.dp, PopopxMacMessagesChrome.statusRowReserve(android = false, height = 40.dp))
+  }
+
+  @Test
+  fun macOSHeaderStacksCapsulesAndBadgeOnTheirOwnLines() {
+    // 4dp top + capsule line 48 + 4dp gap + badge line 48 + 8dp bottom, at the labelled tier.
+    assertEquals(112.dp, popopxDesktopStatusStackHeight())
+    assertEquals(112.dp, PopopxMacMessagesChrome.statusStackReserve(desktop = true, height = 112.dp))
+    assertEquals(0.dp, PopopxMacMessagesChrome.statusStackReserve(desktop = false, height = 112.dp))
   }
 }
