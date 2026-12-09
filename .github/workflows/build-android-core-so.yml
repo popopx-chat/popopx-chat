@@ -34,10 +34,30 @@ name: build-android-core-so
 #
 # Cache: GitHub-native actions/cache through nix-community/cache-nix-action (the FlakeHub-backed magic
 # nix cache degraded to an auth error at run 48195288389 and is gone). The first cold run still
-# compiles the full dependency closure; later runs start from the restored store. The build step's
-# 310-minute step-level timeout deliberately undercuts the job's 360 minutes so that a cold build
-# that outruns the budget still reaches the cache-saving post step instead of being cancelled with
-# the whole job (the failure mode observed in run 48209534207).
+# compiles the full dependency closure; later runs start from the restored store.
+#
+# Build/verdict contract: the build step is `continue-on-error: true` and exposes its runner-level
+# outcome as the job output `build_outcome`, so a timed-out build leaves the job green and
+# cache-nix-action's `post-if: success()` still saves the partial store (run 48258501626: a red job
+# skipped the save even though the step-level timeout let the other post steps run). The `verdict`
+# job turns any `build_outcome != 'success'` into a red workflow, so the gate is preserved without
+# forfeiting the cache. Step-level 310 minutes still undercut the job's 360 so the build cannot eat
+# the save window.
+#
+# Cache GC vs GC roots: the libs script builds with --no-link, so freshly built outputs carry no GC
+# root and `nix store gc --max 6GiB` (run by the action before saving) would see the whole store as
+# garbage and trim by age - it could evict exactly the heavy core derivations the next relay round
+# needs. Two pinning steps fix this: a successful build roots the final outputs via `--out-link`, and
+# a timed-out build roots every already-built output in the two drv reference closures
+# (`nix-store -qR` + `-q --outputs` + `--add-root --indirect`). With the reference chain rooted, the
+# 6 GiB budget only trims paths outside that chain.
+#
+# Cache key rotation: the primary key hashes this file, so each relay round that touches this header
+# re-keys the cache. Restore still matches by the `nix-${os}-` prefix (newest first), and the fresh
+# key lets the post step save the grown store as a new entry - a primary-key hit would skip the save
+# and freeze progress at the first round's content.
+#
+# Relay round: 1
 
 on:
   push:
@@ -69,6 +89,12 @@ jobs:
     name: cross-compile arm64-v8a libpopopx.so
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    # The job must end green even when the build step times out, because cache-nix-action's
+    # save post step runs only `if: success()` - a red job skips the save entirely (run
+    # 48258501626). The tolerated build step keeps this job green; the sibling `verdict` job
+    # turns any incomplete build into a red workflow.
+    outputs:
+      build_outcome: ${{ steps.build.outcome }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -193,10 +219,16 @@ jobs:
       # build is never started on a broken seed state.
 
       - name: Build and install the sanitized core
-        # 310 < the job's 360 minutes on purpose: if the first cold build outruns the remaining
-        # budget, a *step*-level timeout still lets the action post steps run, so
-        # cache-nix-action saves the partial store for the next incremental run. A job-level
-        # timeout cancels those post steps and forfeits the cache (run 48209534207).
+        id: build
+        # Tolerated failure: the runner-level outcome stays visible in steps.build.outcome,
+        # but the job remains green so cache-nix-action's save post (post-if: success()) runs
+        # even when this step times out. The `verdict` job fails the workflow instead.
+        # 310 < the job's 360 minutes on purpose: the step-level timeout still lets the
+        # action post steps run, so cache-nix-action saves the partial store for the next
+        # relay round. A job-level timeout cancels those post steps and forfeits the cache
+        # (run 48209534207), and before this split a red job skipped the save altogether
+        # (run 48258501626).
+        continue-on-error: true
         timeout-minutes: 310
         env:
           # Fetch stalls fail fast instead of hanging silently: connect-timeout bounds new
@@ -211,7 +243,72 @@ jobs:
           export -f nix
           ./scripts/android/build-local-prod-libs.sh --install /tmp/popopx-libs-hold
 
+      - name: Pin the final core outputs as GC roots
+        id: pin-success
+        # The libs script builds with --no-link, so a completely built store still has zero
+        # GC roots and the cache action's pre-save `nix store gc --max 6GiB` would treat the
+        # fresh outputs as garbage and trim by age. Re-invoking the already-built attributes
+        # with --out-link is a cheap eval-cache hit and gives the save a rooted reference
+        # chain (outputs + their runtime closure).
+        if: steps.build.outcome == 'success'
+        env:
+          NIX_CONFIG: |
+            connect-timeout = 30
+            stalled-download-timeout = 120
+        run: |
+          nixx() { nix --extra-experimental-features "nix-command flakes" "$@"; }
+          mkdir -p "$RUNNER_TEMP/gc-roots"
+          nixx build '.#hydraJobs.x86_64-linux.aarch64-android:lib:popopx-chat' \
+            --out-link "$RUNNER_TEMP/gc-roots/core-libpopopx"
+          nixx build '.#hydraJobs.x86_64-linux.aarch64-android:lib:support' \
+            --out-link "$RUNNER_TEMP/gc-roots/core-libsupport"
+          ls -l "$RUNNER_TEMP/gc-roots/"
+
+      - name: Pin the built prefix of the core reference closure as GC roots
+        id: pin-partial
+        # After a timed-out build there is no output path to root yet, and an unrooted store
+        # is *all garbage* to `nix store gc --max 6GiB`: it trims by age and could discard
+        # exactly the heavy core derivations the relay round is supposed to continue from.
+        # Walk the drv reference closure (a warm eval cache makes this seconds, bounded here
+        # to minutes) and root every output that already exists, so the 6 GiB budget only
+        # evicts paths outside the core reference chain.
+        if: always() && steps.build.outcome != 'success'
+        env:
+          NIX_CONFIG: |
+            connect-timeout = 30
+            stalled-download-timeout = 120
+        run: |
+          set -euo pipefail
+          nixx() { nix --extra-experimental-features "nix-command flakes" "$@"; }
+          root_dir="$RUNNER_TEMP/gc-roots"
+          mkdir -p "$root_dir"
+          if ! popopx_drv="$(timeout 300 nixx eval --raw '.#hydraJobs.x86_64-linux.aarch64-android:lib:popopx-chat.drvPath')"; then
+            echo "::warning::eval cache is cold (popopx-chat drvPath); skipping GC-root pinning for this round"
+            exit 0
+          fi
+          if ! support_drv="$(timeout 300 nixx eval --raw '.#hydraJobs.x86_64-linux.aarch64-android:lib:support.drvPath')"; then
+            echo "::warning::eval cache is cold (support drvPath); skipping GC-root pinning for this round"
+            exit 0
+          fi
+          echo "rooting: popopx-chat=$popopx_drv support=$support_drv"
+          kept=0
+          while IFS= read -r drv; do
+            while IFS= read -r out; do
+              [ -e "$out" ] || continue
+              if nix-store --add-root "$root_dir/$(basename "$out")" --indirect --realise "$out" >/dev/null 2>&1; then
+                kept=$((kept + 1))
+              fi
+            done < <(nix-store -q --outputs "$drv" 2>/dev/null || true)
+          done < <(nix-store -qR "$popopx_drv" "$support_drv")
+          echo "pinned $kept already-built store path(s) from the core reference closure"
+          if [ "$kept" -eq 0 ]; then
+            echo "::warning::nothing was pinned; the pre-save gc may trim the partial store by age"
+          fi
+
       - name: Print the seam symbol re-check
+        # A tolerated build failure leaves steps.build.outcome == 'failure'; never probe or
+        # ship a half-installed library set.
+        if: steps.build.outcome == 'success'
         run: |
           LIB=apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/libpopopx.so
           echo '--- seam symbols (expected: the hosts export, three WEAK definitions, no static node table) ---'
@@ -223,6 +320,8 @@ jobs:
           ls -l apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/
 
       - name: Upload the arm64-v8a core libraries
+        # Never upload a half-installed library set from a tolerated build failure.
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: android-core-arm64-v8a
@@ -234,7 +333,7 @@ jobs:
       - name: Commit the rebuilt-library manifest
         # Push runs commit by default; a dispatch from another branch must not touch it, and the
         # frozen branches stay off-limits even if someone dispatches from them.
-        if: (github.event_name == 'push' || inputs.commit_back == true) && github.ref == 'refs/heads/feat/android-parity'
+        if: steps.build.outcome == 'success' && (github.event_name == 'push' || inputs.commit_back == true) && github.ref == 'refs/heads/feat/android-parity'
         run: |
           LIB=apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a
           ls "$LIB"/*.so >/dev/null 2>&1 || {
@@ -256,3 +355,19 @@ jobs:
           fi
           git commit -m 'chore(android): record rebuilt sanitized core libraries [skip ci]'
           git push origin "HEAD:${GITHUB_REF_NAME}"
+
+  verdict:
+    name: verdict (sanitized core build)
+    needs: build
+    # The build job is deliberately green on a tolerated build-step failure so that
+    # cache-nix-action's `post-if: success()` still saves the partial store; this tiny job
+    # carries the red signal for any incomplete build. An infra-cancelled build job leaves
+    # the output empty, which is likewise != 'success' and therefore red.
+    if: always() && needs.build.outputs.build_outcome != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail the workflow because the core build did not complete
+        run: |
+          echo "::error::sanitized core build outcome: '${{ needs.build.outputs.build_outcome }}'; the partial Nix store was preserved by the build job's cache save post step"
+          exit 1
