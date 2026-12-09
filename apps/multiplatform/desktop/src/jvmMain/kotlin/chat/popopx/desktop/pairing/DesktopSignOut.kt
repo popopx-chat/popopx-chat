@@ -8,6 +8,7 @@ import chat.popopx.common.views.helpers.AlertManager
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.onboarding.OnboardingStage
+import chat.popopx.desktop.shell.DesktopShellState
 import chat.popopx.res.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,14 @@ object DesktopSignOut {
     DesktopLinkSync.reset()
     withContext(Dispatchers.Main) {
       ModalManager.closeAllModalsEverywhere()
+      // One-shot counters are process-wide: an intent from before the gate (e.g. a Settings click
+      // while the scan screen was up) would otherwise fire on the next entry and cover the
+      // phase-two QR with a stale modal.
+      DesktopShellState.resetOneShots()
+      // The session belongs to the user who is leaving; keeping a stale host would make the next
+      // link's phase-two prompt believe a live session already exists.
+      chatModel.currentRemoteHost.value = null
+      chatModel.remoteHostPairing.value = null
       chatModel.controller.appPrefs.onboardingStage.set(OnboardingStage.LinkAMobile)
       // The gate is still the goal even when the core refuses to stop; say so instead of leaving
       // a session running silently behind the scan screen.

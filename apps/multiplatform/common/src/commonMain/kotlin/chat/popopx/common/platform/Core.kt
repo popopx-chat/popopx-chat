@@ -295,13 +295,15 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
       chatModel.chatRunning.value = false
     } else if (startChat().await()) {
       val savedOnboardingStage = appPreferences.onboardingStage.get()
-      val newStage = if (listOf(OnboardingStage.Step1_POPOPXInfo, OnboardingStage.Step2_CreateProfile).contains(savedOnboardingStage) && chatModel.users.size == 1) {
-        OnboardingStage.Step4_NetworkCommitments
-      } else {
-        savedOnboardingStage
-      }
-      if (appPreferences.onboardingStage.get() != newStage) {
-        appPreferences.onboardingStage.set(newStage)
+      // Advance the wizard only; never write a stage back from a stale snapshot. The launch gate
+      // (DesktopGatePolicy) may have moved the stage to LinkAMobile while startChat() ran, and
+      // restoring savedOnboardingStage would resurrect OnboardingComplete over the scan gate.
+      if (
+        listOf(OnboardingStage.Step1_POPOPXInfo, OnboardingStage.Step2_CreateProfile).contains(savedOnboardingStage) &&
+        chatModel.users.size == 1 &&
+        appPreferences.onboardingStage.get() == savedOnboardingStage
+      ) {
+        appPreferences.onboardingStage.set(OnboardingStage.Step4_NetworkCommitments)
       }
       chatController.startChat(user)
       platform.androidChatInitializedAndStarted()

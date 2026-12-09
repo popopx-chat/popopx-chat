@@ -29,6 +29,7 @@ import chat.popopx.desktop.pairing.DesktopSyncListener
 import chat.popopx.desktop.native.MacAppIcon
 import chat.popopx.desktop.native.MacVibrancy
 import chat.popopx.desktop.native.UiProbe
+import chat.popopx.desktop.pairing.DesktopGatePolicy
 import chat.popopx.desktop.pairing.DesktopLinkSync
 import chat.popopx.desktop.pairing.DesktopPairingStore
 import chat.popopx.desktop.pairing.PopopxDesktopPairingGate
@@ -68,10 +69,16 @@ fun main(args: Array<String>) {
     DesktopLinkSync.installSessionObserver()
     runMigrations()
     setupUpdateChecker()
+    // Decide the scan gate BEFORE initApp launches the async core init: the core reads
+    // onboardingStage to choose between the gate branch and starting the messaging session, and a
+    // stage written after that decision let the session start behind the gate and got overwritten
+    // back to OnboardingComplete when startChat() finished (observed 2026-12-09: cold boot with an
+    // unconfirmed link stayed on the workbench with no QR).
+    normalizeDesktopFontScale()
+    enforceDesktopPairingGate()
     initApp()
     installDesktopHost()
     migrateLegacySecretsToKeychain()
-    enforceDesktopPairingGate()
     registerLinkSchemes()
     tmpDir.deleteRecursively()
     tmpDir.mkdir()
@@ -167,18 +174,34 @@ private fun installDesktopHost() {
 }
 
 /**
- * A completed profile without any link is treated as unpaired: this client is phone-first, and the
- * Mock switch is the only way past the gate without a phone. The gate itself offers that switch, so
- * nobody is stranded.
+ * A completed profile is only a completed link when the phone confirmed it: this client is
+ * phone-first. A missing record re-enters the scan gate, and so does a record that the phone never
+ * confirmed with its "Use from desktop" session (the app quit between the scan and phase two) —
+ * that one is dropped so the authorization QR is scanned again. The Mock switch stays the only way
+ * past the gate without a phone; the gate itself offers that switch only under Developer tools.
  */
 private fun enforceDesktopPairingGate() {
   val stage = chatModel.controller.appPrefs.onboardingStage.get()
-  if (
-    stage == OnboardingStage.OnboardingComplete &&
-    DesktopPairingStore.record == null &&
-    !DesktopPairingStore.mockEnabled
-  ) {
-    chatModel.controller.appPrefs.onboardingStage.set(OnboardingStage.LinkAMobile)
+  if (!DesktopGatePolicy.mustRegate(stage, DesktopPairingStore.record, DesktopPairingStore.mockEnabled)) return
+  if (DesktopPairingStore.record != null) {
+    // clear(locked = false) keeps the Ed25519 device key, so the phone recognizes this Mac on the
+    // next scan; it also drops the unconfirmed roster and re-locks the sync gate.
+    DesktopPairingStore.clear(locked = false)
+    logDesktopEvent("main: link record without a confirmed session; re-entering the scan gate")
+  }
+  chatModel.controller.appPrefs.onboardingStage.set(OnboardingStage.LinkAMobile)
+}
+
+/**
+ * The desktop Appearance page has no font-size control (`Appearance.desktop.kt` owns the zoom
+ * slider only), so a stale mobile-scale FontScale — e.g. 1.5 — inflates the whole desktop ladder
+ * with no UI to undo it. Desktop text sizing lives in the theme's desktop scale; the pref is pinned
+ * back to its neutral value once at launch.
+ */
+private fun normalizeDesktopFontScale() {
+  if (chatModel.controller.appPrefs.fontScale.get() != 1f) {
+    chatModel.controller.appPrefs.fontScale.set(1f)
+    logDesktopEvent("main: reset stale FontScale to 1.0")
   }
 }
 

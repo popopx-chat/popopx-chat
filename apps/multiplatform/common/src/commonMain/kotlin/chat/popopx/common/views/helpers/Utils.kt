@@ -674,8 +674,14 @@ val fontSizeMultiplier: Float
 val fontSizeSqrtMultiplier: Float
   @Composable get() = sqrt(remember { appPrefs.fontScale.state }.value)
 
+// The desktop ladder is the mobile nominal shrunk ~15%: page titles land at 17–18, section headers
+// at 14–15, body at 13–13.5 and captions at 11–11.5, the macOS-native range. Applied through the
+// density multiplier so text, line heights and paddings tighten together, and only on desktop —
+// mobile typography keeps its exact current sizes.
+val desktopLayoutTightening = 0.85f
+
 val desktopDensityScaleMultiplier: Float
-  @Composable get() = if (appPlatform.isDesktop) remember { appPrefs.densityScale.state }.value else 1f
+  @Composable get() = if (appPlatform.isDesktop) remember { appPrefs.densityScale.state }.value * desktopLayoutTightening else 1f
 
 @Composable
 fun TextUnit.toDp(): Dp {

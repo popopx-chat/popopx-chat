@@ -59,6 +59,15 @@ object DesktopShellState : PopopxDesktopIntents {
     embeddedDevicesRequest++
   }
 
+  /** Drop pending one-shot requests; sign-out must not leak an intent into the next link. */
+  fun resetOneShots() {
+    settingsRequest = 0
+    newConnectionRequest = 0
+    voucherRequest = 0
+    linkedDevicesRequest = 0
+    embeddedDevicesRequest = 0
+  }
+
   fun openVoucher() {
     voucherRequest++
   }

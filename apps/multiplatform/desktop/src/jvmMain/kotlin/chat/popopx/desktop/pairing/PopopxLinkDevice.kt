@@ -140,6 +140,8 @@ data class DesktopLinkRecord(
   val phoneName: String,
   val linkedAtMs: Long,
   val simulated: Boolean,
+  /** The phone's "Use from desktop" session connected at least once for this link. */
+  val sessionConfirmed: Boolean = false,
 ) {
   val displayName: String get() = phoneName.ifBlank { "Primary phone" }
 }
@@ -542,6 +544,21 @@ object DesktopPairingStore {
     record = linked
   }
 
+  /** Test seam: every write goes to this file instead of the real state file. */
+  internal var fileOverride: File? = null
+
+  /**
+   * The phone's "Use from desktop" session is the second half of the authorization: only a record
+   * confirmed this way is a completed link, and only a completed link survives a relaunch without
+   * re-entering the scan gate.
+   */
+  fun markSessionConfirmed() {
+    val linked = record ?: return
+    if (linked.sessionConfirmed) return
+    record = linked.copy(sessionConfirmed = true)
+    write(record, mockEnabled, lockedByPrimary)
+  }
+
   fun save(linked: DesktopLinkRecord, syncToken: String? = null) {
     record = linked
     lockedByPrimary = false
@@ -583,12 +600,13 @@ object DesktopPairingStore {
           put("phoneName", JsonPrimitive(it.phoneName))
           put("linkedAtMs", JsonPrimitive(it.linkedAtMs))
           put("simulated", JsonPrimitive(it.simulated))
+          put("sessionConfirmed", JsonPrimitive(it.sessionConfirmed))
         }
         put("mockEnabled", JsonPrimitive(mock))
         put("lockedByPrimary", JsonPrimitive(locked))
         put("syncPort", JsonPrimitive(syncPort))
       }
-      stateFile.writeText(obj.toString())
+      (fileOverride ?: stateFile).writeText(obj.toString())
     }
   }
 
@@ -601,6 +619,7 @@ object DesktopPairingStore {
       phoneName = obj["phoneName"]?.jsonPrimitive?.contentOrNull ?: "",
       linkedAtMs = obj["linkedAtMs"]?.jsonPrimitive?.longOrNull ?: 0L,
       simulated = obj["simulated"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false,
+      sessionConfirmed = obj["sessionConfirmed"]?.jsonPrimitive?.booleanOrNull ?: false,
     )
   }.getOrNull()
 

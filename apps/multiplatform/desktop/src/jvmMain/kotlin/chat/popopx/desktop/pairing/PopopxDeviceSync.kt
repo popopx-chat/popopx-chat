@@ -301,6 +301,9 @@ object PopopxDeviceSync {
    */
   suspend fun authorizeDeviceSession() {
     val held = DesktopLinkSync.authorizeSession()
+    // The confirmation survives restarts: a relaunch after the phone's "Use from desktop" session
+    // goes straight to the workbench, while an unconfirmed record sends the user back to the gate.
+    DesktopPairingStore.markSessionConfirmed()
     held.forEach { envelope -> applyEnvelope(envelope) }
     Log.i(TAG, "device sync: phase-two session authorized, released ${held.size} held frame(s)")
   }

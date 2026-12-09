@@ -119,6 +119,7 @@ fun PopopxDesktopPairingGate(stage: OnboardingStage) {
       DesktopLinkSync.finish()
       if (!DesktopLinkSync.completeLinkSilently(DesktopPairingStore.record?.phoneName ?: "")) {
         syncFailure = true
+        PhaseTwoLog.write("enter-after-link: completion failed")
       }
     }
   }
@@ -143,7 +144,10 @@ fun PopopxDesktopPairingGate(stage: OnboardingStage) {
     delay(900)
     DesktopLinkSync.finish()
     delay(700)
-    if (!DesktopLinkSync.completeLinkSilently(linkedPhoneName)) syncFailure = true
+    if (!DesktopLinkSync.completeLinkSilently(linkedPhoneName)) {
+      syncFailure = true
+      PhaseTwoLog.write("gate completion failed")
+    }
   }
 
   BoxWithConstraints(Modifier.fillMaxSize().background(desktopCanvasBrush())) {
@@ -475,6 +479,7 @@ private fun SyncProgressCard(
 @Composable
 private fun PairingActionButtons(
   offerPresent: Boolean,
+  showSelfTest: Boolean,
   onRefresh: () -> Unit,
   onCopy: () -> Unit,
   onSelfTest: () -> Unit,
@@ -501,13 +506,17 @@ private fun PairingActionButtons(
     ) {
       Text(stringResource(MR.strings.shell_copy_link), fontSize = 13.sp, maxLines = 1)
     }
-    OutlinedButton(
-      onClick = onSelfTest,
-      enabled = offerPresent,
-      modifier = Modifier.heightIn(min = PopopxPairingActionMetrics.minHeight),
-      contentPadding = PopopxPairingActionMetrics.contentPadding,
-    ) {
-      Text(stringResource(MR.strings.shell_mock_handshake), fontSize = 13.sp, maxLines = 1)
+    // The loopback self-test completes a link without any phone, so it is a Developer tools
+    // affordance only; with Developer tools off the QR scan is the sole way in.
+    if (showSelfTest) {
+      OutlinedButton(
+        onClick = onSelfTest,
+        enabled = offerPresent,
+        modifier = Modifier.heightIn(min = PopopxPairingActionMetrics.minHeight),
+        contentPadding = PopopxPairingActionMetrics.contentPadding,
+      ) {
+        Text(stringResource(MR.strings.shell_mock_handshake), fontSize = 13.sp, maxLines = 1)
+      }
     }
   }
 }
@@ -615,16 +624,21 @@ private fun QrCard(
     // whole button to the next line instead of squeezing three labels into one line and clipping.
     PairingActionButtons(
       offerPresent = offer != null,
+      showSelfTest = chatModel.controller.appPrefs.developerTools.get(),
       onRefresh = onRefresh,
       onCopy = onCopy,
       onSelfTest = onSelfTest,
     )
     Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-      TextButton(onClick = onVoucher) { Text(stringResource(MR.strings.shell_use_voucher), fontSize = 12.sp) }
-      if (legacyAvailable) {
-        TextButton(onClick = onLegacy) {
-          Text(stringResource(if (showLegacy) MR.strings.shell_legacy_hide else MR.strings.shell_legacy_show), fontSize = 12.sp)
+    // The gate is mandatory: with Developer tools off, scanning the QR is the only way forward.
+    // Voucher and legacy pairing stay reachable for development builds only.
+    if (chatModel.controller.appPrefs.developerTools.get()) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onVoucher) { Text(stringResource(MR.strings.shell_use_voucher), fontSize = 12.sp) }
+        if (legacyAvailable) {
+          TextButton(onClick = onLegacy) {
+            Text(stringResource(if (showLegacy) MR.strings.shell_legacy_hide else MR.strings.shell_legacy_show), fontSize = 12.sp)
+          }
         }
       }
     }
@@ -645,13 +659,16 @@ private fun QrCard(
         textAlign = TextAlign.Center,
       )
     }
-    Text(
-      stringResource(MR.strings.shell_field_note),
-      fontSize = 10.sp,
-      color = desktopSecondaryInk(),
-      textAlign = TextAlign.Center,
-      modifier = Modifier.padding(top = 4.dp),
-    )
+    // Dev-facing wire-status note (it advertises Simulate handshake); hidden with the button.
+    if (chatModel.controller.appPrefs.developerTools.get()) {
+      Text(
+        stringResource(MR.strings.shell_field_note),
+        fontSize = 10.sp,
+        color = desktopSecondaryInk(),
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(top = 4.dp),
+      )
+    }
   }
 }
 
@@ -695,21 +712,24 @@ private fun SideCard(
       }
     }
     Spacer(Modifier.height(10.dp))
-    Divider(color = Color(0x227D7AFF))
-    Spacer(Modifier.height(10.dp))
-    Text(stringResource(MR.strings.shell_mock_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-    Text(
-      stringResource(MR.strings.shell_pairing_mock_desc),
-      fontSize = 11.sp,
-      color = desktopSecondaryInk(),
-    )
-    Spacer(Modifier.height(6.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Switch(checked = mock, onCheckedChange = onMockChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = DesktopIndigo))
-      Spacer(Modifier.width(10.dp))
-      Text(stringResource(if (mock) MR.strings.shell_on else MR.strings.shell_off), fontSize = 12.sp, color = desktopSecondaryInk())
-      Spacer(Modifier.weight(1f))
-      TextButton(onClick = onContinueLocal) { Text(stringResource(if (mock) MR.strings.shell_enter_mock else MR.strings.shell_skip_mock), fontSize = 12.sp) }
+    // Mock/self-test entry is a Developer tools affordance; a normal gate offers no way past the scan.
+    if (chatModel.controller.appPrefs.developerTools.get()) {
+      Divider(color = Color(0x227D7AFF))
+      Spacer(Modifier.height(10.dp))
+      Text(stringResource(MR.strings.shell_mock_title), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+      Text(
+        stringResource(MR.strings.shell_pairing_mock_desc),
+        fontSize = 11.sp,
+        color = desktopSecondaryInk(),
+      )
+      Spacer(Modifier.height(6.dp))
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(checked = mock, onCheckedChange = onMockChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = DesktopIndigo))
+        Spacer(Modifier.width(10.dp))
+        Text(stringResource(if (mock) MR.strings.shell_on else MR.strings.shell_off), fontSize = 12.sp, color = desktopSecondaryInk())
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onContinueLocal) { Text(stringResource(if (mock) MR.strings.shell_enter_mock else MR.strings.shell_skip_mock), fontSize = 12.sp) }
+      }
     }
     if (linked != null) {
       Divider(color = Color(0x227D7AFF))
@@ -721,36 +741,39 @@ private fun SideCard(
         elevation = ButtonDefaults.elevation(0.dp, 0.dp, 0.dp),
       ) { Text(stringResource(MR.strings.shell_linked_enter), fontSize = 13.sp) }
     }
-    Spacer(Modifier.height(6.dp))
-    TextButton(onClick = onShowSync) {
-      Text(stringResource(if (showSync) MR.strings.shell_sync_hide else MR.strings.shell_sync_show), fontSize = 12.sp)
-    }
-    if (showSync) {
+    // Sync-kind debug list: Developer tools only, so the gate surface stays scan-or-nothing.
+    if (chatModel.controller.appPrefs.developerTools.get()) {
       Spacer(Modifier.height(6.dp))
-      val kinds = PopopxDeviceSync.Kind.entries
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        kinds.chunked(3).forEach { row ->
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            row.forEach { kind ->
-              Text(
-                kind.name.lowercase().replace('_', ' '),
-                fontSize = 9.sp,
-                color = DesktopIndigoLight,
-                modifier = Modifier
-                  .clip(RoundedCornerShape(6.dp))
-                  .background(Color(0x167D7AFF))
-                  .padding(horizontal = 6.dp, vertical = 3.dp),
-              )
+      TextButton(onClick = onShowSync) {
+        Text(stringResource(if (showSync) MR.strings.shell_sync_hide else MR.strings.shell_sync_show), fontSize = 12.sp)
+      }
+      if (showSync) {
+        Spacer(Modifier.height(6.dp))
+        val kinds = PopopxDeviceSync.Kind.entries
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          kinds.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              row.forEach { kind ->
+                Text(
+                  kind.name.lowercase().replace('_', ' '),
+                  fontSize = 9.sp,
+                  color = DesktopIndigoLight,
+                  modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x167D7AFF))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+              }
             }
           }
         }
+        Text(
+          stringResource(MR.strings.shell_sync_explainer),
+          fontSize = 9.sp,
+          color = desktopSecondaryInk(),
+          modifier = Modifier.padding(top = 6.dp),
+        )
       }
-      Text(
-        stringResource(MR.strings.shell_sync_explainer),
-        fontSize = 9.sp,
-        color = desktopSecondaryInk(),
-        modifier = Modifier.padding(top = 6.dp),
-      )
     }
   }
 }

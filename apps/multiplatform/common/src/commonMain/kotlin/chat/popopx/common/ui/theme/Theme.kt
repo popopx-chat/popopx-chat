@@ -832,7 +832,7 @@ fun POPOPXTheme(darkTheme: Boolean? = null, content: @Composable () -> Unit) {
   }
   MaterialTheme(
     colors = theme.colors,
-    typography = Typography,
+    typography = if (appPlatform.isDesktop) DesktopTypography else Typography,
     shapes = Shapes,
     content = {
       val density = Density(LocalDensity.current.density * desktopDensityScaleMultiplier, LocalDensity.current.fontScale * fontSizeMultiplier)
@@ -861,7 +861,7 @@ fun POPOPXTheme(darkTheme: Boolean? = null, content: @Composable () -> Unit) {
 fun POPOPXThemeOverride(theme: ThemeManager.ActiveTheme, content: @Composable () -> Unit) {
   MaterialTheme(
     colors = theme.colors,
-    typography = Typography,
+    typography = if (appPlatform.isDesktop) DesktopTypography else Typography,
     shapes = Shapes,
     content = {
       val rememberedAppColors = remember {

@@ -48,3 +48,10 @@ val Typography = Typography(
     fontSize = 18.sp
   )
 )
+
+// Desktop caption/badge role: the shared 18sp caption is a mobile outlier for a caption, and on the
+// desktop ladder (see `desktopLayoutTightening`) a caption lands at ~11sp. Desktop installs the
+// variant at both MaterialTheme sites; mobile keeps the shared typography untouched.
+val DesktopTypography = Typography.copy(
+  caption = Typography.caption.copy(fontSize = 13.sp)
+)

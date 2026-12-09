@@ -35,6 +35,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -89,6 +90,7 @@ import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.views.newchat.NewChatOption
 import chat.popopx.common.views.newchat.NewChatView
 import chat.popopx.common.views.onboarding.OnboardingStage
+import chat.popopx.common.views.remote.AddingMobileDevice
 import chat.popopx.common.views.tabs.PopopxDiscoverTabView
 import chat.popopx.common.views.tabs.PopopxTab
 import chat.popopx.common.views.usersettings.showPopopxMyAddress
@@ -99,6 +101,8 @@ import chat.popopx.desktop.health.PopopxHealthBriefStore
 import chat.popopx.desktop.node.MacNodeProbe
 import chat.popopx.desktop.pairing.DesktopLinkRecord
 import chat.popopx.desktop.pairing.DesktopPairingStore
+import chat.popopx.desktop.pairing.DesktopSignOut
+import chat.popopx.desktop.pairing.PhaseTwoLog
 import chat.popopx.desktop.pairing.DesktopSyncJournal
 import chat.popopx.desktop.pairing.PopopxDeviceSync
 import chat.popopx.desktop.pairing.PopopxLinkedDevicesPanel
@@ -155,6 +159,11 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
 
   LaunchedEffect(pendingSettings) {
     if (pendingSettings > 0) {
+      // Consume the intent: a remount of the workbench (e.g. the stage flip back from the scan
+      // gate) must never replay a stale request over the freshly presented phase-two QR. While
+      // the phase-two gate is up the intent is consumed and dropped: the QR allows only Sign out.
+      DesktopShellState.settingsRequest = 0
+      if (phaseTwoGateActive()) return@LaunchedEffect
       ModalManager.start.showModalCloseable(cardScreen = true) { _ ->
         PopopxDesktopSettingsView()
       }
@@ -162,6 +171,8 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
   }
   LaunchedEffect(pendingNewConnection) {
     if (pendingNewConnection > 0) {
+      DesktopShellState.newConnectionRequest = 0
+      if (phaseTwoGateActive()) return@LaunchedEffect
       ModalManager.start.showModalCloseable { close ->
         NewChatView(chatModel.currentRemoteHost.value, NewChatOption.CONNECT, close = close)
       }
@@ -169,6 +180,8 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
   }
   LaunchedEffect(pendingVoucher) {
     if (pendingVoucher > 0) {
+      DesktopShellState.voucherRequest = 0
+      if (phaseTwoGateActive()) return@LaunchedEffect
       val depth = ModalManager.start.openModalCount()
       ModalManager.start.showModal(id = ModalViewId.BADGE_REDEEM_CODE) {
         BadgesRedeemCodeView(ModalManager.start, depth)
@@ -177,6 +190,8 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
   }
   LaunchedEffect(pendingLinkedDevices) {
     if (pendingLinkedDevices > 0) {
+      DesktopShellState.linkedDevicesRequest = 0
+      if (phaseTwoGateActive()) return@LaunchedEffect
       val start = ModalManager.start
       when (linkedPanelToggle(start.isTopModalOpen(ModalViewId.LINKED_DEVICES), start.hasModalOpen(ModalViewId.LINKED_DEVICES))) {
         LinkedPanelToggle.Open -> start.showModalCloseable(cardScreen = true, id = ModalViewId.LINKED_DEVICES) { close ->
@@ -189,6 +204,8 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
   }
   LaunchedEffect(pendingEmbeddedDevices) {
     if (pendingEmbeddedDevices > 0) {
+      DesktopShellState.embeddedDevicesRequest = 0
+      if (phaseTwoGateActive()) return@LaunchedEffect
       ModalManager.start.showModalCloseable(cardScreen = true) { close ->
         PopopxEmbeddedDevicesPanel(close)
       }
@@ -250,6 +267,62 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
         ModalManager.start.showInView()
       }
       if (DesktopShellState.searchVisible) SearchOverlay()
+      // Phase two keeps the window shut until the phone confirms: any real link the phone has not
+      // authorized yet ("Use from desktop") covers the whole workbench with the devices QR — rail,
+      // tabs and panes included. Rendered above the start-column modal host on purpose: the host
+      // only covers the middle pane, so a modal there left the rail clickable and one click that
+      // pushed a second modal disposed the QR (observed 2026-12-09).
+      PhaseTwoScanOverlay()
+    }
+  }
+}
+
+/** True while the blocking phase-two surface owns the window: a real link exists unconfirmed. */
+private fun phaseTwoGateActive(): Boolean {
+  val record = DesktopPairingStore.record ?: return false
+  return !record.simulated && !record.sessionConfirmed
+}
+
+/**
+ * The blocking phase-two surface. It is derived from the link record, not from a consume-once
+ * event: whenever a real link exists unconfirmed, this overlay is up, so no other click target
+ * exists and no close path can strand the user in an unconfirmed workbench. Sign out is the only
+ * action; the QR needs a running core, so until [ChatModel.chatRunning] turns true the surface
+ * shows a spinner instead of the code.
+ */
+@Composable
+private fun PhaseTwoScanOverlay() {
+  val record = DesktopPairingStore.record
+  if (record == null || record.simulated || record.sessionConfirmed) return
+  DisposableEffect(Unit) {
+    PhaseTwoLog.write("phase-two overlay composed")
+    onDispose { PhaseTwoLog.write("phase-two overlay disposed; sessionConfirmed=${DesktopPairingStore.record?.sessionConfirmed}") }
+  }
+  // A full-size pointer-input node puts this subtree at the top of hit-testing: the panes drawn
+  // below the overlay (rail included) receive no clicks, while the QR card and the Sign out button
+  // inside this subtree stay live.
+  Box(Modifier.fillMaxSize().pointerInput(Unit) {}.background(desktopCanvasBrush())) {
+    Box(
+      Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 24.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (chatModel.chatRunning.value == true) {
+        Column(Modifier.widthIn(max = 420.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+          AddingMobileDevice(
+            showTitle = true,
+            staleQrCode = remember { mutableStateOf(false) },
+            connecting = remember { mutableStateOf(false) },
+            // The card's internal close paths (a foreign session, a cleared pairing) are ignored
+            // here: only the phone's confirmation (the record flip) or Sign out may lift the gate.
+            close = {},
+          )
+          TextButton(onClick = { DesktopSignOut.requestSignOut() }) {
+            Text(generalGetString(MR.strings.shell_sign_out))
+          }
+        }
+      } else {
+        CircularProgressIndicator()
+      }
     }
   }
 }

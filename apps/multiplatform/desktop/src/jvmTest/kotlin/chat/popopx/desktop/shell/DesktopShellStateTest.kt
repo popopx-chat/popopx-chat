@@ -13,6 +13,7 @@ class DesktopShellStateTest {
   fun restoreSidebar() {
     PopopxDesktopHost.sidebarVisible = true
     ModalManager.start.closeModals()
+    DesktopShellState.resetOneShots()
   }
 
   @Test
@@ -55,5 +56,20 @@ class DesktopShellStateTest {
     assertEquals(PopopxTab.CONTACTS.ordinal, DesktopShellState.selectedTabOrdinal)
     assertFalse(DesktopShellState.searchVisible)
     DesktopShellState.selectTab(PopopxTab.CHATS.ordinal)
+  }
+
+  @Test
+  fun resetOneShotsZeroesEveryPendingIntent() {
+    // Sign-out runs this so an intent clicked during the scan gate cannot fire on re-entry.
+    DesktopShellState.openSettings()
+    DesktopShellState.newConnection()
+    DesktopShellState.openLinkedDevices()
+    DesktopShellState.openEmbeddedDevices()
+    DesktopShellState.resetOneShots()
+    assertEquals(0, DesktopShellState.settingsRequest)
+    assertEquals(0, DesktopShellState.newConnectionRequest)
+    assertEquals(0, DesktopShellState.voucherRequest)
+    assertEquals(0, DesktopShellState.linkedDevicesRequest)
+    assertEquals(0, DesktopShellState.embeddedDevicesRequest)
   }
 }
