@@ -15,6 +15,19 @@ name: build-android-core-so
 # and master is frozen: pushes to feat/android-parity touching the core seam (or this file) are the
 # real trigger. The paths filter keeps docs/test edits from starting a multi-hour cross build. The
 # manifest commit-back is not covered by the filter and carries [skip ci], so it cannot loop.
+#
+# Credentials: the private popopx-chat/* source-repository-packages are git FODs whose in-sandbox git
+# never sees nix.conf access-tokens (run 48195288389: the token reached extra-conf, yet the FOD builder
+# still failed with "could not read Username"). The pre-materialisation step therefore clones each
+# pinned (url, rev) on the host through a temporary url."https://x-access-token:...@github.com/"
+# insteadOf rewrite, asserts the NAR sha256 against scripts/nix/sha256map.nix, and adds the checkout to
+# the store under the FOD's exact name (<repo>-<rev[0:7]>, as in the android-support-9aa09f1.drv of
+# that run) so nix build skips those fetchgit FODs instead of fetching them in-sandbox. The rewrite is
+# removed by a trap before the step exits; the token is never printed.
+#
+# Cache: GitHub-native actions/cache through nix-community/cache-nix-action (the FlakeHub-backed magic
+# nix cache degraded to an auth error at run 48195288389 and is gone). The first cold run still
+# compiles the full dependency closure; later runs start from the restored store.
 
 on:
   push:
@@ -56,13 +69,137 @@ jobs:
       - name: Install Determinate Nix
         uses: DeterminateSystems/nix-installer-action@main
         with:
-          # The build fetches the popopx-chat dependency forks pinned in scripts/nix/sha256map.nix;
-          # most of them are private, so the anonymous fetchers fail without a token. GH_PAT may stay
-          # unset only for checkouts whose pinned sources are all public.
+          # GH_PAT is required for this workflow: the seeding step below fails fast without it, and
+          # access-tokens additionally covers eval-time (host-side) flake input fetches.
           extra-conf: ${{ secrets.GH_PAT != '' && format('access-tokens = github.com={0}', secrets.GH_PAT) || '' }}
 
-      - name: Enable the Magic Nix Cache
-        uses: DeterminateSystems/magic-nix-cache-action@main
+      - name: Restore the Nix store cache
+        uses: nix-community/cache-nix-action@v5
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'cabal.project', 'scripts/nix/**', '.github/workflows/build-android-core-so.yml') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          # GitHub caches share a 10 GB repository quota; bound what this job may store.
+          gc-max-store-size-linux: 6GiB
+
+      - name: Pre-materialize private git FODs
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_PAT:-}" ]; then
+            echo "::error::GH_PAT is not configured; the private git FODs cannot be seeded and the in-sandbox fetch would fail"
+            exit 1
+          fi
+          export GIT_TERMINAL_PROMPT=0
+          nixx() { nix --extra-experimental-features "nix-command flakes" "$@"; }
+
+          # (url, rev, sha256) for every popopx-chat source-repository-package: rev from cabal.project,
+          # nix32 NAR sha256 from scripts/nix/sha256map.nix. The last column reconstructs the FOD store
+          # name Nix assigns to a pinned fetchgit input: <repo>-<rev[0:7]>.
+          python3 - <<'PY' > "$RUNNER_TEMP/private-git-fods.tsv"
+          import re, sys
+
+          pins = {
+              (u, r): h
+              for u, r, h in re.findall(
+                  r'"([^"]+)"\s*\.\s*"([0-9a-f]{40})"\s*=\s*"([0-9a-z]+)"\s*;',
+                  open('scripts/nix/sha256map.nix').read())
+          }
+
+          blocks, cur = [], None
+          for raw in open('cabal.project'):
+              line = raw.rstrip('\n')
+              if line.strip() == 'source-repository-package':
+                  cur = {}
+              elif cur is not None:
+                  if not line.strip():
+                      blocks.append(cur)
+                      cur = None
+                  elif line.strip().startswith('location:'):
+                      cur['url'] = line.split(':', 1)[1].strip()
+                  elif line.strip().startswith('tag:'):
+                      cur['rev'] = line.split(':', 1)[1].strip()
+          if cur:
+              blocks.append(cur)
+
+          rows = 0
+          for b in blocks:
+              url, rev = b.get('url'), b.get('rev')
+              if not url or 'github.com/popopx-chat/' not in url:
+                  continue
+              sha = pins.get((url, rev))
+              if not sha:
+                  sys.exit(f'no sha256map pin for {url} at {rev}')
+              repo = url.rsplit('/', 1)[1].removesuffix('.git')
+              print(f'{url}\t{rev}\t{sha}\t{repo}-{rev[:7]}')
+              rows += 1
+          if rows == 0:
+              sys.exit('no popopx-chat source-repository-packages parsed')
+          print(f'parsed {rows} private git FOD(s)', file=sys.stderr)
+          PY
+
+          # The token lives only in this global rewrite; the trap removes it before the step exits.
+          git config --global url."https://x-access-token:${GH_PAT}@github.com/".insteadOf "https://github.com/"
+          cleanup() {
+            git config --global --unset-all "url.https://x-access-token:${GH_PAT}@github.com/.insteadOf" >/dev/null 2>&1 || true
+            rm -rf "$RUNNER_TEMP/private-git-fods.tsv" "$RUNNER_TEMP"/seed-checkout.*
+          }
+          trap cleanup EXIT
+
+          seeded=0
+          while IFS="$(printf '\t')" read -r url rev sha name; do
+            work="$(mktemp -d "$RUNNER_TEMP/seed-checkout.XXXXXX")"
+            git init -q "$work"
+            git -C "$work" remote add origin "$url"
+            git -C "$work" fetch -q --depth 1 origin "$rev" 2>/dev/null \
+              || git -C "$work" fetch -q origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+            git -C "$work" -c advice.detachedHead=false checkout -q "$rev" \
+              || { git -C "$work" fetch -q origin "$rev"; git -C "$work" -c advice.detachedHead=false checkout -q FETCH_HEAD; }
+            rm -rf "$work/.git"
+            got="$(nixx hash path "$work")"
+            want="$(nixx hash convert --to sri --hash-algo sha256 "$sha")"
+            if [ "$got" != "$want" ]; then
+              echo "::error::$name hashes to $got but sha256map pins $want; refusing to seed a mismatched FOD" >&2
+              exit 1
+            fi
+            seeded_path="$(nixx store add-path --name "$name" "$work")"
+            echo "seeded $seeded_path"
+            rm -rf "$work"
+            seeded=$((seeded + 1))
+          done < "$RUNNER_TEMP/private-git-fods.tsv"
+          echo "pre-materialized $seeded private git FOD(s); the build will not fetch them in-sandbox"
+
+      - name: Verify the seeded FODs cover the planned closure
+        run: |
+          set -euo pipefail
+          nixx() { nix --extra-experimental-features "nix-command flakes" "$@"; }
+          popopx_drv="$(nixx eval --raw '.#hydraJobs.x86_64-linux.aarch64-android:lib:popopx-chat.drvPath')"
+          support_drv="$(nixx eval --raw '.#hydraJobs.x86_64-linux.aarch64-android:lib:support.drvPath')"
+          nixx derivation show -r "$popopx_drv" "$support_drv" > "$RUNNER_TEMP/fod-closure.json"
+          # Every fixed-output derivation in the plan that references a popopx-chat repo must already
+          # be in the store - that is the whole point of the seeding step. Public repos (e.g.
+          # yesodweb/wai) are still fetched anonymously inside the sandbox and are not checked here.
+          rows="$(jq -r 'to_entries[]
+            | .value
+            | select(.outputHash != null)
+            | select((tostring) | contains("github.com/popopx-chat/"))
+            | [.name, .outputs.out.path] | @tsv' "$RUNNER_TEMP/fod-closure.json")"
+          checked=0
+          missing=0
+          while IFS="$(printf '\t')" read -r name path; do
+            [ -n "$name" ] || continue
+            checked=$((checked + 1))
+            if ! nixx path-info "$path" >/dev/null 2>&1; then
+              missing=$((missing + 1))
+              echo "::error::planned FOD $name ($path) is absent from the store"
+            fi
+          done <<< "$rows"
+          echo "fod closure check: $checked planned popopx-chat fetch drv(s), $missing missing"
+          if [ "$checked" -eq 0 ] || [ "$missing" -ne 0 ]; then
+            echo "::error::seeded FODs do not cover the planned closure; refusing to start the long build"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/fod-closure.json"
 
       - name: Build and install the sanitized core
         run: ./scripts/android/build-local-prod-libs.sh --install /tmp/popopx-libs-hold
