@@ -35,6 +35,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -71,6 +72,8 @@ import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.views.cabin.PopopxCabinStore
 import chat.popopx.common.views.chat.ChatView
 import chat.popopx.common.views.chatlist.UserPicker
+import chat.popopx.common.views.chatlist.connectIfOpenedViaUri
+import chat.popopx.common.views.chatlist.isConnectionLink
 import chat.popopx.common.views.chatlist.openChat
 import chat.popopx.common.views.contacts.ContactListNavLinkView
 import chat.popopx.common.views.helpers.*
@@ -794,24 +797,70 @@ private fun LinkedRosterContactRow(row: PopopxLinkedRosterRow, onClick: () -> Un
 }
 
 /**
- * Click answer for a roster row with no local chat behind it: the row is a real, tappable entry, and
- * the click must say why it cannot open a conversation instead of doing nothing.
+ * Click answer for a roster row with no local chat behind it: the row is a real, tappable entry,
+ * and the click opens the contact's detail page instead of doing nothing. The page says who the
+ * row is, that it arrived as a name card from the phone, and carries the one action that can
+ * actually start a conversation on this Mac — the shared add-contact route (a connection link the
+ * contact sent out of band connects straight from the clipboard, else the connect panel opens).
  */
 @Composable
 private fun LinkedRosterRowInfoDialog(row: PopopxLinkedRosterRow, onDismiss: () -> Unit) {
+  val clipboard = LocalClipboardManager.current
   Dialog(onDismissRequest = onDismiss) {
     Column(
       Modifier.width(380.dp).glassPanel(desktopRaisedTint(), 20.dp, glow = 24.dp).padding(22.dp),
     ) {
-      Text(row.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Spacer(Modifier.height(4.dp))
-      Text(stringResource(MR.strings.shell_ld_linked_roster), fontSize = 11.sp, color = desktopSecondaryInk())
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+          Modifier.size(36.dp).clip(CircleShape).background(DesktopIndigo.copy(alpha = if (row.listed) 0.20f else 0.08f)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            row.name.take(1).uppercase(),
+            fontSize = 15.sp,
+            color = if (row.listed) DesktopIndigoLight else desktopSecondaryInk(),
+          )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+          Text(row.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          val fullName = row.fullName
+          if (fullName != null && fullName != row.name) {
+            Text(fullName, fontSize = 11.sp, color = desktopSecondaryInk(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+        }
+      }
+      Spacer(Modifier.height(10.dp))
+      Text(
+        row.kindLabel() + " · " + stringResource(MR.strings.shell_ld_linked_roster),
+        fontSize = 11.sp,
+        color = desktopSecondaryInk(),
+      )
       Spacer(Modifier.height(12.dp))
       Text(stringResource(MR.strings.shell_ld_linked_roster_note), fontSize = 12.sp, color = MaterialTheme.colors.onBackground)
       Spacer(Modifier.height(16.dp))
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = onDismiss) {
           Text(stringResource(MR.strings.ok), fontSize = 12.sp)
+        }
+        Spacer(Modifier.width(4.dp))
+        TextButton(onClick = {
+          onDismiss()
+          val text = runCatching { clipboard.getText()?.text }.getOrNull()?.trim().orEmpty()
+          if (isConnectionLink(text)) {
+            connectIfOpenedViaUri(chatModel.remoteHostId(), text, chatModel)
+          } else {
+            ModalManager.start.showModalCloseable { close ->
+              NewChatView(chatModel.currentRemoteHost.value, NewChatOption.CONNECT, close = close)
+            }
+          }
+        }) {
+          Text(
+            stringResource(MR.strings.add_contact_tab),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = DesktopIndigoLight,
+          )
         }
       }
     }
