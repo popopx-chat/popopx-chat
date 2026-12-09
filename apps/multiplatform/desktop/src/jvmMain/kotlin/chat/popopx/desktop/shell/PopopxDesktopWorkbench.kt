@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import chat.popopx.common.AppLock
 import chat.popopx.common.PopopxDesktopHost
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
@@ -600,6 +602,7 @@ private fun contactCategoryChats(category: ContactsCategory): List<Chat> =
 @Composable
 private fun ContactsPane() {
   var category by remember { mutableStateOf(ContactsCategory.ALL) }
+  var rosterInfo by remember { mutableStateOf<PopopxLinkedRosterRow?>(null) }
   val archivedCount = remember { derivedStateOf { contactCategoryChats(ContactsCategory.ARCHIVED).size } }
   val chats = remember(category) { derivedStateOf { contactCategoryChats(category) } }
   val linkedRoster = remember(category) { derivedStateOf { linkedRosterFor(category) } }
@@ -670,7 +673,14 @@ private fun ContactsPane() {
       LazyColumn(Modifier.fillMaxSize()) {
         if (linkedRoster.value.isNotEmpty()) {
           item(key = "linked-roster-header") { LinkedRosterHeader() }
-          linkedRoster.value.forEach { row -> item(key = "linked-roster:${row.kind.name}:${row.id}") { LinkedRosterContactRow(row) } }
+          linkedRoster.value.forEach { row ->
+            item(key = "linked-roster:${row.kind.name}:${row.id}") {
+              LinkedRosterContactRow(row) {
+                val match = linkedRosterChatFor(row, chatModel.chats.value)
+                if (match != null) openConversation(match) else rosterInfo = row
+              }
+            }
+          }
           item(key = "linked-roster-gap") { Spacer(Modifier.height(8.dp)) }
         }
         itemsIndexed(chats.value, key = { _, chat -> chat.remoteHostId to chat.id }) { index, chat ->
@@ -693,6 +703,9 @@ private fun ContactsPane() {
         item { Spacer(Modifier.height(72.dp)) }
       }
     }
+  }
+  rosterInfo?.let { row ->
+    LinkedRosterRowInfoDialog(row = row, onDismiss = { rosterInfo = null })
   }
 }
 
@@ -724,10 +737,37 @@ private fun LinkedRosterHeader() {
   }
 }
 
+/**
+ * The chat a phone-roster row points at, or null. Rows carry only the phone's own database id, so a
+ * match is honoured inside the same kind family: a contacts row may open a Direct chat, a groups or
+ * channels row only the Group chat of the matching channel-ness.
+ */
+internal fun linkedRosterChatFor(row: PopopxLinkedRosterRow, chats: List<Chat>): Chat? {
+  val remoteId = row.id.toLongOrNull() ?: return null
+  val wantsChannel = when (row.kind) {
+    PopopxDeviceSync.Kind.GROUPS_SNAPSHOT -> false
+    PopopxDeviceSync.Kind.CHANNELS_SNAPSHOT -> true
+    else -> null
+  }
+  return chats.firstOrNull { chat ->
+    chat.chatInfo.apiId == remoteId && when (val info = chat.chatInfo) {
+      is ChatInfo.Direct -> wantsChannel == null && !info.contact.isContactCard
+      is ChatInfo.Group -> wantsChannel != null && info.groupInfo.isChannel == wantsChannel
+      else -> false
+    }
+  }
+}
+
 @Composable
-private fun LinkedRosterContactRow(row: PopopxLinkedRosterRow) {
+private fun LinkedRosterContactRow(row: PopopxLinkedRosterRow, onClick: () -> Unit) {
+  val interaction = remember { MutableInteractionSource() }
+  val hovered by interaction.collectIsHoveredAsState()
   Row(
-    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    Modifier
+      .fillMaxWidth()
+      .background(if (hovered) desktopGlassTint() else Color.Transparent)
+      .clickable(interactionSource = interaction, indication = null) { onClick() }
+      .padding(horizontal = 16.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Box(
@@ -750,6 +790,31 @@ private fun LinkedRosterContactRow(row: PopopxLinkedRosterRow) {
       modifier = Modifier.weight(1f),
     )
     Text(row.kindLabel(), fontSize = 11.sp, color = desktopSecondaryInk(), maxLines = 1)
+  }
+}
+
+/**
+ * Click answer for a roster row with no local chat behind it: the row is a real, tappable entry, and
+ * the click must say why it cannot open a conversation instead of doing nothing.
+ */
+@Composable
+private fun LinkedRosterRowInfoDialog(row: PopopxLinkedRosterRow, onDismiss: () -> Unit) {
+  Dialog(onDismissRequest = onDismiss) {
+    Column(
+      Modifier.width(380.dp).glassPanel(desktopRaisedTint(), 20.dp, glow = 24.dp).padding(22.dp),
+    ) {
+      Text(row.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Spacer(Modifier.height(4.dp))
+      Text(stringResource(MR.strings.shell_ld_linked_roster), fontSize = 11.sp, color = desktopSecondaryInk())
+      Spacer(Modifier.height(12.dp))
+      Text(stringResource(MR.strings.shell_ld_linked_roster_note), fontSize = 12.sp, color = MaterialTheme.colors.onBackground)
+      Spacer(Modifier.height(16.dp))
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = onDismiss) {
+          Text(stringResource(MR.strings.ok), fontSize = 12.sp)
+        }
+      }
+    }
   }
 }
 
