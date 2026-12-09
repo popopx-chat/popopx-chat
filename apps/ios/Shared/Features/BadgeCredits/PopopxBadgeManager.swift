@@ -130,6 +130,10 @@ final class PopopxBadgeManager {
         let next = PopopxBadgePhase.phase(for: record, subscriptionExpiresAt: subscriptionExpiryDate, now: now)
         guard next.isLit else {
             if let existing = record {
+                // A renewal is in flight: hold the lit display instead of demoting, so the capsule
+                // and the "Badge lit" headline do not blink to dormant between expiry and the
+                // `Transaction.updates` delivery that relights them.
+                if holdsRenewalGrace(existing, now: now) { return }
                 demoteExpired(existing)
             } else if phase != .dormant {
                 phase = .dormant
@@ -138,6 +142,17 @@ final class PopopxBadgeManager {
         }
         healRecordIfNeeded(now: now)
         if phase != next { phase = next }
+    }
+
+    /// Whether a just-expired auto-renewing subscription may keep its lit display for the bounded
+    /// renewal window (`PopopxCommerceLimits.subscriptionRenewalGraceSeconds`). Only the subscription
+    /// source takes the grace; a known `willAutoRenew == false` skips it (nothing is coming), and past
+    /// the window the demotion proceeds unchanged — the fallback stays honest.
+    private func holdsRenewalGrace(_ existing: PopopxBadgeRecord, now: Date) -> Bool {
+        guard existing.source == .appleSubscription else { return false }
+        if let snapshot = subscriptionSnapshot, !snapshot.willAutoRenew { return false }
+        let expiredFor = now.timeIntervalSince1970 - Double(existing.expiresAtMs) / 1_000
+        return expiredFor >= 0 && expiredFor < PopopxCommerceLimits.subscriptionRenewalGraceSeconds
     }
 
     private var subscriptionExpiryDate: Date? {
@@ -491,6 +506,12 @@ final class PopopxBadgeManager {
         subscriptionSnapshot = nil
         appliedPassDigests.removeAll()
         PopopxMembershipGate.shared.noteBadgeEntitlement(nil)
+    }
+
+    /// Test seam (Debug builds only): stage Apple's renewal state without asking StoreKit, so the
+    /// renewal-grace branch can be pinned for both "auto-renew on" and "cancelled" shapes.
+    func setSubscriptionSnapshotForBadgeTests(_ snapshot: PopopxSubscriptionSnapshot?) {
+        subscriptionSnapshot = snapshot
     }
     #endif
 

@@ -43,7 +43,10 @@ struct PopopxBadgeDetailSheet: View {
     var onOpenPaywall: (() -> Void)? = nil
 
     var body: some View {
-        PopopxSheetContainer(Copy.title, subtitle: badge.remainingDescription ?? Copy.dormantSubtitle) {
+        // The header carries a subtitle only while dormant. A lit badge states its countdown once,
+        // in the status card under "Badge lit"; repeating the same sentence here rendered two
+        // identical "Encrypted routing is on · …" lines (device round, renewal screenshot).
+        PopopxSheetContainer(Copy.title, subtitle: badge.remainingDescription == nil ? Copy.dormantSubtitle : nil) {
             ScrollView {
                 VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
                     statusCard

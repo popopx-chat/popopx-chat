@@ -187,4 +187,94 @@ final class PopopxBadgePriorityTests: XCTestCase {
         XCTAssertEqual(expiresAt, Date(timeIntervalSince1970: Double(ms(subscriptionExpiry)) / 1_000))
         XCTAssertEqual(badge.record?.source, .appleSubscription)
     }
+
+    // MARK: Sandbox short-period display and renewal continuity
+
+    /// The sandbox compresses a monthly plan into five minutes. The lit capsule used to round the
+    /// remaining seconds up to whole days, so four minutes left rendered "1 d" while the details
+    /// page said "Plan: 30 days". Below one day the capsule must use the countdown's own wording.
+    ///
+    /// Assertions compare against the copy helpers themselves rather than literals: the device this
+    /// suite runs on may be in any locale, and the rule under test is the branch, not the wording.
+    func testLitCapsuleReadsPlanDaysOrExactClockBelowOneDay() {
+        // A fresh 30-day (or annual) plan keeps stating its nominal days, matching the plan row.
+        XCTAssertEqual(PopopxBadgeCapsuleCopy.activeLeft(30 * 86_400 - 1), PopopxBadgeCapsuleCopy.daysClock(30))
+        XCTAssertEqual(PopopxBadgeCapsuleCopy.activeLeft(365 * 86_400), PopopxBadgeCapsuleCopy.daysClock(365))
+        // The sandbox window itself: the countdown wording, never a day phrase.
+        XCTAssertEqual(PopopxBadgeCapsuleCopy.activeLeft(4 * 60), PopopxBadgeCapsuleCopy.clock(4 * 60))
+        XCTAssertNotEqual(PopopxBadgeCapsuleCopy.activeLeft(4 * 60), PopopxBadgeCapsuleCopy.daysClock(1))
+        // The last 24 hours stay on the countdown across the hour/minute shapes.
+        XCTAssertEqual(PopopxBadgeCapsuleCopy.activeLeft(3 * 3_600 + 20 * 60),
+                       PopopxBadgeCapsuleCopy.clock(3 * 3_600 + 20 * 60))
+        XCTAssertEqual(PopopxBadgeCapsuleCopy.activeLeft(0), PopopxBadgeCapsuleCopy.clock(0))
+        // The day boundary itself still rounds up.
+        XCTAssertEqual(PopopxBadgeCapsuleCopy.activeLeft(86_400), PopopxBadgeCapsuleCopy.daysClock(1))
+    }
+
+    /// At expiry the 30-second heartbeat must not demote an auto-renewing subscription before
+    /// `Transaction.updates` delivers the renewal (the reported device flash: capsule and
+    /// "Badge lit" headline blinked away, then came back with the renewed time).
+    @MainActor
+    func testRenewalGraceHoldsDisplayUntilRenewalLands() async throws {
+        stageFreshDevice()
+        let badge = PopopxBadgeManager.shared
+
+        let purchasedAt = msAlignedNow()
+        let firstExpiry = purchasedAt.addingTimeInterval(300) // sandbox: 30 days compressed into 5 minutes
+        await badge.apply(storeReceipt: monthlyReceipt(
+            transactionId: 9_100_101, purchasedAt: purchasedAt, expiry: firstExpiry,
+            jws: "unit-test.jws.renewal.first"))
+        guard case let .active(source, _) = badge.phase, source == .appleSubscription else {
+            return XCTFail("precondition: the subscription must be lit, got \(badge.phase)")
+        }
+
+        // The heartbeat fires just past expiry, before StoreKit delivers the renewal transaction.
+        let heartbeat = firstExpiry.addingTimeInterval(10)
+        badge.recompute(now: heartbeat)
+        // The display holds: still lit, and the record was not deleted.
+        XCTAssertEqual(badge.phase.capsuleState, .activeLit)
+        XCTAssertEqual(badge.record?.expiresAtMs, ms(firstExpiry))
+
+        // The renewal lands through the same entry `Transaction.updates` uses.
+        let renewedExpiry = firstExpiry.addingTimeInterval(300)
+        await badge.apply(storeReceipt: monthlyReceipt(
+            transactionId: 9_100_102, purchasedAt: firstExpiry, expiry: renewedExpiry,
+            jws: "unit-test.jws.renewal.second"))
+        guard case let .active(renewedSource, renewedAt) = badge.phase, renewedSource == .appleSubscription else {
+            return XCTFail("the renewal must extend the same lit phase, got \(badge.phase)")
+        }
+        XCTAssertEqual(renewedAt, Date(timeIntervalSince1970: Double(ms(renewedExpiry)) / 1_000))
+        XCTAssertEqual(badge.record?.expiresAtMs, ms(renewedExpiry))
+    }
+
+    /// The grace is bounded and skips a known cancellation: an unpaid end still falls back to the
+    /// free relays as before, it only stops the renewal blink.
+    @MainActor
+    func testRenewalGraceEndsWithoutRenewalAndSkipsCancelledOnes() async throws {
+        stageFreshDevice()
+        let badge = PopopxBadgeManager.shared
+
+        let purchasedAt = msAlignedNow()
+        let expiry = purchasedAt.addingTimeInterval(300)
+        await badge.apply(storeReceipt: monthlyReceipt(
+            transactionId: 9_100_201, purchasedAt: purchasedAt, expiry: expiry,
+            jws: "unit-test.jws.renewal.end"))
+
+        // Past the grace window with no renewal: demoted, record cleared — the honest fallback.
+        badge.recompute(now: expiry.addingTimeInterval(PopopxCommerceLimits.subscriptionRenewalGraceSeconds + 1))
+        XCTAssertEqual(badge.phase, .dormant)
+        XCTAssertNil(badge.record)
+
+        // Cancelled auto-renewal skips the grace even inside the window: nothing is coming.
+        stageFreshDevice()
+        await badge.apply(storeReceipt: monthlyReceipt(
+            transactionId: 9_100_202, purchasedAt: purchasedAt, expiry: expiry,
+            jws: "unit-test.jws.renewal.cancelled"))
+        badge.setSubscriptionSnapshotForBadgeTests(PopopxSubscriptionSnapshot(
+            period: .monthly, isSubscribed: false, willAutoRenew: false,
+            expiresAtMs: ms(expiry), state: .cancelled))
+        badge.recompute(now: expiry.addingTimeInterval(10))
+        XCTAssertEqual(badge.phase, .dormant)
+        XCTAssertNil(badge.record)
+    }
 }

@@ -262,7 +262,8 @@ struct PopopxBadgeCapsule: View {
         }
     }
 
-    /// The top bar holds only short phrases: trial state shows a clock, lit state shows days, dormant state says "free node" rather than "not activated".
+    /// The top bar holds only short phrases: trial state shows a clock, lit state shows days (falling back to the
+    /// clock in the last day, so "1 d" never stands for four minutes), dormant state says "free node" rather than "not activated".
     /// Since device round 2 on 2026-11-20 these go through terminology entries (source text is the Key, 16 translations, wording same as `PopopxTelemetryCopy`);
     /// on 393pt the top bar takes the symbol-only tier, so these two phrases appear only on wide screens, but VoiceOver and wide screens must both be able to read them.
     private var label: String {
@@ -272,22 +273,23 @@ struct PopopxBadgeCapsule: View {
         case let .trial(expiresAt):
             return PopopxBadgeCapsuleCopy.trial(PopopxBadgeCapsuleCopy.clock(expiresAt.timeIntervalSinceNow))
         case let .active(_, expiresAt):
-            // Round up: with 1 minute left you cannot say "0 days", that reads as if it already expired.
-            let days = max(1, Int(ceil(max(0, expiresAt.timeIntervalSinceNow) / 86_400)))
-            return PopopxBadgeCapsuleCopy.active(PopopxBadgeCapsuleCopy.daysClock(days))
+            return PopopxBadgeCapsuleCopy.active(PopopxBadgeCapsuleCopy.activeLeft(expiresAt.timeIntervalSinceNow))
         }
     }
 
-    /// The compact tier's one datum. Same rounding as the wide label: with 1 minute left you cannot
-    /// say "0 days", that reads as if it already expired. 2332 d comes out of the same entry the wide
-    /// tier uses, so no new string exists for this tier.
+    /// The compact tier's one datum. Same rounding as the wide label: whole days rounded up while at
+    /// least a day remains, the countdown's own hours/minutes wording below that. 2332 d comes out of
+    /// the same entry the wide tier uses, so no new string exists for this tier.
     private var compactDaysLabel: String? {
         switch phase {
         case .dormant:
             return nil
-        case let .trial(expiresAt), let .active(_, expiresAt):
+        case let .trial(expiresAt):
+            // Round up: with 1 minute left you cannot say "0 days", that reads as if it already expired.
             let days = max(1, Int(ceil(max(0, expiresAt.timeIntervalSinceNow) / 86_400)))
             return PopopxBadgeCapsuleCopy.daysClock(days)
+        case let .active(_, expiresAt):
+            return PopopxBadgeCapsuleCopy.activeLeft(expiresAt.timeIntervalSinceNow)
         }
     }
 
@@ -477,7 +479,8 @@ struct PopopxBadgeCapsuleLight_Previews: PreviewProvider {
 /// The 2026-11-20 device round 2 ruling on "residual Chinese" was **translate only this one place in the top bar**, so this collects only what the top bar reads:
 /// three status phrases, three VoiceOver phrases, three hints and that remaining time; the other BadgeCredits modules (the credit-deduction modal, the detail page)
 /// keep their Chinese Copy exactly as they are, and `PopopxBadgeCopy.remainingClock` still serves the detail page as before.
-private enum PopopxBadgeCapsuleCopy {
+/// Internal (not private) so the sandbox short-period formatting can be pinned by unit tests.
+enum PopopxBadgeCapsuleCopy {
     private static func key(_ value: String) -> String {
         NSLocalizedString(value, comment: "POPOPX badge capsule")
     }
@@ -485,6 +488,16 @@ private enum PopopxBadgeCapsuleCopy {
     static let dormant = key("Free node")
     static func trial(_ left: String) -> String { String(format: key("Trial %@"), left) }
     static func active(_ left: String) -> String { String(format: key("Encrypted routing · %@"), left) }
+
+    /// The lit capsule's left phrase. Whole days rounded up while at least a day remains — a fresh
+    /// 30-day plan reads "30 d", the same nominal period the details page's plan row states. Below
+    /// one day it switches to the countdown's own hours/minutes wording: a sandbox plan compresses
+    /// 30 days into five minutes, and "1 d" for four minutes flatly contradicted "Plan: 30 days".
+    static func activeLeft(_ interval: TimeInterval) -> String {
+        let clamped = max(0, interval)
+        guard clamped >= 86_400 else { return clock(clamped) }
+        return daysClock(Int(ceil(clamped / 86_400)))
+    }
 
     static let a11yDormant = key("POPOPX privacy node: free relay")
     static func a11yTrial(_ left: String) -> String {

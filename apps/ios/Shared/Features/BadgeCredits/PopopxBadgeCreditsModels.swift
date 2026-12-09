@@ -72,6 +72,12 @@ enum PopopxCommerceLimits {
     static let qrCardSkinCost = 150
     /// The minimum interval for the local counter and the capsule spinner; the real check cadence comes from `PopopxBadgeManager`'s 30-second heartbeat.
     static let nodeRotationSeconds: TimeInterval = 15
+    /// How long a just-expired Apple subscription keeps its lit display while `Transaction.updates`
+    /// delivers the renewal. The sandbox compresses a monthly plan into five minutes, so the renewal
+    /// transaction lands right around expiry; without this window the 30-second heartbeat demotes the
+    /// record first and the capsule/title blink to dormant until the renewal relights them. Bounded on
+    /// purpose: past it the demotion proceeds, so a cancelled or failed renewal still falls back honestly.
+    static let subscriptionRenewalGraceSeconds: TimeInterval = 300
 }
 
 // MARK: - SKU
