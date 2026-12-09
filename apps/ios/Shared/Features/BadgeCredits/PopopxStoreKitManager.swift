@@ -1,6 +1,6 @@
 //  PopopxStoreKitManager.swift
 //
-//  StoreKit 2 engine: loading the 9 SKUs, purchase, background renewal listening, entitlement reconciliation and restoring purchases.
+//  StoreKit 2 engine: loading the 7 SKUs, purchase, background renewal listening, entitlement reconciliation and restoring purchases.
 //
 //  The division of labour with `Shared/Views/Badges/BadgeStore.swift` (the upstream supporter badges) must be spelled out,
 //  because both use StoreKit inside the same app yet mean the opposite:

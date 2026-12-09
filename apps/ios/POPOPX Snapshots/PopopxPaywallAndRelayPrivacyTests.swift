@@ -91,9 +91,8 @@ final class PopopxPaywallPurchaseRulesTests: XCTestCase {
         }
     }
 
-    func testPassesAndGiftsSurviveAnySubscriptionState() {
+    func testGiftsSurviveAnySubscriptionState() {
         let kinds: [PopopxPaywallSection.Kind] = [
-            .oneTimePass(.monthly), .oneTimePass(.annual),
             .giftCard(.monthly), .giftCard(.annual),
         ]
         for kind in kinds {
@@ -104,123 +103,6 @@ final class PopopxPaywallPurchaseRulesTests: XCTestCase {
                 "\(kind) is a separate purchase family and must not inherit the subscription block"
             )
         }
-    }
-}
-
-/// Pins the "按天数购买（一次性时长包）" day packs: they must sit on the badge tab next to the
-/// auto-renew tiers, state their day count and price, and settle by **accumulating** days on top
-/// of the remaining time instead of resetting it.
-final class PopopxPaywallDayPackTests: XCTestCase {
-
-    private func ms(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1_000) }
-
-    @MainActor
-    private func stageFreshDevice() {
-        _ = PopopxCommerceKeychain.remove(.badgeRecord)
-        PopopxBadgeManager.shared.resetForBadgeTests()
-        XCTAssertNil(PopopxBadgeManager.shared.record)
-    }
-
-    @MainActor
-    private func restoreSharedState() {
-        _ = PopopxCommerceKeychain.remove(.badgeRecord)
-        PopopxBadgeManager.shared.resetForBadgeTests()
-        PopopxMembershipGate.shared.resetForMembershipTests(
-            firstEnabledAt: Date(),
-            hasActiveSubscription: false,
-            badgeEntitlementExpiresAtMs: nil
-        )
-    }
-
-    func testBadgeTabShowsDayPacksWithDayCountAndPrice() {
-        let groups = PopopxPaywallPlan.groups(tab: .badge)
-        XCTAssertEqual(groups.map(\.id), ["recurring", "oneTime"])
-        let oneTime = groups[1]
-        XCTAssertEqual(oneTime.title, PopopxCommerceCopy.paywallOneTimeGroupTitle)
-        XCTAssertEqual(oneTime.sections.map(\.sku), [.pass30Days, .pass365Days])
-        XCTAssertEqual(oneTime.sections.map(\.kind), [.oneTimePass(.monthly), .oneTimePass(.annual)])
-        // The day count comes from the single format source, never a hand-written string.
-        XCTAssertEqual(oneTime.sections.map(\.title), [
-            String(format: PopopxCommerceCopy.passTierTitleFormat, 30),
-            String(format: PopopxCommerceCopy.passTierTitleFormat, 365),
-        ])
-        XCTAssertEqual(oneTime.sections.map(\.actionTitle),
-                       [PopopxCommerceCopy.passActionTitle, PopopxCommerceCopy.passActionTitle])
-        // A pass is never a subscription, and it prices the same as the subscription of its period.
-        XCTAssertFalse(PopopxNodeBadgeSku.pass30Days.isSubscription)
-        XCTAssertFalse(PopopxNodeBadgeSku.pass365Days.isSubscription)
-        XCTAssertEqual(PopopxNodeBadgeSku.pass30Days.fallbackPriceText,
-                       PopopxNodeBadgeSku.subscriptionMonthly.fallbackPriceText)
-        XCTAssertEqual(PopopxNodeBadgeSku.pass365Days.fallbackPriceText,
-                       PopopxNodeBadgeSku.subscriptionAnnual.fallbackPriceText)
-        // The flattened reading agrees with the grouped one (order is the on-screen order).
-        XCTAssertEqual(PopopxPaywallPlan.sections(tab: .badge).map(\.sku),
-                       [.subscriptionMonthly, .subscriptionAnnual, .pass30Days, .pass365Days])
-    }
-
-    func testPassProductIdsRoundTrip() {
-        XCTAssertEqual(PopopxNodeBadgeSku.pass30Days.productId, "com.popopx.badge.node.pass.30d")
-        XCTAssertEqual(PopopxNodeBadgeSku.pass365Days.productId, "com.popopx.badge.node.pass.365d")
-        XCTAssertEqual(PopopxNodeBadgeSku.sku(for: "com.popopx.badge.node.pass.30d"), .pass30Days)
-        XCTAssertEqual(PopopxNodeBadgeSku.sku(for: "com.popopx.badge.node.pass.365d"), .pass365Days)
-        XCTAssertEqual(PopopxNodeBadgeSku.pass30Days.kind, .oneTimePass(.monthly))
-        XCTAssertEqual(PopopxNodeBadgeSku.pass365Days.kind, .oneTimePass(.annual))
-        XCTAssertEqual(PopopxNodeBadgeSku.pass30Days.oneTimePassPeriod, .monthly)
-        XCTAssertNil(PopopxNodeBadgeSku.subscriptionMonthly.oneTimePassPeriod)
-    }
-
-    private func passReceipt(_ sku: PopopxNodeBadgeSku,
-                             transactionId: UInt64,
-                             jws: String,
-                             purchasedAt: Date) -> PopopxStoreReceipt {
-        PopopxStoreReceipt(
-            transactionId: transactionId,
-            originalTransactionId: transactionId,
-            productId: sku.productId,
-            jwsRepresentation: jws,
-            purchasedAtMs: ms(purchasedAt),
-            expiresAtMs: nil,
-            isRevoked: false
-        )
-    }
-
-    private func assertClose(_ actual: Int64, _ expected: Int64, _ label: String) {
-        // The settlement path stamps `now` itself, so allow a couple of seconds of wall clock.
-        XCTAssertLessThanOrEqual(abs(actual - expected), 2_000, "\(label): \(actual) vs \(expected)")
-    }
-
-    /// The success path the paywall runs after a pass purchase: days land on the record immediately
-    /// and stack on top of whatever is left.
-    @MainActor
-    func testPassSettlementAccumulatesRemainingDays() async throws {
-        let now = Date()
-        let badge = PopopxBadgeManager.shared
-        let gate = PopopxMembershipGate.shared
-        defer { restoreSharedState() }
-        stageFreshDevice()
-
-        await badge.apply(storeReceipt: passReceipt(.pass30Days, transactionId: 9_001,
-                                                   jws: "unit-pass-30", purchasedAt: now))
-        let after30 = try XCTUnwrap(badge.record)
-        XCTAssertEqual(after30.source, .storePass)
-        XCTAssertEqual(after30.period, .monthly)
-        assertClose(after30.expiresAtMs, ms(now) + 30 * 86_400_000, "first pass grants 30 days")
-        guard case let .active(source, _) = badge.phase else {
-            return XCTFail("expected an active phase after the pass, got \(badge.phase)")
-        }
-        XCTAssertEqual(source, .storePass)
-
-        await badge.apply(storeReceipt: passReceipt(.pass365Days, transactionId: 9_002,
-                                                   jws: "unit-pass-365", purchasedAt: now))
-        let after365 = try XCTUnwrap(badge.record)
-        assertClose(after365.expiresAtMs, after30.expiresAtMs + 365 * 86_400_000,
-                    "second pass stacks instead of resetting")
-        XCTAssertTrue(gate.hasRemainingBadgeTime(now: now))
-
-        // A redelivered receipt adds nothing and keeps the time intact (digest dedupe).
-        await badge.apply(storeReceipt: passReceipt(.pass30Days, transactionId: 9_001,
-                                                   jws: "unit-pass-30", purchasedAt: now))
-        XCTAssertEqual(badge.record?.expiresAtMs, after365.expiresAtMs)
     }
 }
 

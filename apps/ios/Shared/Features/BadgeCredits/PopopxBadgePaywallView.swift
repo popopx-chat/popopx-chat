@@ -26,11 +26,6 @@
 //  disable a button is stated once, in `PopopxPaywallPurchaseRules`: an active subscription of the same period, or a
 //  transaction in flight. Remaining badge days never block a new purchase; stacking is the product's intent.
 //
-//  ### Two payment paths, stated side by side (product ruling 2026-12-08)
-//  The badge tab shows the auto-renewing pair **and** the "按天数购买（一次性时长包）" day packs: a one-time pass buys
-//  `period.days` days that stack on the time left, and its card carries `oneTimePurchaseStatement` in the same footnote
-//  slot where a subscription carries the 3.1.2(c) renewal text. The two paths differ only in "will it charge again".
-//
 //  ### Three things that must be said clearly, none of them allowed to be vague
 //  1. **Auto-renewal**: `PopopxCommerceCopy.renewalStatement` (the full 3.1.2(c) wording) appears only on subscription tiers,
 //     attached as the tier footnote, not stuffed under the CTA as decoration — the one payment path on this page that charges again must say so where the price is.
@@ -67,10 +62,6 @@ import POPOPXChat
 struct PopopxPaywallSection: Identifiable, Hashable {
     enum Kind: Hashable {
         case subscription(PopopxNodeBadgePeriod)
-        /// One-time duration pack: pay once, get `period.days` days, **never auto-renews**.
-        /// It is a separate case from `.subscription` (rather than a bool on the subscription) because these two families'
-        /// renewal wording, restore semantics and accounting paths all differ — only distinguishing them by type makes a missing branch a compile error.
-        case oneTimePass(PopopxNodeBadgePeriod)
         case giftCard(PopopxNodeBadgePeriod)
     }
 
@@ -85,17 +76,15 @@ struct PopopxPaywallSection: Identifiable, Hashable {
     var period: PopopxNodeBadgePeriod? {
         switch kind {
         case let .subscription(period): period
-        case let .oneTimePass(period): period
         case let .giftCard(period): period
         }
     }
 
-    /// The button verb is chosen per tier: subscription is "light up", the pass is "buy pass", the gift is "buy one voucher".
-    /// Three actions are three different things for the user, and sharing one "buy now" would make "buy for someone else" read as "buy for yourself".
+    /// The button verb is chosen per tier: subscription is "light up", the gift is "buy one voucher".
+    /// Two actions are two different things for the user, and sharing one "buy now" would make "buy for someone else" read as "buy for yourself".
     var actionTitle: String {
         switch kind {
         case .subscription: NSLocalizedString("Light up", comment: "")
-        case .oneTimePass: PopopxCommerceCopy.passActionTitle
         case .giftCard: NSLocalizedString("Buy gift voucher", comment: "")
         }
     }
@@ -136,16 +125,6 @@ enum PopopxPaywallPlan {
                                                             note: NSLocalizedString("One annual tier; renew any time before it expires", comment: ""),
                                                             badge: nil,
                                                             sku: .subscriptionAnnual)
-                                   ]),
-                // Second group: the tiers that end after one payment. Its title is the opposite of the first group's,
-                // and so is the card footnote (see `tierCard`). The durations share the subscription group's cycle
-                // (30/365 days) and the prices are the same tiers $6.99 / $49.99 — the two paths differ only in
-                // "will it charge again", not in what you get. A pass stacks on the days already left.
-                PopopxPaywallGroup(id: "oneTime",
-                                   title: PopopxCommerceCopy.paywallOneTimeGroupTitle,
-                                   sections: [
-                                       passSection(.monthly, .pass30Days),
-                                       passSection(.annual, .pass365Days)
                                    ])
             ]
         case .giftCard:
@@ -168,16 +147,6 @@ enum PopopxPaywallPlan {
 
     static func sections(tab: PopopxPaywallTab) -> [PopopxPaywallSection] {
         groups(tab: tab).flatMap(\.sections)
-    }
-
-    /// The pass tier card: the title is generated from a localized format string ("30-day pass" / "365-day pass"),
-    /// and the day count has only one source, `PopopxNodeBadgePeriod`, so what the row writes and what is actually granted cannot diverge.
-    private static func passSection(_ period: PopopxNodeBadgePeriod, _ sku: PopopxNodeBadgeSku) -> PopopxPaywallSection {
-        PopopxPaywallSection(kind: .oneTimePass(period),
-                             title: String(format: PopopxCommerceCopy.passTierTitleFormat, period.days),
-                             note: nil,
-                             badge: nil,
-                             sku: sku)
     }
 
     // The compute-point cash pack table used to live in `PopopxPaywallPlan` itself (`creditPacks` / `creditsPack(_:_:)`).
@@ -405,7 +374,6 @@ struct PopopxBadgePaywallView: View {
     private func renewalStatement(for section: PopopxPaywallSection) -> String? {
         switch section.kind {
         case .subscription: PopopxCommerceCopy.renewalStatement
-        case .oneTimePass: PopopxCommerceCopy.oneTimePurchaseStatement
         case .giftCard: nil
         }
     }
@@ -417,8 +385,6 @@ struct PopopxBadgePaywallView: View {
         switch section.kind {
         case .subscription(.annual):
             percentSaved(monthly: .subscriptionMonthly, annual: .subscriptionAnnual)
-        case .oneTimePass(.annual):
-            percentSaved(monthly: .pass30Days, annual: .pass365Days)
         default:
             section.badge
         }

@@ -149,14 +149,12 @@ enum PopopxNodeBadgeSkuKind: Hashable, Sendable {
     case creditGiftCard(Int)
 }
 
-/// The 9 in-app purchase products: 2 auto-renewable subscriptions, 2 non-renewing time passes and 5 consumables.
+/// The 7 in-app purchase products: 2 auto-renewable subscriptions and 5 consumables.
 /// `productId` is the only source of truth, and `PopopxStoreKit.storekit` and App Store Connect
-/// both have to match these 9 strings character for character.
+/// both have to match these 7 strings character for character.
 enum PopopxNodeBadgeSku: String, CaseIterable, Identifiable, Sendable {
     case subscriptionAnnual
     case subscriptionMonthly
-    case pass30Days
-    case pass365Days
     case giftAnnual
     case giftMonthly
     case credits100
@@ -169,8 +167,6 @@ enum PopopxNodeBadgeSku: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .subscriptionAnnual: "com.popopx.badge.node.annual"
         case .subscriptionMonthly: "com.popopx.badge.node.monthly"
-        case .pass30Days: "com.popopx.badge.node.pass.30d"
-        case .pass365Days: "com.popopx.badge.node.pass.365d"
         case .giftAnnual: "com.popopx.gift.node.annual"
         case .giftMonthly: "com.popopx.gift.node.monthly"
         case .credits100: "com.popopx.credits.100"
@@ -189,8 +185,6 @@ enum PopopxNodeBadgeSku: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .subscriptionAnnual: .subscription(.annual)
         case .subscriptionMonthly: .subscription(.monthly)
-        case .pass30Days: .oneTimePass(.monthly)
-        case .pass365Days: .oneTimePass(.annual)
         case .giftAnnual: .giftCard(.annual)
         case .giftMonthly: .giftCard(.monthly)
         case .credits100: .credits(100)
@@ -230,13 +224,11 @@ enum PopopxNodeBadgeSku: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Fallback price copy. StoreKit's `displayPrice` is the authority (regional currencies differ);
-    /// this only holds the place while `Product.products(for:)` has failed or not returned yet.
-    /// A pass and the subscription for the same period are **priced the same**: two payment paths for the same
-    /// thing (a 30-day badge) should not carry two list prices; the only difference is "will this path charge again".
+    /// this only holds the place while `Product.products(for:)` has failed or not returned yet, and during that period "Buy now" is not shown.
     var fallbackPriceText: String {
         switch self {
-        case .subscriptionAnnual, .pass365Days, .giftAnnual: "$49.99"
-        case .subscriptionMonthly, .pass30Days, .giftMonthly: "$6.99"
+        case .subscriptionAnnual, .giftAnnual: "$49.99"
+        case .subscriptionMonthly, .giftMonthly: "$6.99"
         case .credits100: "$1.99"
         case .credits500: "$8.99"
         case .credits2000: "$29.99"
