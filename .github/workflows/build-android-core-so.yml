@@ -10,14 +10,27 @@ name: build-android-core-so
 # LFS in this repository, so the raw binaries are delivered as a workflow artifact. The commit_back
 # input records an auditable manifest (sha256 + byte size per library) on the triggering branch instead
 # of the binaries themselves; the [skip ci] marker keeps push-triggered workflows from re-running.
+#
+# The push trigger exists because workflow_dispatch requires the workflow file on the default branch,
+# and master is frozen: pushes to feat/android-parity touching the core seam (or this file) are the
+# real trigger. The paths filter keeps docs/test edits from starting a multi-hour cross build. The
+# manifest commit-back is not covered by the filter and carries [skip ci], so it cannot loop.
 
 on:
+  push:
+    branches:
+      - feat/android-parity
+    paths:
+      - '.github/workflows/build-android-core-so.yml'
+      - 'src/Popopx/Chat/Operators/PresetNodes.hs'
+      - 'cbits/preset_nodes_stub.c'
+      - 'popopx-chat.cabal'
   workflow_dispatch:
     inputs:
       commit_back:
-        description: Commit the rebuilt-library manifest back to the triggering branch
+        description: 'Commit rebuilt manifest back to branch'
         type: boolean
-        default: false
+        default: true
 
 permissions:
   # Needed only by the commit_back push; GitHub cannot make permissions conditional per input.
@@ -25,7 +38,7 @@ permissions:
 
 concurrency:
   group: build-android-core-so-${{ github.ref }}
-  # Dispatch-only, like desktop-linux.yml: a newer run only supersedes a second dispatch's evidence.
+  # Like desktop-linux.yml: a newer run never cancels the evidence an in-flight build is producing.
   cancel-in-progress: false
 
 jobs:
@@ -75,7 +88,9 @@ jobs:
           if-no-files-found: error
 
       - name: Commit the rebuilt-library manifest
-        if: inputs.commit_back == true
+        # Push runs commit by default; a dispatch from another branch must not touch it, and the
+        # frozen branches stay off-limits even if someone dispatches from them.
+        if: (github.event_name == 'push' || inputs.commit_back == true) && github.ref == 'refs/heads/feat/android-parity'
         run: |
           LIB=apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a
           ls "$LIB"/*.so >/dev/null 2>&1 || {
