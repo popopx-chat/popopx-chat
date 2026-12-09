@@ -86,7 +86,7 @@ fun ApplicationScope.PopopxTray() {
       Item(stringResource(MR.strings.shell_mb_new_connection), onClick = { PopopxDesktopHost.intents?.newConnection() })
       Item(stringResource(MR.strings.shell_mb_settings), onClick = { PopopxDesktopHost.intents?.openSettings() })
       Separator()
-      Item(stringResource(MR.strings.tray_quit), onClick = { exitApplication() })
+      Item(stringResource(MR.strings.tray_quit), onClick = { quitPopopx() })
     }
   )
 }
@@ -105,7 +105,7 @@ fun ApplicationScope.requestCloseBehavior() {
         SectionItemView({
           AlertManager.shared.hideAlert()
           pref.set(CloseBehavior.Quit)
-          exitApplication()
+          quitPopopx()
         }) {
           Text(
             stringResource(MR.strings.close_behavior_dialog_close),

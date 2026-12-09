@@ -99,7 +99,8 @@ enum class ModalViewId {
   CREATE_PROFILE,
   PROFILE_DESCRIPTION,
   MARKDOWN_FILE,
-  CHAT_ITEM_INFO
+  CHAT_ITEM_INFO,
+  LINKED_DEVICES
 }
 
 class ModalManager(private val placement: ModalPlacement? = null) {

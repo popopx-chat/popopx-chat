@@ -116,6 +116,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 
+// The Linked panel is single-top: every entry (rail capsule, Me row, the card's Manage button)
+// increments one counter, and a re-click must never push a second copy onto the modal stack.
+internal enum class LinkedPanelToggle { Open, Close, Keep }
+
+internal fun linkedPanelToggle(topIsLinked: Boolean, linkedOpen: Boolean): LinkedPanelToggle = when {
+  topIsLinked -> LinkedPanelToggle.Close
+  linkedOpen -> LinkedPanelToggle.Keep
+  else -> LinkedPanelToggle.Open
+}
+
 /**
  * The native three-column workbench: a 76 pt rail, a 388 pt list pane and the conversation pane.
  * Below 1060 pt the rail collapses to two columns and the open conversation takes the full width.
@@ -167,8 +177,13 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
   }
   LaunchedEffect(pendingLinkedDevices) {
     if (pendingLinkedDevices > 0) {
-      ModalManager.start.showModalCloseable(cardScreen = true) { close ->
-        PopopxLinkedDevicesPanel(close)
+      val start = ModalManager.start
+      when (linkedPanelToggle(start.isTopModalOpen(ModalViewId.LINKED_DEVICES), start.hasModalOpen(ModalViewId.LINKED_DEVICES))) {
+        LinkedPanelToggle.Open -> start.showModalCloseable(cardScreen = true, id = ModalViewId.LINKED_DEVICES) { close ->
+          PopopxLinkedDevicesPanel(close)
+        }
+        LinkedPanelToggle.Close -> start.closeModal()
+        LinkedPanelToggle.Keep -> Unit
       }
     }
   }
@@ -483,27 +498,37 @@ private fun MiddleColumn(tab: PopopxTab, userPickerState: MutableStateFlow<Anima
         }
       }
       PopopxTab.DISCOVER -> {
-        WithAppBar { PopopxDiscoverTabView() }
-        BottomOverlay { MacNodeCard() }
+        // The Mac Node card owns a row beneath the scrolling page instead of floating over it:
+        // as a full-size overlay its glass sat on the last list rows and double-printed both
+        // layers through the translucency. In the layout flow overlap is impossible by construction.
+        Column(Modifier.fillMaxSize()) {
+          Box(Modifier.weight(1f)) { WithAppBar { PopopxDiscoverTabView() } }
+          Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp)) { MacNodeCard() }
+        }
       }
       PopopxTab.ME -> {
-        WithAppBar {
-          PopopxMeView(
-            PopopxMeOverrides(
-              creditsEnabled = true,
-              linkedDevicesCard = { MeLinkedDevicesCard() },
-              embeddedDevicesCard = { MeEmbeddedDevicesCard() },
-              localAiCard = { MeLocalAiHealthCard() },
-              openSettings = { DesktopShellState.openSettings() },
-              openHelp = {
-                ModalManager.start.showModalCloseable(cardScreen = true) { _ ->
-                  PopopxDesktopHelpView()
-                }
-              },
-            )
-          )
+        // Same contract as Discover: the Linked device card gets its own row under the page.
+        Column(Modifier.fillMaxSize()) {
+          Box(Modifier.weight(1f)) {
+            WithAppBar {
+              PopopxMeView(
+                PopopxMeOverrides(
+                  creditsEnabled = true,
+                  linkedDevicesCard = { MeLinkedDevicesCard() },
+                  embeddedDevicesCard = { MeEmbeddedDevicesCard() },
+                  localAiCard = { MeLocalAiHealthCard() },
+                  openSettings = { DesktopShellState.openSettings() },
+                  openHelp = {
+                    ModalManager.start.showModalCloseable(cardScreen = true) { _ ->
+                      PopopxDesktopHelpView()
+                    }
+                  },
+                )
+              )
+            }
+          }
+          Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp)) { LinkedDeviceCard() }
         }
-        BottomOverlay { LinkedDeviceCard() }
       }
     }
   }
@@ -553,13 +578,6 @@ private fun MeLocalAiHealthCard() {
         }
       }
     )
-  }
-}
-
-@Composable
-private fun BottomOverlay(content: @Composable () -> Unit) {
-  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-    Box(Modifier.padding(10.dp)) { content() }
   }
 }
 
@@ -1026,31 +1044,50 @@ private fun LinkedDeviceCard() {
   val linked = DesktopPairingStore.record
   val locked = DesktopPairingStore.lockedByPrimary
   val mock = DesktopPairingStore.mockEnabled
-  Row(
+  // Two rows: the pill and title share the first, the detail and the two actions the second. In a
+  // single Row the pill (up to ~154dp) plus both buttons left the weight(1f) title column a few
+  // points wide, so its two-line text stacked one character per line.
+  Column(
     Modifier.fillMaxWidth().glassPanel(desktopRaisedTint(), 16.dp).padding(horizontal = 14.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
   ) {
-    StatusDot(
-      when {
-        locked -> stringResource(MR.strings.shell_card_revoked) to Color(0xFFFF453A)
-        linked != null -> (if (linked.simulated) stringResource(MR.strings.shell_status_mock_link) else stringResource(MR.strings.shell_status_linked)) to Color(0xFF34C759)
-        mock -> stringResource(MR.strings.shell_status_mock) to Color(0xFFFF9F0A)
-        else -> stringResource(MR.strings.shell_status_unlinked) to Color(0xFFFF9F0A)
-      }
-    )
-    Spacer(Modifier.width(10.dp))
-    Column(Modifier.weight(1f)) {
-      Text(stringResource(MR.strings.shell_card_device_auth), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      StatusDot(
+        when {
+          locked -> stringResource(MR.strings.shell_card_revoked) to Color(0xFFFF453A)
+          linked != null -> (if (linked.simulated) stringResource(MR.strings.shell_status_mock_link) else stringResource(MR.strings.shell_status_linked)) to Color(0xFF34C759)
+          mock -> stringResource(MR.strings.shell_status_mock) to Color(0xFFFF9F0A)
+          else -> stringResource(MR.strings.shell_status_unlinked) to Color(0xFFFF9F0A)
+        }
+      )
+      Spacer(Modifier.width(10.dp))
+      Text(
+        stringResource(MR.strings.shell_card_device_auth),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
       Text(
         linked?.let { stringResource(MR.strings.shell_card_synced, it.displayName, DesktopSyncJournal.envelopes) } ?: stringResource(MR.strings.shell_card_link_hint),
         fontSize = 10.sp,
         color = desktopSecondaryInk(),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
       )
+      TextButton(
+        onClick = { DesktopShellState.openVoucher() },
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+      ) { Text(stringResource(MR.strings.shell_voucher), fontSize = 11.sp, maxLines = 1) }
+      TextButton(
+        onClick = { DesktopShellState.openLinkedDevices() },
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+      ) { Text(stringResource(MR.strings.shell_manage), fontSize = 11.sp, maxLines = 1) }
     }
-    TextButton(onClick = { DesktopShellState.openVoucher() }) { Text(stringResource(MR.strings.shell_voucher), fontSize = 11.sp) }
-    TextButton(onClick = { DesktopShellState.openLinkedDevices() }) { Text(stringResource(MR.strings.shell_manage), fontSize = 11.sp) }
   }
 }
 
@@ -1127,35 +1164,52 @@ private fun MacNodeCard() {
   }
 
   val current = status
-  Row(
+  // Two rows, same reason as LinkedDeviceCard above: the pill and the two buttons must never
+  // squeeze the title/detail column down to one character per line.
+  Column(
     Modifier.fillMaxWidth().glassPanel(desktopRaisedTint(), 16.dp).padding(horizontal = 14.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
   ) {
-    StatusDot(
-      when (current?.state) {
-        MacNodeProbe.State.Running -> stringResource(MR.strings.shell_node_running) to Color(0xFF34C759)
-        MacNodeProbe.State.Unauthorized -> stringResource(MR.strings.shell_node_denied) to Color(0xFFFF453A)
-        MacNodeProbe.State.Unreachable -> stringResource(MR.strings.shell_node_unreachable) to Color(0xFFFF9F0A)
-        MacNodeProbe.State.NotRunning -> stringResource(MR.strings.shell_node_not_running) to desktopSecondaryInk()
-        null -> if (probing) stringResource(MR.strings.shell_node_probing) to desktopSecondaryInk() else stringResource(MR.strings.shell_node_idle) to desktopSecondaryInk()
-      }
-    )
-    Spacer(Modifier.width(10.dp))
-    Column(Modifier.weight(1f)) {
-      Text(stringResource(MR.strings.shell_node_title), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      StatusDot(
+        when (current?.state) {
+          MacNodeProbe.State.Running -> stringResource(MR.strings.shell_node_running) to Color(0xFF34C759)
+          MacNodeProbe.State.Unauthorized -> stringResource(MR.strings.shell_node_denied) to Color(0xFFFF453A)
+          MacNodeProbe.State.Unreachable -> stringResource(MR.strings.shell_node_unreachable) to Color(0xFFFF9F0A)
+          MacNodeProbe.State.NotRunning -> stringResource(MR.strings.shell_node_not_running) to desktopSecondaryInk()
+          null -> if (probing) stringResource(MR.strings.shell_node_probing) to desktopSecondaryInk() else stringResource(MR.strings.shell_node_idle) to desktopSecondaryInk()
+        }
+      )
+      Spacer(Modifier.width(10.dp))
+      Text(
+        stringResource(MR.strings.shell_node_title),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
       Text(
         current?.detail ?: stringResource(MR.strings.shell_node_footnote),
         fontSize = 10.sp,
         color = desktopSecondaryInk(),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
       )
+      TextButton(
+        onClick = { probeNow() },
+        enabled = !probing,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+      ) { Text(stringResource(MR.strings.shell_node_probe), fontSize = 11.sp, maxLines = 1) }
+      TextButton(
+        onClick = { MacNodeProbe.openConsole(current?.offer ?: MacNodeProbe.loadOffer()) },
+        enabled = current?.state == MacNodeProbe.State.Running || current?.state == MacNodeProbe.State.Unauthorized,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+      ) { Text(stringResource(MR.strings.shell_node_console), fontSize = 11.sp, maxLines = 1) }
     }
-    TextButton(onClick = { probeNow() }, enabled = !probing) { Text(stringResource(MR.strings.shell_node_probe), fontSize = 11.sp) }
-    TextButton(
-      onClick = { MacNodeProbe.openConsole(current?.offer ?: MacNodeProbe.loadOffer()) },
-      enabled = current?.state == MacNodeProbe.State.Running || current?.state == MacNodeProbe.State.Unauthorized,
-    ) { Text(stringResource(MR.strings.shell_node_console), fontSize = 11.sp) }
   }
 }
 

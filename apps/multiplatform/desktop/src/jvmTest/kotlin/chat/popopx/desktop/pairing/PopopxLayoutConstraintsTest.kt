@@ -70,6 +70,35 @@ class PopopxLayoutConstraintsTest {
     assertTrue("TextOverflow.Ellipsis" in window, "the capped label must ellipsise instead of wrapping into a tower")
   }
 
+  // The Me/Discover status cards used to be a full-size Box overlay; their glass double-printed the
+  // last list rows and their single Row starved the text column. Both branches must keep the
+  // page in a weighted box with the card in its own row beneath it, and no overlay helper may return.
+  @Test
+  fun statusCardsKeepTheirOwnRowBeneathThePage() {
+    val code = codeOnly(workbench)
+    assertFalse("BottomOverlay" in code, "a floating overlay reintroduces the double-printed list rows")
+    val start = code.indexOf("private fun MiddleColumn")
+    assertTrue(start >= 0, "MiddleColumn missing")
+    val nextComposable = code.indexOf("@Composable", start)
+    val middle = code.substring(start, if (nextComposable > start) nextComposable else code.length)
+    assertTrue("MacNodeCard()" in middle, "the Mac Node card must still render on Discover")
+    assertTrue("LinkedDeviceCard()" in middle, "the Linked device card must still render on Me")
+    val weightedBoxes = Regex("Box\\(Modifier\\.weight\\(1f\\)\\)").findAll(middle).count()
+    assertTrue(weightedBoxes >= 3, "Cabin, Discover and Me each keep the page in a weight(1f) box, found $weightedBoxes")
+  }
+
+  @Test
+  fun statusCardTitlesCannotStackOneCharacterPerLine() {
+    for (fn in listOf("private fun MacNodeCard", "private fun LinkedDeviceCard")) {
+      val start = workbench.indexOf(fn)
+      assertTrue(start >= 0, "$fn missing")
+      val nextComposable = workbench.indexOf("@Composable", start)
+      val body = workbench.substring(start, if (nextComposable > start) nextComposable else workbench.length)
+      assertTrue("maxLines = 1" in body, "$fn must cap its title at one line")
+      assertTrue("TextOverflow.Ellipsis" in body, "$fn must ellipsise instead of wrapping")
+    }
+  }
+
   @Test
   fun cabinHelperCardStaysInTheLayoutFlow() {
     val start = workbench.indexOf("PopopxTab.CABIN ->")

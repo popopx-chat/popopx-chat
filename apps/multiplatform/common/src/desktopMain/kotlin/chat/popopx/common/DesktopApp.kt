@@ -35,6 +35,7 @@ import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.*
+import java.awt.Desktop
 import java.awt.Frame
 import java.awt.Point
 import java.awt.event.WindowEvent
@@ -44,6 +45,17 @@ import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 
 val popopxWindowState = PopopxWindowState()
+
+// The Compose-scoped quit action, installed while the application composes. Every user-facing exit
+// — the app menu item, ⌘Q through AWT's QuitHandler, the tray and the Settings button — calls
+// quitPopopx(), which ends the Compose application so composition teardown runs; showApp() then
+// calls exitProcess(0) and the OS releases the single-instance file lock, the sync socket and every
+// core thread with the process. Only a quit before composition exists exits the VM directly.
+private var popopxQuitAction: (() -> Unit)? = null
+
+fun quitPopopx() {
+  (popopxQuitAction ?: { exitProcess(0) })()
+}
 
 /**
  * Set by the :desktop module before showApp(): lets it apply the native window backdrop without
@@ -55,6 +67,7 @@ fun showApp() {
   // Probe SystemTray off the EDT — the lazy's first read would otherwise block the
   // EDT during composition; JDK-8322750's GNOME detection forks a subprocess.
   trayIsAvailable
+  installQuitHandler()
   while (true) {
     val closedByError = mutableStateOf(false)
     application(exitProcessOnExit = false) {
@@ -165,6 +178,10 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
     }, title = "POPOPX") {
       popopxWindowState.window = window
       LaunchedEffect(Unit) { onDesktopWindowCreated?.invoke(window) }
+      DisposableEffect(Unit) {
+        popopxQuitAction = { exitApplication() }
+        onDispose { popopxQuitAction = null }
+      }
       // Rebuilt from scratch when the language changes (see languageTag above), so the menu bar
       // and every screen re-resolve their moko strings against the new Locale in one pass.
       key(languageTag) {
@@ -173,7 +190,7 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
             Item(stringResource(MR.strings.shell_mb_settings), onClick = { PopopxDesktopHost.intents?.openSettings() }, shortcut = primaryShortcut(Key.Comma))
             Item(stringResource(MR.strings.shell_mb_linked_devices), onClick = { PopopxDesktopHost.intents?.openLinkedDevices() })
             Separator()
-            Item(stringResource(MR.strings.shell_mb_quit, "POPOPX"), onClick = { exitApplication() }, shortcut = primaryShortcut(Key.Q))
+            Item(stringResource(MR.strings.shell_mb_quit, "POPOPX"), onClick = { quitPopopx() }, shortcut = primaryShortcut(Key.Q))
           }
           Menu(stringResource(MR.strings.shell_mb_file)) {
             Item(stringResource(MR.strings.shell_mb_new_connection), onClick = { PopopxDesktopHost.intents?.newConnection() }, shortcut = primaryShortcut(Key.N))
@@ -300,26 +317,38 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
   }
 }
 
-// Not invoked for macOS Cmd+Q — that goes through AWT's default QuitHandler and
-// exits the process directly. Intentional: Cmd+Q is canonical "always quit" on macOS.
+// macOS delivers ⌘Q and the native app-menu Quit as an AWT quit request, not as a window close, so
+// without this handler the VM exited directly and skipped the single quit path the menu item, the
+// tray and the Settings button share. The handler deliberately does not answer with performQuit():
+// quitPopopx() ends the application and showApp() exits the VM only after composition teardown.
+private fun installQuitHandler() {
+  if (!desktopPlatform.isMac()) return
+  if (!Desktop.isDesktopSupported()) return
+  val desktop = Desktop.getDesktop()
+  if (!desktop.isSupported(Desktop.Action.APP_QUIT_HANDLER)) return
+  desktop.setQuitHandler { _, _ -> quitPopopx() }
+}
+
+// Window-close policy (red dot, ⌘W). macOS ⌘Q is not routed here — it arrives at the QuitHandler
+// installed in showApp() and exits through quitPopopx() like every other user-facing quit.
 private fun ApplicationScope.handleCloseRequest(closedByError: MutableState<Boolean>) {
   // Crash dispatch — bypass user-facing policy and exit; outer loop will restart.
   if (closedByError.value) {
-    exitApplication()
+    quitPopopx()
     return
   }
   val pref = ChatController.appPrefs.closeBehavior
   when (pref.get()) {
-    CloseBehavior.Quit -> exitApplication()
+    CloseBehavior.Quit -> quitPopopx()
     CloseBehavior.MinimizeToTray -> if (trayIsAvailable && singleInstanceLock) {
       popopxWindowState.windowVisible.value = false
-    } else exitApplication()
+    } else quitPopopx()
     CloseBehavior.Ask -> if (trayIsAvailable && singleInstanceLock) {
       requestCloseBehavior()
     } else {
       // Tray unavailable — Minimize is not a real option; remember Quit and exit.
       pref.set(CloseBehavior.Quit)
-      exitApplication()
+      quitPopopx()
     }
   }
 }

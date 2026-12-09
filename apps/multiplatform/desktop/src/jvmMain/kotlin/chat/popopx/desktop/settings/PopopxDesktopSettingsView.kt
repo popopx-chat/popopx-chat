@@ -47,6 +47,7 @@ import chat.popopx.common.platform.applyDesktopLanguage
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.desktopLanguages
 import chat.popopx.common.platform.rememberDesktopLanguageTag
+import chat.popopx.common.quitPopopx
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.components.PopopxSwitch
@@ -226,6 +227,19 @@ fun PopopxDesktopSettingsView() {
 
     SectionDividerSpaced()
     MediaCompressionSection()
+
+    // Same quit path as the app menu's ⌘Q, the tray item and macOS's native Quit request: one seam
+    // that ends the application and releases the single-instance lock, sockets and core threads
+    // with the process.
+    SectionDividerSpaced()
+    PopopxSection {
+      SettingsRow(
+        label = stringResource(MR.strings.tray_quit),
+        icon = MR.images.ic_power_settings_new,
+        onClick = { quitPopopx() },
+        chevron = false,
+      )
+    }
 
     SectionBottomSpacer()
   }
