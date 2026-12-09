@@ -42,6 +42,16 @@ class AppLinksTest {
     assertEquals(upperCase, linkFromArgs(arrayOf(upperCase)), "scheme in another case")
   }
 
+  // the two custom pairing codes are accepted as their own kinds, not misfiled as contact links
+  @Test
+  fun acceptsDeviceSyncAndRemoteCtrlCodes() {
+    val sync = "popopx://link-device?v=1&device=QUJDREVGRw&did=ab-12&token=tok3n&name=MacBook" +
+      "&lan=192.168.1.20&port=50001&sync=50140&iat=1765000000000&exp=1765003600000&sig=c2ln"
+    assertEquals(sync, linkFromArgs(arrayOf(sync)), "device-sync offer")
+    val ctrl = "xrcp:/Zm9vYmFy@192.168.1.2:64370#/?v=1-4&app=9.9.9"
+    assertEquals(ctrl, linkFromArgs(arrayOf(ctrl)), "remote-control invitation")
+  }
+
   @Test
   fun ignoresWebAndOtherLinks() {
     assertNull(linkFromArgs(arrayOf("https://popopx.chat/contact#/?v=2-7")), "web link")

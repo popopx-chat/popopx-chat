@@ -1,16 +1,18 @@
 package chat.popopx.common
 
 import chat.popopx.common.platform.chatModel
-import chat.popopx.common.views.chatlist.isAppLink
-import chat.popopx.common.views.chatlist.isConnectionLink
+import chat.popopx.common.views.chatlist.PopopxLinkKind
+import chat.popopx.common.views.chatlist.popopxLinkKind
 import java.awt.Desktop
 
 // A one-time link with its post-quantum key is about 2 KB, near 4 KB with a second such key;
 // the bound caps what the app accepts from outside.
 internal const val MAX_LINK_BYTES = 8192
 
+// every recognised code kind is accepted, including the device-sync offer and the xrcp
+// remote-control invitation, which the old greedy popopx: prefix check misfiled
 internal fun isAcceptedLink(uri: String): Boolean =
-  uri.toByteArray(Charsets.UTF_8).size <= MAX_LINK_BYTES && (isAppLink(uri) || isConnectionLink(uri))
+  uri.toByteArray(Charsets.UTF_8).size <= MAX_LINK_BYTES && popopxLinkKind(uri) != PopopxLinkKind.Other
 
 fun linkFromArgs(args: Array<String>): String? =
   args.singleOrNull()?.takeIf(::isAcceptedLink)

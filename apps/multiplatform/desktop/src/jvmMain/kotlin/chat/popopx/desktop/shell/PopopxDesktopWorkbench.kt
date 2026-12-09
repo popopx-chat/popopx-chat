@@ -71,10 +71,11 @@ import chat.popopx.common.mesh.PopopxMeshFusePhase
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.views.cabin.PopopxCabinStore
 import chat.popopx.common.views.chat.ChatView
+import chat.popopx.common.views.chatlist.PopopxLinkKind
 import chat.popopx.common.views.chatlist.UserPicker
 import chat.popopx.common.views.chatlist.connectIfOpenedViaUri
-import chat.popopx.common.views.chatlist.isConnectionLink
 import chat.popopx.common.views.chatlist.openChat
+import chat.popopx.common.views.chatlist.popopxLinkKind
 import chat.popopx.common.views.contacts.ContactListNavLinkView
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.me.PopopxMeOverrides
@@ -847,7 +848,7 @@ private fun LinkedRosterRowInfoDialog(row: PopopxLinkedRosterRow, onDismiss: () 
         TextButton(onClick = {
           onDismiss()
           val text = runCatching { clipboard.getText()?.text }.getOrNull()?.trim().orEmpty()
-          if (isConnectionLink(text)) {
+          if (popopxLinkKind(text) != PopopxLinkKind.Other) {
             connectIfOpenedViaUri(chatModel.remoteHostId(), text, chatModel)
           } else {
             ModalManager.start.showModalCloseable { close ->

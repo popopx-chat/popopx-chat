@@ -54,6 +54,7 @@ import chat.popopx.common.views.chat.topPaddingToContent
 import chat.popopx.common.views.badges.*
 import chat.popopx.common.views.newchat.*
 import chat.popopx.common.views.onboarding.*
+import chat.popopx.common.views.remote.showAddingMobileDevice
 import chat.popopx.common.views.usersettings.*
 import chat.popopx.common.views.usersettings.networkAndServers.UsageConditionsView
 import chat.popopx.res.*
@@ -744,11 +745,12 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
       }
     }
     // The old bottom "Paste link" banner connected straight from the clipboard when it held a
-    // connection link; the plus menu keeps that exact route and falls back to the connect screen.
+    // connection link; the plus menu keeps that exact route for every recognised code (contact,
+    // device sync and remote control) and falls back to the connect screen.
     val pasteInviteLink: (() -> Unit)? = if (PopopxMacMessagesChrome.plusMenuShowsPasteLink(appPlatform.isDesktop)) {
       {
         val text = runCatching { clipboard.getText()?.text }.getOrNull()?.trim().orEmpty()
-        if (isConnectionLink(text)) {
+        if (popopxLinkKind(text) != PopopxLinkKind.Other) {
           connectIfOpenedViaUri(chatModel.remoteHostId(), text, chatModel)
         } else {
           openNewChat(NewChatOption.CONNECT, false)()
@@ -925,6 +927,15 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel) {
     // branched on the scheme before the connection dispatch, which an app link must never reach
     // an app link must not tear down a redemption in flight
     if (!isBadgeLinkIssuing()) openAppLink(rhId, uri)
+  } else if (appPlatform.isDesktop && isDeviceLinkOffer(uri)) {
+    // a device-sync code is minted on the phone side and scanned from this Mac's QR; a code pasted
+    // into the Mac reaches the pairing gate with a fresh QR, never the contact connector below
+    ModalManager.closeAllModalsEverywhere()
+    chatModel.controller.appPrefs.onboardingStage.set(OnboardingStage.LinkAMobile)
+  } else if (appPlatform.isDesktop && isRemoteCtrlInvitation(uri)) {
+    // an xrcp invitation is minted by a desktop and scanned by the phone; pasted back into a Mac
+    // it asks for this Mac's remote-control pairing QR, which the connect screen shows
+    showAddingMobileDevice(mutableStateOf(false))
   } else if (popopxEcoOpenLink(rhId, uri)) {
     // an eco link carries a payload beside its address, so it owns its own connection:
     // the generic branch below would plan the address and silently lose the payload
@@ -951,6 +962,32 @@ fun isAppLink(uri: String): Boolean =
 
 fun isConnectionLink(uri: String): Boolean =
   uri.startsWith("$connectionLinkScheme:", ignoreCase = true)
+
+// custom pairing codes ride on the popopx prefix too, so the scheme alone cannot classify a link;
+// the device-sync offer keeps its own spelling, and this check must precede isConnectionLink
+internal const val deviceLinkOfferPrefix = "popopx://link-device"
+internal const val remoteCtrlInvitationPrefix = "xrcp:/"
+
+fun isDeviceLinkOffer(uri: String): Boolean =
+  uri.startsWith(deviceLinkOfferPrefix, ignoreCase = true)
+
+fun isRemoteCtrlInvitation(uri: String): Boolean =
+  uri.startsWith(remoteCtrlInvitationPrefix, ignoreCase = true)
+
+// every kind of code a paste or an OS open can carry; routing keys on this and never on the
+// greedy popopx: prefix, which sent popopx://link-device sync codes into the contact connector
+enum class PopopxLinkKind { AppLink, Connection, DeviceSync, RemoteCtrl, Other }
+
+fun popopxLinkKind(text: String): PopopxLinkKind {
+  val uri = text.trim()
+  return when {
+    isAppLink(uri) -> PopopxLinkKind.AppLink
+    isDeviceLinkOffer(uri) -> PopopxLinkKind.DeviceSync
+    isRemoteCtrlInvitation(uri) -> PopopxLinkKind.RemoteCtrl
+    isConnectionLink(uri) -> PopopxLinkKind.Connection
+    else -> PopopxLinkKind.Other
+  }
+}
 
 // a link type added in a later version reaches this build too, so an unknown path asks for an update
 private fun openAppLink(rhId: Long?, uri: String) {

@@ -260,7 +260,7 @@ fun connectMobileDevice(rh: RemoteHostInfo, connecting: MutableState<Boolean>) {
   }
 }
 
-private fun showAddingMobileDevice(connecting: MutableState<Boolean>) {
+internal fun showAddingMobileDevice(connecting: MutableState<Boolean>) {
   ModalManager.start.showModalCloseable { close ->
     AddingMobileDevice(true, remember { mutableStateOf(false) }, connecting, close)
   }
