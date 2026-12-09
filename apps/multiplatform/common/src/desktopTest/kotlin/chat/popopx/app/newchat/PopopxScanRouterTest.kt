@@ -1,0 +1,154 @@
+package chat.popopx.app.newchat
+
+import chat.popopx.common.model.PopopxLinkKind
+import chat.popopx.common.model.PopopxScanRouter
+import chat.popopx.common.model.PopopxScannedPayload
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+// The one classifier behind every entry that reads attacker-controlled text: the generic scan page,
+// its paste row, and the `Use from desktop` pairing page. The four routes must stay apart — the sheets
+// behind RemoteCtrl/DeviceSync authorize far more than a chat link does — and the desktop JVM lane has
+// no native markdown parser, so connection shapes are injected while every other stage stays real.
+
+class PopopxScanRouterTest {
+  private val token = "A".repeat(32) // unpadded base64url, decodes to 24 bytes
+
+  // The pinned 32-byte ed25519 device key from the PECS fixtures, and an 8-byte hex nonce.
+  private val devicePk = "Kay64UG8yvCyLhqU000LxzYeUm0L_hLIl5S8kyKWbdc"
+
+  // Loopback only: fixtures in this lane must never name a production host.
+  private val desktopInvitation =
+    "xrcp:/AbCdEf0123456789@127.0.0.1:5223#/?v=1-1&app=2.3.0.10&skey=abc&idkey=def&dh=ghi"
+
+  private val deviceLinkOffer =
+    "popopx://link-device?v=1&token=$token&lan=192.168.1.5&port=47820&exp=4102444800000"
+
+  private val pecsCode =
+    "popopx://device-pair?v=1&id=POPX-A1B2-C3D4&pk=$devicePk&n=0011223344556677" +
+      "&scopes=gpio.control,sensor.read&caps=wifi&name=Green%20Node%201&chip=ESP32-S3" +
+      "&lan=192.168.1.9&port=47820&exp=4102444800000"
+
+  // The codec's alternate `popopx:/i/v1/` spelling keeps the fixture off any production host.
+  private val sealedInvite = "popopx:/i/v1/AAECAwQFBgcICQoL"
+
+  private val plainChatLink = "https://smp8.example.invalid/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw"
+
+  private fun classify(raw: String, shape: PopopxScanRouter.ConnectionShape? = null): PopopxScannedPayload =
+    PopopxScanRouter.classify(raw) { shape }
+
+  private val anyLink = PopopxScanRouter.ConnectionShape.Link
+
+  @Test
+  fun eachCategoryRoutesToItsKind() {
+    assertEquals(PopopxLinkKind.RemoteCtrl, classify(desktopInvitation).kind)
+    assertEquals(PopopxLinkKind.DeviceSync, classify(deviceLinkOffer).kind)
+    assertEquals(PopopxLinkKind.DeviceSync, classify(pecsCode).kind)
+    assertEquals(PopopxLinkKind.Connection, classify(sealedInvite).kind)
+    assertEquals(PopopxLinkKind.Connection, classify(plainChatLink, anyLink).kind)
+    assertEquals(PopopxLinkKind.Connection, classify("@alice", PopopxScanRouter.ConnectionShape.Name).kind)
+    assertEquals(PopopxLinkKind.Invalid, classify("hello there").kind)
+  }
+
+  @Test
+  fun theRealShapesStillParse() {
+    val desktop = assertIs<PopopxScannedPayload.RemoteCtrl>(classify(desktopInvitation))
+    assertEquals(desktopInvitation, desktop.text)
+    // The parsed offers travel with the route, so hosts never re-parse.
+    val device = assertIs<PopopxScannedPayload.DeviceLink>(classify(deviceLinkOffer))
+    assertEquals(47820, device.offer.port)
+    val pecs = assertIs<PopopxScannedPayload.PecsPairing>(classify(pecsCode))
+    assertEquals("POPX-A1B2-C3D4", pecs.offer.deviceId)
+  }
+
+  @Test
+  fun desktopInvitationShapeIsCheckedNotTrusted() {
+    assertTrue(PopopxScanRouter.isDesktopPairingInvitation(desktopInvitation))
+    val negatives = listOf(
+      "xrcp:/only-a-prefix",
+      "xrcp:/AbCdEf0123456789@127.0.0.1:5223?v=1-1", // no `#/?` marker
+      "xrcp:/AbCdEf0123456789@127.0.0.1:5223#/?app=1-1", // no `v=` query segment
+      "xrcp:/AbCdEf0123456789@127.0.0.1#/?v=1-1", // no port in the authority
+      "xrcp:/127.0.0.1:5223#/?v=1-1", // no invitation id
+      "popopx:/AbCdEf0123456789@127.0.0.1:5223#/?v=1-1", // wrong scheme
+      "xrcp:/AbCdEf0123456789@127.0.0.1:5223#/?xv=1-1", // `v=` must start a segment
+    )
+    for (raw in negatives) {
+      assertFalse(PopopxScanRouter.isDesktopPairingInvitation(raw), raw)
+      // A resolver that claims everything as a chat link still must not land on RemoteCtrl.
+      assertEquals(PopopxLinkKind.Connection, classify(raw, anyLink).kind, raw)
+    }
+  }
+
+  @Test
+  fun pairingCodesCannotBeStolenByTheConnectionClassifier() {
+    // Sub-protocols are recognised before the plain-link classifier; prove it by injecting a resolver
+    // that would call everything a chat link.
+    assertIs<PopopxScannedPayload.RemoteCtrl>(classify(desktopInvitation, anyLink))
+    assertIs<PopopxScannedPayload.DeviceLink>(classify(deviceLinkOffer, anyLink))
+    assertIs<PopopxScannedPayload.PecsPairing>(classify(pecsCode, anyLink))
+    assertIs<PopopxScannedPayload.ChatLink>(classify(sealedInvite, anyLink))
+  }
+
+  @Test
+  fun theFourShapesStayClassifiedApart() {
+    // A PECS code never becomes a device-link offer and vice versa; sibling hosts and wrong case are
+    // no pairing code at all.
+    assertIs<PopopxScannedPayload.DeviceLink>(classify(deviceLinkOffer))
+    assertIs<PopopxScannedPayload.PecsPairing>(classify(pecsCode))
+    for (raw in listOf(
+      deviceLinkOffer.replace("popopx://link-device", "POPOPX://link-device"),
+      pecsCode.replace("popopx://device-pair", "popopx://device-pairX"),
+      "https://example.invalid/device-pair?$pecsCode",
+      "popopx://link-device?$pecsCode",
+    )) {
+      assertEquals(PopopxLinkKind.Invalid, classify(raw).kind, raw)
+    }
+  }
+
+  @Test
+  fun sealedInvitesAreConnectionNotInvalid() {
+    assertIs<PopopxScannedPayload.ChatLink>(classify(sealedInvite))
+    // Damaged sealed links keep the plain-link refusal: no envelope, no invitation claim.
+    assertEquals(PopopxLinkKind.Invalid, classify("popopx:/i/v1/", null).kind)
+    assertEquals(PopopxLinkKind.Invalid, classify("popopx:/i/v1/%%%", null).kind)
+  }
+
+  @Test
+  fun surroundingNoiseIsTrimmedBeforeRouting() {
+    val padded = "  \n$desktopInvitation\n\t "
+    val payload = assertIs<PopopxScannedPayload.RemoteCtrl>(classify(padded))
+    assertEquals(desktopInvitation, payload.text)
+    val bom = assertIs<PopopxScannedPayload.DeviceLink>(classify("\uFEFF$deviceLinkOffer"))
+    assertEquals(deviceLinkOffer, bom.text)
+    assertEquals(PopopxLinkKind.Invalid, classify("   \n\t ").kind)
+    assertEquals(PopopxLinkKind.Invalid, classify("").kind)
+  }
+
+  @Test
+  fun contactNamesAndLinksRouteAsConnection() {
+    val name = assertIs<PopopxScannedPayload.ContactName>(classify("  @alice\n", PopopxScanRouter.ConnectionShape.Name))
+    assertEquals("@alice", name.text)
+    val link = assertIs<PopopxScannedPayload.ChatLink>(classify(plainChatLink, anyLink))
+    assertEquals(plainChatLink, link.text)
+    // The resolver's refusal is the Invalid route, never a guessed connection.
+    assertEquals(PopopxLinkKind.Invalid, classify(plainChatLink, null).kind)
+  }
+
+  @Test
+  fun hostileTextNeverThrows() {
+    for (raw in listOf(
+      "\u0000$desktopInvitation",
+      "\u0000popopx://link-device?$deviceLinkOffer",
+      "popopx:/i/v1/\u0000",
+      "xrcp:/" + "a".repeat(8192),
+      "popopx://link-device?v=1&token=$token&lan=1.2.3.4%00",
+    )) {
+      // Any route is acceptable; crashing is not (a crash here kills the app on a scanned QR).
+      classify(raw)
+    }
+  }
+}

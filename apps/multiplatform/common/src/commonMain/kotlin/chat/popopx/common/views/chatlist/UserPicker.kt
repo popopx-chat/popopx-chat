@@ -26,11 +26,15 @@ import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatController.stopRemoteHostAndReloadHosts
 import chat.popopx.common.model.ChatModel.controller
+import chat.popopx.common.embedded.PopopxDevicePairRequests
+import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.CreateProfile
 import chat.popopx.common.views.localauth.VerticalDivider
+import chat.popopx.common.views.newchat.NewChatOption
+import chat.popopx.common.views.newchat.NewChatView
 import chat.popopx.common.views.remote.*
 import chat.popopx.common.views.usersettings.*
 import chat.popopx.common.views.usersettings.AppearanceScope.ColorModeSwitcher
@@ -383,7 +387,26 @@ private fun GlobalSettingsSection(
       text,
       click = {
         ModalManager.start.showCustomModal { close ->
-          ConnectDesktopView(close)
+          ConnectDesktopView(
+            close = close,
+            onScannedNonDesktopPayload = { payload ->
+              // Reverse fusion: the desktop page hands every code it does not own back here. Close it
+              // first (ModalManager supports close-then-show without losing the new view), hide this
+              // picker, then open whatever the classifier named.
+              close()
+              userPickerState.value = AnimatedViewState.HIDING
+              when (payload) {
+                is PopopxScannedPayload.DeviceLink -> PopopxLinkDeviceRequests.pending = payload.offer
+                is PopopxScannedPayload.PecsPairing -> PopopxDevicePairRequests.pending = payload.offer
+                is PopopxScannedPayload.ChatLink, is PopopxScannedPayload.ContactName -> {
+                  ModalManager.start.showModalCloseable { closeNewChat ->
+                    NewChatView(chatModel.currentRemoteHost.value, NewChatOption.CONNECT, close = closeNewChat, initialScanText = payload.text)
+                  }
+                }
+                is PopopxScannedPayload.RemoteCtrl, PopopxScannedPayload.Invalid -> {}
+              }
+            }
+          )
         }
       },
       disabled = stopped

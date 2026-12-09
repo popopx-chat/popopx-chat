@@ -46,6 +46,7 @@ import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.item.CIFileViewScope
 import chat.popopx.common.views.chat.topPaddingToContent
 import chat.popopx.common.views.helpers.*
+import chat.popopx.common.views.remote.ConnectDesktopView
 import chat.popopx.common.views.usersettings.*
 import chat.popopx.common.BuildConfigCommon
 import chat.popopx.common.invite.PopopxInviteShareForm
@@ -59,13 +60,24 @@ enum class NewChatOption {
 }
 
 @Composable
-fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRCodeScanner: Boolean = false, onboarding: Boolean = false, close: () -> Unit) {
+fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRCodeScanner: Boolean = false, onboarding: Boolean = false, close: () -> Unit, initialScanText: String? = null) {
   val selection = remember { stateGetOrPut("selection") { selection } }
   val showQRCodeScanner = remember { stateGetOrPut("showQRCodeScanner") { showQRCodeScanner } }
   val contactConnection: MutableState<PendingContactConnection?> = rememberSaveable(stateSaver = serializableSaver()) { mutableStateOf(chatModel.showingInvitation.value?.conn) }
   val connLinkInvitation by remember { derivedStateOf { chatModel.showingInvitation.value?.connLink ?: CreatedConnLink("", null) } }
   val creatingConnReq = rememberSaveable { mutableStateOf(false) }
   val pastedLink = rememberSaveable { mutableStateOf("") }
+  // Handoff from another entry ("Use from desktop" closing itself and reopening this page): the text is
+  // routed once, exactly as if it had been scanned here.
+  LaunchedEffect(Unit) {
+    val initial = initialScanText?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+    routePopopxText(rh?.remoteHostId, initial, showQRCodeScanner, pastedLink, close) {
+      AlertManager.shared.showAlertMsg(
+        title = generalGetString(MR.strings.invalid_qr_code),
+        text = generalGetString(MR.strings.code_you_scanned_is_not_popopx_link_qr_code)
+      )
+    }
+  }
   LaunchedEffect(selection.value) {
     if (
       selection.value == NewChatOption.INVITE
@@ -664,9 +676,10 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
       connectProgressManager.cancelConnectProgress()
     }
   }
-  // A `popopx://link-device` offer is a device pairing, not a contact link: it never goes
-  // through verifyAndConnect. It lands on the global confirmation bus so the card renders from
-  // App() — the same card a `popopx://` VIEW intent reaches.
+  // The scan row, the paste row and an initial text handed over by another entry share one router
+  // call: the classifier decides the route, this function executes it. A `popopx://link-device` or
+  // PECS code lands on its global confirmation bus (rendered from App()), `xrcp:/…` opens the desktop
+  // pairing page, and only a chat link or a direct contact name is handed to the connection funnel.
 
   if (BuildConfigCommon.POPOPX_ASSETS) {
     Image(
@@ -690,28 +703,11 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
 
     SectionView(stringResource(MR.strings.or_scan_qr_code), headerBottomPadding = 5.dp) {
       QRCodeScanner(showQRCodeScanner) { text ->
-        val offer = PopopxLinkOffer.parse(text)
-        val pairOffer = PopopxDevicePairOffer.parse(text)
-        if (offer != null) {
-          // Same scanner, second kind of code: a Mac pairing QR. Handled here, so the
-          // "not a POPOPX link" alert below can never fire on it.
-          showQRCodeScanner.value = false
-          PopopxLinkDeviceRequests.pending = offer
-          true
-        } else if (pairOffer != null) {
-          // Third kind: a PECS node's `popopx://device-pair` code; the owner sheet signs from App().
-          showQRCodeScanner.value = false
-          PopopxDevicePairRequests.pending = pairOffer
-          true
-        } else {
-          val linkVerified = verifyOnly(text)
-          if (!linkVerified) {
-            AlertManager.shared.showAlertMsg(
-              title = generalGetString(MR.strings.invalid_qr_code),
-              text = generalGetString(MR.strings.code_you_scanned_is_not_popopx_link_qr_code)
-            )
-          }
-          verifyAndConnect(rhId, text, close)
+        routePopopxText(rhId, text, showQRCodeScanner, pastedLink, close) {
+          AlertManager.shared.showAlertMsg(
+            title = generalGetString(MR.strings.invalid_qr_code),
+            text = generalGetString(MR.strings.code_you_scanned_is_not_popopx_link_qr_code)
+          )
         }
       }
     }
@@ -724,31 +720,8 @@ private fun PasteLinkView(rhId: Long?, pastedLink: MutableState<String>, showQRC
     val clipboard = LocalClipboardManager.current
     SectionItemView({
       val str = clipboard.getText()?.text ?: return@SectionItemView
-      // The same QR can arrive as text: open the authorization card, never the link connector.
-      val offer = PopopxLinkOffer.parse(str.trim())
-      if (offer != null) {
-        showQRCodeScanner.value = false
-        PopopxLinkDeviceRequests.pending = offer
-        return@SectionItemView
-      }
-      val pairOffer = PopopxDevicePairOffer.parse(str.trim())
-      if (pairOffer != null) {
-        showQRCodeScanner.value = false
-        PopopxDevicePairRequests.pending = pairOffer
-        return@SectionItemView
-      }
-      when (val target = strConnectTarget(str.trim())) {
-        is ConnectTarget.Link -> {
-          pastedLink.value = target.text
-          showQRCodeScanner.value = false
-          withBGApi { connect(rhId, target.text, close) { pastedLink.value = "" } }
-        }
-        is ConnectTarget.Name -> {
-          pastedLink.value = target.text
-          showQRCodeScanner.value = false
-          withBGApi { connect(rhId, target.text, close) { pastedLink.value = "" } }
-        }
-        null -> AlertManager.shared.showAlertMsg(
+      routePopopxText(rhId, str, showQRCodeScanner, pastedLink, close) {
+        AlertManager.shared.showAlertMsg(
           title = generalGetString(MR.strings.invalid_contact_link),
           text = generalGetString(MR.strings.the_text_you_pasted_is_not_a_link)
         )
@@ -891,16 +864,44 @@ private fun filteredProfiles(users: List<User>, searchTextOrPassword: String): L
   }
 }
 
-private fun verifyOnly(text: String?): Boolean = text != null && strIsPopopxLink(text)
-
-private suspend fun verifyAndConnect(rhId: Long?, text: String?, close: () -> Unit): Boolean {
-  if (text != null && strIsPopopxLink(text)) {
-    return withContext(Dispatchers.Default) {
-      connect(rhId, text, close)
+private fun routePopopxText(
+  rhId: Long?,
+  raw: String,
+  showQRCodeScanner: MutableState<Boolean>,
+  pastedLink: MutableState<String>,
+  close: () -> Unit,
+  showInvalidAlert: () -> Unit,
+): Boolean =
+  when (val payload = PopopxScanRouter.classify(raw)) {
+    is PopopxScannedPayload.RemoteCtrl -> {
+      // A desktop pairing invitation: the desktop page verifies it and owns its error dialogs.
+      showQRCodeScanner.value = false
+      ModalManager.start.showCustomModal { closeDesktop ->
+        ConnectDesktopView(close = closeDesktop, initialAddress = payload.text)
+      }
+      true
+    }
+    is PopopxScannedPayload.DeviceLink -> {
+      showQRCodeScanner.value = false
+      PopopxLinkDeviceRequests.pending = payload.offer
+      true
+    }
+    is PopopxScannedPayload.PecsPairing -> {
+      showQRCodeScanner.value = false
+      PopopxDevicePairRequests.pending = payload.offer
+      true
+    }
+    is PopopxScannedPayload.ChatLink, is PopopxScannedPayload.ContactName -> {
+      pastedLink.value = payload.text
+      showQRCodeScanner.value = false
+      withBGApi { connect(rhId, payload.text, close) { pastedLink.value = "" } }
+      true
+    }
+    PopopxScannedPayload.Invalid -> {
+      showInvalidAlert()
+      false
     }
   }
-  return false
-}
 
 private suspend fun connect(rhId: Long?, link: String, close: () -> Unit, cleanup: (() -> Unit)? = null): Boolean =
   planAndConnect(
@@ -947,22 +948,6 @@ private fun createInvitation(
       throw e
     }
   }
-}
-
-fun strIsPopopxLink(str: String): Boolean {
-  // Asked before the classifier, which only knows the plain shapes: an /i/v1/ share is an invitation
-  // precisely because its address is not readable here. A share of that shape which will not open is
-  // not an invitation this app can vouch for, so it is answered as any other unrecognised text is.
-  if (looksLikePopopxInviteLink(str)) {
-    val opened = popopxInviteLinkURI(str) ?: return false
-    return markdownSinglePopopxLink(opened)
-  }
-  return markdownSinglePopopxLink(str)
-}
-
-private fun markdownSinglePopopxLink(str: String): Boolean {
-  val parsedMd = parseToMarkdown(str)
-  return parsedMd != null && parsedMd.size == 1 && parsedMd[0].format is Format.PopopxLink
 }
 
 sealed class ConnectTarget {
