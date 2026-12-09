@@ -2778,6 +2778,10 @@
     <string name="close_behavior_dialog_minimize">最小化到系統匣</string>
     <string name="tray_show">顯示 POPOPX</string>
     <string name="tray_quit">結束 POPOPX</string>
+    <string name="shell_sign_out">退出目前使用者</string>
+    <string name="shell_sign_out_note">結束本機工作階段並回到掃碼授權畫面</string>
+    <string name="shell_sign_out_confirm_title">退出目前使用者？</string>
+    <string name="shell_sign_out_confirm_msg">這將結束此 Mac 上的工作階段並回到掃碼授權畫面；本機設定檔保留在這台 Mac 上，手機需要重新掃碼授權。</string>
     <string name="tray_tooltip">POPOPX</string>
     <string name="tray_tooltip_unread">POPOPX — %d 則未讀</string>
     <string name="appearance_minimize_to_tray">關閉到系統匣</string>

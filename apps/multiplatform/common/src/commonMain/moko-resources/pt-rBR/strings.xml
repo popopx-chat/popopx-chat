@@ -3936,6 +3936,10 @@
   <string name="shell_device_id">Dispositivo %1$s</string>
   <string name="shell_enter_app">Entrar no POPOPX</string>
   <string name="shell_unlink">Desvincular</string>
+  <string name="shell_sign_out">Sair da conta</string>
+  <string name="shell_sign_out_note">Encerrar esta sessão e voltar à tela de autorização por escaneamento</string>
+  <string name="shell_sign_out_confirm_title">Sair do usuário atual?</string>
+  <string name="shell_sign_out_confirm_msg">Isso encerra a sessão neste Mac e volta à tela de autorização por escaneamento. O perfil local permanece neste Mac; o telefone precisa autorizá-lo novamente.</string>
   <string name="shell_scan_title">Escaneie para autorizar</string>
   <string name="shell_phase_waiting">Aguardando autorização</string>
   <string name="shell_phase_linked">Conectado</string>

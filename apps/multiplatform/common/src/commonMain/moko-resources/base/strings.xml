@@ -4270,6 +4270,10 @@
   <string name="shell_device_id">Device %1$s</string>
   <string name="shell_enter_app">Enter POPOPX</string>
   <string name="shell_unlink">Unlink</string>
+  <string name="shell_sign_out">Sign out</string>
+  <string name="shell_sign_out_note">End this session and return to the scan authorization screen</string>
+  <string name="shell_sign_out_confirm_title">Sign out of the current user?</string>
+  <string name="shell_sign_out_confirm_msg">This ends the session on this Mac and returns to the scan authorization screen. The local profile and its data stay here; your phone can authorize this Mac again.</string>
   <string name="shell_scan_title">Scan to authorize</string>
   <string name="shell_phase_waiting">Waiting for authorization</string>
   <string name="shell_phase_linked">Connected</string>

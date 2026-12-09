@@ -3129,6 +3129,10 @@
   <string name="shell_device_id">设备 %1$s</string>
   <string name="shell_enter_app">进入 POPOPX</string>
   <string name="shell_unlink">解除关联</string>
+  <string name="shell_sign_out">退出当前用户</string>
+  <string name="shell_sign_out_note">结束本机会话并回到扫码授权界面</string>
+  <string name="shell_sign_out_confirm_title">退出当前用户？</string>
+  <string name="shell_sign_out_confirm_msg">这将结束此 Mac 上的会话并回到扫码授权界面；本地资料保留在这台 Mac 上，手机需要重新扫码授权。</string>
   <string name="shell_scan_title">扫码授权</string>
   <string name="shell_phase_waiting">等待授权</string>
   <string name="shell_phase_linked">已连接</string>

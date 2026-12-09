@@ -216,6 +216,13 @@ object DesktopLinkSync {
           controller.switchUIRemoteHost(null)
         } else {
           snapshot?.let { applySnapshotToCurrentUser(it) }
+          // Sign-out stops the session but keeps the local profile: the next authorization must
+          // restart chat for that retained user, not only refresh its snapshot.
+          if (chatModel.chatRunning.value != true) {
+            val active = ChatModel.currentUser.value ?: existing
+            runCatching { controller.startChat(active) }
+              .onFailure { Log.e(TAG, "link onboarding startChat: ${it.message}") }
+          }
         }
         controller.appPrefs.onboardingStage.set(OnboardingStage.OnboardingComplete)
         Log.d(TAG, "link onboarding: silent completion via ${plan.source} as ${plan.displayName}")

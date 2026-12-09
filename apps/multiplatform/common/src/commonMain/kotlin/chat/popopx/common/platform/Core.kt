@@ -285,6 +285,14 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
       } else {
         chatController.appPrefs.onboardingStage.set(OnboardingStage.Step1_POPOPXInfo)
       }
+    } else if (appPlatform.isDesktop && appPreferences.onboardingStage.get() == OnboardingStage.LinkAMobile) {
+      // A desktop waiting at the scan-authorization gate does not run the messaging session: sign-out
+      // keeps the local profile but stops chat, and the next authorization restarts it through
+      // DesktopLinkSync.completeLinkSilently. Skipping the startChat() deferred also skips the
+      // "start chat?" restart alert for a Mac that was signed out on purpose.
+      chatController.getUserChatData(null)
+      chatModel.localUserCreated.value = currentUser.value != null
+      chatModel.chatRunning.value = false
     } else if (startChat().await()) {
       val savedOnboardingStage = appPreferences.onboardingStage.get()
       val newStage = if (listOf(OnboardingStage.Step1_POPOPXInfo, OnboardingStage.Step2_CreateProfile).contains(savedOnboardingStage) && chatModel.users.size == 1) {

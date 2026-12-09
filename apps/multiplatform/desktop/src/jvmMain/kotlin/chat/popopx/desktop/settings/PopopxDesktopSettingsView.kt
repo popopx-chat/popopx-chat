@@ -62,6 +62,7 @@ import chat.popopx.common.views.usersettings.doWithAuth
 import chat.popopx.common.views.usersettings.networkAndServers.NetworkAndServersView
 import chat.popopx.common.views.database.DatabaseView
 import chat.popopx.desktop.devices.PopopxEmbeddedDevicesPanel
+import chat.popopx.desktop.pairing.DesktopSignOut
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
@@ -227,6 +228,29 @@ fun PopopxDesktopSettingsView() {
 
     SectionDividerSpaced()
     MediaCompressionSection()
+
+    // Signing out ends the session on this Mac and returns to the scan gate; the local profile and
+    // its data stay (the phone is the primary), so the same phone can authorize this Mac again.
+    // The action runs on its own scope because it closes the Settings modal it was invoked from.
+    SectionDividerSpaced()
+    PopopxSection {
+      SettingsRow(
+        label = stringResource(MR.strings.shell_sign_out),
+        icon = MR.images.ic_logout,
+        note = stringResource(MR.strings.shell_sign_out_note),
+        onClick = {
+          AlertManager.shared.showAlertDialog(
+            title = generalGetString(MR.strings.shell_sign_out_confirm_title),
+            text = generalGetString(MR.strings.shell_sign_out_confirm_msg),
+            confirmText = generalGetString(MR.strings.shell_sign_out),
+            destructive = true,
+            onConfirm = { DesktopSignOut.requestSignOut() },
+          )
+        },
+        enabled = chatModel.currentUser.value != null,
+        chevron = false,
+      )
+    }
 
     // Same quit path as the app menu's ⌘Q, the tray item and macOS's native Quit request: one seam
     // that ends the application and releases the single-instance lock, sockets and core threads

@@ -3936,6 +3936,10 @@
   <string name="shell_device_id">الجهاز %1$s</string>
   <string name="shell_enter_app">دخول POPOPX</string>
   <string name="shell_unlink">إلغاء الارتباط</string>
+  <string name="shell_sign_out">تسجيل الخروج</string>
+  <string name="shell_sign_out_note">إنهاء هذه الجلسة والعودة إلى شاشة تفويض المسح الضوئي</string>
+  <string name="shell_sign_out_confirm_title">تسجيل الخروج من المستخدم الحالي؟</string>
+  <string name="shell_sign_out_confirm_msg">سينهي هذا الجلسة على هذا الـ Mac ويعود إلى شاشة تفويض المسح الضوئي. يبقى الملف الشخصي المحلي على هذا الـ Mac، ويجب على الهاتف مسح الرمز وتفويضه مرة أخرى.</string>
   <string name="shell_scan_title">امسح للتفويض</string>
   <string name="shell_phase_waiting">بانتظار التفويض</string>
   <string name="shell_phase_linked">متصل</string>
