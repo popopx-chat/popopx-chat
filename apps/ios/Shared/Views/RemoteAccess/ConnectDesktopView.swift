@@ -104,9 +104,9 @@ struct ConnectDesktopView: View {
                     disconnectDesktop()
                 }
                 connectDesktopAddress(initialAddress)
-            } else if m.remoteCtrlSession != nil {
-                disconnectDesktop()
-            } else if useMulticast {
+            } else if m.remoteCtrlSession == nil, useMulticast {
+                // An existing session is deliberately left alone: reopening the page shows it
+                // (the `.connected` branch below) instead of tearing the connection down.
                 findKnownDesktop()
             }
             // The hack below prevents camera freezing when exiting linked devices view.
@@ -116,12 +116,6 @@ struct ConnectDesktopView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 firstAppearance = false
                 showQRCodeScanner = true
-            }
-        }
-        .onDisappear {
-            if m.remoteCtrlSession != nil {
-                showConnectScreen = false
-                disconnectDesktop()
             }
         }
         .onChange(of: deviceName) { _, name in
@@ -161,7 +155,22 @@ struct ConnectDesktopView: View {
                 mkAlert(title: title, message: error)
             }
         }
-        .interactiveDismissDisabled(m.activeRemoteCtrl)
+        // Closing this page never tears the remote-control session down: "use from desktop"
+        // outlives the view (the footer's "keep the app open" is the contract), and the only
+        // teardown is the page's own Disconnect button. Every host presents this view as the
+        // root of a sheet, so `dismiss` closes the sheet; the swipe-down gesture is left
+        // enabled for the same reason — previously it was blocked while a session was active,
+        // which left Disconnect as the only way out.
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .accessibilityLabel(Text("Close"))
+            }
+        }
     }
 
     private func connectDesktopView(showScanner: Bool = true) -> some View {
