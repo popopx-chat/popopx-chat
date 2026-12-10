@@ -38,6 +38,9 @@ struct PopopxMNNModelFile: Codable, Equatable, Sendable {
     let url: String
     let sha256: String
     let bytes: Int64
+    /// Additional signed download sources for this file, tried after the derived host mirrors.
+    /// A mirror still has to deliver exactly `bytes` and `sha256`, so it cannot inject content.
+    var mirrors: [String]? = nil
 }
 
 struct PopopxMNNModelEntry: Codable, Equatable, Sendable, Identifiable {
@@ -56,6 +59,20 @@ struct PopopxMNNModelManifest: Codable, Equatable, Sendable {
     let version: Int
     let generatedAtMs: Int64
     let models: [PopopxMNNModelEntry]
+}
+
+/// The engines page's size label. A sub-GiB pack renders as whole decimal megabytes — exactly the
+/// unit the model repositories quote ("174 MB" for the 174,149,042-byte Pocket pack, where a
+/// file-style label would read "174.1 MB") — and a larger pack keeps the established file-style
+/// label. The 1 GiB bucket boundary mirrors the Android `popopxAiModelSizeLabel`.
+enum PopopxMNNModelSize {
+    static func label(_ bytes: Int64) -> String {
+        guard bytes > 0, bytes < 1_073_741_824 else {
+            return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        }
+        let wholeMegabytes = (bytes + 500_000) / 1_000_000 * 1_000_000
+        return ByteCountFormatter.string(fromByteCount: wholeMegabytes, countStyle: .file)
+    }
 }
 
 /// The signed envelope the app embeds. `payload` is base64 of the manifest JSON exactly as it
@@ -117,6 +134,7 @@ struct PopopxMNNCatalogVerifier: Sendable {
               manifest.models.allSatisfy({ model in
                   !model.id.isEmpty && !model.files.isEmpty && model.files.allSatisfy { file in
                       file.sha256.count == 64 && file.bytes > 0 && file.url.hasPrefix("https://")
+                          && (file.mirrors ?? []).allSatisfy { $0.hasPrefix("https://") }
                   }
               })
         else {
@@ -211,6 +229,19 @@ enum PopopxMNNMirrors {
             guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { continue }
             components.host = host
             if let mirror = components.url, !result.contains(mirror) { result.append(mirror) }
+        }
+        return result
+    }
+
+    /// The full ladder for one catalog file: the signed primary, the derived host mirrors, then
+    /// the file's own signed mirror URLs (e.g. ModelScope beside Hugging Face). Order is fixed so
+    /// tests can pin it; duplicates from overlapping rules collapse.
+    static func candidates(for file: PopopxMNNModelFile) -> [URL] {
+        guard let primary = URL(string: file.url) else { return [] }
+        var result = candidates(for: primary)
+        for raw in file.mirrors ?? [] {
+            guard let mirror = URL(string: raw), !result.contains(mirror) else { continue }
+            result.append(mirror)
         }
         return result
     }
@@ -704,7 +735,8 @@ final class PopopxMNNModelManager: @unchecked Sendable {
         // primary costs one timeout per install, not one per file.
         var failedHosts: Set<String> = []
         for file in entry.files {
-            guard let url = URL(string: file.url) else {
+            let candidates = PopopxMNNMirrors.candidates(for: file)
+            guard !candidates.isEmpty else {
                 throw PopopxMNNError.downloadFailed(path: file.path, cause: .other)
             }
             let destination = staging.appendingPathComponent(file.path)
@@ -712,7 +744,6 @@ final class PopopxMNNModelManager: @unchecked Sendable {
                 at: destination.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            let candidates = PopopxMNNMirrors.candidates(for: url)
             let ordered = candidates.filter { !failedHosts.contains($0.host ?? "") }
                 + candidates.filter { failedHosts.contains($0.host ?? "") }
             var delivered = false

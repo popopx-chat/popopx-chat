@@ -62,6 +62,11 @@ private enum PopopxLocalAIEnginesCopy {
 
     static let modelsTitle = NSLocalizedString("On-device models", comment: "engines page")
     static let licenseTag = NSLocalizedString("Open weights under Apache-2.0", comment: "engines page")
+    static let recommendedBadge = NSLocalizedString("Fastest lightweight pick", comment: "model badge")
+    static let pocketBlurb = NSLocalizedString(
+        "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds.",
+        comment: "model blurb"
+    )
     static let notDownloaded = NSLocalizedString("Not downloaded", comment: "model state")
     static let sealedTag = NSLocalizedString("Sealed on this phone", comment: "model state")
     static let installedLatest = NSLocalizedString("Installed · Latest version", comment: "model state")
@@ -865,6 +870,14 @@ struct PopopxLocalAIEnginesView: View {
                 Text(entry.displayName)
                     .font(PopopxType.emphasis)
                     .foregroundStyle(PopopxPalette.label)
+                if entry.id == PopopxMNNEngine.pocketModelId {
+                    Text(PopopxLocalAIEnginesCopy.recommendedBadge)
+                        .font(PopopxType.microTag)
+                        .foregroundStyle(PopopxPalette.brand)
+                        .padding(.horizontal, PopopxMetrics.space2XS)
+                        .padding(.vertical, 1)
+                        .background(PopopxPalette.brand.opacity(0.12), in: .capsule)
+                }
                 Text(entry.license)
                     .font(PopopxType.microTag)
                     .foregroundStyle(PopopxPalette.labelSecondary)
@@ -876,6 +889,12 @@ struct PopopxLocalAIEnginesView: View {
             Text("\(entry.quantization) · \(sizeLabel(entry.totalBytes))")
                 .font(PopopxType.caption)
                 .foregroundStyle(PopopxPalette.labelSecondary)
+            if entry.id == PopopxMNNEngine.pocketModelId {
+                Text(PopopxLocalAIEnginesCopy.pocketBlurb)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if let fraction = model.installs[entry.id] {
                 ProgressView(value: fraction)
@@ -948,6 +967,6 @@ struct PopopxLocalAIEnginesView: View {
     }
 
     private func sizeLabel(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        PopopxMNNModelSize.label(bytes)
     }
 }

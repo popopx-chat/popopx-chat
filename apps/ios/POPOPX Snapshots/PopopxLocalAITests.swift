@@ -329,7 +329,16 @@ final class PopopxLocalAITests: XCTestCase {
         let data = try XCTUnwrap(PopopxMNNBundledCatalog.envelopeData)
         let manifest = try PopopxMNNCatalogVerifier().verify(data)
         XCTAssertEqual(manifest.version, 1)
-        XCTAssertEqual(manifest.models.map(\.id), ["qwen3-1.7b-4bit", "qwen3-4b-4bit"])
+        XCTAssertEqual(
+            manifest.models.map(\.id),
+            ["mnn-pocket-0.3b", "qwen3-1.7b-4bit", "qwen3-4b-4bit"],
+            "the light tier is the catalog's first (recommended) row"
+        )
+        XCTAssertEqual(
+            sha256Hex(Data(PopopxMNNBundledCatalog.envelopeJSON.utf8)),
+            "e5cea777093a01bc1f56dc5ee4eaa478563d24cfde94bef008c1717f80086dbe",
+            "the envelope must stay byte-identical to the Android catalog (commit fab60831f); re-signing both platforms together is the only way to change this pin"
+        )
         for model in manifest.models {
             XCTAssertEqual(model.license, "Apache-2.0")
             for file in model.files {
@@ -340,7 +349,39 @@ final class PopopxLocalAITests: XCTestCase {
                     URL(string: file.url)?.host, "huggingface.co",
                     "mirror derivation only fires for the known primary host"
                 )
+                XCTAssertNil(
+                    file.mirrors,
+                    "the canonical cross-end payload carries no extra signed mirror URLs"
+                )
             }
+        }
+    }
+
+    /// The Pocket row's bytes were measured on 2026-12-10 against the official repository (the
+    /// file list, sizes and digests equal on Hugging Face and ModelScope). A wrong file name here
+    /// is a 404 at install time rather than a build error, so this pin is the only truthful gate.
+    func testPocketEntryPinsTheMeasuredRepositoryLayout() throws {
+        let manifest = try PopopxMNNCatalogVerifier().verify(try XCTUnwrap(PopopxMNNBundledCatalog.envelopeData))
+        let pocket = try XCTUnwrap(manifest.models.first)
+        XCTAssertEqual(pocket.id, "mnn-pocket-0.3b")
+        XCTAssertEqual(pocket.displayName, "MNN-Pocket-0.3B")
+        XCTAssertEqual(pocket.license, "Apache-2.0")
+        XCTAssertEqual(pocket.parametersBillion, 0.3)
+        XCTAssertEqual(pocket.contextLength, 40_960)
+        XCTAssertEqual(pocket.totalBytes, 174_149_042)
+        let expected: [(String, Int64, String)] = [
+            ("config.json", 502, "801311d0461dceffb4fe06f71a38b8ffb9616022626109537d3343ecc747619f"),
+            ("llm_config.json", 3_237, "64e1b9fc5905fc9e91a8b2007c225b70dc82ffb183ecdb4bfc28e01ac42adc45"),
+            ("llm.mnn", 953_112, "d42a7d9c7152b45b2b6805f9a5ab6dd95c485ad718be88ec723087d4f5d71d7c"),
+            ("llm.mnn.weight", 171_481_330, "c9e0f2950718c057aeb2c20e5b8dd669cd02477c6c355b46d153256a312a248d"),
+            ("tokenizer.mtok", 1_710_861, "9f806cad88e8be82e0ca3868903f3528eb1ffcbe4de1437e20549b94fccb4440"),
+        ]
+        XCTAssertEqual(pocket.files.map(\.path), expected.map(\.0))
+        for (file, row) in zip(pocket.files, expected) {
+            XCTAssertEqual(file.bytes, row.1, file.path)
+            XCTAssertEqual(file.sha256, row.2, file.path)
+            XCTAssertEqual(file.url, "https://huggingface.co/taobao-mnn/MNN-Pocket-0.3B-MNN/resolve/main/\(row.0)")
+            XCTAssertNil(file.mirrors, "the canonical cross-end payload carries no extra signed mirror URLs")
         }
     }
 
@@ -548,6 +589,19 @@ final class PopopxLocalAITests: XCTestCase {
         PopopxMNNMirrors.candidates(for: URL(string: file.url)!)[1].absoluteString
     }
 
+    func testVerifierRejectsNonHTTPSMirrorURL() throws {
+        let signer = Curve25519.Signing.PrivateKey()
+        let verifier = PopopxMNNCatalogVerifier(
+            publicKeyBase64: signer.publicKey.rawRepresentation.base64EncodedString()
+        )
+        var file = modelFile(path: "config.json", data: Data("{}".utf8))
+        file.mirrors = ["http://modelscope.example.invalid/config.json"]
+        let envelope = try signedEnvelope(models: [makeEntry(files: [file])], signer: signer)
+        XCTAssertThrowsError(try verifier.verify(envelope)) { error in
+            XCTAssertEqual(error as? PopopxMNNCatalogError, .malformedManifest)
+        }
+    }
+
     func testMirrorCandidatesKeepTheSignedPath() {
         let file = huggingFaceFile(path: "config.json", data: Data("x".utf8))
         let candidates = PopopxMNNMirrors.candidates(for: URL(string: file.url)!)
@@ -559,6 +613,31 @@ final class PopopxLocalAITests: XCTestCase {
         XCTAssertEqual(
             PopopxMNNMirrors.candidates(for: foreign), [foreign],
             "a non-Hugging-Face URL must not grow mirrors"
+        )
+    }
+
+    func testSignedMirrorsExtendTheLadderAfterTheDerivedHosts() {
+        var file = huggingFaceFile(path: "config.json", data: Data("x".utf8))
+        file.mirrors = ["https://modelscope.cn/models/taobao-mnn/Qwen3-1.7B-MNN/resolve/master/config.json"]
+        XCTAssertEqual(
+            PopopxMNNMirrors.candidates(for: file).map(\.host),
+            ["huggingface.co", "hf-mirror.com", "modelscope.cn"],
+            "the ladder is: signed primary, derived host mirrors, then the file's signed mirrors"
+        )
+
+        var duplicate = file
+        duplicate.mirrors = ["https://hf-mirror.com\(URL(string: file.url)!.path)", file.url]
+        XCTAssertEqual(
+            PopopxMNNMirrors.candidates(for: duplicate).count, 2,
+            "a signed mirror that re-derives an existing candidate must collapse"
+        )
+
+        var foreign = modelFile(path: "config.json", data: Data("x".utf8))
+        foreign.mirrors = ["https://modelscope.example.invalid/config.json"]
+        XCTAssertEqual(
+            PopopxMNNMirrors.candidates(for: foreign).map(\.host),
+            ["models.example.invalid", "modelscope.example.invalid"],
+            "a foreign primary keeps its own URL first, then the signed mirrors"
         )
     }
 
@@ -598,6 +677,30 @@ final class PopopxLocalAITests: XCTestCase {
         let record = try await manager.install(makeEntry(files: [file]))
         XCTAssertEqual(record.id, "test-model")
         XCTAssertEqual(transport.recordedURLs.map(\.host), ["huggingface.co", "hf-mirror.com"])
+        XCTAssertNotNil(manager.installed()["test-model"])
+    }
+
+    func testSignedModelScopeMirrorDeliversWhenHuggingFaceHostsAreDead() async throws {
+        let root = makeScratchDirectory()
+        let payload = Data("MNN-CONFIG-SCOPE".utf8)
+        var file = huggingFaceFile(path: "config.json", data: payload)
+        let scope = "https://modelscope.cn/models/MNN/MNN-Pocket-0.3B-MNN/resolve/master/config.json"
+        file.mirrors = [scope]
+        let transport = HostFailureTransport(
+            payloads: [scope: payload],
+            failing: [
+                "huggingface.co": URLError(.timedOut),
+                "hf-mirror.com": URLError(.cannotConnectToHost),
+            ]
+        )
+        let manager = try makeManager(root: root, files: [file], transport: transport)
+        let record = try await manager.install(makeEntry(files: [file]))
+        XCTAssertEqual(record.id, "test-model")
+        XCTAssertEqual(
+            transport.recordedURLs.map(\.host),
+            ["huggingface.co", "hf-mirror.com", "modelscope.cn"],
+            "the signed ModelScope mirror is the last rung of the file's ladder"
+        )
         XCTAssertNotNil(manager.installed()["test-model"])
     }
 
@@ -740,6 +843,29 @@ final class PopopxLocalAITests: XCTestCase {
     }
 
     // MARK: Upgrade, installed state and the 4B catalog shape
+
+    /// The engines page renders the catalog in signed order (`ForEach` walks the decoded array),
+    /// so the recommended light tier must be the first row, at its measured catalog size.
+    @MainActor
+    func testEnginesModelRendersThePocketRowFirst() async throws {
+        let manager = PopopxMNNModelManager(
+            rootDirectory: makeScratchDirectory(),
+            key: SymmetricKey(size: .bits256)
+        )
+        let apple = FakeTextEngine(tier: .appleNative, state: .unavailable(reason: "off"))
+        let mnn = FakeTextEngine(tier: .mnnOnDevice, state: .unavailable(reason: "dormant"))
+        let model = PopopxLocalAIEnginesModel(router: router(apple: apple, mnn: mnn), manager: manager)
+
+        await model.refresh()
+        XCTAssertNil(model.catalogError)
+        XCTAssertEqual(
+            model.catalog.map(\.id),
+            ["mnn-pocket-0.3b", "qwen3-1.7b-4bit", "qwen3-4b-4bit"],
+            "the list order is the signed manifest order; the light tier is row one"
+        )
+        XCTAssertEqual(model.catalog.first?.displayName, "MNN-Pocket-0.3B")
+        XCTAssertEqual(model.catalog.first?.totalBytes, 174_149_042)
+    }
 
     private func huggingFace4BFile(path: String, data: Data) -> PopopxMNNModelFile {
         modelFile(
@@ -1242,6 +1368,8 @@ final class PopopxLocalAIModelDownloadGateTests: XCTestCase {
 final class PopopxMNNMemoryGateTests: XCTestCase {
     private let qwen4BWeights: Int64 = 2_463_961_383
     private let qwen1_7BWeights: Int64 = 1_124_274_658
+    /// The signed catalog's MNN-Pocket-0.3B total (five files, measured 2026-12-10).
+    private let pocketWeights: Int64 = 174_149_042
 
     /// `os_proc_available_memory` at probe start in the round that loaded three times — with a
     /// working copy that predated the run, i.e. without paying the decrypt tail. Every production
@@ -1304,6 +1432,38 @@ final class PopopxMNNMemoryGateTests: XCTestCase {
         XCTAssertEqual(PopopxMNNMemoryGate.requiredBytes(weights: -5), 961_509_985 + 16_777_216)
     }
 
+    func testPocketOverheadIsScopedToThePocketIdOnly() {
+        XCTAssertEqual(
+            PopopxMNNMemoryGate.overhead(for: PopopxMNNEngine.pocketModelId),
+            105_837_302,
+            "the 2026-12-10 probe measured the Pocket load delta minus its weights"
+        )
+        XCTAssertEqual(PopopxMNNMemoryGate.overhead(for: "qwen3-1.7b-4bit"), 961_509_985)
+        XCTAssertEqual(PopopxMNNMemoryGate.overhead(for: "anything-else"), 961_509_985)
+    }
+
+    func testPocketAdmitsAtSixHundredMegabytesWhileTheQwenDoNot() {
+        let free: Int64 = 600 * 1024 * 1024
+        XCTAssertTrue(PopopxMNNMemoryGate.admits(
+            weights: pocketWeights,
+            available: free,
+            overhead: PopopxMNNMemoryGate.overhead(for: PopopxMNNEngine.pocketModelId)
+        ))
+        XCTAssertFalse(PopopxMNNMemoryGate.admits(weights: qwen1_7BWeights, available: free))
+        XCTAssertFalse(PopopxMNNMemoryGate.admits(weights: qwen4BWeights, available: free))
+    }
+
+    func testPocketRuntimeBudgetLandsInsideTheLightTierBand() {
+        let overhead = PopopxMNNMemoryGate.overhead(for: PopopxMNNEngine.pocketModelId)
+        let required = PopopxMNNMemoryGate.requiredBytes(weights: pocketWeights, overhead: overhead)
+        let load = PopopxMNNMemoryGate.loadBytes(weights: pocketWeights, overhead: overhead)
+        XCTAssertGreaterThanOrEqual(required, 350 * 1_000_000)
+        XCTAssertLessThanOrEqual(required, 450 * 1_000_000, "the light tier's pre-load budget stays inside the band")
+        XCTAssertLessThanOrEqual(load, 450 * 1_000_000, "the load peak must stay inside the band too")
+        XCTAssertTrue(PopopxMNNMemoryGate.admits(weights: pocketWeights, available: required, overhead: overhead))
+        XCTAssertFalse(PopopxMNNMemoryGate.admits(weights: pocketWeights, available: required - 1, overhead: overhead))
+    }
+
     func testRefusalNamesTheModelAndOnlyFiresOnMisfit() {
         let refusal = PopopxMNNEngine.memoryRefusal(
             displayName: "Qwen3 4B · 4-bit",
@@ -1322,6 +1482,46 @@ final class PopopxMNNMemoryGateTests: XCTestCase {
             PopopxMNNEngine.memoryRefusal(displayName: "Qwen3 4B · 4-bit", weights: qwen4BWeights, available: 0),
             "a platform that reports no limit must never be blocked"
         )
+    }
+
+    /// The 4B refusal must point at the light tier by name and by the catalog's own byte count —
+    /// the sentence the engines page renders under "Installed · Not runnable".
+    func testRefusalWithPocketSuggestionNamesTheLightTier() {
+        let refusal = PopopxMNNEngine.memoryRefusal(
+            displayName: "Qwen3 4B · 4-bit",
+            weights: qwen4BWeights,
+            available: measuredFreeThatLoaded,
+            modelId: "qwen3-4b-4bit",
+            pocket: .init(displayName: "MNN-Pocket-0.3B", sizeLabel: "174 MB")
+        )
+        XCTAssertNotNil(refusal)
+        XCTAssertTrue(refusal?.contains("MNN-Pocket-0.3B (174 MB)") == true, refusal ?? "")
+        XCTAssertTrue(refusal?.contains("Qwen3 4B · 4-bit") == true)
+
+        XCTAssertNil(
+            PopopxMNNEngine.memoryRefusal(
+                displayName: "MNN-Pocket-0.3B",
+                weights: pocketWeights,
+                available: 600 * 1024 * 1024,
+                modelId: PopopxMNNEngine.pocketModelId,
+                pocket: .init(displayName: "MNN-Pocket-0.3B", sizeLabel: "174 MB")
+            ),
+            "the light tier at 600 MB free must never refuse, nor suggest itself"
+        )
+    }
+}
+
+// MARK: - Model size label buckets
+
+/// The engines page renders a sub-GiB pack as whole decimal megabytes — the unit the model
+/// repositories quote (Pocket: 174,149,042 B → "174 MB", never "174.1 MB") — and keeps the
+/// established file-style label for GiB-class packs. The 1 GiB boundary mirrors Android.
+final class PopopxMNNModelSizeTests: XCTestCase {
+    func testSubGiBPacksRenderWholeDecimalMegabytes() {
+        XCTAssertEqual(PopopxMNNModelSize.label(174_149_042), "174 MB")
+        XCTAssertEqual(PopopxMNNModelSize.label(174_900_000), "175 MB", "rounds to the nearest whole megabyte")
+        XCTAssertEqual(PopopxMNNModelSize.label(1_124_274_658), "1.12 GB", "GiB-class packs keep the file-style label")
+        XCTAssertEqual(PopopxMNNModelSize.label(1_073_741_824), "1.07 GB", "the 1 GiB boundary is the GB side")
     }
 }
 
@@ -1395,6 +1595,50 @@ final class PopopxMNNInstalledFourBTests: XCTestCase {
         )
     }
 
+    /// With the 1.7B and the Pocket tier side by side on a low-memory phone, the fit-aware
+    /// selection falls through to Pocket — the rung stays ready and the hero note names it —
+    /// while a roomy phone keeps answering with the 1.7B. This is the field requirement that the
+    /// light tier stays 已就绪 when the Qwen models cannot load.
+    func testLowMemorySelectionFallsThroughToOnePointSevenBToPocket() async throws {
+        let onePointSeven = PopopxMNNInstalledModel(
+            id: "qwen3-1.7b-4bit",
+            displayName: "Qwen3 1.7B · 4-bit",
+            files: [PopopxMNNInstalledFile(
+                path: "llm.mnn.weight",
+                sha256: String(repeating: "d", count: 64),
+                bytes: 1_124_274_658
+            )],
+            sealedAtMs: 1_764_000_000_000
+        )
+        let pocket = PopopxMNNInstalledModel(
+            id: "mnn-pocket-0.3b",
+            displayName: "MNN-Pocket-0.3B",
+            files: [PopopxMNNInstalledFile(
+                path: "llm.mnn.weight",
+                sha256: String(repeating: "c", count: 64),
+                bytes: 171_481_330
+            )],
+            sealedAtMs: 1_764_000_000_001
+        )
+        try JSONEncoder().encode([onePointSeven.id: onePointSeven, pocket.id: pocket])
+            .write(to: root.appendingPathComponent("installed.json"))
+
+        let constrained = engine(bridge: true, available: 600 * 1024 * 1024)
+        XCTAssertEqual(
+            constrained.preferredInstalled()?.id, "mnn-pocket-0.3b",
+            "600 MB free cannot fit the 1.7B; the fit-aware selection must fall to Pocket"
+        )
+        let state = await constrained.state()
+        XCTAssertTrue(state.isReady)
+        XCTAssertEqual(state.note, "MNN-Pocket-0.3B")
+
+        let roomy = engine(bridge: true, available: Int64(8) << 30)
+        XCTAssertEqual(
+            roomy.preferredInstalled()?.id, "qwen3-1.7b-4bit",
+            "with room to spare the preferred order still answers with the 1.7B"
+        )
+    }
+
     /// The round-D survivor budget (3,448,731,664 free) returned a loaded 4B three times — but
     /// only because a decrypted working copy predated those runs. Every production load decrypts
     /// per process, and that decrypt alone (392–540 MB measured on the 4B, probes G3/G5) puts
@@ -1405,6 +1649,10 @@ final class PopopxMNNInstalledFourBTests: XCTestCase {
         let state = await engine.state()
         XCTAssertFalse(state.isReady)
         XCTAssertTrue(state.reason?.contains("Qwen3 4B · 4-bit") ?? false, state.reason ?? "")
+        XCTAssertTrue(
+            state.reason?.contains("MNN-Pocket-0.3B") ?? false,
+            "the refusal must point at the light tier: \(state.reason ?? "")"
+        )
         XCTAssertEqual(
             PopopxLocalAIEngineBadge.badge(
                 for: .mnnOnDevice, state: state, bridgeCompiledIn: true, anyModelInstalled: true
@@ -1486,6 +1734,28 @@ final class PopopxMNNInstalledFourBTests: XCTestCase {
             mnn?.state.note,
             "Qwen3 4B · 4-bit",
             "the pinned ladder must present the sealed 4B as its active model"
+        )
+    }
+
+    /// Field report 2026-12-10: the 0.3B parrots the contact's question under the full rule
+    /// inventory. The engine hand-off decides by the model that will actually answer — the
+    /// Pocket rung takes the compact variant, a Qwen3 keeps the full prompt, and a completion
+    /// without a compact variant degrades to the full one.
+    func testThePocketAnswersTheCompactPromptWhileAQwenKeepsTheFullOne() {
+        let completion = PopopxLocalAICompletion(prompt: "FULL", compactPrompt: "COMPACT", maxTokens: 32)
+        XCTAssertEqual(
+            PopopxMNNEngine.prompt(for: completion, modelId: PopopxMNNEngine.pocketModelId),
+            "COMPACT"
+        )
+        XCTAssertEqual(PopopxMNNEngine.prompt(for: completion, modelId: "qwen3-1.7b-4bit"), "FULL")
+        XCTAssertEqual(PopopxMNNEngine.prompt(for: completion, modelId: "qwen3-4b-4bit"), "FULL")
+        XCTAssertEqual(
+            PopopxMNNEngine.prompt(
+                for: PopopxLocalAICompletion(prompt: "FULL"),
+                modelId: PopopxMNNEngine.pocketModelId
+            ),
+            "FULL",
+            "a compact-less completion must degrade to the full prompt, never to nothing"
         )
     }
 }
@@ -1889,5 +2159,76 @@ final class PopopxThinkingStripTests: XCTestCase {
         let answer = await router.complete(PopopxLocalAICompletion(prompt: "hi"))
         XCTAssertEqual(answer?.text, "你好！很高兴收到你的消息。")
         XCTAssertEqual(answer?.tier, .mnnOnDevice)
+    }
+}
+
+// MARK: - Pocket row copy
+
+/// Pins the three new engine-page strings to the shipped tables: every key resolves in all 20
+/// shipped languages, the RAM-refusal suggestion keeps its four placeholders in order, and
+/// zh-Hans carries the promised wording (极速轻量推荐 / 极速秒出 …).
+final class PopopxLocalAIEnginesLocalizationTests: XCTestCase {
+
+    private static let locales = [
+        "ar", "bg", "cs", "de", "es", "fi", "fr", "hu", "it", "ja",
+        "ko", "nl", "pl", "pt-BR", "ru", "th", "tr", "uk", "zh-Hans", "zh-Hant",
+    ]
+
+    private static let keys = [
+        "Fastest lightweight pick",
+        "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds.",
+        "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead.",
+    ]
+
+    private func lproj(_ code: String) -> Bundle {
+        let path = Bundle.main.path(forResource: code, ofType: "lproj")!
+        return Bundle(path: path)!
+    }
+
+    private func text(_ key: String, in code: String) -> String {
+        lproj(code).localizedString(forKey: key, value: nil, table: nil)
+    }
+
+    func testEveryNewKeyResolvesInEveryShippedLanguage() {
+        for code in Self.locales {
+            for key in Self.keys {
+                let value = text(key, in: code)
+                XCTAssertFalse(value.isEmpty, "empty \(code) value for \(key)")
+                XCTAssertNotEqual(value, key, "untranslated \(code) key: \(key)")
+            }
+        }
+    }
+
+    func testPlaceholdersKeepTheirShape() {
+        for code in Self.locales {
+            XCTAssertEqual(
+                text(Self.keys[0], in: code).components(separatedBy: "%@").count - 1, 0,
+                "\(code): the badge carries no placeholder"
+            )
+            XCTAssertEqual(
+                text(Self.keys[1], in: code).components(separatedBy: "%@").count - 1, 0,
+                "\(code): the blurb carries no placeholder"
+            )
+            let refusal = text(Self.keys[2], in: code)
+            XCTAssertEqual(
+                refusal.components(separatedBy: "%@").count - 1, 4,
+                "\(code) must keep exactly four %@ placeholders: \(refusal)"
+            )
+        }
+    }
+
+    func testZhHansCarriesThePromisedWording() {
+        XCTAssertEqual(text(Self.keys[0], in: "zh-Hans"), "极速轻量推荐")
+        XCTAssertEqual(
+            text(Self.keys[1], in: "zh-Hans"),
+            "极速秒出 · 专为手机端侧设计，自动应答/草稿/日程识别毫秒级响应，几秒完成下载"
+        )
+        XCTAssertEqual(
+            String(
+                format: text(Self.keys[2], in: "zh-Hans"),
+                "Qwen3 4B · 4-bit", "3.42 GB", "3.21 GB", "MNN-Pocket-0.3B (174 MB)"
+            ),
+            "运行内存（RAM）不足以加载 Qwen3 4B · 4-bit：需要约 3.42 GB，当前可用约 3.21 GB。轻量款 MNN-Pocket-0.3B (174 MB) 在这种情况下依然就绪——建议改用它。"
+        )
     }
 }

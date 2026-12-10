@@ -10816,3 +10816,6 @@ alert title */
 "Persona: %@" = "Persona: %@";
 "%@ copy" = "%@ (Kopie)";
 "Reply persona and tone" = "Antwort-Personas und Ton";
+"Fastest lightweight pick" = "Schnellste leichte Empfehlung";
+"Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Sofortige Antworten · für Smartphones gebaut: Auto-Antwort, Entwürfe und Terminerkennung antworten in Millisekunden, der Download ist in Sekunden fertig.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "Nicht genug freier Arbeitsspeicher (RAM) für %@: etwa %@ benötigt, etwa %@ verfügbar. Das leichtere %@ bleibt in dieser Situation bereit — wechsle stattdessen darauf.";

@@ -143,10 +143,16 @@ enum PopopxLocalAIEngineState: Equatable, Sendable {
 /// honored by Apple and silently dropped by MNN — one prompt keeps both rungs equivalent.
 struct PopopxLocalAICompletion: Sendable {
     let prompt: String
+    /// The compact variant for the small on-device model (MNN-Pocket). A 0.3B model's attention
+    /// drowns under the full rule inventory and it parrots the latest line instead of answering
+    /// it (field report 2026-12-10); this template keeps the same inputs in a high-contrast
+    /// shape. Rungs whose resident model is not the small one ignore it.
+    let compactPrompt: String?
     let maxTokens: Int
 
-    init(prompt: String, maxTokens: Int = 256) {
+    init(prompt: String, compactPrompt: String? = nil, maxTokens: Int = 256) {
         self.prompt = prompt
+        self.compactPrompt = compactPrompt
         self.maxTokens = maxTokens
     }
 }

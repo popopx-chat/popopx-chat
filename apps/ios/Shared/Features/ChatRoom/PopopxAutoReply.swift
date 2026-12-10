@@ -300,10 +300,11 @@ enum PopopxAutoReplyComposer {
     static let ownerAnchorTag = "我（机主）的回复："
 
     /// A completion sometimes restarts with the anchor it was cued with; that is formatting
-    /// noise, not content — strip exactly one leading owner tag.
+    /// noise, not content — strip exactly one leading owner tag (the compact Pocket template
+    /// ends on the short anchors `我：`/`me:`).
     static func stripLeadingAnchor(_ text: String) -> String {
         var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        for tag in [ownerAnchorTag, ownerTag] where body.hasPrefix(tag) {
+        for tag in [ownerAnchorTag, ownerTag, "我：", "me:"] where body.hasPrefix(tag) {
             body = String(body.dropFirst(tag.count)).trimmingCharacters(in: .whitespacesAndNewlines)
             break
         }
@@ -401,6 +402,76 @@ enum PopopxAutoReplyComposer {
         return lines.joined(separator: "\n")
     }
 
+    /// The compact template for the small on-device tier (MNN-Pocket). Same inputs as `prompt`,
+    /// but the instruction inventory shrinks to the essentials in a high-contrast bracketed
+    /// shape: a 0.3B model loses the latest turn under the full rules and answers by repeating
+    /// it (field report 2026-12-10: 「明天上午你几点有时间？」 came back as the same sentence with
+    /// a tail). The latest message stays the last line before the reply anchor, every optional
+    /// line (persona, custom instructions, norms, busy hours) is one line, and the two hard
+    /// safety behaviors — no invented times/places/commitments and no private information —
+    /// survive as a single sentence. The answer language follows the incoming message, like the
+    /// full template.
+    static func pocketPrompt(
+        incoming: String,
+        history: [PopopxAutoReplyHistoryLine],
+        settings: PopopxAutoReplySettings,
+        scheduleContext: String? = nil,
+        personaInstruction: String? = nil,
+        now: Date = Date()
+    ) -> String {
+        let chinese = incoming.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        let context = history.suffix(5)
+            .map { (chinese ? ($0.fromOwner ? "我：" : "对方：") : ($0.fromOwner ? "me: " : "them: ")) + $0.text }
+            .joined(separator: "\n")
+        var lines: [String] = []
+        if chinese {
+            lines.append("你是「我」，正在用「\(compactRoleName(settings.role))」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短回复。")
+            lines.append("不要编造具体时间、地点或承诺；不要透露任何隐私信息。")
+            if let personaInstruction { lines.append("口吻要求：\(personaInstruction)") }
+            let custom = settings.customPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !custom.isEmpty { lines.append("补充要求：\(custom)") }
+            for norm in settings.norms where !norm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lines.append("- \(norm)")
+            }
+            if let scheduleContext {
+                lines.append("忙闲时段（仅用于避开忙碌时间，绝不要提及）：\(scheduleContext)")
+            }
+            lines.append(timeContextLine(now: now))
+            lines.append("[历史对话]")
+            lines.append(context.isEmpty ? "（无）" : context)
+            lines.append("[最新消息]")
+            lines.append("对方：\(incoming)")
+            lines.append("我：")
+        } else {
+            lines.append("You are \"me\" (我) replying to \"them\" (对方) as \(compactRoleName(settings.role, chinese: false)). Answer their question directly. Never repeat or copy their words. Output one short reply only.")
+            lines.append("Do not invent specific times, places or commitments; never reveal private information.")
+            if let personaInstruction { lines.append("Tone: \(personaInstruction)") }
+            let custom = settings.customPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !custom.isEmpty { lines.append("Extra instructions: \(custom)") }
+            for norm in settings.norms where !norm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lines.append("- \(norm)")
+            }
+            if let scheduleContext {
+                lines.append("Busy hours (only to avoid busy times; never mention): \(scheduleContext)")
+            }
+            lines.append(timeContextLine(now: now))
+            lines.append("[History]")
+            lines.append(context.isEmpty ? "(none)" : context)
+            lines.append("[Latest message]")
+            lines.append("them: \(incoming)")
+            lines.append("me:")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func compactRoleName(_ role: PopopxAutoReplySettings.Role, chinese: Bool = true) -> String {
+        switch role {
+        case .professional: chinese ? "专业助理" : "a professional assistant"
+        case .friend: chinese ? "亲密朋友" : "a close friend"
+        case .support: chinese ? "客服人员" : "a support agent"
+        }
+    }
+
     /// The generation rung. It goes through the local router, whose text path is Apple's
     /// on-device model and the bundled MNN engine only — the Mac node is a dispatch target and
     /// is never asked for a sentence, so auto-reply content cannot leave this phone.
@@ -412,20 +483,113 @@ enum PopopxAutoReplyComposer {
         personaInstruction: String? = nil,
         now: Date = Date()
     ) async -> String? {
-        let completion = PopopxLocalAICompletion(
-            prompt: prompt(
-                incoming: incoming,
-                history: history,
-                settings: settings,
-                scheduleContext: scheduleContext,
-                personaInstruction: personaInstruction,
-                now: now
-            ),
-            maxTokens: 220
+        let prompt = prompt(
+            incoming: incoming,
+            history: history,
+            settings: settings,
+            scheduleContext: scheduleContext,
+            personaInstruction: personaInstruction,
+            now: now
         )
-        guard let text = await PopopxLocalAIRouter.shared.complete(completion)?.text else { return nil }
-        let body = stripLeadingAnchor(text)
-        return body.isEmpty ? nil : body
+        let compactPrompt = pocketPrompt(
+            incoming: incoming,
+            history: history,
+            settings: settings,
+            scheduleContext: scheduleContext,
+            personaInstruction: personaInstruction,
+            now: now
+        )
+        let completion = PopopxLocalAICompletion(prompt: prompt, compactPrompt: compactPrompt, maxTokens: 220)
+        return await guardedDraft(incoming: incoming) {
+            await PopopxLocalAIRouter.shared.complete(completion)?.text
+        }
+    }
+
+    /// The parrot-enforcement walk, split from `generate` so a test can script the attempts: a
+    /// clean draft is returned as is; a parroting draft buys exactly one fast retry; a second
+    /// parrot falls back to the deterministic acknowledgement. `nil` from the engine means "no
+    /// local model answered" and stays `nil` — a retry cannot conjure an engine.
+    static func guardedDraft(
+        incoming: String,
+        attempt: () async -> String?
+    ) async -> String? {
+        for _ in 0..<2 {
+            guard let text = await attempt() else { return nil }
+            let body = stripLeadingAnchor(text)
+            guard !body.isEmpty else { return nil }
+            if !PopopxParrotGuard.intercepts(body, echoing: incoming) { return body }
+        }
+        return PopopxParrotGuard.fallbackReply(incoming: incoming)
+    }
+}
+
+// MARK: - Parrot guard
+
+/// Field report 2026-12-10 (MNN-Pocket-0.3B): the contact asked 「明天上午你几点有时间？」 and the
+/// suggested draft came back 「明天上午你几点有时间？我来给你点。」 — the question parroted back
+/// with a tail bolted on. The compact prompt asks the small model not to do this; this guard is
+/// the enforcement layer. A draft is a parrot when, after punctuation/space/case folding, it
+/// opens with the contact's whole message or reproduces at least 70 % of it as one contiguous
+/// run. The composer retries once on a hit and then ships the deterministic fallback — the user
+/// is never handed their own words back.
+enum PopopxParrotGuard {
+    /// The share of the contact's normalized message that may reappear in a draft. Kept as a
+    /// percentage so the boundary (exactly 70 %) is an integer comparison, not a float toss-up.
+    static let overlapThresholdPercent = 70
+
+    static func intercepts(_ raw: String, echoing incoming: String) -> Bool {
+        let target = normalized(incoming)
+        let reply = normalized(raw)
+        guard !target.isEmpty, !reply.isEmpty else { return false }
+        if reply.hasPrefix(target) { return true }
+        return longestCommonRun(reply, target) * 100 >= target.count * overlapThresholdPercent
+    }
+
+    /// The deterministic lane, in the contact's language: a fixed acknowledgement that quotes
+    /// nothing, contains no commitment of times, places or money, and is provably not a parrot
+    /// of the incoming message.
+    static func fallbackReply(incoming: String) -> String {
+        usesChinese(incoming) ? "收到，我稍后回复你。" : "Got it — I'll get back to you shortly."
+    }
+
+    static func usesChinese(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+    }
+
+    /// Longest contiguous run shared by both strings (character-wise) — the "重合" measure: the
+    /// longest stretch of the contact's sentence that survived into the draft.
+    private static func longestCommonRun(_ a: String, _ b: String) -> Int {
+        let x = Array(a)
+        let y = Array(b)
+        guard !x.isEmpty, !y.isEmpty else { return 0 }
+        var previous = Array(repeating: 0, count: y.count + 1)
+        var best = 0
+        for i in 1...x.count {
+            var current = Array(repeating: 0, count: y.count + 1)
+            for j in 1...y.count where x[i - 1] == y[j - 1] {
+                current[j] = previous[j - 1] + 1
+                if current[j] > best { best = current[j] }
+            }
+            previous = current
+        }
+        return best
+    }
+
+    /// Case-folded, punctuation/whitespace/symbol-free form both sides compare in.
+    private static func normalized(_ text: String) -> String {
+        var out = ""
+        for ch in text where !isSkippable(ch) {
+            out.append(contentsOf: ch.lowercased())
+        }
+        return out
+    }
+
+    private static func isSkippable(_ ch: Character) -> Bool {
+        ch.unicodeScalars.allSatisfy {
+            CharacterSet.whitespacesAndNewlines.contains($0)
+                || CharacterSet.punctuationCharacters.contains($0)
+                || CharacterSet.symbols.contains($0)
+        }
     }
 }
 

@@ -388,6 +388,106 @@ final class PopopxAutoReplyPromptAnchoringTests: XCTestCase {
     }
 }
 
+// MARK: - Parrot guard (field report 2026-12-10)
+
+final class PopopxParrotGuardTests: XCTestCase {
+    private let question = "明天上午你几点有时间？"
+
+    func testTheFieldReportDraftIsIntercepted() {
+        XCTAssertTrue(
+            PopopxParrotGuard.intercepts("明天上午你几点有时间？我来给你点。", echoing: question),
+            "the sentence came back whole with a tail bolted on"
+        )
+    }
+
+    func testAnEchoBehindAnInterjectionIsIntercepted() {
+        XCTAssertTrue(
+            PopopxParrotGuard.intercepts("好的，明天上午你几点有时间？我看看。", echoing: question)
+        )
+    }
+
+    func testSeventyPercentOverlapIsTheBoundary() {
+        // Ten characters after folding: seven survived contiguously → hit, six → pass.
+        XCTAssertTrue(PopopxParrotGuard.intercepts("明天上午你几点", echoing: question), "7/10 hits the 70 % line")
+        XCTAssertFalse(PopopxParrotGuard.intercepts("明天上午你几", echoing: question), "6/10 stays under it")
+    }
+
+    func testLegitimateRepliesPass() {
+        XCTAssertFalse(PopopxParrotGuard.intercepts("我上午十点以后都有空。", echoing: question))
+        XCTAssertFalse(
+            PopopxParrotGuard.intercepts("I am free after 10.", echoing: "Are you free tomorrow morning?")
+        )
+        XCTAssertFalse(
+            PopopxParrotGuard.intercepts("在的，怎么了？", echoing: "在吗"),
+            "a short greeting is not a sentence to parrot"
+        )
+    }
+
+    func testEnglishPrefixIsIntercepted() {
+        XCTAssertTrue(
+            PopopxParrotGuard.intercepts(
+                "Are you free tomorrow morning? Let me check.",
+                echoing: "Are you free tomorrow morning?"
+            )
+        )
+    }
+
+    func testRetryShipsTheSecondDraftWhenItIsClean() async {
+        var calls = 0
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) {
+            calls += 1
+            return calls == 1 ? "明天上午你几点有时间？我来给你点。" : "我上午十点以后都有空。"
+        }
+        XCTAssertEqual(draft, "我上午十点以后都有空。")
+        XCTAssertEqual(calls, 2, "exactly one fast retry")
+    }
+
+    func testTwoParrotsFallBackToTheDeterministicAcknowledgement() async {
+        var calls = 0
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) {
+            calls += 1
+            return "明天上午你几点有时间？我来给你点。"
+        }
+        XCTAssertEqual(draft, "收到，我稍后回复你。")
+        XCTAssertEqual(calls, 2, "the retry budget is one, never a loop")
+        XCTAssertFalse(PopopxParrotGuard.intercepts(draft ?? "", echoing: question), "the fallback itself must not parrot")
+    }
+
+    func testTheEnglishFallbackFollowsTheIncomingLanguage() async {
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: "Are you free tomorrow morning?") {
+            "Are you free tomorrow morning? Let me check."
+        }
+        XCTAssertEqual(draft, "Got it — I'll get back to you shortly.")
+    }
+
+    func testACleanFirstDraftShipsWithoutARetry() async {
+        var calls = 0
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) {
+            calls += 1
+            return "我上午十点以后都有空。"
+        }
+        XCTAssertEqual(draft, "我上午十点以后都有空。")
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testNoEngineMeansNoDraftAndNoRetry() async {
+        var calls = 0
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) {
+            calls += 1
+            return nil
+        }
+        XCTAssertNil(draft)
+        XCTAssertEqual(calls, 1, "a missing engine cannot be retried into existence")
+    }
+
+    func testTheAnchorPrefixIsStrippedBeforeJudging() async {
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) {
+            "我：我上午十点以后都有空。"
+        }
+        XCTAssertEqual(draft, "我上午十点以后都有空。")
+    }
+}
+
 // MARK: - Settings
 
 final class PopopxAutoReplySettingsTests: XCTestCase {

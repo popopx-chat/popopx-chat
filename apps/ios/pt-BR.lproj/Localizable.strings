@@ -5743,3 +5743,6 @@
 "Persona: %@" = "Persona: %@";
 "%@ copy" = "%@ (cópia)";
 "Reply persona and tone" = "Personas e tom de resposta";
+"Fastest lightweight pick" = "A escolha leve mais rápida";
+"Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Respostas instantâneas · feito para celulares: resposta automática, rascunhos e análise de agenda respondem em milissegundos, e o download termina em segundos.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "Memória de execução (RAM) livre insuficiente para %@: cerca de %@ necessários, cerca de %@ disponíveis. O modelo mais leve %@ continua pronto nesta situação — mude para ele.";

@@ -9940,3 +9940,6 @@ alert title */
 "Persona: %@" = "Persona: %@";
 "%@ copy" = "%@ kopyası";
 "Reply persona and tone" = "Yanıt personaları ve ton";
+"Fastest lightweight pick" = "En hızlı hafif seçim";
+"Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Anında yanıtlar · telefonlar için tasarlandı: otomatik yanıt, taslaklar ve program algılama milisaniyeler içinde yanıt verir, indirme saniyeler içinde tamamlanır.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "%@ için yeterli boş çalışma belleği (RAM) yok: yaklaşık %@ gerekiyor, yaklaşık %@ kullanılabilir. Daha hafif olan %@ bu durumda hazır kalır — onu kullanmayı deneyin.";

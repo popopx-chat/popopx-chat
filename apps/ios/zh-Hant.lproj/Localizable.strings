@@ -10758,3 +10758,6 @@ alert title */
 "Persona: %@" = "角色：%@";
 "%@ copy" = "%@ 副本";
 "Reply persona and tone" = "回覆角色與語氣管理";
+"Fastest lightweight pick" = "極速輕量推薦";
+"Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "極速秒出 · 專為手機端側設計，自動應答/草稿/日程識別毫秒級響應，幾秒完成下載";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "執行記憶體（RAM）不足以載入 %@：需要約 %@，目前可用約 %@。輕量款 %@ 在這種情況下依然就緒——建議改用它。";

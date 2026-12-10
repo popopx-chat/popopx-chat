@@ -9705,3 +9705,6 @@ server test failure */
 "Persona: %@" = "Persona: %@";
 "%@ copy" = "%@ (kopie)";
 "Reply persona and tone" = "Antwoordpersona's en toon";
+"Fastest lightweight pick" = "Snelste lichte keuze";
+"Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Directe antwoorden · gebouwd voor telefoons: automatisch antwoorden, concepten en agendadetectie reageren binnen milliseconden en de download is binnen enkele seconden klaar.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "Niet genoeg vrij werkgeheugen (RAM) voor %@: ongeveer %@ nodig, ongeveer %@ beschikbaar. Het lichtere %@ blijft in deze situatie gereed — schakel erop over.";

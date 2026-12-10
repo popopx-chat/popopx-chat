@@ -10737,3 +10737,6 @@ alert title */
 "Persona: %@" = "Персона: %@";
 "%@ copy" = "%@ (копия)";
 "Reply persona and tone" = "Персоны и тон ответа";
+"Fastest lightweight pick" = "Самый быстрый лёгкий выбор";
+"Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Мгновенные ответы · создано для телефонов: автоответы, черновики и распознавание расписания отвечают за миллисекунды, а загрузка завершается за секунды.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "Недостаточно свободной оперативной памяти (RAM) для %@: нужно около %@, доступно около %@. Более лёгкая модель %@ в этой ситуации остаётся готовой — переключитесь на неё.";

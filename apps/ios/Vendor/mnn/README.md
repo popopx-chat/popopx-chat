@@ -83,6 +83,17 @@ measured the load delta at 1,735.0 / 1,838.8 / 1,726.8 MB with `use_mmap` toggle
 true/false/false — the option does not change how `llm.mnn` is read at the weights layer, so
 the gate does not rely on it.
 
+The 961.5 MB figure is Qwen3-specific. MNN-Pocket-0.3B carries its own measured constant
+(`PopopxMNNMemoryGate.pocketOverheadBytes` = 105,837,302 B): the 2026-12-10 device probe
+installed, decrypted and loaded the real sealed Pocket in-process and measured `phys_footprint`
+405,686,976 B after the decrypt → 685,673,320 B once `load()` returned, so the load costs
+weights + 105.8 MB, and the first turn then grew it a further 6.3 MB. Pocket's decrypt showed no
+measurable tail of its own (installed→decrypted +49 KB — the ⅗ tail that 1.1 GB Qwen decrypts
+leave did not reproduce at this size); the gate still reserves ⅗ × weights as a conservative
+carry-over, and the pre-load budget (174.1 MB weights + 105.8 MB overhead + 16 MiB floor +
+99.7 MB tail ≈ 401.3 MB) stays inside the 350–450 MB light-tier band. The fit-aware selection
+keeps the rung ready — answering with Pocket — when a Qwen3 cannot load.
+
 Three defects the probes uncovered. First, the chunked sealer's I/O retained memory at every
 layer: `FileHandle.read(upToCount:)` keeps what it streams (a 1.07 GB read left 1.13 GB
 resident, while the same pass with `read(2)` into a reused buffer left 0.5 MB — split-arm
@@ -103,8 +114,10 @@ pays the decrypt before it can load anything.
 
 ## Model catalog (signed)
 
-`PopopxMNNBundledCatalog` embeds a `mnn-catalog-v1` Ed25519 envelope over this manifest
-(generatedAtMs `1796619540115`, payload 2,448 B). Pinned public key:
+`PopopxMNNBundledCatalog` embeds a `mnn-catalog-v1` Ed25519 envelope over this manifest — byte
+for byte the Android tree's `PopopxMnnCatalog.envelopeJson` (commit `fab60831f`): envelope
+5,041 B, payload 3,677 B, `generatedAtMs` `1796914150982`, envelope SHA-256
+`e5cea777093a01bc1f56dc5ee4eaa478563d24cfde94bef008c1717f80086dbe`. Pinned public key:
 
 ```
 9cH1WrAXEjFL3vbHFaZvhUK7MA50hRWVUh8u6AUbq94=
@@ -121,6 +134,11 @@ Measured entries (all digests from the Hugging Face LFS oids, sizes from the tre
 
 | repo | file | bytes | sha256 |
 | --- | --- | --- | --- |
+| taobao-mnn/MNN-Pocket-0.3B-MNN | config.json | 502 | 801311d0461dceffb4fe06f71a38b8ffb9616022626109537d3343ecc747619f |
+| | llm_config.json | 3237 | 64e1b9fc5905fc9e91a8b2007c225b70dc82ffb183ecdb4bfc28e01ac42adc45 |
+| | llm.mnn | 953112 | d42a7d9c7152b45b2b6805f9a5ab6dd95c485ad718be88ec723087d4f5d71d7c |
+| | llm.mnn.weight | 171481330 | c9e0f2950718c057aeb2c20e5b8dd669cd02477c6c355b46d153256a312a248d |
+| | tokenizer.mtok | 1710861 | 9f806cad88e8be82e0ca3868903f3528eb1ffcbe4de1437e20549b94fccb4440 |
 | taobao-mnn/Qwen3-1.7B-MNN | config.json | 457 | 10d7ed81ce99ca30ffe2058c7c7c97db144d266c418ff0cea4a38d7d90a67c71 |
 | | llm_config.json | 4867 | 780169eadf2af9c338b6cb4d9c63dbd36b4822a936abd829c7fcb03d59a1d3e9 |
 | | llm.mnn | 1285272 | 5fc641eb7abd8a884e4697ce121bdd8bd70c03bb86215771776a35bcb3b79fed |
@@ -132,10 +150,16 @@ Measured entries (all digests from the Hugging Face LFS oids, sizes from the tre
 | | llm.mnn.weight | 2458506930 | bb16914912693ea9df12347880c37e8554a831fcd7031dae2d351762257b340a |
 | | tokenizer.mtok | 4111426 | 259f6da772b8c3535a778455f3820f529d8ed8cc8c854d14b799917ed8d319d0 |
 
-Both repos are Apache-2.0 (`license: apache-2.0`; language weights HQQ 4-bit group 64, output
-head 8-bit), context 40,960 per the base model configs. There is no `Qwen3-3B-MNN` repository —
-the brief's "Qwen3-1.7B or Qwen3-3B" resolved to **1.7B + 4B**, the two sizes taobao-mnn
-publishes.
+All three repos are Apache-2.0 and context 40,960. The Qwen3 rows are HQQ 4-bit group 64
+(output head 8-bit); there is no `Qwen3-3B-MNN` repository — the earlier brief's "1.7B or 3B"
+resolved to **1.7B + 4B**. The Pocket row (2026-12-10) is the MNN-Pocket-0.3B-MNN QAT export:
+arch qwen3, 28 layers, hidden 896, FFN 2,560, 14 heads / 2 KV heads, vocab 65,536, shared
+embeddings, INT4 W4A16 group 64, total 174,149,042 B. Its digests were measured by downloading
+all five files from the official source (the file list, sizes and sha256 are identical on
+`hf-mirror.com` and on ModelScope `MNN/MNN-Pocket-0.3B-MNN`). The signed envelope carries no
+per-file mirror list — it is byte-identical to the Android catalog — so the download ladder is
+the primary URL plus the client-derived host swap (`huggingface.co` → `hf-mirror.com`, same
+path); ModelScope remains only a measurement source, not a signed rung.
 
 ## Storage shape
 
