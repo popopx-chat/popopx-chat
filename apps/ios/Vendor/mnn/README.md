@@ -65,6 +65,37 @@ type differs between export variants (the bridge deliberately does not assert it
 drops the KV cache, `response(user, &ostream, nullptr, max_new_tokens)` runs the model's own
 chat template, and `Llm::destroy(llm)` frees the session.
 
+## Measured memory bound (iPhone16,1, 2026-12-10)
+
+Device probes that decrypt the real sealed models and load them in-process (the
+`PopopxMNNFourBProbeTests` flag/breadcrumb harness) measured the load returning at
+`phys_footprint` 3,516.6 MB against a per-process limit of 3,540.0 MB — three survivals with a
+decrypted working copy that predated the probe, one death the moment the same probe started
+48 MB heavier. The load costs `weights + 961.5 MB` (mostly the Qwen3 embedding table
+materialised as fp16: 151,936 × 2,560 × 2 B ≈ 778 MB) and the first turn then settles ~816 MB
+lower. The runtime `use_mmap` option was probed as a lever and is **not** one: three 1.7B runs
+measured the load delta at 1,735.0 / 1,838.8 / 1,726.8 MB with `use_mmap` toggled
+true/false/false — the option does not change how `llm.mnn` is read at the weights layer, so
+the gate does not rely on it.
+
+Three defects the probes uncovered. First, the chunked sealer's I/O retained memory at every
+layer: `FileHandle.read(upToCount:)` keeps what it streams (a 1.07 GB read left 1.13 GB
+resident, while the same pass with `read(2)` into a reused buffer left 0.5 MB — split-arm
+device calibration), so the sealer now reads with `read(2)` into one reusable buffer per file
+and writes with `write(2)`. The decrypt still leaves a tail nothing returns: 672.2–673.9 MB on
+four fresh-process 1.7B decrypts (≈ ⅗ of the weights), unchanged by per-chunk autorelease
+pools, buffer reuse or FileHandle→raw-syscall I/O, anonymous-live — `malloc_zone_pressure_relief`
+frees 0 and the pages are not malloc-free-lists (probes H4–H7); the 4B measured 392–540 MB.
+`PopopxMNNMemoryGate` therefore prices the tail into the pre-load check
+(`tailReserveBytes = ⅗ weights`) and re-checks the load budget after the decrypt, so an
+over-budget load is a graceful refusal instead of a jetsam kill. Consequence on this device
+class: **the 4B is never runnable** — weights + 961.5 MB + any measured tail already exceeds
+the 3,540.0 MB per-process limit — and the 1.7B remains the loadable tier. The second defect:
+`releaseSession` double-freed the model (`Llm::destroy` deletes, and a default-deleter
+`shared_ptr` deleted again — a SIGSEGV at release with 838 MB free, not jetsam). The third:
+the sealer's working copy is swept on launch (`sweepDecryptedWorkingCopies`), so every process
+pays the decrypt before it can load anything.
+
 ## Model catalog (signed)
 
 `PopopxMNNBundledCatalog` embeds a `mnn-catalog-v1` Ed25519 envelope over this manifest
