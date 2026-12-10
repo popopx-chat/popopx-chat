@@ -305,6 +305,50 @@ class PopopxAutoReplyDrafterTest {
     assertTrue(prompt.contains("be extra brief"))
     assertTrue(prompt.contains("professional"))
   }
+
+  @Test
+  fun thePromptAnchorsBothRolesAndForbidsParroting() {
+    // The exact 2026-12-10 iOS role-reversal text: the model echoed it back as the owner's reply.
+    val peerText = "在茶馆喝茶，要不要一起来"
+    val prompt = PopopxAutoReplyPrompt.build(
+      text = peerText,
+      persona = PopopxAutoReplyPersona.FRIENDLY,
+      guidelines = POPOPX_AUTO_REPLY_DEFAULT_GUIDELINES,
+      customPrompt = "",
+    )
+    // The peer's turn rides under an explicit label, never as a bare transcript line.
+    assertTrue(
+      prompt.contains("${PopopxAutoReplyPrompt.PEER_LABEL}：$peerText"),
+      "the peer turn lost its role label",
+    )
+    // The prompt ends mid-dialogue on the owner's turn, so the model continues as the owner.
+    assertTrue(
+      prompt.endsWith(PopopxAutoReplyPrompt.OWNER_ANCHOR),
+      "the prompt must end on the owner-reply anchor",
+    )
+    // The role-anchoring instruction: whose assistant this is, whose turn it writes, what it must not do.
+    assertTrue("代表我（机主）回复对方刚发来的最后一条消息" in prompt, "the prompt lost the owner-role anchor")
+    assertTrue("严禁复述、改写或模仿对方刚说的内容" in prompt, "the prompt lost the anti-parroting constraint")
+    assertTrue("必须针对对方的提问或邀请作出自然、贴合语境的直接回应" in prompt)
+    // Must-be-0 control: the unlabeled pre-fix form must not come back.
+    assertFalse("Received message" in prompt, "the bare unlabeled transcript form is back")
+  }
+
+  @Test
+  fun theDraftSeamReceivesTheRoleAnchoredPrompt() = runBlocking {
+    var captured: String? = null
+    val drafter = PopopxAutoReplyDrafter { prompt, _ ->
+      captured = prompt
+      "好呀，什么时间？"
+    }
+    val draft = drafter.draft(incoming("在茶馆喝茶，要不要一起来"), PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.FRIENDLY))
+    assertEquals("好呀，什么时间？", draft)
+    // The real generation path (not just build()) must hand the engine the labeled frame.
+    val prompt = assertNotNull(captured)
+    assertTrue(prompt.contains("${PopopxAutoReplyPrompt.PEER_LABEL}：在茶馆喝茶，要不要一起来"))
+    assertTrue(prompt.endsWith(PopopxAutoReplyPrompt.OWNER_ANCHOR))
+    assertTrue("严禁复述、改写或模仿对方刚说的内容" in prompt)
+  }
 }
 
 class PopopxAutoReplyStoreTest {
