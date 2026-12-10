@@ -43,7 +43,7 @@ class LocalAiCommonTest {
     val pocket = PopopxLocalModelCatalog.pocket03
     assertEquals("MNN-Pocket-0.3B", pocket.displayName)
     assertEquals("0.3B", pocket.parameters)
-    assertEquals("173 MB", pocket.sizeLabel, "the card's own footprint wording")
+    assertEquals("174 MB", pocket.sizeLabel, "the cross-platform list uses the decimal figure")
     assertEquals(PopopxLocalModelBadge.FASTEST_LIGHTWEIGHT, pocket.badge)
     assertEquals(
       listOf("config.json", "llm_config.json", "tokenizer.mtok", "llm.mnn", "llm.mnn.weight"),

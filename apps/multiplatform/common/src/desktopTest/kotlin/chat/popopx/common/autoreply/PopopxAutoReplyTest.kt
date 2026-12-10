@@ -11,10 +11,15 @@ import chat.popopx.common.copilot.PopopxEcoMessageSender
 import chat.popopx.common.copilot.PopopxEcoRecipient
 import chat.popopx.common.copilot.PopopxEcoSession
 import chat.popopx.common.copilot.PopopxRawCalendarEvent
+import chat.popopx.common.localai.PopopxLocalModelCatalog
 import chat.popopx.common.views.localai.formatPopopxHhMm
 import chat.popopx.common.views.localai.parsePopopxHhMm
 import com.russhwolf.settings.PropertiesSettings
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.Clock
+import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -236,6 +241,11 @@ class PopopxAutoReplyDrafterTest {
 
   private fun incoming(text: String) = PopopxAutoReplyIncoming("1:1", 1L, isDirect = true, contactActive = true, text = text)
 
+  private val shanghai = TimeZone.of("Asia/Shanghai")
+  private val fixedClock = object : Clock {
+    override fun now(): Instant = Instant.parse("2026-12-10T09:39:00Z")
+  }
+
   @Test
   fun theModelSeamIsPreferredWhenItAnswers() = runBlocking {
     val drafter = PopopxAutoReplyDrafter { _, _ -> "  model says hi  " }
@@ -317,6 +327,210 @@ class PopopxAutoReplyDrafterTest {
     assertTrue(
       prompt.indexOf("对方：$received") < prompt.indexOf("我（机主）的回复："),
       "the other person's line comes before the reply cue",
+    )
+  }
+
+  @Test
+  fun theReportedPocketParrotIsCaughtRetriedOnceAndDegraded() = runBlocking {
+    // The pocket report, verbatim: peer asks the time, the 0.3B model answers by repeating the
+    // question with a fragment hanging off it.
+    val peer = "明天上午你几点有时间？"
+    val parrot = "明天上午你几点有时间？我来给你点。"
+    val prompts = ArrayList<String>()
+    val drafter = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.POCKET03_ID },
+      clock = fixedClock,
+      timeZone = shanghai,
+      generate = { prompt, _ ->
+        prompts.add(prompt)
+        parrot
+      },
+    )
+    val draft = drafter.draft(incoming(peer), PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.FRIENDLY))
+    assertEquals("我确认下时间回复你。", draft, "the parrot must degrade to the deterministic time template")
+    assertEquals(2, prompts.size, "exactly one retry after a parrot")
+    // The first turn ran the compact template — exact, with the fixed clock.
+    assertEquals(
+      "你是「我」，正在用「热心的朋友」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短回复。\n" +
+        "当前时间：2026-12-10 周四 17:39\n[最新消息]\n对方：明天上午你几点有时间？\n我：",
+      prompts[0],
+    )
+    // The retry carries the rejection notice in front of the same five-line frame.
+    assertEquals(
+      "上一次的回复复述了对方的话，已被拦截：不要再复述对方的话。\n" + prompts[0],
+      prompts[1],
+    )
+  }
+
+  @Test
+  fun theRetrySucceedsAndItsFreshReplyIsTheDraft() = runBlocking {
+    val replies = ArrayDeque(listOf("明天上午你几点有时间？我来给你点。", "明天上午十点我都有空。"))
+    val drafter = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.POCKET03_ID },
+      clock = fixedClock,
+      timeZone = shanghai,
+      generate = { _, _ -> replies.removeFirstOrNull() },
+    )
+    val draft = drafter.draft(incoming("明天上午你几点有时间？"), PopopxAutoReplyConfig())
+    assertEquals("明天上午十点我都有空。", draft)
+    assertTrue(replies.isEmpty(), "the retry must have been consumed")
+  }
+
+  @Test
+  fun aParrotOnABiggerModelGetsTheCompactRetryAndANonTimePeerGetsThePersonaTemplate() = runBlocking {
+    val peer = "在茶馆喝茶，要不要一起来"
+    val replies = ArrayDeque(listOf("在茶馆喝茶，要不要一起来？", "在茶馆喝茶，要不要一起来？"))
+    val prompts = ArrayList<String>()
+    val drafter = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.QWEN17_ID },
+      clock = fixedClock,
+      timeZone = shanghai,
+      generate = { prompt, _ ->
+        prompts.add(prompt)
+        replies.removeFirstOrNull()
+      },
+    )
+    val draft = drafter.draft(incoming(peer), PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.FRIENDLY))
+    assertEquals("好嘞，看到啦，晚点聊～", draft, "a non-time parrot degrades to the persona template")
+    assertEquals(2, prompts.size)
+    // A big model keeps the full rule template on the first turn...
+    assertTrue("Rules:" in prompts[0])
+    assertTrue(prompts[0].trimEnd().endsWith("我（机主）的回复："))
+    // ...and the retry is the compact frame with the rejection notice.
+    assertTrue(prompts[1].startsWith("上一次的回复复述了对方的话"), prompts[1])
+  }
+
+  @Test
+  fun theCompactTemplateIsTheFivePinnedHighContrastLines() {
+    val prompt = PopopxAutoReplyPrompt.buildCompact(
+      "明天上午你几点有时间？",
+      "领导",
+      LocalDateTime(2026, 12, 10, 17, 39),
+    )
+    assertEquals(
+      "你是「我」，正在用「领导」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短回复。\n" +
+        "当前时间：2026-12-10 周四 17:39\n" +
+        "[最新消息]\n" +
+        "对方：明天上午你几点有时间？\n" +
+        "我：",
+      prompt,
+    )
+    assertEquals(5, prompt.split("\n").size, "the compact frame is five lines, nothing else")
+    assertTrue(prompt.endsWith("我："))
+    // Must-be-0 controls: none of the long rule block may survive into the compact frame.
+    assertFalse("Rules:" in prompt)
+    assertFalse("当前本机时间" in prompt)
+    assertFalse("你是机主本人的私密通信助理" in prompt)
+    assertFalse("严禁复述、改写或模仿对方刚说的内容" in prompt)
+    // A role name with line breaks cannot forge extra frame lines.
+    val forged = PopopxAutoReplyPrompt.buildCompact("在吗", "领\n导", LocalDateTime(2026, 12, 10, 17, 39))
+    assertEquals(5, forged.split("\n").size, "a newline in the role name must fold to a space")
+    assertTrue(forged.contains("「领 导」"))
+  }
+
+  @Test
+  fun compactSelectionMatchesThePocketIdExactly() {
+    assertEquals("mnn-pocket-0.3b", PopopxLocalModelCatalog.POCKET03_ID)
+    assertTrue(PopopxAutoReplyPrompt.isCompactModel(PopopxLocalModelCatalog.POCKET03_ID))
+    for (id in listOf(
+      PopopxLocalModelCatalog.QWEN17_ID,
+      PopopxLocalModelCatalog.QWEN4B_ID,
+      "mnn-pocket-0.3b-x",
+      "MNN-POCKET-0.3B",
+      null,
+      "",
+    )) {
+      assertFalse(PopopxAutoReplyPrompt.isCompactModel(id), "unexpected compact selection for: $id")
+    }
+  }
+
+  @Test
+  fun theDrafterSendsTheCompactFrameOnlyForTheLightTier() = runBlocking {
+    var captured: String? = null
+    val pocket = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.POCKET03_ID },
+      clock = fixedClock,
+      timeZone = shanghai,
+      generate = { prompt, _ ->
+        captured = prompt
+        "好的。"
+      },
+    )
+    pocket.draft(incoming("在吗"), PopopxAutoReplyConfig())
+    assertTrue(
+      assertNotNull(captured).startsWith("你是「我」，正在用「专业助理」的口吻回复「对方」"),
+      "the pocket turn must use the compact frame",
+    )
+    var fullCaptured: String? = null
+    val qwen = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.QWEN17_ID },
+      clock = fixedClock,
+      timeZone = shanghai,
+      generate = { prompt, _ ->
+        fullCaptured = prompt
+        "好的。"
+      },
+    )
+    qwen.draft(incoming("在吗"), PopopxAutoReplyConfig())
+    val full = assertNotNull(fullCaptured)
+    assertTrue("Rules:" in full)
+    assertTrue(full.trimEnd().endsWith("我（机主）的回复："))
+  }
+
+  @Test
+  fun theParrotGuardFlagsTheReportedShapesAndSparesRealAnswers() {
+    val peer = "明天上午你几点有时间？"
+    // The report: question plus a hanging fragment — starts-with and 100% overlap both fire.
+    assertTrue(PopopxParrotGuard.repeatsPeer("明天上午你几点有时间？我来给你点。", peer))
+    // Punctuation-stripped exact echo (ends are stripped before comparing).
+    assertTrue(PopopxParrotGuard.repeatsPeer("「明天上午你几点有时间？」", peer))
+    // A real answer, a persona line and an unrelated reply all pass.
+    assertFalse(PopopxParrotGuard.repeatsPeer("明天上午十点我都有空。", peer))
+    assertFalse(PopopxParrotGuard.repeatsPeer("好嘞，看到啦，晚点聊～", peer))
+    assertFalse(PopopxParrotGuard.repeatsPeer("收到，我看一下，稍后回复你。", peer))
+    // Short turns carry no measurable overlap signal: only exact equality flags them.
+    assertTrue(PopopxParrotGuard.repeatsPeer("好", "好"))
+    assertFalse(PopopxParrotGuard.repeatsPeer("好的，明天见。", "好"))
+    // Accepting a short proposal naturally repeats it — an answer, never a parrot.
+    assertFalse(PopopxParrotGuard.repeatsPeer("好的，明天三点见。", "明天三点见？"))
+    assertFalse(PopopxParrotGuard.repeatsPeer("明天上午十点见。", "明天上午见？"))
+    // The 70% bar: on a 10-char peer, 7 shared contiguous chars fire, 6 do not.
+    val ten = "一二三四五六七八九十"
+    assertTrue(PopopxParrotGuard.repeatsPeer("先问下一二三四五六七再说", ten))
+    assertFalse(PopopxParrotGuard.repeatsPeer("先问下一二三四五六再说", ten))
+    // ASCII repeats compare case-insensitively.
+    assertTrue(PopopxParrotGuard.repeatsPeer("Hangzhou 3pm? sounds good", "hangzhou 3pm?"))
+    // Empties never flag.
+    assertFalse(PopopxParrotGuard.repeatsPeer("", peer))
+    assertFalse(PopopxParrotGuard.repeatsPeer("好的", ""))
+  }
+
+  @Test
+  fun aBlankCompletionOnTheCompactTurnIsADraftlessTurn() = runBlocking {
+    // A blank completion is "no model spoke": persona template, one call, no retry, no parrot path.
+    val calls = ArrayList<String>()
+    val blank = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.POCKET03_ID },
+      clock = fixedClock,
+      timeZone = shanghai,
+      generate = { prompt, _ ->
+        calls.add(prompt)
+        "   "
+      },
+    )
+    assertEquals(
+      "收到，我看一下，稍后回复你。",
+      blank.draft(incoming("明天上午你几点有时间？"), PopopxAutoReplyConfig()),
+    )
+    assertEquals(1, calls.size, "a draftless turn must not trigger the parrot retry")
+    // The parrot fallback itself: time questions get the schedule line, everything else the persona line.
+    val quiet = PopopxAutoReplyDrafter { _, _ -> null }
+    assertEquals("我确认下时间回复你。", quiet.parrotFallback("明天上午你几点有时间？", PopopxAutoReplyPersona.PROFESSIONAL))
+    assertEquals("我确认下时间回复你。", quiet.parrotFallback("这周六有空吗", PopopxAutoReplyPersona.FRIENDLY))
+    assertEquals("好嘞，看到啦，晚点聊～", quiet.parrotFallback("在茶馆喝茶，要不要一起来", PopopxAutoReplyPersona.FRIENDLY))
+    assertEquals(
+      "Got it — I'll take a look and get back to you shortly.",
+      quiet.parrotFallback("when are you free?", PopopxAutoReplyPersona.PROFESSIONAL),
     )
   }
 }

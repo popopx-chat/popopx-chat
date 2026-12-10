@@ -144,5 +144,24 @@ object PopopxLocalAiManager {
     )
     // The auto-reply drafter's completion tier: the same router the digest and health actions use.
     PopopxAutoReplyInference.complete = { prompt, tokens -> router.complete(prompt, tokens) }
+    // Which model that tier would run first — the drafter picks the compact light-tier template on it.
+    PopopxAutoReplyInference.activeModelId = { activeBuiltinModelId() }
+  }
+
+  /**
+   * The built-in model [router] would answer on next, in catalog order (smallest first), or null
+   * when no built-in model can serve this turn: rules-only preference, nothing installed, or
+   * Ollama is running and takes precedence under [PopopxLocalAiPreference.AUTO].
+   */
+  fun activeBuiltinModelId(): String? {
+    val firstInstalled = PopopxLocalModelCatalog.all.firstOrNull { installer.isInstalled(it) }?.id
+    return when (PopopxLocalAiSettings.preference) {
+      PopopxLocalAiPreference.RULES_ONLY -> null
+      PopopxLocalAiPreference.BUILTIN_FIRST -> firstInstalled
+      PopopxLocalAiPreference.AUTO -> {
+        val ollama = router.status().ollama
+        if (ollama.running && ollama.models.isNotEmpty()) null else firstInstalled
+      }
+    }
   }
 }

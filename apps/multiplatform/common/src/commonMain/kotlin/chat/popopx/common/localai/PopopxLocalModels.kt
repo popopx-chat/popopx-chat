@@ -105,9 +105,9 @@ object PopopxLocalModelCatalog {
       PopopxLocalModelFile("llm.mnn", 953_112, "d42a7d9c7152b45b2b6805f9a5ab6dd95c485ad718be88ec723087d4f5d71d7c"),
       PopopxLocalModelFile("llm.mnn.weight", 171_481_330, "c9e0f2950718c057aeb2c20e5b8dd669cd02477c6c355b46d153256a312a248d"),
     ),
-    // The model card's own footprint wording ("~173 MB total footprint"); decimal bytes are
-    // 174 149 042 and drive the progress bar.
-    sizeLabel = "173 MB",
+    // Decimal rendering of the measured 174 149 042 bytes ("~173 MB" is the model card's
+    // binary-ish rounding; the cross-platform list follows the decimal figure instead).
+    sizeLabel = "174 MB",
     badge = PopopxLocalModelBadge.FASTEST_LIGHTWEIGHT,
     alternates = listOf(
       PopopxLocalModelRepo(
