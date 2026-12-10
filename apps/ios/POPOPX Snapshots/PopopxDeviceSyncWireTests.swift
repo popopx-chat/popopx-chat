@@ -791,6 +791,179 @@ final class PopopxLinkAckTests: XCTestCase {
     }
 }
 
+/// Drives the real `authorize` path against a loopback double of the Mac's Phase 3 step-one
+/// listener. The double applies the same rule the Kotlin `PopopxLinkDeviceSession.handle` does —
+/// `parts[0] == "PPX-LINK"` and the token at index 2 must equal the offer's — and answers with the
+/// four-token receipt (`PPX-LINK-ACK 1 <did> <urlencoded-json>`). Loopback UDP only; no real host
+/// is contacted and the fixtures use loopback addresses exclusively.
+@MainActor
+final class PopopxLinkHandshakeLoopbackTests: XCTestCase {
+
+    private let token = "ppx-test-token-0123456789abcdef"
+    private let deviceId = "DID-1"
+    private let queue = DispatchQueue(label: "popopx.test.link-double")
+    private var sock: Int32 = -1
+    private var port: Int = 0
+    private var readSource: DispatchSourceRead?
+    private var startedAt = Date()
+    /// Datagrams younger than this are swallowed (models a lossy first burst); the double answers
+    /// the first handshake that arrives after it, like the Mac's cached-receipt retransmit path.
+    private var answerAfter: TimeInterval = 0
+    private var handshakeTexts: [String] = []
+    private var doubleFailure: String?
+
+    override func setUpWithError() throws {
+        sock = socket(AF_INET, SOCK_DGRAM, 0)
+        XCTAssertGreaterThanOrEqual(sock, 0, "cannot open the test double's socket")
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        var loopback = in_addr()
+        inet_pton(AF_INET, "127.0.0.1", &loopback)
+        addr.sin_addr = loopback
+        let bound = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        XCTAssertEqual(bound, 0, "cannot bind the test double to loopback")
+        var local = sockaddr_in()
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let named = withUnsafeMutablePointer(to: &local) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                getsockname(sock, $0, &length)
+            }
+        }
+        XCTAssertEqual(named, 0)
+        port = Int(UInt16(bigEndian: local.sin_port))
+
+        startedAt = Date()
+        // A read source, not a blocking receive loop: the handler returns as soon as the socket
+        // drains, so `queue.sync` state reads can never wait on an occupied serial queue, and
+        // `cancel()` gives the teardown a deterministic stop instead of an fd-close race.
+        let source = DispatchSource.makeReadSource(fileDescriptor: sock, queue: queue)
+        source.setEventHandler { [weak self] in self?.drain() }
+        readSource = source
+        source.resume()
+    }
+
+    override func tearDownWithError() throws {
+        readSource?.cancel()
+        readSource = nil
+        queue.sync {}
+        if sock >= 0 {
+            close(sock)
+            sock = -1
+        }
+        PopopxDeviceSyncManager.shared.stop()
+        PopopxLinkedDeviceStore.clear()
+        PopopxSyncJournal.shared.reset()
+    }
+
+    // MARK: - The Mac double
+
+    private func drain() {
+        var buffer = [UInt8](repeating: 0, count: 2048)
+        while true {
+            var from = sockaddr_storage()
+            var fromLength = socklen_t(MemoryLayout<sockaddr_storage>.size)
+            let count = withUnsafeMutablePointer(to: &from) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    recvfrom(sock, &buffer, buffer.count, MSG_DONTWAIT, $0, &fromLength)
+                }
+            }
+            guard count > 0 else { return }
+            let text = String(decoding: buffer[0..<count], as: UTF8.self)
+            handle(text, from: from, fromLength: fromLength)
+        }
+    }
+
+    /// The Kotlin listener's acceptance rule, nothing more: a retransmission after `answerAfter`
+    /// is answered exactly like the first handshake would have been (cached receipt semantics).
+    private func handle(_ text: String, from: sockaddr_storage, fromLength: socklen_t) {
+        let parts = text.split(separator: " ")
+        guard parts.count >= 3, parts[0] == "PPX-LINK", parts[1] == "1" else { return }
+        handshakeTexts.append(text)
+        guard Date().timeIntervalSince(startedAt) >= answerAfter, parts[2] == Substring(token) else { return }
+        let body = formEncode("{\"status\":\"authorized\",\"deviceId\":\"\(deviceId)\",\"sync\":0,\"roster\":0}")
+        let receipt = "PPX-LINK-ACK 1 \(deviceId) \(body)"
+        let payload = Array(receipt.utf8)
+        var destination = from
+        let sent = payload.withUnsafeBytes { bytes in
+            withUnsafePointer(to: &destination) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    sendto(sock, bytes.baseAddress, payload.count, 0, $0, fromLength)
+                }
+            }
+        }
+        if sent != payload.count { doubleFailure = "receipt sendto failed" }
+    }
+
+    private func handshakeSnapshot() -> [String] {
+        queue.sync { handshakeTexts }
+    }
+
+    // MARK: - Fixtures
+
+    private func offerURI() -> String {
+        "popopx://link-device?v=1&device=x&did=\(deviceId)&token=\(token)"
+            + "&name=\(formEncode("Office Mac"))&lan=127.0.0.1&port=\(port)&iat=1&exp=4102444800000&sig=x"
+    }
+
+    private func pendingOffer() throws -> PopopxDeviceSyncManager.PendingLinkOffer {
+        let offer = try XCTUnwrap(PopopxLinkOffer.parse(from: offerURI()), "fixture is not a link-device offer")
+        return PopopxDeviceSyncManager.PendingLinkOffer(offer: offer, attach: .url)
+    }
+
+    // MARK: - Tests
+
+    func testAuthorizeLinksWhenTheMacAnswersImmediately() async throws {
+        queue.sync { answerAfter = 0 }
+        let pending = try pendingOffer()
+        let result = await PopopxDeviceSyncManager.shared.authorize(pending, syncHistory: false, note: "Test Mac")
+        XCTAssertEqual(result, .linked)
+        XCTAssertNil(queue.sync { doubleFailure })
+
+        let first = try XCTUnwrap(handshakeSnapshot().first)
+        let parts = first.split(separator: " ")
+        XCTAssertEqual(parts.count, 4)
+        XCTAssertEqual(parts[0], "PPX-LINK")
+        XCTAssertEqual(parts[1], "1")
+        XCTAssertEqual(parts[2], Substring(token), "the Mac splices the token from index 2")
+
+        let record = try XCTUnwrap(PopopxLinkedDeviceStore.record)
+        XCTAssertEqual(record.deviceId, deviceId)
+        XCTAssertEqual(record.lanAddress, "127.0.0.1")
+        XCTAssertEqual(record.syncPort, port)
+        XCTAssertFalse(record.syncHistory, "step one never carries a chat-history choice")
+        XCTAssertEqual(PopopxLinkedDeviceStore.token, token)
+    }
+
+    /// The reported field failure: the first burst is lost while the Mac is still listening. The
+    /// Mac re-answers retransmissions from its cached receipt for 30 s, so the phone must keep
+    /// re-sending inside its wait window instead of failing on the first 2.5 s.
+    func testAuthorizeLinksWhenTheMacAnswersOnlyARetransmission() async throws {
+        queue.sync { answerAfter = 3.0 }
+        let pending = try pendingOffer()
+        let result = await PopopxDeviceSyncManager.shared.authorize(pending, syncHistory: false, note: "")
+        XCTAssertEqual(result, .linked, "the wait must outlive a lost first burst")
+        XCTAssertNil(queue.sync { doubleFailure })
+        XCTAssertGreaterThanOrEqual(handshakeSnapshot().count, 4, "at least one retransmission past the first three sends")
+        XCTAssertNotNil(PopopxLinkedDeviceStore.record)
+    }
+
+    func testAuthorizeReportsNoAcknowledgementAndPersistsNothing() async throws {
+        queue.sync { answerAfter = .infinity }
+        let pending = try pendingOffer()
+        let result = await PopopxDeviceSyncManager.shared.authorize(pending, syncHistory: false, note: "")
+        XCTAssertEqual(result, .noAcknowledgement)
+        XCTAssertNil(PopopxLinkedDeviceStore.record, "an unconfirmed attempt must leave the store untouched")
+        XCTAssertNil(PopopxLinkedDeviceStore.token)
+        XCTAssertNil(PopopxDeviceSyncManager.shared.linkedDevice)
+        XCTAssertGreaterThanOrEqual(handshakeSnapshot().count, 3)
+    }
+}
+
 private extension String {
     /// `contains` for the readable assertion above; the plain call would be ambiguous under XCTest.
     func contains(_ needle: String, excluding prefix: String) -> Bool {

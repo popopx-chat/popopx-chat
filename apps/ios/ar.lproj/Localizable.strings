@@ -5254,6 +5254,7 @@
 "Sync recent chat history" = "مزامنة سجل الدردشة الأخير";
 "Sends a sealed snapshot of recent text messages; it can only be opened with this pairing code." = "يرسل لقطة مختومة لرسائل نصية حديثة؛ لا يمكن فتحها إلا برمز الاقتران هذا.";
 "The link is created over your local network. To unlink later, use Me → Settings → Linked devices." = "يُنشأ الربط عبر شبكتك المحلية. لفك الربط لاحقًا، استخدم أنا → الإعدادات → الأجهزة المرتبطة.";
+"Step 1 only binds this desktop to this phone; your chats stay here. After the Mac asks you to choose an account, scan that account's Use from desktop code to start syncing." = "الخطوة 1 تربط سطح المكتب هذا بهذا الهاتف فقط؛ تبقى دردشاتك هنا. بعد أن يطلب منك الـ Mac اختيار حساب، امسح رمز Use from desktop الخاص بذلك الحساب لبدء المزامنة.";
 "Authorize" = "تفويض";
 "Linked desktop" = "سطح المكتب المرتبط";
 "Sync activity" = "نشاط المزامنة";

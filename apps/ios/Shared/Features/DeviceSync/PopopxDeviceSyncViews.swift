@@ -19,7 +19,6 @@ struct PopopxLinkDeviceCard: View {
     let pending: PopopxDeviceSyncManager.PendingLinkOffer
     @ObservedObject private var manager = PopopxDeviceSyncManager.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var syncHistory = true
     @State private var note = ""
     @State private var authorizing = false
     @State private var toast = PopopxToastModel()
@@ -55,10 +54,9 @@ struct PopopxLinkDeviceCard: View {
                     .textInputAutocapitalization(.sentences)
                     .autocorrectionDisabled()
                 PopopxSettingsDivider()
-                Toggle(Copy.syncHistoryToggle, isOn: $syncHistory)
-                    .font(PopopxType.body)
-                    .tint(PopopxPalette.brand)
-                Text(Copy.syncHistoryNote)
+                // Step one is device binding only: no chat snapshot option exists here, so the
+                // card can never promise a sync this step does not perform.
+                Text(Copy.stepOneNote)
                     .font(PopopxType.caption)
                     .foregroundStyle(PopopxPalette.labelSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -107,7 +105,7 @@ struct PopopxLinkDeviceCard: View {
         guard !authorizing else { return }
         authorizing = true
         defer { authorizing = false }
-        let result = await manager.authorize(pending, syncHistory: syncHistory, note: note)
+        let result = await manager.authorize(pending, syncHistory: false, note: note)
         guard result == .linked else { return }
         PopopxHaptics.notice(.success)
         toast.show(String(format: Copy.linkedToastFormat, offer.macName ?? Copy.unknownDesktop))
@@ -157,8 +155,10 @@ struct PopopxLinkDeviceCard: View {
         static let expired = NSLocalizedString("Expired", comment: "linking card: expired code")
         static let thisPhoneGroup = NSLocalizedString("This phone", comment: "linking card: phone section")
         static let notePlaceholder = NSLocalizedString("Name this desktop (optional)", comment: "linking card: local note field")
-        static let syncHistoryToggle = NSLocalizedString("Sync recent chat history", comment: "linking card: history toggle")
-        static let syncHistoryNote = NSLocalizedString("Sends a sealed snapshot of recent text messages; it can only be opened with this pairing code.", comment: "linking card: history note")
+        static let stepOneNote = NSLocalizedString(
+            "Step 1 only binds this desktop to this phone; your chats stay here. After the Mac asks you to choose an account, scan that account's Use from desktop code to start syncing.",
+            comment: "linking card: step-one zero-sync note"
+        )
         static let securityNote = NSLocalizedString("The link is created over your local network. To unlink later, use Me → Settings → Linked devices.", comment: "linking card: security note")
         static let authorize = NSLocalizedString("Authorize", comment: "linking card: authorize button")
         static let linkedToastFormat = NSLocalizedString("Linked to %@", comment: "linking card: success toast")

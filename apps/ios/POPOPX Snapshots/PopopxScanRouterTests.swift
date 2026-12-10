@@ -93,6 +93,24 @@ final class PopopxScanRouterTests: XCTestCase {
         XCTAssertEqual(PopopxScanRouter.classify(deviceLinkOffer), .deviceLinkOffer(deviceLinkOffer))
     }
 
+    /// Phase 3 splits pairing into step one (`popopx://link-device`, device binding only) and
+    /// step three (`xrcp:` account invitation, session + data sync). The two codes must never
+    /// borrow each other's flow, in either direction or after scanner whitespace.
+    func testStepOneAndStepThreeCodesRouteApart() {
+        let stepOne = deviceLinkOffer
+        let stepThree = desktopInvitation()
+        XCTAssertEqual(PopopxScanRouter.classify(stepOne), .deviceLinkOffer(stepOne))
+        XCTAssertEqual(PopopxScanRouter.classify(stepThree), .desktopPairing(stepThree))
+        if case .desktopPairing = PopopxScanRouter.classify(stepOne) {
+            XCTFail("the step-one device offer must never open the desktop session flow")
+        }
+        if case .deviceLinkOffer = PopopxScanRouter.classify(stepThree) {
+            XCTFail("the step-three account invitation must never open the device authorize card")
+        }
+        XCTAssertEqual(PopopxScanRouter.classify("  \(stepOne)\n"), .deviceLinkOffer(stepOne))
+        XCTAssertEqual(PopopxScanRouter.classify("\t\(stepThree)  \n"), .desktopPairing(stepThree))
+    }
+
     func testPECSLegacyCodeRoutesToPECS() throws {
         let code = try pecsLegacyCode()
         XCTAssertEqual(PopopxScanRouter.classify(code), .pecsPairing(code))

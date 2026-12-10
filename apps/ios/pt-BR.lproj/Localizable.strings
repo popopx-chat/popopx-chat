@@ -5252,6 +5252,7 @@
 "Sync recent chat history" = "Sincronizar histórico de conversas recente";
 "Sends a sealed snapshot of recent text messages; it can only be opened with this pairing code." = "Envia um instantâneo lacrado de mensagens de texto recentes; só pode ser aberto com este código de pareamento.";
 "The link is created over your local network. To unlink later, use Me → Settings → Linked devices." = "O vínculo é criado na sua rede local. Para desvincular depois, use Eu → Ajustes → Dispositivos vinculados.";
+"Step 1 only binds this desktop to this phone; your chats stay here. After the Mac asks you to choose an account, scan that account's Use from desktop code to start syncing." = "A etapa 1 apenas vincula este desktop a este telefone; suas conversas ficam aqui. Depois que o Mac pedir para escolher uma conta, escaneie o código Use from desktop dessa conta para começar a sincronizar.";
 "Authorize" = "Autorizar";
 "Linked desktop" = "Desktop vinculado";
 "Sync activity" = "Atividade de sincronização";

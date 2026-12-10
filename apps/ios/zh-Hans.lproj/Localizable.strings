@@ -10654,6 +10654,7 @@ alert title */
 "Sync recent chat history" = "同步近期聊天记录";
 "Sends a sealed snapshot of recent text messages; it can only be opened with this pairing code." = "发送近期文本消息的密封快照；只能用本配对码打开。";
 "The link is created over your local network. To unlink later, use Me → Settings → Linked devices." = "关联通过本地网络建立。日后如需解除，请前往「我 → 设置 → 已关联设备」。";
+"Step 1 only binds this desktop to this phone; your chats stay here. After the Mac asks you to choose an account, scan that account's Use from desktop code to start syncing." = "第 1 步只把这台桌面端绑定到本机，聊天内容仍留在此手机。Mac 提示选择账号后，扫描该账号的「Use from desktop」码即可开始同步。";
 "Authorize" = "授权";
 "Linked desktop" = "已关联桌面端";
 "Sync activity" = "同步活动";

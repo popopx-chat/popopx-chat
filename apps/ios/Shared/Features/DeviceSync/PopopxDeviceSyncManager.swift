@@ -14,10 +14,13 @@
 //  rename/removal is the only roster event without a dedicated model hook.
 //
 //  Lifecycle: `authorize` opens the channel, sends `PPX-LINK` three times from the socket that
-//  keeps listening, waits for the Mac's `PPX-LINK-ACK` receipt, and only then persists the link;
-//  the contacts roster and the sealed entitlement (with the badge's remaining days) go out right
-//  after the receipt, and the optional sealed history snapshot follows. `resume` restarts the
-//  loops for an already-linked phone; `revoke` sends `PPX-REVOKE` and forgets the link.
+//  keeps listening, and then keeps re-sending it while it waits for the Mac's `PPX-LINK-ACK`
+//  receipt (the Mac re-answers retransmissions from its cached receipt for 30 s, so a lossy
+//  first burst must not strand the card); only on the receipt is the link persisted; the
+//  contacts roster and the sealed entitlement (with the badge's remaining days) go out right
+//  after the receipt, and are held by the Mac until the phone's step-three session connects.
+//  `resume` restarts the loops for an already-linked phone; `revoke` sends `PPX-REVOKE` and
+//  forgets the link.
 //
 
 import Foundation
@@ -86,7 +89,11 @@ final class PopopxDeviceSyncManager: ObservableObject {
     private let startedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
 
     private static let rosterTickInterval: Duration = .seconds(5)
-    private static let ackWaitWindow: Duration = .seconds(2.5)
+    /// Total wait for the receipt after the first burst. The Mac keeps its pairing socket open
+    /// for 30 s and re-answers retransmitted handshakes from a cached receipt, so the phone
+    /// spends this window re-sending instead of giving up on a lost first datagram.
+    private static let ackWaitWindow: Duration = .seconds(6)
+    private static let ackResendInterval: Duration = .milliseconds(1_500)
     private static let ackPollInterval: Duration = .milliseconds(50)
     private static let historyDatagramBudget = 60_000
     private static let signatureCap = 8_192
@@ -157,7 +164,9 @@ final class PopopxDeviceSyncManager: ObservableObject {
             lastNote = NSLocalizedString("The handshake could not be sent. Check that the Mac is on the same network.", comment: "device sync: handshake send error")
             return .handshakeNotSent
         }
-        guard await awaitDesktopAck(timeout: Self.ackWaitWindow) else {
+        guard await awaitDesktopAck(timeout: Self.ackWaitWindow, resend: { [channel] in
+            _ = channel.send(host: offer.lanAddress, port: offer.port, text: datagram)
+        }) else {
             endFailedAttempt()
             lastNote = NSLocalizedString("The Mac did not confirm the link. Keep its linking screen open and try again.", comment: "device sync: no acknowledgement")
             return .noAcknowledgement
@@ -182,11 +191,18 @@ final class PopopxDeviceSyncManager: ObservableObject {
     }
 
     /// Bounded wait for the receipt stamped by `handleInbound`. The ACK may have landed while the
-    /// handshake was still being retried, so the outcome is checked before ever sleeping.
-    private func awaitDesktopAck(timeout: Duration) async -> Bool {
+    /// handshake was still being retried, so the outcome is checked before ever sleeping. While
+    /// waiting, the handshake is re-sent every `ackResendInterval`: the Mac re-answers a
+    /// retransmission from its cached receipt instead of treating it as a second link.
+    private func awaitDesktopAck(timeout: Duration, resend: (() -> Void)? = nil) async -> Bool {
         let deadline = ContinuousClock.now + timeout
+        var nextResendAt = ContinuousClock.now + Self.ackResendInterval
         while ackReceivedAtMs == nil {
             guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+            if let resend, ContinuousClock.now >= nextResendAt {
+                resend()
+                nextResendAt = ContinuousClock.now + Self.ackResendInterval
+            }
             try? await Task.sleep(for: Self.ackPollInterval)
         }
         return true

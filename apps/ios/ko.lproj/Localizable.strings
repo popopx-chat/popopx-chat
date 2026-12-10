@@ -5252,6 +5252,7 @@
 "Sync recent chat history" = "최근 채팅 기록 동기화";
 "Sends a sealed snapshot of recent text messages; it can only be opened with this pairing code." = "최근 텍스트 메시지의 봉인된 스냅샷을 보냅니다. 이 페어링 코드로만 열 수 있습니다.";
 "The link is created over your local network. To unlink later, use Me → Settings → Linked devices." = "연결은 로컬 네트워크를 통해 만들어집니다. 나중에 연결을 해제하려면 나 → 설정 → 연결된 기기를 사용하세요.";
+"Step 1 only binds this desktop to this phone; your chats stay here. After the Mac asks you to choose an account, scan that account's Use from desktop code to start syncing." = "1단계는 이 데스크톱을 이 휴대폰에 연결할 뿐이며 채팅은 이 휴대폰에 그대로 남습니다. Mac에서 계정 선택을 요청하면 해당 계정의 Use from desktop 코드를 스캔하여 동기화를 시작하세요.";
 "Authorize" = "승인";
 "Linked desktop" = "연결된 데스크톱";
 "Sync activity" = "동기화 활동";
