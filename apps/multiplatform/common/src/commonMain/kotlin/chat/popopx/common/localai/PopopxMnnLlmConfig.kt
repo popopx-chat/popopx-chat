@@ -12,6 +12,11 @@ import java.io.File
  *  2. **The tokenizer entry must be merged via `set_config`.** The catalog models ship
  *     `tokenizer.mtok`, while MNN's default key names `tokenizer.txt`; the override is applied
  *     only when the file is actually there, so a catalog that switches formats later still loads.
+ *  3. **Qwen3 thinking is disabled at the template level.** `set_config` merges this JSON into
+ *     the model's own config, and the Qwen3 chat template checks
+ *     `enable_thinking is defined and enable_thinking is false` — the same jinja-context switch
+ *     the iOS bridge pins. Without it the template emits its reasoning branch, which on device
+ *     (2026-12-10, iOS lane) leaked "Okay, let's see…" drafting talk ahead of the answer.
  *
  * This lives on the JVM side rather than only inside the JNI shim for one reason: the gradle
  * build never compiles the native shim, so this is the only form of the construction a unit test
@@ -38,7 +43,8 @@ object PopopxMnnLlmConfig {
 
   /** The exact JSON merged into the model's runtime config before `load()` (the desktop shape). */
   fun configJson(directoryWithSlash: String, backend: String): String =
-    """{"tokenizer_file":"${tokenizerFile(directoryWithSlash)}","backend_type":"$backend"}"""
+    """{"tokenizer_file":"${tokenizerFile(directoryWithSlash)}","backend_type":"$backend",""" +
+      """"jinja":{"context":{"enable_thinking":false}}}"""
 
   private const val TOKENIZER_MTOK = "tokenizer.mtok"
   private const val TOKENIZER_TXT = "tokenizer.txt"

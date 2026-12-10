@@ -130,14 +130,20 @@ class PopopxLocalAIRouter(
   private val macNode: PopopxMacNodeLane,
   private val policy: () -> PopopxLocalAIPolicy,
 ) {
+  /**
+   * Every answer crosses [PopopxThinkingStrip] first, so a rung whose visible body is only
+   * reasoning (a leaked Qwen3 thinking block or a bare meta-analysis draft) degrades the walk
+   * instead of handing its thoughts to a caller — and, through auto-reply, to a contact.
+   */
   fun complete(prompt: String, maxTokens: Int = 256): String? {
     if (prompt.isBlank()) return null
     val floor = policy().startRank
     for (engine in engines().sortedBy { it.tier.rank }) {
       if (engine.tier.rank < floor) continue
       if (engine.state() !is PopopxLocalAIEngineState.Ready) continue
-      val answer = engine.complete(prompt, maxTokens)?.trim()
-      if (!answer.isNullOrEmpty()) return answer
+      val raw = engine.complete(prompt, maxTokens) ?: continue
+      val answer = PopopxThinkingStrip.clean(raw) ?: continue
+      return answer
     }
     return null
   }

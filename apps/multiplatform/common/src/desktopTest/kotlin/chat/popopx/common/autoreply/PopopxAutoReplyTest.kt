@@ -243,6 +243,29 @@ class PopopxAutoReplyDrafterTest {
   }
 
   @Test
+  fun aThinkingOnlyDraftFallsBackInsteadOfLeakingReasoning() = runBlocking {
+    // The 2026-12-10 leak shape: the completion is pure <think> reasoning. That is "no draft",
+    // never a message — the deterministic persona template answers instead.
+    val config = PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.PROFESSIONAL)
+    val drafter = PopopxAutoReplyDrafter { _, _ -> "<think>Okay, let's see. The user wants a reply." }
+    assertEquals(drafter.fallback("你好", config.persona), drafter.draft(incoming("你好"), config))
+  }
+
+  @Test
+  fun taggedThinkingIsStrippedBeforeTheDraftIsReturned() = runBlocking {
+    val drafter = PopopxAutoReplyDrafter { _, _ ->
+      "<think>The user wants a greeting.</think>\n你好！很高兴收到你的消息。"
+    }
+    assertEquals("你好！很高兴收到你的消息。", drafter.draft(incoming("你好"), PopopxAutoReplyConfig()))
+  }
+
+  @Test
+  fun theDraftPromptForbidsThinkingOutput() {
+    val prompt = PopopxAutoReplyPrompt.build("你好", PopopxAutoReplyPersona.FRIENDLY, listOf("keep it short"), "")
+    assertTrue("Do not reason out loud" in prompt, "the draft prompt lost its thinking guard")
+  }
+
+  @Test
   fun aDormantBridgeFallsBackPerPersonaAndLanguage() = runBlocking {
     val drafter = PopopxAutoReplyDrafter { _, _ -> null }
     val zh = drafter.draft(incoming("你好"), PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.PROFESSIONAL))
