@@ -7,17 +7,22 @@ import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxBadgePhase
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
+import chat.popopx.common.commerce.PopopxNodeVoucher
+import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.eco.PopopxEcoSessionStore
 import chat.popopx.common.model.CIContent
 import chat.popopx.common.model.CIDeleted
 import chat.popopx.common.model.CIDirection
+import chat.popopx.common.model.CIFileStatus
 import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatItem
 import chat.popopx.common.model.CIMeta
+import chat.popopx.common.model.ConnStatus
 import chat.popopx.common.model.GroupInfo
 import chat.popopx.common.model.GroupMember
+import chat.popopx.common.model.LocalProfile
 import chat.popopx.common.model.MsgContent
 import chat.popopx.common.model.MsgReceiptStatus
 import chat.popopx.common.model.SndCIStatusProgress
@@ -68,11 +73,31 @@ import javax.crypto.spec.SecretKeySpec
  * ```text
  * envelope:  PPXSYNC1|<kind>|<id>|urlencoded(k=v&…)
  * kinds:     CONTACTS_SNAPSHOT GROUPS_SNAPSHOT CHANNELS_SNAPSHOT SERVICE_ACCOUNTS_SNAPSHOT
- *            MESSAGE READ_RECEIPT RECALL HISTORY_SNAPSHOT ENTITLEMENT_SNAPSHOT REVOKE
- * history:   HISTORY_SNAPSHOT payload = alg=AES-GCM&iv=<b64url>&data=<b64url sealed JSON>
+ *            MESSAGE READ_RECEIPT RECALL HISTORY_SNAPSHOT ENTITLEMENT_SNAPSHOT PROFILE_SNAPSHOT
+ *            GIFT_CARDS_SNAPSHOT REVOKE
+ * roster:    contact rows add conn / agentConn / connStatus / connLevel / viaGroup / verified / link
+ *            (the connection's routing identifiers and the contact link); group rows add member /
+ *            role / members / channel / relays / active / relayLink / businessType. Unknown keys are
+ *            ignored by the Mac's map reader, so the old row shape stays readable.
+ * history:   HISTORY_SNAPSHOT payload = alg=AES-GCM&iv=<b64url>&data=<b64url sealed JSON>. Rows are
+ *            {chat,msg,ts,text,dir} plus type, status, author, quote{…}, file{…} (name/size/proto/
+ *            status/expires/path/key/nonce — the encrypted XFTP pointer lives in path/key/nonce) and
+ *            preview (image/video cover). A recalled item exports as a tombstone row with `deleted`
+ *            (ts) and NO `text`: a receiver that cannot place tombstones skips the row instead of
+ *            resurrecting the message.
  * entitlement: ENTITLEMENT_SNAPSHOT payload = alg=AES-GCM&iv=<b64url>&data=<b64url sealed JSON>
  *              (phase / tier / expiresAtMs / creditsBalance / updatedAtMs, keys sorted, same
  *              SHA-256(token) AES-GCM rule as history; phone → desktop only)
+ * profile:   PROFILE_SNAPSHOT payload = displayName (required) / fullName / shortDescr / description /
+ *            image (the base64 the model stores). Plaintext by contract: the Mac applies it outside
+ *            its phase-two gate.
+ * giftcards: GIFT_CARDS_SNAPSHOT payload = alg=AES-GCM&iv=<b64url>&data=<b64url sealed JSON>
+ *            {"count","updatedAtMs","vouchers":[{codeDigest?,creditsAmount?,family,mintedAtMs,
+ *            period?,redeemedAtMs?,state,voucherId}]}, keys sorted, rows ordered by mintedAtMs then
+ *            voucherId. `period` uses the tier spelling (`monthly`/`annual`, like the entitlement
+ *            `tier`), never the URI letter; `family` is `badge` or `credits`. The Mac lane has no
+ *            reader for this kind yet — it logs "envelope unparsable" until that side ships, which
+ *            is tolerated by design.
  * revoke:    PPX-REVOKE 1 <token>            (either side, to the other side's sync port)
  * ```
  *
@@ -96,6 +121,8 @@ object PopopxDeviceSyncWire {
     RECALL,
     HISTORY_SNAPSHOT,
     ENTITLEMENT_SNAPSHOT,
+    PROFILE_SNAPSHOT,
+    GIFT_CARDS_SNAPSHOT,
     REVOKE,
   }
 
@@ -399,6 +426,30 @@ data class PopopxEntitlementSnapshot(
 )
 
 /**
+ * The user's own profile as the Mac's `PhoneProfileSnapshot.fromPayload` reads it: `displayName` is
+ * required (blank = nothing to send), the rest optional. `image` is the base64 the phone model
+ * stores and the Mac's `apiUpdateProfile` accepts, so no file transfer is involved.
+ */
+data class PopopxProfileSnapshot(
+  val displayName: String,
+  val fullName: String,
+  val shortDescr: String?,
+  val description: String?,
+  val image: String?,
+)
+
+/**
+ * The gift-card table the deskop mirrors: every voucher row (badge and credits family) ordered by
+ * minting time, plus a timestamp watermark — the newest mint/redemption in the table. The
+ * signature that drives the mirror diff deliberately excludes the watermark, like the entitlement
+ * signature excludes `updatedAtMs`.
+ */
+data class PopopxGiftCardsSnapshot(
+  val vouchers: List<PopopxNodeVoucher>,
+  val updatedAtMs: Long,
+)
+
+/**
  * Everything between the model and the wire: roster/history export, inbound apply, and the live
  * mirror diff. No sockets here — [PopopxPhoneSync] owns the channel — so each piece is direct to
  * test.
@@ -438,7 +489,13 @@ object PopopxDeviceSyncOps {
       }
     }
 
-  /** Real roster rows from the live model: contacts, groups, channels and service accounts. */
+  /**
+   * Real roster rows from the live model: contacts, groups, channels and service accounts. Contact
+   * rows carry the connection's routing identifiers (connId/agentConnId/level/status, the contact
+   * link) and group rows carry the caller's membership and relay routing, so the desktop can
+   * address the same connection the phone talks over instead of holding a name-only row. Every
+   * added key derives from the model, so the mirror's payload diff stays stable between ticks.
+   */
   fun exportRoster(chats: List<Chat>): List<PopopxDeviceSyncWire.Envelope> {
     val out = ArrayList<PopopxDeviceSyncWire.Envelope>()
     chats.forEach { chat ->
@@ -452,13 +509,22 @@ object PopopxDeviceSyncOps {
             PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT
           }
           out.add(
-            PopopxDeviceSyncWire.Envelope(kind, "c${contact.contactId}", mapOf(
-              "id" to contact.contactId.toString(),
-              "name" to contact.localDisplayName,
-              "full" to contact.profile.fullName,
-              "active" to contact.active.toString(),
-              "deleted" to contact.chatDeleted.toString(),
-            ))
+            PopopxDeviceSyncWire.Envelope(kind, "c${contact.contactId}", buildMap {
+              put("id", contact.contactId.toString())
+              put("name", contact.localDisplayName)
+              put("full", contact.profile.fullName)
+              put("active", contact.active.toString())
+              put("deleted", contact.chatDeleted.toString())
+              contact.activeConn?.let { conn ->
+                put("conn", conn.connId.toString())
+                put("agentConn", conn.agentConnId)
+                put("connStatus", connStatusWire(conn.connStatus))
+                put("connLevel", conn.connLevel.toString())
+                put("viaGroup", conn.viaGroupLink.toString())
+              }
+              if (contact.verified) put("verified", "true")
+              contact.profile.contactLink?.takeIf { it.isNotBlank() }?.let { put("link", it) }
+            })
           )
         }
         is ChatInfo.Group -> {
@@ -468,13 +534,22 @@ object PopopxDeviceSyncOps {
           } else {
             PopopxDeviceSyncWire.Kind.GROUPS_SNAPSHOT
           }
+          val m = g.membership
           out.add(
-            PopopxDeviceSyncWire.Envelope(kind, "g${g.groupId}", mapOf(
-              "id" to g.groupId.toString(),
-              "name" to g.localDisplayName,
-              "business" to (g.businessChat != null).toString(),
-              "deleted" to info.chatDeleted.toString(),
-            ))
+            PopopxDeviceSyncWire.Envelope(kind, "g${g.groupId}", buildMap {
+              put("id", g.groupId.toString())
+              put("name", g.localDisplayName)
+              put("business", (g.businessChat != null).toString())
+              put("deleted", info.chatDeleted.toString())
+              put("member", m.memberId)
+              put("role", m.memberRole.memberRole)
+              put("members", g.groupSummary.currentMembers.toString())
+              put("channel", g.isChannel.toString())
+              put("relays", g.useRelays.toString())
+              put("active", m.memberActive.toString())
+              m.relayLink?.takeIf { it.isNotBlank() }?.let { put("relayLink", it) }
+              g.businessChat?.let { put("businessType", it.chatType.name.lowercase()) }
+            })
           )
         }
         else -> Unit
@@ -483,8 +558,24 @@ object PopopxDeviceSyncOps {
     return out
   }
 
+  private fun connStatusWire(status: ConnStatus): String = when (status) {
+    is ConnStatus.New -> "new"
+    is ConnStatus.Prepared -> "prepared"
+    is ConnStatus.Joined -> "joined"
+    is ConnStatus.Requested -> "requested"
+    is ConnStatus.Accepted -> "accepted"
+    is ConnStatus.SndReady -> "sndReady"
+    is ConnStatus.Ready -> "ready"
+    is ConnStatus.Deleted -> "deleted"
+    is ConnStatus.Failed -> "failed"
+  }
+
   /**
-   * Text-message snapshot sealed with the pairing token. Only locally cached items are exported.
+   * History snapshot sealed with the pairing token. Only locally cached items are exported, and a
+   * recalled item is exported as a tombstone row (its `deleted` timestamp, no text) so importing
+   * never resurrects it. Rows carry the media metadata — including the encrypted-file pointer
+   * (path/key/nonce from [chat.popopx.common.model.CryptoFile]) and the image/video preview — plus
+   * the quote association and the read/delivery status.
    * A single UDP datagram must carry the envelope, so the caller may retry with a smaller limit;
    * the largest fit is what reaches the Mac.
    */
@@ -494,17 +585,9 @@ object PopopxDeviceSyncOps {
       chats.forEach { chat ->
         val apiId = chat.chatInfo.apiId ?: return@forEach
         chat.chatItems.take(perChatLimit).forEach { item ->
-          val text = (item.content as? CIContent.SndMsgContent)?.msgContent?.text
-            ?: (item.content as? CIContent.RcvMsgContent)?.msgContent?.text
-            ?: return@forEach
+          val row = historyRow(apiId, item) ?: return@forEach
           exported++
-          add(buildJsonObject {
-            put("chat", JsonPrimitive(apiId))
-            put("msg", JsonPrimitive(item.id))
-            put("ts", JsonPrimitive(item.meta.itemTs.toEpochMilliseconds()))
-            put("text", JsonPrimitive(text))
-            put("dir", JsonPrimitive(if (item.chatDir.sent) "snd" else "rcv"))
-          })
+          add(row)
         }
       }
     }
@@ -522,6 +605,113 @@ object PopopxDeviceSyncOps {
         "data" to b64.encodeToString(sealed),
       ),
     )
+  }
+
+  private fun historyRow(apiId: Long, item: ChatItem): JsonObject? {
+    val mc = (item.content as? CIContent.SndMsgContent)?.msgContent
+      ?: (item.content as? CIContent.RcvMsgContent)?.msgContent
+      ?: return null
+    return buildJsonObject {
+      put("chat", JsonPrimitive(apiId))
+      put("msg", JsonPrimitive(item.id))
+      put("ts", JsonPrimitive(item.meta.itemTs.toEpochMilliseconds()))
+      put("dir", JsonPrimitive(if (item.chatDir.sent) "snd" else "rcv"))
+      put("type", JsonPrimitive(msgTypeWire(mc)))
+      put("status", JsonPrimitive(statusWire(item.meta.itemStatus)))
+      val deleted = item.meta.itemDeleted
+      if (deleted != null) {
+        // No text on a tombstone: a receiver that does not understand `deleted` must skip the row
+        // (it has nothing to insert) instead of importing the recalled content as a live message.
+        put("deleted", JsonPrimitive(deletedTs(deleted) ?: item.meta.updatedAt.toEpochMilliseconds()))
+      } else {
+        put("text", JsonPrimitive(mc.text))
+      }
+      (item.chatDir as? CIDirection.GroupRcv)?.groupMember?.memberId?.let { put("author", JsonPrimitive(it)) }
+      item.quotedItem?.let { quote ->
+        put("quote", buildJsonObject {
+          quote.itemId?.let { put("id", JsonPrimitive(it)) }
+          quote.sharedMsgId?.let { put("shared", JsonPrimitive(it)) }
+          put("ts", JsonPrimitive(quote.sentAt.toEpochMilliseconds()))
+          put("dir", JsonPrimitive(if (quote.chatDir?.sent == true) "snd" else "rcv"))
+          put("type", JsonPrimitive(msgTypeWire(quote.content)))
+          put("text", JsonPrimitive(quote.content.text))
+        })
+      }
+      item.file?.let { file ->
+        put("file", buildJsonObject {
+          put("name", JsonPrimitive(file.fileName))
+          put("size", JsonPrimitive(file.fileSize))
+          put("proto", JsonPrimitive(file.fileProtocol.name.lowercase()))
+          put("status", JsonPrimitive(fileStatusWire(file.fileStatus)))
+          file.fileExpires?.let { put("expires", JsonPrimitive(it.toEpochMilliseconds())) }
+          file.fileSource?.let { src ->
+            put("path", JsonPrimitive(src.filePath))
+            src.cryptoArgs?.let { args ->
+              put("key", JsonPrimitive(args.fileKey))
+              put("nonce", JsonPrimitive(args.fileNonce))
+            }
+          }
+        })
+      }
+      when (mc) {
+        is MsgContent.MCImage -> put("preview", JsonPrimitive(mc.image))
+        is MsgContent.MCVideo -> {
+          put("preview", JsonPrimitive(mc.image))
+          put("duration", JsonPrimitive(mc.duration))
+        }
+        is MsgContent.MCVoice -> put("duration", JsonPrimitive(mc.duration))
+        else -> Unit
+      }
+    }
+  }
+
+  private fun msgTypeWire(mc: MsgContent): String = when (mc) {
+    is MsgContent.MCText -> "text"
+    is MsgContent.MCLink -> "link"
+    is MsgContent.MCImage -> "image"
+    is MsgContent.MCVideo -> "video"
+    is MsgContent.MCVoice -> "voice"
+    is MsgContent.MCFile -> "file"
+    is MsgContent.MCReport -> "report"
+    is MsgContent.MCChat -> "chat"
+    is MsgContent.MCUnknown -> "unknown"
+  }
+
+  private fun statusWire(status: CIStatus): String = when (status) {
+    is CIStatus.SndNew -> "sndNew"
+    is CIStatus.SndSent -> "sndSent"
+    is CIStatus.SndRcvd -> "sndRcvd"
+    is CIStatus.SndErrorAuth -> "sndError"
+    is CIStatus.CISSndError -> "sndError"
+    is CIStatus.SndWarning -> "sndWarning"
+    is CIStatus.RcvNew -> "rcvNew"
+    is CIStatus.RcvRead -> "rcvRead"
+    is CIStatus.Invalid -> "invalid"
+  }
+
+  private fun fileStatusWire(status: CIFileStatus): String = when (status) {
+    is CIFileStatus.SndStored -> "sndStored"
+    is CIFileStatus.SndTransfer -> "sndTransfer"
+    is CIFileStatus.SndComplete -> "sndComplete"
+    is CIFileStatus.SndCancelled -> "sndCancelled"
+    is CIFileStatus.SndError -> "sndError"
+    is CIFileStatus.SndWarning -> "sndWarning"
+    is CIFileStatus.RcvInvitation -> "rcvInvitation"
+    is CIFileStatus.RcvAccepted -> "rcvAccepted"
+    is CIFileStatus.RcvTransfer -> "rcvTransfer"
+    is CIFileStatus.RcvAborted -> "rcvAborted"
+    is CIFileStatus.RcvComplete -> "rcvComplete"
+    is CIFileStatus.RcvCancelled -> "rcvCancelled"
+    is CIFileStatus.RcvError -> "rcvError"
+    is CIFileStatus.RcvWarning -> "rcvWarning"
+    is CIFileStatus.Invalid -> "invalid"
+  }
+
+  private fun deletedTs(deleted: CIDeleted): Long? = when (deleted) {
+    is CIDeleted.Deleted -> deleted.deletedTs?.toEpochMilliseconds()
+    is CIDeleted.Blocked -> deleted.deletedTs?.toEpochMilliseconds()
+    is CIDeleted.BlockedByAdmin -> deleted.deletedTs?.toEpochMilliseconds()
+    is CIDeleted.Moderated -> deleted.deletedTs?.toEpochMilliseconds()
   }
 
   /**
@@ -598,6 +788,102 @@ object PopopxDeviceSyncOps {
   fun currentEntitlementSignature(nowMs: Long = System.currentTimeMillis()): String =
     entitlementSignature(currentEntitlementSnapshot(nowMs))
 
+  // MARK: - Profile snapshot (F)
+
+  fun profileSnapshot(profile: LocalProfile): PopopxProfileSnapshot? {
+    val name = profile.displayName.trim().takeIf { it.isNotEmpty() } ?: return null
+    return PopopxProfileSnapshot(
+      displayName = name,
+      fullName = profile.fullName,
+      shortDescr = profile.shortDescr?.trim()?.takeIf { it.isNotEmpty() },
+      description = profile.description?.trim()?.takeIf { it.isNotEmpty() },
+      image = profile.image?.takeIf { it.isNotBlank() },
+    )
+  }
+
+  fun currentProfileSnapshot(): PopopxProfileSnapshot? =
+    chatModel.currentUser.value?.profile?.let { profileSnapshot(it) }
+
+  /**
+   * Plaintext by contract: the Mac's reader applies PROFILE_SNAPSHOT outside its phase-two gate
+   * (the profile is what the desktop renders as the linked phone), and `image` is the base64 the
+   * model already stores. `description` is an extra the current Mac decoder ignores.
+   */
+  fun profileEnvelope(snapshot: PopopxProfileSnapshot): PopopxDeviceSyncWire.Envelope =
+    PopopxDeviceSyncWire.Envelope(
+      PopopxDeviceSyncWire.Kind.PROFILE_SNAPSHOT,
+      "profile",
+      buildMap {
+        put("displayName", snapshot.displayName)
+        put("fullName", snapshot.fullName)
+        snapshot.shortDescr?.let { put("shortDescr", it) }
+        snapshot.description?.let { put("description", it) }
+        snapshot.image?.let { put("image", it) }
+      },
+    )
+
+  fun profileSignature(snapshot: PopopxProfileSnapshot): String =
+    "${snapshot.displayName}|${snapshot.fullName}|${snapshot.shortDescr ?: ""}|" +
+      "${snapshot.description ?: ""}|${snapshot.image?.length ?: 0}:${snapshot.image?.hashCode() ?: 0}"
+
+  // MARK: - Gift cards snapshot (F)
+
+  fun giftCardsSnapshot(vouchers: List<PopopxNodeVoucher>): PopopxGiftCardsSnapshot {
+    val sorted = vouchers.sortedWith(compareBy({ it.mintedAtMs }, { it.voucherId }))
+    val watermark = sorted.maxOfOrNull { it.redeemedAtMs ?: it.mintedAtMs } ?: 0L
+    return PopopxGiftCardsSnapshot(sorted, watermark)
+  }
+
+  fun currentGiftCardsSnapshot(): PopopxGiftCardsSnapshot =
+    giftCardsSnapshot(PopopxP2PVoucherVault.shared.vouchers())
+
+  /**
+   * Sealed under the pairing token exactly like the entitlement. Per-voucher keys are inserted in
+   * sorted order and rows are ordered by minting time, so the plaintext is deterministic. The
+   * store transaction id and the receipt digest stay off the wire: the redemption record the
+   * desktop needs is `state` + `redeemedAtMs`, and a digest of a purchase receipt is nothing it
+   * could act on.
+   */
+  fun giftCardsEnvelope(snapshot: PopopxGiftCardsSnapshot, token: String): PopopxDeviceSyncWire.Envelope? {
+    if (token.isEmpty()) return null
+    val vouchers = buildJsonArray {
+      snapshot.vouchers.forEach { v ->
+        add(buildJsonObject {
+          v.codeDigest?.let { put("codeDigest", JsonPrimitive(it)) }
+          v.creditsAmount?.let { put("creditsAmount", JsonPrimitive(it)) }
+          put("family", JsonPrimitive(if (v.isCreditVoucher) "credits" else "badge"))
+          put("mintedAtMs", JsonPrimitive(v.mintedAtMs))
+          v.period?.let { put("period", JsonPrimitive(it.name.lowercase())) }
+          v.redeemedAtMs?.let { put("redeemedAtMs", JsonPrimitive(it)) }
+          put("state", JsonPrimitive(v.state.name.lowercase()))
+          put("voucherId", JsonPrimitive(v.voucherId))
+        })
+      }
+    }
+    val plain = buildJsonObject {
+      put("count", JsonPrimitive(snapshot.vouchers.size))
+      put("updatedAtMs", JsonPrimitive(snapshot.updatedAtMs))
+      put("vouchers", vouchers)
+    }.toString().toByteArray(StandardCharsets.UTF_8)
+    val sealed = runCatching { PopopxDeviceSyncWire.sealSnapshot(plain, token) }.getOrNull() ?: return null
+    val b64 = Base64.getUrlEncoder().withoutPadding()
+    return PopopxDeviceSyncWire.Envelope(
+      PopopxDeviceSyncWire.Kind.GIFT_CARDS_SNAPSHOT,
+      "gift-${snapshot.updatedAtMs}",
+      mapOf(
+        "alg" to "AES-GCM",
+        "iv" to b64.encodeToString(sealed.second),
+        "data" to b64.encodeToString(sealed.first),
+      ),
+    )
+  }
+
+  fun giftCardsSignature(snapshot: PopopxGiftCardsSnapshot): String =
+    snapshot.vouchers.joinToString("|") {
+      "${it.voucherId},${it.state.name},${it.mintedAtMs},${it.redeemedAtMs ?: 0}," +
+        "${it.creditsAmount ?: 0},${it.period?.name ?: ""}"
+    }
+
   /** Entry point for inbound datagrams. Safe to call from any dispatcher. */
   suspend fun apply(text: String, token: String?): String {
     val envelope = PopopxDeviceSyncWire.decode(text) ?: return "envelope unparsable"
@@ -613,6 +899,8 @@ object PopopxDeviceSyncOps {
         PopopxDeviceSyncWire.Kind.RECALL -> applyRecall(envelope)
         PopopxDeviceSyncWire.Kind.HISTORY_SNAPSHOT -> applyHistory(envelope, token)
         PopopxDeviceSyncWire.Kind.ENTITLEMENT_SNAPSHOT -> "entitlement snapshot is phone-to-desktop only"
+        PopopxDeviceSyncWire.Kind.PROFILE_SNAPSHOT -> "profile snapshot is phone-to-desktop only"
+        PopopxDeviceSyncWire.Kind.GIFT_CARDS_SNAPSHOT -> "gift cards snapshot is phone-to-desktop only"
         PopopxDeviceSyncWire.Kind.REVOKE -> "revoke envelope is not expected on the phone"
       }
     } catch (e: Throwable) {
@@ -809,6 +1097,10 @@ object PopopxPhoneSync {
   /** Last entitlement signature the desktop was sent; null = this run has not sent one yet. */
   @Volatile private var entitlementSignature: String? = null
 
+  /** Same bookkeeping for the profile and the gift-card table. */
+  @Volatile private var profileSignature: String? = null
+  @Volatile private var giftCardsSignature: String? = null
+
   var running by mutableStateOf(false)
     private set
 
@@ -821,6 +1113,14 @@ object PopopxPhoneSync {
   /** Test seam for the authorized payload: production reads the live badge/credits state. */
   internal var entitlementSource: () -> PopopxEntitlementSnapshot = {
     PopopxDeviceSyncOps.currentEntitlementSnapshot()
+  }
+
+  /** Test seams for the F payloads: production reads the live user profile and vault. */
+  internal var profileSource: () -> PopopxProfileSnapshot? = {
+    PopopxDeviceSyncOps.currentProfileSnapshot()
+  }
+  internal var giftCardsSource: () -> PopopxGiftCardsSnapshot = {
+    PopopxDeviceSyncOps.currentGiftCardsSnapshot()
   }
 
   /** Test seam: a recording sender replaces the socket (and the host's journal file) under test. */
@@ -939,6 +1239,10 @@ object PopopxPhoneSync {
     scope.launch {
       runCatching { pushEntitlement(prior) }
         .onFailure { Log.e(TAG, "phone sync restore entitlement: ${it.message}") }
+      runCatching { pushProfile(prior) }
+        .onFailure { Log.e(TAG, "phone sync restore profile: ${it.message}") }
+      runCatching { pushGiftCards(prior) }
+        .onFailure { Log.e(TAG, "phone sync restore gift cards: ${it.message}") }
     }
     Log.d(TAG, "phone sync: previous link restored after a failed authorize (${prior.lanAddress}:${prior.syncPort})")
   }
@@ -951,10 +1255,14 @@ object PopopxPhoneSync {
     target = record
     startLoops(record)
     // Catch-up: while the phone was stopped the desktop may have missed changes; one sealed snapshot
-    // costs one datagram and makes resume self-healing.
+    // each for entitlement and gift cards plus the small profile frame make resume self-healing.
     scope.launch {
       runCatching { pushEntitlement(record) }
         .onFailure { Log.e(TAG, "phone sync resume entitlement: ${it.message}") }
+      runCatching { pushProfile(record) }
+        .onFailure { Log.e(TAG, "phone sync resume profile: ${it.message}") }
+      runCatching { pushGiftCards(record) }
+        .onFailure { Log.e(TAG, "phone sync resume gift cards: ${it.message}") }
     }
     // The Mac keeps no phone endpoint across runs in v1, so no handshake is replayed here: the
     // listener waits for anything the Mac sends to this socket's port, and outbound traffic needs
@@ -962,8 +1270,9 @@ object PopopxPhoneSync {
   }
 
   /**
-   * One sealed entitlement datagram when the app returns to the foreground (the iOS `resume()`
-   * catch-up). A no-op while the sync is not running or no desktop is linked.
+   * Catch-up when the app returns to the foreground (the iOS `resume()` pattern): the paid state,
+   * the profile and the gift-card table, each in one datagram. A no-op while the sync is not
+   * running or no desktop is linked.
    */
   fun catchUpEntitlement() {
     val record = target ?: return
@@ -971,6 +1280,10 @@ object PopopxPhoneSync {
     scope.launch {
       runCatching { pushEntitlement(record) }
         .onFailure { Log.e(TAG, "phone sync foreground entitlement: ${it.message}") }
+      runCatching { pushProfile(record) }
+        .onFailure { Log.e(TAG, "phone sync foreground profile: ${it.message}") }
+      runCatching { pushGiftCards(record) }
+        .onFailure { Log.e(TAG, "phone sync foreground gift cards: ${it.message}") }
     }
   }
 
@@ -983,6 +1296,8 @@ object PopopxPhoneSync {
     target = null
     running = false
     entitlementSignature = null
+    profileSignature = null
+    giftCardsSignature = null
   }
 
   /** Sends `PPX-REVOKE 1 <token>` to the Mac, then forgets the link locally. */
@@ -1046,17 +1361,23 @@ object PopopxPhoneSync {
           .onFailure { Log.e(TAG, "phone sync mirror: ${it.message}") }
         // Purchases, voucher redemptions and credits changes all land in the badge phase / credits
         // wallet; the four-field signature on the existing tick catches them without teaching every
-        // commerce call site about the sync layer.
+        // commerce call site about the sync layer. The same tick carries the two F diffs: a profile
+        // edit and any voucher mint/redeem move their signatures.
         runCatching { diffEntitlement(record) }
           .onFailure { Log.e(TAG, "phone sync entitlement diff: ${it.message}") }
+        runCatching { diffProfile(record) }
+          .onFailure { Log.e(TAG, "phone sync profile diff: ${it.message}") }
+        runCatching { diffGiftCards(record) }
+          .onFailure { Log.e(TAG, "phone sync gift cards diff: ${it.message}") }
       }
     }
   }
 
   /**
    * The contacts snapshot and the sealed entitlement — the two pieces the Mac needs the moment a
-   * link exists. [authorize] runs this BEFORE it reports [PopopxAuthorizeResult.Linked]; the
-   * mirror diff and the resume catch-up retry it if a datagram dropped.
+   * link exists — plus the profile frame and the sealed gift-card table. [authorize] runs this
+   * BEFORE it reports [PopopxAuthorizeResult.Linked]; the mirror diff and the resume catch-up
+   * retry it if a datagram dropped.
    */
   internal fun pushAuthorizationPayload(record: PopopxLinkedDesktop) {
     var rosterSent = 0
@@ -1070,6 +1391,8 @@ object PopopxPhoneSync {
     // The entitlement rides the authorization payload regardless of the history choice: it is
     // tiny, and the desktop needs the paid state to render the linked-phone row at all.
     pushEntitlement(record)
+    pushProfile(record)
+    pushGiftCards(record)
   }
 
   /** The optional sealed history backfill, sent after the payload so the link is usable first. */
@@ -1117,6 +1440,37 @@ object PopopxPhoneSync {
   private fun diffEntitlement(record: PopopxLinkedDesktop) {
     if (PopopxDeviceSyncOps.currentEntitlementSignature() != entitlementSignature) {
       pushEntitlement(record)
+    }
+  }
+
+  /** Plaintext profile frame; the signature only advances when the datagram left the socket. */
+  private fun pushProfile(record: PopopxLinkedDesktop) {
+    val snapshot = profileSource() ?: return
+    val envelope = PopopxDeviceSyncOps.profileEnvelope(snapshot)
+    if (sendEnvelope(record, envelope)) {
+      profileSignature = PopopxDeviceSyncOps.profileSignature(snapshot)
+    }
+  }
+
+  private fun diffProfile(record: PopopxLinkedDesktop) {
+    val snapshot = profileSource() ?: return
+    if (PopopxDeviceSyncOps.profileSignature(snapshot) != profileSignature) {
+      pushProfile(record)
+    }
+  }
+
+  /** Sealed gift-card table; same at-least-once rule as the entitlement. */
+  private fun pushGiftCards(record: PopopxLinkedDesktop) {
+    val snapshot = giftCardsSource()
+    val envelope = PopopxDeviceSyncOps.giftCardsEnvelope(snapshot, record.token) ?: return
+    if (sendEnvelope(record, envelope)) {
+      giftCardsSignature = PopopxDeviceSyncOps.giftCardsSignature(snapshot)
+    }
+  }
+
+  private fun diffGiftCards(record: PopopxLinkedDesktop) {
+    if (PopopxDeviceSyncOps.giftCardsSignature(giftCardsSource()) != giftCardsSignature) {
+      pushGiftCards(record)
     }
   }
 
