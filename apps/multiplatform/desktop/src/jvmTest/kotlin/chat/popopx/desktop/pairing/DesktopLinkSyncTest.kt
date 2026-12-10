@@ -5,9 +5,12 @@ import chat.popopx.common.model.ServerOperator
 import chat.popopx.common.model.ServerRoles
 import chat.popopx.common.views.onboarding.OnboardingStage
 import chat.popopx.desktop.pairing.DesktopLinkSync.Stage
+import java.security.MessageDigest
+import java.util.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -155,6 +158,59 @@ class DesktopLinkSyncTest {
 
     assertNull(DesktopLinkSync.PhoneProfileSnapshot.fromPayload(mapOf("fullName" to "Alice Chen")))
     assertNull(DesktopLinkSync.PhoneProfileSnapshot.fromPayload(mapOf("displayName" to "   ")))
+  }
+
+  @Test
+  fun profilePayloadAcceptsTheOlderBioAndAvatarAliases() {
+    val snap = assertNotNull(
+      DesktopLinkSync.PhoneProfileSnapshot.fromPayload(
+        mapOf("displayName" to "Alice", "bio" to "building things", "avatar" to "aGVsbG8="),
+      ),
+    )
+    assertEquals("building things", snap.shortDescr)
+    assertEquals("aGVsbG8=", snap.image, "the avatar alias lands as the profile image")
+  }
+
+  @Test
+  fun avatarSanitizerStripsDataUriPrefixesAndRepairsPadding() {
+    val snap = DesktopLinkSync.PhoneProfileSnapshot
+    // The transport wraps the image in a data: URI and the body lost its padding; both are repaired.
+    assertEquals("aGVsbG8", snap.sanitizeAvatar("data:image/png;base64,aGVsbG8"))
+    assertEquals("aGVsbG8=", snap.sanitizeAvatar("aGVsbG8=\n"))
+    assertNull(snap.sanitizeAvatar("data:image/png;base64,"), "an empty body is no avatar")
+    assertNull(snap.sanitizeAvatar("!!!not-base64!!!"), "an undecodable body is dropped")
+  }
+
+  @Test
+  fun oversizedAvatarsAreDroppedAtTheCap() {
+    val encoded = Base64.getEncoder().encodeToString(ByteArray(DesktopLinkSync.PhoneProfileSnapshot.MAX_AVATAR_BYTES + 1))
+    assertNull(DesktopLinkSync.PhoneProfileSnapshot.sanitizeAvatar(encoded))
+    // The control: a body right at the cap still lands.
+    val atCap = Base64.getEncoder().encodeToString(ByteArray(DesktopLinkSync.PhoneProfileSnapshot.MAX_AVATAR_BYTES))
+    assertNotNull(DesktopLinkSync.PhoneProfileSnapshot.sanitizeAvatar(atCap))
+  }
+
+  @Test
+  fun aNamedAvatarHashMustMatchOrOnlyTheImageIsDropped() {
+    val image = "aGVsbG8="
+    val hash = MessageDigest.getInstance("SHA-256").digest(Base64.getDecoder().decode(image))
+      .joinToString("") { b -> "%02x".format(b) }
+
+    val withHash = assertNotNull(
+      DesktopLinkSync.PhoneProfileSnapshot.fromPayload(
+        mapOf("displayName" to "Alice", "bio" to "b", "avatar" to image, "avatarHash" to hash.uppercase()),
+      ),
+    )
+    assertEquals(image, withHash.image, "a matching hash (any case) keeps the avatar")
+
+    val mismatch = assertNotNull(
+      DesktopLinkSync.PhoneProfileSnapshot.fromPayload(
+        mapOf("displayName" to "Alice", "bio" to "b", "image" to image, "imageHash" to "0".repeat(64)),
+      ),
+    )
+    assertNull(mismatch.image, "a mismatched avatar is dropped…")
+    assertEquals("Alice", mismatch.displayName, "…but the identity frame itself still lands")
+    assertEquals("b", mismatch.shortDescr)
   }
 
   @Test

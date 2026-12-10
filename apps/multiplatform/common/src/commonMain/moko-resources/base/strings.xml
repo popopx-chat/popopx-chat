@@ -823,6 +823,7 @@
   <string name="camera_not_available">Camera not available</string>
   <string name="qr_from_image_file">Scan QR from image</string>
   <string name="qr_image_not_recognized">No QR code found in this image</string>
+  <string name="qr_content_too_long">Content is too long for a QR code; copy the text instead.</string>
 
   <!-- GetImageView -->
   <string name="toast_permission_denied">Permission Denied!</string>
@@ -3930,6 +3931,7 @@
   <string name="ent_sync_title">From your phone</string>
   <string name="ent_sync_linked">Linked · %1$s</string>
   <string name="ent_sync_none">No entitlement synced yet — the next snapshot from your phone lands here.</string>
+  <string name="ent_sync_not_active">not active</string>
   <string name="ent_redeem_title">Redeem a code</string>
   <string name="ent_redeem_hint">PPX1- lights a badge stretch; PPXC1- adds credits.</string>
   <string name="ent_redeem_placeholder" translatable="false">PPX1-… / PPXC1-…</string>
@@ -4303,15 +4305,25 @@
   <string name="shell_sync_retry">Retry sync</string>
   <string name="shell_sync_hint">Your profile, relay configuration, contacts and chats are inherited from the phone; later updates keep them in sync.</string>
   <string name="shell_sync_profile_imported">Profile inherited from %1$s</string>
-  <string name="shell_benefits_title">What syncs after authorization</string>
-  <string name="shell_benefit_identity">Identity and membership benefits (including the 72-hour new-member window)</string>
-  <string name="shell_benefit_identity_note">Membership, badges and device binding are written to one account</string>
-  <string name="shell_benefit_contacts">Contacts, groups, channels and service accounts</string>
-  <string name="shell_benefit_contacts_note">Two-way incremental sync in end-to-end encrypted envelopes</string>
-  <string name="shell_benefit_messages">New messages, read and recall states</string>
-  <string name="shell_benefit_messages_note">Pushed in real time without a central server</string>
-  <string name="shell_benefit_history">Optional history snapshot import</string>
-  <string name="shell_benefit_history_note">AES-256-GCM, key derived from the one-time pairing token</string>
+  <string name="shell_gate_next_title">How authorization works</string>
+  <string name="shell_gate_step_bind">Scan the code to bind this Mac only</string>
+  <string name="shell_gate_step_bind_note">This step authorizes the device only — no contacts, messages or benefits are synced yet.</string>
+  <string name="shell_gate_step_pick">Pick the account to sync</string>
+  <string name="shell_gate_step_pick_note">Choose a local account or create one; its data stays on this Mac.</string>
+  <string name="shell_gate_step_sync">Scan that account's Use from desktop code on your phone</string>
+  <string name="shell_gate_step_sync_note">Contacts, history, compute benefits and the profile sync once the connection is up.</string>
+  <string name="shell_gate_choose_user_title">Choose an account</string>
+  <string name="shell_gate_choose_user_note">This Mac is authorized. Pick the account the phone should fill; the next step shows its Use from desktop code.</string>
+  <string name="shell_gate_new_user">New account</string>
+  <string name="shell_gate_user_failed">Could not switch to this account. Try again.</string>
+  <string name="shell_gate_scan_user_title">Scan to connect %1$s</string>
+  <string name="shell_gate_scan_user_note">On your phone open POPOPX, go to Me, then Use from desktop, and scan this code. The session syncs this account's contacts, history, benefits and profile, then the workbench opens.</string>
+  <string name="shell_gate_back_to_users">Choose a different account</string>
+  <string name="shell_gate_starting">Preparing the secure session…</string>
+  <string name="shell_switch_user_tooltip">Switch user</string>
+  <string name="shell_switch_user_title">Users</string>
+  <string name="shell_switch_user_qr_hint">On your phone open POPOPX, go to Me, then Use from desktop, and scan this code to connect the account.</string>
+  <string name="shell_switch_user_current">Current</string>
   <string name="shell_mock_title">Local preview (Mock)</string>
   <string name="shell_pairing_mock_desc">Only for validating the desktop window without a phone. The switch persists and can be turned off in Linked Devices at any time.</string>
   <string name="shell_on">On</string>
@@ -4384,7 +4396,7 @@
   <string name="shell_ld_journal_roster">Roster</string>
   <string name="shell_ld_roster_rows">%1$d rows · %2$d missing locally</string>
   <string name="shell_ld_linked_roster">Synced from the phone</string>
-  <string name="shell_ld_linked_roster_note">Names and status only: phone rows carry no addresses, so they are listed here and are not added as chats.</string>
+  <string name="shell_ld_linked_roster_note">Rows with a connection address connect once and open their chat here; address-less rows stay listed and are never added as chats.</string>
   <string name="shell_ld_roster_more">+%1$d more</string>
   <string name="shell_ds_roster_note_imported">Roster sync: %1$s %2$s (%3$s) · saved to this Mac</string>
   <string name="shell_ld_journal_messages">Messages</string>
@@ -4429,6 +4441,14 @@
   <string name="shell_ds_hist_no_data">History snapshot is missing data</string>
   <string name="shell_ds_hist_no_iv">History snapshot is missing the IV</string>
   <string name="shell_ds_hist_bad_auth">History snapshot authentication failed</string>
+  <string name="shell_ds_ent_bad_auth">Entitlement snapshot authentication failed</string>
+  <string name="shell_ds_health_bad_auth">Health snapshot authentication failed</string>
+  <string name="shell_ds_gifts_bad_auth">Gift-card snapshot authentication failed</string>
+  <string name="shell_ds_gifts_bad_json">Gift-card snapshot payload is invalid</string>
+  <string name="shell_ds_gifts_stale">Gift-card snapshot is stale; ignored</string>
+  <string name="shell_ds_gifts_imported">Synced %1$d gift cards from the phone</string>
+  <string name="shell_ds_autolink_connected">Connected from the phone roster: %1$s</string>
+  <string name="shell_ds_autolink_failed">Phone roster auto-connect failed: %1$s</string>
   <string name="shell_ds_hist_bad_json">History snapshot JSON is invalid</string>
   <string name="shell_ds_hist_empty">History snapshot has no messages</string>
   <string name="shell_ds_hist_imported">Imported %1$d text messages from the history snapshot</string>

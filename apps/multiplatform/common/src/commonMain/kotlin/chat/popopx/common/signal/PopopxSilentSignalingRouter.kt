@@ -312,6 +312,9 @@ class PopopxSilentSignalingRouter(
     // A badge code signs a `period`, so a row without one has no business here: a compute-credit
     // card is minted by [mintCreditCode], and the two families (`PPX1-` / `PPXC1-`) never cross.
     if (voucher.state != PopopxVoucherState.UNUSED) return null
+    // A row mirrored from the phone was minted there and its code secret stayed there; signing a
+    // second code here would put this device's key over the phone's voucher id.
+    if (voucher.imported) return null
     val period = voucher.period ?: return null
     val link = createEphemeralInvite() ?: return null
     val publicKey = PopopxCommerceSignature.shared.localPublicKeyBase64URL()
@@ -350,6 +353,7 @@ class PopopxSilentSignalingRouter(
    */
   suspend fun mintCreditCode(voucher: PopopxNodeVoucher): String? {
     if (voucher.state != PopopxVoucherState.UNUSED) return null
+    if (voucher.imported) return null
     val creditsAmount = voucher.creditsAmount ?: return null
     val link = createEphemeralInvite() ?: return null
     val publicKey = PopopxCommerceSignature.shared.localPublicKeyBase64URL()

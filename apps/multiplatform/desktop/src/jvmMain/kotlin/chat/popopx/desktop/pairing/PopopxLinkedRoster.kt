@@ -21,7 +21,16 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.File
 
-/** One roster row exactly as it arrived over `PPXSYNC1`; there is no address, so there is no Contact. */
+/**
+ * One roster row exactly as it arrived over `PPXSYNC1`.
+ *
+ * `address` is the phone's encrypted one-way queue connection link for this contact/group (absent on
+ * older senders); `members` is the phone's member list for a group row, either a JSON array of
+ * `{"id":…,"name":…}` or `id:name;id:name` pairs. `localChatId` is the binding this Mac made between
+ * the phone row and a local chat it connected/joined, so later MESSAGE/HISTORY frames — which carry
+ * the PHONE's database id — can resolve to the local chat. `linkAttempted` makes the auto-connect a
+ * one-shot per row so a failing link cannot retry on every roster push.
+ */
 data class PopopxLinkedRosterRow(
   val kind: PopopxDeviceSync.Kind,
   val id: String,
@@ -30,9 +39,31 @@ data class PopopxLinkedRosterRow(
   val active: Boolean,
   val deleted: Boolean,
   val updatedAtMs: Long,
+  val address: String? = null,
+  val members: String? = null,
+  val localChatId: Long? = null,
+  val linkAttempted: Boolean = false,
 ) {
   /** Deleted or explicitly inactive rows stay listed (grayed) so the UI can say "the phone removed this". */
   val listed: Boolean get() = active && !deleted
+
+  /** Phone member id → display name, from the `members` payload; empty when the row carries none. */
+  fun memberNames(): Map<String, String> {
+    val raw = members?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyMap()
+    return runCatching {
+      val array = Json.parseToJsonElement(raw).jsonArray
+      array.mapNotNull { element ->
+        val obj = element as? JsonObject ?: return@mapNotNull null
+        val id = obj["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        id to (obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty())
+      }.toMap()
+    }.getOrElse {
+      raw.split(';').mapNotNull { pair ->
+        val kv = pair.split(':', limit = 2)
+        if (kv.size == 2 && kv[0].isNotBlank()) kv[0].trim() to kv[1].trim() else null
+      }.toMap()
+    }
+  }
 }
 
 fun PopopxLinkedRosterRow.kindLabel(): String = generalGetString(
@@ -47,12 +78,13 @@ fun PopopxLinkedRosterRow.kindLabel(): String = generalGetString(
 /**
  * Durable import of the phone's roster envelopes.
  *
- * The wire rows carry `id`/`name`/`full`/`active`/`deleted` and nothing else — deliberately no SMP
- * addresses — so they cannot be materialised as SimpleX `Contact`s in the chat database: a contact
- * without a connection would be a dead chat row that the core never reconciles. What the Mac *can*
- * truthfully import is the snapshot itself: merged by (kind, id), persisted to
- * `desktop-linked-roster.json`, exposed as Compose state so every list reading it refreshes the
- * moment a frame lands, and wiped on unlink/revoke so a locked Mac keeps no phone names.
+ * The original wire rows carried `id`/`name`/`full`/`active`/`deleted` and nothing else, so they could
+ * not be materialised as SimpleX `Contact`s. The extended contract adds the contact's one-way queue
+ * connection `address` (and a group's `members` list): a row that arrives with an address is
+ * auto-connected on this Mac once, and the resulting local chat id is bound back to the row so the
+ * phone's id-keyed MESSAGE/HISTORY frames resolve to it. Rows without an address still import
+ * truthfully as a snapshot: merged by (kind, id), persisted to `desktop-linked-roster.json`, exposed
+ * as Compose state, and wiped on unlink/revoke so a locked Mac keeps no phone names.
  */
 class PopopxLinkedRosterStore internal constructor(private val file: File) {
   private val json = Json { ignoreUnknownKeys = true }
@@ -64,6 +96,13 @@ class PopopxLinkedRosterStore internal constructor(private val file: File) {
   fun ingest(kind: PopopxDeviceSync.Kind, payload: Map<String, String>): Boolean {
     val id = payload["id"]?.takeIf { it.isNotBlank() } ?: return false
     val name = payload["name"]?.takeIf { it.isNotBlank() } ?: return false
+    val previous = rows.firstOrNull { it.kind == kind && it.id == id }
+    val address = (payload["address"] ?: payload["addr"] ?: payload["conn"] ?: payload["link"])
+      ?.trim()?.takeIf { it.isNotEmpty() }
+      // The phone seals its routing under `route` and sends it once when the desktop session arms;
+      // the mirror loop keeps pushing base rows afterwards. Without this carry-over the next plain
+      // push would erase the address and re-arm an auto-link that already had its one attempt.
+      ?: previous?.address
     val row = PopopxLinkedRosterRow(
       kind = kind,
       id = id,
@@ -72,12 +111,45 @@ class PopopxLinkedRosterStore internal constructor(private val file: File) {
       active = payload["active"]?.toBooleanStrictOrNull() ?: true,
       deleted = payload["deleted"]?.toBooleanStrictOrNull() ?: false,
       updatedAtMs = System.currentTimeMillis(),
+      address = address,
+      members = payload["members"]?.trim()?.takeIf { it.isNotEmpty() } ?: previous?.members,
+      // A binding outlives later pushes of the same row; a NEW address invalidates the old one-shot mark.
+      localChatId = previous?.localChatId,
+      linkAttempted = previous != null && previous.linkAttempted && previous.address == address,
     )
     val merged = rows.filterNot { it.kind == kind && it.id == id } + row
     rows = if (merged.size <= MAX_ROWS) merged else merged.sortedByDescending { it.updatedAtMs }.take(MAX_ROWS)
     persist()
     Log.i(TAG, "linked roster: ${kind.name} '$name' merged (${rows.size} rows)")
     return true
+  }
+
+  fun rowFor(kind: PopopxDeviceSync.Kind, id: String): PopopxLinkedRosterRow? =
+    rows.firstOrNull { it.kind == kind && it.id == id }
+
+  /** The local chat id bound to a phone row id (contact/groups/channels/service rows share one namespace). */
+  fun localChatIdFor(phoneRowId: Long): Long? {
+    val key = phoneRowId.toString()
+    return rows.firstOrNull { it.id == key && it.localChatId != null }?.localChatId
+  }
+
+  /** The roster row whose binding points at a local chat, for member-name fallbacks. */
+  fun rowByLocalChat(localChatId: Long): PopopxLinkedRosterRow? =
+    rows.firstOrNull { it.localChatId == localChatId }
+
+  /** Records the phone-row → local-chat binding; persisted with the row. */
+  fun bindLocalChat(kind: PopopxDeviceSync.Kind, id: String, localChatId: Long) {
+    val index = rows.indexOfFirst { it.kind == kind && it.id == id }
+    if (index < 0) return
+    rows = rows.toMutableList().also { it[index] = it[index].copy(localChatId = localChatId) }
+    persist()
+  }
+
+  fun markLinkAttempted(kind: PopopxDeviceSync.Kind, id: String) {
+    val index = rows.indexOfFirst { it.kind == kind && it.id == id }
+    if (index < 0 || rows[index].linkAttempted) return
+    rows = rows.toMutableList().also { it[index] = it[index].copy(linkAttempted = true) }
+    persist()
   }
 
   fun clear() {
@@ -100,6 +172,10 @@ class PopopxLinkedRosterStore internal constructor(private val file: File) {
               put("active", JsonPrimitive(row.active))
               put("deleted", JsonPrimitive(row.deleted))
               put("updatedAtMs", JsonPrimitive(row.updatedAtMs))
+              row.address?.let { put("address", JsonPrimitive(it)) }
+              row.members?.let { put("members", JsonPrimitive(it)) }
+              row.localChatId?.let { put("localChatId", JsonPrimitive(it)) }
+              if (row.linkAttempted) put("linkAttempted", JsonPrimitive(true))
             })
           }
         })
@@ -126,6 +202,10 @@ class PopopxLinkedRosterStore internal constructor(private val file: File) {
         active = entry["active"]?.jsonPrimitive?.booleanOrNull ?: true,
         deleted = entry["deleted"]?.jsonPrimitive?.booleanOrNull ?: false,
         updatedAtMs = entry["updatedAtMs"]?.jsonPrimitive?.longOrNull ?: 0L,
+        address = entry["address"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+        members = entry["members"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+        localChatId = entry["localChatId"]?.jsonPrimitive?.longOrNull,
+        linkAttempted = entry["linkAttempted"]?.jsonPrimitive?.booleanOrNull ?: false,
       )
     }
   }.getOrDefault(emptyList())
@@ -146,4 +226,15 @@ object PopopxLinkedRoster {
   fun clear() = store.clear()
 
   fun rowsOf(kinds: Set<PopopxDeviceSync.Kind>): List<PopopxLinkedRosterRow> = store.rows.filter { it.kind in kinds }
+
+  fun rowFor(kind: PopopxDeviceSync.Kind, id: String): PopopxLinkedRosterRow? = store.rowFor(kind, id)
+
+  fun localChatIdFor(phoneRowId: Long): Long? = store.localChatIdFor(phoneRowId)
+
+  fun rowByLocalChat(localChatId: Long): PopopxLinkedRosterRow? = store.rowByLocalChat(localChatId)
+
+  fun bindLocalChat(kind: PopopxDeviceSync.Kind, id: String, localChatId: Long) =
+    store.bindLocalChat(kind, id, localChatId)
+
+  fun markLinkAttempted(kind: PopopxDeviceSync.Kind, id: String) = store.markLinkAttempted(kind, id)
 }

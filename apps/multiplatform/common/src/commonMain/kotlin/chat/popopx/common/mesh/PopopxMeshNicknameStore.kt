@@ -37,8 +37,21 @@ class PopopxMeshNicknameStore(private val defaults: Settings = settings) {
     /** iOS clamps, never refuses: a nickname must not grow the announce payload by typing. */
     const val MAX_CHARACTERS: Int = 32
 
-    /** What the plaza shows for a peer that never announced a name (`PopopxMeshNicknameStore.defaultNickname`). */
+    /**
+     * The last resort when neither an explicit nickname nor a signed-in profile name exists. With an
+     * account signed in the plaza shows that account's name instead — see [effective].
+     */
     const val DEFAULT_NICKNAME: String = "mesh user"
+
+    /**
+     * The name the mesh advertises and the hall shows. An explicitly saved nickname wins — that choice
+     * belongs to the user — and otherwise the signed-in user's own profile name takes the place the
+     * hard-coded default used to hold; only a Mac without a usable name falls back to
+     * [DEFAULT_NICKNAME]. Every candidate is clamped, so a synced profile name cannot grow the
+     * announce payload either.
+     */
+    fun effective(stored: String?, userName: String?): String =
+      clamped(stored) ?: clamped(userName) ?: DEFAULT_NICKNAME
 
     /** `PopopxMeshNicknameStore.fileName`'s payload field, as a settings key. */
     const val KEY: String = "chat.popopx.mesh.nickname"

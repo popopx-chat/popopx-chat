@@ -212,6 +212,7 @@ class SnapshotTest {
 private fun renderSnapshot(content: @Composable () -> Unit): Image {
   var height = 0
   val fixedQRCode = qrCodeBitmap(PREVIEW_QR_LINK, 1024, QrCode.ErrorLevel.M)
+    ?: error("PREVIEW_QR_LINK must fit a QR code; snapshots render it on every screen")
   val frame = renderScene(width = SCENE_WIDTH, height = SCENE_MAX_HEIGHT, frames = 4) {
     AppBarHandler.appBarMaxHeightPx = with(LocalDensity.current) { AppBarHeight.roundToPx() }
     Box(Modifier.width(SCENE_WIDTH.dp).background(CurrentColors.collectAsState().value.colors.background).onSizeChanged { height = it.height }) {

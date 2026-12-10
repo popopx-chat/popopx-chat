@@ -81,6 +81,77 @@ class PopopxSyncImportTest {
   }
 
   @Test
+  fun extendedRosterFieldsSurviveARestartAndBindingsOutlivePushes() {
+    val file = File(scratch, "extended.json")
+    val store = PopopxLinkedRosterStore(file)
+    assertTrue(
+      store.ingest(
+        PopopxDeviceSync.Kind.CONTACTS_SNAPSHOT,
+        mapOf(
+          "id" to "7", "name" to "Alice",
+          "address" to "simplex:/contact#fabricated.invalid?k=abc",
+          "members" to """[{"id":"1","name":"Alice"},{"id":"2","name":"Bob"}]""",
+        ),
+      ),
+    )
+    val row = store.rows.single()
+    assertEquals("simplex:/contact#fabricated.invalid?k=abc", row.address)
+    assertEquals("Alice", row.memberNames()["1"])
+    assertEquals("Bob", row.memberNames()["2"])
+
+    // The auto-link binds the local chat; the binding is part of the row, not a side table.
+    store.bindLocalChat(PopopxDeviceSync.Kind.CONTACTS_SNAPSHOT, "7", 4242)
+    assertEquals(4242L, store.localChatIdFor(7))
+    assertEquals("7", store.rowByLocalChat(4242)?.id, "the reverse lookup finds the same phone row")
+
+    // Everything above survives a relaunch.
+    val firstReopen = PopopxLinkedRosterStore(file)
+    val persisted = firstReopen.rows.single()
+    assertEquals(4242L, persisted.localChatId)
+    assertEquals("Alice", persisted.memberNames()["1"])
+    assertEquals("Bob", persisted.memberNames()["2"], "the members map survives restarts")
+
+    // A later push of the same row keeps the binding and the one-shot mark…
+    store.markLinkAttempted(PopopxDeviceSync.Kind.CONTACTS_SNAPSHOT, "7")
+    assertTrue(
+      store.ingest(
+        PopopxDeviceSync.Kind.CONTACTS_SNAPSHOT,
+        mapOf("id" to "7", "name" to "Alice B.", "address" to "simplex:/contact#fabricated.invalid?k=abc"),
+      ),
+    )
+    var merged = store.rows.single()
+    assertEquals(4242L, merged.localChatId, "a binding outlives later roster pushes")
+    assertTrue(merged.linkAttempted)
+
+    // …and a NEW address is a new connection: the one-shot mark resets, the binding stays.
+    store.ingest(
+      PopopxDeviceSync.Kind.CONTACTS_SNAPSHOT,
+      mapOf("id" to "7", "name" to "Alice B.", "address" to "simplex:/contact#second.invalid?k=def"),
+    )
+    merged = store.rows.single()
+    assertEquals("simplex:/contact#second.invalid?k=def", merged.address)
+    assertFalse(merged.linkAttempted, "a changed address is a fresh link attempt")
+    assertEquals(4242L, merged.localChatId)
+
+    val reopened = PopopxLinkedRosterStore(file)
+    assertEquals(4242L, reopened.rows.single().localChatId, "the binding is durable, not in-memory")
+    assertEquals("simplex:/contact#second.invalid?k=def", reopened.rows.single().address)
+  }
+
+  @Test
+  fun memberNamesParseBothWireFormsAndDegradeGracefully() {
+    val colonPairs = PopopxLinkedRosterRow(
+      PopopxDeviceSync.Kind.GROUPS_SNAPSHOT, "9", "Family", null, active = true, deleted = false,
+      updatedAtMs = 0, members = "1:Alice; 2:Bob ;broken;:nameless",
+    )
+    assertEquals(mapOf("1" to "Alice", "2" to "Bob"), colonPairs.memberNames())
+
+    val garbage = colonPairs.copy(members = "{not json and not pairs}")
+    assertTrue(garbage.memberNames().isEmpty(), "an unparsable members payload is emptiness, not a crash")
+    assertTrue(colonPairs.copy(members = null).memberNames().isEmpty())
+  }
+
+  @Test
   fun singletonFeedsTheSameStoreAndFiltersByKind() {
     val previous = PopopxLinkedRoster.store
     try {

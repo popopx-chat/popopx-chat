@@ -146,6 +146,32 @@ class DesktopPhaseTwoSyncTest {
   }
 
   @Test
+  fun identityAndLedgerFramesWaitForTheSessionThenReplay() = runBlocking<Unit> {
+    // The step-two selector can create a local profile; the phone's PROFILE frame must not land
+    // before the phone session does, or step one would carry data. Same for the ledger frames.
+    PopopxDeviceSync.apply(chatText(PopopxDeviceSync.Kind.PROFILE_SNAPSHOT, "p1", mapOf("displayName" to "Phone", "fullName" to "")))
+    PopopxDeviceSync.apply(chatText(PopopxDeviceSync.Kind.ENTITLEMENT_SNAPSHOT, "e1", mapOf("kind" to "badge")))
+    PopopxDeviceSync.apply(chatText(PopopxDeviceSync.Kind.HEALTH_SNAPSHOT, "h1", mapOf("score" to "90")))
+    assertEquals(3, DesktopLinkSync.heldFrameCount, "profile, entitlement and health wait for the session")
+
+    val envelopesAfterHold = DesktopSyncJournal.envelopes
+    PopopxDeviceSync.authorizeDeviceSession()
+    assertEquals(0, DesktopLinkSync.heldFrameCount)
+    assertEquals(envelopesAfterHold + 3, DesktopSyncJournal.envelopes, "every held identity frame must be replayed")
+
+    PopopxDeviceSync.apply(chatText(PopopxDeviceSync.Kind.PROFILE_SNAPSHOT, "p2", mapOf("displayName" to "Later", "fullName" to "")))
+    assertEquals(0, DesktopLinkSync.heldFrameCount, "post-unlock identity frames must not be held")
+  }
+
+  @Test
+  fun revokeNeverWaitsForTheSession() = runBlocking<Unit> {
+    val envelopesBefore = DesktopSyncJournal.envelopes
+    PopopxDeviceSync.apply(chatText(PopopxDeviceSync.Kind.REVOKE, "rev-1", mapOf("token" to "test")))
+    assertEquals(0, DesktopLinkSync.heldFrameCount, "a revocation is a security action and must never be held")
+    assertEquals(envelopesBefore + 1, DesktopSyncJournal.envelopes, "REVOKE goes straight down the live path")
+  }
+
+  @Test
   fun signOutRelocksTheGateForTheNextLink() = runBlocking<Unit> {
     PopopxDeviceSync.apply(rosterText(PopopxDeviceSync.Kind.CONTACTS_SNAPSHOT, "7", "Alice"))
     PopopxDeviceSync.authorizeDeviceSession()
@@ -274,22 +300,137 @@ class DesktopPhaseTwoSyncTest {
     assertTrue(nextMember > lock, "the lock belongs to clear(), not to a later member")
   }
 
+  // ---------------------------------------------------------------- three-step gate tripwires
+
+  @Test
+  fun stepTwoKeepsTheGateAuthoritativeAgainstStartChat() {
+    val sync = codeOnly(source("chat/popopx/desktop/pairing/DesktopLinkSync.kt"))
+    val keep = sync.indexOf("private fun keepGateAuthoritative")
+    val end = sync.indexOf("suspend fun finishGateOnboarding", keep)
+    assertTrue(keep > 0 && end > keep, "keepGateAuthoritative must stay next to the gate helpers")
+    val body = sync.substring(keep, end)
+    assertTrue("record.simulated || record.sessionConfirmed" in body, "confirmed links skip the re-assertion")
+    assertTrue("OnboardingStage.LinkAMobile" in body, "step two must re-assert the gate stage startChat overwrites")
+    val activate = sync.indexOf("suspend fun activateGateUser")
+    assertTrue(
+      activate >= 0 && sync.indexOf("keepGateAuthoritative()", activate) in (activate + 1)..keep,
+      "picking an account must re-assert the gate after startChat",
+    )
+    val create = sync.indexOf("suspend fun createGateUser")
+    val finish = sync.indexOf("suspend fun finishGateOnboarding")
+    assertTrue(
+      create >= 0 && sync.indexOf("keepGateAuthoritative()", create) in (create + 1)..finish,
+      "creating an account must re-assert the gate too",
+    )
+  }
+
+  @Test
+  fun finishGateOnlyRunsForAConfirmedLink() {
+    val sync = codeOnly(source("chat/popopx/desktop/pairing/DesktopLinkSync.kt"))
+    val start = sync.indexOf("suspend fun finishGateOnboarding")
+    val end = sync.indexOf("suspend fun applySnapshotToCurrentUser", start)
+    assertTrue(start > 0 && end > start, "finishGateOnboarding must stay ahead of the snapshot hot-update")
+    val body = sync.substring(start, end)
+    assertTrue("!record.simulated && !record.sessionConfirmed" in body, "an unconfirmed link must never complete")
+    assertTrue("completeLinkSilently(record.phoneName)" in body, "completion reuses the verified silent path")
+  }
+
+  @Test
+  fun sessionObserverAuthorizesBeforeCompletingOnboarding() {
+    val sync = codeOnly(source("chat/popopx/desktop/pairing/DesktopLinkSync.kt"))
+    val collect = sync.indexOf("collect { rhId ->")
+    val authorize = sync.indexOf("PopopxDeviceSync.authorizeDeviceSession()", collect)
+    val finish = sync.indexOf("finishGateOnboarding()", authorize)
+    assertTrue(collect >= 0 && authorize > collect, "the session observer authorizes the held frames")
+    assertTrue(finish > authorize, "onboarding completes only after the held frames are authorized")
+  }
+
+  @Test
+  fun everyNewLinkAndSignOutResetsTheGateStep() {
+    val sync = codeOnly(source("chat/popopx/desktop/pairing/DesktopLinkSync.kt"))
+    val begin = sync.indexOf("fun begin(")
+    val reset = sync.indexOf("PopopxDesktopGateFlow.reset()", begin)
+    assertTrue(
+      begin >= 0 && reset in (begin + 1)..sync.indexOf("fun advanceTo", begin),
+      "a fresh handshake must drop the account picked for a previous link",
+    )
+    val link = codeOnly(source("chat/popopx/desktop/pairing/PopopxLinkDevice.kt"))
+    val clearAt = link.indexOf("fun clear(locked: Boolean)")
+    val clearReset = link.indexOf("PopopxDesktopGateFlow.reset()", clearAt)
+    assertTrue(
+      clearAt >= 0 && clearReset in (clearAt + 1)..link.indexOf("fun setMock", clearAt).takeIf { it > 0 }.let { it ?: link.length },
+      "unlink/sign-out must drop the picked account",
+    )
+    val accept = link.indexOf("fun acceptLink(")
+    val beginAt = link.indexOf("DesktopLinkSync.begin(record.displayName)", accept)
+    assertTrue(accept >= 0 && beginAt > accept, "a completed handshake must re-lock the gate behind it")
+  }
+
+  @Test
+  fun workbenchRailOpensTheSwitcherBelowTheSecurityOverlay() {
+    val code = codeOnly(source("chat/popopx/desktop/shell/PopopxDesktopWorkbench.kt"))
+    assertTrue(
+      "DesktopShellState.openUserSwitcher()" in code,
+      "the rail entry must spend the one-shot counter, not compose the switcher directly",
+    )
+    val mount = code.indexOf("UserSwitcherOverlay(onClose = { userSwitcherOpen = false })")
+    val overlay = code.indexOf("PhaseTwoScanOverlay()")
+    assertTrue(mount > 0 && overlay > mount, "the switcher mounts below the phase-two security overlay")
+    val def = code.indexOf("private fun UserSwitcherOverlay(")
+    assertTrue(def > 0, "the switcher overlay must exist")
+    val body = code.substring(def, code.indexOf("\nprivate fun SwitcherUserRow", def))
+    assertTrue("pointerInput(Unit) {}" in body, "a full-size pointer node keeps clicks out of the panes below")
+    assertTrue("changeActiveUser_(null, user.userId, null)" in body, "switching activates the core user")
+    assertTrue("apiCreateActiveUser(null, Profile(" in body, "the new-account row creates a local profile")
+    assertTrue("AddingMobileDevice(" in body, "picking an account immediately arms its devices QR")
+    assertTrue("close = onClose" in body, "the switcher's QR closes the switcher when the phone connects")
+  }
+
+  @Test
+  fun switcherAndGateQrShareTheSamePerUserWire() {
+    val gate = codeOnly(source("chat/popopx/desktop/pairing/PopopxDesktopPairingView.kt"))
+    val connect = gate.indexOf("private fun GateConnectStep(")
+    val end = gate.indexOf("private fun GateUserRow", connect)
+    assertTrue(connect > 0 && end > connect, "GateConnectStep must stay ahead of the row composables")
+    val body = gate.substring(connect, end)
+    assertTrue("AddingMobileDevice(" in body, "step three renders the per-user devices QR")
+    assertTrue("chatModel.chatRunning.value == true" in body, "the QR waits for the running core")
+    assertTrue("close = {}" in body, "a foreign session must not silently lift the gate")
+    assertTrue("PopopxDesktopGateFlow.backToUsers()" in body, "the only step-three escape is re-picking the account")
+    assertTrue("DesktopSignOut.requestSignOut()" in body, "plus Sign out")
+    assertEquals(
+      body.indexOf("DesktopSignOut.requestSignOut()"),
+      body.lastIndexOf("DesktopSignOut.requestSignOut()"),
+      "Sign out appears once; nothing else may bypass the blocking page",
+    )
+  }
+
   // ---------------------------------------------------------------- phase-two blocking overlay
 
   @Test
-  fun gateCompletionHandsOverWithoutAnArmStep() {
+  fun gateCompletionHandsOverOnThePhoneSessionNotATimeline() {
     val gate = codeOnly(source("chat/popopx/desktop/pairing/PopopxDesktopPairingView.kt"))
     assertFalse(
       "DesktopPhaseTwoPrompt" in gate,
       "the gate no longer arms a prompt; the workbench overlay derives from the link record",
     )
 
-    // Both completion paths still hand the window over to the workbench.
-    val effect = gate.indexOf("LaunchedEffect(session?.phase")
-    val complete = gate.indexOf("completeLinkSilently(linkedPhoneName)", effect)
-    assertTrue(effect >= 0 && complete > effect, "the timed timeline completes the link")
+    // The old counted-down timeline is gone: an unattended gate must never fall into the workbench
+    // on its own — only the phone's devices-QR session (DesktopLinkSync's observer) completes it.
+    assertFalse("LaunchedEffect(session?.phase" in gate, "no timed timeline may complete the link")
+    assertFalse("completeLinkSilently(linkedPhoneName)" in gate, "the gate never completes on a timer")
+
+    // The devtools/mock shortcuts still complete through Enter-app.
     val enter = gate.indexOf("fun enterAfterLink()")
     assertTrue(enter >= 0 && gate.indexOf("completeLinkSilently", enter) > enter, "Enter-app completes the link")
+
+    // The three-step machine routes an unconfirmed link into the picker/QR pages before any scan UI.
+    val steps = gate.indexOf("PopopxDesktopGateFlow.step(linked)")
+    val connect = gate.indexOf("GateConnectStep(selected)", steps)
+    val choose = gate.indexOf("GateChooseUserStep(linked)", steps)
+    assertTrue(steps >= 0 && connect > steps && choose > steps, "the gate derives its step from the link record")
+    assertTrue(connect < choose, "the connect branch is matched before the picker branch")
+    assertTrue(steps < gate.indexOf("LinkedCard("), "an unconfirmed link never reaches the linked-card shortcuts")
   }
 
   @Test
@@ -350,7 +491,8 @@ class DesktopPhaseTwoSyncTest {
   fun workbenchConsumesOneShotCounters() {
     val code = codeOnly(source("chat/popopx/desktop/shell/PopopxDesktopWorkbench.kt"))
     listOf(
-      "settingsRequest", "newConnectionRequest", "voucherRequest", "linkedDevicesRequest", "embeddedDevicesRequest",
+      "settingsRequest", "newConnectionRequest", "voucherRequest", "linkedDevicesRequest",
+      "embeddedDevicesRequest", "userSwitcherRequest",
     ).forEach {
       assertTrue("DesktopShellState.$it = 0" in code, "the workbench must consume $it so a remount cannot replay it")
     }
@@ -493,7 +635,7 @@ class DesktopPhaseTwoSyncTest {
     assertTrue(signOut > 0, "Sign out must be offered on the overlay")
     assertEquals(signOut, body.lastIndexOf("DesktopSignOut.requestSignOut()"), "Sign out is the only action")
     val guards = Regex("if \\(phaseTwoGateActive\\(\\)\\) return@LaunchedEffect").findAll(code).count()
-    assertEquals(5, guards, "every modal-opening intent must be consumed and dropped while the gate is up")
+    assertEquals(6, guards, "every modal-opening intent must be consumed and dropped while the gate is up")
   }
 
   @Test

@@ -6,6 +6,9 @@ import androidx.compose.runtime.setValue
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxInheritedEntitlement
+import chat.popopx.common.commerce.PopopxP2PVoucherVault
+import chat.popopx.common.commerce.PopopxSyncedVoucher
+import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.eco.PopopxEcoSessionStore
 import chat.popopx.common.localai.PopopxHealthSnapshot
 import chat.popopx.common.model.CIContent
@@ -15,11 +18,20 @@ import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatItem
-import chat.popopx.common.model.CIMeta
+import chat.popopx.common.model.Contact
+import chat.popopx.common.model.ContactAddressPlan
+import chat.popopx.common.model.ConnectionPlan
+import chat.popopx.common.model.CreatedConnLink
 import chat.popopx.common.model.GroupInfo
+import chat.popopx.common.model.GroupLinkPlan
 import chat.popopx.common.model.GroupMember
-import chat.popopx.common.model.MsgContent
+import chat.popopx.common.model.GroupMemberCategory
+import chat.popopx.common.model.GroupMemberRole
+import chat.popopx.common.model.GroupMemberSettings
+import chat.popopx.common.model.GroupMemberStatus
+import chat.popopx.common.model.InvitationLinkPlan
 import chat.popopx.common.model.MsgReceiptStatus
+import chat.popopx.common.model.PlanResolveMode
 import chat.popopx.common.model.SndCIStatusProgress
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
@@ -32,8 +44,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
@@ -74,6 +89,9 @@ import javax.crypto.spec.SecretKeySpec
  * self-test and by any future phone that speaks this document.
  */
 object PopopxDeviceSync {
+  /** How long the bounded wait watches for the chat an `apiConnect` answered with (see [connectAndBind]). */
+  private const val AUTO_LINK_WAIT_MS = 5_000L
+
   enum class Kind {
     CONTACTS_SNAPSHOT,
     GROUPS_SNAPSHOT,
@@ -99,6 +117,14 @@ object PopopxDeviceSync {
      * envelope keeps its position.
      */
     HEALTH_SNAPSHOT,
+
+    /**
+     * The phone's gift-card ledger, sealed like [ENTITLEMENT_SNAPSHOT]: `updatedAtMs` and a `cards`
+     * array of `{id, period|credits, state, mintedAtMs, transactionId?, redeemedAtMs?}`. Appended at
+     * the end so every older kind keeps its wire position. Held by the phase-two gate: gift cards are
+     * the phone's account assets, and the initial authorization must not import them.
+     */
+    GIFT_CARDS_SNAPSHOT,
   }
 
   data class Envelope(val kind: Kind, val id: String, val payload: Map<String, String>)
@@ -112,11 +138,16 @@ object PopopxDeviceSync {
     this == Kind.RECALL || this == Kind.HISTORY_SNAPSHOT
 
   /**
-   * Everything the initial authorization must not import: rosters and chat content. Identity
-   * ([Kind.PROFILE_SNAPSHOT]) still lands during phase one, and commerce/health/revoke frames are
-   * not chat data — they stay on the live path.
+   * Everything the three-step gate must not import before the phone session connects: rosters,
+   * chat content, the phone's gift-card ledger (account assets) and — since the gate became a
+   * user-selection flow — the identity, commerce and health frames too. The step-one scan binds
+   * the Mac only; even the profile lands at step three, after the account is picked, so it can
+   * hot-update the profile the selector created. [Kind.REVOKE] alone stays on the live path: an
+   * access revocation is a security action, not imported data.
    */
-  fun Kind.isGatedByPhaseTwo(): Boolean = isRoster() || isChatPlane()
+  fun Kind.isGatedByPhaseTwo(): Boolean = isRoster() || isChatPlane() ||
+    this == Kind.PROFILE_SNAPSHOT || this == Kind.ENTITLEMENT_SNAPSHOT ||
+    this == Kind.HEALTH_SNAPSHOT || this == Kind.GIFT_CARDS_SNAPSHOT
 
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -274,6 +305,7 @@ object PopopxDeviceSync {
     Kind.HISTORY_SNAPSHOT -> applyHistory(envelope)
     Kind.ENTITLEMENT_SNAPSHOT -> applyEntitlement(envelope)
     Kind.HEALTH_SNAPSHOT -> applyHealth(envelope)
+    Kind.GIFT_CARDS_SNAPSHOT -> applyGiftCards(envelope)
     Kind.REVOKE -> {
       // Same authentication as the PPX-REVOKE datagram: an unauthenticated LAN peer must not
       // be able to lock this Mac. The token is the one-time pairing secret in the login Keychain.
@@ -285,6 +317,8 @@ object PopopxDeviceSync {
         withContext(Dispatchers.Main) {
           PopopxBadgeManager.shared.clearInherited()
           PopopxCreditsManager.shared.clearInheritanceWatermark()
+          // The phone's gift cards die with the link; rows this Mac minted are its own and stay.
+          PopopxP2PVoucherVault.shared.clearInherited()
         }
         DesktopSyncListener.stop()
         generalGetString(MR.strings.shell_ds_locked)
@@ -315,16 +349,64 @@ object PopopxDeviceSync {
       Kind.CHANNELS_SNAPSHOT -> generalGetString(MR.strings.chat_list_channels)
       else -> generalGetString(MR.strings.shell_ds_kind_services)
     }
-    val remoteId = envelope.payload["id"]?.toLongOrNull()
+    val payload = envelope.payload + routePayloadFields(envelope.payload)
+    val remoteId = payload["id"]?.toLongOrNull()
     val local = remoteId != null && chatModel.chats.value.any { it.chatInfo.apiId == remoteId }
     DesktopSyncJournal.bumpRoster(remote = !local)
     // The row is durable from here on: merged by (kind, id) into desktop-linked-roster.json, so a
     // Mac restart still lists the phone's roster and the lists observing it refresh this frame.
-    val imported = PopopxLinkedRoster.ingest(envelope.kind, envelope.payload)
+    val imported = PopopxLinkedRoster.ingest(envelope.kind, payload)
+    if (imported) scheduleAutoLink(envelope.kind, payload["id"].orEmpty())
     val presence = generalGetString(if (local) MR.strings.shell_ds_roster_present else MR.strings.shell_ds_roster_missing)
     return generalGetString(
       if (imported) MR.strings.shell_ds_roster_note_imported else MR.strings.shell_ds_roster_note
-    ).format(kindLabel, envelope.payload["name"] ?: envelope.id, presence)
+    ).format(kindLabel, payload["name"] ?: envelope.id, presence)
+  }
+
+  /**
+   * The extended roster contract seals routing under `route`: a JSON-string wrapper of `alg`/`iv`/`data`,
+   * AES-GCM under the pairing token — the same key and layout every snapshot uses. `data` opens to
+   * `{"link"/"glink", "agent", "connid", …, "members":[…]}`. The row store consumes plain `address`
+   * and `members`, so an openable blob is folded into the payload here; a blob this Mac cannot open
+   * (older sender, locked Mac, rotated token) leaves the row exactly as its base keys sent it.
+   */
+  internal fun routePayloadFields(payload: Map<String, String>): Map<String, String> {
+    val wrapper = payload["route"]?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyMap()
+    val token = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT) ?: return emptyMap()
+    val parsed = runCatching { json.parseToJsonElement(wrapper) as? JsonObject }.getOrNull() ?: return emptyMap()
+    val b64 = Base64.getUrlDecoder()
+    val data = parsed["data"]?.jsonPrimitiveSafe()?.contentOrNull?.let { runCatching { b64.decode(it) }.getOrNull() }
+      ?: return emptyMap()
+    val iv = parsed["iv"]?.jsonPrimitiveSafe()?.contentOrNull?.let { runCatching { b64.decode(it) }.getOrNull() }
+      ?: return emptyMap()
+    val plain = openSnapshot(data, iv, token) ?: return emptyMap()
+    val route = runCatching { json.parseToJsonElement(String(plain, StandardCharsets.UTF_8)) as? JsonObject }
+      .getOrNull() ?: return emptyMap()
+    return routeFieldsFromJson(route)
+  }
+
+  /**
+   * The store-facing fields of an opened route blob. `link` is a contact's one-way queue address,
+   * `glink` a group's; members are reduced to the id/name pair the roster display reads — their
+   * own routing links stay out of this Mac's roster file. Pure so tests drive the phone's shapes.
+   */
+  internal fun routeFieldsFromJson(route: JsonObject): Map<String, String> {
+    fun s(key: String): String? =
+      route[key]?.jsonPrimitiveSafe()?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+    val members = (route["members"] as? JsonArray)?.mapNotNull { element ->
+      val member = element as? JsonObject ?: return@mapNotNull null
+      val id = member["id"]?.jsonPrimitiveSafe()?.contentOrNull?.takeIf { it.isNotBlank() }
+        ?: return@mapNotNull null
+      buildJsonObject {
+        put("id", JsonPrimitive(id))
+        member["name"]?.jsonPrimitiveSafe()?.contentOrNull?.takeIf { it.isNotBlank() }
+          ?.let { put("name", JsonPrimitive(it)) }
+      }
+    }?.takeIf { it.isNotEmpty() }
+    return buildMap {
+      (s("link") ?: s("glink"))?.let { put("address", it) }
+      members?.let { put("members", JsonArray(it).toString()) }
+    }
   }
 
   /**
@@ -343,27 +425,27 @@ object PopopxDeviceSync {
   private suspend fun applyMessage(envelope: Envelope): String = withContext(Dispatchers.Main) {
     val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_msg_no_chat)
     val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_msg_no_msg)
-    val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId }
-      ?: return@withContext generalGetString(MR.strings.shell_ds_msg_no_chat_item)
+    // The row rides the extended contract (media metadata, quotes, receipts, tombstones); a sender that
+    // only ever speaks the original text shape still parses, as a plain text row.
+    val row = SyncMessageRow.fromPayload(envelope.payload)
+      ?: return@withContext generalGetString(MR.strings.shell_ds_msg_no_msg)
+    val chat = resolveSyncedChat(chatId) ?: return@withContext generalGetString(MR.strings.shell_ds_msg_no_chat_item)
     if (chatItemKnown(chat, msgId)) return@withContext generalGetString(MR.strings.shell_ds_msg_duplicate)
-    val sent = envelope.payload["dir"] == "snd"
-    val ts = envelope.payload["ts"]?.toLongOrNull() ?: Clock.System.now().toEpochMilliseconds()
-    val text = envelope.payload["text"] ?: ""
     val info = chat.chatInfo
     val direction = when (info) {
-      is ChatInfo.Direct -> if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv()
+      is ChatInfo.Direct -> if (row.sent) CIDirection.DirectSnd() else CIDirection.DirectRcv()
       is ChatInfo.Group -> when {
-        info.groupInfo.isChannel -> if (sent) CIDirection.GroupSnd() else CIDirection.ChannelRcv()
-        sent -> CIDirection.GroupSnd()
+        info.groupInfo.isChannel -> if (row.sent) CIDirection.GroupSnd() else CIDirection.ChannelRcv()
+        row.sent -> CIDirection.GroupSnd()
         else -> {
-          val author = resolveMember(info.groupInfo, envelope.payload["author"])
+          val author = resolveGroupAuthor(info.groupInfo, chat, envelope.payload["author"])
             ?: return@withContext generalGetString(MR.strings.shell_ds_msg_bad_member)
           CIDirection.GroupRcv(author)
         }
       }
       else -> return@withContext generalGetString(MR.strings.shell_ds_msg_unsupported)
     }
-    insertChatItem(info, direction, msgId, ts, text, sent)
+    chatModel.chatsContext.addChatItem(null, info, buildSyncedChatItem(row, direction))
     DesktopSyncJournal.noteMessageApplied()
     generalGetString(MR.strings.shell_ds_msg_mirrored).format(chat.chatInfo.chatViewName)
   }
@@ -371,8 +453,7 @@ object PopopxDeviceSync {
   private suspend fun applyReceipt(envelope: Envelope): String = withContext(Dispatchers.Main) {
     val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_rcpt_no_chat)
     val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_rcpt_no_msg)
-    val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId }
-      ?: return@withContext generalGetString(MR.strings.shell_ds_rcpt_no_chat_item)
+    val chat = resolveSyncedChat(chatId) ?: return@withContext generalGetString(MR.strings.shell_ds_rcpt_no_chat_item)
     val item = findItem(chat, msgId) ?: return@withContext generalGetString(MR.strings.shell_ds_rcpt_no_item)
     val updated = item.copy(
       meta = item.meta.copy(
@@ -391,8 +472,7 @@ object PopopxDeviceSync {
   private suspend fun applyRecall(envelope: Envelope): String = withContext(Dispatchers.Main) {
     val chatId = envelope.payload["chat"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_recall_no_chat)
     val msgId = envelope.payload["msg"]?.toLongOrNull() ?: return@withContext generalGetString(MR.strings.shell_ds_recall_no_msg)
-    val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId }
-      ?: return@withContext generalGetString(MR.strings.shell_ds_recall_no_chat_item)
+    val chat = resolveSyncedChat(chatId) ?: return@withContext generalGetString(MR.strings.shell_ds_recall_no_chat_item)
     val item = findItem(chat, msgId) ?: return@withContext generalGetString(MR.strings.shell_ds_recall_no_item)
     val ts = envelope.payload["ts"]?.toLongOrNull() ?: Clock.System.now().toEpochMilliseconds()
     val updated = item.copy(meta = item.meta.copy(itemDeleted = CIDeleted.Deleted(Instant.fromEpochMilliseconds(ts))))
@@ -419,25 +499,29 @@ object PopopxDeviceSync {
         val m = element as? JsonObject ?: return@forEach
         val chatId = m["chat"]?.jsonPrimitiveSafe()?.longOrNull ?: return@forEach
         val msgId = m["msg"]?.jsonPrimitiveSafe()?.longOrNull ?: return@forEach
-        val chat = chatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatId } ?: return@forEach
+        // Full row contract: text, media metadata, quote excerpt, receipt and tombstone (a recalled row
+        // lands as a tombstone and its plaintext is never re-exposed — buildSyncedChatItem drops it).
+        val row = SyncMessageRow.fromJson(m) ?: return@forEach
+        val chat = resolveSyncedChat(chatId) ?: return@forEach
         if (chatItemKnown(chat, msgId)) return@forEach
         // Never let an old history row replace a newer chat-list preview.
         val previewTs = chat.chatItems.lastOrNull()?.meta?.itemTs
-        val ts = m["ts"]?.jsonPrimitiveSafe()?.longOrNull ?: Clock.System.now().toEpochMilliseconds()
-        if (previewTs != null && Instant.fromEpochMilliseconds(ts) < previewTs) return@forEach
-        val sent = m["dir"]?.jsonPrimitiveSafe()?.contentOrNull == "snd"
-        val text = m["text"]?.jsonPrimitiveSafe()?.contentOrNull ?: return@forEach
+        if (previewTs != null && Instant.fromEpochMilliseconds(row.ts) < previewTs) return@forEach
         val info = chat.chatInfo
         val direction = when (info) {
-          is ChatInfo.Direct -> if (sent) CIDirection.DirectSnd() else CIDirection.DirectRcv()
+          is ChatInfo.Direct -> if (row.sent) CIDirection.DirectSnd() else CIDirection.DirectRcv()
           is ChatInfo.Group -> when {
-            info.groupInfo.isChannel -> if (sent) CIDirection.GroupSnd() else CIDirection.ChannelRcv()
-            sent -> CIDirection.GroupSnd()
-            else -> return@forEach
+            info.groupInfo.isChannel -> if (row.sent) CIDirection.GroupSnd() else CIDirection.ChannelRcv()
+            row.sent -> CIDirection.GroupSnd()
+            else -> {
+              val author = resolveGroupAuthor(info.groupInfo, chat, m["author"]?.jsonPrimitiveSafe()?.contentOrNull)
+                ?: return@forEach
+              CIDirection.GroupRcv(author)
+            }
           }
           else -> return@forEach
         }
-        insertChatItem(info, direction, msgId, ts, text, sent)
+        chatModel.chatsContext.addChatItem(null, info, buildSyncedChatItem(row, direction))
         applied++
       }
     }
@@ -462,7 +546,7 @@ object PopopxDeviceSync {
       ?: return generalGetString(MR.strings.shell_ds_hist_no_data)
     val iv = envelope.payload["iv"]?.let { runCatching { b64.decode(it) }.getOrNull() }
       ?: return generalGetString(MR.strings.shell_ds_hist_no_iv)
-    val plain = openSnapshot(data, iv, token) ?: return generalGetString(MR.strings.shell_ds_hist_bad_auth)
+    val plain = openSnapshot(data, iv, token) ?: return generalGetString(MR.strings.shell_ds_ent_bad_auth)
     val obj = runCatching { json.parseToJsonElement(String(plain, StandardCharsets.UTF_8)) as? JsonObject }.getOrNull()
       ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
     val incoming = parseInheritedEntitlement(obj) ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
@@ -513,7 +597,7 @@ object PopopxDeviceSync {
       ?: return generalGetString(MR.strings.shell_ds_hist_no_data)
     val iv = envelope.payload["iv"]?.let { runCatching { b64.decode(it) }.getOrNull() }
       ?: return generalGetString(MR.strings.shell_ds_hist_no_iv)
-    val plain = openSnapshot(data, iv, token) ?: return generalGetString(MR.strings.shell_ds_hist_bad_auth)
+    val plain = openSnapshot(data, iv, token) ?: return generalGetString(MR.strings.shell_ds_health_bad_auth)
     val snapshot = PopopxHealthSnapshot.fromJson(String(plain, StandardCharsets.UTF_8))
       ?: return generalGetString(MR.strings.shell_ds_health_bad_json)
     if (!PopopxHealthBriefStore.accept(snapshot)) return generalGetString(MR.strings.shell_ds_health_stale)
@@ -521,19 +605,260 @@ object PopopxDeviceSync {
     return generalGetString(MR.strings.shell_ds_health_received).format(snapshot.day)
   }
 
-  private suspend fun insertChatItem(info: ChatInfo, direction: CIDirection, msgId: Long, ts: Long, text: String, sent: Boolean) {
-    val status: CIStatus = if (sent) CIStatus.SndSent(SndCIStatusProgress.Complete) else CIStatus.RcvRead()
-    val item = ChatItem(
-      chatDir = direction,
-      meta = CIMeta.getSample(msgId, Instant.fromEpochMilliseconds(ts), text, status, deletable = false, editable = false),
-      content = if (sent) CIContent.SndMsgContent(MsgContent.MCText(text)) else CIContent.RcvMsgContent(MsgContent.MCText(text)),
-      reactions = emptyList(),
-    )
-    chatModel.chatsContext.addChatItem(null, info, item)
+  /**
+   * The phone's sealed gift-card ledger, same `alg`/`iv`/`data` shape and SHA-256(token) key as
+   * [applyEntitlement]. The v18 vault mirrors the rows as `imported = true`: display and state follow
+   * the snapshot, but nothing here mints codes or flips a card — the code secret stayed on the phone.
+   */
+  private fun applyGiftCards(envelope: Envelope): String {
+    val token = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT)
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_key)
+    val b64 = Base64.getUrlDecoder()
+    val data = envelope.payload["data"]?.let { runCatching { b64.decode(it) }.getOrNull() }
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_data)
+    val iv = envelope.payload["iv"]?.let { runCatching { b64.decode(it) }.getOrNull() }
+      ?: return generalGetString(MR.strings.shell_ds_hist_no_iv)
+    val plain = openSnapshot(data, iv, token) ?: return generalGetString(MR.strings.shell_ds_gifts_bad_auth)
+    val (updatedAtMs, cards) = parseGiftSnapshot(String(plain, StandardCharsets.UTF_8))
+      ?: return generalGetString(MR.strings.shell_ds_gifts_bad_json)
+    return when (val changed = PopopxP2PVoucherVault.shared.importInherited(cards, updatedAtMs)) {
+      null -> generalGetString(MR.strings.shell_ds_gifts_stale)
+      -1 -> {
+        Log.e(TAG, "device sync: gift-card snapshot could not be persisted")
+        generalGetString(MR.strings.shell_ds_gifts_stale)
+      }
+      else -> generalGetString(MR.strings.shell_ds_gifts_imported).format(changed)
+    }
   }
 
-  private fun chatItemKnown(chat: Chat, msgId: Long): Boolean =
-    chat.chatItems.any { it.id == msgId } ||
+  /**
+   * Root of the phone's sealed gift ledger. The iOS sender writes `{"updatedAtMs":…, "watermarkMs":…,
+   * "vouchers":[…]}` (PopopxGiftCardsSnapshot); `cards` stays as the alias for senders built against
+   * the earlier draft shape. A missing watermark or row array is a broken frame, not an empty wallet.
+   */
+  internal fun parseGiftSnapshot(text: String): Pair<Long, List<PopopxSyncedVoucher>>? {
+    val obj = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
+    val updatedAtMs = obj["updatedAtMs"]?.jsonPrimitiveSafe()?.longOrNull ?: return null
+    val rows = (obj["vouchers"] as? JsonArray) ?: (obj["cards"] as? JsonArray) ?: return null
+    return updatedAtMs to rows.mapNotNull { (it as? JsonObject)?.let(::parseSyncedVoucher) }
+  }
+
+  /**
+   * One card of the phone's snapshot. Pure so tests drive the exact object the phone seals. Field
+   * aliases mirror the older senders that never had this frame; an unknown `state` drops the row
+   * rather than guessing a lifecycle position.
+   */
+  internal fun parseSyncedVoucher(obj: JsonObject): PopopxSyncedVoucher? {
+    fun s(key: String): String? = obj[key]?.jsonPrimitiveSafe()?.contentOrNull
+    fun l(key: String): Long? = obj[key]?.jsonPrimitiveSafe()?.longOrNull
+    val id = (s("id") ?: s("voucherId"))?.trim()?.takeIf { it.isNotEmpty() && it.length <= 64 } ?: return null
+    val state = when (s("state")?.lowercase()?.takeIf { it.isNotEmpty() }) {
+      null, "unused" -> PopopxVoucherState.UNUSED
+      "redeemed" -> PopopxVoucherState.REDEEMED
+      "consumed" -> PopopxVoucherState.CONSUMED
+      else -> return null
+    }
+    val periodDays = when (val period = s("period")?.lowercase()?.takeIf { it.isNotEmpty() }) {
+      null -> l("periodDays")?.toInt()
+      "m", "month", "monthly" -> 30
+      "y", "year", "annual" -> 365
+      else -> period.toIntOrNull()?.takeIf { it > 0 }
+    }
+    val credits = l("credits")?.toInt()
+      ?: l("creditsAmount")?.toInt()
+      ?: s("credits")?.toIntOrNull()
+      ?: s("creditsAmount")?.toIntOrNull()
+    return PopopxSyncedVoucher(
+      voucherId = id,
+      periodDays = periodDays,
+      creditsAmount = credits,
+      state = state,
+      mintedAtMs = l("mintedAtMs") ?: 0L,
+      transactionId = s("transactionId")?.takeIf { it.isNotBlank() },
+      redeemedAtMs = l("redeemedAtMs"),
+    )
+  }
+
+  /**
+   * The local chat a phone-side chat id resolves to. Binding first: the auto-link bound the phone's
+   * roster row to the local chat it created/joined, and after that binding the phone's database ids
+   * and this Mac's ids are two different namespaces. The same-apiId match stays as the fallback for
+   * rows that arrived before the extended contract (shared vaults hand out identical ids).
+   */
+  private fun resolveSyncedChat(phoneChatId: Long): Chat? {
+    val bound = PopopxLinkedRoster.localChatIdFor(phoneChatId)
+    if (bound != null) {
+      chatModel.chats.value.firstOrNull { it.chatInfo.apiId == bound }?.let { return it }
+    }
+    return chatModel.chats.value.firstOrNull { it.chatInfo.apiId == phoneChatId }
+  }
+
+  /**
+   * The author of a received group row: the real member when this Mac can list the group, otherwise
+   * a display-only member synthesised from the phone roster's `members` map. The fallback keeps a
+   * mirrored group row readable on a Mac that joined the group but has not yet received its member
+   * list; it is never used to send or to resolve receipts (rendering reads only the profile fields).
+   */
+  private suspend fun resolveGroupAuthor(groupInfo: GroupInfo, chat: Chat, authorMemberId: String?): GroupMember? {
+    resolveMember(groupInfo, authorMemberId)?.let { return it }
+    val authorId = authorMemberId?.takeIf { it.isNotBlank() } ?: return null
+    val roster = PopopxLinkedRoster.rows.firstOrNull {
+      it.localChatId == groupInfo.apiId || (it.localChatId == null && it.id == groupInfo.apiId.toString())
+    } ?: return null
+    val name = roster.memberNames()[authorId]?.takeIf { it.isNotBlank() } ?: return null
+    return groupInfo.membership.copy(
+      memberId = authorId,
+      memberRole = GroupMemberRole.Member,
+      memberCategory = GroupMemberCategory.UserMember,
+      memberStatus = GroupMemberStatus.MemConnected,
+      memberSettings = GroupMemberSettings(showMessages = false),
+      blockedByAdmin = false,
+      localDisplayName = name,
+      memberProfile = groupInfo.membership.memberProfile.copy(
+        displayName = name,
+        fullName = "",
+        shortDescr = null,
+        description = null,
+        image = null,
+        localAlias = "",
+        contactLink = null,
+      ),
+      memberContactId = null,
+      activeConn = null,
+      supportChat = null,
+      memberVerifiedCode = null,
+    )
+  }
+
+  // ---------------------------------------------------------------- auto-link (extended roster)
+
+  /** One auto-link at a time: a roster burst is a queue, not a stampede, and connecting is a core round-trip. */
+  private val autoLinkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val autoLinkGate = Mutex()
+
+  /**
+   * Runs the phone-roster auto-connect at most once per row: only extended rows that carry a
+   * connection address, are still listed, and have no binding yet. The address must look like a
+   * real link; anything else is left to the click path so a malformed payload cannot spam dialogs.
+   */
+  private fun scheduleAutoLink(kind: Kind, id: String) {
+    if (id.isBlank() || kind == Kind.SERVICE_ACCOUNTS_SNAPSHOT) return
+    val row = PopopxLinkedRoster.rowFor(kind, id) ?: return
+    if (!row.listed || row.localChatId != null || row.linkAttempted) return
+    val address = row.address?.trim()?.takeIf { it.isNotEmpty() } ?: return
+    if (!address.startsWith("simplex:/") && !address.startsWith("https://")) return
+    autoLinkScope.launch {
+      autoLinkGate.withLock { runAutoLink(kind, id, address) }
+    }
+  }
+
+  private suspend fun runAutoLink(kind: Kind, id: String, address: String) {
+    val row = PopopxLinkedRoster.rowFor(kind, id) ?: return
+    val bound = try {
+      withContext(Dispatchers.Main) { autoLinkOnce(kind, row, address) }
+    } catch (e: Throwable) {
+      Log.e(TAG, "auto-link $kind '$id': ${e.message}")
+      false
+    } finally {
+      PopopxLinkedRoster.markLinkAttempted(kind, id)
+    }
+    DesktopSyncJournal.note(
+      generalGetString(
+        if (bound) MR.strings.shell_ds_autolink_connected else MR.strings.shell_ds_autolink_failed
+      ).format(row.name)
+    )
+  }
+
+  /**
+   * One attempt. The connect plan answers "is this link already ours?" before any dialing, which is
+   * also what keeps the shared-vault case quiet: a contact/group this Mac already has is bound, not
+   * re-dialed, and [chatModel.controller.apiConnect]'s own alert paths are never reached for it.
+   */
+  private suspend fun autoLinkOnce(kind: Kind, row: PopopxLinkedRosterRow, address: String): Boolean {
+    val plan = chatModel.controller.apiConnectPlan(
+      null, address, PlanResolveMode.PRMUnknown, null, mutableStateOf(false),
+    )?.connectionPlan
+    return when (plan) {
+      is ConnectionPlan.ContactAddress -> when (val p = plan.contactAddressPlan) {
+        is ContactAddressPlan.Known -> bindContactChat(kind, row, p.contact)
+        is ContactAddressPlan.ContactViaAddress -> bindContactChat(kind, row, p.contact)
+        is ContactAddressPlan.ConnectingProhibit -> bindContactChat(kind, row, p.contact)
+        is ContactAddressPlan.Ok -> connectAndBind(kind, row, address)
+        else -> false
+      }
+      is ConnectionPlan.GroupLink -> when (val p = plan.groupLinkPlan) {
+        is GroupLinkPlan.Known -> bindGroupChat(kind, row, p.groupInfo)
+        is GroupLinkPlan.ConnectingProhibit -> p.groupInfo_?.let { bindGroupChat(kind, row, it) } ?: false
+        is GroupLinkPlan.Ok -> connectAndBind(kind, row, address)
+        else -> false
+      }
+      is ConnectionPlan.InvitationLink -> when (val p = plan.invitationLinkPlan) {
+        is InvitationLinkPlan.Known -> bindContactChat(kind, row, p.contact)
+        is InvitationLinkPlan.Connecting -> p.contact_?.let { bindContactChat(kind, row, it) } ?: false
+        is InvitationLinkPlan.Ok -> connectAndBind(kind, row, address)
+        else -> false
+      }
+      // A link the plan could not classify still gets the ordinary connect attempt below; every
+      // long-form address the phone forwards classifies, so this is the short-link residue.
+      null -> connectAndBind(kind, row, address)
+      else -> false
+    }
+  }
+
+  private suspend fun bindContactChat(kind: Kind, row: PopopxLinkedRosterRow, contact: Contact): Boolean {
+    if (contact.isContactCard) return false
+    if (chatModel.getContactChat(contact.contactId) == null) {
+      chatModel.chatsContext.addChat(
+        Chat(remoteHostId = null, chatInfo = ChatInfo.Direct(contact), chatItems = emptyList())
+      )
+    }
+    PopopxLinkedRoster.bindLocalChat(kind, row.id, contact.contactId)
+    return true
+  }
+
+  private suspend fun bindGroupChat(kind: Kind, row: PopopxLinkedRosterRow, groupInfo: GroupInfo): Boolean {
+    if (chatModel.getGroupChat(groupInfo.groupId) == null) {
+      chatModel.chatsContext.addChat(
+        Chat(remoteHostId = null, chatInfo = ChatInfo.Group(groupInfo, groupChatScope = null), chatItems = emptyList())
+      )
+    }
+    PopopxLinkedRoster.bindLocalChat(kind, row.id, groupInfo.groupId)
+    return true
+  }
+
+  /**
+   * Dials the address and binds the chat that appears in answer. A contact address ends in a Direct
+   * chat once the peer accepts (possibly minutes later — the bounded wait below only catches the
+   * fast case; a slow acceptance stays unbound and the frame journal says "missing chat"), a group
+   * link ends in a Group chat as soon as the relay answers. The diff against [before] is how the new
+   * entity is identified: the core chooses the ids, not this file.
+   */
+  private suspend fun connectAndBind(kind: Kind, row: PopopxLinkedRosterRow, address: String): Boolean {
+    val before = chatModel.chats.value.mapNotNull { it.chatInfo.apiId }.toSet()
+    val pcc = chatModel.controller.apiConnect(null, incognito = false, CreatedConnLink(address, null))
+    if (pcc != null) chatModel.chatsContext.updateContactConnection(null, pcc)
+    val deadline = Clock.System.now().toEpochMilliseconds() + AUTO_LINK_WAIT_MS
+    while (Clock.System.now().toEpochMilliseconds() < deadline) {
+      val fresh = chatModel.chats.value.firstOrNull { chat ->
+        val info = chat.chatInfo
+        val apiId = info.apiId ?: return@firstOrNull false
+        apiId !in before && when (info) {
+          is ChatInfo.Direct -> !info.contact.isContactCard
+          is ChatInfo.Group -> true
+          else -> false
+        }
+      }
+      val apiId = fresh?.chatInfo?.apiId
+      if (apiId != null) {
+        PopopxLinkedRoster.bindLocalChat(kind, row.id, apiId)
+        return true
+      }
+      delay(250)
+    }
+    return false
+  }
+
+  private fun chatItemKnown(chat: Chat, msgId: Long): Boolean =    chat.chatItems.any { it.id == msgId } ||
       (chatModel.chatId.value == chat.id && chatModel.chatsContext.chatItems.value.any { it.id == msgId })
 
   private fun findItem(chat: Chat, msgId: Long): ChatItem? =
@@ -602,6 +927,12 @@ object DesktopSyncJournal {
     envelopes += 1
     lastEnvelopeAtMs = System.currentTimeMillis()
     lastNote = note
+    save()
+  }
+
+  /** A note about work that followed a frame (auto-link): it is not an envelope and must not bump the count. */
+  internal fun note(text: String) {
+    lastNote = text
     save()
   }
 
@@ -735,10 +1066,12 @@ object DesktopSyncListener {
       return
     }
     DesktopPairingStore.clear(locked = true)
-    // The phone's entitlement dies with the link. This Mac's own badge record is NOT the phone's and stays.
+    // The phone's entitlement and gift cards die with the link. This Mac's own badge record and its
+    // locally minted cards are NOT the phone's and stay.
     withContext(Dispatchers.Main) {
       PopopxBadgeManager.shared.clearInherited()
       PopopxCreditsManager.shared.clearInheritanceWatermark()
+      PopopxP2PVoucherVault.shared.clearInherited()
     }
     stop()
     DesktopSyncJournal.record(generalGetString(MR.strings.shell_ds_recall_channel))

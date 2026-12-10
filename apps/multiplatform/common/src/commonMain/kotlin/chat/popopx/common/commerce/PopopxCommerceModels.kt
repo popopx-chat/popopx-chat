@@ -192,6 +192,12 @@ data class PopopxNodeVoucher(
   val redeemedAtMs: Long? = null,
   /** A field only the receiver has: the authorisation text the peer ACKed back (`:413-414`). */
   val grantBase64URL: String? = null,
+  /**
+   * True for a row that arrived in the phone's `GIFT_CARDS_SNAPSHOT`: this Mac displays it and follows its state,
+   * but it was minted elsewhere — the code secret lives on the phone, so the local redemption entry points refuse
+   * it. Locally minted rows keep the default and are unaffected.
+   */
+  val imported: Boolean = false,
 ) {
   val isRedeemable: Boolean get() = state == PopopxVoucherState.UNUSED
 
@@ -207,6 +213,23 @@ data class PopopxNodeVoucher(
   /** The face value the credit screens print, the exact twin of [badgeDays] for the exact same reason (`:429-432`). */
   val creditFaceValue: Int get() = creditsAmount ?: 0
 }
+
+/**
+ * One row of the phone's `GIFT_CARDS_SNAPSHOT`: a voucher as the owning phone states it.
+ *
+ * A deliberate subset of [PopopxNodeVoucher]: no `codeDigest`, no grant text, no signing material — those are
+ * credentials that stay on the device that minted them. What travels is what the desktop ledger must display:
+ * identity, family (period vs credits), lifecycle state and the double-spend-relevant timestamps.
+ */
+data class PopopxSyncedVoucher(
+  val voucherId: String,
+  val periodDays: Int? = null,
+  val creditsAmount: Int? = null,
+  val state: PopopxVoucherState,
+  val mintedAtMs: Long = 0L,
+  val transactionId: String? = null,
+  val redeemedAtMs: Long? = null,
+)
 
 /**
  * The letter of authorisation for a compute-credit gift card (`:435-458`).

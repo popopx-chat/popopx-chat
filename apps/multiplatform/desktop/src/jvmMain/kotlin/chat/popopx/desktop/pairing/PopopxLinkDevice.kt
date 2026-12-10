@@ -349,6 +349,9 @@ class PopopxLinkDeviceSession internal constructor(
     // Order matters: persist the link and hand over the roster BEFORE the receipt leaves, so the
     // phone's "authorized" confirmation can never describe a Mac that failed to store the link.
     effects.persistLink(record, token)
+    // A fresh handshake re-locks the sync gate and drops any account picked for a previous link:
+    // the gate's step two decides which account this phone session will fill.
+    DesktopLinkSync.begin(record.displayName)
     onMain {
       linkedRecord = record
       phase = LinkPhase.Linked
@@ -434,6 +437,48 @@ class PopopxLinkDeviceSession internal constructor(
 
   private val hostName: String
     get() = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("POPOPX-Mac")
+}
+
+/**
+ * Process-wide owner of the first-step handshake session.
+ *
+ * The scan page used to construct the session in composition and stop it in `onDispose`. A
+ * successful PPX-LINK persists the link record, the gate advances to step two and the scan page
+ * unmounts — which cancelled the coroutine that was delivering the receipt and closed the socket
+ * the phone retransmits to. The phone (three sends, seconds apart) then heard silence and told its
+ * user "the Mac did not confirm this link". The session therefore outlives the page: it is
+ * stopped only when the link is cleared/signed out ([DesktopPairingStore.clear]) or when a
+ * different device identity replaces it. The QR offer and receipt stay valid across the step
+ * transition; the 30 s linger after a completed handshake then frees the socket as before.
+ */
+object PopopxLinkDeviceHost {
+  private var sessionKey: String? = null
+  private var session: PopopxLinkDeviceSession? = null
+
+  /** Test seam: build sessions with recorded effects instead of the live store/listener. */
+  internal var factoryForTest: ((DesktopDeviceIdentity) -> PopopxLinkDeviceSession)? = null
+
+  @Synchronized
+  fun acquire(identity: DesktopDeviceIdentity): PopopxLinkDeviceSession {
+    val key = identity.deviceId
+    val existing = session
+    if (existing != null && sessionKey == key) return existing
+    existing?.stop()
+    val fresh = (factoryForTest ?: { PopopxLinkDeviceSession(it) })(identity)
+    session = fresh
+    sessionKey = key
+    fresh.start()
+    return fresh
+  }
+
+  internal fun current(): PopopxLinkDeviceSession? = session
+
+  @Synchronized
+  fun stop() {
+    session?.stop()
+    session = null
+    sessionKey = null
+  }
 }
 
 /** Ed25519 identity of this device. The private half lives in the per-user secret store. */
@@ -569,6 +614,9 @@ object DesktopPairingStore {
 
   fun clear(locked: Boolean) {
     DesktopSyncListener.stop()
+    // Sign-out, unlink and revoke all end the phone's authorization of this Mac: the first-step
+    // handshake socket (and its cached receipt) must not keep answering after that.
+    PopopxLinkDeviceHost.stop()
     record = null
     lockedByPrimary = locked
     write(null, mockEnabled, locked)
@@ -576,6 +624,8 @@ object DesktopPairingStore {
     PopopxLinkedRoster.clear()
     // The next link starts locked again: roster import waits for the phone's devices-QR session.
     DesktopLinkSync.lockSessionSync()
+    // An account picked in the gate's step two belonged to the cleared link.
+    PopopxDesktopGateFlow.reset()
     if (locked) PairingKeychain.delete("device-key")
     PairingKeychain.delete(SYNC_TOKEN_ACCOUNT)
   }

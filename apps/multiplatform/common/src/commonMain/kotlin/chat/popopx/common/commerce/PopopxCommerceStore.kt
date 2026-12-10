@@ -80,12 +80,18 @@ object PopopxCommerceKeys {
    */
   const val INHERITED_CREDITS_WATERMARK = "popopx.commerce.inherited-credits-watermark"
 
+  /**
+   * The `updatedAtMs` of the last `GIFT_CARDS_SNAPSHOT` whose rows this vault imported. Same watermark rules as
+   * the credits row above: a stale frame can never regress a card's state, and a wipe forgets the inheritance.
+   */
+  const val INHERITED_VOUCHERS_WATERMARK = "popopx.commerce.inherited-vouchers-watermark"
+
   /** Every slot, in the iOS declaration order, which is what [PopopxCommerceStore.wipeAll] iterates. */
   val ALL: List<String> = listOf(
     BADGE_RECORD, TRIAL_GUARD, PAID_HISTORY, VOUCHERS, WALLET, LEDGER, REPLAY_GUARD, SIGNING_KEY, PENDING_PACKETS,
     CHANNEL_TICKETS, PROFILE_RECEIPTS, RECEIVED_PAYMENT_TX_HASHES, COSMETICS, EPHEMERAL_CONNECTIONS,
     INSTALL_IDENTITY, GRANTS, CREDIT_GRANTS, VOUCHER_NOTES, DISCOVER_SUBSCRIPTIONS, DISCOVER_NODE_BINDING,
-    DISCOVER_INBOX, INHERITED_ENTITLEMENT, INHERITED_CREDITS_WATERMARK,
+    DISCOVER_INBOX, INHERITED_ENTITLEMENT, INHERITED_CREDITS_WATERMARK, INHERITED_VOUCHERS_WATERMARK,
   )
 
   /**

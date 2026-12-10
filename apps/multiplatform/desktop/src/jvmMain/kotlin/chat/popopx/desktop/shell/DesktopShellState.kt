@@ -23,6 +23,7 @@ object DesktopShellState : PopopxDesktopIntents {
   var voucherRequest by mutableStateOf(0)
   var linkedDevicesRequest by mutableStateOf(0)
   var embeddedDevicesRequest by mutableStateOf(0)
+  var userSwitcherRequest by mutableStateOf(0)
 
   val selectedTab: PopopxTab get() = PopopxTab.fromOrdinal(selectedTabOrdinal)
 
@@ -55,6 +56,10 @@ object DesktopShellState : PopopxDesktopIntents {
     linkedDevicesRequest++
   }
 
+  override fun openUserSwitcher() {
+    userSwitcherRequest++
+  }
+
   fun openEmbeddedDevices() {
     embeddedDevicesRequest++
   }
@@ -66,6 +71,7 @@ object DesktopShellState : PopopxDesktopIntents {
     voucherRequest = 0
     linkedDevicesRequest = 0
     embeddedDevicesRequest = 0
+    userSwitcherRequest = 0
   }
 
   fun openVoucher() {

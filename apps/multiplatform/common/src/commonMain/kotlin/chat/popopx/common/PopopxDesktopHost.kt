@@ -38,4 +38,5 @@ interface PopopxDesktopIntents {
   fun selectTab(index: Int)
   fun toggleSidebar()
   fun openLinkedDevices()
+  fun openUserSwitcher()
 }

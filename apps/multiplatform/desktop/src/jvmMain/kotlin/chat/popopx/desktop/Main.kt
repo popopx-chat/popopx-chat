@@ -12,8 +12,6 @@ import chat.popopx.common.acquireSingleInstance
 import chat.popopx.common.installOpenUriHandler
 import chat.popopx.common.linkFromArgs
 import chat.popopx.common.PopopxDesktopHost
-import chat.popopx.common.model.ChatController.appPrefs
-import chat.popopx.common.model.size
 import chat.popopx.common.onDesktopWindowCreated
 import chat.popopx.common.platform.*
 import chat.popopx.common.platform.DesktopPlatform
@@ -113,27 +111,10 @@ private fun initHaskell() {  val resourcesDir = File(System.getProperty("compose
   platform = object: PlatformInterface {
     @Composable
     override fun desktopShowAppUpdateNotice() {
-      fun showNoticeIfNeeded() {
-        if (
-          !chatModel.controller.appPrefs.appUpdateNoticeShown.get()
-          && chatModel.controller.appPrefs.onboardingStage.get() == OnboardingStage.OnboardingComplete
-          && chatModel.chats.size > 3
-          && chatModel.activeCallInvitation.value == null
-        ) {
-          appPrefs.appUpdateNoticeShown.set(true)
-          showAppUpdateNotice()
-        }
-      }
-      // Will show notice if chats were loaded before that moment and number of chats > 3
-      LaunchedEffect(Unit) {
-        showNoticeIfNeeded()
-      }
-      // Will show notice if chats were loaded later (a lot of chats/slow query) and number of chats > 3
-      KeyChangeEffect(chatModel.chats.size) { oldSize ->
-        if (oldSize == 0) {
-          showNoticeIfNeeded()
-        }
-      }
+      // Intentionally silent: the one-shot "check for updates?" dialog fired mid-session when the
+      // phase-two sync import pushed the chat count past the threshold, and it landed under an
+      // unrelated click (renew). Update checks stay available from Settings; the store channel
+      // default is disabled, so nothing ever checked on its own.
     }
   }
 }

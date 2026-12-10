@@ -60,6 +60,8 @@ import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.MsgFilter
+import chat.popopx.common.model.Profile
+import chat.popopx.common.model.User
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.desktopOsDisplayName
 import chat.popopx.common.platform.shortcutLabel
@@ -80,6 +82,7 @@ import chat.popopx.common.views.chatlist.popopxLinkKind
 import chat.popopx.common.views.contacts.ContactListNavLinkView
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.me.PopopxMeOverrides
+import chat.popopx.common.views.mkValidName
 import chat.popopx.common.views.me.PopopxMeView
 import chat.popopx.common.views.newchat.ContactType
 import chat.popopx.common.views.newchat.chatContactType
@@ -100,6 +103,7 @@ import chat.popopx.desktop.health.PopopxHealthBriefPanel
 import chat.popopx.desktop.health.PopopxHealthBriefStore
 import chat.popopx.desktop.node.MacNodeProbe
 import chat.popopx.desktop.pairing.DesktopLinkRecord
+import chat.popopx.desktop.pairing.DesktopLinkSync
 import chat.popopx.desktop.pairing.DesktopPairingStore
 import chat.popopx.desktop.pairing.DesktopSignOut
 import chat.popopx.desktop.pairing.PhaseTwoLog
@@ -156,6 +160,8 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
   val pendingVoucher = DesktopShellState.voucherRequest
   val pendingLinkedDevices = DesktopShellState.linkedDevicesRequest
   val pendingEmbeddedDevices = DesktopShellState.embeddedDevicesRequest
+  val pendingUserSwitcher = DesktopShellState.userSwitcherRequest
+  var userSwitcherOpen by remember { mutableStateOf(false) }
 
   LaunchedEffect(pendingSettings) {
     if (pendingSettings > 0) {
@@ -209,6 +215,13 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
       ModalManager.start.showModalCloseable(cardScreen = true) { close ->
         PopopxEmbeddedDevicesPanel(close)
       }
+    }
+  }
+  LaunchedEffect(pendingUserSwitcher) {
+    if (pendingUserSwitcher > 0) {
+      DesktopShellState.userSwitcherRequest = 0
+      if (phaseTwoGateActive()) return@LaunchedEffect
+      userSwitcherOpen = true
     }
   }
 
@@ -267,6 +280,9 @@ fun PopopxDesktopWorkbench(userPickerState: MutableStateFlow<AnimatedViewState>)
         ModalManager.start.showInView()
       }
       if (DesktopShellState.searchVisible) SearchOverlay()
+      // The switcher sits above the panes but below the phase-two overlay, so the security surface
+      // can never be covered by a user-change panel.
+      if (userSwitcherOpen) UserSwitcherOverlay(onClose = { userSwitcherOpen = false })
       // Phase two keeps the window shut until the phone confirms: any real link the phone has not
       // authorized yet ("Use from desktop") covers the whole workbench with the devices QR — rail,
       // tabs and panes included. Rendered above the start-column modal host on purpose: the host
@@ -324,6 +340,175 @@ private fun PhaseTwoScanOverlay() {
         CircularProgressIndicator()
       }
     }
+  }
+}
+
+/**
+ * The home-side user switcher. Rows list the core's accounts ([ChatModel.users] refreshed from
+ * `listUsers`) plus a "new account" row; picking one makes it the active user and immediately
+ * shows its "Use from desktop" devices QR, so the phone can connect and sync that account — the
+ * same per-user wire the gate's step three uses. The overlay closes through [AddingMobileDevice]'s
+ * own close path when the session lands, or the ✕ button.
+ */
+@Composable
+private fun UserSwitcherOverlay(onClose: () -> Unit) {
+  var users by remember { mutableStateOf<List<User>?>(null) }
+  var selected by remember { mutableStateOf<User?>(null) }
+  var busy by remember { mutableStateOf(false) }
+  var failed by remember { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
+
+  LaunchedEffect(Unit) {
+    users = withContext(Dispatchers.IO) {
+      runCatching { chatModel.controller.listUsers(null).map { it.user } }.getOrDefault(emptyList())
+    }
+  }
+
+  fun activate(pick: suspend () -> User?) {
+    if (busy) return
+    busy = true
+    failed = false
+    scope.launch {
+      val user = runCatching { pick() }.getOrNull()
+      if (user != null) selected = user else failed = true
+      busy = false
+    }
+  }
+
+  Box(
+    Modifier.fillMaxSize().pointerInput(Unit) {}.background(Color(0x66000000)),
+    contentAlignment = Alignment.Center,
+  ) {
+    Column(
+      Modifier
+        .widthIn(max = 440.dp)
+        .padding(24.dp)
+        .glassPanel(desktopGlassTint(), 22.dp)
+        .padding(18.dp),
+    ) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(MR.strings.shell_switch_user_title), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onClose) { Text("✕", fontSize = 14.sp, color = desktopSecondaryInk()) }
+      }
+      Spacer(Modifier.height(6.dp))
+      val current = selected
+      if (current == null) {
+        val list = users
+        if (list == null) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = DesktopIndigo, strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(stringResource(MR.strings.shell_gate_starting), fontSize = 12.sp, color = desktopSecondaryInk())
+          }
+        } else {
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            list.forEach { user ->
+              SwitcherUserRow(
+                user = user,
+                current = user.userId == chatModel.currentUser.value?.userId,
+                enabled = !busy,
+              ) {
+                activate {
+                  if (!user.activeUser) {
+                    withContext(Dispatchers.IO) { chatModel.controller.changeActiveUser_(null, user.userId, null) }
+                  }
+                  ChatModel.currentUser.value
+                }
+              }
+            }
+            SwitcherNewUserRow(enabled = !busy) {
+              activate {
+                withContext(Dispatchers.IO) {
+                  val base = DesktopLinkSync.planLinkCompletion(DesktopPairingStore.record?.phoneName ?: "", null).displayName
+                  val name = runCatching { mkValidName(base) }.getOrDefault(base)
+                    .takeIf { it.isNotBlank() } ?: DesktopLinkSync.FALLBACK_DISPLAY_NAME
+                  chatModel.controller.apiCreateActiveUser(null, Profile(name, "", null, null))?.also {
+                    ChatModel.currentUser.value = it
+                    ChatModel.localUserCreated.value = true
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (failed) {
+          Spacer(Modifier.height(8.dp))
+          Text(stringResource(MR.strings.shell_gate_user_failed), fontSize = 12.sp, color = Color(0xFFFF453A))
+        }
+      } else {
+        Text(stringResource(MR.strings.shell_switch_user_qr_hint), fontSize = 12.sp, color = desktopSecondaryInk())
+        Spacer(Modifier.height(10.dp))
+        if (chatModel.chatRunning.value == true) {
+          Box(Modifier.fillMaxWidth().heightIn(min = 380.dp, max = 560.dp)) {
+            AddingMobileDevice(
+              showTitle = false,
+              staleQrCode = remember(current.userId) { mutableStateOf(false) },
+              connecting = remember(current.userId) { mutableStateOf(false) },
+              close = onClose,
+            )
+          }
+        } else {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = DesktopIndigo, strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(stringResource(MR.strings.shell_gate_starting), fontSize = 12.sp, color = desktopSecondaryInk())
+          }
+        }
+        TextButton(onClick = { selected = null }) {
+          Text(stringResource(MR.strings.shell_gate_back_to_users), fontSize = 12.sp)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SwitcherUserRow(user: User, current: Boolean, enabled: Boolean, onClick: () -> Unit) {
+  val interaction = remember { MutableInteractionSource() }
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+      .padding(horizontal = 10.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    ProfileImage(size = 38.dp, image = user.image)
+    Spacer(Modifier.width(12.dp))
+    Column(Modifier.weight(1f)) {
+      Text(user.displayName, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      val sub = user.fullName.ifBlank { user.localDisplayName }
+      if (sub.isNotBlank() && sub != user.displayName) {
+        Text(sub, fontSize = 11.sp, color = desktopSecondaryInk(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+    }
+    if (current) {
+      Text(stringResource(MR.strings.shell_switch_user_current), fontSize = 10.sp, color = DesktopIndigoLight)
+      Spacer(Modifier.width(6.dp))
+    }
+    Text("›", fontSize = 16.sp, color = desktopSecondaryInk())
+  }
+}
+
+@Composable
+private fun SwitcherNewUserRow(enabled: Boolean, onClick: () -> Unit) {
+  val interaction = remember { MutableInteractionSource() }
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(14.dp))
+      .background(DesktopIndigo.copy(alpha = 0.10f))
+      .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+      .padding(horizontal = 10.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(Modifier.size(38.dp).clip(CircleShape).background(desktopRaisedTint()), contentAlignment = Alignment.Center) {
+      Icon(painterResource(MR.images.ic_manage_accounts), contentDescription = null, modifier = Modifier.size(19.dp), tint = DesktopIndigoLight)
+    }
+    Spacer(Modifier.width(12.dp))
+    Text(stringResource(MR.strings.shell_gate_new_user), fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+    Text("+", fontSize = 16.sp, color = DesktopIndigoLight)
   }
 }
 
@@ -414,6 +599,11 @@ private fun DesktopRail(tab: PopopxTab, onSelect: (PopopxTab) -> Unit) {
     }
     RailIconButton(MR.images.ic_settings, stringResource(MR.strings.shell_settings_tooltip)) {
       DesktopShellState.openSettings()
+    }
+    // Switch user sits with the bottom functional group: it opens the account list and then that
+    // account's "Use from desktop" QR, mirroring the gate's steps two and three from the home side.
+    RailIconButton(MR.images.ic_manage_accounts, stringResource(MR.strings.shell_switch_user_tooltip)) {
+      DesktopShellState.openUserSwitcher()
     }
     Spacer(Modifier.height(8.dp))
     RailStatusCapsule(linked, locked, mock) { DesktopShellState.openLinkedDevices() }
@@ -833,11 +1023,24 @@ private fun LinkedRosterHeader() {
 }
 
 /**
- * The chat a phone-roster row points at, or null. Rows carry only the phone's own database id, so a
- * match is honoured inside the same kind family: a contacts row may open a Direct chat, a groups or
- * channels row only the Group chat of the matching channel-ness.
+ * The secondary line under a roster row's name: the phone id disambiguates rows that share a
+ * display name (three "QA-Droid" cards are the phone's three different contacts); a full name
+ * leads when it says something the name does not.
+ */
+internal fun linkedRosterIdentity(row: PopopxLinkedRosterRow): String =
+  listOfNotNull(row.fullName?.takeIf { it != row.name }, "#${row.id}").joinToString(" · ")
+
+/**
+ * The chat a phone-roster row points at, or null. A bound row (auto-linked to the chat this Mac
+ * created or joined from the phone's address) resolves by that binding first — after linking, the
+ * phone's database ids and this Mac's ids are two different namespaces. Unbound rows keep the
+ * family-scoped same-apiId match: a contacts row may open a Direct chat, a groups or channels row
+ * only the Group chat of the matching channel-ness.
  */
 internal fun linkedRosterChatFor(row: PopopxLinkedRosterRow, chats: List<Chat>): Chat? {
+  row.localChatId?.let { bound ->
+    chats.firstOrNull { it.chatInfo.apiId == bound }?.let { return it }
+  }
   val remoteId = row.id.toLongOrNull() ?: return null
   val wantsChannel = when (row.kind) {
     PopopxDeviceSync.Kind.GROUPS_SNAPSHOT -> false
@@ -876,14 +1079,25 @@ private fun LinkedRosterContactRow(row: PopopxLinkedRosterRow, onClick: () -> Un
       )
     }
     Spacer(Modifier.width(10.dp))
-    Text(
-      row.name,
-      fontSize = 14.sp,
-      color = if (row.listed) MaterialTheme.colors.onBackground else desktopSecondaryInk(),
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f),
-    )
+    Column(Modifier.weight(1f)) {
+      Text(
+        row.name,
+        fontSize = 14.sp,
+        color = if (row.listed) MaterialTheme.colors.onBackground else desktopSecondaryInk(),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      // The phone id disambiguates rows that share a display name (three "QA-Droid" cards are the
+      // phone's three different contacts); a full name leads when it says something the name does not.
+      val identity = linkedRosterIdentity(row)
+      Text(
+        identity,
+        fontSize = 10.sp,
+        color = desktopSecondaryInk(),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
     Text(row.kindLabel(), fontSize = 11.sp, color = desktopSecondaryInk(), maxLines = 1)
   }
 }

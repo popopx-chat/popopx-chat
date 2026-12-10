@@ -10,6 +10,8 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -153,5 +155,58 @@ class PopopxLinkHandshakeTest {
     delay(600)
     assertEquals(LinkPhase.Waiting, s.phase)
     assertTrue(effects.saved.isEmpty())
+  }
+
+  // ---------------------------------------------------------------- host lifetime (step transition)
+
+  @Test
+  fun retransmitsSurviveTheStepTransitionReacquire() = runBlocking {
+    // The field failure: a successful PPX-LINK advances the gate, the scan page unmounts, and the
+    // view's dispose-time stop closed the socket while the phone was still retransmitting (three
+    // sends, seconds apart) — the phone then reported "the Mac did not confirm this link". The
+    // host keeps the same live session across the unmount/remount, so the retransmit is re-ACKed.
+    val effects = Recorder()
+    PopopxLinkDeviceHost.factoryForTest = { PopopxLinkDeviceSession(it, effects) }
+    try {
+      val first = PopopxLinkDeviceHost.acquire(identity)
+      val offer = first.offer ?: return@runBlocking
+      val encoded = Base64.getUrlEncoder().withoutPadding()
+        .encodeToString("Pixel-9".toByteArray(StandardCharsets.UTF_8))
+      val payload = "PPX-LINK 1 ${offer.token} $encoded".toByteArray(StandardCharsets.UTF_8)
+      DatagramSocket().use { sender ->
+        sender.soTimeout = 4_000
+        sender.send(DatagramPacket(payload, payload.size, InetAddress.getByName(offer.lanAddress), offer.port))
+        val ack1 = receive(sender)
+
+        // The record persisted and the gate advanced to step two; the page unmounts and the next
+        // composition re-acquires — it must be the same live instance with the same token.
+        assertSame(first, PopopxLinkDeviceHost.acquire(identity), "a remount must reuse the live session")
+
+        sender.send(DatagramPacket(payload, payload.size, InetAddress.getByName(offer.lanAddress), offer.port))
+        assertEquals(ack1, receive(sender), "a retransmit after the step transition must still be re-ACKed")
+      }
+      assertEquals(1, effects.saved.size, "the retransmit re-ACKs from the cache, it does not re-persist")
+    } finally {
+      PopopxLinkDeviceHost.factoryForTest = null
+      PopopxLinkDeviceHost.stop()
+    }
+  }
+
+  @Test
+  fun aNewIdentityOrStopReplacesAndEndsTheHostedSession() {
+    val effects = Recorder()
+    PopopxLinkDeviceHost.factoryForTest = { PopopxLinkDeviceSession(it, effects) }
+    try {
+      val first = PopopxLinkDeviceHost.acquire(identity)
+      val other = PopopxLinkDeviceHost.acquire(DesktopDeviceIdentity("testdevice000002", "test-pub-2", null, null))
+      assertTrue(first !== other, "a different device identity replaces the hosted session")
+      assertEquals(LinkPhase.Idle, first.phase, "the replaced session is stopped")
+      PopopxLinkDeviceHost.stop()
+      assertEquals(LinkPhase.Idle, other.phase, "stop() ends the hosted session")
+      assertNull(PopopxLinkDeviceHost.current())
+    } finally {
+      PopopxLinkDeviceHost.factoryForTest = null
+      PopopxLinkDeviceHost.stop()
+    }
   }
 }

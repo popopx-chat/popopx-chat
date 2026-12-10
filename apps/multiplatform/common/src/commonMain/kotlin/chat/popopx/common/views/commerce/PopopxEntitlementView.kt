@@ -56,6 +56,7 @@ import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.ModalView
+import chat.popopx.common.views.helpers.generalGetString
 import CARD_PADDING
 import SectionBottomSpacer
 import SectionSpacer
@@ -712,5 +713,11 @@ private fun entDay(epochMs: Long): String {
   return "%04d-%02d-%02d".format(local.year, local.monthNumber, local.dayOfMonth)
 }
 
-private fun entSyncCaption(inherited: PopopxInheritedEntitlement): String =
-  if (inherited.isPermanent) "∞" else entDay(inherited.expiresAtMs)
+// The phone's dormant frame carries expiresAtMs = 0 by contract ("no deadline", never 1970); rendering
+// entDay(0) printed 1970-01-01, so a dormant or deadline-less snapshot shows the not-active caption instead.
+internal fun entSyncCaption(inherited: PopopxInheritedEntitlement): String = when {
+  !inherited.isLit -> generalGetString(MR.strings.ent_sync_not_active)
+  inherited.isPermanent -> "∞"
+  inherited.expiresAtMs > 0 -> entDay(inherited.expiresAtMs)
+  else -> generalGetString(MR.strings.ent_sync_not_active)
+}

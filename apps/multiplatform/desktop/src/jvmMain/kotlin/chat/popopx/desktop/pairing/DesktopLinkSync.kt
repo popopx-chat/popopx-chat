@@ -4,20 +4,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import chat.popopx.common.model.ChatController
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.Profile
 import chat.popopx.common.model.ServerOperator
+import chat.popopx.common.model.User
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.chatModel
+import chat.popopx.common.views.helpers.DBMigrationResult
 import chat.popopx.common.views.mkValidName
 import chat.popopx.common.views.onboarding.OnboardingStage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -50,14 +56,41 @@ object DesktopLinkSync {
     val image: String? = null,
   ) {
     companion object {
+      /** A profile avatar, not a photo: anything above this decoded size is dropped rather than stored. */
+      const val MAX_AVATAR_BYTES = 1_048_576
+
       fun fromPayload(payload: Map<String, String>): PhoneProfileSnapshot? {
         val name = payload["displayName"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val rawImage = (payload["image"] ?: payload["avatar"])?.trim()?.takeIf { it.isNotEmpty() }
+        val expectedHash = (payload["imageHash"] ?: payload["avatarHash"])?.trim()?.takeIf { it.isNotEmpty() }
         return PhoneProfileSnapshot(
           displayName = name,
           fullName = payload["fullName"]?.trim().orEmpty(),
-          shortDescr = payload["shortDescr"]?.trim()?.takeIf { it.isNotEmpty() },
-          image = payload["image"]?.trim()?.takeIf { it.isNotEmpty() },
+          shortDescr = (payload["shortDescr"] ?: payload["bio"])?.trim()?.takeIf { it.isNotEmpty() },
+          image = rawImage?.let { sanitizeAvatar(it, expectedHash) },
         )
+      }
+
+      /**
+       * The avatar half of the snapshot, hardened: a `data:` URI preamble is stripped (the profile
+       * field carries raw base64), the body must decode, the decoded image is bounded, and when the
+       * frame names a SHA-256 it must match. A mismatched or unreadable avatar drops the IMAGE only —
+       * the name and bio still land, because a broken picture must not block the identity frame.
+       */
+      internal fun sanitizeAvatar(raw: String, expectedHash: String? = null): String? {
+        val body = raw.substringAfter(',', raw).filterNot { it == '\n' || it == '\r' || it == ' ' }.trim()
+        if (body.isEmpty()) return null
+        val padded = body + "=".repeat((4 - body.length % 4) % 4)
+        val decoded = runCatching { Base64.getDecoder().decode(padded) }
+          .recoverCatching { Base64.getUrlDecoder().decode(padded) }
+          .getOrNull() ?: return null
+        if (decoded.isEmpty() || decoded.size > MAX_AVATAR_BYTES) return null
+        if (expectedHash != null) {
+          val digest = MessageDigest.getInstance("SHA-256").digest(decoded)
+          val actual = digest.joinToString("") { b -> "%02x".format(b) }
+          if (!actual.equals(expectedHash, ignoreCase = true)) return null
+        }
+        return body
       }
     }
   }
@@ -79,6 +112,10 @@ object DesktopLinkSync {
 
   private const val MAX_HELD_FRAMES = 512
 
+  /** Step two waits this long for the core store to open before failing a click (row stays retryable). */
+  private const val STORE_READY_TIMEOUT_MS = 30_000L
+  private const val STORE_READY_POLL_MS = 100L
+
   var stage by mutableStateOf(Stage.Idle)
     private set
   var snapshot by mutableStateOf<PhoneProfileSnapshot?>(null)
@@ -90,8 +127,10 @@ object DesktopLinkSync {
     phoneName = name
     snapshot = null
     stage = Stage.Tunnel
-    // A fresh handshake starts locked: roster and chat-plane frames wait for the devices-QR session.
+    // A fresh handshake starts locked: roster and chat-plane frames wait for the devices-QR session,
+    // and any account picked for a previous link no longer applies.
     lockSessionSync()
+    PopopxDesktopGateFlow.reset()
   }
 
   fun advanceTo(target: Stage) {
@@ -112,6 +151,7 @@ object DesktopLinkSync {
       -> advanceTo(Stage.Directory)
       PopopxDeviceSync.Kind.ENTITLEMENT_SNAPSHOT -> Unit
       PopopxDeviceSync.Kind.HEALTH_SNAPSHOT -> Unit
+      PopopxDeviceSync.Kind.GIFT_CARDS_SNAPSHOT -> Unit
       PopopxDeviceSync.Kind.REVOKE -> Unit
     }
   }
@@ -130,6 +170,7 @@ object DesktopLinkSync {
     snapshot = null
     phoneName = ""
     lockSessionSync()
+    PopopxDesktopGateFlow.reset()
   }
 
   // ------------------------------------------------------------------ phase-two sync gate
@@ -184,7 +225,16 @@ object DesktopLinkSync {
     sessionObserverScope.launch {
       snapshotFlow { chatModel.currentRemoteHost.value?.remoteHostId }
         .distinctUntilChanged()
-        .collect { rhId -> if (rhId != null) PopopxDeviceSync.authorizeDeviceSession() }
+        .collect { rhId ->
+          if (rhId != null) {
+            PopopxDeviceSync.authorizeDeviceSession()
+            // While the gate is up, the phone's session is also what completes onboarding; in the
+            // workbench this is a no-op (the stage is already complete).
+            finishGateOnboarding()
+            // The gate is done: the first-step handshake socket has no phone to answer anymore.
+            PopopxLinkDeviceHost.stop()
+          }
+        }
     }
   }
 
@@ -299,9 +349,130 @@ object DesktopLinkSync {
     }
   }
 
+  /**
+   * Step two of the gate: the account list the selector shows. `null` means the store is still
+   * opening — an uninitialized core ([ChatController.hasChatCtrl] sentinel, or init in progress)
+   * looks nothing like an empty account list, and the selector must keep polling instead of
+   * concluding there is nothing to pick. A settled store that is not OK renders as an empty list,
+   * so the new-account row stays reachable and the failed attempt surfaces as retryable red text.
+   */
+  suspend fun listGateUsers(): List<User>? = withContext(Dispatchers.IO) {
+    if (chatModel.ctrlInitInProgress.value || chatModel.chatDbStatus.value == null) return@withContext null
+    if (!storeReadyNow()) return@withContext emptyList()
+    runCatching { chatModel.controller.listUsers(null).map { it.user } }
+      .onFailure { Log.e(TAG, "gate user list: ${it.message}") }
+      .getOrDefault(emptyList())
+  }
+
+  /**
+   * The core is not usable for account work until [initChatController] has opened the database:
+   * the command channel is a sentinel before that, and [ChatModel.chatDbStatus] stays null (or an
+   * error) while opening. Row clicks landing in that window used to fail into the generic red text
+   * with no distinction from a broken store — the field's "empty step two deadlock".
+   */
+  private fun storeReadyNow(): Boolean =
+    ChatController.hasChatCtrl() &&
+      !chatModel.ctrlInitInProgress.value &&
+      chatModel.chatDbStatus.value == DBMigrationResult.OK
+
+  /** Waits (bounded) for the store to open; false means the caller must stay retryable. */
+  suspend fun awaitStoreReady(timeoutMs: Long = STORE_READY_TIMEOUT_MS): Boolean {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    while (!storeReadyNow()) {
+      if (System.currentTimeMillis() >= deadline) {
+        Log.d(TAG, "gate: store not ready after ${timeoutMs}ms (status=${chatModel.chatDbStatus.value})")
+        return false
+      }
+      delay(STORE_READY_POLL_MS)
+    }
+    return true
+  }
+
+  /**
+   * Step two: activate the picked account and start its session behind the gate. No onboarding
+   * stage is written beyond [keepGateAuthoritative]'s re-assertion, so the phone's step-three
+   * session is what completes the flow.
+   */
+  suspend fun activateGateUser(user: User): Boolean = withContext(Dispatchers.IO) {
+    if (!awaitStoreReady()) return@withContext false
+    runCatching {
+      chatModel.desktopOnboardingRandomPassword.value = true
+      if (!user.activeUser) chatModel.controller.changeActiveUser_(null, user.userId, null)
+      val active = ChatModel.currentUser.value ?: return@runCatching false
+      acceptConditionsHeadlessly()
+      if (chatModel.chatRunning.value != true) {
+        runCatching { chatModel.controller.startChat(active) }
+          .onFailure { Log.e(TAG, "gate user startChat: ${it.message}") }
+      }
+      keepGateAuthoritative()
+      true
+    }.onFailure { Log.e(TAG, "gate user switch: ${it.message}") }.getOrDefault(false)
+  }
+
+  /** Step two, "new account" row: create the local profile the phone's snapshot will fill in. */
+  suspend fun createGateUser(): User? = withContext(Dispatchers.IO) {
+    if (!awaitStoreReady()) return@withContext null
+    runCatching {
+      val plan = planLinkCompletion(DesktopPairingStore.record?.phoneName ?: "", null)
+      val displayName = runCatching { mkValidName(plan.displayName) }.getOrDefault(plan.displayName)
+        .takeIf { it.isNotBlank() } ?: FALLBACK_DISPLAY_NAME
+      chatModel.desktopOnboardingRandomPassword.value = true
+      val profile = Profile(displayName, plan.fullName, plan.shortDescr, null, image = plan.image)
+      val user = chatModel.controller.apiCreateActiveUser(null, profile) ?: return@runCatching null
+      ChatModel.currentUser.value = user
+      ChatModel.localUserCreated.value = true
+      chatModel.controller.appPrefs.privacyShowEncryption.set(false)
+      acceptConditionsHeadlessly()
+      runCatching { chatModel.controller.startChat(user) }
+        .onFailure { Log.e(TAG, "gate user startChat: ${it.message}") }
+      chatModel.controller.switchUIRemoteHost(null)
+      keepGateAuthoritative()
+      user
+    }.onFailure { Log.e(TAG, "gate user create: ${it.message}") }.getOrNull()
+  }
+
+  /**
+   * Step three liveness: the devices QR needs a running chat, and a failed `startChat` used to
+   * leave the step on a spinner forever. Called in a bounded poll by the connect step; a no-op
+   * once the core is running.
+   */
+  suspend fun ensureGateChatRunning(): Boolean = withContext(Dispatchers.IO) {
+    if (chatModel.chatRunning.value == true) return@withContext true
+    if (!awaitStoreReady()) return@withContext false
+    val active = ChatModel.currentUser.value ?: PopopxDesktopGateFlow.selectedUser ?: return@withContext false
+    runCatching { chatModel.controller.startChat(active) }
+      .onFailure { Log.e(TAG, "gate chat retry: ${it.message}") }
+    keepGateAuthoritative()
+    chatModel.chatRunning.value == true
+  }
+
+  /**
+   * `startChat` finishing writes [OnboardingStage.OnboardingComplete]. While the link record is
+   * still unconfirmed the gate must stay the authority — the phone's session connect completes
+   * onboarding — otherwise step two would fall through to the workbench behind a blocking overlay.
+   */
+  private fun keepGateAuthoritative() {
+    val record = DesktopPairingStore.record ?: return
+    if (record.simulated || record.sessionConfirmed) return
+    chatModel.controller.appPrefs.onboardingStage.set(OnboardingStage.LinkAMobile)
+  }
+
+  /**
+   * Step three completion: the phone's "Use from desktop" session connected and
+   * [PopopxDeviceSync.authorizeDeviceSession] confirmed the record. Runs the wizard-equivalent
+   * completion (including the profile-snapshot hot-update) and releases the gate.
+   */
+  suspend fun finishGateOnboarding(): Boolean = withContext(Dispatchers.IO) {
+    val record = DesktopPairingStore.record ?: return@withContext false
+    if (!record.simulated && !record.sessionConfirmed) return@withContext false
+    if (chatModel.controller.appPrefs.onboardingStage.get() == OnboardingStage.OnboardingComplete) return@withContext true
+    val done = completeLinkSilently(record.phoneName)
+    if (done) Log.d(TAG, "gate: phone session confirmed; entering the workbench")
+    done
+  }
+
   /** Hot-update of the signed-in profile from a later PROFILE_SNAPSHOT frame. */
-  suspend fun applySnapshotToCurrentUser(snap: PhoneProfileSnapshot): Boolean = withContext(Dispatchers.IO) {
-    val user = ChatModel.currentUser.value ?: return@withContext false
+  suspend fun applySnapshotToCurrentUser(snap: PhoneProfileSnapshot): Boolean = withContext(Dispatchers.IO) {    val user = ChatModel.currentUser.value ?: return@withContext false
     val current = user.profile.toProfile()
     // Same sanitizer as the wizard: a profile update carrying a core-invalid name would be
     // rejected by apiUpdateProfile and leave the roster out of sync with the phone.

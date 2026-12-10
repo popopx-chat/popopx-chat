@@ -1,5 +1,6 @@
 package chat.popopx.common.mesh
 
+import chat.popopx.common.model.ChatModel
 import chat.popopx.common.platform.settings
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,17 +37,31 @@ class PopopxMeshKillSwitch(
   private val defaults: Settings = settings,
   private val nicknameStore: PopopxMeshNicknameStore = PopopxMeshNicknameStore(defaults),
   private val makeEngine: () -> PopopxMeshEngine = { PopopxMeshEngine() },
+  /**
+   * The signed-in account's name for the fallback nickname (the plaza used to show a hard-coded
+   * "mesh user" here). A test replaces it to simulate a PROFILE_SNAPSHOT landing or an account switch.
+   */
+  private val profileName: () -> String? = {
+    ChatModel.currentUser.value?.profile?.let { p -> p.displayName.ifBlank { p.fullName } }
+  },
 ) {
   /** iOS serialises this on `@MainActor`; one mutex is the same guarantee without forcing the caller onto a thread. */
   private val transition = Mutex()
   private var mounted: PopopxMeshEngine? = null
   private var generation = 0
 
+  /** What the running engine was started with — the value a profile change has to beat to restart it. */
+  internal var startedNickname: String? = null
+    private set
+
   val isEnabled: MutableStateFlow<Boolean> = MutableStateFlow(persistedIsEnabled())
   val phase: MutableStateFlow<PopopxMeshFusePhase> = MutableStateFlow(PopopxMeshFusePhase.OFF)
 
   /** The advertised display name, as the hall and the settings screen see it; null means "never chosen". */
   val nickname: MutableStateFlow<String?> = MutableStateFlow(nicknameStore.read())
+
+  /** What the next announce will carry: an explicit nickname, else the signed-in user's name, else the wire default. */
+  fun effectiveNickname(): String = PopopxMeshNicknameStore.effective(nickname.value, profileName())
 
   /** Straight from disk, without waiting on a transition: the settings row and this cannot disagree. */
   fun persistedIsEnabled(): Boolean =
@@ -99,6 +114,19 @@ class PopopxMeshKillSwitch(
     restartEverything()
   }
 
+  /**
+   * Re-resolves the advertised name after the signed-in account or its synced profile changed
+   * (`PROFILE_SNAPSHOT`, `changeActiveUser_`). The engine reads its name once, in `start`, so only a
+   * running mesh whose effective name actually changed restart-and-reannounces; an unchanged name or a
+   * closed fuse is left alone.
+   */
+  suspend fun syncProfileName() = transition.withLock {
+    if (!persistedIsEnabled()) return@withLock
+    if (phase.value != PopopxMeshFusePhase.ON) return@withLock
+    if (effectiveNickname() == startedNickname) return@withLock
+    restartEverything()
+  }
+
   /** The engine the fuse mounted, or null while the mesh is off. The UI reads peers through this. */
   fun engine(): PopopxMeshEngine? = mounted
 
@@ -106,7 +134,9 @@ class PopopxMeshKillSwitch(
     val engine = mounted ?: makeEngine().also { mounted = it }
     val mine = ++generation
     phase.value = PopopxMeshFusePhase.STARTING
-    engine.start(nickname.value)
+    val advertised = effectiveNickname()
+    engine.start(advertised)
+    startedNickname = advertised
     // A newer transition owns the answer now; reporting `on` for a start it has abandoned would be a lie
     // the UI cannot tell apart from the truth.
     if (mine != generation) return
@@ -122,8 +152,10 @@ class PopopxMeshKillSwitch(
     val engine = mounted ?: return
     val mine = ++generation
     phase.value = PopopxMeshFusePhase.STARTING
+    val advertised = effectiveNickname()
     engine.stop()
-    engine.start(nickname.value)
+    engine.start(advertised)
+    startedNickname = advertised
     if (mine != generation) return
     phase.value = PopopxMeshFusePhase.ON
   }
@@ -131,6 +163,7 @@ class PopopxMeshKillSwitch(
   private suspend fun stopEverything() {
     val engine = mounted
     mounted = null
+    startedNickname = null
     if (engine == null && phase.value == PopopxMeshFusePhase.OFF) return
     val mine = ++generation
     phase.value = PopopxMeshFusePhase.STOPPING

@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import boofcv.alg.fiducial.qrcode.QrCode
@@ -477,7 +478,17 @@ private fun PecsQrImageBox(content: String) {
     Modifier.background(Color.White, RoundedCornerShape(8.dp)).padding(8.dp),
     contentAlignment = Alignment.Center,
   ) {
-    Image(bitmap, contentDescription = null, modifier = Modifier.size(200.dp))
+    if (bitmap != null) {
+      Image(bitmap, contentDescription = null, modifier = Modifier.size(200.dp))
+    } else {
+      Text(
+        stringResource(MR.strings.qr_content_too_long),
+        fontSize = 11.sp,
+        color = Color(0xFF3A3A3A),
+        textAlign = TextAlign.Center,
+        modifier = Modifier.size(200.dp).padding(16.dp),
+      )
+    }
   }
 }
 

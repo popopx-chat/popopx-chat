@@ -65,11 +65,22 @@ class DesktopShellStateTest {
     DesktopShellState.newConnection()
     DesktopShellState.openLinkedDevices()
     DesktopShellState.openEmbeddedDevices()
+    DesktopShellState.openUserSwitcher()
     DesktopShellState.resetOneShots()
     assertEquals(0, DesktopShellState.settingsRequest)
     assertEquals(0, DesktopShellState.newConnectionRequest)
     assertEquals(0, DesktopShellState.voucherRequest)
     assertEquals(0, DesktopShellState.linkedDevicesRequest)
     assertEquals(0, DesktopShellState.embeddedDevicesRequest)
+    assertEquals(0, DesktopShellState.userSwitcherRequest)
+  }
+
+  @Test
+  fun openUserSwitcherBumpsItsOneShotCounter() {
+    DesktopShellState.resetOneShots()
+    DesktopShellState.openUserSwitcher()
+    assertEquals(1, DesktopShellState.userSwitcherRequest)
+    DesktopShellState.openUserSwitcher()
+    assertEquals(2, DesktopShellState.userSwitcherRequest)
   }
 }

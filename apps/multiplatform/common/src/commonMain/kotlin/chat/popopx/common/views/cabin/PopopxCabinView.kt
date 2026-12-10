@@ -57,6 +57,7 @@ import chat.popopx.common.mesh.PopopxMeshSendError
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
 import chat.popopx.common.model.ChatController.appPrefs
+import chat.popopx.common.model.ChatModel
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.ColumnWithScrollBarNoAppBar
 import chat.popopx.common.platform.showToast
@@ -382,6 +383,13 @@ fun PopopxCabinView(onBack: () -> Unit) {
   val posts by store.broadcasts.collectAsState()
   val nickname by fuse.nickname.collectAsState()
 
+  // The signed-in account's name fills the place the hard-coded "mesh user" used to hold; Compose observes
+  // `currentUser`, so a PROFILE_SNAPSHOT or an account switch lands here and the fuse re-announces the
+  // changed name (`syncProfileName` restarts only when the running mesh's advertised name actually moved).
+  val signedInName = ChatModel.currentUser.value?.profile?.let { p -> p.displayName.ifBlank { p.fullName } }
+  val fallbackName = PopopxMeshNicknameStore.effective(null, signedInName)
+  LaunchedEffect(signedInName) { fuse.syncProfileName() }
+
   // The mirror and the fuse, not the view, own the mesh: entering the tab starts the pump and restores the
   // persisted switch, and leaving the tab stops neither. Only the switch (or a panic wipe) tears the radio down.
   LaunchedEffect(Unit) {
@@ -402,11 +410,11 @@ fun PopopxCabinView(onBack: () -> Unit) {
   var sending by remember { mutableStateOf(false) }
   var failure by remember { mutableStateOf<PopopxMeshSendFailure?>(null) }
   val nicknameDraft = rememberSaveable(stateSaver = TextFieldValue.Saver) {
-    mutableStateOf(TextFieldValue(nickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME))
+    mutableStateOf(TextFieldValue(nickname ?: fallbackName))
   }
   // A save replaces the draft with the clamped value the fuse actually stored, so the field never shows a
-  // name the mesh did not take.
-  LaunchedEffect(nickname) { nicknameDraft.value = TextFieldValue(nickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME) }
+  // name the mesh did not take; a profile change re-seeds an untouched draft with the new fallback name.
+  LaunchedEffect(nickname, fallbackName) { nicknameDraft.value = TextFieldValue(nickname ?: fallbackName) }
 
   fun send() {
     val text = draft.value.text.trim()

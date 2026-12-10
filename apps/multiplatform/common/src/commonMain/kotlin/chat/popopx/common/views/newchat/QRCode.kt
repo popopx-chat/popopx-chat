@@ -99,23 +99,24 @@ fun QRCode(
   val errorLevel = if (small) QrCode.ErrorLevel.M else QrCode.ErrorLevel.L
   val fixedQRCode = LocalFixedQRCode.current
   val qr = remember(connReq, tintColor, withLogo) {
-    (fixedQRCode ?: qrCodeBitmap(connReq, 1024, errorLevel)).replaceColor(Color.Black.toArgb(), tintColor.toArgb())
-      .let { if (withLogo) it.addLogo(logoSize) else it }
+    (fixedQRCode ?: qrCodeBitmap(connReq, 1024, errorLevel))?.replaceColor(Color.Black.toArgb(), tintColor.toArgb())
+      ?.let { if (withLogo) it.addLogo(logoSize) else it }
   }
+  val qrGeometry = Modifier
+    .padding(padding)
+    .widthIn(max = 400.dp)
+    .fillMaxWidth(if (small) 0.63f else 1f)
+    .aspectRatio(1f)
+    .then(modifier)
   Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-    Image(
-      bitmap = qr,
-      contentDescription = stringResource(MR.strings.image_descr_qr_code),
-      Modifier
-        .padding(padding)
-        .widthIn(max = 400.dp)
-        .fillMaxWidth(if (small) 0.63f else 1f)
-        .aspectRatio(1f)
-        .then(modifier)
-        .clickable {
+    if (qr != null) {
+      Image(
+        bitmap = qr,
+        contentDescription = stringResource(MR.strings.image_descr_qr_code),
+        qrGeometry.clickable {
           scope.launch {
-            val image = qrCodeBitmap(connReq, 1024, errorLevel).replaceColor(Color.Black.toArgb(), tintColor.toArgb())
-              .let { if (withLogo) it.addLogo(logoSize) else it }
+            val image = qrCodeBitmap(connReq, 1024, errorLevel)?.replaceColor(Color.Black.toArgb(), tintColor.toArgb())
+              ?.let { if (withLogo) it.addLogo(logoSize) else it } ?: return@launch
             val file = saveTempImageUncompressed(image, true)
             if (file != null) {
               shareFile("", CryptoFile.plain(file.absolutePath))
@@ -123,7 +124,28 @@ fun QRCode(
             }
           }
         }
-    )
+      )
+    } else {
+      // The payload exceeded every QR version (a minted voucher code embeds a full invite link). Rendering
+      // must degrade, never throw: the share path retries the encoder, so the guard lives in qrCodeBitmap.
+      Box(
+        qrGeometry
+          .clip(RoundedCornerShape(8.dp))
+          .background(MaterialTheme.colors.onSurface.copy(alpha = 0.06f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Icon(painterResource(MR.images.ic_qr_code), null, Modifier.size(28.dp), tint = PopopxLabelHint)
+          Text(
+            stringResource(MR.strings.qr_content_too_long),
+            fontSize = 12.sp,
+            color = PopopxLabelHint,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+          )
+        }
+      }
+    }
   }
 }
 
@@ -196,7 +218,12 @@ fun PopopxQRPlate(
   }
 }
 
-fun qrCodeBitmap(content: String, size: Int = 1024, errorLevel: QrCode.ErrorLevel): ImageBitmap {
+/**
+ * Null when the payload exceeds what any QR version can hold — a minted voucher code carries a whole
+ * invite link and outgrows version 40. Callers render a copy-the-text fallback instead of crashing
+ * composition (2026-12-10: `IllegalArgumentException: Packet too big` killed the entitlement sheet).
+ */
+fun qrCodeBitmap(content: String, size: Int = 1024, errorLevel: QrCode.ErrorLevel): ImageBitmap? = runCatching {
   val qrCode = QrCodeEncoder().addAutomatic(content).setError(errorLevel).fixate()
   /** See [QrCodeGeneratorImage.initialize] and [FiducialImageEngine.configure] for size calculation */
   val numModules = QrCode.totalModules(qrCode.version)
@@ -212,8 +239,8 @@ fun qrCodeBitmap(content: String, size: Int = 1024, errorLevel: QrCode.ErrorLeve
   val renderer = QrCodeGeneratorImage(pixelsPerModule + 1)
   renderer.borderModule = borderModule
   renderer.render(qrCode)
-  return renderer.gray.toImageBitmap().scale(size, size)
-}
+  renderer.gray.toImageBitmap().scale(size, size)
+}.getOrNull()
 
 expect fun ImageBitmap.replaceColor(from: Int, to: Int): ImageBitmap
 

@@ -215,6 +215,8 @@ class PopopxP2PVoucherVault(
     loadIfNeeded()
     val index = issued.indexOfFirst { it.voucherId == voucherId }
     if (index < 0) return
+    // Only a locally minted row can have produced a code; an imported one never went through a local mint.
+    if (issued[index].imported) return
     issued[index] = issued[index].copy(codeDigest = digest)
     store.writeList(PopopxNodeVoucher.serializer(), PopopxCommerceKeys.VOUCHERS, issued)
   }
@@ -263,6 +265,9 @@ class PopopxP2PVoucherVault(
     loadIfNeeded()
     val index = issued.indexOfFirst { it.voucherId == voucherId }
     if (index < 0 || issued[index].state != PopopxVoucherState.UNUSED) return false
+    // Voiding a phone-sourced card here would contradict the phone's ledger at the next snapshot; it is the phone's
+    // card to discard.
+    if (issued[index].imported) return false
     val rollbackVouchers = issued.toMutableList()
     val rollbackNotes = LinkedHashMap(notes)
     issued.removeAt(index)
@@ -298,6 +303,9 @@ class PopopxP2PVoucherVault(
     val index = issued.indexOfFirst { it.voucherId == voucherId }
     if (index < 0) return null
     if (issued[index].state != PopopxVoucherState.UNUSED) return null
+    // A row imported from the phone was minted there; the code secret never left it, so this Mac has nothing to
+    // authorise — signing here would carry this device's key over the phone's voucher id.
+    if (issued[index].imported) return null
     // A credit voucher has no period, so it cannot be authorised as a badge — the second lock; the first is that a
     // `PPXC1-` code never decodes into a badge envelope at all.
     val period = issued[index].period ?: return null
@@ -317,6 +325,7 @@ class PopopxP2PVoucherVault(
     val index = issued.indexOfFirst { it.voucherId == voucherId }
     if (index < 0) return null
     if (issued[index].state != PopopxVoucherState.UNUSED) return null
+    if (issued[index].imported) return null
     val amount = issued[index].creditsAmount ?: return null
     val grantedAt = nowMs()
     if (!markRedeemed(index, grantedAt, codeDigestSource)) return null
@@ -426,6 +435,114 @@ class PopopxP2PVoucherVault(
   fun count(state: PopopxVoucherState? = null, credit: Boolean): Int {
     loadIfNeeded()
     return issued.count { (state == null || it.state == state) && it.isCreditVoucher == credit }
+  }
+
+  // MARK: the phone's gift-card mirror (GIFT_CARDS_SNAPSHOT)
+
+  /**
+   * Merge the phone's `GIFT_CARDS_SNAPSHOT` into this table as `imported = true` rows.
+   *
+   * The snapshot is a MIRROR, not a merge of two masters: rows this Mac minted are never touched, and an imported
+   * row the snapshot no longer lists is dropped — a card the phone discarded must vanish here too. `updatedAtMs`
+   * is the phone's clock and the staleness key (a plain watermark row, like the credits twin): a frame no newer
+   * than the last applied one is refused wholesale, so a replayed old frame can never resurrect a redeemed card.
+   *
+   * Imported rows carry no code digest and no grant: the code secret never left the phone, which is why every
+   * local redemption entry point refuses them ([authorizeRedemption], [authorizeCreditRedemption], [discard]).
+   *
+   * Returns null for a stale frame, -1 when the table could not be persisted (in-memory rolled back), otherwise
+   * the number of rows inserted, changed or dropped.
+   */
+  @Synchronized
+  fun importInherited(cards: List<PopopxSyncedVoucher>, updatedAtMs: Long): Int? {
+    loadIfNeeded()
+    if (updatedAtMs <= 0) return null
+    val watermark = defaults.getLongOrNull(PopopxCommerceKeys.INHERITED_VOUCHERS_WATERMARK) ?: 0L
+    if (updatedAtMs <= watermark) return null
+    val incoming = LinkedHashMap<String, PopopxSyncedVoucher>()
+    for (card in cards) {
+      val id = card.voucherId.trim().takeIf { it.isNotEmpty() && it.length <= 64 } ?: continue
+      if (incoming.containsKey(id)) continue
+      incoming[id] = card
+    }
+    val rollback = issued.toMutableList()
+    var changed = 0
+    val dropped = issued.count { it.imported && !incoming.containsKey(it.voucherId) }
+    if (dropped > 0) {
+      issued.removeAll { it.imported && !incoming.containsKey(it.voucherId) }
+      changed += dropped
+    }
+    for ((id, card) in incoming) {
+      val period = when (card.periodDays) {
+        PopopxNodeBadgePeriod.MONTHLY.days -> PopopxNodeBadgePeriod.MONTHLY
+        PopopxNodeBadgePeriod.ANNUAL.days -> PopopxNodeBadgePeriod.ANNUAL
+        else -> null
+      }
+      val credits = card.creditsAmount?.takeIf { it > 0 }
+      // A row whose value cannot be reproduced (unknown period, no credits) is not displayable and is skipped —
+      // but a row that names no value AND no period at all is skipped too, never stored as a zero-value card.
+      if (period == null && credits == null) continue
+      val index = issued.indexOfFirst { it.voucherId == id }
+      if (index >= 0) {
+        val existing = issued[index]
+        // A locally minted row owns this id; the snapshot cannot restate it.
+        if (!existing.imported) continue
+        val updated = existing.copy(
+          state = card.state,
+          mintedAtMs = if (card.mintedAtMs > 0) card.mintedAtMs else existing.mintedAtMs,
+          redeemedAtMs = card.redeemedAtMs
+            ?: if (card.state == PopopxVoucherState.REDEEMED) existing.redeemedAtMs else null,
+        )
+        if (updated != existing) {
+          issued[index] = updated
+          changed++
+        }
+        continue
+      }
+      if (issued.size >= PopopxCommerceLimits.MAXIMUM_VOUCHERS) continue
+      issued.add(
+        PopopxNodeVoucher(
+          voucherId = id,
+          period = if (credits != null) null else period,
+          creditsAmount = credits,
+          state = card.state,
+          mintedAtMs = if (card.mintedAtMs > 0) card.mintedAtMs else updatedAtMs,
+          transactionId = card.transactionId?.take(128)?.takeIf { it.isNotBlank() } ?: "inherited:$id",
+          jwsDigest = "",
+          redeemedAtMs = card.redeemedAtMs,
+          imported = true,
+        ),
+      )
+      changed++
+    }
+    if (changed > 0 && !store.writeList(PopopxNodeVoucher.serializer(), PopopxCommerceKeys.VOUCHERS, issued)) {
+      issued.clear()
+      issued.addAll(rollback)
+      return -1
+    }
+    defaults.putLong(PopopxCommerceKeys.INHERITED_VOUCHERS_WATERMARK, updatedAtMs)
+    return changed
+  }
+
+  /**
+   * PPX-REVOKE / sign-out: drop every phone-sourced row and the watermark. Locally minted rows stay: they are this
+   * device's own cards and do not describe the phone's account. A failed persist leaves the in-memory table as it
+   * was — the wipe will be retried by the next revoke, and silently pretending a delete succeeded is worse.
+   */
+  @Synchronized
+  fun clearInherited() {
+    loadIfNeeded()
+    val kept = issued.filterNot { it.imported }
+    if (kept.size != issued.size) {
+      val rollback = issued.toMutableList()
+      issued.clear()
+      issued.addAll(kept)
+      if (!store.writeList(PopopxNodeVoucher.serializer(), PopopxCommerceKeys.VOUCHERS, issued)) {
+        issued.clear()
+        issued.addAll(rollback)
+      }
+    }
+    defaults.remove(PopopxCommerceKeys.INHERITED_VOUCHERS_WATERMARK)
   }
 
   companion object {
