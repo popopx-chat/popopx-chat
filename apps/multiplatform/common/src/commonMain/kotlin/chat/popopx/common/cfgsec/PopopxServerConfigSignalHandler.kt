@@ -206,8 +206,11 @@ class PopopxServerConfigSignalHandler internal constructor(
           applyRevocation(decision.frame)
           if (applying || !applicationActive()) {
             // Not now: keep the received line and apply when the device can watch the result. The staged frame
-            // is re-verified and re-decided on promotion, so this is a delay and not a concession.
-            if (store.stage(PopopxServerConfigStagedFrame.of(text, source.chatType, source.chatApiId))) {
+            // is re-verified and re-decided on promotion, so this is a delay and not a concession. `receivedAt`
+            // rides the injected clock rather than the wall-clock default: production's default IS the wall
+            // clock, and a caller that pinned `now` must not have one step of the window read from elsewhere
+            // (a fixture testing an install window against the real clock expires with the fixture).
+            if (store.stage(PopopxServerConfigStagedFrame.of(text, source.chatType, source.chatApiId, receivedAt = now()))) {
               log("frame staged for a session that can watch the result")
             } else {
               log("frame could not be staged, dropped")
