@@ -81,17 +81,28 @@ name: build-android-core-so
 # ultimate paths, 12,537,255,032 narSize bytes), the chmod-then-gc order re-created
 # /nix/var/nix/{db/reserved,gc.lock} root-only AFTER unblock-save's chmod, and the save tar refused
 # exactly those two files ("Cannot open: Permission denied", exit 2) - the 22.8 GiB store never
-# left the runner. Relay-6 adds one last-step chmod plus a read probe that runs after every step
-# which can re-create root-only state and immediately before the post save; the build step keeps
-# its 310-minute budget so build + pin + gc + tar + upload stay inside the 360-minute job cap while
-# the upload duration is still unmeasured.
+# left the runner. Relay-6 added one last-step chmod plus a read probe that runs after every step
+# which can re-create root-only state and immediately before the post save.
+#
+# Round 48609814119 confirmed every mechanism: `unreadable save-blockers: 0`, the tar completed
+# clean, and the upload then died on a GitHub cache-service 503 ("Our services aren't available
+# right now"; the same gray failure hit 48449129556). The caches API kept the repo at the 12-09
+# baseline, so the store was forfeited again - but the log timeline rewrote the relay arithmetic:
+# `building …-ghc-*.drv` lines show the toolchain chain runs strictly serially at ~65 min per
+# link - ghc-9.2.8 20:04→21:08, ghc-9.6.2 21:08→22:13, and the FINAL cross compiler ghc-9.6.3
+# starting 22:13:57, i.e. 4h17m of bankable bootstrap ahead of it. At the 310-minute cap 9.6.3
+# had ~49 minutes of stage1 and was only 15-40 minutes short. Every pre-9.6.3 link is a separate
+# completed derivation (they are exactly the 439 pinned ultimates), so ONE landed save turns the
+# next round into restore-in-minutes + a full-budget ghc-9.6.3 build, which fits. Relay-7
+# therefore keeps the proven chain, gives the build 320 minutes (job cap 360 still leaves the
+# tar/upload window), and only re-keys the cache for one more save attempt.
 #
 # Cache key rotation: the primary key hashes this file, so each relay round that touches this header
 # re-keys the cache. Restore still matches by the `nix-${os}-` prefix (newest first), and the fresh
 # key lets the post step save the grown store as a new entry - a primary-key hit would skip the save
 # and freeze progress at the first round's content.
 #
-# Relay round: 6
+# Relay round: 7
 
 on:
   push:
@@ -258,13 +269,15 @@ jobs:
         # Tolerated failure: the runner-level outcome stays visible in steps.build.outcome,
         # but the job remains green so cache-nix-action's save post (post-if: success()) runs
         # even when this step times out. The `verdict` job fails the workflow instead.
-        # 310 < the job's 360 minutes on purpose: the step-level timeout still lets the
+        # 320 < the job's 360 minutes on purpose: the step-level timeout still lets the
         # action post steps run, so cache-nix-action saves the partial store for the next
         # relay round. A job-level timeout cancels those post steps and forfeits the cache
         # (run 48209534207), and before this split a red job skipped the save altogether
-        # (run 48258501626).
+        # (run 48258501626). Round 48609814119 showed ghc-9.6.3 was 15-40 minutes short at
+        # the old 310-minute cap; 320 buys that margin while keeping ~40 minutes for
+        # tar + upload inside the job cap.
         continue-on-error: true
-        timeout-minutes: 310
+        timeout-minutes: 320
         env:
           # Fetch stalls fail fast instead of hanging silently: connect-timeout bounds new
           # connections and stalled-download-timeout bounds a transfer that stops moving.
