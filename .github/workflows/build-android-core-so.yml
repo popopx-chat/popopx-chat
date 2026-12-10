@@ -65,12 +65,24 @@ name: build-android-core-so
 # are deliberately left as garbage) and the cache action's gc input is gone. A successful build
 # instead roots the final outputs via --out-link.
 #
+# Round 48491484110 closed two loops and opened one: the pin step itself went RED (jq exit 5)
+# because Determinate 3.24.5 answers `--json-format 2` with an array of path STRINGS (3.23.1 wraps
+# it as {"info": ...}) - the format's semantics differ per nix version, so only the legacy
+# full-path-keyed `--json` shape is empirically stable on this runner. A red pin step makes the job
+# red, which skips cache-nix-action's success-gated save post entirely; and the unlimited gc ran
+# anyway on its `always()` guard, deleting 2232 paths / 27.2 GiB of that round's build progress
+# with nothing rooted and nothing saved. Relay-5 therefore: (1) the pin parses the legacy shape and
+# normalises every other observed shape (array-of-objects, {"info"} wrapper), never failing the
+# step - an unreadable shape warns and yields pinned=0 instead of a red job, (2) the pin exports
+# pinned=N as a step output and the unlimited gc runs only when N>0, so a pin miss leaves the
+# store untouched for the ordinary save post.
+#
 # Cache key rotation: the primary key hashes this file, so each relay round that touches this header
 # re-keys the cache. Restore still matches by the `nix-${os}-` prefix (newest first), and the fresh
 # key lets the post step save the grown store as a new entry - a primary-key hit would skip the save
 # and freeze progress at the first round's content.
 #
-# Relay round: 4
+# Relay round: 5
 
 on:
   push:
@@ -282,13 +294,15 @@ jobs:
         id: pin-partial
         # After a timed-out build there is no output path to root yet. `ultimate == true` marks
         # paths this runner's own daemon built (substitutes from cache.nixos.org / the sjtu mirror
-        # are false), which is exactly the expensive prefix a relay round must keep. Rounds 2 and 3
-        # pinned nothing (0 of N) even though the query succeeded: without an explicit --json-format
-        # nix emits the legacy object-keyed shape, the jq `.path` expression yields the literal
-        # string "null", and every root attempt targeted a file named null. The query now asks for
-        # --json-format 2 (an array of objects with a real .path field) and the jq below normalizes
-        # either shape, so the display lines and the pinned count must now agree. Roots are created
-        # as plain symlinks under /nix/var/nix/gcroots - on run 48394235318 the legacy
+        # are false), which is exactly the expensive prefix a relay round must keep. The query is
+        # the legacy `nix path-info --json --all`: its full-path-keyed object is the only shape
+        # stable across the nix versions seen on this runner. `--json-format 2` is NOT usable -
+        # Determinate 3.24.5 returns an array of path strings there (round 48491484110 died with
+        # "Cannot index string with string narSize") and 3.23.1 wraps it differently. This step
+        # must never go red on its own: a red step fails the job and skips the save post, so every
+        # stage is guarded, unknown shapes degrade to pinned=0 with a warning, and the count is
+        # exported as the `pinned` output that gates the unlimited gc. Roots are created as plain
+        # symlinks under /nix/var/nix/gcroots - on run 48394235318 the legacy
         # `nix-store --add-root --indirect --realise` form silently pinned nothing while the
         # 17.3 GB artifact sat one gc away from deletion, so the symlink form (a direct root the
         # daemon honours on its own) is the load-bearing mechanism now.
@@ -300,26 +314,41 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p "$RUNNER_TEMP/gc-roots"
-          if ! timeout 180 nix path-info --json --json-format 2 --all > "$RUNNER_TEMP/all-paths.json" 2>/dev/null; then
-            if ! timeout 180 nix path-info --json --all > "$RUNNER_TEMP/all-paths.json"; then
-              echo "::warning::nix path-info --all failed; skipping GC-root pinning for this round"
-              exit 0
-            fi
+          if ! timeout 180 nix path-info --json --all > "$RUNNER_TEMP/all-paths.json" 2>"$RUNNER_TEMP/path-info.err"; then
+            echo "::warning::nix path-info --all failed; skipping GC-root pinning for this round"
+            head -3 "$RUNNER_TEMP/path-info.err" || true
+            echo "pinned=0" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          jq -r 'if type == "array"
-                 then .[] | {s: .narSize, p: .path, u: .ultimate}
-                 else (to_entries[] | {s: .value.narSize, p: .key, u: .value.ultimate})
-                 end
-                 | select(.u == true) | "\(.s) \(.p)"' \
-            "$RUNNER_TEMP/all-paths.json" | LC_ALL=C sort -rn > "$RUNNER_TEMP/ultimate-rows.txt"
+          if ! jq -r 'def rows:
+                     if type == "array" then
+                       .[] | select(type == "object") | {s: .narSize, p: .path, u: .ultimate}
+                     elif type == "object" then
+                       if (.info? | type) == "object" then
+                         .info | to_entries[] | {s: .value.narSize, p: .key, u: .value.ultimate}
+                       else
+                         to_entries[] | select(.value | type == "object")
+                           | {s: .value.narSize, p: .key, u: .value.ultimate}
+                       end
+                     else empty end;
+                   rows
+                   | select(.u == true)
+                   | select(.p != null and .s != null)
+                   | .p |= (if startswith("/nix/store/") then . else "/nix/store/" + . end)
+                   | "\(.s) \(.p)"' \
+                   "$RUNNER_TEMP/all-paths.json" | LC_ALL=C sort -rn > "$RUNNER_TEMP/ultimate-rows.txt"; then
+            echo "::warning::could not normalise the path-info JSON; pinning nothing this round"
+            : > "$RUNNER_TEMP/ultimate-rows.txt"
+          fi
           echo '--- largest locally-built paths (narSize bytes, path) ---'
-          head -10 "$RUNNER_TEMP/ultimate-rows.txt"
-          cut -d' ' -f2- "$RUNNER_TEMP/ultimate-rows.txt" | LC_ALL=C sort -u > "$RUNNER_TEMP/ultimate.txt"
+          head -10 "$RUNNER_TEMP/ultimate-rows.txt" || true
+          cut -d' ' -f2- "$RUNNER_TEMP/ultimate-rows.txt" | LC_ALL=C sort -u > "$RUNNER_TEMP/ultimate.txt" || : > "$RUNNER_TEMP/ultimate.txt"
           echo "locally-built (ultimate) paths: $(wc -l < "$RUNNER_TEMP/ultimate.txt"), narSize sum: $(awk '{s+=$1} END {print s+0}' "$RUNNER_TEMP/ultimate-rows.txt") bytes"
-          sudo mkdir -p /nix/var/nix/gcroots/relay-pins
-          sudo chmod a+rx /nix/var/nix/gcroots /nix/var/nix/gcroots/relay-pins
+          sudo mkdir -p /nix/var/nix/gcroots/relay-pins || true
+          sudo chmod a+rx /nix/var/nix/gcroots /nix/var/nix/gcroots/relay-pins || true
           kept=0
           while IFS= read -r out; do
+            [ -n "$out" ] || continue
             if [ ! -e "$out" ]; then
               echo "::warning::ultimate path missing on disk: $out"
               continue
@@ -331,9 +360,10 @@ jobs:
             fi
           done < "$RUNNER_TEMP/ultimate.txt"
           echo "pinned $kept locally-built store path(s) as direct gcroots symlinks"
-          sudo ls -la /nix/var/nix/gcroots/relay-pins | head -10 || true
+          sudo ls -la /nix/var/nix/gcroots/relay-pins 2>/dev/null | head -10 || true
+          echo "pinned=$kept" >> "$GITHUB_OUTPUT"
           if [ "$kept" -eq 0 ]; then
-            echo "::warning::nothing was pinned; the pre-save gc would trim the partial store to nothing"
+            echo "::warning::nothing was pinned; the unlimited gc is skipped so the store survives for the save"
           fi
 
       - name: Kill the orphaned daemon-side build and open up the save
@@ -390,15 +420,17 @@ jobs:
         # deletes every path outside the closure of a root, and after the pin + kill steps the
         # only roots left are the relay-pins (this round's locally-built outputs) and the daemon
         # and profile closures - everything it frees is the substitute layer, which a future
-        # round can re-download from cache.nixos.org. That is the intended trade: the shared
-        # repository cache quota is 10 GB total and only the locally-built prefix is irreplaceable.
-        if: always()
+        # round can re-download from cache.nixos.org. The gate is the pin's `pinned` output:
+        # run 48491484110 pinned nothing and the ungated gc then deleted 27.2 GiB of that round's
+        # build progress while the red pin step also skipped the save - a pin miss must leave the
+        # store untouched for the ordinary save post instead.
+        if: always() && steps.pin-partial.outputs.pinned != '' && steps.pin-partial.outputs.pinned != '0'
         run: |
           set -uo pipefail
           NIX_BIN="$(command -v nix)"
           store_bytes() {
-            timeout 180 "$NIX_BIN" --extra-experimental-features nix-command path-info --json --json-format 2 --all 2>/dev/null \
-              | jq '[.[] | .narSize] | add // 0' 2>/dev/null || echo unknown
+            timeout 180 "$NIX_BIN" --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
+              | jq '[.[] | select(type == "object") | .narSize] | add // 0' 2>/dev/null || echo unknown
           }
           before="$(store_bytes)"
           echo "store narSize sum before gc: $before bytes"
@@ -425,7 +457,7 @@ jobs:
             echo '--- live temp roots ---'
             sudo cat /nix/var/nix/temproots/* 2>/dev/null | head -5 || true
             echo '--- store narSize sum now ---'
-            timeout 120 nix path-info --json --json-format 2 --all 2>/dev/null | jq '[.[] | .narSize] | add' || true
+            timeout 120 nix path-info --json --all 2>/dev/null | jq '[.[] | select(type == "object") | .narSize] | add' || true
           } | tee "$RUNNER_TEMP/gc-picture.txt"
 
       - name: Print the seam symbol re-check
