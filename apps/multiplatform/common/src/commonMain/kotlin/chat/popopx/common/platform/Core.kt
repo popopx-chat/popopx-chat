@@ -330,9 +330,29 @@ fun chatInitTemporaryDatabase(dbPath: String, key: String? = null, confirmation:
   return res to migrated[1] as ChatCtrl
 }
 
+/**
+ * Every deleter must close the live store BEFORE unlinking its files. An open SQLite connection
+ * keeps serving from the unlinked inode, so a delete-without-close leaves a "ghost" store whose
+ * next step can fail with `ErrorNotADatabase` (field incident 2026-12-10, Round D). Kept as a
+ * free function with injectable collaborators so the ordering is unit-testable without FFI.
+ *
+ * Best effort by design: several callers already closed the store (a stale handle makes
+ * [close] return an error string, which is ignored), and a close failure must never abort the
+ * deletion the caller asked for.
+ */
+internal fun closeLiveStoreBeforeDeletion(
+  getCtrl: () -> ChatCtrl? = ChatController::getChatCtrl,
+  close: (ChatCtrl) -> Unit = { chatCloseStore(it) },
+) {
+  val ctrl = getCtrl() ?: return
+  if (ctrl == -1L) return
+  runCatching { close(ctrl) }.onFailure { Log.w(TAG, "chatCloseStore before deletion failed: ${it.message}") }
+}
+
 // Spec: spec/architecture.md#chatInitControllerRemovingDatabases
 fun chatInitControllerRemovingDatabases() {
   val dbPath = dbAbsolutePrefixPath
+  closeLiveStoreBeforeDeletion()
   // Remove previous databases, otherwise, can be .errorNotADatabase with null controller
   File(dbPath + "_chat.db").delete()
   File(dbPath + "_agent.db").delete()

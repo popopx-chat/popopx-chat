@@ -4922,4 +4922,5 @@
   <string name="local_ai_summary_entry_empty">No chat to summarize yet</string>
   <string name="local_ai_summary_loading">Loading messages…</string>
   <string name="local_ai_summary_failed">Could not read messages from that chat.</string>
+  <string name="database_rebuilt_after_error">The local database could not be read and has been rebuilt. Any unreadable file was kept next to it as a .corrupt.bak copy. Link your phone again to restore your chats.</string>
 </resources>

@@ -4588,4 +4588,5 @@
   <string name="local_ai_summary_entry_empty">Nenhuma conversa para resumir ainda</string>
   <string name="local_ai_summary_loading">Carregando mensagens…</string>
   <string name="local_ai_summary_failed">Não foi possível ler as mensagens dessa conversa.</string>
+  <string name="database_rebuilt_after_error">Não foi possível ler o banco de dados local e ele foi recriado. Qualquer arquivo ilegível foi mantido ao lado como uma cópia .corrupt.bak. Vincule seu telefone novamente para restaurar as conversas.</string>
 </resources>

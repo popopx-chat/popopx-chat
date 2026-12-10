@@ -216,6 +216,7 @@ class AlertManager {
     hostDevice: Pair<Long?, String>? = null,
     shareText: Boolean? = null
   ) {
+    if (PopopxDatabaseSelfHeal.intercept(title, text)) return
     showAlert {
       AlertDialog(
         onDismissRequest = this::hideAlert,

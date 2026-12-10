@@ -4588,4 +4588,5 @@
   <string name="local_ai_summary_entry_empty">아직 요약할 채팅이 없습니다</string>
   <string name="local_ai_summary_loading">메시지 불러오는 중…</string>
   <string name="local_ai_summary_failed">해당 채팅의 메시지를 읽을 수 없습니다.</string>
+  <string name="database_rebuilt_after_error">로컬 데이터베이스를 읽을 수 없어 다시 만들었습니다. 읽을 수 없는 파일은 옆에 .corrupt.bak 사본으로 보관했습니다. 채팅을 복원하려면 휴대폰을 다시 연결하세요.</string>
 </resources>

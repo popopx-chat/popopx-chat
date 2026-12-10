@@ -554,6 +554,9 @@ suspend fun deleteChatAsync(m: ChatModel) {
 }
 
 fun deleteChatDatabaseFilesAndState() {
+  // Close first: an open store keeps serving reads from the unlinked inode, and that ghost
+  // state is what surfaced as `ErrorNotADatabase` after the 2026-12-10 field incident.
+  closeLiveStoreBeforeDeletion()
   val chat = File(dataDir, chatDatabaseFileName)
   val chatBak = File(dataDir, "$chatDatabaseFileName.bak")
   val chatExported = File(dataDir, "$chatDatabaseFileName.exported")

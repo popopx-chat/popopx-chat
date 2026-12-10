@@ -4588,4 +4588,5 @@
   <string name="local_ai_summary_entry_empty">لا توجد محادثة لتلخيصها بعد</string>
   <string name="local_ai_summary_loading">جارٍ تحميل الرسائل…</string>
   <string name="local_ai_summary_failed">تعذّرت قراءة الرسائل من تلك المحادثة.</string>
+  <string name="database_rebuilt_after_error">تعذّرت قراءة قاعدة البيانات المحلية وأُعيد بناؤها. احتُفظ بأي ملف غير مقروء بجوارها في نسخة .corrupt.bak. أعد ربط هاتفك لاستعادة محادثاتك.</string>
 </resources>
