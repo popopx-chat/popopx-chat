@@ -35,7 +35,11 @@ import androidx.compose.ui.unit.sp
 import chat.popopx.common.autoreply.PopopxAutoReplyDraft
 import chat.popopx.common.autoreply.PopopxAutoReplyMode
 import chat.popopx.common.autoreply.PopopxAutoReplySettings
+import chat.popopx.common.autoreply.PopopxReplyPersonaSettings
+import chat.popopx.common.autoreply.PopopxReplyPreset
+import chat.popopx.common.autoreply.PopopxReplyRoleBinding
 import chat.popopx.common.autoreply.popopxAutoReplyModeLabel
+import chat.popopx.common.autoreply.popopxReplyPresetLabel
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.AppBarTitle
@@ -257,6 +261,7 @@ fun PopopxEcoWhisperBar(
     session.PermissionAffordance()
     autoReplyContactId?.let { contactId ->
       PopopxEcoAutoReplySwitchRow(contactId)
+      PopopxEcoReplyRoleRow(contactId)
     }
   }
 }
@@ -301,6 +306,49 @@ private fun PopopxEcoAutoReplySwitchRow(contactId: Long) {
       checked = effective != PopopxAutoReplyMode.OFF,
       onCheckedChange = { toggle() },
     )
+  }
+}
+
+/**
+ * The per-chat 「回复角色」 capsule, right under the auto-reply switch — 「当前回复角色胶囊，点击可
+ * 一键切换」. It is a follower of [PopopxReplyPersonaSettings]: the label is resolved here with the
+ * same fallback the drafter applies (a dangling template id shows the default role, because
+ * `resolveInstruction` also falls back to it), and the whole row is the entry to the picker sheet.
+ */
+@Composable
+private fun PopopxEcoReplyRoleRow(contactId: Long) {
+  val templates = PopopxReplyPersonaSettings.templates
+  val binding = PopopxReplyPersonaSettings.bindingFor(contactId)
+  val defaultName = stringResource(popopxReplyPresetLabel(PopopxReplyPreset.GENERAL))
+  val roleName = when (binding) {
+    is PopopxReplyRoleBinding.Preset -> stringResource(popopxReplyPresetLabel(binding.preset))
+    is PopopxReplyRoleBinding.Template -> templates.firstOrNull { it.id == binding.templateId }?.name ?: defaultName
+    is PopopxReplyRoleBinding.CustomText -> stringResource(MR.strings.autoreply_role_custom_text_badge)
+    null -> defaultName
+  }
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .padding(top = 2.dp)
+      .clip(RoundedCornerShape(PopopxRadiusChip))
+      .clickable { showPopopxReplyPersonaSheet(contactId) }
+      .padding(vertical = 4.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Text(
+      stringResource(MR.strings.autoreply_role_row_label),
+      style = PopopxTypeScale.callout,
+      color = MaterialTheme.colors.onBackground,
+      modifier = Modifier.weight(1f)
+    )
+    Box(
+      Modifier
+        .clip(RoundedCornerShape(PopopxRadiusChip))
+        .background(PopopxFieldSurface)
+        .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+      Text(roleName, style = PopopxTypeScale.caption, color = PopopxBrand)
+    }
   }
 }
 
