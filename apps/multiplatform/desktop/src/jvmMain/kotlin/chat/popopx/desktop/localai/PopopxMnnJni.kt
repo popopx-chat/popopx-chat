@@ -6,10 +6,11 @@ import java.io.File
 /**
  * The JNI seam to the statically linked MNN runtime (`libpopopx-mnn.dylib`).
  *
- * The library is loaded lazily and from an explicit path: a packaged app carries it in
- * `Contents/app/resources` (the `compose.application.resources.dir` property), and a dev run
- * finds it through the repo's native-libs directory. Nothing is loaded until the user actually
- * asks for a built-in-model turn, so a machine that only uses Ollama never maps the weights.
+ * The library is loaded lazily and from an explicit path. A packaged app is probed in bundle
+ * order — `Contents/app/resources/macos-arm64/`, `Contents/app/resources/`,
+ * `Contents/Frameworks/` — then through `java.library.path`; a dev run falls through to the
+ * repo's native-libs directory. Nothing is loaded until the user actually asks for a
+ * built-in-model turn, so a machine that only uses Ollama never maps the weights.
  */
 object PopopxMnnJni {
   @Volatile private var loaded = false
@@ -35,17 +36,39 @@ object PopopxMnnJni {
           attempts.add("${candidate.name}: ${e.message}")
         }
       }
+      try {
+        System.loadLibrary(LIBRARY_BASENAME)
+        loaded = true
+        return null
+      } catch (e: Throwable) {
+        attempts.add("$LIBRARY_NAME (java.library.path): ${e.message}")
+      }
       loadError = attempts.joinToString("; ").ifEmpty { "libpopopx-mnn.dylib was not found" }
       return loadError
     }
   }
 
-  private fun libraryCandidates(): List<File> {
+  private fun libraryCandidates(): List<File> =
+    libraryCandidates(
+      System.getProperty(RESOURCES_DIR_PROPERTY)?.let(::File),
+      runCatching { File("").absoluteFile }.getOrNull(),
+    )
+
+  /**
+   * Packaged candidates keep the mandated probe order: the arm64 subdir, the resources root,
+   * then `Contents/Frameworks` (derived from `<app>/Contents/app/resources`). The repo-native
+   * libs directory follows for dev runs.
+   */
+  internal fun libraryCandidates(resourcesDir: File?, start: File?): List<File> {
     val candidates = ArrayList<File>()
-    System.getProperty("compose.application.resources.dir")?.let { resources ->
-      candidates.add(File(resources, LIBRARY_NAME))
+    if (resourcesDir != null) {
+      candidates.add(File(resourcesDir, "macos-arm64/$LIBRARY_NAME"))
+      candidates.add(File(resourcesDir, LIBRARY_NAME))
+      resourcesDir.parentFile?.parentFile?.let { contents ->
+        candidates.add(File(contents, "Frameworks/$LIBRARY_NAME"))
+      }
     }
-    var directory: File? = runCatching { File("").absoluteFile }.getOrNull()
+    var directory: File? = start
     var depth = 0
     while (directory != null && depth < 8) {
       for (relative in REPO_PATHS) {
@@ -71,6 +94,8 @@ object PopopxMnnJni {
   external fun nativeLastError(): String
 
   private const val LIBRARY_NAME = "libpopopx-mnn.dylib"
+  private const val LIBRARY_BASENAME = "popopx-mnn"
+  private const val RESOURCES_DIR_PROPERTY = "compose.application.resources.dir"
 
   private val REPO_PATHS = listOf(
     "common/src/commonMain/cpp/desktop/libs/mac-aarch64/$LIBRARY_NAME",

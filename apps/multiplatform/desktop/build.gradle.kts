@@ -405,6 +405,40 @@ tasks.withType<AbstractJPackageTask>().configureEach {
       }
     }
   }
+  // The portable app-image (createDistributable — the shape with-prod-overrides.sh rebuilds)
+  // must carry the MNN runtime too; only the DMG branch above used to inject it, so an injected
+  // rebuild shipped a bundle whose JNI load failed at runtime.
+  if (targetFormat == TargetFormat.AppImage && System.getProperty("os.name").startsWith("Mac")) {
+    doLast {
+      val appRoots = listOf(
+        project.file("../release/main/app"),
+        project.layout.buildDirectory.dir("compose/binaries/main/app").get().asFile,
+      )
+      val app = appRoots.firstNotNullOfOrNull { root ->
+        root.listFiles()?.firstOrNull { it.isDirectory && it.name.endsWith(".app") }
+      } ?: throw GradleException("app-image packaging: app bundle not found under ${appRoots.map { it.absolutePath }}")
+      val mnnSource = project.file("$cppPath/desktop/libs/mac-aarch64/libpopopx-mnn.dylib")
+      if (!mnnSource.isFile || mnnSource.length() < 1_000_000L) {
+        throw GradleException(
+          "app-image packaging: libpopopx-mnn.dylib missing or truncated at ${mnnSource.absolutePath} " +
+            "(run scripts/desktop/build-mnn-mac.sh)"
+        )
+      }
+      val appResources = File(app, "Contents/app/resources")
+      appResources.mkdirs()
+      mnnSource.copyTo(File(appResources, mnnSource.name), overwrite = true)
+      if (File(appResources, mnnSource.name).length() != mnnSource.length()) {
+        throw GradleException("app-image packaging: libpopopx-mnn.dylib did not land in Contents/app/resources")
+      }
+      val identity = rootProject.extra["desktop.mac.signing.identity"] as String?
+      val signArgs = if (identity != null) {
+        listOf("--force", "--options", "runtime", "--timestamp", "--sign", identity)
+      } else {
+        listOf("--force", "--sign", "-")
+      }
+      project.exec { commandLine(listOf("codesign") + signArgs + app.absolutePath) }
+    }
+  }
 }
 afterEvaluate {
   tasks.create("cmakeBuildAndCopy") {
