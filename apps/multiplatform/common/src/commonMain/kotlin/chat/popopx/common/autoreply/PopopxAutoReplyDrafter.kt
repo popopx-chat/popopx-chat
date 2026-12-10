@@ -2,6 +2,8 @@ package chat.popopx.common.autoreply
 
 import chat.popopx.common.localai.PopopxAIRuntime
 import chat.popopx.common.localai.PopopxThinkingStrip
+import java.time.Clock
+import java.time.ZonedDateTime
 
 /**
  * Reply drafting: one on-device generation attempt, then a deterministic fallback.
@@ -25,6 +27,10 @@ object PopopxAutoReplyPrompt {
    * [OWNER_ANCHOR] pin whose turn the completion is answering. [roleInstruction] carries the
    * chat's bound relationship preset (or a custom template / on-the-spot requirement) and rides
    * directly under the role-anchoring line so tone and boundaries arrive before any content.
+   * [now] is the device's own wall clock, rendered as a Chinese time anchor with the two
+   * temporal-hallucination rules: a small model cannot resolve "明天下午三点" against anything,
+   * so without the anchor it happily agrees to a moment that has already passed and invents
+   * places and hours the owner never proposed (the iOS on-device test report).
    */
   fun build(
     text: String,
@@ -32,6 +38,7 @@ object PopopxAutoReplyPrompt {
     guidelines: List<String>,
     customPrompt: String,
     roleInstruction: String? = null,
+    now: ZonedDateTime = ZonedDateTime.now(),
   ): String {
     val lines = mutableListOf(
       "You are the on-device auto-reply assistant of a privacy-first phone. Everything below stays on this device.",
@@ -40,12 +47,15 @@ object PopopxAutoReplyPrompt {
     roleInstruction?.takeIf { it.isNotBlank() }?.let {
       lines.add("当前会话的回复角色（语气与边界必须遵守）：$it")
     }
+    lines.add(formatLocalTime(now))
     lines.add("Role: ${persona.promptRole}.")
     lines.add("Write ONE short reply the owner could send back to the received message.")
     lines.add("Rules:")
     guidelines.forEach { lines.add("- $it") }
     if (customPrompt.isNotBlank()) lines.add("Owner's extra instructions: $customPrompt")
     lines.add("Never promise money, never share codes or passwords, never disclose schedules or private data.")
+    lines.add("严格时间常识：严禁提出或约定早于上方当前本机时间的过去时刻（例如当前已是下午5点，绝不能约“今天下午三点”）；涉及日期时同样以当前本机日期为基准，不约已经过去的日子。")
+    lines.add("禁止擅自编造时间、地点与承诺：除非对话上下文中已有明确约定，严禁替机主凭空编造具体地点（如某茶馆、某餐厅）或具体钟点；对方询问时间或地点时，应礼貌反问对方方便的时间/地点，或回复“我确认下日程后回复你”。")
     lines.add("Plain prose only, no markdown. Reply in the language of the received message.")
     lines.add("- Do not reason out loud. No analysis, no drafts, no thinking steps — output only the final message.")
     lines.add("")
@@ -54,6 +64,24 @@ object PopopxAutoReplyPrompt {
     lines.add(OWNER_ANCHOR)
     return lines.joinToString("\n")
   }
+
+  private val WEEKDAY_NAMES = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+
+  /** The device-local time anchor, deterministic across hosts: `当前本机时间：2026-12-10（周四）17:39（下午）`.
+   *  Weekday and period labels are mapped (not locale-formatted) so the same instant renders the
+   *  same line everywhere — the tests pin exactly these literals. */
+  fun formatLocalTime(now: ZonedDateTime): String {
+    val weekday = WEEKDAY_NAMES[now.dayOfWeek.value - 1]
+    val period = when (now.hour) {
+      in 0..5 -> "凌晨"
+      in 6..11 -> "上午"
+      in 12..17 -> "下午"
+      else -> "晚上"
+    }
+    return "当前本机时间：${now.year}-${pad2(now.monthValue)}-${pad2(now.dayOfMonth)}（$weekday）${pad2(now.hour)}:${pad2(now.minute)}（$period）"
+  }
+
+  private fun pad2(value: Int): String = if (value < 10) "0$value" else "$value"
 }
 
 class PopopxAutoReplyDrafter(
@@ -61,6 +89,8 @@ class PopopxAutoReplyDrafter(
    *  without a host — the whisper bar's tests, a future share-sheet draft — get the same role. The
    *  parameter precedes [generate] because call sites use it as a trailing lambda. */
   private val roleInstructionFor: (Long) -> String? = { contactId -> PopopxReplyPersonaSettings.instructionFor(contactId) },
+  /** The device-local clock behind the prompt's time anchor; fixed clocks in tests pin the line. */
+  private val clock: Clock = Clock.systemDefaultZone(),
   /** The MNN completion seam; null = no model available, fall back to the templates. */
   private val generate: (String, Int) -> String? = { prompt, tokens -> PopopxAIRuntime.router.complete(prompt, tokens) },
 ) {
@@ -72,6 +102,7 @@ class PopopxAutoReplyDrafter(
         config.guidelines,
         config.customPrompt,
         roleInstructionFor(input.contactId),
+        ZonedDateTime.now(clock),
       ),
       MAX_TOKENS,
     )

@@ -15,6 +15,10 @@ import chat.popopx.common.views.localai.formatPopopxHhMm
 import chat.popopx.common.views.localai.parsePopopxHhMm
 import com.russhwolf.settings.PropertiesSettings
 import kotlinx.coroutines.runBlocking
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -348,6 +352,77 @@ class PopopxAutoReplyDrafterTest {
     assertTrue(prompt.contains("${PopopxAutoReplyPrompt.PEER_LABEL}：在茶馆喝茶，要不要一起来"))
     assertTrue(prompt.endsWith(PopopxAutoReplyPrompt.OWNER_ANCHOR))
     assertTrue("严禁复述、改写或模仿对方刚说的内容" in prompt)
+  }
+
+  @Test
+  fun theTimeAnchorFormatsDateWeekdayClockAndPeriodDeterministically() {
+    val zone = ZoneId.of("Asia/Shanghai")
+    fun at(hour: Int, minute: Int) = ZonedDateTime.of(2026, 12, 10, hour, minute, 0, 0, zone)
+    assertEquals("当前本机时间：2026-12-10（周四）17:39（下午）", PopopxAutoReplyPrompt.formatLocalTime(at(17, 39)))
+    assertEquals("当前本机时间：2026-12-10（周四）03:05（凌晨）", PopopxAutoReplyPrompt.formatLocalTime(at(3, 5)))
+    assertEquals("当前本机时间：2026-12-10（周四）09:00（上午）", PopopxAutoReplyPrompt.formatLocalTime(at(9, 0)))
+    assertEquals("当前本机时间：2026-12-10（周四）20:15（晚上）", PopopxAutoReplyPrompt.formatLocalTime(at(20, 15)))
+    // The pinned 「周四」 is not a coincidence — the instant really is a Thursday (independent oracle).
+    assertEquals(DayOfWeek.THURSDAY, at(17, 39).dayOfWeek)
+  }
+
+  @Test
+  fun thePromptInjectsTheDeviceClockAnchorAndTheTwoTemporalRules() = runBlocking<Unit> {
+    var captured: String? = null
+    val zone = ZoneId.of("Asia/Shanghai")
+    val fixed = Clock.fixed(ZonedDateTime.of(2026, 12, 10, 17, 39, 0, 0, zone).toInstant(), zone)
+    val drafter = PopopxAutoReplyDrafter(
+      roleInstructionFor = { null },
+      clock = fixed,
+      generate = { prompt, _ ->
+        captured = prompt
+        "我先确认下日程，稍后回复你。"
+      },
+    )
+    val draft = drafter.draft(
+      incoming("今天下午三点要不要来喝茶？"),
+      PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.FRIENDLY),
+    )
+    assertEquals("我先确认下日程，稍后回复你。", draft)
+    val prompt = assertNotNull(captured)
+    // The real generation path hands the engine the device-local anchor, not a caller guess.
+    assertTrue("当前本机时间：2026-12-10（周四）17:39（下午）" in prompt)
+    // Both anti-hallucination rules are present, verbatim on their load-bearing clauses.
+    assertTrue("严格时间常识" in prompt)
+    assertTrue("严禁提出或约定早于上方当前本机时间的过去时刻" in prompt)
+    assertTrue("禁止擅自编造时间、地点与承诺" in prompt)
+    assertTrue("严禁替机主凭空编造具体地点" in prompt)
+    assertTrue("我确认下日程后回复你" in prompt)
+    // The dialogue frame is unchanged around the new lines.
+    assertTrue(prompt.endsWith(PopopxAutoReplyPrompt.OWNER_ANCHOR))
+    // Must-be-0 control: no other day's anchor may leak in.
+    assertFalse("2026-12-11" in prompt)
+  }
+
+  @Test
+  fun theTimeAnchorSitsUnderTheRoleLineAndTheRulesAboveTheDialogueFrame() {
+    val zone = ZoneId.of("Asia/Shanghai")
+    val prompt = PopopxAutoReplyPrompt.build(
+      text = "在吗",
+      persona = PopopxAutoReplyPersona.PROFESSIONAL,
+      guidelines = emptyList(),
+      customPrompt = "",
+      roleInstruction = "对方是领导。",
+      now = ZonedDateTime.of(2026, 12, 10, 17, 39, 0, 0, zone),
+    )
+    val lines = prompt.split("\n")
+    val roleIndex = lines.indexOfFirst { it.startsWith("当前会话的回复角色") }
+    val timeIndex = lines.indexOfFirst { it.startsWith("当前本机时间") }
+    val rulesIndex = lines.indexOfFirst { it == "Rules:" }
+    val timeRuleIndex = lines.indexOfFirst { it.startsWith("严格时间常识") }
+    val placeRuleIndex = lines.indexOfFirst { it.startsWith("禁止擅自编造时间、地点与承诺") }
+    val dialogueIndex = lines.indexOfFirst { it.startsWith("Recent conversation") }
+    // The anchor rides directly under the role line (the persona test pins the line above that).
+    assertEquals(roleIndex + 1, timeIndex)
+    // Both rules live inside the rules region, above the dialogue frame.
+    assertTrue(rulesIndex in 0 until timeRuleIndex, "time rule escaped the rules region")
+    assertTrue(timeRuleIndex < placeRuleIndex)
+    assertTrue(placeRuleIndex < dialogueIndex, "rules must precede the dialogue frame")
   }
 }
 
