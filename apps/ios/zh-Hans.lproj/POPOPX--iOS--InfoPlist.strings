@@ -22,3 +22,9 @@
 
 /* Privacy - Location When In Use Usage Description */
 "NSLocationWhenInUseUsageDescription" = "在聊天中分享您的位置或自定义地图坐标。位置数据仅通过端到端加密通道传输。";
+
+/* Privacy - Calendars Full Access Usage Description */
+"NSCalendarsFullAccessUsageDescription" = "POPOPX 在这台手机上读取你的日历，让本机助理知道你何时空闲；只有你点按「添加到日历」后才会写入日程。标题、地点和参与人只用于计算空闲时段，处理后即丢弃；任何内容都不会离开这台手机。";
+
+/* Privacy - Calendars Usage Description */
+"NSCalendarsUsageDescription" = "POPOPX 在这台手机上读取你的日历，让本机助理知道你何时空闲；只有你点按「添加到日历」后才会写入日程。任何内容都不会离开这台手机。";

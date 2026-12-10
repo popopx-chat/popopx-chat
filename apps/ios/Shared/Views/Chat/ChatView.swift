@@ -85,6 +85,8 @@ struct ChatView: View {
     @State private var showChatInfoSheet: Bool = false
     @State private var showReportGroupSheet = false
     @State private var showAddMembersSheet: Bool = false
+    @State private var scheduleDraft: PopopxCalendarDraft?
+    @State private var showScheduleNoTime = false
     @State private var composeState = ComposeState()
     @State private var selectedRange = NSRange()
     @State private var keyboardVisible = false
@@ -383,6 +385,12 @@ struct ChatView: View {
                     Task { await leaveGroup(groupInfo.apiId) }
                 }
             }
+        }
+        .sheet(item: $scheduleDraft) { draft in
+            PopopxCalendarDraftSheet(draft: draft)
+        }
+        .alert(PopopxCalendarAssistantCopy.noTime, isPresented: $showScheduleNoTime) {
+            Button(PopopxCalendarAssistantCopy.cancel, role: .cancel) {}
         }
         .appSheet(
             isPresented: $showUserSupportChatSheet,
@@ -1092,7 +1100,8 @@ struct ChatView: View {
                             forwardedChatItems: $forwardedChatItems,
                             searchText: $searchText,
                             contentFilter: $contentFilter,
-                            closeKeyboardAndRun: closeKeyboardAndRun
+                            closeKeyboardAndRun: closeKeyboardAndRun,
+                            recognizeSchedule: beginRecognizeSchedule
                         )
                     }
                 }
@@ -1793,6 +1802,22 @@ struct ChatView: View {
         }
     }
 
+    // The on-device model (rules when no model answers) turns one message into a calendar
+    // draft on this phone; the sheet asks the person to confirm every field before a write.
+    private func beginRecognizeSchedule(_ ci: ChatItem) {
+        let text = ci.content.text
+        Task {
+            let draft = await PopopxCalendarDraftExtractor.extract(from: text)
+            await MainActor.run {
+                if let draft {
+                    scheduleDraft = draft
+                } else {
+                    showScheduleNoTime = true
+                }
+            }
+        }
+    }
+
     // Spec: spec/client/chat-view.md#loadChatItems
     private func loadChatItems(_ chat: Chat, _ pagination: ChatPagination) async -> Bool {
         if loadingMoreItems { return false }
@@ -1908,6 +1933,7 @@ struct ChatView: View {
         @Binding var searchText: String
         @Binding var contentFilter: ContentFilter?
         var closeKeyboardAndRun: (@escaping () -> Void) -> Void
+        var recognizeSchedule: (ChatItem) -> Void
 
         @State private var allowMenu: Bool = true
         @State private var markedRead = false
@@ -2635,6 +2661,9 @@ struct ChatView: View {
                 if ci.meta.itemDeleted == nil && !ci.isLiveDummy && !live && !ci.localNote && chat.chatInfo.sendMsgEnabled {
                     replyButton
                 }
+                if !ci.content.text.isEmpty, PopopxLocalCalendarBridge.shared.isEnabled {
+                    recognizeScheduleButton(ci)
+                }
                 let fileSource = getLoadedFileSource(ci.file)
                 let fileExists = if let fs = fileSource, FileManager.default.fileExists(atPath: getAppFilePath(fs.filePath).path) { true } else { false }
                 let copyAndShareAllowed = !ci.content.text.isEmpty || (ci.content.msgContent?.isImage == true && fileExists)
@@ -2728,6 +2757,20 @@ struct ChatView: View {
                 Label(
                     NSLocalizedString("Reply", comment: "chat item action"),
                     systemImage: "arrowshape.turn.up.left"
+                )
+            }
+        }
+
+        /// The message text becomes a calendar draft on this phone: the on-device model (rules
+        /// when no model answers) fills the fields, and the person confirms every one of them in
+        /// the sheet before anything is written.
+        func recognizeScheduleButton(_ ci: ChatItem) -> some View {
+            Button {
+                recognizeSchedule(ci)
+            } label: {
+                Label(
+                    PopopxCalendarAssistantCopy.recognize,
+                    systemImage: "calendar.badge.plus"
                 )
             }
         }

@@ -233,6 +233,7 @@
 		8B141A5A30B1B16000921D37 /* PopopxDiscoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B141A5630B1B16000921D37 /* PopopxDiscoverView.swift */; };
 		8B141A5B30B1B16000921D37 /* DiscoverServiceRoomView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B141A5330B1B16000921D37 /* DiscoverServiceRoomView.swift */; };
 		8B141A5C30B1B16000921D37 /* DiscoverCatalogModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B141A5130B1B16000921D37 /* DiscoverCatalogModels.swift */; };
+		8BD1C0DE30C00000000C0104 /* PopopxLocalCalendarBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1C0DE30C00000000C0004 /* PopopxLocalCalendarBridge.swift */; };
 		8B141A5D30B1B16000921D37 /* MacNodePairingSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B141A5530B1B16000921D37 /* MacNodePairingSheet.swift */; };
 		8B1B85A230AE9049005C5769 /* PopopxBehaviorGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B1B859E30AE9049005C5769 /* PopopxBehaviorGuard.swift */; };
 		8B1B85A330AE9049005C5769 /* PopopxAntiTheftMotionGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B1B859B30AE9049005C5769 /* PopopxAntiTheftMotionGuard.swift */; };
@@ -335,6 +336,7 @@
 		8BD0C0DE30C0000000040102 /* PopopxHealthBriefIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000040002 /* PopopxHealthBriefIntent.swift */; };
 		8BD0C0DE30C0000000040103 /* PopopxHealthBriefViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000040003 /* PopopxHealthBriefViews.swift */; };
 		8BD0C0DE30C0000000040104 /* PopopxHealthBriefTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000040004 /* PopopxHealthBriefTests.swift */; };
+		8BD1C0DF30C00000000C0104 /* PopopxLocalCalendarBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD1C0DF30C00000000C0004 /* PopopxLocalCalendarBridgeTests.swift */; };
 		8BD0C0DE30C0000000040105 /* PopopxHealthSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000040005 /* PopopxHealthSync.swift */; };
 		8BD0C0DE30C0000000040106 /* PopopxHealthPrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD0C0DE30C0000000040006 /* PopopxHealthPrivacyTests.swift */; };
 		8BBDA85430AD9C880013F482 /* PopopxGroupChatInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BBDA84730AD9C880013F482 /* PopopxGroupChatInfoView.swift */; };
@@ -790,6 +792,7 @@
 		8B0B930830ADF0400020D403 /* PopopxLocationPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxLocationPickerSheet.swift; sourceTree = "<group>"; };
 		8B0D97BC30AD900E00985BD5 /* PopopxCabinView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxCabinView.swift; sourceTree = "<group>"; };
 		8B141A5130B1B16000921D37 /* DiscoverCatalogModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverCatalogModels.swift; sourceTree = "<group>"; };
+		8BD1C0DE30C00000000C0004 /* PopopxLocalCalendarBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxLocalCalendarBridge.swift; sourceTree = "<group>"; };
 		8B141A5230B1B16000921D37 /* DiscoverServiceDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverServiceDetailSheet.swift; sourceTree = "<group>"; };
 		8B141A5330B1B16000921D37 /* DiscoverServiceRoomView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverServiceRoomView.swift; sourceTree = "<group>"; };
 		8B141A5430B1B16000921D37 /* DiscoverSubscriptionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverSubscriptionManager.swift; sourceTree = "<group>"; };
@@ -904,6 +907,7 @@
 		8BD0C0DE30C0000000040002 /* PopopxHealthBriefIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthBriefIntent.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000040003 /* PopopxHealthBriefViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthBriefViews.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000040004 /* PopopxHealthBriefTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthBriefTests.swift; sourceTree = "<group>"; };
+		8BD1C0DF30C00000000C0004 /* PopopxLocalCalendarBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxLocalCalendarBridgeTests.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000040005 /* PopopxHealthSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthSync.swift; sourceTree = "<group>"; };
 		8BD0C0DE30C0000000040006 /* PopopxHealthPrivacyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxHealthPrivacyTests.swift; sourceTree = "<group>"; };
 		8BCB7D7E30B2AB1A00FB7848 /* PopopxServerClusterConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxServerClusterConfig.swift; sourceTree = "<group>"; };
@@ -1622,6 +1626,7 @@
 			isa = PBXGroup;
 			children = (
 				8B141A5130B1B16000921D37 /* DiscoverCatalogModels.swift */,
+				8BD1C0DE30C00000000C0004 /* PopopxLocalCalendarBridge.swift */,
 				8B141A5230B1B16000921D37 /* DiscoverServiceDetailSheet.swift */,
 				8B141A5330B1B16000921D37 /* DiscoverServiceRoomView.swift */,
 				8B141A5430B1B16000921D37 /* DiscoverSubscriptionManager.swift */,
@@ -1975,6 +1980,7 @@
 				8BD0C0DE30C000000003000A /* PopopxPECSInteropTests.swift */,
 				8BD0C0DE30C000000004000A /* PopopxPECSSerialTests.swift */,
 				8BD0C0DE30C0000000040004 /* PopopxHealthBriefTests.swift */,
+				8BD1C0DF30C00000000C0004 /* PopopxLocalCalendarBridgeTests.swift */,
 				8BD0C0DE30C0000000040006 /* PopopxHealthPrivacyTests.swift */,
 				8BD1A1DE312A000000000009 /* PopopxLocalAITests.swift */,
 				8BD1A1DE412A000000000204 /* PopopxPresetNodesTests.swift */,
@@ -2443,6 +2449,7 @@
 				8BD1A1DE312A000000000107 /* PopopxLocalAIEnginesView.swift in Sources */,
 				8B141A5B30B1B16000921D37 /* DiscoverServiceRoomView.swift in Sources */,
 				8B141A5C30B1B16000921D37 /* DiscoverCatalogModels.swift in Sources */,
+				8BD1C0DE30C00000000C0104 /* PopopxLocalCalendarBridge.swift in Sources */,
 				8B141A5D30B1B16000921D37 /* MacNodePairingSheet.swift in Sources */,
 				D72A9088294BD7A70047C86D /* NativeTextEditor.swift in Sources */,
 				8B0D97BE30AD900E00985BD5 /* PopopxCabinView.swift in Sources */,
@@ -2774,6 +2781,7 @@
 				8BD0C0DE30C000000003010A /* PopopxPECSInteropTests.swift in Sources */,
 				8BD0C0DE30C000000004010A /* PopopxPECSSerialTests.swift in Sources */,
 				8BD0C0DE30C0000000040104 /* PopopxHealthBriefTests.swift in Sources */,
+				8BD1C0DF30C00000000C0104 /* PopopxLocalCalendarBridgeTests.swift in Sources */,
 				8BD0C0DE30C0000000040106 /* PopopxHealthPrivacyTests.swift in Sources */,
 				8BD1A1DE312A000000000109 /* PopopxLocalAITests.swift in Sources */,
 				8BD1A1DE412A000000000104 /* PopopxPresetNodesTests.swift in Sources */,

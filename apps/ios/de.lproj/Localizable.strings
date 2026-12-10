@@ -10768,3 +10768,22 @@ alert title */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Kalenderassistent auf diesem iPhone";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Liest nur belegte Zeiten auf diesem Gerät. Titel, Orte und Gäste verlassen den Kalender nie.";
+"Today's schedule brief" = "Heutige Terminübersicht";
+"%@–%@ busy" = "%@–%@ belegt";
+"Nothing is booked today." = "Heute ist nichts gebucht.";
+"Calendar access is not granted." = "Kein Kalenderzugriff gewährt.";
+"The calendar helper is off." = "Der Kalenderassistent ist aus.";
+"Recognize schedule" = "Termin erkennen";
+"Add to Calendar" = "Zum Kalender hinzufügen";
+"Review the draft, then add it to your calendar." = "Prüfe den Entwurf und füge ihn dann deinem Kalender hinzu.";
+"No time was found in this message." = "In dieser Nachricht wurde keine Uhrzeit gefunden.";
+"The event could not be saved." = "Der Termin konnte nicht gespeichert werden.";
+"Event title" = "Termintitel";
+"Start time" = "Startzeit";
+"End time" = "Endzeit";
+"Event location" = "Terminort";
+"Event notes" = "Terminnotizen";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Entwürfe nutzen nur das Modell auf dem Gerät. Ist der Kalenderassistent an, fließen nur belegte Zeiten als lokaler Kontext in den Prompt ein; Termindetails verlassen dieses Gerät nie.";

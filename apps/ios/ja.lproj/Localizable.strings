@@ -7173,3 +7173,22 @@ server test failure */
 ", " = "、";
 ". " = "。";
 "." = "。";
+
+"Calendar helper on this phone" = "このデバイスのカレンダー日程アシスタント";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "このデバイス上で予定のある時間帯だけを読み取ります。予定のタイトル、場所、参加者がカレンダーの外に出ることはありません。";
+"Today's schedule brief" = "今日の日程ブリーフ";
+"%@–%@ busy" = "%@–%@ 予定あり";
+"Nothing is booked today." = "今日は予定が入っていません。";
+"Calendar access is not granted." = "カレンダーへのアクセスが許可されていません。";
+"The calendar helper is off." = "カレンダーアシスタントはオフです。";
+"Recognize schedule" = "予定を認識";
+"Add to Calendar" = "カレンダーに追加";
+"Review the draft, then add it to your calendar." = "下書きを確認してからカレンダーに追加してください。";
+"No time was found in this message." = "このメッセージには時刻が見つかりませんでした。";
+"The event could not be saved." = "予定を保存できませんでした。";
+"Event title" = "予定のタイトル";
+"Start time" = "開始時刻";
+"End time" = "終了時刻";
+"Event location" = "予定の場所";
+"Event notes" = "予定のメモ";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "下書きはデバイス上のモデルのみを使用します。カレンダーアシスタントがオンのときは、予定のある時間帯だけがローカルコンテキストとしてプロンプトに加わり、予定の詳細がこのデバイスの外に出ることはありません。";

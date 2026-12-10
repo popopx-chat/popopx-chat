@@ -460,7 +460,7 @@ enum PopopxThinkingStrip {
 /// sentence for a turn, the ladder answers the message itself. Instructions ride in the prompt
 /// (see `PopopxLocalAICompletion`); the reply stays a whisper-bar sentence, never a bubble.
 enum PopopxLocalAIFreeChat {
-    static func prompt(for text: String, history: [String]) -> String {
+    static func prompt(for text: String, history: [String], now: Date = Date()) -> String {
         let replyLanguage = PopopxHealthBriefLanguage.current() == .zh ? "Simplified Chinese" : "English"
         let context = history.suffix(5).joined(separator: "\n")
         return """
@@ -469,8 +469,13 @@ enum PopopxLocalAIFreeChat {
         cannot run tools, send messages, or change settings; if the owner asks for an action, \
         say the exact command form the app understands. Never invent facts about the owner's \
         calendar. Never repeat, paraphrase or mimic the lines above — they are context, not a \
-        draft to continue. Do not reason out loud: output only the final answer, with no \
-        analysis or thinking steps.
+        draft to continue. The current local time line below is authoritative: never propose, \
+        accept or agree to a moment already in the past relative to it, and never invent \
+        specific times, places or commitments — when the owner has not fixed one, ask or say \
+        you will check the schedule. Do not reason out loud: output only the final answer, \
+        with no analysis or thinking steps.
+
+        \(PopopxAutoReplyComposer.timeContextLine(now: now))
 
         Recent conversation (may be empty):
         \(context.isEmpty ? "(none)" : context)
@@ -480,9 +485,9 @@ enum PopopxLocalAIFreeChat {
         """
     }
 
-    static func reply(to text: String, history: [String]) async -> String? {
+    static func reply(to text: String, history: [String], now: Date = Date()) async -> String? {
         let completion = PopopxLocalAICompletion(
-            prompt: prompt(for: text, history: history),
+            prompt: prompt(for: text, history: history, now: now),
             maxTokens: 220
         )
         guard let raw = await PopopxLocalAIRouter.shared.complete(completion)?.text else { return nil }

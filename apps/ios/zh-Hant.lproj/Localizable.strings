@@ -10710,3 +10710,22 @@ alert title */
 ", " = "，";
 ". " = "。";
 "." = "。";
+
+"Calendar helper on this phone" = "本機行事曆行程輔助";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "僅在本機讀取忙碌時段。行程標題、地點與參與者從不離開行事曆。";
+"Today's schedule brief" = "今日行程簡報";
+"%@–%@ busy" = "%@–%@ 已有行程安排";
+"Nothing is booked today." = "今天沒有已安排的行程。";
+"Calendar access is not granted." = "未取得行事曆存取權限。";
+"The calendar helper is off." = "行事曆行程輔助已關閉。";
+"Recognize schedule" = "辨識行程";
+"Add to Calendar" = "加入行事曆";
+"Review the draft, then add it to your calendar." = "請先核對草稿，再加入行事曆。";
+"No time was found in this message." = "在這則訊息中找不到時間。";
+"The event could not be saved." = "行程儲存失敗。";
+"Event title" = "行程標題";
+"Start time" = "開始時間";
+"End time" = "結束時間";
+"Event location" = "行程地點";
+"Event notes" = "行程備註";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "草稿僅使用裝置端模型。開啟行事曆輔助後，只有忙碌時段會作為本機上下文加入提示詞；行程詳情從不離開本機。";

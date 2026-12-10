@@ -5695,3 +5695,22 @@
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "이 기기의 캘린더 일정 도우미";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "이 기기에서 바쁜 시간대만 읽어요. 일정 제목, 장소, 참석자는 캘린더를 벗어나지 않아요.";
+"Today's schedule brief" = "오늘의 일정 브리핑";
+"%@–%@ busy" = "%@–%@ 사용 중";
+"Nothing is booked today." = "오늘은 예약된 일정이 없어요.";
+"Calendar access is not granted." = "캘린더 접근 권한이 없어요.";
+"The calendar helper is off." = "캘린더 도우미가 꺼져 있어요.";
+"Recognize schedule" = "일정 인식";
+"Add to Calendar" = "캘린더에 추가";
+"Review the draft, then add it to your calendar." = "초안을 확인한 뒤 캘린더에 추가하세요.";
+"No time was found in this message." = "이 메시지에서 시간을 찾지 못했어요.";
+"The event could not be saved." = "일정을 저장하지 못했어요.";
+"Event title" = "일정 제목";
+"Start time" = "시작 시간";
+"End time" = "종료 시간";
+"Event location" = "일정 장소";
+"Event notes" = "일정 메모";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "초안은 기기 내장 모델만 사용해요. 캘린더 도우미가 켜져 있으면 바쁜 시간대만 로컬 컨텍스트로 프롬프트에 더해지고, 일정 세부 정보는 이 기기를 벗어나지 않아요.";

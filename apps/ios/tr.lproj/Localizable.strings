@@ -9892,3 +9892,22 @@ alert title */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Bu cihazdaki takvim yardımcısı";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Yalnızca bu cihazda meşgul saatleri okur. Etkinlik başlıkları, yerler ve konuklar takvimden asla ayrılmaz.";
+"Today's schedule brief" = "Bugünün program özeti";
+"%@–%@ busy" = "%@–%@ meşgul";
+"Nothing is booked today." = "Bugün için planlanmış bir şey yok.";
+"Calendar access is not granted." = "Takvim erişimi verilmedi.";
+"The calendar helper is off." = "Takvim yardımcısı kapalı.";
+"Recognize schedule" = "Etkinliği tanı";
+"Add to Calendar" = "Takvime ekle";
+"Review the draft, then add it to your calendar." = "Taslağı gözden geçirin, ardından takviminize ekleyin.";
+"No time was found in this message." = "Bu mesajda bir saat bulunamadı.";
+"The event could not be saved." = "Etkinlik kaydedilemedi.";
+"Event title" = "Etkinlik başlığı";
+"Start time" = "Başlangıç saati";
+"End time" = "Bitiş saati";
+"Event location" = "Etkinlik yeri";
+"Event notes" = "Etkinlik notları";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Taslaklar yalnızca cihazdaki modeli kullanır. Takvim yardımcısı açıkken prompta yerel bağlam olarak yalnızca meşgul saatler eklenir; etkinlik ayrıntıları bu cihazdan asla ayrılmaz.";

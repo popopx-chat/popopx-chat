@@ -5697,3 +5697,22 @@
 ", " = "، ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "مساعد التقويم على هذا الجهاز";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "يقرأ ساعات الانشغال على هذا الجهاز فقط. عناوين الأحداث والأماكن والمدعوون لا يغادرون التقويم أبدًا.";
+"Today's schedule brief" = "موجز جدول اليوم";
+"%@–%@ busy" = "%@–%@ مشغول";
+"Nothing is booked today." = "لا شيء محجوز اليوم.";
+"Calendar access is not granted." = "لم يُمنح الوصول إلى التقويم.";
+"The calendar helper is off." = "مساعد التقويم متوقف.";
+"Recognize schedule" = "التعرّف على موعد";
+"Add to Calendar" = "إضافة إلى التقويم";
+"Review the draft, then add it to your calendar." = "راجع المسودة أولًا ثم أضفها إلى تقويمك.";
+"No time was found in this message." = "لم يُعثر على وقت في هذه الرسالة.";
+"The event could not be saved." = "تعذّر حفظ الحدث.";
+"Event title" = "عنوان الحدث";
+"Start time" = "وقت البدء";
+"End time" = "وقت الانتهاء";
+"Event location" = "موقع الحدث";
+"Event notes" = "ملاحظات الحدث";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "تستخدم المسودات النموذج على الجهاز فقط. عند تشغيل مساعد التقويم، تُضاف ساعات الانشغال فقط إلى التوجيه كسياق محلي؛ لا تغادر تفاصيل الأحداث هذا الجهاز أبدًا.";

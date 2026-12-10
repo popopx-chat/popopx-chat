@@ -10768,3 +10768,22 @@ alert title */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Assistant d'agenda sur cet appareil";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Ne lit que les heures occupées sur cet appareil. Les titres, lieux et invités ne quittent jamais l'agenda.";
+"Today's schedule brief" = "Aperçu de l'agenda du jour";
+"%@–%@ busy" = "%@–%@ occupé";
+"Nothing is booked today." = "Rien de prévu aujourd'hui.";
+"Calendar access is not granted." = "L'accès à l'agenda n'est pas accordé.";
+"The calendar helper is off." = "L'assistant d'agenda est désactivé.";
+"Recognize schedule" = "Reconnaître un rendez-vous";
+"Add to Calendar" = "Ajouter à l'agenda";
+"Review the draft, then add it to your calendar." = "Vérifiez le brouillon, puis ajoutez-le à votre agenda.";
+"No time was found in this message." = "Aucune heure n'a été trouvée dans ce message.";
+"The event could not be saved." = "L'événement n'a pas pu être enregistré.";
+"Event title" = "Titre de l'événement";
+"Start time" = "Heure de début";
+"End time" = "Heure de fin";
+"Event location" = "Lieu de l'événement";
+"Event notes" = "Notes de l'événement";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Les brouillons n'utilisent que le modèle embarqué. Si l'assistant d'agenda est activé, seules les heures occupées rejoignent le prompt comme contexte local ; les détails des événements ne quittent jamais cet appareil.";

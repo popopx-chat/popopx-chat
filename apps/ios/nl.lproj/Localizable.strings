@@ -9657,3 +9657,22 @@ server test failure */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Agenda-assistent op dit apparaat";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Leest alleen bezette uren op dit apparaat. Titels, locaties en gasten verlaten de agenda nooit.";
+"Today's schedule brief" = "Overzicht van vandaag";
+"%@–%@ busy" = "%@–%@ bezet";
+"Nothing is booked today." = "Vandaag staat er niets gepland.";
+"Calendar access is not granted." = "Geen toegang tot de agenda verleend.";
+"The calendar helper is off." = "De agenda-assistent staat uit.";
+"Recognize schedule" = "Afspraak herkennen";
+"Add to Calendar" = "Aan agenda toevoegen";
+"Review the draft, then add it to your calendar." = "Controleer het concept en voeg het daarna toe aan je agenda.";
+"No time was found in this message." = "Er is geen tijd gevonden in dit bericht.";
+"The event could not be saved." = "De afspraak kon niet worden opgeslagen.";
+"Event title" = "Titel van de afspraak";
+"Start time" = "Begintijd";
+"End time" = "Eindtijd";
+"Event location" = "Locatie van de afspraak";
+"Event notes" = "Notities bij de afspraak";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Concepten gebruiken alleen het model op het apparaat. Staat de agenda-assistent aan, dan gaan alleen bezette uren als lokale context mee in de prompt; details van afspraken verlaten dit apparaat nooit.";

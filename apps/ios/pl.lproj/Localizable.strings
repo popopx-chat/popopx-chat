@@ -9955,3 +9955,22 @@ alert title */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Asystent kalendarza na tym urządzeniu";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Odczytuje tylko zajęte godziny na tym urządzeniu. Tytuły, miejsca i goście nigdy nie opuszczają kalendarza.";
+"Today's schedule brief" = "Przegląd dzisiejszego dnia";
+"%@–%@ busy" = "%@–%@ zajęte";
+"Nothing is booked today." = "Dziś nic nie zaplanowano.";
+"Calendar access is not granted." = "Nie przyznano dostępu do kalendarza.";
+"The calendar helper is off." = "Asystent kalendarza jest wyłączony.";
+"Recognize schedule" = "Rozpoznaj wydarzenie";
+"Add to Calendar" = "Dodaj do kalendarza";
+"Review the draft, then add it to your calendar." = "Sprawdź szkic, a następnie dodaj go do kalendarza.";
+"No time was found in this message." = "W tej wiadomości nie znaleziono godziny.";
+"The event could not be saved." = "Nie udało się zapisać wydarzenia.";
+"Event title" = "Tytuł wydarzenia";
+"Start time" = "Godzina rozpoczęcia";
+"End time" = "Godzina zakończenia";
+"Event location" = "Miejsce wydarzenia";
+"Event notes" = "Notatki wydarzenia";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Szkice korzystają wyłącznie z modelu na urządzeniu. Gdy asystent kalendarza jest włączony, do podpowiedzi trafiają jako lokalny kontekst tylko zajęte godziny; szczegóły wydarzeń nigdy nie opuszczają tego urządzenia.";

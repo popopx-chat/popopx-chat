@@ -2141,11 +2141,13 @@ enum PopopxCalendarPrivacy {
 
 /// A confirmed calendar change, in the only form the platform layer accepts — `PopopxCalendarWrite`.
 ///
-/// Note what is absent: there is no field for a note, a location, an attendee or a reminder, so the
-/// assistant cannot reach any of them even by accident. `insert` carries a title because it is the title
-/// of the event being created, taken from the user's own message.
+/// `insert` carries a title, its times, and — since the calendar-assistant round — an optional
+/// location and note. Those two fields are the *user's own draft*, typed into the confirmation
+/// form they tapped 「Add to Calendar」 on; nothing the model extracts reaches EventKit without
+/// passing through that form. Reads remain numbers-only (`PopopxEcoBusySlot`): a title, a place
+/// and a note only ever flow outward, never back into an assistant turn.
 enum PopopxCalendarWrite: Hashable, Sendable {
-    case insert(title: String, startEpochMinutes: Int64, endEpochMinutes: Int64)
+    case insert(title: String, startEpochMinutes: Int64, endEpochMinutes: Int64, location: String = "", notes: String = "")
     case update(eventId: String, newStartEpochMinutes: Int64, durationMinutes: Int)
     case delete(eventId: String)
 }
@@ -2158,8 +2160,10 @@ enum PopopxCalendarWrite: Hashable, Sendable {
 /// one: an existing event's title is not carried here, because the sanitizer dropped it and a card that
 /// showed it would leak the calendar back into the assistant's output.
 enum PopopxEcoProposal: Hashable, Sendable {
-    /// Book a new event. The title is what the user said, not something the model invented.
-    case create(title: String, start: PopopxEcoDateTime, end: PopopxEcoDateTime)
+    /// Book a new event. The title is what the user said, not something the model invented;
+    /// `location`/`notes` are seeded by the extractor and confirmed (or edited) by the user in the
+    /// draft sheet before anything is written.
+    case create(title: String, start: PopopxEcoDateTime, end: PopopxEcoDateTime, location: String = "", notes: String = "")
     /// Move an existing event. `eventRef` is the store id the platform read for it, and the only way
     /// this proposal names the event.
     case reschedule(eventRef: String, newStart: PopopxEcoDateTime, durationMinutes: Int)
@@ -2169,7 +2173,7 @@ enum PopopxEcoProposal: Hashable, Sendable {
     /// The sentence on the card.
     var description: String {
         switch self {
-        case let .create(title, _, _): title
+        case let .create(title, _, _, _, _): title
         case let .reschedule(eventRef, _, _): "Move event \(eventRef)"
         case let .cancel(eventRef): "Cancel event \(eventRef)"
         }
@@ -2178,7 +2182,7 @@ enum PopopxEcoProposal: Hashable, Sendable {
     /// The times shown in the user's own calendar app, for the card's second line.
     var whenText: String {
         switch self {
-        case let .create(_, start, end): "\(start.isoLocal()) – \(end.isoLocal())"
+        case let .create(_, start, end, _, _): "\(start.isoLocal()) – \(end.isoLocal())"
         case let .reschedule(_, newStart, _): newStart.isoLocal()
         case .cancel: ""
         }
@@ -2187,8 +2191,14 @@ enum PopopxEcoProposal: Hashable, Sendable {
     /// The change, for the platform layer to apply. Only reachable through the gate.
     func write() -> PopopxCalendarWrite {
         switch self {
-        case let .create(title, start, end):
-            .insert(title: title, startEpochMinutes: start.epochMinutes, endEpochMinutes: end.epochMinutes)
+        case let .create(title, start, end, location, notes):
+            .insert(
+                title: title,
+                startEpochMinutes: start.epochMinutes,
+                endEpochMinutes: end.epochMinutes,
+                location: location,
+                notes: notes
+            )
         case let .reschedule(eventRef, newStart, durationMinutes):
             .update(eventId: eventRef, newStartEpochMinutes: newStart.epochMinutes, durationMinutes: durationMinutes)
         case let .cancel(eventRef):
@@ -2203,7 +2213,7 @@ enum PopopxEcoProposal: Hashable, Sendable {
     /// cancellation is never a collision: deleting a booked hour is the free thing to do.
     func collision(in busy: [PopopxEcoBusySlot]) -> PopopxEcoBusySlot? {
         switch self {
-        case let .create(_, start, end):
+        case let .create(_, start, end, _, _):
             return busy.first { $0.startEpochMinutes < end.epochMinutes && start.epochMinutes < $0.endEpochMinutes }
         case let .reschedule(_, newStart, durationMinutes):
             let from = newStart.epochMinutes
@@ -2375,7 +2385,7 @@ enum PopopxEcoICS {
         emit("UID:\(uid(for: proposal))@example.invalid", into: &out)
         emit("DTSTAMP:\(generalized(PopopxEcoDateTime.fromEpochMinutes(stampEpochMinutes), utc: true))", into: &out)
         switch proposal {
-        case let .create(_, start, end):
+        case let .create(_, start, end, _, _):
             emit("DTSTART:\(generalized(start, utc: false))", into: &out)
             emit("DTEND:\(generalized(end, utc: false))", into: &out)
         case let .reschedule(_, newStart, durationMinutes):
@@ -2402,7 +2412,7 @@ enum PopopxEcoICS {
     private static func uid(for proposal: PopopxEcoProposal) -> String {
         let canonical: String
         switch proposal {
-        case let .create(title, start, end): canonical = "create|\(title)|\(start.epochMinutes)|\(end.epochMinutes)"
+        case let .create(title, start, end, _, _): canonical = "create|\(title)|\(start.epochMinutes)|\(end.epochMinutes)"
         case let .reschedule(ref, start, minutes): canonical = "reschedule|\(ref)|\(start.epochMinutes)|\(minutes)"
         case let .cancel(ref): canonical = "cancel|\(ref)"
         }

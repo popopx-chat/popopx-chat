@@ -341,6 +341,51 @@ final class PopopxAutoReplyPromptAnchoringTests: XCTestCase {
         XCTAssertTrue(prompt.contains("Never repeat, paraphrase or mimic the lines above"))
         XCTAssertTrue(prompt.contains("Never invent facts about the owner's calendar"))
     }
+
+    // MARK: Injected clock and anti-hallucination rules (field report 2026-12-10 17:39)
+
+    private func fixedNow() -> Date {
+        Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 17, minute: 39))!
+    }
+
+    func testPromptCarriesTheInjectedClockAndAntiHallucinationRules() {
+        let clockLine = "当前本机时间：2026-12-10（周四）17:39（下午）"
+        let prompt = PopopxAutoReplyComposer.prompt(
+            incoming: "明天喝茶",
+            history: [],
+            settings: PopopxAutoReplySettings(),
+            now: fixedNow()
+        )
+        XCTAssertTrue(prompt.contains(clockLine), "the prompt must carry the formatted system clock")
+        XCTAssertTrue(prompt.contains("Time awareness: the current local time line above is authoritative"))
+        XCTAssertTrue(prompt.contains("already in the past"), "past moments must be off-limits")
+        XCTAssertTrue(prompt.contains("next 3 pm is tomorrow"))
+        XCTAssertTrue(prompt.contains("Never invent specific times, places or commitments"))
+        XCTAssertTrue(prompt.contains("do not name a venue or a clock time of your own"))
+
+        // The whisper bar's draft prompt carries the same clock — both drafters share one anchor.
+        let whisper = PopopxLocalAIFreeChat.prompt(for: "帮我看看明天", history: [], now: fixedNow())
+        XCTAssertTrue(whisper.contains(clockLine))
+        XCTAssertTrue(whisper.contains("never invent specific times, places or commitments"))
+    }
+
+    func testTeaScenarioAt1739KeepsTimeContextAndBansInventedPlaces() {
+        // The field failure verbatim: the owner proposed tea tomorrow, the contact asked where
+        // and when, and the draft answered "today 3 pm" at a tea house nobody had named.
+        let history = [PopopxAutoReplyHistoryLine(text: "明天喝茶", fromOwner: true)]
+        let prompt = PopopxAutoReplyComposer.prompt(
+            incoming: "去哪里喝茶？几点？",
+            history: history,
+            settings: PopopxAutoReplySettings(),
+            now: fixedNow()
+        )
+        XCTAssertTrue(prompt.contains("当前本机时间：2026-12-10（周四）17:39（下午）"))
+        XCTAssertTrue(prompt.contains("我（机主）：明天喝茶"))
+        XCTAssertTrue(prompt.contains("对方（联系人）刚发来的消息：去哪里喝茶？几点？"))
+        XCTAssertTrue(prompt.contains("already in the past"))
+        XCTAssertTrue(prompt.contains("Never invent specific times, places or commitments"))
+        XCTAssertTrue(prompt.hasSuffix(PopopxAutoReplyComposer.ownerAnchorTag), "the anchor must stay last")
+    }
 }
 
 // MARK: - Settings
@@ -443,7 +488,7 @@ private final class AutoReplyHarness {
         now: { [weak self] in self?.now ?? Date() },
         facts: { [weak self] _ in self?.facts },
         membership: { [weak self] in self?.membership ?? false },
-        generator: { [weak self] _, _, _ in
+        generator: { [weak self] _, _, _, _, _ in
             // The seam is @Sendable and runs off the main actor by contract (detached utility);
             // hop back to read the harness's canned answer.
             await MainActor.run { self?.generated }
@@ -752,7 +797,7 @@ final class PopopxAIEventPipelineIsolationTests: XCTestCase {
     @MainActor
     private func makeCoordinator(
         staged: PopopxIsolationLog,
-        generator: @escaping @Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings) async -> String?
+        generator: @escaping @Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings, String?, Date) async -> String?
     ) -> PopopxAutoReplyCoordinator {
         PopopxAutoReplyCoordinator(
             store: store,
@@ -782,7 +827,7 @@ final class PopopxAIEventPipelineIsolationTests: XCTestCase {
         let calls = PopopxIsolationLog()
         let coordinator = await makeCoordinator(
             staged: staged,
-            generator: { text, _, _ in
+            generator: { text, _, _, _, _ in
                 calls.append(text)
                 Thread.sleep(forTimeInterval: 2.0)
                 return "慢引擎的回复"
@@ -838,7 +883,7 @@ final class PopopxAIEventPipelineIsolationTests: XCTestCase {
         let gate = PopopxAsyncGate()
         let coordinator = await makeCoordinator(
             staged: staged,
-            generator: { text, _, _ in
+            generator: { text, _, _, _, _ in
                 calls.append(text)
                 await gate.wait()
                 return "R:\(text)"

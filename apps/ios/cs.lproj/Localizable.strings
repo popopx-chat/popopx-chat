@@ -7268,3 +7268,22 @@ server test failure */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Kalendářní asistent v tomto zařízení";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Na tomto zařízení čte jen obsazené hodiny. Názvy, místa a hosté nikdy neopustí kalendář.";
+"Today's schedule brief" = "Přehled dneška";
+"%@–%@ busy" = "%@–%@ obsazeno";
+"Nothing is booked today." = "Dnes není nic naplánováno.";
+"Calendar access is not granted." = "Přístup ke kalendáři nebyl udělen.";
+"The calendar helper is off." = "Kalendářní asistent je vypnutý.";
+"Recognize schedule" = "Rozpoznat událost";
+"Add to Calendar" = "Přidat do kalendáře";
+"Review the draft, then add it to your calendar." = "Zkontrolujte koncept a poté jej přidejte do kalendáře.";
+"No time was found in this message." = "V této zprávě nebyl nalezen čas.";
+"The event could not be saved." = "Událost se nepodařilo uložit.";
+"Event title" = "Název události";
+"Start time" = "Čas začátku";
+"End time" = "Čas konce";
+"Event location" = "Místo události";
+"Event notes" = "Poznámky k události";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Koncepty používají pouze model v zařízení. Když je kalendářní asistent zapnutý, do promptu se jako místní kontext přidají jen obsazené hodiny; podrobnosti událostí nikdy neopustí toto zařízení.";

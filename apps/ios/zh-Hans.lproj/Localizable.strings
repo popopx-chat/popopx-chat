@@ -11097,3 +11097,22 @@ alert title */
 ", " = "，";
 ". " = "。";
 "." = "。";
+
+"Calendar helper on this phone" = "本机日历日程辅助";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "仅在本机读取忙碌时段。日程标题、地点和参与人从不离开日历。";
+"Today's schedule brief" = "今日日程简报";
+"%@–%@ busy" = "%@–%@ 已有日程安排";
+"Nothing is booked today." = "今天没有已安排的日程。";
+"Calendar access is not granted." = "未获得日历访问权限。";
+"The calendar helper is off." = "日历日程辅助已关闭。";
+"Recognize schedule" = "识别日程";
+"Add to Calendar" = "添加到日历";
+"Review the draft, then add it to your calendar." = "请先核对草案，再添加到日历。";
+"No time was found in this message." = "这条消息里没有找到时间。";
+"The event could not be saved." = "日程保存失败。";
+"Event title" = "日程标题";
+"Start time" = "开始时间";
+"End time" = "结束时间";
+"Event location" = "日程地点";
+"Event notes" = "日程备注";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "草稿仅使用端侧模型。开启日历辅助后，只有忙碌时段会作为本地上下文加入提示词；日程详情从不离开本机。";

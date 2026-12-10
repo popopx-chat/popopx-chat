@@ -6814,3 +6814,22 @@ server test failure */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "ผู้ช่วยปฏิทินบนอุปกรณ์นี้";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "อ่านเฉพาะช่วงเวลาที่ไม่ว่างบนอุปกรณ์นี้เท่านั้น ชื่อกิจกรรม สถานที่ และผู้เข้าร่วมจะไม่ออกจากปฏิทินเลย";
+"Today's schedule brief" = "สรุปตารางวันนี้";
+"%@–%@ busy" = "%@–%@ ไม่ว่าง";
+"Nothing is booked today." = "วันนี้ยังไม่มีนัดหมาย";
+"Calendar access is not granted." = "ยังไม่ได้ให้สิทธิ์เข้าถึงปฏิทิน";
+"The calendar helper is off." = "ผู้ช่วยปฏิทินปิดอยู่";
+"Recognize schedule" = "รู้จำตารางนัด";
+"Add to Calendar" = "เพิ่มลงปฏิทิน";
+"Review the draft, then add it to your calendar." = "ตรวจสอบฉบับร่างแล้วเพิ่มลงปฏิทินของคุณ";
+"No time was found in this message." = "ไม่พบเวลาในข้อความนี้";
+"The event could not be saved." = "บันทึกกิจกรรมไม่สำเร็จ";
+"Event title" = "ชื่อกิจกรรม";
+"Start time" = "เวลาเริ่ม";
+"End time" = "เวลาสิ้นสุด";
+"Event location" = "สถานที่จัดกิจกรรม";
+"Event notes" = "บันทึกกิจกรรม";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "ฉบับร่างใช้เฉพาะโมเดลบนอุปกรณ์เท่านั้น เมื่อเปิดผู้ช่วยปฏิทิน จะมีเพียงช่วงเวลาที่ไม่ว่างเท่านั้นที่ถูกเพิ่มเข้า prompt เป็นบริบทภายในเครื่อง รายละเอียดกิจกรรมจะไม่ออกจากอุปกรณ์นี้เลย";

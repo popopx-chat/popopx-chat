@@ -427,6 +427,8 @@ struct PopopxLocalAIEnginesView: View {
     @State private var toast = PopopxToastModel()
     @State private var expiryKind: PopopxMembershipExpiryKind?
     @State private var failureAlert: PopopxMNNInstallFailureAlert?
+    @State private var calendarAssistEnabled = PopopxCalendarAssistantSettings.isEnabled()
+    @State private var showCalendarBrief = false
 
     var body: some View {
         ScrollView {
@@ -436,6 +438,7 @@ struct PopopxLocalAIEnginesView: View {
                 tiersCard
                 policyCard
                 autoReplyCard
+                calendarAssistCard
                 modelsCard
                 Text(PopopxLocalAIEnginesCopy.verificationNote)
                     .font(PopopxType.caption)
@@ -452,6 +455,9 @@ struct PopopxLocalAIEnginesView: View {
             .padding(.vertical, PopopxMetrics.spaceM)
         }
         .popopxToast(toast)
+        .sheet(isPresented: $showCalendarBrief) {
+            PopopxCalendarBriefSheet()
+        }
         .alert(
             expiryKind.map(PopopxLocalAIEnginesCopy.expiryTitle) ?? "",
             isPresented: Binding(
@@ -733,6 +739,62 @@ struct PopopxLocalAIEnginesView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: Calendar assistant
+
+    /// The explicit, default-off switch behind every calendar read. Turning it on asks the OS for
+    /// the grant right away — a granted helper then feeds busy hours (never titles) into drafts,
+    /// and the brief row shows today's windows without leaving the phone.
+    private var calendarAssistCard: some View {
+        PopopxSectionCard(footnote: PopopxCalendarAssistantCopy.sectionFooter) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                HStack(spacing: PopopxMetrics.spaceS) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(PopopxCalendarAssistantCopy.sectionTitle)
+                            .font(PopopxType.emphasis)
+                            .foregroundStyle(PopopxPalette.label)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if calendarAssistEnabled, !PopopxLocalCalendarBridge.shared.permissionsGranted {
+                            Text(PopopxCalendarAssistantCopy.noAccess)
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.warningInk)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Toggle("", isOn: Binding(
+                        get: { calendarAssistEnabled },
+                        set: { enabled in
+                            PopopxHaptics.selection()
+                            calendarAssistEnabled = enabled
+                            PopopxLocalCalendarBridge.shared.setEnabled(enabled)
+                            if enabled {
+                                Task { _ = await PopopxLocalCalendarBridge.shared.requestPermissions() }
+                            }
+                        }
+                    ))
+                    .labelsHidden()
+                }
+                if calendarAssistEnabled {
+                    Button {
+                        showCalendarBrief = true
+                    } label: {
+                        HStack(spacing: PopopxMetrics.space2XS) {
+                            Text(PopopxCalendarAssistantCopy.briefTitle)
+                                .font(PopopxType.secondary)
+                                .foregroundStyle(PopopxPalette.brand)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(PopopxType.caption)
+                                .foregroundStyle(PopopxPalette.labelHint)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

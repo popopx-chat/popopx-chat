@@ -10779,3 +10779,22 @@ alert title */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Naptársegéd ezen az eszközön";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Csak a foglalt órákat olvassa ezen az eszközön. A címek, helyszínek és vendégek soha nem hagyják el a naptárat.";
+"Today's schedule brief" = "Mai napirend";
+"%@–%@ busy" = "%@–%@ foglalt";
+"Nothing is booked today." = "Ma nincs semmi betervezve.";
+"Calendar access is not granted." = "A naptárhozzáférés nincs megadva.";
+"The calendar helper is off." = "A naptársegéd ki van kapcsolva.";
+"Recognize schedule" = "Esemény felismerése";
+"Add to Calendar" = "Hozzáadás a naptárhoz";
+"Review the draft, then add it to your calendar." = "Ellenőrizd a piszkozatot, majd add hozzá a naptáradhoz.";
+"No time was found in this message." = "Ebben az üzenetben nem található időpont.";
+"The event could not be saved." = "Az eseményt nem sikerült menteni.";
+"Event title" = "Esemény címe";
+"Start time" = "Kezdés időpontja";
+"End time" = "Befejezés időpontja";
+"Event location" = "Esemény helyszíne";
+"Event notes" = "Esemény megjegyzései";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "A piszkozatok csak az eszközön lévő modellt használják. Ha a naptársegéd be van kapcsolva, csak a foglalt órák kerülnek helyi kontextusként a promptba; az események részletei soha nem hagyják el ezt az eszközt.";

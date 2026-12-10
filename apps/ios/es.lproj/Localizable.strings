@@ -10709,3 +10709,22 @@ alert title */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Asistente de calendario en este dispositivo";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Solo lee las horas ocupadas en este dispositivo. Los títulos, lugares e invitados nunca salen del calendario.";
+"Today's schedule brief" = "Resumen de la agenda de hoy";
+"%@–%@ busy" = "%@–%@ ocupado";
+"Nothing is booked today." = "Hoy no hay nada reservado.";
+"Calendar access is not granted." = "No se ha concedido acceso al calendario.";
+"The calendar helper is off." = "El asistente de calendario está desactivado.";
+"Recognize schedule" = "Reconocer evento";
+"Add to Calendar" = "Añadir al calendario";
+"Review the draft, then add it to your calendar." = "Revisa el borrador y luego añádelo a tu calendario.";
+"No time was found in this message." = "No se encontró ninguna hora en este mensaje.";
+"The event could not be saved." = "No se pudo guardar el evento.";
+"Event title" = "Título del evento";
+"Start time" = "Hora de inicio";
+"End time" = "Hora de fin";
+"Event location" = "Lugar del evento";
+"Event notes" = "Notas del evento";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Los borradores usan solo el modelo en el dispositivo. Con el asistente de calendario activado, solo las horas ocupadas se añaden al prompt como contexto local; los detalles de los eventos nunca salen de este dispositivo.";

@@ -10689,3 +10689,22 @@ alert title */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Помощник календаря на этом устройстве";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Читает только занятые часы на этом устройстве. Названия, места и участники никогда не покидают календарь.";
+"Today's schedule brief" = "Сводка на сегодня";
+"%@–%@ busy" = "%@–%@ занято";
+"Nothing is booked today." = "На сегодня ничего не запланировано.";
+"Calendar access is not granted." = "Доступ к календарю не предоставлен.";
+"The calendar helper is off." = "Помощник календаря выключен.";
+"Recognize schedule" = "Распознать событие";
+"Add to Calendar" = "Добавить в календарь";
+"Review the draft, then add it to your calendar." = "Проверьте черновик, затем добавьте его в календарь.";
+"No time was found in this message." = "В этом сообщении не найдено время.";
+"The event could not be saved." = "Не удалось сохранить событие.";
+"Event title" = "Название события";
+"Start time" = "Время начала";
+"End time" = "Время окончания";
+"Event location" = "Место события";
+"Event notes" = "Заметки к событию";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Черновики используют только модель на устройстве. Если помощник календаря включён, в запрос попадают только занятые часы как локальный контекст; детали событий никогда не покидают это устройство.";

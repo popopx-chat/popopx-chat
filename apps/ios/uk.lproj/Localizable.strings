@@ -9902,3 +9902,22 @@ alert title */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Помічник календаря на цьому пристрої";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Читає лише зайняті години на цьому пристрої. Назви, місця й учасники ніколи не залишають календар.";
+"Today's schedule brief" = "Огляд на сьогодні";
+"%@–%@ busy" = "%@–%@ зайнято";
+"Nothing is booked today." = "На сьогодні нічого не заплановано.";
+"Calendar access is not granted." = "Доступ до календаря не надано.";
+"The calendar helper is off." = "Помічник календаря вимкнено.";
+"Recognize schedule" = "Розпізнати подію";
+"Add to Calendar" = "Додати до календаря";
+"Review the draft, then add it to your calendar." = "Перегляньте чернетку, а потім додайте її до календаря.";
+"No time was found in this message." = "У цьому повідомленні не знайдено часу.";
+"The event could not be saved." = "Не вдалося зберегти подію.";
+"Event title" = "Назва події";
+"Start time" = "Час початку";
+"End time" = "Час завершення";
+"Event location" = "Місце події";
+"Event notes" = "Нотатки до події";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Чернетки використовують лише модель на пристрої. Якщо помічник календаря ввімкнено, до підказки як локальний контекст додаються лише зайняті години; деталі подій ніколи не залишають цей пристрій.";

@@ -578,7 +578,8 @@ private struct ChatRows: View {
             forwardedChatItems: .constant([]),
             searchText: .constant(""),
             contentFilter: .constant(nil),
-            closeKeyboardAndRun: { $0() }
+            closeKeyboardAndRun: { $0() },
+            recognizeSchedule: { _ in }
         )
         .environment(\.terminalLayout, terminal)
     }

@@ -6898,3 +6898,22 @@ server test failure */
 ", " = ", ";
 ". " = ". ";
 "." = ".";
+
+"Calendar helper on this phone" = "Kalenteriavustaja tällä laitteella";
+"Reads busy hours on this phone only. Event titles, places and guests never leave the calendar." = "Lukee vain varatut tunnit tällä laitteella. Otsikot, paikat ja vieraat eivät koskaan poistu kalenterista.";
+"Today's schedule brief" = "Tämän päivän ohjelma";
+"%@–%@ busy" = "%@–%@ varattu";
+"Nothing is booked today." = "Tänään ei ole varauksia.";
+"Calendar access is not granted." = "Kalenterin käyttöoikeutta ei myönnetty.";
+"The calendar helper is off." = "Kalenteriavustaja on pois päältä.";
+"Recognize schedule" = "Tunnista tapahtuma";
+"Add to Calendar" = "Lisää kalenteriin";
+"Review the draft, then add it to your calendar." = "Tarkista luonnos ja lisää se sitten kalenteriisi.";
+"No time was found in this message." = "Tästä viestistä ei löytynyt kellonaikaa.";
+"The event could not be saved." = "Tapahtuman tallennus epäonnistui.";
+"Event title" = "Tapahtuman otsikko";
+"Start time" = "Alkamisaika";
+"End time" = "Päättymisaika";
+"Event location" = "Tapahtuman paikka";
+"Event notes" = "Tapahtuman muistiinpanot";
+"Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Luonnokset käyttävät vain laitteessa olevaa mallia. Kun kalenteriavustaja on päällä, kehotteeseen lisätään paikallisena kontekstina vain varatut tunnit; tapahtumien tiedot eivät koskaan poistu tältä laitteelta.";
