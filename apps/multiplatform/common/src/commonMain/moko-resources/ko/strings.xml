@@ -4460,6 +4460,8 @@
   <string name="local_ai_model_cancel">취소</string>
   <string name="local_ai_model_uninstall">삭제</string>
   <string name="local_ai_model_verify">검증</string>
+  <string name="local_ai_model_badge_fast_lightweight">초고속 경량 추천</string>
+  <string name="local_ai_model_pocket_note">즉시 응답 · 매우 낮은 메모리 사용량 — 속삭임 바 초안·요약·역할 답장이 밀리초 단위로 나오고 다운로드는 몇 초면 끝납니다</string>
   <string name="local_ai_engine_probing">엔진 확인 중…</string>
   <string name="local_ai_engine_ollama_off">Ollama가 감지되지 않음(127.0.0.1:11434)</string>
   <string name="local_ai_engine_ollama_empty">Ollama가 실행 중이지만 모델이 없습니다</string>

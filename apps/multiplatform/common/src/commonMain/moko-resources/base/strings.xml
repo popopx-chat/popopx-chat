@@ -4794,6 +4794,8 @@
   <string name="local_ai_model_cancel">Cancel</string>
   <string name="local_ai_model_uninstall">Uninstall</string>
   <string name="local_ai_model_verify">Verify</string>
+  <string name="local_ai_model_badge_fast_lightweight">Fastest · lightweight pick</string>
+  <string name="local_ai_model_pocket_note">Instant replies · Minimal memory. Whisper-bar drafts, summaries and persona replies in milliseconds — downloaded in seconds.</string>
   <string name="local_ai_engine_probing">Checking engines…</string>
   <string name="local_ai_engine_ollama_off">Ollama not detected on 127.0.0.1:11434</string>
   <string name="local_ai_engine_ollama_empty">Ollama is running but has no models</string>

@@ -39,6 +39,7 @@ import chat.popopx.common.autoreply.popopxAutoReplyModeLabel
 import chat.popopx.common.localai.PopopxLocalAiSummaryView
 import chat.popopx.common.localai.PopopxLocalAiTier
 import chat.popopx.common.localai.PopopxLocalModel
+import chat.popopx.common.localai.PopopxLocalModelBadge
 import chat.popopx.common.localai.PopopxLocalModelCatalog
 import chat.popopx.common.model.ChatPagination
 import chat.popopx.common.platform.ColumnWithScrollBarNoAppBar
@@ -335,14 +336,24 @@ private fun ModelCard(model: PopopxLocalModel) {
   val state = PopopxLocalAiManager.stateOf(model)
   Column(Modifier.fillMaxWidth().glassPanel(desktopRaisedTint(), 14.dp).padding(14.dp)) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-      Text(model.displayName, fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f))
+      Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+        Text(model.displayName, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+        model.badge?.let { badge ->
+          Spacer(Modifier.width(8.dp))
+          BadgeChip(badge)
+        }
+      }
       Text(
-        PopopxLocalModelCatalog.formatBytes(model.totalBytes),
+        model.sizeLabel ?: PopopxLocalModelCatalog.formatBytes(model.totalBytes),
         fontSize = 11.sp,
         color = desktopSecondaryInk(),
       )
     }
     Text(model.parameters, fontSize = 10.sp, color = desktopSecondaryInk())
+    model.badge?.let { badge ->
+      Spacer(Modifier.height(2.dp))
+      Text(badgeNote(badge), fontSize = 10.sp, color = desktopSecondaryInk())
+    }
     Spacer(Modifier.height(10.dp))
     when (state) {
       PopopxModelUiState.NotInstalled -> {
@@ -402,4 +413,25 @@ private fun ModelCard(model: PopopxLocalModel) {
       }
     }
   }
+}
+
+/** The localized recommendation chip next to a model name; the copy lives in `MR.strings`. */
+@Composable
+private fun BadgeChip(badge: PopopxLocalModelBadge) {
+  val label = when (badge) {
+    PopopxLocalModelBadge.FASTEST_LIGHTWEIGHT -> stringResource(MR.strings.local_ai_model_badge_fast_lightweight)
+  }
+  Box(
+    Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+      .background(PopopxBrand.copy(alpha = 0.16f))
+      .padding(horizontal = 6.dp, vertical = 2.dp),
+  ) {
+    Text(label, fontSize = 9.sp, color = PopopxBrand, fontWeight = FontWeight.Medium)
+  }
+}
+
+/** The one-line description under the parameters line for a badge-carrying model. */
+@Composable
+private fun badgeNote(badge: PopopxLocalModelBadge): String = when (badge) {
+  PopopxLocalModelBadge.FASTEST_LIGHTWEIGHT -> stringResource(MR.strings.local_ai_model_pocket_note)
 }

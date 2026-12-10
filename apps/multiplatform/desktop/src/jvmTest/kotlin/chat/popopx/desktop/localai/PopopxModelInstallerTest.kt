@@ -1,6 +1,7 @@
 package chat.popopx.desktop.localai
 
 import chat.popopx.common.localai.PopopxLocalModel
+import chat.popopx.common.localai.PopopxLocalModelCatalog
 import chat.popopx.common.localai.PopopxLocalModelFile
 import com.sun.net.httpserver.HttpServer
 import java.io.File
@@ -334,6 +335,35 @@ class PopopxModelInstallerTest {
     assertTrue(
       accepts.get() <= 20,
       "a dead source must cost a bounded number of connections, saw ${accepts.get()}",
+    )
+  }
+
+  @Test
+  fun aPocketInstallTriesPrimaryThenMirrorThenTheSecondOfficialHost() {
+    val installer = PopopxModelInstaller(tempDir())
+    val pocket = PopopxLocalModelCatalog.pocket03
+    val weight = pocket.files.last()
+    val commit = pocket.commit
+    assertEquals(
+      listOf(
+        "https://huggingface.co/taobao-mnn/MNN-Pocket-0.3B-MNN/resolve/$commit/llm.mnn.weight",
+        "https://hf-mirror.com/taobao-mnn/MNN-Pocket-0.3B-MNN/resolve/$commit/llm.mnn.weight",
+        "https://modelscope.cn/models/MNN/MNN-Pocket-0.3B-MNN/resolve/92aaad61ae9ecc5a560402a70d1583c08f1c6442/llm.mnn.weight",
+      ),
+      installer.candidateUrls(pocket, weight, PopopxLocalModel.POPOPX_HF_BASE),
+      "primary first, its host-swapped mirror next, then ModelScope on its own pinned revision",
+    )
+  }
+
+  @Test
+  fun aLoopbackBaseNeverFallsThroughToThePublicAlternates() {
+    val installer = PopopxModelInstaller(tempDir())
+    val pocket = PopopxLocalModelCatalog.pocket03
+    val weight = pocket.files.last()
+    assertEquals(
+      listOf("http://127.0.0.1:9/taobao-mnn/MNN-Pocket-0.3B-MNN/resolve/${pocket.commit}/llm.mnn.weight"),
+      installer.candidateUrls(pocket, weight, "http://127.0.0.1:9"),
+      "a test or custom base must not reach the public internet through the alternates",
     )
   }
 

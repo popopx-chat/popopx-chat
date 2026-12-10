@@ -4460,6 +4460,8 @@
   <string name="local_ai_model_cancel">Cancelar</string>
   <string name="local_ai_model_uninstall">Desinstalar</string>
   <string name="local_ai_model_verify">Verificar</string>
+  <string name="local_ai_model_badge_fast_lightweight">Mais rápido · leve e recomendado</string>
+  <string name="local_ai_model_pocket_note">Resposta instantânea · Uso de memória baixíssimo — rascunhos da barra de sussurro, resumos e respostas de persona em milissegundos; o download leva segundos.</string>
   <string name="local_ai_engine_probing">Verificando motores…</string>
   <string name="local_ai_engine_ollama_off">Ollama não detectado (127.0.0.1:11434)</string>
   <string name="local_ai_engine_ollama_empty">O Ollama está em execução, mas sem modelos</string>

@@ -4460,6 +4460,8 @@
   <string name="local_ai_model_cancel">إلغاء</string>
   <string name="local_ai_model_uninstall">إزالة</string>
   <string name="local_ai_model_verify">تحقق</string>
+  <string name="local_ai_model_badge_fast_lightweight">الأسرع · خفيف وموصى به</string>
+  <string name="local_ai_model_pocket_note">ردود فورية · استهلاك ذاكرة منخفض جدًا — مسودات شريط الهمس والملخصات وردود الشخصية خلال أجزاء من الثانية، ويكتمل التنزيل في ثوانٍ</string>
   <string name="local_ai_engine_probing">جارٍ فحص المحركات…</string>
   <string name="local_ai_engine_ollama_off">لم يُعثر على Ollama (127.0.0.1:11434)</string>
   <string name="local_ai_engine_ollama_empty">Ollama يعمل لكن لا توجد نماذج</string>

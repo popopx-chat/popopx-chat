@@ -4,6 +4,7 @@ import chat.popopx.common.localai.PopopxDigestWindow
 import chat.popopx.common.localai.PopopxHealthBriefComposer
 import chat.popopx.common.localai.PopopxHealthSnapshot
 import chat.popopx.common.localai.PopopxLocalAiPrompts
+import chat.popopx.common.localai.PopopxLocalModelBadge
 import chat.popopx.common.localai.PopopxLocalModelCatalog
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,11 +15,17 @@ import kotlin.test.assertTrue
 
 class LocalAiCommonTest {
   @Test
-  fun catalogPinsTwoModelsWithFullDigests() {
-    assertEquals(listOf("qwen3-1.7b-int4", "qwen3-4b-int4"), PopopxLocalModelCatalog.all.map { it.id })
+  fun catalogPinsThreeModelsInPickerOrderWithFullDigests() {
+    assertEquals(
+      listOf("mnn-pocket-0.3b", "qwen3-1.7b-int4", "qwen3-4b-int4"),
+      PopopxLocalModelCatalog.all.map { it.id },
+      "the picker renders the catalog in declaration order; the pocket build leads",
+    )
+    val fileCounts = mapOf("mnn-pocket-0.3b" to 5, "qwen3-1.7b-int4" to 6, "qwen3-4b-int4" to 6)
     PopopxLocalModelCatalog.all.forEach { model ->
-      assertEquals(6, model.files.size, "${model.id} must pin all six files")
-      assertTrue(model.files.sumOf { it.bytes } > 1_000_000_000, "${model.id} weight dominates the total")
+      assertEquals(fileCounts.getValue(model.id), model.files.size, "${model.id} must pin every runtime file")
+      val heaviest = model.files.maxByOrNull { it.bytes }!!
+      assertTrue(heaviest.bytes * 10 > model.totalBytes * 9, "${model.id}: the weight file must dominate the total")
       assertEquals(model.files.sumOf { it.bytes }, model.totalBytes)
       model.files.forEach { file ->
         assertEquals(64, file.sha256.length, "${model.id}/${file.name} needs a full SHA-256")
@@ -29,6 +36,36 @@ class LocalAiCommonTest {
       }
       assertTrue(model.fileUrl(model.files.first()).startsWith("https://huggingface.co/${model.repo}/resolve/${model.commit}/"))
     }
+  }
+
+  @Test
+  fun thePocketModelCarriesItsBadgeLabelAndSecondOfficialHost() {
+    val pocket = PopopxLocalModelCatalog.pocket03
+    assertEquals("MNN-Pocket-0.3B", pocket.displayName)
+    assertEquals("0.3B", pocket.parameters)
+    assertEquals("173 MB", pocket.sizeLabel, "the card's own footprint wording")
+    assertEquals(PopopxLocalModelBadge.FASTEST_LIGHTWEIGHT, pocket.badge)
+    assertEquals(
+      listOf("config.json", "llm_config.json", "tokenizer.mtok", "llm.mnn", "llm.mnn.weight"),
+      pocket.files.map { it.name },
+      "the pocket export has no llm.mnn.json; its graph rides in llm.mnn",
+    )
+    assertEquals(174_149_042L, pocket.totalBytes, "sum of the five measured files")
+    assertEquals("174 MB", PopopxLocalModelCatalog.formatBytes(pocket.totalBytes), "progress math drops tenths at three-digit wholes")
+    assertEquals(
+      "https://huggingface.co/taobao-mnn/MNN-Pocket-0.3B-MNN/resolve/05e05fd35206c6b1f9c662e7c8e56af21cd6b836/llm.mnn.weight",
+      pocket.fileUrl(pocket.files.last()),
+    )
+    assertEquals(
+      "https://modelscope.cn/models/MNN/MNN-Pocket-0.3B-MNN/resolve/92aaad61ae9ecc5a560402a70d1583c08f1c6442/llm.mnn.weight",
+      pocket.alternateFileUrls(pocket.files.last()).single(),
+      "the second official host pins its own commit and the same file path",
+    )
+    assertEquals(
+      emptyList(),
+      PopopxLocalModelCatalog.qwen17.alternateFileUrls(PopopxLocalModelCatalog.qwen17.files.first()),
+      "the Qwen entries pin no second host",
+    )
   }
 
   @Test

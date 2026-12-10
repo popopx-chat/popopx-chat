@@ -1,15 +1,16 @@
 package chat.popopx.common.localai
 
 /**
- * The two built-in models, pinned to an immutable Hugging Face revision each.
+ * The three built-in models, pinned to an immutable revision each.
  *
  * Every file is identified by its exact byte size and SHA-256. Those numbers are not decoration:
  * the weight file is mmapped by the inference engine and executed, so a truncated or replaced
  * download is refused before it can be loaded ([PopopxLocalModelFile.matches]). The digests were
- * measured from the repositories' LFS metadata at the commits below — changing a commit means
- * re-measuring every line here.
+ * measured from the repositories' file listings (Hugging Face LFS metadata, ModelScope's file
+ * table) and the small files were re-hashed locally at the commits below — changing a revision
+ * means re-measuring every line here.
  *
- * Both repositories are Apache-2.0, as is MNN itself.
+ * All repositories are Apache-2.0, as is MNN itself.
  */
 data class PopopxLocalModelFile(val name: String, val bytes: Long, val sha256: String) {
   /** Size first (a truncated file cannot hash to the expected value), then the digest. */
@@ -24,17 +25,38 @@ data class PopopxLocalModel(
   val repo: String,
   val commit: String,
   val files: List<PopopxLocalModelFile>,
+  /** Product copy for the size annotation; download, progress and digest math always use [totalBytes]. */
+  val sizeLabel: String? = null,
+  /** The card's badge slot; the models page maps each case to its localized copy. */
+  val badge: PopopxLocalModelBadge? = null,
+  /** Second official hosts serving identical bytes (ModelScope); the pinned digests remain the authority. */
+  val alternates: List<PopopxLocalModelRepo> = emptyList(),
 ) {
   val totalBytes: Long get() = files.sumOf { it.bytes }
 
   fun fileUrl(file: PopopxLocalModelFile, base: String = POPOPX_HF_BASE): String =
     "${base.trimEnd('/')}/$repo/resolve/$commit/${file.name}"
 
+  fun alternateFileUrls(file: PopopxLocalModelFile): List<String> = alternates.map { it.fileUrl(file) }
+
   companion object {
     /** Overridable so the downloader can be proven against a loopback server. */
     const val POPOPX_HF_BASE = "https://huggingface.co"
   }
 }
+
+/**
+ * A second official host for the same model bytes. [revision] is that host's own immutable commit;
+ * the host is tried after the pinned primary and its mirror, and the pinned size + SHA-256 stay the
+ * single authority on what may be installed.
+ */
+data class PopopxLocalModelRepo(val base: String, val repo: String, val revision: String) {
+  fun fileUrl(file: PopopxLocalModelFile): String =
+    "${base.trimEnd('/')}/$repo/resolve/$revision/${file.name}"
+}
+
+/** Badge slots rendered next to a model name; the copy lives in `MR.strings`. */
+enum class PopopxLocalModelBadge { FASTEST_LIGHTWEIGHT }
 
 /**
  * Ordered download sources for one catalog file, mirroring iOS `PopopxMNNMirrors`.
@@ -60,8 +82,41 @@ object PopopxLocalModelMirrors {
 }
 
 object PopopxLocalModelCatalog {
+  const val POCKET03_ID = "mnn-pocket-0.3b"
   const val QWEN17_ID = "qwen3-1.7b-int4"
   const val QWEN4B_ID = "qwen3-4b-int4"
+
+  /**
+   * The pocket build: same MNN package layout as the Qwen exports, five files instead of six
+   * (no `llm.mnn.json`; its compute graph rides in `llm.mnn`). ModelScope pins its own commit —
+   * a different git object id from the Hugging Face one — yet both hosts carry byte-identical
+   * files; every digest below was measured on both sides.
+   */
+  val pocket03: PopopxLocalModel = PopopxLocalModel(
+    id = POCKET03_ID,
+    displayName = "MNN-Pocket-0.3B",
+    parameters = "0.3B",
+    repo = "taobao-mnn/MNN-Pocket-0.3B-MNN",
+    commit = "05e05fd35206c6b1f9c662e7c8e56af21cd6b836",
+    files = listOf(
+      PopopxLocalModelFile("config.json", 502, "801311d0461dceffb4fe06f71a38b8ffb9616022626109537d3343ecc747619f"),
+      PopopxLocalModelFile("llm_config.json", 3_237, "64e1b9fc5905fc9e91a8b2007c225b70dc82ffb183ecdb4bfc28e01ac42adc45"),
+      PopopxLocalModelFile("tokenizer.mtok", 1_710_861, "9f806cad88e8be82e0ca3868903f3528eb1ffcbe4de1437e20549b94fccb4440"),
+      PopopxLocalModelFile("llm.mnn", 953_112, "d42a7d9c7152b45b2b6805f9a5ab6dd95c485ad718be88ec723087d4f5d71d7c"),
+      PopopxLocalModelFile("llm.mnn.weight", 171_481_330, "c9e0f2950718c057aeb2c20e5b8dd669cd02477c6c355b46d153256a312a248d"),
+    ),
+    // The model card's own footprint wording ("~173 MB total footprint"); decimal bytes are
+    // 174 149 042 and drive the progress bar.
+    sizeLabel = "173 MB",
+    badge = PopopxLocalModelBadge.FASTEST_LIGHTWEIGHT,
+    alternates = listOf(
+      PopopxLocalModelRepo(
+        base = "https://modelscope.cn/models",
+        repo = "MNN/MNN-Pocket-0.3B-MNN",
+        revision = "92aaad61ae9ecc5a560402a70d1583c08f1c6442",
+      ),
+    ),
+  )
 
   val qwen17: PopopxLocalModel = PopopxLocalModel(
     id = QWEN17_ID,
@@ -96,7 +151,7 @@ object PopopxLocalModelCatalog {
   )
 
   /** Declaration order is the picker order: smallest first, because 4B needs ~4 GB free RAM at load. */
-  val all: List<PopopxLocalModel> = listOf(qwen17, qwen4b)
+  val all: List<PopopxLocalModel> = listOf(pocket03, qwen17, qwen4b)
 
   fun byId(id: String): PopopxLocalModel? = all.firstOrNull { it.id == id }
 

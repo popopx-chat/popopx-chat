@@ -67,11 +67,14 @@ sealed class PopopxModelInstallResult {
  * restarting a 1.1 GB transfer.
  *
  * Every file is tried against [PopopxLocalModelMirrors.candidates] in order — the pinned
- * huggingface.co URL first, then `hf-mirror.com` with the same path. A host that just failed is
- * demoted for the remaining files of this install, and a connect-class failure aborts all
- * segments of the current file at once, so an unreachable primary costs a bounded number of
- * attempts per install instead of 8 segments × 200 retries per file. The digest gate runs after
- * every host attempt: wrong bytes are a reason to try the next source, never to install them.
+ * huggingface.co URL first, then `hf-mirror.com` with the same path — followed by the model's
+ * [PopopxLocalModel.alternates] (ModelScope, pinned to that host's own revision). The alternate
+ * official host only joins when the install targets the real pinned base; a loopback test server
+ * never causes a request to the public internet. A host that just failed is demoted for the
+ * remaining files of this install, and a connect-class failure aborts all segments of the current
+ * file at once, so an unreachable primary costs a bounded number of attempts per install instead
+ * of 8 segments × 200 retries per file. The digest gate runs after every host attempt: wrong
+ * bytes are a reason to try the next source, never to install them.
  *
  * The installer takes its root and base URL as parameters so tests can drive it against a loopback
  * HTTP server with Range support; the shipped manager binds it to the user's preferences directory
@@ -247,6 +250,17 @@ class PopopxModelInstaller(
 
   private fun segmentDir(partial: File, name: String) = File(partial, "$name.segments")
 
+  /**
+   * Ordered sources for one file: the primary with its host-swapped mirror first, then the
+   * model's second official host (ModelScope). Alternates are only reachable on a real install —
+   * a loopback base URL must never fall through to the public internet.
+   */
+  internal fun candidateUrls(model: PopopxLocalModel, file: PopopxLocalModelFile, baseUrl: String): List<String> {
+    val primary = sources(model.fileUrl(file, baseUrl))
+    val alternates = if (baseUrl == PopopxLocalModel.POPOPX_HF_BASE) model.alternateFileUrls(file) else emptyList()
+    return (primary + alternates).distinct()
+  }
+
   /** Demotion key: scheme+host+port. `huggingface.co` and `hf-mirror.com` never share one. */
   private fun sourceKey(url: String): String =
     runCatching { URI(url).rawAuthority ?: url }.getOrDefault(url)
@@ -266,7 +280,7 @@ class PopopxModelInstaller(
     }
     verified.delete()
 
-    val candidates = sources(model.fileUrl(file, baseUrl))
+    val candidates = candidateUrls(model, file, baseUrl)
     val ordered = candidates.filter { sourceKey(it) !in failedHosts } + candidates.filter { sourceKey(it) in failedHosts }
     var lastCause: PopopxModelInstallFailure = PopopxModelInstallFailure.Network
     for (candidate in ordered) {

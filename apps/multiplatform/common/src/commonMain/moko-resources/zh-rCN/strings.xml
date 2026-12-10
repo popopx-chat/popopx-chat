@@ -3764,6 +3764,8 @@
   <string name="local_ai_model_cancel">取消</string>
   <string name="local_ai_model_uninstall">卸载</string>
   <string name="local_ai_model_verify">校验</string>
+  <string name="local_ai_model_badge_fast_lightweight">极速轻量推荐</string>
+  <string name="local_ai_model_pocket_note">极速秒出 · 极低内存占用，低语条草稿/摘要/角色回复毫秒级秒出，几秒完成下载</string>
   <string name="local_ai_engine_probing">正在检测引擎…</string>
   <string name="local_ai_engine_ollama_off">未检测到 Ollama（127.0.0.1:11434）</string>
   <string name="local_ai_engine_ollama_empty">Ollama 正在运行，但还没有模型</string>
