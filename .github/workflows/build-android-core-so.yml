@@ -47,31 +47,30 @@ name: build-android-core-so
 # Cache GC vs GC roots: the libs script builds with --no-link, so freshly built outputs carry no GC
 # root, and a client killed at the step timeout leaves its build running inside the daemon, which
 # protects an active build's entire closure from GC (run 48327493898: `nix store gc` freed zero of a
-# 25.4 GiB store). Round 48394235318 then measured the whole failure chain: the byte-budget fix
-# landed (MAX_STORE_SIZE=6442450944), the chmod narrowed the save-tar refusal to a single file
-# (/nix/var/nix/builds/nix-5115-*: Permission denied - re-created after the chmod by a still-live
-# build), gc again freed zero (33.4 GiB before and after), and 6977 daemon roots all pointed at
-# `{nix-process:5088}` - the timeout orphan was never killed, because nix-daemon.service is not the
-# only daemon unit. The failure path therefore: (1) pins every locally-built store path
-# (`ultimate == true` from one `nix path-info --json --all`; substitutes are re-downloadable and are
-# deliberately left as garbage) as DIRECT /nix/var/nix/gcroots/relay-pins symlinks - the legacy
-# `nix-store --add-root --indirect --realise` silently failed on this runner (0 of 1 pinned, the one
-# path carrying a 17.3 GB narSize), (2) stops every nix daemon unit and hard-kills the nix clients
-# before wiping /nix/var/nix/builds and stale /nix/store/*.{chroot,lock}, so nothing re-creates
-# root-only files under the save, then chmods the whole /nix/var/nix tree and re-pings, (3) records
-# the post-kill root picture. A successful build instead roots the final outputs via --out-link.
-# gc-max-store-size-linux takes a byte count - the earlier "6GiB" literal was parsed as six bytes
-# (MAX_STORE_SIZE=6 in the run log); 6442450944 is the intended 6 GiB budget. Only one path was
-# locally built and it is huge (17.3 GB), so the pin matters more than the budget: a pinned path
-# outlives the gc and the compressed save lands well under the shared 10 GB repository quota
-# (266 entries, 0.49 GiB total at round 3).
+# 25.4 GiB store). Round 48394235318 measured the failure chain (byte-budget fix landed, the chmod
+# narrowed the save-tar refusal to a build tmpdir re-created by a still-live daemon build, 6977
+# daemon roots on `{nix-process:5088}` - nix-daemon.service is not the only daemon unit). Round
+# 48449129556 then proved the full kill works: stopping both units and hard-killing every nix client
+# dropped the root picture from 6977 to 225, no build tmpdir re-appeared, and the save's tar ran
+# clean for the first time (the upload still died, but on a GitHub service 503 - an infrastructure
+# fault - and cache-nix-action's "Saved a new cache." text printed anyway; landing is only ever
+# confirmed through the caches API). Two defective mechanisms are replaced in this round: (1) pinning
+# - rounds 2 and 3 both pinned nothing because `nix path-info --json` without an explicit
+# --json-format emits the legacy object-keyed shape, so the jq `.path` expression yielded the
+# literal string "null" and every root attempt targeted a file named null; the pin now asks for
+# --json-format 2 (an array with a real .path field) and falls back to `to_entries` on the legacy
+# shape, (2) garbage collection - the action's `nix store gc --max $R2` exited 0 within 4 ms and
+# freed zero bytes in every round, so the workflow now runs a plain unlimited `nix store gc` itself
+# after the kill (everything unrooted is garbage by definition; substitutes are re-downloadable and
+# are deliberately left as garbage) and the cache action's gc input is gone. A successful build
+# instead roots the final outputs via --out-link.
 #
 # Cache key rotation: the primary key hashes this file, so each relay round that touches this header
 # re-keys the cache. Restore still matches by the `nix-${os}-` prefix (newest first), and the fresh
 # key lets the post step save the grown store as a new entry - a primary-key hit would skip the save
 # and freeze progress at the first round's content.
 #
-# Relay round: 3
+# Relay round: 4
 
 on:
   push:
@@ -128,10 +127,9 @@ jobs:
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'cabal.project', 'scripts/nix/**', '.github/workflows/build-android-core-so.yml') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
-          # Byte count, not a "6GiB" literal: the action parses a plain number as bytes and turned
-          # the old literal into MAX_STORE_SIZE=6 (run 48327493898). 6442450944 = 6 GiB, the bound
-          # kept under the shared 10 GB repository cache quota.
-          gc-max-store-size-linux: 6442450944
+          # No gc-max-store-size-linux here: the action's bounded `nix store gc --max $R2` exited 0
+          # within 4 ms and freed zero bytes in every round (48394235318 and 48449129556), so the
+          # garbage is collected by the explicit unlimited `nix store gc` step further down instead.
 
       - name: Pre-materialize private git FODs
         env:
@@ -284,12 +282,14 @@ jobs:
         id: pin-partial
         # After a timed-out build there is no output path to root yet. `ultimate == true` marks
         # paths this runner's own daemon built (substitutes from cache.nixos.org / the sjtu mirror
-        # are false), which is exactly the expensive prefix a relay round must keep. One
-        # `nix path-info --json --all` query replaces the drv-closure eval, and (unlike the eval)
-        # it is invocable: run 48327493898 died in 100 ms because `timeout` cannot execute a
-        # shell-function wrapper ("timeout: failed to execute process"). Roots are created as plain
-        # symlinks under /nix/var/nix/gcroots - on run 48394235318 the legacy
-        # `nix-store --add-root --indirect --realise` form pinned 0 of 1 ultimate paths while the
+        # are false), which is exactly the expensive prefix a relay round must keep. Rounds 2 and 3
+        # pinned nothing (0 of N) even though the query succeeded: without an explicit --json-format
+        # nix emits the legacy object-keyed shape, the jq `.path` expression yields the literal
+        # string "null", and every root attempt targeted a file named null. The query now asks for
+        # --json-format 2 (an array of objects with a real .path field) and the jq below normalizes
+        # either shape, so the display lines and the pinned count must now agree. Roots are created
+        # as plain symlinks under /nix/var/nix/gcroots - on run 48394235318 the legacy
+        # `nix-store --add-root --indirect --realise` form silently pinned nothing while the
         # 17.3 GB artifact sat one gc away from deletion, so the symlink form (a direct root the
         # daemon honours on its own) is the load-bearing mechanism now.
         if: always() && steps.build.outcome != 'success'
@@ -300,14 +300,22 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p "$RUNNER_TEMP/gc-roots"
-          if ! timeout 180 nix path-info --json --all > "$RUNNER_TEMP/all-paths.json"; then
-            echo "::warning::nix path-info --all failed; skipping GC-root pinning for this round"
-            exit 0
+          if ! timeout 180 nix path-info --json --json-format 2 --all > "$RUNNER_TEMP/all-paths.json" 2>/dev/null; then
+            if ! timeout 180 nix path-info --json --all > "$RUNNER_TEMP/all-paths.json"; then
+              echo "::warning::nix path-info --all failed; skipping GC-root pinning for this round"
+              exit 0
+            fi
           fi
-          jq -r '.[] | select(.ultimate == true) | .path' "$RUNNER_TEMP/all-paths.json" | LC_ALL=C sort -u > "$RUNNER_TEMP/ultimate.txt"
+          jq -r 'if type == "array"
+                 then .[] | {s: .narSize, p: .path, u: .ultimate}
+                 else (to_entries[] | {s: .value.narSize, p: .key, u: .value.ultimate})
+                 end
+                 | select(.u == true) | "\(.s) \(.p)"' \
+            "$RUNNER_TEMP/all-paths.json" | LC_ALL=C sort -rn > "$RUNNER_TEMP/ultimate-rows.txt"
           echo '--- largest locally-built paths (narSize bytes, path) ---'
-          jq -r '.[] | select(.ultimate == true) | "\(.narSize) \(.path)"' "$RUNNER_TEMP/all-paths.json" | LC_ALL=C sort -rn | head -10
-          echo "locally-built (ultimate) paths: $(wc -l < "$RUNNER_TEMP/ultimate.txt"), narSize sum: $(jq '[.[] | select(.ultimate == true) | .narSize] | add // 0' "$RUNNER_TEMP/all-paths.json") bytes"
+          head -10 "$RUNNER_TEMP/ultimate-rows.txt"
+          cut -d' ' -f2- "$RUNNER_TEMP/ultimate-rows.txt" | LC_ALL=C sort -u > "$RUNNER_TEMP/ultimate.txt"
+          echo "locally-built (ultimate) paths: $(wc -l < "$RUNNER_TEMP/ultimate.txt"), narSize sum: $(awk '{s+=$1} END {print s+0}' "$RUNNER_TEMP/ultimate-rows.txt") bytes"
           sudo mkdir -p /nix/var/nix/gcroots/relay-pins
           sudo chmod a+rx /nix/var/nix/gcroots /nix/var/nix/gcroots/relay-pins
           kept=0
@@ -375,6 +383,33 @@ jobs:
           echo '--- root count right before the save ---'
           timeout 30 nix-store --gc --print-roots 2>/dev/null | wc -l || true
 
+      - name: Collect the store's garbage with a plain unlimited gc
+        id: gc-now
+        # The cache action's own gc is deliberately unused (its bounded `nix store gc --max $R2`
+        # exited 0 within 4 ms having deleted nothing, run 48449129556). A plain `nix store gc`
+        # deletes every path outside the closure of a root, and after the pin + kill steps the
+        # only roots left are the relay-pins (this round's locally-built outputs) and the daemon
+        # and profile closures - everything it frees is the substitute layer, which a future
+        # round can re-download from cache.nixos.org. That is the intended trade: the shared
+        # repository cache quota is 10 GB total and only the locally-built prefix is irreplaceable.
+        if: always()
+        run: |
+          set -uo pipefail
+          NIX_BIN="$(command -v nix)"
+          store_bytes() {
+            timeout 180 "$NIX_BIN" --extra-experimental-features nix-command path-info --json --json-format 2 --all 2>/dev/null \
+              | jq '[.[] | .narSize] | add // 0' 2>/dev/null || echo unknown
+          }
+          before="$(store_bytes)"
+          echo "store narSize sum before gc: $before bytes"
+          timeout 600 sudo "$NIX_BIN" --extra-experimental-features nix-command store gc \
+            || echo "::warning::nix store gc returned non-zero"
+          after="$(store_bytes)"
+          echo "store narSize sum after gc: $after bytes"
+          if [ "$before" != unknown ] && [ "$after" != unknown ]; then
+            echo "freed $((before > after ? before - after : 0)) bytes"
+          fi
+
       - name: Record the GC picture for the cache save
         id: gc-picture
         # Decisive diagnostics for the following round: who protects the store right before save.
@@ -390,7 +425,7 @@ jobs:
             echo '--- live temp roots ---'
             sudo cat /nix/var/nix/temproots/* 2>/dev/null | head -5 || true
             echo '--- store narSize sum now ---'
-            timeout 120 nix path-info --json --all 2>/dev/null | jq '[.[] | .narSize] | add' || true
+            timeout 120 nix path-info --json --json-format 2 --all 2>/dev/null | jq '[.[] | .narSize] | add' || true
           } | tee "$RUNNER_TEMP/gc-picture.txt"
 
       - name: Print the seam symbol re-check
