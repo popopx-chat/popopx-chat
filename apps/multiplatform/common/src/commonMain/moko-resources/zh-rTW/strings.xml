@@ -3005,6 +3005,10 @@
     <string name="copilot_autoreply_row_label">自動應答</string>
     <string name="copilot_autoreply_draft_title">本機助理草稿</string>
     <string name="copilot_autoreply_ignore">忽略</string>
+    <string name="ai_engine_pocket_recommended">極速輕量推薦</string>
+    <string name="ai_engine_pocket_description">極速秒出 · 專為手機端側設計，自動應答/草稿/行程辨識毫秒級回應，幾秒完成下載</string>
+    <string name="ai_engine_low_ram_pocket_hint">本機記憶體較小，建議優先下載 MNN-Pocket-0.3B（174 MB）——跑自動應答和草稿足夠順暢。</string>
+    <string name="ai_engine_size_mb">%1$s MB</string>
     <string name="autoreply_title">自動應答</string>
     <string name="autoreply_subtitle">草稿與回覆都在本機產生，產生時訊息不離開裝置。</string>
     <string name="autoreply_mode_section">應答模式</string>

@@ -4901,6 +4901,10 @@
   <string name="ai_engine_models_footnote">يُتحقق من كل ملف مقابل SHA-256 في الكتالوج الموقّع قبل تخزينه مشفّرًا.</string>
   <string name="ai_engine_recommended">موصى به</string>
   <string name="ai_engine_not_recommended">قد لا تكفي ذاكرة هذا الهاتف لتشغيله.</string>
+  <string name="ai_engine_pocket_recommended">خيار سريع وخفيف</string>
+  <string name="ai_engine_pocket_description">إجابات فورية · مصمم للهواتف — الرد التلقائي والمسودات وتحليل المواعيد تستجيب خلال أجزاء من الثانية؛ والتنزيل يكتمل في ثوانٍ</string>
+  <string name="ai_engine_low_ram_pocket_hint">ذاكرة هذا الهاتف محدودة — ابدأ بـ MNN-Pocket-0.3B ‏(174 ميغابايت)؛ فهو كافٍ للرد التلقائي والمسودات ويعمل بسلاسة.</string>
+  <string name="ai_engine_size_mb">%1$s ميغابايت</string>
   <string name="ai_engine_download">تنزيل</string>
   <string name="ai_engine_downloading">جارٍ التنزيل…</string>
   <string name="ai_engine_downloading_percent">جارٍ التنزيل %1$s</string>

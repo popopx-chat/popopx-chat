@@ -51,7 +51,7 @@ class PopopxMnnDownloadSourcesTest {
   @Test
   fun theEmbeddedCatalogResolvesToThePrimaryPlusTheMirrorForEveryFile() {
     val files = PopopxMnnCatalogVerifier().verify().getOrThrow().flatMap { it.files }
-    assertEquals(10, files.size, "2 models × 5 files — the shape the containment proof ran against")
+    assertEquals(15, files.size, "3 models × 5 files — the shape the containment proof ran against")
     for (file in files) {
       val sources = popopxMnnDownloadSources(file.url)
       assertEquals(2, sources.size, file.url)
