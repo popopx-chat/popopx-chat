@@ -296,7 +296,7 @@ struct MainTabView: View {
             ChatsListView()
                 .tabItem { tabLabel(.chats) }
                 .tag(PopopxTab.chats)
-                .badge(unreadCount)
+                .badge(unreadCount > 0 ? Text("\(unreadCount)") : nil)
 
             NavigationStack(path: $contactsTrack.path) {
                 PopopxContactsView()
@@ -436,7 +436,12 @@ struct MainTabView: View {
     /// `totalUnreadCountForAllUsers()` (ChatModel.swift:1187, see spec/state.md#totalUnreadCountForAllUsers):
     /// it takes the matching count from each conversation's `enableNtfs` (all / mentions only), then adds up `users[].unreadCount` for the identities that are not the current one.
     /// This file computes no second unread definition.
-    private var unreadCount: Int { chatModel.totalUnreadCountForAllUsers() }
+    private var unreadCount: Int { Self.tabBadgeCount(chatModel.totalUnreadCountForAllUsers()) }
+
+    /// The per-chat counters can drift one step below zero (a read receipt racing a re-delivery),
+    /// and a tab must render either a positive count or nothing at all — never "-1". The clamp
+    /// lives here, at the single rendering site, not in the shared counter other screens read.
+    static func tabBadgeCount(_ raw: Int) -> Int { max(0, raw) }
 
     private func tabLabel(_ tab: PopopxTab) -> some View {
         Label(tab.title, systemImage: tab.symbol)
