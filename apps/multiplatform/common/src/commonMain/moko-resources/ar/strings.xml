@@ -4441,15 +4441,12 @@
   <string name="link_device_device">الجهاز</string>
   <string name="link_device_address">العنوان</string>
   <string name="link_device_expires">تنتهي في</string>
-  <string name="link_device_sync_history">مزامنة المحادثات الأخيرة</string>
-  <string name="link_device_sync_history_note">يرسل نسخة مشفّرة من الرسائل المخزّنة بعد الربط. أوقفه للربط دون سجل المحادثات.</string>
+  <string name="link_device_phase_note">تُرسل البيانات فقط بعد اختيار حساب على Mac ومسح رمز "Use from desktop".</string>
   <string name="link_device_sync_port">منفذ المزامنة</string>
   <string name="me_linked_devices">الأجهزة المرتبطة</string>
   <string name="linked_devices_empty">لا يوجد سطح مكتب مرتبط. امسح رمز الاقتران الظاهر على الـ Mac للربط.</string>
   <string name="linked_devices_address">عنوان المزامنة</string>
   <string name="linked_devices_linked_at">وقت الربط</string>
-  <string name="linked_devices_on">مفعّل</string>
-  <string name="linked_devices_off">متوقف</string>
   <string name="linked_devices_stats">نشاط المزامنة</string>
   <string name="linked_devices_stat_sent">المغلفات المرسلة</string>
   <string name="linked_devices_stat_received">المغلفات المستلمة</string>
@@ -4989,7 +4986,7 @@
   <string name="me_badge_lifetime_short">دائم</string>
   <string name="popopx_badge_detail_plan_lifetime">دائم (بلا انتهاء)</string>
     <string name="popopx_relay_network_neutral">شبكة ترحيل POPOPX المشفّرة</string>
-  <string name="link_device_linked_toast">تم التفويض والمزامنة مع جهاز Mac</string>
+  <string name="link_device_linked_toast">تم التفويض. تتم مزامنة البيانات بعد اختيار حساب على Mac.</string>
   <string name="ai_engine_expired_prompt_title">العضوية مطلوبة لتنزيل النماذج</string>
   <string name="ai_engine_expired_prompt_body">انتهت فترتك التجريبية أو اشتراكك، لذا تم إيقاف تنزيل النماذج الجديدة مؤقتًا. يظل سجل المحادثات والنماذج المثبّتة متاحًا — فعّل عضويتك للتنزيل مرة أخرى.</string>
   <string name="ai_engine_expired_prompt_cta">تفعيل / تجديد</string>

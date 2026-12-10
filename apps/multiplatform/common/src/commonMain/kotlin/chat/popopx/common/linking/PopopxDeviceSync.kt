@@ -3,6 +3,7 @@ package chat.popopx.common.linking
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxBadgePhase
 import chat.popopx.common.commerce.PopopxCreditsManager
@@ -10,6 +11,9 @@ import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.commerce.PopopxNodeVoucher
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.eco.PopopxEcoSessionStore
+import chat.popopx.common.health.PopopxHealthBrief
+import chat.popopx.common.health.PopopxHealthBriefs
+import chat.popopx.common.health.popopxHealthIsStrictDate
 import chat.popopx.common.model.CIContent
 import chat.popopx.common.model.CIDeleted
 import chat.popopx.common.model.CIDirection
@@ -36,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -74,7 +80,7 @@ import javax.crypto.spec.SecretKeySpec
  * envelope:  PPXSYNC1|<kind>|<id>|urlencoded(k=v&…)
  * kinds:     CONTACTS_SNAPSHOT GROUPS_SNAPSHOT CHANNELS_SNAPSHOT SERVICE_ACCOUNTS_SNAPSHOT
  *            MESSAGE READ_RECEIPT RECALL HISTORY_SNAPSHOT ENTITLEMENT_SNAPSHOT PROFILE_SNAPSHOT
- *            GIFT_CARDS_SNAPSHOT REVOKE
+ *            GIFT_CARDS_SNAPSHOT HEALTH_SNAPSHOT REVOKE
  * roster:    contact rows add conn / agentConn / connStatus / connLevel / viaGroup / verified / link
  *            (the connection's routing identifiers and the contact link); group rows add member /
  *            role / members / channel / relays / active / relayLink / businessType. Unknown keys are
@@ -98,8 +104,19 @@ import javax.crypto.spec.SecretKeySpec
  *            `tier`), never the URI letter; `family` is `badge` or `credits`. The Mac lane has no
  *            reader for this kind yet — it logs "envelope unparsable" until that side ships, which
  *            is tolerated by design.
+ * health:    HEALTH_SNAPSHOT payload = alg=AES-GCM&iv=<b64url>&data=<b64url sealed JSON> — the
+ *            newest local briefing in the Mac's `PopopxHealthSnapshot` shape: day (yyyy-MM-dd),
+ *            optional steps / restingHeartRate / sleepMinutes (Mac ranges: 0…200000 / 20…220 /
+ *            0…1440; out-of-range fields are dropped here, never repaired there) and updatedAtMs.
+ *            Replays are safe: the Mac keeps the newest reading per day and refuses older ones.
  * revoke:    PPX-REVOKE 1 <token>            (either side, to the other side's sync port)
  * ```
+ *
+ * Phase discipline (mirrors the Mac's three-step gate): the link datagram (Step 1) binds the
+ * DEVICE and nothing else — no roster, no entitlement, no history. Every kind above is gated on
+ * the user's Step-3 `Use from desktop` session: when this phone connects to the desktop's
+ * remote-control invitation, [PopopxPhoneSync.confirmSession] releases the full payload and starts
+ * the live mirror; the Mac unlocks its held-frame gate on the same session.
  *
  * The phone sends every envelope to `<lan>:<syncPort>` from the offer. The Mac answers the
  * handshake datagram with `PPX-LINK-ACK 1 <did>` and its own roster on the same socket the phone
@@ -123,6 +140,7 @@ object PopopxDeviceSyncWire {
     ENTITLEMENT_SNAPSHOT,
     PROFILE_SNAPSHOT,
     GIFT_CARDS_SNAPSHOT,
+    HEALTH_SNAPSHOT,
     REVOKE,
   }
 
@@ -179,7 +197,6 @@ data class PopopxLinkedDesktop(
   val syncPort: Int,
   val token: String,
   val linkedAtMs: Long,
-  val syncHistory: Boolean,
 ) {
   val displayName: String
     get() = macName?.takeIf { it.isNotBlank() }
@@ -194,7 +211,11 @@ data class PopopxLinkedDesktop(
  * [Linked] may dismiss as a success — UDP drops silently, so "bytes left the phone" is not a link.
  */
 sealed class PopopxAuthorizeResult {
-  /** The Mac answered `PPX-LINK-ACK` on the linking socket; the link is persisted and running. */
+  /**
+   * The Mac answered `PPX-LINK-ACK` on the linking socket; the device link is persisted and its
+   * listener stays attached. Nothing is synced yet — data leaves only after the user's
+   * `Use from desktop` session connects ([PopopxPhoneSync.confirmSession]).
+   */
   data class Linked(val desktopDeviceId: String?) : PopopxAuthorizeResult()
 
   /** Handshake datagrams left the phone, but no ACK arrived within the window; nothing persisted. */
@@ -244,7 +265,6 @@ object PopopxLinkedDeviceStore {
           put("syncPort", JsonPrimitive(it.syncPort))
           put("token", JsonPrimitive(it.token))
           put("linkedAtMs", JsonPrimitive(it.linkedAtMs))
-          put("syncHistory", JsonPrimitive(it.syncHistory))
         }
       }
       file.writeText(obj.toString())
@@ -265,7 +285,6 @@ object PopopxLinkedDeviceStore {
         ?: obj["syncPort"]?.primitive()?.longOrNull?.toInt() ?: 0,
       token = token,
       linkedAtMs = obj["linkedAtMs"]?.primitive()?.longOrNull ?: 0L,
-      syncHistory = obj["syncHistory"]?.primitive()?.contentOrNull?.toBooleanStrictOrNull() ?: true,
     )
   }.getOrNull()
 }
@@ -785,9 +804,6 @@ object PopopxDeviceSyncOps {
     )
   }
 
-  fun currentEntitlementSignature(nowMs: Long = System.currentTimeMillis()): String =
-    entitlementSignature(currentEntitlementSnapshot(nowMs))
-
   // MARK: - Profile snapshot (F)
 
   fun profileSnapshot(profile: LocalProfile): PopopxProfileSnapshot? {
@@ -884,6 +900,46 @@ object PopopxDeviceSyncOps {
         "${it.creditsAmount ?: 0},${it.period?.name ?: ""}"
     }
 
+  // MARK: - Health snapshot (phone→desktop only)
+
+  /**
+   * The newest briefing re-labelled into the Mac's `PopopxHealthSnapshot` field names (`day`, `steps`,
+   * `restingHeartRate`, `sleepMinutes`, `updatedAtMs`). Fields outside the Mac's ranges are dropped
+   * here, never repaired there — this ledger accepts a resting HR up to 250, the Mac only 220 — and a
+   * row with no surviving metric ships nothing at all. Keys are inserted in sorted order like the
+   * other sealed snapshots.
+   */
+  fun healthEnvelope(brief: PopopxHealthBrief?, token: String): PopopxDeviceSyncWire.Envelope? {
+    if (token.isEmpty() || brief == null) return null
+    if (!popopxHealthIsStrictDate(brief.date)) return null
+    val steps = brief.steps?.takeIf { it in 0..200_000 }
+    val hr = brief.restingHrBpm?.takeIf { it in 20..220 }
+    val sleep = brief.sleepMinutes?.takeIf { it in 0..1_440 }
+    if (steps == null && hr == null && sleep == null) return null
+    val plain = buildJsonObject {
+      put("day", JsonPrimitive(brief.date))
+      hr?.let { put("restingHeartRate", JsonPrimitive(it)) }
+      sleep?.let { put("sleepMinutes", JsonPrimitive(it)) }
+      steps?.let { put("steps", JsonPrimitive(it)) }
+      put("updatedAtMs", JsonPrimitive(brief.importedAtMs))
+    }.toString().toByteArray(StandardCharsets.UTF_8)
+    val sealed = runCatching { PopopxDeviceSyncWire.sealSnapshot(plain, token) }.getOrNull() ?: return null
+    val b64 = Base64.getUrlEncoder().withoutPadding()
+    return PopopxDeviceSyncWire.Envelope(
+      PopopxDeviceSyncWire.Kind.HEALTH_SNAPSHOT,
+      "health-${brief.importedAtMs}",
+      mapOf(
+        "alg" to "AES-GCM",
+        "iv" to b64.encodeToString(sealed.second),
+        "data" to b64.encodeToString(sealed.first),
+      ),
+    )
+  }
+
+  fun healthSignature(brief: PopopxHealthBrief?): String =
+    brief?.let { "${it.date}|${it.steps ?: -1}|${it.restingHrBpm ?: -1}|${it.sleepMinutes ?: -1}|${it.importedAtMs}" }
+      ?: ""
+
   /** Entry point for inbound datagrams. Safe to call from any dispatcher. */
   suspend fun apply(text: String, token: String?): String {
     val envelope = PopopxDeviceSyncWire.decode(text) ?: return "envelope unparsable"
@@ -901,6 +957,7 @@ object PopopxDeviceSyncOps {
         PopopxDeviceSyncWire.Kind.ENTITLEMENT_SNAPSHOT -> "entitlement snapshot is phone-to-desktop only"
         PopopxDeviceSyncWire.Kind.PROFILE_SNAPSHOT -> "profile snapshot is phone-to-desktop only"
         PopopxDeviceSyncWire.Kind.GIFT_CARDS_SNAPSHOT -> "gift cards snapshot is phone-to-desktop only"
+        PopopxDeviceSyncWire.Kind.HEALTH_SNAPSHOT -> "health snapshot is phone-to-desktop only"
         PopopxDeviceSyncWire.Kind.REVOKE -> "revoke envelope is not expected on the phone"
       }
     } catch (e: Throwable) {
@@ -1061,14 +1118,20 @@ private fun kotlinx.serialization.json.JsonElement?.primitive(): JsonPrimitive? 
   if (this is JsonPrimitive) this else null
 
 /**
- * The live sync loop. One channel, one listener, one mirror ticker:
+ * The live sync loop behind the Mac's three-step gate. One channel, one listener, one mirror ticker:
  *
- *  - Authorize sends `PPX-LINK` from the socket the phone will keep listening on, saves the link
- *    record, then (after a short beat) pushes the roster and the optional sealed history snapshot
- *    to the Mac's announced sync port.
+ *  - Step 1 — [authorize] sends `PPX-LINK` from the socket the phone keeps listening on and waits
+ *    for the Mac's `PPX-LINK-ACK`; only then is the record persisted and the listener attached.
+ *    Nothing else leaves: no roster, no entitlement, no history — the Mac's gate still holds every
+ *    kind, so「Mac 未确认此次关联」 cannot be contradicted by data that arrived too early.
+ *  - Step 3 — [confirmSession] fires when this phone's `Use from desktop` session with the Mac
+ *    connects ([installSessionObserver]): the full authorization payload (roster, entitlement,
+ *    profile, gift cards, health) and the sealed history backfill go out, and the mirror starts.
+ *    The Mac unlocks its held frames on the same session.
  *  - Every [MIRROR_INTERVAL_MS] the model is diffed: new text items become MESSAGE, sent items
  *    that turn into SndRcvd become READ_RECEIPT, deleted items become RECALL, and roster changes
- *    become snapshot rows (a removed row is sent once with `deleted=true`).
+ *    become snapshot rows (a removed row is sent once with `deleted=true`). Entitlement, profile,
+ *    gift cards and the newest health briefing move by signature.
  *  - Inbound PPXSYNC1 envelopes go through [PopopxDeviceSyncOps.apply]; `PPX-REVOKE 1 <token>`
  *    from the Mac locks this phone's link too.
  */
@@ -1083,6 +1146,7 @@ object PopopxPhoneSync {
   // write the real config dir. Production always runs with these defaults.
   internal var ackTimeoutMs: Long = ACK_TIMEOUT_MS
   internal var persistOnAuthorize: Boolean = true
+  internal var initialSyncDelayMs: Long = INITIAL_SYNC_DELAY_MS
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val channel = PopopxSyncChannel()
@@ -1094,12 +1158,25 @@ object PopopxPhoneSync {
   @Volatile private var mirrorJob: Job? = null
   @Volatile private var target: PopopxLinkedDesktop? = null
 
-  /** Last entitlement signature the desktop was sent; null = this run has not sent one yet. */
+  /**
+   * Step-3 latch, one per link-run: the session payload left the phone and the mirror is live.
+   * [stop] clears it, so a revoked or re-paired link must pass through a new `Use from desktop`
+   * session before any data travels again. Atomic so the observer and the foreground catch-up
+   * cannot both release the payload.
+   */
+  private val sessionLatch = AtomicReference(false)
+  private val sessionSyncConfirmed: Boolean get() = sessionLatch.get()
+
+  /** Installed once by [installSessionObserver]; survives [stop] so a reconnect is still seen. */
+  @Volatile private var sessionObserverJob: Job? = null
+
+  /** Last entitlement signature the desktop was sent; null = this link-run has not sent one yet. */
   @Volatile private var entitlementSignature: String? = null
 
-  /** Same bookkeeping for the profile and the gift-card table. */
+  /** Same bookkeeping for the profile, the gift-card table and the health briefing. */
   @Volatile private var profileSignature: String? = null
   @Volatile private var giftCardsSignature: String? = null
+  @Volatile private var healthSignature: String? = null
 
   var running by mutableStateOf(false)
     private set
@@ -1115,26 +1192,36 @@ object PopopxPhoneSync {
     PopopxDeviceSyncOps.currentEntitlementSnapshot()
   }
 
-  /** Test seams for the F payloads: production reads the live user profile and vault. */
+  /** Test seams for the F payloads: production reads the live user profile, vault and health ledger. */
   internal var profileSource: () -> PopopxProfileSnapshot? = {
     PopopxDeviceSyncOps.currentProfileSnapshot()
   }
   internal var giftCardsSource: () -> PopopxGiftCardsSnapshot = {
     PopopxDeviceSyncOps.currentGiftCardsSnapshot()
   }
+  internal var healthSource: () -> PopopxHealthBrief? = {
+    PopopxHealthBriefs.state.firstOrNull()
+  }
+
+  /** Test seam for the Step-3 predicate; production asks the live chat model. */
+  internal var sessionConnected: () -> Boolean = { chatModel.connectedToRemote() }
 
   /** Test seam: a recording sender replaces the socket (and the host's journal file) under test. */
   internal var envelopeSender: ((PopopxLinkedDesktop, String) -> Boolean)? = null
 
   /**
-   * Authorizes a scanned offer the honest way: up to [HANDSHAKE_ATTEMPTS] handshake datagrams
-   * [POPOPX_LINK_ATTEMPT_GAP_MS] apart from the long-lived socket, then a bounded wait for the
-   * Mac's `PPX-LINK-ACK` on that same socket. Only [PopopxAuthorizeResult.Linked] means the Mac
-   * actually answered; a network that silently drops the datagrams surfaces as
-   * [PopopxAuthorizeResult.NoAck] (endpoint in the log) and persists nothing, so the card can show
-   * where it tried instead of pretending success.
+   * Step 1 of the Mac's three-step gate: authorizes a scanned offer the honest way — up to
+   * [HANDSHAKE_ATTEMPTS] handshake datagrams [POPOPX_LINK_ATTEMPT_GAP_MS] apart from the
+   * long-lived socket, then a bounded wait for the Mac's `PPX-LINK-ACK` on that same socket. Only
+   * [PopopxAuthorizeResult.Linked] means the Mac actually answered; a network that silently drops
+   * the datagrams surfaces as [PopopxAuthorizeResult.NoAck] (endpoint in the log) and persists
+   * nothing, so the card can show where it tried instead of pretending success.
+   *
+   * Binding sends no data. The record is persisted and the listener stays attached, but every
+   * kind stays withheld until the user's `Use from desktop` session connects and
+   * [confirmSession] releases the payload — the same session the Mac's frame gate unlocks on.
    */
-  suspend fun authorize(offer: PopopxLinkOffer, phoneName: String?, syncHistory: Boolean): PopopxAuthorizeResult =
+  suspend fun authorize(offer: PopopxLinkOffer, phoneName: String?): PopopxAuthorizeResult =
     withContext(Dispatchers.IO) {
       if (!authorizeLock.tryLock()) {
         Log.w(TAG, "phone sync: authorize already in flight, duplicate submit refused")
@@ -1158,7 +1245,6 @@ object PopopxPhoneSync {
         syncPort = offer.syncPort ?: offer.port,
         token = offer.token,
         linkedAtMs = System.currentTimeMillis(),
-        syncHistory = syncHistory,
       )
       // The listener must already be receiving before the first datagram leaves: the Mac answers
       // within milliseconds and its ACK (plus roster) has to land on this socket.
@@ -1199,24 +1285,11 @@ object PopopxPhoneSync {
       target = record
       PopopxLinkedDeviceStore.save(record)
       PopopxSyncJournal.reset()
-      running = true
-      startMirror(record)
-      // The authorization payload is not complete until the Mac holds the roster and the paid
-      // state: the contacts snapshot and the sealed entitlement (badge expiry — the Mac renders
-      // the remaining days from it) leave the socket before this phone reports success, so the
-      // card's "linked" always means "the Mac already has the data". Best-effort like every UDP
-      // send: a drop is retried by the mirror diff and the resume catch-up.
-      runCatching { pushAuthorizationPayload(record) }
-        .onFailure { Log.e(TAG, "phone sync authorization payload: ${it.message}") }
-      if (record.syncHistory && record.token.isNotEmpty()) {
-        scope.launch {
-          delay(INITIAL_SYNC_DELAY_MS)
-          // An uncaught throw in this scope kills the process (no CoroutineExceptionHandler), and
-          // the history push is best-effort like every other UDP send.
-          runCatching { pushHistory(record) }
-            .onFailure { Log.e(TAG, "phone sync initial history: ${it.message}") }
-        }
-      }
+      // Step 1 is a device bind, not a sync: the listener stays attached so the Mac can reach this
+      // socket, but nothing is pushed and no mirror runs. A Step-3 session that is already live
+      // (re-pair while connected) releases the payload now; otherwise the observer fires later.
+      startListening(record)
+      if (sessionConnected()) confirmSession(record)
       PopopxAuthorizeResult.Linked(did)
       } finally {
         authorizeLock.unlock()
@@ -1225,8 +1298,9 @@ object PopopxPhoneSync {
 
   /**
    * Puts a previously linked desktop back in service after a failed re-pair attempt. The record was
-   * never overwritten, so this is the same restart [resume] performs, from memory instead of disk.
-   * The test seam skips it: loopback tests must not attach to whatever real record exists on the host.
+   * never overwritten, so this is the same restart [resume] performs, from memory instead of disk:
+   * listener only — the payload still waits for a Step-3 session. The test seam skips it: loopback
+   * tests must not attach to whatever real record exists on the host.
    */
   private fun restorePrior(prior: PopopxLinkedDesktop?) {
     if (!persistOnAuthorize || prior == null) return
@@ -1235,48 +1309,104 @@ object PopopxPhoneSync {
       return
     }
     target = prior
-    startLoops(prior)
-    scope.launch {
-      runCatching { pushEntitlement(prior) }
-        .onFailure { Log.e(TAG, "phone sync restore entitlement: ${it.message}") }
-      runCatching { pushProfile(prior) }
-        .onFailure { Log.e(TAG, "phone sync restore profile: ${it.message}") }
-      runCatching { pushGiftCards(prior) }
-        .onFailure { Log.e(TAG, "phone sync restore gift cards: ${it.message}") }
-    }
+    startListening(prior)
+    if (sessionConnected()) confirmSession(prior)
     Log.d(TAG, "phone sync: previous link restored after a failed authorize (${prior.lanAddress}:${prior.syncPort})")
   }
 
-  /** Restarts the loops for an already-linked phone; called once per app run from App(). */
+  /** Restarts the listener for an already-linked phone; called once per app run from App(). */
   fun resume() {
     if (running) return
     val record = PopopxLinkedDeviceStore.record ?: return
     if (!channel.open()) return
     target = record
-    startLoops(record)
-    // Catch-up: while the phone was stopped the desktop may have missed changes; one sealed snapshot
-    // each for entitlement and gift cards plus the small profile frame make resume self-healing.
-    scope.launch {
-      runCatching { pushEntitlement(record) }
-        .onFailure { Log.e(TAG, "phone sync resume entitlement: ${it.message}") }
-      runCatching { pushProfile(record) }
-        .onFailure { Log.e(TAG, "phone sync resume profile: ${it.message}") }
-      runCatching { pushGiftCards(record) }
-        .onFailure { Log.e(TAG, "phone sync resume gift cards: ${it.message}") }
-    }
-    // The Mac keeps no phone endpoint across runs in v1, so no handshake is replayed here: the
+    startListening(record)
+    // A session that outlived the process (the Mac pings ahead of us) still releases the payload;
+    // otherwise the gate waits for the next `Use from desktop` connect.
+    if (sessionConnected()) confirmSession(record)
+    // The Mac keeps no phone endpoint across runs in v1, so no handshake is replayed: the
     // listener waits for anything the Mac sends to this socket's port, and outbound traffic needs
     // no invitation.
   }
 
   /**
+   * Watches for the Step-3 session and confirms it when it comes up. [ChatModel.connectedToRemote]
+   * is the phone-side counterpart of the Mac's `currentRemoteHost` gate: it is raised both by a
+   * known host's reconnect and by a fresh `Use from desktop` connect. Installed once; safe across
+   * [stop] so a reconnect after a revoke→re-pair is still seen.
+   */
+  fun installSessionObserver() {
+    if (sessionObserverJob?.isActive == true) return
+    sessionObserverJob = scope.launch {
+      snapshotFlow { chatModel.connectedToRemote() }
+        .distinctUntilChanged()
+        .collect { connected ->
+          if (connected && !sessionSyncConfirmed) {
+            target?.let { record -> runCatching { confirmSessionNow(record) }
+              .onFailure { Log.e(TAG, "phone sync session confirm: ${it.message}") } }
+          }
+        }
+    }
+  }
+
+  /**
+   * Step 3 of the Mac's three-step gate: the user picked an account on the Mac and scanned its
+   * `Use from desktop` code, so the phone-side session is up. The work runs on [scope] — the
+   * connector must not block its caller — and [confirmSessionNow] is the one-shot release itself.
+   */
+  internal fun confirmSession(record: PopopxLinkedDesktop?) {
+    scope.launch {
+      runCatching { confirmSessionNow(record) }
+        .onFailure { Log.e(TAG, "phone sync confirm session: ${it.message}") }
+    }
+  }
+
+  /**
+   * The one-shot Step-3 release: latch, attach the listener, start the mirror, push the full
+   * authorization payload, then the sealed history backfill after a short beat. Idempotent per
+   * link-run via [sessionLatch] — a second observer tick or a resume cannot replay the payload; a
+   * [stop] (revoke, re-pair) requires a fresh `Use from desktop` session before data flows again.
+   */
+  internal suspend fun confirmSessionNow(record: PopopxLinkedDesktop?) {
+    withContext(Dispatchers.IO) {
+      val rec = record ?: target ?: return@withContext
+      if (!sessionLatch.compareAndSet(false, true)) return@withContext
+      target = rec
+      if (!channel.isOpen && !channel.open()) {
+        // Nothing left the phone; give the latch back so the next session can try again.
+        sessionLatch.set(false)
+        Log.w(TAG, "phone sync confirm session: socket unavailable (${rec.lanAddress}:${rec.syncPort})")
+        return@withContext
+      }
+      startListening(rec)
+      startMirror(rec)
+      // The payload is the Mac's held-frame set: roster first, then the sealed entitlement (badge
+      // expiry — the Mac renders the remaining days from it), the profile, the gift cards and the
+      // health briefing. Best-effort like every UDP send: a drop is retried by the mirror diff.
+      runCatching { pushAuthorizationPayload(rec) }
+        .onFailure { Log.e(TAG, "phone sync session payload: ${it.message}") }
+      delay(initialSyncDelayMs)
+      // An uncaught throw in this scope kills the process (no CoroutineExceptionHandler), and the
+      // history push is best-effort like every UDP send.
+      runCatching { pushHistory(rec) }
+        .onFailure { Log.e(TAG, "phone sync initial history: ${it.message}") }
+    }
+  }
+
+  /**
    * Catch-up when the app returns to the foreground (the iOS `resume()` pattern): the paid state,
-   * the profile and the gift-card table, each in one datagram. A no-op while the sync is not
-   * running or no desktop is linked.
+   * the profile, the gift-card table and the health briefing, each in one datagram. A no-op while
+   * the Step-3 session has not been confirmed or no desktop is linked — nothing may travel before
+   * the user's `Use from desktop` authorization.
    */
   fun catchUpEntitlement() {
     val record = target ?: return
     if (!running) return
+    if (!sessionSyncConfirmed) {
+      // Belt and braces: a live session that the observer has not seen yet still releases.
+      if (sessionConnected()) confirmSession(record)
+      return
+    }
     scope.launch {
       runCatching { pushEntitlement(record) }
         .onFailure { Log.e(TAG, "phone sync foreground entitlement: ${it.message}") }
@@ -1284,6 +1414,8 @@ object PopopxPhoneSync {
         .onFailure { Log.e(TAG, "phone sync foreground profile: ${it.message}") }
       runCatching { pushGiftCards(record) }
         .onFailure { Log.e(TAG, "phone sync foreground gift cards: ${it.message}") }
+      runCatching { pushHealth(record) }
+        .onFailure { Log.e(TAG, "phone sync foreground health: ${it.message}") }
     }
   }
 
@@ -1295,9 +1427,11 @@ object PopopxPhoneSync {
     channel.close()
     target = null
     running = false
+    sessionLatch.set(false)
     entitlementSignature = null
     profileSignature = null
     giftCardsSignature = null
+    healthSignature = null
   }
 
   /** Sends `PPX-REVOKE 1 <token>` to the Mac, then forgets the link locally. */
@@ -1319,13 +1453,14 @@ object PopopxPhoneSync {
     }
   }
 
-  private fun startLoops(record: PopopxLinkedDesktop) {
+  /** Attaches the inbound listener (idempotent); Step 1 ends here, data waits for Step 3. */
+  private fun startListening(record: PopopxLinkedDesktop) {
     running = true
+    if (listenJob?.isActive == true) return
     listenJob = channel.startReceiving(scope) { handlePacket(it, record, null, null) }
     listenJob?.invokeOnCompletion {
       if (channel.isOpen.not()) running = false
     }
-    startMirror(record)
   }
 
   /** One dispatcher for every inbound line; the ACK signal is non-null only during authorize. */
@@ -1369,15 +1504,17 @@ object PopopxPhoneSync {
           .onFailure { Log.e(TAG, "phone sync profile diff: ${it.message}") }
         runCatching { diffGiftCards(record) }
           .onFailure { Log.e(TAG, "phone sync gift cards diff: ${it.message}") }
+        runCatching { diffHealth(record) }
+          .onFailure { Log.e(TAG, "phone sync health diff: ${it.message}") }
       }
     }
   }
 
   /**
-   * The contacts snapshot and the sealed entitlement — the two pieces the Mac needs the moment a
-   * link exists — plus the profile frame and the sealed gift-card table. [authorize] runs this
-   * BEFORE it reports [PopopxAuthorizeResult.Linked]; the mirror diff and the resume catch-up
-   * retry it if a datagram dropped.
+   * The Step-3 payload the Mac's frame gate has been holding: the contacts snapshot, the sealed
+   * entitlement, the profile frame, the sealed gift-card table and the sealed health briefing.
+   * [confirmSessionNow] runs this when the `Use from desktop` session connects; the mirror diff
+   * and the foreground catch-up retry it if a datagram dropped.
    */
   internal fun pushAuthorizationPayload(record: PopopxLinkedDesktop) {
     var rosterSent = 0
@@ -1388,17 +1525,16 @@ object PopopxPhoneSync {
       }
     }
     Log.d(TAG, "phone sync: roster pushed ($rosterSent rows)")
-    // The entitlement rides the authorization payload regardless of the history choice: it is
-    // tiny, and the desktop needs the paid state to render the linked-phone row at all.
     pushEntitlement(record)
     pushProfile(record)
     pushGiftCards(record)
+    pushHealth(record)
   }
 
-  /** The optional sealed history backfill, sent after the payload so the link is usable first. */
+  /** The sealed history backfill, sent after the payload so the link is usable first. */
   private suspend fun pushHistory(record: PopopxLinkedDesktop) {
     if (target?.token != record.token) return
-    if (!record.syncHistory || record.token.isEmpty()) return
+    if (record.token.isEmpty()) return
     var limit = 200
     while (limit >= 10) {
       val envelope = historySource(chatSource(), record.token, limit) ?: return
@@ -1438,7 +1574,9 @@ object PopopxPhoneSync {
   }
 
   private fun diffEntitlement(record: PopopxLinkedDesktop) {
-    if (PopopxDeviceSyncOps.currentEntitlementSignature() != entitlementSignature) {
+    // Compare the same source [pushEntitlement] sends: the live badge state in production, the
+    // recording snapshot under test.
+    if (PopopxDeviceSyncOps.entitlementSignature(entitlementSource()) != entitlementSignature) {
       pushEntitlement(record)
     }
   }
@@ -1471,6 +1609,21 @@ object PopopxPhoneSync {
   private fun diffGiftCards(record: PopopxLinkedDesktop) {
     if (PopopxDeviceSyncOps.giftCardsSignature(giftCardsSource()) != giftCardsSignature) {
       pushGiftCards(record)
+    }
+  }
+
+  /** Sealed health briefing (newest ledger row); same at-least-once rule as the entitlement. */
+  private fun pushHealth(record: PopopxLinkedDesktop) {
+    val brief = healthSource() ?: return
+    val envelope = PopopxDeviceSyncOps.healthEnvelope(brief, record.token) ?: return
+    if (sendEnvelope(record, envelope)) {
+      healthSignature = PopopxDeviceSyncOps.healthSignature(brief)
+    }
+  }
+
+  private fun diffHealth(record: PopopxLinkedDesktop) {
+    if (PopopxDeviceSyncOps.healthSignature(healthSource()) != healthSignature) {
+      pushHealth(record)
     }
   }
 

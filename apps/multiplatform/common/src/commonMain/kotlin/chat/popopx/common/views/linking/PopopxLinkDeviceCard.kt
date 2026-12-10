@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.Switch
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
@@ -17,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,9 +45,13 @@ import kotlinx.coroutines.withTimeout
  * socket it keeps listening on and then waits (bounded) for the Mac's `PPX-LINK-ACK` on that same
  * socket. One authorize runs at a time: the button locks on tap and the engine refuses a second
  * submit while the first is in flight. States stay honest: Authorize → "Authorizing…" (progress
- * running) → success toast + the card closes itself, only when the ACK arrived and the contacts
- * snapshot plus the sealed entitlement left the phone; a silent network shows the target `IP:Port`
- * and the timeout instead of a fake success and re-enables the button.
+ * running) → success toast + the card closes itself, only when the ACK arrived; a silent network
+ * shows the target `IP:Port` and the timeout instead of a fake success and re-enables the button.
+ *
+ * Step 1 binds the DEVICE and sends no data — the Mac's three-step gate holds every payload until
+ * the user picks an account there and scans its `Use from desktop` code ([PopopxPhoneSync] then
+ * releases the full set on the confirmed session). There is deliberately no "sync history" toggle:
+ * a bind-time data choice would contradict the gate the Mac enforces.
  */
 @Composable
 fun PopopxLinkDeviceCard(
@@ -59,7 +61,6 @@ fun PopopxLinkDeviceCard(
 ) {
   var sending by remember { mutableStateOf(false) }
   var outcome by remember { mutableStateOf<PopopxAuthorizeResult?>(null) }
-  var syncHistory by remember { mutableStateOf(true) }
   var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
   val live = offer.isLive(nowMs)
 
@@ -71,8 +72,8 @@ fun PopopxLinkDeviceCard(
   }
   LaunchedEffect(outcome) {
     if (outcome is PopopxAuthorizeResult.Linked) {
-      // Success receipt: the Mac's PPX-LINK-ACK arrived and PopopxPhoneSync already pushed the
-      // contacts snapshot and the sealed entitlement — confirm it and close the page by itself.
+      // Success receipt: the Mac's PPX-LINK-ACK arrived. Step 1 bound the device only — the data
+      // waits for the `Use from desktop` session — so confirm and close the page by itself.
       showToast(generalGetString(MR.strings.link_device_linked_toast))
       delay(900)
       onDismiss()
@@ -92,7 +93,7 @@ fun PopopxLinkDeviceCard(
   LaunchedEffect(sending) {
     if (sending) {
       val result = try {
-        withTimeout(8_000) { PopopxPhoneSync.authorize(offer, phoneDisplayName, syncHistory) }
+        withTimeout(8_000) { PopopxPhoneSync.authorize(offer, phoneDisplayName) }
       } catch (e: Exception) {
         PopopxAuthorizeResult.SendFailed
       }
@@ -120,21 +121,11 @@ fun PopopxLinkDeviceCard(
           stringResource(MR.strings.link_device_expires),
           clock.format(Date(offer.expiresAtMs)),
         )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          Column(Modifier.weight(1f)) {
-            Text(stringResource(MR.strings.link_device_sync_history), style = PopopxTypeScale.body)
-            Text(
-              stringResource(MR.strings.link_device_sync_history_note),
-              style = PopopxTypeScale.caption,
-              color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
-            )
-          }
-          Switch(
-            checked = syncHistory,
-            onCheckedChange = { if (!sending && outcome !is PopopxAuthorizeResult.Linked) syncHistory = it },
-            enabled = !sending && outcome !is PopopxAuthorizeResult.Linked,
-          )
-        }
+        Text(
+          stringResource(MR.strings.link_device_phase_note),
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+        )
         if (sending) {
           LinearProgressIndicator(Modifier.fillMaxWidth())
           Text(

@@ -64,10 +64,6 @@ fun PopopxLinkedDevicesSheet(close: () -> Unit) {
               .format(Date(record.linkedAtMs))
           },
         )
-        PopopxLinkedRow(
-          stringResource(MR.strings.link_device_sync_history),
-          stringResource(if (record.syncHistory) MR.strings.linked_devices_on else MR.strings.linked_devices_off),
-        )
       }
       PopopxSection(title = stringResource(MR.strings.linked_devices_stats)) {
         PopopxLinkedRow(stringResource(MR.strings.linked_devices_stat_sent), PopopxSyncJournal.envelopesOut.toString())

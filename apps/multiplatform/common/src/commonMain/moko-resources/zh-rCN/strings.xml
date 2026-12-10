@@ -4441,15 +4441,12 @@
   <string name="link_device_device">设备</string>
   <string name="link_device_address">地址</string>
   <string name="link_device_expires">有效期至</string>
-  <string name="link_device_sync_history">同步近期聊天记录</string>
-  <string name="link_device_sync_history_note">关联后将缓存的聊天记录加密打包发送给桌面端；关闭则只同步名册和后续新消息。</string>
+  <string name="link_device_phase_note">仅在 Mac 上选择账号并扫码「Use from desktop」后，才会向它同步数据。</string>
   <string name="link_device_sync_port">同步端口</string>
   <string name="me_linked_devices">已关联设备</string>
   <string name="linked_devices_empty">尚未关联桌面端。在 Mac 上生成配对二维码并扫码即可关联。</string>
   <string name="linked_devices_address">同步地址</string>
   <string name="linked_devices_linked_at">关联时间</string>
-  <string name="linked_devices_on">开启</string>
-  <string name="linked_devices_off">关闭</string>
   <string name="linked_devices_stats">同步统计</string>
   <string name="linked_devices_stat_sent">已发送信封</string>
   <string name="linked_devices_stat_received">已接收信封</string>
@@ -4989,7 +4986,7 @@
   <string name="me_badge_lifetime_short">永久</string>
   <string name="popopx_badge_detail_plan_lifetime">永久（无到期）</string>
     <string name="popopx_relay_network_neutral">POPOPX 加密中继网络</string>
-  <string name="link_device_linked_toast">已成功授权并同步至 Mac</string>
+  <string name="link_device_linked_toast">已授权。在 Mac 上选择账号后才会同步数据。</string>
   <string name="ai_engine_expired_prompt_title">下载模型需要有效会员</string>
   <string name="ai_engine_expired_prompt_body">您的试用或订阅已到期，新的模型下载已暂停。聊天记录与已安装的模型不受影响——激活会员后即可继续下载。</string>
   <string name="ai_engine_expired_prompt_cta">激活 / 续费</string>

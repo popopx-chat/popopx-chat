@@ -5,6 +5,7 @@ import chat.popopx.common.linking.popopxLinkDatagram
 import java.net.URLEncoder
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -169,6 +170,29 @@ class PopopxLinkDeviceTest {
       assertTrue("outcome is PopopxAuthorizeResult.$failure ->" in src, "$failure path is gone")
     }
     assertTrue("outcome is PopopxAuthorizeResult.Busy ->" in src, "the Busy outcome has no row")
+  }
+
+  @Test
+  fun theCardShowsNoBindTimeDataChoice() {
+    // Step 1 zero-data discipline: the old 「同步近期聊天记录」 switch promised a bind-time data
+    // choice the Mac's gate no longer honours. The card must not offer it, must call the
+    // no-syncHistory authorize entry, and must say when data actually leaves instead.
+    val src = sources("common/src/commonMain/kotlin/chat/popopx/common/views/linking/PopopxLinkDeviceCard.kt")
+    assertFalse("syncHistory" in src, "the bind-time history switch is back")
+    assertFalse("link_device_sync_history" in src, "the removed string is still referenced")
+    assertFalse("Switch(" in src, "the toggle row is back on the card")
+    assertTrue(
+      "PopopxPhoneSync.authorize(offer, phoneDisplayName)" in src,
+      "the card must call the Step-1 authorize entry (no syncHistory argument)",
+    )
+    assertTrue(
+      "stringResource(MR.strings.link_device_phase_note)" in src,
+      "the card must state that data waits for the Use from desktop session",
+    )
+    // The sheet no longer renders a per-link sync toggle either.
+    val sheet = sources("common/src/commonMain/kotlin/chat/popopx/common/views/linking/PopopxLinkedDevicesSheet.kt")
+    assertFalse("syncHistory" in sheet, "the linked-devices sheet still reads syncHistory")
+    assertFalse("link_device_sync_history" in sheet, "the linked-devices sheet still renders the removed toggle row")
   }
 
   private fun sources(relative: String): String {

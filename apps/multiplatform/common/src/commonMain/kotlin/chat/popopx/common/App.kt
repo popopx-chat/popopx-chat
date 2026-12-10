@@ -318,8 +318,11 @@ fun MainScreen() {
     }
     if (appPlatform.isAndroid) {
       LaunchedEffect(Unit) {
-        // Reattaches the PPXSYNC1 loops for an already-linked phone; a no-op when unlinked.
+        // Reattaches the PPXSYNC1 listener for an already-linked phone; a no-op when unlinked.
         PopopxPhoneSync.resume()
+        // Step 3 of the Mac's three-step gate: the held payload is released only when the
+        // `Use from desktop` session connects, never at bind time.
+        PopopxPhoneSync.installSessionObserver()
       }
     }
 
