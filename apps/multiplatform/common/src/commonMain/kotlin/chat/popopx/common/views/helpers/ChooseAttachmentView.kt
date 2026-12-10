@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.model.ChatController
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.ui.components.PopopxChip
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxFieldSurface
@@ -92,6 +93,8 @@ private val SECURE_DEFAULT_TTL_SECONDS = PopopxSecureRoute.DEFAULT_TTL_SECONDS
  * open a sheet the chat view owns. The four direct-only cells follow iOS's `plusActions` filter:
  * red packet, both gift cards and schedule exist only where their receipts have a single
  * destination (ComposeView.swift:1730-1743; the 2026-11-19 ruling rules out group red packets).
+ * The two gift cards additionally mint credits, which is a phone-only write: the desktop panel
+ * does not list them (the desktop sees received cards as a read-only mirror in the wallet).
  *
  * [burnSeconds] is the composer's one burn value (the toolbar key reads it too); null means the
  * host does not own one. [secureSeconds] is the top-secret tier (null = unarmed); the secure cell
@@ -122,6 +125,10 @@ fun ChooseAttachmentView(
       }
   ) {
     val commerceCells = directChat && sendMsgEnabled
+    // Gift cards (both kinds) mint on the phone apps only: the cards' only write entries are the
+    // phone commerce surface and these sheets, so the desktop "+" panel hides them and keeps the
+    // read-only mirror in the entitlement view as the single place a desktop sees them.
+    val giftCells = commerceCells && !appPlatform.isDesktop
     val cells = listOfNotNull(
       PlusCell(stringResource(MR.strings.plus_panel_album), MR.images.ic_add_photo, AttachmentOption.GalleryImage),
       PlusCell(stringResource(MR.strings.plus_panel_camera), MR.images.ic_camera_enhance, AttachmentOption.CameraPhoto),
@@ -132,8 +139,8 @@ fun ChooseAttachmentView(
       PlusCell(stringResource(MR.strings.plus_panel_secure), MR.images.ic_secure_shield_lock, AttachmentOption.Secure),
       PlusCell(stringResource(MR.strings.plus_panel_profile), MR.images.ic_id_card, AttachmentOption.PersonalProfile),
       if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_red_packet), MR.images.ic_redeem, AttachmentOption.RedPacket) else null,
-      if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_gift_card), MR.images.ic_card_giftcard, AttachmentOption.GiftCard) else null,
-      if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_credits_gift_card), MR.images.ic_card_giftcard_outline, AttachmentOption.CreditsGiftCard) else null,
+      if (giftCells) PlusCell(stringResource(MR.strings.plus_panel_gift_card), MR.images.ic_card_giftcard, AttachmentOption.GiftCard) else null,
+      if (giftCells) PlusCell(stringResource(MR.strings.plus_panel_credits_gift_card), MR.images.ic_card_giftcard_outline, AttachmentOption.CreditsGiftCard) else null,
       if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_schedule), MR.images.ic_calendar, AttachmentOption.Schedule) else null,
     )
     val burn = burnSeconds

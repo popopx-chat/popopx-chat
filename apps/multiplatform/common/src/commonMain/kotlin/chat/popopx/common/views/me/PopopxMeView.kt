@@ -434,7 +434,12 @@ private fun MeAssetsCard(overrides: PopopxMeOverrides?) {
   ) {
     if (creditsEnabled) {
       // Stacked, like iOS: the title keeps its full first line and the balance sits below it.
-      val balance = runCatching { PopopxCreditsManager.shared.balance }.getOrDefault(0)
+      // The revision is observable state: the phone's ENTITLEMENT_SNAPSHOT is booked through the
+      // credits manager, so reading it here repaints the balance without a tap or a relaunch.
+      val creditsRevision = runCatching { PopopxCreditsManager.shared.revision }.getOrDefault(0)
+      val balance = remember(creditsRevision) {
+        runCatching { PopopxCreditsManager.shared.balance }.getOrDefault(0)
+      }
       PopopxPickerRow(
         label = stringResource(MR.strings.me_credits_wallet),
         value = stringResource(MR.strings.commerce_credits_amount, balance),
@@ -522,7 +527,10 @@ private fun showEntitlement() {
 
 @Composable
 private fun MeSpaceCard(startModalCount: Int) {
-  val voucherCount = remember(startModalCount) {
+  // The vault revision is observable state: a snapshot imported by the phone sync bumps it, so a
+  // card that arrives (or is consumed) on the phone updates this count without reopening the page.
+  val vaultRevision = PopopxP2PVoucherVault.shared.revision
+  val voucherCount = remember(startModalCount, vaultRevision) {
     PopopxP2PVoucherVault.shared.badgeVouchers(PopopxVoucherState.UNUSED).count()
   }
   PopopxSection(title = stringResource(MR.strings.me_group_space)) {
@@ -544,8 +552,12 @@ private fun MeSpaceCard(startModalCount: Int) {
       onClick = { showPopopxMyAddress(chatModel) }
     )
     PopopxDivider()
+    // Desktop redeems nothing: the row is a door into the read-only gift-card mirror, so it takes
+    // the mirror's own title instead of the phone's 「redeem code」 label.
     PopopxPickerRow(
-      label = stringResource(MR.strings.badges_redeem_code_button),
+      label = stringResource(
+        if (appPlatform.isDesktop) MR.strings.ent_mint_title else MR.strings.badges_redeem_code_button
+      ),
       value = if (voucherCount > 0) stringResource(MR.strings.me_vouchers_available).format(voucherCount) else null,
       icon = MR.images.ic_redeem,
       tint = PopopxBrand,

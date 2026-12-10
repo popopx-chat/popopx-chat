@@ -1,5 +1,8 @@
 package chat.popopx.common.commerce
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import chat.popopx.common.crypto.hexEncode
 import chat.popopx.common.crypto.randomBytes
 import chat.popopx.common.platform.settings
@@ -78,6 +81,15 @@ class PopopxP2PVoucherVault(
   private val nowMs: () -> Long = { commerceNowMs() },
 ) {
   private val issued = ArrayList<PopopxNodeVoucher>()
+
+  /**
+   * Observable version of the voucher table, bumped whenever rows change from something other than
+   * this screen's own tap (a phone `GIFT_CARDS_SNAPSHOT` import, a sign-out clear). Compose screens
+   * that list vouchers read it so a card the phone minted, redeemed or discarded — or the whole
+   * table dropped by a revoke — repaints here without reopening the page.
+   */
+  var revision by mutableStateOf(0)
+    private set
 
   /** Receiving side: the grant text the peer brought back inside the ACK, keyed by voucher id (`:66-69`). */
   private val received = LinkedHashMap<String, PopopxBadgeGrant>()
@@ -521,6 +533,7 @@ class PopopxP2PVoucherVault(
       return -1
     }
     defaults.putLong(PopopxCommerceKeys.INHERITED_VOUCHERS_WATERMARK, updatedAtMs)
+    if (changed > 0) revision += 1
     return changed
   }
 
@@ -540,6 +553,8 @@ class PopopxP2PVoucherVault(
       if (!store.writeList(PopopxNodeVoucher.serializer(), PopopxCommerceKeys.VOUCHERS, issued)) {
         issued.clear()
         issued.addAll(rollback)
+      } else {
+        revision += 1
       }
     }
     defaults.remove(PopopxCommerceKeys.INHERITED_VOUCHERS_WATERMARK)

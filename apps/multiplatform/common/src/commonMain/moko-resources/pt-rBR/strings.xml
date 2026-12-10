@@ -3627,6 +3627,11 @@
     <string name="ent_mint_error_keychain">A chave de assinatura não está disponível. Nada foi cobrado.</string>
     <string name="ent_copy_code">Copiar código</string>
     <string name="ent_copied">Copiado</string>
+    <string name="ent_giftcards_empty">Ainda não há cartões-presente — os cartões cunhados ou recebidos no celular aparecem aqui.</string>
+    <string name="ent_giftcards_state_unused">Não utilizado</string>
+    <string name="ent_giftcards_state_redeemed">Resgatado</string>
+    <string name="ent_giftcards_state_consumed">Recebido</string>
+    <string name="ent_mobile_only_guidance">Recarregar créditos, cunhar cartões-presente e usar códigos de resgate acontece no app iOS ou Android.</string>
     <string name="me_my_profile">Meu perfil</string>
     <string name="me_vouchers_available">%d disponíveis</string>
     <string name="me_help_row">Ajuda e sobre</string>

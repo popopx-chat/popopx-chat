@@ -3627,6 +3627,11 @@
     <string name="ent_mint_error_keychain">서명 키를 사용할 수 없어요. 차감된 것은 없어요.</string>
     <string name="ent_copy_code">코드 복사</string>
     <string name="ent_copied">복사됨</string>
+    <string name="ent_giftcards_empty">아직 기프트 카드가 없습니다 — 휴대폰에서 발행하거나 받은 카드가 여기에 표시됩니다.</string>
+    <string name="ent_giftcards_state_unused">미사용</string>
+    <string name="ent_giftcards_state_redeemed">교환됨</string>
+    <string name="ent_giftcards_state_consumed">수령됨</string>
+    <string name="ent_mobile_only_guidance">크레딧 충전, 기프트 카드 발행 및 교환 코드 사용은 iOS 또는 Android 앱에서 진행됩니다.</string>
     <string name="me_my_profile">내 프로필</string>
     <string name="me_vouchers_available">%d개 사용 가능</string>
     <string name="me_help_row">도움말 및 정보</string>

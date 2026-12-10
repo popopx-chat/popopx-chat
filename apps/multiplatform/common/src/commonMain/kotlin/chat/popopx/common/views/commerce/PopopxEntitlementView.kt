@@ -36,9 +36,11 @@ import chat.popopx.common.commerce.PopopxCreditsEntry
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxInheritedEntitlement
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
+import chat.popopx.common.commerce.PopopxNodeVoucher
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxRedeemCode
 import chat.popopx.common.commerce.PopopxRedeemEnvelope
+import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.commerce.commerceNowMs
 import chat.popopx.common.cfgsec.PopopxSmpTablePinRepair
 import chat.popopx.common.crypto.base64UrlEncode
@@ -73,10 +75,13 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
-// The one screen behind the header pill and the Me page badge row: state, the three activation loops the user asked
-// for (phone inheritance is displayed here, credit checkout and code redemption run here), the credits ledger, and
-// gift-card minting with a copyable code + QR. The phone's own snapshot is written by the ENTITLEMENT_SNAPSHOT
-// envelope handler, never by this file; this file only reads the inherited row.
+// The one screen behind the header pill and the Me page badge row: state, the plan section, the
+// credits ledger, the phone's synced entitlement — and, on phones only, the two write surfaces
+// (credit checkout and code redemption). Desktop is a 100% read-only mirror: topping up, minting
+// gift cards and redeeming codes happen in the iOS/Android apps, and the write panels are replaced
+// by the synced gift-card list plus one neutral guidance line. Balance and ledger read the
+// manager's observable `revision`, so an `ENTITLEMENT_SNAPSHOT` from the phone repaints an open
+// page in the same frame; nothing in this file writes an inherited row.
 
 private sealed class EntRedeemState {
   object Idle : EntRedeemState()
@@ -94,9 +99,9 @@ fun PopopxEntitlementView(close: () -> Unit) {
   val vault = PopopxP2PVoucherVault.shared
   val scope = rememberCoroutineScope()
 
-  // The managers' phase is Compose state; the balance and the ledger are plain getters, so this counter is what
-  // makes a purchase or a mint repaint them in the same frame.
-  var creditsVersion by remember { mutableStateOf(0) }
+  // The badge phase is Compose state already; the balance and the ledger are plain getters, so this
+  // page reads the manager's observable revision instead of a local counter — that is what makes a
+  // phone snapshot repaint an open wallet in the same frame (task: sync must be live, no relaunch).
   var nowMs by remember { mutableStateOf(commerceNowMs()) }
   LaunchedEffect(Unit) {
     badgeManager.loadIfNeeded()
@@ -111,13 +116,15 @@ fun PopopxEntitlementView(close: () -> Unit) {
   val phase = badgeManager.phase
   val inherited = badgeManager.inherited
   val permanent = badgeManager.effectivePermanent(nowMs)
-  val balance = remember(creditsVersion) { credits.balance }
-  val entries = remember(creditsVersion) { credits.recentEntries }
+  val balance = remember(credits.revision) { credits.balance }
+  val entries = remember(credits.revision) { credits.recentEntries }
 
   var confirmPeriod by remember { mutableStateOf<PopopxNodeBadgePeriod?>(null) }
   var purchasing by remember { mutableStateOf<PopopxNodeBadgePeriod?>(null) }
   var purchaseError by remember { mutableStateOf<PopopxBadgeCreditsError?>(null) }
 
+  // The write-panel state stays defined on every platform (this file is shared with the phones);
+  // on desktop no UI trigger reaches it — the panels are behind `entPlanPurchaseAllowed()`.
   var redeemInput by remember { mutableStateOf("") }
   var redeemState by remember { mutableStateOf<EntRedeemState>(EntRedeemState.Idle) }
 
@@ -134,7 +141,6 @@ fun PopopxEntitlementView(close: () -> Unit) {
           credits.purchaseBadge(period, "Desktop checkout · ${period.days}-day privacy node badge")
         }
         badgeManager.recompute()
-        creditsVersion += 1
         confirmPeriod = null
       } catch (e: PopopxBadgeCreditsError) {
         purchaseError = e
@@ -183,7 +189,6 @@ fun PopopxEntitlementView(close: () -> Unit) {
           ),
         ) ?: throw PopopxBadgeCreditsError.SignalRejected
         vault.recordCodeDigest(PopopxCommerceSignature.shortDigest(code), voucher.voucherId)
-        creditsVersion += 1
         // The result is the same card face every other mint path presents (iOS `.sheet(item:)`): the
         // inline panel this used to draw sat below the fold and clamped the code to three lines, so a
         // user who minted saw "已铸造" and no code (field report 2026-12-10). The code itself is not
@@ -242,7 +247,6 @@ fun PopopxEntitlementView(close: () -> Unit) {
           ),
         ) ?: throw PopopxBadgeCreditsError.SignalRejected
         vault.recordCodeDigest(PopopxCommerceSignature.shortDigest(code), voucher.voucherId)
-        creditsVersion += 1
         // Same card face as mintBadge: the already-signed credit code travels into the presenter.
         ModalManager.center.showCustomModal { closeCard ->
           PopopxGiftCardPresenter(
@@ -306,7 +310,6 @@ fun PopopxEntitlementView(close: () -> Unit) {
               }
               badgeManager.recompute()
             }
-            creditsVersion += 1
             redeemState = EntRedeemState.Done(current.credit)
           }
           is PopopxRedemptionOutcome.Failed -> redeemState = EntRedeemState.Failed
@@ -331,9 +334,9 @@ fun PopopxEntitlementView(close: () -> Unit) {
       }
       SectionSpacer()
 
-      // Purchase and renewal live on the phone apps only. The desktop build keeps the balance,
-      // redeem and mint below, but this section is read-only: no plan button, no confirm row and
-      // no checkout call exists to reach — the hint is the whole section on desktop.
+      // Purchase and renewal live on the phone apps only. This section is read-only on desktop:
+      // no plan button, no confirm row and no checkout call exists to reach — the hint is the
+      // whole section on desktop.
       SectionView(stringResource(MR.strings.ent_plan_title)) {
         if (!entPlanPurchaseAllowed()) {
           Text(
@@ -407,87 +410,101 @@ fun PopopxEntitlementView(close: () -> Unit) {
       }
       SectionSpacer()
 
-      SectionView(stringResource(MR.strings.ent_redeem_title)) {
-        Text(
-          stringResource(MR.strings.ent_redeem_hint),
-          fontSize = 13.sp,
-          color = PopopxLabelHint,
-          modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING).padding(top = 12.dp),
-        )
-        Column(Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING, vertical = 8.dp)) {
-          OutlinedTextField(
-            value = redeemInput,
-            onValueChange = { redeemInput = it },
-            placeholder = { Text(stringResource(MR.strings.ent_redeem_placeholder), fontSize = 13.sp) },
-            singleLine = true,
-            enabled = redeemState !is EntRedeemState.Waiting,
-            modifier = Modifier.fillMaxWidth(),
+      // Phones keep both write surfaces (code redemption and gift-card minting). Desktop is a
+      // 100% read-only mirror: the same spot shows the gift cards the phone synced (status follows
+      // the phone, nothing can be minted or redeemed here) and one neutral line saying where those
+      // actions live. Topping up a wallet and minting converge to iOS/Android by product ruling.
+      if (entPlanPurchaseAllowed()) {
+        SectionView(stringResource(MR.strings.ent_redeem_title)) {
+          Text(
+            stringResource(MR.strings.ent_redeem_hint),
+            fontSize = 13.sp,
+            color = PopopxLabelHint,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING).padding(top = 12.dp),
           )
-          PopopxPrimaryButton(
-            text = stringResource(MR.strings.ent_redeem_action),
-            onClick = { redeemCurrentInput() },
-            modifier = Modifier.padding(top = 8.dp),
-            enabled = redeemInput.isNotBlank() && redeemState !is EntRedeemState.Waiting,
-            loading = redeemState is EntRedeemState.Waiting,
-          )
+          Column(Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING, vertical = 8.dp)) {
+            OutlinedTextField(
+              value = redeemInput,
+              onValueChange = { redeemInput = it },
+              placeholder = { Text(stringResource(MR.strings.ent_redeem_placeholder), fontSize = 13.sp) },
+              singleLine = true,
+              enabled = redeemState !is EntRedeemState.Waiting,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            PopopxPrimaryButton(
+              text = stringResource(MR.strings.ent_redeem_action),
+              onClick = { redeemCurrentInput() },
+              modifier = Modifier.padding(top = 8.dp),
+              enabled = redeemInput.isNotBlank() && redeemState !is EntRedeemState.Waiting,
+              loading = redeemState is EntRedeemState.Waiting,
+            )
+          }
+          EntRedeemStatus(redeemState)
         }
-        EntRedeemStatus(redeemState)
-      }
-      SectionSpacer()
+        SectionSpacer()
 
-      SectionView(stringResource(MR.strings.ent_mint_title)) {
-        Text(
-          stringResource(MR.strings.ent_mint_hint),
-          fontSize = 13.sp,
-          color = PopopxLabelHint,
-          modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING).padding(top = 12.dp),
-        )
-        Column(
-          Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING, vertical = 8.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          val monthlyLabel = stringResource(
-            MR.strings.ent_mint_badge_monthly, PopopxNodeBadgePeriod.MONTHLY.creditsCost,
+        SectionView(stringResource(MR.strings.ent_mint_title)) {
+          Text(
+            stringResource(MR.strings.ent_mint_hint),
+            fontSize = 13.sp,
+            color = PopopxLabelHint,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING).padding(top = 12.dp),
           )
-          val annualLabel = stringResource(
-            MR.strings.ent_mint_badge_annual, PopopxNodeBadgePeriod.ANNUAL.creditsCost,
-          )
-          PopopxSecondaryButton(
-            text = monthlyLabel,
-            onClick = { mintBadge(PopopxNodeBadgePeriod.MONTHLY) },
-            enabled = mintingAction == null,
-            loading = mintingAction == PopopxCreditsCopy.voucherExchange(PopopxNodeBadgePeriod.MONTHLY, 1),
-            icon = MR.images.ic_qr_code,
-          )
-          PopopxSecondaryButton(
-            text = annualLabel,
-            onClick = { mintBadge(PopopxNodeBadgePeriod.ANNUAL) },
-            enabled = mintingAction == null,
-            loading = mintingAction == PopopxCreditsCopy.voucherExchange(PopopxNodeBadgePeriod.ANNUAL, 1),
-            icon = MR.images.ic_qr_code,
-          )
-          for (amount in PopopxCommerceLimits.CREDIT_GIFT_AMOUNTS) {
+          Column(
+            Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            val monthlyLabel = stringResource(
+              MR.strings.ent_mint_badge_monthly, PopopxNodeBadgePeriod.MONTHLY.creditsCost,
+            )
+            val annualLabel = stringResource(
+              MR.strings.ent_mint_badge_annual, PopopxNodeBadgePeriod.ANNUAL.creditsCost,
+            )
             PopopxSecondaryButton(
-              text = stringResource(MR.strings.ent_mint_credit_amount, amount, amount),
-              onClick = { mintCredit(amount) },
+              text = monthlyLabel,
+              onClick = { mintBadge(PopopxNodeBadgePeriod.MONTHLY) },
               enabled = mintingAction == null,
-              loading = mintingAction == PopopxCreditsCopy.creditVoucherExchange(amount, 1),
-              icon = MR.images.ic_bolt,
+              loading = mintingAction == PopopxCreditsCopy.voucherExchange(PopopxNodeBadgePeriod.MONTHLY, 1),
+              icon = MR.images.ic_qr_code,
+            )
+            PopopxSecondaryButton(
+              text = annualLabel,
+              onClick = { mintBadge(PopopxNodeBadgePeriod.ANNUAL) },
+              enabled = mintingAction == null,
+              loading = mintingAction == PopopxCreditsCopy.voucherExchange(PopopxNodeBadgePeriod.ANNUAL, 1),
+              icon = MR.images.ic_qr_code,
+            )
+            for (amount in PopopxCommerceLimits.CREDIT_GIFT_AMOUNTS) {
+              PopopxSecondaryButton(
+                text = stringResource(MR.strings.ent_mint_credit_amount, amount, amount),
+                onClick = { mintCredit(amount) },
+                enabled = mintingAction == null,
+                loading = mintingAction == PopopxCreditsCopy.creditVoucherExchange(amount, 1),
+                icon = MR.images.ic_bolt,
+              )
+            }
+          }
+          mintError?.let { error ->
+            EntErrorLine(
+              when (error) {
+                is PopopxBadgeCreditsError.InsufficientCredits -> stringResource(MR.strings.ent_mint_insufficient)
+                // The queue could not be opened: network, TLS verification, or the server refusing the
+                // invitation. Distinct from the generic line so "nothing was charged" stops hiding the
+                // leg that failed; the durable log carries the exact stage.
+                is PopopxBadgeCreditsError.ConnectionUnavailable -> stringResource(MR.strings.ent_mint_error_connection)
+                is PopopxBadgeCreditsError.KeychainUnavailable -> stringResource(MR.strings.ent_mint_error_keychain)
+                else -> stringResource(MR.strings.ent_error_generic)
+              },
             )
           }
         }
-        mintError?.let { error ->
-          EntErrorLine(
-            when (error) {
-              is PopopxBadgeCreditsError.InsufficientCredits -> stringResource(MR.strings.ent_mint_insufficient)
-              // The queue could not be opened: network, TLS verification, or the server refusing the
-              // invitation. Distinct from the generic line so "nothing was charged" stops hiding the
-              // leg that failed; the durable log carries the exact stage.
-              is PopopxBadgeCreditsError.ConnectionUnavailable -> stringResource(MR.strings.ent_mint_error_connection)
-              is PopopxBadgeCreditsError.KeychainUnavailable -> stringResource(MR.strings.ent_mint_error_keychain)
-              else -> stringResource(MR.strings.ent_error_generic)
-            },
-          )
+      } else {
+        SectionView(stringResource(MR.strings.ent_mint_title)) {
+          EntGiftCardMirror(vault)
+        }
+        SectionSpacer()
+        SectionView(null) {
+          EntMobileOnlyGuidance()
         }
       }
       SectionBottomSpacer()
@@ -620,11 +637,85 @@ private fun EntSyncRow(inherited: PopopxInheritedEntitlement?) {
 }
 
 /**
- * Whether the badge plan section may offer purchase / renewal. Desktop is display-only: buying
- * and renewing happen in the phone apps, and no checkout path exists on a Mac. Android keeps the
- * full flow. A named predicate so the test can pin the rule instead of grepping a branch.
+ * Whether this build may offer any commerce WRITE action — purchase, renewal, gift-card minting,
+ * code redemption. Desktop is a 100% read-only mirror: money actions happen in the phone apps, and
+ * a Mac only displays what the phone synced. Android keeps the full flow. A named predicate so the
+ * tests can pin the rule instead of grepping a branch.
  */
 internal fun entPlanPurchaseAllowed(): Boolean = !appPlatform.isDesktop
+
+/**
+ * The desktop twin of the two write panels: the gift-card table the phone synced, rendered
+ * read-only. Rows follow the phone's states (a card redeemed or discarded there updates here on
+ * the next `GIFT_CARDS_SNAPSHOT`), and there is no generate / redeem / discard control — the code
+ * secret never leaves the phone. [PopopxP2PVoucherVault.revision] is read so an import repaints an
+ * already-open page in the same frame.
+ */
+@Composable
+private fun EntGiftCardMirror(vault: PopopxP2PVoucherVault) {
+  val revision = vault.revision
+  val rows = remember(revision) { vault.vouchers().sortedByDescending { it.mintedAtMs } }
+  if (rows.isEmpty()) {
+    Text(
+      stringResource(MR.strings.ent_giftcards_empty),
+      fontSize = 13.sp,
+      color = PopopxLabelHint,
+      modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING).padding(top = 12.dp, bottom = 4.dp),
+    )
+  } else {
+    for (voucher in rows) {
+      EntGiftCardRow(voucher)
+    }
+  }
+}
+
+@Composable
+private fun EntGiftCardRow(voucher: PopopxNodeVoucher) {
+  val title = voucher.creditsAmount
+    ?.let { stringResource(MR.strings.gift_credit_card_title_format, it) }
+    ?: stringResource(MR.strings.gift_voucher_title_format, voucher.badgeDays)
+  val stateText = when (voucher.state) {
+    PopopxVoucherState.UNUSED -> stringResource(MR.strings.ent_giftcards_state_unused)
+    PopopxVoucherState.REDEEMED -> stringResource(MR.strings.ent_giftcards_state_redeemed)
+    PopopxVoucherState.CONSUMED -> stringResource(MR.strings.ent_giftcards_state_consumed)
+  }
+  Row(
+    Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING, vertical = 9.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(
+      painterResource(MR.images.ic_card_giftcard),
+      null,
+      Modifier.size(16.dp),
+      tint = if (voucher.state == PopopxVoucherState.UNUSED) PopopxBrand else PopopxLabelHint,
+    )
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text("${entDay(voucher.mintedAtMs)} · $stateText", fontSize = 11.sp, color = PopopxLabelHint)
+    }
+  }
+}
+
+/**
+ * The single neutral line that replaces the desktop write panels. Deliberately link-free and
+ * neutral: it names WHERE the actions live (the phone apps) without pointing at anything a Mac
+ * can click.
+ */
+@Composable
+private fun EntMobileOnlyGuidance() {
+  Row(
+    Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(painterResource(MR.images.ic_smartphone), null, Modifier.size(18.dp), tint = PopopxLabelHint)
+    Text(
+      stringResource(MR.strings.ent_mobile_only_guidance),
+      fontSize = 13.sp,
+      color = PopopxLabelHint,
+      modifier = Modifier.padding(start = 8.dp),
+    )
+  }
+}
 
 @Composable
 private fun EntPlan(

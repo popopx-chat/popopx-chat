@@ -86,6 +86,26 @@ class PopopxCreditsInheritanceTest {
   }
 
   @Test
+  fun onlyAFrameThatMovesTheBalanceBumpsTheObservableRevision() {
+    val fixture = CommerceFixture()
+    val manager = fixture.seed(100)
+    val before = manager.revision
+
+    assertTrue(manager.reconcileInheritedBalance(500, 2_000, "inherited from phone"))
+    val afterMove = manager.revision
+    assertTrue(afterMove > before, "an accepted snapshot that moves the balance must repaint observable readers")
+
+    // A newer frame landing on the SAME balance changes nothing: no row, no bump, no repaint.
+    assertTrue(manager.reconcileInheritedBalance(500, 2_500, "inherited from phone"))
+    assertEquals(afterMove, manager.revision, "a no-op snapshot must not wake anyone")
+
+    // A stale frame is refused: watermark and revision both stay put.
+    assertFalse(manager.reconcileInheritedBalance(900, 1_500, "stale"))
+    assertEquals(afterMove, manager.revision, "a refused frame must not repaint")
+    assertEquals(500, manager.balance)
+  }
+
+  @Test
   fun desktopCheckoutDebitsSignsAndLightsInOneStep() {
     val fixture = CommerceFixture()
     fixture.seed(1_000)

@@ -3627,6 +3627,11 @@
     <string name="ent_mint_error_keychain">مفتاح التوقيع غير متاح. لم يُخصم شيء.</string>
     <string name="ent_copy_code">نسخ الرمز</string>
     <string name="ent_copied">نُسخ</string>
+    <string name="ent_giftcards_empty">لا توجد بطاقات هدايا بعد — تظهر هنا البطاقات التي تُسك أو تُستلم على هاتفك.</string>
+    <string name="ent_giftcards_state_unused">غير مستخدمة</string>
+    <string name="ent_giftcards_state_redeemed">تم استبدالها</string>
+    <string name="ent_giftcards_state_consumed">تم استلامها</string>
+    <string name="ent_mobile_only_guidance">يتم شحن الرصيد وسك بطاقات الهدايا واستخدام رموز الاستبدال في تطبيق iOS أو Android.</string>
     <string name="me_my_profile">ملفي الشخصي</string>
     <string name="me_vouchers_available">%d متاحة</string>
     <string name="me_help_row">المساعدة وحول</string>

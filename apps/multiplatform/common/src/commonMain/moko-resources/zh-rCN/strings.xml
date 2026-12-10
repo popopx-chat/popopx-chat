@@ -3469,6 +3469,11 @@
   <string name="ent_mint_error_keychain">签名密钥不可用，未扣除任何算力点。</string>
   <string name="ent_copy_code">复制代码</string>
   <string name="ent_copied">已复制</string>
+  <string name="ent_giftcards_empty">暂无礼品卡 —— 手机端铸造或收到的礼品卡会显示在这里。</string>
+  <string name="ent_giftcards_state_unused">未使用</string>
+  <string name="ent_giftcards_state_redeemed">已兑换</string>
+  <string name="ent_giftcards_state_consumed">已领取</string>
+  <string name="ent_mobile_only_guidance">算力点充值、礼品卡铸造与兑换码核销请在 iOS 或 Android 手机端操作。</string>
   <string name="me_my_profile">我的资料</string>
   <string name="me_vouchers_available">%d 张可用</string>
   <string name="me_help_row">帮助与关于</string>

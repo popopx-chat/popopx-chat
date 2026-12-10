@@ -1,5 +1,8 @@
 package chat.popopx.common.commerce
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import chat.popopx.common.discover.PopopxDiscoverLedger
 import chat.popopx.common.eco.PopopxCreditSource
 import chat.popopx.common.platform.Log
@@ -91,6 +94,15 @@ class PopopxCreditsManager(
       return wallet.needsReconcile
     }
 
+  /**
+   * Observable version of the money state, bumped on every committed balance/ledger change. Compose
+   * screens read it so a spend or a purchase repaints them in the same frame — and the phone's
+   * `ENTITLEMENT_SNAPSHOT` lands through [reconcileInheritedBalance] → [appendEntry], which is what
+   * makes a balance change on the phone repaint an open desktop wallet without a relaunch.
+   */
+  var revision by mutableStateOf(0)
+    private set
+
   /** `ledger` (`:45`): the retained window, oldest first. A copy — views must not append to the book. */
   val entries: List<PopopxCreditsEntry>
     get() {
@@ -157,6 +169,7 @@ class PopopxCreditsManager(
     wallet.balance = maxOf(0, minOf(sum, PopopxCommerceLimits.MAXIMUM_CREDIT_BALANCE))
     wallet.needsReconcile = false
     saveWallet()
+    revision += 1
   }
 
   /**
@@ -266,6 +279,7 @@ class PopopxCreditsManager(
       repeat(ledger.size - PopopxCommerceLimits.MAXIMUM_LEDGER_ENTRIES) { ledger.removeAt(0) }
     }
     if (!saveLedger()) Log.w(TAG, "credits: ledger persistence failed; balance stays authoritative")
+    revision += 1
     return entry
   }
 

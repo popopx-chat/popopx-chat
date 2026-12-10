@@ -551,13 +551,21 @@ object PopopxDeviceSync {
     val obj = runCatching { json.parseToJsonElement(String(plain, StandardCharsets.UTF_8)) as? JsonObject }.getOrNull()
       ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
     val incoming = parseInheritedEntitlement(obj) ?: return generalGetString(MR.strings.shell_ds_hist_bad_json)
-    val accepted = withContext(Dispatchers.Main) { PopopxBadgeManager.shared.inheritEntitlement(incoming) }
+    // Both adoptions run on the UI thread, in acceptance order: the badge row and the wallet row are
+    // Compose state written here, and a snapshot must repaint an open status bar / Me page / wallet
+    // detail in the same frame it arrives — no relaunch and no waiting for the next heartbeat.
+    val accepted = withContext(Dispatchers.Main) {
+      val ok = PopopxBadgeManager.shared.inheritEntitlement(incoming)
+      if (ok) {
+        PopopxCreditsManager.shared.reconcileInheritedBalance(
+          incoming.creditsBalance,
+          incoming.updatedAtMs,
+          generalGetString(MR.strings.shell_ds_ent_credits_note),
+        )
+      }
+      ok
+    }
     if (!accepted) return generalGetString(MR.strings.shell_ds_ent_stale)
-    PopopxCreditsManager.shared.reconcileInheritedBalance(
-      incoming.creditsBalance,
-      incoming.updatedAtMs,
-      generalGetString(MR.strings.shell_ds_ent_credits_note),
-    )
     val state = when {
       incoming.isActive -> generalGetString(MR.strings.shell_ds_ent_state_active)
       incoming.isTrial -> generalGetString(MR.strings.shell_ds_ent_state_trial)
@@ -611,7 +619,7 @@ object PopopxDeviceSync {
    * [applyEntitlement]. The v18 vault mirrors the rows as `imported = true`: display and state follow
    * the snapshot, but nothing here mints codes or flips a card — the code secret stayed on the phone.
    */
-  private fun applyGiftCards(envelope: Envelope): String {
+  private suspend fun applyGiftCards(envelope: Envelope): String {
     val token = PairingKeychain.read(DesktopPairingStore.SYNC_TOKEN_ACCOUNT)
       ?: return generalGetString(MR.strings.shell_ds_hist_no_key)
     val b64 = Base64.getUrlDecoder()
@@ -622,7 +630,12 @@ object PopopxDeviceSync {
     val plain = openSnapshot(data, iv, token) ?: return generalGetString(MR.strings.shell_ds_gifts_bad_auth)
     val (updatedAtMs, cards) = parseGiftSnapshot(String(plain, StandardCharsets.UTF_8))
       ?: return generalGetString(MR.strings.shell_ds_gifts_bad_json)
-    return when (val changed = PopopxP2PVoucherVault.shared.importInherited(cards, updatedAtMs)) {
+    // The import bumps the vault's observable revision on the UI thread, so a read-only card list
+    // that is already open repaints in the same frame the phone's snapshot lands.
+    val changed = withContext(Dispatchers.Main) {
+      PopopxP2PVoucherVault.shared.importInherited(cards, updatedAtMs)
+    }
+    return when (changed) {
       null -> generalGetString(MR.strings.shell_ds_gifts_stale)
       -1 -> {
         Log.e(TAG, "device sync: gift-card snapshot could not be persisted")

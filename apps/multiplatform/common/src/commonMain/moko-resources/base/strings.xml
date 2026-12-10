@@ -3954,6 +3954,11 @@
   <string name="ent_mint_error_keychain">The signing key is unavailable. Nothing was charged.</string>
   <string name="ent_copy_code">Copy code</string>
   <string name="ent_copied">Copied</string>
+  <string name="ent_giftcards_empty">No gift cards yet — cards minted or received on your phone appear here.</string>
+  <string name="ent_giftcards_state_unused">Unused</string>
+  <string name="ent_giftcards_state_redeemed">Redeemed</string>
+  <string name="ent_giftcards_state_consumed">Claimed</string>
+  <string name="ent_mobile_only_guidance">Topping up credits, minting gift cards and redeeming codes happen in the iOS or Android app.</string>
   <string name="me_my_profile">My profile</string>
   <string name="me_vouchers_available">%d available</string>
   <string name="me_help_row">Help and about</string>

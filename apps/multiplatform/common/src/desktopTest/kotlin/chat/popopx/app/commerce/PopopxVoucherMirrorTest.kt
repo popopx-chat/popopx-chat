@@ -178,6 +178,32 @@ class PopopxVoucherMirrorTest {
   }
 
   @Test
+  fun onlyAFrameThatChangesRowsBumpsTheObservableRevision() {
+    val fixture = CommerceFixture()
+    val vault = fixture.vault
+    val before = vault.revision
+
+    assertEquals(2, vault.importInherited(listOf(badgeCard("card.badge"), creditCard("card.credit")), 2_000))
+    val afterImport = vault.revision
+    assertTrue(afterImport > before, "an import that changes rows must repaint observable readers")
+
+    // A newer frame that restates the same rows changes nothing: no bump, no repaint.
+    assertEquals(0, vault.importInherited(listOf(badgeCard("card.badge"), creditCard("card.credit")), 3_000))
+    assertEquals(afterImport, vault.revision, "a no-op frame must not wake anyone")
+
+    // A stale frame is refused: the revision stays put too.
+    assertNull(vault.importInherited(listOf(badgeCard("card.badge", state = PopopxVoucherState.REDEEMED, redeemedAtMs = 9_000)), 2_500))
+    assertEquals(afterImport, vault.revision, "a refused frame must not repaint")
+
+    // Sign-out's clear drops the phone rows and repaints; a second clear with nothing to drop is silent.
+    vault.clearInherited()
+    val afterClear = vault.revision
+    assertTrue(afterClear > afterImport, "dropping the phone's rows must repaint an open mirror")
+    vault.clearInherited()
+    assertEquals(afterClear, vault.revision, "a clear with no imported rows left must not wake anyone")
+  }
+
+  @Test
   fun theWatermarkSurvivesARelaunch() {
     val fixture = CommerceFixture()
     assertEquals(1, fixture.vault.importInherited(listOf(badgeCard("card.a")), 2_000))
