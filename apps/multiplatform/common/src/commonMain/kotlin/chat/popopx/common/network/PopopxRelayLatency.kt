@@ -98,12 +98,22 @@ class PopopxRelayLatency(ioContext: CoroutineContext = Dispatchers.IO) {
       val now = PopopxRelaySelector.monotonicMillis()
       if (hosts.all { cached[it].stillFresh(now) }) return cached
     }
-    val round: Deferred<Map<String, PopopxRelayProbe>> = mutex.withLock {
+    val round: Deferred<Map<String, PopopxRelayProbe>>? = mutex.withLock {
       val running = inFlight.get()
       // Joining is the whole point: a caller that arrives while a round is open gets its answer, it
       // does not queue a second fan-out behind it.
-      if (running != null && running.isActive) running else startRoundLocked(hosts, transport)
+      when {
+        running != null && running.isActive -> running
+        // The freshness check above runs outside this lock; the round may finish its merge in
+        // between, leaving `inFlight` pointing at a completed round while the cache already holds
+        // what this caller came for. Re-checked under the same lock the merge holds, so a caller
+        // landing in that window reads the cache instead of fanning out a second time — the exact
+        // double probe this store exists to prevent.
+        !force && hosts.all { cached[it].stillFresh(PopopxRelaySelector.monotonicMillis()) } -> null
+        else -> startRoundLocked(hosts, transport)
+      }
     }
+    if (round == null) return cached
     return try {
       round.await()
     } catch (e: CancellationException) {
