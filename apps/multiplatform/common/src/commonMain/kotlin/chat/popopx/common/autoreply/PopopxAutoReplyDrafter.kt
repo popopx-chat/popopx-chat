@@ -10,15 +10,17 @@ package chat.popopx.common.autoreply
  */
 object PopopxAutoReplyPrompt {
   fun build(text: String, persona: PopopxAutoReplyPersona, guidelines: List<String>, customPrompt: String): String = """
-    You are the on-device auto-reply assistant of a privacy-first phone. Everything below stays on this device.
+    你是机主本人的私密通信助理，正在代表我（机主）回复对方刚发来的最后一条消息。所有内容都留在这台设备上。
+    严禁复述、改写或模仿对方刚说的内容，必须针对对方的提问或邀请作出自然、贴合语境的直接回应；不推理，直接输出1~2句简短自然的最终回复。
     Role: ${persona.promptRole}.
-    Write ONE short reply the owner could send back to the received message.
     Rules:
     ${guidelines.joinToString("\n") { "- $it" }}
     ${if (customPrompt.isNotBlank()) "Owner's extra instructions: $customPrompt" else ""}
     Never promise money, never share codes or passwords, never disclose schedules or private data.
     Plain prose only, no markdown. Reply in the language of the received message.
-    Received message: "$text"
+    The conversation — the last message was sent by the other person, never by the owner:
+    对方：$text
+    我（机主）的回复：
   """.trimIndent()
 }
 

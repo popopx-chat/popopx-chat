@@ -282,6 +282,43 @@ class PopopxAutoReplyDrafterTest {
     assertTrue(prompt.contains("be extra brief"))
     assertTrue(prompt.contains("professional"))
   }
+
+  /**
+   * The iOS device test that caught Qwen3 1.7B parroting 「在茶馆喝茶，要不要一起来」 back as the
+   * owner's own utterance: the template must label both sides, forbid echoing the received message,
+   * and end on the owner's reply cue so the model continues as the owner, not as the other person.
+   */
+  @Test
+  fun thePromptAnchorsBothRolesAndForbidsParroting() {
+    val received = "在茶馆喝茶，要不要一起来"
+    val prompt = PopopxAutoReplyPrompt.build(
+      text = received,
+      persona = PopopxAutoReplyPersona.FRIENDLY,
+      guidelines = listOf("Rule A"),
+      customPrompt = "",
+    )
+    assertTrue(
+      prompt.contains("你是机主本人的私密通信助理，正在代表我（机主）回复对方刚发来的最后一条消息。"),
+      "the role anchor names who is speaking and who is answering",
+    )
+    assertTrue(
+      prompt.contains("严禁复述、改写或模仿对方刚说的内容"),
+      "the anti-parroting rule must be explicit",
+    )
+    assertTrue(
+      prompt.contains("不推理，直接输出1~2句简短自然的最终回复"),
+      "the no-reasoning, one-to-two-sentence constraint must be explicit",
+    )
+    assertTrue(prompt.contains("对方：$received"), "the received message is labelled as the other person's line")
+    assertTrue(
+      prompt.trimEnd().endsWith("我（机主）的回复："),
+      "the prompt must end on the owner's reply cue so generation continues as the owner",
+    )
+    assertTrue(
+      prompt.indexOf("对方：$received") < prompt.indexOf("我（机主）的回复："),
+      "the other person's line comes before the reply cue",
+    )
+  }
 }
 
 class PopopxAutoReplyStoreTest {
