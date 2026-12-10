@@ -11,6 +11,14 @@
 //  before every turn (no stale conversation), the cache is dropped on memory warnings, and the
 //  whole session plus its decrypted copy is released 30 s after the app leaves the foreground.
 //
+//  Every bridge touch runs on one serial `.utility` dispatch queue, never on the caller's
+//  executor and never while holding a lock a UI path needs. A CPU turn parks its executor for
+//  seconds: at the caller's executor that is a starved Swift-concurrency pool (the chat receive
+//  lane is async work on the same pool), and holding a lock across it froze the main thread
+//  whenever a memory warning — which the 1.1 GB of weights themselves provoke — called
+//  `releaseKVCache` (field report 2026-12-10: send status, receipts and list refreshes stalled
+//  exactly while the model ran). Callers now await a continuation; nothing they do can block.
+
 
 import Foundation
 import POPOPXChat
@@ -82,7 +90,12 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
     private let bridge = PopopxMNNBridge()
     private let bridgeAvailable: @Sendable () -> Bool
     private let availableMemory: @Sendable () -> Int64
-    private let lock = NSLock()
+    /// Every bridge touch — decrypt, load, reset, generate, release — is confined to this one
+    /// serial utility queue. Queue confinement replaces the old `NSLock`: the lock was held
+    /// across the whole multi-second C++ turn, so a MainActor memory warning calling
+    /// `releaseKVCache` froze the UI until generation finished.
+    private let workQueue = DispatchQueue(label: "com.popopx.mnn.session", qos: .utility)
+    /// Confined to `workQueue`.
     private var loadedModelId: String?
 
     init(
@@ -101,48 +114,54 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
                 reason: NSLocalizedString("The MNN engine is dormant in this build.", comment: "local AI tier state")
             )
         }
-        guard let model = preferredInstalled() else {
-            return .unavailable(
-                reason: NSLocalizedString("No MNN model is installed.", comment: "local AI tier state")
-            )
+        return await onQueue { [self] in
+            guard let model = preferredInstalled() else {
+                return .unavailable(
+                    reason: NSLocalizedString("No MNN model is installed.", comment: "local AI tier state")
+                )
+            }
+            if wouldLoad(model), let reason = memoryRefusal(for: model) {
+                return .unavailable(reason: reason)
+            }
+            return .ready(note: model.displayName)
         }
-        if wouldLoad(model), let reason = memoryRefusal(for: model) {
-            return .unavailable(reason: reason)
-        }
-        return .ready(note: model.displayName)
     }
 
     func complete(_ completion: PopopxLocalAICompletion) async -> String? {
         guard bridgeAvailable() else { return nil }
-        guard let model = preferredInstalled() else { return nil }
-        // Refuse the load, not the turn: an oversized model that is already resident can still
-        // answer with small KV growth, but re-loading it is what gets the process jetsam-killed.
-        if wouldLoad(model), memoryRefusal(for: model) != nil { return nil }
-        do {
-            try loadIfNeeded(model)
-        } catch {
-            return nil
+        let prompt = completion.prompt
+        let maxNewTokens = completion.maxTokens
+        return await onQueue { [self] in
+            guard let model = preferredInstalled() else { return nil }
+            // Refuse the load, not the turn: an oversized model that is already resident can still
+            // answer with small KV growth, but re-loading it is what gets the process jetsam-killed.
+            if wouldLoad(model), memoryRefusal(for: model) != nil { return nil }
+            do {
+                try loadIfNeeded(model)
+            } catch {
+                return nil
+            }
+            bridge.reset()
+            return bridge.complete(prompt, maxNewTokens: maxNewTokens)
         }
-        lock.lock()
-        defer { lock.unlock() }
-        bridge.reset()
-        return bridge.complete(completion.prompt, maxNewTokens: completion.maxTokens)
     }
 
-    /// Drops the conversation but keeps the weights mapped (memory warning).
+    /// Drops the conversation but keeps the weights mapped (memory warning). Fire-and-forget on
+    /// the work queue: if a turn is mid-flight the reset runs right after it, and the caller —
+    /// often the main thread — never waits.
     func releaseKVCache() {
-        lock.lock()
-        defer { lock.unlock() }
-        bridge.reset()
+        workQueue.async { [self] in
+            bridge.reset()
+        }
     }
 
     /// Drops the conversation, the weights and the decrypted copy (30 s background).
     func releaseAll() {
-        lock.lock()
-        bridge.releaseSession()
-        loadedModelId = nil
-        lock.unlock()
-        manager.releaseWorkingDirectory()
+        workQueue.async { [self] in
+            bridge.releaseSession()
+            loadedModelId = nil
+            manager.releaseWorkingDirectory()
+        }
     }
 
     /// The model this rung would run right now: the preferred id when installed, otherwise the
@@ -156,20 +175,18 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
     }
 
     private func wouldLoad(_ model: PopopxMNNInstalledModel) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return loadedModelId != model.id || !bridge.isLoaded()
+        loadedModelId != model.id || !bridge.isLoaded()
     }
 
     /// The one silence the whisper bar can explain: a model is installed but cannot fit into the
     /// per-process memory budget right now. Nil when it fits, when it is already resident, or when
     /// the platform reports no limit — the gate must never block a device that is not at risk.
     func memoryRefusalReason() async -> String? {
-        guard bridgeAvailable(),
-              let model = preferredInstalled(),
-              wouldLoad(model)
-        else { return nil }
-        return memoryRefusal(for: model)
+        guard bridgeAvailable() else { return nil }
+        return await onQueue { [self] in
+            guard let model = preferredInstalled(), wouldLoad(model) else { return nil }
+            return memoryRefusal(for: model)
+        }
     }
 
     private func memoryRefusal(for model: PopopxMNNInstalledModel) -> String? {
@@ -197,9 +214,8 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
         )
     }
 
+    /// Runs on `workQueue`.
     private func loadIfNeeded(_ model: PopopxMNNInstalledModel) throws {
-        lock.lock()
-        defer { lock.unlock() }
         if loadedModelId == model.id, bridge.isLoaded() { return }
         bridge.releaseSession()
         loadedModelId = nil
@@ -217,6 +233,17 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
             throw PopopxMNNEngineError.loadFailed
         }
         loadedModelId = model.id
+    }
+
+    /// Hops `body` onto the engine queue and suspends the caller until it returns. The caller's
+    /// executor — main actor included — stays free for the whole span; only this utility thread
+    /// parks on the blocking bridge call. The continuation is resumed exactly once on every path.
+    private func onQueue<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            workQueue.async {
+                continuation.resume(returning: body())
+            }
+        }
     }
 }
 

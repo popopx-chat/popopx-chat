@@ -379,7 +379,11 @@ private final class AutoReplyHarness {
         now: { [weak self] in self?.now ?? Date() },
         facts: { [weak self] _ in self?.facts },
         membership: { [weak self] in self?.membership ?? false },
-        generator: { [weak self] _, _, _ in self?.generated },
+        generator: { [weak self] _, _, _ in
+            // The seam is @Sendable and runs off the main actor by contract (detached utility);
+            // hop back to read the harness's canned answer.
+            await MainActor.run { self?.generated }
+        },
         sender: { [weak self] text, contactId in
             guard let self else { return .failed }
             self.sent.append((text, contactId))
@@ -601,5 +605,202 @@ final class PopopxAutoReplyCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(harness.staged.count, 1)
         XCTAssertEqual(harness.staged.first?.body, "好的，收到。")
+    }
+}
+
+// MARK: - Inference isolation (2026-12-10 field report)
+
+/// A tiny lock-protected recorder the @Sendable generator seams can write to from any executor.
+private final class PopopxIsolationLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String] = []
+    func append(_ value: String) {
+        lock.lock()
+        values.append(value)
+        lock.unlock()
+    }
+    var snapshot: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return values
+    }
+}
+
+/// A one-way async gate the test opens by hand: the first generation parks inside it, so "a turn
+/// is in flight" is a fact instead of a sleep-length guess (the first draft of these tests raced
+/// a loaded simulator and went red for timing, not for behavior).
+private final class PopopxAsyncGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = false
+    private var parked: [CheckedContinuation<Void, Never>] = []
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if opened {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                parked.append(continuation)
+                lock.unlock()
+            }
+        }
+    }
+    func open() {
+        lock.lock()
+        opened = true
+        let waiting = parked
+        parked = []
+        lock.unlock()
+        for continuation in waiting { continuation.resume() }
+    }
+}
+
+/// Field report (2026-12-10): with the MNN engine enabled, send status, incoming messages and
+/// read receipts stalled for the whole model turn — chat events shared the main actor with a
+/// multi-second generation. Requirement: the chat event pipeline answers in milliseconds no
+/// matter how slow inference is, and a burst collapses to the newest line instead of queueing
+/// one generation per message. The seams below block their executor the way the CPU bridge
+/// blocks during a real turn.
+final class PopopxAIEventPipelineIsolationTests: XCTestCase {
+    private var suite = ""
+    private var defaults: UserDefaults!
+    private var store: PopopxAutoReplyStore!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        suite = "popopx.ai.pipeline.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        self.defaults = defaults
+        var settings = PopopxAutoReplySettings()
+        settings.quietEnabled = false
+        store = await MainActor.run {
+            let store = PopopxAutoReplyStore(defaults: defaults)
+            store.settings = settings
+            return store
+        }
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
+    @MainActor
+    private func makeCoordinator(
+        staged: PopopxIsolationLog,
+        generator: @escaping @Sendable (String, [String], PopopxAutoReplySettings) async -> String?
+    ) -> PopopxAutoReplyCoordinator {
+        PopopxAutoReplyCoordinator(
+            store: store,
+            defaults: defaults,
+            // Noon on a fixed local date: the quiet window never silences the turn.
+            now: { Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 12))! },
+            facts: { _ in PopopxAutoReplyChatFacts(recipientName: "张三", history: []) },
+            membership: { true },
+            generator: generator,
+            sender: { _, _ in .sent },
+            stage: { suggestion in staged.append(suggestion.body) }
+        )
+    }
+
+    /// Polls until the condition holds or the deadline passes; callers then assert the state they
+    /// actually need, so a starved dispatch turns red instead of green.
+    private func waitUntil(timeout: TimeInterval, _ condition: @escaping @Sendable () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    /// A two-second blocking turn; every main-actor hop during it must stay under 50 ms.
+    func testTwoSecondEngineNeverBlocksTheMainActor() async throws {
+        let staged = PopopxIsolationLog()
+        let calls = PopopxIsolationLog()
+        let coordinator = await makeCoordinator(
+            staged: staged,
+            generator: { text, _, _ in
+                calls.append(text)
+                Thread.sleep(forTimeInterval: 2.0)
+                return "慢引擎的回复"
+            }
+        )
+        await coordinator.observeIncoming(contactId: 7, text: "在吗")
+        // The turn must be in flight before the probe starts, or a green would be vacuous.
+        await waitUntil(timeout: 3) { calls.snapshot.count == 1 }
+        XCTAssertEqual(calls.snapshot.count, 1, "生成必须在探针开始前进入在飞态")
+
+        var worst = 0.0
+        let started = Date()
+        while Date().timeIntervalSince(started) < 1.2 {
+            let t0 = CFAbsoluteTimeGetCurrent()
+            await MainActor.run {}
+            worst = max(worst, CFAbsoluteTimeGetCurrent() - t0)
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        XCTAssertLessThan(
+            worst, 0.05,
+            "端侧推理不得占用消息事件路径：主 actor 跳转最差 \(worst * 1000) ms（应 < 50 ms）"
+        )
+        // Isolation, not cancellation: the slow draft still lands once the turn finishes.
+        await waitUntil(timeout: 4) { staged.snapshot == ["慢引擎的回复"] }
+        XCTAssertEqual(staged.snapshot, ["慢引擎的回复"])
+    }
+
+    /// Instrument control: the probe above must be able to say RED. A synchronous 150 ms block on
+    /// the main actor has to register as a >50 ms hop, otherwise the green above proves nothing.
+    func testHeartbeatProbeDetectsMainActorBlocking() async throws {
+        var worst = 0.0
+        let started = Date()
+        let blocker = Task { @MainActor in
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        while Date().timeIntervalSince(started) < 0.4 {
+            let t0 = CFAbsoluteTimeGetCurrent()
+            await MainActor.run {}
+            worst = max(worst, CFAbsoluteTimeGetCurrent() - t0)
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        await blocker.value
+        XCTAssertGreaterThan(worst, 0.05, "探针自证：主 actor 同步阻塞必须被量出 >50 ms，否则绿灯无意义")
+    }
+
+    /// A burst during generation collapses to the newest line: the in-flight result is discarded,
+    /// exactly one extra generation runs, and only the newest draft stages.
+    func testBurstDuringGenerationCollapsesToTheLatestLine() async throws {
+        let staged = PopopxIsolationLog()
+        let calls = PopopxIsolationLog()
+        let gate = PopopxAsyncGate()
+        let coordinator = await makeCoordinator(
+            staged: staged,
+            generator: { text, _, _ in
+                calls.append(text)
+                await gate.wait()
+                return "R:\(text)"
+            }
+        )
+        await coordinator.observeIncoming(contactId: 7, text: "第一条")
+        // Deterministic "turn in flight": generation one parks in the gate while the burst lands.
+        await waitUntil(timeout: 3) { calls.snapshot.count == 1 }
+        XCTAssertEqual(calls.snapshot.count, 1, "爆发必须在生成在飞时发生")
+        await coordinator.handle(contactId: 7, text: "第二条")
+        await coordinator.handle(contactId: 7, text: "第三条")
+        gate.open()
+
+        await waitUntil(timeout: 4) { staged.snapshot == ["R:第三条"] }
+        XCTAssertEqual(calls.snapshot, ["第一条", "第三条"], "在飞的一条 + 只追最新一条，中间消息合并")
+        XCTAssertEqual(staged.snapshot, ["R:第三条"], "过期结果必须丢弃，正文来自最新消息")
+    }
+}
+
+/// The tab badge must render a positive count or nothing — the field report saw "-1" when the
+/// shared unread counter drifted one step negative.
+@MainActor
+final class PopopxTabBadgeClampTests: XCTestCase {
+    func testBadgeClampsNegativeDriftAtZero() {
+        XCTAssertEqual(MainTabView.tabBadgeCount(-1), 0)
+        XCTAssertEqual(MainTabView.tabBadgeCount(0), 0)
+        XCTAssertEqual(MainTabView.tabBadgeCount(3), 3)
     }
 }

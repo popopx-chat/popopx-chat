@@ -13,8 +13,9 @@ import SwiftUI
 // MARK: - Settings
 
 /// One persisted settings blob. The whole value round-trips as JSON under a single key so a
-/// partially written page can never leave two fields disagreeing between launches.
-struct PopopxAutoReplySettings: Codable, Equatable {
+/// partially written page can never leave two fields disagreeing between launches. `Sendable`
+/// because generation hands the snapshot to a detached utility task.
+struct PopopxAutoReplySettings: Codable, Equatable, Sendable {
     enum Mode: String, Codable, CaseIterable {
         case off
         case draft
@@ -384,6 +385,9 @@ enum PopopxAutoReplyChatFactsResolver {
 /// Watches incoming direct-chat lines, decides, and either stages a draft in the whisper bar or
 /// sends the reply itself. Holds no calendar and no file access by construction — the only inputs
 /// are the incoming text, five lines of chat history, and the settings blob.
+///
+/// Threading contract: this class is cheap bookkeeping on the main actor; the inference itself
+/// runs in a detached `.utility` task (see `generateDraft`). Chat events never wait on the model.
 @MainActor
 final class PopopxAutoReplyCoordinator {
     static let shared = PopopxAutoReplyCoordinator()
@@ -393,12 +397,17 @@ final class PopopxAutoReplyCoordinator {
     private let nowProvider: () -> Date
     private let factsProvider: (Int64) -> PopopxAutoReplyChatFacts?
     private let membershipProvider: () -> Bool
-    private let generator: (String, [String], PopopxAutoReplySettings) async -> String?
+    private let generator: @Sendable (String, [String], PopopxAutoReplySettings) async -> String?
     private let sender: (String, Int64) async -> PopopxAssistantMessageSender.Outcome
     private let stage: (PopopxAutoReplySuggestion) -> Void
-    /// One turn per conversation at a time: a burst of messages must not fan out into parallel
-    /// generations, and the later message regenerates once the earlier turn finishes.
+    /// One turn per conversation at a time. While a turn runs, later lines collapse into a single
+    /// pending slot that the running turn adopts before its next generation, and a result the
+    /// newer line superseded is discarded instead of staged — the latest message wins, a burst
+    /// costs at most the turn in flight plus one more, and parallel generations never fan out.
+    /// Honest limit: a turn already inside the C++ bridge cannot be aborted; only its result is
+    /// dropped.
     private var inFlight: Set<Int64> = []
+    private var latestPending: [Int64: String] = [:]
 
     init(
         store: PopopxAutoReplyStore? = nil,
@@ -406,7 +415,7 @@ final class PopopxAutoReplyCoordinator {
         now: (() -> Date)? = nil,
         facts: ((Int64) -> PopopxAutoReplyChatFacts?)? = nil,
         membership: (() -> Bool)? = nil,
-        generator: ((String, [String], PopopxAutoReplySettings) async -> String?)? = nil,
+        generator: (@Sendable (String, [String], PopopxAutoReplySettings) async -> String?)? = nil,
         sender: ((String, Int64) async -> PopopxAssistantMessageSender.Outcome)? = nil,
         stage: ((PopopxAutoReplySuggestion) -> Void)? = nil
     ) {
@@ -438,51 +447,81 @@ final class PopopxAutoReplyCoordinator {
 
     /// The testable turn. Everything the decision reads is a parameter or an injected seam.
     func handle(contactId: Int64, text: String) async {
-        guard !inFlight.contains(contactId) else { return }
-        guard let facts = factsProvider(contactId) else { return }
-        let now = nowProvider()
-        let calendar = Calendar.current
-        let minuteOfDay = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
-        let recent = PopopxAutoReplyLoopLedger.recentSends(contactId: contactId, now: now, defaults: defaults)
-        let evaluation = PopopxAutoReplyPolicy.Evaluation(
-            settings: store.settings,
-            contactId: contactId,
-            text: text,
-            now: now,
-            minuteOfDay: minuteOfDay,
-            recentAutoSends: recent,
-            membershipAllowed: membershipProvider()
-        )
-        switch PopopxAutoReplyPolicy.decide(evaluation) {
-        case .silent:
+        guard !inFlight.contains(contactId) else {
+            latestPending[contactId] = text
             return
-        case let .draft(trigger):
-            inFlight.insert(contactId)
-            defer { inFlight.remove(contactId) }
-            guard let body = await generateDraft(text, facts: facts) else { return }
-            stage(PopopxAutoReplySuggestion(contactId: contactId, recipient: facts.recipientName, body: body, trigger: trigger))
-        case .autoSend:
-            inFlight.insert(contactId)
-            defer { inFlight.remove(contactId) }
-            guard let body = await generateDraft(text, facts: facts) else { return }
-            // Re-read the gate immediately before the send: membership can lapse between the
-            // decision and the generation, and when it has, the draft tier is still allowed.
-            guard membershipProvider() else {
-                stage(PopopxAutoReplySuggestion(contactId: contactId, recipient: facts.recipientName, body: body, trigger: .globalDefault))
-                return
+        }
+        inFlight.insert(contactId)
+        defer {
+            inFlight.remove(contactId)
+            latestPending[contactId] = nil
+        }
+        var incoming = text
+        while true {
+            if let newer = latestPending[contactId] {
+                latestPending[contactId] = nil
+                incoming = newer
             }
-            let outgoing = PopopxAutoReplyComposer.outgoing(body, settings: store.settings)
-            switch await sender(outgoing, contactId) {
-            case .sent, .queued:
-                PopopxAutoReplyLoopLedger.noteSend(contactId: contactId, at: now, defaults: defaults)
-            case .failed:
-                stage(PopopxAutoReplySuggestion(contactId: contactId, recipient: facts.recipientName, body: body, trigger: .sendFailed))
+            guard let facts = factsProvider(contactId) else { return }
+            let now = nowProvider()
+            let calendar = Calendar.current
+            let minuteOfDay = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+            let recent = PopopxAutoReplyLoopLedger.recentSends(contactId: contactId, now: now, defaults: defaults)
+            let evaluation = PopopxAutoReplyPolicy.Evaluation(
+                settings: store.settings,
+                contactId: contactId,
+                text: incoming,
+                now: now,
+                minuteOfDay: minuteOfDay,
+                recentAutoSends: recent,
+                membershipAllowed: membershipProvider()
+            )
+            switch PopopxAutoReplyPolicy.decide(evaluation) {
+            case .silent:
+                return
+            case let .draft(trigger):
+                guard let body = await generateDraft(incoming, facts: facts) else { return }
+                // A newer line arrived while the engine ran: its turn supersedes this one, and a
+                // stale draft must never surface.
+                if latestPending[contactId] != nil { continue }
+                stage(PopopxAutoReplySuggestion(contactId: contactId, recipient: facts.recipientName, body: body, trigger: trigger))
+                return
+            case .autoSend:
+                guard let body = await generateDraft(incoming, facts: facts) else { return }
+                if latestPending[contactId] != nil { continue }
+                // Re-read the gate immediately before the send: membership can lapse between the
+                // decision and the generation, and when it has, the draft tier is still allowed.
+                guard membershipProvider() else {
+                    stage(PopopxAutoReplySuggestion(contactId: contactId, recipient: facts.recipientName, body: body, trigger: .globalDefault))
+                    return
+                }
+                let outgoing = PopopxAutoReplyComposer.outgoing(body, settings: store.settings)
+                switch await sender(outgoing, contactId) {
+                case .sent, .queued:
+                    PopopxAutoReplyLoopLedger.noteSend(contactId: contactId, at: now, defaults: defaults)
+                case .failed:
+                    stage(PopopxAutoReplySuggestion(contactId: contactId, recipient: facts.recipientName, body: body, trigger: .sendFailed))
+                    return
+                }
+                // A message that arrived during the send still deserves its own answer.
+                if latestPending[contactId] != nil { continue }
+                return
             }
         }
     }
 
+    /// Generation runs off the main actor by contract: the engine parks a thread for seconds, and
+    /// parking a cooperative-pool worker — or worse, the main thread at its caller's isolation —
+    /// is what stalled send status, receipts and list refreshes in the field (2026-12-10). The
+    /// detached utility task owns the turn; the coordinator awaits only its value.
     private func generateDraft(_ text: String, facts: PopopxAutoReplyChatFacts) async -> String? {
-        guard let raw = await generator(text, facts.history, store.settings) else { return nil }
+        let generator = self.generator
+        let settings = store.settings
+        let history = facts.history
+        let raw = await Task.detached(priority: .utility) {
+            await generator(text, history, settings)
+        }.value
+        guard let raw else { return nil }
         let body = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return body.isEmpty ? nil : body
     }
