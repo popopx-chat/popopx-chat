@@ -488,7 +488,7 @@ private final class AutoReplyHarness {
         now: { [weak self] in self?.now ?? Date() },
         facts: { [weak self] _ in self?.facts },
         membership: { [weak self] in self?.membership ?? false },
-        generator: { [weak self] _, _, _, _, _ in
+        generator: { [weak self] _, _, _, _, _, _ in
             // The seam is @Sendable and runs off the main actor by contract (detached utility);
             // hop back to read the harness's canned answer.
             await MainActor.run { self?.generated }
@@ -797,7 +797,7 @@ final class PopopxAIEventPipelineIsolationTests: XCTestCase {
     @MainActor
     private func makeCoordinator(
         staged: PopopxIsolationLog,
-        generator: @escaping @Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings, String?, Date) async -> String?
+        generator: @escaping @Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings, String?, String?, Date) async -> String?
     ) -> PopopxAutoReplyCoordinator {
         PopopxAutoReplyCoordinator(
             store: store,
@@ -827,7 +827,7 @@ final class PopopxAIEventPipelineIsolationTests: XCTestCase {
         let calls = PopopxIsolationLog()
         let coordinator = await makeCoordinator(
             staged: staged,
-            generator: { text, _, _, _, _ in
+            generator: { text, _, _, _, _, _ in
                 calls.append(text)
                 Thread.sleep(forTimeInterval: 2.0)
                 return "慢引擎的回复"
@@ -883,7 +883,7 @@ final class PopopxAIEventPipelineIsolationTests: XCTestCase {
         let gate = PopopxAsyncGate()
         let coordinator = await makeCoordinator(
             staged: staged,
-            generator: { text, _, _, _, _ in
+            generator: { text, _, _, _, _, _ in
                 calls.append(text)
                 await gate.wait()
                 return "R:\(text)"

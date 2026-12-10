@@ -6917,3 +6917,32 @@ server test failure */
 "Event location" = "Tapahtuman paikka";
 "Event notes" = "Tapahtuman muistiinpanot";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Luonnokset käyttävät vain laitteessa olevaa mallia. Kun kalenteriavustaja on päällä, kehotteeseen lisätään paikallisena kontekstina vain varatut tunnit; tapahtumien tiedot eivät koskaan poistu tältä laitteelta.";
+
+// Round 3: reply personas
+"General" = "Yleinen";
+"Leader" = "Esimies";
+"Colleague" = "Kollega";
+"Classmate" = "Luokkatoveri";
+"Friend" = "Ystävä";
+"Family" = "Perhe";
+"Boyfriend" = "Poikaystävä";
+"Girlfriend" = "Tyttöystävä";
+"Client" = "Asiakas";
+"Agent" = "Välittäjä";
+"Merchant" = "Kauppias";
+"Reply persona" = "Vastauspersoona";
+"Every conversation can use its own persona." = "Jokaisella keskustelulla voi olla oma persoonansa.";
+"Built-in personas" = "Sisäänrakennetut persoonat";
+"My personas" = "Omat persoonat";
+"This chat only" = "Vain tämä keskustelu";
+"One-off instruction for this chat…" = "Kertaluonteinen ohje tälle keskustelulle…";
+"Apply to this chat" = "Käytä tässä keskustelussa";
+"Persona name" = "Persoonan nimi";
+"Tone and boundaries" = "Sävy ja rajat";
+"Add persona" = "Lisää persoona";
+"Edit persona" = "Muokkaa persoonaa";
+"No custom personas yet. Start from a built-in one, or create your own." = "Ei vielä omia persoonia. Aloita sisäänrakennetusta tai luo oma.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "Persoonat tallennetaan vain tähän puhelimeen ja ohjaavat luonnoksia; mikään ei poistu laitteelta.";
+"Persona: %@" = "Persoona: %@";
+"%@ copy" = "%@ (kopio)";
+"Reply persona and tone" = "Vastauspersoonat ja sävy";

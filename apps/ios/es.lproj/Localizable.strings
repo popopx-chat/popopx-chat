@@ -10728,3 +10728,32 @@ alert title */
 "Event location" = "Lugar del evento";
 "Event notes" = "Notas del evento";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Los borradores usan solo el modelo en el dispositivo. Con el asistente de calendario activado, solo las horas ocupadas se añaden al prompt como contexto local; los detalles de los eventos nunca salen de este dispositivo.";
+
+// Round 3: reply personas
+"General" = "General";
+"Leader" = "Jefe";
+"Colleague" = "Colega";
+"Classmate" = "Compañero de clase";
+"Friend" = "Amigo";
+"Family" = "Familia";
+"Boyfriend" = "Novio";
+"Girlfriend" = "Novia";
+"Client" = "Cliente";
+"Agent" = "Agente";
+"Merchant" = "Comerciante";
+"Reply persona" = "Persona de respuesta";
+"Every conversation can use its own persona." = "Cada conversación puede tener su propia persona.";
+"Built-in personas" = "Personas integradas";
+"My personas" = "Mis personas";
+"This chat only" = "Solo este chat";
+"One-off instruction for this chat…" = "Instrucción puntual para este chat…";
+"Apply to this chat" = "Aplicar a este chat";
+"Persona name" = "Nombre de la persona";
+"Tone and boundaries" = "Tono y límites";
+"Add persona" = "Añadir persona";
+"Edit persona" = "Editar persona";
+"No custom personas yet. Start from a built-in one, or create your own." = "Aún no hay personas propias. Empieza con una integrada o crea la tuya.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "Las personas se guardan solo en este teléfono y orientan los borradores; nada sale del dispositivo.";
+"Persona: %@" = "Persona: %@";
+"%@ copy" = "%@ (copia)";
+"Reply persona and tone" = "Personas y tono de respuesta";

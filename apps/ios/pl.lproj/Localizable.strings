@@ -9974,3 +9974,32 @@ alert title */
 "Event location" = "Miejsce wydarzenia";
 "Event notes" = "Notatki wydarzenia";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Szkice korzystają wyłącznie z modelu na urządzeniu. Gdy asystent kalendarza jest włączony, do podpowiedzi trafiają jako lokalny kontekst tylko zajęte godziny; szczegóły wydarzeń nigdy nie opuszczają tego urządzenia.";
+
+// Round 3: reply personas
+"General" = "Ogólny";
+"Leader" = "Szef";
+"Colleague" = "Kolega";
+"Classmate" = "Kolega z klasy";
+"Friend" = "Przyjaciel";
+"Family" = "Rodzina";
+"Boyfriend" = "Chłopak";
+"Girlfriend" = "Dziewczyna";
+"Client" = "Klient";
+"Agent" = "Pośrednik";
+"Merchant" = "Sprzedawca";
+"Reply persona" = "Persona odpowiedzi";
+"Every conversation can use its own persona." = "Każda rozmowa może mieć własną personę.";
+"Built-in personas" = "Wbudowane persony";
+"My personas" = "Moje persony";
+"This chat only" = "Tylko ta rozmowa";
+"One-off instruction for this chat…" = "Jednorazowa instrukcja dla tej rozmowy…";
+"Apply to this chat" = "Zastosuj do tej rozmowy";
+"Persona name" = "Nazwa persony";
+"Tone and boundaries" = "Ton i granice";
+"Add persona" = "Dodaj personę";
+"Edit persona" = "Edytuj personę";
+"No custom personas yet. Start from a built-in one, or create your own." = "Nie ma jeszcze własnych person. Zacznij od wbudowanej lub utwórz własną.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "Persony są przechowywane tylko na tym telefonie i kształtują szkice; nic nie opuszcza urządzenia.";
+"Persona: %@" = "Persona: %@";
+"%@ copy" = "%@ (kopia)";
+"Reply persona and tone" = "Persony i ton odpowiedzi";

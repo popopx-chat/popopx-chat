@@ -9911,3 +9911,32 @@ alert title */
 "Event location" = "Etkinlik yeri";
 "Event notes" = "Etkinlik notları";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Taslaklar yalnızca cihazdaki modeli kullanır. Takvim yardımcısı açıkken prompta yerel bağlam olarak yalnızca meşgul saatler eklenir; etkinlik ayrıntıları bu cihazdan asla ayrılmaz.";
+
+// Round 3: reply personas
+"General" = "Genel";
+"Leader" = "Yönetici";
+"Colleague" = "İş arkadaşı";
+"Classmate" = "Sınıf arkadaşı";
+"Friend" = "Arkadaş";
+"Family" = "Aile";
+"Boyfriend" = "Erkek arkadaş";
+"Girlfriend" = "Kız arkadaş";
+"Client" = "Müşteri";
+"Agent" = "Aracı";
+"Merchant" = "Satıcı";
+"Reply persona" = "Yanıt personası";
+"Every conversation can use its own persona." = "Her sohbetin kendi personası olabilir.";
+"Built-in personas" = "Yerleşik personalar";
+"My personas" = "Personalarım";
+"This chat only" = "Yalnızca bu sohbet";
+"One-off instruction for this chat…" = "Bu sohbet için tek seferlik talimat…";
+"Apply to this chat" = "Bu sohbete uygula";
+"Persona name" = "Persona adı";
+"Tone and boundaries" = "Ton ve sınırlar";
+"Add persona" = "Persona ekle";
+"Edit persona" = "Personayı düzenle";
+"No custom personas yet. Start from a built-in one, or create your own." = "Henüz özel persona yok. Yerleşik bir tanesiyle başlayın veya kendinizinkini oluşturun.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "Personalar yalnızca bu telefonda saklanır ve taslakları şekillendirir; hiçbir şey cihazdan çıkmaz.";
+"Persona: %@" = "Persona: %@";
+"%@ copy" = "%@ kopyası";
+"Reply persona and tone" = "Yanıt personaları ve ton";

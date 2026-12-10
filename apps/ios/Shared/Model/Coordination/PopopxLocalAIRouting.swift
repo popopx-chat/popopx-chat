@@ -460,34 +460,38 @@ enum PopopxThinkingStrip {
 /// sentence for a turn, the ladder answers the message itself. Instructions ride in the prompt
 /// (see `PopopxLocalAICompletion`); the reply stays a whisper-bar sentence, never a bubble.
 enum PopopxLocalAIFreeChat {
-    static func prompt(for text: String, history: [String], now: Date = Date()) -> String {
+    /// `personaInstruction` is the chat's reply persona — one sanitized line from
+    /// `PopopxReplyPersonaStore`, resolved on the main actor by the caller. It sits between the
+    /// standing instructions and the clock line, so tone binds before any rule or context.
+    static func prompt(for text: String, history: [String], now: Date = Date(), personaInstruction: String? = nil) -> String {
         let replyLanguage = PopopxHealthBriefLanguage.current() == .zh ? "Simplified Chinese" : "English"
         let context = history.suffix(5).joined(separator: "\n")
-        return """
-        You are the owner's (我（机主）) offline assistant inside a private messenger. You answer \
-        the owner directly in \(replyLanguage), in at most 120 words, in the first person. You \
-        cannot run tools, send messages, or change settings; if the owner asks for an action, \
-        say the exact command form the app understands. Never invent facts about the owner's \
-        calendar. Never repeat, paraphrase or mimic the lines above — they are context, not a \
-        draft to continue. The current local time line below is authoritative: never propose, \
-        accept or agree to a moment already in the past relative to it, and never invent \
-        specific times, places or commitments — when the owner has not fixed one, ask or say \
-        you will check the schedule. Do not reason out loud: output only the final answer, \
-        with no analysis or thinking steps.
-
-        \(PopopxAutoReplyComposer.timeContextLine(now: now))
-
-        Recent conversation (may be empty):
-        \(context.isEmpty ? "(none)" : context)
-
-        \(PopopxAutoReplyComposer.ownerTag)\(text)
-        \(PopopxAutoReplyComposer.ownerAnchorTag)
-        """
+        var sections = [
+            """
+            You are the owner's (我（机主）) offline assistant inside a private messenger. You answer \
+            the owner directly in \(replyLanguage), in at most 120 words, in the first person. You \
+            cannot run tools, send messages, or change settings; if the owner asks for an action, \
+            say the exact command form the app understands. Never invent facts about the owner's \
+            calendar. Never repeat, paraphrase or mimic the lines above — they are context, not a \
+            draft to continue. The current local time line below is authoritative: never propose, \
+            accept or agree to a moment already in the past relative to it, and never invent \
+            specific times, places or commitments — when the owner has not fixed one, ask or say \
+            you will check the schedule. Do not reason out loud: output only the final answer, \
+            with no analysis or thinking steps.
+            """
+        ]
+        if let personaInstruction {
+            sections.append("当前会话的回复角色（语气与边界必须遵守）：\(personaInstruction)")
+        }
+        sections.append(PopopxAutoReplyComposer.timeContextLine(now: now))
+        sections.append("Recent conversation (may be empty):\n\(context.isEmpty ? "(none)" : context)")
+        sections.append("\(PopopxAutoReplyComposer.ownerTag)\(text)\n\(PopopxAutoReplyComposer.ownerAnchorTag)")
+        return sections.joined(separator: "\n\n")
     }
 
-    static func reply(to text: String, history: [String], now: Date = Date()) async -> String? {
+    static func reply(to text: String, history: [String], now: Date = Date(), personaInstruction: String? = nil) async -> String? {
         let completion = PopopxLocalAICompletion(
-            prompt: prompt(for: text, history: history, now: now),
+            prompt: prompt(for: text, history: history, now: now, personaInstruction: personaInstruction),
             maxTokens: 220
         )
         guard let raw = await PopopxLocalAIRouter.shared.complete(completion)?.text else { return nil }

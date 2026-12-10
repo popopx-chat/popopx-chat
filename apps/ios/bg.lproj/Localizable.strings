@@ -7986,3 +7986,32 @@ server test failure */
 "Event location" = "Място на събитието";
 "Event notes" = "Бележки към събитието";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Черновите използват само модела на устройството. Когато календарният помощник е включен, само заетите часове се добавят към заявката като локален контекст; подробностите за събитията никога не напускат това устройство.";
+
+// Round 3: reply personas
+"General" = "Общ";
+"Leader" = "Ръководител";
+"Colleague" = "Колега";
+"Classmate" = "Съученик";
+"Friend" = "Приятел";
+"Family" = "Семейство";
+"Boyfriend" = "Любим";
+"Girlfriend" = "Любима";
+"Client" = "Клиент";
+"Agent" = "Посредник";
+"Merchant" = "Търговец";
+"Reply persona" = "Персона за отговор";
+"Every conversation can use its own persona." = "Всеки разговор може да има своя персона.";
+"Built-in personas" = "Вградени персони";
+"My personas" = "Моите персони";
+"This chat only" = "Само този чат";
+"One-off instruction for this chat…" = "Еднократна инструкция за този чат…";
+"Apply to this chat" = "Приложи към този чат";
+"Persona name" = "Име на персоната";
+"Tone and boundaries" = "Тон и граници";
+"Add persona" = "Добавяне на персона";
+"Edit persona" = "Редактиране на персона";
+"No custom personas yet. Start from a built-in one, or create your own." = "Все още няма собствени персони. Започнете с вградена или създайте своя.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "Персоните се съхраняват само на този телефон и оформят черновите; нищо не напуска устройството.";
+"Persona: %@" = "Персона: %@";
+"%@ copy" = "Копие на %@";
+"Reply persona and tone" = "Персони и тон за отговор";

@@ -5716,3 +5716,32 @@
 "Event location" = "موقع الحدث";
 "Event notes" = "ملاحظات الحدث";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "تستخدم المسودات النموذج على الجهاز فقط. عند تشغيل مساعد التقويم، تُضاف ساعات الانشغال فقط إلى التوجيه كسياق محلي؛ لا تغادر تفاصيل الأحداث هذا الجهاز أبدًا.";
+
+// Round 3: reply personas
+"General" = "عام";
+"Leader" = "مدير";
+"Colleague" = "زميل";
+"Classmate" = "زميل دراسة";
+"Friend" = "صديق";
+"Family" = "عائلة";
+"Boyfriend" = "حبيب";
+"Girlfriend" = "حبيبة";
+"Client" = "عميل";
+"Agent" = "وسيط";
+"Merchant" = "تاجر";
+"Reply persona" = "شخصية الرد";
+"Every conversation can use its own persona." = "يمكن لكل محادثة استخدام شخصيتها الخاصة.";
+"Built-in personas" = "شخصيات مدمجة";
+"My personas" = "شخصياتي";
+"This chat only" = "لهذه المحادثة فقط";
+"One-off instruction for this chat…" = "تعليمات لمرة واحدة لهذه المحادثة…";
+"Apply to this chat" = "تطبيق على هذه المحادثة";
+"Persona name" = "اسم الشخصية";
+"Tone and boundaries" = "النبرة والحدود";
+"Add persona" = "إضافة شخصية";
+"Edit persona" = "تعديل الشخصية";
+"No custom personas yet. Start from a built-in one, or create your own." = "لا توجد شخصيات مخصصة بعد. ابدأ من شخصية مدمجة، أو أنشئ شخصيتك الخاصة.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "تُحفظ الشخصيات على هذا الهاتف فقط وتؤثر في المسودات؛ لا يغادر أي شيء الجهاز.";
+"Persona: %@" = "الشخصية: %@";
+"%@ copy" = "نسخة %@";
+"Reply persona and tone" = "شخصيات الرد والنبرة";

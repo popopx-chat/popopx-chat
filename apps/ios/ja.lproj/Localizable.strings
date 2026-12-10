@@ -7192,3 +7192,32 @@ server test failure */
 "Event location" = "予定の場所";
 "Event notes" = "予定のメモ";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "下書きはデバイス上のモデルのみを使用します。カレンダーアシスタントがオンのときは、予定のある時間帯だけがローカルコンテキストとしてプロンプトに加わり、予定の詳細がこのデバイスの外に出ることはありません。";
+
+// Round 3: reply personas
+"General" = "一般";
+"Leader" = "上司";
+"Colleague" = "同僚";
+"Classmate" = "同級生";
+"Friend" = "友人";
+"Family" = "家族";
+"Boyfriend" = "彼氏";
+"Girlfriend" = "彼女";
+"Client" = "顧客";
+"Agent" = "仲介業者";
+"Merchant" = "お店";
+"Reply persona" = "返信ペルソナ";
+"Every conversation can use its own persona." = "会話ごとに独自のペルソナを使えます。";
+"Built-in personas" = "内蔵ペルソナ";
+"My personas" = "マイペルソナ";
+"This chat only" = "このチャットのみ";
+"One-off instruction for this chat…" = "このチャット用の一時的な指示…";
+"Apply to this chat" = "このチャットに適用";
+"Persona name" = "ペルソナ名";
+"Tone and boundaries" = "口調と境界";
+"Add persona" = "ペルソナを追加";
+"Edit persona" = "ペルソナを編集";
+"No custom personas yet. Start from a built-in one, or create your own." = "カスタムペルソナはまだありません。内蔵ペルソナから始めるか、新規作成してください。";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "ペルソナはこの端末にのみ保存され、下書きに反映されます。端末外には出ません。";
+"Persona: %@" = "ペルソナ：%@";
+"%@ copy" = "%@のコピー";
+"Reply persona and tone" = "返信ペルソナと口調";

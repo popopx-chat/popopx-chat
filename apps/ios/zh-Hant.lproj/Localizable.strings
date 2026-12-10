@@ -10729,3 +10729,32 @@ alert title */
 "Event location" = "行程地點";
 "Event notes" = "行程備註";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "草稿僅使用裝置端模型。開啟行事曆輔助後，只有忙碌時段會作為本機上下文加入提示詞；行程詳情從不離開本機。";
+
+// Round 3: reply personas
+"General" = "一般";
+"Leader" = "主管";
+"Colleague" = "同事";
+"Classmate" = "同學";
+"Friend" = "朋友";
+"Family" = "家人";
+"Boyfriend" = "男友";
+"Girlfriend" = "女友";
+"Client" = "客戶";
+"Agent" = "仲介";
+"Merchant" = "商家";
+"Reply persona" = "回覆角色";
+"Every conversation can use its own persona." = "每個對話都可以有自己的回覆角色。";
+"Built-in personas" = "內建角色";
+"My personas" = "我的角色";
+"This chat only" = "僅此對話";
+"One-off instruction for this chat…" = "此對話的臨時指示…";
+"Apply to this chat" = "套用於此對話";
+"Persona name" = "角色名稱";
+"Tone and boundaries" = "語氣與界線";
+"Add persona" = "新增角色";
+"Edit persona" = "編輯角色";
+"No custom personas yet. Start from a built-in one, or create your own." = "尚無自訂角色。可從內建角色開始，或自行建立。";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "角色僅儲存在本機，用於影響草稿，任何內容都不會離開裝置。";
+"Persona: %@" = "角色：%@";
+"%@ copy" = "%@ 副本";
+"Reply persona and tone" = "回覆角色與語氣管理";

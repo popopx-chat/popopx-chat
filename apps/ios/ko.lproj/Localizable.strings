@@ -5714,3 +5714,32 @@
 "Event location" = "일정 장소";
 "Event notes" = "일정 메모";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "초안은 기기 내장 모델만 사용해요. 캘린더 도우미가 켜져 있으면 바쁜 시간대만 로컬 컨텍스트로 프롬프트에 더해지고, 일정 세부 정보는 이 기기를 벗어나지 않아요.";
+
+// Round 3: reply personas
+"General" = "일반";
+"Leader" = "상사";
+"Colleague" = "동료";
+"Classmate" = "동창";
+"Friend" = "친구";
+"Family" = "가족";
+"Boyfriend" = "남자친구";
+"Girlfriend" = "여자친구";
+"Client" = "고객";
+"Agent" = "중개인";
+"Merchant" = "판매자";
+"Reply persona" = "답장 페르소나";
+"Every conversation can use its own persona." = "대화마다 고유한 페르소나를 사용할 수 있습니다.";
+"Built-in personas" = "기본 페르소나";
+"My personas" = "내 페르소나";
+"This chat only" = "이 대화에서만";
+"One-off instruction for this chat…" = "이 대화용 일회성 지시…";
+"Apply to this chat" = "이 대화에 적용";
+"Persona name" = "페르소나 이름";
+"Tone and boundaries" = "말투와 경계";
+"Add persona" = "페르소나 추가";
+"Edit persona" = "페르소나 편집";
+"No custom personas yet. Start from a built-in one, or create your own." = "아직 사용자 지정 페르소나가 없습니다. 기본 페르소나에서 시작하거나 직접 만들어 보세요.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "페르소나는 이 기기에만 저장되어 초안에 반영되며, 어떤 내용도 기기를 떠나지 않습니다.";
+"Persona: %@" = "페르소나: %@";
+"%@ copy" = "%@ 복사본";
+"Reply persona and tone" = "답장 페르소나와 말투";

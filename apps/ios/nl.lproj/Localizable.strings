@@ -9676,3 +9676,32 @@ server test failure */
 "Event location" = "Locatie van de afspraak";
 "Event notes" = "Notities bij de afspraak";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Concepten gebruiken alleen het model op het apparaat. Staat de agenda-assistent aan, dan gaan alleen bezette uren als lokale context mee in de prompt; details van afspraken verlaten dit apparaat nooit.";
+
+// Round 3: reply personas
+"General" = "Algemeen";
+"Leader" = "Leidinggevende";
+"Colleague" = "Collega";
+"Classmate" = "Klasgenoot";
+"Friend" = "Vriend";
+"Family" = "Familie";
+"Boyfriend" = "Partner";
+"Girlfriend" = "Vriendin";
+"Client" = "Klant";
+"Agent" = "Makelaar";
+"Merchant" = "Handelaar";
+"Reply persona" = "Antwoordpersona";
+"Every conversation can use its own persona." = "Elk gesprek kan zijn eigen persona hebben.";
+"Built-in personas" = "Ingebouwde persona's";
+"My personas" = "Mijn persona's";
+"This chat only" = "Alleen dit gesprek";
+"One-off instruction for this chat…" = "Eenmalige instructie voor dit gesprek…";
+"Apply to this chat" = "Toepassen op dit gesprek";
+"Persona name" = "Personanaam";
+"Tone and boundaries" = "Toon en grenzen";
+"Add persona" = "Persona toevoegen";
+"Edit persona" = "Persona bewerken";
+"No custom personas yet. Start from a built-in one, or create your own." = "Nog geen eigen persona's. Begin met een ingebouwde of maak je eigen.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "Persona's worden alleen op deze telefoon opgeslagen en sturen concepten aan; niets verlaat het apparaat.";
+"Persona: %@" = "Persona: %@";
+"%@ copy" = "%@ (kopie)";
+"Reply persona and tone" = "Antwoordpersona's en toon";

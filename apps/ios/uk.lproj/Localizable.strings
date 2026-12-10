@@ -9921,3 +9921,32 @@ alert title */
 "Event location" = "Місце події";
 "Event notes" = "Нотатки до події";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Чернетки використовують лише модель на пристрої. Якщо помічник календаря ввімкнено, до підказки як локальний контекст додаються лише зайняті години; деталі подій ніколи не залишають цей пристрій.";
+
+// Round 3: reply personas
+"General" = "Загальний";
+"Leader" = "Керівник";
+"Colleague" = "Колега";
+"Classmate" = "Однокласник";
+"Friend" = "Друг";
+"Family" = "Сім'я";
+"Boyfriend" = "Хлопець";
+"Girlfriend" = "Дівчина";
+"Client" = "Клієнт";
+"Agent" = "Агент";
+"Merchant" = "Продавець";
+"Reply persona" = "Персона відповіді";
+"Every conversation can use its own persona." = "Кожен чат може мати власну персону.";
+"Built-in personas" = "Вбудовані персони";
+"My personas" = "Мої персони";
+"This chat only" = "Лише цей чат";
+"One-off instruction for this chat…" = "Одноразова інструкція для цього чату…";
+"Apply to this chat" = "Застосувати до цього чату";
+"Persona name" = "Ім'я персони";
+"Tone and boundaries" = "Тон і межі";
+"Add persona" = "Додати персону";
+"Edit persona" = "Змінити персону";
+"No custom personas yet. Start from a built-in one, or create your own." = "Власних персон ще немає. Почніть із вбудованої або створіть свою.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "Персони зберігаються лише на цьому телефоні та впливають на чернетки; ніщо не залишає пристрій.";
+"Persona: %@" = "Персона: %@";
+"%@ copy" = "%@ (копія)";
+"Reply persona and tone" = "Персони та тон відповіді";

@@ -10798,3 +10798,32 @@ alert title */
 "Event location" = "Esemény helyszíne";
 "Event notes" = "Esemény megjegyzései";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "A piszkozatok csak az eszközön lévő modellt használják. Ha a naptársegéd be van kapcsolva, csak a foglalt órák kerülnek helyi kontextusként a promptba; az események részletei soha nem hagyják el ezt az eszközt.";
+
+// Round 3: reply personas
+"General" = "Általános";
+"Leader" = "Vezető";
+"Colleague" = "Kolléga";
+"Classmate" = "Osztálytárs";
+"Friend" = "Barát";
+"Family" = "Család";
+"Boyfriend" = "Fiúbarát";
+"Girlfriend" = "Barátnő";
+"Client" = "Ügyfél";
+"Agent" = "Ügynök";
+"Merchant" = "Kereskedő";
+"Reply persona" = "Válaszszerep";
+"Every conversation can use its own persona." = "Minden beszélgetésnek lehet saját szerepe.";
+"Built-in personas" = "Beépített szerepek";
+"My personas" = "Saját szerepek";
+"This chat only" = "Csak ez a beszélgetés";
+"One-off instruction for this chat…" = "Egyszeri utasítás ehhez a beszélgetéshez…";
+"Apply to this chat" = "Alkalmazás erre a beszélgetésre";
+"Persona name" = "Szerep neve";
+"Tone and boundaries" = "Hangnem és határok";
+"Add persona" = "Szerep hozzáadása";
+"Edit persona" = "Szerep szerkesztése";
+"No custom personas yet. Start from a built-in one, or create your own." = "Még nincsenek saját szerepek. Kezdd egy beépítettel, vagy hozz létre sajátot.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "A szerepek csak ezen a telefonon tárolódnak, és a piszkozatokat alakítják; semmi nem hagyja el az eszközt.";
+"Persona: %@" = "Szerep: %@";
+"%@ copy" = "%@ (másolat)";
+"Reply persona and tone" = "Válaszszerepek és hangnem";

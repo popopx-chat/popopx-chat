@@ -1607,8 +1607,11 @@ final class PopopxCopilotModel: ObservableObject {
         } else if composed == nil && reply.proposals.isEmpty {
             // The ladder's free-chat rung: when the calendar assistant has neither a sentence nor a
             // card for this turn, the local engines answer in the whisper bar instead. A card-bearing
-            // turn is left untouched — the card is the answer there.
-            composed = await PopopxLocalAIFreeChat.reply(to: trimmed, history: history)
+            // turn is left untouched — the card is the answer there. The session's reply persona is
+            // resolved here on the main actor, so the generation lane receives a plain string.
+            let personaContactId = Int64(sessionId).flatMap { $0 > 0 ? $0 : nil }
+            let personaInstruction = personaContactId.map { PopopxReplyPersonaStore.shared.instruction(for: $0) }
+            composed = await PopopxLocalAIFreeChat.reply(to: trimmed, history: history, personaInstruction: personaInstruction)
             if composed == nil {
                 // The one silence worth explaining: the installed model exists but does not fit in
                 // memory right now, so the tier refused the load instead of letting jetsam kill
@@ -1985,6 +1988,10 @@ private struct PopopxWhisperBar: View {
                 .buttonStyle(PopopxPressButtonStyle(feedback: .light))
                 .accessibilityLabel(PopopxCopilotCopy.askPrompt)
                 .disabled(model.isWorking || whisper.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if let contactId {
+                PopopxReplyPersonaCapsule(contactId: contactId)
             }
 
             if showsConversationAffordance {
@@ -2377,6 +2384,9 @@ private struct PopopxCopilotConversationSheet: View {
                             Text(PopopxCopilotCopy.whisperFootnote)
                                 .font(PopopxType.caption)
                                 .foregroundStyle(PopopxPalette.labelHint)
+                        }
+                        if let contactId {
+                            PopopxReplyPersonaCapsule(contactId: contactId)
                         }
                         PopopxAutoReplyChatOverridePicker(contactId: contactId, store: autoReply)
                         if let footnote = model.footnote {

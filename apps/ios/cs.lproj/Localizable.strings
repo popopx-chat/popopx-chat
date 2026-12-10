@@ -7287,3 +7287,32 @@ server test failure */
 "Event location" = "Místo události";
 "Event notes" = "Poznámky k události";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Koncepty používají pouze model v zařízení. Když je kalendářní asistent zapnutý, do promptu se jako místní kontext přidají jen obsazené hodiny; podrobnosti událostí nikdy neopustí toto zařízení.";
+
+// Round 3: reply personas
+"General" = "Obecné";
+"Leader" = "Vedoucí";
+"Colleague" = "Kolega";
+"Classmate" = "Spolužák";
+"Friend" = "Kamarád";
+"Family" = "Rodina";
+"Boyfriend" = "Přítel";
+"Girlfriend" = "Přítelkyně";
+"Client" = "Klient";
+"Agent" = "Zprostředkovatel";
+"Merchant" = "Obchodník";
+"Reply persona" = "Role odpovědi";
+"Every conversation can use its own persona." = "Každá konverzace může mít vlastní roli.";
+"Built-in personas" = "Vestavěné role";
+"My personas" = "Moje role";
+"This chat only" = "Jen tato konverzace";
+"One-off instruction for this chat…" = "Jednorázový pokyn pro tuto konverzaci…";
+"Apply to this chat" = "Použít na tuto konverzaci";
+"Persona name" = "Název role";
+"Tone and boundaries" = "Tón a hranice";
+"Add persona" = "Přidat roli";
+"Edit persona" = "Upravit roli";
+"No custom personas yet. Start from a built-in one, or create your own." = "Zatím žádné vlastní role. Začněte s vestavěnou, nebo si vytvořte vlastní.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "Role jsou uloženy jen v tomto telefonu a ovlivňují koncepty; nic neopouští zařízení.";
+"Persona: %@" = "Role: %@";
+"%@ copy" = "%@ (kopie)";
+"Reply persona and tone" = "Role a tón odpovědi";

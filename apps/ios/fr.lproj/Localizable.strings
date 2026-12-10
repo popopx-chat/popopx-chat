@@ -10787,3 +10787,32 @@ alert title */
 "Event location" = "Lieu de l'événement";
 "Event notes" = "Notes de l'événement";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Les brouillons n'utilisent que le modèle embarqué. Si l'assistant d'agenda est activé, seules les heures occupées rejoignent le prompt comme contexte local ; les détails des événements ne quittent jamais cet appareil.";
+
+// Round 3: reply personas
+"General" = "Général";
+"Leader" = "Supérieur";
+"Colleague" = "Collègue";
+"Classmate" = "Camarade de classe";
+"Friend" = "Ami";
+"Family" = "Famille";
+"Boyfriend" = "Petit ami";
+"Girlfriend" = "Petite amie";
+"Client" = "Client";
+"Agent" = "Agent";
+"Merchant" = "Commerçant";
+"Reply persona" = "Persona de réponse";
+"Every conversation can use its own persona." = "Chaque conversation peut avoir sa propre persona.";
+"Built-in personas" = "Personas intégrées";
+"My personas" = "Mes personas";
+"This chat only" = "Cette conversation uniquement";
+"One-off instruction for this chat…" = "Instruction ponctuelle pour cette conversation…";
+"Apply to this chat" = "Appliquer à cette conversation";
+"Persona name" = "Nom de la persona";
+"Tone and boundaries" = "Ton et limites";
+"Add persona" = "Ajouter une persona";
+"Edit persona" = "Modifier la persona";
+"No custom personas yet. Start from a built-in one, or create your own." = "Pas encore de persona personnalisée. Partez d'une persona intégrée ou créez la vôtre.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "Les personas sont stockées uniquement sur ce téléphone et orientent les brouillons ; rien ne quitte l'appareil.";
+"Persona: %@" = "Persona : %@";
+"%@ copy" = "%@ (copie)";
+"Reply persona and tone" = "Personas et ton de réponse";

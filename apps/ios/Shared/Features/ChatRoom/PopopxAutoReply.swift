@@ -348,6 +348,10 @@ enum PopopxAutoReplyComposer {
     /// the calendar" rule for a narrower one: the hours may guide the reply, but nothing about
     /// the calendar may be spoken aloud.
     ///
+    /// `personaInstruction` is the current conversation's reply persona — one sanitized line,
+    /// resolved per contact by `PopopxReplyPersonaStore` and placed directly below the identity
+    /// anchor, so tone and boundaries bind before any other rule can be read.
+    ///
     /// `now` is injected so tests can pin the clock; production callers pass the coordinator's
     /// clock. The line plus the two rules below are what keep the model out of past moments and
     /// invented venues.
@@ -356,6 +360,7 @@ enum PopopxAutoReplyComposer {
         history: [PopopxAutoReplyHistoryLine],
         settings: PopopxAutoReplySettings,
         scheduleContext: String? = nil,
+        personaInstruction: String? = nil,
         now: Date = Date()
     ) -> String {
         let language = incoming.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } ? "Simplified Chinese" : "English"
@@ -363,9 +368,12 @@ enum PopopxAutoReplyComposer {
             .map { ($0.fromOwner ? ownerTag : contactTag) + $0.text }
             .joined(separator: "\n")
         var lines = [
-            "You are the owner's private messaging assistant. You draft the reply of the owner (我（机主）) to the contact (对方（联系人）) — two different people. Never switch roles, never speak as the contact.",
-            roleLine(settings.role)
+            "You are the owner's private messaging assistant. You draft the reply of the owner (我（机主）) to the contact (对方（联系人）) — two different people. Never switch roles, never speak as the contact."
         ]
+        if let personaInstruction {
+            lines.append("当前会话的回复角色（语气与边界必须遵守）：\(personaInstruction)")
+        }
+        lines.append(roleLine(settings.role))
         let custom = settings.customPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty { lines.append("Extra instructions from the owner: \(custom)") }
         lines.append(timeContextLine(now: now))
@@ -401,10 +409,18 @@ enum PopopxAutoReplyComposer {
         history: [PopopxAutoReplyHistoryLine],
         settings: PopopxAutoReplySettings,
         scheduleContext: String? = nil,
+        personaInstruction: String? = nil,
         now: Date = Date()
     ) async -> String? {
         let completion = PopopxLocalAICompletion(
-            prompt: prompt(incoming: incoming, history: history, settings: settings, scheduleContext: scheduleContext, now: now),
+            prompt: prompt(
+                incoming: incoming,
+                history: history,
+                settings: settings,
+                scheduleContext: scheduleContext,
+                personaInstruction: personaInstruction,
+                now: now
+            ),
             maxTokens: 220
         )
         guard let text = await PopopxLocalAIRouter.shared.complete(completion)?.text else { return nil }
@@ -473,10 +489,13 @@ final class PopopxAutoReplyCoordinator {
     private let nowProvider: () -> Date
     private let factsProvider: (Int64) -> PopopxAutoReplyChatFacts?
     private let membershipProvider: () -> Bool
-    private let generator: @Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings, String?, Date) async -> String?
+    private let generator: @Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings, String?, String?, Date) async -> String?
     /// The calendar helper's busy summary, resolved on the main actor before the generation task
     /// takes the turn — so the detached lane receives a plain string and never touches EventKit.
     private let scheduleProvider: @MainActor @Sendable () async -> String?
+    /// The conversation's reply persona, one sanitized line, resolved on the main actor for the
+    /// same reason: the detached lane receives a string, never the store.
+    private let personaProvider: @MainActor (Int64) -> String?
     private let sender: (String, Int64) async -> PopopxAssistantMessageSender.Outcome
     private let stage: (PopopxAutoReplySuggestion) -> Void
     /// One turn per conversation at a time. While a turn runs, later lines collapse into a single
@@ -494,8 +513,9 @@ final class PopopxAutoReplyCoordinator {
         now: (() -> Date)? = nil,
         facts: ((Int64) -> PopopxAutoReplyChatFacts?)? = nil,
         membership: (() -> Bool)? = nil,
-        generator: (@Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings, String?, Date) async -> String?)? = nil,
+        generator: (@Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings, String?, String?, Date) async -> String?)? = nil,
         schedule: (@MainActor @Sendable () async -> String?)? = nil,
+        persona: (@MainActor (Int64) -> String?)? = nil,
         sender: ((String, Int64) async -> PopopxAssistantMessageSender.Outcome)? = nil,
         stage: ((PopopxAutoReplySuggestion) -> Void)? = nil
     ) {
@@ -504,10 +524,20 @@ final class PopopxAutoReplyCoordinator {
         nowProvider = now ?? { Date() }
         factsProvider = facts ?? { contactId in PopopxAutoReplyChatFactsResolver.live(contactId) }
         membershipProvider = membership ?? { PopopxMembershipGate.shared.allows(.sendMessage) }
-        self.generator = generator ?? { incoming, history, settings, scheduleContext, now in
-            await PopopxAutoReplyComposer.generate(incoming: incoming, history: history, settings: settings, scheduleContext: scheduleContext, now: now)
+        self.generator = generator ?? { incoming, history, settings, scheduleContext, personaInstruction, now in
+            await PopopxAutoReplyComposer.generate(
+                incoming: incoming,
+                history: history,
+                settings: settings,
+                scheduleContext: scheduleContext,
+                personaInstruction: personaInstruction,
+                now: now
+            )
         }
         scheduleProvider = schedule ?? { @MainActor in await PopopxLocalCalendarBridge.shared.schedulePromptContext() }
+        personaProvider = persona ?? { contactId in
+            PopopxReplyPersonaStore.shared.instruction(for: contactId)
+        }
         self.sender = sender ?? { text, contactId in
             await PopopxAssistantMessageSender.send(text, toContactId: contactId)
         }
@@ -561,14 +591,14 @@ final class PopopxAutoReplyCoordinator {
             case .silent:
                 return
             case let .draft(trigger):
-                guard let body = await generateDraft(incoming, facts: facts, now: now) else { return }
+                guard let body = await generateDraft(incoming, facts: facts, contactId: contactId, now: now) else { return }
                 // A newer line arrived while the engine ran: its turn supersedes this one, and a
                 // stale draft must never surface.
                 if latestPending[contactId] != nil { continue }
                 stage(PopopxAutoReplySuggestion(contactId: contactId, recipient: facts.recipientName, body: body, trigger: trigger))
                 return
             case .autoSend:
-                guard let body = await generateDraft(incoming, facts: facts, now: now) else { return }
+                guard let body = await generateDraft(incoming, facts: facts, contactId: contactId, now: now) else { return }
                 if latestPending[contactId] != nil { continue }
                 // Re-read the gate immediately before the send: membership can lapse between the
                 // decision and the generation, and when it has, the draft tier is still allowed.
@@ -595,13 +625,14 @@ final class PopopxAutoReplyCoordinator {
     /// parking a cooperative-pool worker — or worse, the main thread at its caller's isolation —
     /// is what stalled send status, receipts and list refreshes in the field (2026-12-10). The
     /// detached utility task owns the turn; the coordinator awaits only its value.
-    private func generateDraft(_ text: String, facts: PopopxAutoReplyChatFacts, now: Date) async -> String? {
+    private func generateDraft(_ text: String, facts: PopopxAutoReplyChatFacts, contactId: Int64, now: Date) async -> String? {
         let generator = self.generator
         let settings = store.settings
         let history = facts.history
         let scheduleContext = await scheduleProvider()
+        let personaInstruction = personaProvider(contactId)
         let raw = await Task.detached(priority: .utility) {
-            await generator(text, history, settings, scheduleContext, now)
+            await generator(text, history, settings, scheduleContext, personaInstruction, now)
         }.value
         guard let raw else { return nil }
         let body = raw.trimmingCharacters(in: .whitespacesAndNewlines)

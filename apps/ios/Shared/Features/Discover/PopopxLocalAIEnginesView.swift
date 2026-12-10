@@ -438,6 +438,7 @@ struct PopopxLocalAIEnginesView: View {
                 tiersCard
                 policyCard
                 autoReplyCard
+                replyPersonaCard
                 calendarAssistCard
                 modelsCard
                 Text(PopopxLocalAIEnginesCopy.verificationNote)
@@ -727,6 +728,36 @@ struct PopopxLocalAIEnginesView: View {
                             .font(PopopxType.emphasis)
                             .foregroundStyle(PopopxPalette.label)
                         Text(PopopxAutoReplyCopy.subtitle)
+                            .font(PopopxType.caption)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelHint)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: Reply persona
+
+    /// Manager entry for conversation-tier reply personas: built-in presets, custom templates
+    /// and per-chat bindings. Every row and the editor live behind this link.
+    private var replyPersonaCard: some View {
+        PopopxSectionCard(PopopxReplyPersonaCopy.managerTitle) {
+            NavigationLink {
+                PopopxReplyPersonaManagerView()
+            } label: {
+                HStack(spacing: PopopxMetrics.spaceS) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(PopopxReplyPersonaCopy.managerTitle)
+                            .font(PopopxType.emphasis)
+                            .foregroundStyle(PopopxPalette.label)
+                        Text(PopopxReplyPersonaCopy.subtitle)
                             .font(PopopxType.caption)
                             .foregroundStyle(PopopxPalette.labelSecondary)
                             .fixedSize(horizontal: false, vertical: true)

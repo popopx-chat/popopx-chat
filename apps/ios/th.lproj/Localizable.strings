@@ -6833,3 +6833,32 @@ server test failure */
 "Event location" = "สถานที่จัดกิจกรรม";
 "Event notes" = "บันทึกกิจกรรม";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "ฉบับร่างใช้เฉพาะโมเดลบนอุปกรณ์เท่านั้น เมื่อเปิดผู้ช่วยปฏิทิน จะมีเพียงช่วงเวลาที่ไม่ว่างเท่านั้นที่ถูกเพิ่มเข้า prompt เป็นบริบทภายในเครื่อง รายละเอียดกิจกรรมจะไม่ออกจากอุปกรณ์นี้เลย";
+
+// Round 3: reply personas
+"General" = "ทั่วไป";
+"Leader" = "หัวหน้า";
+"Colleague" = "เพื่อนร่วมงาน";
+"Classmate" = "เพื่อนร่วมชั้น";
+"Friend" = "เพื่อน";
+"Family" = "ครอบครัว";
+"Boyfriend" = "แฟนหนุ่ม";
+"Girlfriend" = "แฟนสาว";
+"Client" = "ลูกค้า";
+"Agent" = "นายหน้า";
+"Merchant" = "ผู้ขาย";
+"Reply persona" = "เพอร์โซนาการตอบกลับ";
+"Every conversation can use its own persona." = "แต่ละบทสนทนามีเพอร์โซนาของตัวเองได้";
+"Built-in personas" = "เพอร์โซนาที่มีให้";
+"My personas" = "เพอร์โซนาของฉัน";
+"This chat only" = "เฉพาะแชทนี้";
+"One-off instruction for this chat…" = "คำสั่งชั่วคราวสำหรับแชทนี้…";
+"Apply to this chat" = "ใช้กับแชทนี้";
+"Persona name" = "ชื่อเพอร์โซนา";
+"Tone and boundaries" = "โทนและขอบเขต";
+"Add persona" = "เพิ่มเพอร์โซนา";
+"Edit persona" = "แก้ไขเพอร์โซนา";
+"No custom personas yet. Start from a built-in one, or create your own." = "ยังไม่มีเพอร์โซนาที่กำหนดเอง เริ่มจากเพอร์โซนาที่มีให้ หรือสร้างของคุณเอง";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "เพอร์โซนาถูกเก็บไว้บนโทรศัพท์เครื่องนี้เท่านั้นและใช้ปรับร่างข้อความ ไม่มีข้อมูลออกจากอุปกรณ์";
+"Persona: %@" = "เพอร์โซนา: %@";
+"%@ copy" = "สำเนา %@";
+"Reply persona and tone" = "เพอร์โซนาและโทนการตอบกลับ";

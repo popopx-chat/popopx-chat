@@ -188,7 +188,7 @@ final class PopopxLocalCalendarBridgeTests: XCTestCase {
             now: { self.localDate(hour: 12) },
             facts: { _ in PopopxAutoReplyChatFacts(recipientName: "张三", history: []) },
             membership: { true },
-            generator: { _, _, _, schedule, _ in
+            generator: { _, _, _, schedule, _, _ in
                 await MainActor.run { capture.observed.append(schedule) }
                 return "好的，收到。"
             },

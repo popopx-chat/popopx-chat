@@ -10708,3 +10708,32 @@ alert title */
 "Event location" = "Место события";
 "Event notes" = "Заметки к событию";
 "Drafts use the on-device model only. With the calendar helper on, only busy hours join the prompt as local context; event details never leave this phone." = "Черновики используют только модель на устройстве. Если помощник календаря включён, в запрос попадают только занятые часы как локальный контекст; детали событий никогда не покидают это устройство.";
+
+// Round 3: reply personas
+"General" = "Общий";
+"Leader" = "Руководитель";
+"Colleague" = "Коллега";
+"Classmate" = "Одноклассник";
+"Friend" = "Друг";
+"Family" = "Семья";
+"Boyfriend" = "Парень";
+"Girlfriend" = "Девушка";
+"Client" = "Клиент";
+"Agent" = "Агент";
+"Merchant" = "Продавец";
+"Reply persona" = "Персона ответа";
+"Every conversation can use its own persona." = "У каждого чата может быть своя персона.";
+"Built-in personas" = "Встроенные персоны";
+"My personas" = "Мои персоны";
+"This chat only" = "Только этот чат";
+"One-off instruction for this chat…" = "Разовая инструкция для этого чата…";
+"Apply to this chat" = "Применить к этому чату";
+"Persona name" = "Имя персоны";
+"Tone and boundaries" = "Тон и границы";
+"Add persona" = "Добавить персону";
+"Edit persona" = "Изменить персону";
+"No custom personas yet. Start from a built-in one, or create your own." = "Пользовательских персон пока нет. Начните со встроенной или создайте свою.";
+"Personas are stored on this phone only and shape drafts; nothing leaves the device." = "Персоны хранятся только на этом телефоне и влияют на черновики; ничего не покидает устройство.";
+"Persona: %@" = "Персона: %@";
+"%@ copy" = "%@ (копия)";
+"Reply persona and tone" = "Персоны и тон ответа";
