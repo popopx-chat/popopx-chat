@@ -196,12 +196,13 @@ final class PopopxLocalAIRouter: Sendable {
     }
 
     /// First ready engine that produces a non-empty sentence, or nil when the floor is rules.
+    /// Every answer crosses `PopopxThinkingStrip` first, so a rung whose visible body is only
+    /// reasoning degrades the walk instead of leaking a draft.
     func complete(_ completion: PopopxLocalAICompletion) async -> PopopxLocalAIAnswer? {
         for engine in plan() {
             guard await engine.state().isReady else { continue }
             guard let raw = await engine.complete(completion) else { continue }
-            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { continue }
+            guard let text = PopopxThinkingStrip.clean(raw) else { continue }
             return PopopxLocalAIAnswer(text: text, tier: engine.tier)
         }
         return nil
@@ -241,6 +242,218 @@ struct PopopxLocalAIEngineReport: Equatable, Sendable {
     let state: PopopxLocalAIEngineState
 }
 
+// MARK: - Thinking-strip guard
+
+/// The model must never hand its reasoning to a contact. The bridge disables thinking at the
+/// template level (`PopopxMNNBridge.mm`), and the prompts ask for the final reply only, but this
+/// is the enforcement layer for both misses: a `<think>` block (closed, cut off mid-stream, or a
+/// lone closer left by the prompt template), and bare English meta-analysis followed by the real
+/// reply — measured on device 2026-12-10, where "Okay, let's see. The user wants…" reached the
+/// contact ahead of the Chinese answer. Every rung's output crosses this cleaner; a body that is
+/// empty after cleaning returns nil so the ladder degrades instead of shipping a reasoning draft.
+enum PopopxThinkingStrip {
+    static func clean(_ raw: String) -> String? {
+        var text = removingTaggedBlocks(raw)
+        text = truncatingUnclosedThinking(text)
+        text = droppingOrphanCloserPrefix(text)
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        return removingUntaggedReasoning(text)
+    }
+
+    // MARK: Tagged blocks
+
+    private static let pairedThinkRegex = try? NSRegularExpression(
+        pattern: "<think(?:\\s[^>]*)?>.*?</think\\s*>",
+        options: [.caseInsensitive, .dotMatchesLineSeparators]
+    )
+
+    private static func removingTaggedBlocks(_ text: String) -> String {
+        guard let regex = pairedThinkRegex else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "\n")
+    }
+
+    /// An open tag with no closer is a stream cut off inside its reasoning: nothing after it can
+    /// be trusted as an answer.
+    private static func truncatingUnclosedThinking(_ text: String) -> String {
+        var searchStart = text.startIndex
+        while searchStart < text.endIndex,
+              let hit = text.range(of: "<think", options: .caseInsensitive, range: searchStart..<text.endIndex)
+        {
+            let boundary = hit.upperBound
+            if boundary == text.endIndex || !text[boundary].isLetter {
+                return String(text[..<hit.lowerBound])
+            }
+            searchStart = boundary
+        }
+        return text
+    }
+
+    /// The disabled-thinking template can leave a lone closer at the head of the completion;
+    /// everything before the last one is the (empty) block's leftovers.
+    private static func droppingOrphanCloserPrefix(_ text: String) -> String {
+        guard let hit = text.range(
+            of: "</think>",
+            options: [.caseInsensitive, .backwards],
+            range: text.startIndex..<text.endIndex
+        ) else { return text }
+        return String(text[hit.upperBound...])
+    }
+
+    // MARK: Untagged reasoning
+
+    /// Phrases that are task meta-analysis, not something a drafted chat reply would say.
+    private static let strictPhrases = [
+        "the user", "user wants", "user said", "user asks", "user is asking", "user's message",
+        "checks the rules", "check the rules", "according to the rules", "the rules say",
+        "draft a reply", "draft the reply", "let me draft", "i'm drafting", "i am drafting",
+        "thinking process", "chain of thought", "analysis:", "reasoning:",
+        "final answer", "final reply",
+        "let's see", "let me think",
+        "i should", "i need to", "we need to",
+        "reply in chinese", "reply in english", "respond in chinese", "respond in english",
+        "keep it short", "keep it friendly", "keep it professional", "keep it polite",
+    ]
+
+    /// Filler vocabulary of drafting meta-talk. A leading answer line saturated with it is the
+    /// reasoning paragraph's tail, not the reply (e.g. "The tone should be warm and casual.").
+    private static let metaVocabulary: Set<String> = [
+        "user", "users", "reply", "replies", "respond", "responds", "draft", "drafts",
+        "message", "messages", "language", "rules", "tone", "owner", "checks", "analysis",
+        "reasoning", "thinking", "think", "chinese", "english", "answer", "words", "mention",
+        "friendly", "polite", "casual", "formal", "concise", "brief", "warm", "short",
+        "should", "must", "need", "needs", "keep", "avoid",
+    ]
+
+    /// Chinese drafting meta-talk. Qwen3 reasons in the prompt's language, so a Chinese prompt
+    /// leaks Chinese CoT — measured on device 2026-12-10: "好的，用户发来一条消息…语气要友好…
+    /// 不超过80字". These phrases are essentially never a chat reply's own words, so one hit is
+    /// enough to disqualify the line.
+    private static let strictChineseMarkers = [
+        "语气", "口吻", "措辞", "字数", "账户主人", "私人聊天", "保持简洁", "符合要求",
+        "确保符合", "不超过", "作为助手", "作为账户", "用户发来", "用户想要", "用户希望",
+        "回复对方", "进行分析",
+    ]
+
+    /// Structure/analysis words that legit replies can occasionally use; three distinct hits
+    /// (or two on an answer lead) mark the line.
+    private static let weakChineseMarkers = [
+        "用户", "对方", "询问", "邀请", "回应", "首先", "其次", "然后", "比如", "例如",
+        "氛围", "得体", "委婉",
+    ]
+
+    private static let answerLabels = [
+        "final reply", "final answer", "so i'll say", "so the reply", "my reply", "my response",
+        "回复如下", "答复如下", "最终回复", "最终答复", "思考过程",
+        "reply", "answer", "response", "draft", "回复", "答复",
+    ]
+
+    private static func removingUntaggedReasoning(_ text: String) -> String? {
+        let lines = text.components(separatedBy: .newlines)
+        var lastReasoning = -1
+        for (index, line) in lines.enumerated() where isReasoningLine(line) {
+            lastReasoning = index
+        }
+        guard lastReasoning >= 0 else { return text }
+        var answer = Array(lines[(lastReasoning + 1)...])
+        // Drop leading meta filler; a label line may carry the answer after its colon.
+        while let first = answer.first {
+            let trimmed = first.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty {
+                answer.removeFirst()
+            } else if let remainder = labelRemainder(trimmed) {
+                answer.removeFirst()
+                if !remainder.isEmpty {
+                    answer.insert(remainder, at: 0)
+                    break
+                }
+            } else if isWeakMetaLine(trimmed) {
+                answer.removeFirst()
+            } else {
+                break
+            }
+        }
+        let body = answer.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let unwrapped = unwrappingQuotes(body)
+        return unwrapped.isEmpty ? nil : unwrapped
+    }
+
+    private static func isReasoningLine(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return false }
+        if labelRemainder(trimmed) != nil { return false }
+        if isCJKDominant(trimmed) {
+            if strictChineseMarkers.contains(where: { trimmed.contains($0) }) { return true }
+            return weakChineseMarkers.filter { trimmed.contains($0) }.count >= 3
+        }
+        let lowered = trimmed.lowercased()
+        if strictPhrases.contains(where: { lowered.contains($0) }) { return true }
+        return metaTokens(in: lowered).intersection(metaVocabulary).count >= 3
+    }
+
+    /// A "Final reply: …" style label; nil when the line is not one, "" when the label stands
+    /// alone, otherwise the text after the colon.
+    private static func labelRemainder(_ line: String) -> String? {
+        let lowered = line.lowercased()
+        guard lowered.count == line.count else { return nil }
+        for stem in answerLabels where lowered.hasPrefix(stem) {
+            var rest = line.dropFirst(stem.count)
+            if rest.lowercased().hasPrefix(" is") { rest = rest.dropFirst(3) }
+            guard let colon = rest.firstIndex(where: { $0 == ":" || $0 == "：" }) else { return nil }
+            guard rest[..<colon].allSatisfy(\.isWhitespace) else { return nil }
+            return String(rest[rest.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+        }
+        return nil
+    }
+
+    private static func isWeakMetaLine(_ line: String) -> Bool {
+        if isCJKDominant(line) {
+            return weakChineseMarkers.filter { line.contains($0) }.count >= 2
+        }
+        return metaTokens(in: line.lowercased()).intersection(metaVocabulary).count >= 2
+    }
+
+    private static func metaTokens(in lowered: String) -> Set<String> {
+        var tokens: Set<String> = []
+        var current = ""
+        for scalar in lowered.unicodeScalars {
+            if CharacterSet.letters.contains(scalar) {
+                current.unicodeScalars.append(scalar)
+            } else if !current.isEmpty {
+                tokens.insert(current)
+                current = ""
+            }
+        }
+        if !current.isEmpty { tokens.insert(current) }
+        return tokens
+    }
+
+    private static func isCJKDominant(_ line: String) -> Bool {
+        var letters = 0
+        var cjk = 0
+        for scalar in line.unicodeScalars where CharacterSet.letters.contains(scalar) {
+            letters += 1
+            if isCJK(scalar) { cjk += 1 }
+        }
+        return letters > 0 && cjk * 2 > letters
+    }
+
+    private static func isCJK(_ scalar: Unicode.Scalar) -> Bool {
+        (UInt32(0x3400)...UInt32(0x4DBF)).contains(scalar.value)
+            || (UInt32(0x4E00)...UInt32(0x9FFF)).contains(scalar.value)
+            || (UInt32(0xF900)...UInt32(0xFAFF)).contains(scalar.value)
+    }
+
+    private static func unwrappingQuotes(_ text: String) -> String {
+        let pairs: [(Character, Character)] = [("\"", "\""), ("“", "”"), ("「", "」"), ("『", "』")]
+        for (open, close) in pairs where text.count >= 2 && text.first == open && text.last == close {
+            return String(text.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return text
+    }
+}
+
 // MARK: - Free chat
 
 /// The Jarvis bar's non-calendar fallback: when the eco assistant has no proposal and no
@@ -254,7 +467,8 @@ enum PopopxLocalAIFreeChat {
         You are the offline assistant inside a private messenger. Answer the user's message \
         directly in \(replyLanguage), in at most 120 words. You cannot run tools, send messages, \
         or change settings; if the user asks for an action, say the exact command form the app \
-        understands. Never invent facts about the user's calendar.
+        understands. Never invent facts about the user's calendar. Do not reason out loud: \
+        output only the final answer, with no analysis or thinking steps.
 
         Recent conversation (may be empty):
         \(context.isEmpty ? "(none)" : context)

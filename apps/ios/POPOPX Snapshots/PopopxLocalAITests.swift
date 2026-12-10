@@ -1705,13 +1705,17 @@ final class PopopxMNNFourBProbeTests: XCTestCase {
         }
         // Runtime options (backend_type/thread_num/precision/memory/use_mmap/…) are read from
         // `Llm::set_config`, NOT from the model config.json — so the flag's JSON rides the
-        // bridge's configJSON argument instead of being merged into the file.
+        // bridge's configJSON argument instead of being merged into the file. `enable_thinking`
+        // defaults to the shipping bridge config (false); pass true to reproduce the leak.
         var runtime: [String: Any] = ["backend_type": "cpu"]
         for key in Self.runtimeKeys where options[key] != nil {
             runtime[key] = options[key]
         }
+        let thinking = options["enable_thinking"] as? Bool ?? false
+        runtime["jinja"] = ["context": ["enable_thinking": thinking]]
         let overridden = runtime.keys.sorted().filter { $0 != "backend_type" }
         if !overridden.isEmpty { bread("runtime overridden \(overridden)") }
+        bread("thinking=\(thinking)")
         let runtimeJSON = String(data: try JSONSerialization.data(withJSONObject: runtime), encoding: .utf8) ?? ""
 
         let bridge = PopopxMNNBridge()
@@ -1721,9 +1725,16 @@ final class PopopxMNNFourBProbeTests: XCTestCase {
         snapshot("loaded")
 
         bridge.reset()
+        let prompt = options["prompt"] as? String ?? "用一句话介绍你自己。"
+        let maxNewTokens = options["maxNewTokens"] as? Int ?? 96
         bread("gen-start")
-        let reply = bridge.complete("用一句话介绍你自己。", maxNewTokens: 96)
+        let reply = bridge.complete(prompt, maxNewTokens: maxNewTokens)
         bread("gen-returned chars=\(reply?.count ?? -1)")
+        if let reply {
+            let escaped = reply.replacingOccurrences(of: "\n", with: "\\n")
+            bread("gen-raw \(escaped.prefix(600))")
+            bread("gen-cleaned chars=\(PopopxThinkingStrip.clean(reply)?.count ?? -1)")
+        }
         snapshot("generated")
 
         // A per-process-limit kill can land asynchronously after a peak; give it a window
@@ -1746,4 +1757,132 @@ final class PopopxMNNFourBProbeTests: XCTestCase {
         "use_mmap", "use_cached_mmap", "kvcache_mmap", "thread_num", "precision",
         "memory", "power", "dynamic_option", "quant_qkv", "quant_block", "max_new_tokens",
     ]
+}
+
+// MARK: - Thinking-strip guard
+
+/// Pins the contract behind the 2026-12-10 on-device leak: the model's internal reasoning must
+/// never reach a contact, whether it arrives inside `<think>` tags, as a truncated block, or as
+/// bare English meta-analysis ahead of the real answer. A body that is only reasoning is nil,
+/// which the router reads as "degrade", and auto-reply reads as "no draft, nothing sent".
+final class PopopxThinkingStripTests: XCTestCase {
+    func testTaggedThinkingBlockIsStrippedKeepingBody() {
+        let tagged = """
+        <think>
+        Okay, let's see. The user wants a friendly reply.
+        The tone should be warm.
+        </think>
+
+        你好！照片拍得真好。
+        """
+        XCTAssertEqual(PopopxThinkingStrip.clean(tagged), "你好！照片拍得真好。")
+
+        // A stream cut off inside an unclosed block has no trustable answer after the tag.
+        XCTAssertEqual(
+            PopopxThinkingStrip.clean("好的，明天见！<think>Okay, let's see. The user wants…"),
+            "好的，明天见！"
+        )
+
+        // The disabled-thinking template can leave a lone closer at the head of the completion.
+        XCTAssertEqual(PopopxThinkingStrip.clean("</think>\n\n好的，明天见！"), "好的，明天见！")
+    }
+
+    func testScreenshotStyleUntaggedReasoningIsCleaned() {
+        let oneParagraph = """
+        Okay, let's see. The user wants a friendly reply about the photos from Tuesday. Checks the rules: no calendar, no payments, reply in Chinese at most 80 words.
+        照片拍得真好！周二那天的天气也很给力。
+        """
+        XCTAssertEqual(
+            PopopxThinkingStrip.clean(oneParagraph),
+            "照片拍得真好！周二那天的天气也很给力。"
+        )
+
+        let severalParagraphs = """
+        Okay, let's see. The user wants a friendly reply.
+        Checks the rules: no calendar, no payments, reply in Chinese at most 80 words.
+        The tone should be warm and casual.
+
+        照片拍得真好！周二那天的天气也很给力。
+        """
+        XCTAssertEqual(
+            PopopxThinkingStrip.clean(severalParagraphs),
+            "照片拍得真好！周二那天的天气也很给力。"
+        )
+    }
+
+    /// The device's own thinking-on run (2026-12-10, 1.7B, probe arm A): Qwen3 reasons in the
+    /// prompt's language, so a Chinese prompt leaks Chinese CoT — untagged, like the English
+    /// screenshot. The answer is the last paragraph after the blank line.
+    func testChineseUntaggedReasoningIsCleaned() {
+        let raw = """
+        好的，用户发来一条消息，是询问是否在周末一起看展览。我需要作为账户主人回复，语气要友好且符合私人聊天的氛围。
+
+        首先，得确认对方的邀请是否合适，可能需要先回应再提出自己的时间安排。但用户没有提到具体时间，所以可以先表示同意，然后询问对方的时间。不过要注意保持简洁，不超过80字。
+
+        应该用简短的句子，比如“嗯，周末有展览，想和你一起去。”这样既表达了同意，又自然地引入了进一步的询问。同时要确保用词亲切，比如“一起”和“商量”。最后检查字数，确保符合要求。
+
+        嗯，周末有展览，想和你一起去。想听听你的想法，
+        """
+        XCTAssertEqual(PopopxThinkingStrip.clean(raw), "嗯，周末有展览，想和你一起去。想听听你的想法，")
+    }
+
+    func testLabeledFinalReplyAfterReasoningIsKept() {
+        let raw = """
+        Okay, let's see. The user wants a friendly reply.
+        Final reply: 照片拍得真好！
+        """
+        XCTAssertEqual(PopopxThinkingStrip.clean(raw), "照片拍得真好！")
+    }
+
+    func testThinkingOnlyAnswerIsBlocked() {
+        XCTAssertNil(PopopxThinkingStrip.clean("<think>Okay, let's see. The user wants a reply."))
+        XCTAssertNil(
+            PopopxThinkingStrip.clean(
+                "Okay, let's see. The user wants a friendly reply. I should draft it in Chinese."
+            )
+        )
+        XCTAssertNil(PopopxThinkingStrip.clean(" \n\n "))
+    }
+
+    func testNormalRepliesSurviveUnchanged() {
+        let english = "Okay, let's meet at 5pm at the usual place."
+        XCTAssertEqual(PopopxThinkingStrip.clean(english), english)
+
+        let casual = "Sure, I'll send it over tonight. Let me know if the time works."
+        XCTAssertEqual(PopopxThinkingStrip.clean(casual), casual)
+
+        XCTAssertEqual(PopopxThinkingStrip.clean("好的，明天见！"), "好的，明天见！")
+    }
+
+    func testRouterDropsAnEngineWhoseAnswerIsOnlyThinking() async {
+        let engine = FakeTextEngine(
+            tier: .mnnOnDevice,
+            state: .ready(note: nil),
+            answer: "<think>Okay, let's see. The user wants a reply."
+        )
+        let router = PopopxLocalAIRouter(
+            engines: [engine],
+            policy: { .preferred(.mnnOnDevice) },
+            macNodeState: { .unavailable(reason: "test") }
+        )
+        let answer = await router.complete(PopopxLocalAICompletion(prompt: "hi"))
+        XCTAssertNil(answer)
+        XCTAssertEqual(engine.calls, 1)
+    }
+
+    func testRouterReturnsOnlyTheCleanedBody() async {
+        let engine = FakeTextEngine(
+            tier: .mnnOnDevice,
+            state: .ready(note: nil),
+            answer: "<think>The user wants a greeting.</think>\n你好！很高兴收到你的消息。"
+        )
+        let router = PopopxLocalAIRouter(
+            engines: [engine],
+            policy: { .preferred(.mnnOnDevice) },
+            macNodeState: { .unavailable(reason: "test") }
+        )
+        let answer = await router.complete(PopopxLocalAICompletion(prompt: "hi"))
+        XCTAssertEqual(answer?.text, "你好！很高兴收到你的消息。")
+        XCTAssertEqual(answer?.tier, .mnnOnDevice)
+    }
 }

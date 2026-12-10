@@ -321,6 +321,7 @@ enum PopopxAutoReplyComposer {
         }
         lines.append("- Never mention or reveal the owner's calendar, files, passwords, verification codes or location.")
         lines.append("- Never promise payments, prices or any transfer of money.")
+        lines.append("- Do not reason out loud. No analysis, no drafts, no thinking steps — output only the final message.")
         lines.append("Reply in \(language), at most 80 words. Output only the reply text: no quotes, no prefix.")
         lines.append("")
         lines.append("Recent conversation (oldest first, may be empty):")
