@@ -267,6 +267,100 @@ private final class PopopxMNNProgressCeiling: @unchecked Sendable {
 
 // MARK: - Chunked AEAD
 
+/// Streams a file through `read(2)` instead of `FileHandle.read(upToCount:)`, which on this OS
+/// keeps everything it streams resident: a 1.07 GB read left 1.13 GB of anonymous memory in the
+/// process, while the same pass with `read(2)` left 0.5 MB (split-arm device calibration,
+/// 2026-12-10). The seal/open/digest loops run over multi-GB model files immediately before the
+/// model load, so they must not spend the load's memory budget; `readInto` keeps each file's
+/// reads on one reusable buffer for the same reason.
+private final class PopopxMNNChunkReader {
+    private let fd: Int32
+
+    init(url: URL) throws {
+        let opened = open(url.path, O_RDONLY)
+        guard opened >= 0 else { throw PopopxMNNError.manifestUnreadable }
+        fd = opened
+    }
+
+    deinit { close(fd) }
+
+    /// Up to `count` bytes; nil once the file is exhausted.
+    func readUpTo(_ count: Int) throws -> Data? {
+        guard count > 0 else { return Data() }
+        var data = Data(count: count)
+        let received = try data.withUnsafeMutableBytes { raw -> Int in
+            var total = 0
+            while total < count {
+                let n = read(fd, raw.baseAddress!.advanced(by: total), count - total)
+                if n < 0 { throw PopopxMNNError.manifestUnreadable }
+                if n == 0 { break }
+                total += n
+            }
+            return total
+        }
+        guard received > 0 else { return nil }
+        if received < count { data.removeSubrange(received..<count) }
+        return data
+    }
+
+    func readExactly(_ count: Int) throws -> Data {
+        guard let data = try readUpTo(count), data.count == count else {
+            throw PopopxMNNError.manifestUnreadable
+        }
+        return data
+    }
+
+    /// Reads exactly `count` bytes into `buffer`'s existing allocation, growing it at most once.
+    /// The AEAD loops call this thousands of times per model; handing them a fresh `Data` each
+    /// chunk is what made the decrypt retain hundreds of MB (see class comment).
+    func readInto(_ buffer: inout Data, count: Int) throws {
+        guard count > 0 else {
+            buffer.removeAll(keepingCapacity: true)
+            return
+        }
+        buffer.count = count
+        let received = try buffer.withUnsafeMutableBytes { raw -> Int in
+            var total = 0
+            while total < count {
+                let n = read(fd, raw.baseAddress!.advanced(by: total), count - total)
+                if n < 0 { throw PopopxMNNError.manifestUnreadable }
+                if n == 0 { break }
+                total += n
+            }
+            return total
+        }
+        guard received == count else { throw PopopxMNNError.manifestUnreadable }
+    }
+}
+
+/// Writes with `write(2)` on a raw descriptor. `FileHandle.write(contentsOf:)` retains every
+/// distinct `Data` handed to it until the handle closes: feeding it the fresh per-chunk decrypt
+/// output left ~674 MB of a 1.1 GB file resident during the decrypt (probes H4/H5, 2026-12-10).
+private final class PopopxMNNChunkWriter {
+    private let fd: Int32
+    private let path: String
+
+    init(url: URL) throws {
+        path = url.lastPathComponent
+        let opened = open(url.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        guard opened >= 0 else { throw PopopxMNNError.sealFailed(path: path) }
+        fd = opened
+    }
+
+    deinit { close(fd) }
+
+    func write(_ data: Data) throws {
+        try data.withUnsafeBytes { raw in
+            var done = 0
+            while done < raw.count {
+                let n = Darwin.write(fd, raw.baseAddress!.advanced(by: done), raw.count - done)
+                if n < 0 { throw PopopxMNNError.sealFailed(path: path) }
+                done += n
+            }
+        }
+    }
+}
+
 /// `PPXMNN1` container: magic(7) ‖ u32le chunkBytes ‖ u32le chunkCount ‖ u64le plainBytes ‖
 /// noncePrefix(8), then per chunk u32le(sealedLength) ‖ (nonce12 ‖ ciphertext ‖ tag).
 /// Nonce = prefix ‖ u32be(index); AAD binds the model, the file path and the chunk index.
@@ -296,22 +390,20 @@ struct PopopxMNNSealer {
         guard FileManager.default.createFile(atPath: sealedURL.path, contents: nil) else {
             throw PopopxMNNError.sealFailed(path: plainURL.lastPathComponent)
         }
-        let input = try FileHandle(forReadingFrom: plainURL)
-        let output = try FileHandle(forWritingTo: sealedURL)
-        defer {
-            try? input.close()
-            try? output.close()
-        }
+        let input = try PopopxMNNChunkReader(url: plainURL)
+        let output = try PopopxMNNChunkWriter(url: sealedURL)
 
         var header = Self.magic
         header.append(Self.u32le(UInt32(chunkBytes)))
         header.append(Self.u32le(UInt32(chunkCount)))
         header.append(Self.u64le(UInt64(plainBytes)))
         header.append(prefix)
-        try output.write(contentsOf: header)
+        try output.write(header)
 
+        var plain = Data()
         for index in 0..<chunkCount {
-            let plain = try input.read(upToCount: chunkBytes) ?? Data()
+            let remaining = plainBytes - Int64(index) * Int64(chunkBytes)
+            try input.readInto(&plain, count: Int(min(Int64(chunkBytes), remaining)))
             let nonce = try AES.GCM.Nonce(data: prefix + Self.u32be(UInt32(index)))
             let box = try AES.GCM.seal(
                 plain,
@@ -324,17 +416,15 @@ struct PopopxMNNSealer {
             }
             var framed = Self.u32le(UInt32(combined.count))
             framed.append(combined)
-            try output.write(contentsOf: framed)
+            try output.write(framed)
         }
     }
 
     func open(sealedURL: URL, to plainURL: URL, fileAAD: String) throws {
-        let input = try FileHandle(forReadingFrom: sealedURL)
-        defer { try? input.close() }
+        let input = try PopopxMNNChunkReader(url: sealedURL)
 
-        guard let header = try input.read(upToCount: 31), header.count == 31,
-              header.prefix(7) == Self.magic
-        else {
+        let header = try input.readExactly(31)
+        guard header.prefix(7) == Self.magic else {
             throw PopopxMNNError.manifestUnreadable
         }
         let storedChunkBytes = Int(Self.readU32le(header, at: 7))
@@ -348,18 +438,15 @@ struct PopopxMNNSealer {
         guard FileManager.default.createFile(atPath: plainURL.path, contents: nil) else {
             throw PopopxMNNError.manifestUnreadable
         }
-        let output = try FileHandle(forWritingTo: plainURL)
-        defer { try? output.close() }
+        let output = try PopopxMNNChunkWriter(url: plainURL)
 
         var written: Int64 = 0
+        var lengthBytes = Data(count: 4)
+        var combined = Data()
         for index in 0..<chunkCount {
-            guard let lengthData = try input.read(upToCount: 4), lengthData.count == 4 else {
-                throw PopopxMNNError.manifestUnreadable
-            }
-            let length = Int(Self.readU32le(lengthData, at: 0))
-            guard let combined = try input.read(upToCount: length), combined.count == length else {
-                throw PopopxMNNError.manifestUnreadable
-            }
+            try input.readInto(&lengthBytes, count: 4)
+            let length = Int(Self.readU32le(lengthBytes, at: 0))
+            try input.readInto(&combined, count: length)
             let nonce = try AES.GCM.Nonce(data: prefix + Self.u32be(UInt32(index)))
             let box = try AES.GCM.SealedBox(combined: combined)
             guard Data(box.nonce) == Data(nonce) else {
@@ -370,7 +457,7 @@ struct PopopxMNNSealer {
                 using: key,
                 authenticating: Self.chunkAAD(fileAAD: fileAAD, index: index)
             )
-            try output.write(contentsOf: plain)
+            try output.write(plain)
             written += Int64(plain.count)
         }
         guard written == plainBytes else {
@@ -755,10 +842,24 @@ final class PopopxMNNModelManager: @unchecked Sendable {
 
     // MARK: Working copy
 
+    /// Deletes every decrypted working copy left in tmp — the tracked one, and any a crashed or
+    /// jetsam-killed process never released. The plaintext weights copy is the one thing that
+    /// must not outlive the process that made it, so both `prepareWorkingDirectory` and
+    /// `purge()` sweep before they start.
+    func sweepDecryptedWorkingCopies() {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory
+        guard let names = try? fm.contentsOfDirectory(atPath: tmp.path) else { return }
+        for name in names where name.hasPrefix("popopx_mnn_work-") {
+            try? fm.removeItem(at: tmp.appendingPathComponent(name))
+        }
+    }
+
     /// Decrypts an installed model into a throwaway directory and returns it. The previous
     /// working copy (if any) is erased first — there is exactly one live copy per process.
     func prepareWorkingDirectory(_ id: String) throws -> URL {
         guard let installed = installed()[id] else { throw PopopxMNNError.notInstalled(id) }
+        sweepDecryptedWorkingCopies()
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("popopx_mnn_work-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -807,6 +908,7 @@ final class PopopxMNNModelManager: @unchecked Sendable {
     /// Erases the decrypted copy, then every sealed file, then the key. Safe with nothing on disk.
     @discardableResult
     func purge() throws -> [String] {
+        sweepDecryptedWorkingCopies()
         releaseWorkingDirectory()
         let erased = try deleter.erase(directoryAt: rootDirectory)
         if injectedKey == nil {
@@ -885,11 +987,15 @@ final class PopopxMNNModelManager: @unchecked Sendable {
     }
 
     private static func sha256Hex(of url: URL) throws -> String {
-        let input = try FileHandle(forReadingFrom: url)
-        defer { try? input.close() }
+        let total = try PopopxMNNSealer.fileSize(url)
+        let input = try PopopxMNNChunkReader(url: url)
         var hasher = SHA256()
-        while let chunk = try input.read(upToCount: 4 * 1024 * 1024), !chunk.isEmpty {
-            hasher.update(data: chunk)
+        var buffer = Data()
+        var remaining = total
+        while remaining > 0 {
+            try input.readInto(&buffer, count: Int(min(Int64(4 * 1024 * 1024), remaining)))
+            hasher.update(data: buffer)
+            remaining -= Int64(buffer.count)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
