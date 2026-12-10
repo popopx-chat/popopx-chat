@@ -7,6 +7,12 @@ import chat.popopx.res.desktop_ai_no_messages
 /** Which engine answered a local-AI turn, and the model name when there was one. */
 enum class PopopxLocalAiRouteKind { Ollama, Builtin, Extractive }
 
+/**
+ * The tier that would answer the next on-device request, in the order the router would try the
+ * engines. Shown on the Discover card; [Rules] means no model is involved (extraction only).
+ */
+enum class PopopxLocalAiTier { Ollama, Builtin, Rules }
+
 data class PopopxLocalAiRoute(val kind: PopopxLocalAiRouteKind, val label: String)
 
 data class PopopxLocalAiResult(
@@ -36,12 +42,38 @@ interface PopopxLocalAiGlue {
 /** The registry shared screens call. Never throws: every failure falls back to local extraction. */
 object PopopxLocalAiPortal {
   @Volatile private var glue: PopopxLocalAiGlue? = null
+  @Volatile private var panelOpener: (() -> Unit)? = null
+  @Volatile private var tierProbe: (suspend () -> PopopxLocalAiTier)? = null
 
   fun install(value: PopopxLocalAiGlue) {
     glue = value
   }
 
+  /**
+   * The engine control panel, installed by the host that owns the models. Kept apart from
+   * [install] because a platform can route summaries without owning a panel; the Discover entry
+   * is gated on [panelAvailable] so it never leads to a panel that cannot open.
+   */
+  fun installPanel(opener: () -> Unit, tiers: suspend () -> PopopxLocalAiTier) {
+    panelOpener = opener
+    tierProbe = tiers
+  }
+
   val available: Boolean get() = glue != null
+
+  val panelAvailable: Boolean get() = glue != null && panelOpener != null
+
+  fun openPanel(): Boolean {
+    val open = panelOpener ?: return false
+    open()
+    return true
+  }
+
+  /** Never throws; an absent or failing probe reports [PopopxLocalAiTier.Rules] (extraction). */
+  suspend fun activeTier(): PopopxLocalAiTier {
+    val probe = tierProbe ?: return PopopxLocalAiTier.Rules
+    return runCatching { probe() }.getOrElse { PopopxLocalAiTier.Rules }
+  }
 
   suspend fun summarizeChat(window: PopopxDigestWindow, chinese: Boolean): PopopxLocalAiResult {
     val installed = glue ?: return extractiveChat(window)

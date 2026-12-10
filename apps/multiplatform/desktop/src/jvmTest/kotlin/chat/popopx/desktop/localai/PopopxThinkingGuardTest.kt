@@ -74,6 +74,8 @@ class PopopxThinkingGuardTest {
       installer = PopopxModelInstaller(emptyModels),
       ollama = PopopxOllamaProbe(port = port),
       mnn = PopopxMnnEngine(),
+      // Hermetic: the real default reads the user's persisted tier; this suite tests the guard.
+      preference = { PopopxLocalAiPreference.AUTO },
     )
   }
 
@@ -135,23 +137,40 @@ class PopopxThinkingGuardTest {
     val router = codeOnly(source("chat/popopx/desktop/localai/PopopxInferenceRouter.kt"))
     val completeStart = router.indexOf("fun complete(prompt: String")
     val routeStart = router.indexOf("private fun route(")
-    assertTrue(completeStart > 0 && routeStart > completeStart, "both entry points exist")
+    val ollamaStart = router.indexOf("private fun tryOllama(")
+    val builtinStart = router.indexOf("private fun tryBuiltin(")
+    assertTrue(
+      completeStart > 0 && routeStart > completeStart && ollamaStart > routeStart && builtinStart > ollamaStart,
+      "both entry points and their two engine helpers exist, in order",
+    )
     for ((label, start) in listOf("complete" to completeStart, "route" to routeStart)) {
-      val nextStart = if (label == "complete") routeStart else router.length
+      val nextStart = if (label == "complete") routeStart else ollamaStart
       val body = router.substring(start, nextStart)
       assertTrue(
         body.contains("PopopxLocalAiSanitizer.noThinkPrompt(prompt)"),
         "$label must send the /no_think soft switch",
       )
       assertTrue(
-        body.contains("PopopxLocalAiSanitizer.usableAnswer("),
-        "$label must run every engine answer through the acceptance gate",
-      )
-      assertTrue(
-        !body.contains("mnn.generate(prompt"),
-        "$label must never send the raw prompt to the engine",
+        body.contains("for (engine in engineOrder())"),
+        "$label must walk the user's tier order",
       )
     }
+    for ((label, start) in listOf("tryOllama" to ollamaStart, "tryBuiltin" to builtinStart)) {
+      val nextStart = if (label == "tryOllama") builtinStart else router.length
+      assertTrue(
+        router.substring(start, nextStart).contains("PopopxLocalAiSanitizer.usableAnswer("),
+        "$label must run every engine answer through the acceptance gate",
+      )
+    }
+    assertEquals(
+      2,
+      Regex(Regex.escape("PopopxLocalAiSanitizer.usableAnswer(")).findAll(router).count(),
+      "exactly the two engine helpers gate answers; no path may bypass them",
+    )
+    assertTrue(
+      !router.contains("generate(prompt"),
+      "no engine may ever receive the raw prompt",
+    )
 
     val engine = codeOnly(source("chat/popopx/desktop/localai/PopopxMnnJni.kt"))
     assertTrue(

@@ -36,8 +36,19 @@ class PopopxInferenceRouter(
   private val installer: PopopxModelInstaller,
   private val ollama: PopopxOllamaProbe = PopopxOllamaProbe(),
   private val mnn: PopopxMnnEngine = PopopxMnnEngine(),
+  private val preference: () -> PopopxLocalAiPreference = { PopopxLocalAiSettings.preference },
 ) : PopopxLocalAiGlue {
   private val verifiedThisSession: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+  private enum class Engine { OLLAMA, BUILTIN }
+
+  /** The tier order the user's preference dictates; [PopopxLocalAiPreference.RULES_ONLY] keeps both engines out. */
+  private fun engineOrder(): List<Engine> =
+    when (preference()) {
+      PopopxLocalAiPreference.AUTO -> listOf(Engine.OLLAMA, Engine.BUILTIN)
+      PopopxLocalAiPreference.BUILTIN_FIRST -> listOf(Engine.BUILTIN, Engine.OLLAMA)
+      PopopxLocalAiPreference.RULES_ONLY -> emptyList()
+    }
 
   override suspend fun summarizeChat(window: PopopxDigestWindow, chinese: Boolean): PopopxLocalAiResult =
     withContext(Dispatchers.IO) {
@@ -71,23 +82,12 @@ class PopopxInferenceRouter(
   fun complete(prompt: String, maxTokens: Int = 320): String? {
     if (prompt.isBlank()) return null
     val request = PopopxLocalAiSanitizer.noThinkPrompt(prompt)
-    val external = ollama.probe()
-    if (external.running && external.models.isNotEmpty()) {
-      val model = chooseOllamaModel(external.models)
-      val text = PopopxLocalAiSanitizer.usableAnswer(
-        runCatching { kotlinx.coroutines.runBlocking { ollama.generate(model, request, maxTokens) } }.getOrNull(),
-      )
-      if (text != null) return text
-    }
-    for (model in PopopxLocalModelCatalog.all) {
-      if (!installer.isInstalled(model)) continue
-      if (model.id !in verifiedThisSession) {
-        if (!installer.verify(model)) continue
-        verifiedThisSession.add(model.id)
+    for (engine in engineOrder()) {
+      val hit = when (engine) {
+        Engine.OLLAMA -> tryOllama(request, maxTokens)
+        Engine.BUILTIN -> tryBuiltin(request, maxTokens)
       }
-      if (!mnn.load(model.id, installer.dir(model))) continue
-      val text = PopopxLocalAiSanitizer.usableAnswer(mnn.generate(request, maxTokens))
-      if (text != null) return text
+      if (hit != null) return hit.second
     }
     return null
   }
@@ -98,16 +98,32 @@ class PopopxInferenceRouter(
     fallback: () -> PopopxLocalAiResult,
   ): PopopxLocalAiResult {
     val request = PopopxLocalAiSanitizer.noThinkPrompt(prompt)
-    val external = ollama.probe()
-    if (external.running && external.models.isNotEmpty()) {
-      val model = chooseOllamaModel(external.models)
-      val text = PopopxLocalAiSanitizer.usableAnswer(
-        runCatching { kotlinx.coroutines.runBlocking { ollama.generate(model, request) } }.getOrNull(),
-      )
-      if (text != null) {
-        return PopopxLocalAiResult(text, PopopxLocalAiRoute(PopopxLocalAiRouteKind.Ollama, model), truncated)
+    for (engine in engineOrder()) {
+      when (engine) {
+        Engine.OLLAMA -> tryOllama(request)?.let { (label, text) ->
+          return PopopxLocalAiResult(text, PopopxLocalAiRoute(PopopxLocalAiRouteKind.Ollama, label), truncated)
+        }
+        Engine.BUILTIN -> tryBuiltin(request)?.let { (label, text) ->
+          return PopopxLocalAiResult(text, PopopxLocalAiRoute(PopopxLocalAiRouteKind.Builtin, label), truncated)
+        }
       }
     }
+    return fallback()
+  }
+
+  /** (model label, cleaned answer) or null when Ollama is absent or produced no usable answer. */
+  private fun tryOllama(request: String, maxTokens: Int = 320): Pair<String, String>? {
+    val external = ollama.probe()
+    if (!external.running || external.models.isEmpty()) return null
+    val model = chooseOllamaModel(external.models)
+    val text = PopopxLocalAiSanitizer.usableAnswer(
+      runCatching { kotlinx.coroutines.runBlocking { ollama.generate(model, request, maxTokens) } }.getOrNull(),
+    ) ?: return null
+    return model to text
+  }
+
+  /** (display name, cleaned answer) for the first installed model that loads and answers. */
+  private fun tryBuiltin(request: String, maxTokens: Int = 320): Pair<String, String>? {
     for (model in PopopxLocalModelCatalog.all) {
       if (!installer.isInstalled(model)) continue
       if (model.id !in verifiedThisSession) {
@@ -115,12 +131,10 @@ class PopopxInferenceRouter(
         verifiedThisSession.add(model.id)
       }
       if (!mnn.load(model.id, installer.dir(model))) continue
-      val text = PopopxLocalAiSanitizer.usableAnswer(mnn.generate(request))
-      if (text != null) {
-        return PopopxLocalAiResult(text, PopopxLocalAiRoute(PopopxLocalAiRouteKind.Builtin, model.displayName), truncated)
-      }
+      val text = PopopxLocalAiSanitizer.usableAnswer(mnn.generate(request, maxTokens)) ?: continue
+      return model.displayName to text
     }
-    return fallback()
+    return null
   }
 
   /** Prefer the model whose name looks smallest when several are installed; otherwise the first. */

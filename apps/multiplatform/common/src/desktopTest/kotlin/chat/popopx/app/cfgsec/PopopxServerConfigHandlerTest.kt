@@ -375,8 +375,9 @@ class PopopxServerConfigHandlerTest {
     // The withdrawal was applied even so, and the install is a delay rather than a concession.
     assertEquals(4L, drive.store.floor(FIXTURE_KEY_ID))
     assertNull(drive.store.verdict)
-    // `receivedAt` comes from the wall clock here, so the install window is measured against it.
-    drive.now = System.currentTimeMillis() / 1000 + 60
+    // `receivedAt` comes from the clock seam, so the install window is measured against the same clock the
+    // test drives. Anchoring it to the wall clock would couple this test to the fixtures' signed expiry.
+    drive.now = NOW + 60
     drive.transport.applicationActive = true
     drive.reachable()
     drive.handler.promoteStagedIfNeeded()

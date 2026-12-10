@@ -170,7 +170,7 @@ class PopopxServerConfigSignalHandler internal constructor(
           if (applying || !applicationActive()) {
             // Not now: keep the received line and apply when the device can watch the result. The staged frame
             // is re-verified and re-decided on promotion, so this is a delay and not a concession.
-            if (store.stage(PopopxServerConfigStagedFrame.of(text, source.chatType, source.chatApiId))) {
+            if (store.stage(PopopxServerConfigStagedFrame.of(text, source.chatType, source.chatApiId, receivedAt = now()))) {
               log("frame staged for a session that can watch the result")
             } else {
               log("frame could not be staged, dropped")

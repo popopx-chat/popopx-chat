@@ -2,13 +2,17 @@ package chat.popopx.desktop.localai
 
 import chat.popopx.common.autoreply.PopopxAutoReplyInference
 import chat.popopx.common.localai.PopopxLocalAiPortal
+import chat.popopx.common.localai.PopopxLocalAiTier
 import chat.popopx.common.localai.PopopxLocalModel
 import chat.popopx.common.localai.PopopxLocalModelCatalog
 import chat.popopx.common.platform.preferencesDir
+import chat.popopx.common.views.helpers.ModalManager
+import chat.popopx.desktop.settings.PopopxLocalAiModelsPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -100,6 +104,28 @@ object PopopxLocalAiManager {
 
   fun status(): PopopxLocalAiStatus = router.status()
 
+  /**
+   * The tier that would answer the next request under the current preference and install state.
+   * A model installed but never digest-verified still counts: the router verifies on first use, and
+   * the card reports which engine *would* serve, not a guarantee the digest holds.
+   */
+  suspend fun activeTier(): PopopxLocalAiTier = withContext(Dispatchers.IO) {
+    val status = router.status()
+    val ollamaReady = status.ollama.running && status.ollama.models.isNotEmpty()
+    val builtinReady = status.installedModels.isNotEmpty()
+    when (PopopxLocalAiSettings.preference) {
+      PopopxLocalAiPreference.RULES_ONLY -> PopopxLocalAiTier.Rules
+      PopopxLocalAiPreference.BUILTIN_FIRST ->
+        if (builtinReady) PopopxLocalAiTier.Builtin
+        else if (ollamaReady) PopopxLocalAiTier.Ollama
+        else PopopxLocalAiTier.Rules
+      PopopxLocalAiPreference.AUTO ->
+        if (ollamaReady) PopopxLocalAiTier.Ollama
+        else if (builtinReady) PopopxLocalAiTier.Builtin
+        else PopopxLocalAiTier.Rules
+    }
+  }
+
   private fun setState(model: PopopxLocalModel, state: PopopxModelUiState) {
     states = states + (model.id to state)
   }
@@ -107,6 +133,15 @@ object PopopxLocalAiManager {
   /** Called once from `Main` so commonMain screens reach the router through the portal seam. */
   fun installPortal() {
     PopopxLocalAiPortal.install(router)
+    // The engine panel: the Discover card opens this, and the card's status line asks `activeTier`.
+    PopopxLocalAiPortal.installPanel(
+      opener = {
+        ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+          PopopxLocalAiModelsPage(close)
+        }
+      },
+      tiers = { activeTier() },
+    )
     // The auto-reply drafter's completion tier: the same router the digest and health actions use.
     PopopxAutoReplyInference.complete = { prompt, tokens -> router.complete(prompt, tokens) }
   }

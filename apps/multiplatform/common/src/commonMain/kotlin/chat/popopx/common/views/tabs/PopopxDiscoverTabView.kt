@@ -37,8 +37,9 @@ import androidx.compose.ui.unit.dp
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
 import chat.popopx.common.copilot.PopopxEcoAssistantHost
 import chat.popopx.common.copilot.showPopopxEcoAssistantSheet
+import chat.popopx.common.localai.PopopxLocalAiPortal
+import chat.popopx.common.localai.PopopxLocalAiTier
 import chat.popopx.common.discover.PopopxDiscoverCatalog
-import chat.popopx.common.discover.PopopxDiscoverCopy
 import chat.popopx.common.discover.PopopxDiscoverFilter
 import chat.popopx.common.discover.PopopxDiscoverSection
 import chat.popopx.common.discover.PopopxDiscoverServiceStatus
@@ -173,6 +174,7 @@ fun PopopxDiscoverTabView() {
     item(key = "tier3.header") {
       PopopxDiscoverTierHeader("03", stringResource(MR.strings.discover_tier_directory_title))
     }
+    item(key = "tier3.localai") { PopopxDiscoverLocalAiRow() }
     item(key = "tier3.assistant") { PopopxDiscoverAssistantRow() }
     item(key = "tier3.search") {
       PopopxDiscoverSearchField(searchState) { directory.searchText = it }
@@ -250,7 +252,7 @@ private fun PopopxDiscoverFilterChips(selected: PopopxDiscoverFilter, onSelect: 
   ) {
     PopopxDiscoverFilter.entries.forEach { filter ->
       PopopxChip(
-        text = filter.title,
+        text = stringResource(popopxDiscoverFilterLabel(filter)),
         selected = filter == selected,
         onClick = { onSelect(PopopxDiscoverFilter.entries.indexOf(filter)) }
       )
@@ -423,13 +425,13 @@ private fun PopopxDiscoverFollowedRow(
       PopopxDiscoverMonogram(service, 34.dp)
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-          service.title,
+          stringResource(popopxServiceTitle(service)),
           style = PopopxTypeScale.headline,
           color = MaterialTheme.colors.onBackground,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis
         )
-        Text(status.label, style = PopopxTypeScale.caption, color = PopopxLabelHint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(stringResource(popopxStatusLabel(status)), style = PopopxTypeScale.caption, color = PopopxLabelHint, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
       PopopxDiscoverTag(stringResource(MR.strings.discover_follows_badge))
       Icon(painterResource(MR.images.ic_chevron_right), null, Modifier.size(PopopxSize.iconS), tint = PopopxLabelHint)
@@ -444,7 +446,7 @@ private fun PopopxDiscoverFollowedRow(
 private fun PopopxDiscoverDirectoryShelf(section: PopopxDiscoverSection, services: List<PopopxNodeServiceId>) {
   Column(Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.gutter, vertical = PopopxSpace.xxs)) {
     Text(
-      section.title,
+      stringResource(popopxDiscoverSectionHeading(section)),
       style = PopopxTypeScale.headline,
       color = MaterialTheme.colors.onBackground,
       modifier = Modifier.padding(top = PopopxSpace.s, bottom = PopopxSpace.xs)
@@ -479,21 +481,21 @@ private fun PopopxDiscoverDirectoryCard(service: PopopxNodeServiceId, modifier: 
         PopopxDiscoverStatusBadge(status)
       }
       Text(
-        service.title,
+        stringResource(popopxServiceTitle(service)),
         style = PopopxTypeScale.headline,
         color = MaterialTheme.colors.onBackground,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis
       )
       Text(
-        service.tagline,
+        stringResource(popopxServiceTagline(service)),
         style = PopopxTypeScale.caption,
         color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
         maxLines = 2,
         overflow = TextOverflow.Ellipsis
       )
       Text(
-        service.cycleCost.priceLabel,
+        popopxPriceText(service.cycleCost),
         style = PopopxTypeScale.metricSmall,
         color = PopopxBrand,
         maxLines = 2,
@@ -515,7 +517,7 @@ private fun PopopxDiscoverMonogram(service: PopopxNodeServiceId, size: Dp) {
       .clip(RoundedCornerShape(PopopxRadiusChip))
       .background(PopopxBrand.copy(alpha = PopopxAlpha.wash))
   ) {
-    Text(service.title.take(1), style = PopopxTypeScale.headline, color = PopopxBrand)
+    Text(stringResource(popopxServiceTitle(service)).take(1), style = PopopxTypeScale.headline, color = PopopxBrand)
   }
 }
 
@@ -553,7 +555,7 @@ private fun PopopxDiscoverStatusBadge(status: PopopxDiscoverServiceStatus) {
         .clip(CircleShape)
         .background(if (status.isUsable) PopopxBrand else PopopxLabelHint)
     )
-    Text(status.label, style = PopopxTypeScale.micro, color = if (status.isUsable) PopopxBrand else PopopxLabelHint, maxLines = 1)
+    Text(stringResource(popopxStatusLabel(status)), style = PopopxTypeScale.micro, color = if (status.isUsable) PopopxBrand else PopopxLabelHint, maxLines = 1)
   }
 }
 
@@ -567,11 +569,11 @@ private fun showServiceDetail(service: PopopxNodeServiceId) {
 private fun PopopxDiscoverServiceSheet(service: PopopxNodeServiceId, close: () -> Unit) {
   val clipboard = LocalClipboardManager.current
   ColumnWithScrollBar {
-    AppBarTitle(service.title)
+    AppBarTitle(stringResource(popopxServiceTitle(service)))
     Column(Modifier.padding(horizontal = PopopxSpace.gutter)) {
-      Text(service.tagline, style = PopopxTypeScale.callout, color = MaterialTheme.colors.onBackground)
+      Text(stringResource(popopxServiceTagline(service)), style = PopopxTypeScale.callout, color = MaterialTheme.colors.onBackground)
       Spacer(Modifier.height(PopopxSpace.xs))
-      Text(service.cycleCost.priceLabel, style = PopopxTypeScale.subheadline, color = PopopxBrand)
+      Text(popopxPriceText(service.cycleCost), style = PopopxTypeScale.subheadline, color = PopopxBrand)
 
       SheetHeading(stringResource(MR.strings.discover_highlights))
       service.highlights.forEach { highlight ->
@@ -583,7 +585,7 @@ private fun PopopxDiscoverServiceSheet(service: PopopxNodeServiceId, close: () -
           )
           Spacer(Modifier.width(PopopxSpace.xs))
           Text(
-            highlight,
+            popopxHighlightLabel(highlight)?.let { stringResource(it) } ?: highlight,
             style = PopopxTypeScale.callout,
             color = MaterialTheme.colors.onBackground,
             modifier = Modifier.weight(1f)
@@ -598,7 +600,7 @@ private fun PopopxDiscoverServiceSheet(service: PopopxNodeServiceId, close: () -
           verticalAlignment = Alignment.CenterVertically
         ) {
           Text(
-            action.title,
+            popopxMenuActionLabel(action)?.let { stringResource(it) } ?: action.title,
             style = PopopxTypeScale.callout,
             color = MaterialTheme.colors.onBackground,
             modifier = Modifier.weight(1f)
@@ -650,7 +652,7 @@ private fun PopopxDiscoverServiceSheet(service: PopopxNodeServiceId, close: () -
         color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
       )
       Text(
-        PopopxNodeConsole.LOCAL_ONLY_NOTE,
+        stringResource(MR.strings.discover_console_local_only),
         style = PopopxTypeScale.caption,
         color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
         modifier = Modifier.padding(top = PopopxSpace.xxs)
@@ -681,6 +683,76 @@ private fun SheetDone(close: () -> Unit) {
     modifier = Modifier.clickable { close() }.padding(vertical = PopopxSpace.xs)
   )
 }
+
+/**
+ * 「发现 → 端侧 AI 引擎」: the route into the on-device engine panel. Shown only where the host
+ * installed the panel (the Mac does, in `PopopxLocalAiManager.installPortal`), so the card never
+ * leads to a panel that cannot open. The status line reports the tier that would answer the next
+ * request — never a model that is not there.
+ */
+@Composable
+private fun PopopxDiscoverLocalAiRow() {
+  if (!PopopxLocalAiPortal.panelAvailable) return
+  var tier by remember { mutableStateOf<PopopxLocalAiTier?>(null) }
+  LaunchedEffect(Unit) {
+    tier = PopopxLocalAiPortal.activeTier()
+  }
+  PopopxCard(
+    modifier = Modifier.padding(horizontal = PopopxSpace.gutter, vertical = PopopxSpace.xs),
+    contentPadding = PaddingValues(0.dp),
+  ) {
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .clickable { PopopxLocalAiPortal.openPanel() }
+        .padding(PopopxSpace.s),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)
+    ) {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+          .size(38.dp)
+          .clip(RoundedCornerShape(PopopxRadiusControl))
+          .background(PopopxBrand.copy(alpha = PopopxAlpha.wash))
+      ) {
+        Text(
+          stringResource(MR.strings.local_ai_portal_title).take(1),
+          style = PopopxTypeScale.headline,
+          color = PopopxBrand
+        )
+      }
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          stringResource(MR.strings.local_ai_portal_title),
+          style = PopopxTypeScale.headline,
+          color = MaterialTheme.colors.onBackground,
+          maxLines = 1
+        )
+        val current = tier
+        Text(
+          if (current == null) {
+            stringResource(MR.strings.local_ai_tier_checking)
+          } else {
+            stringResource(MR.strings.local_ai_tier_current_format, stringResource(popopxLocalAiTierLabel(current)))
+          },
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+          maxLines = 2
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun popopxPriceText(cost: chat.popopx.common.discover.PopopxNodeCycleCost): String =
+  when (cost) {
+    is chat.popopx.common.discover.PopopxNodeCycleCost.Credits ->
+      stringResource(MR.strings.discover_price_credits_format, cost.amount)
+    chat.popopx.common.discover.PopopxNodeCycleCost.UsageBased ->
+      stringResource(MR.strings.discover_price_usage)
+  }
 
 @Composable
 private fun PopopxDiscoverAssistantRow() {
@@ -1112,7 +1184,7 @@ private fun PopopxNodePairingSheet(close: () -> Unit) {
             )
           }
           is PopopxPairingAccept.Rejected -> Text(
-            PopopxDiscoverCopy.GENERIC_PAIRING_NOTICE,
+            stringResource(MR.strings.discover_pairing_rejected),
             style = PopopxTypeScale.subheadline,
             color = MaterialTheme.colors.error,
             modifier = Modifier.padding(top = PopopxSpace.xs)
