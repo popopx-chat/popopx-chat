@@ -30,6 +30,7 @@ object PopopxLocalAIPrompts {
       $lines
       Write a warm, specific analysis in at most 3 sentences: one thing that improved or is healthy, one thing worth watching, and one concrete suggestion for tomorrow.
       Rules: plain prose only, no markdown, no lists, do not invent numbers that are not above, do not give medical diagnoses.
+      Do not reason out loud: output only the final answer, with no analysis or thinking steps.
       Respond in the language identified by the locale "${spokenLanguage(localeTag)}".
     """.trimIndent()
   }
@@ -40,6 +41,7 @@ object PopopxLocalAIPrompts {
       You are an offline conversation summarizer running entirely on this device. Nothing below leaves the phone.
       Summarize the chat excerpt into at most 4 short bullet points: the topics discussed, any decision or agreement, and any open question.
       Rules: never invent facts, keep names as written, plain bullets separated by newlines (each starting with "• "), no markdown headings.
+      Do not reason out loud: output only the final answer, with no analysis or thinking steps.
       Respond in the language identified by the locale "${spokenLanguage(localeTag)}".
       --- CHAT EXCERPT ---
       $trimmed

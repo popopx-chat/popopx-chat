@@ -110,6 +110,44 @@ internal class PopopxLocalAITest {
   }
 
   @Test
+  fun routerDropsAnEngineWhoseAnswerIsOnlyThinking() {
+    // The one-sided ladder: an engine that only reasoned counts as no answer, never as text.
+    val engine = FakeEngine(
+      PopopxLocalAITier.MnnOnDevice,
+      PopopxLocalAIEngineState.Ready(),
+      "<think>Okay, let's see. The user wants a reply.",
+    )
+    val router = PopopxLocalAIRouter(
+      { listOf(engine) }, FakeMacLane(live = false),
+      { PopopxLocalAIPolicy.Preferred(PopopxLocalAITier.MnnOnDevice) }
+    )
+    assertNull(router.complete("hello"))
+  }
+
+  @Test
+  fun routerReturnsOnlyTheCleanedBody() {
+    val engine = FakeEngine(
+      PopopxLocalAITier.MnnOnDevice,
+      PopopxLocalAIEngineState.Ready(),
+      "<think>The user wants a greeting.</think>\n你好！很高兴收到你的消息。",
+    )
+    val router = PopopxLocalAIRouter(
+      { listOf(engine) }, FakeMacLane(live = false),
+      { PopopxLocalAIPolicy.Preferred(PopopxLocalAITier.MnnOnDevice) }
+    )
+    assertEquals("你好！很高兴收到你的消息。", router.complete("hello"))
+  }
+
+  @Test
+  fun theLocalPromptsForbidThinkingOutput() {
+    val digest = PopopxLocalAIPrompts.chatDigest("alice: 明天见", "zh-Hans")
+    assertTrue("Do not reason out loud" in digest, "the digest prompt lost its thinking guard")
+    val facts = PopopxHealthTrendFacts(7, 7, 6, 5, 8_000, 4, 430, -2, 62, 1, "2026-12-10")
+    val trends = PopopxLocalAIPrompts.healthTrends(facts, "zh-Hans")
+    assertTrue("Do not reason out loud" in trends, "the health prompt lost its thinking guard")
+  }
+
+  @Test
   fun routerSkipsUnreadyEngineAndPinnedRulesSkipsModel() {
     val engine = FakeEngine(
       PopopxLocalAITier.MnnOnDevice,
@@ -740,7 +778,7 @@ internal class PopopxLocalAITest {
       File(dir, "tokenizer.mtok").writeBytes(ByteArray(8))
       assertEquals("tokenizer.mtok", PopopxMnnLlmConfig.tokenizerFile(directory))
       assertEquals(
-        """{"tokenizer_file":"tokenizer.mtok","backend_type":"vulkan"}""",
+        """{"tokenizer_file":"tokenizer.mtok","backend_type":"vulkan","jinja":{"context":{"enable_thinking":false}}}""",
         PopopxMnnLlmConfig.configJson(directory, "vulkan"),
       )
     }

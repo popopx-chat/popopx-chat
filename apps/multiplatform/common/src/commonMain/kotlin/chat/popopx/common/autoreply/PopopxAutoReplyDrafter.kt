@@ -1,6 +1,7 @@
 package chat.popopx.common.autoreply
 
 import chat.popopx.common.localai.PopopxAIRuntime
+import chat.popopx.common.localai.PopopxThinkingStrip
 
 /**
  * Reply drafting: one on-device generation attempt, then a deterministic fallback.
@@ -20,6 +21,7 @@ object PopopxAutoReplyPrompt {
     ${if (customPrompt.isNotBlank()) "Owner's extra instructions: $customPrompt" else ""}
     Never promise money, never share codes or passwords, never disclose schedules or private data.
     Plain prose only, no markdown. Reply in the language of the received message.
+    - Do not reason out loud. No analysis, no drafts, no thinking steps — output only the final message.
     Received message: "$text"
   """.trimIndent()
 }
@@ -32,8 +34,12 @@ class PopopxAutoReplyDrafter(
     val generated = generate(
       PopopxAutoReplyPrompt.build(input.text, config.persona, config.guidelines, config.customPrompt),
       MAX_TOKENS,
-    )?.trim()
-    if (!generated.isNullOrEmpty()) return generated.take(MAX_DRAFT_CHARS)
+    )
+    // Defense in depth behind the router's own clean: a raw completion must never carry a
+    // <think> block or a meta-analysis draft into a message. Empty after cleaning means the
+    // model only reasoned — fall back to the deterministic template instead of sending it.
+    val cleaned = generated?.let { PopopxThinkingStrip.clean(it) }
+    if (!cleaned.isNullOrEmpty()) return cleaned.take(MAX_DRAFT_CHARS)
     return fallback(input.text, config.persona)
   }
 
