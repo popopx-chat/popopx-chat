@@ -3,6 +3,8 @@ package chat.popopx.app.linking
 import chat.popopx.common.commerce.PopopxBadgePhase
 import chat.popopx.common.commerce.PopopxBadgeSource
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
+import chat.popopx.common.commerce.PopopxNodeVoucher
+import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.linking.PopopxAuthorizeResult
 import chat.popopx.common.linking.PopopxDeviceSyncOps
 import chat.popopx.common.linking.PopopxDeviceSyncWire
@@ -11,7 +13,31 @@ import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.linking.PopopxLinkedDesktop
 import chat.popopx.common.linking.PopopxLinkedDeviceStore
 import chat.popopx.common.linking.PopopxPhoneSync
+import chat.popopx.common.linking.PopopxProfileSnapshot
 import chat.popopx.common.linking.PopopxSyncChannel
+import chat.popopx.common.model.CIContent
+import chat.popopx.common.model.CIDeleted
+import chat.popopx.common.model.CIDirection
+import chat.popopx.common.model.CIFile
+import chat.popopx.common.model.CIFileStatus
+import chat.popopx.common.model.CIQuote
+import chat.popopx.common.model.CIStatus
+import chat.popopx.common.model.Chat
+import chat.popopx.common.model.ChatInfo
+import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.CIMeta
+import chat.popopx.common.model.Contact
+import chat.popopx.common.model.CryptoFile
+import chat.popopx.common.model.CryptoFileArgs
+import chat.popopx.common.model.FileProtocol
+import chat.popopx.common.model.GroupInfo
+import chat.popopx.common.model.GroupMember
+import chat.popopx.common.model.GroupMemberRole
+import chat.popopx.common.model.GroupSummary
+import chat.popopx.common.model.LocalProfile
+import chat.popopx.common.model.MsgContent
+import chat.popopx.common.model.MsgReceiptStatus
+import chat.popopx.common.model.SndCIStatusProgress
 import java.io.File
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -27,29 +53,34 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.Instant
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // The phone half of the PPXSYNC1 wire (`feat/macos-client` .../pairing/PopopxDeviceSync.kt is the
-// producer contract): `PPXSYNC1|<kind>|<id>|urlencoded(payload)` for all ten kinds, the AES-GCM
-// history snapshot keyed by SHA-256(token), the ENTITLEMENT_SNAPSHOT sealed under the same key, and
-// the `PPX-REVOKE 1 <token>` line. The loopback test below drives the real socket, not a mock.
+// producer contract): `PPXSYNC1|<kind>|<id>|urlencoded(payload)` for all twelve kinds, the AES-GCM
+// history snapshot keyed by SHA-256(token), the ENTITLEMENT / GIFT_CARDS snapshots sealed under the
+// same key, the plaintext PROFILE_SNAPSHOT, and the `PPX-REVOKE 1 <token>` line. The loopback test
+// below drives the real socket, not a mock.
 private const val TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" // 24 zero bytes, unpadded base64url
 
 class PopopxDeviceSyncTest {
   @Test
   fun everyKindRoundTripsThroughTheCodec() {
-    assertEquals(10, PopopxDeviceSyncWire.Kind.values().size)
+    assertEquals(12, PopopxDeviceSyncWire.Kind.values().size)
     val payload = mapOf(
       "text" to "a b&c=d|e",
       "name" to "Zoë 東京",
@@ -402,14 +433,17 @@ class PopopxDeviceSyncTest {
 
   @Test
   fun theAuthorizationPayloadIsTheRosterPlusTheSealedEntitlementDays() {
-    // What the Mac receives the moment a link exists: every roster row (the contacts snapshot)
-    // followed by the sealed entitlement, whose expiresAtMs IS the remaining-days source the
-    // desktop renders (e.g. a 30-day badge). Driven through the recording sender, so the test
-    // composes the real envelopes without a socket or the host's journal file.
+    // What the Mac receives the moment a link exists: every roster row (the contacts snapshot),
+    // the sealed entitlement (whose expiresAtMs IS the remaining-days source the desktop renders),
+    // the profile frame (name/avatar/bio) and the sealed gift-card table. Driven through the
+    // recording sender, so the test composes the real envelopes without a socket or the host's
+    // journal file.
     val seen = ArrayList<String>()
     val priorRoster = PopopxPhoneSync.rosterSource
     val priorChats = PopopxPhoneSync.chatSource
     val priorEnt = PopopxPhoneSync.entitlementSource
+    val priorProfile = PopopxPhoneSync.profileSource
+    val priorGift = PopopxPhoneSync.giftCardsSource
     val priorSender = PopopxPhoneSync.envelopeSender
     val expiry = 1_795_614_944_123L
     PopopxPhoneSync.rosterSource = {
@@ -425,6 +459,19 @@ class PopopxDeviceSyncTest {
     PopopxPhoneSync.chatSource = { emptyList() }
     PopopxPhoneSync.entitlementSource = {
       PopopxEntitlementSnapshot("active", "monthly", expiry, 42, 1_795_615_000_000)
+    }
+    PopopxPhoneSync.profileSource = {
+      PopopxProfileSnapshot("Alice", "Alice Example", "on the move", "about me", "QUJD")
+    }
+    PopopxPhoneSync.giftCardsSource = {
+      PopopxDeviceSyncOps.giftCardsSnapshot(
+        listOf(
+          PopopxNodeVoucher(
+            voucherId = "v1", creditsAmount = 5, state = PopopxVoucherState.UNUSED,
+            mintedAtMs = 7, transactionId = "tx-1", jwsDigest = "jw-1",
+          ),
+        ),
+      )
     }
     PopopxPhoneSync.envelopeSender = { _, text ->
       seen += text
@@ -442,13 +489,15 @@ class PopopxDeviceSyncTest {
         syncHistory = false,
       )
       PopopxPhoneSync.pushAuthorizationPayload(record)
-      assertEquals(3, seen.size)
+      assertEquals(5, seen.size)
       val decoded = seen.map { assertNotNull(PopopxDeviceSyncWire.decode(it)) }
       assertEquals(
         listOf(
           PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT,
           PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT,
           PopopxDeviceSyncWire.Kind.ENTITLEMENT_SNAPSHOT,
+          PopopxDeviceSyncWire.Kind.PROFILE_SNAPSHOT,
+          PopopxDeviceSyncWire.Kind.GIFT_CARDS_SNAPSHOT,
         ),
         decoded.map { it.kind },
       )
@@ -468,12 +517,346 @@ class PopopxDeviceSyncTest {
       assertEquals("monthly", obj.getValue("tier").jsonPrimitive.content)
       assertEquals(expiry, obj.getValue("expiresAtMs").jsonPrimitive.long)
       assertEquals(42, obj.getValue("creditsBalance").jsonPrimitive.int)
+      // The profile frame is plaintext on the wire: the Mac's PhoneProfileSnapshot.fromPayload
+      // reads exactly these keys.
+      val profile = decoded[3]
+      assertEquals("profile", profile.id)
+      assertEquals("Alice", profile.payload["displayName"])
+      assertEquals("on the move", profile.payload["shortDescr"])
+      assertEquals("QUJD", profile.payload["image"])
+      // The gift-card table is sealed too, and the store-side identifiers stay off the wire.
+      val gifts = decoded[4]
+      assertEquals("gift-7", gifts.id)
+      val giftsPlain = String(
+        assertNotNull(
+          PopopxDeviceSyncWire.openSnapshot(
+            b64.decode(gifts.payload.getValue("data")),
+            b64.decode(gifts.payload.getValue("iv")),
+            TOKEN,
+          ),
+        ),
+        Charsets.UTF_8,
+      )
+      assertEquals(
+        "{\"count\":1,\"updatedAtMs\":7,\"vouchers\":[" +
+          "{\"creditsAmount\":5,\"family\":\"credits\",\"mintedAtMs\":7,\"state\":\"unused\",\"voucherId\":\"v1\"}]}",
+        giftsPlain,
+      )
+      assertFalse(giftsPlain.contains("tx-1"))
+      assertFalse(giftsPlain.contains("jw-1"))
     } finally {
       PopopxPhoneSync.rosterSource = priorRoster
       PopopxPhoneSync.chatSource = priorChats
       PopopxPhoneSync.entitlementSource = priorEnt
+      PopopxPhoneSync.profileSource = priorProfile
+      PopopxPhoneSync.giftCardsSource = priorGift
       PopopxPhoneSync.envelopeSender = priorSender
     }
+  }
+
+  // D/E/F serialization and desensitization. Fixtures are loopback/.invalid only: no real
+  // production host ever enters a test file.
+
+  private fun directChat(contact: Contact, items: List<ChatItem> = emptyList()): Chat =
+    Chat(remoteHostId = null, chatInfo = ChatInfo.Direct(contact), chatItems = items)
+
+  private fun groupChat(group: GroupInfo, items: List<ChatItem> = emptyList()): Chat =
+    Chat(remoteHostId = null, chatInfo = ChatInfo.Group(group, groupChatScope = null), chatItems = items)
+
+  private fun openedJson(envelope: PopopxDeviceSyncWire.Envelope): JsonObject {
+    val b64 = Base64.getUrlDecoder()
+    val plain = assertNotNull(
+      PopopxDeviceSyncWire.openSnapshot(
+        b64.decode(envelope.payload.getValue("data")),
+        b64.decode(envelope.payload.getValue("iv")),
+        TOKEN,
+      ),
+    )
+    return Json.parseToJsonElement(String(plain, Charsets.UTF_8)).jsonObject
+  }
+
+  private fun singleHistoryRow(chat: Chat): JsonObject {
+    val envelope = assertNotNull(PopopxDeviceSyncOps.exportHistory(listOf(chat), TOKEN, 10))
+    assertEquals("1", envelope.payload["count"])
+    return openedJson(envelope).getValue("messages").jsonArray.single().jsonObject
+  }
+
+  @Test
+  fun contactRosterRowsCarryTheRoutingIdentifiersTheDesktopNeeds() {
+    // D: a name-only row gives the Mac nothing it can send over. The row carries the connection
+    // the phone actually talks over (conn/agentConn/status/level/viaGroup) plus the contact link.
+    val link = "smp://q-roster@127.0.0.1/abcd#/?v=1-7"
+    val contact = Contact.sampleData.copy(
+      contactId = 4242,
+      profile = LocalProfile.sampleData.copy(contactLink = link),
+    )
+    val chats = listOf(directChat(contact))
+    val row = assertNotNull(PopopxDeviceSyncOps.exportRoster(chats).singleOrNull())
+    assertEquals(PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT, row.kind)
+    assertEquals("4242", row.payload["id"])
+    assertEquals("1", row.payload["conn"])
+    assertEquals("abc", row.payload["agentConn"])
+    assertEquals("ready", row.payload["connStatus"])
+    assertEquals("0", row.payload["connLevel"])
+    assertEquals("false", row.payload["viaGroup"])
+    assertEquals(link, row.payload["link"])
+    // Connection.sampleData has no connection code, so the optional verification flag stays off.
+    assertNull(row.payload["verified"])
+    // Two exports of the same model are identical: the mirror diffs full payloads, so a drifting
+    // field would re-send the roster on every tick.
+    assertEquals(row.payload, PopopxDeviceSyncOps.exportRoster(chats).single().payload)
+    // A contact without an active connection routes nowhere: no half-empty conn keys.
+    val disconnected = directChat(
+      contact.copy(activeConn = null, profile = LocalProfile.sampleData),
+    )
+    val bare = assertNotNull(PopopxDeviceSyncOps.exportRoster(listOf(disconnected)).singleOrNull())
+    assertNull(bare.payload["conn"])
+    assertNull(bare.payload["agentConn"])
+    assertNull(bare.payload["link"])
+  }
+
+  @Test
+  fun groupRosterRowsCarryTheMembershipAndRelayRouting() {
+    // D: group rows tell the Mac which member id to speak as, the caller's role, the membership
+    // count, and whether the group routes over relays (with the relay link when it does).
+    val relay = "relay://r-roster@127.0.0.1/rl"
+    val group = GroupInfo.sampleData.copy(
+      useRelays = true,
+      membership = GroupMember.sampleData.copy(
+        memberId = "m-rot",
+        memberRole = GroupMemberRole.Admin,
+        relayLink = relay,
+      ),
+      groupSummary = GroupSummary(currentMembers = 3),
+    )
+    val chats = listOf(groupChat(group))
+    val row = assertNotNull(PopopxDeviceSyncOps.exportRoster(chats).singleOrNull())
+    assertEquals(PopopxDeviceSyncWire.Kind.GROUPS_SNAPSHOT, row.kind)
+    assertEquals("1", row.payload["id"])
+    assertEquals("m-rot", row.payload["member"])
+    assertEquals("admin", row.payload["role"])
+    assertEquals("3", row.payload["members"])
+    assertEquals("false", row.payload["channel"])
+    assertEquals("true", row.payload["relays"])
+    assertEquals("true", row.payload["active"])
+    assertEquals(relay, row.payload["relayLink"])
+    // Stable across exports, like the contact rows.
+    assertEquals(row.payload, PopopxDeviceSyncOps.exportRoster(chats).single().payload)
+  }
+
+  @Test
+  fun historyRowsCarryMediaQuoteAndReceiptState() {
+    // E: a plain text row loses the picture and the thread it answers. The row carries the media
+    // metadata (including the encrypted XFTP pointer: path/key/nonce from CryptoFile), the quote
+    // association, the preview and the delivery/read status.
+    val ts = Instant.fromEpochMilliseconds(1_795_600_000_000)
+    val quotedAt = Instant.fromEpochMilliseconds(1_795_599_999_000)
+    val preview = "file:///tmp/cover.invalid.jpg"
+    val item = ChatItem(
+      chatDir = CIDirection.DirectRcv(),
+      meta = CIMeta.getSample(2, ts, "hello", CIStatus.RcvNew(), deletable = false, editable = false),
+      content = CIContent.RcvMsgContent(MsgContent.MCImage("hello", preview)),
+      quotedItem = CIQuote.getSample(9, quotedAt, "quoted line", CIDirection.DirectSnd()),
+      reactions = emptyList(),
+      file = CIFile(
+        fileId = 1,
+        fileName = "photo.jpg",
+        fileSize = 123,
+        fileSource = CryptoFile("xftp://127.0.0.1:1/abc", CryptoFileArgs("K0", "N0")),
+        fileStatus = CIFileStatus.RcvComplete,
+        fileProtocol = FileProtocol.XFTP,
+      ),
+    )
+    val row = singleHistoryRow(directChat(Contact.sampleData, listOf(item)))
+    assertEquals("1", row.getValue("chat").jsonPrimitive.content)
+    assertEquals(2L, row.getValue("msg").jsonPrimitive.long)
+    assertEquals(ts.toEpochMilliseconds(), row.getValue("ts").jsonPrimitive.long)
+    assertEquals("rcv", row.getValue("dir").jsonPrimitive.content)
+    assertEquals("image", row.getValue("type").jsonPrimitive.content)
+    assertEquals("rcvNew", row.getValue("status").jsonPrimitive.content)
+    assertEquals("hello", row.getValue("text").jsonPrimitive.content)
+    assertEquals(preview, row.getValue("preview").jsonPrimitive.content)
+    val quote = row.getValue("quote").jsonObject
+    assertEquals(9L, quote.getValue("id").jsonPrimitive.long)
+    assertEquals(quotedAt.toEpochMilliseconds(), quote.getValue("ts").jsonPrimitive.long)
+    assertEquals("snd", quote.getValue("dir").jsonPrimitive.content)
+    assertEquals("text", quote.getValue("type").jsonPrimitive.content)
+    assertEquals("quoted line", quote.getValue("text").jsonPrimitive.content)
+    val file = row.getValue("file").jsonObject
+    assertEquals("photo.jpg", file.getValue("name").jsonPrimitive.content)
+    assertEquals(123L, file.getValue("size").jsonPrimitive.long)
+    assertEquals("xftp", file.getValue("proto").jsonPrimitive.content)
+    assertEquals("rcvComplete", file.getValue("status").jsonPrimitive.content)
+    assertEquals("xftp://127.0.0.1:1/abc", file.getValue("path").jsonPrimitive.content)
+    assertEquals("K0", file.getValue("key").jsonPrimitive.content)
+    assertEquals("N0", file.getValue("nonce").jsonPrimitive.content)
+  }
+
+  @Test
+  fun groupHistoryRowsNameTheAuthorWithoutTheirProfile() {
+    // E/groups: the Mac needs the author's member id to place a group row; the profile itself is
+    // the roster's job, so a missing roster row still yields a placeable message.
+    val ts = Instant.fromEpochMilliseconds(1_795_600_100_000)
+    val member = GroupMember.sampleData.copy(memberId = "m-author")
+    val item = ChatItem(
+      chatDir = CIDirection.GroupRcv(member),
+      meta = CIMeta.getSample(3, ts, "hi group", CIStatus.RcvNew(), deletable = false, editable = false),
+      content = CIContent.RcvMsgContent(MsgContent.MCText("hi group")),
+      reactions = emptyList(),
+    )
+    val row = singleHistoryRow(groupChat(GroupInfo.sampleData, listOf(item)))
+    assertEquals("m-author", row.getValue("author").jsonPrimitive.content)
+    assertEquals("hi group", row.getValue("text").jsonPrimitive.content)
+    // A direct message carries no author key at all.
+    val direct = ChatItem(
+      chatDir = CIDirection.DirectRcv(),
+      meta = CIMeta.getSample(4, ts, "dm", CIStatus.RcvNew(), deletable = false, editable = false),
+      content = CIContent.RcvMsgContent(MsgContent.MCText("dm")),
+      reactions = emptyList(),
+    )
+    assertNull(singleHistoryRow(directChat(Contact.sampleData, listOf(direct)))["author"])
+  }
+
+  @Test
+  fun recalledHistoryRowsAreTombstonesAndWithholdTheText() {
+    // E: a recalled message must not resurrect on the desktop. The row is a tombstone — the
+    // deletion timestamp and NO text — so importers that cannot place tombstones skip it (the
+    // current Mac history reader requires `text`), and the recalled content never leaves the phone
+    // in the first place.
+    val ts = Instant.fromEpochMilliseconds(1_795_600_200_000)
+    val item = ChatItem(
+      chatDir = CIDirection.DirectSnd(),
+      meta = CIMeta.getSample(
+        5, ts, "secret", CIStatus.SndRcvd(MsgReceiptStatus.Ok, SndCIStatusProgress.Complete),
+        itemDeleted = CIDeleted.Deleted(ts), deletable = false, editable = false,
+      ),
+      content = CIContent.SndMsgContent(MsgContent.MCText("secret")),
+      reactions = emptyList(),
+    )
+    val row = singleHistoryRow(directChat(Contact.sampleData, listOf(item)))
+    assertEquals(ts.toEpochMilliseconds(), row.getValue("deleted").jsonPrimitive.long)
+    assertFalse("text" in row, "a tombstone row must not carry the recalled text")
+    assertEquals("sndRcvd", row.getValue("status").jsonPrimitive.content)
+  }
+
+  @Test
+  fun theProfileSnapshotUsesTheMacFieldNames() {
+    // F: the Mac's PhoneProfileSnapshot.fromPayload reads exactly displayName/fullName/shortDescr/
+    // image; description is an extra it ignores. The frame is plaintext by contract.
+    val snapshot = PopopxProfileSnapshot("Zoë", "Zoë Example", "on the move", "about me", "QUJD")
+    val envelope = PopopxDeviceSyncOps.profileEnvelope(snapshot)
+    assertEquals(PopopxDeviceSyncWire.Kind.PROFILE_SNAPSHOT, envelope.kind)
+    assertEquals("profile", envelope.id)
+    assertEquals(
+      setOf("displayName", "fullName", "shortDescr", "description", "image"),
+      envelope.payload.keys,
+    )
+    assertEquals(snapshot, PopopxDeviceSyncWire.decode(PopopxDeviceSyncWire.encode(envelope))?.let {
+      PopopxProfileSnapshot(
+        displayName = it.payload.getValue("displayName"),
+        fullName = it.payload.getValue("fullName"),
+        shortDescr = it.payload["shortDescr"],
+        description = it.payload["description"],
+        image = it.payload["image"],
+      )
+    })
+    // A blank display name never becomes a frame: the Mac reader requires it.
+    assertNull(PopopxDeviceSyncOps.profileSnapshot(LocalProfile.sampleData.copy(displayName = "   ")))
+    assertEquals(
+      "alice",
+      PopopxDeviceSyncOps.profileSnapshot(LocalProfile.sampleData)?.displayName,
+    )
+    // Optional fields that are blank collapse to absent keys, never to empty strings.
+    val sparse = assertNotNull(
+      PopopxDeviceSyncOps.profileSnapshot(
+        LocalProfile.sampleData.copy(shortDescr = "  ", description = ""),
+      ),
+    )
+    assertNull(sparse.shortDescr)
+    assertNull(sparse.description)
+    assertEquals(
+      setOf("displayName", "fullName"),
+      PopopxDeviceSyncOps.profileEnvelope(sparse).payload.keys,
+    )
+    // The signature moves with every field the Mac renders; a same-length image still differs.
+    val sig = PopopxDeviceSyncOps.profileSignature(snapshot)
+    assertEquals(sig, PopopxDeviceSyncOps.profileSignature(snapshot.copy()))
+    assertNotEquals(sig, PopopxDeviceSyncOps.profileSignature(snapshot.copy(displayName = "Bob")))
+    assertNotEquals(sig, PopopxDeviceSyncOps.profileSignature(snapshot.copy(image = "QUJE")))
+    assertNotEquals(sig, PopopxDeviceSyncOps.profileSignature(snapshot.copy(shortDescr = null)))
+  }
+
+  @Test
+  fun theGiftCardsSnapshotSealsSortedRowsAndAWatermark() {
+    // F: rows are ordered by minting time, the watermark is the newest mint/redemption, and the
+    // store-side identifiers (transaction id, receipt digest) never travel.
+    val vouchers = listOf(
+      PopopxNodeVoucher(
+        voucherId = "b2",
+        period = PopopxNodeBadgePeriod.MONTHLY,
+        state = PopopxVoucherState.REDEEMED,
+        mintedAtMs = 200,
+        transactionId = "tx-b",
+        jwsDigest = "jw-b",
+        codeDigest = "cd-b",
+        redeemedAtMs = 900,
+      ),
+      PopopxNodeVoucher(
+        voucherId = "a1",
+        creditsAmount = 50,
+        state = PopopxVoucherState.UNUSED,
+        mintedAtMs = 100,
+        transactionId = "tx-a",
+        jwsDigest = "jw-a",
+      ),
+    )
+    val snapshot = PopopxDeviceSyncOps.giftCardsSnapshot(vouchers)
+    assertEquals(900L, snapshot.updatedAtMs)
+    assertEquals(listOf("a1", "b2"), snapshot.vouchers.map { it.voucherId })
+    val envelope = assertNotNull(PopopxDeviceSyncOps.giftCardsEnvelope(snapshot, TOKEN))
+    assertEquals(PopopxDeviceSyncWire.Kind.GIFT_CARDS_SNAPSHOT, envelope.kind)
+    assertEquals("gift-900", envelope.id)
+    assertEquals(listOf("alg", "iv", "data"), envelope.payload.keys.toList())
+    val b64 = Base64.getUrlDecoder()
+    val plain = String(
+      assertNotNull(
+        PopopxDeviceSyncWire.openSnapshot(
+          b64.decode(envelope.payload.getValue("data")),
+          b64.decode(envelope.payload.getValue("iv")),
+          TOKEN,
+        ),
+      ),
+      Charsets.UTF_8,
+    )
+    // Byte-identical to the sorted-keys contract; `period` is the tier spelling, not the URI letter.
+    assertEquals(
+      "{\"count\":2,\"updatedAtMs\":900,\"vouchers\":[" +
+        "{\"creditsAmount\":50,\"family\":\"credits\",\"mintedAtMs\":100,\"state\":\"unused\",\"voucherId\":\"a1\"}," +
+        "{\"codeDigest\":\"cd-b\",\"family\":\"badge\",\"mintedAtMs\":200,\"period\":\"monthly\"," +
+        "\"redeemedAtMs\":900,\"state\":\"redeemed\",\"voucherId\":\"b2\"}]}",
+      plain,
+    )
+    assertFalse(plain.contains("tx-"), "store transaction ids stay off the wire")
+    assertFalse(plain.contains("jw-"), "receipt digests stay off the wire")
+    // The watermark must not trigger a mirror send by itself; status and redemption must.
+    val sig = PopopxDeviceSyncOps.giftCardsSignature(snapshot)
+    assertEquals(sig, PopopxDeviceSyncOps.giftCardsSignature(snapshot.copy(updatedAtMs = 1L)))
+    assertNotEquals(
+      sig,
+      PopopxDeviceSyncOps.giftCardsSignature(
+        PopopxDeviceSyncOps.giftCardsSnapshot(
+          vouchers.map {
+            if (it.voucherId == "a1") {
+              it.copy(state = PopopxVoucherState.REDEEMED, redeemedAtMs = 950)
+            } else {
+              it
+            }
+          },
+        ),
+      ),
+    )
+    // An empty token means the link is half-gone; never seal under the SHA-256 of nothing.
+    assertNull(PopopxDeviceSyncOps.giftCardsEnvelope(snapshot, ""))
   }
 
   @Test

@@ -61,7 +61,7 @@
 | wrapper 拒建分支（空 env，标记全 0） | rc=1 | `error: … injected no kinds (both provenance markers are 0); refusing a silent placeholder build`；`restored … sha 9c4ea6ba…` |
 | wrapper 生成分支（13/5 夹具 env） | rc=0 | `generated preset-node obfuscation tables from /tmp/nodes-fixture.env (values withheld)`；`restored … sha 9c4ea6ba…` |
 | Gradle 全量单测 `:common:desktopTest` | **155 套件 / 1469 tests / 0 failed / 0 errors / 5 skipped** | `BUILD SUCCESSFUL in 1m 31s`；XML 重算 `suites=155 tests=1469 failures=0 errors=0 skipped=5` |
-| 五门禁 | **5/5 rc=0** | smp-links: `All example.invalid references use proper subdomain addresses.`；brand: `1311 total 'simplex' references found, all covered`；i18n: `OK`；no-prod-servers: `OK - no production server topology in tracked files`；preset-domain-invariant: `offered_hosts=13 domains=['example.invalid'] outside=[]` |
+| 五门禁 | **5/5 rc=0** | smp-links: `All example.invalid references use proper subdomain addresses.`；brand: `1311 total legacy-brand references, all covered`；i18n: `OK`；no-prod-servers: `OK - no production server topology in tracked files`；preset-domain-invariant: `offered_hosts=13 domains=['example.invalid'] outside=[]` |
 
 ## 4. 双风味 APK 回归（夹具 E2E + 干净交付）
 
