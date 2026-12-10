@@ -3,6 +3,7 @@ package chat.popopx.common.autoreply
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import chat.popopx.common.platform.localized
 import chat.popopx.common.platform.settings
 import com.russhwolf.settings.Settings
 
@@ -198,6 +199,22 @@ class PopopxReplyPersonaStore(private val defaults: Settings) {
           ?: PopopxReplyPreset.GENERAL.instruction
         null -> PopopxReplyPreset.GENERAL.instruction
       }
+
+    /** The short role NAME the compact light-tier template addresses ("正在用「<角色名>」的口吻"):
+     *  presets resolve through the injected localized label, templates carry their user-given
+     *  name, and on-the-spot requirements (or no binding) fall back to the general label. */
+    fun resolveRoleName(
+      binding: PopopxReplyRoleBinding?,
+      templates: List<PopopxReplyRoleTemplate>,
+      presetLabel: (PopopxReplyPreset) -> String,
+    ): String = when (binding) {
+      is PopopxReplyRoleBinding.Preset -> presetLabel(binding.preset)
+      is PopopxReplyRoleBinding.Template ->
+        templates.firstOrNull { it.id == binding.templateId }?.name?.takeIf { it.isNotBlank() }
+          ?: presetLabel(PopopxReplyPreset.GENERAL)
+      is PopopxReplyRoleBinding.CustomText -> presetLabel(PopopxReplyPreset.GENERAL)
+      null -> presetLabel(PopopxReplyPreset.GENERAL)
+    }
   }
 }
 
@@ -220,6 +237,12 @@ object PopopxReplyPersonaSettings {
   fun bindingFor(contactId: Long): PopopxReplyRoleBinding? = bindings[contactId]
 
   fun instructionFor(contactId: Long): String = PopopxReplyPersonaStore.resolveInstruction(bindingFor(contactId), templates)
+
+  /** The role NAME the compact light-tier template addresses, localized for presets. */
+  fun roleNameFor(contactId: Long): String =
+    PopopxReplyPersonaStore.resolveRoleName(bindingFor(contactId), templates) { preset ->
+      popopxReplyPresetLabel(preset).localized()
+    }
 
   fun setBinding(contactId: Long, binding: PopopxReplyRoleBinding?) {
     store.setBinding(contactId, binding)
