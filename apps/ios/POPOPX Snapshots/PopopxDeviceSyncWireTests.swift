@@ -1,5 +1,6 @@
 import XCTest
 @testable import POPOPX
+@testable import POPOPXChat
 
 /// Pins the PPXSYNC1 v1 wire against the Kotlin reference implementation
 /// (`apps/multiplatform/.../PopopxDeviceSync.kt` on `feat/macos-client`). The cross-language
@@ -127,13 +128,15 @@ final class PopopxDeviceSyncWireTests: XCTestCase {
         XCTAssertEqual(decoded, envelope)
     }
 
-    func testAllTenKindsRoundtrip() {
+    func testAllTwelveKindsRoundtrip() {
         for kind in PopopxSyncKind.allCases {
             let envelope = PopopxSyncEnvelope(kind: kind, id: "id", payload: [("k", "v")])
             XCTAssertEqual(PopopxSyncWire.decode(PopopxSyncWire.encode(envelope)), envelope, kind.rawValue)
         }
-        XCTAssertEqual(PopopxSyncKind.allCases.count, 10)
+        XCTAssertEqual(PopopxSyncKind.allCases.count, 12)
         XCTAssertEqual(PopopxSyncKind.entitlementSnapshot.rawValue, "ENTITLEMENT_SNAPSHOT")
+        XCTAssertEqual(PopopxSyncKind.profileSnapshot.rawValue, "PROFILE_SNAPSHOT")
+        XCTAssertEqual(PopopxSyncKind.giftCardsSnapshot.rawValue, "GIFT_CARDS_SNAPSHOT")
     }
 
     func testEnvelopeDecodeRejectsMalformed() {
@@ -361,6 +364,395 @@ final class PopopxDeviceSyncWireTests: XCTestCase {
         XCTAssertFalse(manager.handleURLOpen(try XCTUnwrap(URL(string: "popopx://chat/contact/abc"))))
         XCTAssertFalse(manager.handleURLOpen(try XCTUnwrap(URL(string: "https://popopx.chat/link-device?v=1"))))
         manager.pending = nil
+    }
+
+    // MARK: - Roster routing (phase two)
+
+    private let routingToken = "ppx-test-token-0123456789abcdef"
+
+    /// The base roster row must merge exactly as before for a receiver that predates routing; the
+    /// peer link and session identifiers travel only inside the sealed `route` pair.
+    func testRosterRouteEnvelopeSealsLinkAndPreservesBaseRow() throws {
+        let base = PopopxSyncEnvelope(kind: .contactsSnapshot, id: "c1", payload: [
+            ("id", "1"),
+            ("name", "Alice"),
+            ("full", "Alice Full"),
+            ("active", "true"),
+            ("deleted", "false"),
+        ])
+        let route = PopopxDeviceSyncOps.PopopxRosterRoute(
+            link: "smp://demo@smp.example.test/queue#key?c=abc",
+            agent: "AGENT-SESSION-1",
+            connid: 42,
+            connstatus: "ready",
+            glink: nil,
+            members: nil
+        )
+        let envelope = try XCTUnwrap(
+            PopopxDeviceSyncOps.routeEnvelope(base, routeJSON: JSONEncoder().encode(route), token: routingToken)
+        )
+        XCTAssertEqual(envelope.kind, .contactsSnapshot)
+        XCTAssertEqual(envelope.id, "c1")
+        XCTAssertEqual(envelope.payload.map(\.key), ["id", "name", "full", "active", "deleted", "route"],
+                       "base keys keep their order; route is appended last")
+        for pair in base.payload {
+            XCTAssertEqual(envelope.value(pair.key), pair.value, pair.key)
+        }
+
+        let wire = PopopxSyncWire.encode(envelope)
+        XCTAssertFalse(wire.contains("smp.example.test"), "the link must never travel as plaintext")
+        XCTAssertFalse(wire.contains("AGENT-SESSION-1"))
+
+        let decoded = try XCTUnwrap(PopopxSyncWire.decode(wire))
+        XCTAssertEqual(decoded, envelope)
+        let routeValue = try XCTUnwrap(decoded.value("route"))
+        let opened = try XCTUnwrap(PopopxDeviceSyncOps.openRoute(routeValue, token: routingToken))
+        XCTAssertEqual(try JSONDecoder().decode(PopopxDeviceSyncOps.PopopxRosterRoute.self, from: opened), route)
+        XCTAssertNil(PopopxDeviceSyncOps.openRoute(routeValue, token: "other-token-0123456789"))
+    }
+
+    func testGroupRouteCarriesMemberTable() throws {
+        let member = PopopxDeviceSyncOps.PopopxMemberRoute(
+            id: "abcd", name: "alice", full: "Alice", role: "admin", status: "memComplete",
+            link: "smp://demo@smp.example.test/q#k?c=1", agent: "AG-M", connid: 7, connstatus: "snd-ready"
+        )
+        let route = PopopxDeviceSyncOps.PopopxRosterRoute(
+            link: nil, agent: "AG-OWN", connid: 8, connstatus: "ready",
+            glink: "smp://demo@smp.example.test/group#k?c=2", members: [member]
+        )
+        let base = PopopxSyncEnvelope(kind: .groupsSnapshot, id: "g5", payload: [
+            ("id", "5"), ("name", "Team"), ("business", "false"), ("deleted", "false"),
+        ])
+        let envelope = try XCTUnwrap(
+            PopopxDeviceSyncOps.routeEnvelope(base, routeJSON: JSONEncoder().encode(route), token: routingToken)
+        )
+        let wire = PopopxSyncWire.encode(envelope)
+        XCTAssertFalse(wire.contains("smp.example.test"))
+        let decoded = try XCTUnwrap(PopopxSyncWire.decode(wire))
+        let opened = try XCTUnwrap(PopopxDeviceSyncOps.openRoute(try XCTUnwrap(decoded.value("route")), token: routingToken))
+        XCTAssertEqual(try JSONDecoder().decode(PopopxDeviceSyncOps.PopopxRosterRoute.self, from: opened), route)
+        XCTAssertEqual(PopopxDeviceSyncOps.rosterRouteMemberCap, 200, "member tables are bounded so one row fits a datagram")
+    }
+
+    func testRouteWrapperFailsClosed() throws {
+        let base = PopopxSyncEnvelope(kind: .contactsSnapshot, id: "c1", payload: [("id", "1")])
+        let route = PopopxDeviceSyncOps.PopopxRosterRoute(
+            link: "smp://demo@smp.example.test/q#k?c=1", agent: nil, connid: nil,
+            connstatus: nil, glink: nil, members: nil
+        )
+        let envelope = try XCTUnwrap(
+            PopopxDeviceSyncOps.routeEnvelope(base, routeJSON: JSONEncoder().encode(route), token: routingToken)
+        )
+        let value = try XCTUnwrap(envelope.value("route"))
+        let wrapper = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: String])
+        let data = try XCTUnwrap(Data(popopxBase64URL: try XCTUnwrap(wrapper["data"])))
+        var tampered = data
+        tampered[tampered.startIndex] ^= 0x01
+        let forged: [String: String] = [
+            "alg": "AES-GCM",
+            "iv": try XCTUnwrap(wrapper["iv"]),
+            "data": tampered.popopxBase64URL,
+        ]
+        let forgedText = try XCTUnwrap(String(
+            data: try JSONSerialization.data(withJSONObject: forged), encoding: .utf8
+        ))
+        XCTAssertNil(PopopxDeviceSyncOps.openRoute(forgedText, token: routingToken), "tampered ciphertext must not open")
+        XCTAssertNil(PopopxDeviceSyncOps.openRoute("not json", token: routingToken))
+        XCTAssertNil(PopopxDeviceSyncOps.openRoute(#"{"alg":"ROT13","iv":"AAAA","data":"AAAA"}"#, token: routingToken),
+                     "an unknown algorithm is not opened leniently")
+    }
+
+    func testConnStatusTextCoversEveryState() {
+        XCTAssertEqual(PopopxDeviceSyncOps.connStatusText(.new), "new")
+        XCTAssertEqual(PopopxDeviceSyncOps.connStatusText(.prepared), "prepared")
+        XCTAssertEqual(PopopxDeviceSyncOps.connStatusText(.joined), "joined")
+        XCTAssertEqual(PopopxDeviceSyncOps.connStatusText(.requested), "requested")
+        XCTAssertEqual(PopopxDeviceSyncOps.connStatusText(.accepted), "accepted")
+        XCTAssertEqual(PopopxDeviceSyncOps.connStatusText(.sndReady), "snd-ready")
+        XCTAssertEqual(PopopxDeviceSyncOps.connStatusText(.ready), "ready")
+        XCTAssertEqual(PopopxDeviceSyncOps.connStatusText(.deleted), "deleted")
+        XCTAssertEqual(PopopxDeviceSyncOps.connStatusText(.failed(connError: "boom")), "failed")
+        XCTAssertNil(PopopxDeviceSyncOps.connStatusText(nil))
+    }
+
+    // MARK: - Rich history rows
+
+    func testHistoryRowPackagesMediaFileAndQuote() throws {
+        let quoteTs = Date(timeIntervalSince1970: 1_700_000_000)
+        let mediaTs = Date(timeIntervalSince1970: 1_700_000_100.5)
+        let item = ChatItem(
+            chatDir: .directSnd,
+            meta: CIMeta.getSample(11, mediaTs, "", .sndSent(sndProgress: .complete)),
+            content: .sndMsgContent(msgContent: .image(text: "", image: "data:image/jpeg;base64,QUJD")),
+            quotedItem: CIQuote.getSample(10, quoteTs, "original text", chatDir: .directSnd),
+            file: CIFile(
+                fileId: 3, fileName: "photo.jpg", fileSize: 1234,
+                fileSource: CryptoFile(filePath: "photo.jpg",
+                                       cryptoArgs: CryptoFileArgs(fileKey: "file-key-1", fileNonce: "file-nonce-1")),
+                fileStatus: .sndComplete, fileProtocol: .xftp
+            )
+        )
+        let row = try XCTUnwrap(PopopxDeviceSyncOps.historyRow(apiId: 7, item: item))
+        XCTAssertEqual(row.chat, 7)
+        XCTAssertEqual(row.msg, 11)
+        XCTAssertEqual(row.ts, 1_700_000_100_500)
+        XCTAssertEqual(row.text, "")
+        XCTAssertEqual(row.dir, "snd")
+        XCTAssertEqual(row.type, "image")
+        XCTAssertEqual(row.status, "snd-sent")
+        XCTAssertNil(row.author)
+        XCTAssertEqual(row.thumb, "data:image/jpeg;base64,QUJD")
+        XCTAssertEqual(row.file?.name, "photo.jpg")
+        XCTAssertEqual(row.file?.size, 1234)
+        XCTAssertEqual(row.file?.proto, "xftp")
+        XCTAssertEqual(row.file?.source, "photo.jpg")
+        XCTAssertEqual(row.file?.key, "file-key-1")
+        XCTAssertEqual(row.file?.nonce, "file-nonce-1")
+        XCTAssertEqual(row.file?.status, "complete")
+        XCTAssertEqual(row.quote, PopopxDeviceSyncOps.PopopxHistoryQuote(msg: 10, ts: 1_700_000_000_000, text: "original text"))
+        XCTAssertNil(row.del)
+    }
+
+    /// A recalled message must leave as a tombstone: no text, no preview, no file pointer — the
+    /// original content must not outlive the deletion inside a snapshot.
+    func testHistoryRowTombstoneDropsContentAndFile() throws {
+        let ts = Date(timeIntervalSince1970: 1_700_000_200)
+        let deletedTs = Date(timeIntervalSince1970: 1_700_000_300)
+        let item = ChatItem(
+            chatDir: .directRcv,
+            meta: CIMeta.getSample(12, ts, "recalled body", .rcvRead, itemDeleted: .deleted(deletedTs: deletedTs)),
+            content: .rcvMsgContent(msgContent: .image(text: "recalled body", image: "data:image/jpeg;base64,QUJD")),
+            quotedItem: CIQuote.getSample(10, ts, "original", chatDir: .directRcv),
+            file: CIFile.getSample(fileId: 4, fileName: "secret.jpg")
+        )
+        let row = try XCTUnwrap(PopopxDeviceSyncOps.historyRow(apiId: 7, item: item))
+        XCTAssertEqual(row.type, "deleted")
+        XCTAssertEqual(row.text, "")
+        XCTAssertEqual(row.del, 1_700_000_300_000)
+        XCTAssertEqual(row.status, "rcv-read")
+        XCTAssertNil(row.thumb)
+        XCTAssertNil(row.file)
+        XCTAssertNil(row.quote)
+    }
+
+    func testHistoryThumbIsCappedButFilePointerSurvives() throws {
+        let limit = PopopxDeviceSyncOps.historyThumbLimit
+        let ts = Date(timeIntervalSince1970: 1_700_000_400)
+        func imageDataURL(totalChars: Int) -> String {
+            let prefix = "data:image/png;base64,"
+            return prefix + String(repeating: "A", count: max(0, totalChars - prefix.count))
+        }
+        func row(_ image: String) -> PopopxDeviceSyncOps.PopopxHistoryRow? {
+            PopopxDeviceSyncOps.historyRow(apiId: 1, item: ChatItem(
+                chatDir: .directRcv,
+                meta: CIMeta.getSample(21, ts, "", .rcvRead),
+                content: .rcvMsgContent(msgContent: .image(text: "", image: image)),
+                file: CIFile.getSample(fileId: 5, fileName: "big.png")
+            ))
+        }
+        XCTAssertEqual(imageDataURL(totalChars: limit).count, limit)
+        XCTAssertEqual(row(imageDataURL(totalChars: limit))?.thumb, imageDataURL(totalChars: limit))
+        XCTAssertNil(row(imageDataURL(totalChars: limit + 1))?.thumb, "oversized previews are dropped, never truncated")
+        XCTAssertEqual(row(imageDataURL(totalChars: limit + 1))?.file?.name, "big.png",
+                       "the file pointer lets the desktop fetch the full media instead")
+    }
+
+    func testHistoryRowCarriesGroupMemberAuthor() throws {
+        let item = ChatItem.getSample(
+            13, .groupRcv(groupMember: GroupMember.sampleData),
+            Date(timeIntervalSince1970: 1_700_000_500), "group hi", .rcvRead
+        )
+        let row = try XCTUnwrap(PopopxDeviceSyncOps.historyRow(apiId: 9, item: item))
+        XCTAssertEqual(row.author, "abcd", "the member id MESSAGE frames use as author")
+        XCTAssertEqual(row.dir, "rcv")
+        XCTAssertEqual(row.type, "text")
+    }
+
+    func testHistoryStatusTextMapsEveryFamily() {
+        XCTAssertEqual(PopopxDeviceSyncOps.historyStatusText(.sndNew), "snd-new")
+        XCTAssertEqual(PopopxDeviceSyncOps.historyStatusText(.sndSent(sndProgress: .complete)), "snd-sent")
+        XCTAssertEqual(PopopxDeviceSyncOps.historyStatusText(.sndRcvd(msgRcptStatus: .ok, sndProgress: .complete)), "snd-rcvd")
+        XCTAssertEqual(PopopxDeviceSyncOps.historyStatusText(.sndErrorAuth), "snd-error")
+        XCTAssertEqual(PopopxDeviceSyncOps.historyStatusText(.rcvNew), "rcv-new")
+        XCTAssertEqual(PopopxDeviceSyncOps.historyStatusText(.rcvRead), "rcv-read")
+        XCTAssertEqual(PopopxDeviceSyncOps.historyStatusText(.invalid(text: "x")), "invalid")
+        XCTAssertEqual(PopopxDeviceSyncOps.historyFileStatusText(.sndStored), "stored")
+        XCTAssertEqual(PopopxDeviceSyncOps.historyFileStatusText(.rcvTransfer(rcvProgress: 1, rcvTotal: 2)), "transfer")
+        XCTAssertEqual(PopopxDeviceSyncOps.historyFileStatusText(.sndComplete), "complete")
+        XCTAssertEqual(PopopxDeviceSyncOps.historyFileStatusText(.rcvCancelled), "cancelled")
+    }
+
+    /// The sealed JSON contract: the original five row keys are untouched (an old receiver keeps
+    /// importing), and the rich fields appear only when they carry a value.
+    func testHistoryPayloadJSONKeepsLegacyKeysAndAddsRichFields() throws {
+        let file = PopopxDeviceSyncOps.PopopxHistoryFile(
+            name: "a.txt", size: 1, proto: "xftp", source: "a.txt", key: "k", nonce: "n",
+            status: "complete", expiresMs: nil
+        )
+        let quote = PopopxDeviceSyncOps.PopopxHistoryQuote(msg: 2, ts: 3, text: "q")
+        let row = PopopxDeviceSyncOps.PopopxHistoryRow(
+            chat: 1, msg: 2, ts: 3, text: "t", dir: "snd",
+            type: "file", status: "snd-sent", author: "abcd", thumb: "d", file: file, quote: quote
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let plain = try encoder.encode(PopopxDeviceSyncOps.PopopxHistoryPayload(messages: [row]))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: plain) as? [String: Any])
+        let messages = try XCTUnwrap(object["messages"] as? [[String: Any]])
+        XCTAssertEqual(
+            Set(messages[0].keys),
+            ["chat", "msg", "ts", "text", "dir", "type", "status", "author", "thumb", "file", "quote"],
+            "nil fields are absent; the legacy five keys always travel"
+        )
+        let fileObject = try XCTUnwrap(messages[0]["file"] as? [String: Any])
+        XCTAssertEqual(Set(fileObject.keys), ["name", "size", "proto", "source", "key", "nonce", "status"])
+        let quoteObject = try XCTUnwrap(messages[0]["quote"] as? [String: Any])
+        XCTAssertEqual(Set(quoteObject.keys), ["msg", "ts", "text"])
+    }
+
+    // MARK: - Profile snapshot
+
+    private func localProfile(
+        displayName: String = "alice",
+        fullName: String = "Alice Full",
+        shortDescr: String? = nil,
+        image: String? = nil
+    ) -> LocalProfile {
+        LocalProfile(
+            profileId: 1, displayName: displayName, fullName: fullName,
+            shortDescr: shortDescr, image: image, localAlias: ""
+        )
+    }
+
+    func testProfileSnapshotTrimsAndRequiresName() throws {
+        let snapshot = try XCTUnwrap(PopopxDeviceSyncOps.profileSnapshot(
+            from: localProfile(displayName: "  Alice  ", shortDescr: "   ", image: " avatar-data ")
+        ))
+        XCTAssertEqual(snapshot.displayName, "Alice")
+        XCTAssertEqual(snapshot.fullName, "Alice Full")
+        XCTAssertNil(snapshot.shortDescr, "blank fields are absent, not empty strings")
+        XCTAssertEqual(snapshot.image, "avatar-data")
+        XCTAssertNil(PopopxDeviceSyncOps.profileSnapshot(from: localProfile(displayName: "   ")),
+                     "a blank display name must not produce a frame the Mac rejects wholesale")
+    }
+
+    /// The payload keys are the exact four `PhoneProfileSnapshot.fromPayload` reads on the Mac.
+    func testProfileEnvelopeMatchesMacContract() throws {
+        let snapshot = PopopxProfileSnapshot(
+            displayName: "Alice", fullName: "Alice Full", shortDescr: nil, image: "avatar-b64"
+        )
+        let envelope = PopopxDeviceSyncOps.profileEnvelope(snapshot)
+        XCTAssertEqual(envelope.kind, .profileSnapshot)
+        XCTAssertTrue(envelope.id.hasPrefix("profile-"))
+        XCTAssertEqual(envelope.payload.map(\.key), ["displayName", "fullName", "image"])
+        let decoded = try XCTUnwrap(PopopxSyncWire.decode(PopopxSyncWire.encode(envelope)))
+        XCTAssertEqual(decoded.payload.map(\.key), ["displayName", "fullName", "image"])
+        XCTAssertEqual(decoded.value("image"), "avatar-b64")
+
+        let withBio = PopopxDeviceSyncOps.profileEnvelope(PopopxProfileSnapshot(
+            displayName: "A", fullName: "B", shortDescr: "bio", image: nil
+        ))
+        XCTAssertEqual(withBio.payload.map(\.key), ["displayName", "fullName", "shortDescr"],
+                       "empty fields are omitted rather than shipped blank")
+    }
+
+    func testProfileSignatureTracksIdentityFields() {
+        let base = PopopxProfileSnapshot(
+            displayName: "Alice", fullName: "Alice Full", shortDescr: nil, image: nil
+        )
+        let signature = PopopxDeviceSyncOps.profileSignature(base)
+        XCTAssertEqual(signature, PopopxDeviceSyncOps.profileSignature(base))
+        XCTAssertNotEqual(signature, PopopxDeviceSyncOps.profileSignature(PopopxProfileSnapshot(
+            displayName: "Alice2", fullName: "Alice Full", shortDescr: nil, image: nil
+        )))
+        XCTAssertNotEqual(signature, PopopxDeviceSyncOps.profileSignature(PopopxProfileSnapshot(
+            displayName: "Alice", fullName: "Alice Full", shortDescr: nil, image: "img"
+        )))
+        XCTAssertNotEqual(signature, PopopxDeviceSyncOps.profileSignature(PopopxProfileSnapshot(
+            displayName: "Alice", fullName: "Alice Full", shortDescr: "bio", image: nil
+        )))
+    }
+
+    // MARK: - Gift cards snapshot
+
+    private func voucher(
+        id: String,
+        period: PopopxNodeBadgePeriod? = nil,
+        credits: Int? = nil,
+        state: PopopxVoucherState = .unused,
+        mintedAtMs: Int64,
+        redeemedAtMs: Int64? = nil
+    ) -> PopopxNodeVoucher {
+        PopopxNodeVoucher(
+            voucherId: id, period: period, creditsAmount: credits, state: state,
+            mintedAtMs: mintedAtMs, transactionId: "tx-\(id)", jwsDigest: "jws-digest-\(id)",
+            codeDigest: nil, redeemedAtMs: redeemedAtMs, grantBase64URL: nil
+        )
+    }
+
+    func testGiftCardsSnapshotSortsKindsAndWatermark() {
+        let snapshot = PopopxDeviceSyncOps.giftCardsSnapshot(vouchers: [
+            voucher(id: "v-badge", period: .monthly, mintedAtMs: 1_000),
+            voucher(id: "v-credits", credits: 500, state: .redeemed, mintedAtMs: 500, redeemedAtMs: 4_000),
+            voucher(id: "v-new", period: .annual, mintedAtMs: 3_000),
+        ], nowMs: 9_000)
+        XCTAssertEqual(snapshot.vouchers.map(\.id), ["v-new", "v-badge", "v-credits"], "newest mint first")
+        XCTAssertEqual(snapshot.vouchers.map(\.kind), ["badge", "badge", "credits"])
+        XCTAssertEqual(snapshot.vouchers.map(\.state), ["unused", "unused", "redeemed"])
+        XCTAssertEqual(snapshot.vouchers.last?.credits, 500)
+        XCTAssertNil(snapshot.vouchers.last?.period, "a credit voucher carries no badge period")
+        XCTAssertEqual(snapshot.watermarkMs, 4_000, "watermark is the newest mint or redemption")
+        XCTAssertEqual(snapshot.updatedAtMs, 9_000)
+
+        let empty = PopopxDeviceSyncOps.giftCardsSnapshot(vouchers: [], nowMs: 1)
+        XCTAssertTrue(empty.vouchers.isEmpty)
+        XCTAssertEqual(empty.watermarkMs, 0)
+    }
+
+    /// Holdings ship sealed; the receipt digest, redemption-code digest and grant never do.
+    func testGiftCardsEnvelopeSealsTheWallet() throws {
+        let snapshot = PopopxDeviceSyncOps.giftCardsSnapshot(
+            vouchers: [voucher(id: "v-badge-1", period: .monthly, mintedAtMs: 1_000)], nowMs: 2_000
+        )
+        let envelope = try XCTUnwrap(PopopxDeviceSyncOps.giftCardsEnvelope(snapshot, token: routingToken))
+        XCTAssertEqual(envelope.kind, .giftCardsSnapshot)
+        XCTAssertEqual(envelope.payload.map(\.key), ["alg", "iv", "data"])
+        XCTAssertEqual(envelope.id, "gift-2000")
+
+        let wire = PopopxSyncWire.encode(envelope)
+        XCTAssertTrue(wire.hasPrefix("PPXSYNC1|GIFT_CARDS_SNAPSHOT|gift-"))
+        XCTAssertFalse(wire.contains("v-badge-1"))
+        XCTAssertFalse(wire.contains("monthly"))
+
+        let decoded = try XCTUnwrap(PopopxSyncWire.decode(wire))
+        let data = try XCTUnwrap(Data(popopxBase64URL: try XCTUnwrap(decoded.value("data"))))
+        let iv = try XCTUnwrap(Data(popopxBase64URL: try XCTUnwrap(decoded.value("iv"))))
+        let plain = try XCTUnwrap(PopopxSyncCrypto.openSnapshot(data: data, iv: iv, token: routingToken))
+        XCTAssertEqual(try JSONDecoder().decode(PopopxGiftCardsSnapshot.self, from: plain), snapshot)
+        XCTAssertNil(PopopxSyncCrypto.openSnapshot(data: data, iv: iv, token: "other-token-0123456789"))
+
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: plain) as? [String: Any])
+        XCTAssertEqual(Set(object.keys), ["vouchers", "watermarkMs", "updatedAtMs"])
+        let vouchers = try XCTUnwrap(object["vouchers"] as? [[String: Any]])
+        XCTAssertEqual(Set(vouchers[0].keys), ["id", "kind", "period", "state", "mintedAtMs"],
+                       "only holdings ship — no jwsDigest, codeDigest or grant envelope")
+    }
+
+    func testGiftCardsSignatureIgnoresTimestampButTracksState() {
+        let base = PopopxDeviceSyncOps.giftCardsSnapshot(
+            vouchers: [voucher(id: "v1", period: .monthly, mintedAtMs: 1_000)], nowMs: 5_000
+        )
+        let signature = PopopxDeviceSyncOps.giftCardsSignature(base)
+        let later = PopopxDeviceSyncOps.giftCardsSnapshot(
+            vouchers: [voucher(id: "v1", period: .monthly, mintedAtMs: 1_000)], nowMs: 6_000
+        )
+        XCTAssertEqual(signature, PopopxDeviceSyncOps.giftCardsSignature(later),
+                       "a fresh updatedAtMs alone must not trigger a resend")
+        let redeemed = PopopxDeviceSyncOps.giftCardsSnapshot(
+            vouchers: [voucher(id: "v1", period: .monthly, state: .redeemed, mintedAtMs: 1_000, redeemedAtMs: 4_000)],
+            nowMs: 5_000
+        )
+        XCTAssertNotEqual(signature, PopopxDeviceSyncOps.giftCardsSignature(redeemed))
     }
 }
 

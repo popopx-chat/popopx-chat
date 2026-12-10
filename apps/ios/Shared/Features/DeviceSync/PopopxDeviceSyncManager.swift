@@ -70,6 +70,19 @@ final class PopopxDeviceSyncManager: ObservableObject {
     private var entitlementSignature: String?
     /// When the Mac's `PPX-LINK-ACK` receipt landed for the current link attempt; nil until then.
     private var ackReceivedAtMs: Int64?
+    /// Phase-two gate for address material: monotonic for the link lifetime, exactly like the
+    /// Mac's `sessionSyncReady`. Armed by the first mirror tick that sees an active remote-control
+    /// session; before that, no roster envelope carries a `route` field at all.
+    private var routingArmed = false
+    /// Sealed-at-send routing JSON per roster envelope id, built once when the gate arms.
+    private var routingJSON: [String: Data] = [:]
+    /// Last profile payload the desktop acknowledged by datagram leaving the socket.
+    private var profileSignature: String?
+    /// Last gift-card wallet signature sent.
+    private var giftCardsSignature: String?
+    private static let routingKinds: Set<PopopxSyncKind> = [
+        .contactsSnapshot, .groupsSnapshot, .channelsSnapshot, .serviceAccountsSnapshot,
+    ]
     private let startedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
 
     private static let rosterTickInterval: Duration = .seconds(5)
@@ -192,6 +205,9 @@ final class PopopxDeviceSyncManager: ObservableObject {
         // Catch-up: while the phone was stopped the desktop may have missed changes; one sealed
         // snapshot costs one datagram and makes resume self-healing.
         pushEntitlement(record)
+        pushProfile(record)
+        // The voucher vault is an actor; the wallet catch-up runs as the next main-actor turn.
+        Task { [weak self] in await self?.pushGiftCards(record) }
     }
 
     func stop() {
@@ -206,6 +222,10 @@ final class PopopxDeviceSyncManager: ObservableObject {
         itemSignatures.removeAll()
         itemSignatureOrder.removeAll()
         entitlementSignature = nil
+        routingArmed = false
+        routingJSON.removeAll()
+        profileSignature = nil
+        giftCardsSignature = nil
         ackReceivedAtMs = nil
     }
 
@@ -244,8 +264,11 @@ final class PopopxDeviceSyncManager: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.rosterTickInterval)
                 guard !Task.isCancelled else { return }
+                await self.diffRouting(record)
                 self.diffRoster(record)
                 self.diffEntitlement(record)
+                self.diffProfile(record)
+                await self.diffGiftCards(record)
             }
         }
         if let mirrorTask {
@@ -295,6 +318,10 @@ final class PopopxDeviceSyncManager: ObservableObject {
         // The entitlement rides the first snapshot regardless of the history choice: it is tiny, and
         // the desktop needs the paid state to render the linked-phone row at all.
         pushEntitlement(record)
+        // Identity and wallet ride the same early path: the Mac applies PROFILE on phase one, and
+        // the sealed gift-card snapshot is one datagram.
+        pushProfile(record)
+        await pushGiftCards(record)
         guard record.syncHistory, let recordToken = token, !recordToken.isEmpty else { return }
         var limit = 200
         while limit >= 10 {
@@ -313,10 +340,80 @@ final class PopopxDeviceSyncManager: ObservableObject {
         PopopxSyncJournal.shared.note("History snapshot too large for one datagram, skipped")
     }
 
+    /// Sends one envelope. While the phase-two routing gate is armed, a roster row with cached
+    /// routing data goes out with its sealed `route` field attached; the base payload (and thus
+    /// the diff signature) is untouched, so an absent route never causes resend churn.
     private func sendEnvelope(_ record: PopopxLinkedDesktop, _ envelope: PopopxSyncEnvelope) -> Bool {
-        let ok = channel.send(host: record.lanAddress, port: record.syncPort, text: PopopxSyncWire.encode(envelope))
+        var outgoing = envelope
+        if routingArmed, Self.routingKinds.contains(envelope.kind),
+           let recordToken = token, let routeJSON = routingJSON[envelope.id],
+           let routed = PopopxDeviceSyncOps.routeEnvelope(envelope, routeJSON: routeJSON, token: recordToken) {
+            outgoing = routed
+        }
+        let ok = channel.send(host: record.lanAddress, port: record.syncPort, text: PopopxSyncWire.encode(outgoing))
         if ok { PopopxSyncJournal.shared.sent(envelope.kind.rawValue) }
         return ok
+    }
+
+    // MARK: Phase-two routing burst
+
+    /// The activation burst: the first tick that observes an active remote-control session
+    /// ("Use from desktop") builds every roster row's routing blob — peer links, session
+    /// identifiers, group links and member tables — re-sends the whole roster with those sealed
+    /// blobs attached, and re-announces identity and wallet. Until this fires, `sendEnvelope`
+    /// ships plain roster rows with no address material at all.
+    private func diffRouting(_ record: PopopxLinkedDesktop) async {
+        guard !routingArmed, ChatModel.shared.activeRemoteCtrl else { return }
+        routingArmed = true
+        let chats = ChatModel.shared.chats
+        routingJSON = await PopopxDeviceSyncOps.buildRoutingJSON(chats: chats)
+        var sent = 0
+        for envelope in PopopxDeviceSyncOps.exportRoster(chats: chats) {
+            if sendEnvelope(record, envelope) {
+                rosterSignatures[envelope.id] = rosterSignature(envelope)
+                rosterEnvelopes[envelope.id] = envelope
+                PopopxSyncJournal.shared.bumpRosterOut()
+                sent += 1
+            }
+        }
+        PopopxSyncJournal.shared.note("Desktop session active: routing roster pushed (\(sent) rows)")
+        pushProfile(record)
+        await pushGiftCards(record)
+    }
+
+    // MARK: Profile snapshot
+
+    private func pushProfile(_ record: PopopxLinkedDesktop) {
+        guard let snapshot = PopopxDeviceSyncOps.currentProfileSnapshot() else { return }
+        let envelope = PopopxDeviceSyncOps.profileEnvelope(snapshot)
+        if sendEnvelope(record, envelope) {
+            profileSignature = PopopxDeviceSyncOps.profileSignature(snapshot)
+        }
+    }
+
+    private func diffProfile(_ record: PopopxLinkedDesktop) {
+        guard let snapshot = PopopxDeviceSyncOps.currentProfileSnapshot(),
+              PopopxDeviceSyncOps.profileSignature(snapshot) != profileSignature else { return }
+        pushProfile(record)
+    }
+
+    // MARK: Gift cards snapshot
+
+    private func pushGiftCards(_ record: PopopxLinkedDesktop) async {
+        guard let recordToken = token else { return }
+        let snapshot = await PopopxDeviceSyncOps.currentGiftCardsSnapshot()
+        guard let envelope = PopopxDeviceSyncOps.giftCardsEnvelope(snapshot, token: recordToken) else { return }
+        if sendEnvelope(record, envelope) {
+            giftCardsSignature = PopopxDeviceSyncOps.giftCardsSignature(snapshot)
+        }
+    }
+
+    /// A mint or a redemption changes a voucher's state or timestamps; the wallet signature on
+    /// the existing 5 s tick catches both without teaching every commerce call site about sync.
+    private func diffGiftCards(_ record: PopopxLinkedDesktop) async {
+        let snapshot = await PopopxDeviceSyncOps.currentGiftCardsSnapshot()
+        guard PopopxDeviceSyncOps.giftCardsSignature(snapshot) != giftCardsSignature else { return }
+        await pushGiftCards(record)
     }
 
     // MARK: Entitlement snapshot

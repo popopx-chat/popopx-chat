@@ -166,6 +166,10 @@ enum PopopxSyncKind: String, CaseIterable {
     case groupsSnapshot = "GROUPS_SNAPSHOT"
     case channelsSnapshot = "CHANNELS_SNAPSHOT"
     case serviceAccountsSnapshot = "SERVICE_ACCOUNTS_SNAPSHOT"
+    /// Phone identity (display name / full name / bio / avatar); the Mac's
+    /// `PhoneProfileSnapshot.fromPayload` reads exactly those four keys and applies the frame on
+    /// the live path, so it is sent at authorization time and whenever the profile changes.
+    case profileSnapshot = "PROFILE_SNAPSHOT"
     case message = "MESSAGE"
     case readReceipt = "READ_RECEIPT"
     case recall = "RECALL"
@@ -175,6 +179,10 @@ enum PopopxSyncKind: String, CaseIterable {
     /// table does not carry: a desktop that predates it decodes the kind string and ignores the
     /// envelope.
     case entitlementSnapshot = "ENTITLEMENT_SNAPSHOT"
+    /// Phone → desktop gift-voucher holdings/redemptions with a timestamp watermark, sealed under
+    /// the pairing token. No `GIFT_CARDS_SNAPSHOT` exists on the Mac yet, so a desktop that
+    /// predates it rejects the datagram wholesale; the phone treats it as fire-and-forget.
+    case giftCardsSnapshot = "GIFT_CARDS_SNAPSHOT"
     case revoke = "REVOKE"
 }
 
