@@ -52,7 +52,15 @@
     // fp16 at load: 1.7B alone becomes ~3.4 GB and iOS kills the process at its per-process
     // jetsam limit (measured 2026-12-08: reason per-process-limit, ~3.5 GB high-water).
     // Pinning cpu keeps the weights int4 and the process under the limit.
-    return [self loadModelAtPath:configPath configJSON:@"{\"backend_type\":\"cpu\"}"];
+    //
+    // enable_thinking=false is deliberate too: MNN 3.6.2's set_config merges this JSON into
+    // llm_config.json's jinja.context and re-applies the chat template, so the Qwen3 template
+    // takes its `enable_thinking is defined and enable_thinking is false` branch and opens the
+    // generation prompt with an empty think block. Without it the template never defines the
+    // variable and the model reasons out loud (measured 2026-12-10 on-device: the English
+    // draft reached the contact; the router's strip guard is the second line of defense).
+    return [self loadModelAtPath:configPath
+                      configJSON:@"{\"backend_type\":\"cpu\",\"jinja\":{\"context\":{\"enable_thinking\":false}}}"];
 }
 
 - (BOOL)loadModelAtPath:(NSString *)configPath configJSON:(NSString *)configJSON {

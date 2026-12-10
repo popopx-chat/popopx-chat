@@ -50,7 +50,12 @@ compile the stub; do not "fix" the simulator by disabling test targets.
 
 ## Runtime backend: CPU, on purpose
 
-`PopopxMNNBridge` pins `{"backend_type":"cpu"}` before `load()`. Measured on 2026-12-08 (iPhone17,2,
+`PopopxMNNBridge` pins `{"backend_type":"cpu","jinja":{"context":{"enable_thinking":false}}}`
+before `load()`. The jinja arm runs the Qwen3 template's disabled-thinking branch, so the
+generation prompt opens an empty think block and the model answers directly — without it the
+template never defines `enable_thinking` and the model reasons out loud (measured 2026-12-10:
+the English draft reached a contact; `PopopxThinkingStrip` in the router is the second line of
+defense). Measured on 2026-12-08 (iPhone17,2,
 iOS 27.2.1): with `backend_type=metal`, asking the whisper bar one question loaded the 1.7B model
 and the app died with SIGKILL — the jetsam report reads `reason: per-process-limit`, high-water
 ≈3.5 GB (rpages 218,046 lifetimeMax 221,028). The Metal backend materializes the HQQ 4-bit weights
