@@ -100,6 +100,12 @@
 /// failure and records why in `lastError`.
 - (BOOL)loadModelAtPath:(NSString *)configPath;
 
+/// Same as above, but the JSON object in `configJSON` becomes the MNN runtime config passed to
+/// `Llm::set_config` (the documented channel for backend_type/thread_num/precision/use_mmap —
+/// model `config.json` top-level keys are NOT runtime options). A nil/empty argument uses the
+/// production default, which pins `backend_type=cpu`. Exists for the device probe harness.
+- (BOOL)loadModelAtPath:(NSString *)configPath configJSON:(NSString *)configJSON;
+
 - (BOOL)isLoaded;
 
 /// Drops the conversation (KV cache) without unloading the weights.

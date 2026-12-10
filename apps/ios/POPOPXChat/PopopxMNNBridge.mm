@@ -47,6 +47,15 @@
 }
 
 - (BOOL)loadModelAtPath:(NSString *)configPath {
+    // CPU is deliberate. The vendored archive is the CPU+Metal build and the 4-bit weight
+    // files run natively on CPU, but the Metal backend materializes those int4 weights as
+    // fp16 at load: 1.7B alone becomes ~3.4 GB and iOS kills the process at its per-process
+    // jetsam limit (measured 2026-12-08: reason per-process-limit, ~3.5 GB high-water).
+    // Pinning cpu keeps the weights int4 and the process under the limit.
+    return [self loadModelAtPath:configPath configJSON:@"{\"backend_type\":\"cpu\"}"];
+}
+
+- (BOOL)loadModelAtPath:(NSString *)configPath configJSON:(NSString *)configJSON {
 #if POPPX_MNN_COMPILED
     if (configPath.length == 0) {
         _lastError = @"empty model config path";
@@ -62,14 +71,13 @@
         _lastError = @"MNN createLLM returned null";
         return NO;
     }
-    // CPU is deliberate. The vendored archive is the CPU+Metal build and the 4-bit weight
-    // files run natively on CPU, but the Metal backend materializes those int4 weights as
-    // fp16 at load: 1.7B alone becomes ~3.4 GB and iOS kills the process at its per-process
-    // jetsam limit (measured 2026-12-08: reason per-process-limit, ~3.5 GB high-water).
-    // Pinning cpu keeps the weights int4 and the process under the limit.
-    llm->set_config(R"({"backend_type":"cpu"})");
+    NSString *runtimeConfig = configJSON.length > 0 ? configJSON : @"{\"backend_type\":\"cpu\"}";
+    llm->set_config(runtimeConfig.UTF8String);
     llm->load();
-    _llm = std::shared_ptr<MNN::Transformer::Llm>(llm);
+    // Non-owning handle: `Llm::destroy()` is the deleter (it ends in `delete llm`), so a
+    // default-deleter shared_ptr would free the object a second time on reset() — measured as
+    // a SIGSEGV inside releaseSession at 2.70 GB footprint / 838 MB free (not jetsam).
+    _llm = std::shared_ptr<MNN::Transformer::Llm>(llm, [](MNN::Transformer::Llm *) {});
     _lastError = @"";
     return YES;
 #else
