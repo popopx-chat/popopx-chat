@@ -47,6 +47,9 @@ class PopopxOllamaProbe(private val host: String = "127.0.0.1", private val port
         put("model", JsonPrimitive(model))
         put("prompt", JsonPrimitive(prompt))
         put("stream", JsonPrimitive(false))
+        // The request-layer half of the Qwen3 guard: think-capable models (qwen3) skip the
+        // reasoning block; older servers and other models ignore the unknown field.
+        put("think", JsonPrimitive(false))
         put("options", buildJsonObject {
           put("temperature", JsonPrimitive(0.4))
           put("num_predict", JsonPrimitive(maxNewTokens))

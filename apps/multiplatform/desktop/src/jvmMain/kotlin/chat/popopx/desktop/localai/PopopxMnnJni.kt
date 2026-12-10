@@ -1,5 +1,6 @@
 package chat.popopx.desktop.localai
 
+import chat.popopx.common.localai.PopopxLocalAiSanitizer
 import java.io.File
 
 /**
@@ -103,7 +104,10 @@ class PopopxMnnEngine {
   @Synchronized
   fun generate(prompt: String, maxNewTokens: Int = 320): String? {
     if (handle == 0L) return null
-    val raw = runCatching { PopopxMnnJni.nativeGenerate(handle, prompt, maxNewTokens) }.getOrNull() ?: return null
+    // The Qwen3 soft switch rides on every request; idempotent, so a router that already
+    // appended the marker does not get a second one.
+    val request = PopopxLocalAiSanitizer.noThinkPrompt(prompt)
+    val raw = runCatching { PopopxMnnJni.nativeGenerate(handle, request, maxNewTokens) }.getOrNull() ?: return null
     return cleanModelText(raw).takeIf { it.isNotBlank() }
   }
 
@@ -118,14 +122,10 @@ class PopopxMnnEngine {
 
   companion object {
     /**
-     * Qwen3 can wrap its answer in a thinking block; the user asked for the brief, not the
-     * monologue. Control tags are stripped for the same reason.
+     * The engine-level half of the Qwen3 guard: the shared sanitizer decides what is thinking
+     * (tagged blocks, an unclosed cut-off block, an untagged monologue preamble) and what the
+     * answer is. A thinking-only turn cleans to "" and the caller treats it as no answer.
      */
-    fun cleanModelText(raw: String): String {
-      var text = raw.replace(Regex("(?s) thinking.*?</think>"), "")
-      text = text.replace(Regex("(?s)  thinking.*? response"), "")
-      text = text.replace("<|im_end|>", "").replace("<|endoftext|>", "").replace("<|im_start|>", "")
-      return text.trim()
-    }
+    fun cleanModelText(raw: String): String = PopopxLocalAiSanitizer.stripThinkingContent(raw)
   }
 }

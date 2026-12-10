@@ -7,6 +7,7 @@ import chat.popopx.common.localai.PopopxLocalAiPrompts
 import chat.popopx.common.localai.PopopxLocalAiResult
 import chat.popopx.common.localai.PopopxLocalAiRoute
 import chat.popopx.common.localai.PopopxLocalAiRouteKind
+import chat.popopx.common.localai.PopopxLocalAiSanitizer
 import chat.popopx.common.localai.PopopxLocalModelCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,14 +61,20 @@ class PopopxInferenceRouter(
    * machine (loopback Ollama, then installed MNN weights), and a blank answer from either counts
    * as "no model spoke" so the drafter uses its templates. Blocking by contract — the host calls
    * this from its IO worker.
+   *
+   * The Qwen3 guard wraps every attempt: the request carries `/no_think` and a response that
+   * cleans down to nothing (a pure thinking block) is the same as no answer at all.
    */
   fun complete(prompt: String, maxTokens: Int = 320): String? {
     if (prompt.isBlank()) return null
+    val request = PopopxLocalAiSanitizer.noThinkPrompt(prompt)
     val external = ollama.probe()
     if (external.running && external.models.isNotEmpty()) {
       val model = chooseOllamaModel(external.models)
-      val text = runCatching { kotlinx.coroutines.runBlocking { ollama.generate(model, prompt, maxTokens) } }.getOrNull()
-      if (!text.isNullOrBlank()) return text
+      val text = PopopxLocalAiSanitizer.usableAnswer(
+        runCatching { kotlinx.coroutines.runBlocking { ollama.generate(model, request, maxTokens) } }.getOrNull(),
+      )
+      if (text != null) return text
     }
     for (model in PopopxLocalModelCatalog.all) {
       if (!installer.isInstalled(model)) continue
@@ -76,8 +83,8 @@ class PopopxInferenceRouter(
         verifiedThisSession.add(model.id)
       }
       if (!mnn.load(model.id, installer.dir(model))) continue
-      val text = mnn.generate(prompt, maxTokens)
-      if (!text.isNullOrBlank()) return text
+      val text = PopopxLocalAiSanitizer.usableAnswer(mnn.generate(request, maxTokens))
+      if (text != null) return text
     }
     return null
   }
@@ -87,11 +94,14 @@ class PopopxInferenceRouter(
     truncated: Boolean,
     fallback: () -> PopopxLocalAiResult,
   ): PopopxLocalAiResult {
+    val request = PopopxLocalAiSanitizer.noThinkPrompt(prompt)
     val external = ollama.probe()
     if (external.running && external.models.isNotEmpty()) {
       val model = chooseOllamaModel(external.models)
-      val text = runCatching { kotlinx.coroutines.runBlocking { ollama.generate(model, prompt) } }.getOrNull()
-      if (!text.isNullOrBlank()) {
+      val text = PopopxLocalAiSanitizer.usableAnswer(
+        runCatching { kotlinx.coroutines.runBlocking { ollama.generate(model, request) } }.getOrNull(),
+      )
+      if (text != null) {
         return PopopxLocalAiResult(text, PopopxLocalAiRoute(PopopxLocalAiRouteKind.Ollama, model), truncated)
       }
     }
@@ -102,8 +112,8 @@ class PopopxInferenceRouter(
         verifiedThisSession.add(model.id)
       }
       if (!mnn.load(model.id, installer.dir(model))) continue
-      val text = mnn.generate(prompt)
-      if (!text.isNullOrBlank()) {
+      val text = PopopxLocalAiSanitizer.usableAnswer(mnn.generate(request))
+      if (text != null) {
         return PopopxLocalAiResult(text, PopopxLocalAiRoute(PopopxLocalAiRouteKind.Builtin, model.displayName), truncated)
       }
     }
