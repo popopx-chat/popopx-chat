@@ -71,6 +71,11 @@ interface PlatformInterface {
   suspend fun androidPopopxFinishPurchase(purchase: PopopxBillingResult.Purchased) {}
   suspend fun androidPopopxUnfinishedPurchases(): List<PopopxBillingResult.Purchased> = emptyList()
   suspend fun androidPopopxRestorePurchases(): PopopxBillingRestoreResult = PopopxBillingRestoreResult.StoreUnavailable
+  // The user-triggered on-device health sync (`popopx://health/sync`, the launcher shortcut, a
+  // scanned code). The Android lane performs ONE Health Connect read and saves it to the sealed
+  // ledger; the default answers false so desktop and any non-Android host stay no-ops. There is
+  // deliberately no background variant of this call — nothing may read health data on its own.
+  fun androidPopopxRequestHealthSync(): Boolean = false
   val androidApiLevel: Int? get() = null
   // The Cabin settings centre's "Open Settings" cell, shown only while Bluetooth is off or not allowed.
   // No-op off Android: there is no per-app settings page to open elsewhere.

@@ -398,6 +398,7 @@ private fun GlobalSettingsSection(
               when (payload) {
                 is PopopxScannedPayload.DeviceLink -> PopopxLinkDeviceRequests.pending = payload.offer
                 is PopopxScannedPayload.PecsPairing -> PopopxDevicePairRequests.pending = payload.offer
+                is PopopxScannedPayload.HealthSync -> platform.androidPopopxRequestHealthSync()
                 is PopopxScannedPayload.ChatLink, is PopopxScannedPayload.ContactName -> {
                   ModalManager.start.showModalCloseable { closeNewChat ->
                     NewChatView(chatModel.currentRemoteHost.value, NewChatOption.CONNECT, close = closeNewChat, initialScanText = payload.text)

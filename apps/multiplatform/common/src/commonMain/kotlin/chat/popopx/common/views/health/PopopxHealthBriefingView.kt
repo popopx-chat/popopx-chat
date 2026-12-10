@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.health.POPOPX_HEALTH_LINK_TEMPLATE
+import chat.popopx.common.health.POPOPX_HEALTH_SOURCE_CONNECT
 import chat.popopx.common.health.POPOPX_HEALTH_SOURCE_LINK
 import chat.popopx.common.health.POPOPX_HEALTH_SOURCE_MANUAL
 import chat.popopx.common.health.POPOPX_HEALTH_SOURCE_SHARE
@@ -558,6 +559,7 @@ private fun popopxHealthSourceLabel(source: String): String = stringResource(
   when (source) {
     POPOPX_HEALTH_SOURCE_LINK -> MR.strings.health_source_link
     POPOPX_HEALTH_SOURCE_SHARE -> MR.strings.health_source_share
+    POPOPX_HEALTH_SOURCE_CONNECT -> MR.strings.health_source_connect
     else -> MR.strings.health_source_manual
   }
 )

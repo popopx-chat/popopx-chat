@@ -15,12 +15,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
-// The local health briefing: yesterday's steps / resting heart rate / sleep, pushed BY the user
-// through one of three channels — a `popopx://health-brief` VIEW link (MacroDroid, Tasker, 华为智慧
-// 场景), a system ACTION_SEND text share out of a health app, or the paste field on the Discover
-// page. There is no fourth channel on purpose: this app declares no `android.permission.health.*`,
-// links no `androidx.health.connect`, and never queries a health database. The numbers only exist
-// here because a person or their own automation put them into one of those three inputs.
+// The local health briefing: yesterday's steps / resting heart rate / sleep, produced through one
+// of four user-initiated channels — a `popopx://health-brief` VIEW link (MacroDroid, Tasker, 华为
+// 智慧场景), a system ACTION_SEND text share out of a health app, the paste field on the Discover
+// page, or the single Health Connect read behind `popopx://health/sync` (the launcher shortcut, a
+// scanned code, or an automation) that the Android lane implements in MainActivity. That last
+// channel is the ONLY reader of a health store: it reads read-only metrics once, at the moment the
+// user invokes it, and never runs on its own — no background permission, no periodic worker, no
+// service pull. The numbers only exist here because a person (or the read they triggered) put them
+// into one of those four inputs.
 //
 // Both parsers take attacker-controlled text (any installed app can send an ACTION_SEND, any
 // browser can open a popopx: link), so the same discipline as PopopxPecs.kt applies: strict field
@@ -41,6 +44,14 @@ const val POPOPX_HEALTH_MAX_ENTRIES = 30
 const val POPOPX_HEALTH_SOURCE_LINK = "link"
 const val POPOPX_HEALTH_SOURCE_SHARE = "share"
 const val POPOPX_HEALTH_SOURCE_MANUAL = "manual"
+
+/** The provenance of a row the on-device sync wrote after a user-triggered Health Connect read. */
+const val POPOPX_HEALTH_SOURCE_CONNECT = "connect"
+
+/** The on-demand sync route (launcher shortcut / scanned code); reads once, never in the background. */
+const val POPOPX_HEALTH_SYNC_LINK = "popopx://health/sync"
+const val POPOPX_HEALTH_SYNC_HOST = "health"
+const val POPOPX_HEALTH_SYNC_PATH = "/sync"
 
 const val POPOPX_HEALTH_SEAL_ALIAS = "popopx.health.brief"
 
@@ -81,6 +92,10 @@ private fun popopxHealthDateFormat(): SimpleDateFormat =
 /** The civil date of yesterday, local time; the default for a briefing that omits `date`. */
 fun popopxHealthYesterday(nowMs: Long): String =
   popopxHealthDateFormat().format(Date(nowMs - 86_400_000L))
+
+/** The civil date of today, local time; the day an on-demand Health Connect read files its row under. */
+fun popopxHealthToday(nowMs: Long): String =
+  popopxHealthDateFormat().format(Date(nowMs))
 
 /** True only for a real calendar day written exactly as yyyy-MM-dd (2026-02-30 is not a day). */
 fun popopxHealthIsStrictDate(raw: String): Boolean {
@@ -175,6 +190,27 @@ fun popopxHealthBriefFromLink(text: String, nowMs: Long = System.currentTimeMill
     source = POPOPX_HEALTH_SOURCE_LINK,
     importedAtMs = nowMs,
   )
+}
+
+// MARK: - channel D: the on-demand on-device sync
+
+/**
+ * `popopx://health/sync` — the user's own tap (launcher shortcut, scanned code, automation) asking
+ * the Android lane to read Health Connect ONCE and save what it finds. Matched here so every entry
+ * that classifies attacker-controlled text (PopopxScanRouter) recognises the route instead of
+ * calling it invalid, while the read itself stays on the Android side behind the platform seam.
+ * Strict on scheme/host/path and tolerant of an extra query, like the health-brief parser: nothing
+ * in this route can throw on hostile input.
+ */
+fun popopxHealthSyncFromLink(text: String): Boolean {
+  val cleaned = popopxHealthTrimmed(text)
+  if (!cleaned.startsWith("popopx://")) return false
+  val uri = try {
+    URI(cleaned)
+  } catch (e: Exception) {
+    return false
+  }
+  return uri.scheme == "popopx" && uri.host == POPOPX_HEALTH_SYNC_HOST && uri.path == POPOPX_HEALTH_SYNC_PATH
 }
 
 // MARK: - channels B/C: shared or pasted summaries
@@ -364,7 +400,8 @@ internal fun popopxHealthDecode(text: String?): List<PopopxHealthBrief> {
       val sleep = row.sleepMinutes?.takeIf { it in 1..POPOPX_HEALTH_MAX_SLEEP_MINUTES }
       if (steps == null && hr == null && sleep == null) return@mapNotNull null
       val source = row.source.takeIf {
-        it == POPOPX_HEALTH_SOURCE_LINK || it == POPOPX_HEALTH_SOURCE_SHARE || it == POPOPX_HEALTH_SOURCE_MANUAL
+        it == POPOPX_HEALTH_SOURCE_LINK || it == POPOPX_HEALTH_SOURCE_SHARE ||
+          it == POPOPX_HEALTH_SOURCE_MANUAL || it == POPOPX_HEALTH_SOURCE_CONNECT
       } ?: POPOPX_HEALTH_SOURCE_MANUAL
       row.copy(steps = steps, restingHrBpm = hr, sleepMinutes = sleep, source = source)
     }

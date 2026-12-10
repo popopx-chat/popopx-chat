@@ -1,13 +1,14 @@
 package chat.popopx.common.model
 
 import chat.popopx.common.embedded.PopopxDevicePairOffer
+import chat.popopx.common.health.popopxHealthSyncFromLink
 import chat.popopx.common.invite.looksLikePopopxInviteLink
 import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.views.newchat.ConnectTarget
 import chat.popopx.common.views.newchat.strConnectTarget
 
-/** The four routes a scanned or pasted code can take; the twin of `PopopxScannedPayload` in apps/ios. */
-enum class PopopxLinkKind { RemoteCtrl, DeviceSync, Connection, Invalid }
+/** The five routes a scanned or pasted code can take; the twin of `PopopxScannedPayload` in apps/ios. */
+enum class PopopxLinkKind { RemoteCtrl, DeviceSync, Connection, Health, Invalid }
 
 sealed class PopopxScannedPayload {
   abstract val kind: PopopxLinkKind
@@ -33,6 +34,11 @@ sealed class PopopxScannedPayload {
     override val kind get() = PopopxLinkKind.Connection
   }
 
+  /** `popopx://health/sync`: the user's own request for one on-device Health Connect read. */
+  data class HealthSync(override val text: String) : PopopxScannedPayload() {
+    override val kind get() = PopopxLinkKind.Health
+  }
+
   object Invalid : PopopxScannedPayload() {
     override val kind get() = PopopxLinkKind.Invalid
   }
@@ -55,6 +61,9 @@ object PopopxScanRouter {
     val text = raw.trim().trimStart('\uFEFF', '\u200B')
     if (text.isEmpty()) return PopopxScannedPayload.Invalid
     if (isDesktopPairingInvitation(text)) return PopopxScannedPayload.RemoteCtrl(text)
+    // The on-demand health sync is its own sub-protocol: recognised before the plain-link
+    // classifier so `popopx://health/sync` is a route, never a malformed chat link.
+    if (popopxHealthSyncFromLink(text)) return PopopxScannedPayload.HealthSync(text)
     PopopxLinkOffer.parse(text)?.let { return PopopxScannedPayload.DeviceLink(text, it) }
     PopopxDevicePairOffer.parse(text)?.let { return PopopxScannedPayload.PecsPairing(text, it) }
     if (looksLikePopopxInviteLink(text)) return PopopxScannedPayload.ChatLink(text)

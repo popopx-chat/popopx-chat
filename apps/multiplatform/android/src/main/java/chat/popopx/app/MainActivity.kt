@@ -10,6 +10,11 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.lifecycleScope
+import com.popopxchat.popopx.health.POPOPX_HEALTH_CONNECT_PERMISSIONS
+import com.popopxchat.popopx.health.popopxReadHealthConnectBrief
 import com.popopxchat.popopx.model.NtfManager
 import com.popopxchat.popopx.model.NtfManager.getUserIdFromIntent
 import chat.popopx.common.*
@@ -18,8 +23,10 @@ import chat.popopx.common.antitheft.PopopxAppLockState
 import chat.popopx.common.antitheft.PopopxBehaviorGuard
 import chat.popopx.common.helpers.*
 import chat.popopx.common.health.POPOPX_HEALTH_SOURCE_SHARE
+import chat.popopx.common.health.PopopxHealthBriefs
 import chat.popopx.common.health.PopopxHealthBriefRequests
 import chat.popopx.common.health.popopxExtractHealthBrief
+import chat.popopx.common.health.popopxHealthSyncFromLink
 import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.model.*
 import chat.popopx.common.secure.PopopxSecureSignal
@@ -30,6 +37,9 @@ import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.onboarding.*
 import chat.popopx.common.platform.*
 import chat.popopx.res.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.lang.ref.WeakReference
 import kotlin.math.sqrt
 
@@ -56,6 +66,78 @@ class MainActivity: FragmentActivity() {
         showToast(generalGetString(MR.strings.popopx_security_screenshot_detected))
       }
     } else null
+
+  /**
+   * The Health Connect consent dialog. Registered unconditionally at construction (the registry
+   * requires it before STARTED), and the contract is read-only: the three metrics in
+   * POPOPX_HEALTH_CONNECT_PERMISSIONS. The result path reads data only after a grant; a denied or
+   * empty answer reads nothing and says so.
+   */
+  private val popopxHealthPermissionLauncher = registerForActivityResult(
+    PermissionController.createRequestPermissionResultContract()
+  ) { granted ->
+    if (granted.isNotEmpty()) {
+      startPopopxHealthConnectRead(granted)
+    } else {
+      showToast(generalGetString(MR.strings.health_sync_denied))
+    }
+  }
+
+  /**
+   * The ONE entry point into Health Connect, and the only reader of a health store in this app.
+   * Callers: the `popopx://health/sync` VIEW intent (launcher shortcut or an automation),
+   * PopopxScanRouter's HealthSync route, and nothing else — never a worker, an alarm, a service or
+   * a boot receiver. Assumes a user is looking at the screen and asked for this tap.
+   *
+   * Returns false (after saying why) when this device has no Health Connect provider.
+   */
+  fun requestPopopxHealthSync(): Boolean {
+    if (HealthConnectClient.getSdkStatus(this) != HealthConnectClient.SDK_AVAILABLE) {
+      showToast(generalGetString(MR.strings.health_sync_unavailable))
+      return false
+    }
+    lifecycleScope.launch {
+      val granted = try {
+        HealthConnectClient.getOrCreate(this@MainActivity).permissionController.getGrantedPermissions()
+      } catch (e: Exception) {
+        Log.w(TAG, "requestPopopxHealthSync: granted-permission probe failed (${e.javaClass.simpleName})")
+        emptySet()
+      }
+      val usable = granted.intersect(POPOPX_HEALTH_CONNECT_PERMISSIONS)
+      if (usable.isEmpty()) {
+        popopxHealthPermissionLauncher.launch(POPOPX_HEALTH_CONNECT_PERMISSIONS)
+      } else {
+        startPopopxHealthConnectRead(usable)
+      }
+    }
+    return true
+  }
+
+  /** One read, then one sealed-ledger write; the UI only hears the outcome (a toast). */
+  private fun startPopopxHealthConnectRead(granted: Set<String>) {
+    lifecycleScope.launch(Dispatchers.IO) {
+      val brief = try {
+        popopxReadHealthConnectBrief(this@MainActivity, granted)
+      } catch (e: Exception) {
+        Log.w(TAG, "startPopopxHealthConnectRead: read failed (${e.javaClass.simpleName})")
+        null
+      }
+      val saved = if (brief == null) null else try {
+        PopopxHealthBriefs.save(brief)
+        true
+      } catch (e: Exception) {
+        Log.w(TAG, "startPopopxHealthConnectRead: save failed (${e.javaClass.simpleName})")
+        false
+      }
+      withContext(Dispatchers.Main) {
+        when (saved) {
+          true -> showToast(generalGetString(MR.strings.health_saved))
+          false -> showToast(generalGetString(MR.strings.health_save_failed))
+          null -> showToast(generalGetString(MR.strings.health_sync_no_data))
+        }
+      }
+    }
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     mainActivity = WeakReference(this)
@@ -240,7 +322,14 @@ fun processIntent(intent: Intent?) {
     "android.intent.action.VIEW" -> {
       val uri = intent.data
       if (uri != null) {
-        chatModel.appOpenUrl.value = null to uri.toString()
+        // `popopx://health/sync` is the user asking for ONE on-device Health Connect read (launcher
+        // shortcut or an automation). It never enters the chat deep-link bus: the outcome is a
+        // sealed briefing row plus a toast, not a connection flow.
+        if (popopxHealthSyncFromLink(uri.toString())) {
+          (mainActivity.get() as? MainActivity)?.requestPopopxHealthSync()
+        } else {
+          chatModel.appOpenUrl.value = null to uri.toString()
+        }
       } else {
         AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_parsing_uri_title), generalGetString(MR.strings.error_parsing_uri_desc))
       }

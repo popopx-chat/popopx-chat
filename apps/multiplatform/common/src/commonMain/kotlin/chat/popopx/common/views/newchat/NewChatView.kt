@@ -891,6 +891,13 @@ private fun routePopopxText(
       PopopxDevicePairRequests.pending = payload.offer
       true
     }
+    is PopopxScannedPayload.HealthSync -> {
+      // A hand-scanned sync code is the same user-triggered read as the launcher shortcut; the
+      // platform answers false (and says why) when this host has no Health Connect.
+      showQRCodeScanner.value = false
+      platform.androidPopopxRequestHealthSync()
+      true
+    }
     is PopopxScannedPayload.ChatLink, is PopopxScannedPayload.ContactName -> {
       pastedLink.value = payload.text
       showQRCodeScanner.value = false

@@ -199,6 +199,11 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     //androidTestImplementation("androidx.compose.ui:ui-test-junit4:$compose_version")
     debugImplementation("androidx.compose.ui:ui-tooling:1.6.4")
+
+    // The on-demand health sync (popopx://health/sync). Client library only — it talks to the
+    // Health Connect provider over IPC, carries no GMS dependency, and adds no background
+    // permission: it is invoked exactly once per user tap (MainActivity.requestPopopxHealthSync).
+    implementation("androidx.health.connect:connect-client:1.1.0")
 }
 
 tasks {

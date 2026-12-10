@@ -458,6 +458,11 @@ class PopopxApp: Application(), LifecycleEventObserver {
       override suspend fun androidPopopxUnfinishedPurchases(): List<PopopxBillingResult.Purchased> = unfinishedPopopxBillingPurchases()
       override suspend fun androidPopopxRestorePurchases(): PopopxBillingRestoreResult = restorePopopxBillingPurchases()
 
+      // The scan router's HealthSync route lands here; the activity owns the permission dialog and
+      // the single read. No other caller exists — nothing may read health data without this tap.
+      override fun androidPopopxRequestHealthSync(): Boolean =
+        (mainActivity.get() as? MainActivity)?.requestPopopxHealthSync() ?: false
+
       @SuppressLint("SourceLockedOrientationActivity")
       @Composable
       override fun androidLockPortraitOrientation() {
