@@ -356,3 +356,11 @@ afterEvaluate {
     }
   }
 }
+
+// Desktop tests share the developer's login Keychain with the running app (per-process custody around a
+// per-user store), so the commerce suite's wipeAll() once deleted the REAL keystore items behind the
+// wallet, signing key, badge and trial rows (2026-12-10). The memory backend gives every test JVM its own
+// throwaway key map; the tripwire in DesktopCreditsWalletRepairTest fails if this wiring disappears.
+tasks.named<Test>("desktopTest") {
+  systemProperty("popopx.cryptor.backend", "memory")
+}

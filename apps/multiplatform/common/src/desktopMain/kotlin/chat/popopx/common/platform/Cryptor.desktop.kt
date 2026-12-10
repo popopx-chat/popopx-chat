@@ -19,7 +19,54 @@ import javax.crypto.spec.SecretKeySpec
  * Legacy rows written by the old plaintext stub (iv == data) still decode, so an existing desktop
  * database keeps opening; the next write re-encrypts with AES-GCM.
  */
-actual val cryptor: CryptorInterface = KeychainCryptor()
+actual val cryptor: CryptorInterface =
+  if (System.getProperty("popopx.cryptor.backend") == "memory") InMemoryCryptor() else KeychainCryptor()
+
+/**
+ * The test backend for [cryptor], selected with `-Dpopopx.cryptor.backend=memory` (wired to the
+ * `desktopTest` task in build.gradle.kts). It exists because the Keychain backend is per-PROCESS custody
+ * around a per-USER store: a desktop test JVM shares the developer's login Keychain with the running app,
+ * so any test that deletes an alias' key deletes the real one. On 2026-12-10 the commerce suite's
+ * `wipeAll()` did exactly that and left the production wallet, signing key, badge and trial rows
+ * unopenable. With this backend a test's keys die with the JVM and the tripwire test beside the commerce
+ * fixtures fails loudly if the switch ever goes missing.
+ */
+internal class InMemoryCryptor : CryptorInterface {
+  private val keys = ConcurrentHashMap<String, SecretKey>()
+
+  override fun decryptData(data: ByteArray, iv: ByteArray, alias: String): String? {
+    if (iv.contentEquals(data)) return String(data, StandardCharsets.UTF_8)
+    val key = keys[alias] ?: return null
+    return try {
+      val cipher = Cipher.getInstance(AES_GCM)
+      cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+      cipher.updateAAD(alias.toByteArray(StandardCharsets.UTF_8))
+      String(cipher.doFinal(data), StandardCharsets.UTF_8)
+    } catch (e: Throwable) {
+      null
+    }
+  }
+
+  override fun encryptText(text: String, alias: String): Pair<ByteArray, ByteArray> {
+    val key = keys.computeIfAbsent(alias) {
+      SecretKeySpec(ByteArray(AES_KEY_SIZE).also { bytes -> SecureRandom().nextBytes(bytes) }, "AES")
+    }
+    val cipher = Cipher.getInstance(AES_GCM)
+    cipher.init(Cipher.ENCRYPT_MODE, key)
+    cipher.updateAAD(alias.toByteArray(StandardCharsets.UTF_8))
+    return cipher.doFinal(text.toByteArray(StandardCharsets.UTF_8)) to cipher.iv
+  }
+
+  override fun deleteKey(alias: String) {
+    keys.remove(alias)
+  }
+
+  override fun keyStorage(alias: String): String? =
+    if (keys.containsKey(alias)) "in-memory (test backend)" else null
+}
+
+private const val AES_GCM = "AES/GCM/NoPadding"
+private const val AES_KEY_SIZE = 32
 
 private class KeychainCryptor : CryptorInterface {
   private val cache = ConcurrentHashMap<String, SecretKey>()

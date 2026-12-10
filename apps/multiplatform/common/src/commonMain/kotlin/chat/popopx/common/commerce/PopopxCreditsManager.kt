@@ -3,6 +3,7 @@ package chat.popopx.common.commerce
 import chat.popopx.common.discover.PopopxDiscoverLedger
 import chat.popopx.common.eco.PopopxCreditSource
 import chat.popopx.common.platform.Log
+import chat.popopx.common.platform.PopopxOpsLog
 import chat.popopx.common.platform.settings
 import chat.popopx.common.platform.TAG
 import com.russhwolf.settings.Settings
@@ -118,7 +119,15 @@ class PopopxCreditsManager(
   fun loadIfNeeded() {
     if (loaded) return
     loaded = true
-    wallet = store.readWallet()
+    val storedWallet = store.readWallet()
+    if (storedWallet == null && store.hasStoredSecretRow(PopopxCommerceKeys.WALLET)) {
+      // The row exists but does not open under the current keystore item (it was replaced or deleted —
+      // on this Mac a desktop test run's wipeAll() did it). Money must never silently read as zero, so
+      // the reconcile below rebuilds the balance from the complete ledger and this line keeps the
+      // failure forensically visible in the durable log.
+      PopopxOpsLog.log("credits: stored wallet row exists but does not open; balance rebuilt from the ledger if complete")
+    }
+    wallet = storedWallet
       ?: PopopxCreditsWallet(PopopxCreditsWallet.CURRENT_VERSION, 0, nowMs(), false)
     ledger = store.readList(PopopxCreditsEntry.serializer(), PopopxCommerceKeys.LEDGER)
     replay = store.readObject(PopopxReplayGuard.serializer(), PopopxCommerceKeys.REPLAY_GUARD) ?: PopopxReplayGuard()
@@ -144,6 +153,7 @@ class PopopxCreditsManager(
     val sum = ledger.sumOf { it.amount }
     if (sum == wallet.balance) return
     Log.i(TAG, "credits: balance rebuilt from a complete ledger; delta was ${sum - wallet.balance}")
+    PopopxOpsLog.log("credits: balance rebuilt from a complete ledger; delta was ${sum - wallet.balance}")
     wallet.balance = maxOf(0, minOf(sum, PopopxCommerceLimits.MAXIMUM_CREDIT_BALANCE))
     wallet.needsReconcile = false
     saveWallet()

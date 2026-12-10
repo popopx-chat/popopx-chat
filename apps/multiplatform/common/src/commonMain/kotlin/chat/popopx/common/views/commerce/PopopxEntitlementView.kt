@@ -162,7 +162,10 @@ fun PopopxEntitlementView(close: () -> Unit) {
       mintedCode = null
       try {
         val signing = PopopxCommerceSignature.shared
-        val publicKey = if (signing.hasSigningKey()) signing.localPublicKeyBase64URL() else ""
+        // Read-or-mint, the same contract every other signer call site uses: a device whose stored
+        // key row went unreadable repairs itself here — pre-guarding on hasSigningKey() would refuse
+        // forever, because the guard never mints and the row never starts decrypting.
+        val publicKey = signing.localPublicKeyBase64URL()
         if (publicKey.isEmpty()) throw PopopxBadgeCreditsError.KeychainUnavailable
         // A new queue trusts the pin the server table holds for its host; a row written before a pin
         // rotation fails the handshake while open sockets keep working. Align first; the durable log
@@ -210,7 +213,9 @@ fun PopopxEntitlementView(close: () -> Unit) {
       mintedCode = null
       try {
         val signing = PopopxCommerceSignature.shared
-        val publicKey = if (signing.hasSigningKey()) signing.localPublicKeyBase64URL() else ""
+        // Read-or-mint (see mintBadge): the repair for an unreadable stored key happens here, not
+        // behind a non-minting hasSigningKey() guard that would refuse forever.
+        val publicKey = signing.localPublicKeyBase64URL()
         if (publicKey.isEmpty()) throw PopopxBadgeCreditsError.KeychainUnavailable
         PopopxOpsLog.log("mint credits($amount): pin preflight ${PopopxSmpTablePinRepair.align()}")
         val invite = router.createEphemeralInvite() ?: throw PopopxBadgeCreditsError.ConnectionUnavailable.also {

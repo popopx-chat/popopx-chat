@@ -133,6 +133,13 @@ class PopopxCommerceStore(private val defaults: Settings = settings) {
 
   fun containsSecret(slot: String): Boolean = PopopxEcoSecrets.contains(slot, defaults)
 
+  /**
+   * Whether a secret slot has storage rows at all, WITHOUT decrypting — the difference between a first
+   * use and a row that no longer opens under the current key (a replaced or deleted keystore item). The
+   * repair paths use it to say "this was money, not an empty device" out loud.
+   */
+  fun hasStoredSecretRow(slot: String): Boolean = PopopxEcoSecrets.hasStoredRows(slot, defaults)
+
   fun removeSecret(slot: String) {
     PopopxEcoSecrets.remove(slot, defaults)
   }

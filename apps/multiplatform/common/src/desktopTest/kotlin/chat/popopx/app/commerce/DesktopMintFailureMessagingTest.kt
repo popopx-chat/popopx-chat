@@ -69,6 +69,36 @@ class DesktopMintFailureMessagingTest {
     }
   }
 
+  @Test
+  fun theMintFlowLetsTheSignatureLayerRepairItsKey() {
+    // The field wedge: the stored signing-key row exists but never decrypts, and the mint flow used to
+    // pre-guard on hasSigningKey() — which never mints — so the device could never recover. Both mint
+    // legs must read-or-mint through the signature layer, the same contract every other signer uses.
+    val view = codeOnly(repoSource("chat/popopx/common/views/commerce/PopopxEntitlementView.kt"))
+    assertEquals(
+      2,
+      Regex("val publicKey = signing\\.localPublicKeyBase64URL\\(\\)").findAll(view).count(),
+      "both mint legs must read-or-mint through the signature layer",
+    )
+    assertFalse(
+      "hasSigningKey()" in view,
+      "a non-minting guard never repairs an unreadable stored key — it refuses forever",
+    )
+    val signature = codeOnly(repoSource("chat/popopx/common/commerce/PopopxCommerceSignature.kt"))
+    assertTrue(
+      "PopopxEcoSecrets.hasStoredRows(ACCOUNT_SIGNING_KEY, defaults)" in signature,
+      "the repair must tell an unreadable row apart from a first-use mint",
+    )
+    assertTrue(
+      "PopopxOpsLog.log(\"signing key: stored rows unreadable" in signature,
+      "replacing an unreadable identity must leave a durable log line",
+    )
+    assertTrue(
+      "check.contentEquals(candidate)" in signature,
+      "a freshly written row must be proven by reading the scalar back",
+    )
+  }
+
   private fun repoSource(moduleRelative: String): String {
     var dir: File? = File(System.getProperty("user.dir")).absoluteFile
     while (dir != null) {

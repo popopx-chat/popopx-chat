@@ -65,6 +65,15 @@ internal object PopopxEcoSecrets {
 
   fun contains(account: String, defaults: Settings = settings): Boolean = read(account, defaults) != null
 
+  /**
+   * Whether either storage slot exists, WITHOUT attempting decryption. [contains] answers "is there a
+   * usable secret"; this answers "was anything ever stored" — the distinction that separates a first-use
+   * mint from replacing a row that no longer decrypts.
+   */
+  fun hasStoredRows(account: String, defaults: Settings = settings): Boolean =
+    defaults.getStringOrNull(PREFIX + account + ".ct") != null ||
+      defaults.getStringOrNull(PREFIX + account + ".iv") != null
+
   fun remove(account: String, defaults: Settings = settings) {
     try {
       cryptor.deleteKey(account)

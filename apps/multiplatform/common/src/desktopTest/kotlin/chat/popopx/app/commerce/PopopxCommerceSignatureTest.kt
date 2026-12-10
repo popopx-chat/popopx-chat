@@ -2,6 +2,7 @@ package chat.popopx.app.commerce
 
 import chat.popopx.common.commerce.PopopxCommerceSignature
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
+import chat.popopx.common.crypto.base64Encode
 import chat.popopx.common.crypto.base64UrlDecode
 import chat.popopx.common.eco.PopopxEcoSecrets
 import java.math.BigInteger
@@ -152,6 +153,41 @@ class PopopxCommerceSignatureTest {
     assertNotNull(scalar)
     assertEquals(32, scalar.size)
     assertTrue(fixture.signature.localPublicKeyBase64URL().isNotEmpty())
+  }
+
+  @Test
+  fun anUnreadableStoredRowIsReplacedWithAWorkingIdentity() {
+    // The wedge the Mac field report shipped with: ct/iv rows exist but never decrypt (a torn write —
+    // ciphertext and IV from different keys — or an alias key replaced after the row was written).
+    // hasSigningKey() answers false and nothing re-mints, so every mint refuses forever. The fabricated
+    // pair is zeros: undecryptable under any real alias key, on any developer machine.
+    val fixture = CommerceFixture()
+    fixture.defaults.putString("popopx.eco.kc.popopx.commerce.signing-key.ct", base64Encode(ByteArray(80)))
+    fixture.defaults.putString("popopx.eco.kc.popopx.commerce.signing-key.iv", base64Encode(ByteArray(12)))
+    assertTrue(PopopxEcoSecrets.hasStoredRows(PopopxCommerceSignature.ACCOUNT_SIGNING_KEY, fixture.defaults))
+    assertFalse(fixture.signature.hasSigningKey(), "the fabricated pair must not read as a usable key")
+
+    val publicKey = fixture.signature.localPublicKeyBase64URL()
+    assertTrue(publicKey.isNotEmpty(), "the mint path must repair the row instead of refusing")
+    assertTrue(fixture.signature.hasSigningKey(), "the replacement row must decrypt")
+    assertEquals(32, PopopxEcoSecrets.read(PopopxCommerceSignature.ACCOUNT_SIGNING_KEY, fixture.defaults)?.size)
+    val signature = assertNotNull(fixture.signature.signatureBase64URL(GIFT))
+    assertTrue(fixture.signature.verifySelfIssued(signature, GIFT), "the re-minted identity must actually sign")
+  }
+
+  @Test
+  fun storedRowsAreReportedWithoutDecrypting() {
+    val fixture = CommerceFixture()
+    assertFalse(PopopxEcoSecrets.hasStoredRows(PopopxCommerceSignature.ACCOUNT_SIGNING_KEY, fixture.defaults))
+    fixture.defaults.putString("popopx.eco.kc.popopx.commerce.signing-key.ct", "AA==")
+    assertTrue(
+      PopopxEcoSecrets.hasStoredRows(PopopxCommerceSignature.ACCOUNT_SIGNING_KEY, fixture.defaults),
+      "one surviving slot is still a row the repair must report",
+    )
+    assertFalse(
+      PopopxEcoSecrets.contains(PopopxCommerceSignature.ACCOUNT_SIGNING_KEY, fixture.defaults),
+      "a half row is not a usable secret",
+    )
   }
 
   @Test

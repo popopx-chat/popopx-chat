@@ -9,6 +9,7 @@ import chat.popopx.common.crypto.hexEncode
 import chat.popopx.common.crypto.randomBytes
 import chat.popopx.common.crypto.sha256
 import chat.popopx.common.eco.PopopxEcoSecrets
+import chat.popopx.common.platform.PopopxOpsLog
 import chat.popopx.common.platform.settings
 import com.russhwolf.settings.Settings
 
@@ -34,7 +35,11 @@ import com.russhwolf.settings.Settings
  */
 class PopopxCommerceSignature(private val defaults: Settings = settings) {
   /**
-   * This device's P-256 private scalar, minted on first use and never re-minted silently.
+   * This device's P-256 private scalar, minted on first use. A stored row that no longer decrypts is
+   * replaced deliberately and with a durable log line — not silently — because the alternative is a
+   * device that can never sign again: every mint path reads the key first, so an unreadable row wedges
+   * the whole feature. Replacement loses nothing verifiable: every payload is checked against the key
+   * it carries (see the class doc), so codes minted under the old key keep validating.
    *
    * iOS keeps a PEM in the keychain and re-parses it on every call so the material never sits in a static
    * (`:1540-1551`). Here the scalar goes through [PopopxEcoSecrets] — the app's own keystore wrapper, under the
@@ -48,6 +53,11 @@ class PopopxCommerceSignature(private val defaults: Settings = settings) {
       // A row of the wrong length is not a key this module minted; keeping it would mean every signature the
       // device makes from now on fails, so it is destroyed instead of being worked around.
       PopopxEcoSecrets.remove(ACCOUNT_SIGNING_KEY, defaults)
+    } else if (PopopxEcoSecrets.hasStoredRows(ACCOUNT_SIGNING_KEY, defaults)) {
+      // Rows that exist but never decrypt: a torn write (ciphertext and IV from different keys) or an
+      // alias key replaced after the row was written. The scalar is unrecoverable, so the identity is
+      // re-minted over the stale pair below; the failed read is reported here rather than swallowed.
+      PopopxOpsLog.log("signing key: stored rows unreadable, re-minting the installation identity")
     }
     // A uniform 32-byte draw can land on 0 or on a value at or above the curve order, neither of which is a
     // private key. iOS cannot produce one (the secure enclave draws it) so the check is ours: a candidate is
@@ -55,8 +65,17 @@ class PopopxCommerceSignature(private val defaults: Settings = settings) {
     repeat(MINT_ATTEMPTS) {
       val candidate = randomBytes(PRIVATE_SCALAR_BYTES)
       if (ecdsaPublicKeyX963(candidate) == null) return@repeat
-      if (!PopopxEcoSecrets.write(candidate, ACCOUNT_SIGNING_KEY, defaults)) return null
-      return candidate
+      if (!PopopxEcoSecrets.write(candidate, ACCOUNT_SIGNING_KEY, defaults)) {
+        PopopxOpsLog.log("signing key: write failed")
+        return null
+      }
+      // Prove the pair decrypts back before handing the scalar out. A torn write must not pretend to
+      // have stored a key the next read cannot open — that wedge is exactly what this repair exists for.
+      val check = PopopxEcoSecrets.read(ACCOUNT_SIGNING_KEY, defaults)
+      if (check != null && check.contentEquals(candidate)) {
+        PopopxOpsLog.log("signing key: minted and verified on read-back")
+        return candidate
+      }
     }
     return null
   }
