@@ -4479,4 +4479,12 @@
   <string name="shell_ds_health_stale">O resumo de saúde é mais antigo que o salvo</string>
   <string name="shell_ds_health_received">Resumo de saúde recebido para %s</string>
   <string name="shell_ld_journal_health">Resumos de saúde</string>
+
+    <string name="desktop_window_close">Fechar janela</string>
+    <string name="desktop_window_minimize">Minimizar</string>
+    <string name="desktop_window_zoom">Ampliar janela</string>
+    <string name="desktop_hero_title">POPOPX para %1$s</string>
+    <string name="desktop_call_page_not_found">Não foi possível encontrar esta página</string>
+    <string name="desktop_call_bad_url">Erro ao analisar o URL</string>
+    <string name="desktop_ai_no_messages">Não há mensagens de texto para resumir.</string>
 </resources>

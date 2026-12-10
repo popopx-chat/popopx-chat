@@ -4479,4 +4479,12 @@
   <string name="shell_ds_health_stale">الملخص الصحي أقدم من المحفوظ</string>
   <string name="shell_ds_health_received">تم استلام الملخص الصحي ليوم %s</string>
   <string name="shell_ld_journal_health">الملخصات الصحية</string>
+
+    <string name="desktop_window_close">إغلاق النافذة</string>
+    <string name="desktop_window_minimize">تصغير</string>
+    <string name="desktop_window_zoom">تكبير النافذة</string>
+    <string name="desktop_hero_title">POPOPX لنظام %1$s</string>
+    <string name="desktop_call_page_not_found">تعذر العثور على هذه الصفحة</string>
+    <string name="desktop_call_bad_url">خطأ في تحليل عنوان URL</string>
+    <string name="desktop_ai_no_messages">لا توجد رسائل نصية لتلخيصها.</string>
 </resources>

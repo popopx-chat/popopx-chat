@@ -4479,4 +4479,12 @@
   <string name="shell_ds_health_stale">저장된 것보다 오래된 건강 브리프입니다</string>
   <string name="shell_ds_health_received">%s의 건강 브리프를 받았습니다</string>
   <string name="shell_ld_journal_health">건강 브리프</string>
+
+    <string name="desktop_window_close">창 닫기</string>
+    <string name="desktop_window_minimize">최소화</string>
+    <string name="desktop_window_zoom">창 확대/축소</string>
+    <string name="desktop_hero_title">%1$s용 POPOPX</string>
+    <string name="desktop_call_page_not_found">이 페이지를 찾을 수 없습니다</string>
+    <string name="desktop_call_bad_url">URL을 해석하는 중 오류가 발생했습니다</string>
+    <string name="desktop_ai_no_messages">요약할 텍스트 메시지가 없습니다.</string>
 </resources>

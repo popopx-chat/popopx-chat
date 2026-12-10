@@ -1249,7 +1249,7 @@ private fun EmptyChatHero() {
         modifier = Modifier.size(66.dp),
       )
       Spacer(Modifier.height(16.dp))
-      Text("POPOPX for $desktopOsDisplayName", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+      Text(stringResource(MR.strings.desktop_hero_title, desktopOsDisplayName), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
       Text(
         stringResource(MR.strings.shell_hero_tagline),
         fontSize = 12.sp,

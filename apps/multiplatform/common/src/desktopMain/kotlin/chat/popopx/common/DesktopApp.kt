@@ -410,13 +410,13 @@ private fun PopopxWindowChrome(window: ComposeWindow) {
       Modifier.padding(start = 10.dp, top = 6.dp),
       horizontalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-      TrafficLight(0xFFFF5F57, windowKey, "×", "Close window") {
+      TrafficLight(0xFFFF5F57, windowKey, "×", stringResource(MR.strings.desktop_window_close)) {
         window.dispatchEvent(WindowEvent(window, WindowEvent.WINDOW_CLOSING))
       }
-      TrafficLight(0xFFFEBC2E, windowKey, "−", "Minimize") {
+      TrafficLight(0xFFFEBC2E, windowKey, "−", stringResource(MR.strings.desktop_window_minimize)) {
         window.extendedState = window.extendedState or Frame.ICONIFIED
       }
-      TrafficLight(0xFF28C840, windowKey, "+", "Zoom window") { toggleZoom(window) }
+      TrafficLight(0xFF28C840, windowKey, "+", stringResource(MR.strings.desktop_window_zoom)) { toggleZoom(window) }
     }
   }
 }

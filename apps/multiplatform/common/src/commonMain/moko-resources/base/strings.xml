@@ -4813,4 +4813,12 @@
   <string name="shell_ds_health_stale">The health brief was older than the one on file</string>
   <string name="shell_ds_health_received">Health brief received for %s</string>
   <string name="shell_ld_journal_health">Health briefs</string>
+
+    <string name="desktop_window_close">Close window</string>
+    <string name="desktop_window_minimize">Minimize</string>
+    <string name="desktop_window_zoom">Zoom window</string>
+    <string name="desktop_hero_title">POPOPX for %1$s</string>
+    <string name="desktop_call_page_not_found">This page couldn\'t be found</string>
+    <string name="desktop_call_bad_url">Error parsing URL</string>
+    <string name="desktop_ai_no_messages">There are no text messages to summarize.</string>
 </resources>

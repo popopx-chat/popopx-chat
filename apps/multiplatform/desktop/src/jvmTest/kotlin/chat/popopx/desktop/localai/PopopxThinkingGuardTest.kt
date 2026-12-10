@@ -165,12 +165,25 @@ class PopopxThinkingGuardTest {
 
     val probe = codeOnly(source("chat/popopx/desktop/localai/PopopxOllamaProbe.kt"))
     assertTrue(probe.contains("put(\"think\", JsonPrimitive(false))"), "the Ollama payload must disable thinking")
+
+    val bridge = codeOnly(source("../common/src/commonMain/cpp/desktop/mnn/popopx_mnn_jni.cpp"))
+    assertTrue(
+      bridge.contains("\\\"jinja\\\":{\\\"context\\\":{\\\"enable_thinking\\\":false}}"),
+      "the MNN config must take the template's disabled-thinking branch at load time",
+    )
+    assertEquals(
+      2,
+      Regex(Regex.escape("tokenizerEntry + thinkingGuardEntry")).findAll(bridge).count(),
+      "both the metal and the cpu backend configs must carry the jinja guard",
+    )
   }
 
   private fun source(moduleRelative: String): String {
     val candidates = listOf(
       File("src/jvmMain/kotlin/$moduleRelative"),
       File("apps/multiplatform/desktop/src/jvmMain/kotlin/$moduleRelative"),
+      File(moduleRelative),
+      File("apps/multiplatform/" + moduleRelative.removePrefix("../")),
     )
     return candidates.firstOrNull { it.isFile }?.readText()
       ?: error("source not found from ${File("").absolutePath}: $moduleRelative")

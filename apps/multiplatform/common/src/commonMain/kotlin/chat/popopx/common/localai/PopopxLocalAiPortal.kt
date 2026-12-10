@@ -1,5 +1,9 @@
 package chat.popopx.common.localai
 
+import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.res.MR
+import chat.popopx.res.desktop_ai_no_messages
+
 /** Which engine answered a local-AI turn, and the model name when there was one. */
 enum class PopopxLocalAiRouteKind { Ollama, Builtin, Extractive }
 
@@ -40,9 +44,9 @@ object PopopxLocalAiPortal {
   val available: Boolean get() = glue != null
 
   suspend fun summarizeChat(window: PopopxDigestWindow, chinese: Boolean): PopopxLocalAiResult {
-    val installed = glue ?: return extractiveChat(window, chinese)
+    val installed = glue ?: return extractiveChat(window)
     return runCatching { installed.summarizeChat(window, chinese) }
-      .getOrElse { extractiveChat(window, chinese) }
+      .getOrElse { extractiveChat(window) }
   }
 
   suspend fun analyzeHealth(brief: String, metrics: PopopxHealthSnapshot, chinese: Boolean): PopopxLocalAiResult {
@@ -51,12 +55,12 @@ object PopopxLocalAiPortal {
       .getOrElse { extractiveHealth(brief) }
   }
 
-  private fun extractiveChat(window: PopopxDigestWindow, chinese: Boolean): PopopxLocalAiResult {
+  private fun extractiveChat(window: PopopxDigestWindow): PopopxLocalAiResult {
     val lines = window.messages.takeLast(EXTRACTIVE_LINES).map { message ->
       "• " + message.replace(Regex("\\s+"), " ").take(EXTRACTIVE_LINE_CHARS)
     }
     val text = if (lines.isEmpty()) {
-      if (chinese) "没有可摘要的文本消息。" else "There are no text messages to summarize."
+      generalGetString(MR.strings.desktop_ai_no_messages)
     } else {
       lines.joinToString("\n")
     }

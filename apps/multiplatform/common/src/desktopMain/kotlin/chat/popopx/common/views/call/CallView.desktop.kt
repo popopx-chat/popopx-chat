@@ -242,7 +242,7 @@ fun startServer(
       return response
     }
 
-    val resourceNotFound = newFixedLengthResponse(Status.NOT_FOUND, "text/plain", "This page couldn't be found")
+    val resourceNotFound = newFixedLengthResponse(Status.NOT_FOUND, "text/plain", generalGetString(MR.strings.desktop_call_page_not_found))
 
     val webSocketAccepted = AtomicBoolean(false)
 
@@ -264,7 +264,7 @@ fun startServer(
           } else {
             unauthorizedResponse()
           }
-        else -> resourcesToResponse(uriCreateOrNull(session.uri)?.path ?: return newFixedLengthResponse("Error parsing URL"))
+        else -> resourcesToResponse(uriCreateOrNull(session.uri)?.path ?: return newFixedLengthResponse(generalGetString(MR.strings.desktop_call_bad_url)))
       }
     }
   }

@@ -9,6 +9,9 @@ import chat.popopx.common.localai.PopopxLocalAiRoute
 import chat.popopx.common.localai.PopopxLocalAiRouteKind
 import chat.popopx.common.localai.PopopxLocalAiSanitizer
 import chat.popopx.common.localai.PopopxLocalModelCatalog
+import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.res.MR
+import chat.popopx.res.desktop_ai_no_messages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Collections
@@ -39,7 +42,7 @@ class PopopxInferenceRouter(
   override suspend fun summarizeChat(window: PopopxDigestWindow, chinese: Boolean): PopopxLocalAiResult =
     withContext(Dispatchers.IO) {
       val prompt = PopopxLocalAiPrompts.chatDigest(window, chinese)
-      route(prompt, window.truncated) { extractiveChat(window, chinese) }
+      route(prompt, window.truncated) { extractiveChat(window) }
     }
 
   override suspend fun analyzeHealth(brief: String, metrics: PopopxHealthSnapshot, chinese: Boolean): PopopxLocalAiResult =
@@ -124,10 +127,10 @@ class PopopxInferenceRouter(
   private fun chooseOllamaModel(models: List<String>): String =
     models.firstOrNull { it.contains("qwen", ignoreCase = true) } ?: models.first()
 
-  private fun extractiveChat(window: PopopxDigestWindow, chinese: Boolean): PopopxLocalAiResult {
+  private fun extractiveChat(window: PopopxDigestWindow): PopopxLocalAiResult {
     val lines = window.messages.takeLast(8).map { "• " + it.replace(Regex("\\s+"), " ").take(160) }
     val text = if (lines.isEmpty()) {
-      if (chinese) "没有可摘要的文本消息。" else "There are no text messages to summarize."
+      generalGetString(MR.strings.desktop_ai_no_messages)
     } else {
       lines.joinToString("\n")
     }

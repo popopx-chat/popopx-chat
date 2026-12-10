@@ -47,6 +47,12 @@ MNN::Transformer::Llm* createAndLoad(const std::string& modelDir, int threads) {
       std::string(::access((base + "tokenizer.mtok").c_str(), R_OK) == 0 ? "tokenizer.mtok"
                                                                          : "tokenizer.txt") +
       "\",";
+  // The Qwen3 thinking guard at the config layer, the same jinja context switch iOS and Android
+  // measured: with enable_thinking=false the chat template itself takes the disabled-thinking
+  // branch, so the model is not asked to reason at all — /no_think and "think":false only advise.
+  // Both backends carry it: a metal failure falls back to cpu on the same guard.
+  const std::string thinkingGuardEntry =
+      "\"jinja\":{\"context\":{\"enable_thinking\":false}},";
   auto* llm = MNN::Transformer::Llm::createLLM(base);
   if (llm == nullptr) {
     setLastError("cannot open the model directory: " + base);
@@ -55,7 +61,7 @@ MNN::Transformer::Llm* createAndLoad(const std::string& modelDir, int threads) {
   // The shipped config.json asks for cpu/4 threads; override before load, which is where the
   // backend is created (llm.cpp initRuntime reads backend_type at load time).
   const std::string metalConfig =
-      "{" + tokenizerEntry + "\"backend_type\":\"metal\",\"thread_num\":" +
+      "{" + tokenizerEntry + thinkingGuardEntry + "\"backend_type\":\"metal\",\"thread_num\":" +
       std::to_string(threads) + "}";
   llm->set_config(metalConfig);
   if (llm->load()) return llm;
@@ -68,7 +74,7 @@ MNN::Transformer::Llm* createAndLoad(const std::string& modelDir, int threads) {
     return nullptr;
   }
   const std::string cpuConfig =
-      "{" + tokenizerEntry + "\"backend_type\":\"cpu\",\"thread_num\":" +
+      "{" + tokenizerEntry + thinkingGuardEntry + "\"backend_type\":\"cpu\",\"thread_num\":" +
       std::to_string(threads) + "}";
   llm->set_config(cpuConfig);
   if (llm->load()) return llm;
