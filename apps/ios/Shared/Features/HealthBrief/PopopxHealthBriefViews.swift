@@ -14,43 +14,70 @@ import SwiftUI
 // MARK: - Copy
 
 private enum PopopxHealthBriefCopy {
-    static let entryTitle = "Apple Watch morning brief"
-    static let entrySubtitle = "Nothing is collected in the background — your Shortcut triggers one local read; everything stays on this phone."
+    static let entryTitle = NSLocalizedString("Apple Watch morning brief", comment: "health brief discover entry")
+    static let entrySubtitle = NSLocalizedString(
+        "Nothing is collected in the background — your Shortcut triggers one local read; everything stays on this phone.",
+        comment: "health brief discover entry"
+    )
 
-    static let privacyTitle = "No background health reads, ever"
-    static let privacyBody = "POPOPX never reads health data in the background. Only when your Shortcut runs does the app read once, seal the brief on this phone, and upload nothing."
+    static let privacyTitle = NSLocalizedString("No background health reads, ever", comment: "health brief")
+    static let privacyBody = NSLocalizedString(
+        "POPOPX never reads health data in the background. Only when your Shortcut runs does the app read once, seal the brief on this phone, and upload nothing.",
+        comment: "health brief"
+    )
 
-    static let latestTitle = "Latest brief"
-    static let sealedTag = "Sealed on this phone"
-    static let emptyTitle = "No brief yet"
-    static let emptyBody = "Run your 08:00 automation once, or import the template below to try it now."
+    static let latestTitle = NSLocalizedString("Latest brief", comment: "health brief")
+    static let sealedTag = NSLocalizedString("Sealed on this phone", comment: "health brief")
+    static let emptyTitle = NSLocalizedString("No brief yet", comment: "health brief")
+    static let emptyBody = NSLocalizedString(
+        "Run your 08:00 automation once, or import the template below to try it now.",
+        comment: "health brief"
+    )
 
-    static let stepsLabel = "Steps"
-    static let heartRateLabel = "Resting heart rate"
-    static let sleepLabel = "Sleep"
-    static let adviceLabel = "On-device advice"
+    static let stepsLabel = NSLocalizedString("Steps", comment: "health brief metric")
+    static let heartRateLabel = NSLocalizedString("Resting heart rate", comment: "health brief metric")
+    static let sleepLabel = NSLocalizedString("Sleep", comment: "health brief metric")
+    static let adviceLabel = NSLocalizedString("On-device advice", comment: "health brief")
 
-    static let guideTitle = "Set it up once"
-    static let guideStep1 = "Create a Personal Automation in Shortcuts that runs every day at 08:00."
-    static let guideStep2 = "Add Health actions that read yesterday's steps, resting heart rate and sleep time in minutes."
-    static let guideStep3 = "Add the “Log Local Health Briefing” action from POPOPX, map the three values, and turn off Ask Before Running."
-    static let guideStep4 = "Or add the “Sync Health Data to POPOPX” action — it reads once when the automation runs."
+    static let guideTitle = NSLocalizedString("Set it up once", comment: "health brief guide")
+    static let guideStep1 = NSLocalizedString(
+        "Create a Personal Automation in Shortcuts that runs every day at 08:00.",
+        comment: "health brief guide"
+    )
+    static let guideStep2 = NSLocalizedString(
+        "Add Health actions that read yesterday's steps, resting heart rate and sleep time in minutes.",
+        comment: "health brief guide"
+    )
+    static let guideStep3 = NSLocalizedString(
+        "Add the “Log Local Health Briefing” action from POPOPX, map the three values, and turn off Ask Before Running.",
+        comment: "health brief guide"
+    )
+    static let guideStep4 = NSLocalizedString(
+        "Or add the “Sync Health Data to POPOPX” action — it reads once when the automation runs.",
+        comment: "health brief guide"
+    )
 
-    static let openShortcuts = "Open Shortcuts"
-    static let shortcutsMissing = "The Shortcuts app could not be opened."
-    static let copyTemplate = "Copy parameter link"
-    static let templateCopied = "Link template copied"
-    static let testImport = "Import the template once"
-    static let testImported = "Template briefing sealed on this phone"
-    static let importFailed = "The template briefing could not be sealed. Unlock the phone once and try again."
+    static let openShortcuts = NSLocalizedString("Open Shortcuts", comment: "health brief action")
+    static let shortcutsMissing = NSLocalizedString("The Shortcuts app could not be opened.", comment: "health brief action")
+    static let copyTemplate = NSLocalizedString("Copy parameter link", comment: "health brief action")
+    static let templateCopied = NSLocalizedString("Link template copied", comment: "health brief action")
+    static let testImport = NSLocalizedString("Import the template once", comment: "health brief action")
+    static let testImported = NSLocalizedString("Template briefing sealed on this phone", comment: "health brief action")
+    static let importFailed = NSLocalizedString(
+        "The template briefing could not be sealed. Unlock the phone once and try again.",
+        comment: "health brief action"
+    )
 
-    static let eraseButton = "Erase all health records"
-    static let eraseTitle = "Erase all health records?"
-    static let eraseMessage = "Removes every sealed health brief on this phone. This cannot be undone."
-    static let eraseConfirm = "Erase"
-    static let erasedToast = "Health records erased"
-    static let eraseFailed = "Health records could not be erased."
-    static let cancel = "Cancel"
+    static let eraseButton = NSLocalizedString("Erase all health records", comment: "health brief erase")
+    static let eraseTitle = NSLocalizedString("Erase all health records?", comment: "health brief erase")
+    static let eraseMessage = NSLocalizedString(
+        "Removes every sealed health brief on this phone. This cannot be undone.",
+        comment: "health brief erase"
+    )
+    static let eraseConfirm = NSLocalizedString("Erase", comment: "health brief erase")
+    static let erasedToast = NSLocalizedString("Health records erased", comment: "health brief erase")
+    static let eraseFailed = NSLocalizedString("Health records could not be erased.", comment: "health brief erase")
+    static let cancel = NSLocalizedString("Cancel", comment: "health brief erase")
 
     static let trendTitle = NSLocalizedString("Weekly trend", comment: "health brief trend")
     static let trendAnalyzing = NSLocalizedString("Analyzing the last days on this phone…", comment: "health brief trend")
@@ -75,7 +102,10 @@ private enum PopopxHealthBriefCopy {
         comment: "health brief trend"
     )
 
-    static let footerNote = "Briefs are AES-256-GCM sealed with a device-only key, covered by Panic Wipe, and never uploaded."
+    static let footerNote = NSLocalizedString(
+        "Briefs are AES-256-GCM sealed with a device-only key, covered by Panic Wipe, and never uploaded.",
+        comment: "health brief"
+    )
 }
 
 // MARK: - Discover entry
@@ -223,8 +253,7 @@ struct PopopxHealthBriefView: View {
     }
 
     private func latestContent(_ brief: PopopxHealthBrief) -> some View {
-        let language = PopopxHealthBriefLanguage(rawValue: brief.language) ?? .en
-        return VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
             HStack(spacing: PopopxMetrics.spaceXS) {
                 Text(brief.createdAt.formatted(date: .abbreviated, time: .shortened))
                     .font(PopopxType.caption)
@@ -254,7 +283,7 @@ struct PopopxHealthBriefView: View {
                 )
                 metricTile(
                     value: brief.sleepMinutes.map {
-                        PopopxHealthBriefComposer.sleepText(minutes: $0, language: language)
+                        PopopxHealthBriefComposer.sleepText(minutes: $0)
                     } ?? "—",
                     label: PopopxHealthBriefCopy.sleepLabel
                 )

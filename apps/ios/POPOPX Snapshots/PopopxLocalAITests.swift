@@ -1070,24 +1070,29 @@ final class PopopxLocalAITests: XCTestCase {
 
     // MARK: Health trend
 
+    private func lproj(_ code: String) -> Bundle {
+        let path = Bundle.main.path(forResource: code, ofType: "lproj")!
+        return Bundle(path: path)!
+    }
+
     func testTrendSummaryNeedsTwoDistinctDays() {
         XCTAssertNil(PopopxHealthTrendAnalyzer.rulesSummary(
-            [briefFixture(day: "2027-01-15", steps: 8_000)], language: .en
+            [briefFixture(day: "2027-01-15", steps: 8_000)], bundle: lproj("en")
         ))
         XCTAssertNil(PopopxHealthTrendAnalyzer.rulesSummary(
             [
                 briefFixture(day: "2027-01-15", steps: 8_000),
                 briefFixture(day: "2027-01-15", steps: 9_000, createdAtOffset: 60),
             ],
-            language: .en
+            bundle: lproj("en")
         ))
         XCTAssertNil(PopopxHealthTrendAnalyzer.rulesSummary(
-            [briefFixture(day: "2027-01-14"), briefFixture(day: "2027-01-15")], language: .en
+            [briefFixture(day: "2027-01-14"), briefFixture(day: "2027-01-15")], bundle: lproj("en")
         ), "two days with no metrics is still nothing to trend")
 
         let summary = PopopxHealthTrendAnalyzer.rulesSummary(
             [briefFixture(day: "2027-01-14", steps: 8_000), briefFixture(day: "2027-01-15", steps: 9_000)],
-            language: .en
+            bundle: lproj("en")
         )
         XCTAssertEqual(summary?.days, 2)
     }
@@ -1099,7 +1104,7 @@ final class PopopxLocalAITests: XCTestCase {
             briefFixture(day: "2027-01-15", steps: 3_000, heart: 70, sleep: 440),
             briefFixture(day: "2027-01-15", steps: 9_999, heart: 99, sleep: 999, createdAtOffset: -60),
         ]
-        let summary = PopopxHealthTrendAnalyzer.rulesSummary(briefs, language: .en)
+        let summary = PopopxHealthTrendAnalyzer.rulesSummary(briefs, bundle: lproj("en"))
         let text = summary?.text ?? ""
         XCTAssertEqual(summary?.days, 3)
         XCTAssertTrue(text.contains("average steps 2000"), text)
@@ -1109,14 +1114,14 @@ final class PopopxLocalAITests: XCTestCase {
         XCTAssertFalse(text.contains("9999"), "only the newest brief per day may count")
         XCTAssertFalse(text.contains("999"), "a stale same-day duplicate must not leak its values")
 
-        let zh = PopopxHealthTrendAnalyzer.rulesSummary(briefs, language: .zh)
+        let zh = PopopxHealthTrendAnalyzer.rulesSummary(briefs, bundle: lproj("zh-Hans"))
         XCTAssertTrue(zh?.text.contains("平均步数 2000") ?? false, zh?.text ?? "")
 
         var nineDays: [PopopxHealthBrief] = []
         for index in 1...9 {
             nineDays.append(briefFixture(day: String(format: "2027-01-%02d", index), steps: index * 1_000))
         }
-        let windowed = PopopxHealthTrendAnalyzer.rulesSummary(nineDays, language: .en)
+        let windowed = PopopxHealthTrendAnalyzer.rulesSummary(nineDays, bundle: lproj("en"))
         XCTAssertEqual(windowed?.days, 7)
         // Newest seven: 9k…3k → average 6k.
         XCTAssertTrue(windowed?.text.contains("average steps 6000") ?? false, windowed?.text ?? "")

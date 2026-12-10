@@ -55,7 +55,7 @@ struct PopopxHealthTrendAnalyzer: Sendable {
     /// One paragraph for the card, or nil while fewer than two days exist.
     func analyze() async -> PopopxHealthTrend? {
         let briefs = (try? history()) ?? []
-        guard let summary = Self.rulesSummary(briefs, language: PopopxHealthBriefLanguage.current()) else {
+        guard let summary = Self.rulesSummary(briefs) else {
             return nil
         }
         let language = PopopxHealthBriefLanguage.current()
@@ -72,10 +72,11 @@ struct PopopxHealthTrendAnalyzer: Sendable {
     // MARK: Deterministic draft
 
     /// Averages over the newest 7 distinct days plus first→latest deltas. Two distinct days are
-    /// the floor: one brief is a morning card, not a trend.
+    /// the floor: one brief is a morning card, not a trend. Paragraph copy resolves through the
+    /// bundle so the rules draft speaks every shipped language.
     static func rulesSummary(
         _ briefs: [PopopxHealthBrief],
-        language: PopopxHealthBriefLanguage
+        bundle: Bundle = .main
     ) -> PopopxHealthTrendSummary? {
         var newestPerDay: [String: PopopxHealthBrief] = [:]
         for brief in briefs {
@@ -99,62 +100,104 @@ struct PopopxHealthTrendAnalyzer: Sendable {
         let heartAverage = hearts.isEmpty ? nil : Int((Double(hearts.reduce(0, +)) / Double(hearts.count)).rounded())
         let sleepAverage = sleeps.isEmpty ? nil : Int((Double(sleeps.reduce(0, +)) / Double(sleeps.count)).rounded())
 
-        switch language {
-        case .zh:
-            var head = "最近 \(window.count) 天的本地简报（\(earliest.day) 至 \(latest.day)）："
-            var facts: [String] = []
-            if let stepsAverage { facts.append("平均步数 \(stepsAverage)") }
-            if let heartAverage { facts.append("平均静息心率 \(heartAverage) bpm") }
-            if let sleepAverage {
-                facts.append("平均睡眠 \(PopopxHealthBriefComposer.sleepText(minutes: sleepAverage, language: .zh))")
-            }
-            head += facts.joined(separator: "，") + "。"
-            var deltas: [String] = []
-            if let a = earliest.steps, let b = latest.steps {
-                deltas.append("步数" + deltaTextZh(b - a, unit: ""))
-            }
-            if let a = earliest.restingHeartRate, let b = latest.restingHeartRate {
-                deltas.append("静息心率" + deltaTextZh(b - a, unit: " bpm"))
-            }
-            if let a = earliest.sleepMinutes, let b = latest.sleepMinutes {
-                deltas.append("睡眠" + deltaTextZh(b - a, unit: " 分钟"))
-            }
-            let tail = deltas.isEmpty ? "" : "与最早一天相比，" + deltas.joined(separator: "，") + "。"
-            return PopopxHealthTrendSummary(text: head + tail, days: window.count)
-        case .en:
-            var head = "Local briefs from the last \(window.count) days (\(earliest.day) to \(latest.day)): "
-            var facts: [String] = []
-            if let stepsAverage { facts.append("average steps \(stepsAverage)") }
-            if let heartAverage { facts.append("average resting heart rate \(heartAverage) bpm") }
-            if let sleepAverage {
-                facts.append("average sleep \(PopopxHealthBriefComposer.sleepText(minutes: sleepAverage, language: .en))")
-            }
-            head += facts.joined(separator: ", ") + "."
-            var deltas: [String] = []
-            if let a = earliest.steps, let b = latest.steps {
-                deltas.append("steps " + deltaTextEn(b - a, unit: ""))
-            }
-            if let a = earliest.restingHeartRate, let b = latest.restingHeartRate {
-                deltas.append("resting heart rate " + deltaTextEn(b - a, unit: " bpm"))
-            }
-            if let a = earliest.sleepMinutes, let b = latest.sleepMinutes {
-                deltas.append("sleep " + deltaTextEn(b - a, unit: " min"))
-            }
-            let tail = deltas.isEmpty ? "" : " Since the earliest day: " + deltas.joined(separator: ", ") + "."
-            return PopopxHealthTrendSummary(text: head + tail, days: window.count)
+        let listSeparator = PopopxHealthBriefComposer.localized(", ", bundle: bundle)
+        let sentenceJoiner = PopopxHealthBriefComposer.localized(". ", bundle: bundle)
+
+        var facts: [String] = []
+        if let stepsAverage {
+            facts.append(
+                String(format: PopopxHealthBriefComposer.localized("average steps %d", bundle: bundle), stepsAverage)
+            )
         }
+        if let heartAverage {
+            facts.append(
+                String(
+                    format: PopopxHealthBriefComposer.localized("average resting heart rate %d bpm", bundle: bundle),
+                    heartAverage
+                )
+            )
+        }
+        if let sleepAverage {
+            facts.append(
+                String(
+                    format: PopopxHealthBriefComposer.localized("average sleep %@", bundle: bundle),
+                    PopopxHealthBriefComposer.sleepText(minutes: sleepAverage, bundle: bundle)
+                )
+            )
+        }
+        let head = String(
+            format: PopopxHealthBriefComposer.localized(
+                "Local briefs from the last %d days (%@ to %@):",
+                bundle: bundle
+            ),
+            window.count,
+            earliest.day,
+            latest.day
+        )
+
+        var deltas: [String] = []
+        if let a = earliest.steps, let b = latest.steps {
+            deltas.append(
+                deltaText(
+                    b - a,
+                    bundle: bundle,
+                    up: "steps up %d",
+                    down: "steps down %d",
+                    flat: "steps unchanged"
+                )
+            )
+        }
+        if let a = earliest.restingHeartRate, let b = latest.restingHeartRate {
+            deltas.append(
+                deltaText(
+                    b - a,
+                    bundle: bundle,
+                    up: "resting heart rate up %d bpm",
+                    down: "resting heart rate down %d bpm",
+                    flat: "resting heart rate unchanged"
+                )
+            )
+        }
+        if let a = earliest.sleepMinutes, let b = latest.sleepMinutes {
+            deltas.append(
+                deltaText(
+                    b - a,
+                    bundle: bundle,
+                    up: "sleep up %d min",
+                    down: "sleep down %d min",
+                    flat: "sleep unchanged"
+                )
+            )
+        }
+
+        var sentences = [head + facts.joined(separator: listSeparator)]
+        if !deltas.isEmpty {
+            sentences.append(
+                String(
+                    format: PopopxHealthBriefComposer.localized("Since the earliest day: %@", bundle: bundle),
+                    deltas.joined(separator: listSeparator)
+                )
+            )
+        }
+        let text = sentences.joined(separator: sentenceJoiner)
+            + PopopxHealthBriefComposer.localized(".", bundle: bundle)
+        return PopopxHealthTrendSummary(text: text, days: window.count)
     }
 
-    private static func deltaTextZh(_ delta: Int, unit: String) -> String {
-        if delta > 0 { return "增加 \(delta)\(unit)" }
-        if delta < 0 { return "减少 \(-delta)\(unit)" }
-        return "持平"
-    }
-
-    private static func deltaTextEn(_ delta: Int, unit: String) -> String {
-        if delta > 0 { return "up \(delta)\(unit)" }
-        if delta < 0 { return "down \(-delta)\(unit)" }
-        return "unchanged"
+    private static func deltaText(
+        _ delta: Int,
+        bundle: Bundle,
+        up: String,
+        down: String,
+        flat: String
+    ) -> String {
+        if delta > 0 {
+            return String(format: PopopxHealthBriefComposer.localized(up, bundle: bundle), delta)
+        }
+        if delta < 0 {
+            return String(format: PopopxHealthBriefComposer.localized(down, bundle: bundle), -delta)
+        }
+        return PopopxHealthBriefComposer.localized(flat, bundle: bundle)
     }
 
     // MARK: Polish prompt

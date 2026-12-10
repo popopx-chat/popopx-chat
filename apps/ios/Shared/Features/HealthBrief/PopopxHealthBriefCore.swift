@@ -188,130 +188,83 @@ enum PopopxHealthBriefLanguage: String, Sendable {
 /// Deterministic morning-card copy. This is the brief's floor: it always produces a complete,
 /// factual text from the metrics alone, which is what the intent dialog, the Discover page and
 /// the AI refinement all start from.
+///
+/// Copy comes from `Localizable.strings` through the passed bundle (English text is the key), so
+/// the brief speaks every shipped language, not just the two the stored `language` field knows.
 enum PopopxHealthBriefComposer {
     struct Composed: Equatable, Sendable {
         let text: String
         let dialog: String
     }
 
-    static func compose(_ metrics: PopopxHealthBriefMetrics, language: PopopxHealthBriefLanguage) -> Composed {
-        switch language {
-        case .zh: return composeZh(metrics)
-        case .en: return composeEn(metrics)
+    static func compose(_ metrics: PopopxHealthBriefMetrics, bundle: Bundle = .main) -> Composed {
+        var lines = [localized("Good morning. Here is today's local health brief.", bundle: bundle)]
+        if let steps = metrics.steps {
+            let verdict: String
+            switch steps {
+            case 10_000...: verdict = localized("your activity target is met", bundle: bundle)
+            case 6_000...: verdict = localized("close to your usual activity", bundle: bundle)
+            default: verdict = localized("a quieter day than usual", bundle: bundle)
+            }
+            lines.append(String(format: localized("Steps: %d — %@.", bundle: bundle), steps, verdict))
         }
+        if let heartRate = metrics.restingHeartRate {
+            let verdict: String
+            switch heartRate {
+            case ...60: verdict = localized("recovery looks good", bundle: bundle)
+            case ...75: verdict = localized("within the normal range", bundle: bundle)
+            default: verdict = localized("a little high — take it easy today", bundle: bundle)
+            }
+            lines.append(String(format: localized("Resting heart rate: %d bpm — %@.", bundle: bundle), heartRate, verdict))
+        }
+        if let sleep = metrics.sleepMinutes {
+            let verdict: String
+            switch sleep {
+            case 420...: verdict = localized("plenty of rest", bundle: bundle)
+            case 360...: verdict = localized("slightly short", bundle: bundle)
+            default: verdict = localized("clearly short", bundle: bundle)
+            }
+            lines.append(
+                String(
+                    format: localized("Sleep: %@ — %@.", bundle: bundle),
+                    sleepText(minutes: sleep, bundle: bundle),
+                    verdict
+                )
+            )
+        }
+        lines.append(advice(metrics, bundle: bundle))
+        return Composed(
+            text: lines.joined(separator: "\n"),
+            dialog: localized("Local health brief sealed on this phone.", bundle: bundle)
+        )
     }
 
-    static func sleepText(minutes: Int, language: PopopxHealthBriefLanguage) -> String {
+    static func sleepText(minutes: Int, bundle: Bundle = .main) -> String {
         let hours = minutes / 60
         let rest = minutes % 60
-        switch language {
-        case .zh:
-            if hours == 0 { return "\(rest) 分钟" }
-            if rest == 0 { return "\(hours) 小时" }
-            return "\(hours) 小时 \(rest) 分"
-        case .en:
-            if hours == 0 { return "\(rest) min" }
-            if rest == 0 { return "\(hours) h" }
-            return "\(hours) h \(rest) min"
-        }
+        if hours == 0 { return String(format: localized("%d min", bundle: bundle), rest) }
+        if rest == 0 { return String(format: localized("%d h", bundle: bundle), hours) }
+        return String(format: localized("%d h %d min", bundle: bundle), hours, rest)
     }
 
-    private static func composeZh(_ metrics: PopopxHealthBriefMetrics) -> Composed {
-        var lines = ["早安。这是今天的本地健康简报。"]
-        if let steps = metrics.steps {
-            let verdict: String
-            switch steps {
-            case 10_000...: verdict = "已达到活跃目标"
-            case 6_000...: verdict = "活动量接近日常"
-            default: verdict = "比平日略少"
-            }
-            lines.append("步数 \(steps)，\(verdict)。")
-        }
-        if let heartRate = metrics.restingHeartRate {
-            let verdict: String
-            switch heartRate {
-            case ...60: verdict = "恢复状态不错"
-            case ...75: verdict = "处于正常区间"
-            default: verdict = "略偏高，今天放慢节奏"
-            }
-            lines.append("静息心率 \(heartRate) bpm，\(verdict)。")
-        }
-        if let sleep = metrics.sleepMinutes {
-            let verdict: String
-            switch sleep {
-            case 420...: verdict = "睡眠充足"
-            case 360...: verdict = "稍显不足"
-            default: verdict = "明显偏少"
-            }
-            lines.append("睡眠 \(sleepText(minutes: sleep, language: .zh))，\(verdict)。")
-        }
-        lines.append(adviceZh(metrics))
-        return Composed(text: lines.joined(separator: "\n"), dialog: "本地健康简报已生成并加密保存。")
-    }
-
-    private static func adviceZh(_ metrics: PopopxHealthBriefMetrics) -> String {
+    private static func advice(_ metrics: PopopxHealthBriefMetrics, bundle: Bundle) -> String {
         if let sleep = metrics.sleepMinutes, sleep < 360 {
-            return "今天优先补觉，午后小憩 20 分钟。"
+            return localized("Prioritise an early night, and a 20-minute nap if you can.", bundle: bundle)
         }
         if let heartRate = metrics.restingHeartRate, heartRate > 75 {
-            return "以低强度活动为主，多喝水，留意恢复。"
+            return localized("Keep it low intensity, drink water, and watch recovery.", bundle: bundle)
         }
         if let steps = metrics.steps, steps >= 10_000 {
-            return "保持这个节奏，晚上拉伸十分钟。"
+            return localized("Keep the rhythm — stretch for ten minutes tonight.", bundle: bundle)
         }
         if let steps = metrics.steps, steps < 6_000 {
-            return "安排一次 20 分钟快走。"
+            return localized("Fit in a 20-minute brisk walk.", bundle: bundle)
         }
-        return "保持当前节奏，作息平稳。"
+        return localized("Hold the current pace — steady as it goes.", bundle: bundle)
     }
 
-    private static func composeEn(_ metrics: PopopxHealthBriefMetrics) -> Composed {
-        var lines = ["Good morning. Here is today's local health brief."]
-        if let steps = metrics.steps {
-            let verdict: String
-            switch steps {
-            case 10_000...: verdict = "your activity target is met"
-            case 6_000...: verdict = "close to your usual activity"
-            default: verdict = "a quieter day than usual"
-            }
-            lines.append("Steps: \(steps) — \(verdict).")
-        }
-        if let heartRate = metrics.restingHeartRate {
-            let verdict: String
-            switch heartRate {
-            case ...60: verdict = "recovery looks good"
-            case ...75: verdict = "within the normal range"
-            default: verdict = "a little high — take it easy today"
-            }
-            lines.append("Resting heart rate: \(heartRate) bpm — \(verdict).")
-        }
-        if let sleep = metrics.sleepMinutes {
-            let verdict: String
-            switch sleep {
-            case 420...: verdict = "plenty of rest"
-            case 360...: verdict = "slightly short"
-            default: verdict = "clearly short"
-            }
-            lines.append("Sleep: \(sleepText(minutes: sleep, language: .en)) — \(verdict).")
-        }
-        lines.append(adviceEn(metrics))
-        return Composed(text: lines.joined(separator: "\n"), dialog: "Local health brief sealed on this phone.")
-    }
-
-    private static func adviceEn(_ metrics: PopopxHealthBriefMetrics) -> String {
-        if let sleep = metrics.sleepMinutes, sleep < 360 {
-            return "Prioritise an early night, and a 20-minute nap if you can."
-        }
-        if let heartRate = metrics.restingHeartRate, heartRate > 75 {
-            return "Keep it low intensity, drink water, and watch recovery."
-        }
-        if let steps = metrics.steps, steps >= 10_000 {
-            return "Keep the rhythm — stretch for ten minutes tonight."
-        }
-        if let steps = metrics.steps, steps < 6_000 {
-            return "Fit in a 20-minute brisk walk."
-        }
-        return "Hold the current pace — steady as it goes."
+    static func localized(_ key: String, bundle: Bundle) -> String {
+        bundle.localizedString(forKey: key, value: nil, table: nil)
     }
 }
 
@@ -401,7 +354,7 @@ final class PopopxHealthBriefCenter: Sendable {
         let stamp = now()
         let metrics = try raw.normalized(now: stamp)
         let language = PopopxHealthBriefLanguage.current()
-        let composed = PopopxHealthBriefComposer.compose(metrics, language: language)
+        let composed = PopopxHealthBriefComposer.compose(metrics)
 
         var text = composed.text
         var source = PopopxHealthBrief.Source.rules

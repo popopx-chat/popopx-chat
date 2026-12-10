@@ -184,10 +184,16 @@ final class PopopxHealthBriefTests: XCTestCase {
 
     // MARK: - Composer
 
+    private func lproj(_ code: String) -> Bundle {
+        let path = Bundle.main.path(forResource: code, ofType: "lproj")!
+        return Bundle(path: path)!
+    }
+
     func testComposerZhThresholdsAndAdvice() {
+        let zh = lproj("zh-Hans")
         let high = PopopxHealthBriefComposer.compose(
             PopopxHealthBriefMetrics(day: "2026-12-05", steps: 12_000, restingHeartRate: 55, sleepMinutes: 470),
-            language: .zh
+            bundle: zh
         )
         XCTAssertTrue(high.text.contains("已达到活跃目标"))
         XCTAssertTrue(high.text.contains("恢复状态不错"))
@@ -197,7 +203,7 @@ final class PopopxHealthBriefTests: XCTestCase {
 
         let low = PopopxHealthBriefComposer.compose(
             PopopxHealthBriefMetrics(day: "2026-12-05", steps: 2_000, restingHeartRate: 90, sleepMinutes: 300),
-            language: .zh
+            bundle: zh
         )
         XCTAssertTrue(low.text.contains("比平日略少"))
         XCTAssertTrue(low.text.contains("略偏高"))
@@ -206,21 +212,23 @@ final class PopopxHealthBriefTests: XCTestCase {
     }
 
     func testComposerEnThresholdsAndSleepFormatting() {
+        let en = lproj("en")
+        let zh = lproj("zh-Hans")
         let high = PopopxHealthBriefComposer.compose(
             PopopxHealthBriefMetrics(day: "2026-12-05", steps: 12_000, restingHeartRate: 55, sleepMinutes: 470),
-            language: .en
+            bundle: en
         )
         XCTAssertTrue(high.text.contains("Steps: 12000"))
         XCTAssertTrue(high.text.contains("recovery looks good"))
         XCTAssertTrue(high.text.contains("7 h 50 min"))
         XCTAssertEqual(high.dialog, "Local health brief sealed on this phone.")
 
-        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 452, language: .zh), "7 小时 32 分")
-        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 480, language: .zh), "8 小时")
-        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 45, language: .zh), "45 分钟")
-        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 452, language: .en), "7 h 32 min")
-        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 480, language: .en), "8 h")
-        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 45, language: .en), "45 min")
+        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 452, bundle: zh), "7 小时 32 分")
+        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 480, bundle: zh), "8 小时")
+        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 45, bundle: zh), "45 分钟")
+        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 452, bundle: en), "7 h 32 min")
+        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 480, bundle: en), "8 h")
+        XCTAssertEqual(PopopxHealthBriefComposer.sleepText(minutes: 45, bundle: en), "45 min")
     }
 
     // MARK: - Narrator seam
@@ -243,5 +251,111 @@ final class PopopxHealthBriefTests: XCTestCase {
         XCTAssertTrue(prompt.contains("DRAFT TEXT"))
         let english = PopopxHealthBriefCenter.narrationPrompt(draft: "DRAFT TEXT", language: .en)
         XCTAssertTrue(english.contains("English"))
+    }
+}
+
+/// Pins the health-brief surface to the shipped localization tables: the Discover entry and
+/// the generated brief copy must resolve in every shipped language, never falling back to the
+/// English key, with “Apple Watch” kept as the proper noun.
+final class PopopxHealthBriefLocalizationTests: XCTestCase {
+
+    private static let locales = [
+        "ar", "bg", "cs", "de", "es", "fi", "fr", "hu", "it", "ja",
+        "ko", "nl", "pl", "pt-BR", "ru", "th", "tr", "uk", "zh-Hans", "zh-Hant",
+    ]
+
+    private func lproj(_ code: String) -> Bundle {
+        let path = Bundle.main.path(forResource: code, ofType: "lproj")!
+        return Bundle(path: path)!
+    }
+
+    private func text(_ key: String, in code: String) -> String {
+        lproj(code).localizedString(forKey: key, value: nil, table: nil)
+    }
+
+    func testEntryTitleIsTranslatedInEveryShippedLanguage() {
+        let key = "Apple Watch morning brief"
+        for code in Self.locales {
+            let value = text(key, in: code)
+            XCTAssertNotEqual(value, key, "title still English in \(code)")
+            XCTAssertFalse(value.isEmpty, "empty title in \(code)")
+            XCTAssertTrue(value.contains("Apple Watch"), "proper noun dropped in \(code): \(value)")
+        }
+    }
+
+    func testZhHansDiscoverSurfaceCarriesNoBareEnglish() {
+        let title = text("Apple Watch morning brief", in: "zh-Hans")
+        XCTAssertEqual(title, "Apple Watch 晨间健康简报")
+        let surfaceKeys = [
+            "Nothing is collected in the background — your Shortcut triggers one local read; everything stays on this phone.",
+            "No background health reads, ever",
+            "Latest brief",
+            "Sealed on this phone",
+            "No brief yet",
+            "Steps",
+            "Resting heart rate",
+            "Sleep",
+            "On-device advice",
+            "Open Shortcuts",
+            "Weekly trend",
+            "Erase all health records",
+            "Cancel",
+        ]
+        for key in surfaceKeys {
+            let value = text(key, in: "zh-Hans")
+            XCTAssertFalse(value.isEmpty, "empty zh-Hans value for \(key)")
+            XCTAssertNotEqual(value, key, "untranslated zh-Hans surface: \(key)")
+        }
+    }
+
+    func testZhHansGeneratedBriefSpeaksChinese() {
+        let zh = lproj("zh-Hans")
+        let composed = PopopxHealthBriefComposer.compose(
+            PopopxHealthBriefMetrics(day: "2026-12-05", steps: 12_000, restingHeartRate: 55, sleepMinutes: 470),
+            bundle: zh
+        )
+        for fragment in [
+            "早安", "已达到活跃目标", "步数 12000",
+            "恢复状态不错", "静息心率 55 bpm", "睡眠 7 小时 50 分", "保持这个节奏",
+        ] {
+            XCTAssertTrue(composed.text.contains(fragment), "missing \(fragment) in:\n\(composed.text)")
+        }
+        XCTAssertFalse(composed.text.contains("Good morning"), "the English key leaked into the zh brief")
+        XCTAssertEqual(composed.dialog, "本地健康简报已生成并加密保存。")
+    }
+
+    func testZhHansTrendSummarySpeaksChinese() {
+        let zh = lproj("zh-Hans")
+        let briefs = [
+            briefFixture(day: "2027-01-13", steps: 1_000, heart: 50, sleep: 400),
+            briefFixture(day: "2027-01-14", steps: 2_000, heart: 60, sleep: 420),
+            briefFixture(day: "2027-01-15", steps: 3_000, heart: 70, sleep: 440),
+        ]
+        let summary = PopopxHealthTrendAnalyzer.rulesSummary(briefs, bundle: zh)
+        XCTAssertEqual(
+            summary?.text,
+            "最近 3 天的本地简报（2027-01-13 至 2027-01-15）：平均步数 2000，平均静息心率 60 bpm，"
+                + "平均睡眠 7 小时。与最早一天相比，步数增加 2000，静息心率增加 20 bpm，睡眠增加 40 分钟。"
+        )
+    }
+
+    private func briefFixture(
+        day: String,
+        steps: Int? = nil,
+        heart: Int? = nil,
+        sleep: Int? = nil
+    ) -> PopopxHealthBrief {
+        PopopxHealthBrief(
+            id: day,
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+            day: day,
+            steps: steps,
+            restingHeartRate: heart,
+            sleepMinutes: sleep,
+            text: "text",
+            dialog: "dialog",
+            source: .rules,
+            language: "en"
+        )
     }
 }
