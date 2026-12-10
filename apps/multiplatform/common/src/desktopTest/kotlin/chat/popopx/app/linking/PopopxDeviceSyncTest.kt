@@ -5,6 +5,7 @@ import chat.popopx.common.commerce.PopopxBadgeSource
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.commerce.PopopxNodeVoucher
 import chat.popopx.common.commerce.PopopxVoucherState
+import chat.popopx.common.health.PopopxHealthBrief
 import chat.popopx.common.linking.PopopxAuthorizeResult
 import chat.popopx.common.linking.PopopxDeviceSyncOps
 import chat.popopx.common.linking.PopopxDeviceSyncWire
@@ -71,16 +72,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // The phone half of the PPXSYNC1 wire (`feat/macos-client` .../pairing/PopopxDeviceSync.kt is the
-// producer contract): `PPXSYNC1|<kind>|<id>|urlencoded(payload)` for all twelve kinds, the AES-GCM
-// history snapshot keyed by SHA-256(token), the ENTITLEMENT / GIFT_CARDS snapshots sealed under the
-// same key, the plaintext PROFILE_SNAPSHOT, and the `PPX-REVOKE 1 <token>` line. The loopback test
-// below drives the real socket, not a mock.
+// producer contract): `PPXSYNC1|<kind>|<id>|urlencoded(payload)` for all thirteen kinds (twelve data
+// kinds plus REVOKE), the AES-GCM history snapshot keyed by SHA-256(token), the ENTITLEMENT /
+// GIFT_CARDS / HEALTH snapshots sealed under the same key, the plaintext PROFILE_SNAPSHOT, and the
+// `PPX-REVOKE 1 <token>` line. The loopback test below drives the real socket, not a mock.
 private const val TOKEN = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" // 24 zero bytes, unpadded base64url
 
 class PopopxDeviceSyncTest {
   @Test
   fun everyKindRoundTripsThroughTheCodec() {
-    assertEquals(12, PopopxDeviceSyncWire.Kind.values().size)
+    assertEquals(13, PopopxDeviceSyncWire.Kind.values().size)
     val payload = mapOf(
       "text" to "a b&c=d|e",
       "name" to "Zoë 東京",
@@ -327,7 +328,7 @@ class PopopxDeviceSyncTest {
       val prior = PopopxPhoneSync.persistOnAuthorize
       PopopxPhoneSync.persistOnAuthorize = false
       try {
-        val authorized = async(Dispatchers.IO) { PopopxPhoneSync.authorize(offer, "test phone", syncHistory = false) }
+        val authorized = async(Dispatchers.IO) { PopopxPhoneSync.authorize(offer, "test phone") }
         val seen = ArrayList<Pair<String, Int>>()
         repeat(3) {
           val packet = DatagramPacket(ByteArray(1024), 1024)
@@ -361,7 +362,7 @@ class PopopxDeviceSyncTest {
       PopopxPhoneSync.persistOnAuthorize = false
       PopopxPhoneSync.ackTimeoutMs = 700
       try {
-        val authorized = async(Dispatchers.IO) { PopopxPhoneSync.authorize(offer, null, syncHistory = false) }
+        val authorized = async(Dispatchers.IO) { PopopxPhoneSync.authorize(offer, null) }
         repeat(3) { mac.receive(DatagramPacket(ByteArray(1024), 1024)) }
         assertEquals(PopopxAuthorizeResult.NoAck, withTimeout(10_000) { authorized.await() })
         // A silent network must not leave a persisted "linked" record behind.
@@ -391,7 +392,7 @@ class PopopxDeviceSyncTest {
     val prior = PopopxPhoneSync.persistOnAuthorize
     PopopxPhoneSync.persistOnAuthorize = false
     try {
-      assertEquals(PopopxAuthorizeResult.SendFailed, PopopxPhoneSync.authorize(offer, null, syncHistory = false))
+      assertEquals(PopopxAuthorizeResult.SendFailed, PopopxPhoneSync.authorize(offer, null))
     } finally {
       PopopxPhoneSync.persistOnAuthorize = prior
       PopopxPhoneSync.stop()
@@ -411,12 +412,12 @@ class PopopxDeviceSyncTest {
       PopopxPhoneSync.persistOnAuthorize = false
       PopopxPhoneSync.ackTimeoutMs = 700
       try {
-        val first = async(Dispatchers.IO) { PopopxPhoneSync.authorize(offer, null, syncHistory = false) }
+        val first = async(Dispatchers.IO) { PopopxPhoneSync.authorize(offer, null) }
         repeat(3) { mac.receive(DatagramPacket(ByteArray(1024), 1024)) }
         // The first call is now parked in its ACK window; a duplicate submit is refused at once.
         assertEquals(
           PopopxAuthorizeResult.Busy,
-          withTimeout(5_000) { PopopxPhoneSync.authorize(offer, null, syncHistory = false) },
+          withTimeout(5_000) { PopopxPhoneSync.authorize(offer, null) },
         )
         // Nothing new reached the wire: the refused call must not replay the handshake.
         mac.soTimeout = 400
@@ -432,18 +433,19 @@ class PopopxDeviceSyncTest {
   }
 
   @Test
-  fun theAuthorizationPayloadIsTheRosterPlusTheSealedEntitlementDays() {
-    // What the Mac receives the moment a link exists: every roster row (the contacts snapshot),
-    // the sealed entitlement (whose expiresAtMs IS the remaining-days source the desktop renders),
-    // the profile frame (name/avatar/bio) and the sealed gift-card table. Driven through the
-    // recording sender, so the test composes the real envelopes without a socket or the host's
-    // journal file.
+  fun theAuthorizationPayloadIsTheRosterPlusTheSealedSnapshots() {
+    // What the Mac receives when the Step-3 session releases the gate: every roster row (the
+    // contacts snapshot), the sealed entitlement (whose expiresAtMs IS the remaining-days source
+    // the desktop renders), the profile frame (name/avatar/bio), the sealed gift-card table and
+    // the sealed health briefing. Driven through the recording sender, so the test composes the
+    // real envelopes without a socket or the host's journal file.
     val seen = ArrayList<String>()
     val priorRoster = PopopxPhoneSync.rosterSource
     val priorChats = PopopxPhoneSync.chatSource
     val priorEnt = PopopxPhoneSync.entitlementSource
     val priorProfile = PopopxPhoneSync.profileSource
     val priorGift = PopopxPhoneSync.giftCardsSource
+    val priorHealth = PopopxPhoneSync.healthSource
     val priorSender = PopopxPhoneSync.envelopeSender
     val expiry = 1_795_614_944_123L
     PopopxPhoneSync.rosterSource = {
@@ -473,6 +475,12 @@ class PopopxDeviceSyncTest {
         ),
       )
     }
+    PopopxPhoneSync.healthSource = {
+      PopopxHealthBrief(
+        date = "2026-12-10", steps = 8_432, restingHrBpm = 62, sleepMinutes = 452,
+        importedAtMs = 1_765_000_000_000,
+      )
+    }
     PopopxPhoneSync.envelopeSender = { _, text ->
       seen += text
       true
@@ -486,10 +494,9 @@ class PopopxDeviceSyncTest {
         syncPort = 9,
         token = TOKEN,
         linkedAtMs = 0,
-        syncHistory = false,
       )
       PopopxPhoneSync.pushAuthorizationPayload(record)
-      assertEquals(5, seen.size)
+      assertEquals(6, seen.size)
       val decoded = seen.map { assertNotNull(PopopxDeviceSyncWire.decode(it)) }
       assertEquals(
         listOf(
@@ -498,6 +505,7 @@ class PopopxDeviceSyncTest {
           PopopxDeviceSyncWire.Kind.ENTITLEMENT_SNAPSHOT,
           PopopxDeviceSyncWire.Kind.PROFILE_SNAPSHOT,
           PopopxDeviceSyncWire.Kind.GIFT_CARDS_SNAPSHOT,
+          PopopxDeviceSyncWire.Kind.HEALTH_SNAPSHOT,
         ),
         decoded.map { it.kind },
       )
@@ -544,12 +552,31 @@ class PopopxDeviceSyncTest {
       )
       assertFalse(giftsPlain.contains("tx-1"))
       assertFalse(giftsPlain.contains("jw-1"))
+      // The health briefing rides the same payload, sealed, in the Mac's snapshot field names.
+      val health = decoded[5]
+      assertEquals("health-1765000000000", health.id)
+      val healthPlain = String(
+        assertNotNull(
+          PopopxDeviceSyncWire.openSnapshot(
+            b64.decode(health.payload.getValue("data")),
+            b64.decode(health.payload.getValue("iv")),
+            TOKEN,
+          ),
+        ),
+        Charsets.UTF_8,
+      )
+      assertEquals(
+        "{\"day\":\"2026-12-10\",\"restingHeartRate\":62,\"sleepMinutes\":452,\"steps\":8432," +
+          "\"updatedAtMs\":1765000000000}",
+        healthPlain,
+      )
     } finally {
       PopopxPhoneSync.rosterSource = priorRoster
       PopopxPhoneSync.chatSource = priorChats
       PopopxPhoneSync.entitlementSource = priorEnt
       PopopxPhoneSync.profileSource = priorProfile
       PopopxPhoneSync.giftCardsSource = priorGift
+      PopopxPhoneSync.healthSource = priorHealth
       PopopxPhoneSync.envelopeSender = priorSender
     }
   }
@@ -860,18 +887,207 @@ class PopopxDeviceSyncTest {
   }
 
   @Test
-  fun authorizeShipsThePayloadBeforeItReportsLinked() {
-    // The ordering the Mac relies on: "authorized" on this phone must imply "the Mac already has
-    // the contacts and the paid state". Census the engine source: the payload push sits inside
-    // the persisted authorize path, after the journal reset and before the final Linked return.
+  fun theHealthSnapshotUsesTheMacFieldNames() {
+    // Mac contract (desktop/.../pairing/PopopxDeviceSync.kt `applyHealth` + common
+    // `PopopxHealthSnapshot`): day yyyy-MM-dd, optional steps/restingHeartRate/sleepMinutes,
+    // updatedAtMs; ranges 0…200_000 / 20…220 / 0…1_440. Sealed under SHA-256(token) like the
+    // entitlement and gift cards.
+    val brief = PopopxHealthBrief(
+      date = "2026-12-10", steps = 8_432, restingHrBpm = 62, sleepMinutes = 452,
+      importedAtMs = 1_765_000_000_000,
+    )
+    val envelope = assertNotNull(PopopxDeviceSyncOps.healthEnvelope(brief, TOKEN))
+    assertEquals(PopopxDeviceSyncWire.Kind.HEALTH_SNAPSHOT, envelope.kind)
+    assertEquals("health-1765000000000", envelope.id)
+    assertEquals(listOf("alg", "iv", "data"), envelope.payload.keys.toList())
+    assertEquals("AES-GCM", envelope.payload.getValue("alg"))
+    val b64 = Base64.getUrlDecoder()
+    val plain = String(
+      assertNotNull(
+        PopopxDeviceSyncWire.openSnapshot(
+          b64.decode(envelope.payload.getValue("data")),
+          b64.decode(envelope.payload.getValue("iv")),
+          TOKEN,
+        ),
+      ),
+      Charsets.UTF_8,
+    )
+    // Sorted keys, no whitespace; every key is a Mac field name.
+    assertEquals(
+      "{\"day\":\"2026-12-10\",\"restingHeartRate\":62,\"sleepMinutes\":452,\"steps\":8432," +
+        "\"updatedAtMs\":1765000000000}",
+      plain,
+    )
+    val obj = Json.parseToJsonElement(plain).jsonObject
+    assertEquals("2026-12-10", obj.getValue("day").jsonPrimitive.content)
+    assertEquals(8_432, obj.getValue("steps").jsonPrimitive.int)
+    assertEquals(62, obj.getValue("restingHeartRate").jsonPrimitive.int)
+    assertEquals(452, obj.getValue("sleepMinutes").jsonPrimitive.int)
+    assertEquals(1_765_000_000_000L, obj.getValue("updatedAtMs").jsonPrimitive.long)
+
+    // This ledger accepts a resting HR up to 250; the Mac's reader only 220. Out-of-range fields
+    // are dropped HERE, never sent for the Mac to repair or reject.
+    val hot = openedJson(assertNotNull(PopopxDeviceSyncOps.healthEnvelope(brief.copy(restingHrBpm = 240), TOKEN)))
+    assertFalse("restingHeartRate" in hot)
+    assertEquals(8_432, hot.getValue("steps").jsonPrimitive.int)
+    // Nothing inside the Mac's ranges survives ⇒ no frame at all.
+    assertNull(
+      PopopxDeviceSyncOps.healthEnvelope(
+        brief.copy(steps = -1, restingHrBpm = 250, sleepMinutes = 1_441), TOKEN,
+      ),
+    )
+    // No metric at all is silence, not an empty row.
+    assertNull(PopopxDeviceSyncOps.healthEnvelope(brief.copy(steps = null, restingHrBpm = null, sleepMinutes = null), TOKEN))
+    assertNull(PopopxDeviceSyncOps.healthEnvelope(null, TOKEN))
+    // Empty token (half-gone link) and a non-calendar day never seal.
+    assertNull(PopopxDeviceSyncOps.healthEnvelope(brief, ""))
+    assertNull(PopopxDeviceSyncOps.healthEnvelope(brief.copy(date = "2026-02-30"), TOKEN))
+    assertNull(PopopxDeviceSyncOps.healthEnvelope(brief.copy(date = "2026-2-3"), TOKEN))
+    // The signature tracks every stored field; updatedAtMs distinguishes two same-day rows.
+    val sig = PopopxDeviceSyncOps.healthSignature(brief)
+    assertEquals(sig, PopopxDeviceSyncOps.healthSignature(brief.copy()))
+    assertNotEquals(sig, PopopxDeviceSyncOps.healthSignature(brief.copy(steps = 1)))
+    assertNotEquals(sig, PopopxDeviceSyncOps.healthSignature(brief.copy(importedAtMs = 1L)))
+    assertEquals("", PopopxDeviceSyncOps.healthSignature(null))
+    // Fail-closed crypto, like the other sealed snapshots.
+    val data = b64.decode(envelope.payload.getValue("data"))
+    val iv = b64.decode(envelope.payload.getValue("iv"))
+    assertNull(PopopxDeviceSyncWire.openSnapshot(data, iv, "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"))
+    assertNull(
+      PopopxDeviceSyncWire.openSnapshot(
+        data.copyOf().also { it[0] = (it[0].toInt() xor 0x01).toByte() }, iv, TOKEN,
+      ),
+    )
+  }
+
+  @Test
+  fun stepOneAuthorizeSendsNoPayloadAndNoMirror() {
+    // The Mac's three-step gate: binding must not contradict 「Mac 未确认此次关联」 by shipping data
+    // early. Census the engine source: authorize() ends at the listener; the payload and the
+    // mirror live in confirmSessionNow(), which fires when the `Use from desktop` session is up —
+    // the same session the Mac's held-frame gate unlocks on.
     val src = sources("common/src/commonMain/kotlin/chat/popopx/common/linking/PopopxDeviceSync.kt")
     assertTrue(src.contains("authorizeLock.tryLock()"), "the engine-level re-entry lock is gone")
     assertTrue(src.contains("PopopxAuthorizeResult.Busy"), "the duplicate submit must surface as Busy")
-    val persistGate = src.indexOf("if (!persistOnAuthorize)")
-    val push = src.indexOf("runCatching { pushAuthorizationPayload(record) }")
-    val linked = src.lastIndexOf("PopopxAuthorizeResult.Linked(did)")
-    assertTrue(persistGate in 1 until push, "payload push must stay inside the persisted path")
-    assertTrue(push in persistGate until linked, "payload must leave before Linked is reported")
+    // The old single-step switch is gone from the engine too, not just hidden in the UI.
+    assertFalse("syncHistory" in src, "the bind-time history choice must not exist")
+
+    val authorizeStart = src.indexOf("suspend fun authorize(")
+    val restoreStart = src.indexOf("private fun restorePrior(")
+    assertTrue(authorizeStart in 1 until restoreStart, "authorize body not found")
+    val authorizeBody = src.substring(authorizeStart, restoreStart)
+    // Positive control: the listener IS attached at bind time (the ACK and inbound frames land on it).
+    assertTrue("startListening(record)" in authorizeBody, "Step 1 must attach the listener")
+    assertTrue("sessionConnected()" in authorizeBody, "a live Step-3 session must be honoured at bind")
+    for (forbidden in listOf(
+      "pushAuthorizationPayload", "pushHistory", "startMirror",
+      "pushEntitlement", "pushProfile", "pushGiftCards", "pushHealth",
+    )) {
+      assertFalse(forbidden in authorizeBody, "authorize must not '$forbidden': Step 1 binds the device only")
+    }
+
+    val confirmStart = src.indexOf("internal suspend fun confirmSessionNow(")
+    val catchUpStart = src.indexOf("fun catchUpEntitlement(")
+    assertTrue(confirmStart in 1 until catchUpStart, "confirmSessionNow body not found")
+    val confirmBody = src.substring(confirmStart, catchUpStart)
+    for (required in listOf(
+      "sessionLatch.compareAndSet(false, true)", "startListening", "startMirror",
+      "pushAuthorizationPayload", "pushHistory", "delay(initialSyncDelayMs)",
+    )) {
+      assertTrue(required in confirmBody, "the Step-3 release must contain '$required'")
+    }
+
+    val stopStart = src.indexOf("fun stop()")
+    assertTrue(catchUpStart in 1 until stopStart, "catchUpEntitlement body not found")
+    val catchUpBody = src.substring(catchUpStart, stopStart)
+    assertTrue("sessionSyncConfirmed" in catchUpBody, "the foreground catch-up must gate on the Step-3 latch")
+    // The observer is the phone-side counterpart of the Mac's currentRemoteHost gate.
+    assertTrue("snapshotFlow" in src && "connectedToRemote" in src)
+  }
+
+  @Test
+  fun confirmSessionReleasesTheHeldFrameSetExactlyOnce() = runBlocking {
+    // What the Mac's gate unlocks on: the phone-side `Use from desktop` session. Driving the
+    // real release with the recording sender proves composition and ordering (roster, sealed
+    // snapshots, profile, then history) and the one-shot latch (observer + catch-up racing).
+    val seen = java.util.Collections.synchronizedList(ArrayList<String>())
+    val priorRoster = PopopxPhoneSync.rosterSource
+    val priorChats = PopopxPhoneSync.chatSource
+    val priorEnt = PopopxPhoneSync.entitlementSource
+    val priorProfile = PopopxPhoneSync.profileSource
+    val priorGift = PopopxPhoneSync.giftCardsSource
+    val priorHealth = PopopxPhoneSync.healthSource
+    val priorHistory = PopopxPhoneSync.historySource
+    val priorDelay = PopopxPhoneSync.initialSyncDelayMs
+    val priorSender = PopopxPhoneSync.envelopeSender
+    PopopxPhoneSync.rosterSource = {
+      listOf(
+        PopopxDeviceSyncWire.Envelope(
+          PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT, "c1", mapOf("id" to "1", "name" to "Alice"),
+        ),
+      )
+    }
+    PopopxPhoneSync.chatSource = { emptyList() }
+    PopopxPhoneSync.entitlementSource = {
+      PopopxEntitlementSnapshot("active", "monthly", 1_795_614_944_123L, 42, 1_795_615_000_000)
+    }
+    PopopxPhoneSync.profileSource = {
+      PopopxProfileSnapshot("Alice", "Alice Example", null, null, null)
+    }
+    PopopxPhoneSync.giftCardsSource = { PopopxDeviceSyncOps.giftCardsSnapshot(emptyList()) }
+    PopopxPhoneSync.healthSource = {
+      PopopxHealthBrief(date = "2026-12-10", steps = 8_432, importedAtMs = 1_765_000_000_000)
+    }
+    PopopxPhoneSync.historySource = { _, _, _ ->
+      PopopxDeviceSyncWire.Envelope(
+        PopopxDeviceSyncWire.Kind.HISTORY_SNAPSHOT, "history-1",
+        mapOf("alg" to "AES-GCM", "count" to "0"),
+      )
+    }
+    PopopxPhoneSync.initialSyncDelayMs = 20
+    PopopxPhoneSync.envelopeSender = { _, text ->
+      seen += text
+      true
+    }
+    try {
+      val record = PopopxLinkedDesktop(
+        deviceId = "mac-1",
+        macName = "Mac Studio",
+        lanAddress = "127.0.0.1",
+        handshakePort = 9,
+        syncPort = 9,
+        token = TOKEN,
+        linkedAtMs = 0,
+      )
+      PopopxPhoneSync.confirmSessionNow(record)
+      val decoded = seen.map { assertNotNull(PopopxDeviceSyncWire.decode(it)) }
+      assertEquals(
+        listOf(
+          PopopxDeviceSyncWire.Kind.CONTACTS_SNAPSHOT,
+          PopopxDeviceSyncWire.Kind.ENTITLEMENT_SNAPSHOT,
+          PopopxDeviceSyncWire.Kind.PROFILE_SNAPSHOT,
+          PopopxDeviceSyncWire.Kind.GIFT_CARDS_SNAPSHOT,
+          PopopxDeviceSyncWire.Kind.HEALTH_SNAPSHOT,
+          PopopxDeviceSyncWire.Kind.HISTORY_SNAPSHOT,
+        ),
+        decoded.map { it.kind },
+      )
+      // One-shot per link-run: the observer re-firing on the same session must not replay the set.
+      val count = seen.size
+      PopopxPhoneSync.confirmSessionNow(record)
+      assertEquals(count, seen.size, "the Step-3 release must stay one-shot")
+    } finally {
+      PopopxPhoneSync.rosterSource = priorRoster
+      PopopxPhoneSync.chatSource = priorChats
+      PopopxPhoneSync.entitlementSource = priorEnt
+      PopopxPhoneSync.profileSource = priorProfile
+      PopopxPhoneSync.giftCardsSource = priorGift
+      PopopxPhoneSync.healthSource = priorHealth
+      PopopxPhoneSync.historySource = priorHistory
+      PopopxPhoneSync.initialSyncDelayMs = priorDelay
+      PopopxPhoneSync.envelopeSender = priorSender
+      PopopxPhoneSync.stop()
+    }
   }
 
   private fun sources(relative: String): String {

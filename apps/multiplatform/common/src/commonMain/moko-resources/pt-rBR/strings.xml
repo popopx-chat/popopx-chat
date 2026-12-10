@@ -4441,15 +4441,12 @@
   <string name="link_device_device">Dispositivo</string>
   <string name="link_device_address">Endereço</string>
   <string name="link_device_expires">Expira</string>
-  <string name="link_device_sync_history">Sincronizar conversas recentes</string>
-  <string name="link_device_sync_history_note">Envia um snapshot criptografado das mensagens em cache após o pareamento. Desative para parear sem histórico.</string>
+  <string name="link_device_phase_note">Os dados só são enviados depois de escolher uma conta no Mac e escanear o código "Use from desktop".</string>
   <string name="link_device_sync_port">Porta de sincronização</string>
   <string name="me_linked_devices">Dispositivos vinculados</string>
   <string name="linked_devices_empty">Nenhum desktop vinculado. Escaneie o QR de pareamento exibido no Mac para vincular.</string>
   <string name="linked_devices_address">Endereço de sincronização</string>
   <string name="linked_devices_linked_at">Vinculado em</string>
-  <string name="linked_devices_on">Ativado</string>
-  <string name="linked_devices_off">Desativado</string>
   <string name="linked_devices_stats">Atividade de sincronização</string>
   <string name="linked_devices_stat_sent">Envelopes enviados</string>
   <string name="linked_devices_stat_received">Envelopes recebidos</string>
@@ -4989,7 +4986,7 @@
   <string name="me_badge_lifetime_short">Permanente</string>
   <string name="popopx_badge_detail_plan_lifetime">Permanente (sem expiração)</string>
     <string name="popopx_relay_network_neutral">Rede de retransmissão criptografada POPOPX</string>
-  <string name="link_device_linked_toast">Autorizado e sincronizado com seu Mac</string>
+  <string name="link_device_linked_toast">Autorizado. Os dados sincronizam depois de escolher uma conta no Mac.</string>
   <string name="ai_engine_expired_prompt_title">É necessário ser membro para baixar modelos</string>
   <string name="ai_engine_expired_prompt_body">Seu teste ou assinatura terminou, então novos downloads de modelos estão pausados. O histórico de conversas e os modelos já instalados continuam disponíveis — ative sua assinatura para baixar novamente.</string>
   <string name="ai_engine_expired_prompt_cta">Ativar / Renovar</string>

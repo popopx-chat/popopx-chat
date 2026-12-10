@@ -1,5 +1,6 @@
 package chat.popopx.app.newchat
 
+import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.model.PopopxLinkKind
 import chat.popopx.common.model.PopopxScanRouter
 import chat.popopx.common.model.PopopxScannedPayload
@@ -7,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // The one classifier behind every entry that reads attacker-controlled text: the generic scan page,
@@ -160,6 +162,30 @@ class PopopxScanRouterTest {
     }
     assertIs<PopopxScannedPayload.DeviceLink>(classify(deviceLinkOffer))
     assertIs<PopopxScannedPayload.PecsPairing>(classify(pecsCode))
+  }
+
+  @Test
+  fun stepOneDeviceOffersAndStepThreeSessionInvitationsNeverCrossRoutes() {
+    // The Mac's three-step gate uses two different codes: Step 1 binds the device (link-device
+    // offer), Step 3 releases the payload (the remote-control `xrcp:` invitation shown after the
+    // account is picked). Their parsers are disjoint — an offer can never drive the session, an
+    // invitation can never bind a device, and neither is borrowable as the other's route.
+    assertIs<PopopxScannedPayload.DeviceLink>(classify(deviceLinkOffer))
+    assertIs<PopopxScannedPayload.RemoteCtrl>(classify(desktopInvitation))
+    assertFalse(PopopxScanRouter.isDesktopPairingInvitation(deviceLinkOffer))
+    assertFalse(PopopxScanRouter.isDesktopPairingInvitation(pecsCode))
+    assertNull(PopopxLinkOffer.parse(desktopInvitation))
+    assertNull(PopopxLinkOffer.parse(pecsCode))
+    assertNull(PopopxLinkOffer.parse(sealedInvite))
+    // A link-device body smuggled into the remote-control scheme is refused, not reinterpreted.
+    val smuggled = "xrcp:/" + deviceLinkOffer.substringAfter("popopx://link-device?")
+    assertEquals(PopopxLinkKind.Invalid, classify(smuggled, null).kind)
+    // A resolver that claims everything as a chat link still cannot turn it into a pairing code.
+    assertFalse(classify(smuggled, anyLink) is PopopxScannedPayload.DeviceLink)
+    assertFalse(classify(smuggled, anyLink) is PopopxScannedPayload.RemoteCtrl)
+    // The invitation stays its own route even when a resolver claims everything as a chat link.
+    assertIs<PopopxScannedPayload.RemoteCtrl>(classify(desktopInvitation, anyLink))
+    assertNull(PopopxLinkOffer.parse(desktopInvitation.replace("xrcp:/", "popopx://link-device?")))
   }
 
   @Test
