@@ -3193,8 +3193,10 @@ object ChatController {
               )
             }
             // The on-device auto-reply mount, beside the machine-line observers for the same
-            // reason: one read of the codebase-visible message shape, one serialized BG hop.
-            // Received 1:1 text only; the decider re-checks shape, activity and trust itself.
+            // reason: one read of the codebase-visible message shape. It hands off to the host's
+            // own inference lane and returns here at once — this handler must never sit behind a
+            // model generation, or the next message's UI update would. Received 1:1 text only;
+            // the decider re-checks shape, activity and trust itself.
             popopxAutoReplyObserveIncoming(rhId, cInfo, cItem)
           }
           ntfManager.notifyMessageReceived(rhId, r.user, cInfo, cItem)
