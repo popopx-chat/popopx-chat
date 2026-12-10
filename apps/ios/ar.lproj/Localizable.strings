@@ -5420,6 +5420,20 @@
 "No usable readings — fill in at least one health value and run the action again." = "لا توجد قراءات صالحة — أدخل قيمة صحية واحدة على الأقل ثم أعد تشغيل الإجراء.";
 "The brief could not be sealed. Unlock the phone once and try again." = "تعذر ختم الملخص. افتح قفل الهاتف مرة واحدة وأعد المحاولة.";
 
+/* Health sync — user-triggered one-shot HealthKit read (2026-12-10) */
+"No background health reads, ever" = "لا قراءة صحية في الخلفية، إطلاقًا";
+"POPOPX never reads health data in the background. Only when your Shortcut runs does the app read once, seal the brief on this phone, and upload nothing." = "لا يقرأ POPOPX البيانات الصحية في الخلفية أبدًا. فقط عند تشغيل الاختصار يقرأ التطبيق مرة واحدة، ويحفظ الملخص على هذا الهاتف، ولا يرفع أي شيء.";
+"Nothing is collected in the background — your Shortcut triggers one local read; everything stays on this phone." = "لا يُجمع أي شيء في الخلفية — اختصارك يشغّل قراءة محلية واحدة؛ وكل شيء يبقى على هذا الهاتف.";
+"Or add the “Sync Health Data to POPOPX” action — it reads once when the automation runs." = "أو أضف إجراء \"مزامنة البيانات الصحية مع POPOPX\" — يقرأ مرة واحدة عند تشغيل الأتمتة.";
+"Sync Health Data to POPOPX" = "مزامنة البيانات الصحية مع POPOPX";
+"Sync health data" = "مزامنة البيانات الصحية";
+"Reads steps, resting heart rate and sleep once — only when you run this action — and seals a morning brief on this phone. Nothing is read in the background." = "يقرأ عدد الخطوات ومعدل ضربات القلب أثناء الراحة والنوم مرة واحدة — فقط عند تشغيل هذا الإجراء — ويحفظ ملخصًا صباحيًا على هذا الهاتف. لا يُقرأ أي شيء في الخلفية.";
+"Seals a local morning health brief from values your Shortcut reads. Nothing is read in the background." = "يحفظ ملخصًا صحيًا صباحيًا محليًا من القيم التي يقرأها اختصارك. لا يُقرأ أي شيء في الخلفية.";
+"Health data is not available on this device." = "البيانات الصحية غير متاحة على هذا الجهاز.";
+"Health access is off. Allow POPOPX in the Health app, then run the action again." = "الوصول إلى الصحة متوقف. اسمح لـ POPOPX في تطبيق الصحة، ثم شغّل الإجراء مرة أخرى.";
+"No recent health readings were found on this device." = "لم يتم العثور على قراءات صحية حديثة على هذا الجهاز.";
+"The health read did not finish. Try again." = "لم تكتمل قراءة البيانات الصحية. حاول مرة أخرى.";
+
 /* PECS v1.2.1 Bluetooth hardware pairing */
 "Bluetooth is not available right now." = "البلوتوث غير متاح الآن.";
 "The device is no longer connected." = "لم يعد الجهاز متصلًا.";

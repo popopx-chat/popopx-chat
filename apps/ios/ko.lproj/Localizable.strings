@@ -5418,6 +5418,20 @@
 "No usable readings — fill in at least one health value and run the action again." = "사용 가능한 측정값이 없습니다 — 건강 값을 하나 이상 입력한 뒤 동작을 다시 실행하세요.";
 "The brief could not be sealed. Unlock the phone once and try again." = "브리핑을 봉인할 수 없습니다. 휴대폰 잠금을 한 번 해제한 뒤 다시 시도하세요.";
 
+/* Health sync — user-triggered one-shot HealthKit read (2026-12-10) */
+"No background health reads, ever" = "백그라운드에서 건강 데이터를 읽지 않아요";
+"POPOPX never reads health data in the background. Only when your Shortcut runs does the app read once, seal the brief on this phone, and upload nothing." = "POPOPX는 백그라운드에서 건강 데이터를 절대 읽지 않아요. 단축어가 실행될 때만 앱이 한 번 읽고, 브리프를 이 기기에 봉인하며, 아무것도 업로드하지 않아요.";
+"Nothing is collected in the background — your Shortcut triggers one local read; everything stays on this phone." = "백그라운드에서는 아무것도 수집하지 않아요 — 단축어가 로컬 읽기를 한 번 실행하며, 모든 것이 이 기기에만 남아요.";
+"Or add the “Sync Health Data to POPOPX” action — it reads once when the automation runs." = "또는 \"POPOPX로 건강 데이터 동기화\" 동작을 추가하세요 — 자동화가 실행될 때 한 번만 읽어요.";
+"Sync Health Data to POPOPX" = "POPOPX로 건강 데이터 동기화";
+"Sync health data" = "건강 데이터 동기화";
+"Reads steps, resting heart rate and sleep once — only when you run this action — and seals a morning brief on this phone. Nothing is read in the background." = "이 동작을 실행할 때에만 걸음 수, 안정 심박수, 수면을 한 번 읽고 아침 브리프를 이 기기에 봉인해요. 백그라운드에서는 아무것도 읽지 않아요.";
+"Seals a local morning health brief from values your Shortcut reads. Nothing is read in the background." = "단축어가 읽은 값으로 아침 건강 브리프를 이 기기에 봉인해요. 백그라운드에서는 아무것도 읽지 않아요.";
+"Health data is not available on this device." = "이 기기에서 건강 데이터를 사용할 수 없어요.";
+"Health access is off. Allow POPOPX in the Health app, then run the action again." = "건강 접근이 꺼져 있어요. 건강 앱에서 POPOPX를 허용한 뒤 동작을 다시 실행하세요.";
+"No recent health readings were found on this device." = "이 기기에서 최근 건강 측정값을 찾지 못했어요.";
+"The health read did not finish. Try again." = "건강 데이터 읽기가 끝나지 않았어요. 다시 시도하세요.";
+
 /* PECS v1.2.1 Bluetooth hardware pairing */
 "Bluetooth is not available right now." = "현재 블루투스를 사용할 수 없습니다.";
 "The device is no longer connected." = "기기가 더 이상 연결되어 있지 않습니다.";

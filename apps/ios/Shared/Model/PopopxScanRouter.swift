@@ -26,6 +26,8 @@ enum PopopxScannedPayload: Equatable {
     case opaqueChatLink(String)
     /// A plain POPOPX connection link.
     case chatLink(String)
+    /// A `popopx://health/sync` link: one user-requested health read, sealed on this phone.
+    case healthSync(String)
     /// A `@name` reference to a contact or group.
     case contactName(String)
     /// Matches none of the above.
@@ -35,7 +37,7 @@ enum PopopxScannedPayload: Equatable {
     var text: String {
         switch self {
         case let .desktopPairing(t), let .deviceLinkOffer(t), let .pecsPairing(t),
-             let .opaqueChatLink(t), let .chatLink(t), let .contactName(t):
+             let .healthSync(t), let .opaqueChatLink(t), let .chatLink(t), let .contactName(t):
             return t
         case .unknown:
             return ""
@@ -53,6 +55,7 @@ enum PopopxScanRouter {
     ) -> PopopxScannedPayload {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if isDesktopPairingInvitation(text) { return .desktopPairing(text) }
+        if PopopxHealthSyncRoute.matches(text) { return .healthSync(text) }
         if PopopxLinkOffer.parse(from: text) != nil { return .deviceLinkOffer(text) }
         if (try? PopopxPECSOffer.parse(uri: text, nowSeconds: nowSeconds)) != nil
             || PopopxPECSPairRequest(legacyText: text) != nil {

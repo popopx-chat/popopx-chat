@@ -790,6 +790,27 @@ private struct ConnectView: View {
             } else {
                 invalidCodeAlert()
             }
+        case let .healthSync(link):
+            // A Shortcut's one-shot trigger, not a chat connection: the router runs the read and
+            // reports through this page's own alert, which sits above the live scanner.
+            if let url = URL(string: link) {
+                let consumed = PopopxHealthSyncLinkRouter.shared.handleURLOpen(url) { message in
+                    alert = .newChatSomeAlert(alert: SomeAlert(
+                        alert: Alert(
+                            title: Text("Apple Watch morning brief"),
+                            message: Text(message)
+                        ),
+                        id: "healthSyncLink: \(message)"
+                    ))
+                }
+                if consumed {
+                    scannerPaused = true
+                } else {
+                    invalidCodeAlert()
+                }
+            } else {
+                invalidCodeAlert()
+            }
         case .chatLink, .opaqueChatLink:
             connect(text)
         case let .contactName(name):

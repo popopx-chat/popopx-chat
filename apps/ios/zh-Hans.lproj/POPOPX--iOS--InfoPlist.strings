@@ -7,6 +7,9 @@
 /* Privacy - Face ID Usage Description */
 "NSFaceIDUsageDescription" = "POPOPX 使用Face ID进行本地身份验证";
 
+/* Privacy - Health Share Usage Description */
+"NSHealthShareUsageDescription" = "仅当你运行健康同步操作或其快捷指令链接时，POPOPX 才会读取一次步数、静息心率和睡眠，并把简报加密保存在这台手机上。后台绝不读取任何数据。";
+
 /* Privacy - Local Network Usage Description */
 "NSLocalNetworkUsageDescription" = "POPOPX 使用本地网络访问，允许通过同一网络上的桌面应用程序使用用户聊天配置文件。";
 

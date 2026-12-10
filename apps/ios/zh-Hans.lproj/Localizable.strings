@@ -10820,6 +10820,20 @@ alert title */
 "No usable readings — fill in at least one health value and run the action again." = "没有可用的数值——请至少填写一项健康数据后重新运行。";
 "The brief could not be sealed. Unlock the phone once and try again." = "简报未能封存。请先解锁手机再试。";
 
+/* Health sync — user-triggered one-shot HealthKit read (2026-12-10) */
+"No background health reads, ever" = "后台绝不读取健康数据";
+"POPOPX never reads health data in the background. Only when your Shortcut runs does the app read once, seal the brief on this phone, and upload nothing." = "POPOPX 绝不在后台读取健康数据。只有当你运行快捷指令时，App 才读取一次、在本机封存简报，且不上传任何内容。";
+"Nothing is collected in the background — your Shortcut triggers one local read; everything stays on this phone." = "后台不采集任何数据——你的快捷指令触发一次本机读取；一切只留在这台手机上。";
+"Or add the “Sync Health Data to POPOPX” action — it reads once when the automation runs." = "或者添加「同步健康数据到 POPOPX」动作——自动化运行时它只读取一次。";
+"Sync Health Data to POPOPX" = "同步健康数据到 POPOPX";
+"Sync health data" = "同步健康数据";
+"Reads steps, resting heart rate and sleep once — only when you run this action — and seals a morning brief on this phone. Nothing is read in the background." = "仅当你运行此动作时，读取一次步数、静息心率和睡眠，并在本机封存一份晨间简报。后台不读取任何数据。";
+"Seals a local morning health brief from values your Shortcut reads. Nothing is read in the background." = "根据你的快捷指令读取的数值，在本机封存一份晨间健康简报。后台不读取任何数据。";
+"Health data is not available on this device." = "此设备上没有可用的健康数据。";
+"Health access is off. Allow POPOPX in the Health app, then run the action again." = "健康访问已关闭。请在「健康」App 中允许 POPOPX，然后重新运行该动作。";
+"No recent health readings were found on this device." = "此设备上未找到最近的健康数据。";
+"The health read did not finish. Try again." = "健康数据读取未完成，请重试。";
+
 /* PECS v1.2.1 Bluetooth hardware pairing */
 "Bluetooth is not available right now." = "蓝牙当前不可用。";
 "The device is no longer connected." = "设备已断开连接。";

@@ -507,6 +507,9 @@ struct ContentView: View {
         // A health brief link is a local import, not a chat connection: parsed and sealed here so
         // an unmatched host never falls into "URL is invalid"; a malformed one deliberately does.
         if PopopxHealthBriefLinkRouter.shared.handleURLOpen(url) { return }
+        // A `popopx://health/sync` link is the Shortcuts one-shot trigger: the router performs the
+        // single read and reports through the shared alert, so it never reaches the classifier.
+        if PopopxHealthSyncLinkRouter.shared.handleURLOpen(url) { return }
         // A broadcast invite is redeemed before any join: the channel keys must land on this phone
         // even if the group join itself is interrupted, and a failed redemption gets its own alert
         // rather than the generic "URL is invalid".

@@ -3,10 +3,11 @@
 //  POPOPX (iOS)
 //
 //  The Shortcuts receiver. A personal automation — typically "every day at 08:00" — reads
-//  yesterday's samples itself and passes the numbers here; POPOPX ships no HealthKit link and
-//  asks for no health permission, which keeps the App Store privacy label at "Data Not
-//  Collected". The heavy lifting (validation, sealing, composing) lives in
-//  `PopopxHealthBriefCenter`; this file is only the App Intents surface.
+//  yesterday's samples itself and passes the numbers here. HealthKit access exists only for the
+//  user-run `SyncHealthDataIntent` next to this one: one read per invocation, no observer, no
+//  background delivery, which is what keeps the App Store privacy story at "you trigger it".
+//  The heavy lifting (validation, sealing, composing) lives in `PopopxHealthBriefCenter`; this
+//  file is only the App Intents surface.
 //
 
 import AppIntents
@@ -17,7 +18,7 @@ struct PopopxHealthBriefIntent: AppIntent {
     static let title: LocalizedStringResource = "Log Local Health Briefing"
 
     static let description = IntentDescription(
-        "Seals a local morning health brief from values your Shortcut reads. POPOPX never links HealthKit and never reads the Health database."
+        "Seals a local morning health brief from values your Shortcut reads. Nothing is read in the background."
     )
 
     /// The brief is written in the background; nothing about it needs the app on screen. The one
@@ -83,7 +84,7 @@ struct PopopxHealthBriefIntent: AppIntent {
     }
 }
 
-/// Registers the action with Siri and the Shortcuts gallery. Every phrase must contain the app
+/// Registers the actions with Siri and the Shortcuts gallery. Every phrase must contain the app
 /// name placeholder — a Shortcuts requirement.
 struct PopopxHealthShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
@@ -95,6 +96,15 @@ struct PopopxHealthShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Log health briefing",
             systemImageName: "heart.text.square"
+        )
+        AppShortcut(
+            intent: SyncHealthDataIntent(),
+            phrases: [
+                "Sync my health data in \(.applicationName)",
+                "Sync health data to \(.applicationName)"
+            ],
+            shortTitle: "Sync health data",
+            systemImageName: "heart.text.square.fill"
         )
     }
 }

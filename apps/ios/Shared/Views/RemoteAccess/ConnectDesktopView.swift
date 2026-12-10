@@ -45,6 +45,7 @@ struct ConnectDesktopView: View {
         case badInvitationError
         case badVersionError(version: String?)
         case desktopDisconnectedError
+        case healthSyncResult(message: String)
         case error(title: LocalizedStringKey, error: LocalizedStringKey?)
 
         var id: String {
@@ -54,6 +55,7 @@ struct ConnectDesktopView: View {
             case .badInvitationError: "badInvitationError"
             case let .badVersionError(v): "badVersionError \(v ?? "")"
             case .desktopDisconnectedError: "desktopDisconnectedError"
+            case let .healthSyncResult(message): "healthSyncResult \(message)"
             case let .error(title, _): "error \(title)"
             }
         }
@@ -151,6 +153,11 @@ struct ConnectDesktopView: View {
                 )
             case .desktopDisconnectedError:
                 Alert(title: Text("Connection terminated"))
+            case let .healthSyncResult(message):
+                Alert(
+                    title: Text("Apple Watch morning brief"),
+                    message: Text(message)
+                )
             case let .error(title, error):
                 mkAlert(title: title, message: error)
             }
@@ -446,6 +453,21 @@ struct ConnectDesktopView: View {
         case .deviceLinkOffer, .pecsPairing, .chatLink, .opaqueChatLink, .contactName:
             if let onScannedNonDesktopPayload {
                 onScannedNonDesktopPayload(payload)
+            } else {
+                connectDesktopAddress(text)
+            }
+        case let .healthSync(link):
+            // The one-shot health trigger never connects here: hand it to the hosting scanner
+            // when there is one, otherwise run it under this page's own alert.
+            if let onScannedNonDesktopPayload {
+                onScannedNonDesktopPayload(payload)
+            } else if let url = URL(string: link) {
+                let consumed = PopopxHealthSyncLinkRouter.shared.handleURLOpen(url) { message in
+                    alert = .healthSyncResult(message: message)
+                }
+                if !consumed {
+                    connectDesktopAddress(text)
+                }
             } else {
                 connectDesktopAddress(text)
             }

@@ -20724,6 +20724,11 @@ last received msg: %2$@</target>
         <target>POPOPX uses Face ID for authentication.</target>
         <note>Privacy - Face ID Usage Description</note>
       </trans-unit>
+      <trans-unit id="NSHealthShareUsageDescription" xml:space="preserve">
+        <source>POPOPX reads steps, resting heart rate and sleep once, only when you run the health sync action or its Shortcut link, and seals the brief encrypted on this phone. Nothing is read in the background.</source>
+        <target>POPOPX reads steps, resting heart rate and sleep once, only when you run the health sync action or its Shortcut link, and seals the brief encrypted on this phone. Nothing is read in the background.</target>
+        <note>Privacy - Health Share Usage Description</note>
+      </trans-unit>
       <trans-unit id="NSLocalNetworkUsageDescription" xml:space="preserve">
         <source>POPOPX uses local network access to allow using a chat profile through a computer on the same network.</source>
         <target>POPOPX uses local network access to allow using a chat profile through a computer on the same network.</target>

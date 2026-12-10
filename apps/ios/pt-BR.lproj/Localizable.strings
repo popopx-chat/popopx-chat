@@ -5418,6 +5418,20 @@
 "No usable readings — fill in at least one health value and run the action again." = "Nenhuma leitura utilizável — preencha ao menos um valor de saúde e execute a ação novamente.";
 "The brief could not be sealed. Unlock the phone once and try again." = "Não foi possível selar o resumo. Desbloqueie o telefone uma vez e tente de novo.";
 
+/* Health sync — user-triggered one-shot HealthKit read (2026-12-10) */
+"No background health reads, ever" = "Nenhuma leitura de saúde em segundo plano, nunca";
+"POPOPX never reads health data in the background. Only when your Shortcut runs does the app read once, seal the brief on this phone, and upload nothing." = "O POPOPX nunca lê dados de saúde em segundo plano. Só quando o seu Atalho é executado o app lê uma vez, sela o resumo neste telefone e não envia nada.";
+"Nothing is collected in the background — your Shortcut triggers one local read; everything stays on this phone." = "Nada é coletado em segundo plano — o seu Atalho dispara uma leitura local; tudo fica neste telefone.";
+"Or add the “Sync Health Data to POPOPX” action — it reads once when the automation runs." = "Ou adicione a ação \"Sincronizar dados de saúde com o POPOPX\" — ela lê uma vez quando a automação rodar.";
+"Sync Health Data to POPOPX" = "Sincronizar dados de saúde com o POPOPX";
+"Sync health data" = "Sincronizar dados de saúde";
+"Reads steps, resting heart rate and sleep once — only when you run this action — and seals a morning brief on this phone. Nothing is read in the background." = "Lê passos, frequência cardíaca em repouso e sono uma vez — apenas quando você executa esta ação — e sela um resumo matinal neste telefone. Nada é lido em segundo plano.";
+"Seals a local morning health brief from values your Shortcut reads. Nothing is read in the background." = "Sela um resumo matinal de saúde local a partir dos valores que o seu Atalho lê. Nada é lido em segundo plano.";
+"Health data is not available on this device." = "Os dados de saúde não estão disponíveis neste dispositivo.";
+"Health access is off. Allow POPOPX in the Health app, then run the action again." = "O acesso à Saúde está desativado. Permita o POPOPX no app Saúde e execute a ação de novo.";
+"No recent health readings were found on this device." = "Nenhuma leitura de saúde recente foi encontrada neste dispositivo.";
+"The health read did not finish. Try again." = "A leitura de saúde não terminou. Tente novamente.";
+
 /* PECS v1.2.1 Bluetooth hardware pairing */
 "Bluetooth is not available right now." = "O Bluetooth não está disponível agora.";
 "The device is no longer connected." = "O dispositivo não está mais conectado.";

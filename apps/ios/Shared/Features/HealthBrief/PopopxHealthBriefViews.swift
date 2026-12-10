@@ -5,7 +5,8 @@
 //  The Discover tier surface: a glass quick entry plus the detail page that shows the latest
 //  sealed brief, the setup guide for the Shortcuts automation, and the "erase all health
 //  records" switch. Copy is written so a reader can verify the privacy claim themselves:
-//  no HealthKit link, no health permission, sealed on this phone, nothing uploaded.
+//  nothing runs in the background, the single read happens only when the user's Shortcut fires,
+//  the brief is sealed on this phone, and nothing is uploaded.
 //
 
 import SwiftUI
@@ -14,10 +15,10 @@ import SwiftUI
 
 private enum PopopxHealthBriefCopy {
     static let entryTitle = "Apple Watch morning brief"
-    static let entrySubtitle = "Zero HealthKit permission — your Shortcut reads the samples and hands them over; everything stays on this phone."
+    static let entrySubtitle = "Nothing is collected in the background — your Shortcut triggers one local read; everything stays on this phone."
 
-    static let privacyTitle = "No health permission, ever"
-    static let privacyBody = "POPOPX never links HealthKit and never reads the Health database. Your Shortcut passes the numbers in; the brief is sealed here and nothing is uploaded."
+    static let privacyTitle = "No background health reads, ever"
+    static let privacyBody = "POPOPX never reads health data in the background. Only when your Shortcut runs does the app read once, seal the brief on this phone, and upload nothing."
 
     static let latestTitle = "Latest brief"
     static let sealedTag = "Sealed on this phone"
@@ -33,6 +34,7 @@ private enum PopopxHealthBriefCopy {
     static let guideStep1 = "Create a Personal Automation in Shortcuts that runs every day at 08:00."
     static let guideStep2 = "Add Health actions that read yesterday's steps, resting heart rate and sleep time in minutes."
     static let guideStep3 = "Add the “Log Local Health Briefing” action from POPOPX, map the three values, and turn off Ask Before Running."
+    static let guideStep4 = "Or add the “Sync Health Data to POPOPX” action — it reads once when the automation runs."
 
     static let openShortcuts = "Open Shortcuts"
     static let shortcutsMissing = "The Shortcuts app could not be opened."
@@ -351,6 +353,7 @@ struct PopopxHealthBriefView: View {
                 guideStep(index: 1, text: PopopxHealthBriefCopy.guideStep1)
                 guideStep(index: 2, text: PopopxHealthBriefCopy.guideStep2)
                 guideStep(index: 3, text: PopopxHealthBriefCopy.guideStep3)
+                guideStep(index: 4, text: PopopxHealthBriefCopy.guideStep4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

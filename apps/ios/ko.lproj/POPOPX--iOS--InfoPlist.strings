@@ -4,6 +4,7 @@
 "NSCalendarsUsageDescription" = "POPOPX는 이 기기에서 캘린더를 읽어 어시스턴트가 언제 시간이 되는지 알 수 있게 하고, \"확인하고 캘린더에 쓰기\"를 탭한 뒤에만 일정을 기록해요. 어떤 정보도 이 기기를 벗어나지 않아요.";
 "NSCameraUsageDescription" = "POPOPX는 다른 사용자와 연결할 때 QR 코드를 스캔하고 영상 통화를 할 때 카메라를 사용해요.";
 "NSFaceIDUsageDescription" = "POPOPX는 인증에 Face ID를 사용해요.";
+"NSHealthShareUsageDescription" = "POPOPX는 사용자가 건강 동기화 동작이나 해당 단축어 링크를 실행할 때에만 걸음 수, 안정 심박수, 수면을 한 번 읽고, 브리프를 이 기기에 암호화하여 보관해요. 백그라운드에서는 아무것도 읽지 않아요.";
 "NSLocalNetworkUsageDescription" = "POPOPX는 같은 네트워크에 있는 컴퓨터로 채팅 프로필을 사용할 수 있도록 로컬 네트워크 접근을 사용해요.";
 "NSLocationWhenInUseUsageDescription" = "채팅에서 위치를 공유하거나 지도 좌표를 직접 지정할 수 있어요. 위치 데이터는 종단간 암호화된 채널로만 전송돼요.";
 "NSMicrophoneUsageDescription" = "POPOPX는 음성 및 영상 통화와 음성 메시지 녹음에 마이크를 사용해요.";

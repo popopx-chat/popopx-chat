@@ -75,6 +75,11 @@
 	<string>POPOPX reads your calendar on this device so your assistant can tell when you are free, and writes an event only after you tap "Confirm and write to calendar". Titles, locations and attendees are used to compute free slots and are then discarded; nothing leaves this device.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>POPOPX reads your calendar on this device so your assistant can tell when you are free, and writes an event only after you tap "Confirm and write to calendar". Nothing leaves this device.</string>
+	<!-- Read-only HealthKit, invoked only by the user's own Shortcut action or the popopx://health/sync
+	     link. There is deliberately no NSHealthUpdateUsageDescription: the app never writes health
+	     samples, and no observer or background delivery exists to read them on a schedule. -->
+	<key>NSHealthShareUsageDescription</key>
+	<string>POPOPX reads steps, resting heart rate and sleep once, only when you run the health sync action or its Shortcut link, and seals the brief encrypted on this phone. Nothing is read in the background.</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
