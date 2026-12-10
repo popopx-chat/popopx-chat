@@ -69,12 +69,23 @@
        on API 34+ — found on an API 35 emulator, 2026-12-05, because the field device is API 29. -->
   <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
 
+  <!-- The on-demand health sync (popopx://health/sync — launcher shortcut, scanned code, or an
+       automation). Read-only, three metrics, and read ONLY when the user invokes the sync: there is
+       deliberately NO android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND here, no periodic
+       worker, no alarm and no service that touches Health Connect. MainActivity.requestPopopxHealthSync
+       is the single reader (PopopxHealthConnect.kt); the result lands in the sealed health ledger. -->
+  <uses-permission android:name="android.permission.health.READ_STEPS" />
+  <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+  <uses-permission android:name="android.permission.health.READ_SLEEP" />
+
   <!-- Allows to query app name and icon that can open specific file type -->
   <queries>
     <intent>
       <action android:name="android.intent.action.VIEW" />
       <data android:mimeType="*/*" />
     </intent>
+    <!-- The Health Connect provider package, so HealthConnectClient can see it on API 30-33. -->
+    <package android:name="com.google.android.apps.healthdata" />
   </queries>
 
   <!-- enableOnBackInvokedCallback="false": Activity.onBackPressed() overrides are not called on Android 16+ without it.
@@ -130,9 +141,8 @@
         <data android:scheme="popopx" android:host="pair" />
       </intent-filter>
       <!-- open popopx://health-brief a locally-pushed morning health briefing (MacroDroid /
-           Tasker / 华为智慧场景). Lands on the import sheet; the app declares no health
-           permission and never reads a health store — this intent is the only way numbers arrive
-           from automation. -->
+           Tasker / 华为智慧场景). Lands on the import sheet; this intent carries the numbers in its
+           query, nothing is read from a health store. -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
 
@@ -140,6 +150,17 @@
         <category android:name="android.intent.category.BROWSABLE" />
 
         <data android:scheme="popopx" android:host="health-brief" />
+      </intent-filter>
+      <!-- open popopx://health/sync — the user's own tap (launcher shortcut, scanned code,
+           automation) for ONE read-only Health Connect sync. The scheme-only filter below also
+           matches; this one documents the route and keeps it working if the scheme is narrowed. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+
+        <data android:scheme="popopx" android:host="health" />
       </intent-filter>
       <!-- open popopx:/ connection URI -->
       <intent-filter>
@@ -201,6 +222,11 @@
         <category android:name="android.intent.category.DEFAULT" />
         <data android:mimeType="image/*" />
       </intent-filter>
+
+      <!-- 「同步健康数据」on the launcher long-press menu: one user-triggered read-only sync. -->
+      <meta-data
+          android:name="android.app.shortcuts"
+          android:resource="@xml/shortcuts" />
     </activity>
 
     <activity-alias
@@ -213,6 +239,10 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
+      <!-- The launcher binds to this alias, so its long-press menu reads shortcuts from here. -->
+      <meta-data
+          android:name="android.app.shortcuts"
+          android:resource="@xml/shortcuts" />
     </activity-alias>
 
     <activity-alias

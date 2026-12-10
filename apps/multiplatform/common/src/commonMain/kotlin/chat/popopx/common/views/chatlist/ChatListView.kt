@@ -38,6 +38,7 @@ import chat.popopx.common.embedded.PopopxDevicePairOffer
 import chat.popopx.common.embedded.PopopxDevicePairRequests
 import chat.popopx.common.health.PopopxHealthBriefRequests
 import chat.popopx.common.health.popopxHealthBriefFromLink
+import chat.popopx.common.health.popopxHealthSyncFromLink
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
@@ -895,8 +896,13 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel): Compl
   // A `popopx://health-brief` link is a locally-pushed morning briefing (MacroDroid / Tasker /
   // 华为智慧场景): it opens the import sheet and never the connection planner.
   val healthOffer = popopxHealthBriefFromLink(uri)
+  // A `popopx://health/sync` link asks for ONE on-device Health Connect read; like the briefing it
+  // must never reach the connection planner, and on a host without the Android lane it is a no-op.
+  val healthSync = popopxHealthSyncFromLink(uri)
   if (chatModel.currentUser.value == null) {
     chatModel.appOpenUrl.value = rhId to uri
+  } else if (healthSync) {
+    platform.androidPopopxRequestHealthSync()
   } else if (healthOffer != null) {
     PopopxHealthBriefRequests.pending = healthOffer
   } else if (pairOffer != null) {

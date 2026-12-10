@@ -4820,6 +4820,7 @@
   <string name="health_source_link">링크로 전송됨</string>
   <string name="health_source_share">공유로 가져옴</string>
   <string name="health_source_manual">직접 입력</string>
+  <string name="health_source_connect">Health Connect에서 동기화됨</string>
   <string name="health_advice_steps_low">조용한 하루였어요 — 오늘 20분 산책이 도움이 됩니다.</string>
   <string name="health_advice_steps_steady">어제 활동량이 꾸준했어요 — 오늘도 같은 리듬을 유지하세요.</string>
   <string name="health_advice_steps_great">어제 걸음 수가 훌륭해요 — 계속 유지하세요.</string>
@@ -4837,11 +4838,14 @@
   <string name="health_saving">저장 중…</string>
   <string name="health_saved">브리핑이 저장되었습니다</string>
   <string name="health_save_failed">브리핑을 저장하지 못했습니다.</string>
+  <string name="health_sync_unavailable">이 휴대전화에서는 Health Connect를 사용할 수 없습니다.</string>
+  <string name="health_sync_denied">권한이 거부되어 아무것도 읽지 않았습니다.</string>
+  <string name="health_sync_no_data">지금 동기화할 건강 데이터가 없습니다.</string>
   <string name="health_history_title">이전 브리핑</string>
   <string name="health_automation_title">매일 아침 자동으로 보내기</string>
   <string name="health_automation_body">MacroDroid, Tasker 또는 화웨이 스마트 시나리오에서 어제 수치로 이 링크를 여는 매일 작업을 추가하세요:</string>
   <string name="health_automation_copy">링크 템플릿 복사</string>
-  <string name="health_no_permissions_note">POPOPX는 어떤 건강 권한도 요청하지 않고 건강 데이터베이스를 읽지 않습니다 — 모든 브리핑은 직접 보내는 것입니다.</string>
+  <string name="health_no_permissions_note">POPOPX는 백그라운드에서 건강 데이터를 읽지 않습니다. "건강 데이터 동기화"를 누를 때만 Health Connect를 한 번 읽으며, 모든 브리핑은 이 휴대전화에 암호화되어 보관됩니다.</string>
   <string name="health_clear">모든 브리핑 삭제</string>
   <string name="health_clear_confirm">저장된 모든 브리핑과 암호화 키를 삭제할까요? 되돌릴 수 없습니다.</string>
   <string name="health_clear_done">모든 브리핑이 삭제되었습니다</string>

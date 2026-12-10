@@ -102,7 +102,7 @@ class PopopxScanRouterTest {
     for (raw in listOf(
       deviceLinkOffer.replace("popopx://link-device", "POPOPX://link-device"),
       pecsCode.replace("popopx://device-pair", "popopx://device-pairX"),
-      "https://example.invalid/device-pair?$pecsCode",
+      "https://smp8.example.invalid/device-pair?$pecsCode",
       "popopx://link-device?$pecsCode",
     )) {
       assertEquals(PopopxLinkKind.Invalid, classify(raw).kind, raw)
@@ -136,6 +136,30 @@ class PopopxScanRouterTest {
     assertEquals(plainChatLink, link.text)
     // The resolver's refusal is the Invalid route, never a guessed connection.
     assertEquals(PopopxLinkKind.Invalid, classify(plainChatLink, null).kind)
+  }
+
+  @Test
+  fun theHealthSyncRouteIsRecognisedAndNeverLeaksIntoAnotherFlow() {
+    // A scanned or pasted popopx://health/sync is the user's own sync request: its own route,
+    // never Invalid, and borrowed by neither the pairings nor the connection planner.
+    val payload = assertIs<PopopxScannedPayload.HealthSync>(classify("popopx://health/sync"))
+    assertEquals(PopopxLinkKind.Health, payload.kind)
+    assertEquals("popopx://health/sync", payload.text)
+    assertIs<PopopxScannedPayload.HealthSync>(classify("popopx://health/sync", anyLink))
+    assertIs<PopopxScannedPayload.HealthSync>(classify("  popopx://health/sync?from=shortcut\n"))
+    // Neighbours stay off the route; the pairing codes stay theirs.
+    for (raw in listOf(
+      "popopx://health",
+      "popopx://health/sync/",
+      "popopx://health/syncx",
+      "popopx://healths/sync",
+      "POPOPX://health/sync",
+      "https://health/sync",
+    )) {
+      assertFalse(classify(raw, null) is PopopxScannedPayload.HealthSync, raw)
+    }
+    assertIs<PopopxScannedPayload.DeviceLink>(classify(deviceLinkOffer))
+    assertIs<PopopxScannedPayload.PecsPairing>(classify(pecsCode))
   }
 
   @Test

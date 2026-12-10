@@ -4820,6 +4820,7 @@
   <string name="health_source_link">Enviado por link</string>
   <string name="health_source_share">Importado por compartilhamento</string>
   <string name="health_source_manual">Digitado à mão</string>
+  <string name="health_source_connect">Sincronizado do Health Connect</string>
   <string name="health_advice_steps_low">Dia tranquilo — uma caminhada de 20 minutos hoje ajudaria.</string>
   <string name="health_advice_steps_steady">Atividade constante ontem — mantenha o mesmo ritmo hoje.</string>
   <string name="health_advice_steps_great">Ótima contagem de passos ontem — continue assim.</string>
@@ -4837,11 +4838,14 @@
   <string name="health_saving">Salvando…</string>
   <string name="health_saved">Resumo salvo</string>
   <string name="health_save_failed">Não foi possível salvar o resumo.</string>
+  <string name="health_sync_unavailable">O Health Connect não está disponível neste telefone.</string>
+  <string name="health_sync_denied">Permissão negada — nada foi lido.</string>
+  <string name="health_sync_no_data">Ainda não há dados de saúde para sincronizar.</string>
   <string name="health_history_title">Resumos anteriores</string>
   <string name="health_automation_title">Envie automaticamente toda manhã</string>
   <string name="health_automation_body">No MacroDroid, Tasker ou Cenários Inteligentes da Huawei, adicione uma ação diária que abra este link com os números de ontem:</string>
   <string name="health_automation_copy">Copiar modelo do link</string>
-  <string name="health_no_permissions_note">O POPOPX não solicita nenhuma permissão de saúde e nunca lê um banco de dados de saúde — você envia cada resumo.</string>
+  <string name="health_no_permissions_note">O POPOPX nunca lê dados de saúde em segundo plano. O Health Connect é lido uma única vez, somente quando você toca em "Sincronizar dados de saúde", e cada resumo permanece criptografado neste telefone.</string>
   <string name="health_clear">Apagar todos os resumos</string>
   <string name="health_clear_confirm">Apagar todos os resumos guardados e a chave de criptografia? Não dá para desfazer.</string>
   <string name="health_clear_done">Todos os resumos apagados</string>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher shortcut labels (static shortcuts cannot read moko-resources). The app's translated
+     locales for these two labels live beside this file; every other locale falls back to these. -->
+<resources>
+  <string name="shortcut_health_sync_short">Health sync</string>
+  <string name="shortcut_health_sync_long">Sync health data</string>
+</resources>

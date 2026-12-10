@@ -5138,8 +5138,10 @@
   <string name="embedded_unit_hours">h</string>
   <string name="embedded_unit_minutes">m</string>
 
-  <!-- Local health briefing: zero health permissions; the only inputs are a popopx://health-brief
-       VIEW link, a text share out of a health app, and the paste field on the Discover page. -->
+  <!-- Local health briefing: user-initiated inputs only — a popopx://health-brief VIEW link, a
+       text share out of a health app, the paste field on the Discover page, and the single
+       on-demand Health Connect read behind popopx://health/sync (launcher shortcut / scanned
+       code). Nothing reads health data in the background. -->
   <string name="health_title">Local health briefing</string>
   <string name="discover_health_subtitle">Only what you push — sealed on this phone</string>
   <string name="health_subtitle">Built from numbers you push — stored on this phone, sealed with the Android Keystore. Nothing is uploaded.</string>
@@ -5158,6 +5160,7 @@
   <string name="health_source_link">Pushed via link</string>
   <string name="health_source_share">Shared into POPOPX</string>
   <string name="health_source_manual">Entered by hand</string>
+  <string name="health_source_connect">Synced from Health Connect</string>
   <string name="health_advice_steps_low">A quiet day — a 20-minute walk today would help.</string>
   <string name="health_advice_steps_steady">Steady activity yesterday — keep the same rhythm today.</string>
   <string name="health_advice_steps_great">Great step count yesterday — keep it up.</string>
@@ -5175,11 +5178,14 @@
   <string name="health_saving">Saving…</string>
   <string name="health_saved">Briefing saved</string>
   <string name="health_save_failed">Could not save the briefing.</string>
+  <string name="health_sync_unavailable">Health Connect is not available on this phone.</string>
+  <string name="health_sync_denied">Permission denied — nothing was read.</string>
+  <string name="health_sync_no_data">No health data to sync right now.</string>
   <string name="health_history_title">Previous briefings</string>
   <string name="health_automation_title">Send it automatically every morning</string>
   <string name="health_automation_body">In MacroDroid, Tasker or Huawei Smart Scenarios, add a daily action that opens this link with yesterday\'s numbers:</string>
   <string name="health_automation_copy">Copy link template</string>
-  <string name="health_no_permissions_note">POPOPX holds no health permission and never reads a health database — you send every briefing yourself.</string>
+  <string name="health_no_permissions_note">POPOPX never reads health data in the background. Health Connect is read once, only when you tap \"Sync health data\", and every briefing stays sealed on this phone.</string>
   <string name="health_clear">Delete all briefings</string>
   <string name="health_clear_confirm">Delete every stored briefing and the encryption key? This cannot be undone.</string>
   <string name="health_clear_done">All briefings deleted</string>

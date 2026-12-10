@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher long-press shortcut: ONE user-triggered, read-only Health Connect sync.
+     The shortcut only opens popopx://health/sync; MainActivity.requestPopopxHealthSync does the
+     read, and nothing here (or anywhere else) runs unattended. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+      android:shortcutId="health_sync"
+      android:enabled="true"
+      android:icon="@drawable/ic_shortcut_health_sync"
+      android:shortcutShortLabel="@string/shortcut_health_sync_short"
+      android:shortcutLongLabel="@string/shortcut_health_sync_long">
+    <intent
+        android:action="android.intent.action.VIEW"
+        android:data="popopx://health/sync"
+        android:targetPackage="com.popopxchat.popopx"
+        android:targetClass="com.popopxchat.popopx.MainActivity" />
+  </shortcut>
+</shortcuts>

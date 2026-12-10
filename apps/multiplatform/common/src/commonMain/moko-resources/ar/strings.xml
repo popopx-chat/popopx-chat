@@ -4820,6 +4820,7 @@
   <string name="health_source_link">دُفع عبر رابط</string>
   <string name="health_source_share">استُورد عبر المشاركة</string>
   <string name="health_source_manual">أُدخل يدويًا</string>
+  <string name="health_source_connect">تمت المزامنة من Health Connect</string>
   <string name="health_advice_steps_low">يوم هادئ — ستساعدك نزهة 20 دقيقة اليوم.</string>
   <string name="health_advice_steps_steady">نشاط منتظم بالأمس — حافظ على الإيقاع اليوم.</string>
   <string name="health_advice_steps_great">عدد خطوات رائع بالأمس — واصل.</string>
@@ -4837,11 +4838,14 @@
   <string name="health_saving">جارٍ الحفظ…</string>
   <string name="health_saved">تم حفظ الموجز</string>
   <string name="health_save_failed">تعذر حفظ الموجز.</string>
+  <string name="health_sync_unavailable">Health Connect غير متاح على هذا الهاتف.</string>
+  <string name="health_sync_denied">رُفض الإذن — لم تتم قراءة أي شيء.</string>
+  <string name="health_sync_no_data">لا توجد بيانات صحية لمزامنتها الآن.</string>
   <string name="health_history_title">الموجزات السابقة</string>
   <string name="health_automation_title">أرسله تلقائيًا كل صباح</string>
   <string name="health_automation_body">في MacroDroid أو Tasker أو سيناريوهات هواوي الذكية، أضف إجراءً يوميًا يفتح هذا الرابط بأرقام الأمس:</string>
   <string name="health_automation_copy">نسخ قالب الرابط</string>
-  <string name="health_no_permissions_note">لا يطلب POPOPX أي إذن صحي ولا يقرأ أي قاعدة بيانات صحية — أنت ترسل كل موجز بنفسك.</string>
+  <string name="health_no_permissions_note">لا يقرأ POPOPX أي بيانات صحية في الخلفية. يُقرأ Health Connect مرة واحدة فقط عند النقر على "مزامنة البيانات الصحية"، وتبقى كل الموجزات مشفّرة على هذا الهاتف.</string>
   <string name="health_clear">حذف كل الموجزات</string>
   <string name="health_clear_confirm">حذف كل الموجزات المحفوظة ومفتاح التشفير؟ لا يمكن التراجع عن هذا.</string>
   <string name="health_clear_done">تم حذف كل الموجزات</string>

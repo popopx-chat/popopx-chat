@@ -4820,6 +4820,7 @@
   <string name="health_source_link">链接推送</string>
   <string name="health_source_share">分享导入</string>
   <string name="health_source_manual">手动录入</string>
+  <string name="health_source_connect">已从 Health Connect 同步</string>
   <string name="health_advice_steps_low">昨天步数偏少——今天散步 20 分钟吧。</string>
   <string name="health_advice_steps_steady">昨天活动量平稳——今天保持节奏。</string>
   <string name="health_advice_steps_great">昨天步数很棒——继续保持。</string>
@@ -4837,11 +4838,14 @@
   <string name="health_saving">正在保存…</string>
   <string name="health_saved">简报已保存</string>
   <string name="health_save_failed">简报保存失败。</string>
+  <string name="health_sync_unavailable">此手机不可用 Health Connect，无法同步。</string>
+  <string name="health_sync_denied">权限被拒绝，未读取任何数据。</string>
+  <string name="health_sync_no_data">暂无可同步的健康数据。</string>
   <string name="health_history_title">历史简报</string>
   <string name="health_automation_title">每天早晨自动推送</string>
   <string name="health_automation_body">在 MacroDroid、Tasker 或华为智慧场景中，添加每天定时执行的「打开链接」动作，填入昨天的数据：</string>
   <string name="health_automation_copy">复制链接模板</string>
-  <string name="health_no_permissions_note">POPOPX 不申请任何健康权限，也不读取健康数据库——每条简报都由你主动发送。</string>
+  <string name="health_no_permissions_note">POPOPX 绝不在后台读取健康数据：只有你点按「同步健康数据」时才会单次读取 Health Connect，所有简报始终加密保存在本机。</string>
   <string name="health_clear">清除全部简报</string>
   <string name="health_clear_confirm">删除所有已保存的简报和加密密钥？此操作不可撤销。</string>
   <string name="health_clear_done">全部简报已删除</string>
