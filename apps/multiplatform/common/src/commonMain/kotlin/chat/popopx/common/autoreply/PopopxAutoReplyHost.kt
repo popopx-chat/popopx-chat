@@ -9,6 +9,7 @@ import chat.popopx.common.copilot.popopxEcoDeliverDirect
 import chat.popopx.common.copilot.popopxEcoDirectChatState
 import chat.popopx.common.copilot.popopxNowMinutesPastMidnight
 import chat.popopx.common.copilot.popopxToday
+import chat.popopx.common.localai.PopopxAIRuntime
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatItem
 import chat.popopx.common.model.MsgContent
@@ -62,7 +63,10 @@ object PopopxAutoReplyInbox {
  */
 object PopopxAutoReplyHost {
   internal var ledger = PopopxAutoReplyLedger()
-  internal var drafter = PopopxAutoReplyDrafter()
+  // The drafter's model seam is wired here, at the one production construction point: the light
+  // tier (MNN-Pocket-0.3B) must get the compact template, and only the live engine knows which
+  // model a turn would actually load. The constructor default stays null so tests stay hermetic.
+  internal var drafter = PopopxAutoReplyDrafter(activeModelId = { PopopxAIRuntime.engine.activeModelId() })
   internal var deliverTo: suspend (Long, String) -> Boolean = { contactId, body -> popopxEcoDeliverDirect(contactId, body) }
   internal var memberAllowed: () -> Boolean = { PopopxMembershipGate.shared.isMember() }
   internal var chatSendState: (Long) -> PopopxEcoDirectChatState = { id -> popopxEcoDirectChatState(id) }

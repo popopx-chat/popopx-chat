@@ -62,6 +62,10 @@ class PopopxMnnEngine(
     return installed.values.firstOrNull()
   }
 
+  /** The installed model [complete] would load right now — same preference order, same fallback.
+   *  The auto-reply drafter reads this to know whether the light tier is the one generating. */
+  fun activeModelId(): String? = selectedModel()?.id
+
   override fun state(): PopopxLocalAIEngineState {
     if (!bridge.available) {
       return PopopxLocalAIEngineState.Unavailable(PopopxLocalAIUnavailableReason.DORMANT_BRIDGE)
