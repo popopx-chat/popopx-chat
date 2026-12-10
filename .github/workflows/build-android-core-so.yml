@@ -77,12 +77,21 @@ name: build-android-core-so
 # pinned=N as a step output and the unlimited gc runs only when N>0, so a pin miss leaves the
 # store untouched for the ordinary save post.
 #
+# Round 48546836916 proved the whole save chain but forfeited on one file class: the pin held (439
+# ultimate paths, 12,537,255,032 narSize bytes), the chmod-then-gc order re-created
+# /nix/var/nix/{db/reserved,gc.lock} root-only AFTER unblock-save's chmod, and the save tar refused
+# exactly those two files ("Cannot open: Permission denied", exit 2) - the 22.8 GiB store never
+# left the runner. Relay-6 adds one last-step chmod plus a read probe that runs after every step
+# which can re-create root-only state and immediately before the post save; the build step keeps
+# its 310-minute budget so build + pin + gc + tar + upload stay inside the 360-minute job cap while
+# the upload duration is still unmeasured.
+#
 # Cache key rotation: the primary key hashes this file, so each relay round that touches this header
 # re-keys the cache. Restore still matches by the `nix-${os}-` prefix (newest first), and the fresh
 # key lets the post step save the grown store as a new entry - a primary-key hit would skip the save
 # and freeze progress at the first round's content.
 #
-# Relay round: 5
+# Relay round: 6
 
 on:
   push:
@@ -510,6 +519,27 @@ jobs:
           fi
           git commit -m 'chore(android): record rebuilt sanitized core libraries [skip ci]'
           git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Re-open the store for the cache save
+        id: reopen-save
+        # Run 48546836916: the unlimited gc re-created /nix/var/nix/db/reserved and
+        # /nix/var/nix/gc.lock root-only after unblock-save's chmod, and the save post's tar
+        # refused them ("Cannot open: Permission denied", exit 2), forfeiting the whole store.
+        # This chmod runs after every step that can re-create root-only state and immediately
+        # before the post save; it must leave both files readable by the runner user.
+        if: always()
+        run: |
+          set -uo pipefail
+          sudo chmod -R a+rX /nix/var/nix || echo '::warning::chmod -R a+rX /nix/var/nix failed'
+          blocked=0
+          for f in /nix/var/nix/db/reserved /nix/var/nix/gc.lock; do
+            if [ -e "$f" ] && [ ! -r "$f" ]; then
+              echo "::warning::$f is still unreadable for the save tar"
+              blocked=$((blocked + 1))
+            fi
+          done
+          echo "unreadable save-blockers: $blocked"
+          ls -l /nix/var/nix/db/reserved /nix/var/nix/gc.lock 2>/dev/null || true
 
   verdict:
     name: verdict (sanitized core build)
