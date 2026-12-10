@@ -653,13 +653,18 @@ fun PopopxGiftCardPresenter(
   card: PopopxMintedGiftCard,
   contactId: Long?,
   close: () -> Unit,
+  // A caller that already signed the code hands it over here — the entitlement view's mint builds the
+  // code itself (it needs the queue/keychain failure legs on ITS panel). A second mint for the same
+  // voucher would record a second digest and leave two live codes on one row, so presence of this
+  // value skips the mint below entirely.
+  preMintedCode: String? = null,
 ) {
   val vault = PopopxP2PVoucherVault.shared
   val router = PopopxSilentSignalingRouter.shared
   val clipboard = LocalClipboardManager.current
   val scope = rememberCoroutineScope()
 
-  var code by remember { mutableStateOf<String?>(null) }
+  var code by remember { mutableStateOf(preMintedCode) }
   var message by remember { mutableStateOf<String?>(null) }
   var busySending by remember { mutableStateOf(false) }
   // Settled once at the top of the effect below: the text handed over when there is one, otherwise the

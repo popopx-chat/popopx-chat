@@ -21,11 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,18 +54,17 @@ import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.views.helpers.AppBarTitle
+import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.ModalView
 import chat.popopx.common.views.helpers.generalGetString
 import CARD_PADDING
 import SectionBottomSpacer
 import SectionSpacer
 import SectionView
-import chat.popopx.common.views.newchat.QRCode
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -98,7 +93,6 @@ fun PopopxEntitlementView(close: () -> Unit) {
   val router = PopopxSilentSignalingRouter.shared
   val vault = PopopxP2PVoucherVault.shared
   val scope = rememberCoroutineScope()
-  val clipboard = LocalClipboardManager.current
 
   // The managers' phase is Compose state; the balance and the ledger are plain getters, so this counter is what
   // makes a purchase or a mint repaint them in the same frame.
@@ -128,10 +122,7 @@ fun PopopxEntitlementView(close: () -> Unit) {
   var redeemState by remember { mutableStateOf<EntRedeemState>(EntRedeemState.Idle) }
 
   var mintingAction by remember { mutableStateOf<String?>(null) }
-  var mintedCode by remember { mutableStateOf<String?>(null) }
   var mintError by remember { mutableStateOf<PopopxBadgeCreditsError?>(null) }
-  var copied by remember { mutableStateOf(false) }
-  var copyJob by remember { mutableStateOf<Job?>(null) }
 
   fun purchase(period: PopopxNodeBadgePeriod) {
     if (purchasing != null) return
@@ -159,7 +150,6 @@ fun PopopxEntitlementView(close: () -> Unit) {
     scope.launch {
       mintingAction = note
       mintError = null
-      mintedCode = null
       try {
         val signing = PopopxCommerceSignature.shared
         // Read-or-mint, the same contract every other signer call site uses: a device whose stored
@@ -193,8 +183,19 @@ fun PopopxEntitlementView(close: () -> Unit) {
           ),
         ) ?: throw PopopxBadgeCreditsError.SignalRejected
         vault.recordCodeDigest(PopopxCommerceSignature.shortDigest(code), voucher.voucherId)
-        mintedCode = code
         creditsVersion += 1
+        // The result is the same card face every other mint path presents (iOS `.sheet(item:)`): the
+        // inline panel this used to draw sat below the fold and clamped the code to three lines, so a
+        // user who minted saw "已铸造" and no code (field report 2026-12-10). The code itself is not
+        // re-minted here — the presenter must show THIS signed code, not a second one.
+        ModalManager.center.showCustomModal { closeCard ->
+          PopopxGiftCardPresenter(
+            card = PopopxMintedGiftCard(voucher, ""),
+            contactId = null,
+            close = closeCard,
+            preMintedCode = code,
+          )
+        }
       } catch (e: PopopxBadgeCreditsError) {
         PopopxOpsLog.log("mint badge(${period.days}d) failed: ${e::class.simpleName}")
         mintError = e
@@ -210,7 +211,6 @@ fun PopopxEntitlementView(close: () -> Unit) {
     scope.launch {
       mintingAction = note
       mintError = null
-      mintedCode = null
       try {
         val signing = PopopxCommerceSignature.shared
         // Read-or-mint (see mintBadge): the repair for an unreadable stored key happens here, not
@@ -242,8 +242,16 @@ fun PopopxEntitlementView(close: () -> Unit) {
           ),
         ) ?: throw PopopxBadgeCreditsError.SignalRejected
         vault.recordCodeDigest(PopopxCommerceSignature.shortDigest(code), voucher.voucherId)
-        mintedCode = code
         creditsVersion += 1
+        // Same card face as mintBadge: the already-signed credit code travels into the presenter.
+        ModalManager.center.showCustomModal { closeCard ->
+          PopopxGiftCardPresenter(
+            card = PopopxMintedGiftCard(voucher, ""),
+            contactId = null,
+            close = closeCard,
+            preMintedCode = code,
+          )
+        }
       } catch (e: PopopxBadgeCreditsError) {
         PopopxOpsLog.log("mint credits($amount) failed: ${e::class.simpleName}")
         mintError = e
@@ -481,21 +489,6 @@ fun PopopxEntitlementView(close: () -> Unit) {
             },
           )
         }
-        mintedCode?.let { code ->
-          EntMintedPanel(
-            code = code,
-            copied = copied,
-            onCopy = {
-              clipboard.setText(AnnotatedString(PopopxRedeemCode.clipboardValue(code)))
-              copied = true
-              copyJob?.cancel()
-              copyJob = scope.launch {
-                delay(2_000)
-                copied = false
-              }
-            },
-          )
-        }
       }
       SectionBottomSpacer()
     }
@@ -724,31 +717,6 @@ private fun EntErrorLine(text: String) {
     color = MaterialTheme.colors.onSurface,
     modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING).padding(bottom = 12.dp),
   )
-}
-
-@Composable
-private fun EntMintedPanel(code: String, copied: Boolean, onCopy: () -> Unit) {
-  Column(
-    Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING, vertical = 12.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-  ) {
-    Text(stringResource(MR.strings.ent_mint_result), fontSize = 13.sp, color = PopopxLabelHint, textAlign = TextAlign.Center)
-    QRCode(connReq = code, modifier = Modifier.size(180.dp))
-    Text(
-      PopopxRedeemCode.grouped(code),
-      fontSize = 11.sp,
-      fontFamily = FontFamily.Monospace,
-      textAlign = TextAlign.Center,
-      maxLines = 3,
-      overflow = TextOverflow.Ellipsis,
-    )
-    PopopxSecondaryButton(
-      text = stringResource(if (copied) MR.strings.ent_copied else MR.strings.ent_copy_code),
-      onClick = onCopy,
-      icon = if (copied) MR.images.ic_check else MR.images.ic_content_copy,
-    )
-  }
 }
 
 private fun entDay(epochMs: Long): String {

@@ -99,6 +99,39 @@ class DesktopMintFailureMessagingTest {
     )
   }
 
+  @Test
+  fun theMintedCodeIsPresentedAsTheSharedCardFace() {
+    // Field report 2026-12-10: minting in the entitlement view showed the「已铸造」line and nothing
+    // else — the result was an inline panel below the fold with the code clamped to three lines and
+    // the QR plate pushed out of view. The result must be the shared presenter (modal card face,
+    // full selectable code), handed the code this view already signed — a null pre-minted code would
+    // make the presenter mint a second code for the same voucher and record a second digest.
+    val view = codeOnly(repoSource("chat/popopx/common/views/commerce/PopopxEntitlementView.kt"))
+    assertEquals(
+      2,
+      Regex("PopopxGiftCardPresenter\\(").findAll(view).count(),
+      "both mint legs must present the shared gift-card presenter",
+    )
+    assertEquals(
+      2,
+      Regex("preMintedCode = code").findAll(view).count(),
+      "the signed code must travel into the presenter on both legs",
+    )
+    assertFalse(
+      "EntMintedPanel" in view,
+      "the inline panel was the defect: below the fold, code clamped to three lines",
+    )
+    val sheet = codeOnly(repoSource("chat/popopx/common/views/commerce/PopopxGiftBadgeCardSheet.kt"))
+    assertTrue(
+      "preMintedCode: String? = null" in sheet,
+      "the presenter needs the pre-minted-code seam the entitlement view feeds",
+    )
+    assertTrue(
+      "mutableStateOf(preMintedCode)" in sheet,
+      "the presenter must seed its code from the caller's, not mint again",
+    )
+  }
+
   private fun repoSource(moduleRelative: String): String {
     var dir: File? = File(System.getProperty("user.dir")).absoluteFile
     while (dir != null) {
