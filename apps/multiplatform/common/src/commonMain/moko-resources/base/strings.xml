@@ -3918,6 +3918,33 @@
   <string name="autoreply_marker_label">Mark automatic replies with 「——本机助理」</string>
   <string name="autoreply_safety_note">Money, verification codes and schedule questions never get an automatic reply — they always become drafts. After 3 automatic replies in a row in one chat, further replies become drafts.</string>
   <string name="autoreply_entry_note">Draft or auto-send replies from this device</string>
+  <string name="autoreply_role_general">General (default)</string>
+  <string name="autoreply_role_leader">Leader</string>
+  <string name="autoreply_role_colleague">Colleague</string>
+  <string name="autoreply_role_classmate">Classmate</string>
+  <string name="autoreply_role_friend">Friend</string>
+  <string name="autoreply_role_family">Family</string>
+  <string name="autoreply_role_boyfriend">Boyfriend</string>
+  <string name="autoreply_role_girlfriend">Girlfriend</string>
+  <string name="autoreply_role_client">Client</string>
+  <string name="autoreply_role_agent">Agent</string>
+  <string name="autoreply_role_merchant">Merchant</string>
+  <string name="autoreply_role_row_label">Reply role</string>
+  <string name="autoreply_role_sheet_title">Choose a reply role</string>
+  <string name="autoreply_role_sheet_note">Roles are stored on this phone only and never uploaded.</string>
+  <string name="autoreply_role_custom_section">Custom roles</string>
+  <string name="autoreply_role_custom_text_badge">Dedicated requirements</string>
+  <string name="autoreply_role_follow_default">Follow the default (General)</string>
+  <string name="autoreply_role_chat_requirement_label">Requirements for this chat</string>
+  <string name="autoreply_role_chat_requirement_hint">Type reply requirements for this contact directly</string>
+  <string name="autoreply_role_new_template">New role (copy from a preset)</string>
+  <string name="autoreply_role_edit_template">Edit role</string>
+  <string name="autoreply_role_name_label">Role name</string>
+  <string name="autoreply_role_instruction_label">Tone and reply boundaries</string>
+  <string name="autoreply_role_copy_from_preset">Copy from a preset</string>
+  <string name="autoreply_role_save">Save</string>
+  <string name="autoreply_role_delete">Delete</string>
+  <string name="autoreply_role_edit">Edit</string>
 
   <!-- Me page (iOS PopopxMeView parity) -->
   <string name="me_identity_number">Identity number</string>
