@@ -15,6 +15,7 @@ import chat.popopx.common.platform.chatModel
 import chat.popopx.common.views.helpers.DBMigrationResult
 import chat.popopx.common.views.mkValidName
 import chat.popopx.common.views.onboarding.OnboardingStage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -189,25 +190,39 @@ object DesktopLinkSync {
     private set
   private val heldFrames = LinkedHashMap<Pair<PopopxDeviceSync.Kind, String>, PopopxDeviceSync.Envelope>()
 
-  internal fun holdFrame(envelope: PopopxDeviceSync.Envelope) {
+  // Listener packets hold frames on Default workers while the session observer drains the map
+  // from another one: an unsynchronized LinkedHashMap let a drain read a half-published entry
+  // (a null value on arm64) and the NPE killed the gate-completion coroutine for good (field
+  // crash 2026-12-10 13:27). Every touch of the map and of sessionSyncReady shares this lock.
+  private val heldLock = Any()
+
+  /**
+   * Holds a gated frame unless the session is already authorized, atomically with the drain.
+   * `true` means held; `false` means the caller must apply the frame on the live path — the
+   * old check-then-hold let a frame slip into the map right after a drain, where it would sit
+   * unreplayed forever.
+   */
+  internal fun holdFrame(envelope: PopopxDeviceSync.Envelope): Boolean = synchronized(heldLock) {
+    if (sessionSyncReady) return false
     val key = envelope.kind to envelope.id
     heldFrames.remove(key)
     heldFrames[key] = envelope
     while (heldFrames.size > MAX_HELD_FRAMES) heldFrames.remove(heldFrames.keys.first())
     heldFrameCount = heldFrames.size
+    true
   }
 
   /** Flips the gate live and hands back everything held; the caller replays the frames. */
-  internal fun authorizeSession(): List<PopopxDeviceSync.Envelope> {
+  internal fun authorizeSession(): List<PopopxDeviceSync.Envelope> = synchronized(heldLock) {
     sessionSyncReady = true
     val held = heldFrames.values.toList()
     heldFrames.clear()
     heldFrameCount = 0
-    return held
+    held
   }
 
   /** A fresh handshake, a sign-out or an unlink all mean: hold everything again. */
-  internal fun lockSessionSync() {
+  internal fun lockSessionSync() = synchronized(heldLock) {
     sessionSyncReady = false
     heldFrames.clear()
     heldFrameCount = 0
@@ -227,12 +242,29 @@ object DesktopLinkSync {
         .distinctUntilChanged()
         .collect { rhId ->
           if (rhId != null) {
-            PopopxDeviceSync.authorizeDeviceSession()
-            // While the gate is up, the phone's session is also what completes onboarding; in the
-            // workbench this is a no-op (the stage is already complete).
-            finishGateOnboarding()
-            // The gate is done: the first-step handshake socket has no phone to answer anymore.
-            PopopxLinkDeviceHost.stop()
+            // One failed replay must not kill the observer: the latch above never re-arms it,
+            // and the gate would stay stuck at the device step until a relaunch (field crash:
+            // a torn read in the held map threw here exactly when the phone confirmed,
+            // 2026-12-10 13:27). The completion still runs — the record is already marked
+            // confirmed, and the gated data plane re-applies live frames after the flip.
+            try {
+              PopopxDeviceSync.authorizeDeviceSession()
+            } catch (e: CancellationException) {
+              throw e
+            } catch (e: Throwable) {
+              Log.e(TAG, "device sync replay failed: ${e.message}")
+            }
+            try {
+              // While the gate is up, the phone's session is also what completes onboarding; in the
+              // workbench this is a no-op (the stage is already complete).
+              finishGateOnboarding()
+              // The gate is done: the first-step handshake socket has no phone to answer anymore.
+              PopopxLinkDeviceHost.stop()
+            } catch (e: CancellationException) {
+              throw e
+            } catch (e: Throwable) {
+              Log.e(TAG, "gate completion failed: ${e.message}")
+            }
           }
         }
     }

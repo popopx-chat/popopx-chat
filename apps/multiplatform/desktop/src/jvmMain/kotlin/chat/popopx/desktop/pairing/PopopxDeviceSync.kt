@@ -273,8 +273,9 @@ object PopopxDeviceSync {
     // Phase-one gate: the initial scan only binds this Mac to the phone. Roster and chat-plane
     // frames wait for the phone's devices-QR session ("Use from desktop"); held frames reach
     // neither the stores nor the journal's counters until [authorizeDeviceSession] replays them.
-    if (envelope.kind.isGatedByPhaseTwo() && !DesktopLinkSync.sessionSyncReady) {
-      DesktopLinkSync.holdFrame(envelope)
+    // holdFrame answers atomically: true = held, false = the session is already authorized and
+    // the frame must go live (a check-then-hold here could strand it unreplayed).
+    if (envelope.kind.isGatedByPhaseTwo() && DesktopLinkSync.holdFrame(envelope)) {
       val held = generalGetString(MR.strings.shell_ds_sync_held)
       DesktopSyncJournal.record(held)
       return held

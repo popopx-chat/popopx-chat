@@ -736,4 +736,81 @@ class DesktopPhaseTwoSyncTest {
       "mobile keeps multiplier 1f; only desktop consumes the tightening",
     )
   }
+
+  // ------------------------------------------------- held-store concurrency (field crash 2026-12-10)
+
+  @Test
+  fun theHeldFrameStoreSerializesWritersAgainstDrains() {
+    // Field NPE 2026-12-10 13:27: a listener worker held frames while the session observer drained
+    // the map from another worker; the unsynchronized LinkedHashMap yielded a torn entry, the NPE
+    // killed the one-shot observer and the gate sat at the device step until a relaunch. The store
+    // must survive hammering, and the hold decision must be atomic with the drain.
+    fun frame(id: String) = PopopxDeviceSync.Envelope(PopopxDeviceSync.Kind.MESSAGE, id, mapOf("id" to id))
+    DesktopLinkSync.lockSessionSync()
+    assertTrue(DesktopLinkSync.holdFrame(frame("probe-held")), "locked: the frame must be held")
+    assertEquals(1, DesktopLinkSync.authorizeSession().size, "the drain returns what was held")
+    assertFalse(
+      DesktopLinkSync.holdFrame(frame("probe-live")),
+      "authorized: the frame must take the live path, not vanish into the held map",
+    )
+
+    val errors = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+    val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(5)
+    pool.submit {
+      try {
+        while (!stop.get()) {
+          val held: List<Any?> = DesktopLinkSync.authorizeSession()
+          check(held.none { it == null }) { "a torn entry escaped the held store" }
+          DesktopLinkSync.lockSessionSync()
+        }
+      } catch (t: Throwable) {
+        errors.add(t)
+      }
+    }
+    repeat(4) { w ->
+      pool.submit {
+        try {
+          var i = 0
+          while (!stop.get()) {
+            DesktopLinkSync.holdFrame(frame("w$w-$i"))
+            i += 1
+            if (i % 256 == 0) Thread.yield()
+          }
+        } catch (t: Throwable) {
+          errors.add(t)
+        }
+      }
+    }
+    Thread.sleep(1_000)
+    stop.set(true)
+    pool.shutdown()
+    assertTrue(pool.awaitTermination(15, java.util.concurrent.TimeUnit.SECONDS), "workers must wind down")
+    assertTrue(errors.isEmpty(), "concurrent hold/drain failed: ${errors.firstOrNull()}")
+  }
+
+  @Test
+  fun theHeldStoreAndObserverKeepTheirLockAndGuardDiscipline() {
+    val sync = codeOnly(source("chat/popopx/desktop/pairing/DesktopLinkSync.kt"))
+    listOf("fun holdFrame(", "fun authorizeSession(", "fun lockSessionSync(").forEach {
+      assertTrue(it in sync, "the held-store API must keep $it")
+    }
+    assertEquals(
+      3,
+      Regex("synchronized\\(heldLock\\)").findAll(sync).count(),
+      "every held-map touchpoint must share one lock — lock a new touchpoint before adding it",
+    )
+    val observer = sync.indexOf("fun installSessionObserver()")
+    assertTrue(observer > 0, "the session observer must exist")
+    val body = sync.substring(observer, sync.indexOf("fun planLinkCompletion", observer))
+    assertTrue(
+      "catch (e: Throwable)" in body && "device sync replay failed" in body,
+      "a failed replay must leave the one-shot observer alive, not wedge the gate until relaunch",
+    )
+    val device = codeOnly(source("chat/popopx/desktop/pairing/PopopxDeviceSync.kt"))
+    assertTrue(
+      "isGatedByPhaseTwo() && DesktopLinkSync.holdFrame(envelope)" in device,
+      "apply() must consume the atomic hold-or-live answer",
+    )
+  }
 }
