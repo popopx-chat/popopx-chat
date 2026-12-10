@@ -2,8 +2,10 @@ package chat.popopx.desktop.pairing
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,7 +39,18 @@ fun PopopxLinkedDevicesPanel(close: () -> Unit) {
   val locked = DesktopPairingStore.lockedByPrimary
   val formatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
 
-  Column(Modifier.fillMaxWidth().padding(2.dp)) {
+  // The panel outgrows a laptop window (record card + journal + roster + self-test + Mock + actions),
+  // and the cardScreen modal gives content a bounded height with no scroll of its own: without this
+  // the Mock switch and the lock note were clipped by the window edge with no way to reach them.
+  // fillMaxSize claims the whole modal viewport so the scroll range is the visible remainder, and the
+  // 32.dp bottom padding sits INSIDE the scroll content so the last row clears the window edge.
+  Column(
+    Modifier
+      .fillMaxSize()
+      .verticalScroll(rememberScrollState())
+      .padding(2.dp)
+      .padding(bottom = 32.dp)
+  ) {
     Text(stringResource(MR.strings.shell_ld_title), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
     Spacer(Modifier.height(6.dp))
     when {

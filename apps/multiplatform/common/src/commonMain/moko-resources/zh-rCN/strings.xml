@@ -3465,6 +3465,8 @@
   <string name="ent_mint_action">铸造</string>
   <string name="ent_mint_result">已铸造 · 复制代码或出示二维码。</string>
   <string name="ent_mint_insufficient">算力点不足，无法铸造该礼品卡。</string>
+  <string name="ent_mint_error_connection">无法建立一次性队列连接（网络或证书校验失败），未扣除任何算力点。</string>
+  <string name="ent_mint_error_keychain">签名密钥不可用，未扣除任何算力点。</string>
   <string name="ent_copy_code">复制代码</string>
   <string name="ent_copied">已复制</string>
   <string name="me_my_profile">我的资料</string>

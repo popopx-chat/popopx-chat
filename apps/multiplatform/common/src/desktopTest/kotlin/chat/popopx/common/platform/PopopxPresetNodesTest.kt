@@ -46,5 +46,18 @@ class PopopxPresetNodesTest {
     // if this module ever starts loading the library, the values must be bare hostnames.
     assertTrue(PopopxPresetNodes.smp().all { it.isNotBlank() && !it.contains("://") && it.none(Char::isWhitespace) })
     assertTrue(PopopxPresetNodes.xftp().all { it.isNotBlank() && !it.contains("://") && it.none(Char::isWhitespace) })
+    assertEquals(emptyMap(), PopopxPresetNodes.smpPins())
+  }
+
+  @Test
+  fun pinRowsSplitOnTheUnitSeparatorAndOnlyKeepPinnedHosts() {
+    val bytes = "smp1.example.invalid\u001FpinOne\nsmp2.example.invalid\nsmp3.example.invalid\u001F\n".encodeToByteArray()
+    assertEquals(
+      mapOf("smp1.example.invalid" to "pinOne"),
+      popopxPresetNodePinRows(bytes),
+    )
+    assertTrue(bytes.all { it == 0.toByte() }, "the JNI byte array must be wiped after decoding")
+    assertEquals(emptyMap(), popopxPresetNodePinRows(null))
+    assertEquals(emptyMap(), popopxPresetNodePinsRead("smp") { throw UnsatisfiedLinkError("no library") })
   }
 }

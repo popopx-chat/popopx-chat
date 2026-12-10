@@ -12,4 +12,7 @@ actual object PopopxPresetNodes {
 
   actual fun xftp(): List<String> =
     popopxPresetNodesRead("xftp") { PopopxPresetNodesJni.nativeXftpPresetNodes() }
+
+  actual fun smpPins(): Map<String, String> =
+    popopxPresetNodePinsRead("smp") { PopopxPresetNodesJni.nativeSmpPresetNodes() }
 }

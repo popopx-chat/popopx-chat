@@ -3623,6 +3623,8 @@
     <string name="ent_mint_action">발행</string>
     <string name="ent_mint_result">발행됐어요 — 코드를 복사하거나 QR을 보여주세요.</string>
     <string name="ent_mint_insufficient">크레딧이 부족해 이 카드를 발행할 수 없어요.</string>
+    <string name="ent_mint_error_connection">일회용 대기열을 열지 못했어요. 네트워크 또는 인증서 검증에 실패했으며 차감된 것은 없어요.</string>
+    <string name="ent_mint_error_keychain">서명 키를 사용할 수 없어요. 차감된 것은 없어요.</string>
     <string name="ent_copy_code">코드 복사</string>
     <string name="ent_copied">복사됨</string>
     <string name="me_my_profile">내 프로필</string>

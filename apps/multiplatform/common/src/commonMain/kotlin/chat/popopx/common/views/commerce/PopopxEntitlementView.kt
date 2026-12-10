@@ -44,10 +44,12 @@ import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxRedeemCode
 import chat.popopx.common.commerce.PopopxRedeemEnvelope
 import chat.popopx.common.commerce.commerceNowMs
+import chat.popopx.common.cfgsec.PopopxSmpTablePinRepair
 import chat.popopx.common.crypto.base64UrlEncode
 import chat.popopx.common.crypto.randomBytes
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.appPlatform
+import chat.popopx.common.platform.PopopxOpsLog
 import chat.popopx.common.signal.PopopxRedemptionOutcome
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.components.PopopxPrimaryButton
@@ -162,7 +164,13 @@ fun PopopxEntitlementView(close: () -> Unit) {
         val signing = PopopxCommerceSignature.shared
         val publicKey = if (signing.hasSigningKey()) signing.localPublicKeyBase64URL() else ""
         if (publicKey.isEmpty()) throw PopopxBadgeCreditsError.KeychainUnavailable
-        val invite = router.createEphemeralInvite() ?: throw PopopxBadgeCreditsError.ConnectionUnavailable
+        // A new queue trusts the pin the server table holds for its host; a row written before a pin
+        // rotation fails the handshake while open sockets keep working. Align first; the durable log
+        // carries the counts, so a later failure is attributable without a debugger.
+        PopopxOpsLog.log("mint badge(${period.days}d): pin preflight ${PopopxSmpTablePinRepair.align()}")
+        val invite = router.createEphemeralInvite() ?: throw PopopxBadgeCreditsError.ConnectionUnavailable.also {
+          PopopxOpsLog.log("mint badge(${period.days}d): queue invite leg produced no link")
+        }
         val voucher = withContext(Dispatchers.Default) {
           credits.exchangeCreditsForVoucher(period, 1, note).first()
         }
@@ -185,6 +193,7 @@ fun PopopxEntitlementView(close: () -> Unit) {
         mintedCode = code
         creditsVersion += 1
       } catch (e: PopopxBadgeCreditsError) {
+        PopopxOpsLog.log("mint badge(${period.days}d) failed: ${e::class.simpleName}")
         mintError = e
       } finally {
         mintingAction = null
@@ -203,7 +212,10 @@ fun PopopxEntitlementView(close: () -> Unit) {
         val signing = PopopxCommerceSignature.shared
         val publicKey = if (signing.hasSigningKey()) signing.localPublicKeyBase64URL() else ""
         if (publicKey.isEmpty()) throw PopopxBadgeCreditsError.KeychainUnavailable
-        val invite = router.createEphemeralInvite() ?: throw PopopxBadgeCreditsError.ConnectionUnavailable
+        PopopxOpsLog.log("mint credits($amount): pin preflight ${PopopxSmpTablePinRepair.align()}")
+        val invite = router.createEphemeralInvite() ?: throw PopopxBadgeCreditsError.ConnectionUnavailable.also {
+          PopopxOpsLog.log("mint credits($amount): queue invite leg produced no link")
+        }
         val voucher = withContext(Dispatchers.Default) {
           credits.exchangeCreditsForCreditVoucher(amount, 1, note).first()
         }
@@ -228,6 +240,7 @@ fun PopopxEntitlementView(close: () -> Unit) {
         mintedCode = code
         creditsVersion += 1
       } catch (e: PopopxBadgeCreditsError) {
+        PopopxOpsLog.log("mint credits($amount) failed: ${e::class.simpleName}")
         mintError = e
       } finally {
         mintingAction = null
@@ -454,6 +467,11 @@ fun PopopxEntitlementView(close: () -> Unit) {
           EntErrorLine(
             when (error) {
               is PopopxBadgeCreditsError.InsufficientCredits -> stringResource(MR.strings.ent_mint_insufficient)
+              // The queue could not be opened: network, TLS verification, or the server refusing the
+              // invitation. Distinct from the generic line so "nothing was charged" stops hiding the
+              // leg that failed; the durable log carries the exact stage.
+              is PopopxBadgeCreditsError.ConnectionUnavailable -> stringResource(MR.strings.ent_mint_error_connection)
+              is PopopxBadgeCreditsError.KeychainUnavailable -> stringResource(MR.strings.ent_mint_error_keychain)
               else -> stringResource(MR.strings.ent_error_generic)
             },
           )

@@ -16,6 +16,13 @@ expect object PopopxPresetNodes {
 
   /** Bootstrap XFTP hosts (bare hostnames), in compiled order. */
   fun xftp(): List<String>
+
+  /**
+   * SMP bootstrap hosts with their compiled TLS pins, `host -> pin`. Same availability rules as
+   * [smp]; rows the build carries without a pin are absent. The pins are operator material and stay
+   * in the built binary: this reader exists for runtime comparisons only, never for display.
+   */
+  fun smpPins(): Map<String, String>
 }
 
 /**
@@ -31,6 +38,19 @@ internal fun popopxPresetNodeLines(bytes: ByteArray?): List<String> {
   return text.split('\n').map { it.trim().substringBefore('\u001f') }.filter { it.isNotEmpty() }
 }
 
+/** The `host -> pin` half of the same payload: only rows that actually carry a US-separated pin. */
+internal fun popopxPresetNodePinRows(bytes: ByteArray?): Map<String, String> {
+  if (bytes == null) return emptyMap()
+  val text = bytes.decodeToString()
+  bytes.fill(0)
+  return text.split('\n').mapNotNull { raw ->
+    val row = raw.trim()
+    val host = row.substringBefore('\u001f')
+    val pin = row.substringAfter('\u001f', "")
+    if (host.isEmpty() || pin.isEmpty()) null else host to pin
+  }.toMap()
+}
+
 /**
  * The one place a missing/unloaded native library turns into an empty list instead of a crash:
  * preset nodes are a bootstrap convenience, never something the app cannot start without.
@@ -41,4 +61,12 @@ internal fun popopxPresetNodesRead(kind: String, native: () -> ByteArray?): List
   } catch (t: Throwable) {
     Log.w(TAG, "preset nodes ($kind) unavailable: $t")
     emptyList()
+  }
+
+internal fun popopxPresetNodePinsRead(kind: String, native: () -> ByteArray?): Map<String, String> =
+  try {
+    popopxPresetNodePinRows(native())
+  } catch (t: Throwable) {
+    Log.w(TAG, "preset node pins ($kind) unavailable: $t")
+    emptyMap()
   }

@@ -3623,6 +3623,8 @@
     <string name="ent_mint_action">Emitir</string>
     <string name="ent_mint_result">Emitido — copie o código ou mostre o QR.</string>
     <string name="ent_mint_insufficient">Créditos insuficientes para emitir este cartão.</string>
+    <string name="ent_mint_error_connection">Não foi possível abrir a fila de uso único: falha de rede ou de verificação do certificado. Nada foi cobrado.</string>
+    <string name="ent_mint_error_keychain">A chave de assinatura não está disponível. Nada foi cobrado.</string>
     <string name="ent_copy_code">Copiar código</string>
     <string name="ent_copied">Copiado</string>
     <string name="me_my_profile">Meu perfil</string>

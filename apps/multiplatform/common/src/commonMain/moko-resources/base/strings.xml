@@ -3950,6 +3950,8 @@
   <string name="ent_mint_action">Mint</string>
   <string name="ent_mint_result">Minted — copy the code or show the QR.</string>
   <string name="ent_mint_insufficient">Not enough credits to mint this card.</string>
+  <string name="ent_mint_error_connection">Could not open the one-time queue: network or certificate verification failed. Nothing was charged.</string>
+  <string name="ent_mint_error_keychain">The signing key is unavailable. Nothing was charged.</string>
   <string name="ent_copy_code">Copy code</string>
   <string name="ent_copied">Copied</string>
   <string name="me_my_profile">My profile</string>

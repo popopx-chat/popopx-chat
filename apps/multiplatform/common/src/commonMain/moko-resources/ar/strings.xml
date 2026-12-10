@@ -3623,6 +3623,8 @@
     <string name="ent_mint_action">صك</string>
     <string name="ent_mint_result">صُكّت — انسخ الرمز أو اعرض رمز QR.</string>
     <string name="ent_mint_insufficient">النقاط غير كافية لصك هذه البطاقة.</string>
+    <string name="ent_mint_error_connection">تعذّر فتح قائمة الانتظار لمرة واحدة: فشل الاتصال بالشبكة أو التحقق من الشهادة. لم يُخصم شيء.</string>
+    <string name="ent_mint_error_keychain">مفتاح التوقيع غير متاح. لم يُخصم شيء.</string>
     <string name="ent_copy_code">نسخ الرمز</string>
     <string name="ent_copied">نُسخ</string>
     <string name="me_my_profile">ملفي الشخصي</string>

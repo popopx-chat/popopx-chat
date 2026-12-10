@@ -27,6 +27,7 @@ import chat.popopx.common.duress.PopopxDuressAuthManager
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.ColumnWithScrollBarNoAppBar
 import chat.popopx.common.platform.showToast
@@ -468,10 +469,22 @@ private fun MeAssetsCard(overrides: PopopxMeOverrides?) {
       modifier = Modifier.padding(start = PopopxSpace.xxs, top = PopopxSpace.xxs, end = PopopxSpace.xxs)
     )
     Spacer(Modifier.height(PopopxSpace.xs))
-    PopopxPrimaryButton(stringResource(if (active) MR.strings.me_badge_renew else MR.strings.me_badge_buy), onClick = {
-      showEntitlement()
-    })
-    if (creditsEnabled) {
+    // Desktop sells nothing on this card either: the primary CTA here opened the entitlement page's
+    // checkout, and the top-up row below it was a second door into the same flow. Phones keep both;
+    // a Mac shows the neutral mobile-only hint where the button was, and hides the top-up row.
+    if (appPlatform.isDesktop) {
+      Text(
+        stringResource(MR.strings.ent_plan_mobile_only_hint),
+        style = PopopxTypeScale.caption,
+        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        modifier = Modifier.padding(start = PopopxSpace.xxs, top = PopopxSpace.xxs, end = PopopxSpace.xxs)
+      )
+    } else {
+      PopopxPrimaryButton(stringResource(if (active) MR.strings.me_badge_renew else MR.strings.me_badge_buy), onClick = {
+        showEntitlement()
+      })
+    }
+    if (creditsEnabled && !appPlatform.isDesktop) {
       PopopxDivider()
       PopopxPickerRow(
         label = stringResource(MR.strings.me_topup_credits),

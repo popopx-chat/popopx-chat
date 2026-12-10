@@ -140,6 +140,9 @@ private fun windowsLoadRequiredLibs(libsTmpDir: File, vlcDir: File) {
 }
 
 private fun installDesktopHost() {
+  // A packaged app discards stdout, so any flow using the ops log (gift-card minting among them)
+  // gets a durable sink here: lines land in desktop-crash.log next to startup diagnostics.
+  PopopxOpsLog.install { logDesktopEvent("ops: $it") }
   PopopxLocalAiManager.installPortal()
   PopopxDesktopHost.workbench = { userPickerState -> PopopxDesktopWorkbench(userPickerState) }
   PopopxDesktopHost.onboarding = { stage -> PopopxDesktopPairingGate(stage) }
