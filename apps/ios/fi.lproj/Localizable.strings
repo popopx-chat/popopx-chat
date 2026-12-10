@@ -6811,4 +6811,4 @@ server test failure */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Älä koskaan jaa vahvistuskoodeja, salasanoja, osoitteita tai omistajan kalenteria.";
 "Answer only what was asked; never invent facts about the owner." = "Vastaa vain siihen, mitä kysyttiin; älä keksi faktoja omistajasta.";
 "If the message needs the owner's decision, say they will reply personally." = "Jos omistajan on päätettävä, sano että hän vastaa henkilökohtaisesti.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "Muistia ei ole tarpeeksi mallille %@: tarvitaan noin %@, vapaana noin %@. Asenna pienempi malli.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "Käyttömuistia (RAM) ei ole tarpeeksi mallille %@: tarvitaan noin %@, vapaana noin %@. Asenna pienempi malli.";

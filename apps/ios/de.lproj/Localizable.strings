@@ -10681,4 +10681,4 @@ alert title */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Teile niemals Bestätigungscodes, Passwörter, Adressen oder den Kalender des Besitzers.";
 "Answer only what was asked; never invent facts about the owner." = "Antworte nur auf das Gefragte; erfinde keine Fakten über den Besitzer.";
 "If the message needs the owner's decision, say they will reply personally." = "Wenn der Besitzer entscheiden muss, sage, dass er persönlich antworten wird.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "Nicht genügend freier Speicher für %@: etwa %@ erforderlich, etwa %@ verfügbar. Installiere das kleinere Modell.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "Nicht genügend freier Arbeitsspeicher (RAM) für %@: etwa %@ erforderlich, etwa %@ verfügbar. Installiere das kleinere Modell.";

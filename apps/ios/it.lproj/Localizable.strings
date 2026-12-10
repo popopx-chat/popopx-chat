@@ -10704,4 +10704,4 @@ alert title */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Non condividere mai codici di verifica, password, indirizzi o il calendario del proprietario.";
 "Answer only what was asked; never invent facts about the owner." = "Rispondi solo a ciò che è stato chiesto; non inventare fatti sul proprietario.";
 "If the message needs the owner's decision, say they will reply personally." = "Se serve la decisione del proprietario, dì che risponderà di persona.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "Memoria libera insufficiente per %@: servono circa %@, disponibili circa %@. Installa il modello più piccolo.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "Memoria di lavoro (RAM) insufficiente per %@: servono circa %@, disponibili circa %@. Installa il modello più piccolo.";

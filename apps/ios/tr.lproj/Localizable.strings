@@ -9805,4 +9805,4 @@ alert title */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Doğrulama kodlarını, parolaları, adresleri veya sahibin takvimini asla paylaşma.";
 "Answer only what was asked; never invent facts about the owner." = "Yalnızca sorulana yanıt ver; sahibi hakkında bilgi uydurma.";
 "If the message needs the owner's decision, say they will reply personally." = "Kararı sahibi vermeliyse bizzat yanıtlayacağını söyle.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "%@ için yeterli boş bellek yok: yaklaşık %@ gerekiyor, yaklaşık %@ kullanılabilir. Daha küçük modeli yükleyin.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "%@ için yeterli boş çalışma belleği (RAM) yok: yaklaşık %@ gerekiyor, yaklaşık %@ kullanılabilir. Daha küçük modeli yükleyin.";

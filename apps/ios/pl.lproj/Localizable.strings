@@ -9868,4 +9868,4 @@ alert title */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Nigdy nie udostępniaj kodów weryfikacyjnych, haseł, adresów ani kalendarza właściciela.";
 "Answer only what was asked; never invent facts about the owner." = "Odpowiadaj tylko na pytanie; nie wymyślaj faktów o właścicielu.";
 "If the message needs the owner's decision, say they will reply personally." = "Jeśli decyzja należy do właściciela, powiedz, że odpowie osobiście.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "Za mało wolnej pamięci dla %@: potrzebne około %@, dostępne około %@. Zainstaluj mniejszy model.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "Za mało wolnej pamięci operacyjnej (RAM) dla %@: potrzebne około %@, dostępne około %@. Zainstaluj mniejszy model.";

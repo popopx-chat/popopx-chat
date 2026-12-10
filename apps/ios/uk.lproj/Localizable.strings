@@ -9815,4 +9815,4 @@ alert title */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Ніколи не повідомляйте коди підтвердження, паролі, адреси чи календар власника.";
 "Answer only what was asked; never invent facts about the owner." = "Відповідайте лише на запитання; не вигадуйте факти про власника.";
 "If the message needs the owner's decision, say they will reply personally." = "Якщо рішення за власником, скажіть, що власник відповість особисто.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "Недостатньо вільної пам'яті для %@: потрібно близько %@, доступно близько %@. Встановіть меншу модель.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "Недостатньо вільної оперативної пам'яті (RAM) для %@: потрібно близько %@, доступно близько %@. Встановіть меншу модель.";

@@ -5655,4 +5655,4 @@
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Nunca compartilhe códigos de verificação, senhas, endereços ou o calendário do proprietário.";
 "Answer only what was asked; never invent facts about the owner." = "Responda apenas ao que foi perguntado; nunca invente fatos sobre o proprietário.";
 "If the message needs the owner's decision, say they will reply personally." = "Se a decisão for do proprietário, diga que ele responderá pessoalmente.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "Memória livre insuficiente para %@: são necessários cerca de %@, e há cerca de %@ disponíveis. Instale o modelo menor.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "Memória de trabalho (RAM) insuficiente para %@: são necessários cerca de %@, e há cerca de %@ disponíveis. Instale o modelo menor.";

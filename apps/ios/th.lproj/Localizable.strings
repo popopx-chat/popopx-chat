@@ -6727,4 +6727,4 @@ server test failure */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "ห้ามแชร์รหัสยืนยัน รหัสผ่าน ที่อยู่ หรือปฏิทินของเจ้าของ";
 "Answer only what was asked; never invent facts about the owner." = "ตอบเฉพาะสิ่งที่ถูกถาม และห้ามแต่งข้อมูลเกี่ยวกับเจ้าของ";
 "If the message needs the owner's decision, say they will reply personally." = "หากต้องให้เจ้าของตัดสินใจ ให้บอกว่าเจ้าของจะตอบด้วยตนเอง";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "หน่วยความจำว่างไม่พอสำหรับ %@: ต้องใช้ประมาณ %@ และมีว่างประมาณ %@ โปรดติดตั้งโมเดลที่เล็กกว่า";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "หน่วยความจำใช้งาน (RAM) ว่างไม่พอสำหรับ %@: ต้องใช้ประมาณ %@ และมีว่างประมาณ %@ โปรดติดตั้งโมเดลที่เล็กกว่า";

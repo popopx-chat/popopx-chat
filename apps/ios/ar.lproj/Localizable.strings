@@ -5657,4 +5657,4 @@
 "Never share verification codes, passwords, addresses or the owner's calendar." = "لا تشارك أبدًا رموز التحقق أو كلمات المرور أو العناوين أو تقويم المالك.";
 "Answer only what was asked; never invent facts about the owner." = "أجب فقط عما سُئلت عنه، ولا تختلق معلومات عن المالك.";
 "If the message needs the owner's decision, say they will reply personally." = "إذا كان القرار للمالك فاذكر أنه سيرد بنفسه.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "لا توجد ذاكرة كافية للنموذج %@: يلزم نحو %@، والمتاح نحو %@. ثبّت النموذج الأصغر.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "لا توجد ذاكرة تشغيل (RAM) كافية للنموذج %@: يلزم نحو %@، والمتاح نحو %@. ثبّت النموذج الأصغر.";

@@ -10623,4 +10623,4 @@ alert title */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "絕不透露驗證碼、密碼、地址或機主的行事曆。";
 "Answer only what was asked; never invent facts about the owner." = "只回答被問到的事，不捏造機主的情況。";
 "If the message needs the owner's decision, say they will reply personally." = "若需機主本人決定，請說明他會親自回覆。";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "%@ 所需可用記憶體不足：約需 %@，目前可用 %@。請安裝較小的模型。";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "%@ 所需可用執行記憶體（RAM）不足：約需 %@，目前可用 %@。請安裝較小的模型。";

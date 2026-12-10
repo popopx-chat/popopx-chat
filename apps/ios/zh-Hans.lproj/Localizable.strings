@@ -11057,4 +11057,4 @@ alert title */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "绝不透露验证码、密码、地址或机主的日历。";
 "Answer only what was asked; never invent facts about the owner." = "只回答被问到的事情，不编造机主的情况。";
 "If the message needs the owner's decision, say they will reply personally." = "如需机主本人决定，请说明他会亲自回复。";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "%@ 所需可用内存不足：约需 %@，当前可用 %@。请安装较小的模型。";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "%@ 所需可用运行内存（RAM）不足：约需 %@，当前可用 %@。请安装较小的模型。";

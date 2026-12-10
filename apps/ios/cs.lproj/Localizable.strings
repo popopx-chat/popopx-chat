@@ -7181,4 +7181,4 @@ server test failure */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Nikdy nesdílejte ověřovací kódy, hesla, adresy ani kalendář vlastníka.";
 "Answer only what was asked; never invent facts about the owner." = "Odpovídejte jen na to, na co se ptali; nevymýšlejte fakta o vlastníkovi.";
 "If the message needs the owner's decision, say they will reply personally." = "Pokud musí rozhodnout vlastník, řekněte, že odpoví osobně.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "Pro %@ není dostatek volné paměti: potřeba je asi %@, k dispozici je asi %@. Nainstalujte menší model.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "Pro %@ není dostatek volné operační paměti (RAM): potřeba je asi %@, k dispozici je asi %@. Nainstalujte menší model.";

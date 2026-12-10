@@ -21,24 +21,46 @@ enum PopopxMNNEngineError: Error, Equatable {
 }
 
 /// The memory-fit arithmetic for tier 3, pure so it is pinned by a unit test instead of tuned by
-/// hand. `os_proc_available_memory` must clear `weights × 1.6 + 256 MiB`: MNN reads the packed
-/// 4-bit weights whole and the executor plus first-turn activations sit on top of them. Measured
-/// on iPhone16,1 (2026-12-08): asking the whisper bar one question loaded the installed 4B
-/// (2.46 GB weights) and the process died with a per-process-limit SIGKILL while the gauge still
-/// read ~3.46 GB free — the load peak clears `weights × 1.4`. This bound keeps another fifth of
-/// the weights as slack for generation. The 1.7B (1.12 GB weights) is verified to fit and run.
+/// hand. Measured on iPhone16,1 (2026-12-10) with device probes that load the real sealed 4B
+/// in-process: the load returns at `phys_footprint` 3,516.6 MB against a per-process limit of
+/// 3,540.0 MB this load costs `weights + 961.5 MB` — mostly the Qwen3 embedding table
+/// materialised as fp16 (151,936 × 2,560 × 2 B ≈ 778 MB) — plus the caller's own base, and the
+/// gate admits exactly when today's free budget covers that, the decrypt tail below, and a
+/// small floor. The first turn then settles ~816 MB lower, which is why only the load peak needs
+/// the margin. Every process re-decrypts before it loads (the plaintext copy must not outlive
+/// its process), and that decrypt is not free: see `tailReserveBytes`.
 enum PopopxMNNMemoryGate {
-    static let floorBytes: Int64 = 256 * 1024 * 1024
-    static let weightOverheadNumerator: Int64 = 6
-    static let weightOverheadDenominator: Int64 = 10
+    static let overheadBytes: Int64 = 961_509_985
+    static let floorBytes: Int64 = 16 * 1024 * 1024
 
+    /// On this OS the chunked decrypt leaves ~⅗ of the plaintext size resident as live anonymous
+    /// memory that neither the allocator nor `malloc_zone_pressure_relief` returns — four 1.7B
+    /// runs measured 672.2–673.9 MB = 0.598–0.600 × weights, unchanged by FileHandle→read(2),
+    /// buffer reuse, per-chunk pools or zone relief (probes H4–H7). The 4B's measured tails are
+    /// lower (392–540 MB) and immaterial: even the smallest puts its total above the hardware's
+    /// per-process limit, so it is honestly never runnable on this device class.
+    static func tailReserveBytes(weights: Int64) -> Int64 {
+        max(weights, 0) * 3 / 5
+    }
+
+    /// What the pre-load gate must see free: the load's cost plus the tail the decrypt will
+    /// spend first.
     static func requiredBytes(weights: Int64) -> Int64 {
-        let packed = max(weights, 0)
-        return packed + packed * weightOverheadNumerator / weightOverheadDenominator + floorBytes
+        loadBytes(weights: weights) + tailReserveBytes(weights: weights)
+    }
+
+    /// What the load itself needs free once the decrypt has already been paid.
+    static func loadBytes(weights: Int64) -> Int64 {
+        max(weights, 0) + overheadBytes + floorBytes
     }
 
     static func admits(weights: Int64, available: Int64) -> Bool {
         available >= requiredBytes(weights: weights)
+    }
+
+    /// The post-decrypt re-check: `available` now already excludes the tail.
+    static func loadFits(weights: Int64, available: Int64) -> Bool {
+        available >= loadBytes(weights: weights)
     }
 }
 
@@ -166,7 +188,7 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
         formatter.allowedUnits = [.useGB, .useMB]
         return String(
             format: NSLocalizedString(
-                "Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model.",
+                "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model.",
                 comment: "local AI tier state: an installed MNN model exceeds the per-process memory limit"
             ),
             displayName,
@@ -182,6 +204,13 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
         bridge.releaseSession()
         loadedModelId = nil
         let directory = try manager.prepareWorkingDirectory(model.id)
+        // The pre-load gate priced the decrypt tail up front; re-measure for real before handing
+        // gigabytes of weights to MNN, so a state that drifted since the check is a refusal
+        // instead of a jetsam kill (the 4B death measured at load-start, probe G3).
+        guard PopopxMNNMemoryGate.loadFits(weights: model.totalBytes, available: availableMemory()) else {
+            manager.releaseWorkingDirectory()
+            throw PopopxMNNEngineError.loadFailed
+        }
         let config = directory.appendingPathComponent("config.json")
         guard bridge.loadModel(atPath: config.path) else {
             manager.releaseWorkingDirectory()

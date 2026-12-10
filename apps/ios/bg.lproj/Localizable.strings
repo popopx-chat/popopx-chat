@@ -7880,4 +7880,4 @@ server test failure */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Никога не споделяйте кодове за потвърждение, пароли, адреси или календара на собственика.";
 "Answer only what was asked; never invent facts about the owner." = "Отговаряйте само на зададеното; не измисляйте факти за собственика.";
 "If the message needs the owner's decision, say they will reply personally." = "Ако решението е на собственика, кажете, че той ще отговори лично.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "Няма достатъчно свободна памет за %@: нужни са около %@, налични са около %@. Инсталирайте по-малкия модел.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "Няма достатъчно свободна оперативна памет (RAM) за %@: нужни са около %@, налични са около %@. Инсталирайте по-малкия модел.";

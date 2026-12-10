@@ -5655,4 +5655,4 @@
 "Never share verification codes, passwords, addresses or the owner's calendar." = "인증 코드, 비밀번호, 주소, 소유자의 캘린더를 절대 공유하지 않기.";
 "Answer only what was asked; never invent facts about the owner." = "질문받은 것만 답하고 소유자에 대한 사실을 지어내지 않기.";
 "If the message needs the owner's decision, say they will reply personally." = "소유자의 결정이 필요하면 본인이 직접 답장할 것이라고 말하기.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "%@에 필요한 여유 메모리가 부족합니다: 약 %@ 필요, 약 %@ 사용 가능. 더 작은 모델을 설치하세요.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "%@에 필요한 여유 실행 메모리(RAM)가 부족합니다: 약 %@ 필요, 약 %@ 사용 가능. 더 작은 모델을 설치하세요.";

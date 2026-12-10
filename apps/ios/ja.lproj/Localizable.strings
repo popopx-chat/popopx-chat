@@ -7086,4 +7086,4 @@ server test failure */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "認証コード、パスワード、住所、所有者のカレンダーは決して伝えない。";
 "Answer only what was asked; never invent facts about the owner." = "聞かれたことだけに答え、所有者の事実を捏造しない。";
 "If the message needs the owner's decision, say they will reply personally." = "所有者の判断が必要な場合は、本人が直接返信すると伝える。";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "%@ に必要な空きメモリが不足しています：約 %@ 必要、空きは約 %@。小さいモデルをインストールしてください。";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "%@ に必要な空き実行メモリ（RAM）が不足しています：約 %@ 必要、空きは約 %@。小さいモデルをインストールしてください。";

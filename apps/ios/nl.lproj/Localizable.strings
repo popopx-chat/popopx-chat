@@ -9570,4 +9570,4 @@ server test failure */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Deel nooit verificatiecodes, wachtwoorden, adressen of de agenda van de eigenaar.";
 "Answer only what was asked; never invent facts about the owner." = "Antwoord alleen op wat gevraagd is; verzin geen feiten over de eigenaar.";
 "If the message needs the owner's decision, say they will reply personally." = "Als de eigenaar moet beslissen, zeg dan dat die persoonlijk antwoordt.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "Onvoldoende vrij geheugen voor %@: ongeveer %@ nodig, ongeveer %@ beschikbaar. Installeer het kleinere model.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "Onvoldoende vrij werkgeheugen (RAM) voor %@: ongeveer %@ nodig, ongeveer %@ beschikbaar. Installeer het kleinere model.";

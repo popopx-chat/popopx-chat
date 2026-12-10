@@ -12,6 +12,7 @@
 import CryptoKit
 import XCTest
 @testable import POPOPX
+@testable import POPOPXChat
 
 /// 2027-01-15T08:00:00Z — the instant the health-brief fixtures pin, reused here so ages and
 /// day strings stay stable.
@@ -1029,8 +1030,15 @@ final class PopopxLocalAITests: XCTestCase {
 
         _ = try await manager.install(makeEntry(files: files))
         _ = try manager.prepareWorkingDirectory("test-model")
+        let orphan = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx_mnn_work-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: orphan, withIntermediateDirectories: true)
         _ = try manager.purge()
         XCTAssertFalse(manager.hasWorkingDirectory)
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: orphan.path),
+            "Panic Wipe must also erase a decrypted working copy a crash never released"
+        )
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path), "Panic Wipe removes the whole shelf")
         XCTAssertTrue(manager.installed().isEmpty)
     }
@@ -1221,28 +1229,64 @@ final class PopopxLocalAIModelDownloadGateTests: XCTestCase {
 // MARK: - MNN memory-fit gate
 
 /// Pins the arithmetic that keeps the send arrow from getting the app jetsam-killed. Measured on
-/// iPhone16,1 (2026-12-08): with 3,460,495,496 bytes free at launch, loading the installed 4B
-/// (2,463,961,383 weight bytes) collapsed the gauge to 1,222,389,616 and the process died with a
-/// per-process-limit SIGKILL. The same gauge comfortably hosts the 1.7B (1,124,274,658).
+/// iPhone16,1 (2026-12-10): the load costs weights + 961.5 MB inside a per-process limit of
+/// 3,540.0 MB, and the per-process decrypt that must precede it leaves a live tail nothing
+/// returns — 672.2–673.9 MB on four 1.7B runs ≈ ⅗ of the weights. The 4B's tails measured
+/// 392–540 MB; with any of them its required total exceeds the limit outright, which is the
+/// honest reason the 4B reads "Installed · Not runnable" on this device class.
 final class PopopxMNNMemoryGateTests: XCTestCase {
     private let qwen4BWeights: Int64 = 2_463_961_383
     private let qwen1_7BWeights: Int64 = 1_124_274_658
-    private let measuredFreeAtLaunch: Int64 = 3_460_495_496
 
-    func testRequiredBytesIsWeightsPlusSixtyPercentPlusFloor() {
-        let expected = qwen4BWeights + qwen4BWeights * 6 / 10 + 268_435_456
-        XCTAssertEqual(PopopxMNNMemoryGate.requiredBytes(weights: qwen4BWeights), expected)
-    }
+    /// `os_proc_available_memory` at probe start in the round that loaded three times — with a
+    /// working copy that predated the run, i.e. without paying the decrypt tail. Every production
+    /// load decrypts first.
+    private let measuredFreeThatLoaded: Int64 = 3_448_731_664
+    /// The round that died at load: same limit, 48 MB heavier base (round E).
+    private let measuredFreeThatDied: Int64 = 3_413_309_264
+    /// avail + phys_footprint, identical across five probe readings on iPhone16,1.
+    private let perProcessLimit: Int64 = 3_539_992_576
 
-    func testTheMeasuredFourBDoesNotFitTheMeasuredPhone() {
-        XCTAssertFalse(
-            PopopxMNNMemoryGate.admits(weights: qwen4BWeights, available: measuredFreeAtLaunch),
-            "the exact combination that SIGKILLed the app must be refused before a load starts"
+    func testRequiredBytesIsLoadBytesPlusTheDecryptTailReserve() {
+        let load = qwen4BWeights + 961_509_985 + 16_777_216
+        XCTAssertEqual(PopopxMNNMemoryGate.loadBytes(weights: qwen4BWeights), load)
+        XCTAssertEqual(
+            PopopxMNNMemoryGate.requiredBytes(weights: qwen4BWeights),
+            load + qwen4BWeights * 3 / 5
         )
     }
 
-    func testTheOnePointSevenBFitsTheSameGauge() {
-        XCTAssertTrue(PopopxMNNMemoryGate.admits(weights: qwen1_7BWeights, available: measuredFreeAtLaunch))
+    func testTheDecryptTailReserveLandsWithinOnePercentOfTheMeasuredRuns() {
+        // Largest of the four fresh-process 1.7B decrypt tails (probe H4).
+        let measuredMax: Int64 = 673_891_024
+        let reserve = PopopxMNNMemoryGate.tailReserveBytes(weights: qwen1_7BWeights)
+        XCTAssertLessThanOrEqual(
+            abs(reserve - measuredMax), measuredMax / 100,
+            "the ⅗ reserve must reproduce the measured tail band, not just be some fraction"
+        )
+    }
+
+    func testTheFourBIsHonestlyNeverRunnableOnThisHardware() {
+        XCTAssertGreaterThan(
+            PopopxMNNMemoryGate.requiredBytes(weights: qwen4BWeights),
+            perProcessLimit,
+            "4B weights + 961.5 MB + tail exceed the process limit; no free budget can admit it"
+        )
+        XCTAssertFalse(
+            PopopxMNNMemoryGate.admits(weights: qwen4BWeights, available: measuredFreeThatLoaded),
+            "the round-D survivor budget predates the per-process decrypt; with the tail the load dies (probes G3/G5)"
+        )
+        XCTAssertFalse(PopopxMNNMemoryGate.admits(weights: qwen4BWeights, available: measuredFreeThatDied))
+    }
+
+    func testTheOnePointSevenBFitsEvenTheHeavierBudget() {
+        XCTAssertTrue(PopopxMNNMemoryGate.admits(weights: qwen1_7BWeights, available: measuredFreeThatDied))
+    }
+
+    func testLoadFitsIgnoresTheTailTheDecryptAlreadyPaid() {
+        let load = PopopxMNNMemoryGate.loadBytes(weights: qwen1_7BWeights)
+        XCTAssertTrue(PopopxMNNMemoryGate.loadFits(weights: qwen1_7BWeights, available: load))
+        XCTAssertFalse(PopopxMNNMemoryGate.loadFits(weights: qwen1_7BWeights, available: load - 1))
     }
 
     func testBoundaryIsInclusive() {
@@ -1251,22 +1295,23 @@ final class PopopxMNNMemoryGateTests: XCTestCase {
         XCTAssertFalse(PopopxMNNMemoryGate.admits(weights: qwen1_7BWeights, available: required - 1))
     }
 
-    func testNegativeWeightsClampToTheFloor() {
-        XCTAssertEqual(PopopxMNNMemoryGate.requiredBytes(weights: -5), 268_435_456)
+    func testNegativeWeightsClampToOverheadPlusFloor() {
+        XCTAssertEqual(PopopxMNNMemoryGate.requiredBytes(weights: -5), 961_509_985 + 16_777_216)
     }
 
     func testRefusalNamesTheModelAndOnlyFiresOnMisfit() {
         let refusal = PopopxMNNEngine.memoryRefusal(
             displayName: "Qwen3 4B · 4-bit",
             weights: qwen4BWeights,
-            available: measuredFreeAtLaunch
+            available: measuredFreeThatLoaded
         )
         XCTAssertNotNil(refusal)
         XCTAssertTrue(refusal?.contains("Qwen3 4B · 4-bit") == true)
+        XCTAssertTrue(refusal?.contains("(RAM)") == true, "the refusal must say running memory (RAM), not storage")
         XCTAssertNil(PopopxMNNEngine.memoryRefusal(
             displayName: "Qwen3 1.7B · 4-bit",
             weights: qwen1_7BWeights,
-            available: measuredFreeAtLaunch
+            available: measuredFreeThatDied
         ))
         XCTAssertNil(
             PopopxMNNEngine.memoryRefusal(displayName: "Qwen3 4B · 4-bit", weights: qwen4BWeights, available: 0),
@@ -1345,11 +1390,29 @@ final class PopopxMNNInstalledFourBTests: XCTestCase {
         )
     }
 
-    /// 3,460,495,496 bytes free at launch is the gauge this phone reported before the 4B load
-    /// SIGKILLed the app (`PopopxMNNMemoryGateTests`). The chip must stay honest — installed,
-    /// with the concrete memory reason under the row — and never fall back to "Not downloaded".
-    func testTheOnlyFourBOnTheMeasuredPhoneReadsInstalledNotRunnable() async {
-        let engine = engine(bridge: true, available: 3_460_495_496)
+    /// The round-D survivor budget (3,448,731,664 free) returned a loaded 4B three times — but
+    /// only because a decrypted working copy predated those runs. Every production load decrypts
+    /// per process, and that decrypt alone (392–540 MB measured on the 4B, probes G3/G5) puts
+    /// its total past the 3,540 MB process limit. The chip must say Installed · Not runnable,
+    /// with the RAM reason under the row.
+    func testTheOnlyFourBOnThisHardwareReadsInstalledNotRunnable() async {
+        let engine = engine(bridge: true, available: 3_448_731_664)
+        let state = await engine.state()
+        XCTAssertFalse(state.isReady)
+        XCTAssertTrue(state.reason?.contains("Qwen3 4B · 4-bit") ?? false, state.reason ?? "")
+        XCTAssertEqual(
+            PopopxLocalAIEngineBadge.badge(
+                for: .mnnOnDevice, state: state, bridgeCompiledIn: true, anyModelInstalled: true
+            ),
+            .installedNotRunnable
+        )
+    }
+
+    /// The round-E launch started 48 MB heavier and the same probe died at load. The chip must
+    /// stay honest — installed, with the concrete memory reason under the row — and never fall
+    /// back to "Not downloaded".
+    func testTheOnlyFourBOnTheHeavierLaunchReadsInstalledNotRunnable() async {
+        let engine = engine(bridge: true, available: 3_413_309_264)
         let state = await engine.state()
         XCTAssertFalse(state.isReady)
         XCTAssertTrue(state.reason?.contains("Qwen3 4B · 4-bit") ?? false, state.reason ?? "")
@@ -1420,4 +1483,267 @@ final class PopopxMNNInstalledFourBTests: XCTestCase {
             "the pinned ladder must present the sealed 4B as its active model"
         )
     }
+}
+
+// MARK: - On-device 4B load probe
+
+/// Device-only, run-on-demand probe for the one question the gate cannot answer by arithmetic:
+/// can an installed model actually load inside the jetsam budget, and which runtime config
+/// (use_mmap, thread counts, …) changes the load peak? It activates only when
+/// `Application Support/popopx_models/probe-4b.flag` exists (pushed into the app container with
+/// `devicectl copy to`), optionally installs the model from the signed catalog, decrypts the real
+/// sealed files through the real manager, and loads + generates in-process with the real bridge.
+/// Breadcrumbs append to `probe-result.txt` so a per-process jetsam kill — which leaves no XCTest
+/// failure — still pinpoints the phase and the last memory gauge.
+final class PopopxMNNFourBProbeTests: XCTestCase {
+
+    private var appSupport: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    }
+    private var flagURL: URL { appSupport.appendingPathComponent("popopx_models/probe-4b.flag") }
+    private var resultURL: URL { appSupport.appendingPathComponent("popopx_models/probe-result.txt") }
+
+    private func bread(_ line: String) {
+        let data = (line + "\n").data(using: .utf8)!
+        if let handle = try? FileHandle(forWritingTo: resultURL) {
+            defer { try? handle.close() }
+            handle.seekToEndOfFile()
+            handle.write(data)
+        } else {
+            try? data.write(to: resultURL)
+        }
+    }
+
+    private func snapshot(_ label: String) {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size
+        )
+        _ = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        bread(
+            "\(label) avail=\(os_proc_available_memory()) phys=\(info.phys_footprint)"
+                + " internal=\(info.internal) compressed=\(info.compressed) external=\(info.external)"
+        )
+    }
+
+    /// Which file-writing path actually keeps plaintext off the process's resident set?
+    /// Writes 256 MiB three ways and reports the gauge after each; runs in the same flag-gated
+    /// invocation so the answer costs one build, not a guess.
+    func testWriteResidencyCalibration() throws {
+        #if targetEnvironment(simulator)
+        throw XCTSkip("device-only MNN probe")
+        #else
+        guard FileManager.default.fileExists(atPath: flagURL.path) else {
+            throw XCTSkip("probe disabled: no probe-4b.flag")
+        }
+        let bytes = 1 << 20
+        let chunks = 256
+        let payload = Data((0..<bytes).map { UInt8(truncatingIfNeeded: $0) })
+        let tmp = FileManager.default.temporaryDirectory
+
+        func measure(_ label: String, _ body: (URL) throws -> Void) rethrows {
+            let url = tmp.appendingPathComponent("calib-\(UUID().uuidString).bin")
+            snapshot("calib \(label) before")
+            try body(url)
+            snapshot("calib \(label) after-write")
+            try? FileManager.default.removeItem(at: url)
+            snapshot("calib \(label) after-unlink")
+        }
+
+        bread("--- calibration \(Date())")
+        try measure("filehandle") { url in
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            let out = try FileHandle(forWritingTo: url)
+            for _ in 0..<chunks { try out.write(contentsOf: payload) }
+            try? out.synchronize()
+            try? out.close()
+        }
+        try measure("filehandle-nocache") { url in
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            let out = try FileHandle(forWritingTo: url)
+            _ = fcntl(out.fileDescriptor, F_NOCACHE, 1)
+            for _ in 0..<chunks { try out.write(contentsOf: payload) }
+            try? out.synchronize()
+            try? out.close()
+        }
+        try measure("posix-nocache") { url in
+            let fd = open(url.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+            guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+            defer { close(fd) }
+            _ = fcntl(fd, F_NOCACHE, 1)
+            payload.withUnsafeBytes { raw in
+                for _ in 0..<chunks {
+                    _ = write(fd, raw.baseAddress, raw.count)
+                }
+            }
+            fsync(fd)
+        }
+        bread("--- calibration done")
+
+        // Large-scale arms: a 1.1 GB streaming pass leaves ~674 MB of anonymous memory resident
+        // after a real model decrypt (measured 2026-12-10, internal gauge), while the 256 MiB
+        // arms above stay flat. Split the culprit by side: write via FileHandle vs write(2), and
+        // read the same sealed weight file via FileHandle vs read(2), each discarding the data.
+        let miB = 1 << 20
+        let bigChunks = 1072
+        let zeros = Data(count: miB)
+        let sealedWeight = appSupport.appendingPathComponent(
+            "popopx_models/models/qwen3-1.7b-4bit/llm.mnn.weight.ppxseal"
+        )
+        bread("--- large arms chunks=\(bigChunks) sealed=\(FileManager.default.fileExists(atPath: sealedWeight.path))")
+
+        func measureLarge(_ label: String, body: (URL) throws -> Void) rethrows {
+            let url = tmp.appendingPathComponent("calib-large-\(UUID().uuidString).bin")
+            snapshot("large \(label) before")
+            try body(url)
+            snapshot("large \(label) after")
+            try? FileManager.default.removeItem(at: url)
+            snapshot("large \(label) after-unlink")
+        }
+
+        try measureLarge("fh-write") { url in
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            let out = try FileHandle(forWritingTo: url)
+            for _ in 0..<bigChunks { try out.write(contentsOf: zeros) }
+            try? out.close()
+        }
+        try measureLarge("posix-write") { url in
+            let fd = open(url.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+            guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+            defer { close(fd) }
+            zeros.withUnsafeBytes { raw in
+                for _ in 0..<bigChunks { _ = write(fd, raw.baseAddress, raw.count) }
+            }
+        }
+        try measureLarge("fh-read") { _ in
+            let input = try FileHandle(forReadingFrom: sealedWeight)
+            while let chunk = try input.read(upToCount: miB), !chunk.isEmpty {}
+            try? input.close()
+        }
+        try measureLarge("posix-read") { _ in
+            let fd = open(sealedWeight.path, O_RDONLY)
+            guard fd >= 0 else { throw CocoaError(.fileReadNoSuchFile) }
+            defer { close(fd) }
+            let buffer = UnsafeMutableRawPointer.allocate(byteCount: miB, alignment: 16)
+            defer { buffer.deallocate() }
+            while read(fd, buffer, miB) > 0 {}
+        }
+        bread("--- large arms done")
+        #endif
+    }
+
+    /// Installs (optional) and loads one installed model. Flag JSON: `modelId` picks the model
+    /// (default `qwen3-4b-4bit`), `install: true` downloads + seals it from the signed catalog
+    /// when absent, and any key of `runtimeKeys` is merged into the runtime config handed to
+    /// `Llm::set_config` — the documented channel for use_mmap/thread_num/precision/etc.
+    /// `relieve: true` runs `malloc_zone_pressure_relief` after the decrypt and snapshots what
+    /// it frees, so a retained decrypt tail is told apart from kernel write-back.
+    func testTheInstalledModelLoadsWhenTheProbeFlagIsPresent() async throws {
+        #if targetEnvironment(simulator)
+        throw XCTSkip("device-only MNN probe")
+        #else
+        guard FileManager.default.fileExists(atPath: flagURL.path) else {
+            throw XCTSkip("probe disabled: no probe-4b.flag")
+        }
+        let flagData = (try? Data(contentsOf: flagURL)) ?? Data()
+        let options = (try? JSONSerialization.jsonObject(with: flagData) as? [String: Any]) ?? [:]
+        if (options["cleanup"] as? Bool) == true {
+            PopopxMNNModelManager.shared.sweepDecryptedWorkingCopies()
+            try? FileManager.default.removeItem(at: flagURL)
+            try? FileManager.default.removeItem(at: resultURL)
+            throw XCTSkip("probe cleaned up")
+        }
+        let modelId = options["modelId"] as? String ?? "qwen3-4b-4bit"
+
+        bread("--- run \(Date()) model=\(modelId)")
+        snapshot("start")
+        guard PopopxMNNBridge.isCompiledIn() else {
+            bread("bridge dormant in this build")
+            XCTFail("the probe needs the device build with POPPX_MNN_ENABLED=1")
+            return
+        }
+
+        let manager = PopopxMNNModelManager.shared
+        if (options["install"] as? Bool) == true, manager.installedModel(modelId) == nil {
+            guard case let .success(models) = manager.catalog(),
+                  let entry = models.first(where: { $0.id == modelId }) else {
+                bread("install-catalog-miss \(modelId)")
+                XCTFail("no signed catalog entry for \(modelId)")
+                return
+            }
+            bread("install-start bytes=\(entry.totalBytes)")
+            do {
+                _ = try await manager.install(entry)
+            } catch {
+                bread("install-failed \(error)")
+                XCTFail("install failed: \(error)")
+                return
+            }
+            bread("install-done")
+            snapshot("installed")
+        }
+
+        let dir = try manager.prepareWorkingDirectory(modelId)
+        defer { manager.releaseWorkingDirectory() }
+        bread("decrypted \(dir.lastPathComponent)")
+        snapshot("decrypted")
+        if (options["relieve"] as? Bool) == true {
+            let freed = malloc_zone_pressure_relief(nil, 0)
+            bread("relieved freed=\(freed)")
+            snapshot("relieved")
+        }
+
+        let configURL = dir.appendingPathComponent("config.json")
+        let configData = try Data(contentsOf: configURL)
+        bread("config=\(String(data: configData, encoding: .utf8) ?? "<binary>")")
+        if let text = try? String(contentsOf: dir.appendingPathComponent("llm_config.json"), encoding: .utf8) {
+            bread("llm_config=\(text)")
+        }
+        // Runtime options (backend_type/thread_num/precision/memory/use_mmap/…) are read from
+        // `Llm::set_config`, NOT from the model config.json — so the flag's JSON rides the
+        // bridge's configJSON argument instead of being merged into the file.
+        var runtime: [String: Any] = ["backend_type": "cpu"]
+        for key in Self.runtimeKeys where options[key] != nil {
+            runtime[key] = options[key]
+        }
+        let overridden = runtime.keys.sorted().filter { $0 != "backend_type" }
+        if !overridden.isEmpty { bread("runtime overridden \(overridden)") }
+        let runtimeJSON = String(data: try JSONSerialization.data(withJSONObject: runtime), encoding: .utf8) ?? ""
+
+        let bridge = PopopxMNNBridge()
+        bread("load-start")
+        let loaded = bridge.loadModel(atPath: configURL.path, configJSON: runtimeJSON)
+        bread("load-returned \(loaded) err=\(bridge.lastError())")
+        snapshot("loaded")
+
+        bridge.reset()
+        bread("gen-start")
+        let reply = bridge.complete("用一句话介绍你自己。", maxNewTokens: 96)
+        bread("gen-returned chars=\(reply?.count ?? -1)")
+        snapshot("generated")
+
+        // A per-process-limit kill can land asynchronously after a peak; give it a window
+        // before the release so "died in destroy" and "died after the load peak" separate.
+        bread("settle-start")
+        try await Task.sleep(for: .seconds(3))
+        bread("release-start")
+        snapshot("pre-release")
+        bridge.releaseSession()
+        bread("release-done")
+        snapshot("post-release")
+
+        XCTAssertTrue(loaded, bridge.lastError())
+        XCTAssertNotNil(reply, "a loaded model must answer one short turn")
+        bread("done")
+        #endif
+    }
+
+    private static let runtimeKeys = [
+        "use_mmap", "use_cached_mmap", "kvcache_mmap", "thread_num", "precision",
+        "memory", "power", "dynamic_option", "quant_qkv", "quant_block", "max_new_tokens",
+    ]
 }

@@ -10692,4 +10692,4 @@ alert title */
 "Never share verification codes, passwords, addresses or the owner's calendar." = "Soha ne ossz meg ellenőrző kódokat, jelszavakat, címeket vagy a tulajdonos naptárát.";
 "Answer only what was asked; never invent facts about the owner." = "Csak arra válaszolj, amit kérdeztek; ne találj ki tényeket a tulajdonosról.";
 "If the message needs the owner's decision, say they will reply personally." = "Ha a tulajdonos döntése szükséges, mondd, hogy személyesen fog válaszolni.";
-"Not enough free memory for %@: about %@ needed, about %@ available. Install the smaller model." = "Nincs elég szabad memória a következőhöz: %@. Szükséges: kb. %@, elérhető: kb. %@. Telepítse a kisebb modellt.";
+"Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. Install the smaller model." = "Nincs elég szabad munkamemória (RAM) a következőhöz: %@. Szükséges: kb. %@, elérhető: kb. %@. Telepítse a kisebb modellt.";
