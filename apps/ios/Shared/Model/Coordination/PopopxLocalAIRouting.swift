@@ -464,16 +464,19 @@ enum PopopxLocalAIFreeChat {
         let replyLanguage = PopopxHealthBriefLanguage.current() == .zh ? "Simplified Chinese" : "English"
         let context = history.suffix(5).joined(separator: "\n")
         return """
-        You are the offline assistant inside a private messenger. Answer the user's message \
-        directly in \(replyLanguage), in at most 120 words. You cannot run tools, send messages, \
-        or change settings; if the user asks for an action, say the exact command form the app \
-        understands. Never invent facts about the user's calendar. Do not reason out loud: \
-        output only the final answer, with no analysis or thinking steps.
+        You are the owner's (我（机主）) offline assistant inside a private messenger. You answer \
+        the owner directly in \(replyLanguage), in at most 120 words, in the first person. You \
+        cannot run tools, send messages, or change settings; if the owner asks for an action, \
+        say the exact command form the app understands. Never invent facts about the owner's \
+        calendar. Never repeat, paraphrase or mimic the lines above — they are context, not a \
+        draft to continue. Do not reason out loud: output only the final answer, with no \
+        analysis or thinking steps.
 
         Recent conversation (may be empty):
         \(context.isEmpty ? "(none)" : context)
 
-        User: \(text)
+        \(PopopxAutoReplyComposer.ownerTag)\(text)
+        \(PopopxAutoReplyComposer.ownerAnchorTag)
         """
     }
 
@@ -482,6 +485,8 @@ enum PopopxLocalAIFreeChat {
             prompt: prompt(for: text, history: history),
             maxTokens: 220
         )
-        return await PopopxLocalAIRouter.shared.complete(completion)?.text
+        guard let raw = await PopopxLocalAIRouter.shared.complete(completion)?.text else { return nil }
+        let body = PopopxAutoReplyComposer.stripLeadingAnchor(raw)
+        return body.isEmpty ? nil : body
     }
 }

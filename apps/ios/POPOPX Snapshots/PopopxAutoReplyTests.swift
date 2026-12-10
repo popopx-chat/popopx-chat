@@ -251,13 +251,19 @@ final class PopopxAutoReplyComposerTests: XCTestCase {
         settings.role = .friend
         settings.customPrompt = "称呼对方为 王工"
         settings.norms = ["保持简短"]
-        let prompt = PopopxAutoReplyComposer.prompt(incoming: "明天见", history: ["在吗", "在的"], settings: settings)
+        let history = [
+            PopopxAutoReplyHistoryLine(text: "在吗", fromOwner: false),
+            PopopxAutoReplyHistoryLine(text: "在的", fromOwner: true)
+        ]
+        let prompt = PopopxAutoReplyComposer.prompt(incoming: "明天见", history: history, settings: settings)
         XCTAssertTrue(prompt.contains(PopopxAutoReplyComposer.roleLine(.friend)))
         XCTAssertTrue(prompt.contains("Extra instructions from the owner: 称呼对方为 王工"))
         XCTAssertTrue(prompt.contains("- 保持简短"))
         XCTAssertTrue(prompt.contains("Never promise payments"))
-        XCTAssertTrue(prompt.contains("在的"))
-        XCTAssertTrue(prompt.contains("New message: 明天见"))
+        XCTAssertTrue(prompt.contains("对方（联系人）：在吗"))
+        XCTAssertTrue(prompt.contains("我（机主）：在的"))
+        XCTAssertTrue(prompt.contains("对方（联系人）刚发来的消息：明天见"))
+        XCTAssertTrue(prompt.hasSuffix("我（机主）的回复："))
         XCTAssertTrue(prompt.contains("Simplified Chinese"))
         XCTAssertFalse(prompt.contains("Reply in English"))
     }
@@ -270,15 +276,70 @@ final class PopopxAutoReplyComposerTests: XCTestCase {
         )
         XCTAssertTrue(prompt.contains("Reply in English"))
         XCTAssertTrue(prompt.contains("(none)"))
+        XCTAssertTrue(prompt.hasSuffix("我（机主）的回复："))
     }
 
     func testPromptKeepsOnlyFiveHistoryLines() {
-        let history = (1...8).map { "line\($0)" }
+        let history = (1...8).map { PopopxAutoReplyHistoryLine(text: "line\($0)", fromOwner: false) }
         let prompt = PopopxAutoReplyComposer.prompt(incoming: "hi", history: history, settings: PopopxAutoReplySettings())
         XCTAssertFalse(prompt.contains("line1\n"))
         XCTAssertFalse(prompt.contains("line3\n"))
         XCTAssertTrue(prompt.contains("line4"))
         XCTAssertTrue(prompt.contains("line8"))
+    }
+}
+
+// MARK: - Prompt anchoring (field report 2026-12-10)
+
+/// The contact's invitation 「在茶馆喝茶，要不要一起来喝茶」 came back as the OWNER inviting the
+/// contact to tea: Qwen3 1.7B read the unlabeled last line as a draft to endorse. These tests pin
+/// the template contract that fixes it — every line carries its speaker, the anti-echo rule is
+/// stated, and the prompt ends on the owner's reply anchor.
+final class PopopxAutoReplyPromptAnchoringTests: XCTestCase {
+    func testEveryHistoryLineCarriesItsSpeakerTag() {
+        let history = [
+            PopopxAutoReplyHistoryLine(text: "周六有空吗", fromOwner: true),
+            PopopxAutoReplyHistoryLine(text: "有空呀", fromOwner: false)
+        ]
+        let prompt = PopopxAutoReplyComposer.prompt(incoming: "那明天呢", history: history, settings: PopopxAutoReplySettings())
+        XCTAssertTrue(prompt.contains("我（机主）：周六有空吗"))
+        XCTAssertTrue(prompt.contains("对方（联系人）：有空呀"))
+        // A bare, unlabeled copy of a history line must not appear anywhere in the prompt.
+        XCTAssertFalse(prompt.contains("\n周六有空吗"))
+        XCTAssertFalse(prompt.contains("\n有空呀"))
+    }
+
+    func testTeaInvitationPromptPinsTheAntiEchoContractAndReplyAnchor() {
+        let history = [PopopxAutoReplyHistoryLine(text: "今天出来玩吗", fromOwner: false)]
+        let prompt = PopopxAutoReplyComposer.prompt(
+            incoming: "在茶馆喝茶，要不要一起来喝茶",
+            history: history,
+            settings: PopopxAutoReplySettings()
+        )
+        // The contact's line is labeled as the contact's and is the last thing before the anchor.
+        XCTAssertTrue(prompt.contains("对方（联系人）刚发来的消息：在茶馆喝茶，要不要一起来喝茶"))
+        XCTAssertTrue(prompt.hasSuffix("我（机主）的回复："))
+        // Role split is stated before the rules run.
+        XCTAssertTrue(prompt.contains("two different people. Never switch roles"))
+        // The anti-echo rule names the exact failure mode from the field report.
+        XCTAssertTrue(prompt.contains("Never repeat, paraphrase or mimic the contact's message"))
+        XCTAssertTrue(prompt.contains("never invite the contact back"))
+        // The no-thinking contract from the earlier round is still in force.
+        XCTAssertTrue(prompt.contains("Do not reason out loud"))
+    }
+
+    func testLeadingAnchorEchoIsStrippedNotShipped() {
+        XCTAssertEqual(PopopxAutoReplyComposer.stripLeadingAnchor("我（机主）的回复：好呀，几点？"), "好呀，几点？")
+        XCTAssertEqual(PopopxAutoReplyComposer.stripLeadingAnchor("我（机主）：好呀"), "好呀")
+        XCTAssertEqual(PopopxAutoReplyComposer.stripLeadingAnchor("好呀，几点？"), "好呀，几点？")
+    }
+
+    func testWhisperPromptSharesTheOwnerAnchorAndAntiParrotRule() {
+        let prompt = PopopxLocalAIFreeChat.prompt(for: "帮我写一句问候", history: [])
+        XCTAssertTrue(prompt.hasSuffix(PopopxAutoReplyComposer.ownerAnchorTag))
+        XCTAssertTrue(prompt.contains(PopopxAutoReplyComposer.ownerTag + "帮我写一句问候"))
+        XCTAssertTrue(prompt.contains("Never repeat, paraphrase or mimic the lines above"))
+        XCTAssertTrue(prompt.contains("Never invent facts about the owner's calendar"))
     }
 }
 
@@ -370,7 +431,10 @@ private final class AutoReplyHarness {
     var generated: String? = "好的，收到。"
     var senderOutcome: PopopxAssistantMessageSender.Outcome = .sent
     var membership = true
-    var facts: PopopxAutoReplyChatFacts? = PopopxAutoReplyChatFacts(recipientName: "张三", history: ["上一条消息"])
+    var facts: PopopxAutoReplyChatFacts? = PopopxAutoReplyChatFacts(
+        recipientName: "张三",
+        history: [PopopxAutoReplyHistoryLine(text: "上一条消息", fromOwner: false)]
+    )
     var now = Date(timeIntervalSince1970: 1_800_000_000)
 
     lazy var coordinator = PopopxAutoReplyCoordinator(
@@ -688,7 +752,7 @@ final class PopopxAIEventPipelineIsolationTests: XCTestCase {
     @MainActor
     private func makeCoordinator(
         staged: PopopxIsolationLog,
-        generator: @escaping @Sendable (String, [String], PopopxAutoReplySettings) async -> String?
+        generator: @escaping @Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings) async -> String?
     ) -> PopopxAutoReplyCoordinator {
         PopopxAutoReplyCoordinator(
             store: store,

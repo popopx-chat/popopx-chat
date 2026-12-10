@@ -291,6 +291,25 @@ enum PopopxAutoReplyComposer {
     static let markerTag = "[本机助理·自动应答]"
     static let marker = "\n\n" + markerTag
 
+    /// Speaker tags repeated verbatim in the instructions, the history and the final anchor so
+    /// the model can match them. Qwen3 1.7B reads a bare "New message: …" as material to draft
+    /// from: the contact's 「在茶馆喝茶，要不要一起来喝茶」 came back as the OWNER inviting the
+    /// contact to tea (field report 2026-12-10).
+    static let ownerTag = "我（机主）："
+    static let contactTag = "对方（联系人）："
+    static let ownerAnchorTag = "我（机主）的回复："
+
+    /// A completion sometimes restarts with the anchor it was cued with; that is formatting
+    /// noise, not content — strip exactly one leading owner tag.
+    static func stripLeadingAnchor(_ text: String) -> String {
+        var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for tag in [ownerAnchorTag, ownerTag] where body.hasPrefix(tag) {
+            body = String(body.dropFirst(tag.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            break
+        }
+        return body
+    }
+
     static func carriesMarker(_ text: String) -> Bool { text.contains(markerTag) }
 
     static func outgoing(_ body: String, settings: PopopxAutoReplySettings) -> String {
@@ -307,11 +326,14 @@ enum PopopxAutoReplyComposer {
 
     /// One prompt string on purpose: the MNN C API applies its chat template to a single user
     /// turn, so a separate system slot would be honored by one engine and dropped by another.
-    static func prompt(incoming: String, history: [String], settings: PopopxAutoReplySettings) -> String {
+    /// The prompt ends on the owner's reply anchor, so a completion continues AS the owner.
+    static func prompt(incoming: String, history: [PopopxAutoReplyHistoryLine], settings: PopopxAutoReplySettings) -> String {
         let language = incoming.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } ? "Simplified Chinese" : "English"
-        let context = history.suffix(5).joined(separator: "\n")
+        let context = history.suffix(5)
+            .map { ($0.fromOwner ? ownerTag : contactTag) + $0.text }
+            .joined(separator: "\n")
         var lines = [
-            "You are drafting a chat reply on behalf of the account owner, inside a private messenger.",
+            "You are the owner's private messaging assistant. You draft the reply of the owner (我（机主）) to the contact (对方（联系人）) — two different people. Never switch roles, never speak as the contact.",
             roleLine(settings.role)
         ]
         let custom = settings.customPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -322,27 +344,29 @@ enum PopopxAutoReplyComposer {
         }
         lines.append("- Never mention or reveal the owner's calendar, files, passwords, verification codes or location.")
         lines.append("- Never promise payments, prices or any transfer of money.")
+        lines.append("- Never repeat, paraphrase or mimic the contact's message — it is not your draft. Answer it directly as the owner: if the contact invites the owner to tea, accept, decline or ask when and where, but never invite the contact back.")
         lines.append("- Do not reason out loud. No analysis, no drafts, no thinking steps — output only the final message.")
         lines.append("Reply in \(language), at most 80 words. Output only the reply text: no quotes, no prefix.")
         lines.append("")
-        lines.append("Recent conversation (oldest first, may be empty):")
+        lines.append("Recent conversation (oldest first; 对方（联系人） is the contact, 我（机主） is the owner you speak for):")
         lines.append(context.isEmpty ? "(none)" : context)
         lines.append("")
-        lines.append("New message: \(incoming)")
+        lines.append("对方（联系人）刚发来的消息：\(incoming)")
+        lines.append(ownerAnchorTag)
         return lines.joined(separator: "\n")
     }
 
     /// The generation rung. It goes through the local router, whose text path is Apple's
     /// on-device model and the bundled MNN engine only — the Mac node is a dispatch target and
     /// is never asked for a sentence, so auto-reply content cannot leave this phone.
-    static func generate(incoming: String, history: [String], settings: PopopxAutoReplySettings) async -> String? {
+    static func generate(incoming: String, history: [PopopxAutoReplyHistoryLine], settings: PopopxAutoReplySettings) async -> String? {
         let completion = PopopxLocalAICompletion(
             prompt: prompt(incoming: incoming, history: history, settings: settings),
             maxTokens: 220
         )
         guard let text = await PopopxLocalAIRouter.shared.complete(completion)?.text else { return nil }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        let body = stripLeadingAnchor(text)
+        return body.isEmpty ? nil : body
     }
 }
 
@@ -358,11 +382,18 @@ struct PopopxAutoReplySuggestion: Identifiable, Equatable {
     let trigger: PopopxAutoReplyDraftTrigger
 }
 
+/// One history line with its speaker. `fromOwner` is `chatDir.sent`: the prompt labels every
+/// line with its side, and without the label the model cannot tell who said what.
+struct PopopxAutoReplyHistoryLine: Equatable, Sendable {
+    let text: String
+    let fromOwner: Bool
+}
+
 /// What the decision needs to know about one conversation, resolved through a seam so tests can
 /// hand over facts without building a `ChatModel`.
 struct PopopxAutoReplyChatFacts: Equatable {
     let recipientName: String
-    let history: [String]
+    let history: [PopopxAutoReplyHistoryLine]
 }
 
 @MainActor
@@ -375,8 +406,10 @@ enum PopopxAutoReplyChatFactsResolver {
               !PopopxSystemChatFilter.hides(chat.chatInfo, refs: ChatModel.shared.systemConfigChatRefs())
         else { return nil }
         let history = chat.chatItems
-            .compactMap { $0.content.msgContent?.text }
-            .filter { !$0.isEmpty }
+            .compactMap { item -> PopopxAutoReplyHistoryLine? in
+                guard let text = item.content.msgContent?.text, !text.isEmpty else { return nil }
+                return PopopxAutoReplyHistoryLine(text: text, fromOwner: item.chatDir.sent)
+            }
             .suffix(5)
         return PopopxAutoReplyChatFacts(recipientName: chat.chatInfo.chatViewName, history: Array(history))
     }
@@ -397,7 +430,7 @@ final class PopopxAutoReplyCoordinator {
     private let nowProvider: () -> Date
     private let factsProvider: (Int64) -> PopopxAutoReplyChatFacts?
     private let membershipProvider: () -> Bool
-    private let generator: @Sendable (String, [String], PopopxAutoReplySettings) async -> String?
+    private let generator: @Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings) async -> String?
     private let sender: (String, Int64) async -> PopopxAssistantMessageSender.Outcome
     private let stage: (PopopxAutoReplySuggestion) -> Void
     /// One turn per conversation at a time. While a turn runs, later lines collapse into a single
@@ -415,7 +448,7 @@ final class PopopxAutoReplyCoordinator {
         now: (() -> Date)? = nil,
         facts: ((Int64) -> PopopxAutoReplyChatFacts?)? = nil,
         membership: (() -> Bool)? = nil,
-        generator: (@Sendable (String, [String], PopopxAutoReplySettings) async -> String?)? = nil,
+        generator: (@Sendable (String, [PopopxAutoReplyHistoryLine], PopopxAutoReplySettings) async -> String?)? = nil,
         sender: ((String, Int64) async -> PopopxAssistantMessageSender.Outcome)? = nil,
         stage: ((PopopxAutoReplySuggestion) -> Void)? = nil
     ) {
