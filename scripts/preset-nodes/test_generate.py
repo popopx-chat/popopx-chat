@@ -89,15 +89,16 @@ class EncodeRoundtripTests(unittest.TestCase):
 
 class EnvContractTests(unittest.TestCase):
     def test_parses_quoted_and_plain(self):
-        found = generate.parse_env_text(
+        found, keyhashes = generate.parse_env_text(
             'NODE_SMP_SERVERS="smp1.example.org, smp2.example.org"\n'
             "NODE_XFTP_SERVERS=xftp1.example.org\n"
         )
         self.assertEqual(found["smp"], ["smp1.example.org", "smp2.example.org"])
         self.assertEqual(found["xftp"], ["xftp1.example.org"])
+        self.assertEqual(keyhashes, {})
 
     def test_comments_and_blank_lines(self):
-        found = generate.parse_env_text("# head\n\nNODE_SMP_SERVERS=a.example.org\n")
+        found, _ = generate.parse_env_text("# head\n\nNODE_SMP_SERVERS=a.example.org\n")
         self.assertEqual(found["smp"], ["a.example.org"])
 
     def test_unknown_key_rejected(self):
@@ -111,6 +112,69 @@ class EnvContractTests(unittest.TestCase):
     def test_uppercase_rejected(self):
         with self.assertRaises(ValueError):
             generate.parse_env_text("NODE_SMP_SERVERS=SMP1.example.org\n")
+
+    def test_malformed_keyhash_rejected(self):
+        with self.assertRaises(ValueError):
+            generate.parse_env_text(
+                "NODE_SMP_SERVERS=a.example.org\n"
+                "NODE_SMP_KEYHASHES=not-base64url!\n"
+            )
+
+    def _write_env(self, tmp, text):
+        env_path = os.path.join(tmp, "preset-nodes.env")
+        with open(env_path, "w") as f:
+            f.write(text)
+        return env_path
+
+    def test_keyhashes_pair_positionally_and_ride_on_the_same_rows(self):
+        khs = [("A" * 43) + "=", ("B" * 43) + "="]
+        tmp = tempfile.mkdtemp()
+        try:
+            env_path = self._write_env(
+                tmp,
+                "NODE_SMP_SERVERS=a.example.org,b.example.org\n"
+                f"NODE_SMP_KEYHASHES={khs[0]},{khs[1]}\n",
+            )
+            payloads, injected, _ = generate.load_payloads(env_path, require_env=True)
+            self.assertEqual(
+                payloads["smp"],
+                f"a.example.org\x1f{khs[0]}\nb.example.org\x1f{khs[1]}",
+            )
+            self.assertTrue(injected["smp"])
+            self.assertNotIn("\x1f", payloads["xftp"])
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_hosts_without_keyhashes_keep_the_byte_identical_payload(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            env_path = self._write_env(tmp, "NODE_SMP_SERVERS=a.example.org,b.example.org\n")
+            payloads, _, _ = generate.load_payloads(env_path, require_env=True)
+            self.assertEqual(payloads["smp"], "a.example.org\nb.example.org")
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_keyhash_count_mismatch_aborts(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            env_path = self._write_env(
+                tmp,
+                "NODE_SMP_SERVERS=a.example.org,b.example.org\n"
+                f"NODE_SMP_KEYHASHES={('C' * 43)}=\n",
+            )
+            with self.assertRaises(SystemExit):
+                generate.load_payloads(env_path, require_env=True)
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_keyhashes_without_hosts_abort(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            env_path = self._write_env(tmp, f"NODE_SMP_KEYHASHES={('D' * 43)}=\n")
+            with self.assertRaises(SystemExit):
+                generate.load_payloads(env_path, require_env=True)
+        finally:
+            shutil.rmtree(tmp)
 
     def test_fallback_when_missing(self):
         payloads, injected, label = generate.load_payloads("/nonexistent/preset-nodes.env", require_env=False)

@@ -3915,6 +3915,7 @@
   <string name="ent_benefit_badge">Dynamic privacy node badge beside your name</string>
   <string name="ent_benefit_priority">Priority delivery and a higher node ceiling</string>
   <string name="ent_plan_title">Light up with credits</string>
+  <string name="ent_plan_mobile_only_hint">Buying and renewing a membership happens in the iOS or Android app.</string>
   <string name="ent_plan_monthly">Monthly</string>
   <string name="ent_plan_annual">Annual</string>
   <string name="ent_plan_days">%1$d days</string>

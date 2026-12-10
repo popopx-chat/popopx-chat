@@ -11,6 +11,7 @@ import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.views.commerce.PopopxEntitlementView
+import chat.popopx.common.views.commerce.entPlanPurchaseAllowed
 import chat.popopx.common.views.helpers.AlertManager
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.ModalViewId
@@ -139,7 +140,7 @@ fun showPopopxMembershipBlockedAlert() {
   AlertManager.shared.showAlertDialogStacked(
     title = generalGetString(copy.bannerTitle),
     text = generalGetString(copy.sendPausedDesc),
-    confirmText = generalGetString(copy.cta),
+    confirmText = generalGetString(if (entPlanPurchaseAllowed()) copy.cta else MR.strings.ent_title),
     onConfirm = { ModalManager.start.showCustomModal(id = ModalViewId.ENTITLEMENT) { close -> PopopxEntitlementView(close) } },
     dismissText = generalGetString(MR.strings.cancel_verb),
   )

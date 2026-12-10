@@ -594,13 +594,28 @@ object DesktopPairingStore {
 
   /**
    * The phone's "Use from desktop" session is the second half of the authorization: only a record
-   * confirmed this way is a completed link, and only a completed link survives a relaunch without
-   * re-entering the scan gate.
+   * confirmed this way is a completed link in this process run. A relaunch withdraws the
+   * confirmation ([lockSessionForRelaunch]) so the phone's scan is always fresh.
    */
   fun markSessionConfirmed() {
     val linked = record ?: return
     if (linked.sessionConfirmed) return
     record = linked.copy(sessionConfirmed = true)
+    write(record, mockEnabled, lockedByPrimary)
+  }
+
+  /**
+   * Cold-start re-lock: the phone's "Use from desktop" session is per-process, so a confirmation
+   * written by a previous run is not a live session. The launch gate parks at step two instead of
+   * step one — the record and its Ed25519 key stay (the phone still recognizes this Mac) — and the
+   * confirmation is withdrawn until the phone scans that account's QR again. Phase-two frames are
+   * held meanwhile, so a cold start never leaks data before the scan.
+   */
+  fun lockSessionForRelaunch() {
+    val linked = record ?: return
+    if (linked.simulated || !linked.sessionConfirmed) return
+    record = linked.copy(sessionConfirmed = false)
+    DesktopLinkSync.lockSessionSync()
     write(record, mockEnabled, lockedByPrimary)
   }
 

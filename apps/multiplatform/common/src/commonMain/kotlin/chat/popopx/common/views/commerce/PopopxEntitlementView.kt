@@ -47,6 +47,7 @@ import chat.popopx.common.commerce.commerceNowMs
 import chat.popopx.common.crypto.base64UrlEncode
 import chat.popopx.common.crypto.randomBytes
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.signal.PopopxRedemptionOutcome
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.components.PopopxPrimaryButton
@@ -304,32 +305,44 @@ fun PopopxEntitlementView(close: () -> Unit) {
       }
       SectionSpacer()
 
+      // Purchase and renewal live on the phone apps only. The desktop build keeps the balance,
+      // redeem and mint below, but this section is read-only: no plan button, no confirm row and
+      // no checkout call exists to reach — the hint is the whole section on desktop.
       SectionView(stringResource(MR.strings.ent_plan_title)) {
-        val lit = phase.isLit
-        for (period in listOf(PopopxNodeBadgePeriod.MONTHLY, PopopxNodeBadgePeriod.ANNUAL)) {
-          EntPlan(
-            name = when (period) {
-              PopopxNodeBadgePeriod.MONTHLY -> stringResource(MR.strings.ent_plan_monthly)
-              PopopxNodeBadgePeriod.ANNUAL -> stringResource(MR.strings.ent_plan_annual)
-            },
-            period = period,
-            lit = lit,
-            best = period == PopopxNodeBadgePeriod.ANNUAL,
-            confirming = confirmPeriod == period,
-            purchasing = purchasing == period,
-            forecastDay = entDay(badgeManager.stackedExpiryMs(period, nowMs)),
-            onLight = { confirmPeriod = period },
-            onCancel = { confirmPeriod = null },
-            onConfirm = { purchase(period) },
+        if (!entPlanPurchaseAllowed()) {
+          Text(
+            stringResource(MR.strings.ent_plan_mobile_only_hint),
+            fontSize = 13.sp,
+            color = PopopxLabelHint,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_PADDING, vertical = 12.dp),
           )
-        }
-        purchaseError?.let { error ->
-          EntErrorLine(
-            when (error) {
-              is PopopxBadgeCreditsError.InsufficientCredits -> stringResource(MR.strings.ent_error_insufficient)
-              else -> stringResource(MR.strings.ent_error_generic)
-            },
-          )
+        } else {
+          val lit = phase.isLit
+          for (period in listOf(PopopxNodeBadgePeriod.MONTHLY, PopopxNodeBadgePeriod.ANNUAL)) {
+            EntPlan(
+              name = when (period) {
+                PopopxNodeBadgePeriod.MONTHLY -> stringResource(MR.strings.ent_plan_monthly)
+                PopopxNodeBadgePeriod.ANNUAL -> stringResource(MR.strings.ent_plan_annual)
+              },
+              period = period,
+              lit = lit,
+              best = period == PopopxNodeBadgePeriod.ANNUAL,
+              confirming = confirmPeriod == period,
+              purchasing = purchasing == period,
+              forecastDay = entDay(badgeManager.stackedExpiryMs(period, nowMs)),
+              onLight = { confirmPeriod = period },
+              onCancel = { confirmPeriod = null },
+              onConfirm = { purchase(period) },
+            )
+          }
+          purchaseError?.let { error ->
+            EntErrorLine(
+              when (error) {
+                is PopopxBadgeCreditsError.InsufficientCredits -> stringResource(MR.strings.ent_error_insufficient)
+                else -> stringResource(MR.strings.ent_error_generic)
+              },
+            )
+          }
         }
       }
       SectionSpacer()
@@ -589,6 +602,13 @@ private fun EntSyncRow(inherited: PopopxInheritedEntitlement?) {
     )
   }
 }
+
+/**
+ * Whether the badge plan section may offer purchase / renewal. Desktop is display-only: buying
+ * and renewing happen in the phone apps, and no checkout path exists on a Mac. Android keeps the
+ * full flow. A named predicate so the test can pin the rule instead of grepping a branch.
+ */
+internal fun entPlanPurchaseAllowed(): Boolean = !appPlatform.isDesktop
 
 @Composable
 private fun EntPlan(

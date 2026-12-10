@@ -20,14 +20,15 @@ expect object PopopxPresetNodes {
 
 /**
  * Splits the decoded newline-separated payload; blank lines and stray `\r` never become nodes.
- * The JNI byte array is the native copy of the plaintext, so it is zeroed as soon as the string
- * has been built.
+ * A row may carry a US-separated key-hash suffix (`host\u001Fpin`) — the pin is consumed by the
+ * Haskell seam, and this diagnostics surface stays hostnames-only. The JNI byte array is the
+ * native copy of the plaintext, so it is zeroed as soon as the string has been built.
  */
 internal fun popopxPresetNodeLines(bytes: ByteArray?): List<String> {
   if (bytes == null) return emptyList()
   val text = bytes.decodeToString()
   bytes.fill(0)
-  return text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+  return text.split('\n').map { it.trim().substringBefore('\u001f') }.filter { it.isNotEmpty() }
 }
 
 /**

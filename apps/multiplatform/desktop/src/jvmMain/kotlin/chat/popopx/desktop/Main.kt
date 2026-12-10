@@ -155,20 +155,21 @@ private fun installDesktopHost() {
 }
 
 /**
- * A completed profile is only a completed link when the phone confirmed it: this client is
- * phone-first. A missing record re-enters the scan gate, and so does a record that the phone never
- * confirmed with its "Use from desktop" session (the app quit between the scan and phase two) —
- * that one is dropped so the authorization QR is scanned again. The Mock switch stays the only way
- * past the gate without a phone; the gate itself offers that switch only under Developer tools.
+ * A completed profile is only a completed link for the process run that confirmed it: the phone's
+ * "Use from desktop" session is per-process, so every cold start re-gates a real link. An existing
+ * binding re-locks rather than clears — the gate parks at step two (account picker) and the
+ * account's blocking QR (step three) until the phone scans again, with phase-two sync held. A
+ * missing record re-enters the scan gate at step one. The Mock switch stays the only way past the
+ * gate without a phone; the gate itself offers that switch only under Developer tools.
  */
 private fun enforceDesktopPairingGate() {
   val stage = chatModel.controller.appPrefs.onboardingStage.get()
   if (!DesktopGatePolicy.mustRegate(stage, DesktopPairingStore.record, DesktopPairingStore.mockEnabled)) return
   if (DesktopPairingStore.record != null) {
-    // clear(locked = false) keeps the Ed25519 device key, so the phone recognizes this Mac on the
-    // next scan; it also drops the unconfirmed roster and re-locks the sync gate.
-    DesktopPairingStore.clear(locked = false)
-    logDesktopEvent("main: link record without a confirmed session; re-entering the scan gate")
+    // lockSessionForRelaunch keeps the record and the Ed25519 device key (step one is done), so
+    // the gate opens at the account picker and only the phone's fresh scan completes the link.
+    DesktopPairingStore.lockSessionForRelaunch()
+    logDesktopEvent("main: relaunch re-locks the phone session; the gate opens at the account step")
   }
   chatModel.controller.appPrefs.onboardingStage.set(OnboardingStage.LinkAMobile)
 }

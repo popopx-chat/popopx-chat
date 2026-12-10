@@ -10,16 +10,29 @@ Input contract -- `local/private-servers/preset-nodes.env` (git-ignored):
     # bare hostnames, comma or whitespace separated
     NODE_SMP_SERVERS=smp1.example.org,smp2.example.org
     NODE_XFTP_SERVERS="xftp1.example.org, xftp2.example.org"
+    # optional, one pinned CA-certificate fingerprint per host, same order
+    NODE_SMP_KEYHASHES=<base64url>,<base64url>
+    NODE_XFTP_KEYHASHES=<base64url>
 
-* Keys: exactly `NODE_SMP_SERVERS` and `NODE_XFTP_SERVERS`; unknown keys are an
-  error so a typo cannot silently ship a fallback build.
-* Values: hostnames only (no scheme, port, path, key hash). Lowercase RFC 1123
-  label syntax, at least two labels. Empty value = fallback for that kind.
+* Keys: exactly the four names above; unknown keys are an error so a typo
+  cannot silently ship a fallback build. The `*_KEYHASHES` keys are optional
+  so an env written before fingerprints existed still produces the same bytes.
+* Host values: hostnames only (no scheme, port, path, key hash). Lowercase
+  RFC 1123 label syntax, at least two labels. Empty value = fallback for that
+  kind.
+* Key-hash values: base64url of the server's root CA SHA-256 fingerprint (43
+  chars, optional trailing `=`), exactly one per host in that kind and in the
+  same order. Any count mismatch aborts: a host paired with another row's pin
+  would silently dial the wrong TLS identity, so this is build-time fail-closed.
+  The tracked `Presets.hs` carries only placeholder pins; the real ones exist
+  solely in this git-ignored file and in the transient generated C.
 * A missing file (CI / open-source builds) = deterministic fallback to the
   `example.invalid` placeholders that mirror `src/Popopx/Chat/Operators/Presets.hs`.
 
 Wire format of one kind:
-* payload   = hosts joined with "\n" (UTF-8, no trailing newline)
+* payload   = rows joined with "\n" (UTF-8, no trailing newline); a row is the
+  bare host, or `host\x1fkeyhash` (US separator) when that kind's key hashes
+  were supplied. Consumers split on the separator; the C decoder never does.
 * key       = SHA-256("popopx-preset-nodes-v1|" + kind + "|" + payload)
 * segments  = ceil(len(payload) / 16), zero-padded; at most 255 segments
 * stream[i] = SHA-256("stream|" + key + u32le(i))[:16]      (per-segment keystream)
@@ -58,7 +71,9 @@ DEFAULT_ENV = os.path.join(ROOT, "local", "private-servers", "preset-nodes.env")
 DEFAULT_OUT = os.path.join(ROOT, "apps", "ios", "POPOPXChat", "PopopxPresetNodesData.generated.c")
 
 KIND_KEYS = {"smp": "NODE_SMP_SERVERS", "xftp": "NODE_XFTP_SERVERS"}
+KEYHASH_KEYS = {"smp": "NODE_SMP_KEYHASHES", "xftp": "NODE_XFTP_KEYHASHES"}
 KINDS = ("smp", "xftp")
+ALL_KEYS = tuple(KIND_KEYS.values()) + tuple(KEYHASH_KEYS.values())
 
 # Mirrors the static placeholder lists in Presets.hs (preset-domain gate keeps
 # that file authoritative for the example.invalid cluster).
@@ -79,11 +94,18 @@ FALLBACK = {
 SEGMENT = 16
 MAX_SEGMENTS = 255
 HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+# base64url of a 32-byte SHA-256 fingerprint: 43 alphabet chars, optional `=` pad.
+KEYHASH_RE = re.compile(r"^[A-Za-z0-9_-]{43}=?$")
 
 
 def parse_env_text(text):
-    """Parses the preset-nodes.env contract. Returns {kind: [hosts] or None}."""
+    """Parses the preset-nodes.env contract.
+
+    Returns ({kind: [hosts]}, {kind: [keyhashes]}); a kind absent from the file is
+    absent from the dict, and key hashes are absent unless explicitly supplied.
+    """
     found = {}
+    keyhashes = {}
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -93,29 +115,37 @@ def parse_env_text(text):
         key, _, value = line.partition("=")
         key = key.strip()
         value = value.strip()
-        if key not in KIND_KEYS.values():
-            raise ValueError(f"line {lineno}: unknown key {key!r} (expected {sorted(KIND_KEYS.values())})")
+        if key not in ALL_KEYS:
+            raise ValueError(f"line {lineno}: unknown key {key!r} (expected {sorted(ALL_KEYS)})")
         if len(value) >= 2 and value[0] == value[-1] == '"':
             value = value[1:-1]
-        hosts = [h for h in re.split(r"[,\s]+", value) if h]
-        for host in hosts:
-            if not HOST_RE.match(host):
-                raise ValueError(f"line {lineno}: {host!r} is not a bare lowercase hostname")
-        kind = next(k for k, v in KIND_KEYS.items() if v == key)
-        found[kind] = hosts
-    return found
+        entries = [e for e in re.split(r"[,\s]+", value) if e]
+        if key in KIND_KEYS.values():
+            for host in entries:
+                if not HOST_RE.match(host):
+                    raise ValueError(f"line {lineno}: {host!r} is not a bare lowercase hostname")
+            found[next(k for k, v in KIND_KEYS.items() if v == key)] = entries
+        else:
+            for kh in entries:
+                if not KEYHASH_RE.match(kh):
+                    raise ValueError(f"line {lineno}: {kh!r} is not a base64url CA fingerprint")
+            keyhashes[next(k for k, v in KEYHASH_KEYS.items() if v == key)] = entries
+    return found, keyhashes
 
 
 def load_payloads(env_path, require_env):
     """Returns ({kind: payload str}, {kind: injected bool}, source label)."""
     hosts_by_kind = {}
+    keyhashes_by_kind = {}
     if env_path and os.path.exists(env_path):
         with open(env_path, "r", encoding="utf-8") as f:
-            found = parse_env_text(f.read())
+            found, found_keyhashes = parse_env_text(f.read())
         for kind in KINDS:
             hosts = found.get(kind)
             if hosts:
                 hosts_by_kind[kind] = hosts
+            if found_keyhashes.get(kind):
+                keyhashes_by_kind[kind] = found_keyhashes[kind]
         label = "preset-nodes.env"
     elif require_env:
         raise SystemExit(f"generate.py: --require-env but {env_path} does not exist")
@@ -125,8 +155,24 @@ def load_payloads(env_path, require_env):
     injected = {}
     for kind in KINDS:
         hosts = hosts_by_kind.get(kind)
+        keyhashes = keyhashes_by_kind.get(kind)
+        if keyhashes is not None:
+            if hosts is None:
+                raise SystemExit(
+                    f"generate.py: {KEYHASH_KEYS[kind]} is set but {KIND_KEYS[kind]} is absent"
+                )
+            if len(keyhashes) != len(hosts):
+                raise SystemExit(
+                    f"generate.py: {KEYHASH_KEYS[kind]} has {len(keyhashes)} fingerprints, "
+                    f"{KIND_KEYS[kind]} has {len(hosts)} hosts; refusing to pair a host with another row's pin"
+                )
+        rows = (
+            [f"{host}\x1f{kh}" for host, kh in zip(hosts, keyhashes)]
+            if keyhashes is not None
+            else hosts
+        )
         injected[kind] = hosts is not None
-        payload = "\n".join(hosts if hosts is not None else FALLBACK[kind])
+        payload = "\n".join(rows if rows is not None else FALLBACK[kind])
         if not (1 <= len(payload.encode("utf-8")) <= MAX_SEGMENTS * SEGMENT):
             raise SystemExit(f"generate.py: {kind} payload is {len(payload)} bytes, must be 1..{MAX_SEGMENTS * SEGMENT}")
         payloads[kind] = payload

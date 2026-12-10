@@ -65,7 +65,17 @@ fun BadgesSupportPopopxView(modalManager: ModalManager, unwindToDepth: Int) {
     Spacer(Modifier.weight(1f))
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-      if (badgeStoreAvailable) {
+      if (appPlatform.isDesktop) {
+        // Desktop sells nothing: no choose-level shop, no browser checkout, no store restore.
+        // The phone apps carry purchase and renewal; a Mac can still redeem a code.
+        Text(
+          stringResource(MR.strings.ent_plan_mobile_only_hint),
+          style = MaterialTheme.typography.body2,
+          color = MaterialTheme.colors.secondary,
+          textAlign = TextAlign.Center
+        )
+        RedeemCodeButton(modalManager, unwindToDepth)
+      } else if (badgeStoreAvailable) {
         ChooseLevelButton(modalManager, unwindToDepth)
         if (badgeBrowserAllowed()) {
           BuyInBrowserTextButton()

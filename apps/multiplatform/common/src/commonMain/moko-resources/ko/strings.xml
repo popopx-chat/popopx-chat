@@ -3588,6 +3588,7 @@
     <string name="ent_benefit_badge">이름 옆 동적 프라이버시 노드 배지</string>
     <string name="ent_benefit_priority">우선 전달과 더 높은 노드 상한</string>
     <string name="ent_plan_title">크레딧으로 점등</string>
+    <string name="ent_plan_mobile_only_hint">멤버십 구매와 갱신은 iOS 또는 Android 앱에서 진행할 수 있습니다.</string>
     <string name="ent_plan_monthly">월간</string>
     <string name="ent_plan_annual">연간</string>
     <string name="ent_plan_days">%1$d일</string>

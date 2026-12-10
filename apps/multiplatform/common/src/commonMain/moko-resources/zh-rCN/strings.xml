@@ -3430,6 +3430,7 @@
   <string name="ent_benefit_badge">昵称旁的动态隐私节点徽章</string>
   <string name="ent_benefit_priority">优先投递与更高节点上限</string>
   <string name="ent_plan_title">用算力点点亮</string>
+  <string name="ent_plan_mobile_only_hint">会员购买与续费请前往 iOS 或 Android 手机端操作。</string>
   <string name="ent_plan_monthly">月度</string>
   <string name="ent_plan_annual">年度</string>
   <string name="ent_plan_days">%1$d 天</string>

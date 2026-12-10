@@ -3588,6 +3588,7 @@
     <string name="ent_benefit_badge">شارة عقدة خصوصية ديناميكية بجانب اسمك</string>
     <string name="ent_benefit_priority">تسليم ذو أولوية وسقف عقد أعلى</string>
     <string name="ent_plan_title">الإضاءة بنقاط الحوسبة</string>
+    <string name="ent_plan_mobile_only_hint">شراء العضوية وتجديدها متاحان في تطبيق iOS أو Android.</string>
     <string name="ent_plan_monthly">شهري</string>
     <string name="ent_plan_annual">سنوي</string>
     <string name="ent_plan_days">%1$d يومًا</string>

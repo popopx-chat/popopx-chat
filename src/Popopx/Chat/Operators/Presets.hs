@@ -6,15 +6,17 @@
 
 module Popopx.Chat.Operators.Presets where
 
+import qualified Data.ByteString.Char8 as CB
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty)
 import qualified Data.List.NonEmpty as L
 import qualified Data.Text as T
 import Popopx.Chat.Operators
-import Popopx.Chat.Operators.PresetNodes (PresetNodeHosts (..))
+import Popopx.Chat.Operators.PresetNodes (PresetNode (..), PresetNodeHosts (..))
 import Popopx.Chat.Protocol (mkRelayProfile)
 import Popopx.Messaging.Agent.Env.SQLite (allRoles)
 import Popopx.Messaging.Agent.Store.Entity
+import Popopx.Messaging.Crypto (KeyHash)
 import Popopx.Messaging.Encoding.String (strDecode)
 import Popopx.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..), ProtocolType (..), SMPServer, XFTPServerWithAuth)
 import Popopx.Messaging.Transport.Client (TransportHost (..))
@@ -107,11 +109,21 @@ popopxXFTPServers =
     "xftp://f-ia0_cgRPsw5YZ3Wwjn1tTt-TjXoiDhiohrqfghA4A=@x2.example.invalid,kyybfm6ecp2cijpdvtq2mdlkyq3kicijk62amatwnppfwp7rkuffwkad.onion:443"
   ]
 
--- Injected variants. The literals above stay the compiled placeholders: these replace only the
--- clearnet domain of each template, positionally, and only when the injected list matches the
--- template count. A host paired with another server's key hash would silently dial the wrong
--- TLS identity, so any disagreement (missing tables, guard refusal, a stale env file) keeps the
--- placeholder list for that kind instead of guessing.
+-- Injected variants. The literals above stay the compiled placeholders: these replace, per row
+-- and positionally, the clearnet domain of each template — and, when the private env supplied
+-- one, the key hash as well. The placeholder pins are scrubs, not production values: master's
+-- rows pair example.invalid hosts with arbitrary key hashes, so a build that injected hosts but
+-- kept those pins would dial a real server and fail its TLS check. The real fingerprints exist
+-- only in the git-ignored env (and the transient generated C), never in a tracked file.
+-- Injection applies only when the injected list matches the template count; a host paired with
+-- another server's key hash would silently dial the wrong TLS identity, so any disagreement
+-- (missing tables, guard refusal, a stale env file) keeps the placeholder list for that kind.
+setInjectedNode :: PresetNode -> ProtocolServer p -> ProtocolServer p
+setInjectedNode PresetNode {nodeHost = h, nodeKeyHash = mkh} srv =
+  case mkh >>= parsePinnedKeyHash of
+    Just kh -> (setClearnetHost h srv) {keyHash = kh}
+    Nothing -> setClearnetHost h srv
+
 setClearnetHost :: String -> ProtocolServer p -> ProtocolServer p
 setClearnetHost h srv = srv {host = fmap replace (host srv)}
   where
@@ -119,16 +131,21 @@ setClearnetHost h srv = srv {host = fmap replace (host srv)}
       THDomainName _ -> THDomainName h
       other -> other
 
+-- An unparsable pin keeps the template's placeholder instead of guessing: the row still dials
+-- the injected host, and the TLS check fails loudly rather than against a wrong identity.
+parsePinnedKeyHash :: String -> Maybe KeyHash
+parsePinnedKeyHash s = either (const Nothing) Just (strDecode (CB.pack s))
+
 enabledPopopxChatSMPServersWith :: PresetNodeHosts -> NonEmpty SMPServer
-enabledPopopxChatSMPServersWith PresetNodeHosts {smpHosts = hosts} =
-  case (L.nonEmpty hosts, length hosts == L.length enabledPopopxChatSMPServers) of
-    (Just hs, True) -> L.zipWith setClearnetHost hs enabledPopopxChatSMPServers
+enabledPopopxChatSMPServersWith PresetNodeHosts {smpNodes = nodes} =
+  case (L.nonEmpty nodes, length nodes == L.length enabledPopopxChatSMPServers) of
+    (Just ns, True) -> L.zipWith setInjectedNode ns enabledPopopxChatSMPServers
     _ -> enabledPopopxChatSMPServers
 
 popopxXFTPServersWith :: PresetNodeHosts -> NonEmpty XFTPServerWithAuth
-popopxXFTPServersWith PresetNodeHosts {xftpHosts = hosts} =
-  case (L.nonEmpty hosts, length hosts == L.length popopxXFTPServers) of
-    (Just hs, True) -> L.zipWith (\srv h -> srv {protoServer = setClearnetHost h (protoServer srv)}) popopxXFTPServers hs
+popopxXFTPServersWith PresetNodeHosts {xftpNodes = nodes} =
+  case (L.nonEmpty nodes, length nodes == L.length popopxXFTPServers) of
+    (Just ns, True) -> L.zipWith (\srv n -> srv {protoServer = setInjectedNode n (protoServer srv)}) popopxXFTPServers ns
     _ -> popopxXFTPServers
 
 popopxChatSMPServersWith :: PresetNodeHosts -> [NewUserServer 'PSMP]
@@ -143,9 +160,9 @@ allPresetServersWith hosts = enabledPopopxChatSMPServersWith hosts <> chatRelayS
 -- the UNIQUE constraint explained above. matchingHost compares suffixes, so each injected host
 -- covers itself; example.invalid stays for the relay rows and the fallback templates.
 operatorPopopxChatWith :: PresetNodeHosts -> NewServerOperator
-operatorPopopxChatWith PresetNodeHosts {smpHosts = hosts}
-  | length hosts == L.length enabledPopopxChatSMPServers =
-      operatorPopopxChat {serverDomains = nub (map T.pack hosts <> serverDomains operatorPopopxChat)}
+operatorPopopxChatWith PresetNodeHosts {smpNodes = nodes}
+  | length nodes == L.length enabledPopopxChatSMPServers =
+      operatorPopopxChat {serverDomains = nub (map (T.pack . nodeHost) nodes <> serverDomains operatorPopopxChat)}
   | otherwise = operatorPopopxChat
 
 -- The cluster's chat relays. A relay is a different transport from an SMP server, so none of these

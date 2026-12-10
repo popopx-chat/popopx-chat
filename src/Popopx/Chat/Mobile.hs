@@ -45,7 +45,7 @@ import Popopx.Chat.Markdown (parseUri, parsedMarkdown, sanitizeUri)
 import Popopx.Chat.Mobile.File
 import Popopx.Chat.Mobile.Shared
 import Popopx.Chat.Mobile.WebRTC
-import Popopx.Chat.Operators.PresetNodes (PresetNodeHosts (..), readPresetNodeHosts)
+import Popopx.Chat.Operators.PresetNodes (PresetNode (..), PresetNodeHosts (..), readPresetNodeHosts)
 import Popopx.Chat.Options
 import Popopx.Chat.Options.DB
 import Popopx.Chat.Remote.Types
@@ -252,12 +252,14 @@ cChatParseServer :: CString -> IO CJSONString
 cChatParseServer s = newCStringFromLazyBS . chatParseServer =<< B.packCString s
 
 -- | the preset-node tables the core resolved through the native decoder, as
--- {"smp":[...],"xftp":[...]}. Empty lists mean the guard refused the process or the
--- native tables were unreachable; the compiled placeholders stay in effect then.
+-- {"smp":[...],"xftp":[...]} of bare hostnames (a row's key-hash suffix stays inside the
+-- core; this diagnostic surface never prints a pin). Empty lists mean the guard refused
+-- the process or the native tables were unreachable; the compiled placeholders stay in
+-- effect then.
 cChatPresetNodes :: IO CJSONString
 cChatPresetNodes = do
-  PresetNodeHosts {smpHosts, xftpHosts} <- readPresetNodeHosts
-  newCStringFromLazyBS $ J.encode $ J.object ["smp" J..= smpHosts, "xftp" J..= xftpHosts]
+  PresetNodeHosts {smpNodes, xftpNodes} <- readPresetNodeHosts
+  newCStringFromLazyBS $ J.encode $ J.object ["smp" J..= map nodeHost smpNodes, "xftp" J..= map nodeHost xftpNodes]
 
 -- | parse web URI - returns ParsedUri JSON
 cChatParseUri :: CString -> CInt -> IO CJSONString

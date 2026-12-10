@@ -14,7 +14,8 @@
 --     undecodable) every kind reads empty and the compiled placeholder templates stay in
 --     effect, so a broken seam degrades to "no cluster" instead of a wrong cluster.
 module Popopx.Chat.Operators.PresetNodes
-  ( PresetNodeHosts (..),
+  ( PresetNode (..),
+    PresetNodeHosts (..),
     readPresetNodeHosts,
   )
 where
@@ -26,11 +27,21 @@ import Foreign.C.Types (CChar, CInt (..), CSize (..))
 import Foreign.Marshal.Alloc (free, mallocBytes)
 import Foreign.Ptr (Ptr)
 
--- | Bare hostnames per kind, in the order generate.py was given them. Empty lists mean
--- "no injection available": callers keep the compiled placeholders for that kind.
+-- | One injected row: the bare hostname, and — when the private env supplied one — the
+-- base64url root CA fingerprint that replaces the template's compiled pin. The tracked
+-- Presets.hs carries placeholder pins only; a build without a private env therefore has
+-- no key hash here and the placeholders stay in effect.
+data PresetNode = PresetNode
+  { nodeHost :: String,
+    nodeKeyHash :: Maybe String
+  }
+  deriving (Eq, Show)
+
+-- | Rows per kind, in the order generate.py was given them. Empty lists mean "no injection
+-- available": callers keep the compiled placeholders for that kind.
 data PresetNodeHosts = PresetNodeHosts
-  { smpHosts :: [String],
-    xftpHosts :: [String]
+  { smpNodes :: [PresetNode],
+    xftpNodes :: [PresetNode]
   }
   deriving (Eq, Show)
 
@@ -53,7 +64,7 @@ readPresetNodeHosts = PresetNodeHosts <$> readKind smpKind <*> readKind xftpKind
     xftpKind = 1
 
     -- Same grow schedule as the JNI helper: 8192 bytes, x8 per retry, give up past 1 MiB.
-    readKind :: CInt -> IO [String]
+    readKind :: CInt -> IO [PresetNode]
     readKind kind = go 8192
       where
         maxCapacity = 1 `shiftL` 20
@@ -71,7 +82,15 @@ readPresetNodeHosts = PresetNodeHosts <$> readKind smpKind <*> readKind xftpKind
                       payload <- if rc == 0 then Just . B.unpack <$> B.packCString buf else pure Nothing
                       pure (rc, payload)
                   case payload of
-                    Just hosts -> pure (filter (not . null) $ lines hosts)
+                    Just hosts -> pure (map parseNode $ filter (not . null) $ lines hosts)
                     Nothing
                       | rc == -2 -> go (capacity * 8)
                       | otherwise -> pure []
+
+-- | A payload row is `host` or `host\x1fkeyhash` (US separator). Anything after a second
+-- separator is ignored rather than guessed at.
+parseNode :: String -> PresetNode
+parseNode row = case break (== '\x1f') row of
+  (h, _ : rest)
+    | not (null rest) -> PresetNode h (Just $ takeWhile (/= '\x1f') rest)
+  (h, _) -> PresetNode h Nothing

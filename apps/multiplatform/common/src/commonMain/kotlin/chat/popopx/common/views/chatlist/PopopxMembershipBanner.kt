@@ -77,7 +77,8 @@ internal fun PopopxMembershipBanner() {
       ModalManager.start.showCustomModal(id = ModalViewId.ENTITLEMENT) { close -> PopopxEntitlementView(close) }
     }, contentPadding = PaddingValues(horizontal = PopopxSpace.xs)) {
       Text(
-        stringResource(copy.cta),
+        // desktop cannot renew here: the strip leads to the read-only page, so it must not offer "Renew"
+        stringResource(MR.strings.ent_title),
         style = PopopxTypeScale.subheadline,
         fontWeight = FontWeight.SemiBold,
         color = PopopxBrand

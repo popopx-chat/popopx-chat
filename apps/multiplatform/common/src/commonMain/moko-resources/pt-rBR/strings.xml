@@ -3588,6 +3588,7 @@
     <string name="ent_benefit_badge">Selo dinâmico de nó de privacidade ao lado do seu nome</string>
     <string name="ent_benefit_priority">Entrega prioritária e teto de nós maior</string>
     <string name="ent_plan_title">Acenda com créditos</string>
+    <string name="ent_plan_mobile_only_hint">A compra e a renovação da assinatura são feitas no app para iOS ou Android.</string>
     <string name="ent_plan_monthly">Mensal</string>
     <string name="ent_plan_annual">Anual</string>
     <string name="ent_plan_days">%1$d dias</string>

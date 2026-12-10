@@ -508,18 +508,18 @@ class DesktopPhaseTwoSyncTest {
     val persisted = File(scratch, "link.json").readText()
     assertTrue(
       "\"sessionConfirmed\":true" in persisted,
-      "the confirmation must be serialized so a relaunch skips the gate: $persisted",
+      "the confirmation must be serialized so the record on disk carries the last run's truth: $persisted",
     )
   }
 
   @Test
-  fun relaunchGatePolicyOnlyPassesConfirmedRealLinks() {
+  fun relaunchGatePolicyRegatesEveryRealLink() {
     val complete = OnboardingStage.OnboardingComplete
     assertTrue(DesktopGatePolicy.mustRegate(complete, null, mockEnabled = false), "no record must re-scan")
     assertTrue(DesktopGatePolicy.mustRegate(complete, link(), mockEnabled = false), "an unconfirmed link must re-scan")
-    assertFalse(
+    assertTrue(
       DesktopGatePolicy.mustRegate(complete, link().copy(sessionConfirmed = true), mockEnabled = false),
-      "a confirmed link relaunches straight into the workbench",
+      "a confirmed link must re-gate too: the phone session is per-process, not a property of the disk record",
     )
     assertFalse(
       DesktopGatePolicy.mustRegate(complete, link().copy(simulated = true), mockEnabled = false),
@@ -530,6 +530,75 @@ class DesktopPhaseTwoSyncTest {
       DesktopGatePolicy.mustRegate(OnboardingStage.LinkAMobile, null, mockEnabled = false),
       "stages before completion already sit on the gate",
     )
+  }
+
+  /**
+   * The user's field report: quit the app and reopen — a completed three-step Mac used to land
+   * straight in the workbench. Cold start must instead re-lock the session to step two (account
+   * picker), arm the blocking step-three QR on a pick, and release phase two only when the phone's
+   * "Use from desktop" session connects again.
+   */
+  @Test
+  fun coldStartRelocksACompletedLinkToTheAccountAndQrSteps() = runBlocking<Unit> {
+    // The previous run: the phone scanned, the session was confirmed and phase two released.
+    PopopxDeviceSync.authorizeDeviceSession()
+    val confirmed = DesktopPairingStore.record!!
+    assertTrue(confirmed.sessionConfirmed)
+    val persistedBefore = File(scratch, "link.json").readText()
+    assertTrue("\"sessionConfirmed\":true" in persistedBefore, "the relaunch reads this truth from disk")
+
+    // ⌘Q and reopen: process state is gone, the durable record (and its Ed25519 binding) stays.
+    DesktopLinkSync.reset()
+    val complete = OnboardingStage.OnboardingComplete
+    assertTrue(
+      DesktopGatePolicy.mustRegate(complete, confirmed, mockEnabled = false),
+      "a completed real link must re-enter the gate on cold start",
+    )
+
+    // The launch resolver re-locks instead of clearing: the gate parks at step two.
+    DesktopPairingStore.lockSessionForRelaunch()
+    val relocked = DesktopPairingStore.record!!
+    assertFalse(relocked.sessionConfirmed, "the phone session is withdrawn for the new process run")
+    assertEquals(confirmed.deviceId, relocked.deviceId, "step one survives: the binding and its device key stay")
+    assertTrue(
+      "\"sessionConfirmed\":false" in File(scratch, "link.json").readText(),
+      "the re-lock must be durable, or a crash-loop would resurrect the confirmed state",
+    )
+    assertFalse(DesktopLinkSync.sessionSyncReady, "phase two is locked by default on a cold start")
+    assertEquals(
+      PopopxDesktopGateFlow.Step.ChooseUser,
+      PopopxDesktopGateFlow.step(relocked),
+      "the gate must dock at the account picker, never at the workbench",
+    )
+
+    // A pick arms the full-window step-three QR; neither step unlocks the sync gate.
+    assertTrue(PopopxDesktopGateFlow.applyPick(chat.popopx.common.model.User.sampleData))
+    assertEquals(
+      PopopxDesktopGateFlow.Step.Connect,
+      PopopxDesktopGateFlow.step(relocked),
+      "the picked account arms its blocking Use-from-desktop QR",
+    )
+    assertFalse(DesktopLinkSync.sessionSyncReady, "nothing before the phone's scan releases phase two")
+
+    // The phone's Use-from-desktop session is the only release.
+    PopopxDeviceSync.authorizeDeviceSession()
+    assertTrue(DesktopPairingStore.record!!.sessionConfirmed, "the fresh scan re-confirms the record")
+    assertTrue(DesktopLinkSync.sessionSyncReady, "the phone session is the one unlock event")
+  }
+
+  @Test
+  fun relaunchLockKeepsTheDeviceBinding() {
+    val link = codeOnly(source("chat/popopx/desktop/pairing/PopopxLinkDevice.kt"))
+    val start = link.indexOf("fun lockSessionForRelaunch(")
+    assertTrue(start >= 0, "the store must expose the cold-start re-lock")
+    val rest = link.substring(start)
+    val next = listOf("\n  fun ", "\n  private fun ", "\n  internal fun ")
+      .map { rest.indexOf(it) }.filter { it > 0 }.minOrNull() ?: rest.length
+    val body = rest.substring(0, next)
+    assertTrue("sessionConfirmed = false" in body, "the re-lock withdraws the per-process session")
+    assertFalse("record = null" in body, "the record must survive: step one is done and stays done")
+    assertFalse("PairingKeychain.delete" in body, "the Ed25519 device key must survive the re-lock")
+    assertTrue("DesktopLinkSync.lockSessionSync()" in body, "phase-two frames are held until the next scan")
   }
 
   @Test
@@ -555,12 +624,16 @@ class DesktopPhaseTwoSyncTest {
   }
 
   @Test
-  fun launchRegatesUnconfirmedLinksAndNormalizesFontScale() {
+  fun launchRegatesEveryRealLinkByRelockingAndNormalizesFontScale() {
     val main = codeOnly(source("chat/popopx/desktop/Main.kt"))
     assertTrue("DesktopGatePolicy.mustRegate(" in main, "launch must consult the strict gate policy")
     assertTrue(
+      "DesktopPairingStore.lockSessionForRelaunch()" in main,
+      "re-gating a real link re-locks the phone session so the gate opens at the account step",
+    )
+    assertFalse(
       "DesktopPairingStore.clear(locked = false)" in main,
-      "re-gating must keep the Ed25519 device key so the phone recognizes this Mac",
+      "clearing at launch would drop the completed device binding and force step one again",
     )
     assertTrue("normalizeDesktopFontScale()" in main, "launch must normalize a stale font scale")
     assertTrue(
