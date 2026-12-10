@@ -53,4 +53,12 @@ object PopopxMnnMemory {
     if (!snapshot.known || snapshot.availableRamBytes <= 0) return true
     return snapshot.availableRamBytes >= modelBytes + LOAD_HEADROOM_BYTES
   }
+
+  /**
+   * True when the engine page should point at the light tier first: the OS calls the device
+   * low-RAM, or the measured total sits below [LOW_RAM_THRESHOLD_BYTES]. An unmeasurable host
+   * answers false — the hint is advice, and an emulator has no reason to pin the 0.3B model.
+   */
+  fun prefersLightModel(snapshot: PopopxMemorySnapshot = popopxMemorySnapshot()): Boolean =
+    snapshot.isLowRamDevice || (snapshot.known && snapshot.totalRamBytes < LOW_RAM_THRESHOLD_BYTES)
 }

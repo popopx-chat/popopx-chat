@@ -4901,6 +4901,10 @@
   <string name="ai_engine_models_footnote">Cada arquivo é conferido com o SHA-256 do catálogo assinado antes de ser guardado cifrado.</string>
   <string name="ai_engine_recommended">Recomendado</string>
   <string name="ai_engine_not_recommended">Este celular pode não ter memória suficiente para ele.</string>
+  <string name="ai_engine_pocket_recommended">Rápido e leve</string>
+  <string name="ai_engine_pocket_description">Respostas instantâneas · feito para celulares — resposta automática, rascunhos e reconhecimento de agenda respondem em milissegundos; o download leva segundos</string>
+  <string name="ai_engine_low_ram_pocket_hint">Este celular tem memória limitada — comece pelo MNN-Pocket-0.3B (174 MB); ele basta para resposta automática e rascunhos e roda com fluidez.</string>
+  <string name="ai_engine_size_mb">%1$s MB</string>
   <string name="ai_engine_download">Baixar</string>
   <string name="ai_engine_downloading">Baixando…</string>
   <string name="ai_engine_downloading_percent">Baixando %1$s</string>

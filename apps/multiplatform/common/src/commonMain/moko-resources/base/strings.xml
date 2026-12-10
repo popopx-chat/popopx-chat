@@ -5244,6 +5244,10 @@
   <string name="ai_engine_models_footnote">Every file is checked against the signed catalog\'s SHA-256 before it is stored encrypted.</string>
   <string name="ai_engine_recommended">Recommended</string>
   <string name="ai_engine_not_recommended">This phone may not have enough memory for it.</string>
+  <string name="ai_engine_pocket_recommended">Fast &amp; light pick</string>
+  <string name="ai_engine_pocket_description">Instant answers · built for phones — auto-reply, drafting and schedule parsing respond in milliseconds; downloads in seconds</string>
+  <string name="ai_engine_low_ram_pocket_hint">This phone has limited memory — start with MNN-Pocket-0.3B (174 MB); it is enough for auto-reply and drafting and stays smooth.</string>
+  <string name="ai_engine_size_mb">%1$s MB</string>
   <string name="ai_engine_download">Download</string>
   <string name="ai_engine_downloading">Downloading…</string>
   <string name="ai_engine_downloading_percent">Downloading %1$s</string>

@@ -4901,6 +4901,10 @@
   <string name="ai_engine_models_footnote">每个文件都会先按签名目录中的 SHA-256 校验，再加密存储。</string>
   <string name="ai_engine_recommended">推荐</string>
   <string name="ai_engine_not_recommended">此机型的内存可能不足以运行它。</string>
+  <string name="ai_engine_pocket_recommended">极速轻量推荐</string>
+  <string name="ai_engine_pocket_description">极速秒出 · 专为手机端侧设计，自动应答/草稿/日程识别毫秒级响应，几秒完成下载</string>
+  <string name="ai_engine_low_ram_pocket_hint">本机内存较小，建议优先下载 MNN-Pocket-0.3B（174 MB）——跑自动应答和草稿足够流畅。</string>
+  <string name="ai_engine_size_mb">%1$s MB</string>
   <string name="ai_engine_download">下载</string>
   <string name="ai_engine_downloading">下载中…</string>
   <string name="ai_engine_downloading_percent">正在下载 %1$s</string>

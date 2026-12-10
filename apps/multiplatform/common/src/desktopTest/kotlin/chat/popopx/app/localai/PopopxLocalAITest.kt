@@ -236,7 +236,7 @@ internal class PopopxLocalAITest {
   @Test
   fun realSignedCatalogVerifies() {
     val models = PopopxMnnCatalogVerifier().verify().getOrThrow()
-    assertEquals(setOf("qwen3-1.7b-4bit", "qwen3-4b-4bit"), models.map { it.id }.toSet())
+    assertEquals(setOf("mnn-pocket-0.3b", "qwen3-1.7b-4bit", "qwen3-4b-4bit"), models.map { it.id }.toSet())
     for (model in models) {
       assertTrue(model.files.isNotEmpty())
       assertTrue(model.totalBytes > 0)

@@ -51,6 +51,7 @@ import chat.popopx.common.localai.PopopxLocalAIUnavailableReason
 import chat.popopx.common.localai.PopopxMnnError
 import chat.popopx.common.localai.PopopxMnnFailure
 import chat.popopx.common.localai.PopopxMnnInstalledModel
+import chat.popopx.common.localai.PopopxMnnCatalog
 import chat.popopx.common.localai.PopopxMnnMemory
 import chat.popopx.common.localai.PopopxMnnModelEntry
 import chat.popopx.common.localai.PopopxMnnModels
@@ -144,6 +145,7 @@ private class PopopxAiEnginePageState(
   val upToDateIds: Set<String>,
   val reports: List<PopopxLocalAIRouteReport>,
   val recommended: Map<String, Boolean>,
+  val lowRam: Boolean,
   val catalogFailed: Boolean,
 )
 
@@ -160,6 +162,7 @@ private fun loadPopopxAiEnginePageState(): PopopxAiEnginePageState {
       .toSet(),
     reports = PopopxAIRuntime.reports(),
     recommended = catalog.associate { it.id to PopopxMnnMemory.isRecommended(it.totalBytes) },
+    lowRam = PopopxMnnMemory.prefersLightModel(),
     catalogFailed = catalogResult.isFailure,
   )
 }
@@ -344,6 +347,14 @@ fun PopopxAiEnginePage(close: () -> Unit) {
         )
         else -> {
           val anyBusy = installingId != null || removingId != null
+          if (state.lowRam) {
+            Text(
+              stringResource(MR.strings.ai_engine_low_ram_pocket_hint),
+              style = PopopxTypeScale.caption,
+              color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+              modifier = Modifier.padding(bottom = PopopxSpace.xs),
+            )
+          }
           for ((index, entry) in state.catalog.withIndex()) {
             if (index > 0) PopopxDivider()
             PopopxAiModelRow(
@@ -557,6 +568,9 @@ private fun PopopxAiModelRow(
   onRemove: () -> Unit,
 ) {
   Column(Modifier.fillMaxWidth().padding(vertical = PopopxSpace.xs)) {
+    // The light tier wears its own badge instead of the generic one: "Recommended" is a memory
+    // verdict, while the Pocket entry is the page's standing suggestion on every device.
+    val lightTier = entry.id == PopopxMnnCatalog.POCKET_MODEL_ID
     Row(verticalAlignment = Alignment.CenterVertically) {
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -566,10 +580,12 @@ private fun PopopxAiModelRow(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colors.onSurface,
           )
-          if (recommended) {
+          if (lightTier || recommended) {
             Spacer(Modifier.width(PopopxSpace.xs))
             Text(
-              stringResource(MR.strings.ai_engine_recommended),
+              stringResource(
+                if (lightTier) MR.strings.ai_engine_pocket_recommended else MR.strings.ai_engine_recommended
+              ),
               style = PopopxTypeScale.metricSmall,
               color = PopopxBrand,
               maxLines = 1,
@@ -584,6 +600,13 @@ private fun PopopxAiModelRow(
           style = PopopxTypeScale.caption,
           color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
         )
+        if (lightTier) {
+          Text(
+            stringResource(MR.strings.ai_engine_pocket_description),
+            style = PopopxTypeScale.caption,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          )
+        }
         if (!recommended) {
           Text(
             stringResource(MR.strings.ai_engine_not_recommended),
@@ -677,12 +700,25 @@ private fun PopopxAiModelRow(
 
 @Composable
 private fun popopxAiModelMeta(entry: PopopxMnnModelEntry): String {
-  val size = String.format(
+  val size = popopxAiModelSizeLabel(
+    entry.totalBytes,
+    stringResource(MR.strings.ai_engine_size_mb),
     stringResource(MR.strings.ai_engine_size_gb),
-    String.format("%.1f", entry.totalBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)),
   )
   return listOfNotNull(size, entry.license).joinToString(" · ")
 }
+
+/**
+ * Sub-GiB packs render in decimal MB (174 MB for MNN-Pocket-0.3B) — the unit the model
+ * repositories quote their weights in; GiB-class packs keep the established "%.1f GB" binary
+ * label, so the Qwen rows read exactly as before. Pure so the tests pin the bucket boundary.
+ */
+internal fun popopxAiModelSizeLabel(totalBytes: Long, mbFormat: String, gbFormat: String): String =
+  if (totalBytes < 1024L * 1024 * 1024) {
+    String.format(mbFormat, String.format("%.0f", totalBytes / 1_000_000.0))
+  } else {
+    String.format(gbFormat, String.format("%.1f", totalBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)))
+  }
 
 private fun popopxAiErrorRes(error: PopopxMnnError): StringResource = when (error) {
   PopopxMnnError.NOT_ENOUGH_SPACE -> MR.strings.ai_engine_error_space
