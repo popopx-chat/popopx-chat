@@ -10941,6 +10941,8 @@ alert title */
 "Ready" = "就绪";
 "Always available" = "始终可用";
 "Dormant in this build" = "此构建中休眠";
+"Model ready · engine dormant" = "模型已就绪 · 引擎休眠";
+"Installed · Not runnable" = "已安装 · 暂不可运行";
 "Preferred tier" = "首选层级";
 "Automatic (recommended)" = "自动（推荐）";
 "Automatic picks the strongest available tier and degrades silently down the ladder." = "自动模式选择当前可用的最强层级，并沿阶梯静默降级。";

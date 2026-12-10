@@ -5539,6 +5539,8 @@
 "Ready" = "Pronto";
 "Always available" = "Sempre disponível";
 "Dormant in this build" = "Inativo nesta build";
+"Model ready · engine dormant" = "Modelo pronto · mecanismo inativo";
+"Installed · Not runnable" = "Instalado · não executável no momento";
 "Preferred tier" = "Nível preferido";
 "Automatic (recommended)" = "Automático (recomendado)";
 "Automatic picks the strongest available tier and degrades silently down the ladder." = "O automático escolhe o nível mais forte disponível e desce a escada silenciosamente.";

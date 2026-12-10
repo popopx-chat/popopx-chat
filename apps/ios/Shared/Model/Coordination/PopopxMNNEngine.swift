@@ -58,15 +58,23 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
 
     private let manager: PopopxMNNModelManager
     private let bridge = PopopxMNNBridge()
+    private let bridgeAvailable: @Sendable () -> Bool
+    private let availableMemory: @Sendable () -> Int64
     private let lock = NSLock()
     private var loadedModelId: String?
 
-    init(manager: PopopxMNNModelManager = .shared) {
+    init(
+        manager: PopopxMNNModelManager = .shared,
+        bridgeAvailable: @escaping @Sendable () -> Bool = { PopopxMNNBridge.isCompiledIn() },
+        availableMemory: @escaping @Sendable () -> Int64 = { Int64(os_proc_available_memory()) }
+    ) {
         self.manager = manager
+        self.bridgeAvailable = bridgeAvailable
+        self.availableMemory = availableMemory
     }
 
     func state() async -> PopopxLocalAIEngineState {
-        guard PopopxMNNBridge.isCompiledIn() else {
+        guard bridgeAvailable() else {
             return .unavailable(
                 reason: NSLocalizedString("The MNN engine is dormant in this build.", comment: "local AI tier state")
             )
@@ -83,7 +91,7 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
     }
 
     func complete(_ completion: PopopxLocalAICompletion) async -> String? {
-        guard PopopxMNNBridge.isCompiledIn() else { return nil }
+        guard bridgeAvailable() else { return nil }
         guard let model = preferredInstalled() else { return nil }
         // Refuse the load, not the turn: an oversized model that is already resident can still
         // answer with small KV growth, but re-loading it is what gets the process jetsam-killed.
@@ -115,7 +123,9 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
         manager.releaseWorkingDirectory()
     }
 
-    private func preferredInstalled() -> PopopxMNNInstalledModel? {
+    /// The model this rung would run right now: the preferred id when installed, otherwise the
+    /// newest sealed model of any size. Internal so a test can pin the selection without a load.
+    func preferredInstalled() -> PopopxMNNInstalledModel? {
         let installed = manager.installed()
         for id in Self.preferredModelIds {
             if let model = installed[id] { return model }
@@ -133,7 +143,7 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
     /// per-process memory budget right now. Nil when it fits, when it is already resident, or when
     /// the platform reports no limit — the gate must never block a device that is not at risk.
     func memoryRefusalReason() async -> String? {
-        guard PopopxMNNBridge.isCompiledIn(),
+        guard bridgeAvailable(),
               let model = preferredInstalled(),
               wouldLoad(model)
         else { return nil }
@@ -144,7 +154,7 @@ final class PopopxMNNEngine: PopopxLocalTextEngine, @unchecked Sendable {
         Self.memoryRefusal(
             displayName: model.displayName,
             weights: model.totalBytes,
-            available: Int64(os_proc_available_memory())
+            available: availableMemory()
         )
     }
 

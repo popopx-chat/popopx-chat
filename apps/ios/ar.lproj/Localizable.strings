@@ -5541,6 +5541,8 @@
 "Ready" = "جاهز";
 "Always available" = "متاح دائمًا";
 "Dormant in this build" = "خامل في هذه النسخة";
+"Model ready · engine dormant" = "النموذج جاهز · المحرك خامل";
+"Installed · Not runnable" = "مثبَّت · غير قابل للتشغيل الآن";
 "Preferred tier" = "المستوى المفضّل";
 "Automatic (recommended)" = "تلقائي (موصى به)";
 "Automatic picks the strongest available tier and degrades silently down the ladder." = "يختار التلقائي أقوى مستوى متاح وينزل بصمت عبر السلّم.";

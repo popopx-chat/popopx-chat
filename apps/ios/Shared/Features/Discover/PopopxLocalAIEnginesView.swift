@@ -46,6 +46,8 @@ private enum PopopxLocalAIEnginesCopy {
     static let ready = NSLocalizedString("Ready", comment: "engine state")
     static let alwaysAvailable = NSLocalizedString("Always available", comment: "engine state")
     static let dormant = NSLocalizedString("Dormant in this build", comment: "engine state")
+    static let modelReadyEngineDormant = NSLocalizedString("Model ready · engine dormant", comment: "engine state")
+    static let installedNotRunnable = NSLocalizedString("Installed · Not runnable", comment: "engine state")
 
     static let policyTitle = NSLocalizedString("Preferred tier", comment: "engines page")
     static let policyAuto = NSLocalizedString("Automatic (recommended)", comment: "engine policy")
@@ -243,6 +245,36 @@ enum PopopxLocalAIModelGate {
     static func remainingDays(untilMs: Int64?, nowMs: Int64) -> Int {
         guard let untilMs, untilMs > nowMs else { return 0 }
         return Int((untilMs - nowMs + 86_399_999) / 86_400_000)
+    }
+}
+
+// MARK: - Status badge
+
+/// The tier row's status chip, decided by one pure function so a sealed model can never be
+/// labelled "Not downloaded": that word is licensed only when no model is on disk. An installed
+/// model with a dormant bridge reads "Model ready · engine dormant"; one whose load the memory
+/// gate refuses reads "Installed · Not runnable" — the concrete reason renders under the row.
+enum PopopxLocalAIEngineBadge: Equatable {
+    case ready
+    case modelReadyEngineDormant
+    case dormant
+    case installedNotRunnable
+    case notDownloaded
+    case alwaysAvailable
+
+    static func badge(
+        for tier: PopopxLocalAITier,
+        state: PopopxLocalAIEngineState,
+        bridgeCompiledIn: Bool,
+        anyModelInstalled: Bool
+    ) -> PopopxLocalAIEngineBadge {
+        if tier == .rulesFallback { return .alwaysAvailable }
+        if state.isReady { return .ready }
+        guard tier == .mnnOnDevice else { return .notDownloaded }
+        if !bridgeCompiledIn {
+            return anyModelInstalled ? .modelReadyEngineDormant : .dormant
+        }
+        return anyModelInstalled ? .installedNotRunnable : .notDownloaded
     }
 }
 
@@ -609,10 +641,19 @@ struct PopopxLocalAIEnginesView: View {
     }
 
     private func statusText(_ report: PopopxLocalAIEngineReport) -> String {
-        if report.tier == .rulesFallback { return PopopxLocalAIEnginesCopy.alwaysAvailable }
-        if report.tier == .mnnOnDevice, !model.bridgeCompiledIn { return PopopxLocalAIEnginesCopy.dormant }
-        if report.state.isReady { return PopopxLocalAIEnginesCopy.ready }
-        return PopopxLocalAIEnginesCopy.notDownloaded
+        switch PopopxLocalAIEngineBadge.badge(
+            for: report.tier,
+            state: report.state,
+            bridgeCompiledIn: model.bridgeCompiledIn,
+            anyModelInstalled: !model.installed.isEmpty
+        ) {
+        case .alwaysAvailable: PopopxLocalAIEnginesCopy.alwaysAvailable
+        case .ready: PopopxLocalAIEnginesCopy.ready
+        case .modelReadyEngineDormant: PopopxLocalAIEnginesCopy.modelReadyEngineDormant
+        case .dormant: PopopxLocalAIEnginesCopy.dormant
+        case .installedNotRunnable: PopopxLocalAIEnginesCopy.installedNotRunnable
+        case .notDownloaded: PopopxLocalAIEnginesCopy.notDownloaded
+        }
     }
 
     private func tierNote(_ tier: PopopxLocalAITier) -> String {

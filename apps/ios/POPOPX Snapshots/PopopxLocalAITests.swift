@@ -1274,3 +1274,150 @@ final class PopopxMNNMemoryGateTests: XCTestCase {
         )
     }
 }
+
+// MARK: - The only-installed-model path
+
+/// The 2026-12-10 field report: only the 4B sealed on the phone (device container listing, no
+/// 1.7B anywhere), "Prefer MNN On-Device" pinned, yet the tier chip read "Not downloaded". These
+/// tests pin both halves of the repair: the rung selects the sealed 4B with no 1.7B on disk, and
+/// the chip may say "Not downloaded" only when no model exists — an installed model with a
+/// dormant bridge reads "Model ready · engine dormant", one the memory gate refuses reads
+/// "Installed · Not runnable". Bridge and free memory are injected so one fixture poses as a
+/// phone that fits the model and as the measured iPhone16,1 that does not.
+final class PopopxMNNInstalledFourBTests: XCTestCase {
+    private var root: URL!
+
+    /// The real 4B seal: 2,463,961,383 weight bytes plus the small support files.
+    private var fourB: PopopxMNNInstalledModel {
+        PopopxMNNInstalledModel(
+            id: "qwen3-4b-4bit",
+            displayName: "Qwen3 4B · 4-bit",
+            files: [
+                PopopxMNNInstalledFile(path: "config.json", sha256: String(repeating: "a", count: 64), bytes: 470),
+                PopopxMNNInstalledFile(
+                    path: "llm.mnn.weight",
+                    sha256: String(repeating: "b", count: 64),
+                    bytes: 2_463_961_383
+                ),
+            ],
+            sealedAtMs: 1_764_000_000_000
+        )
+    }
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-mnn-fourb-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let sealed = fourB
+        let data = try JSONEncoder().encode([sealed.id: sealed])
+        try data.write(to: root.appendingPathComponent("installed.json"))
+    }
+
+    override func tearDownWithError() throws {
+        if let root { try? FileManager.default.removeItem(at: root) }
+    }
+
+    private func engine(bridge: Bool, available: Int64) -> PopopxMNNEngine {
+        PopopxMNNEngine(
+            manager: PopopxMNNModelManager(rootDirectory: root, key: SymmetricKey(size: .bits256)),
+            bridgeAvailable: { bridge },
+            availableMemory: { available }
+        )
+    }
+
+    /// The field report's own hypothesis ("does the rung only look at the 1.7B slot?") answered:
+    /// with only the 4B on disk, the 4B is the model the rung selects and reports.
+    func testOnlyTheFourBSealedMeansTheFourBIsTheActiveModel() async {
+        let engine = engine(bridge: true, available: Int64(64) << 30)
+        XCTAssertEqual(
+            engine.preferredInstalled()?.id,
+            "qwen3-4b-4bit",
+            "the rung must select the only sealed model; no 1.7B slot is special"
+        )
+        let state = await engine.state()
+        XCTAssertTrue(state.isReady)
+        XCTAssertEqual(state.note, "Qwen3 4B · 4-bit")
+        XCTAssertEqual(
+            PopopxLocalAIEngineBadge.badge(
+                for: .mnnOnDevice, state: state, bridgeCompiledIn: true, anyModelInstalled: true
+            ),
+            .ready
+        )
+    }
+
+    /// 3,460,495,496 bytes free at launch is the gauge this phone reported before the 4B load
+    /// SIGKILLed the app (`PopopxMNNMemoryGateTests`). The chip must stay honest — installed,
+    /// with the concrete memory reason under the row — and never fall back to "Not downloaded".
+    func testTheOnlyFourBOnTheMeasuredPhoneReadsInstalledNotRunnable() async {
+        let engine = engine(bridge: true, available: 3_460_495_496)
+        let state = await engine.state()
+        XCTAssertFalse(state.isReady)
+        XCTAssertTrue(state.reason?.contains("Qwen3 4B · 4-bit") ?? false, state.reason ?? "")
+        let badge = PopopxLocalAIEngineBadge.badge(
+            for: .mnnOnDevice, state: state, bridgeCompiledIn: true, anyModelInstalled: true
+        )
+        XCTAssertEqual(badge, .installedNotRunnable)
+        XCTAssertNotEqual(badge, .notDownloaded, "a 2.46 GB seal on disk is not a missing download")
+    }
+
+    /// A build without the bridge still runs the download and seal half, so the chip must credit
+    /// the installed model and demote only the engine. Control: with nothing sealed, the same
+    /// dormant state is the plain build note.
+    func testAnInstalledModelWithADormantBridgeReadsModelReadyEngineDormant() async {
+        let engine = engine(bridge: false, available: Int64(64) << 30)
+        let state = await engine.state()
+        XCTAssertFalse(state.isReady)
+        XCTAssertFalse(state.reason?.isEmpty ?? true, "a dormant rung must say why")
+        XCTAssertEqual(
+            PopopxLocalAIEngineBadge.badge(
+                for: .mnnOnDevice, state: state, bridgeCompiledIn: false, anyModelInstalled: true
+            ),
+            .modelReadyEngineDormant
+        )
+        XCTAssertEqual(
+            PopopxLocalAIEngineBadge.badge(
+                for: .mnnOnDevice, state: state, bridgeCompiledIn: false, anyModelInstalled: false
+            ),
+            .dormant
+        )
+    }
+
+    /// "Not downloaded" has exactly one licensed reading: no model on disk. The same rung state
+    /// with a seal present must never render it.
+    func testNoSealedModelIsTheOnlyNotDownloadedReading() {
+        let state = PopopxLocalAIEngineState.unavailable(reason: "No MNN model is installed.")
+        XCTAssertEqual(
+            PopopxLocalAIEngineBadge.badge(
+                for: .mnnOnDevice, state: state, bridgeCompiledIn: true, anyModelInstalled: false
+            ),
+            .notDownloaded
+        )
+        XCTAssertNotEqual(
+            PopopxLocalAIEngineBadge.badge(
+                for: .mnnOnDevice, state: state, bridgeCompiledIn: true, anyModelInstalled: true
+            ),
+            .notDownloaded
+        )
+    }
+
+    /// The user-pinned ladder end to end at the routing layer: "Prefer MNN On-Device" plans only
+    /// the MNN rung, and that rung presents the sealed 4B as its active model — no Apple, no
+    /// 1.7B assumption.
+    func testThePinnedRouterWalksTheRungToTheFourB() async {
+        let engine = engine(bridge: true, available: Int64(64) << 30)
+        let router = PopopxLocalAIRouter(
+            engines: [engine],
+            policy: { .preferred(.mnnOnDevice) },
+            macNodeState: { .unavailable(reason: "none") }
+        )
+        XCTAssertEqual(router.plan().map(\.tier), [.mnnOnDevice])
+        let reports = await router.reports()
+        let mnn = reports.first { $0.tier == .mnnOnDevice }
+        XCTAssertTrue(mnn?.state.isReady ?? false)
+        XCTAssertEqual(
+            mnn?.state.note,
+            "Qwen3 4B · 4-bit",
+            "the pinned ladder must present the sealed 4B as its active model"
+        )
+    }
+}
