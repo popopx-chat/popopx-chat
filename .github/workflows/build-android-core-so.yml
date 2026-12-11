@@ -120,7 +120,17 @@ name: build-android-core-so
 # with an existing entry; restore matches the `nix-shard-<i>-` prefix and GitHub resolves the
 # NEWEST match, so a round always restores the latest set as a unit.
 #
-# Relay round: 8
+# Round 48716123887 (Relay-8) landed the first save in this workflow's history: the pinned snapshot
+# compressed to ~2.04 GB in total and the four shards saved as four entries of 509-510 MB each
+# (10:14:30-38Z), with zero `Failed to save` annotations - the size-dependent 503 theory is now
+# confirmed in both directions (multi-GB entries: always 503; ~500 MB entries: fast and clean).
+# The cold build still died at its 320-minute cap (expected: nothing to restore that round), so
+# Relay-9 is the convergence round: the four entries restore in seconds, the extraction replays the
+# toolchain chain that took 4h17m to build, and the remaining ghc-9.6.3 tail plus the cross-compiled
+# libraries run against a full 320-minute budget. The snapshot will grow as the build progresses;
+# at ~2.5 GB compressed per set, three full shard sets still fit under the 10 GB repository cap.
+#
+# Relay round: 9
 
 on:
   push:
