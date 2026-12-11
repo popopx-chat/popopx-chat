@@ -500,26 +500,40 @@ enum PopopxAutoReplyComposer {
             now: now
         )
         let completion = PopopxLocalAICompletion(prompt: prompt, compactPrompt: compactPrompt, maxTokens: 220)
-        return await guardedDraft(incoming: incoming) {
-            await PopopxLocalAIRouter.shared.complete(completion)?.text
+        return await guardedDraft(incoming: incoming) { isRetry in
+            let shaped = isRetry ? retryCompletion(completion, incoming: incoming) : completion
+            return await PopopxLocalAIRouter.shared.complete(shaped)?.text
         }
     }
 
     /// The parrot-enforcement walk, split from `generate` so a test can script the attempts: a
-    /// clean draft is returned as is; a parroting draft buys exactly one fast retry; a second
-    /// parrot falls back to the deterministic acknowledgement. `nil` from the engine means "no
-    /// local model answered" and stays `nil` — a retry cannot conjure an engine.
+    /// clean draft is returned as is; a parroting draft buys exactly one fast retry — the second
+    /// attempt is told it is a retry and carries the corrective hint (see `retryCompletion`); a
+    /// second parrot falls back to the deterministic acknowledgement. `nil` from the engine means
+    /// "no local model answered" and stays `nil` — a retry cannot conjure an engine.
     static func guardedDraft(
         incoming: String,
-        attempt: () async -> String?
+        attempt: (_ isRetry: Bool) async -> String?
     ) async -> String? {
-        for _ in 0..<2 {
-            guard let text = await attempt() else { return nil }
+        for isRetry in [false, true] {
+            guard let text = await attempt(isRetry) else { return nil }
             let body = stripLeadingAnchor(text)
             guard !body.isEmpty else { return nil }
             if !PopopxParrotGuard.intercepts(body, echoing: incoming) { return body }
         }
         return PopopxParrotGuard.fallbackReply(incoming: incoming)
+    }
+
+    /// The reshaped request for the one retry: the corrective hint precedes both prompt variants
+    /// because the seam cannot know which resident model answers; a compact-less completion
+    /// stays compact-less.
+    static func retryCompletion(_ completion: PopopxLocalAICompletion, incoming: String) -> PopopxLocalAICompletion {
+        let hint = PopopxParrotGuard.retryHint(incoming: incoming)
+        return PopopxLocalAICompletion(
+            prompt: hint + completion.prompt,
+            compactPrompt: completion.compactPrompt.map { hint + $0 },
+            maxTokens: completion.maxTokens
+        )
     }
 }
 
@@ -529,18 +543,28 @@ enum PopopxAutoReplyComposer {
 /// suggested draft came back 「明天上午你几点有时间？我来给你点。」 — the question parroted back
 /// with a tail bolted on. The compact prompt asks the small model not to do this; this guard is
 /// the enforcement layer. A draft is a parrot when, after punctuation/space/case folding, it
-/// opens with the contact's whole message or reproduces at least 70 % of it as one contiguous
-/// run. The composer retries once on a hit and then ships the deterministic fallback — the user
-/// is never handed their own words back.
+/// equals the contact's message, or opens with it, or reproduces at least 70 % of it as one
+/// contiguous run. Below `minimumPeerChars` only the exact-equality rule applies — agreeing with
+/// a short proposal naturally repeats most of it, and the parrot failure mode lives well above
+/// that length (parity with the shared Kotlin guard's `MIN_PEER_CHARS`). The composer retries
+/// once on a hit with a corrective hint and then ships the deterministic fallback — the user is
+/// never handed their own words back.
 enum PopopxParrotGuard {
     /// The share of the contact's normalized message that may reappear in a draft. Kept as a
     /// percentage so the boundary (exactly 70 %) is an integer comparison, not a float toss-up.
     static let overlapThresholdPercent = 70
 
+    /// The substance floor for the prefix/overlap rules, mirroring the Kotlin guard's
+    /// `MIN_PEER_CHARS`. Below this many normalized characters only an exact echo flags: a
+    /// reply to 「明天三点见？」 such as 「好的，明天三点见。」 is an answer, not a parrot.
+    static let minimumPeerChars = 8
+
     static func intercepts(_ raw: String, echoing incoming: String) -> Bool {
         let target = normalized(incoming)
         let reply = normalized(raw)
         guard !target.isEmpty, !reply.isEmpty else { return false }
+        if reply == target { return true }
+        guard target.count >= minimumPeerChars else { return false }
         if reply.hasPrefix(target) { return true }
         return longestCommonRun(reply, target) * 100 >= target.count * overlapThresholdPercent
     }
@@ -554,6 +578,15 @@ enum PopopxParrotGuard {
 
     static func usesChinese(_ text: String) -> Bool {
         text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+    }
+
+    /// The one retry after a hit runs the same template with this line at the head — it names
+    /// the rejection and the fix so a small model knows what not to repeat (parity with the
+    /// Kotlin guard's retry prompt). Language follows the incoming message, like the fallback.
+    static func retryHint(incoming: String) -> String {
+        usesChinese(incoming)
+            ? "上一次的回复复述了对方的话，已被拦截：不要重复对方的问句，用第一人称直接回答。\n"
+            : "Your previous draft repeated the other person's question and was rejected: do not repeat it — answer directly in the first person.\n"
     }
 
     /// Longest contiguous run shared by both strings (character-wise) — the "重合" measure: the

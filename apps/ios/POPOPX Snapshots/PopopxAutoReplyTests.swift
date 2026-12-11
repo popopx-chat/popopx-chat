@@ -412,6 +412,31 @@ final class PopopxParrotGuardTests: XCTestCase {
         XCTAssertFalse(PopopxParrotGuard.intercepts("明天上午你几", echoing: question), "6/10 stays under it")
     }
 
+    func testShortMessagesOnlyFlagOnAnExactEcho() {
+        XCTAssertTrue(
+            PopopxParrotGuard.intercepts("好", echoing: "好"),
+            "an exact echo flags at any length — answering 「好」 with 「好」 is a parrot"
+        )
+        XCTAssertFalse(
+            PopopxParrotGuard.intercepts("好的，明天三点见。", echoing: "明天三点见？"),
+            "agreeing with a short proposal naturally repeats most of it"
+        )
+        XCTAssertFalse(PopopxParrotGuard.intercepts("明天上午十点见。", echoing: "明天上午见？"))
+        XCTAssertFalse(PopopxParrotGuard.intercepts("好的，明天见。", echoing: "好"))
+    }
+
+    func testTheEightCharacterFloorGuardsThePrefixRule() {
+        // The same reply shape, on peers that differ only in one character's length.
+        XCTAssertFalse(
+            PopopxParrotGuard.intercepts("明天上午你几点有时间？", echoing: "明天上午你几点"),
+            "a 7-character peer only flags on an exact echo"
+        )
+        XCTAssertTrue(
+            PopopxParrotGuard.intercepts("明天上午你几点有时间？", echoing: "明天上午你几点有"),
+            "an 8-character peer gets the full prefix rule"
+        )
+    }
+
     func testLegitimateRepliesPass() {
         XCTAssertFalse(PopopxParrotGuard.intercepts("我上午十点以后都有空。", echoing: question))
         XCTAssertFalse(
@@ -433,18 +458,38 @@ final class PopopxParrotGuardTests: XCTestCase {
     }
 
     func testRetryShipsTheSecondDraftWhenItIsClean() async {
-        var calls = 0
-        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) {
-            calls += 1
-            return calls == 1 ? "明天上午你几点有时间？我来给你点。" : "我上午十点以后都有空。"
+        var flags: [Bool] = []
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) { isRetry in
+            flags.append(isRetry)
+            return isRetry ? "我上午十点以后都有空。" : "明天上午你几点有时间？我来给你点。"
         }
         XCTAssertEqual(draft, "我上午十点以后都有空。")
-        XCTAssertEqual(calls, 2, "exactly one fast retry")
+        XCTAssertEqual(flags, [false, true], "exactly one fast retry, and it knows it is the retry")
+    }
+
+    func testTheRetryCompletionPrependsTheCorrectiveHint() {
+        let completion = PopopxLocalAICompletion(prompt: "P", compactPrompt: "C", maxTokens: 220)
+        let retry = PopopxAutoReplyComposer.retryCompletion(completion, incoming: question)
+        let hint = PopopxParrotGuard.retryHint(incoming: question)
+        XCTAssertTrue(hint.contains("不要重复对方的问句"), "the hint names the fix")
+        XCTAssertEqual(retry.prompt, hint + "P")
+        XCTAssertEqual(retry.compactPrompt, hint + "C", "the hint goes to the compact variant too")
+        XCTAssertEqual(retry.maxTokens, 220)
+
+        let bare = PopopxLocalAICompletion(prompt: "P", maxTokens: 100)
+        XCTAssertNil(
+            PopopxAutoReplyComposer.retryCompletion(bare, incoming: "Are you free?").compactPrompt,
+            "a compact-less completion stays compact-less"
+        )
+        XCTAssertTrue(
+            PopopxParrotGuard.retryHint(incoming: "Are you free?").hasPrefix("Your previous draft"),
+            "the hint follows the incoming language"
+        )
     }
 
     func testTwoParrotsFallBackToTheDeterministicAcknowledgement() async {
         var calls = 0
-        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) {
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) { _ in
             calls += 1
             return "明天上午你几点有时间？我来给你点。"
         }
@@ -454,7 +499,7 @@ final class PopopxParrotGuardTests: XCTestCase {
     }
 
     func testTheEnglishFallbackFollowsTheIncomingLanguage() async {
-        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: "Are you free tomorrow morning?") {
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: "Are you free tomorrow morning?") { _ in
             "Are you free tomorrow morning? Let me check."
         }
         XCTAssertEqual(draft, "Got it — I'll get back to you shortly.")
@@ -462,7 +507,7 @@ final class PopopxParrotGuardTests: XCTestCase {
 
     func testACleanFirstDraftShipsWithoutARetry() async {
         var calls = 0
-        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) {
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) { _ in
             calls += 1
             return "我上午十点以后都有空。"
         }
@@ -472,7 +517,7 @@ final class PopopxParrotGuardTests: XCTestCase {
 
     func testNoEngineMeansNoDraftAndNoRetry() async {
         var calls = 0
-        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) {
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) { _ in
             calls += 1
             return nil
         }
@@ -481,7 +526,7 @@ final class PopopxParrotGuardTests: XCTestCase {
     }
 
     func testTheAnchorPrefixIsStrippedBeforeJudging() async {
-        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) {
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: question) { _ in
             "我：我上午十点以后都有空。"
         }
         XCTAssertEqual(draft, "我上午十点以后都有空。")
