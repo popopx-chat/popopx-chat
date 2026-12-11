@@ -182,7 +182,29 @@ name: build-android-core-so
 # or a legacy four-shard set (rounds 8-13 layout, a complete stream on its own); anything else
 # is the cold start.
 #
-# Relay round: 14
+# Round 48770642680 (Relay-14) restored its own legacy branch as designed and settled the
+# snapshot-size question in one measurement: even the full on-disk LIST tarred only 1695 members
+# and compressed to the same ~2.09 GB stream in 8 shards - the ~10.3 GB of non-ultimate
+# registrations (22,811,787,824 registered bytes minus the 12,537,156,712 of the 439 restored
+# ultimates) are GHOSTS: registered valid since the r8 ultimates-only snapshot, files gone ever
+# since, kept alive across rounds by the relay-pins roots. The eval died on the same
+# readline-8.2p1 stat that r13 hit, and the delete CLI cannot heal this class either -
+# gcDeleteSpecific refuses any path whose referrer walk leaves the handed-over set, and
+# --also-referrers would follow referrer edges INTO the pinned live outputs. Relay-15 rebuilds
+# the db from the files that actually exist on disk: dump-db -> keep only infos whose path
+# exists -> drop references to non-kept paths -> fresh db via `nix-store --init` -> load-db.
+# `registerValidPaths` re-checks every reference and requires every path to exist, so the
+# result is consistent by construction; the dumped 6-field text format and the full roundtrip
+# were verified on an isolated local store before shipping (a JSON-shaped load is rejected with
+# "hash '' has wrong length"; dangling references are rejected path by path, hence the cascade
+# filter). The old db moves aside to db.bak-<run_id> and is restored if any rebuild step fails,
+# so a failed rebuild only costs one cheap round. Two named trade-offs: load-db does not carry
+# the `ultimate` column, so this round's pin step pins only freshly built paths - the restored
+# 439 stay rooted through the relay-pins symlinks that ride the snapshot and are re-created
+# by ln -sfn each round; and the freshly rebuilt db (not the restored one) is what the next
+# shard set carries.
+#
+# Relay round: 15
 
 on:
   push:
@@ -349,52 +371,105 @@ jobs:
           fi
           sleep 2
           timeout 30 nix --extra-experimental-features nix-command store ping || echo '::warning::nix store ping failed after the restore'
-          # Round 48762146449: the shard set carries the ultimate outputs but no .drv files, and
-          # the restored db registers every missing .drv as valid - instantiation then skips
-          # writing it and the first eval-time read dies with a hard "No such file" error after
-          # 40 s. Delete the registrations of every registered-but-missing .drv so eval rewrites
-          # exactly the derivation graph it needs; tolerant by design, a failure here only costs
-          # one cheap round.
+          # Round 48770642680 (Relay-14): the full on-disk LIST restored fine but still tarred only
+          # 1695 members - the ~10.3 GB of non-ultimate registrations (readline-8.2p1 and friends)
+          # are GHOSTS: registered valid since the r8 ultimates-only snapshot, files gone ever
+          # since, kept alive by the relay-pins roots. The delete CLI cannot heal this class
+          # (gcDeleteSpecific refuses a path whose referrer walk leaves the handed-over set, and
+          # --also-referrers would follow referrer edges INTO the pinned outputs). Relay-15
+          # rebuilds the db from the files that actually exist on disk: dump-db -> keep only
+          # infos whose path exists -> drop references to non-kept paths -> fresh db
+          # (nix-store --init) -> load-db. registerValidPaths re-checks every reference and
+          # requires every path to exist, so consistency holds by construction (format and
+          # roundtrip verified on an isolated store before shipping). The old db moves aside to
+          # db.bak-<run_id> and is restored if any step fails. The block is written flat, with
+          # early exits instead of an enclosing if, because the heredoc terminator has to sit
+          # at the script's column 0 and a YAML block scalar cannot indent it any shallower.
           timeout 180 nix --extra-experimental-features nix-command path-info --json --all > "$RUNNER_TEMP/restored-paths.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/restored-paths.json"
-          jq -r 'to_entries[] | select(.key | endswith(".drv")) | .key' "$RUNNER_TEMP/restored-paths.json" 2>/dev/null > "$RUNNER_TEMP/drv-paths.txt" || : > "$RUNNER_TEMP/drv-paths.txt"
-          missing_drvs=0
+          total=$(jq 'length' "$RUNNER_TEMP/restored-paths.json" 2>/dev/null || echo 0)
+          present=0
+          missing_drv=0
+          missing_other=0
           while IFS= read -r p; do
             [ -n "$p" ] || continue
-            if [ ! -e "$p" ]; then missing_drvs=$((missing_drvs + 1)); fi
-          done < "$RUNNER_TEMP/drv-paths.txt"
-          echo "registered .drv paths: $(wc -l < "$RUNNER_TEMP/drv-paths.txt"), missing on disk: $missing_drvs"
-          if [ "$missing_drvs" -gt 0 ]; then
-            # One delete call for every missing registration. Round 48766380343: all four
-            # 300-path batches failed with "0 store paths deleted" - in gcDeleteSpecific mode a
-            # path whose referrer walk leaves the handed-over set is "still alive", and the CLI
-            # throws on the FIRST such path, aborting the rest of that call. Cross-batch referrer
-            # edges made that the first path of every batch. --also-referrers lets the walk follow
-            # referrer edges instead of bailing out, and a single call removes the artificial
-            # boundaries. The referrer closure of a .drv is, by queryGCReferrers -> queryReferrers,
-            # only other .drv registrations (outputs do not reference their deriver), so this
-            # cannot reach the pinned outputs. The real error lines land at the END of stderr
-            # (the head of it is progress chatter), so failures quote the tail.
-            # Round 48765256078: sudo resets PATH and could not find nix-store; the absolute
-            # path from `command -v` fixes that the same way the gc step's sudo "$NIX_BIN" does.
-            NIX_BIN="$(command -v nix)"
-            mapfile -t missing_list < <(while IFS= read -r p; do
-              [ -n "$p" ] || continue
-              [ -e "$p" ] || printf '%s\n' "$p"
-            done < "$RUNNER_TEMP/drv-paths.txt")
-            echo "handing ${#missing_list[@]} missing .drv registrations to one delete call"
-            if ! timeout 300 sudo "$NIX_BIN" --extra-experimental-features nix-command store delete \
-                 --ignore-liveness --also-referrers "${missing_list[@]}" \
-                 >/dev/null 2>"$RUNNER_TEMP/delete-err.txt"; then
-              echo "::warning::the single delete call failed; last error lines:"
-              tail -5 "$RUNNER_TEMP/delete-err.txt" || true
-            fi
-            remaining=$(timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
-              | jq '[to_entries[] | select(.key | endswith(".drv"))] | length' 2>/dev/null || echo unknown)
-            echo "remaining .drv registrations after the delete: $remaining"
-          fi
+            if [ -e "$p" ]; then present=$((present + 1)); continue; fi
+            case "$p" in
+              *.drv) missing_drv=$((missing_drv + 1));;
+              *) missing_other=$((missing_other + 1));;
+            esac
+          done < <(jq -r 'keys[]' "$RUNNER_TEMP/restored-paths.json" 2>/dev/null)
+          echo "registered: $total, on disk: $present, missing .drv: $missing_drv, missing other: $missing_other"
           echo '--- store narSize sum after restore ---'
           timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
             | jq '[.[] | select(type == "object") | .narSize] | add // 0' 2>/dev/null || echo unknown
+          if [ "$missing_drv" -eq 0 ] && [ "$missing_other" -eq 0 ]; then
+            echo 'the db matches the disk; nothing to rebuild'
+            exit 0
+          fi
+          NIX_STORE_BIN="$(command -v nix-store)"
+          timeout 300 sudo "$NIX_STORE_BIN" --dump-db > "$RUNNER_TEMP/db-dump.txt" 2>"$RUNNER_TEMP/dump-err.txt" \
+            || echo '::warning::dump-db failed; keeping the restored db'
+          if [ ! -s "$RUNNER_TEMP/db-dump.txt" ]; then
+            echo '::warning::the db dump is empty; keeping the restored db'
+            exit 0
+          fi
+          python3 - "$RUNNER_TEMP/db-dump.txt" "$RUNNER_TEMP/db-keep.txt" <<'PY'
+          # Drop registrations whose files are gone (the r8-era ghosts) and cascade the
+          # references they leave dangling; registerValidPaths on load re-checks the rest.
+          import os
+          import sys
+
+          src, dst = sys.argv[1], sys.argv[2]
+          lines = open(src, encoding='utf-8').read().split('\n')
+          infos = []
+          i = 0
+          while i < len(lines):
+              if not lines[i]:
+                  i += 1
+                  continue
+              path, nar_hash, nar_size, deriver = lines[i], lines[i + 1], lines[i + 2], lines[i + 3]
+              n = int(lines[i + 4])
+              refs = lines[i + 5:i + 5 + n]
+              i += 5 + n
+              infos.append([path, nar_hash, nar_size, deriver, refs])
+          keep = [inf for inf in infos if os.path.exists(inf[0])]
+          keepset = {inf[0] for inf in keep}
+          out = []
+          for path, nar_hash, nar_size, deriver, refs in keep:
+              refs = [r for r in refs if r in keepset]
+              if deriver and deriver not in keepset:
+                  deriver = ''
+              out.extend([path, nar_hash, nar_size, deriver, str(len(refs))] + refs)
+          with open(dst, 'w', encoding='utf-8') as f:
+              f.write('\n'.join(out) + '\n')
+          print(f'db rebuild plan: {len(infos)} registered, {len(keep)} kept, {len(infos) - len(keep)} ghosts dropped')
+          PY
+          if [ ! -s "$RUNNER_TEMP/db-keep.txt" ]; then
+            echo '::warning::the rebuild plan is empty; keeping the restored db'
+            exit 0
+          fi
+          for u in determinate-nixd.service nix-daemon.service nix-daemon.socket; do
+            sudo systemctl stop "$u" 2>/dev/null || true
+          done
+          sudo pkill -9 -f 'determinate-nixd' 2>/dev/null || true
+          sudo pkill -9 -f 'nix-daemon' 2>/dev/null || true
+          sleep 1
+          BAK="/nix/var/nix/db.bak-$GITHUB_RUN_ID"
+          sudo rm -rf "$BAK"
+          sudo mv /nix/var/nix/db "$BAK"
+          if sudo "$NIX_STORE_BIN" --init && sudo "$NIX_STORE_BIN" --load-db < "$RUNNER_TEMP/db-keep.txt"; then
+            echo "db rebuilt from the on-disk paths; the old db stays at $BAK"
+          else
+            echo '::warning::db rebuild failed; restoring the dumped db'
+            sudo rm -rf /nix/var/nix/db
+            sudo mv "$BAK" /nix/var/nix/db
+          fi
+          if ! sudo systemctl start nix-daemon.socket 2>/dev/null; then
+            sudo systemctl start nix-daemon.service 2>/dev/null || echo '::warning::could not restart the nix daemon'
+          fi
+          sleep 2
+          timeout 30 nix --extra-experimental-features nix-command store ping || echo '::warning::nix store ping failed after the db rebuild'
+          echo "registered after the rebuild: $(timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null | jq 'length' 2>/dev/null || echo unknown)"
 
       - name: Pre-materialize private git FODs
         env:
