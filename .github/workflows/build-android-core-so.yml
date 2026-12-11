@@ -144,7 +144,14 @@ name: build-android-core-so
 # next shard set heals the class for good. A round that fails this way costs ~10 minutes, not five
 # hours, so further file-class gaps surface cheaply.
 #
-# Relay round: 10
+# Round 48763766739 (Relay-10) proved the heal path itself was mis-privileged: the restore hit
+# (4/4), the enumeration found 1189 registered .drv paths with 1186 missing on disk - and all
+# four delete batches failed, because the untrusted runner user cannot delete store paths through
+# the daemon (every other store mutation in this workflow runs under sudo for the same reason).
+# The build then died on the same unchanged r4zb0...-source.drv read. Relay-11 runs the batched
+# deletes under sudo and keeps each batch's stderr for diagnosis instead of discarding it.
+#
+# Relay round: 11
 
 on:
   push:
@@ -281,12 +288,15 @@ jobs:
           echo "registered .drv paths: $(wc -l < "$RUNNER_TEMP/drv-paths.txt"), missing on disk: $missing_drvs"
           if [ "$missing_drvs" -gt 0 ]; then
             # Walk the list once more, feed missing paths to batched deletes; every batch is
-            # allowed to fail without failing the step.
+            # allowed to fail without failing the step, but its stderr is kept (round 48763766739:
+            # all four batches failed under the unprivileged runner user; sudo is mandatory here).
             fail=0
             batch=()
             flush() {
               if [ "${#batch[@]}" -gt 0 ]; then
-                if ! timeout 180 nix-store --delete --ignore-liveness "${batch[@]}" >/dev/null 2>&1; then
+                if ! timeout 180 sudo nix-store --delete --ignore-liveness "${batch[@]}" >/dev/null 2>"$RUNNER_TEMP/delete-err-$fail.txt"; then
+                  echo "::warning::delete batch $fail failed; first error lines:"
+                  head -3 "$RUNNER_TEMP/delete-err-$fail.txt" || true
                   fail=$((fail + 1))
                 fi
                 batch=()
@@ -300,7 +310,7 @@ jobs:
               fi
             done < "$RUNNER_TEMP/drv-paths.txt"
             flush
-            echo "missing .drv registrations deleted; failing batches: $fail"
+            echo "missing .drv registrations processed; failing batches: $fail"
           fi
           echo '--- store narSize sum after restore ---'
           timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
