@@ -32,17 +32,21 @@ name: build-android-core-so
 # same rev hashes differently (sha256-Gsl/Xz...). The seeding step replicates that shape; the hash
 # assertion then passes.
 #
-# Cache: GitHub-native actions/cache through nix-community/cache-nix-action (the FlakeHub-backed magic
-# nix cache degraded to an auth error at run 48195288389 and is gone). The first cold run still
-# compiles the full dependency closure; later runs start from the restored store.
+# Cache: GitHub-native actions/cache. The store is snapshot by this workflow itself: the pinned
+# ultimates plus /nix/var/nix/db and the relay-pins gcroots are tar'd, zstd-compressed, and cut into
+# exactly four byte-range shards, each saved as its own small cache entry (see Relay-8 below - the
+# one-entry pipeline through nix-community/cache-nix-action was removed after the cache service
+# 503'd every multi-GB upload on three rounds straight while a 49 MB entry saved fine in the same
+# run). The first cold run still compiles the full dependency closure; later runs start from the
+# restored store.
 #
 # Build/verdict contract: the build step is `continue-on-error: true` and exposes its runner-level
-# outcome as the job output `build_outcome`, so a timed-out build leaves the job green and
-# cache-nix-action's `post-if: success()` still saves the partial store (run 48258501626: a red job
-# skipped the save even though the step-level timeout let the other post steps run). The `verdict`
-# job turns any `build_outcome != 'success'` into a red workflow, so the gate is preserved without
-# forfeiting the cache. Step-level 310 minutes still undercut the job's 360 so the build cannot eat
-# the save window.
+# outcome as the job output `build_outcome`, so a timed-out build leaves the job green and the
+# shard-snapshot steps near the end still run (under cache-nix-action, whose save post was
+# `post-if: success()`, a red job skipped the save entirely - run 48258501626). The `verdict` job
+# turns any `build_outcome != 'success'` into a red workflow, so the gate is preserved without
+# forfeiting the cache. Step-level 320 minutes still undercut the job's 360 so the build cannot eat
+# the snapshot/upload window.
 #
 # Cache GC vs GC roots: the libs script builds with --no-link, so freshly built outputs carry no GC
 # root, and a client killed at the step timeout leaves its build running inside the daemon, which
@@ -97,12 +101,26 @@ name: build-android-core-so
 # therefore keeps the proven chain, gives the build 320 minutes (job cap 360 still leaves the
 # tar/upload window), and only re-keys the cache for one more save attempt.
 #
-# Cache key rotation: the primary key hashes this file, so each relay round that touches this header
-# re-keys the cache. Restore still matches by the `nix-${os}-` prefix (newest first), and the fresh
-# key lets the post step save the grown store as a new entry - a primary-key hit would skip the save
-# and freeze progress at the first round's content.
+# Round 48670702022 (Relay-7) closed the loop that Relay-6 opened: with `unreadable save-blockers: 0`
+# and a clean tar, the multi-GB upload died on the same cache-service outage a third time and the
+# caches API again showed zero new entries - the repository's largest cache remains 68 MB, while
+# the 49 MB installer entry saved fine mid-round. The fault is therefore size-dependent, not
+# transient: every multi-GB single-entry upload to this repo's cache endpoint fails. Relay-8 stops
+# feeding that endpoint big entries entirely. The pinned snapshot (ultimate paths + /nix/var/nix/db
+# + the relay-pins gcroots) is tar'd once, zstd-compressed, and `split -n 4` into four byte-range
+# shards (~2 GB each); each shard is saved as its own cache entry via actions/cache/save, and the
+# next round restores the four entries and replays the stream through `zstd -dc | sudo tar -C /
+# -xf -` with the nix units stopped. cache-nix-action is removed (its success-gated post was the
+# broken unit, and its one-entry save would also have raced the 10 GB repository cache budget); an
+# incomplete restored shard set is refused rather than extracted, so a partially evicted snapshot
+# degrades to a cold store instead of a corrupt one.
 #
-# Relay round: 7
+# Cache key rotation: every shard entry's key carries the shard index plus the run id
+# (`nix-shard-<i>-<run_id>`), so each relay round writes a fresh complete set and never collides
+# with an existing entry; restore matches the `nix-shard-<i>-` prefix and GitHub resolves the
+# NEWEST match, so a round always restores the latest set as a unit.
+#
+# Relay round: 8
 
 on:
   push:
@@ -134,10 +152,8 @@ jobs:
     name: cross-compile arm64-v8a libpopopx.so
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    # The job must end green even when the build step times out, because cache-nix-action's
-    # save post step runs only `if: success()` - a red job skips the save entirely (run
-    # 48258501626). The tolerated build step keeps this job green; the sibling `verdict` job
-    # turns any incomplete build into a red workflow.
+    # The job must end green even when the build step times out so the shard-snapshot steps near
+    # the end still run; the sibling `verdict` job turns any incomplete build into a red workflow.
     outputs:
       build_outcome: ${{ steps.build.outcome }}
     steps:
@@ -154,14 +170,80 @@ jobs:
           # access-tokens additionally covers eval-time (host-side) flake input fetches.
           extra-conf: ${{ secrets.GH_PAT != '' && format('access-tokens = github.com={0}', secrets.GH_PAT) || '' }}
 
-      - name: Restore the Nix store cache
-        uses: nix-community/cache-nix-action@v5
+      # Shard restore: Relay-8 replaced cache-nix-action's single-entry snapshot - the unit the
+      # cache service 503'd on three rounds straight - with four ~2 GB cache entries. Keys carry
+      # the shard index plus a per-run suffix; restore-keys match the index prefix and GitHub
+      # resolves the newest match, so every round restores the latest complete set.
+      - name: Restore store shard 0
+        uses: actions/cache/restore@v4
         with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'cabal.project', 'scripts/nix/**', '.github/workflows/build-android-core-so.yml') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-
-          # No gc-max-store-size-linux here: the action's bounded `nix store gc --max $R2` exited 0
-          # within 4 ms and freed zero bytes in every round (48394235318 and 48449129556), so the
-          # garbage is collected by the explicit unlimited `nix store gc` step further down instead.
+          path: ${{ runner.temp }}/nix-shards/shard-0.zst
+          key: nix-shard-0-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-0-
+
+      - name: Restore store shard 1
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-1.zst
+          key: nix-shard-1-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-1-
+
+      - name: Restore store shard 2
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-2.zst
+          key: nix-shard-2-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-2-
+
+      - name: Restore store shard 3
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-3.zst
+          key: nix-shard-3-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-3-
+
+      - name: Materialize the restored store shards
+        # All four shards or none: the shard files are byte-ranges of one zstd stream, so a
+        # partially restored set cannot be extracted. A missing set is the cold-start first
+        # round, not a failure. The nix units are stopped around the extraction because the db
+        # files are overwritten wholesale; the fresh installer db is a strict subset of the
+        # snapshot's db (same installer, same nix version), so nothing is lost.
+        run: |
+          set -uo pipefail
+          D="$RUNNER_TEMP/nix-shards"
+          have=0
+          for i in 0 1 2 3; do
+            if [ -s "$D/shard-$i.zst" ]; then have=$((have + 1)); fi
+          done
+          echo "restored shards: $have/4"
+          if [ "$have" -eq 0 ]; then
+            echo 'cold store: no shards to materialize'
+            exit 0
+          fi
+          if [ "$have" -ne 4 ]; then
+            echo '::warning::incomplete shard set restored; refusing to extract a partial stream (cold store this round)'
+            exit 0
+          fi
+          for u in determinate-nixd.service nix-daemon.service nix-daemon.socket; do
+            sudo systemctl stop "$u" 2>/dev/null || true
+          done
+          sudo pkill -9 -f 'determinate-nixd' 2>/dev/null || true
+          sudo pkill -9 -f 'nix-daemon' 2>/dev/null || true
+          sleep 1
+          cat "$D"/shard-0.zst "$D"/shard-1.zst "$D"/shard-2.zst "$D"/shard-3.zst \
+            | zstd -dc | sudo tar -C / -xf - || echo '::warning::shard extraction returned non-zero'
+          if ! sudo systemctl start nix-daemon.socket 2>/dev/null; then
+            sudo systemctl start nix-daemon.service 2>/dev/null || echo '::warning::could not restart the nix daemon'
+          fi
+          sleep 2
+          timeout 30 nix --extra-experimental-features nix-command store ping || echo '::warning::nix store ping failed after the restore'
+          echo '--- store narSize sum after restore ---'
+          timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
+            | jq '[.[] | select(type == "object") | .narSize] | add // 0' 2>/dev/null || echo unknown
 
       - name: Pre-materialize private git FODs
         env:
@@ -267,15 +349,13 @@ jobs:
       - name: Build and install the sanitized core
         id: build
         # Tolerated failure: the runner-level outcome stays visible in steps.build.outcome,
-        # but the job remains green so cache-nix-action's save post (post-if: success()) runs
+        # but the job remains green so the shard-snapshot/save steps near the end still run
         # even when this step times out. The `verdict` job fails the workflow instead.
-        # 320 < the job's 360 minutes on purpose: the step-level timeout still lets the
-        # action post steps run, so cache-nix-action saves the partial store for the next
-        # relay round. A job-level timeout cancels those post steps and forfeits the cache
-        # (run 48209534207), and before this split a red job skipped the save altogether
-        # (run 48258501626). Round 48609814119 showed ghc-9.6.3 was 15-40 minutes short at
-        # the old 310-minute cap; 320 buys that margin while keeping ~40 minutes for
-        # tar + upload inside the job cap.
+        # 320 < the job's 360 minutes on purpose: the leftover ~40 minutes must cover the
+        # snapshot tar/zstd/split plus the four shard uploads. A job-level timeout would
+        # cancel the snapshot the same way it cancelled the old cache action's post steps
+        # (run 48209534207). Round 48609814119 showed ghc-9.6.3 was 15-40 minutes short at
+        # the old 310-minute cap; 320 buys that margin.
         continue-on-error: true
         timeout-minutes: 320
         env:
@@ -554,18 +634,85 @@ jobs:
           echo "unreadable save-blockers: $blocked"
           ls -l /nix/var/nix/db/reserved /nix/var/nix/gc.lock 2>/dev/null || true
 
+      - name: Snapshot the pinned store into four shards
+        id: shard-snapshot
+        # A timed-out build leaves the expensive toolchain chain only in this VM's store, and the
+        # cache service rejects every multi-GB single entry this repo has tried to save (three
+        # rounds straight). The snapshot therefore compresses once and cuts exactly four shards;
+        # each shard becomes its own small cache entry. Runs only for a preserved partial store
+        # (pin>0); a fully successful build needs no snapshot and skips straight to the artifact.
+        if: always() && steps.build.outcome != 'success' && steps.pin-partial.outputs.pinned != '' && steps.pin-partial.outputs.pinned != '0'
+        run: |
+          set -uo pipefail
+          D="$RUNNER_TEMP/nix-shards"
+          rm -rf "$D"; mkdir -p "$D"
+          LIST="$RUNNER_TEMP/shard-paths.txt"
+          sed 's|^/||' "$RUNNER_TEMP/ultimate.txt" > "$LIST"
+          echo 'nix/var/nix/db' >> "$LIST"
+          echo 'nix/var/nix/gcroots/relay-pins' >> "$LIST"
+          echo "tar members: $(wc -l < "$LIST")"
+          if ! sudo tar -C / -cf - -T "$LIST" | zstd -T0 -3 -q -o "$D/store.tar.zst"; then
+            echo '::warning::store snapshot tar/zstd failed; no shards will be saved this round'
+            exit 0
+          fi
+          du -b "$D/store.tar.zst"
+          split -n 4 -d -a 1 "$D/store.tar.zst" "$D/shard-"
+          rm -f "$D/store.tar.zst"
+          n=0
+          for i in 0 1 2 3; do
+            if [ -f "$D/shard-$i" ]; then
+              mv "$D/shard-$i" "$D/shard-$i.zst"
+              n=$((n + 1))
+            else
+              # An empty zstd frame keeps the four-entry set complete for a small store.
+              zstd -q -c < /dev/null > "$D/shard-$i.zst"
+            fi
+          done
+          echo "shards=$n" >> "$GITHUB_OUTPUT"
+          for i in 0 1 2 3; do
+            ls -l "$D/shard-$i.zst"
+            sha256sum "$D/shard-$i.zst"
+          done
+
+      - name: Save store shard 0
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-0.zst
+          key: nix-shard-0-${{ github.run_id }}
+
+      - name: Save store shard 1
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-1.zst
+          key: nix-shard-1-${{ github.run_id }}
+
+      - name: Save store shard 2
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-2.zst
+          key: nix-shard-2-${{ github.run_id }}
+
+      - name: Save store shard 3
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-3.zst
+          key: nix-shard-3-${{ github.run_id }}
+
   verdict:
     name: verdict (sanitized core build)
     needs: build
-    # The build job is deliberately green on a tolerated build-step failure so that
-    # cache-nix-action's `post-if: success()` still saves the partial store; this tiny job
-    # carries the red signal for any incomplete build. An infra-cancelled build job leaves
-    # the output empty, which is likewise != 'success' and therefore red.
+    # The build job is deliberately green on a tolerated build-step failure so the shard-snapshot
+    # and save steps still run; this tiny job carries the red signal for any incomplete build. An
+    # infra-cancelled build job leaves the output empty, which is likewise != 'success'.
     if: always() && needs.build.outputs.build_outcome != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Fail the workflow because the core build did not complete
         run: |
-          echo "::error::sanitized core build outcome: '${{ needs.build.outputs.build_outcome }}'; the partial Nix store was preserved by the build job's cache save post step"
+          echo "::error::sanitized core build outcome: '${{ needs.build.outputs.build_outcome }}'; the partial Nix store was snapshotted into shard cache entries for the next relay round"
           exit 1
