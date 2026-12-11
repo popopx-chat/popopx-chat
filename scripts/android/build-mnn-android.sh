@@ -50,11 +50,14 @@ echo "build-mnn-android: MNN $(git -C "$WORK/MNN" rev-parse HEAD) (requested $MN
 # MNN_BUILD_FOR_ANDROID_COMMAND=ON routes MNN's Android header staging away from a POST_BUILD
 # command on an OBJECT library, which CMake rejects at configure time (measured on 4.5.1 and the
 # SDK's 3.22.1); with the flag the staging becomes an install-time rule, harmless for a static lib.
+# -include cmath: NDK 23's libc++ no longer provides std::sqrt transitively where MNN's
+# Arm82Functions.cpp calls it after only <math.h>; forcing the header fixes the TU family at once.
 cmake -S "$WORK/MNN" -B "$WORK/build-arm64" \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a \
   -DANDROID_PLATFORM=android-26 \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_FLAGS="-include cmath" \
   -DMNN_BUILD_SHARED_LIBS=OFF \
   -DMNN_BUILD_LLM=ON \
   -DMNN_BUILD_FOR_ANDROID_COMMAND=ON \
