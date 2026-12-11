@@ -47,6 +47,9 @@ git -C "$WORK/MNN" fetch --depth 1 origin "$MNN_REF"
 git -C "$WORK/MNN" checkout --detach FETCH_HEAD
 echo "build-mnn-android: MNN $(git -C "$WORK/MNN" rev-parse HEAD) (requested $MNN_REF)"
 
+# MNN_BUILD_FOR_ANDROID_COMMAND=ON routes MNN's Android header staging away from a POST_BUILD
+# command on an OBJECT library, which CMake rejects at configure time (measured on 4.5.1 and the
+# SDK's 3.22.1); with the flag the staging becomes an install-time rule, harmless for a static lib.
 cmake -S "$WORK/MNN" -B "$WORK/build-arm64" \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a \
@@ -54,6 +57,7 @@ cmake -S "$WORK/MNN" -B "$WORK/build-arm64" \
   -DCMAKE_BUILD_TYPE=Release \
   -DMNN_BUILD_SHARED_LIBS=OFF \
   -DMNN_BUILD_LLM=ON \
+  -DMNN_BUILD_FOR_ANDROID_COMMAND=ON \
   -DMNN_SUPPORT_TRANSFORMER_FUSE=ON \
   -DMNN_LOW_MEMORY=ON \
   -DMNN_CPU_WEIGHT_DEQUANT_GEMM=ON \
