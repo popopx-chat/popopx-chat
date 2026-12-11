@@ -100,6 +100,13 @@ target_link_libraries( # Specifies the target library.
     ${log-lib}
 )
 
+# The MNN inference shim (cactus-style dormancy): when a machine has built
+# libpopopx-mnn.so, link it so gradle packages it; a tree without the artifact
+# keeps the rules-only build and the Kotlin probe reports DORMANT_BRIDGE.
+if(EXISTS ${CMAKE_SOURCE_DIR}/libs/${ANDROID_ABI}/libpopopx-mnn.so)
+  add_subdirectory(mnn)
+endif()
+
 add_custom_command(TARGET app-lib POST_BUILD
         COMMAND ${CMAKE_STRIP} --remove-section=.comment $<TARGET_FILE:app-lib>
         COMMENT "Stripping .comment section from app-lib"
