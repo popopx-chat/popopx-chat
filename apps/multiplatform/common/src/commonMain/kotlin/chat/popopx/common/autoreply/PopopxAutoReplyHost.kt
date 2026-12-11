@@ -63,7 +63,11 @@ object PopopxAutoReplyHost {
   internal var sentToday: (String) -> Int = { dayKey -> PopopxAutoReplySettings.sentToday(dayKey) }
   internal var recordAutoSent: (String) -> Unit = { dayKey -> PopopxAutoReplySettings.recordAutoSent(dayKey) }
 
-  suspend fun observeIncoming(input: PopopxAutoReplyIncoming, config: PopopxAutoReplyConfig = PopopxAutoReplySettings.config) {
+  suspend fun observeIncoming(
+    input: PopopxAutoReplyIncoming,
+    config: PopopxAutoReplyConfig = PopopxAutoReplySettings.config,
+    history: List<PopopxAutoReplyHistoryLine> = emptyList(),
+  ) {
     val now = clock()
     val dayKey = popopxToday().iso()
     val decision = PopopxAutoReplyDecider.decide(
@@ -78,14 +82,14 @@ object PopopxAutoReplyHost {
     when (decision.action) {
       PopopxAutoReplyAction.IGNORE -> Unit
       PopopxAutoReplyAction.DRAFT -> {
-        val text = drafter.draft(input, config)
+        val text = drafter.draft(input, config, history)
         PopopxAutoReplyInbox.put(PopopxAutoReplyDraft(input.chatKey, input.contactId, text, now))
       }
       PopopxAutoReplyAction.AUTO_SEND -> {
         // A chat whose send switch is off cannot deliver; drafting into it would only offer a
         // button that fails, so this case is a quiet drop.
         if (chatSendState(input.contactId) != PopopxEcoDirectChatState.SEND_ENABLED) return
-        val body = PopopxAutoReplyText.withMarker(drafter.draft(input, config), config.markerEnabled)
+        val body = PopopxAutoReplyText.withMarker(drafter.draft(input, config, history), config.markerEnabled)
         if (deliverTo(input.contactId, body)) {
           ledger.record(input.chatKey, now)
           recordAutoSent(dayKey)
@@ -100,8 +104,12 @@ object PopopxAutoReplyHost {
  * platforms that receive peer traffic directly (Android and the macOS desktop client); received
  * 1:1 text only. The contact/chat checks inside the decider are what make 「群聊/陌生人/未开启会话
  * 默认关闭」 structural rather than a convention.
+ *
+ * [recentItems] is the chat's item list as the caller sees it; the received item itself and
+ * tombstoned/feature lines are excluded, and only real text turns survive into the drafter's
+ * recent-conversation window.
  */
-fun popopxAutoReplyObserveIncoming(rhId: Long?, cInfo: ChatInfo?, cItem: ChatItem) {
+fun popopxAutoReplyObserveIncoming(rhId: Long?, cInfo: ChatInfo?, cItem: ChatItem, recentItems: List<ChatItem> = emptyList()) {
   if (!appPlatform.isAndroid && !appPlatform.isDesktop) return
   if (!cItem.isRcvNew) return
   val direct = cInfo as? ChatInfo.Direct ?: return
@@ -115,5 +123,21 @@ fun popopxAutoReplyObserveIncoming(rhId: Long?, cInfo: ChatInfo?, cItem: ChatIte
     isBot = direct.contact.isBot,
     text = text,
   )
-  withBGApi { PopopxAutoReplyHost.observeIncoming(input) }
+  val history = popopxAutoReplyHistoryFrom(recentItems, excludeItemId = cItem.id)
+  withBGApi { PopopxAutoReplyHost.observeIncoming(input, history = history) }
 }
+
+/** Real text turns of a session, oldest first: system/feature items, tombstones, live dummies and
+ *  the just-received item itself never enter the drafter's window. */
+internal fun popopxAutoReplyHistoryFrom(items: List<ChatItem>, excludeItemId: Long?): List<PopopxAutoReplyHistoryLine> =
+  items.mapNotNull { item ->
+    if (excludeItemId != null && item.id == excludeItemId) return@mapNotNull null
+    if (item.meta.itemDeleted != null || item.isDeletedContent || item.meta.isLive) return@mapNotNull null
+    val text = (item.content.msgContent as? MsgContent.MCText)?.text ?: return@mapNotNull null
+    if (text.isBlank()) return@mapNotNull null
+    PopopxAutoReplyHistoryLine(
+      text = text,
+      fromOwner = item.chatDir.sent,
+      atMs = item.meta.itemTs.toEpochMilliseconds(),
+    )
+  }.sortedBy { it.atMs }

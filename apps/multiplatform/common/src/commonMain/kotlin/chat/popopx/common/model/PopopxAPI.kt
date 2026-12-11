@@ -3172,7 +3172,9 @@ object ChatController {
             // The on-device auto-reply mount, beside the machine-line observers for the same
             // reason: one read of the codebase-visible message shape, one serialized BG hop.
             // Received 1:1 text only; the decider re-checks shape, activity and trust itself.
-            popopxAutoReplyObserveIncoming(rhId, cInfo, cItem)
+            // The recent items ground the drafter's adaptive window; the mapper drops this item,
+            // tombstones and non-text lines.
+            popopxAutoReplyObserveIncoming(rhId, cInfo, cItem, chatModel.getChat(cInfo.id)?.chatItems ?: emptyList())
           }
           ntfManager.notifyMessageReceived(rhId, r.user, cInfo, cItem)
         }

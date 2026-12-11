@@ -245,6 +245,11 @@ class PopopxAutoReplyDrafterTest {
   private val fixedClock = object : Clock {
     override fun now(): Instant = Instant.parse("2026-12-10T09:39:00Z")
   }
+  private val fixedEpochMs = Instant.parse("2026-12-10T09:39:00Z").toEpochMilliseconds()
+  private val HOUR_MS = 3_600_000L
+
+  private fun line(text: String, fromOwner: Boolean = false, ageMs: Long = 0) =
+    PopopxAutoReplyHistoryLine(text, fromOwner, fixedEpochMs - ageMs)
 
   @Test
   fun theModelSeamIsPreferredWhenItAnswers() = runBlocking {
@@ -533,6 +538,187 @@ class PopopxAutoReplyDrafterTest {
       quiet.parrotFallback("when are you free?", PopopxAutoReplyPersona.PROFESSIONAL),
     )
   }
+
+  @Test
+  fun theHistoryWindowTrimsByModelTierAndDecaysStaleTurns() {
+    // Twenty hourly turns, newest at the fixed clock: the light tier reads 6–8, the big tier 12–16.
+    val hourly = (1..20).map { i -> line("m$i", ageMs = i * HOUR_MS) }
+    val pocket = PopopxAutoReplyHistory.prepare(hourly, light = true, nowMs = fixedEpochMs)
+    assertEquals(8, pocket.size, "the light tier reads at most eight turns")
+    assertEquals(listOf("m8", "m7", "m6", "m5", "m4", "m3", "m2", "m1"), pocket.map { it.text })
+    assertEquals(pocket.sortedBy { it.atMs }, pocket, "the window stays chronological")
+    val large = PopopxAutoReplyHistory.prepare(hourly, light = false, nowMs = fixedEpochMs)
+    assertEquals(16, large.size, "a bigger model reads up to sixteen turns")
+    assertEquals("m16", large.first().text)
+    assertEquals("m1", large.last().text)
+
+    // Five-hour spacing: everything past 12h is stale; only the two freshest stale turns survive light.
+    val sparse = (1..10).map { i -> line("s$i", ageMs = i * 5 * HOUR_MS) }
+    val decayed = PopopxAutoReplyHistory.prepare(sparse, light = true, nowMs = fixedEpochMs)
+    assertEquals(
+      listOf("s4", "s3", "s2", "s1"),
+      decayed.map { it.text },
+      "at most two cross-day turns survive the light window",
+    )
+    assertEquals(
+      10,
+      PopopxAutoReplyHistory.prepare(sparse, light = false, nowMs = fixedEpochMs).size,
+      "the big model has no decay and keeps all ten",
+    )
+
+    // The「6～8」floor: a six-turn fresh conversation is delivered whole.
+    val six = (1..6).map { i -> line("f$i", ageMs = i * 60_000L) }
+    assertEquals(6, PopopxAutoReplyHistory.prepare(six, light = true, nowMs = fixedEpochMs).size)
+  }
+
+  @Test
+  fun historyBadgesAreStrippedAndBoilerplateAutoRepliesAreDropped() {
+    assertEquals(
+      "好嘞，看到啦，晚点聊～",
+      PopopxAutoReplyHistory.clean("好嘞，看到啦，晚点聊～\n——本机助理"),
+    )
+    assertEquals("收到，我看一下。", PopopxAutoReplyHistory.clean("收到，我看一下。[本机助理·自动应答]"))
+    assertEquals("好的，明天见。", PopopxAutoReplyHistory.clean("好的，明天见。[本机助理]"))
+    assertEquals(
+      "嗯，等你。",
+      PopopxAutoReplyHistory.clean("嗯，等你。\n[本机助理·自动应答]\n——本机助理"),
+      "stacked badges strip in one pass",
+    )
+
+    val lines = listOf(
+      line("一会喝茶？", ageMs = 3 * HOUR_MS),
+      line("好，先去占座。——本机助理", fromOwner = true, ageMs = 2 * HOUR_MS),
+      line("别怕，我懂你，一切都会好的。[本机助理·自动应答]", fromOwner = true, ageMs = HOUR_MS),
+      line("[本机助理]", fromOwner = true, ageMs = 30 * 60_000L),
+    )
+    val prepared = PopopxAutoReplyHistory.prepare(lines, light = true, nowMs = fixedEpochMs)
+    assertEquals(
+      listOf("一会喝茶？", "好，先去占座。"),
+      prepared.map { it.text },
+      "badges are stripped and a boilerplate auto line never becomes context",
+    )
+    assertEquals(
+      listOf("对方：一会喝茶？", "我：好，先去占座。"),
+      PopopxAutoReplyHistory.render(prepared),
+      "the recent block aligns both sides with strict 我：/对方： labels",
+    )
+  }
+
+  @Test
+  fun theReportedRevoiceBoilerplateReplyIsInterceptedAndTheRetryKeepsTheWindow() = runBlocking {
+    val history = listOf(line("一会喝茶？", ageMs = HOUR_MS))
+    val peer = "10点如何"
+    val bad = "10点怎么？我来给你个轻松的建议"
+    val good = "十点我都方便，在茶馆等你。"
+    val prompts = ArrayList<String>()
+    val replies = ArrayDeque(listOf(bad, good))
+    val drafter = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.POCKET03_ID },
+      clock = fixedClock,
+      timeZone = shanghai,
+      generate = { prompt, _ ->
+        prompts.add(prompt)
+        replies.removeFirstOrNull()
+      },
+    )
+    val draft = drafter.draft(incoming(peer), PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.FRIENDLY), history)
+    assertEquals(good, draft, "the retry's natural reply is the draft")
+    assertEquals(2, prompts.size, "a revoice takes exactly one retry")
+    // The first turn injects the recent window between the time line and the latest turn.
+    assertTrue(
+      prompts[0].startsWith(
+        "你是「我」，正在用「热心的朋友」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短回复。\n" +
+          "当前时间：2026-12-10 周四 17:39\n" +
+          "严禁套话：「我来给你建议」「别怕」「我懂你」「作为你的助理」这类话一律不要出现，像真人一样自然聊天。\n" +
+          "[近期对话]\n对方：一会喝茶？\n[最新消息]\n对方：10点如何\n我：",
+      ),
+      prompts[0],
+    )
+    // A revoice rejection gets its own notice in front of the same windowed frame.
+    assertTrue(prompts[1].startsWith("上一次的回复在跟着对方的话头复述，已被拦截"), prompts[1])
+    assertTrue("[近期对话]\n对方：一会喝茶？" in prompts[1], "the retry frame keeps the window")
+  }
+
+  @Test
+  fun cannedAssistantSpeakIsInterceptedWithItsOwnNotice() = runBlocking {
+    val peer = "最近压力好大"
+    val bad = "别怕，我懂你，一切都会好的。"
+    val good = "嗯，最近辛苦你了，要不要一起走走？"
+    val replies = ArrayDeque(listOf(bad, good))
+    val prompts = ArrayList<String>()
+    val drafter = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.QWEN17_ID },
+      clock = fixedClock,
+      timeZone = shanghai,
+      generate = { prompt, _ ->
+        prompts.add(prompt)
+        replies.removeFirstOrNull()
+      },
+    )
+    assertEquals(good, drafter.draft(incoming(peer), PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.FRIENDLY)))
+    assertTrue(prompts[1].startsWith("上一次的回复说了套话，已被拦截"), prompts[1])
+    // Still boilerplate on the retry: the deterministic persona line lands instead.
+    val calls = ArrayList<String>()
+    val stuck = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.QWEN17_ID },
+      clock = fixedClock,
+      timeZone = shanghai,
+      generate = { prompt, _ ->
+        calls.add(prompt)
+        "作为你的助理，我建议你早点休息。"
+      },
+    )
+    assertEquals(
+      "好嘞，看到啦，晚点聊～",
+      stuck.draft(incoming(peer), PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.FRIENDLY)),
+    )
+    assertEquals(2, calls.size, "first turn + one retry, then the persona template")
+  }
+
+  @Test
+  fun revoiceDetectionTargetsShortTimeAsksAndSparesRealAnswers() {
+    // The reported variant: 「10点如何」 bounced back as 「10点怎么？」
+    assertTrue(PopopxParrotGuard.revoicesShortAsk("10点怎么？我来给你个轻松的建议", "10点如何"))
+    // Whole-peer prefix with a trailing question is still a re-ask.
+    assertTrue(PopopxParrotGuard.revoicesShortAsk("10点如何呀？", "10点如何"))
+    // No question mark: an answer, not a re-ask.
+    assertFalse(PopopxParrotGuard.revoicesShortAsk("10点可以的", "10点如何"))
+    // Different opening: a real answer passes.
+    assertFalse(PopopxParrotGuard.revoicesShortAsk("十点可以吗？", "10点如何"))
+    assertFalse(PopopxParrotGuard.revoicesShortAsk("好的，明天三点见。", "明天三点见？"))
+    // A peer without a time/number word never triggers the rule.
+    assertFalse(PopopxParrotGuard.revoicesShortAsk("三点可以吗？", "怎么样都好"))
+    // Long peers belong to repeatsPeer, not this rule.
+    assertFalse(PopopxParrotGuard.revoicesShortAsk("明天上午你几点到？", "明天上午你几点有时间？"))
+  }
+
+  @Test
+  fun boilerplateDetectionCoversTheBriefsThreeShapesAndSparesNaturalLines() {
+    assertTrue(PopopxParrotGuard.isBoilerplate("10点怎么？我来给你个轻松的建议"))
+    assertTrue(PopopxParrotGuard.isBoilerplate("作为你的助理，我可以帮你安排"))
+    assertTrue(PopopxParrotGuard.isBoilerplate("作为您的AI助理，已为您记录"))
+    assertTrue(PopopxParrotGuard.isBoilerplate("别怕，我懂你，一切都会好的。"))
+    assertTrue(PopopxParrotGuard.isBoilerplate("我懂你，别怕。"))
+    // Natural lines pass.
+    assertFalse(PopopxParrotGuard.isBoilerplate("这份建议书明天给你。"))
+    assertFalse(PopopxParrotGuard.isBoilerplate("作为你的朋友，我想说一句。"))
+    assertFalse(PopopxParrotGuard.isBoilerplate("好嘞，看到啦，晚点聊～"))
+    assertFalse(PopopxParrotGuard.isBoilerplate("收到，我看一下，稍后回复你。"))
+  }
+
+  @Test
+  fun aTimeQuestionByClockStillGetsTheScheduleFallback() = runBlocking {
+    val quiet = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.POCKET03_ID },
+      clock = fixedClock,
+      timeZone = shanghai,
+    ) { _, _ -> "10点怎么？" }
+    assertEquals(
+      "我确认下时间回复你。",
+      quiet.draft(incoming("10点如何"), PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.FRIENDLY)),
+      "a double-rejected clock-style time ask degrades to the schedule line",
+    )
+  }
 }
 
 class PopopxAutoReplyStoreTest {
@@ -739,6 +925,37 @@ class PopopxAutoReplyHostTest {
     assertEquals(0, rig.bodies.size)
     assertEquals(0, rig.sentToday)
     assertEquals(0, rig.host.ledger.countInWindow("1:1", Rig.NOW))
+  }
+
+  @Test
+  fun theMountedHistoryReachesTheDrafterAndTheDraftCard() = runBlocking<Unit> {
+    val rig = Rig()
+    var captured: String? = null
+    rig.host.drafter = PopopxAutoReplyDrafter(
+      activeModelId = { PopopxLocalModelCatalog.POCKET03_ID },
+      clock = object : Clock {
+        override fun now(): Instant = Instant.parse("2026-12-10T09:39:00Z")
+      },
+      timeZone = TimeZone.of("Asia/Shanghai"),
+      generate = { prompt, _ ->
+        captured = prompt
+        "好的。"
+      },
+    )
+    val history = listOf(
+      PopopxAutoReplyHistoryLine(
+        text = "一会喝茶？",
+        fromOwner = false,
+        atMs = Instant.parse("2026-12-10T09:00:00Z").toEpochMilliseconds(),
+      ),
+    )
+    rig.host.observeIncoming(
+      incoming("10点如何"),
+      PopopxAutoReplyConfig(mode = PopopxAutoReplyMode.DRAFT),
+      history,
+    )
+    assertTrue("[近期对话]\n对方：一会喝茶？" in assertNotNull(captured), assertNotNull(captured))
+    assertEquals("好的。", assertNotNull(PopopxAutoReplyInbox.drafts["1:1"]).text)
   }
 }
 
