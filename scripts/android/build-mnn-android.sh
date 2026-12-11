@@ -80,7 +80,10 @@ if [ -z "$CORE_LIB" ]; then
   echo "build-mnn-android: libMNN.a missing under $WORK/build-arm64 — inspect the cmake output" >&2
   exit 1
 fi
-if ! ar t "$CORE_LIB" | grep -qx 'llm.cpp.o' || ! ar t "$CORE_LIB" | grep -qx 'Expr.cpp.o'; then
+# The archive is GNU-format with long-name members; macOS cctools `ar` misparses that table
+# (it lists `llm.cpp.o/`), so the shape is checked with the NDK's own llvm-ar.
+AR_TOOL="$TOOL/bin/llvm-ar"
+if ! "$AR_TOOL" t "$CORE_LIB" | grep -qx 'llm.cpp.o' || ! "$AR_TOOL" t "$CORE_LIB" | grep -qx 'Expr.cpp.o'; then
   echo "build-mnn-android: $CORE_LIB does not carry the LLM engine objects (MNN_SEP_BUILD=OFF shape expected)" >&2
   exit 1
 fi
