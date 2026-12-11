@@ -220,7 +220,28 @@ name: build-android-core-so
 # this round is computed from freshly written, mutually consistent .drv files, and the
 # rewritten drvs re-register themselves for the snapshot.
 #
-# Relay round: 16
+# Round 48773289882's successor (Relay-16, commit 9757bdae8) dropped every .drv as designed
+# (2116 registered -> 506 kept, 1610 dropped) and the eval re-instantiated the graph, yet
+# ghc-9.6.3.drv kept the SAME hash (1q521d72...) and died on the SAME line: "build input
+# ...-python3.10-babel-2.12.1 does not exist" - the dropped-input-drv theory is retired; the
+# edge is not lost by the rebuild. What the round did prove: the pin selector reads the
+# `ultimate` column that load-db cannot carry, so `pinned` is structurally 0 after any
+# rebuild, and that gate has now frozen the shard snapshot at the r14 set for three rounds
+# straight. Relay-17 therefore: (a) keeps r15's keep-everything-on-disk semantics - the .drv
+# drop answered its question, and the files (on disk since r14) stay registered and ride the
+# next snapshot; (b) writes the ghost list out of the same rebuild pass and PRE-FETCHES every
+# missing non-.drv output from cache.nixos.org right after the db rebuild - a local narinfo
+# probe settled the publicness split: ghc-9.6.3's three outputs 404 (it is haskell.nix-built
+# and no public cache has it), babel's output 200, so materializing the public ghosts makes
+# the ghc input edge satisfiable without ever rebuilding babel, while whatever stays
+# non-public is genuinely rebuilt by the build step (the remaining long pole); (c) unGates
+# the shard snapshot from the pin output - its LIST is every registered path present on disk
+# and never depended on pinning, and a pinned=0 round now still carries this round's
+# progress forward instead of freezing the relay; (d) gives the build step the public iog
+# haskell cache as an extra substituter (a miss costs one bounded narinfo lookup; a hit
+# skips the whole GHC rebuild) and prints a read-only babel/ghc edge census first.
+#
+# Relay round: 17
 
 on:
   push:
@@ -429,7 +450,7 @@ jobs:
             echo '::warning::the db dump is empty; keeping the restored db'
             exit 0
           fi
-          python3 - "$RUNNER_TEMP/db-dump.txt" "$RUNNER_TEMP/db-keep.txt" <<'PY'
+          python3 - "$RUNNER_TEMP/db-dump.txt" "$RUNNER_TEMP/db-keep.txt" "$RUNNER_TEMP/ghost-paths.txt" <<'PY'
           # Drop registrations whose files are gone (the r8-era ghosts) and cascade the
           # references they leave dangling; registerValidPaths on load re-checks the rest.
           import os
@@ -448,14 +469,15 @@ jobs:
               refs = lines[i + 5:i + 5 + n]
               i += 5 + n
               infos.append([path, nar_hash, nar_size, deriver, refs])
-          # Every .drv registration is dropped regardless of existence: a valid on-disk
-          # derivation whose input .drv had been dropped cannot be rebuilt into a complete
-          # plan (relay 15: ghc-9.6.3 started building and its builder died with
-          # "build input python3.10-babel-2.12.1 does not exist" - the input set was
-          # computed from .drv contents whose upstream .drv files were gone). Dropping the
-          # class makes instantiation re-write the whole graph exactly as relay 13 proved;
-          # the rewritten files re-register themselves and ride the next snapshot.
-          keep = [inf for inf in infos if not inf[0].endswith('.drv') and os.path.exists(inf[0])]
+          # Keep every registered path whose file exists on disk, .drv or not: relay 16
+          # dropped the drv class on the theory that a valid on-disk drv with dropped input
+          # drvs confuses the plan - the round died on the exact same babel edge (same ghc
+          # drv hash, same missing xsj9... output), so the theory is retired and the drv
+          # files (all on disk since relay 14) stay registered and ride the next snapshot.
+          # The missing non-.drv registrations are the ghost outputs listed for the
+          # cache.nixos.org pre-fetch below.
+          keep = [inf for inf in infos if os.path.exists(inf[0])]
+          ghosts = [inf[0] for inf in infos if not os.path.exists(inf[0]) and not inf[0].endswith('.drv')]
           keepset = {inf[0] for inf in keep}
           out = []
           for path, nar_hash, nar_size, deriver, refs in keep:
@@ -465,7 +487,11 @@ jobs:
               out.extend([path, nar_hash, nar_size, deriver, str(len(refs))] + refs)
           with open(dst, 'w', encoding='utf-8') as f:
               f.write('\n'.join(out) + '\n')
-          print(f'db rebuild plan: {len(infos)} registered, {len(keep)} kept, {len(infos) - len(keep)} ghosts dropped')
+          with open(sys.argv[3], 'w', encoding='utf-8') as f:
+              f.write('\n'.join(ghosts) + ('\n' if ghosts else ''))
+          print(f'db rebuild plan: {len(infos)} registered, {len(keep)} kept, '
+                f'{len(infos) - len(keep)} ghosts dropped, '
+                f'{len(ghosts)} non-.drv ghosts listed for the pre-fetch')
           PY
           if [ ! -s "$RUNNER_TEMP/db-keep.txt" ]; then
             echo '::warning::the rebuild plan is empty; keeping the restored db'
@@ -493,6 +519,32 @@ jobs:
           sleep 2
           timeout 30 nix --extra-experimental-features nix-command store ping || echo '::warning::nix store ping failed after the db rebuild'
           echo "registered after the rebuild: $(timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null | jq 'length' 2>/dev/null || echo unknown)"
+          # Pre-fetch the public ghost outputs (relay 17): the probe showed babel's xsj9...
+          # output is on cache.nixos.org while the haskell.nix-built chain (ghc-9.6.3) is not,
+          # so trying every ghost costs one bounded narinfo lookup per non-public path and
+          # materializes everything the public caches already hold. `nix copy` registers what
+          # it fetches, so the next round's db/disk are consistent for this class, and the
+          # snapshot step (ungated from `pinned`) carries the fetched paths forward.
+          echo '--- pre-fetching public ghost outputs from cache.nixos.org ---'
+          ghost_total=$(wc -l < "$RUNNER_TEMP/ghost-paths.txt" 2>/dev/null || echo 0)
+          echo "ghost candidates: $ghost_total"
+          if [ "$ghost_total" -gt 0 ]; then
+            : > "$RUNNER_TEMP/ghost-misses.txt"
+            export RUNNER_TEMP
+            timeout 1500 xargs -a "$RUNNER_TEMP/ghost-paths.txt" -P 8 -I{} \
+              sh -c 'timeout 60 nix --extra-experimental-features nix-command copy --from https://cache.nixos.org "{}" 2>>"$RUNNER_TEMP/ghost-fetch.log" || echo "{}" >> "$RUNNER_TEMP/ghost-misses.txt"' \
+              || echo '::warning::the ghost pre-fetch loop hit its outer bound; partial progress is registered'
+            misses=$(wc -l < "$RUNNER_TEMP/ghost-misses.txt" 2>/dev/null || echo 0)
+            echo "ghost pre-fetch: $((ghost_total - misses)) of $ghost_total materialized; $misses stays for the build to substitute or rebuild"
+            echo '--- first missed ghosts (non-public or cache-less) ---'
+            head -5 "$RUNNER_TEMP/ghost-misses.txt" 2>/dev/null || true
+          fi
+          if [ -e /nix/store/xsj9ifz8apxcgajq7z7mkcrmk5a7jgwd-python3.10-babel-2.12.1 ]; then
+            echo 'babel output materialized'
+          else
+            echo '::warning::babel output is still absent after the pre-fetch'
+          fi
+          echo "registered after the pre-fetch: $(timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null | jq 'length' 2>/dev/null || echo unknown)"
 
       - name: Pre-materialize private git FODs
         env:
@@ -612,10 +664,27 @@ jobs:
           # connections and stalled-download-timeout bounds a transfer that stops moving.
           # Nix has no config-file equivalent of -L, so that flag is injected through the
           # wrapper below (the script's only direct nix invocation is its `nix build`).
+          # Relay 17: the public iog haskell cache joins as an EXTRA substituter alongside
+          # the script's --option list (extra-* settings stack on top of the base). A miss
+          # costs one bounded narinfo lookup; the exact ghc-9.6.3 chain, if IOG built it
+          # for this nixpkgs pin, skips the relay's remaining long pole entirely.
           NIX_CONFIG: |
             connect-timeout = 30
             stalled-download-timeout = 120
+            extra-substituters = https://cache.iog.io
+            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
         run: |
+          echo '--- relay forensics: babel/ghc edge census (read-only) ---'
+          BD=$(ls /nix/store/*-python3.10-babel-2.12.1.drv 2>/dev/null | head -1 || true)
+          echo "babel drv on disk: ${BD:-none}"
+          if [ -n "${BD:-}" ]; then nix-store -q --outputs "$BD" 2>&1 || true; fi
+          GR=$(ls -d /nix/store/xsj9ifz8apxcgajq7z7mkcrmk5a7jgwd-python3.10-babel-2.12.1 2>/dev/null || true)
+          echo "babel output on disk: ${GR:-none}"
+          GD=$(ls /nix/store/*-ghc-9.6.3.drv 2>/dev/null | LC_ALL=C grep -v android | head -1 || true)
+          if [ -n "${GD:-}" ]; then
+            echo "ghc drv on disk: $GD"
+            echo "babel drv references inside it: $(LC_ALL=C grep -aoc -- '-python3.10-babel-2.12.1.drv' "$GD" 2>/dev/null || echo 0)"
+          fi
           nix() { command nix --print-build-logs "$@"; }
           export -f nix
           ./scripts/android/build-local-prod-libs.sh --install /tmp/popopx-libs-hold
@@ -888,9 +957,15 @@ jobs:
         # A timed-out build leaves the expensive toolchain chain only in this VM's store, and the
         # cache service rejects every multi-GB single entry this repo has tried to save (three
         # rounds straight). The snapshot therefore compresses once and cuts exactly four shards;
-        # each shard becomes its own small cache entry. Runs only for a preserved partial store
-        # (pin>0); a fully successful build needs no snapshot and skips straight to the artifact.
-        if: always() && steps.build.outcome != 'success' && steps.pin-partial.outputs.pinned != '' && steps.pin-partial.outputs.pinned != '0'
+        # each shard becomes its own small cache entry. Relay 17 unGates the step from the pin
+        # output: the member LIST is every registered path present on disk and never depended
+        # on pinning, while `pinned` is structurally 0 after any db rebuild (load-db cannot
+        # carry the ultimate column), and gating on it froze the relay at the r14 shard set for
+        # three rounds while each round's fresh progress sat in a VM about to die. The gc stays
+        # gated on pinned>0 - never collect without pins - so an unGated snapshot here always
+        # captures a superset of the restored store. A fully successful build needs no
+        # snapshot and skips straight to the artifact.
+        if: always() && steps.build.outcome != 'success'
         run: |
           set -uo pipefail
           D="$RUNNER_TEMP/nix-shards"
