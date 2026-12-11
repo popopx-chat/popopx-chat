@@ -2548,7 +2548,10 @@ func initializeChat(start: Bool, confirmStart: Bool = false, dbKey: String? = ni
     let m = ChatModel.shared
     m.ctrlInitInProgress = true
     defer { m.ctrlInitInProgress = false }
-    (m.chatDbEncrypted, m.chatDbStatus) = chatMigrateInit(dbKey, confirmMigrations: confirmMigrations)
+    (m.chatDbEncrypted, m.chatDbStatus) = PopopxDatabaseOpenRetry.open(
+        migrate: { chatMigrateInit(dbKey, confirmMigrations: confirmMigrations) },
+        reset: { resetChatCtrl() }
+    )
     if  m.chatDbStatus != .ok { return }
     NetworkObserver.shared.restartMonitor()
     // If we migrated successfully means previous re-encryption process on database level finished successfully too
@@ -2584,6 +2587,54 @@ func initializeChat(start: Bool, confirmStart: Bool = false, dbKey: String? = ni
         }
     } else {
         try chatInitialized(start: start, refreshInvitations: refreshInvitations)
+    }
+}
+
+/// A cold start can lose the race with iOS file protection — or with a notification extension
+/// still releasing the store — and see the AppGroup database as momentarily unopenable. SQLite
+/// reports `ErrorCan'tOpen` and, without this, the raw error lands on the full-screen database
+/// error view. Only that transient class is retried (field report 2026-12-11: tapping an old
+/// notification right after an over-install); `ErrorNotADatabase` (wrong passphrase) and real
+/// SQL/migration failures surface immediately, exactly as before.
+enum PopopxDatabaseOpenRetry {
+    /// Three short backoffs: notification wakes hold the store for a few hundred milliseconds
+    /// more than the launch path expects.
+    static let delaysMs: [UInt64] = [150, 300, 600]
+
+    /// The statuses worth a retry: an `errorSQL`/`unknown` whose text names SQLite's
+    /// `ErrorCan'tOpen` / `unable to open database file`. A database-identity error is never
+    /// transient — `errorNotADatabase` is its own case, and a text carrying it inside an
+    /// unknown envelope is rejected too.
+    static func isTransientOpenFailure(_ status: DBMigrationResult) -> Bool {
+        let text: String
+        switch status {
+        case let .errorSQL(_, message): text = message
+        case let .unknown(json): text = json
+        default: return false
+        }
+        if text.contains("ErrorNotADatabase") { return false }
+        return text.contains("ErrorCan'tOpen") || text.contains("unable to open database file")
+    }
+
+    /// Runs `migrate` and retries it through `delaysMs` while the failure stays transient.
+    /// `reset` must clear the cached migration result so the next attempt re-opens the store
+    /// from scratch (`resetChatCtrl` in production). `protectedDataAvailable` is consulted on
+    /// every retry so the log records whether file protection was still holding the file.
+    static func open(
+        migrate: () -> (Bool, DBMigrationResult),
+        reset: () -> Void,
+        protectedDataAvailable: () -> Bool = { UIApplication.shared.isProtectedDataAvailable },
+        sleepMs: (UInt64) -> Void = { Thread.sleep(forTimeInterval: Double($0) / 1000) }
+    ) -> (Bool, DBMigrationResult) {
+        var result = migrate()
+        for delayMs in delaysMs where isTransientOpenFailure(result.1) {
+            let protected = protectedDataAvailable()
+            logger.error("chatMigrateInit transient open failure, retrying in \(delayMs) ms (protectedDataAvailable: \(protected))")
+            sleepMs(delayMs)
+            reset()
+            result = migrate()
+        }
+        return result
     }
 }
 
