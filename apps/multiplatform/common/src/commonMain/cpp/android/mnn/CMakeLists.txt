@@ -37,5 +37,6 @@ add_library(popopx-mnn SHARED IMPORTED)
 set_target_properties(popopx-mnn PROPERTIES IMPORTED_LOCATION ${POPOPX_MNN_SO})
 
 # An imported shared library is packaged by gradle when a built target links it; app-lib is that
-# target (same mechanism that packages libpopopx.so/libsupport.so).
-target_link_libraries(app-lib PRIVATE popopx-mnn)
+# target (same mechanism that packages libpopopx.so/libsupport.so). Plain signature: the parent's
+# target_link_libraries call is plain, and CMake rejects mixing plain and keyword forms on one target.
+target_link_libraries(app-lib popopx-mnn)
