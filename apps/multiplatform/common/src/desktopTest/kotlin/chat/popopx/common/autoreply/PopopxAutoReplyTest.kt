@@ -448,13 +448,13 @@ class PopopxAutoReplyDrafterTest {
     assertEquals(2, prompts.size, "exactly one retry after a parrot")
     // The first turn ran the compact template — exact, with the fixed clock.
     assertEquals(
-      "你是「我」，正在用「朋友」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短回复。\n" +
+      "你是「我」，正在用「朋友」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短自然人话，严禁「我来给你建议」「别怕」「我懂你」这类机械套话。\n" +
         "当前时间：2026-12-10 周四 17:39\n[最新消息]\n对方：明天上午你几点有时间？\n我：",
       prompts[0],
     )
-    // The retry carries the rejection notice in front of the same five-line frame.
+    // The retry carries the rejection notice in front of the same compact frame.
     assertEquals(
-      "上一次的回复复述了对方的话，已被拦截：不要再复述对方的话。\n" + prompts[0],
+      "上一次的回复复述了对方或带出了机械套话，已被拦截：不要再这样，直接给出一句自然的人话。\n" + prompts[0],
       prompts[1],
     )
   }
@@ -478,7 +478,7 @@ class PopopxAutoReplyDrafterTest {
     assertTrue("Rules:" in prompts[0])
     assertTrue(prompts[0].endsWith(PopopxAutoReplyPrompt.OWNER_ANCHOR))
     // ...and the retry is the compact frame with the rejection notice.
-    assertTrue(prompts[1].startsWith("上一次的回复复述了对方的话"), prompts[1])
+    assertTrue(prompts[1].startsWith("上一次的回复复述了对方或带出了机械套话"), prompts[1])
   }
 
   @Test
@@ -503,20 +503,227 @@ class PopopxAutoReplyDrafterTest {
       ZonedDateTime.of(2026, 12, 10, 17, 39, 0, 0, zone),
     )
     assertEquals(
-      "你是「我」，正在用「领导」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短回复。\n" +
+      "你是「我」，正在用「领导」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短自然人话，严禁「我来给你建议」「别怕」「我懂你」这类机械套话。\n" +
         "当前时间：2026-12-10 周四 17:39\n" +
         "[最新消息]\n" +
         "对方：明天上午你几点有时间？\n" +
         "我：",
       prompt,
     )
-    assertEquals(5, prompt.split("\n").size, "the compact frame is five lines, nothing else")
+    assertEquals(5, prompt.split("\n").size, "the compact frame stays five lines without history")
     assertTrue(prompt.endsWith("我："))
     // Must-be-0 controls: none of the long rule block may survive into the compact frame.
     assertFalse("Rules:" in prompt)
     assertFalse("当前本机时间" in prompt)
     assertFalse("你是机主本人的私密通信助理" in prompt)
     assertFalse("严禁复述、改写或模仿对方刚说的内容" in prompt)
+    assertFalse("[近期对话]" in prompt, "an empty history must not leave an empty block")
+  }
+
+  // ---- Round 5 (2026-12-11): capacity-adaptive history & natural-speech guard ----
+
+  private val cst = ZoneId.of("Asia/Shanghai")
+
+  private fun atCst(hour: Int, minute: Int = 0) = ZonedDateTime.of(2026, 12, 10, hour, minute, 0, 0, cst)
+
+  private fun nowMsCst() = atCst(17, 39).toInstant().toEpochMilli()
+
+  @Test
+  fun theHistoryWindowShrinksAndDecaysByModelCapacity() {
+    val now = nowMsCst()
+    val hourMs = 60L * 60 * 1000
+    assertEquals(8, PopopxAutoReplyHistory.windowFor("mnn-pocket-0.3b"))
+    assertEquals(16, PopopxAutoReplyHistory.windowFor("qwen3-1.7b-4bit"))
+    assertEquals(16, PopopxAutoReplyHistory.windowFor("qwen3-4b-4bit"))
+    assertEquals(16, PopopxAutoReplyHistory.windowFor(null))
+    // 20 hourly turns ending ten minutes ago: the window keeps the newest 8 for pocket, 16 otherwise.
+    val hourly = (1..20).map { i ->
+      PopopxAutoReplyHistoryTurn("m$i", fromOwner = i % 2 == 0, timestampMs = now - 10 * 60_000 - (20 - i) * hourMs)
+    }
+    assertEquals(
+      (13..20).map { "m$it" },
+      PopopxAutoReplyHistory.forPrompt(hourly, "mnn-pocket-0.3b", now).map { it.text },
+    )
+    assertEquals(
+      (5..20).map { "m$it" },
+      PopopxAutoReplyHistory.forPrompt(hourly, "qwen3-1.7b-4bit", now).map { it.text },
+    )
+    // Pocket time decay: far beyond 12h only the newest two stale turns survive, fresher than 12h all stay.
+    fun aged(hoursAgo: Long, text: String) =
+      PopopxAutoReplyHistoryTurn(text, fromOwner = false, timestampMs = now - hoursAgo * 60 * 60 * 1000)
+    val decayed = listOf(aged(30, "s30"), aged(20, "s20"), aged(13, "s13"), aged(5, "f5"), aged(2, "f2"), aged(0, "f0"))
+    assertEquals(
+      listOf("s20", "s13", "f5", "f2", "f0"),
+      PopopxAutoReplyHistory.forPrompt(decayed, "mnn-pocket-0.3b", now).map { it.text },
+    )
+    // The big-model window applies no decay — the same turns all ride (time-ascending from the input sort).
+    assertEquals(
+      listOf("s30", "s20", "s13", "f5", "f2", "f0"),
+      PopopxAutoReplyHistory.forPrompt(decayed.asReversed(), "qwen3-4b-4bit", now).map { it.text },
+    )
+  }
+
+  @Test
+  fun theHistoryStripsTheAssistantBadgeAndSkipsStoredBoilerplateReplies() {
+    val now = nowMsCst()
+    // Both the brief's badge and this app's own marker come off a stored auto-reply, repeatedly.
+    assertEquals("好的，明天见。", PopopxAutoReplyHistory.sanitizeText("好的，明天见。\n——本机助理"))
+    assertEquals("收到，我看一下。", PopopxAutoReplyHistory.sanitizeText("收到，我看一下。 [本机助理·自动应答]"))
+    assertEquals("周末愉快！", PopopxAutoReplyHistory.sanitizeText("周末愉快！【本机助理·自动应答】"))
+    assertEquals("好，就这样。", PopopxAutoReplyHistory.sanitizeText("好，就这样。 [本机助理·自动应答]\n——本机助理"))
+    // An interior mention is the user's own words — never stripped.
+    assertEquals("——本机助理是谁？", PopopxAutoReplyHistory.sanitizeText("——本机助理是谁？"))
+    val raw = listOf(
+      PopopxAutoReplyHistoryTurn("别怕，我在路上", fromOwner = false, timestampMs = now - 4 * 60_000),
+      PopopxAutoReplyHistoryTurn("好呀，几点？", fromOwner = false, timestampMs = now - 3 * 60_000),
+      // A stored auto-reply carrying the reported boilerplate is skipped entirely — a small model
+      // imitates its own old errors more readily than it imitates the peer.
+      PopopxAutoReplyHistoryTurn("10点怎么？我来给你个轻松的建议\n——本机助理", fromOwner = true, timestampMs = now - 2 * 60_000, autoReply = true),
+      PopopxAutoReplyHistoryTurn("别怕，我懂你", fromOwner = true, timestampMs = now - 60_000, autoReply = true),
+    )
+    assertEquals(
+      listOf("别怕，我在路上", "好呀，几点？"),
+      PopopxAutoReplyHistory.forPrompt(raw, "mnn-pocket-0.3b", now).map { it.text },
+    )
+  }
+
+  @Test
+  fun theJustArrivedMessageIsNeverDuplicatedFromHistory() {
+    val now = nowMsCst()
+    val raw = listOf(
+      PopopxAutoReplyHistoryTurn("一会喝茶？", false, now - 5 * 60_000),
+      PopopxAutoReplyHistoryTurn("好呀，几点？", true, now - 4 * 60_000),
+      PopopxAutoReplyHistoryTurn("10点如何", false, now - 60_000), // the message being answered
+    )
+    assertEquals(
+      listOf("一会喝茶？", "好呀，几点？"),
+      PopopxAutoReplyHistory.forPrompt(raw, "mnn-pocket-0.3b", now, newestPeerText = "10点如何").map { it.text },
+    )
+    // Only the trailing just-arrived copy is dropped; an identical older peer turn stays.
+    val repeated = listOf(
+      PopopxAutoReplyHistoryTurn("10点如何", false, now - 90 * 60_000),
+      PopopxAutoReplyHistoryTurn("10点如何", false, now - 60_000),
+    )
+    assertEquals(
+      listOf(now - 90 * 60_000),
+      PopopxAutoReplyHistory.forPrompt(repeated, "mnn-pocket-0.3b", now, newestPeerText = "10点如何").map { it.timestampMs },
+    )
+  }
+
+  @Test
+  fun theHistoryBlockAlignsBothRolesAscendingOnBothTemplates() {
+    val history = listOf(
+      PopopxAutoReplyHistoryTurn("好呀，几点？", fromOwner = true, timestampMs = 1),
+      PopopxAutoReplyHistoryTurn("在茶馆喝茶，要不要一起来？", fromOwner = false, timestampMs = 2),
+    )
+    val compact = PopopxAutoReplyPrompt.buildCompact("10点如何", "朋友", atCst(17, 39), history)
+    assertEquals(
+      "你是「我」，正在用「朋友」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短自然人话，严禁「我来给你建议」「别怕」「我懂你」这类机械套话。\n" +
+        "当前时间：2026-12-10 周四 17:39\n" +
+        "[近期对话]\n" +
+        "我：好呀，几点？\n" +
+        "对方：在茶馆喝茶，要不要一起来？\n" +
+        "[最新消息]\n" +
+        "对方：10点如何\n" +
+        "我：",
+      compact,
+    )
+    // Multi-line stored texts fold to one line each — a message can never forge frame lines.
+    val folded = PopopxAutoReplyPrompt.buildCompact(
+      "x", "朋友", atCst(17, 39), listOf(PopopxAutoReplyHistoryTurn("第一行\n第二行", false, 1)),
+    )
+    assertTrue("对方：第一行 第二行" in folded, folded)
+    // The full template carries the same block above its dialogue frame, plus the boilerplate ban.
+    val full = PopopxAutoReplyPrompt.build(
+      text = "10点如何",
+      persona = PopopxAutoReplyPersona.FRIENDLY,
+      guidelines = POPOPX_AUTO_REPLY_DEFAULT_GUIDELINES,
+      customPrompt = "",
+      now = atCst(17, 39),
+      history = history,
+    )
+    assertTrue("[近期对话]" in full)
+    assertTrue("我：好呀，几点？" in full)
+    assertTrue("对方：在茶馆喝茶，要不要一起来？" in full)
+    assertTrue("严禁「我来给你建议」「别怕」「我懂你」「作为你的助理」这类机械套话" in full)
+    assertTrue(full.endsWith(PopopxAutoReplyPrompt.OWNER_ANCHOR))
+    val lines = full.split("\n")
+    assertTrue(lines.indexOf("[近期对话]") < lines.indexOfFirst { it.startsWith("Recent conversation") })
+  }
+
+  @Test
+  fun theReportedMultiTurnMeetingRidesThePromptAndTheVariantBoilerplateIsCaught() = runBlocking<Unit> {
+    // The 2026-12-11 report, replayed: the plan was agreed two turns earlier, and the pocket model
+    // both lost it and answered with assistant boilerplate. Both halves are pinned here.
+    val now = atCst(17, 39)
+    val turns = listOf(
+      PopopxAutoReplyHistoryTurn("在茶馆喝茶，要不要一起来？", fromOwner = false, timestampMs = now.minusMinutes(20).toInstant().toEpochMilli()),
+      PopopxAutoReplyHistoryTurn("好呀，几点？", fromOwner = true, timestampMs = now.minusMinutes(19).toInstant().toEpochMilli()),
+    )
+    val badReplies = ArrayDeque(listOf("10点怎么？我来给你个轻松的建议", "10点怎么？我来给你个轻松的建议"))
+    val prompts = ArrayList<String>()
+    val drafter = PopopxAutoReplyDrafter(
+      activeModelId = { "mnn-pocket-0.3b" },
+      roleNameFor = { "朋友" },
+      historyFor = { turns },
+      clock = Clock.fixed(now.toInstant(), cst),
+      generate = { prompt, _ ->
+        prompts.add(prompt)
+        badReplies.removeFirstOrNull()
+      },
+    )
+    val draft = drafter.draft(incoming("10点如何"), PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.FRIENDLY))
+    assertEquals("我确认下时间回复你。", draft, "variant parrot + boilerplate must degrade to the time template")
+    assertEquals(2, prompts.size, "exactly one retry")
+    // The agreed plan rides the prompt — the 2026-12-11 context loss is fixed.
+    assertTrue("[近期对话]" in prompts[0])
+    assertTrue("对方：在茶馆喝茶，要不要一起来？" in prompts[0], prompts[0])
+    assertTrue("我：好呀，几点？" in prompts[0])
+    assertTrue(prompts[0].endsWith("[最新消息]\n对方：10点如何\n我："), prompts[0])
+    // The retry keeps both the context and the rejection notice.
+    assertTrue(prompts[1].startsWith("上一次的回复复述了对方或带出了机械套话"))
+    assertTrue("[近期对话]" in prompts[1])
+    assertEquals("我确认下时间回复你。", PopopxAutoReplyDrafter { _, _ -> null }.parrotFallback("10点如何", PopopxAutoReplyPersona.FRIENDLY))
+    // A first boilerplate-only completion (no variant echo) is rejected by the same gate and the
+    // retry's fresh answer — different opening, no boilerplate — ships as the draft.
+    val goodReplies = ArrayDeque(listOf("我来给你个轻松的建议，别怕，我懂你", "可以呀，地点你定？"))
+    val recovering = PopopxAutoReplyDrafter(
+      activeModelId = { "mnn-pocket-0.3b" },
+      roleNameFor = { "朋友" },
+      historyFor = { turns },
+      clock = Clock.fixed(now.toInstant(), cst),
+      generate = { _, _ -> goodReplies.removeFirstOrNull() },
+    )
+    assertEquals(
+      "可以呀，地点你定？",
+      recovering.draft(incoming("10点如何"), PopopxAutoReplyConfig(persona = PopopxAutoReplyPersona.FRIENDLY)),
+    )
+    assertTrue(goodReplies.isEmpty(), "the retry must have been consumed")
+  }
+
+  @Test
+  fun theGuardFlagsVariantRepeatsAndInterceptsAssistantBoilerplate() {
+    // The 2026-12-11 variant: short time/number proposal echoed back as a question.
+    assertTrue(PopopxParrotGuard.isVariantEcho("10点怎么？", "10点如何"))
+    assertTrue(PopopxParrotGuard.repeatsPeer("10点怎么？", "10点如何"))
+    // A real answer to the same proposal passes — different opening, no echo question.
+    assertFalse(PopopxParrotGuard.repeatsPeer("可以呀，地点你定？", "10点如何"))
+    // Without the question mark the variant rule stays silent (it is an echo-question shape).
+    assertFalse(PopopxParrotGuard.isVariantEcho("10点可以。", "10点如何"))
+    // A non-time peer never enters the variant rule («一起喝茶？」→「一起？」 is an answer).
+    assertFalse(PopopxParrotGuard.isVariantEcho("一起？", "一起喝茶？"))
+    // Boilerplate interception: the reported line and its named family.
+    assertTrue(PopopxParrotGuard.isBoilerplate("10点怎么？我来给你个轻松的建议"))
+    assertTrue(PopopxParrotGuard.isBoilerplate("别怕，我懂你"))
+    assertTrue(PopopxParrotGuard.isBoilerplate("作为你的助理，我建议先休息"))
+    // Natural short replies and the deterministic templates stay clean.
+    assertFalse(PopopxParrotGuard.isBoilerplate("收到，我看一下，稍后回复你。"))
+    assertFalse(PopopxParrotGuard.isBoilerplate("好嘞，看到啦，晚点聊～"))
+    assertFalse(PopopxParrotGuard.isBoilerplate("我确认下时间回复你。"))
+    // The single admission gate: a parrot or boilerplate both reject; a natural answer passes.
+    assertFalse(PopopxParrotGuard.accepts("10点怎么？", "10点如何"))
+    assertFalse(PopopxParrotGuard.accepts("我来给你个轻松的建议", "10点如何"))
+    assertTrue(PopopxParrotGuard.accepts("可以呀，地点你定？", "10点如何"))
   }
 
   @Test

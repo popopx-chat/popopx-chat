@@ -66,7 +66,12 @@ object PopopxAutoReplyHost {
   // The drafter's model seam is wired here, at the one production construction point: the light
   // tier (MNN-Pocket-0.3B) must get the compact template, and only the live engine knows which
   // model a turn would actually load. The constructor default stays null so tests stay hermetic.
-  internal var drafter = PopopxAutoReplyDrafter(activeModelId = { PopopxAIRuntime.engine.activeModelId() })
+  // The history seam reads the chat's real turns from the local DB through the controller — the
+  // adaptive window and all filtering live in PopopxAutoReplyHistory, this lambda stays one line.
+  internal var drafter = PopopxAutoReplyDrafter(
+    activeModelId = { PopopxAIRuntime.engine.activeModelId() },
+    historyFor = { input -> popopxAutoReplyLoadHistory(input) },
+  )
   internal var deliverTo: suspend (Long, String) -> Boolean = { contactId, body -> popopxEcoDeliverDirect(contactId, body) }
   internal var memberAllowed: () -> Boolean = { PopopxMembershipGate.shared.isMember() }
   internal var chatSendState: (Long) -> PopopxEcoDirectChatState = { id -> popopxEcoDirectChatState(id) }
