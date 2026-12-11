@@ -279,13 +279,16 @@ final class PopopxAutoReplyComposerTests: XCTestCase {
         XCTAssertTrue(prompt.hasSuffix("我（机主）的回复："))
     }
 
-    func testPromptKeepsOnlyFiveHistoryLines() {
-        let history = (1...8).map { PopopxAutoReplyHistoryLine(text: "line\($0)", fromOwner: false) }
+    /// The full template serves the larger tier (Qwen3 1.7B/4B), whose capacity carries a longer
+    /// multi-turn memory; the compact Pocket tier keeps its own tighter window (see
+    /// `PopopxAutoReplyContextWindowTests`). Directives 2026-12-11: 12–16 history lines.
+    func testPromptKeepsTheBroadSixteenLineWindow() {
+        let history = (1...20).map { PopopxAutoReplyHistoryLine(text: "line\($0)", fromOwner: false) }
         let prompt = PopopxAutoReplyComposer.prompt(incoming: "hi", history: history, settings: PopopxAutoReplySettings())
         XCTAssertFalse(prompt.contains("line1\n"))
-        XCTAssertFalse(prompt.contains("line3\n"))
-        XCTAssertTrue(prompt.contains("line4"))
-        XCTAssertTrue(prompt.contains("line8"))
+        XCTAssertFalse(prompt.contains("line4\n"))
+        XCTAssertTrue(prompt.contains("line5\n"))
+        XCTAssertTrue(prompt.contains("line20"))
     }
 }
 
@@ -530,6 +533,213 @@ final class PopopxParrotGuardTests: XCTestCase {
             "我：我上午十点以后都有空。"
         }
         XCTAssertEqual(draft, "我上午十点以后都有空。")
+    }
+}
+
+// MARK: - Capacity-adaptive history window (directive 2026-12-11)
+
+/// The compact tier reads 6–8 recent lines, freshly preferring the last 6 hours and letting at
+/// most two cross-day (>12h) lines through; the broad tier keeps 12–16. The walk is newest-first,
+/// so the 6-hour preference falls out of the cap whenever a live conversation fills it.
+final class PopopxAutoReplyContextWindowTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func line(_ text: String, hoursAgo: Double? = nil, fromOwner: Bool = false) -> PopopxAutoReplyHistoryLine {
+        PopopxAutoReplyHistoryLine(
+            text: text,
+            fromOwner: fromOwner,
+            at: hoursAgo.map { now.addingTimeInterval(-$0 * 3600) }
+        )
+    }
+
+    func testCompactWindowCapsAtTheEightNewestLines() {
+        let history = (1...10).map { line("line\($0)", hoursAgo: Double(11 - $0) / 60) }
+        let window = PopopxAutoReplyHistoryWindow.compact(history, now: now)
+        XCTAssertEqual(window.map(\.text), (3...10).map { "line\($0)" }, "eight newest, chronological order")
+    }
+
+    func testCompactWindowDropsMidBandLinesOnceFreshOnesFillIt() {
+        let history = [line("mid", hoursAgo: 8)] + (1...9).map { line("f\($0)", hoursAgo: Double(10 - $0) / 60) }
+        let window = PopopxAutoReplyHistoryWindow.compact(history, now: now)
+        XCTAssertEqual(window.count, 8)
+        XCTAssertFalse(window.map(\.text).contains("mid"), "six-hour continuity wins while it fills the window")
+        XCTAssertEqual(window.first?.text, "f2", "the oldest fresh line falls off first")
+    }
+
+    func testCompactWindowBackfillsAPausedThreadWithAtMostTwoCrossDayLines() {
+        let history = [
+            line("A", hoursAgo: 40), line("B", hoursAgo: 30),
+            line("C", hoursAgo: 20), line("D", hoursAgo: 13),
+            line("fresh", hoursAgo: 1)
+        ]
+        let window = PopopxAutoReplyHistoryWindow.compact(history, now: now)
+        XCTAssertEqual(window.map(\.text), ["C", "D", "fresh"], "only the two cross-day lines nearest to now survive")
+    }
+
+    func testCompactWindowKeepsTimestampFreeLines() {
+        let history = [
+            line("n1"), line("n2"), line("n3"),
+            line("f1", hoursAgo: 2), line("f2", hoursAgo: 1)
+        ]
+        let window = PopopxAutoReplyHistoryWindow.compact(history, now: now)
+        XCTAssertEqual(window.count, 5, "a missing timestamp counts as fresh, never as stale")
+    }
+
+    func testBroadWindowKeepsSixteenLines() {
+        let history = (1...20).map { line("line\($0)", hoursAgo: 0.01) }
+        let window = PopopxAutoReplyHistoryWindow.broad(history)
+        XCTAssertEqual(window.count, 16)
+        XCTAssertEqual(window.first?.text, "line5")
+        XCTAssertEqual(window.last?.text, "line20")
+    }
+
+    func testHygieneStripsTheAutoReplyMarker() {
+        let raw = PopopxAutoReplyHistoryLine(
+            text: "十点可以。\n\n[本机助理·自动应答]",
+            fromOwner: true,
+            at: now
+        )
+        let clean = PopopxAutoReplyHistoryWindow.hygienic(raw)
+        XCTAssertEqual(clean?.text, "十点可以。")
+        XCTAssertEqual(clean?.fromOwner, true)
+        XCTAssertEqual(clean?.at, now, "the timestamp survives laundering")
+    }
+
+    func testHygieneDropsOldAutoRepliesCarryingCannedBoilerplate() {
+        let raw = PopopxAutoReplyHistoryLine(
+            text: "别怕，我来给你个轻松的建议。\n\n[本机助理·自动应答]",
+            fromOwner: true
+        )
+        XCTAssertNil(
+            PopopxAutoReplyHistoryWindow.hygienic(raw),
+            "the model must not get to imitate its own old canned drafts"
+        )
+    }
+
+    func testHygieneLeavesHumanLinesAndTheContactUntouched() {
+        let human = PopopxAutoReplyHistoryLine(text: "别怕，我在。", fromOwner: true)
+        XCTAssertEqual(PopopxAutoReplyHistoryWindow.hygienic(human)?.text, "别怕，我在。")
+        let contact = PopopxAutoReplyHistoryLine(text: "好的[本机助理·自动应答]", fromOwner: false)
+        XCTAssertEqual(
+            PopopxAutoReplyHistoryWindow.hygienic(contact)?.text, "好的[本机助理·自动应答]",
+            "only our own marker-bearing lines are laundered"
+        )
+    }
+
+    func testHygieneDropsABareMarkerLine() {
+        let raw = PopopxAutoReplyHistoryLine(text: "\n\n[本机助理·自动应答]", fromOwner: true)
+        XCTAssertNil(PopopxAutoReplyHistoryWindow.hygienic(raw))
+    }
+}
+
+// MARK: - Natural voice guard (field report 2026-12-11)
+
+final class PopopxNaturalVoiceGuardTests: XCTestCase {
+    func testTheFieldReportCannedDraftIsIntercepted() {
+        XCTAssertTrue(
+            PopopxNaturalVoiceGuard.intercepts("10点怎么？我来给你个轻松的建议，别怕，我懂你。"),
+            "the draft drifted into canned assistant boilerplate"
+        )
+    }
+
+    func testNaturalRepliesPass() {
+        XCTAssertFalse(PopopxNaturalVoiceGuard.intercepts("我上午十点以后都有空。"))
+        XCTAssertFalse(PopopxNaturalVoiceGuard.intercepts("十点可以，在哪见？"))
+        XCTAssertFalse(PopopxNaturalVoiceGuard.intercepts("Sounds good, see you at 10."))
+    }
+
+    func testEnglishCannedPhrasesAreIntercepted() {
+        XCTAssertTrue(PopopxNaturalVoiceGuard.intercepts("Don't be afraid, I understand you."))
+        XCTAssertTrue(PopopxNaturalVoiceGuard.intercepts("Let me give you a suggestion."))
+    }
+
+    func testGuardedDraftRetriesACannedDraftAndShipsTheCleanRetry() async {
+        var flags: [Bool] = []
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: "10点如何") { isRetry in
+            flags.append(isRetry)
+            return isRetry ? "十点可以，在哪见？" : "10点怎么？我来给你个轻松的建议，别怕，我懂你。"
+        }
+        XCTAssertEqual(draft, "十点可以，在哪见？")
+        XCTAssertEqual(flags, [false, true], "one corrective retry, exactly like the parrot lane")
+    }
+
+    func testTwoCannedDraftsFallBackToTheDeterministicAcknowledgement() async {
+        var calls = 0
+        let draft = await PopopxAutoReplyComposer.guardedDraft(incoming: "10点如何") { _ in
+            calls += 1
+            return "别怕，我懂你。"
+        }
+        XCTAssertEqual(draft, "收到，我稍后回复你。")
+        XCTAssertEqual(calls, 2)
+    }
+}
+
+// MARK: - Pocket frame (directive 2026-12-11)
+
+/// The compact dual-role frame verbatim: one `[近期对话]` block the model continues as 「我：」,
+/// the canned register banned in the header, the short absolute clock line, and history deduped
+/// against the incoming turn.
+final class PopopxPocketPromptFrameTests: XCTestCase {
+    private func fixedNow() -> Date {
+        Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 17, minute: 39))!
+    }
+
+    func testTheFrameCarriesTheVerbatimContract() throws {
+        let history = [
+            PopopxAutoReplyHistoryLine(text: "一会喝茶？", fromOwner: true),
+            PopopxAutoReplyHistoryLine(text: "10点如何", fromOwner: false)
+        ]
+        let prompt = PopopxAutoReplyComposer.pocketPrompt(
+            incoming: "10点如何",
+            history: history,
+            settings: PopopxAutoReplySettings(),
+            now: fixedNow()
+        )
+        XCTAssertTrue(prompt.contains("你是「我」，用「专业助理」的真实自然口吻回复「对方」。结合近期对话直接回答，严禁重复或改写对方的话，严禁说「我来给你建议/别怕/我懂你」等套话，只输出1句简短自然的人话。"))
+        XCTAssertTrue(prompt.contains("当前时间：2026-12-10 周四 17:39"))
+        XCTAssertTrue(prompt.contains("不要编造具体时间、地点或承诺；不要透露任何隐私信息。"))
+        XCTAssertTrue(prompt.contains("[近期对话]"))
+        XCTAssertFalse(prompt.contains("[历史对话]"))
+        XCTAssertFalse(prompt.contains("[最新消息]"))
+        let block = try XCTUnwrap(prompt.range(of: "[近期对话]"))
+        XCTAssertTrue(try XCTUnwrap(prompt.range(of: "我：一会喝茶？")).lowerBound > block.lowerBound)
+        XCTAssertTrue(try XCTUnwrap(prompt.range(of: "对方：10点如何")).lowerBound > block.lowerBound)
+        XCTAssertEqual(
+            prompt.components(separatedBy: "对方：10点如何").count - 1, 1,
+            "the incoming turn closes the block exactly once, not duplicated from history"
+        )
+        XCTAssertTrue(prompt.hasSuffix("我："), "the completion continues AS the owner")
+    }
+
+    func testTheFrameWindowsHistoryByTheCompactBudget() {
+        let history = (1...10).map { i in
+            PopopxAutoReplyHistoryLine(
+                text: "line\(i)",
+                fromOwner: false,
+                at: fixedNow().addingTimeInterval(-Double(11 - i) * 60)
+            )
+        }
+        let prompt = PopopxAutoReplyComposer.pocketPrompt(
+            incoming: "新消息", history: history, settings: PopopxAutoReplySettings(), now: fixedNow()
+        )
+        XCTAssertFalse(prompt.contains("对方：line1\n"))
+        XCTAssertFalse(prompt.contains("对方：line2\n"))
+        XCTAssertTrue(prompt.contains("对方：line3\n"), "the compact window keeps the newest eight")
+        XCTAssertTrue(prompt.hasSuffix("对方：新消息\n我："))
+    }
+
+    func testTheEnglishFrameMirrorsTheContract() {
+        let prompt = PopopxAutoReplyComposer.pocketPrompt(
+            incoming: "see you at 10?",
+            history: [PopopxAutoReplyHistoryLine(text: "tea later?", fromOwner: true)],
+            settings: PopopxAutoReplySettings(),
+            now: fixedNow()
+        )
+        XCTAssertTrue(prompt.contains("You are \"me\", replying to \"them\" as a professional assistant in a real, natural voice."))
+        XCTAssertTrue(prompt.contains("Current time: 2026-12-10 Thu 17:39"))
+        XCTAssertTrue(prompt.contains("[Recent conversation]"))
+        XCTAssertTrue(prompt.contains("me: tea later?\nthem: see you at 10?\nme:"))
+        XCTAssertTrue(prompt.hasSuffix("me:"))
     }
 }
 

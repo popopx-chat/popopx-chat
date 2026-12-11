@@ -365,7 +365,7 @@ enum PopopxAutoReplyComposer {
         now: Date = Date()
     ) -> String {
         let language = incoming.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) } ? "Simplified Chinese" : "English"
-        let context = history.suffix(5)
+        let context = PopopxAutoReplyHistoryWindow.broad(history)
             .map { ($0.fromOwner ? ownerTag : contactTag) + $0.text }
             .joined(separator: "\n")
         var lines = [
@@ -406,11 +406,15 @@ enum PopopxAutoReplyComposer {
     /// but the instruction inventory shrinks to the essentials in a high-contrast bracketed
     /// shape: a 0.3B model loses the latest turn under the full rules and answers by repeating
     /// it (field report 2026-12-10: 「明天上午你几点有时间？」 came back as the same sentence with
-    /// a tail). The latest message stays the last line before the reply anchor, every optional
-    /// line (persona, custom instructions, norms, busy hours) is one line, and the two hard
-    /// safety behaviors — no invented times/places/commitments and no private information —
-    /// survive as a single sentence. The answer language follows the incoming message, like the
-    /// full template.
+    /// a tail). Field report 2026-12-11: with a fixed five-line history and no voice rules the
+    /// same model drifted off a multi-turn meeting thread into canned assistant boilerplate
+    /// (「我来给你个轻松的建议，别怕，我懂你」), so the frame now merges history and the latest
+    /// message into ONE `[近期对话]` block that the model continues as 「我：」, bans the canned
+    /// register in the header itself, and windows the history by model capacity (see
+    /// `PopopxAutoReplyHistoryWindow.compact`). Every optional line (persona, custom
+    /// instructions, norms, busy hours) stays one line, and the two hard safety behaviors — no
+    /// invented times/places/commitments and no private information — survive as a single
+    /// sentence. The answer language follows the incoming message, like the full template.
     static func pocketPrompt(
         incoming: String,
         history: [PopopxAutoReplyHistoryLine],
@@ -420,12 +424,23 @@ enum PopopxAutoReplyComposer {
         now: Date = Date()
     ) -> String {
         let chinese = incoming.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
-        let context = history.suffix(5)
-            .map { (chinese ? ($0.fromOwner ? "我：" : "对方：") : ($0.fromOwner ? "me: " : "them: ")) + $0.text }
-            .joined(separator: "\n")
+        let window = PopopxAutoReplyHistoryWindow.compact(history, now: now)
+        var conversation = window.map { line in
+            let tag = chinese ? (line.fromOwner ? "我：" : "对方：") : (line.fromOwner ? "me: " : "them: ")
+            return tag + line.text
+        }
+        // The incoming message usually already sits in the history (the handle fires after the
+        // item lands); the frame appends it as the closing turn, so a trailing duplicate is
+        // removed rather than shown twice.
+        if let last = window.last, !last.fromOwner,
+           last.text.trimmingCharacters(in: .whitespacesAndNewlines)
+               == incoming.trimmingCharacters(in: .whitespacesAndNewlines) {
+            conversation.removeLast()
+        }
+        conversation.append((chinese ? "对方：" : "them: ") + incoming)
         var lines: [String] = []
         if chinese {
-            lines.append("你是「我」，正在用「\(compactRoleName(settings.role))」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短回复。")
+            lines.append("你是「我」，用「\(compactRoleName(settings.role))」的真实自然口吻回复「对方」。结合近期对话直接回答，严禁重复或改写对方的话，严禁说「我来给你建议/别怕/我懂你」等套话，只输出1句简短自然的人话。")
             lines.append("不要编造具体时间、地点或承诺；不要透露任何隐私信息。")
             if let personaInstruction { lines.append("口吻要求：\(personaInstruction)") }
             let custom = settings.customPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -436,14 +451,12 @@ enum PopopxAutoReplyComposer {
             if let scheduleContext {
                 lines.append("忙闲时段（仅用于避开忙碌时间，绝不要提及）：\(scheduleContext)")
             }
-            lines.append(timeContextLine(now: now))
-            lines.append("[历史对话]")
-            lines.append(context.isEmpty ? "（无）" : context)
-            lines.append("[最新消息]")
-            lines.append("对方：\(incoming)")
+            lines.append(compactTimeLine(now: now, chinese: true))
+            lines.append("[近期对话]")
+            lines.append(contentsOf: conversation)
             lines.append("我：")
         } else {
-            lines.append("You are \"me\" (我) replying to \"them\" (对方) as \(compactRoleName(settings.role, chinese: false)). Answer their question directly. Never repeat or copy their words. Output one short reply only.")
+            lines.append("You are \"me\", replying to \"them\" as \(compactRoleName(settings.role, chinese: false)) in a real, natural voice. Use the recent conversation to answer directly. Never repeat or rewrite their words, and never use canned phrases like \"let me give you a suggestion / don't be afraid / I understand you\" — output one short natural sentence only.")
             lines.append("Do not invent specific times, places or commitments; never reveal private information.")
             if let personaInstruction { lines.append("Tone: \(personaInstruction)") }
             let custom = settings.customPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -454,14 +467,27 @@ enum PopopxAutoReplyComposer {
             if let scheduleContext {
                 lines.append("Busy hours (only to avoid busy times; never mention): \(scheduleContext)")
             }
-            lines.append(timeContextLine(now: now))
-            lines.append("[History]")
-            lines.append(context.isEmpty ? "(none)" : context)
-            lines.append("[Latest message]")
-            lines.append("them: \(incoming)")
+            lines.append(compactTimeLine(now: now, chinese: false))
+            lines.append("[Recent conversation]")
+            lines.append(contentsOf: conversation)
             lines.append("me:")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// The compact template's clock line — `当前时间：2026-12-11 周五 14:05` — short enough for a
+    /// 0.3B prompt budget but still absolute: the weekday is what a model needs to keep 「明天」
+    /// straight.
+    static func compactTimeLine(now: Date = Date(), calendar: Calendar = .current, chinese: Bool = true) -> String {
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .weekday], from: now)
+        let weekdays = chinese
+            ? ["日", "一", "二", "三", "四", "五", "六"]
+            : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        let weekday = weekdays[max(1, min(7, c.weekday ?? 1)) - 1]
+        return String(
+            format: chinese ? "当前时间：%04d-%02d-%02d 周%@ %02d:%02d" : "Current time: %04d-%02d-%02d %@ %02d:%02d",
+            c.year ?? 0, c.month ?? 0, c.day ?? 0, weekday, c.hour ?? 0, c.minute ?? 0
+        )
     }
 
     private static func compactRoleName(_ role: PopopxAutoReplySettings.Role, chinese: Bool = true) -> String {
@@ -506,11 +532,12 @@ enum PopopxAutoReplyComposer {
         }
     }
 
-    /// The parrot-enforcement walk, split from `generate` so a test can script the attempts: a
-    /// clean draft is returned as is; a parroting draft buys exactly one fast retry — the second
-    /// attempt is told it is a retry and carries the corrective hint (see `retryCompletion`); a
-    /// second parrot falls back to the deterministic acknowledgement. `nil` from the engine means
-    /// "no local model answered" and stays `nil` — a retry cannot conjure an engine.
+    /// The voice-enforcement walk, split from `generate` so a test can script the attempts: a
+    /// clean draft is returned as is; a draft that parrots the contact OR leans on canned
+    /// assistant boilerplate buys exactly one fast retry — the second attempt is told it is a
+    /// retry and carries the corrective hint (see `retryCompletion`); a second violation falls
+    /// back to the deterministic acknowledgement. `nil` from the engine means "no local model
+    /// answered" and stays `nil` — a retry cannot conjure an engine.
     static func guardedDraft(
         incoming: String,
         attempt: (_ isRetry: Bool) async -> String?
@@ -519,7 +546,8 @@ enum PopopxAutoReplyComposer {
             guard let text = await attempt(isRetry) else { return nil }
             let body = stripLeadingAnchor(text)
             guard !body.isEmpty else { return nil }
-            if !PopopxParrotGuard.intercepts(body, echoing: incoming) { return body }
+            if !PopopxParrotGuard.intercepts(body, echoing: incoming),
+               !PopopxNaturalVoiceGuard.intercepts(body) { return body }
         }
         return PopopxParrotGuard.fallbackReply(incoming: incoming)
     }
@@ -580,13 +608,15 @@ enum PopopxParrotGuard {
         text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
     }
 
-    /// The one retry after a hit runs the same template with this line at the head — it names
-    /// the rejection and the fix so a small model knows what not to repeat (parity with the
-    /// Kotlin guard's retry prompt). Language follows the incoming message, like the fallback.
+    /// The one retry after a hit runs the same template with this line at the head. It names
+    /// both rejection families — parroting (Kotlin parity: the shared guard's retry prompt) and
+    /// the canned assistant register the small tier drifts into (field report 2026-12-11) —
+    /// because whichever guard fired, the retry sees the same header and the resident model may
+    /// have changed between attempts. Language follows the incoming message, like the fallback.
     static func retryHint(incoming: String) -> String {
         usesChinese(incoming)
-            ? "上一次的回复复述了对方的话，已被拦截：不要重复对方的问句，用第一人称直接回答。\n"
-            : "Your previous draft repeated the other person's question and was rejected: do not repeat it — answer directly in the first person.\n"
+            ? "上一次的回复不合格，已被拦截：不要重复对方的问句，严禁「我来给你建议/别怕/我懂你」等套话，用第一人称直接回答。\n"
+            : "Your previous draft was rejected: do not repeat the other person's question, and never use canned phrases like \"let me give you a suggestion / don't be afraid / I understand you\" — answer directly in the first person.\n"
     }
 
     /// Longest contiguous run shared by both strings (character-wise) — the "重合" measure: the
@@ -626,6 +656,28 @@ enum PopopxParrotGuard {
     }
 }
 
+// MARK: - Natural voice guard
+
+/// Field report 2026-12-11 (MNN-Pocket-0.3B): the suggested draft answered 「10点怎么？我来给你
+/// 个轻松的建议，别怕，我懂你。」 — canned assistant boilerplate in the owner's voice. The
+/// compact prompt bans the register up front; this guard is the output-side enforcement, so a
+/// draft carrying the phrases never reaches the whisper bar or the wire: the composer retries
+/// once with the corrective hint and then falls back deterministically, like the parrot lane.
+/// The list stays narrow — the brief's three phrases plus the observed drift family — because a
+/// false positive silently replaces a legitimate drafted sentence.
+enum PopopxNaturalVoiceGuard {
+    static let cannedPhrases = [
+        "我来给你建议", "我给你点建议", "轻松的建议", "别怕", "我懂你",
+        "let me give you a suggestion", "let me give you some advice", "let me give you advice",
+        "a gentle suggestion", "don't be afraid", "don’t be afraid", "i understand you",
+    ]
+
+    static func intercepts(_ raw: String) -> Bool {
+        let lowered = raw.lowercased()
+        return cannedPhrases.contains { lowered.contains($0) }
+    }
+}
+
 // MARK: - Coordinator
 
 /// One staged Auto-Reply draft, as the whisper bar renders it. Keyed by conversation, so the bar
@@ -639,10 +691,73 @@ struct PopopxAutoReplySuggestion: Identifiable, Equatable {
 }
 
 /// One history line with its speaker. `fromOwner` is `chatDir.sent`: the prompt labels every
-/// line with its side, and without the label the model cannot tell who said what.
+/// line with its side, and without the label the model cannot tell who said what. `at` is the
+/// item timestamp when the resolver has one; the capacity windows use it to demote cross-day
+/// chatter, and a missing value counts as fresh (tests and older call sites stay timestamp-free).
 struct PopopxAutoReplyHistoryLine: Equatable, Sendable {
     let text: String
     let fromOwner: Bool
+    let at: Date?
+
+    init(text: String, fromOwner: Bool, at: Date? = nil) {
+        self.text = text
+        self.fromOwner = fromOwner
+        self.at = at
+    }
+}
+
+/// Field report 2026-12-11 (MNN-Pocket-0.3B): in a multi-turn meeting thread the draft answered
+/// 「10点怎么？我来给你个轻松的建议，别怕，我懂你。」 — off the conversation and in canned
+/// assistant boilerplate. A 0.3B model drowns when the prompt carries too much old chatter, so
+/// the history slice scales with model capacity instead of a fixed five lines: the compact tier
+/// walks newest-first up to 8 lines, freshly preferring the last 6 hours and letting at most 2
+/// cross-day (>12 h) lines through; the broad tier keeps the last 16 for Qwen3 1.7B/4B. The walk
+/// also launders stray auto-reply markers out of history and drops old auto-replies that carry
+/// canned boilerplate, so the model never gets to imitate its own past mistakes.
+enum PopopxAutoReplyHistoryWindow {
+    static let compactLimit = 8
+    static let broadLimit = 16
+    static let staleAfter: TimeInterval = 12 * 60 * 60
+    static let staleAllowance = 2
+
+    /// Newest-first walk capped at `compactLimit`. The freshness preference falls out of the
+    /// cap: when the last 6 hours fill the window by themselves, the older mid-band lines are
+    /// never reached; when the conversation paused, mid-band and up to `staleAllowance`
+    /// cross-day lines backfill so the thread still has context. The walk skips beyond the
+    /// allowance instead of stopping, because an old thread's newest lines are all stale and the
+    /// pair nearest to now is exactly what should survive.
+    static func compact(_ history: [PopopxAutoReplyHistoryLine], now: Date) -> [PopopxAutoReplyHistoryLine] {
+        var picked: [PopopxAutoReplyHistoryLine] = []
+        var staleSeen = 0
+        for line in history.reversed() {
+            guard picked.count < compactLimit else { break }
+            if let at = line.at, now.timeIntervalSince(at) > staleAfter {
+                guard staleSeen < staleAllowance else { continue }
+                staleSeen += 1
+            }
+            picked.append(line)
+        }
+        return picked.reversed()
+    }
+
+    static func broad(_ history: [PopopxAutoReplyHistoryLine]) -> [PopopxAutoReplyHistoryLine] {
+        Array(history.suffix(broadLimit))
+    }
+
+    /// History hygiene for the resolver: an owner line this assistant sent carries the marker
+    /// tag, which is display noise in a prompt — strip it. When the de-marked line is still
+    /// canned boilerplate from an earlier auto-reply, drop the line entirely (the model would
+    /// otherwise imitate it). A message the human typed that happens to contain a canned phrase
+    /// has no marker and passes untouched — only our own old drafts are filtered.
+    static func hygienic(_ line: PopopxAutoReplyHistoryLine) -> PopopxAutoReplyHistoryLine? {
+        guard line.fromOwner, PopopxAutoReplyComposer.carriesMarker(line.text) else { return line }
+        let body = line.text
+            .replacingOccurrences(of: PopopxAutoReplyComposer.markerTag, with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return nil }
+        guard !PopopxNaturalVoiceGuard.intercepts(body) else { return nil }
+        return PopopxAutoReplyHistoryLine(text: body, fromOwner: true, at: line.at)
+    }
 }
 
 /// What the decision needs to know about one conversation, resolved through a seam so tests can
@@ -661,19 +776,21 @@ enum PopopxAutoReplyChatFactsResolver {
               chat.chatInfo.sendMsgEnabled,
               !PopopxSystemChatFilter.hides(chat.chatInfo, refs: ChatModel.shared.systemConfigChatRefs())
         else { return nil }
-        let history = chat.chatItems
+        let history = chat.chatItems.suffix(40)
             .compactMap { item -> PopopxAutoReplyHistoryLine? in
-                guard let text = item.content.msgContent?.text, !text.isEmpty else { return nil }
-                return PopopxAutoReplyHistoryLine(text: text, fromOwner: item.chatDir.sent)
+                guard item.meta.itemDeleted == nil, !item.isDeletedContent,
+                      let text = item.content.msgContent?.text, !text.isEmpty else { return nil }
+                return PopopxAutoReplyHistoryWindow.hygienic(
+                    PopopxAutoReplyHistoryLine(text: text, fromOwner: item.chatDir.sent, at: item.meta.itemTs)
+                )
             }
-            .suffix(5)
         return PopopxAutoReplyChatFacts(recipientName: chat.chatInfo.chatViewName, history: Array(history))
     }
 }
 
 /// Watches incoming direct-chat lines, decides, and either stages a draft in the whisper bar or
 /// sends the reply itself. Holds no calendar and no file access by construction — the only inputs
-/// are the incoming text, five lines of chat history, and the settings blob.
+/// are the incoming text, a capacity-windowed slice of chat history, and the settings blob.
 ///
 /// Threading contract: this class is cheap bookkeeping on the main actor; the inference itself
 /// runs in a detached `.utility` task (see `generateDraft`). Chat events never wait on the model.
