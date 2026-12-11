@@ -40,6 +40,7 @@ object PopopxAutoReplyPrompt {
     customPrompt: String,
     roleInstruction: String? = null,
     now: ZonedDateTime = ZonedDateTime.now(),
+    history: List<PopopxAutoReplyHistoryTurn> = emptyList(),
   ): String {
     val lines = mutableListOf(
       "You are the on-device auto-reply assistant of a privacy-first phone. Everything below stays on this device.",
@@ -57,9 +58,11 @@ object PopopxAutoReplyPrompt {
     lines.add("Never promise money, never share codes or passwords, never disclose schedules or private data.")
     lines.add("严格时间常识：严禁提出或约定早于上方当前本机时间的过去时刻（例如当前已是下午5点，绝不能约“今天下午三点”）；涉及日期时同样以当前本机日期为基准，不约已经过去的日子。")
     lines.add("禁止擅自编造时间、地点与承诺：除非对话上下文中已有明确约定，严禁替机主凭空编造具体地点（如某茶馆、某餐厅）或具体钟点；对方询问时间或地点时，应礼貌反问对方方便的时间/地点，或回复“我确认下日程后回复你”。")
+    lines.add("严禁「我来给你建议」「别怕」「我懂你」「作为你的助理」这类机械套话：不要像客服或 AI 助手，只说一句自然简短的人话。")
     lines.add("Plain prose only, no markdown. Reply in the language of the received message.")
     lines.add("- Do not reason out loud. No analysis, no drafts, no thinking steps — output only the final message.")
     lines.add("")
+    historyBlock(history)?.let { lines.addAll(it) }
     lines.add("Recent conversation — the peer's newest message is last; the owner has not answered it yet:")
     lines.add("$PEER_LABEL：$text")
     lines.add(OWNER_ANCHOR)
@@ -69,29 +72,60 @@ object PopopxAutoReplyPrompt {
   private val WEEKDAY_NAMES = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
   /**
-   * The compact light-tier template — the whole rule block folded into one sentence, five lines,
-   * high contrast: the last thing a 0.3B model reads is the turn it must write, not a wall of
-   * instructions. The 2026-12-10 iOS on-device report on MNN-Pocket-0.3B: with the long template
-   * the model answered a question by repeating it (「明天上午你几点有时间？」 → 「明天上午你几点有时间？
-   * 我来给你点。」), because the rules drowned the final dialogue turn. Same turn-label discipline as
-   * [build] (labeled peer line, owner anchor last), nothing else.
+   * The compact light-tier template — the whole rule block folded into one sentence, high contrast:
+   * the last thing a 0.3B model reads is the turn it must write, not a wall of instructions. The
+   * 2026-12-10 iOS on-device report on MNN-Pocket-0.3B: with the long template the model answered
+   * a question by repeating it (「明天上午你几点有时间？」 → 「明天上午你几点有时间？我来给你点。」),
+   * because the rules drowned the final dialogue turn. Same turn-label discipline as [build]
+   * (labeled peer line, owner anchor last).
+   *
+   * [history] is the capacity-windowed [近期对话] block (see [PopopxAutoReplyHistory]) spliced
+   * between the clock and the newest message — the 2026-12-11 report: without it the model lost a
+   * plan agreed two turns earlier. The ban sentence bans the 2026-12-11 boilerplate shape
+   * (「我来给你个轻松的建议，别怕，我懂你」) in the same high-contrast line, adding no line count.
    */
-  fun buildCompact(text: String, roleName: String, now: ZonedDateTime): String {
+  fun buildCompact(
+    text: String,
+    roleName: String,
+    now: ZonedDateTime,
+    history: List<PopopxAutoReplyHistoryTurn> = emptyList(),
+  ): String {
     // A user template name may contain newlines; one line each keeps the frame unforgeable.
     val safeRole = roleName.replace('\n', ' ').replace('\r', ' ').trim()
-    return listOf(
-      "你是「我」，正在用「$safeRole」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短回复。",
+    val lines = mutableListOf(
+      "你是「我」，正在用「$safeRole」的口吻回复「对方」。直接回答对方的问题，绝对不要重复对方说的话，只输出1句简短自然人话，严禁「我来给你建议」「别怕」「我懂你」这类机械套话。",
       formatCompactTime(now),
-      "[最新消息]",
-      "对方：$text",
-      "我：",
-    ).joinToString("\n")
+    )
+    historyBlock(history)?.let { lines.addAll(it) }
+    lines.add("[最新消息]")
+    lines.add("对方：$text")
+    lines.add("我：")
+    return lines.joinToString("\n")
+  }
+
+  /** The [近期对话] block: `我：`/`对方：` strictly time-ascending, one line per turn (stored
+   *  multi-line texts fold to spaces so a message cannot forge frame lines), or null when empty. */
+  private fun historyBlock(history: List<PopopxAutoReplyHistoryTurn>): List<String>? {
+    if (history.isEmpty()) return null
+    val lines = mutableListOf("[近期对话]")
+    for (turn in history) {
+      val speaker = if (turn.fromOwner) "我" else "对方"
+      lines.add("$speaker：${turn.text.replace('\n', ' ').replace('\r', ' ')}")
+    }
+    return lines
   }
 
   /** The one retry after [PopopxParrotGuard] rejected a completion: the compact template plus a
-   *  single leading warning line, so the retry instruction stays as short as the template. */
-  fun buildCompactRetry(text: String, roleName: String, now: ZonedDateTime): String =
-    "上一次的回复复述了对方的话，已被拦截：不要再复述对方的话。\n" + buildCompact(text, roleName, now)
+   *  single leading warning line, so the retry instruction stays as short as the template. The
+   *  notice names both rejection classes — a parrot and assistant boilerplate take the same path. */
+  fun buildCompactRetry(
+    text: String,
+    roleName: String,
+    now: ZonedDateTime,
+    history: List<PopopxAutoReplyHistoryTurn> = emptyList(),
+  ): String =
+    "上一次的回复复述了对方或带出了机械套话，已被拦截：不要再这样，直接给出一句自然的人话。\n" +
+      buildCompact(text, roleName, now, history)
 
   /** The compact template serves the light tier only; ids match exactly, never by prefix. */
   fun isCompactModel(activeModelId: String?): Boolean = activeModelId == PopopxMnnCatalog.POCKET_MODEL_ID
@@ -118,17 +152,24 @@ object PopopxAutoReplyPrompt {
 }
 
 /**
- * The output-side half of the anti-parroting defence ("ParrotGuard") — a deterministic repeat
- * check that every cleaned completion passes before it can become a draft. The prompt already
- * forbids echoing the peer; a small model (MNN-Pocket-0.3B among them) can still degrade into it,
- * and a parrot must never reach the whisper bar, let alone the wire.
+ * The output-side half of the anti-parroting defence ("ParrotGuard") — a deterministic repeat and
+ * boilerplate check that every cleaned completion passes before it can become a draft. The prompt
+ * already forbids both behaviours; a small model (MNN-Pocket-0.3B among them) can still degrade
+ * into them, and a parrot or an assistant-voiced line must never reach the whisper bar, let alone
+ * the wire.
  *
- * Both sides are normalized by stripping leading/trailing whitespace and punctuation (interior
- * punctuation still compares) and lowercasing. A reply parrots when, after that:
+ * Repeats: both sides are normalized by stripping leading/trailing whitespace and punctuation
+ * (interior punctuation still compares) and lowercasing. A reply repeats when, after that:
  *  1. it equals the peer's sentence outright (any length — answering 「好」 with 「好」 is a parrot);
- *  2. it starts with the peer's sentence ([MIN_PEER_CHARS] or longer);
- *  3. one contiguous run of it covers ≥ [OVERLAP_PERCENT]% of the peer's sentence — containment
+ *  2. it is a [variantEcho] of a short time/number peer (the 2026-12-11 shape: peer 「10点如何」,
+ *     reply 「10点怎么？」 — opening 2–4 characters copied and a question mark thrown back);
+ *  3. it starts with the peer's sentence ([MIN_PEER_CHARS] or longer);
+ *  4. one contiguous run of it covers ≥ [OVERLAP_PERCENT]% of the peer's sentence — containment
  *     (100%) included, a lightly re-punctuated copy caught by its surviving run.
+ *
+ * Boilerplate: [isBoilerplate] flags the assistant-voiced markers from the 2026-12-11 report
+ * (「我来给你个轻松的建议，别怕，我懂你」, 「作为你的助理…」). The same predicate filters stored
+ * historic auto-replies in [PopopxAutoReplyHistory] so a small model never imitates itself.
  */
 object PopopxParrotGuard {
   /** The substance floor for the prefix/overlap rules: below this many characters only exact
@@ -139,15 +180,62 @@ object PopopxParrotGuard {
   const val MIN_PEER_CHARS = 8
   /** The overlap bar from the 2026-12-10 brief: a contiguous run covering ≥70% of the peer's sentence. */
   const val OVERLAP_PERCENT = 70
+  /** "Short sentence" ceiling for the variant-echo rule: a longer peer is judged by the classic rules. */
+  const val VARIANT_PEER_MAX_CHARS = 12
+
+  /** The minimal assistant-voiced marker set named by the 2026-12-11 brief. Matched as substrings
+   *  on the lowercased text; 「我来给你」 covers 「我来给你个轻松的建议」 and the whole family. */
+  private val BOILERPLATE_MARKERS = listOf(
+    "我来给你",
+    "别怕",
+    "我懂你",
+    "作为你的助理",
+    "作为您的助理",
+    "作为助理",
+  )
+
+  /** The single admission gate a completion must pass to become a draft. */
+  fun accepts(reply: String, peer: String): Boolean = !repeatsPeer(reply, peer) && !isBoilerplate(reply)
+
+  /** Assistant boilerplate — never a person's short reply, whatever the model intended. */
+  fun isBoilerplate(text: String): Boolean {
+    val t = text.lowercase()
+    return BOILERPLATE_MARKERS.any { it in t }
+  }
 
   fun repeatsPeer(reply: String, peer: String): Boolean {
     val r = normalize(reply)
     val p = normalize(peer)
     if (r.isEmpty() || p.isEmpty()) return false
     if (r == p) return true
+    if (isVariantEcho(reply, peer)) return true
     if (p.length < MIN_PEER_CHARS) return false
     if (r.startsWith(p)) return true
     return longestCommonSubstring(r, p) * 100 >= p.length * OVERLAP_PERCENT
+  }
+
+  /**
+   * The 2026-12-11 variant: a short time/number proposal echoed back as a question — peer
+   * 「10点如何」, reply 「10点怎么？」. The opening 2–4 characters match the peer's (normalized) and
+   * the raw reply asks a question; [repeatsPeer]'s prefix and overlap rules both miss it because
+   * the tails diverge within the first characters. The question-mark test runs on the raw reply —
+   * [normalize] would have stripped the trailing 「？」.
+   */
+  fun isVariantEcho(reply: String, peer: String): Boolean {
+    val p = normalize(peer)
+    val r = normalize(reply)
+    if (p.isEmpty() || r.isEmpty()) return false
+    if (p.length > VARIANT_PEER_MAX_CHARS) return false
+    if (!hasTimeOrNumber(p)) return false
+    if ('？' !in reply && '?' !in reply) return false
+    return (2..4).any { k -> p.length >= k && r.length >= k && p.take(k) == r.take(k) }
+  }
+
+  /** A number token (ASCII digit or CJK numeral) next to a time unit — "10点", "十二号", "3天". */
+  internal fun hasTimeOrNumber(text: String): Boolean {
+    val number = text.any { it in '0'..'9' } || text.any { it in "零一二三四五六七八九十百千万两" }
+    if (!number) return false
+    return text.any { it in "点号日月份周天时秒" } || "星期" in text || "小时" in text || "分钟" in text
   }
 
   /** Leading/trailing whitespace and punctuation stripped, case folded; interior kept verbatim. */
@@ -197,6 +285,10 @@ class PopopxAutoReplyDrafter(
    *  choice here; null (the hermetic default) keeps the full rule template, so tests and callers
    *  without an engine never depend on what is installed on the host. */
   private val activeModelId: () -> String? = { null },
+  /** The controlled history seam: the chat's recent real text turns, read from the local DB in
+   *  production ([popopxAutoReplyLoadHistory]). The hermetic default is empty — every caller
+   *  without a database still drafts, just without conversational memory. */
+  private val historyFor: suspend (PopopxAutoReplyIncoming) -> List<PopopxAutoReplyHistoryTurn> = { emptyList() },
   /** The device-local clock behind the prompt's time anchor; fixed clocks in tests pin the line. */
   private val clock: Clock = Clock.systemDefaultZone(),
   /** The MNN completion seam; null = no model available, fall back to the templates. */
@@ -204,10 +296,18 @@ class PopopxAutoReplyDrafter(
 ) {
   suspend fun draft(input: PopopxAutoReplyIncoming, config: PopopxAutoReplyConfig): String {
     val now = ZonedDateTime.now(clock)
-    // The light tier gets the compact template: a 0.3B model drowns in the long rule block and
-    // answers its own prompt's last instruction by echoing the peer's question back.
-    val prompt = if (PopopxAutoReplyPrompt.isCompactModel(activeModelId())) {
-      PopopxAutoReplyPrompt.buildCompact(input.text, roleNameFor(input.contactId), now)
+    val modelId = activeModelId()
+    // The window is sized by the model that would actually generate: a 0.3B model drowns in turns
+    // it cannot attend to, while a 1.7B/4B model keeps a longer multi-turn memory (2026-12-11).
+    val history = PopopxAutoReplyHistory.forPrompt(
+      raw = historyFor(input),
+      activeModelId = modelId,
+      nowMs = now.toInstant().toEpochMilli(),
+      newestPeerText = input.text,
+    )
+    // The light tier gets the compact template, the history block always rides the frame.
+    val prompt = if (PopopxAutoReplyPrompt.isCompactModel(modelId)) {
+      PopopxAutoReplyPrompt.buildCompact(input.text, roleNameFor(input.contactId), now, history)
     } else {
       PopopxAutoReplyPrompt.build(
         input.text,
@@ -216,19 +316,20 @@ class PopopxAutoReplyDrafter(
         config.customPrompt,
         roleInstructionFor(input.contactId),
         now,
+        history,
       )
     }
     val first = cleanCompletion(generate(prompt, MAX_TOKENS))
-    if (first != null && !PopopxParrotGuard.repeatsPeer(first, input.text)) return first.take(MAX_DRAFT_CHARS)
     // No completion at all (the model only reasoned / bridge dormant) keeps the persona template.
     if (first == null) return fallback(input.text, config.persona)
-    // The completion parroted the peer. One short retry with the rejection notice in front of the
-    // compact frame, then — still a parrot — the deterministic role template. Neither branch lets
-    // the echoed sentence reach the draft card.
+    if (PopopxParrotGuard.accepts(first, input.text)) return first.take(MAX_DRAFT_CHARS)
+    // The completion parroted the peer or surfaced assistant boilerplate. One short retry with the
+    // rejection notice in front of the compact frame, then — still rejected — the deterministic
+    // role template. Neither branch lets the bad completion reach the draft card.
     val retry = cleanCompletion(
-      generate(PopopxAutoReplyPrompt.buildCompactRetry(input.text, roleNameFor(input.contactId), now), MAX_TOKENS),
+      generate(PopopxAutoReplyPrompt.buildCompactRetry(input.text, roleNameFor(input.contactId), now, history), MAX_TOKENS),
     )
-    if (retry != null && !PopopxParrotGuard.repeatsPeer(retry, input.text)) return retry.take(MAX_DRAFT_CHARS)
+    if (retry != null && PopopxParrotGuard.accepts(retry, input.text)) return retry.take(MAX_DRAFT_CHARS)
     return parrotFallback(input.text, config.persona)
   }
 
@@ -251,11 +352,12 @@ class PopopxAutoReplyDrafter(
     }
   }
 
-  /** The parrot-guard fallback: a time question gets the honest "check my schedule" line (the same
-   *  answer the temporal rules name); anything else reuses the persona template. */
+  /** The parrot-guard fallback: a time question — explicit time words or a short time/number
+   *  proposal like 「10点如何」 — gets the honest "check my schedule" line (the same answer the
+   *  temporal rules name); anything else reuses the persona template. */
   fun parrotFallback(text: String, persona: PopopxAutoReplyPersona): String {
     val chinese = text.any { it.code in 0x4E00..0x9FFF }
-    if (TIME_ASK_TOKENS.any { it in text }) {
+    if (PopopxParrotGuard.hasTimeOrNumber(text) || TIME_ASK_TOKENS.any { it in text }) {
       return if (chinese) "我确认下时间回复你。" else "Let me check my schedule and get back to you."
     }
     return fallback(text, persona)
