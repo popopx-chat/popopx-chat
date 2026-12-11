@@ -81,13 +81,19 @@ if [ -z "$CORE_LIB" ]; then
   exit 1
 fi
 # The archive is GNU-format with long-name members; macOS cctools `ar` misparses that table
-# (it lists `llm.cpp.o/`), so the shape is checked with the NDK's own llvm-ar.
+# (it lists `llm.cpp.o/`), so the shape is checked with the NDK's own llvm-ar. No pipe into
+# `grep -q` here: under pipefail, grep's early exit SIGPIPEs the listing tool and the pipeline
+# goes red exactly when the members ARE present (a build5/build6 alternation caught it).
 AR_TOOL="$TOOL/bin/llvm-ar"
-if ! "$AR_TOOL" t "$CORE_LIB" | grep -qx 'llm.cpp.o' || ! "$AR_TOOL" t "$CORE_LIB" | grep -qx 'Expr.cpp.o'; then
+AR_MEMBERS=$'\n'"$("$AR_TOOL" t "$CORE_LIB")"$'\n'
+if [[ "$AR_MEMBERS" != *$'\n'llm.cpp.o$'\n'* || "$AR_MEMBERS" != *$'\n'Expr.cpp.o$'\n'* ]]; then
   echo "build-mnn-android: $CORE_LIB does not carry the LLM engine objects (MNN_SEP_BUILD=OFF shape expected)" >&2
   exit 1
 fi
 
+# -soname matters beyond hygiene: the gradle-side CMake links this file as an imported library,
+# and without a SONAME the linker records the absolute build-tree path in app-lib's DT_NEEDED,
+# which can never resolve on a device (measured: UnsatisfiedLinkError at app startup).
 "$TOOL/bin/clang++" \
   --target=aarch64-linux-android26 \
   -std=c++17 -fPIC -O2 \
@@ -97,6 +103,7 @@ fi
   "$MULTIPLATFORM/common/src/commonMain/cpp/android/mnn/popopx_mnn_jni.cpp" \
   "$CORE_LIB" \
   -static-libstdc++ -llog -lvulkan -landroid \
+  -Wl,-soname,libpopopx-mnn.so \
   -Wl,-z,max-page-size=16384 \
   -Wl,--build-id=none \
   -Wl,--gc-sections \
