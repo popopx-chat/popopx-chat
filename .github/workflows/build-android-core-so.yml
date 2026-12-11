@@ -154,7 +154,21 @@ name: build-android-core-so
 # binary with `command -v` first and passes the absolute path to sudo - the same pattern the
 # store gc step already uses.
 #
-# Relay round: 12
+# Round 48766380343 (Relay-12) cleared the PATH problem and exposed the real delete semantics:
+# all four batches still failed, now with "0 store paths deleted" and the build still dying on the
+# same missing source.drv. GCOptions::SpecificPaths walks referrers and aborts the whole call on
+# the first path that is "still alive" - a batch boundary makes every cross-batch referrer count
+# as alive, and the legacy `nix-store --delete` cannot opt out (its only flag is
+# --ignore-liveness, which skips root reachability but NOT referrer edges, "the paths must still
+# be unreferenced within the store"). Relay-13 hands every missing registration to ONE
+# `nix store delete --ignore-liveness --also-referrers` call: the walk follows referrer edges
+# across the whole registered .drv graph instead of bailing out, there are no batch boundaries to
+# cross, and the referrer closure of a .drv is only other .drv registrations
+# (queryGCReferrers -> queryReferrers; outputs never reference their deriver), so the pinned
+# outputs cannot be reached. The delete failure probe now quotes the TAIL of stderr - the head
+# is progress chatter and hid the real error for two rounds.
+#
+# Relay round: 13
 
 on:
   push:
@@ -290,32 +304,33 @@ jobs:
           done < "$RUNNER_TEMP/drv-paths.txt"
           echo "registered .drv paths: $(wc -l < "$RUNNER_TEMP/drv-paths.txt"), missing on disk: $missing_drvs"
           if [ "$missing_drvs" -gt 0 ]; then
-            # Walk the list once more, feed missing paths to batched deletes; every batch is
-            # allowed to fail without failing the step, but its stderr is kept (round 48765256078:
-            # sudo resets PATH and could not find nix-store - the absolute path from `command -v`
-            # fixes that the same way the gc step's sudo "$NIX_BIN" does).
-            NIX_STORE_BIN="$(command -v nix-store)"
-            fail=0
-            batch=()
-            flush() {
-              if [ "${#batch[@]}" -gt 0 ]; then
-                if ! timeout 180 sudo "$NIX_STORE_BIN" --delete --ignore-liveness "${batch[@]}" >/dev/null 2>"$RUNNER_TEMP/delete-err-$fail.txt"; then
-                  echo "::warning::delete batch $fail failed; first error lines:"
-                  head -3 "$RUNNER_TEMP/delete-err-$fail.txt" || true
-                  fail=$((fail + 1))
-                fi
-                batch=()
-              fi
-            }
-            while IFS= read -r p; do
+            # One delete call for every missing registration. Round 48766380343: all four
+            # 300-path batches failed with "0 store paths deleted" - in gcDeleteSpecific mode a
+            # path whose referrer walk leaves the handed-over set is "still alive", and the CLI
+            # throws on the FIRST such path, aborting the rest of that call. Cross-batch referrer
+            # edges made that the first path of every batch. --also-referrers lets the walk follow
+            # referrer edges instead of bailing out, and a single call removes the artificial
+            # boundaries. The referrer closure of a .drv is, by queryGCReferrers -> queryReferrers,
+            # only other .drv registrations (outputs do not reference their deriver), so this
+            # cannot reach the pinned outputs. The real error lines land at the END of stderr
+            # (the head of it is progress chatter), so failures quote the tail.
+            # Round 48765256078: sudo resets PATH and could not find nix-store; the absolute
+            # path from `command -v` fixes that the same way the gc step's sudo "$NIX_BIN" does.
+            NIX_BIN="$(command -v nix)"
+            mapfile -t missing_list < <(while IFS= read -r p; do
               [ -n "$p" ] || continue
-              if [ ! -e "$p" ]; then
-                batch+=("$p")
-                if [ "${#batch[@]}" -ge 300 ]; then flush; fi
-              fi
-            done < "$RUNNER_TEMP/drv-paths.txt"
-            flush
-            echo "missing .drv registrations processed; failing batches: $fail"
+              [ -e "$p" ] || printf '%s\n' "$p"
+            done < "$RUNNER_TEMP/drv-paths.txt")
+            echo "handing ${#missing_list[@]} missing .drv registrations to one delete call"
+            if ! timeout 300 sudo "$NIX_BIN" --extra-experimental-features nix-command store delete \
+                 --ignore-liveness --also-referrers "${missing_list[@]}" \
+                 >/dev/null 2>"$RUNNER_TEMP/delete-err.txt"; then
+              echo "::warning::the single delete call failed; last error lines:"
+              tail -5 "$RUNNER_TEMP/delete-err.txt" || true
+            fi
+            remaining=$(timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
+              | jq '[to_entries[] | select(.key | endswith(".drv"))] | length' 2>/dev/null || echo unknown)
+            echo "remaining .drv registrations after the delete: $remaining"
           fi
           echo '--- store narSize sum after restore ---'
           timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
