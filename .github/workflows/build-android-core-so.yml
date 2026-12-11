@@ -148,10 +148,13 @@ name: build-android-core-so
 # (4/4), the enumeration found 1189 registered .drv paths with 1186 missing on disk - and all
 # four delete batches failed, because the untrusted runner user cannot delete store paths through
 # the daemon (every other store mutation in this workflow runs under sudo for the same reason).
-# The build then died on the same unchanged r4zb0...-source.drv read. Relay-11 runs the batched
-# deletes under sudo and keeps each batch's stderr for diagnosis instead of discarding it.
+# Round 48765256078 (Relay-11) hit the same batch failure for a mundane reason: sudo resets PATH
+# to the secure_path and `nix-store` lives under /nix/var/nix/profiles/default/bin, so every batch
+# died on "sudo: 'nix-store': command not found" before touching the db. Relay-12 resolves the
+# binary with `command -v` first and passes the absolute path to sudo - the same pattern the
+# store gc step already uses.
 #
-# Relay round: 11
+# Relay round: 12
 
 on:
   push:
@@ -288,13 +291,15 @@ jobs:
           echo "registered .drv paths: $(wc -l < "$RUNNER_TEMP/drv-paths.txt"), missing on disk: $missing_drvs"
           if [ "$missing_drvs" -gt 0 ]; then
             # Walk the list once more, feed missing paths to batched deletes; every batch is
-            # allowed to fail without failing the step, but its stderr is kept (round 48763766739:
-            # all four batches failed under the unprivileged runner user; sudo is mandatory here).
+            # allowed to fail without failing the step, but its stderr is kept (round 48765256078:
+            # sudo resets PATH and could not find nix-store - the absolute path from `command -v`
+            # fixes that the same way the gc step's sudo "$NIX_BIN" does).
+            NIX_STORE_BIN="$(command -v nix-store)"
             fail=0
             batch=()
             flush() {
               if [ "${#batch[@]}" -gt 0 ]; then
-                if ! timeout 180 sudo nix-store --delete --ignore-liveness "${batch[@]}" >/dev/null 2>"$RUNNER_TEMP/delete-err-$fail.txt"; then
+                if ! timeout 180 sudo "$NIX_STORE_BIN" --delete --ignore-liveness "${batch[@]}" >/dev/null 2>"$RUNNER_TEMP/delete-err-$fail.txt"; then
                   echo "::warning::delete batch $fail failed; first error lines:"
                   head -3 "$RUNNER_TEMP/delete-err-$fail.txt" || true
                   fail=$((fail + 1))
