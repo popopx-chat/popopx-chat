@@ -168,7 +168,21 @@ name: build-android-core-so
 # outputs cannot be reached. The delete failure probe now quotes the TAIL of stderr - the head
 # is progress chatter and hid the real error for two rounds.
 #
-# Relay round: 13
+# Round 48768878296 (Relay-13) proved the .drv heal end to end: the single delete call cleared
+# 1186 registrations (3 in-disk .drv files remained), the build got PAST the IFD read that had
+# killed every round since r9, and the snapshot then carried 1187 on-disk .drv files (the
+# re-instantiated graph), so that class is now self-healing. The eval died one layer deeper, on
+# the first stat of a registered-but-missing NON-ultimate output (readline-8.2p1): the snapshot
+# LIST was still the 439 ultimate outputs plus .drv files, while the gc keeps ~10 GB of
+# non-ultimate outputs alive through the restored relay-pins roots - registered in the db,
+# absent from the shards. Relay-14 snapshots every registered path that exists on disk (the db
+# rides along; the list filters to present paths so the tar cannot name absent members) and
+# widens the set to EIGHT shards so each cache entry stays near the ~500 MB size that has never
+# 503'd - the full snapshot is ~3.7 GB compressed. Restore accepts a complete eight-shard set
+# or a legacy four-shard set (rounds 8-13 layout, a complete stream on its own); anything else
+# is the cold start.
+#
+# Relay round: 14
 
 on:
   push:
@@ -219,9 +233,12 @@ jobs:
           extra-conf: ${{ secrets.GH_PAT != '' && format('access-tokens = github.com={0}', secrets.GH_PAT) || '' }}
 
       # Shard restore: Relay-8 replaced cache-nix-action's single-entry snapshot - the unit the
-      # cache service 503'd on three rounds straight - with four ~2 GB cache entries. Keys carry
-      # the shard index plus a per-run suffix; restore-keys match the index prefix and GitHub
-      # resolves the newest match, so every round restores the latest complete set.
+      # cache service 503'd on three rounds straight - with four ~2 GB cache entries. Relay-14
+      # widens the set to eight: the snapshot now also carries the non-ultimate outputs the gc
+      # keeps alive through the relay-pins roots (~10 GB more), and eight shards keep every
+      # single cache entry around the ~500 MB size that has saved cleanly every round. Keys
+      # carry the shard index plus a per-run suffix; restore-keys match the index prefix and
+      # GitHub resolves the newest match, so every round restores the latest complete set.
       - name: Restore store shard 0
         uses: actions/cache/restore@v4
         with:
@@ -254,9 +271,43 @@ jobs:
           restore-keys: |
             nix-shard-3-
 
+      - name: Restore store shard 4
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-4.zst
+          key: nix-shard-4-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-4-
+
+      - name: Restore store shard 5
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-5.zst
+          key: nix-shard-5-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-5-
+
+      - name: Restore store shard 6
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-6.zst
+          key: nix-shard-6-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-6-
+
+      - name: Restore store shard 7
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-7.zst
+          key: nix-shard-7-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-7-
+
       - name: Materialize the restored store shards
-        # All four shards or none: the shard files are byte-ranges of one zstd stream, so a
-        # partially restored set cannot be extracted. A missing set is the cold-start first
+        # All eight shards or none: the shard files are byte-ranges of one zstd stream, so a
+        # partially restored set cannot be extracted. A set with shards 4..7 missing but 0..3
+        # present is the legacy four-shard layout from relay rounds 8-13 - a complete byte
+        # stream in its own right, extracted as such. Anything else is the cold-start first
         # round, not a failure. The nix units are stopped around the extraction because the db
         # files are overwritten wholesale; the fresh installer db is a strict subset of the
         # snapshot's db (same installer, same nix version), so nothing is lost.
@@ -264,15 +315,24 @@ jobs:
           set -uo pipefail
           D="$RUNNER_TEMP/nix-shards"
           have=0
-          for i in 0 1 2 3; do
+          for i in 0 1 2 3 4 5 6 7; do
             if [ -s "$D/shard-$i.zst" ]; then have=$((have + 1)); fi
           done
-          echo "restored shards: $have/4"
+          echo "restored shards: $have/8"
           if [ "$have" -eq 0 ]; then
             echo 'cold store: no shards to materialize'
             exit 0
           fi
-          if [ "$have" -ne 4 ]; then
+          legacy=0
+          for i in 0 1 2 3; do
+            if [ -s "$D/shard-$i.zst" ]; then legacy=$((legacy + 1)); fi
+          done
+          if [ "$have" -eq 8 ]; then
+            ORDER=(0 1 2 3 4 5 6 7)
+          elif [ "$legacy" -eq 4 ] && [ "$have" -eq 4 ]; then
+            echo 'legacy four-shard set: extracting the rounds 8-13 layout'
+            ORDER=(0 1 2 3)
+          else
             echo '::warning::incomplete shard set restored; refusing to extract a partial stream (cold store this round)'
             exit 0
           fi
@@ -282,7 +342,7 @@ jobs:
           sudo pkill -9 -f 'determinate-nixd' 2>/dev/null || true
           sudo pkill -9 -f 'nix-daemon' 2>/dev/null || true
           sleep 1
-          cat "$D"/shard-0.zst "$D"/shard-1.zst "$D"/shard-2.zst "$D"/shard-3.zst \
+          cat $(for i in "${ORDER[@]}"; do printf '%s ' "$D/shard-$i.zst"; done) \
             | zstd -dc | sudo tar -C / -xf - || echo '::warning::shard extraction returned non-zero'
           if ! sudo systemctl start nix-daemon.socket 2>/dev/null; then
             sudo systemctl start nix-daemon.service 2>/dev/null || echo '::warning::could not restart the nix daemon'
@@ -738,28 +798,29 @@ jobs:
           D="$RUNNER_TEMP/nix-shards"
           rm -rf "$D"; mkdir -p "$D"
           LIST="$RUNNER_TEMP/shard-paths.txt"
-          sed 's|^/||' "$RUNNER_TEMP/ultimate.txt" > "$LIST"
+          # Snapshot every registered path that exists on disk, not just the ultimate outputs:
+          # rounds 9-13 healed the registered-but-missing .drv class, and round 48768878296 then
+          # died on the first eval-time stat of a registered-but-missing NON-ultimate output
+          # (readline-8.2p1) - the gc keeps those paths alive through the relay-pins roots, but
+          # the snapshot never carried them (~10 GB of the post-gc narSize sum). The db rides
+          # along so the restored round sees the same validity map; this list only ever names
+          # paths that are actually on disk, so the tar cannot reference absent members.
+          timeout 300 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
+            | jq -r 'keys[]' 2>/dev/null \
+            | while IFS= read -r p; do if [ -e "$p" ]; then echo "${p#/}"; fi; done > "$LIST" || : > "$LIST"
           echo 'nix/var/nix/db' >> "$LIST"
           echo 'nix/var/nix/gcroots/relay-pins' >> "$LIST"
-          # Every .drv that exists on disk also joins the snapshot: the restored db otherwise
-          # registers derivation files the shards do not carry, and the first eval-time IFD read
-          # of a valid-but-missing .drv is a hard error (round 48762146449).
-          timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
-            | jq -r 'keys[] | select(endswith(".drv"))' 2>/dev/null \
-            | while IFS= read -r p; do if [ -e "$p" ]; then echo "${p#/}"; fi; done > "$RUNNER_TEMP/drv-members.txt" || : > "$RUNNER_TEMP/drv-members.txt"
-          cat "$RUNNER_TEMP/drv-members.txt" >> "$LIST"
-          echo "drv members: $(wc -l < "$RUNNER_TEMP/drv-members.txt")"
           sort -u "$LIST" -o "$LIST"
-          echo "tar members: $(wc -l < "$LIST")"
+          echo "tar members: $(wc -l < "$LIST") ($(grep -c '\.drv$' "$LIST" || true) of them .drv)"
           if ! sudo tar -C / -cf - -T "$LIST" | zstd -T0 -3 -q -o "$D/store.tar.zst"; then
             echo '::warning::store snapshot tar/zstd failed; no shards will be saved this round'
             exit 0
           fi
           du -b "$D/store.tar.zst"
-          split -n 4 -d -a 1 "$D/store.tar.zst" "$D/shard-"
+          split -n 8 -d -a 1 "$D/store.tar.zst" "$D/shard-"
           rm -f "$D/store.tar.zst"
           n=0
-          for i in 0 1 2 3; do
+          for i in 0 1 2 3 4 5 6 7; do
             if [ -f "$D/shard-$i" ]; then
               mv "$D/shard-$i" "$D/shard-$i.zst"
               n=$((n + 1))
@@ -801,6 +862,34 @@ jobs:
         with:
           path: ${{ runner.temp }}/nix-shards/shard-3.zst
           key: nix-shard-3-${{ github.run_id }}
+
+      - name: Save store shard 4
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-4.zst
+          key: nix-shard-4-${{ github.run_id }}
+
+      - name: Save store shard 5
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-5.zst
+          key: nix-shard-5-${{ github.run_id }}
+
+      - name: Save store shard 6
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-6.zst
+          key: nix-shard-6-${{ github.run_id }}
+
+      - name: Save store shard 7
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-7.zst
+          key: nix-shard-7-${{ github.run_id }}
 
   verdict:
     name: verdict (sanitized core build)
