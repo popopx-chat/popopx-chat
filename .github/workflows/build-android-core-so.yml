@@ -204,7 +204,23 @@ name: build-android-core-so
 # by ln -sfn each round; and the freshly rebuilt db (not the restored one) is what the next
 # shard set carries.
 #
-# Relay round: 15
+# Round 48773289882 (Relay-15) landed the db rebuild exactly as designed: restored 8/8, the
+# rebuilt db went 2116 registered -> 1693 kept (423 non-.drv ghosts dropped, load-db exit 0,
+# the rebuilt count read back at 1693), and the eval that had died on readline-8.2p1's stat
+# went all the way through haskell.nix's IFD into a REAL build - `building ...-ghc-9.6.3.drv`
+# ran for the first time in this workflow's history. The new, deeper failure: the builder
+# died with "build input ...-python3.10-babel-2.12.1 does not exist". The plan was computed
+# from on-disk .drv contents whose input .drv files had been dropped by the rebuild, so ghc's
+# input set named an output nothing could produce, and completion of the plan then reported
+# "Cannot build ...-ghc-9.6.3.drv" with the real reason only in the builder log lines. With
+# build_outcome != success and zero fresh ultimates this round, pinned=0 gated off both the
+# gc and the snapshot - the r14 shard set stays the restore source, untouched. Relay-16 drops
+# EVERY .drv registration in the same rebuild (not just the missing ones): instantiation then
+# re-writes the whole derivation graph - the mechanism relay 13 proved twice - so every plan
+# this round is computed from freshly written, mutually consistent .drv files, and the
+# rewritten drvs re-register themselves for the snapshot.
+#
+# Relay round: 16
 
 on:
   push:
@@ -432,7 +448,14 @@ jobs:
               refs = lines[i + 5:i + 5 + n]
               i += 5 + n
               infos.append([path, nar_hash, nar_size, deriver, refs])
-          keep = [inf for inf in infos if os.path.exists(inf[0])]
+          # Every .drv registration is dropped regardless of existence: a valid on-disk
+          # derivation whose input .drv had been dropped cannot be rebuilt into a complete
+          # plan (relay 15: ghc-9.6.3 started building and its builder died with
+          # "build input python3.10-babel-2.12.1 does not exist" - the input set was
+          # computed from .drv contents whose upstream .drv files were gone). Dropping the
+          # class makes instantiation re-write the whole graph exactly as relay 13 proved;
+          # the rewritten files re-register themselves and ride the next snapshot.
+          keep = [inf for inf in infos if not inf[0].endswith('.drv') and os.path.exists(inf[0])]
           keepset = {inf[0] for inf in keep}
           out = []
           for path, nar_hash, nar_size, deriver, refs in keep:
