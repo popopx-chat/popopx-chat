@@ -130,7 +130,21 @@ name: build-android-core-so
 # libraries run against a full 320-minute budget. The snapshot will grow as the build progresses;
 # at ~2.5 GB compressed per set, three full shard sets still fit under the 10 GB repository cap.
 #
-# Relay round: 9
+# Round 48762146449 (Relay-9) closed the restore loop and exposed the snapshot's one missing file
+# class. All four shards restored (the r8 entries' last-access stamps confirm the download), the
+# extraction replayed 12.5 GB of ultimate outputs in ~60 s, and the flake evaluated its way through
+# input unpacking to haskell.nix's IFD - then died in 40 s with `error: opening file
+# /nix/store/r4zb0...-source.drv: No such file or directory`. The snapshot carried the ultimate
+# OUTPUTS but no derivation files, so the restored db registers every .drv as valid while the files
+# are absent; instantiation skips writing a valid .drv, and the first eval-time read of one is a
+# hard error. Relay-10 repairs the restored store instead of re-snapshotting blindly: after the
+# extraction it deletes the registrations of every registered-but-missing .drv (batched
+# `nix-store --delete --ignore-liveness`), which forces eval to re-instantiate and re-write exactly
+# the .drv graph it needs, and the snapshot now also tars every .drv that exists on disk, so the
+# next shard set heals the class for good. A round that fails this way costs ~10 minutes, not five
+# hours, so further file-class gaps surface cheaply.
+#
+# Relay round: 10
 
 on:
   push:
@@ -251,6 +265,43 @@ jobs:
           fi
           sleep 2
           timeout 30 nix --extra-experimental-features nix-command store ping || echo '::warning::nix store ping failed after the restore'
+          # Round 48762146449: the shard set carries the ultimate outputs but no .drv files, and
+          # the restored db registers every missing .drv as valid - instantiation then skips
+          # writing it and the first eval-time read dies with a hard "No such file" error after
+          # 40 s. Delete the registrations of every registered-but-missing .drv so eval rewrites
+          # exactly the derivation graph it needs; tolerant by design, a failure here only costs
+          # one cheap round.
+          timeout 180 nix --extra-experimental-features nix-command path-info --json --all > "$RUNNER_TEMP/restored-paths.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/restored-paths.json"
+          jq -r 'to_entries[] | select(.key | endswith(".drv")) | .key' "$RUNNER_TEMP/restored-paths.json" 2>/dev/null > "$RUNNER_TEMP/drv-paths.txt" || : > "$RUNNER_TEMP/drv-paths.txt"
+          missing_drvs=0
+          while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            if [ ! -e "$p" ]; then missing_drvs=$((missing_drvs + 1)); fi
+          done < "$RUNNER_TEMP/drv-paths.txt"
+          echo "registered .drv paths: $(wc -l < "$RUNNER_TEMP/drv-paths.txt"), missing on disk: $missing_drvs"
+          if [ "$missing_drvs" -gt 0 ]; then
+            # Walk the list once more, feed missing paths to batched deletes; every batch is
+            # allowed to fail without failing the step.
+            fail=0
+            batch=()
+            flush() {
+              if [ "${#batch[@]}" -gt 0 ]; then
+                if ! timeout 180 nix-store --delete --ignore-liveness "${batch[@]}" >/dev/null 2>&1; then
+                  fail=$((fail + 1))
+                fi
+                batch=()
+              fi
+            }
+            while IFS= read -r p; do
+              [ -n "$p" ] || continue
+              if [ ! -e "$p" ]; then
+                batch+=("$p")
+                if [ "${#batch[@]}" -ge 300 ]; then flush; fi
+              fi
+            done < "$RUNNER_TEMP/drv-paths.txt"
+            flush
+            echo "missing .drv registrations deleted; failing batches: $fail"
+          fi
           echo '--- store narSize sum after restore ---'
           timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
             | jq '[.[] | select(type == "object") | .narSize] | add // 0' 2>/dev/null || echo unknown
@@ -660,6 +711,15 @@ jobs:
           sed 's|^/||' "$RUNNER_TEMP/ultimate.txt" > "$LIST"
           echo 'nix/var/nix/db' >> "$LIST"
           echo 'nix/var/nix/gcroots/relay-pins' >> "$LIST"
+          # Every .drv that exists on disk also joins the snapshot: the restored db otherwise
+          # registers derivation files the shards do not carry, and the first eval-time IFD read
+          # of a valid-but-missing .drv is a hard error (round 48762146449).
+          timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
+            | jq -r 'keys[] | select(endswith(".drv"))' 2>/dev/null \
+            | while IFS= read -r p; do if [ -e "$p" ]; then echo "${p#/}"; fi; done > "$RUNNER_TEMP/drv-members.txt" || : > "$RUNNER_TEMP/drv-members.txt"
+          cat "$RUNNER_TEMP/drv-members.txt" >> "$LIST"
+          echo "drv members: $(wc -l < "$RUNNER_TEMP/drv-members.txt")"
+          sort -u "$LIST" -o "$LIST"
           echo "tar members: $(wc -l < "$LIST")"
           if ! sudo tar -C / -cf - -T "$LIST" | zstd -T0 -3 -q -o "$D/store.tar.zst"; then
             echo '::warning::store snapshot tar/zstd failed; no shards will be saved this round'
