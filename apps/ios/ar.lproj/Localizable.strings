@@ -5748,3 +5748,4 @@
 "Fastest lightweight pick" = "الخيار الخفيف الأسرع";
 "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "ردود فورية · مصمّم للهواتف: الرد التلقائي والمسودات وتحليل المواعيد تستجيب خلال أجزاء من الثانية، ويكتمل التنزيل في ثوانٍ.";
 "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "لا توجد ذاكرة تشغيل (RAM) حرة كافية لـ %@: يلزم نحو %@، والمتاح نحو %@. الطراز الأخف %@ يبقى جاهزًا في هذه الحالة — جرّب استخدامه بدلاً من ذلك.";
+"Turn on the dual-code switch first" = "شغّل مفتاح التدمير الذاتي بالرمزين أولًا";

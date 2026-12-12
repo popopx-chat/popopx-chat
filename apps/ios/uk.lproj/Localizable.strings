@@ -9953,3 +9953,4 @@ alert title */
 "Fastest lightweight pick" = "Найшвидший легкий вибір";
 "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Миттєві відповіді · створено для телефонів: автовідповіді, чернетки та розпізнавання розкладу відповідають за мілісекунди, а завантаження завершується за секунди.";
 "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "Недостатньо вільної оперативної пам'яті (RAM) для %@: потрібно близько %@, доступно близько %@. Легша модель %@ у цій ситуації залишається готовою — перемкніться на неї.";
+"Turn on the dual-code switch first" = "Спершу ввімкніть перемикач самознищення за подвійним кодом";

@@ -30,6 +30,11 @@ struct POPOPXApp: App {
     @State private var enteredBackgroundAuthenticated: TimeInterval? = nil
 
     init() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-DuressKeychainProbe") {
+            PopopxDuressKeychain.runProbeAndExit()
+        }
+        #endif
         // The chat core's runtime used to be initialised in a synchronous hop on this thread, so
         // the first frame waited for the RTS even when no chat-core call was about to happen.
         // Start it here and let the FFI lanes await readiness at their first use.

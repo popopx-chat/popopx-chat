@@ -7319,3 +7319,4 @@ server test failure */
 "Fastest lightweight pick" = "Nejrychlejší odlehčená volba";
 "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Okamžité odpovědi · navrženo pro telefony: automatické odpovědi, koncepty a rozpoznávání rozvrhů odpovídají v řádu milisekund a stahování je hotové během sekund.";
 "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "Nedostatek volné operační paměti (RAM) pro %@: je potřeba asi %@, k dispozici je asi %@. Lehčí %@ v této situaci zůstává připravený — přejděte na něj.";
+"Turn on the dual-code switch first" = "Nejdřív zapněte přepínač sebedestrukce dvojím heslem";

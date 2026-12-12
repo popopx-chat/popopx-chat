@@ -8018,3 +8018,4 @@ server test failure */
 "Fastest lightweight pick" = "Най-бързата лека препоръка";
 "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Моментални отговори · създаден за телефони: автоматичните отговори, черновите и разпознаването на графици отговарят за милисекунди, а изтеглянето приключва за секунди.";
 "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "Няма достатъчно свободна оперативна памет (RAM) за %@: нужни са около %@, налични са около %@. По-лекият %@ остава готов в тази ситуация — преминете към него.";
+"Turn on the dual-code switch first" = "Първо включи превключвателя за самоунищожение с два кода";

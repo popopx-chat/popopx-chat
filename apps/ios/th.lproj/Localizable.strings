@@ -6865,3 +6865,4 @@ server test failure */
 "Fastest lightweight pick" = "ตัวเลือกเบาเร็วที่สุด";
 "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "ตอบกลับทันที · ออกแบบสำหรับสมาร์ทโฟน: ตอบกลับอัตโนมัติ ฉบับร่าง และการวิเคราะห์ตารางเวลาตอบสนองภายในมิลลิวินาที และดาวน์โหลดเสร็จในไม่กี่วินาที";
 "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "หน่วยความจำปฏิบัติการ (RAM) ว่างไม่พอสำหรับ %@: ต้องการประมาณ %@ มีว่างประมาณ %@ รุ่นเบากว่า %@ ยังพร้อมใช้งานในสถานการณ์นี้ — ลองสลับไปใช้แทน";
+"Turn on the dual-code switch first" = "เปิดสวิตช์โค้ดคู่ก่อน";

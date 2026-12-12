@@ -10830,3 +10830,4 @@ alert title */
 "Fastest lightweight pick" = "A leggyorsabb könnyű választás";
 "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Azonnali válaszok · telefonra tervezve: az automatikus válasz, a piszkozatok és a naptárfelismerés ezredmásodpercek alatt válaszol, a letöltés pedig másodpercek alatt befejeződik.";
 "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "Nincs elég szabad futási memória (RAM) a(z) %@ betöltéséhez: körülbelül %@ szükséges, körülbelül %@ érhető el. A könnyebb %@ ebben a helyzetben is készen áll — váltson arra.";
+"Turn on the dual-code switch first" = "Előbb kapcsold be a dupla kódos önmegsemmisítés kapcsolót";

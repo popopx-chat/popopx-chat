@@ -124,7 +124,7 @@ struct PopopxAntiTheftSettingsView: View {
     @State private var nativePasscode = ""
     @State private var nativeSelfDestructCode = ""
 
-    /// Error text during the write: holds only the fifteen verbatim sentences of `PopopxDuressSetupError.errorDescription`,
+    /// Error text during the write: holds only the seventeen verbatim sentences of `PopopxDuressSetupError.errorDescription`,
     /// this page writes no synonymous copy of its own.
     @State private var pinFeedback: String?
     @State private var isWritingPins = false
@@ -170,9 +170,6 @@ struct PopopxAntiTheftSettingsView: View {
     /// Regenerate = the old sheet is voided on the spot, so like "write the two codes" it is a red double confirmation.
     /// That confirmation only appears after the identity gate has passed; see `proveIdentityForRegenerate()`.
     @State private var showsMnemonicRegenDialog = false
-    /// The new word set generated together with the entry password: after a successful setup it stays on the sheet, waiting for the owner to personally tap "I have copied it down".
-    /// The sheet does not auto-close — closing it the moment it pops up would throw away the only chance to copy it down.
-    @State private var freshMnemonic: [String]?
 
     init() {}
 
@@ -204,9 +201,17 @@ struct PopopxAntiTheftSettingsView: View {
             .popopxAnimation(PopopxSpring.fluid, value: animationKey, reduceMotion: reduceMotion)
         }
         .background(PopopxPalette.base)
+        // Explicit bottom clearance so the closing note can never end up tucked under the floating tab bar
+        // (the device report's bottom-occlusion symptom; this inset is additive to whatever the system reserves).
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: PopopxMetrics.spaceL)
+        }
         .navigationTitle(Copy.pageTitle)
         // This page is a pushed first-level subpage (Me → Privacy & security → this page); the title goes inline so the first card is not pushed off screen.
         .navigationBarTitleDisplayMode(.inline)
+        // The same opaque-glass bar the sibling settings pages carry. Without it the bar is fully transparent and the
+        // content seen through it while scrolling reads as "the top is cut in half" (the device report's top-occlusion symptom).
+        .toolbarBackground(PopopxMaterial.bar, for: .navigationBar)
     }
 
     /// Sheets and lifecycle hooks. At this layer `pageContent` is already a settled opaque type, so the long chain below
@@ -215,7 +220,7 @@ struct PopopxAntiTheftSettingsView: View {
     private var wrapped: some View {
         pageContent
         .sheet(isPresented: $showsPinSheet) {
-            pinSetupSheet
+            pinSetupFormSheet
         }
         .sheet(isPresented: $showsTimeoutSheet) {
             timeoutSheet
@@ -294,8 +299,12 @@ struct PopopxAntiTheftSettingsView: View {
         }
         // Closing the view sheet = the 12 cleartext words disappear from the interface. The next view requires verifying the entry password all over again;
         // nowhere on this page is the word set cached into a `didSet`, UserDefaults, or any "seen before" state.
+        // The re-read is for the row/card status: a first word set generated inside the sheet must flip this page to 「已生成」 the moment it closes.
         .onChange(of: showsMnemonicSheet) { _, opened in
-            if !opened { clearMnemonicFields() }
+            if !opened {
+                clearMnemonicFields()
+                duress.refreshConfiguration()
+            }
         }
     }
 
@@ -695,12 +704,17 @@ struct PopopxAntiTheftSettingsView: View {
                 PopopxHaptics.impact(.light)
                 duress.refreshConfiguration()
                 clearMnemonicFields()
-                freshMnemonic = nil
                 showsMnemonicSheet = true
+                // No word set yet (“Generate now” on the row): the tap itself starts the generation, so the owner lands
+                // directly on the display page with the 12 words in it. The device report's "the button does nothing" had
+                // two causes — the whole row was disabled while no normal code existed, and the sheet behind it showed a
+                // second "press to generate" step. This tap now proves the first half wrong and skips the second.
+                if !duress.mnemonicConfigured {
+                    Task { @MainActor in await regenerateMnemonic() }
+                }
             }
             .accessibilityIdentifier("popopx.antiTheft.mnemonicEntry")
             .accessibilityValue(mnemonicRowValue)
-            .disabled(!duress.normalConfigured)
             // The consequence is stated in the open instead of waiting for the owner to run into it on the lock screen: resetting clears the emergency-erasure password to "not set".
             // This sentence and the red sentence in `lockoutCard` are this page's only two dangerInk notes, and both point in irreversible directions.
             AntiTheftDivider()
@@ -810,37 +824,6 @@ struct PopopxAntiTheftSettingsView: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
-    }
-
-    /// The copy-down page after a successful write. It offers no input field and no "regenerate": the owner just tapped
-    /// "write these two codes", and the only thing this screen must accomplish is copying the 12 words onto paper. To get a different set,
-    /// close it and redo it from the mnemonic cell.
-    ///
-    /// Offers only the `.large` detent: those 12 cells plus two explanation lines would be half clipped at `.medium`,
-    /// and a copy-down page with words clipped off is worse than no such screen at all — the owner would think they have copied everything.
-    private func mnemonicCaptureSheet(_ words: [String]) -> some View {
-        NavigationStack {
-            PopopxSheetContainer(Copy.mnemonicCaptureTitle, subtitle: Copy.mnemonicCaptureSubtitle) {
-                PopopxSectionCard(Copy.mnemonicSheetGroup, footnote: Copy.mnemonicSheetFootnote) {
-                    mnemonicWordGrid(words)
-                }
-                PopopxSectionCard(Copy.mnemonicSheetPaperGroup, footnote: nil) {
-                    warningLine(Copy.mnemonicSheetPaperNote)
-                }
-            } footer: {
-                PopopxButton(Copy.mnemonicCaptureDone, systemImage: "checkmark") {
-                    showsPinSheet = false
-                }
-                .padding(PopopxMetrics.spaceM)
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(Copy.close) { showsPinSheet = false }
-                }
-            }
-        }
-        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
 
@@ -1116,20 +1099,6 @@ struct PopopxAntiTheftSettingsView: View {
 
     // MARK: dual-password setup sheet
 
-    /// Two mutually exclusive interfaces at the same sheet position: the form that fills in the two codes, and the copy-down page that appears right after a successful write.
-    ///
-    /// Split into two screens rather than inserting an `if` into that form: after a successful write the six input fields have nothing left to do,
-    /// and keeping them only hands out one more chance to click "write these two codes" — that click would overwrite what was just written
-    /// with a brand-new salt, while the interface would say nothing but "what on earth did I just write".
-    @ViewBuilder
-    private var pinSetupSheet: some View {
-        if let words = freshMnemonic {
-            mnemonicCaptureSheet(words)
-        } else {
-            pinSetupFormSheet
-        }
-    }
-
     private var pinSetupFormSheet: some View {
         NavigationStack {
             PopopxSheetContainer(Copy.pinSheetTitle, subtitle: Copy.pinSheetSubtitle) {
@@ -1166,8 +1135,18 @@ struct PopopxAntiTheftSettingsView: View {
                     AntiTheftDivider()
                     pinStateLine(duressPin, confirming: duressConfirm)
                 }
-                if let pinFeedback {
-                    PopopxSectionCard {
+                PopopxSectionCard(Copy.pinIrreversibleGroup, footnote: nil) {
+                    Text(Copy.pinIrreversibleNote)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } footer: {
+                // The refusal reason sits **directly above the write button**, not inside the scroll: the device report showed a
+                // toast reading “nothing was written, see the reason above” while the reason card was scrolled out of sight —
+                // and a second defect wiped that card in the same frame (see `writePins`' catch branches). Both are fixed here.
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                    if let pinFeedback {
                         HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceXS) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(PopopxType.microTag)
@@ -1178,24 +1157,32 @@ struct PopopxAntiTheftSettingsView: View {
                                 .font(PopopxType.caption)
                                 .foregroundStyle(PopopxPalette.dangerInk)
                                 .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(PopopxMetrics.spaceS)
+                        .background(
+                            PopopxPalette.dangerFill.opacity(0.12),
+                            in: .rect(cornerRadius: PopopxMetrics.radiusControl)
+                        )
+                        .accessibilityIdentifier("popopx.antiTheft.pinError")
                     }
-                }
-                PopopxSectionCard(Copy.pinIrreversibleGroup, footnote: nil) {
-                    Text(Copy.pinIrreversibleNote)
-                        .font(PopopxType.caption)
-                        .foregroundStyle(PopopxPalette.labelSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            } footer: {
-                PopopxButton(
-                    Copy.pinWriteButton,
-                    systemImage: "lock.fill",
-                    role: .destructive,
-                    isLoading: isWritingPins
-                ) {
-                    showsCommitDialog = true
+                    PopopxButton(
+                        Copy.pinWriteButton,
+                        systemImage: "lock.fill",
+                        role: .destructive,
+                        isLoading: isWritingPins
+                    ) {
+                        // A draft this page can already prove invalid never reaches the red confirmation dialog: the reason
+                        // appears on the spot, in the sentence the manager would have thrown.
+                        if let refusal = pinDraftRefusal() {
+                            pinFeedback = refusal
+                            PopopxHaptics.notice(.warning)
+                            toast.show(refusal, kind: .danger)
+                        } else {
+                            showsCommitDialog = true
+                        }
+                    }
                 }
                 .padding(PopopxMetrics.spaceM)
             }
@@ -1290,63 +1277,81 @@ struct PopopxAntiTheftSettingsView: View {
         return first == second ? Copy.pinStateMatched : Copy.pinStateMismatched
     }
 
-    /// Write the two codes. The validation order follows module 3's constraints: first locally judge the format and "the two codes are identical" (this layer can produce
-    /// the `pinsMustDiffer` wording on the spot), then hand off to `setNormalPin`/`setDuressPin`, letting the true gate at the derived-value level
-    /// make the final verdict (the constant-time comparison inside `setDuressPin` that "re-derives once more with the regular record's own salt").
-    ///
-    /// The native entry code's migration is not this page's concern: it lives inside `setNormalPin`, after these two local checks and before any Keychain
-    /// write (PopopxDuressAuthManager.swift:1358-1363), so on a mistyped old code not even the regular code hits disk.
-    private func writePins() async {
-        pinFeedback = nil
+    /// Everything the transaction refuses for a reason this page can already prove, in the same order `setBothPins` checks it.
+    /// Returning nil means "let the red confirmation appear". The sentences are the manager's own `errorDescription` cases,
+    /// so the page and the manager never tell two versions of the same refusal.
+    private func pinDraftRefusal() -> String? {
+        guard duress.duressEnabled else {
+            return PopopxDuressSetupError.duressSwitchOff.errorDescription
+        }
         guard PopopxDuressAuthManager.isValidPin(normalPin),
               PopopxDuressAuthManager.isValidPin(duressPin) else {
-            pinFeedback = PopopxDuressSetupError.malformedPin.errorDescription
-            PopopxHaptics.notice(.warning)
-            toast.show(Copy.pinToastRejected, kind: .danger)
-            return
+            return PopopxDuressSetupError.malformedPin.errorDescription
         }
-        // The local check is "what can be said on the spot"; the manager's check is "what is finally computed". Both sentences use the
-        // same case of the same enum, so there are not two copies of the wording.
+        // Both confirmation fields are judged here as well, not only inside the manager: a confirmation typo is the most common
+        // refusal, and it must be named on the spot instead of after the irreversible red dialog has already been confirmed.
+        guard normalPin == normalConfirm, duressPin == duressConfirm else {
+            return PopopxDuressSetupError.pinConfirmMismatch.errorDescription
+        }
         guard normalPin != duressPin else {
-            pinFeedback = PopopxDuressSetupError.pinsMustDiffer.errorDescription
+            return PopopxDuressSetupError.pinsMustDiffer.errorDescription
+        }
+        return nil
+    }
+
+    /// Write the two codes. The draft check above runs first (format, both confirmation fields, the two codes differ), then the
+    /// transactional manager call, whose own gates remain the final word (the constant-time comparison inside `setDuressPin`
+    /// that "re-derives once more with the regular record's own salt").
+    ///
+    /// The native entry code's migration is not this page's concern: it lives inside `setNormalPin`, after these local checks and before any Keychain
+    /// write, so on a mistyped old code not even the regular code hits disk.
+    private func writePins() async {
+        pinFeedback = nil
+        // The confirmation dialog stays open while the fields behind it could change; re-ask every question before touching the Keychain.
+        if let refusal = pinDraftRefusal() {
+            pinFeedback = refusal
             PopopxHaptics.notice(.warning)
-            toast.show(Copy.pinToastRejected, kind: .danger)
+            toast.show(refusal, kind: .danger)
             return
         }
         isWritingPins = true
         defer { isWritingPins = false }
         do {
-            let generated = try await duress.setNormalPin(
-                normalPin,
-                confirming: normalConfirm,
+            // One transactional call: the manager re-checks the switch, the format, both confirmation fields and "the two codes
+            // differ" ahead of the first write, so a mistyped confirmation can no longer leave the regular record (and its generated
+            // phrase) behind while reporting failure — the field report's "cannot save" arrived over exactly such a half-write.
+            try await duress.setBothPins(
+                normal: normalPin,
+                normalConfirm: normalConfirm,
+                duress: duressPin,
+                duressConfirm: duressConfirm,
                 nativePasscode: nativePasscode,
                 nativeSelfDestructCode: nativeSelfDestructCode
             )
-            try await duress.setDuressPin(duressPin, confirming: duressConfirm)
+            // Success always closes the sheet and returns to the page, whose two status rows are re-read from the Keychain right here —
+            // the owner sees 「已设置」 without doing anything else. A first word set that `setNormalPin` generated along the way is not lost:
+            // the mnemonic card flips to 「已生成」 and the words stay viewable/gatable through that row (the old build parked this sheet
+            // on a copy-down screen instead, which the device report experienced as "saving never returns to the page").
             clearPinFields()
-            // This call may have generated the 12 words along the way (`setNormalPin` generates only when "no mnemonic existed before",
-            // returns nil if one exists, and never overwrites the sheet in hand). If words come back, the sheet **does not close**: this array is
-            // their only appearance on the interface in readable form; close it and they can never be reassembled — the manager keeps
-            // both the derived value and the readable plaintext as two records, but "re-viewing" requires passing verification again (entry password or Face ID) to reach.
-            if let generated, !generated.isEmpty {
-                freshMnemonic = generated
-            } else {
-                showsPinSheet = false
-            }
+            showsPinSheet = false
+            duress.refreshConfiguration()
             PopopxHaptics.notice(.success)
             toast.show(Copy.pinToastWritten, kind: .encrypted)
         } catch let setup as PopopxDuressSetupError {
-            // The fifteen `errorDescription` sentences are displayed verbatim, not rewritten or processed.
-            pinFeedback = setup.errorDescription
+            // The seventeen `errorDescription` sentences are displayed verbatim, not rewritten or processed.
+            // Order matters: `clearPinFields()` also nils `pinFeedback`, so fields are cleared first and the sentence is set second —
+            // the old order wiped the very reason this screen exists to show, leaving only a toast that said "see the reason above"
+            // with nothing above it. The toast now carries the specific sentence as well.
             clearPinFields()
+            pinFeedback = setup.errorDescription
             PopopxHaptics.notice(.error)
-            toast.show(Copy.pinToastRejected, kind: .danger)
+            toast.show(setup.errorDescription ?? Copy.pinUnexpectedFailure, kind: .danger)
         } catch {
             // At this point only errors from outside this module remain (which theoretically should not occur). This sentence likewise echoes back no input.
-            pinFeedback = Copy.pinUnexpectedFailure
             clearPinFields()
+            pinFeedback = Copy.pinUnexpectedFailure
             PopopxHaptics.notice(.error)
-            toast.show(Copy.pinToastRejected, kind: .danger)
+            toast.show(Copy.pinUnexpectedFailure, kind: .danger)
         }
     }
 
@@ -1356,15 +1361,15 @@ struct PopopxAntiTheftSettingsView: View {
         toast.show(Copy.duressCleared, kind: .danger)
     }
 
-    /// Clears the six input fields, that feedback sentence, and the "incidentally generated 12 words" in one go. A passphrase's interface copy should not
+    /// Clears the six input fields and that feedback sentence in one go. A passphrase's interface copy should not
     /// outlive the occasion it is used for.
     /// The two native cells (entry code, ghost self-destruct code) are included, covering the "old code typed wrong" case too (both
     /// `...Incorrect` go through the same catch): better to make the owner retype the old code than let it survive one more redraw on the page.
     /// The two cells are mutually exclusive on the same page (`nativeEntryPasswordActive` and `nativeSelfDestructGhostActive`
     /// can never both be true), but the clearing does not check this condition — one fewer line of judgement is one more chance to break it later.
     ///
-    /// `freshMnemonic` is in it too, so `writePins`' success branch must be "clear first, then assign":
-    /// the other order amounts to wiping the words the moment they were copied down.
+    /// Because this also nils `pinFeedback`, every caller that has a sentence to show must set it **after** this call,
+    /// never before (the old `writePins` catch branches had it backwards and silently erased the refusal reason).
     private func clearPinFields() {
         normalPin = ""
         normalConfirm = ""
@@ -1373,7 +1378,6 @@ struct PopopxAntiTheftSettingsView: View {
         nativePasscode = ""
         nativeSelfDestructCode = ""
         pinFeedback = nil
-        freshMnemonic = nil
     }
 
     // MARK: what account to hand over after self-destruct (retention strategy, choose one of three)
@@ -1999,7 +2003,7 @@ private struct AntiTheftDivider: View {
 
 // MARK: - copy
 
-/// Every Chinese sentence on the page appears exactly once here. The fifteen failure sentences for dual-password writing and mnemonic viewing are not here: those fifteen are
+/// Every Chinese sentence on the page appears exactly once here. The seventeen failure sentences for dual-password writing and mnemonic viewing are not here: those seventeen are
 /// quoted verbatim from `PopopxDuressSetupError.errorDescription`; copying them over would produce two sets of wording.
 private enum Copy {
     static let pageTitle = NSLocalizedString("Anti-theft lock & self-destruct", comment: "")
@@ -2160,9 +2164,6 @@ private enum Copy {
     static let mnemonicToastGenerated = NSLocalizedString("Mnemonic phrase generated, please copy it down now", comment: "")
     static let mnemonicGenerateFailed = NSLocalizedString("Nothing generated: the write to secure storage failed, and this device is still in the state of having no mnemonic phrase", comment: "")
     static let mnemonicUnexpectedFailure = NSLocalizedString("The read failed, please try again later", comment: "")
-    static let mnemonicCaptureTitle = NSLocalizedString("Copy down these 12 words", comment: "")
-    static let mnemonicCaptureSubtitle = NSLocalizedString("Both codes have been written. This screen is the first, and possibly the last, time their mnemonic phrase is shown in full.", comment: "")
-    static let mnemonicCaptureDone = NSLocalizedString("I have copied it down. Close", comment: "")
 
     // progressive anti-brute-force
     static let groupLockout = NSLocalizedString("Cool-down after wrong entries", comment: "")

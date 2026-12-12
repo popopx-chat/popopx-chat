@@ -195,6 +195,16 @@ enum PopopxDuressSetupError: Error, Equatable, LocalizedError {
     case pinsMustDiffer
     /// Setting the duress code before any regular code exists.
     case normalPinRequiredFirst
+    /// The master switch is off. This used to be reported as `keychainWriteFailed`, which sent the field report "the two codes cannot be saved"
+    /// looking for a storage fault while the real cause was the switch: its `didSet` deletes the duress record when turned off, so a code written
+    /// while disarmed would not survive arming it later. The settings page now checks this before writing anything, and this case keeps every other
+    /// caller from hearing the false "secure storage refused" sentence.
+    case duressSwitchOff
+    /// One of the two confirmation fields does not repeat its code. Reported with the same sentence the input line already shows
+    /// ("The two entries do not match"), and — the point of `setBothPins` — it is decided before the first write:
+    /// when this was only caught inside `setDuressPin`, a mistyped duress confirmation reached the Keychain after `setNormalPin`
+    /// had already written the regular record and generated a phrase, so "the two codes cannot be saved" was again said over a half-written state.
+    case pinConfirmMismatch
     /// The Keychain write was refused (device not unlocked, or the item is not writable).
     case keychainWriteFailed
     /// The native entry code (`kcAppPassword`) is still on, but the interface did not collect the one input used to confirm the migration.
@@ -238,6 +248,8 @@ enum PopopxDuressSetupError: Error, Equatable, LocalizedError {
         case .malformedPin: return NSLocalizedString("Enter exactly 6 digits", comment: "")
         case .pinsMustDiffer: return NSLocalizedString("The duress code cannot be the same as the normal code", comment: "")
         case .normalPinRequiredFirst: return NSLocalizedString("Set the normal code first", comment: "")
+        case .duressSwitchOff: return NSLocalizedString("Turn on the dual-code switch first", comment: "")
+        case .pinConfirmMismatch: return NSLocalizedString("The two entries do not match", comment: "")
         case .keychainWriteFailed: return NSLocalizedString("Cannot write to secure storage, please try again later", comment: "")
         case .nativePasscodeRequired: return NSLocalizedString("Enter the entry passcode this device already uses, so the duplicate unlock keyboard can be removed", comment: "")
         case .nativePasscodeIncorrect: return NSLocalizedString("The existing entry passcode is incorrect; nothing was changed", comment: "")
@@ -720,7 +732,11 @@ enum PopopxDuressKeychain {
         SecItemDelete(query as CFDictionary)
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        let status = SecItemAdd(query as CFDictionary, nil)
+        if status != errSecSuccess {
+            logger.error("duress keychain: add failed \(status) for \(account)")
+        }
+        return status == errSecSuccess
     }
 
     /// Delete. The return code is not checked for `errSecItemNotFound`: for a self-destruct, "it was never there" is already done.
@@ -755,7 +771,11 @@ enum PopopxDuressKeychain {
         SecItemDelete(query as CFDictionary)
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        let status = SecItemAdd(query as CFDictionary, nil)
+        if status != errSecSuccess {
+            logger.error("duress keychain: add(string) failed \(status) for \(account)")
+        }
+        return status == errSecSuccess
     }
 
     // MARK: Cooldown record
@@ -773,6 +793,61 @@ enum PopopxDuressKeychain {
         else { return nil }
         return record
     }
+
+    #if DEBUG
+    /// Device-console probe, launched with the `-DuressKeychainProbe` argument: runs the exact add/read/delete triple of `write`
+    /// twice — once with the explicit access group, once without — and prints the raw OSStatus of every step. It exists to tell
+    /// "this signing profile does not grant the group" (add fails with -34018 only in the explicit-group round) apart from
+    /// "the Keychain itself is refusing" (both rounds fail); the values never leave `stdout`, and the process exits when done.
+    static func runProbeAndExit() {
+        let probeAccount = "popopx.duress.probe"
+        func message(_ status: OSStatus) -> String {
+            (SecCopyErrorMessageString(status, nil) as String?) ?? "?"
+        }
+        func step(_ label: String, _ body: () -> OSStatus) {
+            let status = body()
+            print("DURESS-PROBE \(label): \(status) \(message(status))")
+            fflush(stdout)
+        }
+        func roundtrip(_ variant: String, group: String?) {
+            func query() -> [String: Any] {
+                var q: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: service,
+                    kSecAttrAccount as String: probeAccount,
+                ]
+                if let group { q[kSecAttrAccessGroup as String] = group }
+                return q
+            }
+            step("\(variant) delete-before") { SecItemDelete(query() as CFDictionary) }
+            var add = query()
+            add[kSecValueData as String] = Data("probe".utf8)
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            step("\(variant) add") { SecItemAdd(add as CFDictionary, nil) }
+            step("\(variant) read") {
+                var read = query()
+                read[kSecReturnData as String] = true
+                read[kSecMatchLimit as String] = kSecMatchLimitOne
+                var result: AnyObject?
+                return SecItemCopyMatching(read as CFDictionary, &result)
+            }
+            step("\(variant) delete-after") { SecItemDelete(query() as CFDictionary) }
+        }
+        roundtrip("explicit-group", group: accessGroup)
+        roundtrip("no-group", group: nil)
+        // State dump: which refusal path the next in-app write would actually take on this device. Facts only — the records'
+        // existence, never their contents.
+        print("DURESS-PROBE state duressEnabled=\(UserDefaults.standard.object(forKey: DEFAULT_ANTI_THEFT_DURESS_ENABLED) == nil ? "default(true)" : "\(UserDefaults.standard.bool(forKey: DEFAULT_ANTI_THEFT_DURESS_ENABLED))")")
+        print("DURESS-PROBE state normal=\(exists(normalAccount)) duress=\(exists(duressAccount)) mnemonic=\(exists(mnemonicAccount)) phrase=\(exists(mnemonicPhraseAccount))")
+        let nativeEntry = kcAppPassword.get() != nil
+        let nativeGhost = kcAppPassword.get() == nil
+            && (kcSelfDestructPassword.get() != nil || UserDefaults.standard.bool(forKey: DEFAULT_LA_SELF_DESTRUCT))
+        print("DURESS-PROBE state nativeEntryPasswordActive=\(nativeEntry) nativeSelfDestructGhostActive=\(nativeGhost)")
+        print("DURESS-PROBE done")
+        fflush(stdout)
+        exit(0)
+    }
+    #endif
 
     /// Writes the cooldown record using "update first, add if missing": clear-then-add would turn any failed write into **deleting the old record too**,
     /// and this record says "how many times this person has already guessed wrong" — wiping it hands those attempts back.
@@ -1373,7 +1448,7 @@ final class PopopxDuressAuthManager {
 
     /// Set/change the duress code. Two hard constraints: the format, and that it must not equal the regular code.
     func setDuressPin(_ first: String, confirming second: String) async throws {
-        guard duressEnabled else { throw PopopxDuressSetupError.keychainWriteFailed }
+        guard duressEnabled else { throw PopopxDuressSetupError.duressSwitchOff }
         guard normalConfigured else { throw PopopxDuressSetupError.normalPinRequiredFirst }
         guard Self.isValidPin(first), first == second else { throw PopopxDuressSetupError.malformedPin }
         guard let normal = PopopxDuressKeychain.read(PopopxDuressKeychain.normalAccount) else {
@@ -1396,6 +1471,34 @@ final class PopopxDuressAuthManager {
             throw PopopxDuressSetupError.keychainWriteFailed
         }
         duressConfigured = true
+    }
+
+    /// Both codes as one transaction. Every local consistency check — the switch, the format of both codes, both confirmation
+    /// fields, and "the two codes differ" — runs before the first Keychain write, so any mistyped field leaves the storage
+    /// exactly as it was. Calling `setNormalPin` then `setDuressPin` directly cannot promise that: the second call's own
+    /// refusal (a mistyped duress confirmation, most commonly) arrives after the regular record was written and its phrase
+    /// generated, which the field report experienced as "the two codes cannot be saved" over a half-written state.
+    @discardableResult
+    func setBothPins(
+        normal first: String,
+        normalConfirm: String,
+        duress second: String,
+        duressConfirm: String,
+        nativePasscode: String? = nil,
+        nativeSelfDestructCode: String? = nil
+    ) async throws -> [String]? {
+        guard duressEnabled else { throw PopopxDuressSetupError.duressSwitchOff }
+        guard Self.isValidPin(first), Self.isValidPin(second) else { throw PopopxDuressSetupError.malformedPin }
+        guard first == normalConfirm, second == duressConfirm else { throw PopopxDuressSetupError.pinConfirmMismatch }
+        guard first != second else { throw PopopxDuressSetupError.pinsMustDiffer }
+        let generated = try await setNormalPin(
+            first,
+            confirming: normalConfirm,
+            nativePasscode: nativePasscode,
+            nativeSelfDestructCode: nativeSelfDestructCode
+        )
+        try await setDuressPin(second, confirming: duressConfirm)
+        return generated
     }
 
     func clearDuressPin() {

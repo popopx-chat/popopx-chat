@@ -10760,3 +10760,4 @@ alert title */
 "Fastest lightweight pick" = "La opción ligera más rápida";
 "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Respuestas instantáneas · diseñado para móviles: la respuesta automática, los borradores y el análisis de horarios responden en milisegundos y la descarga termina en segundos.";
 "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "No hay suficiente memoria de ejecución (RAM) libre para %@: se necesitan unos %@ y hay unos %@ disponibles. El modelo ligero %@ sigue listo en esta situación; cambia a él.";
+"Turn on the dual-code switch first" = "Activa primero el interruptor de doble código";

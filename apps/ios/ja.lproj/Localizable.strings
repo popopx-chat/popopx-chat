@@ -7224,3 +7224,4 @@ server test failure */
 "Fastest lightweight pick" = "最速ライトのおすすめ";
 "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "即答 · スマートフォン向けに設計：自動返信・下書き・予定の解析がミリ秒単位で応答し、ダウンロードも数秒で完了します。";
 "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "%@ を読み込むための空き実行メモリ（RAM）が不足しています：約 %@ 必要、空きは約 %@ です。この状況でも軽量な %@ はすぐに使えます — こちらに切り替えてください。";
+"Turn on the dual-code switch first" = "まずデュアルコードのスイッチをオンにしてください";

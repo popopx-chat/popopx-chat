@@ -6949,3 +6949,4 @@ server test failure */
 "Fastest lightweight pick" = "Nopein kevyt valinta";
 "Instant replies · built for phones: auto-reply, drafts and schedule parsing answer in milliseconds, and the download finishes in seconds." = "Välittömät vastaukset · tehty puhelimille: automaattivastaukset, luonnokset ja aikataulujen tunnistus vastaavat millisekunneissa, ja lataus valmistuu sekunneissa.";
 "Not enough free running memory (RAM) for %@: about %@ needed, about %@ available. The lighter %@ stays ready in this situation — switch to it instead." = "Liian vähän vapaata käyttömuistia (RAM) mallille %@: tarvitaan noin %@, vapaana noin %@. Kevyempi %@ pysyy valmiina tässä tilanteessa — vaihda siihen.";
+"Turn on the dual-code switch first" = "Kytke kaksoiskoodin itsetuhokytkin ensin päälle";
