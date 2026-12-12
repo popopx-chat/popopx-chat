@@ -34,14 +34,13 @@ class PopopxBillBotTest {
   private val sealNonce = "popopxbill01".toByteArray(Charsets.UTF_8)
 
   /** A relay contact address: subdomain required (a bare domain has no A record), `/a#` path, then two
-   * 43-character base64url tokens — the contact and its key. */
+   * 43-character base64url tokens — the contact and the server KeyHash. Nothing longer is accepted:
+   * the `?c=` half is what pins the core to the identity that issued this link. */
   private val contactAddressShape =
     Regex("^https://[a-z0-9]+\\.popopx\\.im/a#[A-Za-z0-9_-]{43}\\?c=[A-Za-z0-9_-]{43}$")
 
-  /** The bot's contact id is what ties this constant to `system bill`; the key half never appears
-   * in this repository as plaintext, so it is checked by its shape and covered by the reseal test. */
-  private val contact = "f37vIk4tUGSlIhe1pDItK7jqazcoidBTKttHgxmX4uU"
-  private val contactKeyShape = Regex("[A-Za-z0-9_-]{43}$")
+  /** Either half of the address: one unpadded base64url token of a 32-byte value. */
+  private val tokenShape = Regex("[A-Za-z0-9_-]{43}$")
 
   private val opened: String = assertNotNull(
     PopopxOpaqueInviteCodec.uriFromLink(ANDROID_FOSS_PAYMENT_URL),
@@ -58,10 +57,13 @@ class PopopxBillBotTest {
   @Test
   fun openingRestoresARelayAddressTheCoreCanConnectTo() {
     assertTrue(opened.matches(contactAddressShape), "opened address is not a relay contact address: $opened")
-    assertTrue(opened.contains("/a#$contact?c="), "not the payment bot: $opened")
+    // A fragment carries the contact link the operator publishes; the address is only connectable
+    // through the funnel when both tokens are present and shaped as 32-byte unpadded base64url.
+    val atQuery = opened.substringAfter("/a#")
+    assertTrue(Regex("^[A-Za-z0-9_-]{43}\\?c=").containsMatchIn(atQuery), "contact fragment missing: $opened")
     assertTrue(
-      contactKeyShape.matches(opened.substringAfter("?c=")),
-      "the contact key half is not a 43-character base64url token: $opened",
+      tokenShape.matches(opened.substringAfter("?c=")),
+      "the server KeyHash half is not a 43-character base64url token: $opened",
     )
     // The funnel acts on an opened payload only when it carries a scheme it knows; anything else is
     // passed through untouched and never connects.

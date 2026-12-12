@@ -67,8 +67,14 @@ fun badgePageUrl(linkReturns: Boolean): String =
 // recipe and the byte-identical re-derivation are in PopopxBillBotTest). The derivation key is a
 // format key, published in PopopxOpaqueInviteCodec, so this buys no secrecy and must not be described
 // as an encrypted or private payment link — only as a link that does not show its relay.
+//
+// Re-minted 2026-12-12 against the operator's link published 2026-12-10: the relay re-issued the
+// bot's contact link that day, and the previous envelope still carried the superseded link, so the
+// tap timed out with BotUnreachable. Only the link fragment rotated — the sealed address's server
+// KeyHash query is unchanged. Regenerating: open the published short link, append "?c=" and the
+// server's KeyHash in unpadded base64url, then seal the whole address with the recipe above.
 const val ANDROID_FOSS_PAYMENT_URL =
-  "https://popopx.chat/i/v1/cG9wb3B4YmlsbDAxY8V1L0YZOnxbCCrCWkjrAL7aXigDVhbAN7JBdRBy94qjjHNmgwiEu6pjjEpYcuoXuIteZ5AJGOYE_OCTDw8CNRV_IHdcPaqadGuXwNPogvj56C_G8qpGhQeWDu7NaPpEJa4tcB6q7LbYoaS1XP9K3z4dim85gAIelZWh9W-e1eUphA"
+  "https://popopx.chat/i/v1/cG9wb3B4YmlsbDAxY8V1L0YZOnxbCCrCWkjrAL7aXigDVhbAN-QUGjxS9N2arAR4ginfs7ZVu3cdT5Iego12Yb4DN-Ae3e6FLCErPTskFHNcPaqadGuXwNPogvj56C_G8qpGhQeWDu7NaPpEJa4tcB6q7LbYoaS1XP9K3z4dBD_0GnHzS5L4LTGCaFfB9g"
 
 // Whether the configured exit is one of our sealed shares. Only then may the tap go to the in-app
 // funnel: a checkout page, or a plain address typed in by hand, is still something to open as it stands.
