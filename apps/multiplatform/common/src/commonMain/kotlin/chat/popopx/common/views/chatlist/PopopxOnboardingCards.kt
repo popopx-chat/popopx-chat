@@ -24,6 +24,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.model.Chat
+import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.showToast
@@ -52,10 +54,43 @@ import java.net.URLDecoder
 // sentence.
 //
 // The card is content of the message list, not a dialog: a fresh install scrolls it where the plain
-// empty state used to be, and the dismissal is a device-local boolean (`popopxIcebreakerDismissed`),
-// the same shape iOS stores in `@AppStorage`. All three rows reach something real: the guide row opens
+// empty state used to be, and the dismissal is stored per profile (`popopxIcebreakerDismissedProfiles`),
+// unlike the iOS `@AppStorage` boolean — one account closing the card must not take the guide away from
+// the next account on the same install. All three rows reach something real: the guide row opens
 // the same POPOPX support contact Settings uses, the tools row is this sheet (no network call at
 // all), and the QR row opens the permanent address page. Nothing here invents a new endpoint.
+
+// The dismissal is per profile. The device-global boolean this replaces meant one account closing the
+// card took the guide away from every account created afterwards on the same install, and there was no
+// way back short of reinstalling — the same shape the Private notes collision had, one layer up.
+
+/**
+ * "No real conversation among the visible rows". The core seeds the local Private-notes folder, a demo
+ * contact with no messages and hidden service chats, and none of them counts — the guide must stay
+ * reachable on a fresh account whose list already shows the notes row.
+ */
+fun popopxHasConversationChats(chats: List<Chat>): Boolean =
+  chats.any { it.chatInfo !is ChatInfo.Local && it.chatItems.isNotEmpty() }
+
+/** The guide's visibility inputs as one pure predicate so a desktopTest can pin every gate. */
+fun popopxShowsIcebreaker(
+  isAndroid: Boolean,
+  searching: Boolean,
+  hasConversationChats: Boolean,
+  filtered: Boolean,
+  dismissed: Boolean,
+): Boolean = isAndroid && !searching && !hasConversationChats && !filtered && !dismissed
+
+/** Whether [userId] is in the stored, comma-separated set of profiles that dismissed the guide. */
+fun popopxIcebreakerDismissedFor(stored: String?, userId: Long?): Boolean =
+  userId != null && stored.orEmpty().split(',').any { it.trim().toLongOrNull() == userId }
+
+/** [stored] with [userId] added; idempotent, order-stable, and tolerant of foreign fragments. */
+fun popopxDismissIcebreaker(stored: String?, userId: Long?): String {
+  if (userId == null || popopxIcebreakerDismissedFor(stored, userId)) return stored.orEmpty()
+  val ids = stored.orEmpty().split(',').mapNotNull { it.trim().toLongOrNull()?.takeIf { id -> id > 0 } }.toSet() + userId
+  return ids.sorted().joinToString(",")
+}
 
 /**
  * The icebreaker card. Three one-tap rows, a close button with a full hit target, and a hairline card —

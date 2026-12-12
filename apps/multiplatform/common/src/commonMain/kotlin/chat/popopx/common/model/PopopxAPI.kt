@@ -211,8 +211,12 @@ class AppPreferences {
   val addressCreationCardShown = mkBoolPreference(SHARED_PREFS_ADDRESS_CREATION_CARD_SHOWN, false)
   val supporterBannerShown = mkBoolPreference(SHARED_PREFS_SUPPORTER_BANNER_SHOWN, false)
   val supporterBannerTapped = mkBoolPreference(SHARED_PREFS_SUPPORTER_BANNER_TAPPED, false)
-  /** The first-run icebreaker card on the empty Messages page; dismissed once, never shown again. */
-  val popopxIcebreakerDismissed = mkBoolPreference(SHARED_PREFS_POPOPX_ICEBREAKER_DISMISSED, false)
+  /**
+   * The first-run icebreaker card on the empty Messages page, stored as the comma-separated ids of the
+   * profiles that dismissed it. A device-global boolean here used to hide the guide for every account
+   * on the install, so a new profile never saw it — the dismissal belongs to the account that made it.
+   */
+  val popopxIcebreakerDismissedProfiles = mkStrPreference(SHARED_PREFS_POPOPX_ICEBREAKER_DISMISSED_PROFILES, null)
   /** The Cabin tab's first-use guide card; dismissed once, never shown again. */
   val popopxCabinGuideSeen = mkBoolPreference(SHARED_PREFS_POPOPX_CABIN_GUIDE_SEEN, false)
   val showMuteProfileAlert = mkBoolPreference(SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT, true)
@@ -504,7 +508,7 @@ class AppPreferences {
     private const val SHARED_PREFS_ADDRESS_CREATION_CARD_SHOWN = "AddressCreationCardShown"
     private const val SHARED_PREFS_SUPPORTER_BANNER_SHOWN = "SupporterBannerShown"
     private const val SHARED_PREFS_SUPPORTER_BANNER_TAPPED = "SupporterBannerTapped"
-    private const val SHARED_PREFS_POPOPX_ICEBREAKER_DISMISSED = "PopopxIcebreakerDismissed"
+    private const val SHARED_PREFS_POPOPX_ICEBREAKER_DISMISSED_PROFILES = "PopopxIcebreakerDismissedProfiles"
     private const val SHARED_PREFS_POPOPX_CABIN_GUIDE_SEEN = "PopopxCabinGuideSeen"
     private const val SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT = "ShowMuteProfileAlert"
     private const val SHARED_PREFS_SHOW_REPORTS_IN_SUPPORT_CHAT_ALERT = "ShowReportsInSupportChatAlert"

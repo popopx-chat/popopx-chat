@@ -1461,12 +1461,21 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     // "Empty" means no real conversation among the visible rows: the core seeds the local "Private notes"
     // folder, a demo contact with no messages, and hidden service chats, and none of them counts —
     // counting any of them would leave the card unreachable forever.
+    //
+    // The dismissal is per profile: a stale device-global boolean from an earlier install used to hide
+    // the guide for every account on the device, new profiles included. The pre-upgrade flag is
+    // deliberately not read — it cannot be attributed to a profile, and honouring it would keep the
+    // reported state (no guide, ever) for exactly the installs that hit it.
     val searchingNow = searchText.value.text.isNotBlank()
-    val hasConversationChats = entries.any { chat ->
-      chat.chatInfo !is ChatInfo.Local && chat.chatItems.isNotEmpty()
-    }
-    val showsIcebreaker = appPlatform.isAndroid && !searchingNow && !hasConversationChats &&
-      activeFilter.value == null && !appPrefs.popopxIcebreakerDismissed.state.value
+    val hasConversationChats = popopxHasConversationChats(entries)
+    val icebreakerDismissed = appPrefs.popopxIcebreakerDismissedProfiles.state
+    val showsIcebreaker = popopxShowsIcebreaker(
+      isAndroid = appPlatform.isAndroid,
+      searching = searchingNow,
+      hasConversationChats = hasConversationChats,
+      filtered = activeFilter.value != null,
+      dismissed = popopxIcebreakerDismissedFor(icebreakerDismissed.value, chatModel.currentUser.value?.userId),
+    )
     if (showsIcebreaker) {
       item(key = "popopxIcebreaker") {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -1474,7 +1483,11 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
             onGuide = { connectIfOpenedViaUri(null, popopxTeamUri, chatModel) },
             onTools = { showPopopxPrivateToolsSheet() },
             onMyQR = { showPopopxMyAddress(chatModel) },
-            onDismiss = { appPrefs.popopxIcebreakerDismissed.set(true) },
+            onDismiss = {
+              appPrefs.popopxIcebreakerDismissedProfiles.set(
+                popopxDismissIcebreaker(icebreakerDismissed.value, chatModel.currentUser.value?.userId)
+              )
+            },
           )
         }
       }
