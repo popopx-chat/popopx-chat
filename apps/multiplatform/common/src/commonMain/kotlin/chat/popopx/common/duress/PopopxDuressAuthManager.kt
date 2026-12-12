@@ -44,6 +44,10 @@ sealed class PopopxDuressAttempt {
 class PopopxDuressSetupError(val kind: Kind, cause: String? = null) : Exception("$kind${cause?.let { ": $it" } ?: ""}") {
   enum class Kind {
     MalformedPin,
+
+    /** The two entries of the same code disagree — a typing mistake, named so the sheet can say which mistake. */
+    PinConfirmMismatch,
+
     PinsMustDiffer,
     NormalPinRequiredFirst,
     EntryPinRequired,
@@ -67,11 +71,12 @@ class PopopxDuressSetupError(val kind: Kind, cause: String? = null) : Exception(
     NativeSelfDestructCodeIncorrect,
 
     /**
-     * Also the case iOS throws when the duress switch is off (`setDuressPin` at A:1373 — `guard duressEnabled else {
-     * throw .keychainWriteFailed }`). Reusing a write-failure case for a refusal is iOS's own sloppiness; it is
-     * kept rather than improved because the UI must show *something*, and inventing a distinct case here would make
-     * the two platforms' error surfaces incomparable.
+     * A code was written while the duress switch is off. iOS used to reuse `keychainWriteFailed` for this refusal
+     * (A:1373); the fix round gave it its own case (`duressSwitchOff`), because "the code could not be stored" and
+     * "turn the switch on first" are different instructions and the sheet shows them word for word.
      */
+    DuressSwitchOff,
+
     KeychainWriteFailed,
 
     /** Raised by the biometric gate, which is a different thing from a wrong code. */
@@ -718,7 +723,7 @@ class PopopxDuressAuthManager(
    * are compared.
    */
   suspend fun setDuressPin(first: String, confirming: String) {
-    if (!duressEnabled) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.KeychainWriteFailed)
+    if (!duressEnabled) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.DuressSwitchOff)
     if (!normalConfigured) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.NormalPinRequiredFirst)
     if (!isValidPin(first) || first != confirming) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MalformedPin)
     val normal = readVerifier(PopopxDuressAccounts.NORMAL)
@@ -734,6 +739,36 @@ class PopopxDuressAuthManager(
     // Nothing above this line wrote anything, so a refusal leaves the duress record exactly as it was.
     writeNewRecord(PopopxDuressAccounts.DURESS, first, salt)
     duressConfigured = true
+  }
+
+  /**
+   * The sheet's one write entry: both codes, every refusal gate first, then the writes.
+   *
+   * The sheet used to call [setNormalPin] and then [setDuressPin]; with the duress switch off the second call
+   * refused *after* the normal record had already been replaced — a half-write the owner reads as "nothing
+   * happened" while the entry code did change. Every gate either call can refuse on is checked here before the
+   * first write; a refusal can no longer leave one record written and the other not.
+   *
+   * Returns the freshly generated phrase exactly as [setNormalPin] does (null when one already existed).
+   */
+  suspend fun setBothPins(
+    normalFirst: String,
+    normalConfirm: String,
+    duressFirst: String,
+    duressConfirm: String,
+    nativePasscode: String? = null,
+    nativeSelfDestructCode: String? = null,
+    upstream: PopopxUpstreamPasscode = PopopxUpstreamPasscodeImpl(),
+  ): List<String>? {
+    if (!duressEnabled) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.DuressSwitchOff)
+    if (!isValidPin(normalFirst)) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MalformedPin)
+    if (normalFirst != normalConfirm) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.PinConfirmMismatch)
+    if (!isValidPin(duressFirst)) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.MalformedPin)
+    if (duressFirst != duressConfirm) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.PinConfirmMismatch)
+    if (normalFirst == duressFirst) throw PopopxDuressSetupError(PopopxDuressSetupError.Kind.PinsMustDiffer)
+    val generated = setNormalPin(normalFirst, normalConfirm, nativePasscode, nativeSelfDestructCode, upstream)
+    setDuressPin(duressFirst, duressConfirm)
+    return generated
   }
 
   private suspend fun writeNewPin(key: String, pin: String) {

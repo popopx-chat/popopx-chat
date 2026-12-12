@@ -1,5 +1,6 @@
 package chat.popopx.app.duress
 
+import chat.popopx.common.antitheft.PopopxBIP39
 import chat.popopx.common.duress.PopopxDuressAccounts
 import chat.popopx.common.duress.PopopxDuressAttempt
 import chat.popopx.common.duress.PopopxDuressAuthManager
@@ -444,6 +445,107 @@ class PopopxDuressEngineTest {
     // `removeFlag` is called even when the flag was never set — iOS's branch A does that, and the assertion exists
     // so the port cannot quietly "optimize" it away and change what the preference file looks like afterwards.
     assertEquals(listOf("removeFlag"), upstream.writes, "no mode write needed: already system")
+  }
+
+  // MARK: the pair entry (setBothPins) — every gate before the first write
+
+  @Test
+  fun thePairWritesBothRecordsAndHandsBackTheFreshPhrase() {
+    val d = Duress()
+    val words = runBlocking { d.manager.setBothPins("123456", "123456", "654321", "654321") }
+    assertNotNull(words)
+    assertEquals(PopopxBIP39.WORD_COUNT, words!!.size)
+    assertTrue(d.kv.records.containsKey(NORMAL))
+    assertTrue(d.kv.records.containsKey(DURESS))
+    assertTrue(d.kv.records.containsKey(PopopxDuressAccounts.MNEMONIC))
+    assertTrue(d.kv.records.containsKey(PopopxDuressAccounts.MNEMONIC_PHRASE))
+    assertTrue(d.manager.normalConfigured)
+    assertTrue(d.manager.duressConfigured)
+    assertTrue(d.manager.mnemonicConfigured)
+  }
+
+  @Test
+  fun everyPairRefusalNamesItselfAndLeavesNoRecordBehind() {
+    val off = Duress()
+    off.manager.duressEnabled = false
+    assertEquals(
+      PopopxDuressSetupError.Kind.DuressSwitchOff,
+      kindOf { off.manager.setBothPins("123456", "123456", "654321", "654321") },
+    )
+    assertTrue(off.kv.records.isEmpty(), "the switch-off refusal must not have written the entry code first")
+
+    val malformed = Duress()
+    assertEquals(
+      PopopxDuressSetupError.Kind.MalformedPin,
+      kindOf { malformed.manager.setBothPins("12345", "12345", "654321", "654321") },
+    )
+    assertTrue(malformed.kv.records.isEmpty())
+
+    val normalMismatch = Duress()
+    assertEquals(
+      PopopxDuressSetupError.Kind.PinConfirmMismatch,
+      kindOf { normalMismatch.manager.setBothPins("123456", "123457", "654321", "654321") },
+    )
+    assertTrue(normalMismatch.kv.records.isEmpty())
+
+    val duressMismatch = Duress()
+    assertEquals(
+      PopopxDuressSetupError.Kind.PinConfirmMismatch,
+      kindOf { duressMismatch.manager.setBothPins("123456", "123456", "654321", "654322") },
+    )
+    assertTrue(duressMismatch.kv.records.isEmpty())
+
+    val same = Duress()
+    assertEquals(
+      PopopxDuressSetupError.Kind.PinsMustDiffer,
+      kindOf { same.manager.setBothPins("123456", "123456", "123456", "123456") },
+    )
+    assertTrue(same.kv.records.isEmpty())
+  }
+
+  @Test
+  fun thePairKeepsAnExistingPhraseAndDoesNotReturnIt() {
+    val d = Duress()
+    val first = runBlocking { d.manager.setBothPins("123456", "123456", "654321", "654321") }
+    assertNotNull(first)
+    val phrase = d.kv.records[PopopxDuressAccounts.MNEMONIC_PHRASE]
+
+    val second = runBlocking { d.manager.setBothPins("111111", "111111", "222222", "222222") }
+    assertNull(second, "an existing pair must survive a code change: no second phrase, no overwrite")
+    assertEquals(phrase, d.kv.records[PopopxDuressAccounts.MNEMONIC_PHRASE])
+    assertEquals(PopopxDuressOutcome.Unlocked, runBlocking { d.manager.verify("111111") })
+    assertEquals(PopopxDuressOutcome.Duress, runBlocking { d.manager.verify("222222") })
+  }
+
+  @Test
+  fun aWrongNativePasscodeRefusesThePairBeforeAnyRecordExists() {
+    val d = Duress()
+    val upstream = PopopxUpstreamDouble(app = "1234".toByteArray(), selfDestruct = "5678".toByteArray())
+    assertEquals(
+      PopopxDuressSetupError.Kind.NativePasscodeIncorrect,
+      kindOf {
+        d.manager.setBothPins(
+          "123456", "123456", "654321", "654321",
+          nativePasscode = "9999",
+          upstream = upstream,
+        )
+      },
+    )
+    assertEquals(emptyList<String>(), upstream.writes)
+    assertTrue(d.kv.records.isEmpty())
+  }
+
+  @Test
+  fun theMnemonicIsGeneratedOnDemandWithoutAnyCodeSet() {
+    // The 「立即生成」 row generates through this entry; an entry code is not a precondition of a phrase.
+    val d = Duress()
+    val words = runBlocking { d.manager.generateMnemonic() }
+    assertNotNull(words)
+    assertEquals(PopopxBIP39.WORD_COUNT, words!!.size)
+    assertTrue(d.manager.mnemonicConfigured)
+    assertEquals(PopopxBIP39.normalize(words.joinToString(" ")), d.kv.records[PopopxDuressAccounts.MNEMONIC_PHRASE])
+    assertFalse(d.kv.records.containsKey(NORMAL))
+    assertFalse(d.kv.records.containsKey(DURESS))
   }
 
   // MARK: clearing

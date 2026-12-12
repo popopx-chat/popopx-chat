@@ -387,7 +387,6 @@ private fun PopopxAntiTheftPage() {
           else -> stringResource(MR.strings.at_mnemonic_row_reveal)
         },
         icon = MR.images.ic_article,
-        enabled = configured.first,
         onClick = {
           openMnemonicSheet(
             manager = manager,
@@ -602,7 +601,6 @@ private fun AntiTheftPinSheet(
   var nativeSd by rememberSaveable { mutableStateOf("") }
   var feedback by remember { mutableStateOf<String?>(null) }
   var busy by remember { mutableStateOf(false) }
-  var freshWords by remember { mutableStateOf<List<String>?>(null) }
 
   val writtenText = stringResource(MR.strings.at_pin_toast_written)
   val rejectedText = stringResource(MR.strings.at_pin_toast_rejected)
@@ -620,12 +618,19 @@ private fun AntiTheftPinSheet(
     nativeSd = ""
   }
 
-  val ready = PopopxDuressAuthManager.isValidPin(normal) &&
-    normal == normalConfirm &&
-    PopopxDuressAuthManager.isValidPin(duressPin) &&
-    duressPin == duressConfirm &&
-    normal != duressPin &&
-    (!nativeEntry || native.length in 4..16)
+  // The button below stays tappable and every refusal names itself right above it. The greyed-out primary button
+  // was the 2026-12-12 device report: tapping it did nothing and nothing said why. The manager re-checks the same
+  // gates (setBothPins), this copy exists so the sheet can answer without a round trip through the store.
+  fun validatePins(): String? = when {
+    !manager.duressEnabled -> popopxDuressSetupErrorMessage(PopopxDuressSetupError.Kind.DuressSwitchOff)
+    !PopopxDuressAuthManager.isValidPin(normal) -> popopxDuressSetupErrorMessage(PopopxDuressSetupError.Kind.MalformedPin)
+    normal != normalConfirm -> popopxDuressSetupErrorMessage(PopopxDuressSetupError.Kind.PinConfirmMismatch)
+    !PopopxDuressAuthManager.isValidPin(duressPin) -> popopxDuressSetupErrorMessage(PopopxDuressSetupError.Kind.MalformedPin)
+    duressPin != duressConfirm -> popopxDuressSetupErrorMessage(PopopxDuressSetupError.Kind.PinConfirmMismatch)
+    normal == duressPin -> popopxDuressSetupErrorMessage(PopopxDuressSetupError.Kind.PinsMustDiffer)
+    nativeEntry && native.length !in 4..16 -> popopxDuressSetupErrorMessage(PopopxDuressSetupError.Kind.NativePasscodeRequired)
+    else -> null
+  }
 
   fun writePins() {
     if (busy) return
@@ -633,23 +638,25 @@ private fun AntiTheftPinSheet(
     feedback = null
     withLongRunningApi {
       try {
-        val generated = manager.setNormalPin(
-          normal,
-          normalConfirm,
+        // One entry, every gate before the first write: the previous split call (normal, then duress) replaced
+        // the entry code before learning the duress switch was off, and the refusal it then raised read as
+        // "nothing happened" while the entry code had in fact changed.
+        manager.setBothPins(
+          normalFirst = normal,
+          normalConfirm = normalConfirm,
+          duressFirst = duressPin,
+          duressConfirm = duressConfirm,
           nativePasscode = if (nativeEntry) native.ifEmpty { null } else null,
           nativeSelfDestructCode = if (ghostSd) nativeSd.ifEmpty { null } else null,
         )
-        manager.setDuressPin(duressPin, duressConfirm)
         manager.refreshConfiguration()
         clearFields()
         busy = false
         toast.show(writtenText, PopopxToastTone.Success)
-        if (generated != null && generated.isNotEmpty()) {
-          // The sheet stays open on the capture page: iOS shows the just-generated 12 words exactly once here.
-          freshWords = generated
-        } else {
-          dismiss()
-        }
+        // Success closes the sheet and the page's own sync pulls the new "set" states. The phrase that
+        // setNormalPin may have generated in passing is reachable from the mnemonic row (view with the entry
+        // code just written) — this sheet no longer parks the owner on a transcription page (iOS fix-round parity).
+        dismiss()
       } catch (e: PopopxDuressSetupError) {
         feedback = popopxDuressSetupErrorMessage(e.kind)
         clearFields()
@@ -678,23 +685,6 @@ private fun AntiTheftPinSheet(
       withPadding = false,
       bottomPadding = PopopxSpace.xs,
     )
-    if (freshWords != null) {
-      Text(
-        stringResource(MR.strings.at_mnemonic_capture_title),
-        style = PopopxTypeScale.headline,
-      )
-      Text(
-        stringResource(MR.strings.at_mnemonic_capture_subtitle),
-        style = PopopxTypeScale.subheadline,
-        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-      )
-      AntiTheftMnemonicGrid(freshWords!!)
-      PopopxPrimaryButton(
-        text = stringResource(MR.strings.at_mnemonic_capture_done),
-        onClick = dismiss,
-      )
-      return@Column
-    }
     Text(
       stringResource(MR.strings.at_pin_sheet_subtitle),
       style = PopopxTypeScale.subheadline,
@@ -757,26 +747,29 @@ private fun AntiTheftPinSheet(
     AntiTheftPinStateLine(duressPin, duressConfirm)
     AntiTheftNote(stringResource(MR.strings.at_pin_duress_footnote))
 
-    if (feedback != null) {
-      Text(
-        feedback!!,
-        style = PopopxTypeScale.subheadline,
-        color = PopopxDangerFill,
-      )
-    }
     AntiTheftCallout(stringResource(MR.strings.at_pin_irreversible_note), danger = true)
+    if (feedback != null) {
+      // Directly above the button, in the page's warning shape: the reason must be where the tap happened.
+      AntiTheftCallout(feedback!!, danger = true)
+    }
     PopopxPrimaryButton(
       text = stringResource(MR.strings.at_pin_write_button),
-      enabled = ready && !busy,
+      enabled = !busy,
       onClick = {
-        AlertManager.shared.showAlertDialog(
-          title = commitTitle,
-          text = commitMessage,
-          confirmText = commitConfirm,
-          destructive = true,
-          onConfirm = { writePins() },
-          onDismiss = { },
-        )
+        val problem = validatePins()
+        if (problem != null) {
+          feedback = problem
+          toast.show(rejectedText, PopopxToastTone.Warning)
+        } else {
+          AlertManager.shared.showAlertDialog(
+            title = commitTitle,
+            text = commitMessage,
+            confirmText = commitConfirm,
+            destructive = true,
+            onConfirm = { writePins() },
+            onDismiss = { },
+          )
+        }
       },
     )
   }
@@ -954,6 +947,13 @@ private fun AntiTheftMnemonicSheet(
         toast.show(regenRejectedToast, PopopxToastTone.Warning)
       }
     }
+  }
+
+  // Opening the row whose tail reads 「立即生成」 is the whole ask — generate on entry so the tap lands on the
+  // words instead of a second button. The row used to be disabled until an entry code existed, which is the
+  // 2026-12-12 report: it answered with nothing at all, and an entry code is not a precondition of a phrase.
+  LaunchedEffect(Unit) {
+    if (!manager.mnemonicConfigured) regenerate()
   }
 
   val regenLabel = when {

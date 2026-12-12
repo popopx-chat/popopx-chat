@@ -3608,6 +3608,8 @@
   <string name="duress_setup_self_destruct_field">当前自毁密码</string>
   <string name="duress_setup_save">保存</string>
   <string name="duress_error_malformed_pin">密码必须是六位数字，且两次输入一致。</string>
+  <string name="duress_error_pin_confirm_mismatch">同一个密码的两次输入不一致。</string>
+  <string name="duress_error_switch_off">胁迫密码开关已关闭。请先开启，再写入两个密码。</string>
   <string name="duress_error_pins_must_differ">胁迫密码必须与入口密码不同。</string>
   <string name="duress_error_normal_required">请先设置入口密码，再设置胁迫密码。</string>
   <string name="duress_error_entry_required">请输入当前入口密码。</string>

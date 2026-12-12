@@ -3618,6 +3618,8 @@
   <string name="duress_setup_self_destruct_field">Current self-destruct code</string>
   <string name="duress_setup_save">Save</string>
   <string name="duress_error_malformed_pin">The code must be six digits, entered the same way twice.</string>
+  <string name="duress_error_pin_confirm_mismatch">The two entries of the same code do not match.</string>
+  <string name="duress_error_switch_off">The duress switch is off. Turn it on, then write both codes.</string>
   <string name="duress_error_pins_must_differ">The duress code must be different from the entry code.</string>
   <string name="duress_error_normal_required">Set the entry code before the duress code.</string>
   <string name="duress_error_entry_required">Enter the current entry code.</string>
