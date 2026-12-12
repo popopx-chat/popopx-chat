@@ -68,6 +68,7 @@ import chat.popopx.common.views.chat.item.*
 import chat.popopx.common.views.chat.topPaddingToContent
 import chat.popopx.common.views.badges.*
 import chat.popopx.common.views.newchat.*
+import chat.popopx.common.views.remote.ConnectDesktopView
 import chat.popopx.common.views.onboarding.*
 import chat.popopx.common.views.usersettings.*
 import chat.popopx.common.views.usersettings.networkAndServers.UsageConditionsView
@@ -908,6 +909,20 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel): Compl
   val businessLink = if (businessClaimed) PopopxBusinessLink.parse(uri) else null
   if (chatModel.currentUser.value == null) {
     chatModel.appOpenUrl.value = rhId to uri
+  } else if (PopopxScanRouter.isDesktopPairingInvitation(uri)) {
+    // A Mac desktop pairing invitation (`xrcp:/<id>@host:port#/?v=…`): the same page the scan
+    // flow reaches. Codes the desktop page does not own are handed straight back into this router —
+    // the page must never try to open them as a desktop address.
+    ModalManager.start.showCustomModal { closeDesktop ->
+      ConnectDesktopView(
+        close = closeDesktop,
+        initialAddress = uri,
+        onScannedNonDesktopPayload = { p ->
+          closeDesktop()
+          connectIfOpenedViaUri(rhId, p.text, chatModel)
+        }
+      )
+    }
   } else if (healthSync) {
     platform.androidPopopxRequestHealthSync()
   } else if (businessClaimed) {

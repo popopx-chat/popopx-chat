@@ -2784,6 +2784,11 @@
   <string name="remote_host_disconnected_from"><![CDATA[Disconnected from mobile <b>%s</b> with the reason: %s]]></string>
   <string name="remote_ctrl_disconnected_with_reason">Disconnected with the reason: %s</string>
   <string name="remote_ctrl_connection_stopped_desc">Please check that mobile and desktop are connected to the same local network, and that desktop firewall allows the connection.\nPlease share any other issues with the developers.</string>
+  <string name="remote_ctrl_connection_stopped_desc_named">Could not reach the Mac at %s. Please check that the phone and the Mac are on the same Wi-Fi network, and that local network access is allowed.\nPlease share any other issues with the developers.</string>
+  <string name="desktop_session_lock_title">Desktop in control</string>
+  <string name="desktop_session_lock_connected_for">Connected for %s</string>
+  <string name="desktop_session_lock_hint">The desktop is now in control. To keep the end-to-end encrypted conversation in sync, this phone is locked while it is connected; disconnect to resume using it.</string>
+  <string name="desktop_session_ended_toast">The desktop has disconnected</string>
   <string name="remote_ctrl_connection_stopped_identity_desc">This link was used with another mobile device, please create a new link on the desktop.</string>
   <string name="copy_error">Copy error</string>
   <string name="disconnect_desktop_question">Disconnect desktop?</string>

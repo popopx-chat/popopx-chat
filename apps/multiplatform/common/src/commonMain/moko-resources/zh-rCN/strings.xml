@@ -1763,6 +1763,11 @@
     <string name="share_text_file_status">文件状态：%s</string>
     <string name="share_text_message_status">消息状态：%s</string>
     <string name="remote_ctrl_connection_stopped_desc">请检查移动设备和桌面设备连接到的是同一个本地网络，且桌面防火墙允许连接。 \n请和开发者分享任何其他问题。</string>
+    <string name="remote_ctrl_connection_stopped_desc_named">无法连接到 Mac %s。请确认手机与 Mac 处于同一 Wi-Fi，且已允许本地网络访问。\n请和开发者分享任何其他问题。</string>
+    <string name="desktop_session_lock_title">桌面端接管中</string>
+    <string name="desktop_session_lock_connected_for">已连接 %s</string>
+    <string name="desktop_session_lock_hint">当前正由桌面端操作。为保证端到端加密安全，手机端已暂时锁定，断开连接后即可恢复使用</string>
+    <string name="desktop_session_ended_toast">桌面端已断开连接</string>
     <string name="remote_ctrl_connection_stopped_identity_desc">此链接用于另一台移动设备，请在桌面上创建新的链接。</string>
     <string name="copy_error">复制错误</string>
     <string name="cannot_share_message_alert_title">无法发送消息</string>

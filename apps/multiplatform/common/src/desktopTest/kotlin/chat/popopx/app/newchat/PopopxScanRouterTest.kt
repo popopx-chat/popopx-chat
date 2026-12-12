@@ -26,6 +26,15 @@ class PopopxScanRouterTest {
   private val desktopInvitation =
     "xrcp:/AbCdEf0123456789@127.0.0.1:5223#/?v=1-1&app=2.3.0.10&skey=abc&idkey=def&dh=ghi"
 
+  // The shape the Mac gate actually emits (field QR, 2026-12-12): URL-encoded `app` JSON, epoch
+  // `ts`, and the base64url key set. Values are synthetic; only the host is loopback, per this lane.
+  private val liveShapedInvitation =
+    "xrcp:/Zy9Qm4rT7vX2kLpN@127.0.0.1:54938#/?v=1" +
+      "&app=%7B%22appVersionRange%22%3A%7B%22min%22%3A%221.0.0%22%2C%22max%22%3A%222.0.0%22%7D" +
+      "%2C%22compression%22%3Afalse%2C%22deviceName%22%3A%22Test%20Mac%22%7D" +
+      "&ts=1799999999&skey=${"s".repeat(43)}&idkey=${"i".repeat(43)}" +
+      "&dh=${"d".repeat(43)}&ssig=${"g".repeat(86)}&idsig=${"h".repeat(86)}"
+
   private val deviceLinkOffer =
     "popopx://link-device?v=1&token=$token&lan=192.168.1.5&port=47820&exp=4102444800000"
 
@@ -216,6 +225,33 @@ class PopopxScanRouterTest {
     // The pairing codes stay theirs.
     assertIs<PopopxScannedPayload.DeviceLink>(classify(deviceLinkOffer))
     assertIs<PopopxScannedPayload.PecsPairing>(classify(pecsCode))
+  }
+
+  @Test
+  fun theLiveDesktopInvitationShapeRoutesAndNamesItsEndpoint() {
+    // Regression for the 2026-12-12 field report: the QR the Mac shows after step 3 carries the
+    // full query (encoded app JSON, ts, four keys) and must route to the desktop page — and the
+    // page's failure dialog must be able to name the endpoint the phone actually tried.
+    val payload = assertIs<PopopxScannedPayload.RemoteCtrl>(classify(liveShapedInvitation))
+    assertEquals(liveShapedInvitation, payload.text)
+    assertIs<PopopxScannedPayload.RemoteCtrl>(classify(liveShapedInvitation, anyLink))
+    assertEquals("127.0.0.1:54938", PopopxScanRouter.desktopEndpoint(liveShapedInvitation))
+  }
+
+  @Test
+  fun desktopEndpointIsGatedOnTheInvitationShape() {
+    assertEquals("127.0.0.1:5223", PopopxScanRouter.desktopEndpoint(desktopInvitation))
+    assertEquals("127.0.0.1:5223", PopopxScanRouter.desktopEndpoint("  \n$desktopInvitation\t"))
+    for (raw in listOf(
+      deviceLinkOffer,
+      pecsCode,
+      sealedInvite,
+      "xrcp:/AbCdEf0123456789@127.0.0.1:5223?v=1-1", // no `#/?` marker
+      "xrcp:/AbCdEf0123456789@127.0.0.1#/?v=1-1", // no port in the authority
+      "xrcp:/AbCdEf0123456789@127.0.0.1:5223#/?xv=1-1", // `v=` must start a segment
+    )) {
+      assertNull(PopopxScanRouter.desktopEndpoint(raw), raw)
+    }
   }
 
   @Test

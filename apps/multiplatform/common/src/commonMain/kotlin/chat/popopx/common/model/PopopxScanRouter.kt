@@ -100,6 +100,19 @@ object PopopxScanRouter {
     return text.substring(marker + 3).split("&").any { it.startsWith("v=") }
   }
 
+  /**
+   * The `host:port` inside a desktop-pairing invitation, for dialogs that must name the endpoint
+   * the phone actually tried ("could not reach the Mac at 192.168.x.x:port"). Gated on the same
+   * shape as [isDesktopPairingInvitation], so a string that is not an invitation never yields an
+   * address; null means "no endpoint to name".
+   */
+  fun desktopEndpoint(text: String): String? {
+    val t = text.trim()
+    if (!isDesktopPairingInvitation(t)) return null
+    val host = t.substring(6, t.indexOf("#/?")).substringAfterLast('@', "")
+    return host.takeIf { it.isNotBlank() && it.indexOf(':') > 0 }
+  }
+
   private fun classifyConnection(text: String): ConnectionShape? =
     when (strConnectTarget(text)) {
       is ConnectTarget.Link -> ConnectionShape.Link

@@ -2639,6 +2639,11 @@
     <string name="unlink_desktop_question">데스크톱 연결을 해제할까요?</string>
     <string name="unlink_desktop">연결 해제</string>
     <string name="remote_ctrl_connection_stopped_desc">모바일과 데스크톱이 같은 로컬 네트워크에 연결되어 있는지, 데스크톱 방화벽이 연결을 허용하는지 확인하세요.\n다른 문제가 있으면 개발자에게 알려 주세요.</string>
+    <string name="remote_ctrl_connection_stopped_desc_named">Mac(%s)에 연결할 수 없습니다. 휴대폰과 Mac이 같은 Wi-Fi에 연결되어 있는지, 로컬 네트워크 접근이 허용되어 있는지 확인하세요.\n다른 문제가 있으면 개발자에게 알려 주세요.</string>
+    <string name="desktop_session_lock_title">데스크톱 제어 중</string>
+    <string name="desktop_session_lock_connected_for">연결 시간 %s</string>
+    <string name="desktop_session_lock_hint">현재 데스크톱에서 조작 중입니다. 종단 간 암호화 대화의 동기화를 유지하기 위해 연결 중에는 휴대폰이 잠시 잠깁니다. 연결을 끊으면 다시 사용할 수 있습니다.</string>
+    <string name="desktop_session_ended_toast">데스크톱 연결이 끊어졌습니다</string>
     <string name="remote_ctrl_connection_stopped_identity_desc">이 링크는 다른 모바일 기기에서 사용되었어요. 데스크톱에서 새 링크를 만드세요.</string>
     <string name="only_one_device_can_work_at_the_same_time">동시에 하나의 기기만 사용할 수 있어요</string>
     <string name="waiting_for_mobile_to_connect">모바일 연결 대기 중:</string>
