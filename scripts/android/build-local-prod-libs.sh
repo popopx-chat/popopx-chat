@@ -102,15 +102,17 @@ if [ -n "$INSTALL_HOLD" ]; then
   if [ -n "$READELF" ]; then
     dyn="$("$READELF" --dyn-syms --wide "$LIBS_DIR/libpopopx.so")"
     missing=""
-    printf '%s\n' "$dyn" | LC_ALL=C grep -q 'popopx_chat_preset_effective_hosts' || missing="$missing export"
-    printf '%s\n' "$dyn" | LC_ALL=C grep -qE 'WEAK.*popopx_preset_nodes_copy' || missing="$missing weak-copy"
-    printf '%s\n' "$dyn" | LC_ALL=C grep -qE 'WEAK.*popopx_preset_nodes_smp_injected' || missing="$missing weak-smp-marker"
-    printf '%s\n' "$dyn" | LC_ALL=C grep -qE 'WEAK.*popopx_preset_nodes_xftp_injected' || missing="$missing weak-xftp-marker"
+    # grep must consume the whole 35 MB stream: `grep -q` exits at the first match,
+    # printf dies of SIGPIPE and `pipefail` turns a found symbol into a 141 failure.
+    printf '%s\n' "$dyn" | LC_ALL=C grep 'popopx_chat_preset_effective_hosts' >/dev/null || missing="$missing export"
+    printf '%s\n' "$dyn" | LC_ALL=C grep -E 'WEAK.*popopx_preset_nodes_copy' >/dev/null || missing="$missing weak-copy"
+    printf '%s\n' "$dyn" | LC_ALL=C grep -E 'WEAK.*popopx_preset_nodes_smp_injected' >/dev/null || missing="$missing weak-smp-marker"
+    printf '%s\n' "$dyn" | LC_ALL=C grep -E 'WEAK.*popopx_preset_nodes_xftp_injected' >/dev/null || missing="$missing weak-xftp-marker"
     if [ -n "$missing" ]; then
       echo "error: libpopopx.so lacks preset-node seam symbols:$missing" >&2
       exit 1
     fi
-    if printf '%s\n' "$dyn" | LC_ALL=C grep -q 'popopx_preset_nodes_smp_data'; then
+    if printf '%s\n' "$dyn" | LC_ALL=C grep 'popopx_preset_nodes_smp_data' >/dev/null; then
       echo "error: libpopopx.so defines a static preset-node table; the core must not carry one" >&2
       exit 1
     fi
