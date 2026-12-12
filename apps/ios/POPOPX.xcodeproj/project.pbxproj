@@ -62,6 +62,7 @@
 		5C3A88CE27DF50170060F1C2 /* DetermineWidth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C3A88CD27DF50170060F1C2 /* DetermineWidth.swift */; };
 		5C3A88D127DF57800060F1C2 /* FramedItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C3A88D027DF57800060F1C2 /* FramedItemView.swift */; };
 		5C3CCFCC2AE6BD3100C3F0C3 /* ConnectDesktopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C3CCFCB2AE6BD3100C3F0C3 /* ConnectDesktopView.swift */; };
+		8BD9E1F03140000000C0AA02 /* PopopxDesktopTakeover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD9E1F03140000000C0AA01 /* PopopxDesktopTakeover.swift */; };
 		5C3F1D562842B68D00EC8A82 /* IntegrityErrorItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C3F1D552842B68D00EC8A82 /* IntegrityErrorItemView.swift */; };
 		5C3F1D58284363C400EC8A82 /* PrivacySettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C3F1D57284363C400EC8A82 /* PrivacySettings.swift */; };
 		5C4B3B0A285FB130003915F2 /* DatabaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4B3B09285FB130003915F2 /* DatabaseView.swift */; };
@@ -348,6 +349,7 @@
 		8BD2B5E0313200000000B205 /* PopopxBusinessCardBubble.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD2B5E0313200000000B105 /* PopopxBusinessCardBubble.swift */; };
 		8BD2B5E0313200000000B206 /* PopopxBusinessServicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD2B5E0313200000000B106 /* PopopxBusinessServicesView.swift */; };
 		8BD2B5E0313200000000B302 /* PopopxBusinessCardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD2B5E0313200000000B301 /* PopopxBusinessCardTests.swift */; };
+		8BD9E1F03140000000C0AB02 /* PopopxDesktopSessionLockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD9E1F03140000000C0AB01 /* PopopxDesktopSessionLockTests.swift */; };
 		8BBDA85430AD9C880013F482 /* PopopxGroupChatInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BBDA84730AD9C880013F482 /* PopopxGroupChatInfoView.swift */; };
 		8BBDA85530AD9C880013F482 /* PopopxMessageBubble.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BBDA84A30AD9C880013F482 /* PopopxMessageBubble.swift */; };
 		8BCB7D8230B2AB1A00FB7848 /* PopopxServerClusterConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BCB7D7E30B2AB1A00FB7848 /* PopopxServerClusterConfig.swift */; };
@@ -596,6 +598,7 @@
 		5C3A88CD27DF50170060F1C2 /* DetermineWidth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetermineWidth.swift; sourceTree = "<group>"; };
 		5C3A88D027DF57800060F1C2 /* FramedItemView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FramedItemView.swift; sourceTree = "<group>"; };
 		5C3CCFCB2AE6BD3100C3F0C3 /* ConnectDesktopView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ConnectDesktopView.swift; sourceTree = "<group>"; };
+		8BD9E1F03140000000C0AA01 /* PopopxDesktopTakeover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxDesktopTakeover.swift; sourceTree = "<group>"; };
 		5C3F1D552842B68D00EC8A82 /* IntegrityErrorItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntegrityErrorItemView.swift; sourceTree = "<group>"; };
 		5C3F1D57284363C400EC8A82 /* PrivacySettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacySettings.swift; sourceTree = "<group>"; };
 		5C422A7C27A9A6FA0097A1E1 /* POPOPX (iOS).entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "POPOPX (iOS).entitlements"; sourceTree = "<group>"; };
@@ -930,6 +933,7 @@
 		8BD2B5E0313200000000B105 /* PopopxBusinessCardBubble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBusinessCardBubble.swift; sourceTree = "<group>"; };
 		8BD2B5E0313200000000B106 /* PopopxBusinessServicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBusinessServicesView.swift; sourceTree = "<group>"; };
 		8BD2B5E0313200000000B301 /* PopopxBusinessCardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBusinessCardTests.swift; sourceTree = "<group>"; };
+		8BD9E1F03140000000C0AB01 /* PopopxDesktopSessionLockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxDesktopSessionLockTests.swift; sourceTree = "<group>"; };
 		8BCB7D7E30B2AB1A00FB7848 /* PopopxServerClusterConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxServerClusterConfig.swift; sourceTree = "<group>"; };
 		8BCB7D7F30B2AB1A00FB7848 /* PopopxServerConfigSignalHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxServerConfigSignalHandler.swift; sourceTree = "<group>"; };
 		8BCB7D8030B2AB1A00FB7848 /* PopopxServerConfigStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxServerConfigStore.swift; sourceTree = "<group>"; };
@@ -1374,6 +1378,7 @@
 			isa = PBXGroup;
 			children = (
 				5C3CCFCB2AE6BD3100C3F0C3 /* ConnectDesktopView.swift */,
+				8BD9E1F03140000000C0AA01 /* PopopxDesktopTakeover.swift */,
 			);
 			path = RemoteAccess;
 			sourceTree = "<group>";
@@ -2023,6 +2028,7 @@
 				8BD1C0E130C00000000C0004 /* PopopxReplyPersonaTests.swift */,
 				8BD0C0DE30C0000000040006 /* PopopxHealthPrivacyTests.swift */,
 				8BD2B5E0313200000000B301 /* PopopxBusinessCardTests.swift */,
+				8BD9E1F03140000000C0AB01 /* PopopxDesktopSessionLockTests.swift */,
 				8BD1A1DE312A000000000009 /* PopopxLocalAITests.swift */,
 				8BD1A1DE412A000000000204 /* PopopxPresetNodesTests.swift */,
 				8BD1A1DE412A000000000205 /* PopopxPresetCoreIntegrationTests.swift */,
@@ -2626,6 +2632,7 @@
 				5C5F2B6D27EBC3FE006A9D5F /* ImagePicker.swift in Sources */,
 				8C74C3EE2C1B942300039E77 /* ChatWallpaper.swift in Sources */,
 				5C3CCFCC2AE6BD3100C3F0C3 /* ConnectDesktopView.swift in Sources */,
+				8BD9E1F03140000000C0AA02 /* PopopxDesktopTakeover.swift in Sources */,
 				5C9C2DA92899DA6F00CC63B1 /* NetworkAndServers.swift in Sources */,
 				5C6BA667289BD954009B8ECC /* DismissSheets.swift in Sources */,
 				8B51158530AD7BBA00B15CFE /* PopopxTelemetryHeader.swift in Sources */,
@@ -2835,6 +2842,7 @@
 				8BD1C0E130C00000000C0104 /* PopopxReplyPersonaTests.swift in Sources */,
 				8BD0C0DE30C0000000040106 /* PopopxHealthPrivacyTests.swift in Sources */,
 				8BD2B5E0313200000000B302 /* PopopxBusinessCardTests.swift in Sources */,
+				8BD9E1F03140000000C0AB02 /* PopopxDesktopSessionLockTests.swift in Sources */,
 				8BD1A1DE312A000000000109 /* PopopxLocalAITests.swift in Sources */,
 				8BD1A1DE412A000000000104 /* PopopxPresetNodesTests.swift in Sources */,
 				8BD1A1DE412A000000000105 /* PopopxPresetCoreIntegrationTests.swift in Sources */,

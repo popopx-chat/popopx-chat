@@ -7398,3 +7398,10 @@ server test failure */
 "Cannot connect to Mac" = "Nelze se připojit k Macu";
 "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac na %@ není dostupný. Ujistěte se, že tento iPhone a Mac jsou na stejné síti Wi-Fi a že POPOPX má povolený přístup k místní síti.";
 "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac na %@ nepotvrdil propojení. Nechte na Macu obrazovku propojení otevřenou a ujistěte se, že oba přístroje jsou na stejné síti Wi-Fi a že POPOPX má povolený přístup k místní síti.";
+
+"Desktop in control" = "Ovládání z počítače";
+"The desktop is controlling POPOPX right now. To keep the end-to-end encrypted session secure, this iPhone is locked until you disconnect." = "Počítač nyní ovládá POPOPX. Aby zůstala koncově šifrovaná relace v bezpečí, tento iPhone zůstává uzamčen, dokud se neodpojíte.";
+"Connected for %@" = "Připojeno %@";
+"The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "Relace na počítači okamžitě skončí. Poté můžete POPOPX na tomto iPhonu znovu používat.";
+"Desktop disconnected" = "Počítač se odpojil";
+"The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac ukončil vzdálenou relaci. POPOPX na tomto iPhonu je znovu odemčen.";

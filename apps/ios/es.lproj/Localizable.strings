@@ -10839,3 +10839,10 @@ alert title */
 "Cannot connect to Mac" = "No se puede conectar al Mac";
 "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "No se pudo contactar con el Mac en %@. Asegúrate de que este iPhone y el Mac estén en la misma red Wi-Fi y de que POPOPX tenga permiso de acceso a la red local.";
 "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "El Mac en %@ no confirmó la vinculación. Mantén abierta la pantalla de vinculación del Mac y asegúrate de que ambos dispositivos estén en la misma red Wi-Fi y de que POPOPX tenga permiso de acceso a la red local.";
+
+"Desktop in control" = "El escritorio tiene el control";
+"The desktop is controlling POPOPX right now. To keep the end-to-end encrypted session secure, this iPhone is locked until you disconnect." = "El escritorio está controlando POPOPX ahora mismo. Para mantener segura la sesión cifrada de extremo a extremo, este iPhone permanece bloqueado hasta que te desconectes.";
+"Connected for %@" = "Conectado desde hace %@";
+"The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "La sesión del escritorio finalizará de inmediato. Podrás volver a usar POPOPX en este iPhone.";
+"Desktop disconnected" = "Escritorio desconectado";
+"The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "El Mac finalizó la sesión remota. POPOPX en este iPhone vuelve a estar desbloqueado.";

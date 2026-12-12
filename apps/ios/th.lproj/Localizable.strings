@@ -6944,3 +6944,10 @@ server test failure */
 "Cannot connect to Mac" = "เชื่อมต่อกับ Mac ไม่ได้";
 "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "ไม่สามารถเชื่อมต่อกับ Mac ที่ %@ ได้ โปรดตรวจสอบว่า iPhone เครื่องนี้กับ Mac อยู่ในเครือข่าย Wi-Fi เดียวกัน และอนุญาตให้ POPOPX เข้าถึงเครือข่ายภายในแล้ว";
 "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac ที่ %@ ไม่ได้ยืนยันการเชื่อมโยง โปรดเปิดหน้าจอการเชื่อมโยงบน Mac ไว้ และตรวจสอบว่าอุปกรณ์ทั้งสองอยู่ในเครือข่าย Wi-Fi เดียวกันและอนุญาตให้ POPOPX เข้าถึงเครือข่ายภายในแล้ว";
+
+"Desktop in control" = "ควบคุมจากเดสก์ท็อป";
+"The desktop is controlling POPOPX right now. To keep the end-to-end encrypted session secure, this iPhone is locked until you disconnect." = "ขณะนี้เดสก์ท็อปกำลังควบคุม POPOPX อยู่ เพื่อรักษาความปลอดภัยของเซสชันที่เข้ารหัสแบบต้นทางถึงปลายทาง iPhone เครื่องนี้จะถูกล็อกจนกว่าคุณจะตัดการเชื่อมต่อ";
+"Connected for %@" = "เชื่อมต่อแล้ว %@";
+"The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "เซสชันบนเดสก์ท็อปจะสิ้นสุดลงทันที หลังจากนั้นคุณจะใช้ POPOPX บน iPhone เครื่องนี้ได้อีกครั้ง";
+"Desktop disconnected" = "เดสก์ท็อปตัดการเชื่อมต่อแล้ว";
+"The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac ยุติเซสชันระยะไกลแล้ว POPOPX บน iPhone เครื่องนี้ถูกปลดล็อกอีกครั้ง";

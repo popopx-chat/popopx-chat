@@ -10909,3 +10909,10 @@ alert title */
 "Cannot connect to Mac" = "Nem sikerül csatlakozni a Machez";
 "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "A Mac nem érhető el a következő címen: %@. Győződjön meg róla, hogy ez az iPhone és a Mac ugyanazon a Wi-Fi-hálózaton van, és hogy a POPOPX engedéllyel rendelkezik a helyi hálózat használatához.";
 "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "A Mac (%@) nem erősítette meg a kapcsolatot. Tartsa nyitva a Mac kapcsolódási képernyőjét, és győződjön meg róla, hogy mindkét eszköz ugyanazon a Wi-Fi-hálózaton van, és hogy a POPOPX engedéllyel rendelkezik a helyi hálózat használatához.";
+
+"Desktop in control" = "Asztali vezérlés";
+"The desktop is controlling POPOPX right now. To keep the end-to-end encrypted session secure, this iPhone is locked until you disconnect." = "Az asztali gép most vezérli a POPOPXot. A végpontok közötti titkosított munkamenet védelme érdekében ez az iPhone zárva marad, amíg nem bontja a kapcsolatot.";
+"Connected for %@" = "Csatlakozva: %@";
+"The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "Az asztali munkamenet azonnal véget ér. Ezután ismét használhatja a POPOPXot ezen az iPhone-on.";
+"Desktop disconnected" = "Az asztali gép lecsatlakozott";
+"The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "A Mac befejezte a távoli munkamenetet. A POPOPX ismét fel van oldva ezen az iPhone-on.";

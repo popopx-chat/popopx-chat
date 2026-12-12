@@ -68,6 +68,12 @@ struct ContentView: View {
         chatModel.contentViewAccessAuthenticated || contentAccessAuthenticationExtended
     }
 
+    /// The desktop-takeover lock is up exactly while the remote-control session is connected;
+    /// the derivation lives in `PopopxDesktopLockState` so the state machine is unit-testable.
+    private var desktopTakeoverActive: Bool {
+        if case .locked = PopopxDesktopLockState.state(of: chatModel.remoteCtrlSession) { true } else { false }
+    }
+
     var body: some View {
         if #available(iOS 16.0, *) {
             allViews()
@@ -122,6 +128,20 @@ struct ContentView: View {
                 }
             } else if chatModel.chatDbStatus == nil && AppChatState.shared.value != .stopped && waitingForOrPassedAuth {
                 initializationView()
+            }
+
+            // The desktop-takeover lock sits above every surface this ZStack owns — tabs, calls,
+            // the app-lock gate — and is the only interactive layer while shown. It is a plain
+            // layer, not a sheet, so it appears synchronously with the state change and cannot
+            // be swiped away; Disconnect is the only way out (or the Mac hanging up).
+            if case let .locked(deviceName, endpoint) = PopopxDesktopLockState.state(of: chatModel.remoteCtrlSession) {
+                PopopxDesktopSessionLockView(deviceName: deviceName, endpoint: endpoint) {
+                    Task {
+                        if let error = await PopopxDesktopTakeover.disconnect() {
+                            showErrorAlert(error, NSLocalizedString("Error", comment: "desktop takeover lock: disconnect failure alert title"))
+                        }
+                    }
+                }
             }
         }
         .alert(isPresented: $alertManager.presentAlert) { alertManager.alertView! }
@@ -191,6 +211,15 @@ struct ContentView: View {
         }
         .onChange(of: theme.name) {
             ThemeManager.adjustWindowStyle()
+        }
+        .onChange(of: desktopTakeoverActive) { _, locked in
+            if locked {
+                // A sheet is a separate presentation window and would float above the lock:
+                // the pairing page that just connected, a scanner or the paywall must all go.
+                dismissAllSheets(animated: false)
+            }
+            PopopxDesktopTakeover.setInteractivePop(!locked)
+            AppDelegate.keepScreenOn(locked)
         }
     }
 

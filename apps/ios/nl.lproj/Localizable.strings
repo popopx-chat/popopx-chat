@@ -9787,3 +9787,10 @@ server test failure */
 "Cannot connect to Mac" = "Kan geen verbinding maken met Mac";
 "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Kan de Mac op %@ niet bereiken. Controleer of deze iPhone en de Mac op hetzelfde Wi-Fi-netwerk zitten en of POPOPX toegang tot het lokale netwerk heeft.";
 "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "De Mac op %@ heeft de koppeling niet bevestigd. Houd het koppelingsscherm op de Mac open en controleer of beide apparaten op hetzelfde Wi-Fi-netwerk zitten en of POPOPX toegang tot het lokale netwerk heeft.";
+
+"Desktop in control" = "Desktop heeft de bediening";
+"The desktop is controlling POPOPX right now. To keep the end-to-end encrypted session secure, this iPhone is locked until you disconnect." = "De desktop bedient POPOPX op dit moment. Om de end-to-end versleutelde sessie veilig te houden, blijft deze iPhone vergrendeld tot je de verbinding verbreekt.";
+"Connected for %@" = "Verbonden sinds %@";
+"The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "De desktopsessie stopt onmiddellijk. Daarna kun je POPOPX weer op deze iPhone gebruiken.";
+"Desktop disconnected" = "Desktop verbroken";
+"The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "De Mac heeft de sessie op afstand beëindigd. POPOPX op deze iPhone is weer ontgrendeld.";

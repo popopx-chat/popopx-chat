@@ -1590,9 +1590,21 @@ struct RemoteCtrlSession {
     var ctrlAppInfo: CtrlAppInfo?
     var appVersion: String
     var sessionState: UIRemoteCtrlSessionState
+    /// The Mac's `lan:port`, captured from the scanned invitation, for the takeover lock's
+    /// address row. nil on the multicast discovery path, where no address was ever scanned.
+    var desktopEndpoint: String? = nil
+    /// Set by a user-initiated stop before `stopRemoteCtrl()`, so a racing
+    /// `remoteCtrlStopped(.disconnected)` event is not reported as the desktop hanging up.
+    var userRequestedStop: Bool = false
 
     func updateState(_ state: UIRemoteCtrlSessionState) -> RemoteCtrlSession {
-        RemoteCtrlSession(ctrlAppInfo: ctrlAppInfo, appVersion: appVersion, sessionState: state)
+        RemoteCtrlSession(
+            ctrlAppInfo: ctrlAppInfo,
+            appVersion: appVersion,
+            sessionState: state,
+            desktopEndpoint: desktopEndpoint,
+            userRequestedStop: userRequestedStop
+        )
     }
 
     var active: Bool {

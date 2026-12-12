@@ -3527,7 +3527,14 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 dismissAllSheets() {
                     switch rcStopReason {
                     case .disconnected:
-                        ()
+                        // A connected session the user did not stop ended by itself: the Mac
+                        // went away. Say so — the takeover lock disappearing must be explained.
+                        if PopopxDesktopStoppedNotice.isDesktopHangup(sess) {
+                            AlertManager.shared.showAlertMsg(
+                                title: "Desktop disconnected",
+                                message: "The Mac ended the remote session. POPOPX on this iPhone is unlocked again."
+                            )
+                        }
                     case .connectionFailed(.errorAgent(.RCP(.identity))):
                         AlertManager.shared.showAlertMsg(
                             title: "Connection with desktop stopped",

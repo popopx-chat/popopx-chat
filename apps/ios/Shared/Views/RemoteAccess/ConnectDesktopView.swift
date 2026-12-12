@@ -540,6 +540,7 @@ struct ConnectDesktopView: View {
     private func connectInitialDesktop(_ address: String) {
         Task {
             if m.remoteCtrlSession != nil {
+                await MainActor.run { m.remoteCtrlSession?.userRequestedStop = true }
                 try? await stopRemoteCtrl()
                 await MainActor.run {
                     if case .connected = m.remoteCtrlSession?.sessionState {
@@ -574,7 +575,8 @@ struct ConnectDesktopView: View {
                     m.remoteCtrlSession = RemoteCtrlSession(
                         ctrlAppInfo: ctrlAppInfo,
                         appVersion: v,
-                        sessionState: .connecting(remoteCtrl_: rc_)
+                        sessionState: .connecting(remoteCtrl_: rc_),
+                        desktopEndpoint: endpoint
                     )
                 }
             } catch let e {
@@ -627,6 +629,10 @@ struct ConnectDesktopView: View {
 
     private func disconnectDesktop(_ action: UserDisconnectAction? = nil) {
         Task {
+            // The flag goes on before the command: the core may emit `remoteCtrlStopped`
+            // while this Task is still suspended, and that event must not be reported as
+            // the desktop hanging up.
+            await MainActor.run { m.remoteCtrlSession?.userRequestedStop = true }
             do {
                 try await stopRemoteCtrl()
                 await MainActor.run {

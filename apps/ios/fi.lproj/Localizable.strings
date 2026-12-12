@@ -7028,3 +7028,10 @@ server test failure */
 "Cannot connect to Mac" = "Yhteyden muodostaminen Maciin ei onnistu";
 "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Maciin osoitteessa %@ ei saatu yhteyttä. Varmista, että tämä iPhone ja Mac ovat samassa Wi-Fi-verkossa ja että POPOPX saa käyttää paikallisverkkoa.";
 "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Maci osoitteessa %@ ei vahvistanut linkitystä. Pidä Macin linkitysnäkymä avoinna ja varmista, että molemmat laitteet ovat samassa Wi-Fi-verkossa ja että POPOPX saa käyttää paikallisverkkoa.";
+
+"Desktop in control" = "Työpöytä käyttää";
+"The desktop is controlling POPOPX right now. To keep the end-to-end encrypted session secure, this iPhone is locked until you disconnect." = "Työpöytä käyttää POPOPXia juuri nyt. Jotta päästä päähän salattu istunto pysyy turvassa, tämä iPhone on lukittuna, kunnes katkaiset yhteyden.";
+"Connected for %@" = "Yhdistetty %@";
+"The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "Työpöytäistunto päättyy heti. Voit käyttää POPOPXia tässä iPhonessa taas.";
+"Desktop disconnected" = "Työpöytä katkaisi yhteyden";
+"The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac päätti etäistunnon. POPOPX tässä iPhonessa on taas käytettävissä.";

@@ -10022,3 +10022,10 @@ alert title */
 "Cannot connect to Mac" = "Mac'e bağlanılamıyor";
 "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "%@ adresindeki Mac'e ulaşılamadı. Bu iPhone ile Mac'in aynı Wi-Fi ağında olduğundan ve POPOPX'e yerel ağ erişim izni verildiğinden emin olun.";
 "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "%@ adresindeki Mac bağlantıyı onaylamadı. Mac'teki bağlantı ekranını açık tutun; her iki cihazın da aynı Wi-Fi ağında olduğundan ve POPOPX'e yerel ağ erişim izni verildiğinden emin olun.";
+
+"Desktop in control" = "Masaüstü kontrol ediyor";
+"The desktop is controlling POPOPX right now. To keep the end-to-end encrypted session secure, this iPhone is locked until you disconnect." = "POPOPX şu anda masaüstü tarafından kontrol ediliyor. Uçtan uca şifreli oturumu güvende tutmak için bu iPhone, bağlantıyı kesene kadar kilitli kalır.";
+"Connected for %@" = "Bağlı süre %@";
+"The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "Masaüstü oturumu hemen sona erecek. Ardından POPOPX'u bu iPhone'da yeniden kullanabilirsiniz.";
+"Desktop disconnected" = "Masaüstü bağlantısı kesildi";
+"The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac uzak oturumu sona erdirdi. Bu iPhone'daki POPOPX yeniden kullanılabilir durumda.";

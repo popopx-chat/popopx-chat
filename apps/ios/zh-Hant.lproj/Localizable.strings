@@ -10840,3 +10840,10 @@ alert title */
 "Cannot connect to Mac" = "無法連接到 Mac";
 "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "無法連接到 Mac（%@）。請確認這台 iPhone 與 Mac 位於同一個 Wi-Fi 網路，並在「設定」中允許 POPOPX 存取本機網路。";
 "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac（%@）未確認此次關聯。請保持 Mac 上的關聯介面開啟，並確認兩台裝置位於同一個 Wi-Fi 網路、已允許 POPOPX 存取本機網路。";
+
+"Desktop in control" = "桌面端接管中";
+"The desktop is controlling POPOPX right now. To keep the end-to-end encrypted session secure, this iPhone is locked until you disconnect." = "目前正由桌面端操作。為確保端對端加密安全，手機端已暫時鎖定，中斷連線後即可恢復使用。";
+"Connected for %@" = "已連線 %@";
+"The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "桌面工作階段將立即結束，之後可在這台 iPhone 上繼續使用 POPOPX。";
+"Desktop disconnected" = "桌面端已中斷連線";
+"The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac 已結束遠端工作階段，這台 iPhone 上的 POPOPX 已恢復使用。";

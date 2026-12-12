@@ -7303,3 +7303,10 @@ server test failure */
 "Cannot connect to Mac" = "Mac に接続できません";
 "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "%@ の Mac に到達できませんでした。この iPhone と Mac が同じ Wi-Fi ネットワークに接続されていること、および POPOPX にローカルネットワークへのアクセスが許可されていることを確認してください。";
 "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "%@ の Mac がリンクを確認しませんでした。Mac のリンク画面を開いたまま、両方のデバイスが同じ Wi-Fi ネットワークに接続されていること、および POPOPX にローカルネットワークへのアクセスが許可されていることを確認してください。";
+
+"Desktop in control" = "デスクトップが操作中";
+"The desktop is controlling POPOPX right now. To keep the end-to-end encrypted session secure, this iPhone is locked until you disconnect." = "現在、デスクトップが POPOPX を操作しています。エンドツーエンド暗号化セッションを安全に保つため、切断するまでこの iPhone はロックされます。";
+"Connected for %@" = "接続時間 %@";
+"The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "デスクトップセッションはすぐに終了します。その後、この iPhone で POPOPX を再び使用できます。";
+"Desktop disconnected" = "デスクトップが切断されました";
+"The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac がリモートセッションを終了しました。この iPhone の POPOPX のロックが解除されました。";

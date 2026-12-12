@@ -8097,3 +8097,10 @@ server test failure */
 "Cannot connect to Mac" = "Неуспешно свързване с Mac";
 "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Неуспешно достигане до Mac на %@. Уверете се, че този iPhone и Mac са в една и съща Wi-Fi мрежа и че POPOPX има разрешение за достъп до локалната мрежа.";
 "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac на %@ не потвърди връзката. Оставете екрана за свързване на Mac отворен и се уверете, че двете устройства са в една и съща Wi-Fi мрежа и че POPOPX има разрешение за достъп до локалната мрежа.";
+
+"Desktop in control" = "Контрол от компютъра";
+"The desktop is controlling POPOPX right now. To keep the end-to-end encrypted session secure, this iPhone is locked until you disconnect." = "Компютърът управлява POPOPX в момента. За да остане защитена криптираната сесия от край до край, този iPhone остава заключен, докато не прекъснете връзката.";
+"Connected for %@" = "Свързан от %@";
+"The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "Сесията на компютъра ще приключи незабавно. Ще можете отново да използвате POPOPX на този iPhone.";
+"Desktop disconnected" = "Компютърът се разкачи";
+"The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac прекрати отдалечената сесия. POPOPX на този iPhone отново е отключен.";
