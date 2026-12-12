@@ -55,6 +55,9 @@ struct ContentView: View {
     /// Held so this view re-renders when the eco router asks for a page; the router is a singleton, not owned here.
     /// For the same reason `BotMenuBarView.swift:81` holds `PopopxEcoStore.shared`.
     @State private var ecoRouter = PopopxEcoRouter.shared
+    /// The business router is held for the same reason: its `joinRequest` is written from the scan and
+    /// deep-link entries, and only holding the singleton makes that write present the join sheet here.
+    @State private var businessRouter = PopopxBusinessRouter.shared
     /// The membership gate is held for the same `@Observable` reason: `paywallPresented` is written from outside
     /// SwiftUI (a compose button, a call, a deep link), and only holding the singleton makes those writes redraw this view.
     @State private var membershipGate = PopopxMembershipGate.shared
@@ -333,6 +336,13 @@ struct ContentView: View {
                 SetDeliveryReceiptsView()
             }
             IncomingCallView()
+                // The business join sheet rides this always-mounted overlay: it is a presentation child
+                // of its own, so it can never displace the notices sheet (`MainTabView`), the eco channel
+                // sheet (this ZStack) or the paywall (the lock-gate ZStack above) — two `.sheet`
+                // modifiers on one view keep only one presentation.
+                .sheet(item: $businessRouter.joinRequest) { request in
+                    PopopxBusinessJoinSheet(request: request)
+                }
         }
         .onContinueUserActivity("INStartCallIntent", perform: processUserActivity)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { userActivity in
@@ -529,6 +539,11 @@ struct ContentView: View {
             }
             return
         }
+        // The business join link (`popopx://service/<service_id>?fp=…&channel=…`) shares the `service`
+        // host with the eco form but is disjoint by its mandatory path segment; it is asked before the
+        // eco handler so the router's strict grammar — never the eco frame parser — owns it. A
+        // malformed business link gets the router's specific "invalid service code" alert.
+        if PopopxBusinessRouter.shared.handleURLOpen(url) { return }
         // The eco service/sso links are asked first, before the scheme branch below: an unmatched `popopx://` host has an empty
         // `url.path`, so it would reach the "URL is invalid" alert, and a matched one must not also start the ordinary connection
         // dispatch. Returning here also skips `dismissAllSheets`, because the handler reaches the app's own dismissing paths

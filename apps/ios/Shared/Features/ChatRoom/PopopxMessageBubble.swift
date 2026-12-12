@@ -226,6 +226,12 @@ enum PopopxBubbleBody: Hashable {
     /// A booking service's confirmation (`::POPOPX_BOOKING::v1`). One-tap calendar insertion;
     /// carries no title, detail or location beyond the service's own display name.
     case booking(PopopxBookingReceipt)
+    /// A business service's interactive card (`::POPOPX_BCARD::` + compact JSON): the seven types of
+    /// `PopopxBusinessCardWire`, rendered natively. Direct chats only — same family as `.agentTask`:
+    /// the answer buttons mint a one-shot `bqa:`/`bks:` callback addressed to the conversation's own
+    /// contact, and a group row has no single merchant to answer. Control frames of the marker family
+    /// (handshake and key-material frames) are suppressed by `isControlText` before any tier is reached.
+    case businessCard(PopopxBusinessCard)
     /// A result receipt from the bonded Mac — `✅ <engine> · <headline> · <ms>`, **unmarked**.
     /// Unlike every tier above, this line has no marker of its own: the shape test in
     /// `PopopxNodeResultCard.detect` only runs for the one contact the user bonded, so a
@@ -263,6 +269,8 @@ enum PopopxBubbleBody: Hashable {
         case let .agentTask(task): PopopxAgentCopy.spoken(task: task, recorded: nil)
         case let .schedule(proposal): PopopxScheduleCopy.spoken(proposal)
         case let .booking(receipt): PopopxBookingCopy.spoken(receipt)
+        // Wording lives on the card side (`PopopxBusinessCopy`), same rule as the families above.
+        case let .businessCard(card): PopopxBusinessCopy.spoken(card)
         case let .nodeResult(card): PopopxNodeResultCopy.spoken(card)
         }
     }
@@ -541,6 +549,10 @@ struct PopopxMessageBubble: View {
             PopopxScheduleCard(proposal: proposal, incoming: item.side == .received, contactId: item.contactId ?? 0)
         case let .booking(receipt):
             PopopxBookingCard(receipt: receipt)
+        case let .businessCard(card):
+            // The card reads its own session, verification and decision lock from the router, so the
+            // row only hands it the chat context the buttons need: direction and the contact to answer.
+            PopopxBusinessCardBubble(card: card, incoming: item.side == .received, contactId: item.contactId ?? 0)
         case let .nodeResult(card):
             // The card consumes `ink` (unlike the secure/profile family): this is conversation
             // content, not a vault door, so it must read as the same row family as the text
@@ -1150,6 +1162,15 @@ enum PopopxBubbleMount {
             if let booking = PopopxBookingWire.parseVisibleCard(in: mc.text) {
                 return .booking(booking)
             }
+            // The business-suite family follows the booking receipt and follows its rule: the
+            // `::POPOPX_BCARD::` line is JSON whose localized text the live app would linkify, so it
+            // mounts before the three guards below like the families above. `parseVisibleCard`
+            // refuses control frames of the same marker, so a handshake never becomes a card tier.
+            // `body(of:)` reaches here only for direct chats (:980), which is what the answer buttons
+            // need — a group row has no single merchant contact to send `bqa:`/`bks:` to.
+            if let card = PopopxBusinessCardWire.parseVisibleCard(in: mc.text) {
+                return .businessCard(card)
+            }
             // Service-account cards are the sixth family, and they must also outrank the three guards below for the same reason:
             // the `::POPOPX_ECO::` line is a JSON blob whose `u` field may carry a URL that the live app's `formattedText` would
             // turn into a link, and the whole line would then render as a plain-text URL instead of a card. `parseVisibleCard` only
@@ -1211,7 +1232,7 @@ enum PopopxBubbleMount {
         switch content {
         case .withdrawn, .unavailable, .event: tucked = false
         case .text, .media, .location, .secure, .profile, .commerce, .serviceCard, .nodeUpdate, .agentTask,
-             .schedule, .booking, .nodeResult: tucked = tailVisible
+             .schedule, .booking, .nodeResult, .businessCard: tucked = tailVisible
         }
         // The secure slot has to be able to answer "which row to delete after it closes". Both ids are read off live-app objects verbatim only, never built, never guessed:
         // `chat.chatInfo.id` = `ChatInfo.id` (generated per case at ChatTypes.swift:2104-2112), `ci.id` = the message id.

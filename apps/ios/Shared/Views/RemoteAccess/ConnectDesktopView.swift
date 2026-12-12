@@ -450,6 +450,15 @@ struct ConnectDesktopView: View {
         switch payload {
         case .desktopPairing:
             connectDesktopAddress(payload.text)
+        case let .businessService(link):
+            // The business flow is app-wide (its join sheet is mounted on the root view), so when
+            // this page was not opened from another scanner it can run the link itself instead of
+            // handing a service code to the desktop invitation parser, which would answer badly.
+            if let onScannedNonDesktopPayload {
+                onScannedNonDesktopPayload(payload)
+            } else if !PopopxBusinessRouter.shared.handleScanned(text: link) {
+                connectDesktopAddress(text)
+            }
         case .deviceLinkOffer, .pecsPairing, .chatLink, .opaqueChatLink, .contactName:
             if let onScannedNonDesktopPayload {
                 onScannedNonDesktopPayload(payload)

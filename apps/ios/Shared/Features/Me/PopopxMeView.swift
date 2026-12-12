@@ -461,6 +461,15 @@ struct PopopxMeView: View {
                         .modifier(ThemedBackground(grouped: true))
                 }
             }
+            PopopxMeDivider()
+            // 「我的商业服务」: every connected business service with its granted scopes, the locally
+            // cached order/progress rows, and the one-tap revoke. The page lives in the business
+            // module (`PopopxBusinessServicesView`); this row is only the entry.
+            PopopxMeRowLink(Copy.myBusinessServices, systemImage: "briefcase.fill", tint: .brand) {
+                PopopxBusinessServicesView()
+                    .navigationTitle(Copy.myBusinessServices)
+            }
+            .accessibilityIdentifier("popopx.me.businessServices")
         }
     }
 
@@ -1273,6 +1282,7 @@ private enum Copy {
     // with that row: the Key `"Chat preferences"` belongs to other pages in the 16 directories, its Chinese value is "Chat preferences settings",
     // and the source sentence has to stay unique.
     static let settings = NSLocalizedString("Settings", comment: "Me: reuses the existing all-catalog term")
+    static let myBusinessServices = key("My Business Services")
     // The "Notifications" row was deleted in 2026-11: its only entry point is now closed off into commonly used -> All settings -> Notifications; the "Version" row went
     // up with the promotion of `PopopxHelpView` - the old Keys `"Notifications"` and `"Version and updates"` are no longer referenced on this page,
     // while the two entries themselves still belong to other pages and their translations stay untouched.

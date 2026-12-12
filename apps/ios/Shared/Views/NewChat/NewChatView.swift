@@ -727,7 +727,11 @@ private struct ConnectView: View {
                         showQRCodeScanner = false
                         // Same order as the scanner: the sealed form is tried before the classifier,
                         // which only knows the plain shapes, and `planAndConnect` opens the envelope.
-                        if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(pasted) {
+                        // The business join grammar is claimed first of all — it is a strict prefix of
+                        // its own and the router answers a malformed paste with its own alert.
+                        if PopopxServiceLink.claims(pasted) {
+                            _ = PopopxBusinessRouter.shared.handleScanned(text: pasted)
+                        } else if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(pasted) {
                             pastedLink = pasted
                             connect(pastedLink)
                         } else {
@@ -808,6 +812,15 @@ private struct ConnectView: View {
                 } else {
                     invalidCodeAlert()
                 }
+            } else {
+                invalidCodeAlert()
+            }
+        case let .businessService(link):
+            // The business router owns this grammar outright; it shows the join sheet (or its own
+            // malformed-link alert), and the scanner pauses behind the presentation either way.
+            if PopopxBusinessRouter.shared.handleScanned(text: link) {
+                scannerPaused = true
+                showQRCodeScanner = false
             } else {
                 invalidCodeAlert()
             }

@@ -28,6 +28,10 @@ enum PopopxScannedPayload: Equatable {
     case chatLink(String)
     /// A `popopx://health/sync` link: one user-requested health read, sealed on this phone.
     case healthSync(String)
+    /// A `popopx://service/<service_id>?fp=…&channel=…` join link. The business router parses it
+    /// strictly and shows the join confirmation sheet (or "invalid service code" for a claimed but
+    /// malformed form — telling the user so beats letting a generic classifier misread it).
+    case businessService(String)
     /// A `@name` reference to a contact or group.
     case contactName(String)
     /// Matches none of the above.
@@ -37,7 +41,7 @@ enum PopopxScannedPayload: Equatable {
     var text: String {
         switch self {
         case let .desktopPairing(t), let .deviceLinkOffer(t), let .pecsPairing(t),
-             let .healthSync(t), let .opaqueChatLink(t), let .chatLink(t), let .contactName(t):
+             let .healthSync(t), let .businessService(t), let .opaqueChatLink(t), let .chatLink(t), let .contactName(t):
             return t
         case .unknown:
             return ""
@@ -56,6 +60,11 @@ enum PopopxScanRouter {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if isDesktopPairingInvitation(text) { return .desktopPairing(text) }
         if PopopxHealthSyncRoute.matches(text) { return .healthSync(text) }
+        // The business join grammar is a whole prefix of its own (`popopx://service/`) and is disjoint
+        // from the eco form (`popopx://service?uri=…`, no path segment) and from every invitation
+        // parser below, so it is claimed before them: a claimed-but-malformed link still belongs to
+        // the business flow, which answers "invalid service code" instead of a generic parse failure.
+        if PopopxServiceLink.claims(text) { return .businessService(text) }
         if PopopxLinkOffer.parse(from: text) != nil { return .deviceLinkOffer(text) }
         if (try? PopopxPECSOffer.parse(uri: text, nowSeconds: nowSeconds)) != nil
             || PopopxPECSPairRequest(legacyText: text) != nil {

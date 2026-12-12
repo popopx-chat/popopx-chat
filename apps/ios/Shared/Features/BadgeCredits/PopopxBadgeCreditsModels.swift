@@ -1234,10 +1234,16 @@ enum PopopxSysMarker {
     /// someone typed wire syntax. Suppression-only — `parse` keeps its whole-string meaning, because
     /// a sentence that merely *quotes* the marker mid-text still has to stay visible (QA D7: a
     /// NODE_CMD variant that missed the kind table surfaced as raw protocol text in the row).
+    /// The eighth term is a business-suite control frame (`::POPOPX_BCARD::` that is not one of the
+    /// seven renderable cards — a handshake or key-material frame is deleted on arrival): the same
+    /// marker that carries cards carries protocol traffic, so an unparseable frame must be hidden
+    /// exactly like a valid card, never shown as a bubble of raw JSON. `isControlText` is a
+    /// suppression-only test; `parseVisibleCard` keeps its own meaning.
     static func isSignalText(_ text: String) -> Bool {
         parse(wholeText: text) != nil || PopopxEcoMarker.isControlText(text) || PopopxEcoUplink.isUplinkText(text)
             || PopopxServerConfigWire.isControlText(text) || PopopxAgentReceiptWire.isReceiptText(text)
             || PopopxScheduleReceiptWire.isReceiptText(text)
+            || PopopxBusinessCardWire.isControlText(text)
             || text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(PopopxSysMarker.marker)
     }
 }
