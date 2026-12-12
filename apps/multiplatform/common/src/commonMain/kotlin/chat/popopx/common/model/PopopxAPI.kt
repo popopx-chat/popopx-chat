@@ -3715,7 +3715,14 @@ object ChatController {
                   text = if (chatError is ChatError.ChatErrorRemoteCtrl) {
                     chatError.remoteCtrlError.localizedString
                   } else {
-                    generalGetString(MR.strings.remote_ctrl_connection_stopped_desc)
+                    // A raw-address connect carries the endpoint it tried; naming it turns the
+                    // generic same-network advice into an address the user can actually check.
+                    val endpoint = chatModel.remoteCtrlAttemptedEndpoint.value
+                    if (endpoint != null) {
+                      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc_named).format(endpoint)
+                    } else {
+                      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc)
+                    }
                   },
                   buttons = {
                     Column {
@@ -3741,11 +3748,13 @@ object ChatController {
             is RemoteCtrlStopReason.ConnectionFailed -> showAlert(r.rcStopReason.chatError)
             is RemoteCtrlStopReason.SetupFailed -> showAlert(r.rcStopReason.chatError)
             is RemoteCtrlStopReason.Disconnected -> {
-              /*AlertManager.shared.showAlertMsg(
-                generalGetString(MR.strings.remote_ctrl_was_disconnected_title),
-              )*/
+              // The desktop side ended the session: the lock page is gone (session above is null),
+              // and the phone returns to normal use with one visible explanation.
+              showToast(generalGetString(MR.strings.desktop_session_ended_toast))
             }
           }
+          // One attempt, one dialog: the next connect records its own endpoint.
+          chatModel.remoteCtrlAttemptedEndpoint.value = null
 
           if (sess.sessionState is UIRemoteCtrlSessionState.Connected) {
             switchToLocalSession()

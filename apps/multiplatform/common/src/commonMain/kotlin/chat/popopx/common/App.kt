@@ -53,6 +53,8 @@ import chat.popopx.common.views.tabs.PopopxTabScaffold
 import chat.popopx.common.views.helpers.ModalManager.Companion.fromStartToEndTransition
 import chat.popopx.common.views.localauth.VerticalDivider
 import chat.popopx.common.views.newchat.*
+import chat.popopx.common.views.remote.DesktopSessionLockOverlay
+import chat.popopx.common.views.remote.PopopxDesktopSessionLock
 import chat.popopx.common.views.onboarding.*
 import chat.popopx.common.views.usersettings.*
 import chat.popopx.res.*
@@ -331,6 +333,12 @@ fun MainScreen() {
       if (chatModel.chatDbStatus.value == null) {
         showInitializationView = true
       }
+    }
+    // A connected desktop drives the account's single end-to-end session; this page is the phone's
+    // only surface until disconnect. Drawn last so it covers modals, alerts and the call area.
+    val desktopSession = chatModel.remoteCtrlSession.value
+    if (desktopSession != null && PopopxDesktopSessionLock.isLocked(desktopSession)) {
+      DesktopSessionLockOverlay(desktopSession, chatModel.remoteCtrlAttemptedEndpoint.value)
     }
   }
 

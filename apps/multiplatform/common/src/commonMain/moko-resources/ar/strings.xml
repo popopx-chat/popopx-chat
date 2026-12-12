@@ -1765,6 +1765,11 @@
     <string name="copy_error">خطأ في النسخ</string>
     <string name="remote_ctrl_connection_stopped_identity_desc">استُخدم هذا الرابط مع جوّال آخر، يُرجى إنشاء رابط جديد على سطح المكتب.</string>
     <string name="remote_ctrl_connection_stopped_desc">يُرجى التحقق من اتصال الهاتف المحمول وسطح المكتب بنفس الشبكة المحلية، وأن جدار حماية سطح المكتب يسمح بالاتصال. \nيُرجى مشاركة أي مشاكل أُخرى مع المطوِّرين.</string>
+    <string name="remote_ctrl_connection_stopped_desc_named">تعذّر الاتصال بـ Mac على %s. يُرجى التأكد من أن الهاتف والـ Mac على شبكة Wi-Fi نفسها، ومن السماح بالوصول إلى الشبكة المحلية.\nيُرجى مشاركة أي مشاكل أُخرى مع المطوِّرين.</string>
+    <string name="desktop_session_lock_title">سطح المكتب في التحكم</string>
+    <string name="desktop_session_lock_connected_for">متصل منذ %s</string>
+    <string name="desktop_session_lock_hint">سطح المكتب يتحكم الآن. للحفاظ على تزامن المحادثة المشفّرة من طرف إلى طرف، يبقى هذا الهاتف مقفلًا أثناء الاتصال؛ اقطع الاتصال لاستئناف استخدامه.</string>
+    <string name="desktop_session_ended_toast">تم قطع اتصال سطح المكتب</string>
     <string name="cannot_share_message_alert_title">لا يمكن إرسال الرسالة</string>
     <string name="cannot_share_message_alert_text">تفضيلات الدردشة المحدّدة تحظر هذه الرسالة.</string>
     <string name="servers_info_details">التفاصيل</string>

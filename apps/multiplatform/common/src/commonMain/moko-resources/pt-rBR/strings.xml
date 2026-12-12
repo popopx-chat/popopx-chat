@@ -1856,6 +1856,11 @@
     <string name="v5_8_message_delivery">Entrega de mensagens aprimorada</string>
     <string name="v5_7_shape_profile_images_descr">Quadrado, circulo, ou qualquer coisa entre eles.</string>
     <string name="remote_ctrl_connection_stopped_desc">Por favor, verifique se o celular e o computador estão conectados à mesma rede local e se o firewall do computador permite a conexão.\nPor favor, compartilhe qualquer outro problema com os desenvolvedores.</string>
+    <string name="remote_ctrl_connection_stopped_desc_named">Não foi possível conectar ao Mac em %s. Verifique se o celular e o Mac estão na mesma rede Wi-Fi e se o acesso à rede local é permitido.\nPor favor, compartilhe qualquer outro problema com os desenvolvedores.</string>
+    <string name="desktop_session_lock_title">Desktop no controle</string>
+    <string name="desktop_session_lock_connected_for">Conectado há %s</string>
+    <string name="desktop_session_lock_hint">O desktop está no controle agora. Para manter a conversa criptografada de ponta a ponta em sincronia, este celular fica bloqueado enquanto conectado; desconecte para voltar a usá-lo.</string>
+    <string name="desktop_session_ended_toast">O desktop desconectou</string>
     <string name="remote_ctrl_connection_stopped_identity_desc">Esse link foi usado em outro dispositivo móvel. Crie um novo link no computador.</string>
     <string name="migrate_from_device_error_deleting_database">Erro ao apagar o banco de dados</string>
     <string name="migrate_to_device_confirm_network_settings_footer">Por favor, confirme que as configurações de rede estão corretas para este dispositivo.</string>

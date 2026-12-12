@@ -288,6 +288,8 @@ object ChatModel {
   fun remoteHostId(): Long? = currentRemoteHost.value?.remoteHostId
   val remoteHostPairing = mutableStateOf<Pair<RemoteHostInfo?, RemoteHostSessionState>?>(null)
   val remoteCtrlSession = mutableStateOf<RemoteCtrlSession?>(null)
+  /** The `host:port` a raw desktop-address connect attempt aimed at; the stop dialog names it. */
+  val remoteCtrlAttemptedEndpoint = mutableStateOf<String?>(null)
 
   val processedCriticalError: ProcessedErrors<AgentErrorType.CRITICAL> = ProcessedErrors(60_000)
   val processedInternalError: ProcessedErrors<AgentErrorType.INTERNAL> = ProcessedErrors(20_000)

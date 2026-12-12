@@ -878,7 +878,18 @@ private fun routePopopxText(
       // A desktop pairing invitation: the desktop page verifies it and owns its error dialogs.
       showQRCodeScanner.value = false
       ModalManager.start.showCustomModal { closeDesktop ->
-        ConnectDesktopView(close = closeDesktop, initialAddress = payload.text)
+        ConnectDesktopView(
+          close = closeDesktop,
+          initialAddress = payload.text,
+          onScannedNonDesktopPayload = { p ->
+            // Reverse fusion, the UserPicker pattern: the desktop page hands every code it does
+            // not own back here. Close it and this scan page first, then route the payload as if
+            // it had been scanned on the generic page — never as a desktop address.
+            closeDesktop()
+            close()
+            routePopopxText(rhId, p.text, showQRCodeScanner, pastedLink, close, showInvalidAlert)
+          }
+        )
       }
       true
     }
