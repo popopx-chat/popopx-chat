@@ -102,20 +102,23 @@ struct PopopxAntiTheftSettingsView: View {
     @State private var showsClearDialog = false
     @State private var showsDuressOffDialog = false
 
-    /// Four passphrase input cells. The values exist only in this `@State`: they are cleared on a successful write, on dialog cancel, and on leaving this page.
+    /// Two passphrase input cells. The values exist only in this `@State`: they are cleared on a successful write, on dialog cancel, and on leaving this page.
     /// Nowhere on the whole page are their values sent into `logger`, `toast`, or `UIPasteboard`.
+    ///
+    /// Each cell is a six-box code field driven by its binding alone (the display, the progress line and the submit gate all read this one string),
+    /// so "what the boxes show" and "what the write validates" cannot diverge. The old four-cell double-entry design (plus two SecureFields bound to
+    /// confirmation strings) was removed after the device report "both boxes full, still told to enter 6 digits": on device the SecureField's displayed
+    /// content and the state behind it had drifted apart, and the hidden confirmation strings could veto a write the owner could see no reason for.
     @State private var normalPin = ""
-    @State private var normalConfirm = ""
     @State private var duressPin = ""
-    @State private var duressConfirm = ""
 
     /// Native entry-code migration: those two `...Active` flags are facts obtained by asking the Keychain when entering this page; when neither is true the entire
     /// card section below simply does not render, so someone who never enabled native credentials on this device is not randomly asked for a password. The two are mutually exclusive by construction
     /// (`nativeSelfDestructGhostActive`'s definition carries "the entry code is already gone"), so only one cell can ever appear at a time.
     ///
-    /// They cannot reuse `pinField`: the two native codes are **digits only, 4 to 16 long** — the keyboard offers only 0-9 and hardwires
+    /// They cannot reuse the six-box code field: the two native codes are **digits only, 4 to 16 long** — the keyboard offers only 0-9 and hardwires
     /// `password.count < 16`（Shared/Views/LocalAuth/PasscodeEntry.swift:122-131），
-    /// the submit key to additionally require no fewer than 4 digits (PasscodeView.swift:81 in the same directory); `pinField` truncates to 6 digits,
+    /// the submit key to additionally require no fewer than 4 digits (PasscodeView.swift:81 in the same directory); the six-box field truncates to 6 digits,
     /// and reusing it would make a 7-to-16-digit old code impossible to type in full, and the owner would run into that "but I definitely typed it right" rejection.
     /// What gets stored is the raw text (Shared/Views/LocalAuth/SetAppPasscodeView.swift:37 `set(passcode)`),
     /// so the comparison must be done by the owner typing it again; it cannot be derived from anywhere else.
@@ -195,16 +198,21 @@ struct PopopxAntiTheftSettingsView: View {
                 riskCard
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, PopopxMetrics.spaceS)
+            // One full spacing step above the bar's own inset: the device report still showed the top card's first line
+            // half-clipped under the navigation bar, so the content is pushed down explicitly rather than relying on the
+            // toolbar background alone.
+            .padding(.top, PopopxMetrics.spaceL)
             .padding(.bottom, PopopxMetrics.space2XL)
             // Sensitivity, tier, and the dual-password configuration state all rewrite these cards' explanatory text. Under Reduce Motion it lands directly.
             .popopxAnimation(PopopxSpring.fluid, value: animationKey, reduceMotion: reduceMotion)
         }
         .background(PopopxPalette.base)
         // Explicit bottom clearance so the closing note can never end up tucked under the floating tab bar
-        // (the device report's bottom-occlusion symptom; this inset is additive to whatever the system reserves).
+        // (the device report's bottom-occlusion symptom; this inset is additive to whatever system space
+        // the page already gets). Raised from `spaceL` to `space2XL` after the second device report still
+        // showed the note line under the bar.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: PopopxMetrics.spaceL)
+            Color.clear.frame(height: PopopxMetrics.space2XL)
         }
         .navigationTitle(Copy.pageTitle)
         // This page is a pushed first-level subpage (Me → Privacy & security → this page); the title goes inline so the first card is not pushed off screen.
@@ -750,7 +758,14 @@ struct PopopxAntiTheftSettingsView: View {
                         }
                     } else {
                         if duress.mnemonicConfigured {
-                            pinField(Copy.mnemonicSheetPinLabel, prompt: Copy.pinPrompt, text: $mnemonicUnlockPin)
+                            PopopxOtpCodeField(
+                                Copy.mnemonicSheetPinLabel,
+                                code: $mnemonicUnlockPin,
+                                length: PopopxDuressAuthManager.pinLength,
+                                masked: true,
+                                contentType: nil
+                            )
+                            .accessibilityIdentifier("popopx.antiTheft.mnemonicUnlockPin")
                             AntiTheftDivider()
                             PopopxButton(
                                 Copy.mnemonicSheetReveal,
@@ -1103,18 +1118,22 @@ struct PopopxAntiTheftSettingsView: View {
         NavigationStack {
             PopopxSheetContainer(Copy.pinSheetTitle, subtitle: Copy.pinSheetSubtitle) {
                 PopopxSectionCard(Copy.pinGroupNormal, footnote: Copy.pinNormalFootnote) {
-                    pinField(Copy.pinNormalLabel, prompt: Copy.pinPrompt, text: $normalPin)
-                    AntiTheftDivider()
-                    pinField(Copy.pinNormalConfirmLabel, prompt: Copy.pinPrompt, text: $normalConfirm)
-                    AntiTheftDivider()
-                    pinStateLine(normalPin, confirming: normalConfirm)
+                    PopopxOtpCodeField(
+                        Copy.pinNormalLabel,
+                        code: $normalPin,
+                        length: PopopxDuressAuthManager.pinLength,
+                        masked: true,
+                        contentType: nil
+                    )
+                    .accessibilityIdentifier("popopx.antiTheft.normalPin")
+                    pinProgressLine(normalPin)
                 }
                 // This section appears only when those two native old credentials truly still exist, and it follows right after the regular-password group: the migration happens
                 // inside `setNormalPin`, before any write (PopopxDuressAuthManager.swift:1358),
                 // and placing it after the duress code would make the "fill the old password first" ordering unreadable on the page.
                 // The two cells are mutually exclusive, guaranteed by module 3's two readings: entry code still there → ask for the entry code; entry code already gone,
                 // only an unpressable self-destruct code left → ask for that self-destruct code.
-                // Like `pinField`, no `systemImage`/`keyboard:` is passed here — the `isSecure` branch does not read them.
+                // These cells keep the plain secure text field rather than the six-box code field: the old codes are 4 to 16 digits, not 6.
                 if nativeEntryPasswordActive {
                     PopopxSectionCard(Copy.pinNativeGroup, footnote: Copy.pinNativeFootnote) {
                         nativePasscodeField(Copy.pinNativeLabel, prompt: Copy.pinNativePrompt, text: $nativePasscode)
@@ -1129,11 +1148,15 @@ struct PopopxAntiTheftSettingsView: View {
                     }
                 }
                 PopopxSectionCard(Copy.pinGroupDuress, footnote: Copy.pinDuressFootnote) {
-                    pinField(Copy.pinDuressLabel, prompt: Copy.pinPrompt, text: $duressPin)
-                    AntiTheftDivider()
-                    pinField(Copy.pinDuressConfirmLabel, prompt: Copy.pinPrompt, text: $duressConfirm)
-                    AntiTheftDivider()
-                    pinStateLine(duressPin, confirming: duressConfirm)
+                    PopopxOtpCodeField(
+                        Copy.pinDuressLabel,
+                        code: $duressPin,
+                        length: PopopxDuressAuthManager.pinLength,
+                        masked: true,
+                        contentType: nil
+                    )
+                    .accessibilityIdentifier("popopx.antiTheft.duressPin")
+                    pinProgressLine(duressPin)
                 }
                 PopopxSectionCard(Copy.pinIrreversibleGroup, footnote: nil) {
                     Text(Copy.pinIrreversibleNote)
@@ -1195,19 +1218,9 @@ struct PopopxAntiTheftSettingsView: View {
         .presentationDragIndicator(.visible)
     }
 
-    /// The input field for the six-cell numeric code. Uses `PopopxTextField(isSecure:)`: internally it is a `SecureField`,
-    /// so it brings no history candidates, no auto-correction, and does not take part in the system's password autofill suggestions
-    /// (the branch at PopopxControls.swift:237-241). Deliberately no `systemImage` is passed here, and no
-    /// `keyboard:` either: that branch does not read it, and passing it would be a quiet false promise (see the commit message).
-    private func pinField(_ label: String, prompt: String, text: Binding<String>) -> some View {
-        PopopxTextField(label, prompt: prompt, text: text, isSecure: true)
-            .onChange(of: text.wrappedValue) { _, newValue in
-                clampToDigits(text, newValue, maxLength: PopopxDuressAuthManager.pinLength)
-            }
-    }
-
-    /// Keeps only ASCII digits, truncating the length to `maxLength`. This is pure filtering with no echo-back: no cell's value ever appears
-    /// in any copy; the most the interface shows are content-irrelevant facts like "how many cells are filled / whether the two match".
+    /// Keeps only ASCII digits, truncating the length to `maxLength`. Shared by the native old-code cell (4 to 16 digits); the two 6-digit
+    /// codes are filtered inside `PopopxOtpCodeField`'s binding instead. This is pure filtering with no echo-back: no cell's value ever appears
+    /// in any copy; the most the interface shows are content-irrelevant facts like "how many digits are filled".
     ///
     /// `maxLength` must be an explicit parameter, never a default value: default-argument expressions evaluate in a nonisolated context in Swift,
     /// while `PopopxDuressAuthManager.pinLength` is isolated with the whole `@MainActor` class, so writing
@@ -1237,16 +1250,18 @@ struct PopopxAntiTheftSettingsView: View {
             }
     }
 
-    /// Live consistency between the two cells: says only "match / mismatch", never the values. A mistap is this page's costliest mistake,
-    /// so make it visible before validation even runs.
-    private func pinStateLine(_ first: String, confirming second: String) -> some View {
-        HStack(spacing: PopopxMetrics.spaceXS) {
-            Image(systemName: stateSymbol(first: first, confirming: second))
+    /// Live per-field progress, straight from the binding the six boxes render: “3 of 6 digits typed”, a full checkmark at 6.
+    /// It says only how many digits are filled, never which — and because both this line and the boxes read the same string,
+    /// the counter can no longer disagree with what the field shows (the device report's "full boxes, half state" bug).
+    private func pinProgressLine(_ pin: String) -> some View {
+        let complete = PopopxDuressAuthManager.isValidPin(pin)
+        return HStack(spacing: PopopxMetrics.spaceXS) {
+            Image(systemName: complete ? "checkmark.circle.fill" : "circle.dashed")
                 .font(PopopxType.microTag)
                 .imageScale(.medium)
-                .foregroundStyle(stateInk(first: first, confirming: second))
+                .foregroundStyle(complete ? PopopxPalette.successInk : PopopxPalette.labelHint)
                 .accessibilityHidden(true)
-            Text(stateSentence(first: first, confirming: second))
+            Text(String(format: Copy.pinStateShortFormat, "\(PopopxDuressAuthManager.pinLength)", "\(pin.count)"))
                 .font(PopopxType.microTag)
                 .foregroundStyle(PopopxPalette.labelSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1255,31 +1270,14 @@ struct PopopxAntiTheftSettingsView: View {
         .padding(.vertical, PopopxMetrics.space2XS)
     }
 
-    private func stateSymbol(first: String, confirming second: String) -> String {
-        if first.isEmpty { return "circle" }
-        return (first == second && PopopxDuressAuthManager.isValidPin(first)) ? "checkmark.circle.fill" : "xmark.circle.fill"
-    }
-
-    private func stateInk(first: String, confirming second: String) -> Color {
-        if first.isEmpty { return PopopxPalette.labelHint }
-        return (first == second && PopopxDuressAuthManager.isValidPin(first))
-            ? PopopxPalette.successInk
-            : PopopxPalette.dangerInk
-    }
-
-    private func stateSentence(first: String, confirming second: String) -> String {
-        if first.isEmpty {
-            return String(format: Copy.pinStateEmptyFormat, "\(PopopxDuressAuthManager.pinLength)")
-        }
-        if !PopopxDuressAuthManager.isValidPin(first) {
-            return String(format: Copy.pinStateShortFormat, "\(PopopxDuressAuthManager.pinLength)", "\(first.count)")
-        }
-        return first == second ? Copy.pinStateMatched : Copy.pinStateMismatched
-    }
-
     /// Everything the transaction refuses for a reason this page can already prove, in the same order `setBothPins` checks it.
     /// Returning nil means "let the red confirmation appear". The sentences are the manager's own `errorDescription` cases,
     /// so the page and the manager never tell two versions of the same refusal.
+    ///
+    /// The gate reads exactly the two strings the six boxes render — nothing else. The old version also judged two confirmation
+    /// strings typed into fields the owner could see but the write path could disagree with; the device report showed a full pair
+    /// of boxes still refused with "enter 6 digits", so that second pair of variables is gone. The transaction is still handed
+    /// `confirm == code` on both sides, keeping the manager's own pre-write checks meaningful for every other caller.
     private func pinDraftRefusal() -> String? {
         guard duress.duressEnabled else {
             return PopopxDuressSetupError.duressSwitchOff.errorDescription
@@ -1288,20 +1286,17 @@ struct PopopxAntiTheftSettingsView: View {
               PopopxDuressAuthManager.isValidPin(duressPin) else {
             return PopopxDuressSetupError.malformedPin.errorDescription
         }
-        // Both confirmation fields are judged here as well, not only inside the manager: a confirmation typo is the most common
-        // refusal, and it must be named on the spot instead of after the irreversible red dialog has already been confirmed.
-        guard normalPin == normalConfirm, duressPin == duressConfirm else {
-            return PopopxDuressSetupError.pinConfirmMismatch.errorDescription
-        }
         guard normalPin != duressPin else {
             return PopopxDuressSetupError.pinsMustDiffer.errorDescription
         }
         return nil
     }
 
-    /// Write the two codes. The draft check above runs first (format, both confirmation fields, the two codes differ), then the
+    /// Write the two codes. The draft check above runs first (both formats, the two codes differ), then the
     /// transactional manager call, whose own gates remain the final word (the constant-time comparison inside `setDuressPin`
-    /// that "re-derives once more with the regular record's own salt").
+    /// that "re-derives once more with the regular record's own salt"). The two confirmation arguments repeat the same
+    /// strings on purpose: the manager checks them for callers that really collect a separate confirmation, while this page
+    /// collects only the two visible codes.
     ///
     /// The native entry code's migration is not this page's concern: it lives inside `setNormalPin`, after these local checks and before any Keychain
     /// write, so on a mistyped old code not even the regular code hits disk.
@@ -1320,11 +1315,12 @@ struct PopopxAntiTheftSettingsView: View {
             // One transactional call: the manager re-checks the switch, the format, both confirmation fields and "the two codes
             // differ" ahead of the first write, so a mistyped confirmation can no longer leave the regular record (and its generated
             // phrase) behind while reporting failure — the field report's "cannot save" arrived over exactly such a half-write.
+            // This page has no separate confirmation cells any more, so the confirmation arguments repeat the codes themselves.
             try await duress.setBothPins(
                 normal: normalPin,
-                normalConfirm: normalConfirm,
+                normalConfirm: normalPin,
                 duress: duressPin,
-                duressConfirm: duressConfirm,
+                duressConfirm: duressPin,
                 nativePasscode: nativePasscode,
                 nativeSelfDestructCode: nativeSelfDestructCode
             )
@@ -1361,7 +1357,7 @@ struct PopopxAntiTheftSettingsView: View {
         toast.show(Copy.duressCleared, kind: .danger)
     }
 
-    /// Clears the six input fields and that feedback sentence in one go. A passphrase's interface copy should not
+    /// Clears the two code cells, the two native cells and that feedback sentence in one go. A passphrase's interface copy should not
     /// outlive the occasion it is used for.
     /// The two native cells (entry code, ghost self-destruct code) are included, covering the "old code typed wrong" case too (both
     /// `...Incorrect` go through the same catch): better to make the owner retype the old code than let it survive one more redraw on the page.
@@ -1372,9 +1368,7 @@ struct PopopxAntiTheftSettingsView: View {
     /// never before (the old `writePins` catch branches had it backwards and silently erased the refusal reason).
     private func clearPinFields() {
         normalPin = ""
-        normalConfirm = ""
         duressPin = ""
-        duressConfirm = ""
         nativePasscode = ""
         nativeSelfDestructCode = ""
         pinFeedback = nil
@@ -2076,16 +2070,13 @@ private enum Copy {
     static let clearDialogMessage = NSLocalizedString("The records of the normal code and of the duress code are both deleted, and the lock screen falls back to only the app's own authentication gate. This step cannot be undone, but it deletes no chat data.", comment: "")
 
     static let pinSheetTitle = NSLocalizedString("Set the two codes", comment: "")
-    static let pinSheetSubtitle = NSLocalizedString("Every code has to be typed twice: the cost of writing a wrong one here is unrecoverable.", comment: "")
+    static let pinSheetSubtitle = NSLocalizedString("Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming.", comment: "")
     static let pinGroupNormal = NSLocalizedString("Normal passcode", comment: "")
     static let pinGroupDuress = NSLocalizedString("Duress passcode", comment: "")
     static let pinNormalFootnote = NSLocalizedString("This code only opens the door; it does the same job as the app passcode gate upstream.", comment: "")
     static let pinDuressFootnote = NSLocalizedString("This code opens the door and at the same time erases the identities on this device. It is rejected outright if it equals the normal code.", comment: "")
     static let pinNormalLabel = NSLocalizedString("Normal passcode", comment: "")
-    static let pinNormalConfirmLabel = NSLocalizedString("Type the normal passcode again", comment: "")
     static let pinDuressLabel = NSLocalizedString("Duress passcode", comment: "")
-    static let pinDuressConfirmLabel = NSLocalizedString("Type the duress passcode again", comment: "")
-    static let pinPrompt = NSLocalizedString("6 digits", comment: "")
     // The native entry-code section: it renders only when the Keychain truly still holds an old code, so these three lines are normally invisible.
     static let pinNativeGroup = NSLocalizedString("Turn off the app's own entry passcode", comment: "")
     static let pinNativeLabel = NSLocalizedString("Existing entry passcode", comment: "")
@@ -2099,10 +2090,7 @@ private enum Copy {
     static let pinIrreversibleGroup = NSLocalizedString("Before this is written down", comment: "")
     static let pinIrreversibleNote = NSLocalizedString("These two codes exist only as derived values; the plain text is never stored on this device. When you forget the entry passcode the only way out is the 12 English words you copied down by hand, and the mnemonic phrase itself has no recovery channel at all, so this write generates one on the way. Whether you copy it down is your call. That one tap in the confirmation dialog is the last gate on this consequence.", comment: "")
     static let pinWriteButton = NSLocalizedString("Write both codes", comment: "")
-    static let pinStateEmptyFormat = NSLocalizedString("Nothing typed yet, it needs exactly %@ digits", comment: "")
     static let pinStateShortFormat = NSLocalizedString("%2$@ of %1$@ digits typed", comment: "")
-    static let pinStateMatched = NSLocalizedString("The two entries match", comment: "")
-    static let pinStateMismatched = NSLocalizedString("The two entries do not match", comment: "")
     static let pinToastWritten = NSLocalizedString("Both codes were written to secure storage", comment: "")
     static let pinToastRejected = NSLocalizedString("Nothing was written, see the reason above", comment: "")
     static let pinUnexpectedFailure = NSLocalizedString("The write failed, please try again later", comment: "")

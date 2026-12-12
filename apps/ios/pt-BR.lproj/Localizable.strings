@@ -3871,6 +3871,7 @@
 "The top bar shows this badge: it appears only while the badge is active and is withdrawn when it expires." = "A barra superior mostra este selo: ele aparece apenas enquanto o selo está ativo e é retirado quando expira.";
 "The top secret message cannot be opened; this device cannot locate the record" = "A mensagem ultrassecreta não pode ser aberta; este dispositivo não consegue localizar o registro";
 "The top secret message is damaged and cannot be opened" = "A mensagem ultrassecreta está danificada e não pode ser aberta";
+"Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming." = "Cada código tem 6 dígitos e os dois devem ser diferentes. A gravação não pode ser desfeita; confira os dois mais uma vez antes de confirmar.";
 "The two entries do not match" = "As duas entradas não coincidem";
 "The two entries match" = "As duas entradas coincidem";
 "The underlying identity list could not be read: the chat core is unavailable right now, or this device really has no identity at all. Close this page and enter again, or first go back to the home page and check that the account is ready." = "Não foi possível ler a lista de identidades subjacente: o núcleo do chat está indisponível agora, ou este dispositivo realmente não tem nenhuma identidade. Feche esta página e entre novamente, ou volte primeiro à página inicial e verifique se a conta está pronta.";

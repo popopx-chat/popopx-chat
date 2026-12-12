@@ -6084,6 +6084,7 @@ server test failure */
 "The top bar shows this badge: it appears only while the badge is active and is withdrawn when it expires." = "トップバーにはこのバッジを表示し、有効なあいだだけ出て、期限切れで引っ込みます。";
 "The top secret message cannot be opened; this device cannot locate the record" = "最高機密メッセージを開けません。このデバイスで記録が見つかりません";
 "The top secret message is damaged and cannot be opened" = "最高機密メッセージが破損していて開けません";
+"Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming." = "2 つのコードはそれぞれ 6 桁の数字で、互いに異なる必要があります。書き込みは取り消せません。確認する前に両方をもう一度確認してください。";
 "The two entries do not match" = "2 回の入力が一致しません";
 "The two entries match" = "2 回の入力が一致しました";
 "The underlying identity list could not be read: the chat core is unavailable right now, or this device really has no identity at all. Close this page and enter again, or first go back to the home page and check that the account is ready." = "基になるアイデンティティ一覧を読み取れません。チャットコアが現在利用できないか、このデバイスに本当にアイデンティティがないかのどちらかです。このページを閉じて入り直すか、まずホームに戻ってアカウントの準備を確認してください。";

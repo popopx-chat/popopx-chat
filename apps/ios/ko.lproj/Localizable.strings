@@ -3871,6 +3871,7 @@
 "The top bar shows this badge: it appears only while the badge is active and is withdrawn when it expires." = "상단 바에 이 배지가 표시돼요. 배지가 활성 상태일 때만 나타나고 만료되면 사라져요.";
 "The top secret message cannot be opened; this device cannot locate the record" = "극비 메시지를 열 수 없어요. 이 기기에서 기록을 찾지 못했어요";
 "The top secret message is damaged and cannot be opened" = "극비 메시지가 손상되어 열 수 없어요";
+"Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming." = "두 코드는 각각 6자리 숫자여야 하며 서로 달라야 합니다. 한 번 쓰면 되돌릴 수 없으니 확인 전에 두 코드를 다시 한 번 확인하세요.";
 "The two entries do not match" = "두 입력이 일치하지 않아요";
 "The two entries match" = "두 입력이 일치해요";
 "The underlying identity list could not be read: the chat core is unavailable right now, or this device really has no identity at all. Close this page and enter again, or first go back to the home page and check that the account is ready." = "기본 신원 목록을 읽을 수 없어요. 지금 채팅 코어를 사용할 수 없거나, 이 기기에 실제로 신원이 전혀 없을 수 있어요. 이 페이지를 닫고 다시 들어가거나, 먼저 홈으로 돌아가 계정이 준비되었는지 확인하세요.";

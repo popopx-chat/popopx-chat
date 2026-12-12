@@ -9713,6 +9713,7 @@ alert title */
 "The top bar shows this badge: it appears only while the badge is active and is withdrawn when it expires." = "A felső sáv ezt a jelvényt mutatja: csak az aktív jelvény idején jelenik meg, és lejáratkor visszavonjuk.";
 "The top secret message cannot be opened; this device cannot locate the record" = "A szigorúan titkos üzenet nem nyitható meg; az eszköz nem találja a bejegyzést";
 "The top secret message is damaged and cannot be opened" = "A szigorúan titkos üzenet sérült, és nem nyitható meg";
+"Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming." = "Mindkét kód 6 számjegyű, és a kettőnek különböznie kell. Az írás nem visszavonható – megerősítés előtt még egyszer ellenőrizze mindkettőt.";
 "The two entries do not match" = "A két bevitel nem egyezik";
 "The two entries match" = "A két bevitel egyezik";
 "The underlying identity list could not be read: the chat core is unavailable right now, or this device really has no identity at all. Close this page and enter again, or first go back to the home page and check that the account is ready." = "Az alap személyazonosság listát nem sikerült beolvasni: a csevegés-mag most nem érhető el, vagy az eszközön valóban egy személyazonosság sincs. Zárd be ezt az oldalt, és nyisd meg újra, vagy előbb menj vissza a kezdőlapra, és ellenőrizd, hogy a fiók kész-e.";

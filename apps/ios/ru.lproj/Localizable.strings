@@ -9622,6 +9622,7 @@ alert title */
 "The top bar shows this badge: it appears only while the badge is active and is withdrawn when it expires." = "Верхняя панель показывает этот значок: он появляется, только пока значок активен, и убирается по истечении срока.";
 "The top secret message cannot be opened; this device cannot locate the record" = "Совершенно секретное сообщение не открывается; это устройство не может найти запись";
 "The top secret message is damaged and cannot be opened" = "Совершенно секретное сообщение повреждено и не открывается";
+"Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming." = "Каждый код состоит из 6 цифр, и они должны различаться. Запись нельзя отменить — проверьте оба кода ещё раз перед подтверждением.";
 "The two entries do not match" = "Два ввода не совпадают";
 "The two entries match" = "Два ввода совпадают";
 "The underlying identity list could not be read: the chat core is unavailable right now, or this device really has no identity at all. Close this page and enter again, or first go back to the home page and check that the account is ready." = "Не удалось прочитать базовый список идентичностей: ядро чата сейчас недоступно, либо на этом устройстве вообще нет идентичностей. Закройте эту страницу и войдите снова или сначала вернитесь на главную и проверьте, готова ли учётная запись.";

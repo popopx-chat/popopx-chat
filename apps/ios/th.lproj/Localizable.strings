@@ -5727,6 +5727,7 @@ server test failure */
 "The top bar shows this badge: it appears only while the badge is active and is withdrawn when it expires." = "แถบด้านบนแสดงป้ายนี้: จะเห็นเฉพาะตอนที่ป้ายยังใช้งานอยู่ และจะหายไปเมื่อหมดอายุ";
 "The top secret message cannot be opened; this device cannot locate the record" = "เปิดข้อความลับที่สุดไม่ได้ เครื่องนี้หารายการไม่พบ";
 "The top secret message is damaged and cannot be opened" = "ข้อความลับที่สุดเสียหาย เปิดไม่ได้";
+"Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming." = "แต่ละรหัสมี 6 หลักและทั้งสองรหัสต้องต่างกัน การเขียนไม่สามารถย้อนกลับได้ โปรดตรวจสอบทั้งสองอีกครั้งก่อนยืนยัน";
 "The two entries do not match" = "การกรอกทั้งสองไม่ตรงกัน";
 "The two entries match" = "การกรอกทั้งสองตรงกัน";
 "The underlying identity list could not be read: the chat core is unavailable right now, or this device really has no identity at all. Close this page and enter again, or first go back to the home page and check that the account is ready." = "อ่านรายการตัวตนเบื้องล่างไม่ได้: แกนแชทไม่พร้อมใช้งานตอนนี้ หรือเครื่องนี้ไม่มีตัวตนเลยจริง ๆ ปิดหน้านี้แล้วเข้ามาใหม่ หรือกลับไปหน้าแรกเพื่อตรวจว่าบัญชีพร้อมหรือยัง";

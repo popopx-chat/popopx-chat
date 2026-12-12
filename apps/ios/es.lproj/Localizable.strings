@@ -9631,6 +9631,7 @@ alert title */
 "The top bar shows this badge: it appears only while the badge is active and is withdrawn when it expires." = "La barra superior muestra esta insignia: aparece solo mientras la insignia está activa y se retira cuando caduca.";
 "The top secret message cannot be opened; this device cannot locate the record" = "No se puede abrir el mensaje ultrasecreto; este dispositivo no encuentra el registro";
 "The top secret message is damaged and cannot be opened" = "El mensaje ultrasecreto está dañado y no se puede abrir";
+"Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming." = "Cada código tiene 6 dígitos y los dos deben ser distintos. La escritura no se puede deshacer; revísalos una vez más antes de confirmar.";
 "The two entries do not match" = "Las dos entradas no coinciden";
 "The two entries match" = "Las dos entradas coinciden";
 "The underlying identity list could not be read: the chat core is unavailable right now, or this device really has no identity at all. Close this page and enter again, or first go back to the home page and check that the account is ready." = "No se pudo leer la lista de identidades subyacente: el núcleo de chat no está disponible ahora mismo, o este dispositivo no tiene ninguna identidad. Cierra esta página y entra de nuevo, o vuelve primero a la página de inicio y comprueba que la cuenta esté lista.";

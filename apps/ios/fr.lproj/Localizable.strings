@@ -9690,6 +9690,7 @@ alert title */
 "The top bar shows this badge: it appears only while the badge is active and is withdrawn when it expires." = "La barre du haut affiche ce badge : il n'apparaît que pendant l'activité du badge et est retiré à son expiration.";
 "The top secret message cannot be opened; this device cannot locate the record" = "Le message très secret ne peut pas être ouvert ; cet appareil n'a pas pu trouver l'enregistrement";
 "The top secret message is damaged and cannot be opened" = "Le message très secret est endommagé et ne peut pas être ouvert";
+"Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming." = "Chaque code comporte 6 chiffres et les deux doivent être différents. L'écriture est irréversible : vérifiez-les encore une fois avant de confirmer.";
 "The two entries do not match" = "Les deux saisies ne concordent pas";
 "The two entries match" = "Les deux saisies concordent";
 "The underlying identity list could not be read: the chat core is unavailable right now, or this device really has no identity at all. Close this page and enter again, or first go back to the home page and check that the account is ready." = "La liste d'identités sous-jacente n'a pas pu être lue : le cœur de messagerie est indisponible pour le moment, ou cet appareil n'a vraiment aucune identité. Fermez cette page et revenez, ou retournez d'abord à l'accueil vérifier que le compte est prêt.";

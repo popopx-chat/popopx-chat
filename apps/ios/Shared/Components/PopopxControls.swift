@@ -1396,17 +1396,32 @@ extension PopopxSheetContainer where Footer == EmptyView {
 /// One native input under six drawn boxes. Paste of a whole string fills every box,
 /// backspace removes one digit, and VoiceOver reads the code as a single value rather
 /// than six unlabeled fields.
+///
+/// The binding is the single source of truth: the boxes render straight from it, so what
+/// the owner sees and what any caller validates can never diverge. `masked` draws dots
+/// instead of digits for secrets (a PIN — pair it with `contentType: nil`, because
+/// `.oneTimeCode` would offer SMS codes above the keyboard).
 struct PopopxOtpCodeField: View {
     @Binding private var code: String
     private let label: String
     private let length: Int
+    private let masked: Bool
+    private let contentType: UITextContentType?
 
     @FocusState private var focused: Bool
 
-    init(_ label: String, code: Binding<String>, length: Int = 6) {
+    init(
+        _ label: String,
+        code: Binding<String>,
+        length: Int = 6,
+        masked: Bool = false,
+        contentType: UITextContentType? = .oneTimeCode
+    ) {
         self.label = label
         self._code = code
         self.length = length
+        self.masked = masked
+        self.contentType = contentType
     }
 
     var body: some View {
@@ -1422,7 +1437,7 @@ struct PopopxOtpCodeField: View {
                 )
             )
             .keyboardType(.numberPad)
-            .textContentType(.oneTimeCode)
+            .textContentType(contentType)
             .textFieldStyle(.plain)
             .foregroundStyle(.clear)
             .tint(.clear)
@@ -1432,6 +1447,9 @@ struct PopopxOtpCodeField: View {
             // stop a UIKit-backed field from becoming first responder on some iOS builds.
             .opacity(0.02)
             .accessibilityLabel(Text(label))
+            // A masked field must not have its digits read out; the filled count is the
+            // only content-free fact VoiceOver gets (the unmasked case reads its own text).
+            .accessibilityValue(masked ? Text(verbatim: "\(code.count)/\(length)") : Text(verbatim: code))
 
             HStack(spacing: PopopxMetrics.spaceXS) {
                 ForEach(0..<length, id: \.self) { index in
@@ -1448,7 +1466,7 @@ struct PopopxOtpCodeField: View {
     private func box(at index: Int) -> some View {
         let characters = Array(code)
         let isNext = focused && index == min(characters.count, length - 1) && characters.count < length
-        return Text(index < characters.count ? String(characters[index]) : "")
+        return Text(index < characters.count ? (masked ? "●" : String(characters[index])) : "")
             .font(PopopxType.title)
             .foregroundStyle(PopopxPalette.label)
             .frame(maxWidth: .infinity, minHeight: 56)

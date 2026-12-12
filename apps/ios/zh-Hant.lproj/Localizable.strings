@@ -9552,6 +9552,7 @@ alert title */
 "The top bar shows this badge: it appears only while the badge is active and is withdrawn when it expires." = "頂欄會顯示這枚徽章：只在徽章有效期間出現，到期即撤回。";
 "The top secret message cannot be opened; this device cannot locate the record" = "無法打開這條絕密訊息，本機定位不到該記錄";
 "The top secret message is damaged and cannot be opened" = "絕密訊息已損壞，無法打開";
+"Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming." = "兩個密碼各為 6 位數字且必須不同；寫入後無法復原，請在確認前再核對一遍。";
 "The two entries do not match" = "兩次輸入不一致";
 "The two entries match" = "兩次輸入一致";
 "The underlying identity list could not be read: the chat core is unavailable right now, or this device really has no identity at all. Close this page and enter again, or first go back to the home page and check that the account is ready." = "無法讀取底層身分列表：聊天核心當前不可用，或者本機確實一個身分都沒有。請關閉本頁重新進入，或先回首頁確認賬户已就緒。";

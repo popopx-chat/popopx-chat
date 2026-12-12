@@ -9713,6 +9713,7 @@ alert title */
 "The top bar shows this badge: it appears only while the badge is active and is withdrawn when it expires." = "La barra in alto mostra questo badge: compare solo mentre il badge è attivo e viene ritirato quando scade.";
 "The top secret message cannot be opened; this device cannot locate the record" = "Il messaggio segretissimo non può essere aperto; questo dispositivo non trova il record";
 "The top secret message is damaged and cannot be opened" = "Il messaggio segretissimo è danneggiato e non può essere aperto";
+"Each code is 6 digits and the two must differ; the write cannot be undone, so check both once more before confirming." = "Ogni codice è di 6 cifre e i due devono essere diversi. La scrittura non è reversibile: controllali ancora una volta prima di confermare.";
 "The two entries do not match" = "I due inserimenti non coincidono";
 "The two entries match" = "I due inserimenti coincidono";
 "The underlying identity list could not be read: the chat core is unavailable right now, or this device really has no identity at all. Close this page and enter again, or first go back to the home page and check that the account is ready." = "L'elenco delle identità sottostante non è leggibile: il core delle chat non è disponibile in questo momento, oppure questo dispositivo non ha davvero alcuna identità. Chiudi questa pagina ed entra di nuovo, o prima torna alla home e controlla che l'account sia pronto.";

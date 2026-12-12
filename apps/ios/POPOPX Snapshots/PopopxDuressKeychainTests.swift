@@ -247,6 +247,66 @@ final class PopopxDuressSetupGuardTests: XCTestCase {
         manager.refreshConfiguration()
     }
 
+    /// The exact pair from the second device report: with the six-box fields holding `111111` and `222222`, the write must
+    /// land in one tap — the report saw "enter 6 digits" while both boxes were full, because the button used to validate
+    /// state the SecureFields no longer shared with their display. The page now feeds the two visible strings into the
+    /// transaction (confirmation arguments repeat them), so this call is exactly what the button performs.
+    @MainActor
+    func testSetBothPinsWritesTheFieldReportPair() async throws {
+        let manager = PopopxDuressAuthManager.shared
+        let priorEnabled = manager.duressEnabled
+        let priorNormal = PopopxDuressKeychain.read(PopopxDuressKeychain.normalAccount)
+        let priorDuress = PopopxDuressKeychain.read(PopopxDuressKeychain.duressAccount)
+        let priorMnemonic = PopopxDuressKeychain.read(PopopxDuressKeychain.mnemonicAccount)
+        let priorPhrase = PopopxDuressKeychain.readString(PopopxDuressKeychain.mnemonicPhraseAccount)
+        PopopxDuressKeychain.delete(PopopxDuressKeychain.normalAccount)
+        PopopxDuressKeychain.delete(PopopxDuressKeychain.duressAccount)
+        PopopxDuressKeychain.delete(PopopxDuressKeychain.mnemonicAccount)
+        PopopxDuressKeychain.delete(PopopxDuressKeychain.mnemonicPhraseAccount)
+        manager.duressEnabled = true
+        manager.refreshConfiguration()
+
+        let generated = try await manager.setBothPins(
+            normal: "111111",
+            normalConfirm: "111111",
+            duress: "222222",
+            duressConfirm: "222222"
+        )
+        XCTAssertEqual(generated?.count, PopopxBIP39.wordCount)
+        XCTAssertTrue(PopopxDuressKeychain.exists(PopopxDuressKeychain.normalAccount))
+        XCTAssertTrue(PopopxDuressKeychain.exists(PopopxDuressKeychain.duressAccount))
+        manager.refreshConfiguration()
+        XCTAssertTrue(manager.normalConfigured)
+        XCTAssertTrue(manager.duressConfigured)
+
+        // The returned phrase must actually verify, i.e. the codes really went through the same write path the page uses.
+        let phrase = try XCTUnwrap(PopopxDuressKeychain.readString(PopopxDuressKeychain.mnemonicPhraseAccount))
+        XCTAssertTrue(PopopxBIP39.validate(phrase: phrase))
+
+        if let priorNormal {
+            XCTAssertTrue(PopopxDuressKeychain.write(priorNormal, account: PopopxDuressKeychain.normalAccount))
+        } else {
+            PopopxDuressKeychain.delete(PopopxDuressKeychain.normalAccount)
+        }
+        if let priorDuress {
+            XCTAssertTrue(PopopxDuressKeychain.write(priorDuress, account: PopopxDuressKeychain.duressAccount))
+        } else {
+            PopopxDuressKeychain.delete(PopopxDuressKeychain.duressAccount)
+        }
+        if let priorMnemonic {
+            XCTAssertTrue(PopopxDuressKeychain.write(priorMnemonic, account: PopopxDuressKeychain.mnemonicAccount))
+        } else {
+            PopopxDuressKeychain.delete(PopopxDuressKeychain.mnemonicAccount)
+        }
+        if let priorPhrase {
+            XCTAssertTrue(PopopxDuressKeychain.writeString(priorPhrase, account: PopopxDuressKeychain.mnemonicPhraseAccount))
+        } else {
+            PopopxDuressKeychain.delete(PopopxDuressKeychain.mnemonicPhraseAccount)
+        }
+        manager.duressEnabled = priorEnabled
+        manager.refreshConfiguration()
+    }
+
     /// Identical codes are refused by the transaction before the first write — the very gate the page now mirrors inline
     /// (`pinDraftRefusal`), with the assertion that it agreed with the manager and nothing reached the Keychain.
     @MainActor

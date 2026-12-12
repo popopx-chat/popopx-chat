@@ -83,7 +83,7 @@ DURESS-PROBE no-group delete-after: 0
 - 语法：编辑后各文件 `swiftc -parse` rc=0（D2 修改后复跑）。
 - BFT（专属 sim `9F041DD0-D716-40AC-BE00-68FB1578146E`）：`** TEST BUILD SUCCEEDED **`。
 - 定向：`PopopxDuressKeychainTests` 4/4 + `PopopxDuressSetupGuardTests` 2/2（含 D2 新测）。
-- 全量（单元 target，`-only-testing:"POPOPX Snapshots"`）：**Executed 706 tests, 2 skipped, 4 failures (0 unexpected) in 474.5s**；通过 702 = 上轮基线 700 + D1 守卫 1 + D2 新测 1；4 红 = `PopopxPresetCoreIntegrationTests` 既有环境 2 例（内置 hosts 读到 `.popopx.im` 而非夹具 `example.invalid`，前置对照跑同样红，与本轮改动无关）。**树界说明**：该 run 的产物由 D2 代码修改后的 BFT 构建产生；其后仅有三处注释计数行（fifteen→seventeen）编辑，不改变任何编译行为，最终树由下面的无签/签名构建重新编译。
+- 全量（单元 target，`-only-testing:"POPOPX Snapshots"`）：**Executed 706 tests, 2 skipped, 4 failures (0 unexpected) in 474.5s**；通过 702 = 上轮基线 700 + D1 守卫 1 + D2 新测 1；4 红 = `PopopxPresetCoreIntegrationTests` 既有环境 2 例（内置 hosts 与夹具 `example.invalid` 不一致，前置对照跑同样红，与本轮改动无关）。**树界说明**：该 run 的产物由 D2 代码修改后的 BFT 构建产生；其后仅有三处注释计数行（fifteen→seventeen）编辑，不改变任何编译行为，最终树由下面的无签/签名构建重新编译。
 - 门禁干扰具名：首次全量误用裸 scheme 拖入 UI 测试 target（XCUI 步进日志），15 分钟被杀、无可用数字；改用 `-only-testing:"POPOPX Snapshots"` 复跑得到上行结果（历史教训同款：漏 target 过滤会把 UI 负载测试拖入）；第二次失败为工作目录漂移（`POPOPX.xcodeproj` 相对路径找不到），改绝对路径后成。
 - 五门禁：smp / brand（"Brand compliance check passed"）/ i18n（含新键（D1 句），D2 复用既有键）/ noprod / preset 全部 exit 0（5/5）。
 - 无签 `generic/platform=iOS`：`** BUILD SUCCEEDED **`（终树）。
@@ -138,7 +138,7 @@ DURESS-PROBE no-group delete-after: 0
 - 语法：各改动文件 `swiftc -parse` rc=0；首次模拟器构建在 `toast.show(setup.errorDescription)` 的 `String?` 处红一次，改 `?? Copy.pinUnexpectedFailure` 后绿——记录在案。
 - BFT（专属 sim `9F041DD0`）：`** TEST BUILD SUCCEEDED **`。
 - 定向：`PopopxDuressKeychainTests` 4/4 + `PopopxDuressSetupGuardTests` 5/5（含本轮新增 `testSetBothPinsWritesBothRecords`、`testSetBothPinsRejectsIdenticalCodesWritesNothing`、`testGenerateMnemonicWorksWithoutNormalPin`）。
-- 全量（`-only-testing:"POPOPX Snapshots"`）：**Executed 709, 2 skipped, 4 failures (0 unexpected) in 474.1s**；通过 703 = 上轮基线 700 + 3 新测；4 红与基线同源 = `PopopxPresetCoreIntegrationTests` 两例环境性失败（`testEffectiveHostsMatchSwiftDecode`/`testEffectiveHostsPinFallbackPlaceholders`，内置 hosts `.popopx.im` vs 夹具）。
+- 全量（`-only-testing:"POPOPX Snapshots"`）：**Executed 709, 2 skipped, 4 failures (0 unexpected) in 474.1s**；通过 703 = 上轮基线 700 + 3 新测；4 红与基线同源 = `PopopxPresetCoreIntegrationTests` 两例环境性失败（`testEffectiveHostsMatchSwiftDecode`/`testEffectiveHostsPinFallbackPlaceholders`，内置 hosts 与夹具 `example.invalid` 不一致）。
 - 五门禁 5/5（smp/brand/i18n——D1 键已在 20 语、D2 复用既有键零新增/noprod/preset）。
 - 无签 `generic/platform=iOS`：`** BUILD SUCCEEDED **`；签名构建（`-allowProvisioningUpdates`）：`** BUILD SUCCEEDED **`，二进制 **126,329,040 B @11:16:32**；`devicectl device install app` 安装成功，`device process launch` 启动成功，设备列表确认 **POPOPX 1.2.0 (115)**。
 - **模拟器 UI 拦截声明**：模拟器应用可启动（本轮顺带修掉信号：`CODE_SIGNING_ALLOWED=NO` 的模拟器构建不带 app group entitlement，`getGroupContainerDirectory()` 在启动即崩——改用与 BFT 相同的 ad-hoc 签名构建可正常进 App）。App 内导航至 Me 页已实测（截图见会话）。反盗页面本身的点击级验证未能完成：WDA 的截图端口 9100 为宿主单实例，被另一 sim（Issuer Trust QA，另一进程）占用，runner 起即被杀（`Address already in use`）——与既往「WDA 多 sim 争用不可用」同因；不杀他人进程的 runner。三个修复点的代码级证据 + 真机安装即为本轮仪器，UI 点按复测由用户在真机完成。
@@ -156,3 +156,53 @@ DURESS-PROBE no-group delete-after: 0
 
 - 模拟器上未能完成反盗页面的点按级验证（原因见上，WDA 宿主单实例）；真机复测（保存 + 立即生成 + 顶部/底部视觉）待用户在新构建上执行。若写入仍失败，新构建设置页红条 + OSStatus 日志会直接给出失败原因。
 - 真机探针（扩展后）未再跑：上次两轮全 0 已证组无罪；扩展状态行留待下次解锁窗随手可跑。
+
+# Round 3（2026-12-12）：可见输入与校验状态错位的结构性修复
+
+## 报障（第二次真机实测）
+
+「12 词恢复助记短语」已确认恢复；但「设置常规密码与胁迫密码」子页面两个输入框均已输满 6 位（常规 `111111`、胁迫 `222222`），点「写入两个密码」仍报 `⚠️ 请输入完整的 6 位数字`。另：顶部第一行仍被安全区裁切一半，底部说明仍被悬浮 TabBar 遮挡。
+
+## 判读
+
+`请输入完整的 6 位数字` 是 `malformedPin` 的措辞（zh-Hans 中 `"Enter exactly 6 digits"` 与 `"The two entries do not match"` 两句译文互不相同），即点击当拍 `normalPin`/`duressPin` 至少一个不是 6 位串——**不是**「两次输入不一致」分支。框里显示满而校验读到的 state 不满，说明显示与校验读取的状态已经漂移。机制归因两条：
+
+1. 四个密码启发式 `SecureField`（两组密码 + 两组确认）同处一个 sheet，UIKit 层 SecureField 的显示内容与 SwiftUI `@State` 存在漂移面；
+2. 即使用户看得见的两个框与 state 一致，用户已看不见、也无法核对的「确认密码」隐藏变量仍可否决写入——用户无法理解的拒绝必然读作 bug。
+
+修法：**让显示、进度、提交闸同读一个绑定**，而不是在漂移面上逐层打补丁。
+
+## 修复内容
+
+1. **六格码字段**（design system 扩展，`PopopxControls.swift`）：`PopopxOtpCodeField` 增加 `masked`（格子画 `●`）与 `contentType`（凭据传 `nil`，避免 `.oneTimeCode` 在键盘上方推荐短信码）两个参数，默认值与 `MacNodePairingSheet` 唯一既有调用点行为完全一致；hidden `TextField` 的过滤绑定（仅 ASCII 数字、截断 6 位）是唯一事实源，六格直接从它渲染，显示与校验不可能再分叉；masked 时 VoiceOver 只读 `count/length`，不读数字。
+2. **两处密码改单录**：`正常密码`/`胁迫密码` 各一个六格 masked 字段；「再次输入」确认行、`normalConfirm`/`duressConfirm` 两个 state、旧 `pinStateLine`/`stateSymbol`/`stateInk`/`stateSentence` 全部删除。`pinDraftRefusal` 只剩三闸（开关 → 两串各 6 位 → 两串不同），读的正是六格渲染的那个串；`writePins` 传给事务的 confirm 参数复写 code 本身——manager 的确认闸对所有真实收集确认的调用方仍然有效。
+3. **实时进度**：每格下方 `pinProgressLine` 直读同一绑定，显示「已输入 n / 6 位」并随输入逐字刷新，满 6 位翻绿勾（复用既有 20 语键 `%2$@ of %1$@ digits typed`）。
+4. **助记解锁框**同步换成六格 masked 字段（同样只读该绑定）。
+5. **布局**：页面 `LazyVStack` 顶部 padding `spaceS`(12) → `spaceL`(24)，底部 `safeAreaInset` 高度 `spaceL`(24) → `space2XL`(48)，与内容自带的 48 底部留白叠加，顶部第一行与底部说明不再触边。
+
+## 本地化
+
+新 sheet 副题键（`Each code is 6 digits and the two must differ; …`）×20 语，插入在既有 `"The two entries do not match"` 行之前；插入脚本逐语言断言键不重复、锚点恰一处，写后 `plutil -lint` 20/20 通过。en.lproj 不收录应用级键（与旧副题同），英文即键本身。旧副题键的 20 条译文成为无引用死键，保留不删（避免无谓翻译文件 churn；i18n 门禁对 zh-Hans 参考集仍自洽）。
+
+## 验证（Round 3 终树）
+
+- 定向（sim `9F041DD0`）：`PopopxDuressKeychainTests` 4/4 + `PopopxDuressSetupGuardTests` 6/6 = 10/10；新测 `testSetBothPinsWritesTheFieldReportPair` 走页面同一事务入口写入报障原对 `111111`/`222222`：返回 12 词且过 `PopopxBIP39.validate`、两记录在、`normalConfigured`/`duressConfigured` 双真，测后恢复原记录。
+- 全量（`-only-testing:"POPOPX Snapshots"`）：**Executed 710 tests, 2 skipped, 4 failures (0 unexpected) in 473.993s**；通过 704 = 上轮 703 + 1 新测；4 红与基线同源 = `PopopxPresetCoreIntegrationTests` 两例环境性失败（内置 hosts 与 `example.invalid` 夹具不一致，每条用例两处断言各计一次）。
+- BFT：`** TEST BUILD SUCCEEDED **`。
+- 无签 `generic/platform=iOS`（独立 DerivedData `/tmp/duress-state/dd-device`，与在跑的全量测试仪器隔离）：`** BUILD SUCCEEDED **`。
+- 签名（`-allowProvisioningUpdates`）：`** BUILD SUCCEEDED **`，POPOPX **1.2.0 (115)**，二进制 **126,240,400 B @12-12 11:54:02**，Team PDBA6XRBQT；`devicectl device install app` 安装成功，`device info apps` 可见 1.2.0/115，`device process launch` 启动成功（iPhone 15 Pro，`00008130-001828283698001C`）。
+- 五门禁（本轮改为**报告定稿之后**跑，针对最终字节）：smp / noprod / i18n / preset / brand（1243）全绿。上轮教训入档：门禁跑在报告定稿前，报告把 13 个真实域名字面量带进了跟踪文件，本轮已将上轮报告对应两处改写为夹具描述并复跑归零。
+
+## 偏差与具名
+
+- 「实时反映长度」用「已输入 n / 6 位」实现 0→6 实时显示，而非 `0/6` 字面格式——复用既有 20 语键，避免为纯格式新增 20 条翻译；语义等价。
+- 模拟器点按级复测仍不可：WDA 截图端口 9100 为宿主单实例，被另一 lane 的 sim 占用，不杀他人 runner。本轮仪器 = 代码级（单绑定结构 + 10/10 定向 + 710 全量）+ 真机安装。
+- 本轮提交仅本地 `feat/ios-dev`，未推送（指令为「提交至 feat/ios-dev」）。
+
+## 交付文件（Round 3）
+
+- `apps/ios/Shared/Components/PopopxControls.swift`：`PopopxOtpCodeField` 扩展（masked / contentType / count 型 accessibilityValue）。
+- `apps/ios/Shared/Features/AntiTheftDuress/PopopxAntiTheftSettingsView.swift`：四格双录 → 两格单录；确认变量与旧 state 文案函数删除；`pinProgressLine`；`pinDraftRefusal` 收窄；`writePins` confirm 复写；助记解锁框换六格；顶部/底部留白。
+- 20 个 `*.lproj/Localizable.strings`：新副题键各 +1。
+- `apps/ios/POPOPX Snapshots/PopopxDuressKeychainTests.swift`：+1 测（报障原对写入成功）。
+- `docs/reports/ROUND_DURESS_KEYCHAIN_IOS.md`：本轮记录 + 上轮报告域名字面量脱敏。
