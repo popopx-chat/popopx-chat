@@ -3302,6 +3302,8 @@
     <string name="duress_setup_self_destruct_field">Código de autodestruição atual</string>
     <string name="duress_setup_save">Salvar</string>
     <string name="duress_error_malformed_pin">O código deve ter seis dígitos, digitados da mesma forma duas vezes.</string>
+    <string name="duress_error_pin_confirm_mismatch">As duas entradas do mesmo código não coincidem.</string>
+    <string name="duress_error_switch_off">O interruptor do código de coação está desligado. Ligue-o primeiro e depois escreva os dois códigos.</string>
     <string name="duress_error_pins_must_differ">O código de coação deve ser diferente do código de entrada.</string>
     <string name="duress_error_normal_required">Defina o código de entrada antes do código de coação.</string>
     <string name="duress_error_entry_required">Digite o código de entrada atual.</string>

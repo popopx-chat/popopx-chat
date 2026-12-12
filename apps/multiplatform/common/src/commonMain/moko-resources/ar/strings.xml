@@ -3302,6 +3302,8 @@
     <string name="duress_setup_self_destruct_field">رمز التدمير الذاتي الحالي</string>
     <string name="duress_setup_save">احفظ</string>
     <string name="duress_error_malformed_pin">يجب أن يتكوّن الرمز من ستة أرقام، وأن يُدخل بالطريقة نفسها مرتين.</string>
+    <string name="duress_error_pin_confirm_mismatch">إدخالا الرمز نفسه غير متطابقين.</string>
+    <string name="duress_error_switch_off">مفتاح رمز الإكراه مغلق. شغّله أولًا ثم اكتب الرمزين.</string>
     <string name="duress_error_pins_must_differ">يجب أن يكون رمز الإكراه مختلفًا عن رمز الدخول.</string>
     <string name="duress_error_normal_required">اضبط رمز الدخول قبل رمز الإكراه.</string>
     <string name="duress_error_entry_required">أدخل رمز الدخول الحالي.</string>

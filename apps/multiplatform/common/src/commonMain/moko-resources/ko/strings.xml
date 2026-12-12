@@ -3302,6 +3302,8 @@
     <string name="duress_setup_self_destruct_field">현재 자동 파기 코드</string>
     <string name="duress_setup_save">저장하기</string>
     <string name="duress_error_malformed_pin">코드는 6자리여야 하며, 두 번 모두 같게 입력해야 해요.</string>
+    <string name="duress_error_pin_confirm_mismatch">같은 코드의 두 입력이 일치하지 않아요.</string>
+    <string name="duress_error_switch_off">협박 코드 스위치가 꺼져 있어요. 먼저 켠 다음 두 코드를 입력하세요.</string>
     <string name="duress_error_pins_must_differ">협박 코드는 진입 코드와 달라야 해요.</string>
     <string name="duress_error_normal_required">협박 코드보다 진입 코드를 먼저 설정하세요.</string>
     <string name="duress_error_entry_required">현재 진입 코드를 입력하세요.</string>
