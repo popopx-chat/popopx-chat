@@ -646,8 +646,9 @@ class PopopxServerConfigSignalHandler internal constructor(
           log("an official chat could not be silenced")
         } else {
           // Persisted only once the chat is actually quiet: an id recorded for a chat that still notifies would
-          // hide a conversation that was never silenced.
-          store.addSystemConfigChatId(join.chatApiId, userId)
+          // hide a conversation that was never silenced. The kind travels with the id so the record cannot
+          // later match an unrelated note folder or another kind's chat with the same number.
+          store.addSystemConfigChatId(join.chatType, join.chatApiId, userId)
         }
         true
       }
@@ -937,7 +938,7 @@ object PopopxOfficialConfigLinks {
  */
 fun popopxServerConfigHiddenChat(chat: Chat): Boolean {
   val userId = chatModel.currentUser.value?.userId ?: return false
-  return popopxServerConfigHiddenChatId(userId, chat.chatInfo.apiId)
+  return popopxServerConfigHiddenChatId(userId, chat.chatInfo.chatType, chat.chatInfo.apiId)
 }
 
 /**
@@ -947,10 +948,14 @@ fun popopxServerConfigHiddenChat(chat: Chat): Boolean {
  * The unread gate needs this form because iOS closes the same hole at the counter itself: a hidden
  * conversation must not raise the profile's stored `unreadCount` either (`ChatModel.swift:1175-1185`),
  * or the number waits there to be shown the moment that profile becomes active.
+ *
+ * [chatType] is part of the question, not decoration: ids count from one per kind, and the official
+ * channel's group 1 is the seeded "Private notes" folder's id 1 as well (see
+ * [popopxSystemConfigChatHides]).
  */
-fun popopxServerConfigHiddenChatId(userId: Long, chatApiId: Long): Boolean {
+fun popopxServerConfigHiddenChatId(userId: Long, chatType: ChatType, chatApiId: Long): Boolean {
   if (!appPlatform.isAndroid) return false
-  return PopopxServerConfigStore.shared.systemConfigChatIds(userId).contains(chatApiId)
+  return popopxSystemConfigChatHides(PopopxServerConfigStore.shared.systemConfigChatIds(userId), chatType, chatApiId)
 }
 
 /**

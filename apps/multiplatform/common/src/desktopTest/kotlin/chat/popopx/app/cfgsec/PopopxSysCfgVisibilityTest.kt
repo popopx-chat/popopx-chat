@@ -1,6 +1,8 @@
 package chat.popopx.app.cfgsec
 
 import androidx.compose.runtime.mutableStateOf
+import chat.popopx.common.cfgsec.PopopxServerConfigStore
+import chat.popopx.common.cfgsec.popopxSystemConfigChatHides
 import chat.popopx.common.model.*
 import chat.popopx.common.views.chat.group.popopxContactsToAdd
 import chat.popopx.common.views.chatlist.ActiveFilter
@@ -70,6 +72,17 @@ class PopopxSysCfgVisibilityTest {
     return Chat(remoteHostId = null, chatInfo = ChatInfo.Group(info, groupChatScope = null), chatItems = emptyList())
   }
 
+  private fun notesChat(id: Long = 1): Chat {
+    val now = Clock.System.now()
+    return Chat(
+      remoteHostId = null,
+      chatInfo = ChatInfo.Local(
+        NoteFolder(noteFolderId = id, favorite = false, unread = false, createdAt = now, updatedAt = now, chatTs = now)
+      ),
+      chatItems = emptyList(),
+    )
+  }
+
   private fun requestChat(id: Long, name: String = "request-$id"): Chat {
     val request = UserContactRequest(
       contactRequestId = id,
@@ -89,6 +102,7 @@ class PopopxSysCfgVisibilityTest {
     searchText: String = "",
     activeFilter: ActiveFilter? = null,
     linkIds: Set<String> = emptySet(),
+    hidden: (Chat) -> Boolean = this.hidden,
   ): List<Chat> = filteredChats(
     searchShowingPopopxLink = mutableStateOf(false),
     searchChatFilteredByPopopxLink = mutableStateOf(linkIds),
@@ -229,5 +243,38 @@ class PopopxSysCfgVisibilityTest {
     assertFalse(hasConversations(listOf(hiddenDirect), hidden))
     assertTrue(hasConversations(listOf(hiddenDirect), { false })) // control
     assertTrue(hasConversations(listOf(hiddenDirect, directChat(51, "alice")), hidden))
+  }
+
+  @Test
+  fun thePrivateNotesRowSurvivesTheSeededIdCollision() {
+    // The value a fresh profile carries once its first seeding pass completes, in the bare shape earlier
+    // builds wrote: the official channel's group 1 and the service account's contact 3. The seeded note
+    // folder is id 1 in its own namespace — the collision that removed the notes row from Messages.
+    val defaults = cfgSettings()
+    defaults.putString(PopopxServerConfigStore.SYSTEM_CONFIG_CHAT_IDS, """{"1":[1,3]}""")
+    val stored = PopopxServerConfigStore(defaults).systemConfigChatIds(1L)
+    val collision: (Chat) -> Boolean = { popopxSystemConfigChatHides(stored, it.chatInfo.chatType, it.chatInfo.apiId) }
+
+    val notes = notesChat(1)
+    val channel = groupChat(1, "official-channel")
+    val bot = directChat(3, "official-bot")
+    val alice = directChat(11, "alice")
+    val all = listOf(notes, channel, bot, alice)
+
+    // Messages: the notes row is drawn and the two seeded rows are not. Control: without the predicate all
+    // four fixture rows are drawn, so a fixture that hides everything cannot pass as this being green.
+    assertEquals(listOf(notes.id, alice.id), ids(filtered(all, hidden = collision)))
+    assertEquals(4, filtered(all, hidden = { false }).size)
+
+    // The notes category chip reads the same predicate, so it keeps the row and only the row.
+    assertEquals(
+      listOf(notes.id),
+      ids(filtered(all, activeFilter = ActiveFilter.PresetTag(PresetTagKind.NOTES), hidden = collision)),
+    )
+
+    // Click routing: noteFolderChatAction feeds exactly these two values into openChat — the notes chat
+    // type and the folder id — which is what opens the local encrypted notes screen.
+    assertEquals(ChatType.Local, notes.chatInfo.chatType)
+    assertEquals(1L, notes.chatInfo.apiId)
   }
 }

@@ -2,6 +2,7 @@ package chat.popopx.common.cfgsec
 
 import chat.popopx.common.crypto.base64Decode
 import chat.popopx.common.crypto.base64Encode
+import chat.popopx.common.model.ChatType
 import chat.popopx.common.model.UserOperatorServers
 import chat.popopx.common.platform.cryptor
 import chat.popopx.common.platform.settings
@@ -67,6 +68,57 @@ enum class PopopxServerConfigSourceChat(val rawValue: String) {
   companion object {
     fun fromRaw(value: String?): PopopxServerConfigSourceChat? = entries.firstOrNull { it.rawValue == value }
   }
+}
+
+/**
+ * One conversation a seeding pass may hide, recorded with the kind of conversation its id belongs to.
+ *
+ * The recorded ids were bare numbers copied from iOS, but an id only names a conversation within its kind:
+ * contacts, groups and note folders each count from one. The official channel is group 1 on a fresh profile
+ * and the seeded "Private notes" folder is also id 1, so the bare-id match hid the notes row from every list
+ * on every device that finished seeding. [source] keeps the kinds apart; `null` marks an entry written before
+ * the qualifier existed, which can only have come from a contact or group join and matches those two only.
+ */
+@Serializable
+data class PopopxSystemConfigChatId(val source: PopopxServerConfigSourceChat?, val apiId: Long) {
+  fun encode(): String = (source?.let { "${it.rawValue}:" } ?: "") + apiId
+
+  companion object {
+    fun of(chatType: ChatType, chatApiId: Long): PopopxSystemConfigChatId? =
+      when (chatType) {
+        ChatType.Direct -> PopopxSystemConfigChatId(PopopxServerConfigSourceChat.DIRECT, chatApiId)
+        ChatType.Group -> PopopxSystemConfigChatId(PopopxServerConfigSourceChat.GROUP, chatApiId)
+        else -> null
+      }
+
+    fun decode(raw: String): PopopxSystemConfigChatId? {
+      val at = raw.indexOf(':')
+      if (at < 0) return raw.toLongOrNull()?.let { PopopxSystemConfigChatId(null, it) }
+      val source = PopopxServerConfigSourceChat.fromRaw(raw.substring(0, at)) ?: return null
+      return raw.substring(at + 1).toLongOrNull()?.let { PopopxSystemConfigChatId(source, it) }
+    }
+  }
+}
+
+/**
+ * Whether one recorded set hides a conversation of [chatType] with [chatApiId].
+ *
+ * Only the two kinds a join can produce are ever hidden: a note folder, contact request or pending connection
+ * never carries a joined-official id, and matching them by number is exactly what removed the notes page.
+ * An unqualified (legacy) entry matches either join kind, which keeps every official row hidden across the
+ * upgrade without re-hiding a note folder.
+ */
+fun popopxSystemConfigChatHides(
+  hidden: List<PopopxSystemConfigChatId>,
+  chatType: ChatType,
+  chatApiId: Long,
+): Boolean {
+  val source = when (chatType) {
+    ChatType.Direct -> PopopxServerConfigSourceChat.DIRECT
+    ChatType.Group -> PopopxServerConfigSourceChat.GROUP
+    else -> return false
+  }
+  return hidden.any { it.apiId == chatApiId && (it.source == null || it.source == source) }
 }
 
 /**
@@ -300,31 +352,47 @@ class PopopxServerConfigStore(private val defaults: Settings = settings) {
   // MARK: System config chat ids
 
   /**
-   * The chat ids this mechanism opened for one profile, used to keep them out of every list the user reads.
+   * The conversations this mechanism opened for one profile, used to keep them out of every list the user
+   * reads.
    *
    * iOS holds `[userId: [chatId]]` as JSON data; the same map goes in as JSON text, keyed by the profile id as
-   * it is spelled in the iOS key.
+   * it is spelled in the iOS key. Each entry carries the kind of conversation its id belongs to (see
+   * [PopopxSystemConfigChatId]); a value written before the qualifier existed stays readable.
    */
-  fun systemConfigChatIds(userId: Long): List<Long> = systemConfigChatRecord()[userId.toString()].orEmpty()
+  fun systemConfigChatIds(userId: Long): List<PopopxSystemConfigChatId> =
+    systemConfigChatRecord()[userId.toString()].orEmpty().mapNotNull(PopopxSystemConfigChatId::decode)
 
-  fun addSystemConfigChatId(chatId: Long, userId: Long) {
+  fun addSystemConfigChatId(chatType: ChatType, chatApiId: Long, userId: Long) {
+    val entry = PopopxSystemConfigChatId.of(chatType, chatApiId) ?: return
     val record = systemConfigChatRecord().toMutableMap()
     val ids = (record[userId.toString()] ?: emptyList()).toMutableList()
-    if (ids.contains(chatId)) return
-    ids.add(chatId)
+    if (ids.contains(entry.encode())) return
+    ids.add(entry.encode())
     record[userId.toString()] = ids
-    encode(SYSTEM_CONFIG_CHAT_IDS, chatIdRecords, record)
+    encode(SYSTEM_CONFIG_CHAT_IDS, chatIdStringRecords, record)
   }
 
   fun clearSystemConfigChatIds(userId: Long) {
     val record = systemConfigChatRecord().toMutableMap()
     if (!record.containsKey(userId.toString())) return
     record.remove(userId.toString())
-    encode(SYSTEM_CONFIG_CHAT_IDS, chatIdRecords, record)
+    encode(SYSTEM_CONFIG_CHAT_IDS, chatIdStringRecords, record)
   }
 
-  private fun systemConfigChatRecord(): Map<String, List<Long>> =
-    decodeValue(SYSTEM_CONFIG_CHAT_IDS, chatIdRecords) ?: emptyMap()
+  /**
+   * Reads the map, accepting the bare-id shape older builds wrote (`{"1":[1,3]}`) by treating each number as
+   * an unqualified entry; the current shape is `{"1":["group:1","direct:3"]}`. A value that reads as neither
+   * is removed like every other unreadable record: it can be recorded again by a seeding pass, never guessed
+   * at.
+   */
+  private fun systemConfigChatRecord(): Map<String, List<String>> {
+    val raw = defaults.getStringOrNull(SYSTEM_CONFIG_CHAT_IDS) ?: return emptyMap()
+    runCatching { json.decodeFromString(chatIdStringRecords, raw) }.getOrNull()?.let { return it }
+    runCatching { json.decodeFromString(chatIdRecords, raw) }.getOrNull()
+      ?.let { legacy -> return legacy.mapValues { (_, ids) -> ids.map { it.toString() } } }
+    defaults.remove(SYSTEM_CONFIG_CHAT_IDS)
+    return emptyMap()
+  }
 
   // MARK: Receipt dedupe
 
@@ -491,6 +559,7 @@ class PopopxServerConfigStore(private val defaults: Settings = settings) {
 
     private val stringRecords = ListSerializer(String.serializer())
     private val chatIdRecords = MapSerializer(String.serializer(), ListSerializer(Long.serializer()))
+    private val chatIdStringRecords = MapSerializer(String.serializer(), ListSerializer(String.serializer()))
     private val floorRecords = ListSerializer(PopopxServerConfigFloor.serializer())
     private val ackClaimRecords = ListSerializer(PopopxServerConfigPendingAck.serializer())
 

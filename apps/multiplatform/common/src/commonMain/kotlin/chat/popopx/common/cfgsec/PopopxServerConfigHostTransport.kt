@@ -279,7 +279,7 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
               }
             val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedContact(prepared.chat.chatInfo.apiId, false, null), log = false)
             if (startedApi.result !is CR.StartedConnectionToContact) {
-              notePreparedCarrier(prepared.chat.chatInfo.apiId, userId)
+              notePreparedCarrier(ChatType.Direct, prepared.chat.chatInfo.apiId, userId)
               JoinOutcome.Retry.also {
                 Log.d(TAG, "connecting the official service account returned ${agentErrorKind(startedApi)}")
               }
@@ -303,7 +303,7 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
               }
             val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedGroup(prepared.chat.chatInfo.apiId, false, null), log = false)
             if (startedApi.result !is CR.StartedConnectionToGroup) {
-              notePreparedCarrier(prepared.chat.chatInfo.apiId, userId)
+              notePreparedCarrier(ChatType.Group, prepared.chat.chatInfo.apiId, userId)
               JoinOutcome.Retry.also {
                 Log.d(TAG, "connecting the official channel returned ${agentErrorKind(startedApi)}")
               }
@@ -341,7 +341,7 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
       Log.d(TAG, "resumed the official service account connection")
       JoinOutcome.Final(PopopxOfficialJoin.Joined(ChatType.Direct, contact.contactId))
     } else {
-      notePreparedCarrier(contact.contactId, userId)
+      notePreparedCarrier(ChatType.Direct, contact.contactId, userId)
       JoinOutcome.Retry.also {
         Log.d(TAG, "resuming the official service account returned ${agentErrorKind(startedApi)}")
       }
@@ -356,7 +356,7 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
       Log.d(TAG, "resumed the official channel connection")
       JoinOutcome.Final(PopopxOfficialJoin.Joined(ChatType.Group, groupInfo.groupId))
     } else {
-      notePreparedCarrier(groupInfo.groupId, userId)
+      notePreparedCarrier(ChatType.Group, groupInfo.groupId, userId)
       JoinOutcome.Retry.also {
         Log.d(TAG, "resuming the official channel returned ${agentErrorKind(startedApi)}")
       }
@@ -373,8 +373,8 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
    * connection, so it cannot notify in the first place. The same id lands again through [joinAndSilence] if the
    * connect succeeds later; the store ignores duplicates.
    */
-  private fun notePreparedCarrier(chatApiId: Long, userId: Long) {
-    PopopxServerConfigStore.shared.addSystemConfigChatId(chatApiId, userId)
+  private fun notePreparedCarrier(chatType: ChatType, chatApiId: Long, userId: Long) {
+    PopopxServerConfigStore.shared.addSystemConfigChatId(chatType, chatApiId, userId)
   }
 
   /** [Retry] is "this answer can change with time"; [Final] is an answer time cannot change. */

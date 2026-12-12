@@ -11,6 +11,7 @@ import chat.popopx.common.cfgsec.PopopxServerConfigStagedFrame
 import chat.popopx.common.cfgsec.PopopxServerConfigStore
 import chat.popopx.common.cfgsec.PopopxServerConfigVerdict
 import chat.popopx.common.cfgsec.PopopxServerConfigWire
+import chat.popopx.common.cfgsec.PopopxSystemConfigChatId
 import chat.popopx.common.cfgsec.PopopxServerEntry
 import chat.popopx.common.model.ChatType
 import chat.popopx.common.model.SMPServerSummary
@@ -73,6 +74,15 @@ private class Drive(val transport: CfgTransportDouble = CfgTransportDouble()) {
 
   fun hadLog(fragment: String): Boolean = logs.any { it.contains(fragment) }
 }
+
+/**
+ * What a completed seeding pass records on the default profile: the channel's group 11 and the bot's
+ * contact 12, each with the kind of conversation it was joined as.
+ */
+private fun seededChatIds() = listOf(
+  PopopxSystemConfigChatId(PopopxServerConfigSourceChat.GROUP, 11L),
+  PopopxSystemConfigChatId(PopopxServerConfigSourceChat.DIRECT, 12L),
+)
 
 class PopopxServerConfigHandlerTest {
   // MARK: - Address building
@@ -582,7 +592,7 @@ class PopopxServerConfigHandlerTest {
       drive.transport.joinedURIs,
     )
     assertEquals(listOf(ChatType.Group to 11L, ChatType.Direct to 12L), drive.transport.silencedChats)
-    assertEquals(listOf(11L, 12L), drive.store.systemConfigChatIds(1L))
+    assertEquals(seededChatIds(), drive.store.systemConfigChatIds(1L))
     assertTrue(drive.store.officialSubscriptionSeeded(1L))
     // Once per profile, ever: a user who leaves either conversation is never put back into it.
     drive.handler.seedOfficialSubscriptions()
@@ -592,7 +602,7 @@ class PopopxServerConfigHandlerTest {
     drive.handler.seedOfficialSubscriptions()
     assertEquals(4, drive.transport.joinedURIs.size)
     assertTrue(drive.store.officialSubscriptionSeeded(2L))
-    assertEquals(listOf(11L, 12L), drive.store.systemConfigChatIds(1L))
+    assertEquals(seededChatIds(), drive.store.systemConfigChatIds(1L))
   }
 
   @Test
@@ -617,7 +627,7 @@ class PopopxServerConfigHandlerTest {
     drive.handler.seedOfficialSubscriptions()
     assertEquals(4, drive.transport.joinedURIs.size)
     assertTrue(drive.store.officialSubscriptionSeeded(1L))
-    assertEquals(listOf(11L, 12L), drive.store.systemConfigChatIds(1L))
+    assertEquals(seededChatIds(), drive.store.systemConfigChatIds(1L))
     // Once seeded completely, one pass per profile, ever: no fifth request.
     drive.handler.seedOfficialSubscriptions()
     assertEquals(4, drive.transport.joinedURIs.size)
@@ -637,7 +647,7 @@ class PopopxServerConfigHandlerTest {
     drive.handler.seedOfficialSubscriptions()
     assertTrue(drive.store.officialSubscriptionSeeded(1L))
     assertEquals(listOf(ChatType.Group to 11L, ChatType.Direct to 12L), drive.transport.silencedChats)
-    assertEquals(listOf(11L, 12L), drive.store.systemConfigChatIds(1L))
+    assertEquals(seededChatIds(), drive.store.systemConfigChatIds(1L))
   }
 
   @Test

@@ -55,7 +55,7 @@ abstract class NtfManager {
     // The text gate below already covers the signed configuration frames themselves; this one also covers
     // anything else the channel may carry and the window between joining it and recording its id. The silent
     // redemption leg is hidden by the same rule for the same reason.
-    if (popopxServerConfigHiddenChatId(user.userId, cInfo.apiId) || popopxHidesSilentChat(cInfo)) return
+    if (popopxServerConfigHiddenChatId(user.userId, cInfo.chatType, cInfo.apiId) || popopxHidesSilentChat(cInfo)) return
     // The banner fires synchronously, before this device's row deletion, so it is the only moment a machine
     // line could ever reach the user's screen — and waking them for it would announce the ecosystem the line
     // is meant to be invisible to (NtfManager.swift:258).

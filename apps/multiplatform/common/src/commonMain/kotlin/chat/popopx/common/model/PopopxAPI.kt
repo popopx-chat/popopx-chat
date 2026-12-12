@@ -3153,7 +3153,7 @@ object ChatController {
               }
               chatModel.secondaryChatsContext.value?.addChatItem(rhId, cInfo, cItem)
             }
-          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem) && !popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId) && !popopxHidesSilentChat(cInfo)) {
+          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem) && !popopxServerConfigHiddenChatId(r.user.userId, cInfo.chatType, cInfo.apiId) && !popopxHidesSilentChat(cInfo)) {
             withContext(Dispatchers.Main) {
               chatModel.chatsContext.increaseUnreadCounter(rhId, r.user)
             }
@@ -3231,7 +3231,7 @@ object ChatController {
         if (!active(r.user)) {
           r.chatItemDeletions.forEach { (deletedChatItem, toChatItem) ->
             if (toChatItem == null && deletedChatItem.chatItem.isRcvNew && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem)
-              && !popopxServerConfigHiddenChatId(r.user.userId, deletedChatItem.chatInfo.apiId)
+              && !popopxServerConfigHiddenChatId(r.user.userId, deletedChatItem.chatInfo.chatType, deletedChatItem.chatInfo.apiId)
               && !popopxHidesSilentChat(deletedChatItem.chatInfo)) {
               withContext(Dispatchers.Main) {
                 chatModel.chatsContext.decreaseUnreadCounter(rhId, r.user)
@@ -3254,7 +3254,7 @@ object ChatController {
           }
           val isLastChatItem = chatModel.getChat(cInfo.id)?.chatItems?.lastOrNull()?.id == cItem.id
           // A hidden configuration chat never had a banner, so it must never get the "message deleted" one either.
-          if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId) && !popopxHidesSilentChat(cInfo) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
+          if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.chatType, cInfo.apiId) && !popopxHidesSilentChat(cInfo) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
             ntfManager.cancelNotificationsForChat(cInfo.id)
             ntfManager.displayNotification(
               r.user,
@@ -3914,7 +3914,7 @@ object ChatController {
           AudioPlayer.stop(cItem)
         }
         val isLastChatItem = chatsCtx.getChat(cInfo.id)?.chatItems?.lastOrNull()?.id == cItem.id
-        if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.apiId) && !popopxHidesSilentChat(cInfo) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
+        if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.chatType, cInfo.apiId) && !popopxHidesSilentChat(cInfo) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
           ntfManager.cancelNotificationsForChat(cInfo.id)
           ntfManager.displayNotification(
             r.user,

@@ -370,7 +370,7 @@ object ChatModel {
 
   private fun addPresetChatTags(chatInfo: ChatInfo, chatStats: Chat.ChatStats) {
     val userId = currentUser.value?.userId ?: return
-    if (popopxServerConfigHiddenChatId(userId, chatInfo.apiId) || popopxHidesSilentChat(chatInfo)) return
+    if (popopxServerConfigHiddenChatId(userId, chatInfo.chatType, chatInfo.apiId) || popopxHidesSilentChat(chatInfo)) return
     for (tag in PresetTagKind.entries) {
       if (presetTagMatchesChat(tag, chatInfo, chatStats)) {
         presetTags[tag] = (presetTags[tag] ?: 0) + 1
