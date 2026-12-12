@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.business.PopopxBusinessConnectSheet
 import chat.popopx.common.embedded.PopopxDevicePairOffer
 import chat.popopx.common.embedded.PopopxDevicePairRequests
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
@@ -896,6 +897,15 @@ private fun routePopopxText(
       // platform answers false (and says why) when this host has no Health Connect.
       showQRCodeScanner.value = false
       platform.androidPopopxRequestHealthSync()
+      true
+    }
+    is PopopxScannedPayload.BusinessLink -> {
+      // A merchant join link opens the verification sheet; nothing touches the network until the
+      // user presses Connect, and nothing persists until they confirm the signed identity card.
+      showQRCodeScanner.value = false
+      ModalManager.start.showCustomModal { closeBusiness ->
+        PopopxBusinessConnectSheet(payload.link, closeBusiness)
+      }
       true
     }
     is PopopxScannedPayload.ChatLink, is PopopxScannedPayload.ContactName -> {

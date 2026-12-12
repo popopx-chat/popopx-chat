@@ -33,6 +33,8 @@ import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.commerce.PopopxP2PVoucherVault
 import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.antitheft.PopopxAntiTheftMotionGuard
+import chat.popopx.common.business.PopopxBusinessStore
+import chat.popopx.common.business.showMyBusinessPage
 import chat.popopx.common.embedded.PopopxEmbeddedDeviceStore
 import chat.popopx.common.linking.PopopxLinkedDeviceStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
@@ -706,6 +708,18 @@ private fun MeGeneralCard() {
           PopopxEmbeddedDevicesView(close)
         }
       }
+    )
+    PopopxDivider()
+    // My business services: verified merchant identity cards over pairwise anonymous sessions.
+    // The value is the live connection count; the page behind it can disconnect (destroy the
+    // local record and keystore-sealed token) without leaving this screen.
+    PopopxPickerRow(
+      label = stringResource(MR.strings.biz_me_entry),
+      value = PopopxBusinessStore.connections.size.takeIf { it > 0 }?.toString(),
+      icon = MR.images.ic_card_giftcard_outline,
+      tint = PopopxSeparator,
+      solidIcon = true,
+      onClick = { showMyBusinessPage() }
     )
   }
 }

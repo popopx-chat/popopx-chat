@@ -189,6 +189,36 @@ class PopopxScanRouterTest {
   }
 
   @Test
+  fun businessJoinLinksAreTheirOwnRoute() {
+    // `popopx://service/<id>?fp=…&channel=…` is a merchant join link: its own kind, parsed fields
+    // travelling with the route, and not borrowable by the connection planner.
+    val businessUri = "popopx://service/biz.teahouse?fp=${"ab".repeat(32)}&channel=bct_abc123"
+    val payload = assertIs<PopopxScannedPayload.BusinessLink>(classify(businessUri))
+    assertEquals(PopopxLinkKind.Business, payload.kind)
+    assertEquals(businessUri, payload.text)
+    assertEquals("biz.teahouse", payload.link?.serviceId)
+    assertEquals("bct_abc123", payload.link?.channel)
+    assertIs<PopopxScannedPayload.BusinessLink>(classify(businessUri, anyLink))
+    // The prefix claims the route even when the payload is damaged: the sheet must be able to say
+    // "invalid join link" — never fall through to Invalid or the chat planner.
+    val damaged = assertIs<PopopxScannedPayload.BusinessLink>(classify("popopx://service/biz.teahouse"))
+    assertNull(damaged.link)
+    // The ecosystem's payload form has no path segment: it stays a plain connection link.
+    val eco = "popopx://service?uri=https%3A%2F%2Fsmp8.example.invalid%2Fa&ref=r1"
+    assertEquals(PopopxLinkKind.Connection, classify(eco, anyLink).kind)
+    // Wrong case and other schemes are no business link at all.
+    for (raw in listOf(
+      businessUri.replace("popopx://service/", "POPOPX://service/"),
+      businessUri.replace("popopx://", "https://"),
+    )) {
+      assertFalse(classify(raw, anyLink) is PopopxScannedPayload.BusinessLink, raw)
+    }
+    // The pairing codes stay theirs.
+    assertIs<PopopxScannedPayload.DeviceLink>(classify(deviceLinkOffer))
+    assertIs<PopopxScannedPayload.PecsPairing>(classify(pecsCode))
+  }
+
+  @Test
   fun hostileTextNeverThrows() {
     for (raw in listOf(
       "\u0000$desktopInvitation",
@@ -196,6 +226,8 @@ class PopopxScanRouterTest {
       "popopx:/i/v1/\u0000",
       "xrcp:/" + "a".repeat(8192),
       "popopx://link-device?v=1&token=$token&lan=1.2.3.4%00",
+      "popopx://service/" + "s".repeat(4096),
+      "popopx://service/\u0000biz?fp=${"ab".repeat(32)}&channel=bct_abc123",
     )) {
       // Any route is acceptable; crashing is not (a crash here kills the app on a scanned QR).
       classify(raw)

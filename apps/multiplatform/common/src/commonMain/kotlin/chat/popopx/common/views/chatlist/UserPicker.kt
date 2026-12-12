@@ -26,6 +26,7 @@ import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatController.stopRemoteHostAndReloadHosts
 import chat.popopx.common.model.ChatModel.controller
+import chat.popopx.common.business.PopopxBusinessConnectSheet
 import chat.popopx.common.embedded.PopopxDevicePairRequests
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.ui.theme.*
@@ -399,6 +400,11 @@ private fun GlobalSettingsSection(
                 is PopopxScannedPayload.DeviceLink -> PopopxLinkDeviceRequests.pending = payload.offer
                 is PopopxScannedPayload.PecsPairing -> PopopxDevicePairRequests.pending = payload.offer
                 is PopopxScannedPayload.HealthSync -> platform.androidPopopxRequestHealthSync()
+                is PopopxScannedPayload.BusinessLink -> {
+                  ModalManager.start.showCustomModal { closeBusiness ->
+                    PopopxBusinessConnectSheet(payload.link, closeBusiness)
+                  }
+                }
                 is PopopxScannedPayload.ChatLink, is PopopxScannedPayload.ContactName -> {
                   ModalManager.start.showModalCloseable { closeNewChat ->
                     NewChatView(chatModel.currentRemoteHost.value, NewChatOption.CONNECT, close = closeNewChat, initialScanText = payload.text)
