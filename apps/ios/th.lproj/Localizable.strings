@@ -6941,3 +6941,6 @@ server test failure */
 "Waiting for your decision" = "รอการตัดสินใจของคุณ";
 "You approved this quote" = "คุณอนุมัติใบเสนอราคานี้แล้ว";
 "You rejected this quote" = "คุณปฏิเสธใบเสนอราคานี้แล้ว";
+"Cannot connect to Mac" = "เชื่อมต่อกับ Mac ไม่ได้";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "ไม่สามารถเชื่อมต่อกับ Mac ที่ %@ ได้ โปรดตรวจสอบว่า iPhone เครื่องนี้กับ Mac อยู่ในเครือข่าย Wi-Fi เดียวกัน และอนุญาตให้ POPOPX เข้าถึงเครือข่ายภายในแล้ว";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac ที่ %@ ไม่ได้ยืนยันการเชื่อมโยง โปรดเปิดหน้าจอการเชื่อมโยงบน Mac ไว้ และตรวจสอบว่าอุปกรณ์ทั้งสองอยู่ในเครือข่าย Wi-Fi เดียวกันและอนุญาตให้ POPOPX เข้าถึงเครือข่ายภายในแล้ว";

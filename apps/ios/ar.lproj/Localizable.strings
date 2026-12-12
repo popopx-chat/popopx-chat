@@ -5824,3 +5824,6 @@
 "Waiting for your decision" = "بانتظار قرارك";
 "You approved this quote" = "وافقت على عرض السعر هذا";
 "You rejected this quote" = "رفضت عرض السعر هذا";
+"Cannot connect to Mac" = "تعذّر الاتصال بجهاز Mac";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "تعذّر الوصول إلى جهاز Mac على %@. تأكد من أن iPhone وجهاز Mac على شبكة Wi-Fi نفسها وأن الوصول إلى الشبكة المحلية مسموح لتطبيق POPOPX.";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "لم يؤكد جهاز Mac على %@ الربط. أبقِ شاشة الربط على جهاز Mac مفتوحة، وتأكد من أن الجهازين على شبكة Wi-Fi نفسها وأن الوصول إلى الشبكة المحلية مسموح لتطبيق POPOPX.";

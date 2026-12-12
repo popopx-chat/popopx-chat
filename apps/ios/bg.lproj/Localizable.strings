@@ -8094,3 +8094,6 @@ server test failure */
 "Waiting for your decision" = "Чака вашето решение";
 "You approved this quote" = "Одобрихте тази оферта";
 "You rejected this quote" = "Отхвърлихте тази оферта";
+"Cannot connect to Mac" = "Неуспешно свързване с Mac";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Неуспешно достигане до Mac на %@. Уверете се, че този iPhone и Mac са в една и съща Wi-Fi мрежа и че POPOPX има разрешение за достъп до локалната мрежа.";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac на %@ не потвърди връзката. Оставете екрана за свързване на Mac отворен и се уверете, че двете устройства са в една и съща Wi-Fi мрежа и че POPOPX има разрешение за достъп до локалната мрежа.";

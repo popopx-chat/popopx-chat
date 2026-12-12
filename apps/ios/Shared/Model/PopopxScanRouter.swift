@@ -91,4 +91,22 @@ enum PopopxScanRouter {
             .split(separator: "&", omittingEmptySubsequences: false)
             .contains { $0.hasPrefix("v=") }
     }
+
+    /// `host:port` from a desktop invitation, for failure copy that names the destination
+    /// ("could not reach the Mac at 192.168.3.161:54938"). Display only — the core re-parses and
+    /// verifies the invitation itself.
+    static func desktopPairingEndpoint(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("xrcp:/") else { return nil }
+        guard let marker = trimmed.range(of: "#/?") else { return nil }
+        let authority = trimmed[trimmed.index(trimmed.startIndex, offsetBy: 6)..<marker.lowerBound]
+        guard let at = authority.lastIndex(of: "@") else { return nil }
+        let hostPort = authority[authority.index(after: at)...]
+        guard let colon = hostPort.lastIndex(of: ":"),
+              colon > hostPort.startIndex,
+              let port = Int(hostPort[hostPort.index(after: colon)...]),
+              (1...65535).contains(port)
+        else { return nil }
+        return String(hostPort)
+    }
 }

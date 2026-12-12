@@ -11224,3 +11224,6 @@ alert title */
 "Waiting for your decision" = "等待你的决定";
 "You approved this quote" = "你已批准此报价";
 "You rejected this quote" = "你已驳回此报价";
+"Cannot connect to Mac" = "无法连接到 Mac";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "无法连接到 Mac（%@）。请确认这台 iPhone 与 Mac 处于同一 Wi-Fi 网络，并在「设置」中允许 POPOPX 访问本地网络。";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac（%@）未确认此次关联。请保持 Mac 上的关联界面打开，并确认两台设备处于同一 Wi-Fi 网络、已允许 POPOPX 访问本地网络。";

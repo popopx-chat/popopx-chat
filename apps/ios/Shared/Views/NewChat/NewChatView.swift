@@ -721,34 +721,12 @@ private struct ConnectView: View {
             ZStack(alignment: .trailing) {
                 Button {
                     if let str = UIPasteboard.general.string {
-                        let pasted = str.trimmingCharacters(in: .whitespaces)
-                        // A paste is a hand-off from the camera, valid or not: release the scanner
-                        // before the link is even classified, so a rejected code leaves no camera running.
+                        // A paste is the same hand-off the camera makes: release the scanner first
+                        // — a rejected code must leave no camera running — then let the one router
+                        // decide. A desktop invitation opens the pairing page, a device-link offer
+                        // its authorize card, and only plain POPOPX links/names reach `connect`.
                         showQRCodeScanner = false
-                        // Same order as the scanner: the sealed form is tried before the classifier,
-                        // which only knows the plain shapes, and `planAndConnect` opens the envelope.
-                        // The business join grammar is claimed first of all — it is a strict prefix of
-                        // its own and the router answers a malformed paste with its own alert.
-                        if PopopxServiceLink.claims(pasted) {
-                            _ = PopopxBusinessRouter.shared.handleScanned(text: pasted)
-                        } else if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(pasted) {
-                            pastedLink = pasted
-                            connect(pastedLink)
-                        } else {
-                            switch strConnectTarget(pasted) {
-                            case let .link(text, _, _):
-                                pastedLink = text
-                                connect(pastedLink)
-                            case let .name(text, _):
-                                pastedLink = text
-                                connect(pastedLink)
-                            case .none:
-                                alert = .newChatSomeAlert(alert: SomeAlert(
-                                    alert: mkAlert(title: "Invalid link", message: "The text you pasted is not a POPOPX link."),
-                                    id: "pasteLinkView: code is not a POPOPX link"
-                                ))
-                            }
-                        }
+                        handleScannedText(str)
                     }
                 } label: {
                     Text("Tap to paste link").foregroundColor(theme.colors.primary)

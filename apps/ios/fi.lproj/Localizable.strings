@@ -7025,3 +7025,6 @@ server test failure */
 "Waiting for your decision" = "Odottaa päätöstäsi";
 "You approved this quote" = "Hyväksyit tämän tarjouksen";
 "You rejected this quote" = "Hylkäsit tämän tarjouksen";
+"Cannot connect to Mac" = "Yhteyden muodostaminen Maciin ei onnistu";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Maciin osoitteessa %@ ei saatu yhteyttä. Varmista, että tämä iPhone ja Mac ovat samassa Wi-Fi-verkossa ja että POPOPX saa käyttää paikallisverkkoa.";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Maci osoitteessa %@ ei vahvistanut linkitystä. Pidä Macin linkitysnäkymä avoinna ja varmista, että molemmat laitteet ovat samassa Wi-Fi-verkossa ja että POPOPX saa käyttää paikallisverkkoa.";

@@ -10082,3 +10082,6 @@ alert title */
 "Waiting for your decision" = "Oczekiwanie na Twoją decyzję";
 "You approved this quote" = "Zatwierdzono tę wycenę";
 "You rejected this quote" = "Odrzucono tę wycenę";
+"Cannot connect to Mac" = "Nie można połączyć się z Makiem";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Nie można połączyć się z Makiem pod adresem %@. Upewnij się, że ten iPhone i Mac są w tej samej sieci Wi-Fi oraz że POPOPX ma zgodę na dostęp do sieci lokalnej.";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac pod adresem %@ nie potwierdził połączenia. Pozostaw otwarty ekran łączenia na Macu i upewnij się, że oba urządzenia są w tej samej sieci Wi-Fi oraz że POPOPX ma zgodę na dostęp do sieci lokalnej.";

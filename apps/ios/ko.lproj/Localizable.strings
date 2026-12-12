@@ -5822,3 +5822,6 @@
 "Waiting for your decision" = "결정 대기 중";
 "You approved this quote" = "이 견적을 승인했습니다";
 "You rejected this quote" = "이 견적을 거절했습니다";
+"Cannot connect to Mac" = "Mac에 연결할 수 없음";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "%@의 Mac에 연결할 수 없습니다. 이 iPhone과 Mac이 같은 Wi-Fi 네트워크에 있는지, POPOPX의 로컬 네트워크 접근이 허용되어 있는지 확인하세요.";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "%@의 Mac이 연결을 확인하지 않았습니다. Mac의 연결 화면을 열어 두고 두 기기가 같은 Wi-Fi 네트워크에 있는지, POPOPX의 로컬 네트워크 접근이 허용되어 있는지 확인하세요.";

@@ -952,8 +952,13 @@ final class PopopxLinkHandshakeLoopbackTests: XCTestCase {
         XCTAssertNotNil(PopopxLinkedDeviceStore.record)
     }
 
+    @MainActor
     func testAuthorizeReportsNoAcknowledgementAndPersistsNothing() async throws {
         queue.sync { answerAfter = .infinity }
+        // The production window waits out the first-use Local Network permission prompt; this
+        // test pins the failure path, not the duration, so it shortens the wait.
+        PopopxDeviceSyncManager.shared.ackWaitWindowOverride = .milliseconds(1_200)
+        defer { PopopxDeviceSyncManager.shared.ackWaitWindowOverride = nil }
         let pending = try pendingOffer()
         let result = await PopopxDeviceSyncManager.shared.authorize(pending, syncHistory: false, note: "")
         XCTAssertEqual(result, .noAcknowledgement)
@@ -961,6 +966,14 @@ final class PopopxLinkHandshakeLoopbackTests: XCTestCase {
         XCTAssertNil(PopopxLinkedDeviceStore.token)
         XCTAssertNil(PopopxDeviceSyncManager.shared.linkedDevice)
         XCTAssertGreaterThanOrEqual(handshakeSnapshot().count, 3)
+    }
+
+    /// The receipt wait must outlast the first-use Local Network permission prompt (iOS drops
+    /// the datagrams sent while it is up) while staying inside the Mac's 30 s receipt linger.
+    @MainActor
+    func testAckWaitWindowOutlastsThePermissionPromptAndTheLinger() {
+        XCTAssertGreaterThanOrEqual(PopopxDeviceSyncManager.ackWaitWindow, .seconds(15))
+        XCTAssertLessThan(PopopxDeviceSyncManager.ackWaitWindow, .seconds(30))
     }
 }
 

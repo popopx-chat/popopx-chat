@@ -10816,3 +10816,6 @@ alert title */
 "Waiting for your decision" = "Ожидание вашего решения";
 "You approved this quote" = "Вы утвердили эту смету";
 "You rejected this quote" = "Вы отклонили эту смету";
+"Cannot connect to Mac" = "Не удалось подключиться к Mac";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Не удалось связаться с Mac по адресу %@. Убедитесь, что этот iPhone и Mac находятся в одной сети Wi-Fi и что для POPOPX разрешён доступ к локальной сети.";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac по адресу %@ не подтвердил связывание. Оставьте экран связывания на Mac открытым и убедитесь, что оба устройства находятся в одной сети Wi-Fi и что для POPOPX разрешён доступ к локальной сети.";

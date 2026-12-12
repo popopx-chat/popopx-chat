@@ -10918,3 +10918,6 @@ alert title */
 "Waiting for your decision" = "In attesa della tua decisione";
 "You approved this quote" = "Hai approvato questo preventivo";
 "You rejected this quote" = "Hai rifiutato questo preventivo";
+"Cannot connect to Mac" = "Impossibile connettersi al Mac";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Impossibile raggiungere il Mac su %@. Assicurati che questo iPhone e il Mac siano sulla stessa rete Wi-Fi e che POPOPX sia autorizzato ad accedere alla rete locale.";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Il Mac su %@ non ha confermato il collegamento. Tieni aperta la schermata di collegamento sul Mac e assicurati che entrambi i dispositivi siano sulla stessa rete Wi-Fi e che POPOPX sia autorizzato ad accedere alla rete locale.";

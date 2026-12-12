@@ -34,6 +34,7 @@ struct ConnectDesktopView: View {
     @State private var showQRCodeScanner = true
     @State private var firstAppearance = true
     @State private var initialAddressConsumed = false
+    @ObservedObject private var deviceSync = PopopxDeviceSyncManager.shared
 
     private var useMulticast: Bool {
         connectRemoteViaMulticast && !remoteCtrls.isEmpty
@@ -45,6 +46,7 @@ struct ConnectDesktopView: View {
         case badInvitationError
         case badVersionError(version: String?)
         case desktopDisconnectedError
+        case cannotConnectDesktop(endpoint: String)
         case healthSyncResult(message: String)
         case error(title: LocalizedStringKey, error: LocalizedStringKey?)
 
@@ -55,6 +57,7 @@ struct ConnectDesktopView: View {
             case .badInvitationError: "badInvitationError"
             case let .badVersionError(v): "badVersionError \(v ?? "")"
             case .desktopDisconnectedError: "desktopDisconnectedError"
+            case let .cannotConnectDesktop(endpoint): "cannotConnectDesktop \(endpoint)"
             case let .healthSyncResult(message): "healthSyncResult \(message)"
             case let .error(title, _): "error \(title)"
             }
@@ -102,10 +105,7 @@ struct ConnectDesktopView: View {
             if !initialAddressConsumed, !initialAddress.isEmpty {
                 // A scanned invitation skips discovery entirely: the address is the destination.
                 initialAddressConsumed = true
-                if m.remoteCtrlSession != nil {
-                    disconnectDesktop()
-                }
-                connectDesktopAddress(initialAddress)
+                connectInitialDesktop(initialAddress)
             } else if m.remoteCtrlSession == nil, useMulticast {
                 // An existing session is deliberately left alone: reopening the page shows it
                 // (the `.connected` branch below) instead of tearing the connection down.
@@ -153,6 +153,11 @@ struct ConnectDesktopView: View {
                 )
             case .desktopDisconnectedError:
                 Alert(title: Text("Connection terminated"))
+            case let .cannotConnectDesktop(endpoint):
+                Alert(
+                    title: Text(Copy.cannotConnectTitle),
+                    message: Text(String(format: Copy.cannotConnectFormat, endpoint))
+                )
             case let .healthSyncResult(message):
                 Alert(
                     title: Text("Apple Watch morning brief"),
@@ -161,6 +166,15 @@ struct ConnectDesktopView: View {
             case let .error(title, error):
                 mkAlert(title: title, message: error)
             }
+        }
+        // A device-link offer scanned on a page whose host wired no hand-off closure opens its
+        // authorize card right here — the first-step pairing code must never fall through to the
+        // desktop invitation parser, which could only answer `badInvitation`.
+        .sheet(item: Binding(
+            get: { onScannedNonDesktopPayload == nil && deviceSync.pending?.attach == .scanner ? deviceSync.pending : nil },
+            set: { deviceSync.pending = $0 }
+        )) { pending in
+            PopopxLinkDeviceCard(pending: pending)
         }
         // Closing this page never tears the remote-control session down: "use from desktop"
         // outlives the view (the footer's "keep the app open" is the contract), and the only
@@ -459,7 +473,16 @@ struct ConnectDesktopView: View {
             } else if !PopopxBusinessRouter.shared.handleScanned(text: link) {
                 connectDesktopAddress(text)
             }
-        case .deviceLinkOffer, .pecsPairing, .chatLink, .opaqueChatLink, .contactName:
+        case .deviceLinkOffer:
+            // The first-step pairing code belongs to the device-sync flow: hand it to the hosting
+            // scanner when there is one; otherwise the authorize card is presented by this page's
+            // own sheet slot. A malformed offer keeps the old path so the core can answer.
+            if let onScannedNonDesktopPayload {
+                onScannedNonDesktopPayload(payload)
+            } else if !PopopxDeviceSyncManager.shared.handleScanned(text: text) {
+                connectDesktopAddress(text)
+            }
+        case .pecsPairing, .chatLink, .opaqueChatLink, .contactName:
             if let onScannedNonDesktopPayload {
                 onScannedNonDesktopPayload(payload)
             } else {
@@ -506,18 +529,43 @@ struct ConnectDesktopView: View {
     }
 
     private func confirmKnownDesktop(_ rc: RemoteCtrlInfo) {
-        connectDesktop_ {
+        connectDesktop_(endpoint: nil) {
             try await confirmRemoteCtrl(rc.remoteCtrlId)
         }
     }
 
+    /// A scanned invitation names the destination outright, so discovery is skipped — but a
+    /// session left over from a previous visit must be stopped (and awaited) first: the old
+    /// fire-and-forget disconnect raced `connectRemoteCtrl` and surfaced as `.busy`.
+    private func connectInitialDesktop(_ address: String) {
+        Task {
+            if m.remoteCtrlSession != nil {
+                try? await stopRemoteCtrl()
+                await MainActor.run {
+                    if case .connected = m.remoteCtrlSession?.sessionState {
+                        switchToLocalSession()
+                    } else {
+                        m.remoteCtrlSession = nil
+                    }
+                }
+            }
+            await MainActor.run {
+                connectDesktopAddress(address)
+            }
+        }
+    }
+
     private func connectDesktopAddress(_ addr: String) {
-        connectDesktop_ {
+        let endpoint = PopopxScanRouter.desktopPairingEndpoint(addr) ?? addr
+        connectDesktop_(endpoint: endpoint) {
             try await connectRemoteCtrl(desktopAddress: addr)
         }
     }
 
-    private func connectDesktop_(_ connect: @escaping () async throws -> (RemoteCtrlInfo?, CtrlAppInfo, String)) {
+    private func connectDesktop_(
+        endpoint: String?,
+        _ connect: @escaping () async throws -> (RemoteCtrlInfo?, CtrlAppInfo, String)
+    ) {
         Task {
             do {
                 let (rc_, ctrlAppInfo, v) = try await connect()
@@ -531,13 +579,20 @@ struct ConnectDesktopView: View {
                 }
             } catch let e {
                 await MainActor.run {
-                    switch e as? ChatError {
-                    case .errorRemoteCtrl(.badInvitation): alert = .badInvitationError
-                    case .error(.commandError): alert = .badInvitationError
-                    case let .errorRemoteCtrl(.badVersion(v)): alert = .badVersionError(version: v)
-                    case .errorAgent(.RCP(.version)): alert = .badVersionError(version: nil)
-                    case .errorAgent(.RCP(.ctrlAuth)): alert = .desktopDisconnectedError
-                    default: errorAlert(e)
+                    // A timeout or a dead socket is worth the actionable copy (same Wi-Fi, Local
+                    // Network access) instead of the raw protocol error; the alert names the
+                    // destination when the address is known.
+                    if let endpoint, PopopxDesktopConnectFailure.isConnectivityFailure(e) {
+                        alert = .cannotConnectDesktop(endpoint: endpoint)
+                    } else {
+                        switch e as? ChatError {
+                        case .errorRemoteCtrl(.badInvitation): alert = .badInvitationError
+                        case .error(.commandError): alert = .badInvitationError
+                        case let .errorRemoteCtrl(.badVersion(v)): alert = .badVersionError(version: v)
+                        case .errorAgent(.RCP(.version)): alert = .badVersionError(version: nil)
+                        case .errorAgent(.RCP(.ctrlAuth)): alert = .desktopDisconnectedError
+                        default: errorAlert(e)
+                        }
                     }
                 }
             }
@@ -611,6 +666,34 @@ struct ConnectDesktopView: View {
 
     private func errorAlert(_ error: Error) {
         showErrorAlert(error, NSLocalizedString("Error", comment: ""))
+    }
+
+    private enum Copy {
+        static let cannotConnectTitle = NSLocalizedString(
+            "Cannot connect to Mac",
+            comment: "connect desktop: unreachable Mac alert title"
+        )
+        static let cannotConnectFormat = NSLocalizedString(
+            "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX.",
+            comment: "connect desktop: unreachable Mac alert message, %@ is the scanning target"
+        )
+    }
+}
+
+/// Which connect failures are worth the actionable "same Wi-Fi / Local Network" alert instead of
+/// the raw protocol error. A timeout covers an unreachable or filtered host, `exception` covers
+/// the socket failing outright, and `noLocalAddress` means this phone has no usable LAN interface.
+enum PopopxDesktopConnectFailure {
+    static func isConnectivityFailure(_ error: Error) -> Bool {
+        guard let error = error as? ChatError else { return false }
+        switch error {
+        case .errorRemoteCtrl(.timeout),
+             .errorAgent(.RCP(.exception)),
+             .errorAgent(.RCP(.noLocalAddress)):
+            return true
+        default:
+            return false
+        }
     }
 }
 

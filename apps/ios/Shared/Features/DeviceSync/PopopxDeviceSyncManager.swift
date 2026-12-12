@@ -90,9 +90,14 @@ final class PopopxDeviceSyncManager: ObservableObject {
 
     private static let rosterTickInterval: Duration = .seconds(5)
     /// Total wait for the receipt after the first burst. The Mac keeps its pairing socket open
-    /// for 30 s and re-answers retransmitted handshakes from a cached receipt, so the phone
-    /// spends this window re-sending instead of giving up on a lost first datagram.
-    private static let ackWaitWindow: Duration = .seconds(6)
+    /// for 30 s (`RECEIPT_LINGER_MS`) and re-answers retransmitted handshakes from a cached
+    /// receipt, so the phone spends this window re-sending instead of giving up on a lost first
+    /// datagram. The window must also outlast the first-use Local Network permission prompt:
+    /// iOS drops datagrams sent while the prompt is up, so a user who reads it before granting
+    /// permission still lands inside the wait with the next retransmission.
+    static let ackWaitWindow: Duration = .seconds(20)
+    /// Test seam: the wire tests drive a real socket and must not sit out the production wait.
+    var ackWaitWindowOverride: Duration?
     private static let ackResendInterval: Duration = .milliseconds(1_500)
     private static let ackPollInterval: Duration = .milliseconds(50)
     private static let historyDatagramBudget = 60_000
@@ -160,15 +165,27 @@ final class PopopxDeviceSyncManager: ObservableObject {
         }
         guard sent else {
             endFailedAttempt()
-            // No address in the note: the token and endpoint belong to one 5-minute pairing window.
-            lastNote = NSLocalizedString("The handshake could not be sent. Check that the Mac is on the same network.", comment: "device sync: handshake send error")
+            // The destination is named so the user can check it; the token stays out of the note.
+            lastNote = String(
+                format: NSLocalizedString(
+                    "Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX.",
+                    comment: "device sync: handshake send error, %@ is the Mac's lan:port"
+                ),
+                offer.endpoint
+            )
             return .handshakeNotSent
         }
-        guard await awaitDesktopAck(timeout: Self.ackWaitWindow, resend: { [channel] in
+        guard await awaitDesktopAck(timeout: ackWaitWindowOverride ?? Self.ackWaitWindow, resend: { [channel] in
             _ = channel.send(host: offer.lanAddress, port: offer.port, text: datagram)
         }) else {
             endFailedAttempt()
-            lastNote = NSLocalizedString("The Mac did not confirm the link. Keep its linking screen open and try again.", comment: "device sync: no acknowledgement")
+            lastNote = String(
+                format: NSLocalizedString(
+                    "The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX.",
+                    comment: "device sync: no acknowledgement, %@ is the Mac's lan:port"
+                ),
+                offer.endpoint
+            )
             return .noAcknowledgement
         }
         guard PopopxLinkedDeviceStore.save(record, token: offer.token) else {

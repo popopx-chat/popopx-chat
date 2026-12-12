@@ -7395,3 +7395,6 @@ server test failure */
 "Waiting for your decision" = "Čeká na vaše rozhodnutí";
 "You approved this quote" = "Schválili jste tuto nabídku";
 "You rejected this quote" = "Odmítli jste tuto nabídku";
+"Cannot connect to Mac" = "Nelze se připojit k Macu";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac na %@ není dostupný. Ujistěte se, že tento iPhone a Mac jsou na stejné síti Wi-Fi a že POPOPX má povolený přístup k místní síti.";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "Mac na %@ nepotvrdil propojení. Nechte na Macu obrazovku propojení otevřenou a ujistěte se, že oba přístroje jsou na stejné síti Wi-Fi a že POPOPX má povolený přístup k místní síti.";

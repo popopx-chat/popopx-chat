@@ -95,7 +95,7 @@ final class PopopxBusinessCardTests: XCTestCase {
     }
 
     func testEcoServiceFormIsNotClaimedByTheBusinessGrammar() {
-        let eco = "popopx://service?uri=https%3A%2F%2Fsmp1.popopx.im%2Fa&ref=card"
+        let eco = "popopx://service?uri=https%3A%2F%2Fsmp1.example.invalid%2Fa&ref=card"
         XCTAssertFalse(PopopxServiceLink.claims(eco))
         XCTAssertNil(PopopxServiceLink.parse(eco))
         XCTAssertTrue(PopopxServiceLink.claims(link(fingerprint: "x")))

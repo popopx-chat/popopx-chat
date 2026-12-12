@@ -8,6 +8,7 @@
 
 import XCTest
 import PopopxMeshKit
+import POPOPXChat
 @testable import POPOPX
 
 /// Pins the shared scan classifier that both scanners use: the desktop pairing page and the
@@ -114,6 +115,61 @@ final class PopopxScanRouterTests: XCTestCase {
     func testPECSLegacyCodeRoutesToPECS() throws {
         let code = try pecsLegacyCode()
         XCTAssertEqual(PopopxScanRouter.classify(code), .pecsPairing(code))
+    }
+
+    // MARK: - LAN pairing failure copy
+
+    /// The gate prints 「局域网地址 192.168.x.x:<port>」 beside its code, and the failure alert must
+    /// name the same destination: the invitation's authority carries it.
+    func testLanInvitationYieldsItsEndpointForFailureCopy() {
+        let invitation = "xrcp:/AbCdEf0123456789@192.168.3.161:54938#/?v=1-1&app=%7B%7D&ts=1700000000"
+        XCTAssertEqual(PopopxScanRouter.classify(invitation), .desktopPairing(invitation))
+        XCTAssertEqual(PopopxScanRouter.desktopPairingEndpoint(invitation), "192.168.3.161:54938")
+        XCTAssertEqual(
+            PopopxScanRouter.desktopPairingEndpoint("xrcp:/Ab@Cd@192.168.3.161:54938#/?v=1-1"),
+            "192.168.3.161:54938",
+            "the last @ splits authority from destination, exactly as the core's parser does"
+        )
+    }
+
+    func testDesktopEndpointNegativeControls() {
+        XCTAssertEqual(PopopxScanRouter.desktopPairingEndpoint(desktopInvitation()), "127.0.0.1:5223")
+        XCTAssertNil(PopopxScanRouter.desktopPairingEndpoint(deviceLinkOffer), "the step-one form is not xrcp")
+        XCTAssertNil(PopopxScanRouter.desktopPairingEndpoint("xrcp:/AbCd@192.168.3.161#/?v=1-1"), "missing port")
+        XCTAssertNil(PopopxScanRouter.desktopPairingEndpoint("xrcp:/AbCd@:54938#/?v=1-1"), "missing host")
+        XCTAssertNil(PopopxScanRouter.desktopPairingEndpoint("xrcp:/AbCd@192.168.3.161:0#/?v=1-1"), "port out of range")
+        XCTAssertNil(PopopxScanRouter.desktopPairingEndpoint("xrcp:/AbCd@192.168.3.161:54938"), "no query marker")
+        XCTAssertNil(PopopxScanRouter.desktopPairingEndpoint("https://192.168.3.161:54938#/?v=1-1"), "wrong scheme")
+    }
+
+    /// The step-one offer carries the very LAN endpoint the Mac prints (`lan:port`), so the
+    /// authorize card and its failure notes can name it.
+    func testStepOneOfferCarriesTheLanEndpoint() {
+        XCTAssertEqual(PopopxLinkOffer.parse(from: deviceLinkOffer)?.endpoint, "192.168.1.20:57231")
+    }
+
+    /// Timeouts and dead sockets must reach the actionable "same Wi-Fi / Local Network" alert;
+    /// protocol verdicts keep their specific alerts.
+    func testConnectivityFailuresGetTheActionableAlert() {
+        XCTAssertTrue(PopopxDesktopConnectFailure.isConnectivityFailure(
+            ChatError.errorRemoteCtrl(remoteCtrlError: .timeout)
+        ))
+        XCTAssertTrue(PopopxDesktopConnectFailure.isConnectivityFailure(
+            ChatError.errorAgent(agentError: .RCP(rcpErr: .exception(exception: "Network.Socket.Connect: Connection refused")))
+        ))
+        XCTAssertTrue(PopopxDesktopConnectFailure.isConnectivityFailure(
+            ChatError.errorAgent(agentError: .RCP(rcpErr: .noLocalAddress))
+        ))
+        XCTAssertFalse(PopopxDesktopConnectFailure.isConnectivityFailure(
+            ChatError.errorRemoteCtrl(remoteCtrlError: .badInvitation)
+        ))
+        XCTAssertFalse(PopopxDesktopConnectFailure.isConnectivityFailure(
+            ChatError.errorRemoteCtrl(remoteCtrlError: .busy)
+        ))
+        XCTAssertFalse(PopopxDesktopConnectFailure.isConnectivityFailure(
+            ChatError.errorAgent(agentError: .RCP(rcpErr: .version))
+        ))
+        XCTAssertFalse(PopopxDesktopConnectFailure.isConnectivityFailure(URLError(.timedOut)), "not a ChatError")
     }
 
     // MARK: - Fallthrough

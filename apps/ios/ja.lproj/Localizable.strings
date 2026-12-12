@@ -7300,3 +7300,6 @@ server test failure */
 "Waiting for your decision" = "あなたの決定待ち";
 "You approved this quote" = "この見積もりを承認しました";
 "You rejected this quote" = "この見積もりを却下しました";
+"Cannot connect to Mac" = "Mac に接続できません";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "%@ の Mac に到達できませんでした。この iPhone と Mac が同じ Wi-Fi ネットワークに接続されていること、および POPOPX にローカルネットワークへのアクセスが許可されていることを確認してください。";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "%@ の Mac がリンクを確認しませんでした。Mac のリンク画面を開いたまま、両方のデバイスが同じ Wi-Fi ネットワークに接続されていること、および POPOPX にローカルネットワークへのアクセスが許可されていることを確認してください。";

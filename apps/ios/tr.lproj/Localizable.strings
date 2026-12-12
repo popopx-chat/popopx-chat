@@ -10019,3 +10019,6 @@ alert title */
 "Waiting for your decision" = "Kararınız bekleniyor";
 "You approved this quote" = "Bu teklifi onayladınız";
 "You rejected this quote" = "Bu teklifi reddettiniz";
+"Cannot connect to Mac" = "Mac'e bağlanılamıyor";
+"Could not reach the Mac at %@. Make sure this iPhone and the Mac are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "%@ adresindeki Mac'e ulaşılamadı. Bu iPhone ile Mac'in aynı Wi-Fi ağında olduğundan ve POPOPX'e yerel ağ erişim izni verildiğinden emin olun.";
+"The Mac at %@ did not confirm the link. Keep its linking screen open, make sure both devices are on the same Wi-Fi network and that Local Network access is allowed for POPOPX." = "%@ adresindeki Mac bağlantıyı onaylamadı. Mac'teki bağlantı ekranını açık tutun; her iki cihazın da aynı Wi-Fi ağında olduğundan ve POPOPX'e yerel ağ erişim izni verildiğinden emin olun.";
