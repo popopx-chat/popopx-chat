@@ -1,0 +1,212 @@
+package chat.popopx.common.business
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.MaterialTheme
+import androidx.compose.material.OutlinedTextField
+import androidx.compose.material.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import chat.popopx.common.ui.components.LocalPopopxToast
+import chat.popopx.common.ui.components.PopopxPrimaryButton
+import chat.popopx.common.ui.components.PopopxSecondaryButton
+import chat.popopx.common.ui.components.PopopxToastTone
+import chat.popopx.common.ui.theme.PopopxAlpha
+import chat.popopx.common.ui.theme.PopopxSpace
+import chat.popopx.common.ui.theme.PopopxTypeScale
+import chat.popopx.common.views.helpers.AppBarTitle
+import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.common.views.helpers.withBGApi
+import chat.popopx.res.*
+import dev.icerock.moko.resources.compose.stringResource
+
+/**
+ * The connect sheet behind a `popopx://service/…` link. Two checkpoints decide whether a merchant card
+ * ever renders as "verified": the public key the gateway names must hash to the link's fingerprint, and
+ * the card's Ed25519 signature must verify under that key (both inside `PopopxBusinessCard.decode`).
+ * Only after the user confirms is anything persisted — and what persists is the pairwise pseudonym plus a
+ * keystore-sealed session token, never contact data (the protocol has no field for it).
+ */
+@Composable
+fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
+  val toast = LocalPopopxToast.current
+  var origin by rememberSaveable { mutableStateOf(PopopxBusinessStore.lastOrigin) }
+  var phase by remember { mutableStateOf<Phase>(if (link == null) Phase.Invalid else Phase.Idle) }
+
+  val titleText = stringResource(MR.strings.biz_connect_title)
+  val originLabel = stringResource(MR.strings.biz_connect_origin)
+  val originHint = stringResource(MR.strings.biz_connect_origin_hint)
+  val noteText = stringResource(MR.strings.biz_note)
+  val connectText = stringResource(MR.strings.biz_connect_action)
+  val busyText = stringResource(MR.strings.biz_connect_busy)
+  val verifiedText = stringResource(MR.strings.biz_connect_verified)
+  val scopesTitle = stringResource(MR.strings.biz_scopes_title)
+  val fingerprintText = stringResource(MR.strings.biz_fingerprint)
+  val confirmText = stringResource(MR.strings.biz_connect_confirm)
+  val closeText = stringResource(MR.strings.biz_close)
+  val invalidText = stringResource(MR.strings.biz_link_invalid)
+  val connectedText = stringResource(MR.strings.biz_connect_connected)
+
+  fun verify() {
+    val target = link ?: return
+    val normalized = PopopxBusinessClient.normalizeOrigin(origin)
+    if (normalized == null) {
+      phase = Phase.Failed("origin_invalid")
+      return
+    }
+    phase = Phase.Busy
+    withBGApi {
+      val nonce = PopopxBusinessStore.find(target.serviceId)?.clientNonce
+        ?: PopopxBusinessClient.freshClientNonce()
+      when (val outcome = PopopxBusinessClient.redeem(normalized, target.channel, nonce, target.fingerprint)) {
+        is PopopxBusinessOutcome.Ok -> phase = Phase.Verified(outcome.value, normalized, nonce)
+        is PopopxBusinessOutcome.Failure -> phase = Phase.Failed(outcome.code)
+      }
+    }
+  }
+
+  fun confirm(verified: Phase.Verified) {
+    val target = link ?: return
+    val redeemed = verified.redeemed
+    if (!PopopxBusinessSessionVault.store(target.serviceId, redeemed.sessionToken)) {
+      phase = Phase.Failed("vault_failed")
+      return
+    }
+    PopopxBusinessStore.rememberOrigin(verified.normalizedOrigin)
+    PopopxBusinessStore.upsert(
+      PopopxBusinessConnection(
+        serviceId = target.serviceId,
+        origin = verified.normalizedOrigin,
+        fingerprint = target.fingerprint,
+        servicePublicKey = redeemed.servicePublicKey,
+        displayName = redeemed.identityCard.merchant.displayName,
+        pairwiseId = redeemed.pairwiseId,
+        clientNonce = verified.clientNonce,
+        scopes = redeemed.scopes,
+        connectedAtMs = System.currentTimeMillis(),
+        lastOkAtMs = 0L,
+      )
+    )
+    toast.show(connectedText, PopopxToastTone.Success)
+    close()
+  }
+
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = PopopxSpace.m)
+  ) {
+    AppBarTitle(titleText)
+    when (val current = phase) {
+      Phase.Invalid -> {
+        Text(invalidText, style = PopopxTypeScale.body, color = MaterialTheme.colors.error)
+      }
+      Phase.Idle, is Phase.Busy, is Phase.Failed -> {
+        OutlinedTextField(
+          value = origin,
+          onValueChange = { origin = it },
+          label = { Text(originLabel) },
+          placeholder = { Text(originHint) },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+          modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(PopopxSpace.s))
+        Text(
+          noteText,
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+        )
+        if (current is Phase.Failed) {
+          Spacer(Modifier.height(PopopxSpace.s))
+          Text(bizErrorString(current.code), style = PopopxTypeScale.body, color = MaterialTheme.colors.error)
+        }
+        Spacer(Modifier.height(PopopxSpace.m))
+        PopopxPrimaryButton(
+          text = if (current is Phase.Busy) busyText else connectText,
+          onClick = ::verify,
+          loading = current is Phase.Busy,
+          enabled = link != null,
+          loadingText = busyText,
+        )
+      }
+      is Phase.Verified -> {
+        Text(verifiedText, style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
+        Spacer(Modifier.height(PopopxSpace.s))
+        PopopxBusinessCardView(current.redeemed.identityCard)
+        Spacer(Modifier.height(PopopxSpace.m))
+        Text(scopesTitle, style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
+        Spacer(Modifier.height(PopopxSpace.xxs))
+        Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+          current.redeemed.scopes.take(PopopxBusinessLimits.MAXIMUM_SCOPE_ITEMS).forEach { scopeName ->
+            Text(
+              bizScopeLabel(scopeName),
+              style = PopopxTypeScale.subheadline,
+              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+            )
+          }
+        }
+        Spacer(Modifier.height(PopopxSpace.xs))
+        Text(
+          fingerprintText + " · " + current.redeemed.identityCard.merchant.fingerprint.take(16) + "…",
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+        )
+        Spacer(Modifier.height(PopopxSpace.m))
+        PopopxPrimaryButton(text = confirmText, onClick = { confirm(current) })
+      }
+    }
+    Spacer(Modifier.height(PopopxSpace.s))
+    PopopxSecondaryButton(text = closeText, onClick = close)
+    Spacer(Modifier.height(PopopxSpace.m))
+  }
+}
+
+private sealed class Phase {
+  object Idle : Phase()
+  object Busy : Phase()
+  object Invalid : Phase()
+  data class Failed(val code: String) : Phase()
+  data class Verified(
+    val redeemed: PopopxBusinessRedeemed,
+    val normalizedOrigin: String,
+    val clientNonce: String,
+  ) : Phase()
+}
+
+/** Localises every refusal the decode/verify chain and the client can produce. */
+internal fun bizErrorString(code: String): String = when (code) {
+  "origin_invalid" -> generalGetString(MR.strings.biz_connect_origin_invalid)
+  "network" -> generalGetString(MR.strings.biz_error_network)
+  "card_fingerprint_mismatch", "card_public_key_invalid" -> generalGetString(MR.strings.biz_error_fingerprint)
+  "card_signature_invalid" -> generalGetString(MR.strings.biz_error_signature)
+  "compliance_external_payment" -> generalGetString(MR.strings.biz_error_compliance)
+  "card_untrusted" -> generalGetString(MR.strings.biz_error_card_untrusted)
+  "vault_failed" -> generalGetString(MR.strings.biz_error_vault)
+  else -> generalGetString(MR.strings.biz_error_gateway)
+}
+
+@Composable
+internal fun bizScopeLabel(scope: String): String = when (scope) {
+  "profile:read" -> stringResource(MR.strings.biz_scope_profile)
+  "catalog:read" -> stringResource(MR.strings.biz_scope_catalog)
+  "order:write" -> stringResource(MR.strings.biz_scope_order)
+  "workflow:write" -> stringResource(MR.strings.biz_scope_workflow)
+  "after_sales:write" -> stringResource(MR.strings.biz_scope_after_sales)
+  else -> scope
+}

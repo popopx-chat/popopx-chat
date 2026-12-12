@@ -1,5 +1,6 @@
 package chat.popopx.common.model
 
+import chat.popopx.common.business.PopopxBusinessLink
 import chat.popopx.common.embedded.PopopxDevicePairOffer
 import chat.popopx.common.health.popopxHealthSyncFromLink
 import chat.popopx.common.invite.looksLikePopopxInviteLink
@@ -7,8 +8,8 @@ import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.views.newchat.ConnectTarget
 import chat.popopx.common.views.newchat.strConnectTarget
 
-/** The five routes a scanned or pasted code can take; the twin of `PopopxScannedPayload` in apps/ios. */
-enum class PopopxLinkKind { RemoteCtrl, DeviceSync, Connection, Health, Invalid }
+/** The six routes a scanned or pasted code can take; the twin of `PopopxScannedPayload` in apps/ios. */
+enum class PopopxLinkKind { RemoteCtrl, DeviceSync, Connection, Business, Health, Invalid }
 
 sealed class PopopxScannedPayload {
   abstract val kind: PopopxLinkKind
@@ -39,6 +40,12 @@ sealed class PopopxScannedPayload {
     override val kind get() = PopopxLinkKind.Health
   }
 
+  /** `popopx://service/<id>?fp=…&channel=…`: a merchant join link; [link] is null when it claims
+   *  the grammar but fails to parse, so the sheet can say "invalid service code" honestly. */
+  data class BusinessLink(override val text: String, val link: PopopxBusinessLink?) : PopopxScannedPayload() {
+    override val kind get() = PopopxLinkKind.Business
+  }
+
   object Invalid : PopopxScannedPayload() {
     override val kind get() = PopopxLinkKind.Invalid
   }
@@ -64,6 +71,12 @@ object PopopxScanRouter {
     // The on-demand health sync is its own sub-protocol: recognised before the plain-link
     // classifier so `popopx://health/sync` is a route, never a malformed chat link.
     if (popopxHealthSyncFromLink(text)) return PopopxScannedPayload.HealthSync(text)
+    // `popopx://service/<id>` claims the prefix, not the parse: a prefix hit that fails to parse is
+    // still a business route ("invalid service code"), never a malformed chat link. The ecosystem's
+    // `popopx://service?uri=…` form has no path segment, so the prefix test cannot steal it.
+    if (PopopxBusinessLink.claims(text)) {
+      return PopopxScannedPayload.BusinessLink(text, PopopxBusinessLink.parse(text))
+    }
     PopopxLinkOffer.parse(text)?.let { return PopopxScannedPayload.DeviceLink(text, it) }
     PopopxDevicePairOffer.parse(text)?.let { return PopopxScannedPayload.PecsPairing(text, it) }
     if (looksLikePopopxInviteLink(text)) return PopopxScannedPayload.ChatLink(text)

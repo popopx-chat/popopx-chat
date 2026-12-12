@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cleartext HTTP is refused everywhere except loopback. The business-connect sheet documents that
+     plain-http LAN test gateways are legitimate, and on Android the only reachable one is loopback
+     (`adb reverse tcp:… ` or an on-device server); without this carve-out the platform refuses even
+     127.0.0.1 before a socket opens. Every real gateway origin stays HTTPS. -->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false" />
+  <domain-config cleartextTrafficPermitted="true">
+    <domain includeSubdomains="false">localhost</domain>
+    <domain includeSubdomains="false">127.0.0.1</domain>
+  </domain-config>
+</network-security-config>

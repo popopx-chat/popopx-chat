@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.IntSize
 import chat.popopx.common.AppLock
 import chat.popopx.common.BuildConfigCommon
 import chat.popopx.common.cfgsec.popopxHiddenChat
+import chat.popopx.common.business.PopopxBusinessConnectSheet
+import chat.popopx.common.business.PopopxBusinessLink
 import chat.popopx.common.eco.popopxEcoOpenLink
 import chat.popopx.common.embedded.PopopxDevicePairOffer
 import chat.popopx.common.embedded.PopopxDevicePairRequests
@@ -899,10 +901,19 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel): Compl
   // A `popopx://health/sync` link asks for ONE on-device Health Connect read; like the briefing it
   // must never reach the connection planner, and on a host without the Android lane it is a no-op.
   val healthSync = popopxHealthSyncFromLink(uri)
+  // A `popopx://service/<id>?fp=…&channel=…` merchant join link opens the verification sheet and
+  // must never reach the connection planner. `claims` (not `parse`) decides: a claimed-but-invalid
+  // code is still this sheet's honest "invalid service code", not a chat-link misroute.
+  val businessClaimed = PopopxBusinessLink.claims(uri)
+  val businessLink = if (businessClaimed) PopopxBusinessLink.parse(uri) else null
   if (chatModel.currentUser.value == null) {
     chatModel.appOpenUrl.value = rhId to uri
   } else if (healthSync) {
     platform.androidPopopxRequestHealthSync()
+  } else if (businessClaimed) {
+    ModalManager.start.showCustomModal { closeBusiness ->
+      PopopxBusinessConnectSheet(businessLink, closeBusiness)
+    }
   } else if (healthOffer != null) {
     PopopxHealthBriefRequests.pending = healthOffer
   } else if (pairOffer != null) {
