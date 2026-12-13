@@ -63,12 +63,25 @@ fun badgePageUrl(linkReturns: Boolean): String =
 // in no string resource, no link preview and no source grep. planAndConnect opens it back at the
 // single funnel, so the core is handed an ordinary contact address and connects in-app.
 //
-// Minted offline with a fixed nonce so one build always prints one link (nonce "popopxbill01"; the
+// Minted offline with a fixed nonce so one build always prints one link (nonce "popopxbill02"; the
 // recipe and the byte-identical re-derivation are in PopopxBillBotTest). The derivation key is a
 // format key, published in PopopxOpaqueInviteCodec, so this buys no secrecy and must not be described
 // as an encrypted or private payment link — only as a link that does not show its relay.
+//
+// Re-minted 2026-12-13: the bot re-created its contact address on 2026-12-10. The link sealed here
+// before that rotation still parsed, but its queue had been deleted — every purchase tap died as SMP
+// AUTH right after the short-link fetch (measured on-device: twelve silent `botpay: plan=null`
+// rounds). If purchases fail again with that shape, ask the bot for its current short link
+// (`user_contact_links.short_link_contact` in its chat DB) before touching anything else.
+//
+// The opened payload carries `?c=` with the relay's identity-certificate fingerprint. The relay
+// serves a private-CA chain, and the core accepts it only when the short link pins that identity
+// (validateCertificateChain in the transport: pinned fingerprint → internal chain check, no CA
+// store). A bare-host link falls back to the system CA store and dies as UnknownCAError on devices
+// whose compiled-in preset roster does not carry the relay — measured on-device 2026-12-13 while
+// this link was minted without the pin. Do not drop the `?c=` half on a future re-mint.
 const val ANDROID_FOSS_PAYMENT_URL =
-  "https://popopx.chat/i/v1/cG9wb3B4YmlsbDAxY8V1L0YZOnxbCCrCWkjrAL7aXigDVhbAN7JBdRBy94qjjHNmgwiEu6pjjEpYcuoXuIteZ5AJGOYE_OCTDw8CNRV_IHdcPaqadGuXwNPogvj56C_G8qpGhQeWDu7NaPpEJa4tcB6q7LbYoaS1XP9K3z4dim85gAIelZWh9W-e1eUphA"
+  "https://popopx.chat/i/v1/cG9wb3B4YmlsbDAyFV6LFHtJGFTkVk-OrjqujB3wK-otXUo0VlPnp9im5ffxtP2L2nr5BTUf9J8iAMG8Q1YR3zuAKhOP2EASpCm94WMvhLh_QUmhMo8RiRiaPjsi2YcTr1aE5GeRVNhTUIqDX-j7DX5b1j1WXnGq42drrBMtpBXBQiKn3kj3DcunrC3tcA"
 
 // Whether the configured exit is one of our sealed shares. Only then may the tap go to the in-app
 // funnel: a checkout page, or a plain address typed in by hand, is still something to open as it stands.

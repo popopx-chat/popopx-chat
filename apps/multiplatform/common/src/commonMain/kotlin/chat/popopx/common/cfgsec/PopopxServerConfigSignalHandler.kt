@@ -155,6 +155,13 @@ class PopopxServerConfigSignalHandler internal constructor(
    */
   private val placement: (uri: String, current: List<UserOperatorServers>) -> Pair<ServerProtocol, ServerOperator?>? =
     { uri, current -> serverProtocolAndOperator(userServer(uri), current) },
+  /**
+   * The operator links the bootstrap roster is derived from; a test supplies fixtures because no test JVM
+   * holds the injected native table (the production default decodes `PopopxPresetUris`).
+   */
+  private val operatorLinks: () -> List<String> = {
+    listOf(PopopxPresetUris.channelUri, PopopxPresetUris.botUri, PopopxPresetUris.teamUri)
+  },
   private val now: () -> Long = { System.currentTimeMillis() / 1000 },
   private val wait: suspend (Long) -> Unit = { millis -> delay(millis) },
   private val applicationActive: () -> Boolean = { PopopxServerConfigForeground.active },
@@ -689,7 +696,8 @@ class PopopxServerConfigSignalHandler internal constructor(
   ) {
     var rows = installed ?: transport.serverTable() ?: return
     rows = withBootstrapServers(rows, bootstrap)
-    val smpRows = rows.flatMap { group -> group.smpServers }
+    rows = retirePlaceholderRows(rows)
+    val smpRows = rows.flatMap { group -> group.smpServers }.filter { it.enabled }
     val poolDialable = smpRows.isNotEmpty() && smpRows.all { !isPlaceholderServer(it.server) }
     if (!poolDialable) {
       if (directDialBootstrap) return
@@ -733,6 +741,25 @@ class PopopxServerConfigSignalHandler internal constructor(
       return rows
     }
     return transport.serverTable() ?: merge.servers
+  }
+
+  /**
+   * Retires the sanitized preset rows and offers the rows the operator links name ([PopopxBootstrapRoster]).
+   *
+   * Both halves travel together: disabling the placeholders without adding a dialable row would empty the pool
+   * the core draws invitations from. A table that holds no enabled placeholder is left alone — nothing to
+   * retire, and the offer (insert-only) is for the tables that need it. A refused write keeps the old table,
+   * and [ensureBootstrapDial] then falls through to the direct-dial override exactly as before.
+   */
+  private suspend fun retirePlaceholderRows(rows: List<UserOperatorServers>): List<UserOperatorServers> {
+    val derived = PopopxBootstrapRoster.serverRows(operatorLinks())
+    val cleaned = PopopxBootstrapRoster.tableWithBootstrap(rows, derived) ?: return rows
+    if (!transport.replaceTable(cleaned)) {
+      log("the bootstrap roster could not be installed")
+      return rows
+    }
+    log("bootstrap roster: placeholders retired, ${derived.size} dialable row(s) offered")
+    return transport.serverTable() ?: cleaned
   }
 
   private fun isPlaceholderServer(uri: String): Boolean =

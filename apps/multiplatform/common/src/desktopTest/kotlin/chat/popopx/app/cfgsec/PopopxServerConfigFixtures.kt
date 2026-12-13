@@ -109,6 +109,11 @@ internal fun cfgHandler(
   keys: List<ByteArray> = FIXTURE_KEYS,
   placement: (String, List<UserOperatorServers>) -> Pair<ServerProtocol, ServerOperator?>? =
     { _, _ -> ServerProtocol.SMP to null },
+  /**
+   * The operator links the bootstrap roster derives rows from. Empty by default: a fixture that offers no
+   * link gets the pre-bootstrap behaviour, which is what every test written before the roster existed expects.
+   */
+  operatorLinks: () -> List<String> = { emptyList() },
   log: (String) -> Unit = { },
 ): PopopxServerConfigSignalHandler =
   PopopxServerConfigSignalHandler(
@@ -116,6 +121,7 @@ internal fun cfgHandler(
     transport = transport,
     decode = { text, at -> PopopxServerConfigWire.decodeConfigFrame(text, at, keys) },
     placement = placement,
+    operatorLinks = operatorLinks,
     now = now,
     wait = { _ -> delay(0) },
     applicationActive = { transport.applicationActive },

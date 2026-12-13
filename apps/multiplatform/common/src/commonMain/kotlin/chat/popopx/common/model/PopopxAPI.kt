@@ -3,6 +3,8 @@ package chat.popopx.common.model
 import SectionItemView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
+import chat.popopx.common.cfgsec.PopopxShortLinkPin
+import chat.popopx.common.cfgsec.PopopxShortLinkRosterCache
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChatId
 import chat.popopx.common.views.helpers.*
 import androidx.compose.runtime.*
@@ -572,6 +574,7 @@ object ChatController {
   val messagesChannel: Channel<API> = Channel()
 
   val chatModel = ChatModel
+  private val shortLinkRoster = PopopxShortLinkRosterCache()
   private var receiverJob: Job? = null
   var lastMsgReceivedTimestamp: Long = System.currentTimeMillis()
     private set
@@ -1730,8 +1733,28 @@ object ChatController {
 
   suspend fun apiConnectPlan(rh: Long?, connLink: String, resolveMode: PlanResolveMode = PlanResolveMode.PRMUnknown, linkOwnerSig: LinkOwnerSig? = null, inProgress: MutableState<Boolean>): ConnectionPlanResult? {
     val userId = kotlin.runCatching { currentUserId("apiConnectPlan") }.getOrElse { return null }
-    val r = sendCmdWithRetry(rh, CC.APIConnectPlan(userId, connLink, resolveMode, linkOwnerSig), inProgress = inProgress)
+    // This build's core carries placeholder presets, so a host-only short link cannot be completed to
+    // a pinned server there; do the same swap the desktop core's restoreShortLink performs, from the
+    // signed server table the core itself was configured with.
+    val planLink = PopopxShortLinkPin.pinned(connLink, shortLinkRoster.get { getUserServers(rh) })
+    val r = sendCmdWithRetry(rh, CC.APIConnectPlan(userId, planLink, resolveMode, linkOwnerSig), inProgress = inProgress)
     if (r is API.Result && r.res is CR.CRConnectionPlan) return ConnectionPlanResult(r.res.connLink, r.res.planPopopxName, r.res.otherPopopxName, r.res.connectionPlan)
+    // Callers that suppress the alert (inProgress=false, e.g. the bot-order lane) would otherwise lose
+    // the reason entirely; the layer names only — rendered errors embed whole links with keys.
+    if (r is API.Error) {
+      val agentErr = (r.err as? ChatError.ChatErrorAgent)?.agentError
+      val errDetail = when (agentErr) {
+        is AgentErrorType.BROKER -> {
+          val net = (agentErr.brokerErr as? BrokerErrorType.NETWORK)?.networkError?.let { it::class.simpleName }
+          "BROKER/${agentErr.brokerErr::class.simpleName}/net=$net/${popopxDisplayServer(agentErr.brokerAddress)}"
+        }
+        is AgentErrorType.SMP -> "SMP/${agentErr.smpErr::class.simpleName}/${popopxDisplayServer(agentErr.serverAddress)}"
+        else -> agentErr?.let { it::class.simpleName }
+      }
+      Log.i(TAG, "apiConnectPlan failure: ${r.responseType}/${r.err.resultType} agent=$errDetail")
+    } else {
+      Log.i(TAG, "apiConnectPlan unexpected response: ${r?.responseType} res=${(r as? API.Result)?.res?.let { it::class.simpleName }} ctype=${(r as? API.Error)?.err?.let { it::class.simpleName }}")
+    }
     // a PRMNever (typing) search that matches nothing locally is not an error to surface
     if (r is API.Error && r.err is ChatError.ChatErrorChat && r.err.errorType is ChatErrorType.NotResolvedLocally) return null
     if (inProgress.value && r != null) apiConnectResponseAlert(r)
