@@ -5077,6 +5077,7 @@
   <string name="biz_connect_origin">게이트웨이 주소</string>
   <string name="biz_connect_origin_hint">https://merchant.example</string>
   <string name="biz_connect_origin_invalid">올바른 http(s) 게이트웨이 주소를 입력하세요</string>
+  <string name="biz_connect_no_gateway">서비스 게이트웨이가 구성되지 않았습니다. 게이트웨이 주소가 포함된 연결 코드를 스캔하세요.</string>
   <string name="biz_connect_title">비즈니스 서비스 연결</string>
   <string name="biz_connect_verified">서명 검증 완료</string>
   <string name="biz_connection_connected_at">연결 시각</string>

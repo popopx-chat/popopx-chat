@@ -5077,6 +5077,7 @@
   <string name="biz_connect_origin">网关地址</string>
   <string name="biz_connect_origin_hint">https://merchant.example</string>
   <string name="biz_connect_origin_invalid">请输入有效的 http(s) 网关地址</string>
+  <string name="biz_connect_no_gateway">尚未配置服务网关。请扫描包含网关地址的连接码。</string>
   <string name="biz_connect_title">连接商业服务</string>
   <string name="biz_connect_verified">验签通过</string>
   <string name="biz_connection_connected_at">连接时间</string>

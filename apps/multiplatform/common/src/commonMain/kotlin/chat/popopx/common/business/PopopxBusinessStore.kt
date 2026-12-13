@@ -51,6 +51,10 @@ internal object PopopxBusinessSessionVault {
   }
 }
 
+/** The bare typing scaffold the origin field starts from on a fresh install — a prefix to complete,
+ *  never a usable gateway address. */
+internal const val BUSINESS_ORIGIN_SCAFFOLD = "https://"
+
 /** Connections and the last-used gateway origin, persisted so「我的商业服务」survives a restart. */
 object PopopxBusinessStore {
   private val json = Json { ignoreUnknownKeys = true }
@@ -117,10 +121,10 @@ object PopopxBusinessStore {
   private data class Snapshot(val connections: List<PopopxBusinessConnection>, val lastOrigin: String)
 
   private fun load(): Snapshot = runCatching {
-    if (!file.exists()) return@runCatching Snapshot(emptyList(), "https://")
+    if (!file.exists()) return@runCatching Snapshot(emptyList(), BUSINESS_ORIGIN_SCAFFOLD)
     val root = json.parseToJsonElement(file.readText()) as? JsonObject
-      ?: return@runCatching Snapshot(emptyList(), "https://")
-    val lastOrigin = root["lastOrigin"]?.primitiveContent()?.takeIf { it.isNotEmpty() } ?: "https://"
+      ?: return@runCatching Snapshot(emptyList(), BUSINESS_ORIGIN_SCAFFOLD)
+    val lastOrigin = root["lastOrigin"]?.primitiveContent()?.takeIf { it.isNotEmpty() } ?: BUSINESS_ORIGIN_SCAFFOLD
     val list = root["connections"]?.jsonArray?.mapNotNull { element ->
       val obj = element as? JsonObject ?: return@mapNotNull null
       val serviceId = obj["serviceId"]?.primitiveContent() ?: return@mapNotNull null

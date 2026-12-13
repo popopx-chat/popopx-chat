@@ -144,6 +144,13 @@ class PopopxBusinessLinkTest {
       )
     )
     assertEquals("https://merchant.example.invalid", direct.gateway)
+    // Scheme matching is case-insensitive (iOS lowercases before comparing; the JVM URL does the same).
+    val upper = assertNotNull(
+      PopopxBusinessLink.parse(
+        "popopx://service/biz.teahouse?fp=$fp&token=bct_t&gateway=HTTPS%3A%2F%2Fmerchant.example.invalid"
+      )
+    )
+    assertEquals("HTTPS://merchant.example.invalid", upper.gateway)
     // `host` is the alias; plain http and an explicit port survive.
     val alias = assertNotNull(
       PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&token=bct_t&host=http://192.0.2.10:8443/")

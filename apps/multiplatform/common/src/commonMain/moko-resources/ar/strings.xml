@@ -5077,6 +5077,7 @@
   <string name="biz_connect_origin">عنوان البوابة</string>
   <string name="biz_connect_origin_hint">https://merchant.example</string>
   <string name="biz_connect_origin_invalid">أدخل عنوان بوابة http(s) صالحًا</string>
+  <string name="biz_connect_no_gateway">لم يتم إعداد بوابة خدمة. امسح رمز اتصال يتضمن عنوان البوابة.</string>
   <string name="biz_connect_title">الاتصال بالخدمة التجارية</string>
   <string name="biz_connect_verified">تم التحقق من التوقيع</string>
   <string name="biz_connection_connected_at">وقت الاتصال</string>

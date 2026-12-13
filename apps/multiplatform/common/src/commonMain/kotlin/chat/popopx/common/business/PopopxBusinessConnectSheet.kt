@@ -46,7 +46,7 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
   val toast = LocalPopopxToast.current
   // A `gateway` hint the link carries pre-empts the last typed origin: scanning the merchant's own QR
   // should land the sheet ready to connect. The field stays editable, and trust never depends on it.
-  var origin by rememberSaveable { mutableStateOf(link?.gateway ?: PopopxBusinessStore.lastOrigin) }
+  var origin by rememberSaveable { mutableStateOf(connectOriginInitial(link?.gateway, PopopxBusinessStore.lastOrigin)) }
   var phase by remember { mutableStateOf<Phase>(if (link == null) Phase.Invalid else Phase.Idle) }
 
   val titleText = stringResource(MR.strings.biz_connect_title)
@@ -65,19 +65,19 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
 
   fun verify() {
     val target = link ?: return
-    val normalized = PopopxBusinessClient.normalizeOrigin(origin)
-    if (normalized == null) {
-      phase = Phase.Failed("origin_invalid")
-      return
-    }
-    phase = Phase.Busy
-    withBGApi {
-      val nonce = PopopxBusinessStore.find(target.serviceId)?.clientNonce
-        ?: PopopxBusinessClient.freshClientNonce()
-      when (val outcome =
-        PopopxBusinessClient.redeem(normalized, target.channel, nonce, target.serviceId, target.fingerprint)) {
-        is PopopxBusinessOutcome.Ok -> phase = Phase.Verified(outcome.value, normalized, nonce)
-        is PopopxBusinessOutcome.Failure -> phase = Phase.Failed(outcome.code)
+    when (val decision = decideConnectOrigin(origin)) {
+      is ConnectOrigin.Refused -> phase = Phase.Failed(decision.code)
+      is ConnectOrigin.Ready -> {
+        phase = Phase.Busy
+        withBGApi {
+          val nonce = PopopxBusinessStore.find(target.serviceId)?.clientNonce
+            ?: PopopxBusinessClient.freshClientNonce()
+          when (val outcome =
+            PopopxBusinessClient.redeem(decision.origin, target.channel, nonce, target.serviceId, target.fingerprint)) {
+            is PopopxBusinessOutcome.Ok -> phase = Phase.Verified(outcome.value, decision.origin, nonce)
+            is PopopxBusinessOutcome.Failure -> phase = Phase.Failed(outcome.code)
+          }
+        }
       }
     }
   }
@@ -192,8 +192,36 @@ private sealed class Phase {
   ) : Phase()
 }
 
+/** What the connect sheet does with the address field: a normalized origin, or the refusal to show. */
+internal sealed class ConnectOrigin {
+  data class Ready(val origin: String) : ConnectOrigin()
+  data class Refused(val code: String) : ConnectOrigin()
+}
+
+/**
+ * The origin the sheet opens with: a `gateway` the link itself carried pre-empts the last origin this
+ * device used — URI parameter first, local configuration second. The field stays editable either way.
+ */
+internal fun connectOriginInitial(linkGateway: String?, storedOrigin: String): String =
+  linkGateway ?: storedOrigin
+
+/**
+ * The one gate between the address field and `redeem`. [PopopxBusinessClient.normalizeOrigin] decides
+ * usability — an http(s) origin with a host and no credentials/query/fragment, the same grammar the
+ * parser applies to a link's `gateway` hint, so a hint and a typed origin can never disagree about
+ * what is usable. A field still empty (or nothing but the bare `https://` typing scaffold) means no
+ * gateway was ever configured and says so, mirroring the iOS `.noGateway` sentence; anything else
+ * unparseable is an invalid address. Pure: no I/O, no throw.
+ */
+internal fun decideConnectOrigin(typed: String): ConnectOrigin {
+  PopopxBusinessClient.normalizeOrigin(typed)?.let { return ConnectOrigin.Ready(it) }
+  val bare = typed.trim().trimEnd('/').lowercase()
+  return ConnectOrigin.Refused(if (bare.isEmpty() || bare == "https:") "no_gateway" else "origin_invalid")
+}
+
 /** Localises every refusal the decode/verify chain and the client can produce. */
 internal fun bizErrorString(code: String): String = when (code) {
+  "no_gateway" -> generalGetString(MR.strings.biz_connect_no_gateway)
   "origin_invalid" -> generalGetString(MR.strings.biz_connect_origin_invalid)
   "network" -> generalGetString(MR.strings.biz_error_network)
   "card_fingerprint_mismatch", "card_public_key_invalid" -> generalGetString(MR.strings.biz_error_fingerprint)

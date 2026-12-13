@@ -5422,6 +5422,7 @@
   <string name="biz_connect_origin">Gateway address</string>
   <string name="biz_connect_origin_hint">https://merchant.example</string>
   <string name="biz_connect_origin_invalid">Enter a valid http(s) gateway address</string>
+  <string name="biz_connect_no_gateway">No service gateway is configured. Scan a connection code that includes the gateway address.</string>
   <string name="biz_connect_title">Connect to business service</string>
   <string name="biz_connect_verified">Signature verified</string>
   <string name="biz_connection_connected_at">Connected at</string>

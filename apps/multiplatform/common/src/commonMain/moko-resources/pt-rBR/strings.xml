@@ -5077,6 +5077,7 @@
   <string name="biz_connect_origin">Endereço do gateway</string>
   <string name="biz_connect_origin_hint">https://merchant.example</string>
   <string name="biz_connect_origin_invalid">Informe um endereço de gateway http(s) válido</string>
+  <string name="biz_connect_no_gateway">Nenhum gateway de serviço está configurado. Escaneie um código de conexão que inclua o endereço do gateway.</string>
   <string name="biz_connect_title">Conectar ao serviço comercial</string>
   <string name="biz_connect_verified">Assinatura verificada</string>
   <string name="biz_connection_connected_at">Conectado em</string>
