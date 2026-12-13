@@ -26,6 +26,14 @@
 # carry must appear zero times across classes*.dex and libapp-lib.so. Only counts are printed; the
 # values never reach the log.
 #
+# Injected-core hard gate (round decision 2026-12-13): whenever node injection is active for this
+# build (POPOPX_PRESET_NODES_ENV set, or local/private-servers/preset-nodes.env present), the core
+# packaged into the APK must be the injected one - the runtime seam is statically bound inside
+# libpopopx.so, so a sanitized core would silently dial the example.invalid aliases. The gate
+# extracts lib/arm64-v8a/libpopopx.so from the assembled APK and blocks the flavor unless every real
+# preset host is present and no tracked alias host appears (scripts/android/preset-core-gate.sh).
+# Build the injected core on the x86_64-linux host with build-local-prod-libs.sh --inject-core.
+#
 # usage: build-local-prod-apks.sh [flavor...]   (flavors: foss play; default: both)
 set -euo pipefail
 
@@ -59,6 +67,13 @@ fi
 GEN_C="$REPO_ROOT/apps/multiplatform/common/build/presets/popopx_presets_gen.c"
 CXX_CACHE="$REPO_ROOT/apps/multiplatform/android/.cxx"
 
+# Node injection is active under the same rule with-prod-overrides.sh applies to the gradle step.
+source "$REPO_ROOT/scripts/android/preset-core-gate.sh"
+INJECT_MODE=0
+if [ -n "${POPOPX_PRESET_NODES_ENV:-}" ] || [ -f "$REPO_ROOT/local/private-servers/preset-nodes.env" ]; then
+  INJECT_MODE=1
+fi
+
 # Absolute paths on purpose: the gradle step below runs from apps/multiplatform, and the EXIT trap must
 # still find the same files if that step fails.
 cleanup() {
@@ -88,25 +103,31 @@ done
 rm -rf "$CXX_CACHE"
 
 LIBS_DIR="apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a"
-# grep -c rather than -q: an early-exiting grep hands `strings` a SIGPIPE, and pipefail then reports the
-# pipeline as failed even though the match was found.
-core_hits=0
-if [ -d "$LIBS_DIR" ]; then
-  manifest="local/private-servers/forbidden-literals.txt"
-  if [ -f "$manifest" ]; then
-    while IFS= read -r literal; do
-      [ -n "$literal" ] || continue
-      n="$(LC_ALL=C grep -a -F -c -e "$literal" "$LIBS_DIR"/libpopopx.so 2>/dev/null || true)"
-      if [ "${n:-0}" -gt 0 ]; then
-        core_hits=$((core_hits + 1))
-      fi
-    done <"$manifest"
+if [ "$INJECT_MODE" -eq 1 ]; then
+  # Injection is on, so the packaged core must compile the same real cluster. A sanitized core here
+  # is exactly the 2026-12-13 cross-e2e failure; block the build instead of shipping it.
+  preset_core_gate "$LIBS_DIR/libpopopx.so" "installed core (pre-build)" || exit 1
+else
+  # grep -c rather than -q: an early-exiting grep hands `strings` a SIGPIPE, and pipefail then reports the
+  # pipeline as failed even though the match was found.
+  core_hits=0
+  if [ -d "$LIBS_DIR" ]; then
+    manifest="local/private-servers/forbidden-literals.txt"
+    if [ -f "$manifest" ]; then
+      while IFS= read -r literal; do
+        [ -n "$literal" ] || continue
+        n="$(LC_ALL=C grep -a -F -c -e "$literal" "$LIBS_DIR"/libpopopx.so 2>/dev/null || true)"
+        if [ "${n:-0}" -gt 0 ]; then
+          core_hits=$((core_hits + 1))
+        fi
+      done <"$manifest"
+    fi
   fi
-fi
-if [ "$core_hits" -gt 0 ]; then
-  echo "warning: the installed core library still carries production literals ($core_hits manifest entr(y/ies))." >&2
-  echo "         That is a stale override build; run scripts/android/build-local-prod-libs.sh --install on the" >&2
-  echo "         x86_64-linux host and rebuild. The dex and glue-library guarantees are unaffected." >&2
+  if [ "$core_hits" -gt 0 ]; then
+    echo "warning: the installed core library still carries production literals ($core_hits manifest entr(y/ies))." >&2
+    echo "         That is a stale override build; run scripts/android/build-local-prod-libs.sh --install on the" >&2
+    echo "         x86_64-linux host and rebuild. The dex and glue-library guarantees are unaffected." >&2
+  fi
 fi
 
 echo "building ${flavors[*]} with the native preset table (generated, not printed): $(date '+%F %T')"
@@ -154,7 +175,7 @@ for flavor in "${flavors[@]}"; do
   fi
 
   probe="$(mktemp -d "${TMPDIR:-/tmp}/popopx-apkprobe.XXXXXX")"
-  unzip -o -q "$apk" 'classes*.dex' 'lib/arm64-v8a/libapp-lib.so' -d "$probe"
+  unzip -o -q "$apk" 'classes*.dex' 'lib/arm64-v8a/libapp-lib.so' 'lib/arm64-v8a/libpopopx.so' -d "$probe"
 
   placeholders="$(LC_ALL=C grep -a -F -c 'example.invalid' "$probe"/classes*.dex 2>/dev/null || true)"
   placeholders="$(printf '%s\n' "$placeholders" | awk -F: '{s += $NF} END {print s + 0}')"
@@ -165,6 +186,10 @@ for flavor in "${flavors[@]}"; do
     echo "error: $flavor probe failed (placeholder control $placeholders, preset table $blob, node markers $markers)" >&2
     rm -rf "$probe"
     exit 1
+  fi
+
+  if [ "$INJECT_MODE" -eq 1 ]; then
+    preset_core_gate "$probe/lib/arm64-v8a/libpopopx.so" "$flavor packaged core" || { rm -rf "$probe"; exit 1; }
   fi
 
   if [ -f "$manifest" ]; then
