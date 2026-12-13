@@ -1,6 +1,30 @@
 package chat.popopx.common.commerce
 
 /**
+ * The store side of settlement as [PopopxStoreEntitlements] reads it: what the store still holds, finishing a
+ * settled transaction, restoring the account's purchases. The default is [PopopxBillingGateway]; tests inject a
+ * scripted double so the apply-before-finish ordering and the replay rules are assertable without a store.
+ */
+interface PopopxStoreSource {
+  suspend fun unfinishedPurchases(): List<PopopxBillingResult.Purchased>
+  suspend fun finishPurchase(purchase: PopopxBillingResult.Purchased)
+  suspend fun restorePurchases(): PopopxBillingRestoreResult
+
+  companion object {
+    val gateway: PopopxStoreSource = object : PopopxStoreSource {
+      override suspend fun unfinishedPurchases(): List<PopopxBillingResult.Purchased> =
+        PopopxBillingGateway.unfinishedPurchases()
+
+      override suspend fun finishPurchase(purchase: PopopxBillingResult.Purchased) =
+        PopopxBillingGateway.finishPurchase(purchase)
+
+      override suspend fun restorePurchases(): PopopxBillingRestoreResult =
+        PopopxBillingGateway.restorePurchases()
+    }
+  }
+}
+
+/**
  * Applies settled store purchases to the local entitlement tables — the settling half of the D-C gateway.
  *
  * The split from [PopopxBillingGateway] mirrors iOS's (`PopopxBadgeManager.apply(storeReceipt:)`
@@ -14,6 +38,7 @@ class PopopxStoreEntitlements(
   private val vault: PopopxP2PVoucherVault = PopopxP2PVoucherVault.shared,
   private val credits: PopopxCreditsManager = PopopxCreditsManager.shared,
   private val gate: PopopxMembershipGate = PopopxMembershipGate.shared,
+  private val source: PopopxStoreSource = PopopxStoreSource.gateway,
 ) {
 
   sealed class Outcome {
@@ -74,7 +99,7 @@ class PopopxStoreEntitlements(
    */
   suspend fun recoverUnfinished() {
     val purchases = try {
-      PopopxBillingGateway.unfinishedPurchases()
+      source.unfinishedPurchases()
     } catch (e: Exception) {
       return
     }
@@ -82,7 +107,7 @@ class PopopxStoreEntitlements(
       val outcome = apply(purchase)
       if (outcome !is Outcome.Failed) {
         try {
-          PopopxBillingGateway.finishPurchase(purchase)
+          source.finishPurchase(purchase)
         } catch (e: Exception) {
           // An unfinished finish is retried by the next sweep; the entitlement is already durable.
         }
@@ -93,7 +118,7 @@ class PopopxStoreEntitlements(
   /** The paywall's "Restore purchases" (`PopopxStoreKitManager:512-520` outcomes). */
   suspend fun restore(): RestoreOutcome {
     val restored = try {
-      PopopxBillingGateway.restorePurchases()
+      source.restorePurchases()
     } catch (e: Exception) {
       return RestoreOutcome.StoreUnavailable
     }
@@ -109,7 +134,7 @@ class PopopxStoreEntitlements(
       // A one-time product still listed by the store was never finished; finish it now that its goods landed.
       if (purchase.sku.isOneTime) {
         try {
-          PopopxBillingGateway.finishPurchase(purchase)
+          source.finishPurchase(purchase)
         } catch (e: Exception) {
         }
       }

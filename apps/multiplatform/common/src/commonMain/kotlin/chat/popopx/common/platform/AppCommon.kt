@@ -34,7 +34,7 @@ else
 
 val databaseBackend: String = if (appPlatform == AppPlatform.ANDROID) "sqlite" else BuildConfigCommon.DATABASE_BACKEND
 
-// Country of the Google Play account, only set in the google flavor of the Android app
+// Country of the Google Play account, only set in the play flavor of the Android app
 val androidPlayStoreCountry: MutableState<String?> = mutableStateOf(null)
 
 class FifoQueue<E>(private var capacity: Int) : LinkedList<E>() {

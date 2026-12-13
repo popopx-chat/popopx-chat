@@ -9,6 +9,7 @@ import chat.popopx.common.commerce.PopopxBillingRestoreResult
 import chat.popopx.common.commerce.PopopxBillingResult
 import chat.popopx.common.commerce.PopopxBillingSku
 import chat.popopx.common.commerce.PopopxCommerceSignature
+import chat.popopx.common.commerce.PopopxPlayPurchaseVerifier
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.androidAppContext
 import chat.popopx.common.platform.androidPlayStoreCountry
@@ -318,7 +319,7 @@ private fun checkBillingResult(result: BillingResult) {
 fun popopxBillingChannel(): PopopxBillingChannel = PopopxBillingChannel.GOOGLE_PLAY
 
 // Play is present only if the Play Store package can actually be seen — Android 11+ hides it without the
-// `<queries><package name="com.android.vending">` declaration carried in the google flavor manifest.
+// `<queries><package name="com.android.vending">` declaration carried in the play flavor manifest.
 // Package presence alone is NOT availability: Chinese ROMs keep a com.android.vending package that cannot
 // serve BillingClient at all (BILLING_UNAVAILABLE), which used to leave "Light up" on the paywall and a
 // dead "store unavailable" toast. So the first paint answers from the package, the async probe tightens it
@@ -512,6 +513,10 @@ private val popopxPurchasesUpdatedListener = PurchasesUpdatedListener { result, 
 private fun popopxPurchaseResult(purchase: Purchase): PopopxBillingResult.Purchased? {
   if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return null
   val sku = purchase.products.firstOrNull()?.let { PopopxBillingSku.fromProductId(it) } ?: return null
+  // The local trust boundary: PURCHASED + a whitelisted SKU + a signature Google's license key verifies
+  // over this receipt's exact bytes. Refused here, before the token is cached or a digest exists, so a
+  // forged or tampered receipt can never be credited, acknowledged or consumed.
+  if (!popopxPurchaseIsGenuine(purchase)) return null
   val digest = PopopxCommerceSignature.shortDigest(purchase.purchaseToken)
   popopxPurchaseTokens[digest] = purchase.purchaseToken
   return PopopxBillingResult.Purchased(
@@ -519,6 +524,19 @@ private fun popopxPurchaseResult(purchase: Purchase): PopopxBillingResult.Purcha
     receiptExpiresAtMs = null,
     autoRenewing = if (sku.isSubscription) purchase.isAutoRenewing else null,
   )
+}
+
+// An empty key is the unconfigured build and refuses everything: the license key is injected per build
+// (`-Ppopopx.playLicensePublicKey`), and a build that cannot check receipts must not trust them.
+private fun popopxPurchaseIsGenuine(purchase: Purchase): Boolean {
+  val licenseKey = BuildConfig.PLAY_LICENSE_PUBLIC_KEY
+  if (licenseKey.isEmpty()) {
+    Log.w(TAG, "popopxPurchase: PLAY_LICENSE_PUBLIC_KEY is empty, refusing store purchases")
+    return false
+  }
+  val genuine = PopopxPlayPurchaseVerifier.verify(licenseKey, purchase.originalJson, purchase.signature)
+  if (!genuine) Log.w(TAG, "popopxPurchase: receipt signature did not verify for ${purchase.products}")
+  return genuine
 }
 
 private fun popopxBillingError(result: BillingResult): PopopxBillingResult = when (result.responseCode) {

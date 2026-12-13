@@ -4,7 +4,7 @@ import chat.popopx.common.platform.platform
 
 /**
  * The android actual: every answer comes from the flavor through the platform bridge ([platform]), so commonMain
- * never names Play Billing — the google flavor implements the bridge over Play, the foss flavor answers the
+ * never names Play Billing — the play flavor implements the bridge over Play, the foss flavor answers the
  * voucher channel without any billing SDK.
  */
 actual object PopopxBillingGateway {

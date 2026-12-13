@@ -35,13 +35,22 @@ android {
         manifestPlaceholders["extract_native_libs"] = rootProject.extra["compression.level"] as Int != 0
     }
 
-    // `google` is distributed via Google Play as an app bundle and includes Play Billing.
+    // `play` is distributed via Google Play as an app bundle and includes Play Billing.
     // `foss` is distributed via F-Droid and as APKs on GitHub, without Play dependencies.
     flavorDimensions += "store"
     productFlavors {
-        create("google") {
+        create("play") {
             dimension = "store"
             buildConfigField("boolean", "PLAY_STORE", "true")
+            // The Play Console's license public key (Base64 of the RSA SubjectPublicKeyInfo). It is
+            // public material, but it is still injected per build (`-Ppopopx.playLicensePublicKey`)
+            // so the production key never lives in the tree. Empty is the unconfigured state: every
+            // Play purchase is refused (PopopxPlayPurchaseVerifier), which is the safe direction.
+            val playLicensePublicKey = (findProperty("popopx.playLicensePublicKey") as String?).orEmpty()
+            if (playLicensePublicKey.any { it !in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=" }) {
+                throw GradleException("popopx.playLicensePublicKey is not Base64; refusing to bake a malformed Play license key")
+            }
+            buildConfigField("String", "PLAY_LICENSE_PUBLIC_KEY", "\"$playLicensePublicKey\"")
         }
         create("foss") {
             dimension = "store"
@@ -151,15 +160,15 @@ android {
 // The graph is checked rather than the requested task, because every aggregate task
 // (assemble, assembleRelease, build, bundle, ...) packages these variants too.
 val projectPath = project.path
-val apkTasks = setOf("packageFossDebug", "packageGoogleDebug", "packageFossRelease", "packageGoogleRelease")
+val apkTasks = setOf("packageFossDebug", "packagePlayDebug", "packageFossRelease", "packagePlayRelease")
 val apkTaskPaths = apkTasks.map { "$projectPath:$it" }.toSet()
 val bundleTaskPaths = apkTaskPaths.map { it + "Bundle" }.toSet()
 gradle.taskGraph.whenReady {
-    if (hasTask("$projectPath:packageGoogleRelease")) {
-        throw GradleException("A release apk must not include Play Billing, use assembleFossRelease or bundleGoogleRelease")
+    if (hasTask("$projectPath:packagePlayRelease")) {
+        throw GradleException("A release apk must not include Play Billing, use assembleFossRelease or bundlePlayRelease")
     }
     if (hasTask("$projectPath:packageFossReleaseBundle")) {
-        throw GradleException("An app bundle must include Play Billing, use bundleGoogleRelease or assembleFossRelease")
+        throw GradleException("An app bundle must include Play Billing, use bundlePlayRelease or assembleFossRelease")
     }
     // `isBundle` above is derived from the whole invocation, so a bundle in it disables abi splits
     if (apkTaskPaths.any { hasTask(it) } && bundleTaskPaths.any { hasTask(it) }) {
@@ -169,11 +178,11 @@ gradle.taskGraph.whenReady {
 
 dependencies {
     implementation(project(":common"))
-    "googleImplementation"("com.android.billingclient:billing:9.1.0")
+    "playImplementation"("com.android.billingclient:billing:9.1.0")
     // GoogleApiAvailability: the Play-services half of the billing readiness probe - a device can
     // carry the Play package without working Play services, and BillingClient alone cannot say so
-    // before a connection attempt. Google flavor only: the foss build must not carry GMS.
-    "googleImplementation"("com.google.android.gms:play-services-base:18.5.0")
+    // before a connection attempt. Play flavor only: the foss build must not carry GMS.
+    "playImplementation"("com.google.android.gms:play-services-base:18.5.0")
     implementation("androidx.core:core-ktx:1.13.1")
     //implementation("androidx.compose.ui:ui:${rootProject.extra["compose.version"] as String}")
     //implementation("androidx.compose.material:material:$compose_version")

@@ -26,7 +26,7 @@
 # carry must appear zero times across classes*.dex and libapp-lib.so. Only counts are printed; the
 # values never reach the log.
 #
-# usage: build-local-prod-apks.sh [flavor...]   (flavors: foss google; default: both)
+# usage: build-local-prod-apks.sh [flavor...]   (flavors: foss play; default: both)
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -73,14 +73,14 @@ python3 scripts/android/popopx-presets-gen.py --out "$GEN_C"
 
 flavors=("$@")
 if [ ${#flavors[@]} -eq 0 ]; then
-  flavors=(foss google)
+  flavors=(foss play)
 fi
 tasks=()
 for flavor in "${flavors[@]}"; do
   case "$flavor" in
     foss) tasks+=(":android:assembleFossDebug") ;;
-    google) tasks+=(":android:assembleGoogleDebug") ;;
-    *) echo "error: unknown flavor '$flavor' (foss|google)" >&2; exit 1 ;;
+    play) tasks+=(":android:assemblePlayDebug") ;;
+    *) echo "error: unknown flavor '$flavor' (foss|play)" >&2; exit 1 ;;
   esac
 done
 
@@ -127,13 +127,22 @@ fi
 export PATH="/opt/homebrew/bin:$PATH"
 
 cd apps/multiplatform
+# The Play license public key (public material, but production config) lives with the other local
+# overrides; without the file the play build bakes an empty key, which refuses every Play purchase.
+gradle_args=(
+  --no-daemon
+  -Pandroid.injected.build.abi=arm64-v8a
+  "-Ppopopx.admitted.hostname.suffixes=$SUFFIXES"
+)
+license_key_file="$REPO_ROOT/local/private-servers/play-license-public-key.txt"
+if [ -f "$license_key_file" ]; then
+  gradle_args+=("-Ppopopx.playLicensePublicKey=$(tr -d '\r\n' <"$license_key_file")")
+fi
+gradle_args+=("${tasks[@]}")
 # Route gradle through the preset-node wrapper: with a private env it generates the
 # obfuscated node tables for this build and restores the committed fallback on exit;
 # without one it is a passthrough (CI / F-Droid / clones behave exactly as before).
-"$REPO_ROOT/scripts/android/with-prod-overrides.sh" ./gradlew --no-daemon \
-  -Pandroid.injected.build.abi=arm64-v8a \
-  "-Ppopopx.admitted.hostname.suffixes=$SUFFIXES" \
-  "${tasks[@]}"
+"$REPO_ROOT/scripts/android/with-prod-overrides.sh" ./gradlew "${gradle_args[@]}"
 cd "$REPO_ROOT"
 
 manifest="local/private-servers/forbidden-literals.txt"

@@ -360,7 +360,7 @@ class PopopxCreditsManager(
   }
 
   /**
-   * A store purchase of compute points (Play Billing in the google flavor). The replay key is the receipt digest
+   * A store purchase of compute points (Play Billing in the play flavor). The replay key is the receipt digest
    * with a `store.` prefix, which cannot collide with a voucher id: a restored or re-delivered purchase credits
    * once, and the marker is written AFTER the balance, the same order as [creditGiftCard] (`:363-364`).
    */

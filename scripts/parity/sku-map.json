@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "updated": "2026-12-04",
   "sourceOfTruth": "apps/ios/Shared/Features/BadgeCredits/PopopxBadgeCreditsModels.swift (PopopxNodeBadgeSku)",
-  "doc": "The seven POPOPX entitlements: 2 auto-renewable subscriptions, 2 gift-card time packs and 3 compute-credit tiers. iOS App Store Connect and PopopxStoreKit.storekit must equal these product ids character for character (validated by scripts/parity/check-sku-map.py against both). Android mirrors the same ids on Google Play (google flavor, Play Billing) and sells the same entitlements through voucher redemption on the foss channel (no third-party payment SDK).",
+  "doc": "The seven POPOPX entitlements: 2 auto-renewable subscriptions, 2 gift-card time packs and 3 compute-credit tiers. iOS App Store Connect and PopopxStoreKit.storekit must equal these product ids character for character (validated by scripts/parity/check-sku-map.py against both). Android mirrors the same ids on Google Play (play flavor, Play Billing) and sells the same entitlements through voucher redemption on the foss channel (no third-party payment SDK).",
   "channels": {
     "ios": "storekit2",
     "androidGoogle": "play-billing",

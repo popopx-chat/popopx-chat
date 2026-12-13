@@ -51,7 +51,7 @@ enum class PopopxBillingSku(
 enum class PopopxBillingKind { SUBSCRIPTION, GIFT_CARD, CREDITS }
 
 /**
- * Which purchase channel this build runs: Play Billing in the google flavor, voucher redemption (no third-party
+ * Which purchase channel this build runs: Play Billing in the play flavor, voucher redemption (no third-party
  * payment SDK) in the foss flavor, the same split `sku-map.json` records under `channels.androidGoogle/androidFoss`.
  */
 enum class PopopxBillingChannel { GOOGLE_PLAY, VOUCHER }
@@ -111,7 +111,7 @@ expect object PopopxBillingGateway {
   fun isStoreReady(): Boolean
 
   /**
-   * The real handshake behind [isStoreReady]: the google flavor verifies the Play package, Play
+   * The real handshake behind [isStoreReady]: the play flavor verifies the Play package, Play
    * services availability and an actual `BillingClient.startConnection` answering OK. A package
    * that exists without a working store (Huawei ROM residue) must answer false so the paywall can
    * move to the external checkout/voucher lane instead of offering a CTA that can only fail.

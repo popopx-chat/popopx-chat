@@ -163,7 +163,7 @@ import kotlin.math.roundToInt
 //  * The paywall follows iOS's split (device round 8 · task three): the badge page carries the two
 //    subscriptions and the two gift vouchers, and the three credit packs live on their own
 //    `PopopxCreditsCenterSheet`, opened from the paywall footer and the Me tab. All seven SKUs of
-//    the Phase 1b inventory stay purchasable in the google flavor.
+//    the Phase 1b inventory stay purchasable in the play flavor.
 //  * The gift cards are 1:1 with iOS (`Buy gift voucher`, 30/365-day) and purchasable since the
 //    giver-side share screen (`PopopxGiftBadgeCardSheet`) was ported: `GiftVoucherMinted` lands in
 //    the vault, and the Me row's "Gift a badge card" mints and shares the code from there.
@@ -171,7 +171,7 @@ import kotlin.math.roundToInt
 //    credits→badge exchange lane (`exchangeCreditsForBadge` was excluded from the port by ruling),
 //    so the footer draws the redeem entry alone instead of a button that cannot run.
 //  * "Save %" is computed from the store's numeric micros (`PopopxBillingProduct.priceAmountMicros`),
-//    never parsed out of the formatted string: the google flavor fills the pair from Play's pricing
+//    never parsed out of the formatted string: the play flavor fills the pair from Play's pricing
 //    phases, so the badge shows there; the voucher channel has no live store prices, so it has none
 //    at all (iOS: missing rather than false).
 //  * Manage-subscription goes through Play: a subscription tap while the device already holds a
@@ -426,7 +426,8 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
   val scope = rememberCoroutineScope()
   val channel = PopopxBillingGateway.channel
   // The store lane is provisional until the handshake answers: a device can carry a Play package that
-  // cannot serve BillingClient (Huawei ROM residue), and the page must flip to the external lane then.
+  // cannot serve BillingClient (Huawei ROM residue). On the voucher channel that verdict hands the page
+  // to the external lane; on the Play channel it leaves the store cards inert (see `externalLane`).
   val admission = remember { PopopxStoreAdmission(channel, PopopxBillingGateway.isStoreReady()) }
   var catalog by remember { mutableStateOf(mapOf<PopopxBillingSku, PopopxBillingProduct>()) }
   var busySku by remember { mutableStateOf<PopopxBillingSku?>(null) }
@@ -461,10 +462,11 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
   )
   val canPurchase = admission.storeReady
 
-  // The outside-Google lane: this build has no Play Billing (foss), or the store did not answer. Neither case may
-  // leave a dead CTA on the page, so the same cards stay lit and their action becomes the checkout page; the web
-  // side answers with an activation code, which this sheet opens the redeem entry for beside the browser.
-  val externalLane = admission.externalLane
+  // The external checkout lane belongs to the voucher channel alone (the foss build): the checkout page or
+  // the sealed bot funnel, whose web side answers an activation code this sheet's redeem entry takes. A Play
+  // build strictly hides every external entry — a store that demoted mid-session leaves inert cards rather
+  // than handing a purchase tap to a lane that build is not allowed to offer.
+  val externalLane = admission.externalLane && channel == PopopxBillingChannel.VOUCHER
   val uriHandler = LocalUriHandler.current
   val openRedeem: () -> Unit = {
     ModalManager.fullscreen.showCustomModal { closeRedeem ->
@@ -638,16 +640,18 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
                 }
               }
 
-              // The BTCPay lane: primary where Play is absent, the second channel where it is present. Each
-              // tap sends ONE structured order and lands in the bot chat; a tier with no local price says so
-              // instead of printing a number nobody verified.
-              PopopxPaywallGroupHeader(stringResource(MR.strings.commerce_bot_section_title))
-              Text(
-                stringResource(MR.strings.commerce_bot_section_caption),
-                style = PopopxTypeScale.subheadline,
-                color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-              )
-              PopopxBotTierCards(botBusy = botBusy, place = { launchPopopxBotOrder(botBusy, it) })
+              // The BTCPay lane exists only on the voucher channel: primary where Play is absent (foss),
+              // and absent entirely from the Play build. Each tap sends ONE structured order and lands in
+              // the bot chat; a tier with no local price says so instead of printing a number nobody verified.
+              if (externalLane) {
+                PopopxPaywallGroupHeader(stringResource(MR.strings.commerce_bot_section_title))
+                Text(
+                  stringResource(MR.strings.commerce_bot_section_caption),
+                  style = PopopxTypeScale.subheadline,
+                  color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+                )
+                PopopxBotTierCards(botBusy = botBusy, place = { launchPopopxBotOrder(botBusy, it) })
+              }
             }
 
             PopopxPaywallTab.GIFT -> {
@@ -662,11 +666,22 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
                 priceText = catalog[PopopxBillingSku.GIFT_MONTHLY]?.priceText
                   ?: PopopxBillingSku.GIFT_MONTHLY.fallbackPriceText,
                 priceSuffix = null,
-                actionText = stringResource(if (canPurchase) MR.strings.popopx_paywall_buy_gift_voucher else MR.strings.popopx_paywall_buy_on_web),
-                enabled = true,
+                actionText = stringResource(
+                  when {
+                    canPurchase -> MR.strings.popopx_paywall_buy_gift_voucher
+                    externalLane -> MR.strings.popopx_paywall_buy_on_web
+                    else -> MR.strings.popopx_paywall_buy_gift_voucher
+                  }
+                ),
+                enabled = canPurchase || externalLane,
                 loading = busySku == PopopxBillingSku.GIFT_MONTHLY,
                 statement = null,
-                onBuy = { if (canPurchase) buy(PopopxBillingSku.GIFT_MONTHLY) else openCheckout() },
+                onBuy = {
+                  when {
+                    canPurchase -> buy(PopopxBillingSku.GIFT_MONTHLY)
+                    externalLane -> openCheckout()
+                  }
+                },
               )
               PopopxTierCard(
                 title = stringResource(MR.strings.popopx_paywall_gift_annual),
@@ -675,11 +690,22 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
                 priceText = catalog[PopopxBillingSku.GIFT_ANNUAL]?.priceText
                   ?: PopopxBillingSku.GIFT_ANNUAL.fallbackPriceText,
                 priceSuffix = null,
-                actionText = stringResource(if (canPurchase) MR.strings.popopx_paywall_buy_gift_voucher else MR.strings.popopx_paywall_buy_on_web),
-                enabled = true,
+                actionText = stringResource(
+                  when {
+                    canPurchase -> MR.strings.popopx_paywall_buy_gift_voucher
+                    externalLane -> MR.strings.popopx_paywall_buy_on_web
+                    else -> MR.strings.popopx_paywall_buy_gift_voucher
+                  }
+                ),
+                enabled = canPurchase || externalLane,
                 loading = busySku == PopopxBillingSku.GIFT_ANNUAL,
                 statement = null,
-                onBuy = { if (canPurchase) buy(PopopxBillingSku.GIFT_ANNUAL) else openCheckout() },
+                onBuy = {
+                  when {
+                    canPurchase -> buy(PopopxBillingSku.GIFT_ANNUAL)
+                    externalLane -> openCheckout()
+                  }
+                },
               )
             }
           }
@@ -894,6 +920,8 @@ private fun PopopxBotCreditPacks(botBusy: MutableState<PopopxBotSku?>, place: (P
  * the bot chat where the signed receipt will arrive. Failures speak in toasts and leave the page alive.
  */
 private fun launchPopopxBotOrder(busy: MutableState<PopopxBotSku?>, botSku: PopopxBotSku) {
+  // Defense in depth: the Play build has no bot lane at all, so even a stray call must not send an order.
+  if (PopopxBillingGateway.channel != PopopxBillingChannel.VOUCHER) return
   if (busy.value != null) return
   busy.value = botSku
   withBGApi {
@@ -1184,6 +1212,9 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
     }
   }
   val canPurchase = admission.storeReady
+  // Same rule as the paywall: the bot / web checkout lane exists only on the voucher channel, so the
+  // Play build shows no bot pack and no external checkout, even after a mid-session demotion.
+  val externalLane = admission.externalLane && channel == PopopxBillingChannel.VOUCHER
   val uriHandler = LocalUriHandler.current
   // The code entry: a redeemed code lands through the credits ledger, whose revision the balance above
   // already subscribes to — closing the sheet is all this callback still has to do.
@@ -1286,19 +1317,22 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
             )
           }
 
-          // The BTCPay lane: primary where Play Billing is absent, the second channel where it answers.
-          PopopxPaywallGroupHeader(stringResource(MR.strings.commerce_bot_section_title))
-          Text(
-            stringResource(MR.strings.commerce_bot_credits_caption),
-            style = PopopxTypeScale.subheadline,
-            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-          )
-          PopopxBotCreditPacks(botBusy = botBusy, place = { launchPopopxBotOrder(botBusy, it) })
+          // The BTCPay lane exists only on the voucher channel: primary where Play Billing is absent
+          // (foss), and absent entirely from the Play build.
+          if (externalLane) {
+            PopopxPaywallGroupHeader(stringResource(MR.strings.commerce_bot_section_title))
+            Text(
+              stringResource(MR.strings.commerce_bot_credits_caption),
+              style = PopopxTypeScale.subheadline,
+              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+            )
+            PopopxBotCreditPacks(botBusy = botBusy, place = { launchPopopxBotOrder(botBusy, it) })
 
-          if (!canPurchase && !fossPaymentIsOpaqueBotLink()) {
-            // A build whose sealed billing target is a real checkout page keeps that page as the web exit;
-            // the sealed-funnel build has no page at all, so the bot packs above are its whole lane.
-            PopopxExternalCheckoutCard(onCheckout = openCheckout, onEnterCode = openRedeem)
+            if (!fossPaymentIsOpaqueBotLink()) {
+              // A voucher-channel build whose sealed billing target is a real checkout page keeps that page
+              // as the web exit; the sealed-funnel build has no page at all, so the bot packs are its whole lane.
+              PopopxExternalCheckoutCard(onCheckout = openCheckout, onEnterCode = openRedeem)
+            }
           }
 
           // The ledger is the account's own history: sealed at rest (`PopopxCommerceStore`) and shown newest first,

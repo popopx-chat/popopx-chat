@@ -45,7 +45,7 @@ class PopopxHealthZeroBackgroundTest {
 
   // Production source roots only: test sources are allowed to name the API under test.
   private val productionRoots = listOf(
-    "android/src/main", "android/src/foss", "android/src/google",
+    "android/src/main", "android/src/foss", "android/src/play",
     "common/src/commonMain", "common/src/androidMain",
   )
 

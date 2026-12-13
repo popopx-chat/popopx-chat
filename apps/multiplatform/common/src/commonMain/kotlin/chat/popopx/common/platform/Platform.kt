@@ -47,7 +47,7 @@ interface PlatformInterface {
   fun androidIsXiaomiDevice(): Boolean = false
   // Requests the Google Play account country into [androidPlayStoreCountry]
   fun androidLoadPlayStoreCountry() {}
-  // Play Billing, only implemented in the google flavor
+  // Play Billing, only implemented in the play flavor
   // TODO [badges] desktop and foss pay via Stripe/crypto - these defaults leave them without any
   // product until that path is implemented
   val androidHasPlatformStore: Boolean get() = false
@@ -60,7 +60,7 @@ interface PlatformInterface {
   suspend fun androidFinishBadgePurchase(receipt: BadgeStoreReceipt) {}
   suspend fun androidUnfinishedBadgePurchases(): List<BadgePurchaseOutcome> = emptyList()
   fun androidManageBadgeSubscription(productId: String) {}
-  // The POPOPX seven-SKU lane (D-C). The google flavor implements these over Play Billing; the foss flavor answers
+  // The POPOPX seven-SKU lane (D-C). The play flavor implements these over Play Billing; the foss flavor answers
   // the voucher channel and sells nothing through a store, so every default here is its correct behaviour too.
   val androidPopopxBillingChannel: PopopxBillingChannel get() = PopopxBillingChannel.VOUCHER
   fun androidPopopxBillingReady(): Boolean = false
