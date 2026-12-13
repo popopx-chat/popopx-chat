@@ -262,7 +262,7 @@ struct PopopxBusinessCardBubble: View {
     let incoming: Bool
     let contactId: Int64
 
-    @ObservedObject private var router = PopopxBusinessRouter.shared
+    @State private var router = PopopxBusinessRouter.shared
     @State private var verified = false
     @State private var answer: PopopxBusinessRouter.AnswerOutcome?
     @Environment(\.colorScheme) private var colorScheme
@@ -776,7 +776,7 @@ private struct BookingBody: View {
     let contactId: Int64
     @Binding var answer: PopopxBusinessRouter.AnswerOutcome?
 
-    @ObservedObject private var router = PopopxBusinessRouter.shared
+    @State private var router = PopopxBusinessRouter.shared
     @State private var calendarOutcome: PopopxCalendarInsertOutcome?
     @State private var localChoice: String?
 
@@ -927,7 +927,7 @@ private struct QuoteBody: View {
     let contactId: Int64
     @Binding var answer: PopopxBusinessRouter.AnswerOutcome?
 
-    @ObservedObject private var router = PopopxBusinessRouter.shared
+    @State private var router = PopopxBusinessRouter.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {

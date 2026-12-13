@@ -365,10 +365,14 @@ struct ContentView: View {
                 SetDeliveryReceiptsView()
             }
             IncomingCallView()
-                // The business join sheet rides this always-mounted overlay: it is a presentation child
-                // of its own, so it can never displace the notices sheet (`MainTabView`), the eco channel
-                // sheet (this ZStack) or the paywall (the lock-gate ZStack above) — two `.sheet`
-                // modifiers on one view keep only one presentation.
+            // The business join sheet needs a host whose body is a real view at all times: `IncomingCallView`
+            // renders nothing while no call is up, and a sheet anchored to a body-less view can go uninstalled.
+            // This invisible sibling never leaves the hierarchy, and being a presentation child of its own it
+            // cannot displace the notices sheet (`MainTabView`), the eco channel sheet (this ZStack chain) or
+            // the paywall — two `.sheet` modifiers on one view keep only one presentation.
+            Color.clear
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
                 .sheet(item: $businessRouter.joinRequest) { request in
                     PopopxBusinessJoinSheet(request: request)
                 }

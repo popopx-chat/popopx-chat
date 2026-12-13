@@ -105,7 +105,7 @@ enum PopopxBusinessPageCopy {
 struct PopopxBusinessJoinSheet: View {
     let request: PopopxBusinessRouter.JoinRequest
 
-    @ObservedObject private var router = PopopxBusinessRouter.shared
+    @State private var router = PopopxBusinessRouter.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -161,7 +161,7 @@ struct PopopxBusinessJoinSheet: View {
 // MARK: - My Business Services page
 
 struct PopopxBusinessServicesView: View {
-    @ObservedObject private var router = PopopxBusinessRouter.shared
+    @State private var router = PopopxBusinessRouter.shared
     @State private var sessions: [PopopxBusinessSession] = []
     @State private var orders: [PopopxBusinessOrderRecord] = []
     @State private var revokeTarget: PopopxBusinessSession?

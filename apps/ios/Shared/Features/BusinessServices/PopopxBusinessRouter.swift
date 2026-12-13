@@ -46,8 +46,8 @@
 //  by construction.
 //
 
-import Combine
 import Foundation
+import Observation
 import OSLog
 import POPOPXChat
 import SwiftUI
@@ -68,7 +68,8 @@ enum PopopxBusinessUplink {
 }
 
 @MainActor
-final class PopopxBusinessRouter: ObservableObject {
+@Observable
+final class PopopxBusinessRouter {
     static let shared = PopopxBusinessRouter()
 
     /// The join confirmation sheet's request. One at a time, `sheet(item:)` clears it on dismissal.
@@ -89,9 +90,9 @@ final class PopopxBusinessRouter: ObservableObject {
         case failed
     }
 
-    @Published var joinRequest: JoinRequest?
+    var joinRequest: JoinRequest?
     /// Card ids with a decision send in flight; the bubble disables its buttons while listed.
-    @Published private(set) var decisionsInFlight: Set<String> = []
+    private(set) var decisionsInFlight: Set<String> = []
 
     private let store: PopopxBusinessSessionStore
     private let log = Logger(subsystem: "com.popopxchat.popopx", category: "business")
