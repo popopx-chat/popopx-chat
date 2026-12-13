@@ -36,6 +36,12 @@ struct PopopxBusinessSession: Codable, Hashable, Identifiable, Sendable {
     var scopes: [String]
     var connectedAtMs: Int64
     var contactId: Int64?
+    /// The `bcs_…` session token the gateway minted at redeem time. `nil` for legacy SMP joins, which
+    /// never had one. Optional in both directions: older blobs decode without it, and a Keychain written
+    /// by this build stays readable by the previous one.
+    var sessionToken: String? = nil
+    /// The gateway base URL the redeem was sent to. `nil` for legacy joins.
+    var gateway: String? = nil
 
     var id: String { serviceId }
 
@@ -44,7 +50,8 @@ struct PopopxBusinessSession: Codable, Hashable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case serviceId
         case pairwiseConnectionID = "pairwise_connection_id"
-        case displayName, operatorRaw, fingerprint, scopes, connectedAtMs, contactId
+        case sessionToken = "session_token"
+        case displayName, operatorRaw, fingerprint, scopes, connectedAtMs, contactId, gateway
     }
 }
 

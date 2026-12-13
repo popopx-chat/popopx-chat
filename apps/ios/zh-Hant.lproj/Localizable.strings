@@ -10847,3 +10847,11 @@ alert title */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "桌面工作階段將立即結束，之後可在這台 iPhone 上繼續使用 POPOPX。";
 "Desktop disconnected" = "桌面端已中斷連線";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac 已結束遠端工作階段，這台 iPhone 上的 POPOPX 已恢復使用。";
+
+"Service connected" = "服務已連線";
+"The connection to %@ is ready in My Business Services." = "與 %@ 的連線已儲存在我的商業服務中。";
+"The connection code is invalid, expired or already used." = "連線碼無效、已過期或已被使用。";
+"The service gateway could not be reached. Check your connection and try again." = "無法連線服務閘道，請檢查網路後重試。";
+"The service gateway reported an error. Try again later." = "服務閘道回報錯誤，請稍後重試。";
+"The service could not be verified and the connection was not saved." = "無法驗證該服務，連線未儲存。";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "尚未設定服務閘道，請掃描包含閘道位址的連線碼。";

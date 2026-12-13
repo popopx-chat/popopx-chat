@@ -10039,3 +10039,11 @@ alert title */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "Сеанс на комп'ютері завершиться негайно. Після цього ви знову зможете користуватися POPOPX на цьому iPhone.";
 "Desktop disconnected" = "Комп'ютер від'єднано";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac завершив віддалений сеанс. POPOPX на цьому iPhone знову розблоковано.";
+
+"Service connected" = "Службу підключено";
+"The connection to %@ is ready in My Business Services." = "Підключення до %@ готове в Мої бізнес-сервіси.";
+"The connection code is invalid, expired or already used." = "Код підключення недійсний, прострочений або вже використаний.";
+"The service gateway could not be reached. Check your connection and try again." = "Шлюз служби недоступний. Перевірте з'єднання та спробуйте ще раз.";
+"The service gateway reported an error. Try again later." = "Шлюз служби повідомив про помилку. Спробуйте пізніше.";
+"The service could not be verified and the connection was not saved." = "Не вдалося перевірити службу, підключення не збережено.";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "Шлюз служби не налаштовано. Відскануйте код підключення з адресою шлюзу.";

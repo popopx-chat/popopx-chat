@@ -7310,3 +7310,11 @@ server test failure */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "デスクトップセッションはすぐに終了します。その後、この iPhone で POPOPX を再び使用できます。";
 "Desktop disconnected" = "デスクトップが切断されました";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac がリモートセッションを終了しました。この iPhone の POPOPX のロックが解除されました。";
+
+"Service connected" = "サービス接続済み";
+"The connection to %@ is ready in My Business Services." = "%@ への接続がマイビジネスサービスに保存されました。";
+"The connection code is invalid, expired or already used." = "接続コードが無効か、期限切れか、すでに使用されています。";
+"The service gateway could not be reached. Check your connection and try again." = "サービスゲートウェイに到達できませんでした。接続を確認して再試行してください。";
+"The service gateway reported an error. Try again later." = "サービスゲートウェイがエラーを返しました。しばらくしてから再試行してください。";
+"The service could not be verified and the connection was not saved." = "サービスの確認ができなかったため、接続は保存されませんでした。";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "サービスゲートウェイが設定されていません。ゲートウェイのアドレスを含む接続コードをスキャンしてください。";

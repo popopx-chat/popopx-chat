@@ -126,10 +126,17 @@ final class PopopxBusinessRouter: ObservableObject {
 
     // MARK: Join
 
-    /// The user tapped "Connect" on the join sheet.
+    /// The user tapped "Connect" on the join sheet. The link's token decides the flow: a `bct_…`
+    /// connection token is redeemed at the suite gateway; anything else is an SMP invite channel and
+    /// goes through `planAndConnect` exactly as before.
     func confirmJoin(_ request: JoinRequest) {
         let link = request.link
         joinRequest = nil
+        if link.redeemToken != nil {
+            Task { await redeemJoin(link) }
+            return
+        }
+        guard let channel = link.channel else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         let existing = store.session(serviceId: link.serviceId)
         let session = PopopxBusinessSession(
@@ -152,7 +159,7 @@ final class PopopxBusinessRouter: ObservableObject {
         }
         let knownContactIds = directContactIds()
         let serviceId = link.serviceId
-        planAndConnect(link.channel, theme: AppTheme.shared, dismiss: true,
+        planAndConnect(channel, theme: AppTheme.shared, dismiss: true,
                        cleanup: { [weak self] in
             // One main-actor turn, like the eco intent discard: the progress flag is cleared after
             // its handler runs, so read in the same turn it would still say "in progress".
@@ -170,6 +177,85 @@ final class PopopxBusinessRouter: ObservableObject {
 
     func cancelJoin() {
         joinRequest = nil
+    }
+
+    /// The suite v1.2.0 redeem join. Nothing is written until the client's verification chain has passed
+    /// (the card's key hashes to the scanned fingerprint and the card signature verifies under it); a
+    /// failure surfaces one sentence and leaves the store untouched.
+    private func redeemJoin(_ link: PopopxServiceLink) async {
+        switch await PopopxBusinessRedeemClient.shared.redeem(link: link) {
+        case let .success(receipt):
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            let existing = store.session(serviceId: link.serviceId)
+            let session = PopopxBusinessSession(
+                serviceId: link.serviceId,
+                pairwiseConnectionID: receipt.pairwiseConnectionID,
+                displayName: receipt.displayName,
+                operatorRaw: receipt.operatorRaw,
+                fingerprint: receipt.fingerprint,
+                // A gateway that grants no scopes (or an envelope without the consent block) keeps the
+                // scopes of the previous connection instead of blanking the merchant's permissions.
+                scopes: receipt.scopes.isEmpty ? (existing?.scopes ?? []) : receipt.scopes,
+                connectedAtMs: existing?.connectedAtMs ?? nowMs,
+                contactId: existing?.contactId,
+                sessionToken: receipt.sessionToken ?? existing?.sessionToken,
+                gateway: receipt.gateway
+            )
+            guard store.upsert(session) else {
+                AlertManager.shared.showAlert(Alert(
+                    title: Text(NSLocalizedString("Connection failed", comment: "business redeem alert title")),
+                    message: Text(NSLocalizedString("This device could not save the service connection.", comment: "business join alert message"))
+                ))
+                return
+            }
+            log.info("business: redeemed \(link.serviceId, privacy: .public) via \(receipt.gateway, privacy: .public)")
+            AlertManager.shared.showAlert(Alert(
+                title: Text(NSLocalizedString("Service connected", comment: "business redeem success title")),
+                message: Text(String(
+                    format: NSLocalizedString(
+                        "The connection to %@ is ready in My Business Services.",
+                        comment: "business redeem success message"
+                    ),
+                    receipt.displayName
+                ))
+            ))
+        case let .failure(failure):
+            log.info("business: redeem of \(link.serviceId, privacy: .public) failed: \(String(describing: failure), privacy: .public)")
+            AlertManager.shared.showAlert(Alert(
+                title: Text(NSLocalizedString("Connection failed", comment: "business redeem alert title")),
+                message: Text(redeemFailureCopy(failure))
+            ))
+        }
+    }
+
+    private func redeemFailureCopy(_ failure: PopopxBusinessRedeemFailure) -> String {
+        switch failure {
+        case .noGateway:
+            return NSLocalizedString(
+                "No service gateway is configured. Scan a connection code that includes the gateway address.",
+                comment: "business redeem failure"
+            )
+        case .tokenInvalid:
+            return NSLocalizedString(
+                "The connection code is invalid, expired or already used.",
+                comment: "business redeem failure"
+            )
+        case .gatewayRejected:
+            return NSLocalizedString(
+                "The service gateway reported an error. Try again later.",
+                comment: "business redeem failure"
+            )
+        case .gatewayUnavailable:
+            return NSLocalizedString(
+                "The service gateway could not be reached. Check your connection and try again.",
+                comment: "business redeem failure"
+            )
+        case .invalidResponse, .identityMismatch:
+            return NSLocalizedString(
+                "The service could not be verified and the connection was not saved.",
+                comment: "business redeem failure"
+            )
+        }
     }
 
     /// The eco abort test, verbatim in meaning: nothing in progress, and no contact exists that the

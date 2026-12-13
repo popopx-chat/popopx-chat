@@ -9794,3 +9794,11 @@ server test failure */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "De desktopsessie stopt onmiddellijk. Daarna kun je POPOPX weer op deze iPhone gebruiken.";
 "Desktop disconnected" = "Desktop verbroken";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "De Mac heeft de sessie op afstand beëindigd. POPOPX op deze iPhone is weer ontgrendeld.";
+
+"Service connected" = "Dienst verbonden";
+"The connection to %@ is ready in My Business Services." = "De verbinding met %@ staat klaar in Mijn zakelijke services.";
+"The connection code is invalid, expired or already used." = "De verbindingscode is ongeldig, verlopen of al gebruikt.";
+"The service gateway could not be reached. Check your connection and try again." = "De dienstgateway is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.";
+"The service gateway reported an error. Try again later." = "De dienstgateway meldde een fout. Probeer het later opnieuw.";
+"The service could not be verified and the connection was not saved." = "De dienst kon niet worden geverifieerd en de verbinding is niet opgeslagen.";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "Er is geen dienstgateway geconfigureerd. Scan een verbindingscode met het gatewayadres.";

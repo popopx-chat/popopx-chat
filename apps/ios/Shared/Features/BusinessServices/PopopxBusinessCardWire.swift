@@ -633,6 +633,20 @@ enum PopopxBusinessSignature {
         decodeBase64URL(value)?.count == 32 && value.allSatisfy(isBase64URLCharacter)
     }
 
+    /// The suite v1.2.0 fingerprint encoding: `sha256(public_key).hex()`, 64 characters, case-insensitive
+    /// here because the parser normalizes before pinning.
+    static func isHexFingerprint(_ value: String) -> Bool {
+        guard value.count == 64 else { return false }
+        return value.unicodeScalars.allSatisfy { scalar in
+            switch scalar {
+            case "0"..."9", "a"..."f", "A"..."F":
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
     /// The bytes a signature covers: the card without `sig`, JSON-encoded with sorted keys. Deterministic
     /// across encoder instances, which is the whole point — the suite and this decoder must agree byte for byte.
     static func canonicalBytes(for card: PopopxBusinessCard) -> Data? {
@@ -662,8 +676,13 @@ enum PopopxBusinessSignature {
         return Data(base64Encoded: padded)
     }
 
-    /// The short human form: two groups of four bytes, uppercase hex, colon-separated.
+    /// The short human form: two groups of four bytes, uppercase hex, colon-separated. A suite hex
+    /// fingerprint is already the hash itself, so its first eight characters are the head.
     static func shortForm(fingerprint: String) -> String {
+        if isHexFingerprint(fingerprint) {
+            let head = fingerprint.prefix(8).uppercased()
+            return "\(head.prefix(4)):\(head.dropFirst(4))"
+        }
         guard let bytes = decodeBase64URL(fingerprint), bytes.count >= 8 else { return fingerprint }
         let head = bytes.prefix(8).map { String(format: "%02X", $0) }
         return "\(head[0..<4].joined()):\(head[4..<8].joined())"

@@ -8104,3 +8104,11 @@ server test failure */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "Сесията на компютъра ще приключи незабавно. Ще можете отново да използвате POPOPX на този iPhone.";
 "Desktop disconnected" = "Компютърът се разкачи";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac прекрати отдалечената сесия. POPOPX на този iPhone отново е отключен.";
+
+"Service connected" = "Услугата е свързана";
+"The connection to %@ is ready in My Business Services." = "Връзката с %@ е готова в Моите бизнес услуги.";
+"The connection code is invalid, expired or already used." = "Кодът за връзка е невалиден, изтекъл или вече използван.";
+"The service gateway could not be reached. Check your connection and try again." = "Шлюзът на услугата не може да бъде достигнат. Проверете връзката си и опитайте отново.";
+"The service gateway reported an error. Try again later." = "Шлюзът на услугата върна грешка. Опитайте отново по-късно.";
+"The service could not be verified and the connection was not saved." = "Услугата не можа да бъде потвърдена и връзката не беше запазена.";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "Не е конфигуриран шлюз на услугата. Сканирайте код за връзка, който включва адреса на шлюза.";

@@ -11234,3 +11234,11 @@ alert title */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "桌面会话将立即结束，随后可在这台 iPhone 上继续使用 POPOPX。";
 "Desktop disconnected" = "桌面端已断开连接";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac 已结束远程会话，这台 iPhone 上的 POPOPX 已恢复使用。";
+
+"Service connected" = "服务已连接";
+"The connection to %@ is ready in My Business Services." = "与 %@ 的连接已保存在我的商业服务中。";
+"The connection code is invalid, expired or already used." = "连接码无效、已过期或已被使用。";
+"The service gateway could not be reached. Check your connection and try again." = "无法连接服务网关，请检查网络后重试。";
+"The service gateway reported an error. Try again later." = "服务网关返回错误，请稍后重试。";
+"The service could not be verified and the connection was not saved." = "无法验证该服务，连接未保存。";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "尚未配置服务网关，请扫描包含网关地址的连接码。";

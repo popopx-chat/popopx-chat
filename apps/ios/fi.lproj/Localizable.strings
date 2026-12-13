@@ -7035,3 +7035,11 @@ server test failure */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "Työpöytäistunto päättyy heti. Voit käyttää POPOPXia tässä iPhonessa taas.";
 "Desktop disconnected" = "Työpöytä katkaisi yhteyden";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac päätti etäistunnon. POPOPX tässä iPhonessa on taas käytettävissä.";
+
+"Service connected" = "Palvelu yhdistetty";
+"The connection to %@ is ready in My Business Services." = "Yhteys palveluun %@ on valmis kohdassa Omat yrityspalvelut.";
+"The connection code is invalid, expired or already used." = "Yhteyskoodi on virheellinen, vanhentunut tai jo käytetty.";
+"The service gateway could not be reached. Check your connection and try again." = "Palvelun yhdyskäytävään ei saatu yhteyttä. Tarkista yhteytesi ja yritä uudelleen.";
+"The service gateway reported an error. Try again later." = "Palvelun yhdyskäytävä ilmoitti virheestä. Yritä myöhemmin uudelleen.";
+"The service could not be verified and the connection was not saved." = "Palvelua ei voitu vahvistaa, eikä yhteyttä tallennettu.";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "Palvelun yhdyskäytävää ei ole määritetty. Skannaa yhteyskoodi, joka sisältää yhdyskäytävän osoitteen.";

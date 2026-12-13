@@ -7405,3 +7405,11 @@ server test failure */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "Relace na počítači okamžitě skončí. Poté můžete POPOPX na tomto iPhonu znovu používat.";
 "Desktop disconnected" = "Počítač se odpojil";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac ukončil vzdálenou relaci. POPOPX na tomto iPhonu je znovu odemčen.";
+
+"Service connected" = "Služba je připojena";
+"The connection to %@ is ready in My Business Services." = "Připojení k %@ je připraveno v Moje obchodní služby.";
+"The connection code is invalid, expired or already used." = "Kód připojení je neplatný, vypršel nebo už byl použit.";
+"The service gateway could not be reached. Check your connection and try again." = "Brána služby není dostupná. Zkontrolujte připojení a zkuste to znovu.";
+"The service gateway reported an error. Try again later." = "Brána služby nahlásila chybu. Zkuste to znovu později.";
+"The service could not be verified and the connection was not saved." = "Službu nebylo možné ověřit a připojení nebylo uloženo.";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "Není nakonfigurována brána služby. Naskenujte kód připojení, který obsahuje adresu brány.";

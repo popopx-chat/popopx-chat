@@ -6951,3 +6951,11 @@ server test failure */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "เซสชันบนเดสก์ท็อปจะสิ้นสุดลงทันที หลังจากนั้นคุณจะใช้ POPOPX บน iPhone เครื่องนี้ได้อีกครั้ง";
 "Desktop disconnected" = "เดสก์ท็อปตัดการเชื่อมต่อแล้ว";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac ยุติเซสชันระยะไกลแล้ว POPOPX บน iPhone เครื่องนี้ถูกปลดล็อกอีกครั้ง";
+
+"Service connected" = "เชื่อมต่อบริการแล้ว";
+"The connection to %@ is ready in My Business Services." = "การเชื่อมต่อกับ %@ พร้อมใช้งานในบริการธุรกิจของฉันแล้ว";
+"The connection code is invalid, expired or already used." = "รหัสเชื่อมต่อไม่ถูกต้อง หมดอายุ หรือถูกใช้ไปแล้ว";
+"The service gateway could not be reached. Check your connection and try again." = "ไม่สามารถเข้าถึงเกตเวย์ของบริการได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง";
+"The service gateway reported an error. Try again later." = "เกตเวย์ของบริการรายงานข้อผิดพลาด โปรดลองอีกครั้งภายหลัง";
+"The service could not be verified and the connection was not saved." = "ไม่สามารถตรวจสอบบริการได้ และการเชื่อมต่อไม่ถูกบันทึก";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "ยังไม่ได้กำหนดค่าเกตเวย์ของบริการ สแกนรหัสเชื่อมต่อที่มีที่อยู่เกตเวย์";

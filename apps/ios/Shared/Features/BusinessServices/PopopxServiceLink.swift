@@ -4,15 +4,23 @@
 //
 //  The service-suite join link: `popopx://service/<service_id>?fp=<fingerprint>&channel=<token>`.
 //
+//  Two generations of the same grammar share it, and the token decides which flow runs:
+//
+//  * Legacy SMP join — `channel` is an SMP invite channel token. The chat core connects through it,
+//    exactly as a pasted invite is handed to `planAndConnect`.
+//  * Suite v1.2.0 redeem join — `channel` (or an explicit `token`/`code` parameter) is a `bct_…`
+//    connection token. The phone POSTs it to the suite gateway's `/api/v1/business/connect/redeem`;
+//    no SMP channel exists for this kind of join.
+//
 //  This grammar is deliberately disjoint from the ecosystem's existing `popopx://service?uri=…&ref=…`
 //  (PopopxEcoRouterAndDeepLink.swift): that form carries no path segment, this one requires exactly one.
 //  A parser here can therefore never steal a link the eco handler owns, and the scan router may ask both
 //  in either order — which it does, business first, because this form is the newer of the two.
 //
 //  No PII is part of the grammar by construction: the only parameters a link may carry are the merchant's
-//  service id, the Ed25519 public-key fingerprint, and the opaque connection-channel token. A link that also
-//  carries a phone number, an e-mail or a cross-merchant id keeps those parameters ignored on the floor —
-//  they are never parsed, stored or sent anywhere.
+//  service id, the Ed25519 public-key fingerprint, the opaque connection token and an optional gateway
+//  base URL. A link that also carries a phone number, an e-mail or a cross-merchant id keeps those
+//  parameters ignored on the floor — they are never parsed, stored or sent anywhere.
 //
 
 import Foundation
@@ -21,22 +29,37 @@ import Foundation
 struct PopopxServiceLink: Hashable, Sendable {
     /// The merchant's stable service id: `A-Z a-z 0-9 . _ -`, 1…64 characters.
     var serviceId: String
-    /// The merchant's Ed25519 public key, base64url of exactly 32 bytes. Trust badges are decided against
-    /// this key: a `merchant_profile` card whose signature does not verify under it renders as unverified.
+    /// The merchant's Ed25519 key fingerprint, pinned at scan time. Trust badges are decided against this
+    /// value: a `merchant_profile` card whose signature does not verify under it renders as unverified.
+    ///
+    /// Two encodings exist on the wire and both are kept verbatim after validation: the legacy base64url
+    /// of the 32 key bytes (43 characters), and the suite v1.2.0 form `sha256(public_key).hex()` (64
+    /// lowercase hex characters). Hex is normalized to lowercase; the redeem verifier requires hex because
+    /// its check is `sha256(service_public_key) == fingerprint` by construction.
     var fingerprint: String
-    /// The opaque channel token this device will connect through, percent-decoded. `PopopxBusinessRouter`
-    /// hands it to `planAndConnect` exactly as a pasted invite is handed there; this parser only guarantees
-    /// that it is one printable-ASCII token and that nothing about it was lost on the way.
-    var channel: String
+    /// The opaque SMP invite channel for the legacy join, percent-decoded. `nil` whenever this link is a
+    /// suite redeem link — the two flows are mutually exclusive and the token decides.
+    var channel: String?
+    /// The `bct_…` connection token to redeem at the gateway. Non-nil exactly when this link joins through
+    /// `/api/v1/business/connect/redeem`, regardless of whether the token arrived as `channel`, `token`
+    /// or `code`.
+    var redeemToken: String?
+    /// The suite gateway base URL the link itself carried (`gateway` parameter, or `host` as its alias),
+    /// already validated and normalized by `PopopxBusinessGateway.normalizedBaseURL`. Optional: suite QRs
+    /// minted by the stock gateway omit it, and the app-configured endpoint is the fallback.
+    var gateway: String?
 
     static let schemePrefix = "popopx://service/"
 
     /// The strict entry point. Returns nil for every link it does not completely own:
     /// a missing path segment (that is the eco form), a missing or duplicated `fp`/`channel`,
-    /// a fingerprint that is not 32 bytes of base64url, or a channel that carries whitespace.
+    /// a fingerprint that is neither 32 bytes of base64url nor a SHA-256 hex, an empty channel,
+    /// or a redeem token that does not carry the `bct_` prefix.
     ///
     /// Unknown query parameters are ignored rather than refused: the service suite may add one later,
     /// and a future field must not turn an otherwise-valid join link into "invalid QR code" on this build.
+    /// A `gateway`/`host` value that fails URL validation is dropped (the configured endpoint is then
+    /// used), not refused: a token is still a valid token when the address hint beside it is broken.
     static func parse(_ text: String) -> PopopxServiceLink? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count <= PopopxBusinessLimits.maximumLinkCharacters else { return nil }
@@ -51,27 +74,77 @@ struct PopopxServiceLink: Hashable, Sendable {
         let query = rest[rest.index(after: queryMark)...]
         guard isServiceId(serviceId) else { return nil }
 
-        var fingerprint: Substring?
+        var fingerprintRaw: Substring?
         var channelRaw: Substring?
+        var tokenRaw: Substring?
+        var codeRaw: Substring?
+        var gatewayRaw: Substring?
+        var hostRaw: Substring?
         for segment in query.split(separator: "&", omittingEmptySubsequences: false) {
             guard let equals = segment.firstIndex(of: "=") else { return nil }
             let name = segment[..<equals]
             let value = segment[segment.index(after: equals)...]
             switch name {
             case "fp":
-                guard fingerprint == nil else { return nil }
-                fingerprint = value
+                guard fingerprintRaw == nil else { return nil }
+                fingerprintRaw = value
             case "channel":
                 guard channelRaw == nil else { return nil }
                 channelRaw = value
+            case "token":
+                guard tokenRaw == nil else { return nil }
+                tokenRaw = value
+            case "code":
+                guard codeRaw == nil else { return nil }
+                codeRaw = value
+            case "gateway":
+                guard gatewayRaw == nil else { return nil }
+                gatewayRaw = value
+            case "host":
+                guard hostRaw == nil else { return nil }
+                hostRaw = value
             default:
                 continue
             }
         }
-        guard let fingerprint, let channelRaw else { return nil }
-        guard PopopxBusinessSignature.isFingerprint(String(fingerprint)) else { return nil }
-        guard let channel = decodedChannel(channelRaw) else { return nil }
-        return PopopxServiceLink(serviceId: serviceId, fingerprint: String(fingerprint), channel: channel)
+        guard let fingerprintRaw, let channelRaw else { return nil }
+        let fingerprintText = String(fingerprintRaw)
+        let fingerprint: String
+        if PopopxBusinessSignature.isFingerprint(fingerprintText) {
+            fingerprint = fingerprintText
+        } else if PopopxBusinessSignature.isHexFingerprint(fingerprintText) {
+            fingerprint = fingerprintText.lowercased()
+        } else {
+            return nil
+        }
+        guard let channelToken = decodedChannel(channelRaw) else { return nil }
+
+        // Redeem token precedence: an explicit `token`, then `code`, then a `bct_` channel. Every explicit
+        // token must carry the prefix; a prefix-less one is a malformed link, not a legacy channel.
+        var redeemToken: String?
+        if let tokenRaw {
+            guard let token = decodedRedeemToken(tokenRaw) else { return nil }
+            redeemToken = token
+        } else if let codeRaw {
+            guard let code = decodedRedeemToken(codeRaw) else { return nil }
+            redeemToken = code
+        } else if channelToken.hasPrefix(PopopxBusinessGateway.redeemTokenPrefix) {
+            redeemToken = channelToken
+        }
+
+        let gateway = PopopxBusinessGateway.normalizedBaseURL(
+            percentDecoded(gatewayRaw) ?? ""
+        ) ?? PopopxBusinessGateway.normalizedBaseURL(
+            percentDecoded(hostRaw) ?? ""
+        )
+
+        return PopopxServiceLink(
+            serviceId: serviceId,
+            fingerprint: fingerprint,
+            channel: redeemToken == nil ? channelToken : nil,
+            redeemToken: redeemToken,
+            gateway: gateway
+        )
     }
 
     /// Whether a scanned string claims this grammar at all (used by the scan router to hand the text over
@@ -96,10 +169,26 @@ struct PopopxServiceLink: Hashable, Sendable {
     /// Percent-decodes the channel token and refuses the two shapes that would make it ambiguous downstream:
     /// a token with whitespace or control characters (the connect flow would split it), and an empty result.
     private static func decodedChannel(_ raw: Substring) -> String? {
+        guard let decoded = percentDecoded(raw) else { return nil }
+        guard decoded.count <= PopopxBusinessLimits.maximumChannelCharacters else { return nil }
+        return decoded
+    }
+
+    /// A redeem token is one opaque printable-ASCII word with the `bct_` prefix — the suite's
+    /// `connection_uri` mints exactly that shape, and `redeem` refuses anything else server-side too.
+    private static func decodedRedeemToken(_ raw: Substring) -> String? {
+        guard let decoded = percentDecoded(raw) else { return nil }
+        guard decoded.hasPrefix(PopopxBusinessGateway.redeemTokenPrefix) else { return nil }
+        guard decoded.count <= PopopxBusinessLimits.maximumRedeemTokenCharacters else { return nil }
+        return decoded
+    }
+
+    private static func percentDecoded(_ raw: Substring?) -> String? {
+        guard let raw else { return nil }
         let text = String(raw)
         guard !text.isEmpty else { return nil }
         guard let decoded = text.contains("%") ? text.removingPercentEncoding : text else { return nil }
-        guard !decoded.isEmpty, decoded.count <= PopopxBusinessLimits.maximumChannelCharacters else { return nil }
+        guard !decoded.isEmpty else { return nil }
         guard decoded.utf8.allSatisfy({ $0 >= 0x21 && $0 <= 0x7E }) else { return nil }
         return decoded
     }
@@ -111,6 +200,8 @@ enum PopopxBusinessLimits {
     static let maximumLinkCharacters = 2_048
     static let maximumServiceIdCharacters = 64
     static let maximumChannelCharacters = 2_048
+    static let maximumRedeemTokenCharacters = 512
+    static let maximumGatewayCharacters = 512
     static let maximumFrameCharacters = 32_768
     static let maximumCardIdCharacters = 64
     static let maximumTitleCharacters = 160

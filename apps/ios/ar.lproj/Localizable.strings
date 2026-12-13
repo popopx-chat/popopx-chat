@@ -5834,3 +5834,11 @@
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "ستنتهي جلسة سطح المكتب فورًا. وستتمكن من استخدام POPOPX على هذا الـ iPhone مرة أخرى.";
 "Desktop disconnected" = "تم فصل سطح المكتب";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "أنهى جهاز Mac الجلسة عن بُعد. تم إلغاء قفل POPOPX على هذا الـ iPhone مرة أخرى.";
+
+"Service connected" = "تم الاتصال بالخدمة";
+"The connection to %@ is ready in My Business Services." = "أصبح الاتصال بـ %@ جاهزًا في خدماتي التجارية.";
+"The connection code is invalid, expired or already used." = "رمز الاتصال غير صالح أو منتهي الصلاحية أو مستخدم بالفعل.";
+"The service gateway could not be reached. Check your connection and try again." = "تعذّر الوصول إلى بوابة الخدمة. تحقّق من اتصالك وحاول مرة أخرى.";
+"The service gateway reported an error. Try again later." = "أبلغت بوابة الخدمة عن خطأ. حاول مرة أخرى لاحقًا.";
+"The service could not be verified and the connection was not saved." = "تعذّر التحقق من الخدمة ولم يتم حفظ الاتصال.";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "لا توجد بوابة خدمة مُهيّأة. امسح رمز اتصال يتضمّن عنوان البوابة.";

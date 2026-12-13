@@ -10029,3 +10029,11 @@ alert title */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "Masaüstü oturumu hemen sona erecek. Ardından POPOPX'u bu iPhone'da yeniden kullanabilirsiniz.";
 "Desktop disconnected" = "Masaüstü bağlantısı kesildi";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Mac uzak oturumu sona erdirdi. Bu iPhone'daki POPOPX yeniden kullanılabilir durumda.";
+
+"Service connected" = "Hizmet bağlandı";
+"The connection to %@ is ready in My Business Services." = "%@ ile bağlantı İş hizmetlerim bölümünde hazır.";
+"The connection code is invalid, expired or already used." = "Bağlantı kodu geçersiz, süresi dolmuş veya zaten kullanılmış.";
+"The service gateway could not be reached. Check your connection and try again." = "Hizmet ağ geçidine ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
+"The service gateway reported an error. Try again later." = "Hizmet ağ geçidi bir hata bildirdi. Daha sonra tekrar deneyin.";
+"The service could not be verified and the connection was not saved." = "Hizmet doğrulanamadı ve bağlantı kaydedilmedi.";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "Yapılandırılmış bir hizmet ağ geçidi yok. Ağ geçidi adresini içeren bir bağlantı kodu tarayın.";

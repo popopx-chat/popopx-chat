@@ -10928,3 +10928,11 @@ alert title */
 "The desktop session will end immediately. You will be able to use POPOPX on this iPhone again." = "La sessione desktop terminerà immediatamente. Potrai usare di nuovo POPOPX su questo iPhone.";
 "Desktop disconnected" = "Desktop disconnesso";
 "The Mac ended the remote session. POPOPX on this iPhone is unlocked again." = "Il Mac ha terminato la sessione remota. POPOPX su questo iPhone è di nuovo sbloccato.";
+
+"Service connected" = "Servizio connesso";
+"The connection to %@ is ready in My Business Services." = "La connessione a %@ è pronta in I miei servizi commerciali.";
+"The connection code is invalid, expired or already used." = "Il codice di connessione non è valido, è scaduto o è già stato usato.";
+"The service gateway could not be reached. Check your connection and try again." = "Impossibile raggiungere il gateway del servizio. Controlla la connessione e riprova.";
+"The service gateway reported an error. Try again later." = "Il gateway del servizio ha segnalato un errore. Riprova più tardi.";
+"The service could not be verified and the connection was not saved." = "Non è stato possibile verificare il servizio e la connessione non è stata salvata.";
+"No service gateway is configured. Scan a connection code that includes the gateway address." = "Nessun gateway del servizio è configurato. Scansiona un codice di connessione che includa l'indirizzo del gateway.";
