@@ -44,7 +44,9 @@ import dev.icerock.moko.resources.compose.stringResource
 @Composable
 fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
   val toast = LocalPopopxToast.current
-  var origin by rememberSaveable { mutableStateOf(PopopxBusinessStore.lastOrigin) }
+  // A `gateway` hint the link carries pre-empts the last typed origin: scanning the merchant's own QR
+  // should land the sheet ready to connect. The field stays editable, and trust never depends on it.
+  var origin by rememberSaveable { mutableStateOf(link?.gateway ?: PopopxBusinessStore.lastOrigin) }
   var phase by remember { mutableStateOf<Phase>(if (link == null) Phase.Invalid else Phase.Idle) }
 
   val titleText = stringResource(MR.strings.biz_connect_title)
@@ -72,7 +74,8 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
     withBGApi {
       val nonce = PopopxBusinessStore.find(target.serviceId)?.clientNonce
         ?: PopopxBusinessClient.freshClientNonce()
-      when (val outcome = PopopxBusinessClient.redeem(normalized, target.channel, nonce, target.fingerprint)) {
+      when (val outcome =
+        PopopxBusinessClient.redeem(normalized, target.channel, nonce, target.serviceId, target.fingerprint)) {
         is PopopxBusinessOutcome.Ok -> phase = Phase.Verified(outcome.value, normalized, nonce)
         is PopopxBusinessOutcome.Failure -> phase = Phase.Failed(outcome.code)
       }
@@ -196,7 +199,7 @@ internal fun bizErrorString(code: String): String = when (code) {
   "card_fingerprint_mismatch", "card_public_key_invalid" -> generalGetString(MR.strings.biz_error_fingerprint)
   "card_signature_invalid" -> generalGetString(MR.strings.biz_error_signature)
   "compliance_external_payment" -> generalGetString(MR.strings.biz_error_compliance)
-  "card_untrusted" -> generalGetString(MR.strings.biz_error_card_untrusted)
+  "card_untrusted", "card_service_mismatch" -> generalGetString(MR.strings.biz_error_card_untrusted)
   "vault_failed" -> generalGetString(MR.strings.biz_error_vault)
   else -> generalGetString(MR.strings.biz_error_gateway)
 }

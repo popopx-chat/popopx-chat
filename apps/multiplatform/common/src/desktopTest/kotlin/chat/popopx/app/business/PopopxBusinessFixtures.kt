@@ -1,5 +1,11 @@
 package chat.popopx.app.business
 
+import chat.popopx.common.business.PopopxBusinessJson
+import chat.popopx.common.crypto.base64UrlEncode
+import chat.popopx.common.crypto.ed25519PublicKey
+import chat.popopx.common.crypto.ed25519Sign
+import chat.popopx.common.crypto.sha256Hex
+
 // Real fixtures minted by the service suite's own signer (`business/signing.py` +
 // `business/cards.py`, seed "11"*32): every signature here was produced and re-verified in Python
 // (`verify_card` = True), so a green Kotlin decode proves byte-level canonical-JSON agreement
@@ -104,4 +110,43 @@ internal fun unhex(text: String): ByteArray {
   return ByteArray(text.length / 2) { index ->
     text.substring(index * 2, index * 2 + 2).toInt(16).toByte()
   }
+}
+
+/**
+ * One `merchant_profile` identity card, signed here with a throwaway seed at test time — the shape a
+ * redeem response carries and the one card type the suite constants above do not cover. The signed bytes
+ * come from the same canonical writer the verifier uses, so the helper cannot drift from `decode`; what
+ * a green decode proves is the binding chain, not the Python canonical-JSON agreement (the constants
+ * above keep holding that end).
+ */
+internal class MintedMerchantProfile(
+  val cardJson: String,
+  val publicKeyB64Url: String,
+  val fingerprintHex: String,
+  val serviceId: String,
+  val displayName: String,
+)
+
+internal fun mintMerchantProfile(
+  serviceId: String = "biz.test",
+  displayName: String = "Test Merchant",
+): MintedMerchantProfile {
+  val seed = ByteArray(32) { (it + 1).toByte() }
+  val publicKey = checkNotNull(ed25519PublicKey(seed))
+  val fingerprint = sha256Hex(publicKey)
+  val body =
+    "{\"schema\":\"popopx.business.card.v1\",\"card_id\":\"bcard_merchant_profile_fixture\"," +
+      "\"card_type\":\"merchant_profile\",\"merchant\":{\"service_id\":\"$serviceId\"," +
+      "\"display_name\":\"$displayName\",\"fingerprint\":\"$fingerprint\"}," +
+      "\"fields\":{},\"actions\":[],\"issued_at_ms\":1700000000000}"
+  val canonical = PopopxBusinessJson.canonicalBytes(PopopxBusinessJson.parse(body))
+  val signature = checkNotNull(ed25519Sign(seed, canonical))
+  val cardJson = body.dropLast(1) + ",\"signature\":\"" + base64UrlEncode(signature) + "\"}"
+  return MintedMerchantProfile(
+    cardJson = cardJson,
+    publicKeyB64Url = base64UrlEncode(publicKey),
+    fingerprintHex = fingerprint,
+    serviceId = serviceId,
+    displayName = displayName,
+  )
 }

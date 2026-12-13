@@ -89,6 +89,121 @@ class PopopxBusinessLinkTest {
   }
 
   @Test
+  fun theExplicitTokenFormsResolveWithTheSuitePrecedence() {
+    // token > code > channel, and any one of the three may satisfy the credential requirement alone.
+    val all = assertNotNull(
+      PopopxBusinessLink.parse(
+        "popopx://service/biz.teahouse?fp=$fp&channel=bct_abc123&code=bct_code2&token=bct_token1"
+      )
+    )
+    assertEquals("bct_token1", all.channel)
+    val codeOverChannel = assertNotNull(
+      PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&channel=bct_abc123&code=bct_code2")
+    )
+    assertEquals("bct_code2", codeOverChannel.channel)
+    val tokenOnly = assertNotNull(PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&token=bct_token1"))
+    assertEquals("bct_token1", tokenOnly.channel)
+    val codeOnly = assertNotNull(PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&code=bct_code2"))
+    assertEquals("bct_code2", codeOnly.channel)
+  }
+
+  @Test
+  fun explicitTokensMustCarryTheirPrefix() {
+    for (raw in listOf(
+      "popopx://service/biz.teahouse?fp=$fp&token=abc123",
+      "popopx://service/biz.teahouse?fp=$fp&code=tok%5Fabc", // decodes to `tok_abc`
+      // An explicit form that fails poisons the link — it never silently falls back to `channel`.
+      "popopx://service/biz.teahouse?fp=$fp&token=abc123&channel=bct_abc123",
+      "popopx://service/biz.teahouse?fp=$fp&code=abc123&channel=bct_abc123",
+      // Duplicates of the new names refuse like every other known parameter.
+      "popopx://service/biz.teahouse?fp=$fp&token=bct_a&token=bct_b",
+      "popopx://service/biz.teahouse?fp=$fp&code=bct_a&code=bct_b",
+    )) {
+      assertNull(PopopxBusinessLink.parse(raw), raw)
+    }
+    // A prefix-less `channel` is the pre-suite spelling and stays accepted.
+    val legacy = assertNotNull(PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&channel=legacy-token.v1"))
+    assertEquals("legacy-token.v1", legacy.channel)
+  }
+
+  @Test
+  fun theTokenCapRefusesRatherThanTruncates() {
+    val exact = "bct_" + "a".repeat(508)
+    assertEquals(512, exact.length)
+    val atCap = assertNotNull(PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&token=$exact"))
+    assertEquals(exact, atCap.channel)
+    assertNull(PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&token=bct_" + "a".repeat(509)))
+  }
+
+  @Test
+  fun theGatewayHintIsOptionalAndNormalized() {
+    // `gateway` is percent-decoded and normalized like a typed origin (trailing slash trimmed).
+    val direct = assertNotNull(
+      PopopxBusinessLink.parse(
+        "popopx://service/biz.teahouse?fp=$fp&token=bct_t&gateway=https%3A%2F%2Fmerchant.example.invalid%2F"
+      )
+    )
+    assertEquals("https://merchant.example.invalid", direct.gateway)
+    // `host` is the alias; plain http and an explicit port survive.
+    val alias = assertNotNull(
+      PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&token=bct_t&host=http://192.0.2.10:8443/")
+    )
+    assertEquals("http://192.0.2.10:8443", alias.gateway)
+    // `gateway` wins over `host`; an unusable `gateway` falls through to a usable `host`.
+    val preferred = assertNotNull(
+      PopopxBusinessLink.parse(
+        "popopx://service/biz.teahouse?fp=$fp&token=bct_t&gateway=https://a.example.invalid&host=https://b.example.invalid"
+      )
+    )
+    assertEquals("https://a.example.invalid", preferred.gateway)
+    val fellBack = assertNotNull(
+      PopopxBusinessLink.parse(
+        "popopx://service/biz.teahouse?fp=$fp&token=bct_t&gateway=javascript:alert(1)&host=https://b.example.invalid"
+      )
+    )
+    assertEquals("https://b.example.invalid", fellBack.gateway)
+    // With both hints unusable the link still parses — a bad origin hint is never a refusal.
+    val dropped = assertNotNull(
+      PopopxBusinessLink.parse(
+        "popopx://service/biz.teahouse?fp=$fp&token=bct_t&gateway=not-a-url&host=ftp://x.example.invalid"
+      )
+    )
+    assertNull(dropped.gateway)
+    assertNull(assertNotNull(PopopxBusinessLink.parse(link())).gateway)
+    // Credentials inside the hint are dropped like in a typed origin; duplicate hints refuse the link.
+    assertNull(
+      assertNotNull(
+        PopopxBusinessLink.parse(
+          "popopx://service/biz.teahouse?fp=$fp&token=bct_t&gateway=https%3A%2F%2Fuser%3Apass%40m.example.invalid"
+        )
+      ).gateway
+    )
+    assertNull(
+      PopopxBusinessLink.parse(
+        "popopx://service/biz.teahouse?fp=$fp&token=bct_t&gateway=https://a.example.invalid&gateway=https://b.example.invalid"
+      )
+    )
+    assertNull(
+      PopopxBusinessLink.parse(
+        "popopx://service/biz.teahouse?fp=$fp&token=bct_t&host=https://a.example.invalid&host=https://b.example.invalid"
+      )
+    )
+  }
+
+  @Test
+  fun theLegacyBase64UrlFingerprintParsesVerbatim() {
+    // 43 base64url characters — the pre-suite spelling. Case is significant, so nothing is lowered;
+    // the redeem chain refuses it later (it compares hex), which is the honest outcome for this lane.
+    val legacy = "aB".repeat(21) + "c"
+    assertEquals(43, legacy.length)
+    val parsed = assertNotNull(PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$legacy&channel=bct_abc123"))
+    assertEquals(legacy, parsed.fingerprint)
+    // Shapes between the two spellings stay refused.
+    assertNull(PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=${"a".repeat(42)}&channel=bct_abc123"))
+    assertNull(PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=${"a".repeat(44)}&channel=bct_abc123"))
+  }
+
+  @Test
   fun oversizedOrNonAsciiLinksNeverThrow() {
     for (raw in listOf(
       "popopx://service/biz.teahouse?fp=$fp&channel=$" + "a".repeat(3000),

@@ -17,10 +17,10 @@ import kotlinx.serialization.json.put
  * the MNN downloader uses. The gateway is HTTP-first: cards are fetched JSON, nothing rides SMP.
  *
  * Every request after redeem carries the three business headers; every card that comes back is
- * re-authenticated against the identity stored at connect time before a renderer sees it. Origin is a
- * deployment fact the link does not carry — the connect sheet collects it (https by default), but plain
- * `http://` is accepted because LAN test gateways are legitimate; card authenticity never depends on
- * transport, it depends on the Ed25519 chain.
+ * re-authenticated against the identity stored at connect time before a renderer sees it. Origin is the
+ * connect sheet's field — prefilled from the link's `gateway` hint when one parses, otherwise typed by
+ * the user (https by default), and plain `http://` is accepted because LAN test gateways are legitimate;
+ * card authenticity never depends on transport, it depends on the Ed25519 chain.
  */
 sealed class PopopxBusinessOutcome<out T> {
   data class Ok<T>(val value: T) : PopopxBusinessOutcome<T>()
@@ -64,6 +64,10 @@ object PopopxBusinessClient {
     }
     if (url.protocol != "https" && url.protocol != "http") return null
     if (url.host.isNullOrEmpty()) return null
+    // Credentials in a base URL are never legitimate here, and a port outside the wire range would only
+    // fail later as a transport error — refuse both at the grammar.
+    if (!url.userInfo.isNullOrEmpty()) return null
+    if (url.port != -1 && url.port !in 1..65_535) return null
     if (!url.query.isNullOrEmpty() || !url.ref.isNullOrEmpty()) return null
     return trimmed
   }
@@ -74,6 +78,7 @@ object PopopxBusinessClient {
     origin: String,
     token: String,
     clientNonce: String,
+    expectedServiceId: String,
     expectedFingerprintHex: String,
   ): PopopxBusinessOutcome<PopopxBusinessRedeemed> = withContext(Dispatchers.IO) {
     val body = buildJsonObject {
@@ -85,27 +90,50 @@ object PopopxBusinessClient {
     if (response.status !in 200..299) {
       return@withContext PopopxBusinessOutcome.Failure(response.errorCode(), response.errorDetail(), response.status)
     }
-    val root = response.tree() as? PopopxJsonValue.Obj
-      ?: return@withContext PopopxBusinessOutcome.Failure("gateway_error")
+    verifyRedeemResponse(response.tree(), expectedServiceId, expectedFingerprintHex)
+  }
 
-    val pairwise = PopopxBusinessJson.textAt(root.find("pairwise_connection_id")) ?: ""
-    if (!isPairwise(pairwise)) return@withContext PopopxBusinessOutcome.Failure("gateway_error")
-    val session = PopopxBusinessJson.textAt(root.find("session_token")) ?: ""
-    if (session.isEmpty() || session.length > 512) return@withContext PopopxBusinessOutcome.Failure("gateway_error")
+  /**
+   * The whole redeem binding chain over an already-parsed response — no I/O, so every tamper case is
+   * testable offline. The response binds the session to the link only if the merchant echoes the same
+   * service id (when it echoes a fingerprint, that must agree too), the key it names hashes back to the
+   * link's fingerprint, and the identity card authenticates under that key. Nothing is stored unless
+   * every step passes.
+   */
+  internal fun verifyRedeemResponse(
+    root: PopopxJsonValue?,
+    expectedServiceId: String,
+    expectedFingerprintHex: String,
+  ): PopopxBusinessOutcome<PopopxBusinessRedeemed> {
+    val obj = root as? PopopxJsonValue.Obj ?: return PopopxBusinessOutcome.Failure("gateway_error")
+    if (PopopxBusinessJson.boolAt(obj.find("ok")) != true) return PopopxBusinessOutcome.Failure("gateway_error")
 
-    val merchantObj = PopopxBusinessJson.objAt(root.find("merchant"))
-      ?: return@withContext PopopxBusinessOutcome.Failure("gateway_error")
+    val pairwise = PopopxBusinessJson.textAt(obj.find("pairwise_connection_id")) ?: ""
+    if (!isPairwise(pairwise)) return PopopxBusinessOutcome.Failure("gateway_error")
+    val session = PopopxBusinessJson.textAt(obj.find("session_token")) ?: ""
+    if (session.isEmpty() || session.length > 512) return PopopxBusinessOutcome.Failure("gateway_error")
+
+    val merchantObj = PopopxBusinessJson.objAt(obj.find("merchant"))
+      ?: return PopopxBusinessOutcome.Failure("gateway_error")
+    val serviceId = PopopxBusinessJson.textAt(merchantObj.find("service_id")) ?: ""
+    if (serviceId != expectedServiceId) return PopopxBusinessOutcome.Failure("card_service_mismatch")
+    val echoedFingerprint = PopopxBusinessJson.textAt(merchantObj.find("fingerprint"))
+    if (echoedFingerprint != null && echoedFingerprint.lowercase() != expectedFingerprintHex) {
+      return PopopxBusinessOutcome.Failure("card_fingerprint_mismatch")
+    }
     val publicKey = PopopxBusinessJson.textAt(merchantObj.find("service_public_key")) ?: ""
-    if (publicKey.isEmpty() || publicKey.length > 88) return@withContext PopopxBusinessOutcome.Failure("card_public_key_invalid")
+    if (publicKey.isEmpty() || publicKey.length > 88) {
+      return PopopxBusinessOutcome.Failure("card_public_key_invalid")
+    }
 
-    val scopes = consentScopes(root.find("consent"))
-    val cardText = response.cardText()
-      ?: return@withContext PopopxBusinessOutcome.Failure("gateway_error")
+    val scopes = consentScopes(obj.find("consent"))
+    val cardElement = obj.find("card") ?: return PopopxBusinessOutcome.Failure("gateway_error")
+    val cardText = PopopxBusinessJson.decodeText(cardElement)
     val card = when (val decoded = PopopxBusinessCard.decode(cardText, publicKey, expectedFingerprintHex)) {
       is PopopxBusinessDecode.Verified -> decoded.card
-      is PopopxBusinessDecode.Refused -> return@withContext PopopxBusinessOutcome.Failure(decoded.code)
+      is PopopxBusinessDecode.Refused -> return PopopxBusinessOutcome.Failure(decoded.code)
     }
-    PopopxBusinessOutcome.Ok(
+    return PopopxBusinessOutcome.Ok(
       PopopxBusinessRedeemed(
         pairwiseId = pairwise,
         sessionToken = session,
@@ -254,14 +282,6 @@ object PopopxBusinessClient {
       body?.let { PopopxBusinessJson.parse(it, PopopxBusinessLimits.MAXIMUM_RESPONSE_CHARACTERS) }
     } catch (e: PopopxJsonException) {
       null
-    }
-
-    fun cardText(): String? = (tree() as? PopopxJsonValue.Obj)?.find("card")?.let { element ->
-      try {
-        PopopxBusinessJson.decodeText(element)
-      } catch (e: PopopxJsonException) {
-        null
-      }
     }
 
     fun errorCode(): String {

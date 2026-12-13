@@ -208,6 +208,17 @@ class PopopxScanRouterTest {
     assertEquals("biz.teahouse", payload.link?.serviceId)
     assertEquals("bct_abc123", payload.link?.channel)
     assertIs<PopopxScannedPayload.BusinessLink>(classify(businessUri, anyLink))
+    // v1.2.0 vendor form: `token` and the `gateway` hint resolve at parse time and travel with the route.
+    val tokenUri = "popopx://service/biz.teahouse?fp=${"ab".repeat(32)}&token=bct_tok9" +
+      "&gateway=https%3A%2F%2Fmerchant.example.invalid%2F"
+    val tokenPayload = assertIs<PopopxScannedPayload.BusinessLink>(classify(tokenUri, anyLink))
+    assertEquals("bct_tok9", tokenPayload.link?.channel)
+    assertEquals("https://merchant.example.invalid", tokenPayload.link?.gateway)
+    // An explicit token without its prefix claims the route but has no usable payload.
+    val bareToken = assertIs<PopopxScannedPayload.BusinessLink>(
+      classify("popopx://service/biz.teahouse?fp=${"ab".repeat(32)}&token=no-prefix", anyLink)
+    )
+    assertNull(bareToken.link)
     // The prefix claims the route even when the payload is damaged: the sheet must be able to say
     // "invalid join link" — never fall through to Invalid or the chat planner.
     val damaged = assertIs<PopopxScannedPayload.BusinessLink>(classify("popopx://service/biz.teahouse"))
