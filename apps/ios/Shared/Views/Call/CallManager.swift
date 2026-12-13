@@ -43,7 +43,9 @@ class CallManager {
             guard let call = m.activeCall, call.callUUID == callUUID else { return }
             switch call.callState {
             case .waitCapabilities, .invitationSent, .invitationAccepted, .offerSent, .offerReceived, .answerReceived, .negotiated:
-                logger.debug("CallManager: call timed out before connecting")
+                // The state names where the handshake stalled: a `.negotiated` call died in ICE
+                // connectivity, an earlier state never got its answer across.
+                logger.debug("CallManager: call timed out before connecting (state=\(String(describing: call.callState), privacy: .public))")
                 self?.endCall(call: call) {}
             default:
                 break

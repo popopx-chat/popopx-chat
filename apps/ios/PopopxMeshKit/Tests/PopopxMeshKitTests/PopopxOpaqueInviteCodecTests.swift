@@ -164,6 +164,29 @@ struct PopopxOpaqueInviteCodecTests {
         #expect(throws: Failure.linkPrefixInvalid) { try Codec.uri(fromLink: "popopx:/invitation/" + code) }
     }
 
+    // MARK: Cross-client payloads
+
+    @Test("A one-time-link payload — an https address of the peer's SMP host with the key in the fragment — survives sealing and opening byte-exactly")
+    func oneTimeLinkPayloadShape() throws {
+        // The shape both clients mint for "Create 1-time link": a connectable https address whose
+        // fragment carries the contact key. A foreign client is the only other writer of this
+        // format, so a byte-exact roundtrip is what proves the two agree; the fragment in
+        // particular must not be re-encoded, trimmed or reordered on the way through.
+        let key = String(repeating: "A", count: 76) // base64url key material, as minted on device
+        let payload = "https://smp1.example.invalid/i#\(key)"
+        let nonce = Data((0..<Codec.nonceBytes).map { UInt8($0) })
+        let link = try #require(Codec.link(forURI: payload, nonce: nonce))
+        #expect(link.hasPrefix(Codec.linkPrefix))
+        #expect(try Codec.uri(fromLink: link) == payload)
+        #expect(try #require(Codec.uriIfOpaqueLink(link)) == payload)
+        // The fragment arrives byte-identical — it is the key, not display data.
+        let opened = try Codec.uri(fromLink: link)
+        #expect(opened.split(separator: "#").last == Substring(key))
+        // A payload sealed elsewhere (any nonce, any client) opens all the same.
+        let foreign = Codec.linkPrefix + rawEnvelope(payload: payload, nonce: nonce)
+        #expect(try Codec.uri(fromLink: foreign) == payload)
+    }
+
     // MARK: Sealing side — the strict half
 
     @Test("An smp:// address is never minted, even though it is still readable")

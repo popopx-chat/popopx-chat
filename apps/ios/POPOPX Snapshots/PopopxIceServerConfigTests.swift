@@ -176,3 +176,81 @@ final class PopopxIceServerConfigTests: XCTestCase {
                        "every relay endpoint must resolve into a credentialed group")
     }
 }
+
+/// The teardown classifier added after the 2026-12-13 cross-platform round: when a call dies
+/// before ICE connects, the log must say whether this side gathered anything and whether the
+/// peer offered any path beyond host candidates, so "the peer has no usable STUN/TURN" cannot be
+/// mistaken for "our network is down". All candidate lines below are synthetic (`TEST-NET-1`).
+final class PopopxIceTeardownDiagnosisTests: XCTestCase {
+
+    private func candidateLine(_ type: String) -> String {
+        "candidate:842163049 1 udp 1677729535 192.0.2.10 55000 typ \(type) generation 0 ufrag AbCd network-id 1"
+    }
+
+    // MARK: - Candidate-line parsing
+
+    func testCandidateTypeTokenIsReadForEveryStandardType() {
+        for type in ["host", "srflx", "prflx", "relay"] {
+            XCTAssertEqual(WebRTCClient.candidateType(in: candidateLine(type)), type, "typ \(type) not read")
+        }
+    }
+
+    func testCandidateLineWithoutTypReadsNil() {
+        XCTAssertNil(WebRTCClient.candidateType(in: "candidate:842163049 1 udp 1677729535 192.0.2.10 55000"))
+        XCTAssertNil(WebRTCClient.candidateType(in: ""))
+        // A trailing `typ` with no value must not fabricate one.
+        XCTAssertNil(WebRTCClient.candidateType(in: "candidate:x 1 udp 1 192.0.2.10 55000 typ"))
+    }
+
+    // MARK: - Tally
+
+    func testTallyCountsEachTypeAndKeepsZerosVisible() {
+        var tally = IceCandidateTally()
+        for type in ["host", "srflx", "srflx", "relay", "weird"] {
+            tally.add(sdp: candidateLine(type))
+        }
+        XCTAssertEqual(tally.host, 1)
+        XCTAssertEqual(tally.srflx, 2)
+        XCTAssertEqual(tally.relay, 1)
+        XCTAssertEqual(tally.unknown, 1)
+        XCTAssertEqual(tally.total, 5)
+        XCTAssertEqual(tally.reflexiveOrRelay, 3)
+        // Zero rows stay in the summary: a zero must read as a measurement, not a missing field.
+        XCTAssertEqual(tally.summary, "host 1, srflx 2, relay 1, unknown 1")
+        XCTAssertEqual(IceCandidateTally().summary, "host 0, srflx 0, relay 0")
+    }
+
+    // MARK: - Teardown diagnosis
+
+    func testTeardownClassification() {
+        // A silent local side outranks everything: nothing can be concluded about the peer.
+        XCTAssertEqual(
+            WebRTCClient.diagnoseTeardown(local: IceCandidateTally(), remote: IceCandidateTally().adding(candidateLine("srflx"))),
+            .localNoCandidates)
+        // Local gathering is fine, the peer sent nothing: peer ICE/TURN unreachable.
+        let local = IceCandidateTally().adding(candidateLine("host")).adding(candidateLine("srflx"))
+        XCTAssertEqual(
+            WebRTCClient.diagnoseTeardown(local: local, remote: IceCandidateTally()),
+            .peerNoCandidates)
+        // Local even has a relay, but the peer offered host candidates only — the D2 shape from
+        // the cross-platform round: the peer has no usable STUN/TURN.
+        let relayLocal = local.adding(candidateLine("relay"))
+        let hostOnlyRemote = IceCandidateTally().adding(candidateLine("host")).adding(candidateLine("host"))
+        XCTAssertEqual(
+            WebRTCClient.diagnoseTeardown(local: relayLocal, remote: hostOnlyRemote),
+            .peerHostOnly)
+        // Both sides offered reflexive/relay paths: a pair failure, not a configuration gap.
+        let fullRemote = hostOnlyRemote.adding(candidateLine("srflx"))
+        XCTAssertEqual(
+            WebRTCClient.diagnoseTeardown(local: relayLocal, remote: fullRemote),
+            .pairFailed)
+    }
+}
+
+private extension IceCandidateTally {
+    func adding(_ sdp: String) -> IceCandidateTally {
+        var copy = self
+        copy.add(sdp: sdp)
+        return copy
+    }
+}

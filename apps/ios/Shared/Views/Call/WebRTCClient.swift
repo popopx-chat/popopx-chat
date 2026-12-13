@@ -67,6 +67,10 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
     private let rtcAudioSession =  RTCAudioSession.sharedInstance()
     private let audioQueue = DispatchQueue(label: "com.popopxchat.popopx.audio")
     private let endCallLock = NSLock()
+    // Written from WebRTC's callback threads, read at teardown on whichever queue ends the call.
+    private let iceTallyLock = NSLock()
+    private var localIceTally = IceCandidateTally()
+    private var remoteIceTally = IceCandidateTally()
     private var sendCallResponse: (WVAPIMessage) async -> Void
     var activeCall: Call?
     var notConnectedCall: NotConnectedCall?
@@ -340,6 +344,7 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
         if relay == true && !hasTurnRelay {
             logger.error("WebRTCClient: relay-only transport was requested for this call, but no TURN relay is among its ICE servers, so media cannot connect on a network that blocks direct paths. \(Self.turnConfiguration.summary, privacy: .public)")
         }
+        resetIceTallies()
         let connection = createPeerConnection(chosenIceServers, relay)
         connection.delegate = self
         let device = notConnectedCall?.device ?? .front
@@ -412,6 +417,10 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
 
     // Spec: spec/services/calls.md#addIceCandidates
     func addIceCandidates(_ connection: RTCPeerConnection, _ remoteIceCandidates: [RTCIceCandidate]) {
+        if !remoteIceCandidates.isEmpty {
+            let totals = noteRemoteIceCandidates(remoteIceCandidates)
+            logger.debug("WebRTCClient: received remote ICE candidates: \(remoteIceCandidates.count) this batch, totals [\(totals.summary, privacy: .public)]")
+        }
         remoteIceCandidates.forEach { candidate in
             connection.add(candidate.toWebRTCCandidate()) { error in
                 if let error = error {
@@ -419,6 +428,28 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
                 }
             }
         }
+    }
+
+    private func resetIceTallies() {
+        iceTallyLock.lock(); defer { iceTallyLock.unlock() }
+        localIceTally = IceCandidateTally()
+        remoteIceTally = IceCandidateTally()
+    }
+
+    private func noteLocalIceCandidate(_ sdp: String) {
+        iceTallyLock.lock(); defer { iceTallyLock.unlock() }
+        localIceTally.add(sdp: sdp)
+    }
+
+    private func noteRemoteIceCandidates(_ candidates: [RTCIceCandidate]) -> IceCandidateTally {
+        iceTallyLock.lock(); defer { iceTallyLock.unlock() }
+        for candidate in candidates { remoteIceTally.add(sdp: candidate.candidate) }
+        return remoteIceTally
+    }
+
+    private func iceTallies() -> (local: IceCandidateTally, remote: IceCandidateTally) {
+        iceTallyLock.lock(); defer { iceTallyLock.unlock() }
+        return (localIceTally, remoteIceTally)
     }
 
     // Spec: spec/services/calls.md#sendCallCommand
@@ -1037,6 +1068,7 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
         endCallLock.unlock()
         guard let call else { return }
         logger.debug("WebRTCClient: ending the call")
+        logIceTeardownDiagnosisIfNeverConnected(call)
         call.reconnection?.cancel()
         call.iceRestarts?.cancel()
         call.connection.close()
@@ -1045,6 +1077,19 @@ final class WebRTCClient: NSObject, RTCVideoViewDelegate, RTCFrameEncryptorDeleg
         call.frameDecryptor?.delegate = nil
         (call.localCamera as? RTCCameraVideoCapturer)?.stopCapture()
         audioSessionToDefaults()
+    }
+
+    /// One line saying which network to blame when a call dies before ICE connected. Skipped for
+    /// calls that did connect: an ordinary hang-up says nothing about the networks.
+    private func logIceTeardownDiagnosisIfNeverConnected(_ call: Call) {
+        guard !call.wasConnected else { return }
+        if call.connection.iceGatheringState == .new {
+            logger.debug("WebRTCClient: ICE teardown: the call ended before ICE gathering started")
+            return
+        }
+        let tallies = iceTallies()
+        let diagnosis = Self.diagnoseTeardown(local: tallies.local, remote: tallies.remote)
+        logger.debug("WebRTCClient: ICE teardown diagnosis (never connected): local [\(tallies.local.summary, privacy: .public)] remote [\(tallies.remote.summary, privacy: .public)] — \(diagnosis.rawValue, privacy: .public)")
     }
 
     func untilIceComplete(timeoutMs: UInt64, stepMs: UInt64, action: @escaping () async -> Void) async {
@@ -1188,10 +1233,15 @@ extension WebRTCClient: RTCPeerConnectionDelegate {
 
     func peerConnection(_ connection: RTCPeerConnection, didChange newState: RTCIceGatheringState) {
         logger.debug("connection new gathering state: \(newState.toString() ?? "" + newState.rawValue.description)")
+        if newState == .complete {
+            let totals = iceTallies().local
+            logger.debug("WebRTCClient: local ICE gathering complete: \(totals.total) candidates [\(totals.summary, privacy: .public)]")
+        }
     }
 
     func peerConnection(_ connection: RTCPeerConnection, didGenerate candidate: WebRTC.RTCIceCandidate) {
 //        logger.debug("Connection generated candidate \(candidate.debugDescription)")
+        noteLocalIceCandidate(candidate.sdp)
         Task {
             await self.activeCall?.iceCandidates.append(candidate.toCandidate(nil, nil))
         }
@@ -1221,6 +1271,11 @@ extension WebRTCClient: RTCPeerConnectionDelegate {
                    let localStats = stats.statistics[localId],
                    let remoteStats = stats.statistics[remoteId]
                 {
+                    let localType = localStats.values["candidateType"] as? String ?? "unknown"
+                    let remoteType = remoteStats.values["candidateType"] as? String ?? "unknown"
+                    let localProtocol = localStats.values["protocol"] as? String ?? "unknown"
+                    let remoteProtocol = remoteStats.values["protocol"] as? String ?? "unknown"
+                    logger.debug("WebRTCClient: selected candidate pair: local \(localType, privacy: .public) (\(localProtocol, privacy: .public)) / remote \(remoteType, privacy: .public) (\(remoteProtocol, privacy: .public))")
                     Task {
                         await self.sendCallResponse(.init(
                             corrId: nil,
@@ -1248,6 +1303,23 @@ extension WebRTCClient: RTCPeerConnectionDelegate {
 }
 
 extension WebRTCClient {
+    /// The `typ <type>` token of a candidate line (`candidate:… typ host …`), or nil when absent.
+    static func candidateType(in sdp: String) -> String? {
+        let parts = sdp.split(separator: " ")
+        guard let i = parts.firstIndex(of: "typ"), parts.index(after: i) < parts.endIndex else { return nil }
+        return String(parts[parts.index(after: i)])
+    }
+
+    /// The verdict for one never-connected teardown, from the two sides' inventories. A silent
+    /// local side outranks everything: without candidates here, nothing can be concluded about
+    /// the peer.
+    static func diagnoseTeardown(local: IceCandidateTally, remote: IceCandidateTally) -> IceTeardownDiagnosis {
+        if local.total == 0 { return .localNoCandidates }
+        if remote.total == 0 { return .peerNoCandidates }
+        if remote.reflexiveOrRelay == 0 { return .peerHostOnly }
+        return .pairFailed
+    }
+
     static func isAuthorized(for type: AVMediaType) async -> Bool {
         let status = AVCaptureDevice.authorizationStatus(for: type)
         var isAuthorized = status == .authorized
@@ -1542,4 +1614,48 @@ private final class VP8DecoderFactory: NSObject, RTCVideoDecoderFactory {
     func createDecoder(_ info: RTCVideoCodecInfo) -> RTCVideoDecoder? { RTCVideoDecoderVP8.vp8Decoder() }
 
     func supportedCodecs() -> [RTCVideoCodecInfo] { RTCVideoDecoderVP8.supportedCodecs() }
+}
+
+// MARK: - ICE teardown diagnostics
+
+/// Candidate-type inventory of one side of a call, read from the `typ <type>` token of the
+/// candidate lines themselves. Logged whole when a call ends before connecting, so a peer that
+/// never offered a reachable path can be told apart from a local network that gathered nothing.
+struct IceCandidateTally: Equatable {
+    var host = 0
+    var srflx = 0
+    var prflx = 0
+    var relay = 0
+    var unknown = 0
+
+    var total: Int { host + srflx + prflx + relay + unknown }
+    var reflexiveOrRelay: Int { srflx + prflx + relay }
+
+    mutating func add(sdp: String) {
+        switch WebRTCClient.candidateType(in: sdp) {
+        case "host": host += 1
+        case "srflx": srflx += 1
+        case "prflx": prflx += 1
+        case "relay": relay += 1
+        default: unknown += 1
+        }
+    }
+
+    /// Long-standing rows stay visible even at zero, so a zero reads as a measurement, not a
+    /// missing field; less common types appear only when they occur.
+    var summary: String {
+        var parts = ["host \(host)", "srflx \(srflx)", "relay \(relay)"]
+        if prflx > 0 { parts.append("prflx \(prflx)") }
+        if unknown > 0 { parts.append("unknown \(unknown)") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// Which network to blame when a call ends before ICE connected. Log-only by design: the verdict
+/// never becomes user-facing copy, so it needs no localization and cannot misfire on hang-ups.
+enum IceTeardownDiagnosis: String {
+    case localNoCandidates = "local network down — this side gathered no ICE candidates"
+    case peerNoCandidates = "peer ICE/TURN unreachable — the peer sent no ICE candidates; local ICE is fine"
+    case peerHostOnly = "peer has no usable STUN/TURN — it sent only host candidates, so only a same-network direct path could ever form"
+    case pairFailed = "both sides offered paths (reflexive or relay among them) but no candidate pair succeeded"
 }
