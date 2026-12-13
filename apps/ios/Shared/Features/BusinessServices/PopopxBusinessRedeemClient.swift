@@ -36,6 +36,8 @@
 //  Nothing production is compiled in. The link may carry `gateway`/`host`; otherwise the user-configured
 //  endpoint is used (`popopx.business.gateway` in UserDefaults, then `PopopxBusinessGatewayBaseURL` in
 //  Info.plist). With neither, the join refuses with `.noGateway` instead of guessing an address.
+//  Addresses are TLS-only; plain `http://` survives solely for loopback test gateways (`127.0.0.1`,
+//  `localhost`), never for an arbitrary host.
 //
 
 import CryptoKit
@@ -64,19 +66,20 @@ enum PopopxBusinessGateway {
         return nil
     }
 
-    /// `https://host[:port][/path]`, or `http://` for local-development gateways. Credentials, query and
-    /// fragment are refused — the base URL is concatenated with the redeem path, and anything that could
-    /// change where that path lands must not survive. Trailing slashes are dropped.
+    /// `https://host[:port][/path]`. Plain `http://` is accepted only for the loopback test gateways
+    /// (`127.0.0.1`, `localhost`); every other cleartext host, scheme or hostless URL is refused.
+    /// Credentials, query and fragment are refused — the base URL is concatenated with the redeem path,
+    /// and anything that could change where that path lands must not survive. Trailing slashes are dropped.
     static func normalizedBaseURL(_ raw: String) -> String? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= PopopxBusinessLimits.maximumGatewayCharacters else { return nil }
         guard let components = URLComponents(string: text),
               let scheme = components.scheme?.lowercased(),
-              scheme == "https" || scheme == "http",
               let host = components.host, !host.isEmpty,
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil
         else { return nil }
+        guard scheme == "https" || (scheme == "http" && isLoopbackHost(host)) else { return nil }
         var path = components.path
         while path.hasSuffix("/") { path.removeLast() }
         let hostPart = host.contains(":") ? "[\(host)]" : host
@@ -84,6 +87,13 @@ enum PopopxBusinessGateway {
         if let port = components.port { rebuilt += ":\(port)" }
         rebuilt += path
         return rebuilt
+    }
+
+    /// The only hosts plain `http://` may name. Exact match on purpose: a name that merely resolves to
+    /// loopback, or an address that looks like it, is not the loopback test-gateway allowance.
+    private static func isLoopbackHost(_ host: String) -> Bool {
+        let lowered = host.lowercased()
+        return lowered == "localhost" || lowered == "127.0.0.1"
     }
 
     static func redeemURL(base: String) -> URL? {

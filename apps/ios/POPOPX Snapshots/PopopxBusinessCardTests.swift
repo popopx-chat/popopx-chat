@@ -73,6 +73,25 @@ final class PopopxBusinessCardTests: XCTestCase {
         XCTAssertEqual(parsed.channel, "abc/def.ghi")
     }
 
+    func testJoinLinkPercentDecodesTheGatewayHintAndKeepsCleartextToLoopback() throws {
+        let (_, fp) = mintKey()
+        let https = try XCTUnwrap(PopopxServiceLink.parse(
+            "popopx://service/shop.one?fp=\(fp)&channel=bct_chan&gateway=https%3A%2F%2Fgw.example.invalid%2Fbase"
+        ))
+        XCTAssertEqual(https.gateway, "https://gw.example.invalid/base", "the %-encoded hint is URL-decoded")
+
+        let loopback = try XCTUnwrap(PopopxServiceLink.parse(
+            "popopx://service/shop.one?fp=\(fp)&channel=bct_chan&gateway=http%3A%2F%2Flocalhost%3A8090"
+        ))
+        XCTAssertEqual(loopback.gateway, "http://localhost:8090")
+
+        let cleartext = try XCTUnwrap(PopopxServiceLink.parse(
+            "popopx://service/shop.one?fp=\(fp)&channel=bct_chan&gateway=http%3A%2F%2Fshop.example.com"
+        ))
+        XCTAssertNil(cleartext.gateway, "cleartext beyond loopback never survives the grammar")
+        XCTAssertEqual(cleartext.redeemToken, "bct_chan", "only the address hint dies, not the token")
+    }
+
     func testJoinLinkIgnoresUnknownParameters() throws {
         let (_, fp) = mintKey()
         let text = "popopx://service/shop.one?ref=pamphlet&fp=\(fp)&channel=tok"

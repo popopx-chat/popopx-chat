@@ -186,11 +186,17 @@ final class PopopxBusinessRedeemTests: XCTestCase {
         )))
         XCTAssertEqual(carried.gateway, "https://gateway.example.invalid")
 
+        // Plain http survives only for loopback test gateways; cleartext to any other host is refused.
         let viaHost = try XCTUnwrap(PopopxServiceLink.parse(link(
             fingerprint: fp,
-            extra: "channel=bct_a&host=\(percentEncoded("http://192.0.2.10:8090"))"
+            extra: "channel=bct_a&host=\(percentEncoded("http://127.0.0.1:8090"))"
         )))
-        XCTAssertEqual(viaHost.gateway, "http://192.0.2.10:8090", "http gateways are allowed for local suites")
+        XCTAssertEqual(viaHost.gateway, "http://127.0.0.1:8090", "loopback http is the local-suite allowance")
+        XCTAssertNotNil(PopopxBusinessGateway.normalizedBaseURL("http://localhost:8090"))
+        XCTAssertNil(PopopxBusinessGateway.normalizedBaseURL("http://192.0.2.10:8090"),
+                     "cleartext is loopback-only")
+        XCTAssertNil(PopopxBusinessGateway.normalizedBaseURL("http://shop.example.com"),
+                     "cleartext is loopback-only")
 
         let gatewayWins = try XCTUnwrap(PopopxServiceLink.parse(link(
             fingerprint: fp,
@@ -402,6 +408,75 @@ final class PopopxBusinessRedeemTests: XCTestCase {
         guard case .success = outcome else { return XCTFail("expected success, got \(outcome)") }
         XCTAssertEqual(transport.requests.first?.url.absoluteString,
                        "https://carried.example.invalid/api/v1/business/connect/redeem")
+    }
+
+    /// The required no-preset leg: neither UserDefaults nor Info.plist names an endpoint, and the join
+    /// succeeds purely on the decoded `&gateway=` hint — parse, request URL and stored receipt all agree.
+    func testCarriedGatewayAloneCompletesTheRedeemWithoutAConfiguredEndpoint() async throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let fixture = receiptFixture(key: key)
+        let transport = RedeemTransportStub(fixture.response)
+        let redeemer = client(transport: transport, gateway: nil)
+        let carried = "https://carried.example.invalid"
+        let parsed = try XCTUnwrap(PopopxServiceLink.parse(link(
+            fingerprint: fixture.fingerprint,
+            extra: "channel=bct_token-1&gateway=\(percentEncoded(carried))"
+        )))
+        XCTAssertEqual(parsed.gateway, carried, "the percent-encoded https hint must URL-decode")
+
+        let outcome = await redeemer.redeem(link: parsed)
+        guard case let .success(receipt) = outcome else {
+            return XCTFail("expected success, got \(outcome)")
+        }
+        XCTAssertEqual(receipt.gateway, carried, "the receipt carries the endpoint actually used")
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(request.url.absoluteString, "\(carried)/api/v1/business/connect/redeem")
+        XCTAssertEqual(request.body["token"] as? String, "bct_token-1")
+        XCTAssertEqual(request.body["client_nonce"] as? String,
+                       redeemer.nonce(for: carried, serviceId: "shop.one"),
+                       "the nonce is keyed by the carried gateway")
+    }
+
+    /// Loopback plain-http is the local-suite allowance and must reach the request unchanged.
+    func testLoopbackHttpGatewayServesTheLocalSuiteRedeem() async throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let fixture = receiptFixture(key: key)
+        let transport = RedeemTransportStub(fixture.response)
+        let redeemer = client(transport: transport, gateway: nil)
+        let parsed = try XCTUnwrap(PopopxServiceLink.parse(link(
+            fingerprint: fixture.fingerprint,
+            extra: "channel=bct_token-1&gateway=\(percentEncoded("http://127.0.0.1:8090"))"
+        )))
+        let outcome = await redeemer.redeem(link: parsed)
+        guard case .success = outcome else { return XCTFail("expected success, got \(outcome)") }
+        XCTAssertEqual(transport.requests.first?.url.absoluteString,
+                       "http://127.0.0.1:8090/api/v1/business/connect/redeem")
+    }
+
+    /// An illegal `gateway` scheme dies at validation: the hint never becomes a request, and with no
+    /// configured endpoint the join refuses with `.noGateway` before any network call.
+    func testIllegalGatewaySchemeIsRefusedBeforeAnyNetwork() async throws {
+        let fp = hexSHA256(Data("k".utf8))
+        let refusedHints = [
+            "ftp://gw.example.invalid",
+            "http://gw.example.invalid",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+        ]
+        for hint in refusedHints {
+            XCTAssertNil(PopopxBusinessGateway.normalizedBaseURL(hint), hint)
+            let parsed = try XCTUnwrap(PopopxServiceLink.parse(link(
+                fingerprint: fp,
+                extra: "channel=bct_a&gateway=\(percentEncoded(hint))"
+            )), hint)
+            XCTAssertNil(parsed.gateway, "an illegal scheme must not survive the grammar: \(hint)")
+            XCTAssertEqual(parsed.redeemToken, "bct_a", "only the address hint dies; the token stays valid")
+
+            let transport = RedeemTransportStub((200, Data()))
+            let outcome = await client(transport: transport, gateway: nil).redeem(link: parsed)
+            XCTAssertEqual(outcome, .failure(.noGateway), hint)
+            XCTAssertTrue(transport.requests.isEmpty, "an illegal gateway must not be contacted: \(hint)")
+        }
     }
 
     // MARK: - 4 · Session persistence
