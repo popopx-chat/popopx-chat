@@ -1200,12 +1200,21 @@ fun ChatLayout(
                 .align(Alignment.BottomCenter)
                 .imePadding()
                 .navigationBarsPadding()
-                // Same lane as the message list above, so the composer sits under the centered
-                // messages on a wide window instead of spanning more than they do.
-                .then(if (appPlatform.isAndroid) Modifier.widthIn(max = PopopxContentMaxWidth) else Modifier)
                 .then(if (oneHandUI.value && chatBottomBar.value) Modifier.padding(bottom = AppBarHeight * fontSizeSqrtMultiplier) else Modifier)
+                // `AdaptingBottomPaddingLayout` places its layoutId child itself at x=0, so
+                // `align(BottomCenter)` never centers it: span the full content width here and let
+                // the inner lane cap and center the composer (`widthIn` must be outermost, or the
+                // lane's own `fillMaxWidth` receives fixed constraints and defeats it).
+                .then(if (appPlatform.isAndroid) Modifier.fillMaxWidth() else Modifier),
+              contentAlignment = Alignment.BottomCenter
             ) {
-              composeView(composeViewFocusRequester)
+              if (appPlatform.isAndroid) {
+                Box(Modifier.widthIn(max = PopopxContentMaxWidth).fillMaxWidth()) {
+                  composeView(composeViewFocusRequester)
+                }
+              } else {
+                composeView(composeViewFocusRequester)
+              }
             }
           }
         }
