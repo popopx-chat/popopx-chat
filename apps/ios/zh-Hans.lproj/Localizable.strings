@@ -11350,3 +11350,8 @@ alert title */
 "Waiting for the signed receipt…" = "正在等待签名回执…";
 "While on Wi-Fi and charging (or above 50% battery, after you confirm), this phone can pass cached encrypted fragments to other subscribers. It never serves decrypted content." = "在连接 Wi-Fi 且正在充电（或经你确认后电量高于 50%）时，此手机可以把已缓存的加密分片传给其他订阅者。它从不提供解密内容。";
 "While this phone is on Wi-Fi and charging, it relays cached encrypted fragments to other subscribers. The creator receives a signed work report and can issue a badge or unlock time." = "当此手机连接 Wi-Fi 且正在充电时，会把已缓存的加密分片中继给其他订阅者。创作者会收到签名的工作报告，并可签发徽章或解锁时长。";
+"Shard sharing privacy" = "Shard sharing privacy";
+"Allow public direct acceleration" = "Allow public direct acceleration";
+"Off by default. Shard sharing uses the POPOPX encrypted relay so peers never see your IP. Direct connections are used only on the same local Wi-Fi with a nearby Cabin peer, or when you turn this on." = "Off by default. Shard sharing uses the POPOPX encrypted relay so peers never see your IP. Direct connections are used only on the same local Wi-Fi with a nearby Cabin peer, or when you turn this on.";
+"Only members who follow this channel can request its encrypted fragments; cross-channel subscription lists are never shared." = "Only members who follow this channel can request its encrypted fragments; cross-channel subscription lists are never shared.";
+"Cached fragments are ciphertext only and are cleaned up automatically: oldest unused fragments are evicted first, and every fragment expires after 24 hours." = "Cached fragments are ciphertext only and are cleaned up automatically: oldest unused fragments are evicted first, and every fragment expires after 24 hours.";

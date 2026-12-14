@@ -202,8 +202,27 @@ final class PopopxChannelResourceLoader: NSObject, AVAssetResourceLoaderDelegate
                 break // a cache hit that no longer verifies is refetched from the signed URL
             }
         }
-        guard let url = URL(string: piece.shard.url),
-              let ciphertext = await PopopxShardFetch.fetch(url: url, maximumBytes: piece.shard.bytes) else {
+        guard let url = URL(string: piece.shard.url) else {
+            return .failure(.size)
+        }
+        let policy = await MainActor.run { () -> (allowPublicDirect: Bool, onWifi: Bool) in
+            let store = PopopxChannelsStore.shared
+            store.loadIfNeeded()
+            PopopxChannelPowerMonitor.shared.start()
+            return (
+                allowPublicDirect: store.allowPublicDirectAcceleration,
+                onWifi: PopopxChannelPowerMonitor.shared.onWifi
+            )
+        }
+        guard PopopxChannelsPrivacy.mayFetchDirectly(
+            url: url,
+            allowPublicDirectAcceleration: policy.allowPublicDirect,
+            onWiFi: policy.onWifi,
+            sameLocalWiFiCabin: false
+        ) else {
+            return .failure(.size)
+        }
+        guard let ciphertext = await PopopxShardFetch.fetch(url: url, maximumBytes: piece.shard.bytes) else {
             return .failure(.size)
         }
         switch PopopxShardPipeline.open(video: video, shard: piece.shard, ciphertext: ciphertext, nodeKey: nodeKey) {

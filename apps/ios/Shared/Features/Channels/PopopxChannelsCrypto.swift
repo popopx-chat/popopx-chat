@@ -79,10 +79,13 @@ enum PopopxShardPipeline {
     static func fetchAndOpen(
         video: PopopxChannelVideo,
         shard: PopopxChannelShard,
-        nodeKey: Data
+        nodeKey: Data,
+        headers: [String: String] = [:]
     ) async -> PopopxShardVerdict {
         guard let url = URL(string: shard.url),
-              let ciphertext = await PopopxShardFetch.fetch(url: url, maximumBytes: shard.bytes) else {
+              let ciphertext = await PopopxShardFetch.fetch(
+                  url: url, maximumBytes: shard.bytes, headers: headers
+              ) else {
             return .refused(.size)
         }
         return open(video: video, shard: shard, ciphertext: ciphertext, nodeKey: nodeKey)
@@ -235,7 +238,7 @@ enum PopopxShardFetch {
 
     /// Download `url` into memory, failing (nil) on anything unexpected: non-http(s), non-2xx,
     /// oversize, timeout, transport error.
-    static func fetch(url: URL, maximumBytes: Int64) async -> Data? {
+    static func fetch(url: URL, maximumBytes: Int64, headers: [String: String] = [:]) async -> Data? {
         let scheme = url.scheme?.lowercased() ?? ""
         guard scheme == "http" || scheme == "https", maximumBytes > 0 else { return nil }
         let configuration = URLSessionConfiguration.ephemeral
@@ -253,6 +256,9 @@ enum PopopxShardFetch {
             let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: queue)
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
+            for (name, value) in headers {
+                request.setValue(value, forHTTPHeaderField: name)
+            }
             let task = session.dataTask(with: request)
             box.attach(session: session, task: task)
             task.resume()

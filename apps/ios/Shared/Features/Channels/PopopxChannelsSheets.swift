@@ -725,6 +725,27 @@ struct PopopxChannelsSettingsSheet: View {
             }
 
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                Text(ChannelsCopy.settingsPrivacyTitle)
+                    .font(PopopxType.sectionHeader)
+                    .foregroundStyle(PopopxPalette.label)
+                Toggle(isOn: Binding(
+                    get: { store.allowPublicDirectAcceleration },
+                    set: { store.setAllowPublicDirectAcceleration($0) }
+                )) {
+                    Text(ChannelsCopy.settingsAllowPublicDirect)
+                        .font(PopopxType.secondary)
+                        .foregroundStyle(PopopxPalette.label)
+                }
+                .tint(PopopxPalette.brand)
+                PopopxChannelsNote(text: ChannelsCopy.settingsPublicDirectExplainer)
+                PopopxChannelsNote(text: ChannelsCopy.settingsMemberScopeNote)
+                PopopxChannelsNote(
+                    text: ChannelsCopy.settingsCachePolicyNote,
+                    tint: PopopxPalette.labelHint
+                )
+            }
+
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
                 Text(ChannelsCopy.settingsClearCache)
                     .font(PopopxType.sectionHeader)
                     .foregroundStyle(PopopxPalette.label)

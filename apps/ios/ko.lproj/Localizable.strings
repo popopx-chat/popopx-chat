@@ -5948,3 +5948,8 @@
 "Waiting for the signed receipt…" = "서명된 영수증을 기다리는 중…";
 "While on Wi-Fi and charging (or above 50% battery, after you confirm), this phone can pass cached encrypted fragments to other subscribers. It never serves decrypted content." = "Wi-Fi에 연결되고 충전 중일 때(또는 확인 후 배터리 50% 초과) 이 휴대폰은 캐시된 암호화 조각을 다른 구독자에게 전달할 수 있습니다. 복호화된 콘텐츠는 절대 제공하지 않습니다.";
 "While this phone is on Wi-Fi and charging, it relays cached encrypted fragments to other subscribers. The creator receives a signed work report and can issue a badge or unlock time." = "이 휴대폰이 Wi-Fi에 연결되고 충전 중이면 캐시된 암호화 조각을 다른 구독자에게 중계합니다. 크리에이터는 서명된 작업 보고서를 받고 배지나 잠금 해제 시간을 발급할 수 있습니다.";
+"Shard sharing privacy" = "Shard sharing privacy";
+"Allow public direct acceleration" = "Allow public direct acceleration";
+"Off by default. Shard sharing uses the POPOPX encrypted relay so peers never see your IP. Direct connections are used only on the same local Wi-Fi with a nearby Cabin peer, or when you turn this on." = "Off by default. Shard sharing uses the POPOPX encrypted relay so peers never see your IP. Direct connections are used only on the same local Wi-Fi with a nearby Cabin peer, or when you turn this on.";
+"Only members who follow this channel can request its encrypted fragments; cross-channel subscription lists are never shared." = "Only members who follow this channel can request its encrypted fragments; cross-channel subscription lists are never shared.";
+"Cached fragments are ciphertext only and are cleaned up automatically: oldest unused fragments are evicted first, and every fragment expires after 24 hours." = "Cached fragments are ciphertext only and are cleaned up automatically: oldest unused fragments are evicted first, and every fragment expires after 24 hours.";

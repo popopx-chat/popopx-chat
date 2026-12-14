@@ -87,6 +87,8 @@ final class PopopxChannelPowerMonitor: ObservableObject {
 /// the cache directory and must match the snapshot's declared ciphertext length.
 final class PopopxChannelMirrorServer: @unchecked Sendable {
     private let shardsByVideo: [String: [PopopxChannelShard]]
+    private let scope: PopopxChannelMirrorScope
+    let exposeOnLocalNetwork: Bool
     private let onServed: (@Sendable (Int64) -> Void)?
     private let queue = DispatchQueue(label: "com.popopx.channels.mirror.listener")
     private let connectionQueue = DispatchQueue(label: "com.popopx.channels.mirror.connections", attributes: .concurrent)
@@ -95,12 +97,19 @@ final class PopopxChannelMirrorServer: @unchecked Sendable {
     private var resolvedPort: UInt16?
     private var stopped = false
 
-    init(videos: [PopopxChannelVideo], onServed: (@Sendable (Int64) -> Void)? = nil) {
+    init(
+        videos: [PopopxChannelVideo],
+        scope: PopopxChannelMirrorScope,
+        exposeOnLocalNetwork: Bool = false,
+        onServed: (@Sendable (Int64) -> Void)? = nil
+    ) {
         var map: [String: [PopopxChannelShard]] = [:]
         for video in videos {
             map[video.id] = video.shards
         }
         shardsByVideo = map
+        self.scope = scope
+        self.exposeOnLocalNetwork = exposeOnLocalNetwork
         self.onServed = onServed
     }
 
@@ -110,10 +119,14 @@ final class PopopxChannelMirrorServer: @unchecked Sendable {
         return resolvedPort
     }
 
-    /// Start listening on an ephemeral TCP port; returns the bound port.
+    /// Start listening on an ephemeral TCP port; returns the bound port. Without an explicit
+    /// opt-in the listener binds only to loopback so no LAN/public interface sees the port.
     func start() async throws -> UInt16 {
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
+        if !exposeOnLocalNetwork {
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        }
         let newListener = try NWListener(using: parameters, on: .any)
 
         let readyBox = PortReadyBox()
@@ -178,8 +191,12 @@ final class PopopxChannelMirrorServer: @unchecked Sendable {
     }
 
     private func respond(_ connection: NWConnection, header: Data) {
-        guard let text = String(data: header, encoding: .utf8),
-              let requestLine = text.split(separator: "\r\n", maxSplits: 1, omittingEmptySubsequences: false).first else {
+        guard let text = String(data: header, encoding: .utf8) else {
+            send(connection, status: "400 Bad Request", body: Data())
+            return
+        }
+        let lines = text.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else {
             send(connection, status: "400 Bad Request", body: Data())
             return
         }
@@ -193,6 +210,20 @@ final class PopopxChannelMirrorServer: @unchecked Sendable {
             send(connection, status: "400 Bad Request", body: Data())
             return
         }
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            if !name.isEmpty { headers[name] = value }
+        }
+        let channelId = headers[PopopxChannelsPrivacy.channelHeader.lowercased()] ?? ""
+        let memberId = headers[PopopxChannelsPrivacy.memberHeader.lowercased()] ?? ""
+        let signature = headers[PopopxChannelsPrivacy.memberSignatureHeader.lowercased()] ?? ""
+        guard scope.authorizes(channelId: channelId, memberId: memberId, signature: signature) else {
+            send(connection, status: "403 Forbidden", body: Data())
+            return
+        }
         var path = String(parts[1])
         if let query = path.firstIndex(of: "?") { path = String(path[..<query]) }
         let segments = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
@@ -203,8 +234,8 @@ final class PopopxChannelMirrorServer: @unchecked Sendable {
             send(connection, status: "404 Not Found", body: Data())
             return
         }
-        let url = PopopxChannelsStore.shardFileURL(videoId: segments[1], shard: shard)
-        guard let body = try? Data(contentsOf: url), Int64(body.count) == shard.bytes else {
+        guard let body = PopopxChannelsStore.readCachedShard(videoId: segments[1], shard: shard),
+              Int64(body.count) == shard.bytes else {
             send(connection, status: "404 Not Found", body: Data())
             return
         }
@@ -308,6 +339,20 @@ final class PopopxChannelMirrorService: ObservableObject {
                 Task { @MainActor in self?.catalogChanged() }
             }
             .store(in: &cancellables)
+        store.$allowPublicDirectAcceleration
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.privacySettingChanged() }
+            }
+            .store(in: &cancellables)
+        Timer.publish(every: 300, on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.pruneCache() }
+            }
+            .store(in: &cancellables)
+        PopopxChannelsStore.pruneCache()
         if store.computeTipEnabled {
             evaluateRunningState()
         }
@@ -366,6 +411,7 @@ final class PopopxChannelMirrorService: ObservableObject {
     }
 
     private func catalogChanged() {
+        PopopxChannelsStore.pruneCache()
         guard running || server != nil || store.computeTipEnabled else { return }
         stopServer()
         if store.loadedEnabledFlag() {
@@ -373,9 +419,37 @@ final class PopopxChannelMirrorService: ObservableObject {
         }
     }
 
+    private func privacySettingChanged() {
+        if server != nil {
+            stopServer()
+            if store.loadedEnabledFlag() {
+                apply(gateResult)
+            }
+        }
+        pruneCache()
+    }
+
+    private func pruneCache() {
+        PopopxChannelsStore.pruneCache()
+    }
+
     private func startServerIfNeeded() {
         guard server == nil else { return }
-        let newServer = PopopxChannelMirrorServer(videos: store.videos) { [weak self] bytes in
+        guard let snapshot = store.channels,
+              let channelId = store.channelId,
+              let nodeKey = PopopxChannelsWire.keyBytes(snapshot.publicKey) else {
+            running = false
+            port = nil
+            return
+        }
+        let scope = PopopxChannelMirrorScope(channelId: channelId, channelPublicKey: nodeKey)
+        let expose = PopopxChannelsPrivacy.mayListenOnLocalNetwork(
+            allowPublicDirectAcceleration: store.allowPublicDirectAcceleration,
+            sameLocalWiFiCabinNearby: false
+        )
+        let newServer = PopopxChannelMirrorServer(
+            videos: store.videos, scope: scope, exposeOnLocalNetwork: expose
+        ) { [weak self] bytes in
             Task { @MainActor in self?.recordServed(bytes: bytes) }
         }
         server = newServer
@@ -386,7 +460,7 @@ final class PopopxChannelMirrorService: ObservableObject {
                     guard let self, self.server === newServer else { return }
                     self.running = true
                     self.port = bound
-                    self.log.log("channels: mirror listening on port \(bound, privacy: .public)")
+                    self.log.log("channels: mirror listening on port \(bound, privacy: .public), local-network=\(expose, privacy: .public)")
                 }
             } catch {
                 await MainActor.run {

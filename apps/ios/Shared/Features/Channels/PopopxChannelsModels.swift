@@ -779,6 +779,24 @@ enum ChannelsCopy {
             fragmentsServed, bytesServed
         )
     }
+    static let settingsPrivacyTitle = NSLocalizedString(
+        "Shard sharing privacy", comment: "channels settings: privacy section"
+    )
+    static let settingsAllowPublicDirect = NSLocalizedString(
+        "Allow public direct acceleration", comment: "channels settings: public direct toggle"
+    )
+    static let settingsPublicDirectExplainer = NSLocalizedString(
+        "Off by default. Shard sharing uses the POPOPX encrypted relay so peers never see your IP. Direct connections are used only on the same local Wi-Fi with a nearby Cabin peer, or when you turn this on.",
+        comment: "channels settings: public direct explanation"
+    )
+    static let settingsMemberScopeNote = NSLocalizedString(
+        "Only members who follow this channel can request its encrypted fragments; cross-channel subscription lists are never shared.",
+        comment: "channels settings: member scope note"
+    )
+    static let settingsCachePolicyNote = NSLocalizedString(
+        "Cached fragments are ciphertext only and are cleaned up automatically: oldest unused fragments are evicted first, and every fragment expires after 24 hours.",
+        comment: "channels settings: cache policy note"
+    )
 
     static let unlockTitle = NSLocalizedString("Unlock this channel", comment: "channels unlock: sheet title")
     static let unlockBody = NSLocalizedString(

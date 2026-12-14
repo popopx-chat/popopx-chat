@@ -19,12 +19,16 @@ final class PopopxChannelsLoopbackTests: XCTestCase {
         let ciphertexts: [Data]
         let plaintexts: [Data]
         let nodeKey: Data
+        let scope: PopopxChannelMirrorScope
+        let headers: [String: String]
     }
 
     private func makeLoopFixture(
         videoId: String,
         shardCount: Int,
-        baseURL: String? = nil
+        baseURL: String? = nil,
+        channelId: String = "node-loop",
+        memberId: String = "member-1"
     ) throws -> LoopFixture {
         let nodeKey = Curve25519.Signing.PrivateKey()
         let keyData = Data((0..<32).map { UInt8(0x20 + $0) })
@@ -60,18 +64,34 @@ final class PopopxChannelsLoopbackTests: XCTestCase {
             durationSeconds: 5, contentKey: b64(keyData), shards: shards,
             sha256: String(repeating: "a", count: 64), signature: "c2ln"
         )
+        let scope = PopopxChannelMirrorScope(
+            channelId: channelId, channelPublicKey: nodeKey.publicKey.rawRepresentation
+        )
+        let memberBody = try XCTUnwrap(
+            PopopxChannelsPrivacy.canonicalMemberBody(channelId: channelId, memberId: memberId)
+        )
+        let memberSignature = b64(try nodeKey.signature(for: memberBody))
+        let headers = [
+            PopopxChannelsPrivacy.channelHeader: channelId,
+            PopopxChannelsPrivacy.memberHeader: memberId,
+            PopopxChannelsPrivacy.memberSignatureHeader: memberSignature,
+        ]
         return LoopFixture(
             video: video, shards: shards, ciphertexts: ciphertexts, plaintexts: plaintexts,
-            nodeKey: nodeKey.publicKey.rawRepresentation
+            nodeKey: nodeKey.publicKey.rawRepresentation, scope: scope, headers: headers
         )
     }
 
     private func fetch(
         _ url: URL,
-        method: String = "GET"
+        method: String = "GET",
+        headers: [String: String] = [:]
     ) async throws -> (data: Data, status: Int, response: HTTPURLResponse?) {
         var request = URLRequest(url: url)
         request.httpMethod = method
+        for (name, value) in headers {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 10
         configuration.timeoutIntervalForResource = 10
@@ -126,21 +146,43 @@ final class PopopxChannelsLoopbackTests: XCTestCase {
         let served = expectation(description: "two cached shards served")
         served.expectedFulfillmentCount = 2
         let counter = ServedCounter()
-        let server = PopopxChannelMirrorServer(videos: [fixture.video]) { bytes in
+        let server = PopopxChannelMirrorServer(
+            videos: [fixture.video], scope: fixture.scope
+        ) { bytes in
             counter.add(bytes)
             served.fulfill()
         }
         let port = try await server.start()
         defer { server.stop() }
         XCTAssertEqual(server.port, port)
+        XCTAssertFalse(server.exposeOnLocalNetwork)
 
         let base = "http://127.0.0.1:\(port)/shards/\(videoId)"
-        let first = try await fetch(try XCTUnwrap(URL(string: "\(base)/0")))
+        let unauthorized = try await fetch(try XCTUnwrap(URL(string: "\(base)/0")))
+        XCTAssertEqual(unauthorized.status, 403)
+        var wrongChannel = fixture.headers
+        wrongChannel[PopopxChannelsPrivacy.channelHeader] = "other-channel"
+        let crossChannel = try await fetch(try XCTUnwrap(URL(string: "\(base)/0")), headers: wrongChannel)
+        XCTAssertEqual(crossChannel.status, 403)
+        var wrongMember = fixture.headers
+        wrongMember[PopopxChannelsPrivacy.memberHeader] = "member-999"
+        let foreignMember = try await fetch(try XCTUnwrap(URL(string: "\(base)/0")), headers: wrongMember)
+        XCTAssertEqual(foreignMember.status, 403)
+        var badSignature = fixture.headers
+        let originalSignature = badSignature[PopopxChannelsPrivacy.memberSignatureHeader] ?? ""
+        badSignature[PopopxChannelsPrivacy.memberSignatureHeader] =
+            String(originalSignature.first == "A" ? "B" : "A") + String(originalSignature.dropFirst())
+        let tampered = try await fetch(try XCTUnwrap(URL(string: "\(base)/0")), headers: badSignature)
+        XCTAssertEqual(tampered.status, 403)
+
+        let first = try await fetch(try XCTUnwrap(URL(string: "\(base)/0")), headers: fixture.headers)
         XCTAssertEqual(first.status, 200)
         XCTAssertEqual(first.data, fixture.ciphertexts[0])
         XCTAssertEqual(first.response?.value(forHTTPHeaderField: "Content-Type"), "application/octet-stream")
 
-        let second = try await fetch(try XCTUnwrap(URL(string: "\(base)/1?g=ignored")))
+        let second = try await fetch(
+            try XCTUnwrap(URL(string: "\(base)/1?g=ignored")), headers: fixture.headers
+        )
         XCTAssertEqual(second.status, 200)
         XCTAssertEqual(second.data, fixture.ciphertexts[1])
 
@@ -151,31 +193,40 @@ final class PopopxChannelsLoopbackTests: XCTestCase {
             Int64(fixture.ciphertexts[0].count + fixture.ciphertexts[1].count)
         )
 
-        let unknownVideo = try await fetch(try XCTUnwrap(
-            URL(string: "http://127.0.0.1:\(port)/shards/other-\(videoId)/0")
-        ))
+        let unknownVideo = try await fetch(
+            try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/shards/other-\(videoId)/0")),
+            headers: fixture.headers
+        )
         XCTAssertEqual(unknownVideo.status, 404)
-        let unknownIndex = try await fetch(try XCTUnwrap(URL(string: "\(base)/7")))
+        let unknownIndex = try await fetch(
+            try XCTUnwrap(URL(string: "\(base)/7")), headers: fixture.headers
+        )
         XCTAssertEqual(unknownIndex.status, 404)
-        let wrongPath = try await fetch(try XCTUnwrap(
-            URL(string: "http://127.0.0.1:\(port)/videos/\(videoId)/0")
-        ))
+        let wrongPath = try await fetch(
+            try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/videos/\(videoId)/0")),
+            headers: fixture.headers
+        )
         XCTAssertEqual(wrongPath.status, 404)
-        let shortPath = try await fetch(try XCTUnwrap(URL(string: base)))
+        let shortPath = try await fetch(try XCTUnwrap(URL(string: base)), headers: fixture.headers)
         XCTAssertEqual(shortPath.status, 404)
+        let subscriptionList = try await fetch(
+            try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/subscriptions")),
+            headers: fixture.headers
+        )
+        XCTAssertEqual(subscriptionList.status, 404)
         let post = try await fetch(try XCTUnwrap(URL(string: "\(base)/0")), method: "POST")
         XCTAssertEqual(post.status, 400)
 
         // Catalogued but not yet cached → 404.
         let shardOnePath = PopopxChannelsStore.shardFileURL(videoId: videoId, shard: fixture.shards[1])
         try FileManager.default.removeItem(at: shardOnePath)
-        let uncached = try await fetch(try XCTUnwrap(URL(string: "\(base)/1")))
+        let uncached = try await fetch(try XCTUnwrap(URL(string: "\(base)/1")), headers: fixture.headers)
         XCTAssertEqual(uncached.status, 404)
 
         // Cached file with the wrong byte length → 404.
         let shardZeroPath = PopopxChannelsStore.shardFileURL(videoId: videoId, shard: fixture.shards[0])
         try Data("short".utf8).write(to: shardZeroPath)
-        let wrongSize = try await fetch(try XCTUnwrap(URL(string: "\(base)/0")))
+        let wrongSize = try await fetch(try XCTUnwrap(URL(string: "\(base)/0")), headers: fixture.headers)
         XCTAssertEqual(wrongSize.status, 404)
     }
 
@@ -185,7 +236,7 @@ final class PopopxChannelsLoopbackTests: XCTestCase {
         let videoId = "e2e-\(UUID().uuidString.prefix(8))"
         defer { try? FileManager.default.removeItem(at: cacheDirectory(for: videoId)) }
         let catalog = try makeLoopFixture(videoId: videoId, shardCount: 1)
-        let server = PopopxChannelMirrorServer(videos: [catalog.video])
+        let server = PopopxChannelMirrorServer(videos: [catalog.video], scope: catalog.scope)
         let port = try await server.start()
         defer { server.stop() }
 
@@ -198,16 +249,21 @@ final class PopopxChannelsLoopbackTests: XCTestCase {
         ))
 
         let shardURL = try XCTUnwrap(URL(string: final.shards[0].url))
-        let fetched = await PopopxShardFetch.fetch(
+        let unauthorizedFetch = await PopopxShardFetch.fetch(
             url: shardURL, maximumBytes: final.shards[0].bytes
+        )
+        XCTAssertNil(unauthorizedFetch)
+        let fetched = await PopopxShardFetch.fetch(
+            url: shardURL, maximumBytes: final.shards[0].bytes, headers: catalog.headers
         )
         XCTAssertEqual(fetched, final.ciphertexts[0])
         let capped = await PopopxShardFetch.fetch(
-            url: shardURL, maximumBytes: final.shards[0].bytes - 1
+            url: shardURL, maximumBytes: final.shards[0].bytes - 1, headers: catalog.headers
         )
         XCTAssertNil(capped)
         let missing = await PopopxShardFetch.fetch(
-            url: try XCTUnwrap(URL(string: "\(baseURL)/shards/\(videoId)/9")), maximumBytes: 1_024
+            url: try XCTUnwrap(URL(string: "\(baseURL)/shards/\(videoId)/9")),
+            maximumBytes: 1_024, headers: catalog.headers
         )
         XCTAssertNil(missing)
         let ftpFetch = await PopopxShardFetch.fetch(
@@ -218,11 +274,14 @@ final class PopopxChannelsLoopbackTests: XCTestCase {
             url: URL(fileURLWithPath: "/tmp/\(videoId)"), maximumBytes: 1_024
         )
         XCTAssertNil(fileFetch)
-        let zeroCapFetch = await PopopxShardFetch.fetch(url: shardURL, maximumBytes: 0)
+        let zeroCapFetch = await PopopxShardFetch.fetch(
+            url: shardURL, maximumBytes: 0, headers: catalog.headers
+        )
         XCTAssertNil(zeroCapFetch)
 
         let verdict = await PopopxShardPipeline.fetchAndOpen(
-            video: final.video, shard: final.shards[0], nodeKey: final.nodeKey
+            video: final.video, shard: final.shards[0], nodeKey: final.nodeKey,
+            headers: catalog.headers
         )
         XCTAssertEqual(verdict, .opened(final.plaintexts[0]))
     }
@@ -307,5 +366,318 @@ final class PopopxChannelsLoopbackTests: XCTestCase {
         XCTAssertTrue(
             PopopxChannelsStore.cachedShardFiles().filter { $0.videoId == videoId }.isEmpty
         )
+    }
+
+    // MARK: - Privacy policy and scope
+
+    func testTransferPathPolicyIsRelayFirstAndScopeBound() {
+        let channel = "node-privacy"
+        let followed = PopopxChannelPeer(
+            authenticated: true, channelId: channel, memberId: "member-1", followsChannel: true
+        )
+        XCTAssertEqual(
+            PopopxChannelsPrivacy.transferPath(
+                requestingChannelId: channel, peer: followed,
+                allowPublicDirectAcceleration: false, onWiFi: true
+            ),
+            .allowed(.encryptedRelay)
+        )
+        XCTAssertEqual(
+            PopopxChannelsPrivacy.transferPath(
+                requestingChannelId: channel, peer: followed,
+                allowPublicDirectAcceleration: true, onWiFi: false
+            ),
+            .allowed(.publicDirect)
+        )
+
+        let cabin = PopopxChannelPeer(
+            authenticated: true, channelId: channel, memberId: "member-2",
+            followsChannel: true, sameLocalWiFiCabin: true
+        )
+        XCTAssertEqual(
+            PopopxChannelsPrivacy.transferPath(
+                requestingChannelId: channel, peer: cabin,
+                allowPublicDirectAcceleration: false, onWiFi: true
+            ),
+            .allowed(.localWiFiCabin)
+        )
+        XCTAssertEqual(
+            PopopxChannelsPrivacy.transferPath(
+                requestingChannelId: channel, peer: cabin,
+                allowPublicDirectAcceleration: true, onWiFi: true
+            ),
+            .allowed(.localWiFiCabin)
+        )
+        XCTAssertEqual(
+            PopopxChannelsPrivacy.transferPath(
+                requestingChannelId: channel, peer: cabin,
+                allowPublicDirectAcceleration: false, onWiFi: false
+            ),
+            .allowed(.encryptedRelay),
+            "Cabin peers without Wi-Fi still fall back to the encrypted relay"
+        )
+        XCTAssertEqual(
+            PopopxChannelsPrivacy.transferPath(
+                requestingChannelId: channel, peer: cabin,
+                allowPublicDirectAcceleration: true, onWiFi: false
+            ),
+            .allowed(.publicDirect)
+        )
+
+        let unauthenticated = PopopxChannelPeer(
+            authenticated: false, channelId: channel, followsChannel: true, sameLocalWiFiCabin: true
+        )
+        XCTAssertEqual(
+            PopopxChannelsPrivacy.transferPath(
+                requestingChannelId: channel, peer: unauthenticated,
+                allowPublicDirectAcceleration: true, onWiFi: true
+            ),
+            .refused(.unauthenticatedPeer)
+        )
+        let crossChannel = PopopxChannelPeer(
+            authenticated: true, channelId: "different-channel", followsChannel: true,
+            sameLocalWiFiCabin: true
+        )
+        XCTAssertEqual(
+            PopopxChannelsPrivacy.transferPath(
+                requestingChannelId: channel, peer: crossChannel,
+                allowPublicDirectAcceleration: true, onWiFi: true
+            ),
+            .refused(.crossChannel)
+        )
+        let notFollowing = PopopxChannelPeer(
+            authenticated: true, channelId: channel, followsChannel: false, sameLocalWiFiCabin: true
+        )
+        XCTAssertEqual(
+            PopopxChannelsPrivacy.transferPath(
+                requestingChannelId: channel, peer: notFollowing,
+                allowPublicDirectAcceleration: true, onWiFi: true
+            ),
+            .refused(.notFollowedMember)
+        )
+        XCTAssertEqual(
+            Set(PopopxChannelTransferPath.allCases),
+            [.encryptedRelay, .localWiFiCabin, .publicDirect],
+            "there is no DHT transfer path"
+        )
+    }
+
+    func testDirectFetchAndListenerPolicy() throws {
+        let loopback = try XCTUnwrap(URL(string: "http://127.0.0.1:8080/shards/a/0"))
+        XCTAssertTrue(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: loopback, allowPublicDirectAcceleration: false,
+            onWiFi: false, sameLocalWiFiCabin: false
+        ))
+        XCTAssertTrue(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: try XCTUnwrap(URL(string: "http://localhost:8080/x")),
+            allowPublicDirectAcceleration: false, onWiFi: false, sameLocalWiFiCabin: false
+        ))
+        XCTAssertTrue(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: try XCTUnwrap(URL(string: "http://[::1]:8080/x")),
+            allowPublicDirectAcceleration: false, onWiFi: false, sameLocalWiFiCabin: false
+        ))
+
+        let lan = try XCTUnwrap(URL(string: "http://192.168.1.20:8080/shards/a/0"))
+        XCTAssertFalse(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: lan, allowPublicDirectAcceleration: false, onWiFi: true, sameLocalWiFiCabin: false
+        ))
+        XCTAssertFalse(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: lan, allowPublicDirectAcceleration: false, onWiFi: false, sameLocalWiFiCabin: true
+        ))
+        XCTAssertTrue(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: lan, allowPublicDirectAcceleration: false, onWiFi: true, sameLocalWiFiCabin: true
+        ))
+        XCTAssertTrue(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: lan, allowPublicDirectAcceleration: true, onWiFi: false, sameLocalWiFiCabin: false
+        ))
+
+        let publicURL = try XCTUnwrap(URL(string: "https://mirror.example.org/shards/a/0"))
+        XCTAssertFalse(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: publicURL, allowPublicDirectAcceleration: false, onWiFi: true, sameLocalWiFiCabin: true
+        ))
+        XCTAssertTrue(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: publicURL, allowPublicDirectAcceleration: true, onWiFi: false, sameLocalWiFiCabin: false
+        ))
+        XCTAssertTrue(PopopxChannelsPrivacy.isLoopbackHost("127.0.0.1"))
+        XCTAssertTrue(PopopxChannelsPrivacy.isLoopbackHost("127.255.255.254"))
+        XCTAssertFalse(PopopxChannelsPrivacy.isLoopbackHost("127.evil.example"))
+        XCTAssertFalse(PopopxChannelsPrivacy.isLoopbackHost("127.0.0.1.evil.example"))
+        XCTAssertFalse(PopopxChannelsPrivacy.isLoopbackHost("127.0.0.256"))
+        XCTAssertFalse(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: try XCTUnwrap(URL(string: "http://127.evil.example/shards/a/0")),
+            allowPublicDirectAcceleration: false, onWiFi: true, sameLocalWiFiCabin: true
+        ))
+        XCTAssertFalse(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: try XCTUnwrap(URL(string: "ftp://127.0.0.1/a")),
+            allowPublicDirectAcceleration: true, onWiFi: true, sameLocalWiFiCabin: true
+        ))
+        XCTAssertFalse(PopopxChannelsPrivacy.mayFetchDirectly(
+            url: URL(fileURLWithPath: "/tmp/a"),
+            allowPublicDirectAcceleration: true, onWiFi: true, sameLocalWiFiCabin: true
+        ))
+
+        XCTAssertTrue(PopopxChannelsPrivacy.isPrivateLocalHost("10.1.2.3"))
+        XCTAssertTrue(PopopxChannelsPrivacy.isPrivateLocalHost("172.16.0.1"))
+        XCTAssertFalse(PopopxChannelsPrivacy.isPrivateLocalHost("172.15.0.1"))
+        XCTAssertTrue(PopopxChannelsPrivacy.isPrivateLocalHost("192.168.1.1"))
+        XCTAssertTrue(PopopxChannelsPrivacy.isPrivateLocalHost("169.254.1.1"))
+        XCTAssertTrue(PopopxChannelsPrivacy.isPrivateLocalHost("printer.local"))
+        XCTAssertTrue(PopopxChannelsPrivacy.isPrivateLocalHost("fd00::1"))
+        XCTAssertTrue(PopopxChannelsPrivacy.isPrivateLocalHost("fe80::1"))
+        XCTAssertFalse(PopopxChannelsPrivacy.isPrivateLocalHost("8.8.8.8"))
+
+        XCTAssertFalse(PopopxChannelsPrivacy.mayListenOnLocalNetwork(
+            allowPublicDirectAcceleration: false, sameLocalWiFiCabinNearby: false
+        ))
+        XCTAssertTrue(PopopxChannelsPrivacy.mayListenOnLocalNetwork(
+            allowPublicDirectAcceleration: true, sameLocalWiFiCabinNearby: false
+        ))
+        XCTAssertTrue(PopopxChannelsPrivacy.mayListenOnLocalNetwork(
+            allowPublicDirectAcceleration: false, sameLocalWiFiCabinNearby: true
+        ))
+    }
+
+    func testMirrorScopeMemberCredentials() throws {
+        let signingKey = Curve25519.Signing.PrivateKey()
+        let otherKey = Curve25519.Signing.PrivateKey()
+        let channelId = "node-scope"
+        let memberId = "member-42"
+        let scope = PopopxChannelMirrorScope(
+            channelId: channelId, channelPublicKey: signingKey.publicKey.rawRepresentation
+        )
+        let body = try XCTUnwrap(
+            PopopxChannelsPrivacy.canonicalMemberBody(channelId: channelId, memberId: memberId)
+        )
+        XCTAssertEqual(
+            String(data: body, encoding: .utf8),
+            "ppx-channel-member-v1\nchannel=node-scope\nmember=member-42"
+        )
+        XCTAssertNil(PopopxChannelsPrivacy.canonicalMemberBody(
+            channelId: "bad id", memberId: memberId
+        ))
+        XCTAssertNil(PopopxChannelsPrivacy.canonicalMemberBody(
+            channelId: channelId, memberId: "bad\nmember"
+        ))
+        let signature = b64(try signingKey.signature(for: body))
+        XCTAssertTrue(scope.authorizes(channelId: channelId, memberId: memberId, signature: signature))
+        XCTAssertFalse(scope.authorizes(channelId: "other", memberId: memberId, signature: signature))
+        XCTAssertFalse(scope.authorizes(channelId: channelId, memberId: "member-43", signature: signature))
+        XCTAssertFalse(scope.authorizes(channelId: channelId, memberId: "", signature: signature))
+        XCTAssertFalse(scope.authorizes(channelId: channelId, memberId: "member 43", signature: signature))
+        XCTAssertFalse(scope.authorizes(channelId: channelId, memberId: memberId, signature: ""))
+        let otherSignature = b64(try otherKey.signature(for: body))
+        XCTAssertFalse(scope.authorizes(
+            channelId: channelId, memberId: memberId, signature: otherSignature
+        ))
+        let tamperedSignature = String(signature.first == "A" ? "B" : "A") + String(signature.dropFirst())
+        XCTAssertFalse(scope.authorizes(
+            channelId: channelId, memberId: memberId, signature: tamperedSignature
+        ))
+
+        let narrow = PopopxChannelMirrorScope(
+            channelId: channelId, channelPublicKey: signingKey.publicKey.rawRepresentation,
+            allowedMemberIds: [memberId]
+        )
+        XCTAssertTrue(narrow.authorizes(channelId: channelId, memberId: memberId, signature: signature))
+        let blocked = PopopxChannelMirrorScope(
+            channelId: channelId, channelPublicKey: signingKey.publicKey.rawRepresentation,
+            allowedMemberIds: ["someone-else"]
+        )
+        XCTAssertFalse(blocked.authorizes(channelId: channelId, memberId: memberId, signature: signature))
+    }
+
+    // MARK: - Cache TTL + LRU
+
+    func testCacheTTLAndLRUPruneCiphertextOnly() throws {
+        let videoId = "privacy-\(UUID().uuidString.prefix(8))"
+        let expiredId = "expired-\(UUID().uuidString.prefix(8))"
+        defer {
+            try? FileManager.default.removeItem(at: cacheDirectory(for: videoId))
+            try? FileManager.default.removeItem(at: cacheDirectory(for: expiredId))
+            PopopxChannelsStore.pruneCache()
+        }
+        let fixture = try makeLoopFixture(videoId: videoId, shardCount: 3)
+        let base = PopopxChannelsStore.nowMs()
+        for index in fixture.shards.indices {
+            XCTAssertNotEqual(fixture.ciphertexts[index], fixture.plaintexts[index])
+            XCTAssertTrue(PopopxChannelsStore.writeCachedShard(
+                videoId: videoId, shard: fixture.shards[index],
+                ciphertext: fixture.ciphertexts[index],
+                nowMs: base + Int64((index + 1) * 1_000)
+            ))
+        }
+        let listed = PopopxChannelsStore.cachedShardFiles().filter { $0.videoId == videoId }
+        XCTAssertEqual(listed.count, 3)
+        for item in listed {
+            let cached = try Data(contentsOf: item.url)
+            XCTAssertTrue(fixture.ciphertexts.contains(cached))
+            XCTAssertFalse(fixture.plaintexts.contains(cached))
+        }
+
+        let sizes = fixture.ciphertexts.map { Int64($0.count) }
+        let touchedAt = base + 10_000
+        XCTAssertEqual(
+            PopopxChannelsStore.readCachedShard(
+                videoId: videoId, shard: fixture.shards[0],
+                nowMs: touchedAt, ttlMs: 1_000_000
+            ),
+            fixture.ciphertexts[0]
+        )
+        PopopxChannelsStore.pruneCache(
+            nowMs: touchedAt, ttlMs: 1_000_000,
+            maximumBytes: sizes[0] + sizes[2], maximumEntries: 512
+        )
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: PopopxChannelsStore.shardFileURL(videoId: videoId, shard: fixture.shards[1]).path
+        ))
+        XCTAssertNil(PopopxChannelsStore.readCachedShard(
+            videoId: videoId, shard: fixture.shards[1], nowMs: touchedAt, ttlMs: 1_000_000
+        ))
+        XCTAssertNotNil(PopopxChannelsStore.readCachedShard(
+            videoId: videoId, shard: fixture.shards[0], nowMs: touchedAt, ttlMs: 1_000_000
+        ))
+        XCTAssertNotNil(PopopxChannelsStore.readCachedShard(
+            videoId: videoId, shard: fixture.shards[2], nowMs: touchedAt, ttlMs: 1_000_000
+        ))
+
+        PopopxChannelsStore.pruneCache(
+            nowMs: touchedAt, ttlMs: 5_000, maximumBytes: 64 * 1024 * 1024,
+            maximumEntries: 512
+        )
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: PopopxChannelsStore.shardFileURL(videoId: videoId, shard: fixture.shards[2]).path
+        ))
+        XCTAssertTrue(PopopxChannelsStore.cachedShardFiles().filter { $0.videoId == videoId }.isEmpty)
+
+        let expiredFixture = try makeLoopFixture(videoId: expiredId, shardCount: 1)
+        XCTAssertTrue(PopopxChannelsStore.writeCachedShard(
+            videoId: expiredId, shard: expiredFixture.shards[0],
+            ciphertext: expiredFixture.ciphertexts[0], nowMs: base
+        ))
+        XCTAssertNotNil(PopopxChannelsStore.readCachedShard(
+            videoId: expiredId, shard: expiredFixture.shards[0], nowMs: base
+        ))
+        XCTAssertNil(PopopxChannelsStore.readCachedShard(
+            videoId: expiredId, shard: expiredFixture.shards[0],
+            nowMs: base + PopopxChannelsStore.cacheTTLMs + 1
+        ))
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: PopopxChannelsStore.shardFileURL(
+                videoId: expiredId, shard: expiredFixture.shards[0]
+            ).path
+        ))
+    }
+
+    func testStoreDirectAccelerationSettingRoundTrips() async {
+        await MainActor.run {
+            let store = PopopxChannelsStore.shared
+            store.loadIfNeeded()
+            let original = store.allowPublicDirectAcceleration
+            defer { store.setAllowPublicDirectAcceleration(original) }
+            store.setAllowPublicDirectAcceleration(false)
+            XCTAssertFalse(store.allowPublicDirectAcceleration)
+            store.setAllowPublicDirectAcceleration(true)
+            XCTAssertTrue(store.allowPublicDirectAcceleration)
+        }
     }
 }
