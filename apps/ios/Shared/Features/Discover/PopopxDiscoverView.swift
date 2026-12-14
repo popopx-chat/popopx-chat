@@ -60,6 +60,10 @@ struct PopopxDiscoverView: View {
     @State private var pendingPairingAfterGuide = false
     @State private var showsGuide = false
     @State private var showsAssistant = false
+    /// The Channels full-screen feed. Presented as a cover rather than a push: the feed is a
+    /// media surface with its own chrome, and a nav bar above a video page is a place for the
+    /// back-swipe to fight the vertical pager.
+    @State private var showsChannels = false
     /// The one-tap revoke in the devices tier confirms here before it forgets the node.
     @State private var showsRevokeConfirm = false
     @FocusState private var searchFocused: Bool
@@ -113,6 +117,9 @@ struct PopopxDiscoverView: View {
         }
         .sheet(isPresented: $showsPrivateTools) {
             PopopxPrivateToolsSheet()
+        }
+        .fullScreenCover(isPresented: $showsChannels) {
+            PopopxChannelsFeedView()
         }
         .confirmationDialog(DiscoverCopy.confirmUnbond, isPresented: $showsRevokeConfirm, titleVisibility: .visible) {
             Button(DiscoverCopy.unbond, role: .destructive) {
@@ -253,6 +260,10 @@ struct PopopxDiscoverView: View {
             // The user's own content, published by the bonded Mac — not part of the paid
             // catalogue below, which is why it stays in the devices tier.
             PopopxDiscoverNodeFeed()
+
+            // Signed video channels from the same Mac: the feed card opens the full-screen
+            // player, and everything it shows was verified against the creator's key first.
+            PopopxChannelsDiscoverEntry { showsChannels = true }
         }
     }
 

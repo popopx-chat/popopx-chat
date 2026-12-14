@@ -183,6 +183,10 @@ enum PopopxSyncKind: String, CaseIterable {
     /// the pairing token. No `GIFT_CARDS_SNAPSHOT` exists on the Mac yet, so a desktop that
     /// predates it rejects the datagram wholesale; the phone treats it as fire-and-forget.
     case giftCardsSnapshot = "GIFT_CARDS_SNAPSHOT"
+    /// One signed channel manifest (`json` = `PopopxChannelsManifest` JSON). The signature inside
+    /// the payload is the creator's Ed25519 — this frame is only a carrier, and a Mac that
+    /// predates the kind ignores it without affecting the other snapshots.
+    case channelManifest = "CHANNEL_MANIFEST"
     case revoke = "REVOKE"
 }
 

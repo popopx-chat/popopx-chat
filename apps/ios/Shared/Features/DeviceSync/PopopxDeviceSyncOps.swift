@@ -459,6 +459,8 @@ enum PopopxDeviceSyncOps {
             return "profile snapshot is phone-to-desktop only"
         case .giftCardsSnapshot:
             return "gift cards snapshot is phone-to-desktop only"
+        case .channelManifest:
+            return PopopxChannelsInbox.shared.applySyncManifest(envelope)
         case .revoke:
             return "revoke envelope is not expected on the phone"
         }
