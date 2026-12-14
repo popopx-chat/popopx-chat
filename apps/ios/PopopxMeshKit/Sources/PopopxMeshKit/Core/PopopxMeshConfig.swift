@@ -69,6 +69,10 @@ public struct PopopxMeshConfig: Sendable {
     public var announceInterval: TimeInterval = 4
     /// bleConnectTimeoutSeconds
     public var connectTimeout: TimeInterval = 8
+    /// How long a Noise XX exchange may stay in flight. The initiator waits this long for the reply
+    /// messages and maintenance expires parked handshake state after it. Kept separate from the BLE
+    /// connect timeout: three handshake messages can queue behind a connection event or a busy link.
+    public var handshakeTimeout: TimeInterval = 15
     /// bleMaxCentralLinks
     public var maxCentralLinks: Int = 6
     /// bleMaintenanceInterval

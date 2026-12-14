@@ -351,11 +351,15 @@ public actor PopopxMeshEngine {
     private func openSession(with meshPublicKeyHex: String, messageId: String) async throws(PopopxMeshSendError) -> PopopxNoiseSession {
         if let session = peersByHex[meshPublicKeyHex]?.session { return session }
         try await startHandshake(asInitiatorWith: meshPublicKeyHex, messageId: messageId)
-        await waitForHandshake(toSettle: meshPublicKeyHex, timeout: config.connectTimeout)
-        guard let session = peersByHex[meshPublicKeyHex]?.session else {
-            throw PopopxMeshSendError(messageId: messageId, failure: .noSessionWithPeer)
+        await waitForHandshake(toSettle: meshPublicKeyHex, timeout: config.handshakeTimeout)
+        if let session = peersByHex[meshPublicKeyHex]?.session { return session }
+        // The exchange stalled or failed. Drop the initiator state this wait was holding so the next
+        // attempt sends a fresh msg1 instead of tripping over a parked handshake that can never finish.
+        if peersByHex[meshPublicKeyHex]?.handshake != nil {
+            peersByHex[meshPublicKeyHex]?.handshake = nil
+            peersByHex[meshPublicKeyHex]?.handshakeStartedAt = nil
         }
-        return session
+        throw PopopxMeshSendError(messageId: messageId, failure: .noSessionWithPeer)
     }
 
     /// Opens a Noise_XX session with a peer whose public key we know — from a `SYS_POPOPX_*`
@@ -374,8 +378,13 @@ public actor PopopxMeshEngine {
         guard running else {
             throw PopopxMeshSendError(messageId: messageId, failure: .radioUnavailable(radioState))
         }
-        let peer = try peerRecord(named: meshPublicKeyHex, messageId: messageId)
-        guard peer.session == nil, peer.handshake == nil else { return }
+        var peer = try peerRecord(named: meshPublicKeyHex, messageId: messageId)
+        if let started = peer.handshakeStartedAt, Date.now.timeIntervalSince(started) > config.handshakeTimeout {
+            peer.handshake = nil
+            peer.handshakeStartedAt = nil
+            peersByHex[meshPublicKeyHex] = peer
+        }
+        guard peer.session == nil, peer.handshake == nil, responders[peer.peerID.hex] == nil else { return }
         var handshake = PopopxNoiseXXHandshake(role: .initiator, localIdentity: identity)
         let message: Data
         do {
@@ -661,37 +670,82 @@ public actor PopopxMeshEngine {
         }
     }
 
+    /// Where an in-flight handshake lives: the initiator state is parked under the peer's mesh key
+    /// (the only name it has until msg3 proves who the responder is), and the responder state is
+    /// parked under the initiator's wire id, because msg1 carries no static key at all.
+    private enum HandshakeSeat {
+        case initiator(meshHex: String)
+        case responder(senderHex: String)
+
+        var initiatorMeshHex: String? {
+            if case .initiator(let meshHex) = self { return meshHex }
+            return nil
+        }
+    }
+
     private func consumeHandshake(_ packet: PopopxMeshPacket, hopCount: Int, linkID: UUID) async {
         guard let sender = packet.senderPeerID else { return }
         let knownMeshPublicKeyHex = meshHexByPeerID[sender.hex]
-        if packet.recipientPeerID == identity.peerID,
-           let meshHex = knownMeshPublicKeyHex,
-           var handshake = peersByHex[meshHex]?.handshake {
-            // We sent msg1: this is msg2, or the msg3 of a session the peer opened with us.
-            let reply: (payload: Data, complete: Bool)
-            do {
-                reply = try handshake.consume(packet.payload)
-            } catch {
-                peersByHex[meshHex]?.handshake = nil
-                peersByHex[meshHex]?.handshakeStartedAt = nil
-                settleHandshakeWaiters(meshHex)
-                PopopxMeshLog.noise.warning(
-                    "🚫 handshake from \(meshHex.prefix(8), privacy: .public) aborted: \(String(describing: error), privacy: .public)"
-                )
-                return
+        if packet.recipientPeerID == identity.peerID {
+            // We sent msg1: this can only be msg2 for the handshake parked under the peer's name.
+            if let meshHex = knownMeshPublicKeyHex, let parked = peersByHex[meshHex]?.handshake {
+                var candidate = parked
+                var reply: (payload: Data, complete: Bool)?
+                do {
+                    reply = try candidate.consume(packet.payload)
+                } catch {
+                    peersByHex[meshHex]?.handshake = nil
+                    peersByHex[meshHex]?.handshakeStartedAt = nil
+                    settleHandshakeWaiters(meshHex)
+                    PopopxMeshLog.noise.warning(
+                        "🚫 handshake from \(meshHex.prefix(8), privacy: .public) aborted: \(String(describing: error), privacy: .public)"
+                    )
+                    // A frame that is not msg2 can be a fresh msg1 from a peer that restarted, so
+                    // fall through to the responder path instead of dropping it on the floor.
+                }
+                if let reply {
+                    await apply(
+                        reply,
+                        handshake: candidate,
+                        from: sender,
+                        seat: .initiator(meshHex: meshHex),
+                        knownMeshPublicKeyHex: meshHex,
+                        hopCount: hopCount,
+                        linkID: linkID
+                    )
+                    return
+                }
             }
-            await apply(
-                reply,
-                handshake: handshake,
-                from: sender,
-                knownMeshPublicKeyHex: meshHex,
-                hopCount: hopCount,
-                linkID: linkID
-            )
-            return
+            // We answered msg1 earlier and the initiator is finishing with msg3 (or its retried
+            // msg1 arrives before we ever named it).
+            if let parked = responders[sender.hex] {
+                var candidate = parked.handshake
+                var reply: (payload: Data, complete: Bool)?
+                do {
+                    reply = try candidate.consume(packet.payload)
+                } catch {
+                    responders[sender.hex] = nil
+                    PopopxMeshLog.noise.warning(
+                        "🚫 handshake from \(sender.hex, privacy: .public) rejected against parked state: \(String(describing: error), privacy: .public)"
+                    )
+                }
+                if let reply {
+                    await apply(
+                        reply,
+                        handshake: candidate,
+                        from: sender,
+                        seat: .responder(senderHex: sender.hex),
+                        knownMeshPublicKeyHex: knownMeshPublicKeyHex,
+                        hopCount: hopCount,
+                        linkID: linkID
+                    )
+                    return
+                }
+            }
         }
-        // msg1, from a peer we have never named: we are the responder, and the initiator's public key
-        // is not knowable yet, because msg1 carries no identity at all.
+        // msg1, from a peer we have never named (or one whose old handshake failed): we are the
+        // responder, and the initiator's public key is not knowable yet, because msg1 carries no
+        // identity at all.
         var responder = PopopxNoiseXXHandshake(role: .responder, localIdentity: identity)
         let reply: (payload: Data, complete: Bool)
         do {
@@ -702,15 +756,16 @@ public actor PopopxMeshEngine {
             )
             return
         }
-        if reply.complete {
-            responders[sender.hex] = nil
-        } else {
-            responders[sender.hex] = (handshake: responder, startedAt: .now)
+        if let knownMeshPublicKeyHex {
+            // A fresh msg1 proves the peer started a new handshake; a session left over from the
+            // previous one must not swallow the messages this one is about to authenticate.
+            peersByHex[knownMeshPublicKeyHex]?.session = nil
         }
         await apply(
             reply,
             handshake: responder,
             from: sender,
+            seat: .responder(senderHex: sender.hex),
             knownMeshPublicKeyHex: knownMeshPublicKeyHex,
             hopCount: hopCount,
             linkID: linkID
@@ -723,28 +778,54 @@ public actor PopopxMeshEngine {
         _ reply: (payload: Data, complete: Bool),
         handshake: PopopxNoiseXXHandshake,
         from sender: PopopxMeshPeerID,
+        seat: HandshakeSeat,
         knownMeshPublicKeyHex: String?,
         hopCount: Int,
         linkID: UUID
     ) async {
-        if !reply.complete, let knownMeshPublicKeyHex, peersByHex[knownMeshPublicKeyHex]?.session == nil {
-            // A struct: this copy carries the state the next message needs, so it has to be kept
-            // rather than dropped on return.
-            peersByHex[knownMeshPublicKeyHex]?.handshake = handshake
+        var handshake = handshake
+        var outgoing: Data?
+        if !reply.complete {
+            do {
+                outgoing = try handshake.nextMessage(payload: Data())
+            } catch {
+                PopopxMeshLog.noise.warning(
+                    "🚫 handshake reply from \(sender.hex, privacy: .public) not produced: \(String(describing: error), privacy: .public)"
+                )
+                abandonHandshake(seat: seat, knownMeshPublicKeyHex: knownMeshPublicKeyHex)
+                return
+            }
         }
-        if !reply.payload.isEmpty {
+        let complete = reply.complete || handshake.isComplete
+        // A struct: this copy carries the state the next message needs, so it has to be kept
+        // rather than dropped on return. Park it before awaiting delivery, so a concurrent send()
+        // sees the handshake in flight instead of opening a second one.
+        switch seat {
+        case .initiator(let meshHex):
+            peersByHex[meshHex]?.handshake = handshake
+            peersByHex[meshHex]?.handshakeStartedAt = .now
+        case .responder(let senderHex):
+            responders[senderHex] = (handshake: handshake, startedAt: .now)
+        }
+        if let outgoing {
             let packet = PopopxMeshPacket(
                 type: PopopxMeshMessageType.noiseHandshake.rawValue,
                 ttl: outboundTTL(broadcast: false),
                 timestamp: PopopxMeshPacket.nowMillis,
                 senderID: identity.peerID.bytes,
                 recipientID: sender.bytes,
-                payload: reply.payload
+                payload: outgoing
             )
             await deliverKnownPeer(packet, messageId: packet.packetID.popopxHex, peerIDHex: sender.hex, on: linkID)
         }
-        guard reply.complete else { return }
-        responders[sender.hex] = nil
+        guard complete else { return }
+        switch seat {
+        case .initiator(let meshHex):
+            peersByHex[meshHex]?.handshake = nil
+            peersByHex[meshHex]?.handshakeStartedAt = nil
+        case .responder(let senderHex):
+            responders[senderHex] = nil
+        }
         var finished = handshake
         let result: PopopxNoiseHandshakeResult
         do {
@@ -753,11 +834,7 @@ public actor PopopxMeshEngine {
             PopopxMeshLog.noise.error(
                 "🚫 handshake completed but keys are unusable: \(String(describing: error), privacy: .public)"
             )
-            if let knownMeshPublicKeyHex {
-                peersByHex[knownMeshPublicKeyHex]?.handshake = nil
-                peersByHex[knownMeshPublicKeyHex]?.handshakeStartedAt = nil
-                settleHandshakeWaiters(knownMeshPublicKeyHex)
-            }
+            settleHandshakeWaiters(knownMeshPublicKeyHex ?? seat.initiatorMeshHex ?? "")
             return
         }
         guard let session = PopopxNoiseSession(
@@ -766,6 +843,7 @@ public actor PopopxMeshEngine {
             replayWindow: Self.noiseReplayWindow
         ) else {
             PopopxMeshLog.noise.error("🚫 transport keys rejected by the session")
+            settleHandshakeWaiters(knownMeshPublicKeyHex ?? seat.initiatorMeshHex ?? "")
             return
         }
         let meshHex = result.peerStaticPublicKey.popopxHex
@@ -799,6 +877,18 @@ public actor PopopxMeshEngine {
         settleHandshakeWaiters(meshHex)
         if let previous = knownMeshPublicKeyHex, previous != meshHex { settleHandshakeWaiters(previous) }
         PopopxMeshLog.noise.notice("🔐 session up with \(meshHex.prefix(8), privacy: .public)")
+    }
+
+    private func abandonHandshake(seat: HandshakeSeat, knownMeshPublicKeyHex: String?) {
+        switch seat {
+        case .initiator(let meshHex):
+            peersByHex[meshHex]?.handshake = nil
+            peersByHex[meshHex]?.handshakeStartedAt = nil
+            settleHandshakeWaiters(meshHex)
+        case .responder(let senderHex):
+            responders[senderHex] = nil
+            if let knownMeshPublicKeyHex { settleHandshakeWaiters(knownMeshPublicKeyHex) }
+        }
     }
 
     private func deliverKnownPeer(
@@ -1275,8 +1365,8 @@ public actor PopopxMeshEngine {
     private func maintain() async {
         let now = Date.now
         for (meshHex, record) in peersByHex {
-            if record.session == nil, let started = record.handshakeStartedAt,
-               now.timeIntervalSince(started) > config.connectTimeout {
+            if let started = record.handshakeStartedAt,
+               now.timeIntervalSince(started) > config.handshakeTimeout {
                 peersByHex[meshHex]?.handshake = nil
                 peersByHex[meshHex]?.handshakeStartedAt = nil
                 settleHandshakeWaiters(meshHex)
@@ -1291,7 +1381,7 @@ public actor PopopxMeshEngine {
             }
         }
         for (senderHex, handshake) in responders
-        where now.timeIntervalSince(handshake.startedAt) > config.connectTimeout {
+        where now.timeIntervalSince(handshake.startedAt) > config.handshakeTimeout {
             responders[senderHex] = nil
         }
         await recentPackets.prune(now: now)
