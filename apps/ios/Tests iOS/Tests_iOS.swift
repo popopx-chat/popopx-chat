@@ -1064,6 +1064,294 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
     }
 }
 
+// MARK: - Cabin follow-newest regression (single-device self-send)
+
+/// The three package conversation surfaces used to draw their lists with no follow rule at all: a row
+/// arriving below the fold moved nothing (the app-side hall had followed since it was written). A local
+/// append takes the same `@Published` -> `.task(id:)` path a neighbour's copy takes, so one device sending
+/// to itself exercises the contract: enter / new row / keyboard -> the newest row is scrolled into view.
+///
+/// - Plaza leg: the Cabin tab's root IS the package `MeshPlazaView` (`PopopxMeshPlazaRootView`). Eight
+///   wrapped broadcasts; afterwards the newest row must be on screen and the first must have left it.
+/// - Group leg: drawer -> Offline groups -> a group created by this test. Eight sends; same assertions.
+///   The group is named with the marker prefix, so a re-run never collides and the artifact is recognisable.
+///
+/// The package's fields carry no identifiers, so they are matched by placeholder in both shipped spellings
+/// (en / zh-Hans); everything the host identifies is bounded by its identifier. The composer is the radio's
+/// mirror: when the draft field is disabled the settings sheet's switch is flipped first, and a radio that
+/// stays unusable is a skip -- a send test over a dead radio proves nothing either way.
+@MainActor
+final class PopopxCabinScrollRegressionTests: XCTestCase {
+
+    private let app = XCUIApplication()
+    private let marker = "POPREG-CABIN"
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app.launch()
+    }
+
+    // MARK: Plaza leg
+
+    func testCabinPlazaFollowsNewestOnSelfSend() throws {
+        try openCabinTab()
+        let field = self.field(["对这一屋子人喊话", "Say something to the room"])
+        try ensureRadioUsable(field)
+        let send = app.buttons
+            .matching(NSPredicate(format: "label IN %@", ["向 #mesh 广播", "Broadcast to #mesh"]))
+            .firstMatch
+        try sendMessages(8, prefix: "P", field: field, send: send)
+
+        let newest = try newestText("\(marker)-P08")
+        // Let the follow animation land, then judge by the oldest row this List is still drawing.
+        usleep(1_200_000)
+        let oldestOnScreen = waitUntil(1) {
+            let oldest = self.text(containing: "\(self.marker)-P01")
+            return oldest.exists && onScreen(oldest)
+        }
+        XCTAssertFalse(oldestOnScreen,
+                       "the plaza still shows the first broadcast after 8 sends -- the list did not follow the newest row")
+        XCTAssertLessThan(newest.frame.midY, field.frame.minY + 1,
+                          "the newest row sits below the composer's top edge")
+        NSLog("POPREG[cabin-plaza] newest=%@ field=%@ oldestOnScreen=%d",
+              rect(newest.frame), rect(field.frame), oldestOnScreen ? 1 : 0)
+        attach("cabin-plaza-after-8-sends")
+    }
+
+    // MARK: Group-thread leg
+
+    func testCabinGroupThreadFollowsNewestOnSelfSend() throws {
+        try openCabinTab()
+        // The plaza's own composer is the cheapest radio probe; the fuse lives on the same runtime.
+        try ensureRadioUsable(self.field(["对这一屋子人喊话", "Say something to the room"]))
+
+        let panel = anchor("popopx.cabin.panel")
+        XCTAssertTrue(panel.waitForExistence(timeout: 8), "no popopx.cabin.panel on the plaza root")
+        panel.tap()
+        usleep(500_000)
+
+        let groupsRow = app.buttons
+            .matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "离线群组", "Offline groups"))
+            .firstMatch
+        XCTAssertTrue(groupsRow.waitForExistence(timeout: 10), "the drawer has no Offline groups row")
+        groupsRow.tap()
+
+        let nameField = field(["新群组名称", "New group name"])
+        XCTAssertTrue(nameField.waitForExistence(timeout: 10), "the group list has no name field")
+        let groupName = "\(marker)-G\(Self.clock())"
+        nameField.tap()
+        nameField.typeText(groupName)
+        guard tapAny(["建群", "Create group"]) != nil else {
+            XCTFail("the group list has no create key")
+            return
+        }
+
+        let field = self.field(["给群组发消息", "Message the group"])
+        guard field.waitForExistence(timeout: 12) else {
+            throw XCTSkip("creating '\(groupName)' did not open a thread on this device (the Kit refused it), so the group leg could not run")
+        }
+        XCTAssertTrue(waitUntil(10) { field.isEnabled },
+                      "the group composer stayed disabled after creating '\(groupName)'")
+        let send = app.buttons
+            .matching(NSPredicate(format: "label IN %@", ["发送到群组", "Send to group"]))
+            .firstMatch
+        try sendMessages(8, prefix: "GS", field: field, send: send)
+
+        let newest = try newestText("\(marker)-GS08")
+        usleep(1_200_000)
+        let oldestOnScreen = waitUntil(1) {
+            let oldest = self.text(containing: "\(self.marker)-GS01")
+            return oldest.exists && onScreen(oldest)
+        }
+        XCTAssertFalse(oldestOnScreen,
+                       "the group thread still shows the first message after 8 sends -- the list did not follow the newest row")
+        XCTAssertLessThan(newest.frame.midY, field.frame.minY + 1,
+                          "the newest group row sits below the composer's top edge")
+        NSLog("POPREG[cabin-group] '%@' newest=%@ field=%@ oldestOnScreen=%d",
+              groupName, rect(newest.frame), rect(field.frame), oldestOnScreen ? 1 : 0)
+        attach("cabin-group-after-8-sends")
+    }
+
+    // MARK: Navigation and preconditions
+
+    private func openCabinTab() throws {
+        let tab = app.tabBars.buttons
+            .matching(NSPredicate(format: "label IN %@", ["厢语", "Cabin"]))
+            .firstMatch
+        let deadline = Date().addingTimeInterval(45)
+        while Date() < deadline && !tab.exists {
+            dismissSpringboardAlerts()
+            usleep(500_000)
+        }
+        guard tab.exists else {
+            throw XCTSkip("no Cabin tab bar button appeared within 45 s -- this device is not at the shell, so the Cabin surfaces cannot be driven")
+        }
+        tab.tap()
+        guard anchor("popopx.cabin.root.meshSettings").waitForExistence(timeout: 15) else {
+            throw XCTSkip("tapping the Cabin tab did not land on the plaza root (popopx.cabin.root.meshSettings never appeared)")
+        }
+        dismissFirstUseGuide()
+    }
+
+    /// Flipping the fuse is the one precondition a single-device send needs; it is persisted, so a device
+    /// that has used Cabin before usually skips this whole branch.
+    private func ensureRadioUsable(_ field: XCUIElement) throws {
+        if waitUntil(6, { field.exists && field.isEnabled }) { return }
+        let settings = anchor("popopx.cabin.root.meshSettings")
+        XCTAssertTrue(settings.waitForExistence(timeout: 8), "no mesh settings entry on the plaza root")
+        settings.tap()
+        let fuse = app.switches.firstMatch
+        XCTAssertTrue(fuse.waitForExistence(timeout: 8),
+                      "the settings sheet showed no switch -- the fuse row did not mount")
+        if (fuse.value as? String) != "1" { fuse.tap() }
+        // Starting the engine is what raises the Bluetooth permission alert on a container that never
+        // opened the fuse before; a system alert over the sheet makes the Close button unhittable.
+        dismissSpringboardAlerts()
+        XCTAssertTrue(waitUntil(5, { (fuse.value as? String) == "1" }),
+                      "tapping the fuse switch did not turn it on")
+        guard tapAny(["关闭", "Close"]) != nil else {
+            XCTFail("the settings sheet has no Close button")
+            return
+        }
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline {
+            if field.exists && field.isEnabled { return }
+            dismissSpringboardAlerts()
+            usleep(500_000)
+        }
+        throw XCTSkip("the composer stayed disabled 30 s after the fuse opened -- Bluetooth is not usable on this device, so no send can be exercised")
+    }
+
+    private func dismissFirstUseGuide() {
+        let guide = anchor("popopx.cabin.firstUseGuide")
+        guard guide.waitForExistence(timeout: 3) else { return }
+        let gotIt = guide.buttons.firstMatch
+        if gotIt.exists && gotIt.isHittable { gotIt.tap() } else { _ = tapAny(["知道了", "Got it"]) }
+        usleep(400_000)
+    }
+
+    // MARK: Send loop
+
+    /// Each message wraps to several lines, so eight of them overflow any viewport this screen has
+    /// even without a keyboard -- that is what makes "the oldest row left the screen" a real assertion
+    /// rather than a tolerance.
+    private func sendMessages(_ total: Int, prefix: String, field: XCUIElement, send: XCUIElement) throws {
+        let padding = String(repeating: "mesh ", count: 12)
+        for i in 1...total {
+            let text = "\(marker)-\(prefix)\(String(format: "%02d", i)) \(padding)"
+            XCTAssertTrue(field.waitForExistence(timeout: 6), "step \(i): the draft field vanished")
+            field.tap()
+            field.typeText(text)
+            XCTAssertTrue(waitUntil(6, { send.exists && send.isEnabled }),
+                          "step \(i): send stayed disabled with the draft filled")
+            // A tap synthesized while the keyboard animates resolves to `hit point {-1, -1}` and the
+            // event is silently dropped (seen on device: the send icon tapped at the moment the
+            // keyboard bounced down, draft intact six seconds later). Wait for a stable hit point
+            // before tapping and re-tap if the first event still did not land.
+            var cleared = false
+            var attempts = 0
+            while !cleared && attempts < 3 {
+                attempts += 1
+                if waitUntil(3, { send.exists && send.isHittable }) {
+                    send.tap()
+                }
+                cleared = waitUntil(2.5, { !(send.exists && send.isEnabled) })
+            }
+            XCTAssertTrue(cleared,
+                          "step \(i): the draft did not clear after tapping send (attempts: \(attempts))")
+            usleep(350_000)
+        }
+    }
+
+    // MARK: Element helpers
+
+    private func anchor(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func field(_ placeholders: [String]) -> XCUIElement {
+        app.textFields.matching(
+            NSPredicate(format: "placeholderValue IN %@ OR label IN %@", placeholders, placeholders)
+        ).firstMatch
+    }
+
+    private func text(containing value: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
+    }
+
+    private func newestText(_ value: String) throws -> XCUIElement {
+        let element = text(containing: value)
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline {
+            if element.exists && onScreen(element) { return element }
+            usleep(300_000)
+        }
+        if !element.exists {
+            XCTFail("the newest row '\(value)' never entered the accessibility tree at all")
+        } else {
+            XCTFail("the newest row '\(value)' exists at \(rect(element.frame)) but is not on screen -- the list did not follow it")
+        }
+        throw NSError(domain: "PopopxCabinScroll", code: 1,
+                      userInfo: [NSLocalizedDescriptionKey: "newest row '\(value)' was not on screen"])
+    }
+
+    private func onScreen(_ element: XCUIElement) -> Bool {
+        guard element.exists else { return false }
+        let f = element.frame
+        let w = app.windows.firstMatch.frame
+        guard f.width > 1, f.height > 1, f != .infinite else { return false }
+        return f.midX >= w.minX && f.midX <= w.maxX && f.midY >= w.minY && f.midY <= w.maxY
+    }
+
+    private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if condition() { return true }
+            usleep(400_000)
+        }
+        return condition()
+    }
+
+    @discardableResult private func tapAny(_ labels: [String]) -> String? {
+        for label in labels {
+            let candidates = app.buttons.matching(NSPredicate(format: "label == %@", label))
+                .allElementsBoundByIndex.filter { $0.isEnabled && onScreen($0) }
+                + app.staticTexts.matching(NSPredicate(format: "label == %@", label))
+                    .allElementsBoundByIndex.filter { onScreen($0) }
+            if let target = candidates.first(where: { $0.exists && $0.isHittable }) {
+                target.tap()
+                return label
+            }
+        }
+        return nil
+    }
+
+    private func dismissSpringboardAlerts() {
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Allow", "允许", "OK", "好"] where sb.buttons[label].exists {
+            sb.buttons[label].firstMatch.tap()
+            usleep(400_000)
+        }
+    }
+
+    private func attach(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    private func rect(_ frame: CGRect) -> String {
+        String(format: "%.0f,%.0f %.0fx%.0f", frame.origin.x, frame.origin.y, frame.size.width, frame.size.height)
+    }
+
+    private static func clock() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HHmmss"
+        return formatter.string(from: Date())
+    }
+}
+
 // MARK: - Onboarding screens 3 and 4, fit-on-one-screen criterion (iPhone 15 Pro 393x852)
 
 /// The criterion trusts geometry, never locale: the bottom edge of the scroll container is the line "you see the end without scrolling",
