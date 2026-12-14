@@ -5014,6 +5014,10 @@
   <string name="commerce_bot_activate">지금 활성화</string>
   <string name="commerce_bot_ledger_note">POPOPX 결제 봇을 통해 구매함</string>
   <string name="commerce_bot_invoice_order">주문 번호 %1$s</string>
+  <string name="commerce_bot_order_request_title">주문 요청</string>
+  <string name="commerce_bot_order_quantity">수량 %1$d</string>
+  <string name="commerce_bot_order_ref">참조 번호 %1$s</string>
+  <string name="commerce_bot_order_sent">주문 요청을 보냈습니다. 결제 청구서를 생성하는 중…</string>
   <string name="commerce_bot_invoice_pay_before">%1$s 이전에 결제하세요</string>
   <string name="commerce_bot_invoice_pay">지금 결제</string>
   <string name="commerce_bot_invoice_paid">결제 완료 · 배지 활성화됨</string>

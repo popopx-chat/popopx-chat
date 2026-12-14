@@ -5014,6 +5014,10 @@
   <string name="commerce_bot_activate">Ativar agora</string>
   <string name="commerce_bot_ledger_note">Comprado pelo bot de pagamento POPOPX</string>
   <string name="commerce_bot_invoice_order">Número do pedido %1$s</string>
+  <string name="commerce_bot_order_request_title">Pedido de compra</string>
+  <string name="commerce_bot_order_quantity">Quantidade %1$d</string>
+  <string name="commerce_bot_order_ref">Referência %1$s</string>
+  <string name="commerce_bot_order_sent">Pedido enviado. A fatura de pagamento está sendo gerada…</string>
   <string name="commerce_bot_invoice_pay_before">Pague antes de %1$s</string>
   <string name="commerce_bot_invoice_pay">Pagar agora</string>
   <string name="commerce_bot_invoice_paid">Pago · Selo ativado</string>

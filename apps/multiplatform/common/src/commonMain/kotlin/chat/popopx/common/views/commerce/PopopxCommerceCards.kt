@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import chat.popopx.common.commerce.PopopxBotActivation
 import chat.popopx.common.commerce.PopopxBotInvoice
 import chat.popopx.common.commerce.PopopxBotInvoiceStatus
+import chat.popopx.common.commerce.PopopxBotOrderToken
 import chat.popopx.common.commerce.PopopxBotOrders
 import chat.popopx.common.commerce.PopopxBotReceiptState
 import chat.popopx.common.commerce.PopopxBotReceiptToken
@@ -106,6 +107,13 @@ sealed class PopopxCommerceContent {
   data class BotReceipt(val payload: PopopxBotReceiptToken) : PopopxCommerceContent()
 
   /**
+   * The order line this device sent. `popopx://btcpay?kind=order&…` is protocol text, not a sentence, so the
+   * sender's own copy renders as the request it is; nothing here is money — the ledger and the bot's signed
+   * receipt are.
+   */
+  data class BotOrderRequest(val order: PopopxBotOrderToken) : PopopxCommerceContent()
+
+  /**
    * The bot's prose order confirmation, parsed by the strict template walker. Unsigned by design (ruling A), so
    * the ledger binding — not the text — is what makes it a money card: [PopopxBotOrders] re-derives the chat,
    * sku and quantity match on every render.
@@ -125,6 +133,8 @@ sealed class PopopxCommerceContent {
       PopopxCreditGiftPayload.parse(text)?.let { return CreditGift(it) }
       PopopxChannelAccessPayload.parse(text)?.let { return Channel(it) }
       PopopxBotReceiptToken.parse(text)?.let { return BotReceipt(it) }
+      // The sender's own order line: intercepted before it can draw as raw protocol text (see the card).
+      PopopxBotOrderToken.parse(text)?.let { return BotOrderRequest(it) }
       // Preference order as above; the prefix check also keeps the template walker off ordinary messages.
       if (text.startsWith(PopopxBotInvoice.PREFIX)) {
         PopopxBotInvoice.parse(text)?.let { return BotInvoice(it) }
@@ -142,6 +152,7 @@ fun PopopxCommerceCard(content: PopopxCommerceContent, context: PopopxCommerceCa
     is PopopxCommerceContent.Packet -> PopopxRedPacketCard(content.payload, context)
     is PopopxCommerceContent.Channel -> PopopxChannelAccessCard(content.payload, context)
     is PopopxCommerceContent.BotReceipt -> PopopxBotReceiptCard(content.payload, context)
+    is PopopxCommerceContent.BotOrderRequest -> PopopxBotOrderRequestCard(content.order, context)
     is PopopxCommerceContent.BotInvoice -> PopopxBotInvoiceCard(content.invoice, context)
   }
 }
@@ -607,6 +618,50 @@ private fun PopopxBotReceiptCard(payload: PopopxBotReceiptToken, context: Popopx
           }
         }
       }
+    }
+  }
+}
+
+// MARK: - Payment-bot order request
+
+/**
+ * The order line this device sent, as the request it is: period name, quantity and the nonce short code,
+ * followed by the status the next bot message will complete. The wire string exists for the bot to parse,
+ * not for a person to read, so the chat draws this card in its place; the card itself can move nothing —
+ * the ledger and the signed receipt do that.
+ */
+@Composable
+private fun PopopxBotOrderRequestCard(order: PopopxBotOrderToken, context: PopopxCommerceCardContext) {
+  val title = when {
+    order.sku.isBadge -> stringResource(
+      MR.strings.commerce_badge_days_product,
+      order.sku.period?.days ?: 0,
+      stringResource(MR.strings.commerce_badge_product_name),
+    )
+    else -> stringResource(MR.strings.commerce_credits_amount, order.sku.creditsAmount ?: 0)
+  }
+  CommerceSurface {
+    CommerceHeader(MR.images.ic_send, title, stringResource(MR.strings.commerce_bot_order_request_title), PopopxMeshInk)
+    Text(
+      stringResource(MR.strings.commerce_bot_order_quantity, order.quantity),
+      fontSize = 13.sp,
+      color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+    )
+    Text(
+      stringResource(MR.strings.commerce_bot_order_ref, order.shortReference),
+      fontSize = 13.sp,
+      color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+    )
+    Divider(Modifier.fillMaxWidth(), thickness = 0.5.dp, color = PopopxSeparator)
+    if (context.incoming) {
+      // Never reached on the live path (the bot does not echo order lines); a pasted token is readable only.
+      CommerceNote(MR.images.ic_visibility, stringResource(MR.strings.commerce_read_only), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+    } else {
+      CommerceNote(
+        MR.images.ic_arrow_outward,
+        stringResource(MR.strings.commerce_bot_order_sent),
+        MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+      )
     }
   }
 }

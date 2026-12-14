@@ -13,6 +13,7 @@ import chat.popopx.common.commerce.PopopxBotReceiptToken
 import chat.popopx.common.commerce.PopopxBotSku
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.crypto.base64UrlDecode
+import chat.popopx.common.views.commerce.PopopxCommerceContent
 import java.math.BigInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,6 +111,20 @@ class PopopxBotCommerceTest {
     )
   }
 
+  @Test
+  fun thePaywallOffersExactlyTheThreeRenewalTiers() {
+    // The BTCPay bot's renewal list, in order: 30/90/365 days at the published prices. The permanent tier
+    // keeps parsing for orders placed before the trim, but it is not a renewal and is offered nowhere.
+    assertEquals(
+      listOf(PopopxBotSku.BADGE_MONTHLY, PopopxBotSku.BADGE_QUARTERLY, PopopxBotSku.BADGE_ANNUAL),
+      PopopxBotSku.badgeTiers,
+    )
+    assertEquals(listOf(30, 90, 365), PopopxBotSku.badgeTiers.map { it.period?.days })
+    assertEquals(listOf("$29.99", "$69.99", "$129.99"), PopopxBotSku.badgeTiers.map { it.fallbackPriceText })
+    assertFalse(PopopxBotSku.BADGE_LIFETIME in PopopxBotSku.badgeTiers, "the permanent tier left the offered list")
+    assertEquals(PopopxBotSku.BADGE_LIFETIME, PopopxBotSku.fromProductId("com.popopx.badge.node.lifetime"), "old orders still parse")
+  }
+
   // MARK: order token
 
   @Test
@@ -125,6 +140,38 @@ class PopopxBotCommerceTest {
     assertNull(PopopxBotOrderToken.parseToken(order.wireString().replace("kind=order", "kind=receipt")), "wrong kind")
     assertNull(PopopxBotOrderToken.parseToken(order.wireString().replace(order.nonce, "not-a-nonce")), "nonce must be lowercase hex")
     assertNull(PopopxBotOrderToken.parse(order.wireString().replace("btcpay", "example")), "host-only match")
+  }
+
+  // MARK: order request card
+
+  @Test
+  fun theOutboundOrderLineIsRecognisedAsAnOrderRequestCard() {
+    val order = assertNotNull(PopopxBotOrderToken.make(PopopxBotSku.BADGE_QUARTERLY, 2, start))
+    // Detection is the render gate: a line that detects as content is drawn as the card, never as raw text
+    // (FramedItemView's commerceFirst). This is the sender's own copy; the bot never echoes the line.
+    val detected = assertIs<PopopxCommerceContent.BotOrderRequest>(PopopxCommerceContent.detect(order.wireString()))
+    // The card's display data: period name, quantity and the reference short code support can match.
+    assertEquals(PopopxBotSku.BADGE_QUARTERLY, detected.order.sku)
+    assertEquals(90, detected.order.sku.period?.days)
+    assertEquals(2, detected.order.quantity)
+    assertEquals(order.nonce.take(8).uppercase(), detected.order.shortReference)
+    assertEquals(8, detected.order.shortReference.length)
+    assertTrue(detected.order.shortReference.all { it in '0'..'9' || it in 'A'..'F' })
+
+    // A credits order carries its pack size instead of a period.
+    val credits = assertNotNull(PopopxBotOrderToken.make(PopopxBotSku.CREDITS_100, 3, start))
+    val creditsDetected = assertIs<PopopxCommerceContent.BotOrderRequest>(PopopxCommerceContent.detect(credits.wireString()))
+    assertEquals(PopopxBotSku.CREDITS_100, creditsDetected.order.sku)
+    assertEquals(100, creditsDetected.order.sku.creditsAmount)
+
+    // The same host carries the receipt; the kind decides which card, and neither branch is ever the raw text.
+    val receipt = fixture.signedReceipt(PopopxBotOrderToken.mintNonce())
+    assertIs<PopopxCommerceContent.BotReceipt>(PopopxCommerceContent.detect(receipt.wireString()))
+
+    // A drifted order line is not a card: it stays plain text, and nothing pretends to know what it means.
+    assertNull(PopopxCommerceContent.detect(order.wireString().replace("&q=2&", "&q=0&")), "quantity 0")
+    assertNull(PopopxCommerceContent.detect(order.wireString().replace("kind=order", "kind=receipt")), "kind flip")
+    assertNull(PopopxCommerceContent.detect("just chatting, no token here"))
   }
 
   // MARK: receipt token

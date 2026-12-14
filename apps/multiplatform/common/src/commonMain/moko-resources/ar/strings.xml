@@ -5014,6 +5014,10 @@
   <string name="commerce_bot_activate">فعّل الآن</string>
   <string name="commerce_bot_ledger_note">تم الشراء عبر روبوت الدفع POPOPX</string>
   <string name="commerce_bot_invoice_order">رقم الطلب %1$s</string>
+  <string name="commerce_bot_order_request_title">طلب شراء</string>
+  <string name="commerce_bot_order_quantity">الكمية %1$d</string>
+  <string name="commerce_bot_order_ref">المرجع %1$s</string>
+  <string name="commerce_bot_order_sent">تم إرسال طلب الشراء. يجري إنشاء فاتورة الدفع…</string>
   <string name="commerce_bot_invoice_pay_before">ادفع قبل %1$s</string>
   <string name="commerce_bot_invoice_pay">ادفع الآن</string>
   <string name="commerce_bot_invoice_paid">تم الدفع · تم تنشيط الشارة</string>

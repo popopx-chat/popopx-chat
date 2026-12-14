@@ -5359,6 +5359,10 @@
   <string name="commerce_bot_activate">Activate now</string>
   <string name="commerce_bot_ledger_note">Purchased via the POPOPX payment bot</string>
   <string name="commerce_bot_invoice_order">Order number %1$s</string>
+  <string name="commerce_bot_order_request_title">Order request</string>
+  <string name="commerce_bot_order_quantity">Quantity %1$d</string>
+  <string name="commerce_bot_order_ref">Reference %1$s</string>
+  <string name="commerce_bot_order_sent">Order request sent. The payment bill is being generated…</string>
   <string name="commerce_bot_invoice_pay_before">Pay before %1$s</string>
   <string name="commerce_bot_invoice_pay">Pay now</string>
   <string name="commerce_bot_invoice_paid">Paid · Badge activated</string>

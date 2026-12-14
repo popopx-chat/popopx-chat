@@ -867,20 +867,17 @@ private fun PopopxExternalCheckoutCard(onCheckout: () -> Unit, onEnterCode: () -
 }
 
 /**
- * The BTCPay channel's own price list: 30/90/365 days and the permanent tier, each one tap away from a
- * structured order in the official bot chat. A tier without a locally verified price prints the
- * "quoted in chat" sentence rather than a number nobody checked (`PopopxBotSku.fallbackPriceText`).
+ * The BTCPay channel's own price list: 30/90/365 days, each one tap away from a structured order in the
+ * official bot chat. The permanent tier is not renewals and is not offered here (the backend renewed list
+ * is exactly these three). A tier without a locally verified price prints the "quoted in chat" sentence
+ * rather than a number nobody checked (`PopopxBotSku.fallbackPriceText`).
  */
 @Composable
 private fun PopopxBotTierCards(botBusy: MutableState<PopopxBotSku?>, place: (PopopxBotSku) -> Unit) {
   PopopxBotSku.badgeTiers.forEach { botSku ->
     val period = botSku.period
     PopopxTierCard(
-      title = when {
-        period == PopopxNodeBadgePeriod.LIFETIME -> stringResource(MR.strings.commerce_bot_tier_lifetime)
-        period != null -> stringResource(MR.strings.commerce_bot_tier_days, period.days)
-        else -> botSku.productId
-      },
+      title = if (period != null) stringResource(MR.strings.commerce_bot_tier_days, period.days) else botSku.productId,
       note = null,
       badge = null,
       priceText = botSku.fallbackPriceText ?: stringResource(MR.strings.commerce_bot_quote_only),

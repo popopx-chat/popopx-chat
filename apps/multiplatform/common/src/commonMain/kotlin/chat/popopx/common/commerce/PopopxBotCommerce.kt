@@ -65,7 +65,12 @@ enum class PopopxBotSku(
 
     fun fromProductId(productId: String): PopopxBotSku? = entries.firstOrNull { it.productId == productId }
 
-    val badgeTiers: List<PopopxBotSku> = entries.filter { it.isBadge }
+    /**
+     * The renewal list the paywall offers: exactly the three tiers the BTCPay bot renews on (30/90/365 days).
+     * The permanent tier keeps its enum entry and its invoice name so an order placed before this trim still
+     * parses and activates; it is simply no longer offered.
+     */
+    val badgeTiers: List<PopopxBotSku> = listOf(BADGE_MONTHLY, BADGE_QUARTERLY, BADGE_ANNUAL)
     val creditPacks: List<PopopxBotSku> = entries.filter { it.isCredits }
   }
 }
@@ -102,6 +107,9 @@ data class PopopxBotOrderToken(
 ) {
   fun wireString(): String =
     "$SCHEME://$HOST?kind=$KIND&v=$VERSION&sku=${sku.productId}&q=$quantity&n=$nonce&t=$createdAtMs"
+
+  /** The short code the order-request card prints: the nonce's leading 8 hex digits, uppercased for display. */
+  val shortReference: String get() = nonce.take(8).uppercase()
 
   companion object {
     const val SCHEME = "popopx"
