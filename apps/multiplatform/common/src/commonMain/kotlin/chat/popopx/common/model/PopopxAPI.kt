@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.commerce.PopopxMembershipAction
 import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.commerce.PopopxBotOrders
 import chat.popopx.common.commerce.popopxMembershipAllowsSend
 import chat.popopx.common.model.ChatController.getNetCfg
 import chat.popopx.common.model.ChatController.setNetCfg
@@ -3285,6 +3286,13 @@ object ChatController {
                 machineText,
                 cItem.chatDir.sent,
               )
+              // The payment-bot ledger mount (ruling C). Same single read of the text: a prefix/marker
+              // pre-check, then the invoice binding or the signed-receipt activation, BEFORE the item is
+              // composed — the order card's ledger row therefore exists when the card first renders, and a
+              // receipt flips the open card and payment sheet in place from the message loop.
+              if (!cItem.chatDir.sent && cInfo.chatType == ChatType.Direct) {
+                PopopxBotOrders.shared.observeIncoming(machineText, cInfo.apiId)
+              }
             }
             // The on-device auto-reply mount, beside the machine-line observers for the same
             // reason: one read of the codebase-visible message shape. It hands off to the host's

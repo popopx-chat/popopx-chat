@@ -83,6 +83,8 @@ data class PopopxBotOrder(
   val createdAtMs: Long,
   val activatedAtMs: Long? = null,
   val txDigest: String? = null,
+  /** The BTCPay invoice number the bot answered this order with; null until that prose reply is matched. */
+  val invoiceId: String? = null,
 ) {
   val sku: PopopxBotSku? get() = PopopxBotSku.fromProductId(skuId)
 }
@@ -235,6 +237,17 @@ sealed class PopopxBotActivation {
   data class Failed(val error: PopopxBadgeCreditsError) : PopopxBotActivation()
 }
 
+/** What one inbound direct-chat message did to the order ledger. */
+sealed class PopopxBotInboxOutcome {
+  data object Ignored : PopopxBotInboxOutcome()
+
+  /** Carried the invoice or receipt marker but failed parsing/verification; surfaces nothing, activates nothing. */
+  data object Malformed : PopopxBotInboxOutcome()
+  data class InvoiceBound(val order: PopopxBotOrder) : PopopxBotInboxOutcome()
+  data object InvoiceUnmatched : PopopxBotInboxOutcome()
+  data class ReceiptSettled(val result: PopopxBotActivation) : PopopxBotInboxOutcome()
+}
+
 /** What the receipt bubble may offer right now; the button exists only for [Ready]. */
 sealed class PopopxBotReceiptState {
   data object InvalidSignature : PopopxBotReceiptState()
@@ -358,9 +371,67 @@ class PopopxBotOrders(
     revision.value++
   }
 
+  @Synchronized
+  fun orderForInvoice(invoiceId: String): PopopxBotOrder? {
+    revision.value
+    return store.readList(PopopxBotOrder.serializer(), PopopxCommerceKeys.BTCPAY_ORDERS)
+      .firstOrNull { it.invoiceId == invoiceId }
+  }
+
+  /**
+   * Binds the bot's prose invoice to the ledger row that asked for it. The prose is unsigned, so the binding is
+   * conservative: same chat, same sku and quantity, still unbound, created inside the window, oldest first (the
+   * bot answers orders in order). Re-binding the same invoice is a no-op — the first binding wins, so replaying
+   * the message can never move an invoice to another row.
+   */
+  @Synchronized
+  fun bindInvoice(invoice: PopopxBotInvoice, contactId: Long, now: Long = nowMs()): PopopxBotOrder? {
+    val rows = store.readList(PopopxBotOrder.serializer(), PopopxCommerceKeys.BTCPAY_ORDERS)
+    val existing = rows.firstOrNull { it.invoiceId == invoice.invoiceId }
+    if (existing != null) return existing.takeIf { it.contactId == contactId }
+    val index = rows.indexOfFirst {
+      it.contactId == contactId &&
+        it.invoiceId == null &&
+        it.skuId == invoice.sku.productId &&
+        it.quantity == invoice.quantity &&
+        it.createdAtMs <= now &&
+        now - it.createdAtMs <= INVOICE_BINDING_WINDOW_MS
+    }
+    if (index < 0) return null
+    val updated = rows.toMutableList()
+    updated[index] = updated[index].copy(invoiceId = invoice.invoiceId)
+    if (!store.writeList(PopopxBotOrder.serializer(), PopopxCommerceKeys.BTCPAY_ORDERS, updated)) return null
+    revision.value++
+    return updated[index]
+  }
+
+  /**
+   * The inbound seam (ruling C): a cheap marker pre-check on every direct-chat message, then either the invoice
+   * parser + binding or the signed-receipt gate + activation. Runs from the message loop, so an invoice card
+   * exists before it is rendered and a receipt activates while the chat — or the payment sheet — is open.
+   */
+  @Synchronized
+  fun observeIncoming(text: String, contactId: Long): PopopxBotInboxOutcome {
+    if (text.startsWith(PopopxBotInvoice.PREFIX)) {
+      val invoice = PopopxBotInvoice.parse(text) ?: return PopopxBotInboxOutcome.Malformed
+      val order = bindInvoice(invoice, contactId) ?: return PopopxBotInboxOutcome.InvoiceUnmatched
+      return PopopxBotInboxOutcome.InvoiceBound(order)
+    }
+    if (text.contains(RECEIPT_MARKER)) {
+      val receipt = PopopxBotReceiptToken.parse(text) ?: return PopopxBotInboxOutcome.Malformed
+      return PopopxBotInboxOutcome.ReceiptSettled(activate(receipt, contactId))
+    }
+    return PopopxBotInboxOutcome.Ignored
+  }
+
   companion object {
     /** Bound on the ledger rows; the oldest go first, and an open order aged out simply stops activating. */
     const val MAXIMUM_ORDERS = 200
+
+    /** An invoice answers an order the bot just received; anything older than this is not that answer. */
+    const val INVOICE_BINDING_WINDOW_MS: Long = 7L * 24 * 60 * 60 * 1000
+
+    private const val RECEIPT_MARKER = "popopx://btcpay?kind=receipt"
 
     val shared: PopopxBotOrders = PopopxBotOrders()
   }
