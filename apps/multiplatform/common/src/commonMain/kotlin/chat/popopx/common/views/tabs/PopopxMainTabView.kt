@@ -1,5 +1,6 @@
 package chat.popopx.common.views.tabs
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -8,6 +9,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,13 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -37,19 +34,19 @@ import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.components.PopopxBadge
 import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
-import chat.popopx.common.ui.glass.PopopxGlassSurface
-import chat.popopx.common.ui.glass.PopopxGlassTier
-import chat.popopx.common.ui.glass.popopxGlassBackdrop
-import chat.popopx.common.ui.glass.popopxGlassRealtimeSupported
 import chat.popopx.common.ui.glass.popopxSpringPress
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
+import chat.popopx.common.ui.theme.PopopxElevation
+import chat.popopx.common.ui.theme.PopopxHairlineStrong
 import chat.popopx.common.ui.theme.PopopxRadiusSheet
 import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSpace
+import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
+import chat.popopx.common.ui.theme.isInDarkTheme
 import chat.popopx.common.views.cabin.PopopxCabinView
 import chat.popopx.common.views.chatlist.unreadCountStr
 import chat.popopx.common.views.contacts.PopopxContactsTabView
@@ -159,28 +156,25 @@ fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
     withBGApi { PopopxServerConfigSignalHandler.shared.seedOfficialSubscriptions() }
   }
 
-  // The Liquid Glass shell: pages draw edge-to-edge under the floating glass bar instead of sitting
-  // above it in a Column. The pages box is recorded once per frame into `backdropLayer`, which is the
-  // content the bar's realtime blur samples; [LocalPopopxTabBarReserve] is the room each page leaves
-  // at the end of its scroll content so the bar never covers the last row.
-  val backdropLayer = rememberGraphicsLayer()
-  val realtimeGlass = popopxGlassRealtimeSupported()
-  var pagesOrigin by remember { mutableStateOf(Offset.Unspecified) }
+  // Pages draw edge-to-edge under the floating bar instead of sitting above it in a Column.
+  // [LocalPopopxTabBarReserve] is the room each page leaves at the end of its scroll content so the
+  // bar never covers the last row; when the bar is hidden the reserve shrinks to the navigation-bar
+  // inset alone, so a page that owns the whole column (Cabin's composer) sits flush above the gesture
+  // area instead of leaving a bar-sized gap.
+  // The bottom bar yields to a conversation (iOS pushes it full-screen over the shell) and to the
+  // Cabin tab, whose full-screen plaza hides the five items itself on iOS (`meshHallTabBarHidden`,
+  // MeshPlazaView.swift:691); a desktop composition never shows CABIN, so only chat can hide it there.
+  val barVisible = popopxTabBarVisible(tab, chatOpen = chatModel.chatId.value != null)
+  val navigationBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
   Box(Modifier.fillMaxSize().background(PopopxCanvas)) {
     CompositionLocalProvider(
       LocalPopopxTabBarReserve provides
-        (PopopxTabBarReserve + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+        (if (barVisible) PopopxTabBarReserve + navigationBarBottom else navigationBarBottom)
     ) {
       // Pages may park off-screen content below their own bounds (the chat list's user picker is a
       // bottom sheet that hides itself with a graphicsLayer translation). Unclipped, that layer shows
       // through the tab bar as a tappable sliver of the last page row.
-      Box(
-        Modifier
-          .fillMaxSize()
-          .clipToBounds()
-          .onGloballyPositioned { pagesOrigin = it.positionInRoot() }
-          .popopxGlassBackdrop(backdropLayer, realtimeGlass)
-      ) {
+      Box(Modifier.fillMaxSize().clipToBounds()) {
         when (tab) {
           PopopxTab.CHATS -> StartPartOfScreen(userPickerState)
           PopopxTab.CONTACTS -> WithAppBar { PopopxContactsTabView() }
@@ -193,16 +187,22 @@ fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
     // iOS presents a conversation as a full-screen push over the shell; while one is open the
     // floating bar must not compose at all. Left composed, it painted over the chat's composer and
     // swallowed taps meant for the chat bar (phase-1 C2: a tap on the header landed on a tab).
-    if (chatModel.chatId.value == null) {
+    if (barVisible) {
       PopopxTabBar(
         tab,
-        backdrop = if (realtimeGlass) backdropLayer else null,
-        backdropOrigin = pagesOrigin,
         modifier = Modifier.align(Alignment.BottomCenter),
       ) { selected.value = it.ordinal }
     }
   }
 }
+
+/**
+ * Whether the floating tab bar composes at all: hidden while a conversation covers the shell and
+ * while Cabin (厢语) is open, where the plaza is full-screen. Factored out so a desktopTest can pin
+ * both states (Cabin itself is filtered out of the bar on non-Android).
+ */
+internal fun popopxTabBarVisible(tab: PopopxTab, chatOpen: Boolean): Boolean =
+  !chatOpen && tab != PopopxTab.CABIN
 
 // The pages other than Chats are hosted by the shell, so they need the app-bar collaborator that
 // StartPartOfScreen provides for the chat list: `AppBarTitle` and `ColumnWithScrollBar` both read it.
@@ -250,26 +250,25 @@ internal fun popopxChatsUnread(
 @Composable
 private fun PopopxTabBar(
   selected: PopopxTab,
-  backdrop: GraphicsLayer?,
-  backdropOrigin: Offset,
   modifier: Modifier = Modifier,
   onSelect: (PopopxTab) -> Unit,
 ) {
   val unread = popopxTabBadge()
   Column(modifier.fillMaxWidth()) {
-    // The Liquid Glass floating bar (PopopxGlassTier.Regular, Glisse's workhorse glass): a realtime
-    // backdrop blur on Android 12+, a dense frost below it, in both cases with the lit top rim and
-    // the outer hairline. The navigation-bar inset stays outside the surface so the bar floats above
-    // the system gesture area. This replaces the previous opaque material Surface; geometry (12dp
-    // gutters, sheet radius) is unchanged.
-    PopopxGlassSurface(
-      tier = PopopxGlassTier.Regular,
-      cornerRadius = PopopxRadiusSheet,
-      backdrop = backdrop,
-      backdropOrigin = backdropOrigin,
+    // An opaque theme surface, not the glass tier: the bar floats over a scrolling list, and a
+    // translucent fill let the last rows bleed through the labels. This is the same material the
+    // bar used before the glass round (Surface + sheet radius + bar elevation), plus the hairline
+    // rim the other cards carry; the navigation-bar inset stays outside the surface so the bar
+    // floats above the system gesture area. Geometry (12dp gutters, sheet radius) is unchanged.
+    Surface(
       modifier = Modifier
         .fillMaxWidth()
         .padding(start = PopopxSpace.s, end = PopopxSpace.s, top = PopopxSpace.xxs),
+      shape = RoundedCornerShape(PopopxRadiusSheet),
+      color = PopopxSurface,
+      contentColor = MaterialTheme.colors.onSurface,
+      border = BorderStroke(PopopxSize.hairline, PopopxHairlineStrong),
+      elevation = if (isInDarkTheme()) 0.dp else PopopxElevation.bar,
     ) {
       Row(Modifier.fillMaxWidth()) {
         // The tab the red line keeps off every other platform, filtered where the bar is built rather than
