@@ -128,6 +128,7 @@ fun ChatItemView(
   val fullDeleteAllowed = remember(cInfo) { cInfo.featureEnabled(ChatFeature.FullDelete) }
   val onLinkLongClick = { _: String -> showMenu.value = true }
   val live = remember { derivedStateOf { composeState.value.liveMessage != null } }.value
+  val dismissIme = rememberPopopxChatImeDismiss()
 
   Box(
     modifier = (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier),
@@ -340,6 +341,9 @@ fun ChatItemView(
                   if (appPlatform.isAndroid && (searchIsNotBlank.value || cItem.meta.itemForwarded?.chatTypeApiIdMsgId != null)) {
                     hoveredItemId.value = if (hoveredItemId.value == cItem.id) null else cItem.id
                   }
+                  // The bubble consumes the tap before the list-level detector can see it; previews
+                  // (quote rows inside the composer) keep the keyboard since they sit in the input area.
+                  if (appPlatform.isAndroid && !preview) dismissIme()
                   onClick()
                 }, interactionSource = bubbleInteractionSource, indication = if (terminal) null else LocalIndication.current)
               .onRightClick { showMenu.value = true },

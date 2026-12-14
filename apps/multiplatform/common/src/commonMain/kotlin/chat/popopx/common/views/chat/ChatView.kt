@@ -2518,9 +2518,10 @@ fun BoxScope.ChatItemsList(
 
   val manager = LocalSelectionManager.current
   val modifier = if (appPlatform.isDesktop && manager != null) SelectionHandler(manager, listState, mergedItems, revealedItems, linkMode) else Modifier
+  val dismissIme = rememberPopopxChatImeDismiss()
 
   LazyColumnWithScrollBar(
-    modifier.align(Alignment.BottomCenter),
+    modifier.align(Alignment.BottomCenter).popopxChatImeDismissOnTap(dismissIme, enabled = appPlatform.isAndroid),
     state = listState.value,
     contentPadding = PaddingValues(
       top = topPaddingToContent,
