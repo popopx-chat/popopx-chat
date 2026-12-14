@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
+import chat.popopx.common.channels.PopopxChannelsFeedView
 import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.copilot.PopopxEcoAssistantHost
@@ -216,6 +217,7 @@ fun PopopxDiscoverTabView() {
       }
       item(key = "tier1.guide") { PopopxDiscoverGuideRow(binding) }
       item(key = "tier1.feed") { PopopxNodeFeedSection(nodeFeed) }
+      item(key = "tier1.channels") { PopopxDiscoverChannelsRow() }
 
       // Tier 2 · official and followed services. "Followed" is exactly the subscription records:
       // activation is the catalogue's only persistent relationship.
@@ -1491,6 +1493,56 @@ private fun SheetDone(close: () -> Unit) {
     color = PopopxBrand,
     modifier = Modifier.clickable { close() }.padding(vertical = PopopxSpace.xs)
   )
+}
+
+/**
+ * 「发现 → 频道」. Android only, like the whole service tier: the feed plays through ExoPlayer and the
+ * encrypted shard source, neither of which exists on the desktop app. The row stays present even with an
+ * empty catalog — that page's own empty state is where the user learns what a Channels catalog is, and a
+ * row that appears only after content arrives can never be found on a fresh install.
+ */
+@Composable
+private fun PopopxDiscoverChannelsRow() {
+  if (!appPlatform.isAndroid) return
+  PopopxCard(
+    modifier = Modifier.padding(horizontal = PopopxSpace.gutter, vertical = PopopxSpace.xs),
+    contentPadding = PaddingValues(0.dp),
+  ) {
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .clickable {
+          ModalManager.fullscreen.showCustomModal { close -> PopopxChannelsFeedView(close) }
+        }
+        .padding(PopopxSpace.s),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)
+    ) {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+          .size(38.dp)
+          .clip(RoundedCornerShape(PopopxRadiusControl))
+          .background(PopopxBrand.copy(alpha = PopopxAlpha.wash))
+      ) {
+        Icon(painterResource(MR.images.ic_videocam_filled), null, Modifier.size(18.dp), tint = PopopxBrand)
+      }
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          stringResource(MR.strings.cabin_channels_title),
+          style = PopopxTypeScale.headline,
+          color = MaterialTheme.colors.onBackground,
+          maxLines = 1
+        )
+        Text(
+          stringResource(MR.strings.channels_entry_subtitle),
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+          maxLines = 2
+        )
+      }
+    }
+  }
 }
 
 @Composable

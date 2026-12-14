@@ -3609,7 +3609,7 @@ object ChatController {
         // a dangling transfer; the same deviation is recorded on the iOS side.
         val received = r.chatItem.chatItem
         if (popopxNodeArtifact(r.chatItem.chatInfo, received)) {
-          popopxNodeIngestArtifact(getLoadedFileSource(received.file))
+          popopxNodeIngestArtifact(getLoadedFileSource(received.file), received.file?.fileName.orEmpty())
         }
       }
       is CR.RcvFileSndCancelled -> {

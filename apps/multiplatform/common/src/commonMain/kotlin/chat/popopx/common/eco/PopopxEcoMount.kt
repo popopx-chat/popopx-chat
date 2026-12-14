@@ -2,6 +2,7 @@ package chat.popopx.common.eco
 
 import chat.popopx.common.agent.PopopxAgentReceiptWire
 import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
+import chat.popopx.common.channels.PopopxChannelsWire
 import chat.popopx.common.cfgsec.PopopxServerConfigWire
 import chat.popopx.common.discover.PopopxNodeFeedWire
 import chat.popopx.common.discover.PopopxNodeUpdateWire
@@ -168,8 +169,12 @@ fun popopxNodeArtifact(cInfo: ChatInfo?, cItem: ChatItem): Boolean {
   val file = cItem.file ?: return false
   if (cItem.content.msgContent !is MsgContent.MCFile) return false
   if (file.fileProtocol != FileProtocol.XFTP) return false
-  return nodeContactIdOf(cInfo) != null && PopopxNodeFeedWire.isArtifact(file.fileName, file.fileSize)
+  return nodeContactIdOf(cInfo) != null && popopxNodeArtifactFile(file.fileName, file.fileSize)
 }
+
+/** The artifact names the bonded node ships: the Discover feed and the Channels catalog. */
+private fun popopxNodeArtifactFile(fileName: String, byteCount: Long): Boolean =
+  PopopxNodeFeedWire.isArtifact(fileName, byteCount) || PopopxChannelsWire.isArtifact(fileName, byteCount)
 
 /** The contact id of the bonded Mac Node, when this chat IS that contact; null for everything else. */
 fun nodeContactIdOf(cInfo: ChatInfo?): Long? {
@@ -189,14 +194,11 @@ fun popopxNodeShouldAutoReceive(cInfo: ChatInfo?, cItem: ChatItem): Boolean {
   val file = cItem.file ?: return false
   if (cItem.content.msgContent !is MsgContent.MCFile) return false
   if (file.fileProtocol != FileProtocol.XFTP) return false
-  return PopopxNodeFeedWire.shouldAutoReceive(
-    fileName = file.fileName,
-    byteCount = file.fileSize,
+  return nodeContactIdOf(cInfo) != null &&
     // `RcvInvitation` is the only state a download has not already been asked for: accepted, transferring,
     // complete or cancelled all mean something else already took this file.
-    alreadyReceived = file.fileStatus !is CIFileStatus.RcvInvitation,
-    fromBoundNode = nodeContactIdOf(cInfo) != null,
-  )
+    file.fileStatus is CIFileStatus.RcvInvitation &&
+    popopxNodeArtifactFile(file.fileName, file.fileSize)
 }
 
 /**
@@ -209,7 +211,7 @@ fun popopxNodeShouldAutoReceive(cInfo: ChatInfo?, cItem: ChatItem): Boolean {
  * row that carried it is hidden, so nothing can offer to save it later. Deleting here rather than at the
  * caller is not tidiness — the read is asynchronous, and a caller-side delete races it.
  */
-fun popopxNodeIngestArtifact(source: CryptoFile?) {
+fun popopxNodeIngestArtifact(source: CryptoFile?, fileName: String) {
   if (!appPlatform.isAndroid || source == null) return
   withBGApi {
     val path = if (source.isAbsolutePath) source.filePath else getAppFilePath(source.filePath)
@@ -219,7 +221,13 @@ fun popopxNodeIngestArtifact(source: CryptoFile?) {
     } catch (_: Exception) {
       null
     }
-    if (bytes != null) PopopxSubscriptionEngine.shared.ingestNodeFeed(bytes)
+    if (bytes != null) {
+      when (fileName) {
+        PopopxChannelsWire.ARTIFACT_FILE_NAME -> PopopxSubscriptionEngine.shared.ingestNodeChannels(bytes)
+        PopopxNodeFeedWire.ARTIFACT_FILE_NAME -> PopopxSubscriptionEngine.shared.ingestNodeFeed(bytes)
+        else -> Unit
+      }
+    }
     try {
       File(path).delete()
     } catch (_: Exception) {

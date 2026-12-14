@@ -1,5 +1,9 @@
 package chat.popopx.common.discover
 
+import chat.popopx.common.channels.PopopxChannelsApply
+import chat.popopx.common.channels.PopopxChannelsCatalog
+import chat.popopx.common.channels.PopopxChannelsSnapshot
+import chat.popopx.common.channels.PopopxChannelsWire
 import chat.popopx.common.eco.PopopxEcoSecrets
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
@@ -99,6 +103,13 @@ class PopopxSubscriptionEngine(
   private var feedSnapshotRecord: PopopxNodeFeedSnapshot? = null
 
   /**
+   * The channels catalog this device last ACCEPTED, with the key that signed it. A separate pin from the
+   * feed's on purpose: coupling the two would make one artifact's refusal erase the other's content on a
+   * key rotation, and the catalog is what the player's shard source trusts.
+   */
+  private var channelsSnapshotRecord: PopopxChannelsSnapshot? = null
+
+  /**
    * MEASURED: session-only on iOS too (:169, and `loadIfNeeded` never decodes it) — the set is
    * what makes an expired row read as `awaitingBalance` instead of plain `expired` until the app
    * is relaunched. It is deliberately NOT persisted, so a restart re-derives it from silence.
@@ -138,6 +149,13 @@ class PopopxSubscriptionEngine(
       return feedSnapshotRecord
     }
 
+  /** The last verified channels catalog (see [ingestNodeChannels]); mirrored into [PopopxChannelsCatalog]. */
+  val nodeChannels: PopopxChannelsSnapshot?
+    get() {
+      loadIfNeeded()
+      return channelsSnapshotRecord
+    }
+
   val servicesAwaitingBalance: Set<PopopxNodeServiceId>
     get() {
       loadIfNeeded()
@@ -154,6 +172,8 @@ class PopopxSubscriptionEngine(
     bindingRecord = readBinding()
     readInboxInto(inboxRows)
     feedSnapshotRecord = readFeed()
+    channelsSnapshotRecord = readChannels()
+    PopopxChannelsCatalog.publish(channelsSnapshotRecord)
   }
 
   /**
@@ -522,7 +542,9 @@ class PopopxSubscriptionEngine(
     loadIfNeeded()
     bindingRecord = null
     feedSnapshotRecord = null
+    channelsSnapshotRecord = null
     writeFeed()
+    writeChannels()
     saveBinding()
   }
 
@@ -537,11 +559,13 @@ class PopopxSubscriptionEngine(
     inboxRows.clear()
     bindingRecord = null
     feedSnapshotRecord = null
+    channelsSnapshotRecord = null
     awaitingBalance.clear()
     loaded = true
     save()
     saveBinding()
     writeFeed()
+    writeChannels()
     defaults.remove(PopopxDiscoverStore.KEY_UPDATE_DECISIONS)
   }
 
@@ -656,6 +680,37 @@ class PopopxSubscriptionEngine(
     return apply
   }
 
+  /**
+   * The one place a `channels.json` becomes stored state; same split of duties as [ingestNodeFeed] — all
+   * cryptography is [PopopxChannelsWire.ingest]'s, this method persists, republishes to
+   * [PopopxChannelsCatalog] (the player's trust anchor), and keeps the rule that a REFUSAL CAN STILL WRITE
+   * (the key-changed stamp must survive).
+   */
+  fun ingestNodeChannels(data: ByteArray, now: Long = nowMs()): PopopxChannelsApply {
+    loadIfNeeded()
+    val apply = PopopxChannelsWire.ingest(data, channelsSnapshotRecord, now)
+    when (apply) {
+      is PopopxChannelsApply.Stored -> {
+        channelsSnapshotRecord = apply.snapshot
+        writeChannels()
+      }
+      is PopopxChannelsApply.Refused -> {
+        val warned = apply.state
+        if (warned != null && warned != channelsSnapshotRecord && warned.keyChangedAtMs != null) {
+          channelsSnapshotRecord = warned
+          writeChannels()
+        }
+      }
+    }
+    PopopxChannelsCatalog.publish(channelsSnapshotRecord)
+    val outcome = when (apply) {
+      is PopopxChannelsApply.Stored -> "stored"
+      is PopopxChannelsApply.Refused -> "refused: ${apply.reason}"
+    }
+    logger("discover: channels ingest $outcome")
+    return apply
+  }
+
   // MARK: Update card decisions
 
   /**
@@ -744,6 +799,21 @@ class PopopxSubscriptionEngine(
     }
   }
 
+  /** Same slot class as [readFeed]: signed display data, plain settings, torn blob reads as "no catalog". */
+  private fun readChannels(): PopopxChannelsSnapshot? {
+    val text = defaults.getStringOrNull(PopopxDiscoverStore.KEY_CHANNELS) ?: return null
+    return PopopxChannelsSnapshot.fromJson(popopxJsonDecode(text))
+  }
+
+  private fun writeChannels() {
+    val snapshot = channelsSnapshotRecord
+    if (snapshot == null) {
+      defaults.remove(PopopxDiscoverStore.KEY_CHANNELS)
+    } else {
+      defaults.putString(PopopxDiscoverStore.KEY_CHANNELS, PopopxChannelsSnapshot.toJson(snapshot).toString())
+    }
+  }
+
   private fun readUpdateDecisions(): MutableMap<String, String> {
     val text = defaults.getStringOrNull(PopopxDiscoverStore.KEY_UPDATE_DECISIONS) ?: return mutableMapOf()
     val obj = popopxJsonDecode(text) as? JsonObject ?: return mutableMapOf()
@@ -779,6 +849,9 @@ object PopopxDiscoverStore {
 
   /** plain settings: the last accepted `feed.json`, with the key that signed it (see [readFeed]). */
   const val KEY_FEED = "popopx.discover.feed.items"
+
+  /** plain settings: the last accepted `channels.json`, with its own pinned key (see [readChannels]). */
+  const val KEY_CHANNELS = "popopx.discover.channels.items"
 
   /**
    * plain settings, one JSON object of `receipt digest -> approved|snoozed`: the `::POPOPX_UPD::v1` cards'
