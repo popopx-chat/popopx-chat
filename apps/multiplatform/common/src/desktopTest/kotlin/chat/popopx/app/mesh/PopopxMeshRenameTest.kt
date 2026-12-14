@@ -16,6 +16,7 @@ import chat.popopx.common.mesh.meshHexToBytes
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -134,22 +135,26 @@ class PopopxMeshRenameTest {
       // code parked a responder handshake without a start time and could never expire it.
       engine.receive(incoming(peer, PopopxMeshMessageType.ANNOUNCE, ttl, announcePayload(peer, "Elliot")), "in")
 
-      // A fresh msg1 from the restarted peer, carrying an inner payload so the reply is observable.
+      // A fresh msg1 from the restarted peer.
       val initiator = PopopxNoiseXXHandshake.initiator(peer)
-      val msg1 = initiator.nextMessage("primer".toByteArray(Charsets.UTF_8))
+      val msg1 = initiator.nextMessage(ByteArray(0))
       engine.receive(incoming(peer, PopopxMeshMessageType.NOISE_HANDSHAKE, ttl, msg1, recipient = us.bytes), "in")
 
       val replies = transport.packets().filter { it.type == PopopxMeshMessageType.NOISE_HANDSHAKE.wireValue }
       assertEquals(1, replies.size, "the responder must answer the new exchange")
-      assertEquals("primer", String(replies.single().payload, Charsets.UTF_8))
+      // Noise_XX msg2 is the responder's own e, ee, s, es (+ tag) — 96 bytes — not the received bytes echoed.
+      assertEquals(96, replies.single().payload.size)
+      val reply = initiator.consume(replies.single().payload)
+      assertFalse(reply.complete)
+      assertTrue(reply.payload.isEmpty())
 
       // While the exchange is parked, the engine will not open a second one to the same peer.
       val sentBefore = transport.sent.size
       engine.beginHandshake(peer.meshPublicKeyHex)
       assertEquals(sentBefore, transport.sent.size, "a parked handshake already owns this peer")
 
-      // The exchange never completes (see the report's structural finding), so the parked state must
-      // age out — anything else wedges every later attempt behind something that can never finish.
+      // The exchange stalls before msg3, so the parked state must age out — anything else wedges
+      // every later attempt behind something that can never finish.
       clock += PopopxMeshConfig.default.connectTimeout.toLong() * 1000 + 1_000
       engine.maintain()
       engine.beginHandshake(peer.meshPublicKeyHex)
