@@ -38,6 +38,7 @@ import chat.popopx.common.platform.androidAppContext
 import chat.popopx.common.secure.popopxSecureDuration
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxTypeScale
+import chat.popopx.common.views.channels.showPopopxChannelTipSheet
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import com.google.android.exoplayer2.C as ExoC
@@ -139,16 +140,30 @@ actual fun PopopxChannelsFeedView(close: () -> Unit) {
           color = Color.White.copy(alpha = 0.72f),
         )
       }
-      Icon(
-        painterResource(if (muted) MR.images.ic_volume_off else MR.images.ic_volume_up),
-        null,
+      Column(
         Modifier
           .align(Alignment.BottomEnd)
-          .padding(end = PopopxSpace.m, bottom = 96.dp)
-          .size(28.dp)
-          .clickable { muted = !muted },
-        tint = Color.White,
-      )
+          .padding(end = PopopxSpace.m, bottom = 96.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(PopopxSpace.m),
+      ) {
+        Icon(
+          painterResource(MR.images.ic_heart),
+          null,
+          Modifier
+            .size(28.dp)
+            .clickable { showPopopxChannelTipSheet(current) },
+          tint = Color.White,
+        )
+        Icon(
+          painterResource(if (muted) MR.images.ic_volume_off else MR.images.ic_volume_up),
+          null,
+          Modifier
+            .size(28.dp)
+            .clickable { muted = !muted },
+          tint = Color.White,
+        )
+      }
     }
   }
 }

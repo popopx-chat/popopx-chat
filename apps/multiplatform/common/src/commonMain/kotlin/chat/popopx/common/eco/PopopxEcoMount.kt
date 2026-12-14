@@ -22,6 +22,7 @@ import chat.popopx.common.signal.PopopxRenderSuppression
 import chat.popopx.common.signal.PopopxSignalChatKind
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.signal.popopxSysSignalSuppression
+import chat.popopx.common.tips.PopopxTipsWire
 import chat.popopx.common.views.chatlist.openDirectChat
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.withBGApi
@@ -172,9 +173,11 @@ fun popopxNodeArtifact(cInfo: ChatInfo?, cItem: ChatItem): Boolean {
   return nodeContactIdOf(cInfo) != null && popopxNodeArtifactFile(file.fileName, file.fileSize)
 }
 
-/** The artifact names the bonded node ships: the Discover feed and the Channels catalog. */
+/** The artifact names the bonded node ships: the Discover feed, the Channels catalog, the tips manifest. */
 private fun popopxNodeArtifactFile(fileName: String, byteCount: Long): Boolean =
-  PopopxNodeFeedWire.isArtifact(fileName, byteCount) || PopopxChannelsWire.isArtifact(fileName, byteCount)
+  PopopxNodeFeedWire.isArtifact(fileName, byteCount) ||
+    PopopxChannelsWire.isArtifact(fileName, byteCount) ||
+    PopopxTipsWire.isArtifact(fileName, byteCount)
 
 /** The contact id of the bonded Mac Node, when this chat IS that contact; null for everything else. */
 fun nodeContactIdOf(cInfo: ChatInfo?): Long? {
@@ -225,6 +228,7 @@ fun popopxNodeIngestArtifact(source: CryptoFile?, fileName: String) {
       when (fileName) {
         PopopxChannelsWire.ARTIFACT_FILE_NAME -> PopopxSubscriptionEngine.shared.ingestNodeChannels(bytes)
         PopopxNodeFeedWire.ARTIFACT_FILE_NAME -> PopopxSubscriptionEngine.shared.ingestNodeFeed(bytes)
+        PopopxTipsWire.MANIFEST_ARTIFACT_FILE_NAME -> PopopxSubscriptionEngine.shared.ingestNodeManifest(bytes)
         else -> Unit
       }
     }

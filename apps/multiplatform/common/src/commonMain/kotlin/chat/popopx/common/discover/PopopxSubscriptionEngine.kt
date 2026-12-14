@@ -8,6 +8,12 @@ import chat.popopx.common.eco.PopopxEcoSecrets
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
 import chat.popopx.common.platform.settings
+import chat.popopx.common.tips.PopopxComputeTicket
+import chat.popopx.common.tips.PopopxCreatorManifest
+import chat.popopx.common.tips.PopopxTipsApply
+import chat.popopx.common.tips.PopopxTipsCatalog
+import chat.popopx.common.tips.PopopxTipsSnapshot
+import chat.popopx.common.tips.PopopxTipsWire
 import com.russhwolf.settings.Settings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -110,6 +116,12 @@ class PopopxSubscriptionEngine(
   private var channelsSnapshotRecord: PopopxChannelsSnapshot? = null
 
   /**
+   * The tips manifest this device last ACCEPTED, with its own pin (third TOFU slot). Same separation rule
+   * as the channels catalog: three artifacts, three pins, one bad rotation cannot erase the others.
+   */
+  private var tipsSnapshotRecord: PopopxTipsSnapshot? = null
+
+  /**
    * MEASURED: session-only on iOS too (:169, and `loadIfNeeded` never decodes it) — the set is
    * what makes an expired row read as `awaitingBalance` instead of plain `expired` until the app
    * is relaunched. It is deliberately NOT persisted, so a restart re-derives it from silence.
@@ -156,6 +168,37 @@ class PopopxSubscriptionEngine(
       return channelsSnapshotRecord
     }
 
+  /** The last verified payment profile (see [ingestNodeManifest]); mirrored into [PopopxTipsCatalog]. */
+  val tipsManifest: PopopxCreatorManifest?
+    get() {
+      loadIfNeeded()
+      return tipsSnapshotRecord?.manifest
+    }
+
+  /** The compute-tip duty switch — a persisted user preference, plain settings like `privacyAcceptImages`. */
+  var computeTipEnabled: Boolean
+    get() {
+      loadIfNeeded()
+      return defaults.getBooleanOrNull(PopopxDiscoverStore.KEY_TIPS_COMPUTE_ENABLED) ?: false
+    }
+    set(value) {
+      loadIfNeeded()
+      defaults.putBoolean(PopopxDiscoverStore.KEY_TIPS_COMPUTE_ENABLED, value)
+    }
+
+  /** Bytes relayed under compute tipping, across sessions — the local half of the ledger. */
+  val relayedBytesTotal: Long
+    get() {
+      loadIfNeeded()
+      return readRelayLedger().first
+    }
+
+  val relayedSecondsTotal: Long
+    get() {
+      loadIfNeeded()
+      return readRelayLedger().second
+    }
+
   val servicesAwaitingBalance: Set<PopopxNodeServiceId>
     get() {
       loadIfNeeded()
@@ -174,6 +217,8 @@ class PopopxSubscriptionEngine(
     feedSnapshotRecord = readFeed()
     channelsSnapshotRecord = readChannels()
     PopopxChannelsCatalog.publish(channelsSnapshotRecord)
+    tipsSnapshotRecord = readTips()
+    PopopxTipsCatalog.publish(tipsSnapshotRecord)
   }
 
   /**
@@ -543,8 +588,10 @@ class PopopxSubscriptionEngine(
     bindingRecord = null
     feedSnapshotRecord = null
     channelsSnapshotRecord = null
+    tipsSnapshotRecord = null
     writeFeed()
     writeChannels()
+    writeTips()
     saveBinding()
   }
 
@@ -560,12 +607,14 @@ class PopopxSubscriptionEngine(
     bindingRecord = null
     feedSnapshotRecord = null
     channelsSnapshotRecord = null
+    tipsSnapshotRecord = null
     awaitingBalance.clear()
     loaded = true
     save()
     saveBinding()
     writeFeed()
     writeChannels()
+    writeTips()
     defaults.remove(PopopxDiscoverStore.KEY_UPDATE_DECISIONS)
   }
 
@@ -711,6 +760,49 @@ class PopopxSubscriptionEngine(
     return apply
   }
 
+  /**
+   * The one place a `manifest.json` becomes stored state; same split of duties as [ingestNodeChannels].
+   * All signature and shape decisions are [PopopxTipsWire.ingest]'s; this persists, republishes to
+   * [PopopxTipsCatalog], and keeps the rule that a REFUSAL CAN STILL WRITE (the key-changed stamp).
+   */
+  fun ingestNodeManifest(data: ByteArray, now: Long = nowMs()): PopopxTipsApply {
+    loadIfNeeded()
+    val apply = PopopxTipsWire.ingest(data, tipsSnapshotRecord, now)
+    when (apply) {
+      is PopopxTipsApply.Stored -> {
+        tipsSnapshotRecord = apply.snapshot
+        writeTips()
+      }
+      is PopopxTipsApply.Refused -> {
+        val warned = apply.state
+        if (warned != null && warned != tipsSnapshotRecord && warned.keyChangedAtMs != null) {
+          tipsSnapshotRecord = warned
+          writeTips()
+        }
+      }
+    }
+    PopopxTipsCatalog.publish(tipsSnapshotRecord)
+    val outcome = when (apply) {
+      is PopopxTipsApply.Stored -> "stored"
+      is PopopxTipsApply.Refused -> "refused: ${apply.reason}"
+    }
+    logger("discover: tips manifest ingest $outcome")
+    return apply
+  }
+
+  /**
+   * The seam the P2P relay round calls at the end of a duty window: accumulate the local ledger and hand
+   * back the ticket when the work crossed [PopopxTipsWire.MINIMUM_TICKET_BYTES]. Sending the ticket is the
+   * caller's job (it owns the E2E session); this method only refuses to lie about work that did not happen.
+   */
+  fun recordRelaySession(bytes: Long, seconds: Long, now: Long = nowMs()): PopopxComputeTicket? {
+    loadIfNeeded()
+    if (bytes <= 0L || seconds <= 0L) return null
+    val totals = readRelayLedger()
+    writeRelayLedger(totals.first + bytes, totals.second + seconds)
+    return PopopxTipsWire.relayTicket(bytes, seconds, now)
+  }
+
   // MARK: Update card decisions
 
   /**
@@ -814,6 +906,40 @@ class PopopxSubscriptionEngine(
     }
   }
 
+  /** Same slot class as [readChannels]: signed display data, plain settings, torn blob reads as "no manifest". */
+  private fun readTips(): PopopxTipsSnapshot? {
+    val text = defaults.getStringOrNull(PopopxDiscoverStore.KEY_TIPS_MANIFEST) ?: return null
+    return PopopxTipsSnapshot.fromJson(popopxJsonDecode(text))
+  }
+
+  private fun writeTips() {
+    val snapshot = tipsSnapshotRecord
+    if (snapshot == null) {
+      defaults.remove(PopopxDiscoverStore.KEY_TIPS_MANIFEST)
+    } else {
+      defaults.putString(PopopxDiscoverStore.KEY_TIPS_MANIFEST, PopopxTipsSnapshot.toJson(snapshot).toString())
+    }
+  }
+
+  /** Cumulative relay bytes/seconds; a torn blob reads as (0, 0) — losing totals costs a ledger line, not work. */
+  private fun readRelayLedger(): Pair<Long, Long> {
+    val text = defaults.getStringOrNull(PopopxDiscoverStore.KEY_TIPS_RELAY_LEDGER) ?: return 0L to 0L
+    val obj = popopxJsonDecode(text) as? JsonObject ?: return 0L to 0L
+    fun strict(key: String): Long? {
+      val primitive = obj[key] as? JsonPrimitive ?: return null
+      if (primitive.isString) return null
+      return primitive.content.toLongOrNull()
+    }
+    return (strict("bytes") ?: 0L).coerceAtLeast(0L) to (strict("seconds") ?: 0L).coerceAtLeast(0L)
+  }
+
+  private fun writeRelayLedger(bytes: Long, seconds: Long) {
+    val members = LinkedHashMap<String, JsonElement>()
+    members["bytes"] = JsonPrimitive(bytes)
+    members["seconds"] = JsonPrimitive(seconds)
+    defaults.putString(PopopxDiscoverStore.KEY_TIPS_RELAY_LEDGER, JsonObject(members).toString())
+  }
+
   private fun readUpdateDecisions(): MutableMap<String, String> {
     val text = defaults.getStringOrNull(PopopxDiscoverStore.KEY_UPDATE_DECISIONS) ?: return mutableMapOf()
     val obj = popopxJsonDecode(text) as? JsonObject ?: return mutableMapOf()
@@ -852,6 +978,15 @@ object PopopxDiscoverStore {
 
   /** plain settings: the last accepted `channels.json`, with its own pinned key (see [readChannels]). */
   const val KEY_CHANNELS = "popopx.discover.channels.items"
+
+  /** plain settings: the last accepted `manifest.json`, with its own pinned key (see [readTips]). */
+  const val KEY_TIPS_MANIFEST = "popopx.discover.tips.manifest"
+
+  /** plain settings: the compute-tip duty switch the user flipped (not a secret, not account state). */
+  const val KEY_TIPS_COMPUTE_ENABLED = "popopx.tips.compute.enabled"
+
+  /** plain settings: cumulative relay bytes/seconds for the local ledger line (see [readRelayLedger]). */
+  const val KEY_TIPS_RELAY_LEDGER = "popopx.tips.relay.ledger"
 
   /**
    * plain settings, one JSON object of `receipt digest -> approved|snoozed`: the `::POPOPX_UPD::v1` cards'
