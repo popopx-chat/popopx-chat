@@ -418,6 +418,10 @@ extension PopopxMeshKillSwitch: PopopxMeshNicknameApplying {
 @MainActor
 public struct MeshPlazaView: View {
     @ObservedObject private var model: PopopxMeshPlazaModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Bumped by the keyboard-shown notification: the composer rises with the keyboard, and
+    /// `FollowKey` has to re-fire the scroll without waiting for a post to arrive.
+    @State private var keyboardTick = 0
 
     /// Whether the four bottom tabs stop existing under this screen. `true` is the pushed square
     /// (a page you navigate into), `false` is the home tab that *is* this screen — see `body`.
@@ -513,6 +517,7 @@ public struct MeshPlazaView: View {
     }
 
     private var timeline: some View {
+        ScrollViewReader { proxy in
             List {
                 Section {
                     if model.posts.isEmpty {
@@ -548,7 +553,36 @@ public struct MeshPlazaView: View {
             // `Menu` a host may inject opens from the name, not from the blank space the gesture answers.
             .simultaneousGesture(TapGesture().onEnded { focusedField = nil })
             .meshScrollDismissesKeyboard()
+            // Follow the newest post at the three moments the hall follows (PopopxCabinView.swift:1995-1998):
+            // opening the square, a post arriving (a neighbour's flood included), and the keyboard rising.
+            // `.task(id:)` rather than `.onChange`: the package still builds for iOS 15.
+            .task(id: FollowKey(newest: model.posts.last?.id, keyboardTick: keyboardTick)) {
+                await followNewest(proxy)
+            }
+            #if canImport(UIKit)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                keyboardTick &+= 1
+            }
+            #endif
         }
+    }
+
+    /// The task identity for "follow the newest post": the newest id plus a tick the keyboard bumps.
+    private struct FollowKey: Hashable {
+        let newest: String?
+        let keyboardTick: Int
+    }
+
+    /// Deferred a beat so the inserted row (or the keyboard-grown inset) is in the layout before the
+    /// scroll is measured; the reader clamps at the content's real end, so an empty or short timeline
+    /// simply does not move. Animated only when Reduce Motion is off.
+    private func followNewest(_ proxy: ScrollViewProxy) async {
+        guard let newest = model.posts.last?.id else { return }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            proxy.scrollTo(newest, anchor: .bottom)
+        }
+    }
 
     private func bubble(_ post: PopopxMeshPlazaPost) -> some View {
         HStack(alignment: .firstTextBaseline) {

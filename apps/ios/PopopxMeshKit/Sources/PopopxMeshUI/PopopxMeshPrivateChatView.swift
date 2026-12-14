@@ -748,6 +748,10 @@ extension PopopxMeshPrivateChatModel: PopopxMeshSwitchable {
 @MainActor
 public struct PopopxMeshPrivateChatView: View {
     @ObservedObject private var model: PopopxMeshPrivateChatModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Bumped by the keyboard-shown notification below: the composer rises with the keyboard, and
+    /// `FollowKey` has to re-fire the scroll without waiting for a message to arrive.
+    @State private var keyboardTick = 0
 
     public init(model: PopopxMeshPrivateChatModel) {
         self.model = model
@@ -828,24 +832,57 @@ public struct PopopxMeshPrivateChatView: View {
     }
 
     private var timeline: some View {
-        List {
-            Section {
-                if let empty = model.emptyState {
-                    emptyState(empty)
-                } else {
-                    ForEach(model.messages) { message in
-                        bubble(message)
+        ScrollViewReader { proxy in
+            List {
+                Section {
+                    if let empty = model.emptyState {
+                        emptyState(empty)
+                    } else {
+                        ForEach(model.messages) { message in
+                            bubble(message)
+                        }
+                    }
+                } header: {
+                    HStack(spacing: 6) {
+                        Text("Offline private chat")
+                        Spacer()
+                        Text(verbatim: "\(model.messages.count) message(s)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                 }
-            } header: {
-                HStack(spacing: 6) {
-                    Text("Offline private chat")
-                    Spacer()
-                    Text(verbatim: "\(model.messages.count) message(s)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
+            // Follow the newest row at the same three moments the hall does (PopopxCabinView.swift:1995-1998):
+            // entering the conversation, a row arriving (a peer's reply included), and the keyboard rising
+            // over the composer. Without this a reply lands below the fold and the screen never moves.
+            // `.task(id:)` rather than `.onChange`: the two-parameter onChange is iOS 17 and the package
+            // still builds for iOS 15 (the same reason as MergedTimelineModifier.swift:641-645).
+            .task(id: FollowKey(newest: model.messages.last?.id, keyboardTick: keyboardTick)) {
+                await followNewest(proxy)
+            }
+            #if canImport(UIKit)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                keyboardTick &+= 1
+            }
+            #endif
+        }
+    }
+
+    /// The task identity for "follow the newest row": the newest id plus a tick the keyboard bumps,
+    /// because the three moments are not all value changes of one field.
+    private struct FollowKey: Hashable {
+        let newest: String?
+        let keyboardTick: Int
+    }
+
+    /// Deferred a beat so the inserted row (or the keyboard-grown inset) is in the layout before the
+    /// scroll is measured; the reader clamps at the content's real end, so an empty or short timeline
+    /// simply does not move. Animated only when Reduce Motion is off.
+    private func followNewest(_ proxy: ScrollViewProxy) async {
+        guard let newest = model.messages.last?.id else { return }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            proxy.scrollTo(newest, anchor: .bottom)
         }
     }
 

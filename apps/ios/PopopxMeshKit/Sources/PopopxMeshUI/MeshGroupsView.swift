@@ -342,6 +342,10 @@ public final class PopopxMeshGroupsModel: ObservableObject, PopopxMeshSwitchable
 @MainActor
 public struct MeshGroupsView: View {
     @ObservedObject private var model: PopopxMeshGroupsModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Bumped by the keyboard-shown notification: the composer rises with the keyboard, and
+    /// `FollowKey` has to re-fire the scroll without waiting for a message to arrive.
+    @State private var keyboardTick = 0
     /// Whether leaving this pane takes the mirror down. The Cabin's home page passes `true`, matching
     /// the plaza: the fuse owns this model's life, not the pane.
     private let keepsRunningWhenHidden: Bool
@@ -498,19 +502,52 @@ public struct MeshGroupsView: View {
     }
 
     private func timeline(_ group: PopopxMeshGroup) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(model.messages(in: group.id), id: \.id) { message in
-                    bubble(message)
+        let rows = model.messages(in: group.id)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(rows, id: \.id) { message in
+                        bubble(message)
+                    }
+                    if rows.isEmpty {
+                        Text("Nothing said in this group yet.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                if model.messages(in: group.id).isEmpty {
-                    Text("Nothing said in this group yet.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
+            // Follow the newest row at the three moments the hall follows (PopopxCabinView.swift:1995-1998):
+            // opening the thread, a row arriving (a peer's message included), and the keyboard rising.
+            // The group id is part of the key so switching threads lands at that thread's end too.
+            // `.task(id:)` rather than `.onChange`: the package still builds for iOS 15.
+            .task(id: FollowKey(groupID: group.id, newest: rows.last?.id, keyboardTick: keyboardTick)) {
+                await followNewest(rows.last?.id, proxy)
+            }
+            #if canImport(UIKit)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                keyboardTick &+= 1
+            }
+            #endif
+        }
+    }
+
+    /// The task identity for "follow the newest row": which thread, its newest id, and the keyboard tick.
+    private struct FollowKey: Hashable {
+        let groupID: Data
+        let newest: String?
+        let keyboardTick: Int
+    }
+
+    /// Deferred a beat so the inserted row is in the layout before the scroll is measured; the reader
+    /// clamps at the content's real end, so an empty or short thread simply does not move. Animated
+    /// only when Reduce Motion is off.
+    private func followNewest(_ newest: String?, _ proxy: ScrollViewProxy) async {
+        guard let newest else { return }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            proxy.scrollTo(newest, anchor: .bottom)
         }
     }
 
