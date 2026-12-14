@@ -794,6 +794,12 @@ class PopopxSubscriptionEngine(
    * The seam the P2P relay round calls at the end of a duty window: accumulate the local ledger and hand
    * back the ticket when the work crossed [PopopxTipsWire.MINIMUM_TICKET_BYTES]. Sending the ticket is the
    * caller's job (it owns the E2E session); this method only refuses to lie about work that did not happen.
+   *
+   * The round feeding this seam is Relay-First by hard rule: cross-network shards go blind through the
+   * POPOPX encrypted relay only, never via public DHT or unauthenticated direct connections (direct only
+   * on same-Wi-Fi Cabin discovery or the user's explicit "allow public direct" setting); mirroring is
+   * scoped to followed members of the same channel, never a cross-channel subscription broadcast;
+   * relay-cached shards are ciphertext with LRU + TTL cleanup.
    */
   fun recordRelaySession(bytes: Long, seconds: Long, now: Long = nowMs()): PopopxComputeTicket? {
     loadIfNeeded()

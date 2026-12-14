@@ -368,7 +368,15 @@ object PopopxTipsWire {
   ): PopopxTipReceipt =
     PopopxTipReceipt(RECEIPT_SCHEMA_IDENTIFIER, reference, scheme, amountSats, videoId, claimedAtMs)
 
-  /** Null below [MINIMUM_TICKET_BYTES] or for a non-positive window: a ticket must record real work. */
+  /**
+   * Null below [MINIMUM_TICKET_BYTES] or for a non-positive window: a ticket must record real work.
+   * Any P2P relay data plane feeding this ticket is Relay-First by hard rule: shards cross the public
+   * network only blind through the POPOPX encrypted relay — no public DHT or unauthenticated direct
+   * node may learn this device's real IP (same-LAN Cabin discovery and the user's explicit
+   * "allow public direct" setting are the only direct paths); mirroring stays within the followed
+   * members of one channel, never a cross-channel subscription broadcast; relay-cached shards are
+   * ciphertext under LRU + TTL cleanup.
+   */
   fun relayTicket(bytes: Long, seconds: Long, endedAtMs: Long): PopopxComputeTicket? {
     if (bytes < MINIMUM_TICKET_BYTES || seconds <= 0L || endedAtMs <= 0L) return null
     val startedAtMs = endedAtMs - seconds * 1000L
