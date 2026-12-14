@@ -747,14 +747,20 @@ extension PopopxMeshPrivateChatModel: PopopxMeshSwitchable {
 /// Standalone offline private-chat screen — one paired neighbour, one conversation, Bluetooth only.
 @MainActor
 public struct PopopxMeshPrivateChatView: View {
-    @ObservedObject private var model: PopopxMeshPrivateChatModel
+    /// `@StateObject`, not `@ObservedObject`. Both hosts push this view from a builder closure
+    /// (`navigationDestination` in the Cabin drawer, a settings `NavigationLink`), and SwiftUI
+    /// re-invokes those closures whenever the host body re-evaluates — every mesh publication
+    /// included. A model built in `init` and merely observed was replaced wholesale on each
+    /// rebuild: on device, eight sent rows, the draft and the radio/pairing state vanished
+    /// within seconds of an unpaired send's refusal publication.
+    @StateObject private var model: PopopxMeshPrivateChatModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Bumped by the keyboard-shown notification below: the composer rises with the keyboard, and
     /// `FollowKey` has to re-fire the scroll without waiting for a message to arrive.
     @State private var keyboardTick = 0
 
     public init(model: PopopxMeshPrivateChatModel) {
-        self.model = model
+        _model = StateObject(wrappedValue: model)
     }
 
     /// The one-line mount for the settings page's row: the real engine as the send path, the real
