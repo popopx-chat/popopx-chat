@@ -47,13 +47,13 @@ enum class PopopxBotSku(
   val creditsAmount: Int?,
   val fallbackPriceText: String?,
 ) {
-  BADGE_MONTHLY("com.popopx.badge.node.monthly", PopopxNodeBadgePeriod.MONTHLY, null, "$6.99"),
-  BADGE_QUARTERLY("com.popopx.badge.node.quarterly", PopopxNodeBadgePeriod.QUARTERLY, null, null),
-  BADGE_ANNUAL("com.popopx.badge.node.annual", PopopxNodeBadgePeriod.ANNUAL, null, "$49.99"),
-  BADGE_LIFETIME("com.popopx.badge.node.lifetime", PopopxNodeBadgePeriod.LIFETIME, null, null),
-  CREDITS_100("com.popopx.credits.100", null, 100, "$1.99"),
-  CREDITS_500("com.popopx.credits.500", null, 500, "$8.99"),
-  CREDITS_2000("com.popopx.credits.2000", null, 2_000, "$29.99"),
+  BADGE_MONTHLY("com.popopx.badge.node.monthly", PopopxNodeBadgePeriod.MONTHLY, null, "$29.99"),
+  BADGE_QUARTERLY("com.popopx.badge.node.quarterly", PopopxNodeBadgePeriod.QUARTERLY, null, "$69.99"),
+  BADGE_ANNUAL("com.popopx.badge.node.annual", PopopxNodeBadgePeriod.ANNUAL, null, "$129.99"),
+  BADGE_LIFETIME("com.popopx.badge.node.lifetime", PopopxNodeBadgePeriod.LIFETIME, null, "$199.99"),
+  CREDITS_100("com.popopx.credits.100", null, 100, "$9.99"),
+  CREDITS_500("com.popopx.credits.500", null, 500, "$29.99"),
+  CREDITS_2000("com.popopx.credits.2000", null, 2_000, "$99.99"),
   ;
 
   val isBadge: Boolean get() = period != null

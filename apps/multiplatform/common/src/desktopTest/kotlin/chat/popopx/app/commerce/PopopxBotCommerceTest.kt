@@ -92,6 +92,24 @@ class PopopxBotCommerceTest {
     assertEquals(PopopxBotSku.BADGE_LIFETIME, PopopxBotSku.fromProductId("com.popopx.badge.node.lifetime"))
   }
 
+  @Test
+  fun theBotCatalogPinsThePublishedFallbackPrices() {
+    // popopx-chat-BTCPay main @ a3cd65c, bot/src/commerce/sku.ts defaults (2026-12-14 production pricing);
+    // the paywall prints these before the bot quotes, so they must move with the bot's list, never after it.
+    assertEquals(
+      mapOf(
+        PopopxBotSku.BADGE_MONTHLY to "$29.99",
+        PopopxBotSku.BADGE_QUARTERLY to "$69.99",
+        PopopxBotSku.BADGE_ANNUAL to "$129.99",
+        PopopxBotSku.BADGE_LIFETIME to "$199.99",
+        PopopxBotSku.CREDITS_100 to "$9.99",
+        PopopxBotSku.CREDITS_500 to "$29.99",
+        PopopxBotSku.CREDITS_2000 to "$99.99",
+      ),
+      PopopxBotSku.entries.associateWith { it.fallbackPriceText },
+    )
+  }
+
   // MARK: order token
 
   @Test
