@@ -60,6 +60,7 @@ import chat.popopx.common.ui.theme.PopopxHairlineStrong
 import chat.popopx.common.ui.theme.PopopxMesh
 import chat.popopx.common.ui.theme.PopopxOnBrand
 import chat.popopx.common.ui.theme.PopopxOnMesh
+import chat.popopx.common.ui.theme.PopopxPageContent
 import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.ui.theme.PopopxSize
@@ -109,7 +110,7 @@ fun PopopxIosSettingsRoot(
 
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.settings_page_title))
-    Column(
+    PopopxPageContent(
       Modifier
         .padding(horizontal = 16.dp)
         .padding(top = 8.dp, bottom = 32.dp),

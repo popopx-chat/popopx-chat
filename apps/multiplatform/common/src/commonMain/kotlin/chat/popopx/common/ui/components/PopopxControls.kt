@@ -392,7 +392,7 @@ fun PopopxChip(
   ) {
     Row(
       Modifier
-        .height(PopopxSize.pill)
+        .heightIn(min = PopopxSize.pill)
         .clip(shape)
         .background(if (selected) PopopxBrand else PopopxSurface, shape)
         .border(PopopxSize.hairline, if (selected) Color.Transparent else PopopxHairlineStrong, shape)
@@ -447,7 +447,7 @@ fun PopopxStatusPill(
   val shape = if (text == null) CircleShape else RoundedCornerShape(PopopxSpace.l)
   Row(
     modifier = modifier
-      .then(if (text == null) Modifier.size(PopopxSize.pill) else Modifier.height(PopopxSize.hitTarget))
+      .then(if (text == null) Modifier.size(PopopxSize.pill) else Modifier.heightIn(min = PopopxSize.hitTarget))
       .clip(shape)
       .background(PopopxSurface, shape)
       .border(PopopxSize.hairline, PopopxHairlineStrong, shape)

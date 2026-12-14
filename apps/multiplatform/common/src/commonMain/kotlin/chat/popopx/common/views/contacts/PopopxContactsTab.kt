@@ -266,6 +266,10 @@ fun PopopxContactsTabView() {
     sectionItemIndex[key]?.let { index -> scope.launch { listState.animateScrollToItem(index) } }
   }
 
+  // Wide windows cap and center the whole contacts page so the pinned card and the grouped
+  // contact cards keep a readable measure; phones below the 600 dp cap see the identical column.
+  // Android only — the desktop layout never enters this box.
+  PopopxWidePage {
   Column(Modifier.fillMaxSize().background(PopopxCanvas)) {
     PopopxContactsHeader(
       indexKeys = if (!searching && sections.size > 1) sections.map { it.key } else emptyList(),
@@ -381,6 +385,7 @@ fun PopopxContactsTabView() {
         )
       }
     }
+  }
   }
 }
 

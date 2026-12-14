@@ -76,22 +76,36 @@ fun AppScreen() {
       val direction = LocalLayoutDirection.current
       val safePadding = WindowInsets.safeDrawing.asPaddingValues()
       val cutout = WindowInsets.displayCutout.asPaddingValues()
-      val cutoutStart = cutout.calculateStartPadding(direction)
-      val cutoutEnd = cutout.calculateEndPadding(direction)
-      val cutoutMax = maxOf(cutoutStart, cutoutEnd)
-      val paddingStartUntouched = safePadding.calculateStartPadding(direction)
-      val paddingStart = paddingStartUntouched - cutoutStart
-      val paddingEndUntouched = safePadding.calculateEndPadding(direction)
-      val paddingEnd = paddingEndUntouched - cutoutEnd
+      val waterfall = WindowInsets.waterfall.asPaddingValues()
+      val gestures = WindowInsets.mandatorySystemGestures.asPaddingValues()
+      // Android also merges the curved-edge (waterfall) band and the system back-gesture edge into
+      // the shell's horizontal padding, with a 12dp floor, so no page draws a bubble, timestamp,
+      // delivery check or card border against the physical curve or inside the swipe zone. Desktop
+      // passes zeroes for those bands and no floor, which is the pre-existing arithmetic verbatim.
+      val horizontal = popopxSafeHorizontalInsets(
+        safeStart = safePadding.calculateStartPadding(direction),
+        safeEnd = safePadding.calculateEndPadding(direction),
+        cutoutStart = cutout.calculateStartPadding(direction),
+        cutoutEnd = cutout.calculateEndPadding(direction),
+        waterfallStart = if (appPlatform.isAndroid) waterfall.calculateStartPadding(direction) else 0.dp,
+        waterfallEnd = if (appPlatform.isAndroid) waterfall.calculateEndPadding(direction) else 0.dp,
+        gestureStart = if (appPlatform.isAndroid) gestures.calculateStartPadding(direction) else 0.dp,
+        gestureEnd = if (appPlatform.isAndroid) gestures.calculateEndPadding(direction) else 0.dp,
+        floor = if (appPlatform.isAndroid) PopopxHorizontalSafetyFloor else 0.dp,
+      )
+      // Android consumed the merged total so pages never inset those bands a second time; desktop
+      // consumes only the safe drawing amount, as it always has.
+      val consumedStart = if (appPlatform.isAndroid) horizontal.start else safePadding.calculateStartPadding(direction)
+      val consumedEnd = if (appPlatform.isAndroid) horizontal.end else safePadding.calculateEndPadding(direction)
       // Such a strange layout is needed because the main content should be covered by solid color in order to hide overflow
       // of some elements that may have negative offset (so, can't use Row {}).
       // To check: go to developer settings of Android, choose Display cutout -> Punch hole, and rotate the phone to landscape, open any chat
       Box {
         val fullscreenGallery = remember { chatModel.fullscreenGalleryVisible }
-        Box(Modifier.padding(start = paddingStart + cutoutMax, end = paddingEnd + cutoutMax).consumeWindowInsets(PaddingValues(start = paddingStartUntouched, end = paddingEndUntouched))) {
+        Box(Modifier.padding(start = horizontal.start, end = horizontal.end).consumeWindowInsets(PaddingValues(start = consumedStart, end = consumedEnd))) {
           Box(Modifier.drawBehind {
             if (fullscreenGallery.value) {
-              drawRect(Color.Black,  topLeft = Offset(-(paddingStart + cutoutMax).toPx(), 0f), Size(size.width + (paddingStart + cutoutMax).toPx() + (paddingEnd + cutoutMax).toPx(), size.height))
+              drawRect(Color.Black,  topLeft = Offset(-horizontal.start.toPx(), 0f), Size(size.width + horizontal.start.toPx() + horizontal.end.toPx(), size.height))
             }
           }) {
             MainScreen()

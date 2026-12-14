@@ -1104,6 +1104,15 @@ fun ChatLayout(
               }
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+              // The message lane: capped and centered on wide windows (foldable-open, tablet,
+              // landscape) so bubbles and the structured commercial cards keep a readable measure;
+              // below the cap the lane is exactly the width it always was. Android only — the
+              // desktop tree and its snapshot baselines never see the extra box.
+              Box(
+                Modifier
+                  .then(if (appPlatform.isAndroid) Modifier.widthIn(max = PopopxContentMaxWidth) else Modifier)
+                  .fillMaxHeight()
+              ) {
               // disables scrolling to top of chat item on click inside the bubble
               CompositionLocalProvider(
                 LocalBringIntoViewSpec provides object : BringIntoViewSpec {
@@ -1117,6 +1126,7 @@ fun ChatLayout(
                   updateContactStats, updateMemberStats, syncContactConnection, syncMemberConnection, findModelChat, findModelMember,
                   setReaction, showItemDetails, markItemsRead, markChatRead, closeSearch, remember { { onComposed(it) } }, developerTools, showViaProxy, contentFilter,
                 )
+              }
               }
               if (chatInfo is ChatInfo.Group && composeState.value.message.text.isNotEmpty()) {
                 Column(
@@ -1190,6 +1200,9 @@ fun ChatLayout(
                 .align(Alignment.BottomCenter)
                 .imePadding()
                 .navigationBarsPadding()
+                // Same lane as the message list above, so the composer sits under the centered
+                // messages on a wide window instead of spanning more than they do.
+                .then(if (appPlatform.isAndroid) Modifier.widthIn(max = PopopxContentMaxWidth) else Modifier)
                 .then(if (oneHandUI.value && chatBottomBar.value) Modifier.padding(bottom = AppBarHeight * fontSizeSqrtMultiplier) else Modifier)
             ) {
               composeView(composeViewFocusRequester)

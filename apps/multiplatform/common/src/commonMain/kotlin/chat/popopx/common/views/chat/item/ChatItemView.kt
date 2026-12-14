@@ -584,17 +584,23 @@ fun ChatItemView(
 
             @Composable
             fun ContentItem() {
-              val mc = cItem.content.msgContent
-              if (!cItem.hasQuoteOrHeader) {
-                if (mc is MsgContent.MCText && isShortEmoji(cItem.content.text)) {
-                  EmojiItemView(cItem, cInfo.timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
-                } else if (mc is MsgContent.MCVoice && cItem.content.text.isEmpty()) {
-                  CIVoiceView(mc.duration, cItem.file, cItem.meta.itemEdited, cItem.chatDir.sent, hasText = false, cItem, cInfo.timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, longClick = { onLinkLongClick("") }, receiveFile = receiveFile)
+              // Android keeps a message bubble — text, media or a structured commercial card —
+              // inside 82% of the lane, so on a curved edge or a wide window it never touches the
+              // physical edge nor stretches into an unreadable measure. Event and call rows keep
+              // their full-width centering: only this branch is capped.
+              Box(if (appPlatform.isAndroid) Modifier.popopxChatBubbleWidthCap() else Modifier) {
+                val mc = cItem.content.msgContent
+                if (!cItem.hasQuoteOrHeader) {
+                  if (mc is MsgContent.MCText && isShortEmoji(cItem.content.text)) {
+                    EmojiItemView(cItem, cInfo.timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+                  } else if (mc is MsgContent.MCVoice && cItem.content.text.isEmpty()) {
+                    CIVoiceView(mc.duration, cItem.file, cItem.meta.itemEdited, cItem.chatDir.sent, hasText = false, cItem, cInfo.timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, longClick = { onLinkLongClick("") }, receiveFile = receiveFile)
+                  } else {
+                    framedItemView()
+                  }
                 } else {
                   framedItemView()
                 }
-              } else {
-                framedItemView()
               }
               MsgContentItemDropdownMenu()
             }

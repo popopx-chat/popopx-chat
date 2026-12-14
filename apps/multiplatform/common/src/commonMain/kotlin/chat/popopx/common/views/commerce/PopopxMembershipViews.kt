@@ -117,6 +117,7 @@ import chat.popopx.common.ui.theme.PopopxMeshInk
 import chat.popopx.common.ui.theme.PopopxOnBrand
 import chat.popopx.common.ui.theme.PopopxOnMesh
 import chat.popopx.common.ui.theme.PopopxOnSuccess
+import chat.popopx.common.ui.theme.PopopxPageContent
 import chat.popopx.common.ui.theme.PopopxRadiusCard
 import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxRadiusControl
@@ -545,7 +546,7 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
       // the segmented control — the 2026-12-08 blank that pushed the tier cards off the first
       // screen.
       ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
-        Column(
+        PopopxPageContent(
           Modifier
             .fillMaxWidth()
             .padding(horizontal = PopopxSpace.m)
@@ -1256,7 +1257,7 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
       // (its app-bar spacer), so the balance card opens right under the subtitle instead of under
       // a duplicated 56 dp blank.
       ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
-        Column(
+        PopopxPageContent(
           Modifier
             .fillMaxWidth()
             .padding(horizontal = PopopxSpace.m)
@@ -1509,7 +1510,7 @@ fun PopopxTrialWelcomeSheet(close: () -> Unit) {
     // One scroll region (see the paywall): `ColumnWithScrollBar` owns the app-bar offset, so the
     // title sits xs under the back arrow instead of a duplicated 56 dp spacer below it.
     ColumnWithScrollBar(Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
-      Column(
+      PopopxPageContent(
         Modifier
           .fillMaxWidth()
           .padding(horizontal = PopopxSpace.m)
@@ -1744,7 +1745,7 @@ fun PopopxVoucherRedeemSheet(close: () -> Unit) {
     // One scroll region (see the paywall): the redeem title sits xs under the back arrow, and the
     // input field follows the title at the column's own 16 dp rhythm.
     ColumnWithScrollBar(Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
-      Column(
+      PopopxPageContent(
         Modifier
           .fillMaxWidth()
           .padding(horizontal = PopopxSpace.m)
@@ -1841,7 +1842,7 @@ fun PopopxBadgeDetailSheet(close: () -> Unit, onOpenPaywall: () -> Unit) {
     // the capsule and the provenance rows are on the first screen instead of under a duplicated
     // 56 dp spacer.
     ColumnWithScrollBar(Modifier.fillMaxSize(), horizontalAlignment = Alignment.Start) {
-      Column(
+      PopopxPageContent(
         Modifier
           .fillMaxWidth()
           .padding(horizontal = PopopxSpace.m)
