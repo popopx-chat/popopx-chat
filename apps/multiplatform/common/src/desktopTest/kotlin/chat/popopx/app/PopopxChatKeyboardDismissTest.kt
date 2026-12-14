@@ -185,4 +185,48 @@ class PopopxChatKeyboardDismissTest {
       assertEquals(0, dismissals, "arriving messages must not dismiss the keyboard")
     }
   }
+
+  // The whisper bar and the gaps around it sit below the message list, so their blank parts are
+  // outside the list detector. With the keyboard up they cover most of the phone screen; blank
+  // taps there must dismiss too, while the bar's own controls (fields, keys) keep their taps.
+  @Test
+  fun composerSurroundingsDismissOnlyOnUnconsumedTaps() {
+    var dismissals = 0
+    var fieldFocused = false
+    var buttonClicks = 0
+    val text = mutableStateOf("")
+    scene {
+      MaterialTheme {
+        Column(Modifier.fillMaxSize()) {
+          Box(Modifier.weight(1f).fillMaxWidth().background(Color.White))
+          Column(Modifier.fillMaxWidth().popopxChatImeDismissOnTap({ dismissals++ })) {
+            Box(Modifier.fillMaxWidth().height(40.dp)) // blank band inside the bar card
+            BasicTextField(
+              value = text.value,
+              onValueChange = { text.value = it },
+              modifier = Modifier
+                .onFocusChanged { fieldFocused = it.isFocused }
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(Color.LightGray)
+            )
+            Box(Modifier.fillMaxWidth().height(48.dp).background(Color.Blue).clickable { buttonClicks++ })
+          }
+        }
+      }
+    }.use { scene ->
+      scene.render(0)
+      scene.tap(200f, 280f)
+      assertEquals(1, dismissals, "a blank band inside the bar dismisses the keyboard")
+      assertEquals(0, buttonClicks)
+      assertEquals(false, fieldFocused)
+      scene.tap(200f, 328f)
+      scene.render(2_000_000_000L)
+      assertEquals(1, dismissals, "a tap the bar's field handles must not reach the detector")
+      assertTrue(fieldFocused, "the bar's field takes the tap and the focus itself")
+      scene.tap(200f, 376f)
+      assertEquals(1, dismissals, "a tap on a bar key must not reach the detector")
+      assertEquals(1, buttonClicks, "the bar key still runs its own action")
+    }
+  }
 }

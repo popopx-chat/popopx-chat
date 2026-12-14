@@ -2344,7 +2344,12 @@ fun ComposeView(
           groupDirectInv = chat.chatInfo.contact.groupDirectInv
         )
       } else {
-        Column(Modifier.fillMaxWidth()) {
+        // The whisper bar and the gaps around it sit below the message list, outside its tap
+        // detector; on a phone with the keyboard up they cover most of the screen, so taps on
+        // their blank parts must close the keyboard too. Every control here consumes its own
+        // tap, so this detector only sees the blanks.
+        val dismissIme = rememberPopopxChatImeDismiss()
+        Column(Modifier.fillMaxWidth().popopxChatImeDismissOnTap(dismissIme, enabled = appPlatform.isAndroid)) {
           // The Private Whisper Bar. It is given a local state key, the draft as a value and a reader for
           // recent text — no chat, no recipient, nothing it could send with. On a platform that installed
           // no copilot glue it renders nothing, so this line is inert everywhere but Android.
