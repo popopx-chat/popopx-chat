@@ -14,7 +14,12 @@ import chat.popopx.common.cfgsec.PopopxOfficialJoin
 import chat.popopx.common.cfgsec.PopopxServerConfigTransport
 import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
 import chat.popopx.common.cfgsec.PopopxServerConfigStore
+import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatType
+import chat.popopx.common.model.Contact
+import chat.popopx.common.model.GroupInfo
+import chat.popopx.common.model.GroupProfile
+import chat.popopx.common.model.LocalProfile
 import com.russhwolf.settings.PropertiesSettings
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.delay
@@ -182,8 +187,13 @@ internal class CfgTransportDouble(
   var directTest: Boolean? = null,
   var applicationActive: Boolean = true,
   var joins: List<PopopxOfficialJoinOutcome> = emptyList(),
-  /** Addresses whose plan answers "already joined", the way a re-seed meets a conversation that landed before. */
-  var alreadyJoinedURIs: Set<String> = emptySet(),
+  /**
+   * Addresses whose plan answers "already joined", with the conversation each names — the ids the answer must
+   * carry since an already-joined row is one the caller has to silence and record.
+   */
+  var alreadyJoined: Map<String, Pair<ChatType, Long>> = emptyMap(),
+  /** The model the backfill reads; empty by default, which is the pre-backfill behaviour every older test expects. */
+  var chatInfos: List<ChatInfo> = emptyList(),
   /**
    * The user's configured proxy mode. Applying an override does not change it, exactly as in production, where
    * the pref is only ever read and the override lives in the session config.
@@ -253,10 +263,12 @@ internal class CfgTransportDouble(
   override suspend fun joinOfficial(uri: String): PopopxOfficialJoin {
     events.add("join")
     joinedURIs.add(uri)
-    if (uri in alreadyJoinedURIs) return PopopxOfficialJoin.AlreadyJoined
+    alreadyJoined[uri]?.let { (chatType, chatApiId) -> return PopopxOfficialJoin.AlreadyJoined(chatType, chatApiId) }
     val outcome = joins.firstOrNull { it.uri == uri } ?: return PopopxOfficialJoin.Failed
     return PopopxOfficialJoin.Joined(outcome.chatType, outcome.chatApiId)
   }
+
+  override suspend fun localChatInfos(): List<ChatInfo> = chatInfos
 
   override suspend fun smpProxyMode(): SMPProxyMode? = configuredProxyMode
 
@@ -278,3 +290,25 @@ internal fun cfgJoin(channelApiId: Long = 11L, botApiId: Long = 12L): List<Popop
   PopopxOfficialJoinOutcome(PopopxOfficialConfigLinks.CHANNEL_URI, ChatType.Group, channelApiId),
   PopopxOfficialJoinOutcome(PopopxOfficialConfigLinks.BOT_URI, ChatType.Direct, botApiId),
 )
+
+/** A direct conversation drawn under [name] — the shape the config-service contact row has on a device. */
+internal fun cfgDirectChatInfo(id: Long, name: String = "POPOPX Config Service"): ChatInfo {
+  val profile = LocalProfile.sampleData.copy(profileId = id, displayName = name, fullName = name)
+  return ChatInfo.Direct(Contact.sampleData.copy(contactId = id, localDisplayName = name, profile = profile))
+}
+
+/** The channel group as the list draws it: "popopx-sys-cfg / POPOPX System Config" on the device. */
+internal fun cfgGroupChatInfo(
+  id: Long,
+  displayName: String = "popopx-sys-cfg",
+  fullName: String = "POPOPX System Config",
+): ChatInfo =
+  ChatInfo.Group(
+    GroupInfo.sampleData.copy(
+      groupId = id,
+      localDisplayName = displayName,
+      localAlias = "",
+      groupProfile = GroupProfile.sampleData.copy(displayName = displayName, fullName = fullName),
+    ),
+    groupChatScope = null,
+  )

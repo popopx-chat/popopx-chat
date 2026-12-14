@@ -335,7 +335,12 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
    * the user's next tap would have sent anyway.
    */
   private suspend fun resumePreparedContact(controller: ChatController, rhId: Long?, contact: Contact, userId: Long): JoinOutcome {
-    if (!contact.nextConnectPrepared) return JoinOutcome.Final(PopopxOfficialJoin.AlreadyJoined)
+    if (!contact.nextConnectPrepared) {
+      // The ids travel with the answer: an already-joined conversation is a row this device really has, and
+      // the caller silences and records exactly that row. Omitting them here is what left every pre-record
+      // install's service account visible in the lists.
+      return JoinOutcome.Final(PopopxOfficialJoin.AlreadyJoined(ChatType.Direct, contact.contactId))
+    }
     val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedContact(contact.contactId, false, null), log = false)
     return if (startedApi.result is CR.StartedConnectionToContact) {
       Log.d(TAG, "resumed the official service account connection")
@@ -350,7 +355,7 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
 
   /** The group half of [resumePreparedContact], against the same model predicate (`GroupInfo.nextConnectPrepared`). */
   private suspend fun resumePreparedGroup(controller: ChatController, rhId: Long?, groupInfo: GroupInfo, userId: Long): JoinOutcome {
-    if (!groupInfo.nextConnectPrepared) return JoinOutcome.Final(PopopxOfficialJoin.AlreadyJoined)
+    if (!groupInfo.nextConnectPrepared) return JoinOutcome.Final(PopopxOfficialJoin.AlreadyJoined(ChatType.Group, groupInfo.groupId))
     val startedApi = controller.sendCmd(rhId, CC.APIConnectPreparedGroup(groupInfo.groupId, false, null), log = false)
     return if (startedApi.result is CR.StartedConnectionToGroup) {
       Log.d(TAG, "resumed the official channel connection")
@@ -459,6 +464,11 @@ object PopopxServerConfigHostTransport : PopopxServerConfigTransport {
   /** Resolved by the type *and* the api id, because the two id spaces overlap by design. */
   private fun chatFor(chatType: ChatType, chatApiId: Long): Chat? =
     ChatModel.chats.value.firstOrNull { it.chatInfo.apiId == chatApiId && it.chatInfo.chatType == chatType }
+
+  /** Every conversation the model holds; read on Main like every other model read here, and copied by `map`. */
+  override suspend fun localChatInfos(): List<ChatInfo> = withContext(Dispatchers.Main) {
+    ChatModel.chats.value.map { it.chatInfo }
+  }
 
   /** The host of an `https://host/path…` seed link; the suffix test mirrors `isPlaceholderServer` in the handler. */
   private fun placeholderHost(uri: String): Boolean =

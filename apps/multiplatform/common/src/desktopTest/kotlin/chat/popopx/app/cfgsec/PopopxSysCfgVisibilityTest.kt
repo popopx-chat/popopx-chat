@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
 import chat.popopx.common.cfgsec.PopopxServerConfigStore
 import chat.popopx.common.cfgsec.popopxOfficialConfigContactHides
+import chat.popopx.common.cfgsec.popopxOfficialConfigNameHides
 import chat.popopx.common.cfgsec.popopxSystemConfigChatHides
 import chat.popopx.common.model.*
 import chat.popopx.common.views.chat.group.popopxContactsToAdd
@@ -72,6 +73,22 @@ class PopopxSysCfgVisibilityTest {
 
   private fun channelChat(id: Long, name: String = "channel-$id"): Chat {
     val info = GroupInfo.sampleData.copy(groupId = id, useRelays = true, localDisplayName = name)
+    return Chat(remoteHostId = null, chatInfo = ChatInfo.Group(info, groupChatScope = null), chatItems = emptyList())
+  }
+
+  /** The channel row as the device drew it: "popopx-sys-cfg / POPOPX System Config". */
+  private fun namedChannelChat(
+    id: Long,
+    displayName: String = "popopx-sys-cfg",
+    fullName: String = "POPOPX System Config",
+  ): Chat {
+    val info = GroupInfo.sampleData.copy(
+      groupId = id,
+      useRelays = true,
+      localDisplayName = displayName,
+      localAlias = "",
+      groupProfile = GroupProfile.sampleData.copy(displayName = displayName, fullName = fullName),
+    )
     return Chat(remoteHostId = null, chatInfo = ChatInfo.Group(info, groupChatScope = null), chatItems = emptyList())
   }
 
@@ -307,6 +324,80 @@ class PopopxSysCfgVisibilityTest {
     // string (query included) is the identity, mirroring the payment bot's contact match.
     val contactForm = "https://smp4.example.invalid/contact#/AbCdEf?c=k"
     assertTrue(popopxOfficialConfigContactHides(config(contactForm), botUri = contactForm))
+  }
+
+  @Test
+  fun theDeployedConfigNamesAreRecognisedAndTheNeighboursAreNot() {
+    // The exact rows Round 7 drew on the device: the service account's contact name, and the channel's
+    // "displayName / fullName" composite. Matched case-insensitively per name part, and nothing else — the
+    // payment bot and lookalikes stay visible, because this test can only hide a row and never may more.
+    assertEquals(
+      listOf("POPOPX Config Service", "popopx-sys-cfg", "POPOPX System Config"),
+      PopopxOfficialConfigLinks.OFFICIAL_DISPLAY_NAMES,
+    )
+    assertTrue(popopxOfficialConfigNameHides(listOf("POPOPX Config Service")))
+    assertTrue(popopxOfficialConfigNameHides(listOf(" popopx config service ")), "trimmed and case-folded")
+    assertTrue(popopxOfficialConfigNameHides(listOf("popopx-sys-cfg", "POPOPX System Config")))
+    assertFalse(popopxOfficialConfigNameHides(listOf("POPOPX Payment Bot")))
+    assertFalse(popopxOfficialConfigNameHides(listOf("POPOPX Config", "POPOPX Config Service Extra")))
+    assertFalse(popopxOfficialConfigNameHides(emptyList()))
+
+    // The ChatInfo form reads the drawn label — including the composite the channel row carries.
+    val channel = namedChannelChat(921)
+    assertEquals("popopx-sys-cfg / POPOPX System Config", channel.chatInfo.chatViewName, "the drawn label is what is read")
+    assertTrue(popopxOfficialConfigNameHides(directChat(920, "POPOPX Config Service").chatInfo))
+    assertTrue(popopxOfficialConfigNameHides(channel.chatInfo))
+    assertFalse(popopxOfficialConfigNameHides(directChat(922, "POPOPX Payment Bot").chatInfo))
+  }
+
+  @Test
+  fun thePreRecordConfigRowsAreHiddenByNameAcrossMessagesAndContacts() {
+    // Round 7's device state: both conversations exist and no id is recorded; the bot's contact row carries no
+    // address (the device's contact info page has no 联系人地址 row), so names are the only local identity
+    // left. The name term is a display predicate like the two before it, so it feeds every surface the earlier
+    // tests pin — and the payment bot and ordinary contacts survive it.
+    val hidden: (Chat) -> Boolean = { popopxOfficialConfigNameHides(it.chatInfo) }
+    val bot = directChat(900, "POPOPX Config Service")
+    val channel = namedChannelChat(901)
+    val payment = directChat(15, "POPOPX Payment Bot")
+    val alice = directChat(11, "alice")
+    val all = listOf(bot, channel, payment, alice)
+
+    // Messages: the base list and the search overlay.
+    assertEquals(listOf(payment.id, alice.id), ids(filtered(all, hidden = hidden)))
+    assertEquals(emptyList(), ids(filtered(all, searchText = "Config", hidden = hidden)))
+    assertEquals(listOf(bot.id, channel.id), ids(filtered(all, searchText = "Config", hidden = { false }))) // control
+
+    // Contacts: the A–Z categories, the channel category and the 最近 strip.
+    assertTrue(popopxContactChat(alice, hidden))
+    assertFalse(popopxContactChat(bot, hidden))
+    assertTrue(popopxContactChat(bot, { false })) // control
+    assertFalse(popopxChannelChat(channel, hidden))
+    assertTrue(popopxChannelChat(channel, { false })) // control
+    assertFalse(popopxServiceAccountChat(bot, hidden, { false }))
+    assertEquals(
+      listOf(payment.id, alice.id),
+      ids(popopxRecentContacts(all, hidden = hidden, hasEcoSession = { false })),
+    )
+    assertEquals(3, popopxRecentContacts(all, hidden = { false }, hasEcoSession = { false }).size) // control
+
+    // Pickers: the new-chat contact list and the group-member candidates.
+    assertEquals(listOf(payment.id, alice.id), ids(filterContactTypes(all, listOf(ContactType.RECENT), hidden = hidden)))
+    assertEquals(3, filterContactTypes(all, listOf(ContactType.RECENT), hidden = { false }).size) // control
+    assertEquals(
+      // The picker sorts by lowercase display name before returning, so alice precedes the payment bot.
+      listOf(alice.chatInfo.apiId, payment.chatInfo.apiId),
+      popopxContactsToAdd(all, emptySet(), "", hidden).map { it.contactId },
+    )
+    assertEquals(3, popopxContactsToAdd(all, emptySet(), "", { false }).size) // control
+
+    // Badges: a hidden chat's unread counter never reaches the total.
+    val unread = listOf(
+      directChat(41, "bob", stats = Chat.ChatStats(unreadCount = 1)),
+      bot.copy(chatStats = Chat.ChatStats(unreadCount = 2)),
+    )
+    assertEquals(1, popopxChatsUnread(unread, hidden))
+    assertEquals(3, popopxChatsUnread(unread, { false })) // control
   }
 
   @Test

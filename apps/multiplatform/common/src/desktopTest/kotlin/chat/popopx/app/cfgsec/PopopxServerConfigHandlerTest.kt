@@ -634,16 +634,42 @@ class PopopxServerConfigHandlerTest {
   }
 
   @Test
-  fun aPartialSeedIsNotMarkedAndTheHalfThatLandedIsNotSilencedTwice() = runBlocking {
+  fun aPartialSeedSeedsTheOtherHalfAndRecordsTheAlreadyJoinedHalf() = runBlocking {
     // The channel joined on the first pass, the service account did not: no marker. On the retry the channel's
-    // plan answers what the core would answer — already joined — which counts without silencing a chat this
-    // attempt never created, and the service account lands. Only then is the profile marked.
+    // plan answers already joined — an answer that names a conversation this device really has, and since the
+    // ids travel with it, that half takes the same silence-and-record path as a fresh join (idempotent: the row
+    // was silenced the first time and the store ignores the duplicate record). The service account lands, and
+    // only then is the profile marked.
     val drive = Drive(CfgTransportDouble(joins = cfgJoin(channelApiId = 11L).take(1)))
     drive.handler.seedOfficialSubscriptions()
     assertFalse(drive.store.officialSubscriptionSeeded(1L))
     assertEquals(listOf(ChatType.Group to 11L), drive.transport.silencedChats)
-    drive.transport.alreadyJoinedURIs = setOf(PopopxOfficialConfigLinks.CHANNEL_URI)
+    assertEquals(seededChatIds().take(1), drive.store.systemConfigChatIds(1L))
+    drive.transport.alreadyJoined = mapOf(PopopxOfficialConfigLinks.CHANNEL_URI to (ChatType.Group to 11L))
     drive.transport.joins = cfgJoin()
+    drive.handler.seedOfficialSubscriptions()
+    assertTrue(drive.store.officialSubscriptionSeeded(1L))
+    assertEquals(
+      listOf(ChatType.Group to 11L, ChatType.Group to 11L, ChatType.Direct to 12L),
+      drive.transport.silencedChats,
+    )
+    assertEquals(seededChatIds(), drive.store.systemConfigChatIds(1L))
+  }
+
+  @Test
+  fun anAlreadyJoinedConversationIsSilencedAndRecordedToo() = runBlocking {
+    // A profile that received both conversations through some other path: the plan answers "already joined"
+    // for both. The answer carries the conversations' ids now — while it did not, this exact path was the hole
+    // through which the service account and the channel stayed visible on every pre-record device — so the
+    // pass silences them and records them like a fresh join, then marks the profile.
+    val drive = Drive(
+      CfgTransportDouble(
+        alreadyJoined = mapOf(
+          PopopxOfficialConfigLinks.CHANNEL_URI to (ChatType.Group to 11L),
+          PopopxOfficialConfigLinks.BOT_URI to (ChatType.Direct to 12L),
+        ),
+      ),
+    )
     drive.handler.seedOfficialSubscriptions()
     assertTrue(drive.store.officialSubscriptionSeeded(1L))
     assertEquals(listOf(ChatType.Group to 11L, ChatType.Direct to 12L), drive.transport.silencedChats)
@@ -651,16 +677,70 @@ class PopopxServerConfigHandlerTest {
   }
 
   @Test
-  fun anAlreadyJoinedConversationCountsWithoutSilencingAnything() = runBlocking {
-    // A profile that received both conversations through some other path is subscribed the moment a seeding
-    // pass confirms it; the pass must not point a silence at ids it never created.
+  fun aSeededProfileHealsItsUnrecordedConversationsOnTheNextLaunch() = runBlocking {
+    // The shape an over-installed device is in: the seeding marker was written by a build that never recorded
+    // ids, and both conversations sit in the model under their deployed names. The backfill runs ahead of the
+    // marker, so the next launch — no re-join, no reconnect — silences and records exactly the two official
+    // rows, leaves the payment bot and an ordinary contact untouched, and lands the ids the lists read.
     val drive = Drive(
-      CfgTransportDouble(alreadyJoinedURIs = setOf(PopopxOfficialConfigLinks.CHANNEL_URI, PopopxOfficialConfigLinks.BOT_URI)),
+      CfgTransportDouble(
+        chatInfos = listOf(
+          cfgDirectChatInfo(3L),
+          cfgGroupChatInfo(1L),
+          cfgDirectChatInfo(5L, "POPOPX Payment Bot"),
+          cfgDirectChatInfo(11L, "alice"),
+        ),
+      ),
     )
+    drive.store.markOfficialSubscriptionSeeded(1L)
     drive.handler.seedOfficialSubscriptions()
-    assertTrue(drive.store.officialSubscriptionSeeded(1L))
-    assertEquals(emptyList(), drive.transport.silencedChats)
-    assertEquals(emptyList(), drive.store.systemConfigChatIds(1L))
+    // The marker predates this launch: nothing was re-joined.
+    assertEquals(emptyList(), drive.transport.joinedURIs)
+    assertEquals(listOf(ChatType.Direct to 3L, ChatType.Group to 1L), drive.transport.silencedChats)
+    assertEquals(
+      listOf(
+        PopopxSystemConfigChatId(PopopxServerConfigSourceChat.DIRECT, 3L),
+        PopopxSystemConfigChatId(PopopxServerConfigSourceChat.GROUP, 1L),
+      ),
+      drive.store.systemConfigChatIds(1L),
+    )
+    // Idempotent: a recorded row is not silenced again on the following launch.
+    drive.handler.seedOfficialSubscriptions()
+    assertEquals(2, drive.transport.silencedChats.size)
+  }
+
+  @Test
+  fun aVerifiedFrameRecordsAndSilencesTheChatItArrivedIn() = runBlocking {
+    // The frame source is the strongest identity the mechanism has — the pinned key signed bytes delivered in
+    // this chat — so a verified frame records its conversation wherever the id was never written. A refused
+    // line proves nothing and records nothing.
+    val drive = Drive()
+    drive.reachable()
+    drive.receive(FULL_FRAME, ChatType.Direct, chatApiId = 21L)
+    assertEquals(listOf(ChatType.Direct to 21L), drive.transport.silencedChats)
+    assertEquals(
+      listOf(PopopxSystemConfigChatId(PopopxServerConfigSourceChat.DIRECT, 21L)),
+      drive.store.systemConfigChatIds(1L),
+    )
+    // The same chat's next frame does not silence it again; a refused line from another chat records nothing.
+    drive.receive(FULL_FRAME, ChatType.Direct, chatApiId = 21L)
+    assertEquals(1, drive.transport.silencedChats.size)
+    drive.receive("::popopx_sys::SERVER_CFG_V1::POPOPXCFG1-notbase64!::deadbeef", ChatType.Direct, chatApiId = 22L)
+    assertEquals(listOf(ChatType.Direct to 21L), drive.transport.silencedChats)
+    assertEquals(1, drive.store.systemConfigChatIds(1L).size)
+  }
+
+  @Test
+  fun aStaleButVerifiedFrameStillRecordsItsChat() = runBlocking {
+    // A generation this device will not act on is still evidence the pinned key signed bytes in that chat; the
+    // record-and-silence step must not depend on the frame being actionable.
+    val drive = Drive()
+    drive.reachable()
+    drive.receive(FULL_FRAME, ChatType.Direct, chatApiId = 21L)
+    // The minimal frame's generation is below the floor the full frame installed.
+    drive.receive(MINIMAL_FRAME, ChatType.Direct, chatApiId = 23L)
+    assertEquals(listOf(ChatType.Direct to 21L, ChatType.Direct to 23L), drive.transport.silencedChats)
+    assertTrue(drive.store.systemConfigChatIds(1L).any { it.apiId == 23L })
   }
 
   @Test

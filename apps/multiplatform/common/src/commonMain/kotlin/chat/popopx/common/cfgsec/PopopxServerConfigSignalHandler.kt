@@ -61,17 +61,18 @@ class PopopxServerConfigMerge(
 /**
  * The outcome of planning and joining one official address.
  *
- * The three answers are the three facts the seeding marker needs: the conversation now exists here, it existed
- * here already, or the plan did not succeed and nothing may be presumed about it. Collapsing the middle one into
- * failure would re-request a conversation on every launch; collapsing it into success-with-ids would point a
- * silence at a chat this attempt never created.
+ * All successful answers carry the conversation's ids: a plan that reports the conversation already here names
+ * a row this device really has, and that row is exactly what the caller must silence and record. Leaving the
+ * ids out of that middle answer — as this class once did — is what kept the service account and the
+ * configuration channel visible on every profile whose join landed under a build that recorded nothing, since
+ * the seeding path had no id to point its silence or its record at.
  */
 sealed class PopopxOfficialJoin {
   /** This attempt created the conversation; the ids are where the silence and the receipt go. */
   class Joined(val chatType: ChatType, val chatApiId: Long) : PopopxOfficialJoin()
 
-  /** The profile already had the conversation: nothing was joined and there is nothing to silence. */
-  object AlreadyJoined : PopopxOfficialJoin()
+  /** The profile already had the conversation: the ids name that existing row, silence and record alike. */
+  class AlreadyJoined(val chatType: ChatType, val chatApiId: Long) : PopopxOfficialJoin()
 
   /**
    * The plan did not land — unreachable server, a decision with no silent recipe, or an attempt the core did
@@ -126,6 +127,15 @@ interface PopopxServerConfigTransport {
 
   /** Plan and join one official address without a dialog, a sheet, or a navigated chat. */
   suspend fun joinOfficial(uri: String): PopopxOfficialJoin
+
+  /**
+   * The conversations this profile holds, as model objects, for the official-chat backfill to match by name.
+   *
+   * The seeding pass cannot trust its own past record: a profile that joined the official conversations under
+   * a build that failed to write their ids carries the seeding marker and nothing else, and only the model can
+   * say what those conversations are called today.
+   */
+  suspend fun localChatInfos(): List<ChatInfo>
 
   /**
    * The SMP proxy mode the user configured, or null when the core could not be asked.
@@ -207,11 +217,13 @@ class PopopxServerConfigSignalHandler internal constructor(
           // A generation the device will not act on can still carry the instruction that voids the one it
           // holds, so the revocation is applied here too rather than only on the path that installs.
           applyRevocation(decision.frame)
+          recordVerifiedSource(chatType, chatApiId)
           log("generation ${decision.frame.payload.seq} superseded")
           if (owesReceipt(decision.frame.payload.policy, source)) sendReceipt(decision.frame, source, installed = false)
         }
         is PopopxServerConfigDecision.Ready -> {
           applyRevocation(decision.frame)
+          recordVerifiedSource(chatType, chatApiId)
           if (applying || !applicationActive()) {
             // Not now: keep the received line and apply when the device can watch the result. The staged frame
             // is re-verified and re-decided on promotion, so this is a delay and not a concession. `receivedAt`
@@ -258,6 +270,26 @@ class PopopxServerConfigSignalHandler internal constructor(
     if (store.revoke(payload.keyId, payload.policy.minSeq)) {
       log("generations below ${payload.policy.minSeq} revoked for ${payload.keyId}")
     }
+  }
+
+  /**
+   * Records and silences the conversation a verified frame arrived in.
+   *
+   * Verification under the pinned operator key is the strongest identity this feature has: it says the
+   * operator's own key signed bytes delivered in this chat. A profile that never wrote the id — joined under a
+   * build that could not, or migrated from one — therefore heals here on the first frame, whether or not the
+   * generation is one this device acts on. The record is written only once the chat is actually quiet, the
+   * same order [joinAndSilence] keeps.
+   */
+  private suspend fun recordVerifiedSource(chatType: ChatType, chatApiId: Long) {
+    val userId = transport.signedInUserId() ?: return
+    if (popopxSystemConfigChatHides(store.systemConfigChatIds(userId), chatType, chatApiId)) return
+    if (!transport.silenceChat(chatType, chatApiId)) {
+      log("the chat a verified frame arrived in could not be silenced")
+      return
+    }
+    store.addSystemConfigChatId(chatType, chatApiId, userId)
+    log("recorded the configuration chat a verified frame arrived in")
   }
 
   // MARK: - Apply
@@ -626,12 +658,19 @@ class PopopxServerConfigSignalHandler internal constructor(
    * conversation the user left afterwards, because a profile that ever seeded completely wears the marker; and
    * a join that lands but cannot be silenced still counts, because the conversation exists and re-planning it
    * would only answer "already joined".
+   *
+   * The backfill runs ahead of the marker because the marker is not the record it looks like: builds before
+   * this one could write it while leaving both rows unrecorded (an already-joined plan answer carried no id),
+   * so a profile wearing the marker is exactly where the rows stay visible forever. Matching by the names the
+   * two conversations are created under is the last local identity available; the record written afterwards is
+   * the durable one every later launch reads.
    */
   suspend fun seedOfficialSubscriptions() {
     val userId = transport.signedInUserId() ?: return
     // Ahead of the marker check: the direct-dial decision belongs to every launch on a build whose compiled
     // roster is placeholders, not only to the launch that seeds, because messaging needs the same dial path.
     ensureBootstrapDial()
+    backfillRecordedChats(userId)
     if (store.officialSubscriptionSeeded(userId)) return
     // The lengths distinguish this build's injected addresses from the two placeholders (114 vs 120 characters),
     // which is the one fact that tells a bad deployment apart from a bad network when seeding fails.
@@ -646,23 +685,59 @@ class PopopxServerConfigSignalHandler internal constructor(
     }
   }
 
-  /** True when the conversation is accounted for afterwards: joined now, silenced here or not, or already there. */
-  private suspend fun joinAndSilence(uri: String, userId: Long): Boolean =
-    when (val join = transport.joinOfficial(uri)) {
-      is PopopxOfficialJoin.Joined -> {
-        if (!transport.silenceChat(join.chatType, join.chatApiId)) {
-          log("an official chat could not be silenced")
-        } else {
-          // Persisted only once the chat is actually quiet: an id recorded for a chat that still notifies would
-          // hide a conversation that was never silenced. The kind travels with the id so the record cannot
-          // later match an unrelated note folder or another kind's chat with the same number.
-          store.addSystemConfigChatId(join.chatType, join.chatApiId, userId)
-        }
-        true
+  /**
+   * Finds the official conversations this profile already holds and records them.
+   *
+   * The two conversations are created under fixed display names ([PopopxOfficialConfigLinks.OFFICIAL_DISPLAY_NAMES]),
+   * and on a profile that joined before ids were recorded those names are the only local identity left — the
+   * contact row carries no address the peer will serve (its `contactLink` is the peer's own, and the deployed
+   * service account serves none). The record written here is what every later launch reads, so the name test
+   * pays out exactly once per conversation. The row is silenced before it is recorded, the same rule the join
+   * path keeps, and an id already recorded is skipped together with its silence: the row was silenced when it
+   * was first found, and repeating the write on every launch would be traffic for nothing. Only the two kinds
+   * a join can create are considered — a note folder or a contact request can be named anything but can never
+   * be the conversation the seeding path dialled.
+   */
+  private suspend fun backfillRecordedChats(userId: Long) {
+    val recorded = store.systemConfigChatIds(userId)
+    for (info in transport.localChatInfos()) {
+      if (info.chatType != ChatType.Direct && info.chatType != ChatType.Group) continue
+      if (popopxSystemConfigChatHides(recorded, info.chatType, info.apiId)) continue
+      if (!popopxOfficialConfigNameHides(info)) continue
+      if (!transport.silenceChat(info.chatType, info.apiId)) {
+        log("an official configuration chat found by name could not be silenced")
+        continue
       }
-      PopopxOfficialJoin.AlreadyJoined -> true
-      PopopxOfficialJoin.Failed -> false
+      store.addSystemConfigChatId(info.chatType, info.apiId, userId)
+      log("recorded a configuration chat found by name")
     }
+  }
+
+  /**
+   * True when the conversation is accounted for afterwards: joined now or already there, silenced here or not.
+   *
+   * Both success answers now carry the conversation's ids, and both take the same silence-and-record path: an
+   * already-joined plan answer names a chat this device really has, and that chat is exactly the row a build
+   * without a record left visible — there is nothing "never created" about it, which is why the record is
+   * pointed at it. The record is written only once the chat is actually quiet, and the store ignores a
+   * duplicate, so a retry pass over a half-seeded profile is harmless.
+   */
+  private suspend fun joinAndSilence(uri: String, userId: Long): Boolean {
+    val ids = when (val join = transport.joinOfficial(uri)) {
+      is PopopxOfficialJoin.Joined -> join.chatType to join.chatApiId
+      is PopopxOfficialJoin.AlreadyJoined -> join.chatType to join.chatApiId
+      PopopxOfficialJoin.Failed -> return false
+    }
+    if (!transport.silenceChat(ids.first, ids.second)) {
+      log("an official chat could not be silenced")
+    } else {
+      // Persisted only once the chat is actually quiet: an id recorded for a chat that still notifies would
+      // hide a conversation that was never silenced. The kind travels with the id so the record cannot later
+      // match an unrelated note folder or another kind's chat with the same number.
+      store.addSystemConfigChatId(ids.first, ids.second, userId)
+    }
+    return true
+  }
 
   // MARK: - Bootstrap direct dialing
 
@@ -943,6 +1018,23 @@ object PopopxOfficialConfigLinks {
   /** One-to-one service account: silent delivery, and where a receipt for an applied generation goes. */
   val BOT_URI: String = PopopxPresetUris.botUri
 
+  /**
+   * The display names the two official conversations are created under, as the lists have drawn them.
+   *
+   * The service account is a one-to-one contact named "POPOPX Config Service". The channel is a group whose
+   * display name is "popopx-sys-cfg" and whose full name is "POPOPX System Config"; the chat list draws the
+   * composite "popopx-sys-cfg / POPOPX System Config", which is why the match below treats each part of the
+   * drawn label as a name. Matched exactly, case-insensitively: a display name is peer-controlled data and the
+   * only thing this test can do is hide a row, so it stays as narrow as the two rows it was written for. These
+   * are the names a pre-record install actually left on the device, which is what makes them the backfill's
+   * last local identity (see `backfillRecordedChats`).
+   */
+  val OFFICIAL_DISPLAY_NAMES: List<String> = listOf(
+    "POPOPX Config Service",
+    "popopx-sys-cfg",
+    "POPOPX System Config",
+  )
+
   /** How long the app waits after the chat list appears before joining anything. The list is the first point
    * at which a profile is certainly loaded, and the core is still finishing its own start-up work inside that
    * window; a request issued there is one that can fail with no dialog left to explain it. */
@@ -974,13 +1066,44 @@ fun popopxOfficialConfigContactHides(
 }
 
 /**
+ * Whether one of the names a conversation is drawn under is an official configuration name.
+ *
+ * The last-resort identity, and a display-only one: it exists for the frame between a cold start and the
+ * backfill's first pass — a profile that joined under a pre-record build has nothing else to recognise the row
+ * by, and the list would draw it before any id or address test could answer. Once the backfill writes the id,
+ * the record is the identity every later launch reads; this test simply stops being the one that fires. It can
+ * only hide a row, so a peer that renamed itself to one of these strings costs its own visibility and nothing
+ * else. [officialNames] is a parameter so a test can mint its own names without a production literal.
+ */
+fun popopxOfficialConfigNameHides(
+  names: List<String>,
+  officialNames: List<String> = PopopxOfficialConfigLinks.OFFICIAL_DISPLAY_NAMES,
+): Boolean =
+  names.any { name ->
+    val trimmed = name.trim()
+    officialNames.any { it.equals(trimmed, ignoreCase = true) }
+  }
+
+/** The names of one chat as [popopxOfficialConfigNameHides] reads them: each part of the drawn label. */
+fun popopxOfficialConfigNameHides(
+  chatInfo: ChatInfo,
+  officialNames: List<String> = PopopxOfficialConfigLinks.OFFICIAL_DISPLAY_NAMES,
+): Boolean =
+  popopxOfficialConfigNameHides(
+    names = listOf(chatInfo.displayName, chatInfo.fullName) + chatInfo.chatViewName.split(" / "),
+    officialNames = officialNames,
+  )
+
+/**
  * Whether a conversation is one of the official configuration chats this module joined by itself, and must
  * therefore never be drawn.
  *
- * Two identities, because the mechanism can leave two kinds of row: a recorded id (below), and a direct
+ * Three identities, because the mechanism can leave three kinds of row: a recorded id (below), a direct
  * contact row created from the official address, which [popopxOfficialConfigContactHides] recognises even
- * when no id was ever recorded for it — the shape a pre-record install actually left in the contacts list.
- * The address test reads nothing but the chat itself; the id test needs the store and the active profile.
+ * when no id was ever recorded for it, and a row still drawn under one of the official names
+ * ([popopxOfficialConfigNameHides]) — the shape a pre-record install actually left in the lists, and the term
+ * that covers the frame between a cold start and the backfill's first pass. The first two tests read nothing
+ * but the chat itself; the id test needs the store and the active profile.
  *
  * The ids come from the store rather than from the addresses above because what is hidden is the *chat*: a
  * profile that joined the channel has an ordinary contact or group row, and only the recorded id says that this
@@ -995,6 +1118,7 @@ fun popopxOfficialConfigContactHides(
  */
 fun popopxServerConfigHiddenChat(chat: Chat): Boolean {
   if (!appPlatform.isAndroid) return false
+  if (popopxOfficialConfigNameHides(chat.chatInfo)) return true
   if (popopxOfficialConfigContactHides(chat.chatInfo)) return true
   val userId = chatModel.currentUser.value?.userId ?: return false
   return popopxServerConfigHiddenChatId(userId, chat.chatInfo.chatType, chat.chatInfo.apiId)
