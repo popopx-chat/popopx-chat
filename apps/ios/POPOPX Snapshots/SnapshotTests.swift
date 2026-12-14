@@ -2693,6 +2693,128 @@ final class PopopxSecurityAlertClassificationTests: XCTestCase {
     }
 }
 
+/// The unread-secret policy switch: off by default, and the whole decision is one table, so a future caller
+/// cannot keep the old always-destroy behaviour by reading `destroysMessage` alone.
+final class PopopxSecureSettingsDestructionTests: XCTestCase {
+    func testTheDefaultKeepsTheMessageWhenTheAppIsBackgrounded() {
+        let settings = PopopxSecureSettings.default
+        XCTAssertFalse(settings.destructiveOnBackground,
+                       "the switch ships off: leaving the app must not destroy an unread secret message")
+        XCTAssertFalse(settings.destroys(on: .leftForeground))
+    }
+
+    func testTurningTheSwitchOnRestoresDestroyOnBackground() {
+        var settings = PopopxSecureSettings.default
+        settings.destructiveOnBackground = true
+        XCTAssertTrue(settings.destroys(on: .leftForeground))
+    }
+
+    func testCapturesDestroyUnderEitherValueOfTheSwitch() {
+        for destructive in [false, true] {
+            var settings = PopopxSecureSettings.default
+            settings.destructiveOnBackground = destructive
+            for alert in [PopopxSecurityAlert.screenshotTaken, .screenCaptured] {
+                XCTAssertTrue(settings.destroys(on: alert), "\(alert) with destructiveOnBackground=\(destructive)")
+            }
+        }
+    }
+
+    func testCameraClassAlertsNeverDestroyUnderAnySetting() {
+        var settings = PopopxSecureSettings.default
+        settings.destructiveOnBackground = true
+        let alerts: [PopopxSecurityAlert] = [
+            .secondaryFaceDetected, .primaryViewerLost, .lensGlareDetected, .recordingDevice(.cellPhone),
+        ]
+        for alert in alerts {
+            XCTAssertFalse(settings.destroys(on: alert), "\(alert)")
+        }
+    }
+}
+
+/// The keyboard-dismissal table for inbound messages: only a fresh inbound item, an empty draft and a
+/// visible keyboard dismiss; anything else leaves the keyboard where the user put it.
+final class PopopxComposerKeyboardPolicyTests: XCTestCase {
+    private func dismisses(
+        before: Int64? = 10,
+        after: Int64? = 11,
+        rcvNew: Bool = true,
+        draft: String = "",
+        visible: Bool = true
+    ) -> Bool {
+        PopopxComposerKeyboardPolicy.dismissesForInbound(
+            newestItemIdBefore: before,
+            newestItemIdAfter: after,
+            newestItemIsRcvNew: rcvNew,
+            draft: draft,
+            keyboardVisible: visible
+        )
+    }
+
+    func testANewInboundItemWithAnEmptyDraftDismisses() {
+        XCTAssertTrue(dismisses())
+        XCTAssertTrue(dismisses(draft: "   \n\t"), "a whitespace-only draft is still an empty draft")
+    }
+
+    func testATypedDraftKeepsTheKeyboard() {
+        XCTAssertFalse(dismisses(draft: "half a sentence"))
+    }
+
+    func testAHiddenKeyboardHasNothingToDismiss() {
+        XCTAssertFalse(dismisses(visible: false))
+    }
+
+    func testASentEchoOrAnUnchangedItemKeepsTheKeyboard() {
+        XCTAssertFalse(dismisses(rcvNew: false), "sent echoes and status updates are not inbound messages")
+        XCTAssertFalse(dismisses(before: 10, after: 10), "same newest id: nothing arrived")
+        XCTAssertFalse(dismisses(after: nil), "no items at all")
+    }
+}
+
+/// The list's follow rule when a new item reaches the top of `reversedChatItems`. Sending follows the
+/// newest message unconditionally; an arrival follows only when the reader is near the bottom or the
+/// empty-draft dismissal just ran - otherwise the reading position wins and the capsule takes over.
+final class PopopxChatAutoscrollPolicyTests: XCTestCase {
+    func testAMessageSentHereAlwaysFollowsToTheBottom() {
+        XCTAssertEqual(
+            PopopxChatAutoscrollPolicy.action(newestItemIsSent: true, isNearBottom: false, keyboardJustDismissed: false),
+            .scrollToLatest,
+            "sending must follow the newest message even while the reader is up in the history"
+        )
+    }
+
+    func testAnArrivalNearTheBottomFollows() {
+        XCTAssertEqual(
+            PopopxChatAutoscrollPolicy.action(newestItemIsSent: false, isNearBottom: true, keyboardJustDismissed: false),
+            .scrollToLatest
+        )
+    }
+
+    func testAnArrivalThatJustDismissedTheKeyboardFollows() {
+        XCTAssertEqual(
+            PopopxChatAutoscrollPolicy.action(newestItemIsSent: false, isNearBottom: false, keyboardJustDismissed: true),
+            .scrollToLatest,
+            "the empty-draft dismissal cleared the view anyway, so the message must land in sight"
+        )
+    }
+
+    func testAnArrivalWhileReadingHistoryKeepsThePosition() {
+        XCTAssertEqual(
+            PopopxChatAutoscrollPolicy.action(newestItemIsSent: false, isNearBottom: false, keyboardJustDismissed: false),
+            .keepReading,
+            "an overnight backlog must not yank a half-read conversation; the floating capsule is the way back"
+        )
+    }
+
+    func testTheSentFlagComesFromTheChatDirection() {
+        // The policy's `newestItemIsSent` input is `chatDir.sent`; pin the mapping it relies on.
+        XCTAssertTrue(CIDirection.directSnd.sent)
+        XCTAssertTrue(CIDirection.groupSnd.sent)
+        XCTAssertTrue(CIDirection.localSnd.sent)
+        XCTAssertFalse(CIDirection.directRcv.sent)
+        XCTAssertFalse(CIDirection.channelRcv.sent)
+    }
+}
+
 /// Bug 3's clock: a camera-class pause is not charged against the burn timer. Both the manager and this
 /// type work in monotonic `systemUptime` seconds, so the arithmetic is plain addition.
 final class PopopxPauseClockTests: XCTestCase {

@@ -5842,3 +5842,8 @@
 "The service gateway reported an error. Try again later." = "أبلغت بوابة الخدمة عن خطأ. حاول مرة أخرى لاحقًا.";
 "The service could not be verified and the connection was not saved." = "تعذّر التحقق من الخدمة ولم يتم حفظ الاتصال.";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "لا توجد بوابة خدمة مُهيّأة. امسح رمز اتصال يتضمّن عنوان البوابة.";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "الرسائل السرية";
+"Destroy unread secret messages on background" = "إتلاف الرسائل السرية غير المقروءة عند الانتقال إلى الخلفية";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "متوقف افتراضيًا. تُحفظ الرسائل السرية غير المقروءة عند مغادرة التطبيق، ويمكن متابعة الرسالة المفتوحة بعد التحقق عبر Face ID أو Touch ID. عند التشغيل، يؤدي مغادرة التطبيق إلى إتلاف الرسالة السرية المفتوحة وإرسال تنبيه أمني إلى المرسل.";

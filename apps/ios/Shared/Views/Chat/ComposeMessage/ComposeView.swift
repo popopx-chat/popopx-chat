@@ -487,6 +487,9 @@ struct ComposeView: View {
     @Binding var showCommandsMenu: Bool
     @Binding var keyboardVisible: Bool
     @Binding var keyboardHiddenDate: Date
+    /// The host's blank-area tap raises this counter; the reshaped composer's focus is a `FocusState`
+    /// that only this view owns, so an outside view has no other way to resign it.
+    @Binding var keyboardDismissToken: Int
     @Binding var selectedRange: NSRange
 
     @State var linkUrl: String? = nil
@@ -1616,6 +1619,7 @@ struct ComposeView: View {
         let bar = ZStack(alignment: .leading) {
             PopopxInputBar(
                 text: $composeState.message,
+                focus: $popopxComposerFocused,
                 context: popopxComposerContext,
                 ttlSeconds: popopxTTLSeconds,
                 secureTTLSeconds: popopxSecureTTLSeconds,
@@ -1642,10 +1646,15 @@ struct ComposeView: View {
                     .padding(.horizontal, 12)
             }
         }
-        .focused($popopxComposerFocused)
+        // The focus now lives on the real text field (passed into `PopopxInputBar`), not on this container:
+        // a `@FocusState` attached to a non-focusable `ZStack` never followed the first responder, so
+        // `keyboardVisible` used to lag and the assistant could not tell whether the keyboard was up.
         .onChange(of: popopxComposerFocused) { _, focused in
             keyboardVisible = focused
             if !focused { keyboardHiddenDate = Date.now }
+        }
+        .onChange(of: keyboardDismissToken) { _, _ in
+            popopxComposerFocused = false
         }
         if popopxLiveMessageAllowed {
             bar.contextMenu { popopxLiveMessageMenuItem() }

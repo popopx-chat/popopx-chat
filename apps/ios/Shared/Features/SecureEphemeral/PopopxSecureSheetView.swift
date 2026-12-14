@@ -11,7 +11,7 @@
 //     a screen recording could infer back from (wherever it is bright, that is where the text is). So the whole surface is permanently dark, and the ink must be permanent too:
 //     see `PopopxSecureSurface.ink`, which spells out why neither the palette's `onBrand` nor its `label` family can be used
 //     (they flip with colorScheme, and in dark mode this surface would end up with a screen of invisible text).
-//  2. **The state machine has only five phases**: `reading` / `interrupted` / `locked` / `burned` / `closed`. They add up because "opening refused"
+//  2. **The state machine has only four phases**: `reading` / `interrupted` / `burned` / `closed`. They add up because "opening refused"
 //     is a class **not expressed in this view**: `present` returns failure before the window is established, so the feedback must land on the card the user
 //     has just tapped (the bubble shows the toast itself), not on a window that has not appeared yet.
 //  3. **Plaintext enters no persistent surface outside `Text`**: no log writes, no `@State`, no quote preview.
@@ -45,7 +45,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class PopopxSecureSheetModel {
-    /// Five phases, mutually exclusive and covering every visible state.
+    /// Four phases, mutually exclusive and covering every visible state.
     enum Phase: Hashable {
         /// Plaintext is readable, the countdown is running, the frame-by-frame components are running.
         case reading
@@ -54,10 +54,6 @@ final class PopopxSecureSheetModel {
         /// chooses between continuing after checking the surroundings and pausing out. Exiting this
         /// way destroys nothing - the record survives and the card can be opened again.
         case interrupted(reason: String)
-        /// A black cover + the reason, with the plaintext still in memory (this is where it stops only when `leftForeground` and destruction is switched off).
-        /// This tier has one action only: close and destroy. "Unlock to keep reading" would need another biometric round,
-        /// and that one should be started by the user tapping the card again — building another verification flow in the view is building a second state machine.
-        case locked(reason: String)
         /// The plaintext is already wiped; the window is kept so the user can see **why** it closed.
         /// `reason` being nil = read to the end / expired normally, there is nothing to explain.
         /// Whether the record was deleted and whether the receipt was sent are stated entirely by the two values below; the view adds no guarantee on their behalf.
@@ -178,12 +174,6 @@ final class PopopxSecureSheetModel {
         totalSeconds += seconds
     }
 
-    func lock(reason: String) {
-        guard !isDisconnected else { return }
-        phase = .locked(reason: reason)
-        PopopxHaptics.notice(.warning)
-    }
-
     /// Mask the text after a camera-class alert. The plaintext is **not** erased here: the viewer
     /// may resume, and only `pauseAndExit`'s host closure takes the window down. A second alert
     /// while already masked is the same observation repeated per frame, not a new one.
@@ -289,10 +279,6 @@ struct PopopxSecureSheetView: View {
                 onResume: { model.requestResume() },
                 onPauseAndExit: { model.requestPauseAndExit() }
             )
-        case .locked(let reason):
-            PopopxSecureMask(text: reason, footnote: PopopxSecureCopy.lockFootnote) {
-                model.requestClose()
-            }
         case .burned(let reason, let receipts, let deleted):
             PopopxSecureMask(
                 text: reason ?? PopopxSecureCopy.cardDestroyed,
@@ -721,14 +707,13 @@ struct PopopxSecureCardBubble: View {
 }
 
 private extension PopopxSecureCopy {
-    /// This sentence, `lockFootnote`, `burntWithReceipt` and `antiPhotoNote` are copy unique to this file,
+    /// This sentence, `burntWithReceipt` and `antiPhotoNote` are copy unique to this file,
     /// and are not stuffed into the payload file: the payload layer's copy has to be shared by the card, the receipt and the bubble,
     /// while these few belong only to the world after the window has already opened.
     ///
     /// A `private extension` is used rather than raw string constants: `PopopxSecureCopy`'s other members live in
     /// the payload file, and when a reader jumps between the two places the names must look like the same family.
     static let accessibilityNote = NSLocalizedString("This message does not give its text to the screen reader (VoiceOver).", comment: "")
-    static let lockFootnote = NSLocalizedString("The risk is still there. Closing destroys this message.", comment: "")
     static let burntQuietly = NSLocalizedString("The record on this device was deleted.", comment: "")
     /// The one sentence admitting "this one did not get done". It ranks before the receipt and is mutually exclusive with it: since the record was not deleted,
     /// telling the other side "destroyed" would be a false statement, so this tier is not even given the receipt's wording.

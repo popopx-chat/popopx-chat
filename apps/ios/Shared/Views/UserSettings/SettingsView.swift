@@ -54,6 +54,10 @@ let DEFAULT_PRIVACY_SHOW_SIGNATURE = "privacyShowSignature"
 let DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION = "privacyShowEncryption"
 let DEFAULT_PRIVACY_SAVE_LAST_DRAFT = "privacySaveLastDraft"
 let DEFAULT_PRIVACY_PROTECT_SCREEN = "privacyProtectScreen"
+/// Off by default: an unread top-secret message survives leaving the app and is reopened through biometrics.
+/// On, backgrounding burns it and sends the security receipt. Read at launch by `PopopxApp` to seed
+/// `PopopxSecureSettings.destructiveOnBackground`, and live via `PopopxSecureWindowManager.setDestructiveOnBackground(_:)`.
+let DEFAULT_PRIVACY_DESTROY_SECRET_ON_BACKGROUND = "privacyDestroySecretOnBackground"
 let DEFAULT_PRIVACY_DELIVERY_RECEIPTS_SET = "privacyDeliveryReceiptsSet"
 let DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS = "privacyMediaBlurRadius"
 let DEFAULT_EXPERIMENTAL_CALLS = "experimentalCalls"
@@ -128,6 +132,7 @@ let appDefaults: [String: Any] = [
     DEFAULT_PRIVACY_VERIFY_POPOPX_NAMES: false,
     DEFAULT_PRIVACY_SAVE_LAST_DRAFT: true,
     DEFAULT_PRIVACY_PROTECT_SCREEN: false,
+    DEFAULT_PRIVACY_DESTROY_SECRET_ON_BACKGROUND: false,
     DEFAULT_PRIVACY_DELIVERY_RECEIPTS_SET: false,
     DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS: 0,
     DEFAULT_EXPERIMENTAL_CALLS: false,

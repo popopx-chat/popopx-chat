@@ -604,7 +604,10 @@ struct PopopxInputBar: View {
     @Environment(\.layoutDirection) private var layoutDirection
 
     @Binding private var text: String
-    @FocusState private var isFocused: Bool
+    /// The composer's focus, owned by the host so one switch drives both the keyboard and the assistant
+    /// drawer. It is a passed-in `FocusState` binding, not a private `@FocusState`: the old private value
+    /// was attached to a container in `ComposeView` and never followed the real first responder.
+    private let focus: FocusState<Bool>.Binding
 
     @StateObject private var model: PopopxInputBarModel
     @ObservedObject private var runtime: PopopxMeshRuntime
@@ -659,6 +662,7 @@ struct PopopxInputBar: View {
     @MainActor
     init(
         text: Binding<String>,
+        focus: FocusState<Bool>.Binding,
         context: PopopxComposerContext = .outsideDirectContact,
         ttlSeconds: Int? = nil,
         secureTTLSeconds: Int? = nil,
@@ -684,6 +688,7 @@ struct PopopxInputBar: View {
         copilotContext: [String] = []
     ) {
         _text = text
+        self.focus = focus
         _model = StateObject(wrappedValue: PopopxInputBarModel())
         _runtime = ObservedObject(wrappedValue: PopopxMeshRuntime.shared)
         _meshState = ObservedObject(wrappedValue: PopopxMeshStateSource.shared)
@@ -715,13 +720,20 @@ struct PopopxInputBar: View {
             // nothing to it, and it has no send closure in scope, so a token typed for the assistant can
             // only ever reach the assistant. An Auto-Reply suggestion for this conversation raises the
             // bar too — that draft is the whole point of the default draft mode.
-            if copilot.showsBar(for: text) || copilot.autoDraft(for: context.contactId) != nil {
-                PopopxWhisperBar(
-                    model: copilot,
-                    draft: text,
-                    sessionId: String(context.contactId ?? 0),
-                    contactId: context.contactId
-                )
+            //
+            // Keyboard up = compact strip, keyboard down = the full panel. The two never share the screen:
+            // the strip's tap resigns the composer, and the panel appears once the keyboard is gone.
+            if assistantPresent {
+                if focus.wrappedValue {
+                    assistantChip
+                } else {
+                    PopopxWhisperBar(
+                        model: copilot,
+                        draft: text,
+                        sessionId: String(context.contactId ?? 0),
+                        contactId: context.contactId
+                    )
+                }
             }
             if showsEmojiTray { emojiTray }
             if showsPlusPanel { plusPanel }
@@ -743,6 +755,7 @@ struct PopopxInputBar: View {
         .popopxCardElevation(colorScheme: colorScheme)
         .popopxAnimation(PopopxSpring.snappy, value: showsPlusPanel, reduceMotion: reduceMotion)
         .popopxAnimation(PopopxSpring.snappy, value: showsEmojiTray, reduceMotion: reduceMotion)
+        .popopxAnimation(PopopxSpring.snappy, value: focus.wrappedValue, reduceMotion: reduceMotion)
         .popopxAnimation(PopopxSpring.fluid, value: channel, reduceMotion: reduceMotion)
         // Read once when the session opens; when the master switch flips this pair of tasks is restarted (`refresh` itself first clears the old verdict to unread).
         .task(id: context.contactId) {
@@ -750,6 +763,49 @@ struct PopopxInputBar: View {
             await model.refresh(contactId: context.contactId)
         }
         .task(id: runtime.isFuseOn) { await model.poll(contactId: context.contactId) }
+    }
+
+    // MARK: Assistant vs keyboard
+
+    /// Whether the assistant has anything to show in this conversation. Both entries are read here so the
+    /// body's branch and the chip talk about the same condition.
+    private var assistantPresent: Bool {
+        copilot.showsBar(for: text) || copilot.autoDraft(for: context.contactId) != nil
+    }
+
+    /// The assistant while the keyboard is up: one compact strip instead of the full drawer. Tapping it is
+    /// the other half of the handoff — resign the composer first, and the suggestion panel appears once
+    /// the keyboard is down. The label is the sheet's own title, so no new copy is needed.
+    private var assistantChip: some View {
+        Button {
+            focus.wrappedValue = false
+            PopopxHaptics.selection()
+        } label: {
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                Image(systemName: "sparkles")
+                    .font(PopopxType.caption)
+                    .accessibilityHidden(true)
+                Text(PopopxCopilotCopy.sheetTitle)
+                    .font(PopopxType.caption)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up")
+                    .font(PopopxType.caption)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(PopopxPalette.labelSecondary)
+            .padding(.horizontal, PopopxMetrics.spaceS)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            .overlay(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                    .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PopopxPressButtonStyle(feedback: .light))
+        .accessibilityLabel(Text(PopopxCopilotCopy.sheetTitle))
+        .accessibilityIdentifier("popopx.inputBar.assistantChip")
     }
 
     // MARK: Channel strip
@@ -862,7 +918,7 @@ struct PopopxInputBar: View {
                 .font(PopopxType.body)
                 .foregroundStyle(PopopxPalette.label)
                 .lineLimit(1...Self.maxComposerLines)
-                .focused($isFocused)
+                .focused(focus)
                 .submitLabel(.send)
                 .onSubmit(send)
                 .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget, alignment: .leading)
@@ -891,7 +947,7 @@ struct PopopxInputBar: View {
         .overlay(
             RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
                 .strokeBorder(
-                    isFocused ? PopopxPalette.hairlineInner : Color.clear,
+                    focus.wrappedValue ? PopopxPalette.hairlineInner : Color.clear,
                     lineWidth: PopopxMetrics.hairline
                 )
         )
@@ -906,7 +962,7 @@ struct PopopxInputBar: View {
             ) {
                 showsPlusPanel = false
                 showsEmojiTray.toggle()
-                if showsEmojiTray { isFocused = false }
+                if showsEmojiTray { focus.wrappedValue = false }
                 PopopxHaptics.selection()
             }
 
@@ -917,7 +973,7 @@ struct PopopxInputBar: View {
             ) {
                 showsEmojiTray = false
                 showsPlusPanel.toggle()
-                if showsPlusPanel { isFocused = false }
+                if showsPlusPanel { focus.wrappedValue = false }
                 PopopxHaptics.selection()
             }
             .accessibilityIdentifier("popopx.inputBar.plusButton")

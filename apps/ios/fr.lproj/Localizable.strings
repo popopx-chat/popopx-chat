@@ -10913,3 +10913,8 @@ alert title */
 "The service gateway reported an error. Try again later." = "La passerelle du service a signalé une erreur. Réessayez plus tard.";
 "The service could not be verified and the connection was not saved." = "Le service n'a pas pu être vérifié et la connexion n'a pas été enregistrée.";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "Aucune passerelle de service n'est configurée. Scannez un code de connexion qui inclut l'adresse de la passerelle.";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "Messages secrets";
+"Destroy unread secret messages on background" = "Détruire les messages secrets non lus en arrière-plan";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "Désactivé par défaut. Les messages secrets non lus sont conservés lorsque vous quittez l'app, et un message ouvert peut être repris après vérification par Face ID ou Touch ID. Lorsque l'option est activée, quitter l'app détruit le message secret ouvert et envoie une alerte de sécurité à l'expéditeur.";

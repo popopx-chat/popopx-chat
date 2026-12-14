@@ -10855,3 +10855,8 @@ alert title */
 "The service gateway reported an error. Try again later." = "服務閘道回報錯誤，請稍後重試。";
 "The service could not be verified and the connection was not saved." = "無法驗證該服務，連線未儲存。";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "尚未設定服務閘道，請掃描包含閘道位址的連線碼。";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "絕密訊息";
+"Destroy unread secret messages on background" = "未讀絕密訊息退出前台時自動銷毀";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "預設關閉。離開 App 時未讀絕密訊息會保留，正在閱讀的絕密訊息可透過 Face ID 或 Touch ID 驗證後繼續閱讀。開啟後，離開 App 會銷毀目前開啟的絕密訊息，並向對方傳送安全警示。";

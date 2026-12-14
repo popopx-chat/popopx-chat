@@ -5840,3 +5840,8 @@
 "The service gateway reported an error. Try again later." = "서비스 게이트웨이가 오류를 보고했습니다. 나중에 다시 시도하세요.";
 "The service could not be verified and the connection was not saved." = "서비스를 확인할 수 없어 연결이 저장되지 않았습니다.";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "구성된 서비스 게이트웨이가 없습니다. 게이트웨이 주소가 포함된 연결 코드를 스캔하세요.";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "극비 메시지";
+"Destroy unread secret messages on background" = "백그라운드 전환 시 읽지 않은 극비 메시지 파기";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "기본값은 꺼짐입니다. 앱을 나가도 읽지 않은 극비 메시지는 유지되며, 열린 메시지는 Face ID 또는 Touch ID 확인 후 계속 읽을 수 있습니다. 켜면 앱을 나가는 순간 열려 있는 극비 메시지가 파기되고 발신자에게 보안 경고가 전송됩니다.";

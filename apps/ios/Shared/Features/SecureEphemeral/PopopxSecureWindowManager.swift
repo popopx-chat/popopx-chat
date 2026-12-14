@@ -40,8 +40,10 @@
 //  Deleting a message on a guess is the one irreversible thing this feature must not do casually, so those
 //  four alerts mask the sheet and ask: the viewer either continues (after checking the surroundings) or
 //  pauses out. Pausing out closes the window without deleting the record and without sending a receipt -
-//  the card returns to its locked state. Screenshots, screen recording and (by default) leaving the
-//  foreground keep their existing destructive semantics: the capture there is not a guess.
+//  the card returns to its locked state. Screenshots and screen recording keep their destructive
+//  semantics: the capture there is not a guess. Leaving the foreground is negotiable: destruction is
+//  off by default (the unread message survives a backgrounding and can be reopened with biometrics),
+//  and the privacy setting "Destroy unread secret messages on background" turns it back on.
 //  While masked, only the camera channel is stopped; the countdown stays frozen and is re-based on
 //  resume by `PopopxPauseClock`, so the pause is not charged against the TTL.
 //
@@ -49,8 +51,10 @@
 //  `ProcessInfo.processInfo.systemUptime` (counted since boot, includes sleep, changing the system time does not affect it).
 //  With a wall clock, setting the time back one hour would let you read a top-secret message for free — this is the thing in this feature easiest to write wrong casually
 //  and hardest to spot in review, so it is written in the file header.
-//  The honest boundary: while the app is suspended this path gets no ticks, so the plaintext lives past the TTL in the background until the process resumes.
-//  That is exactly the reason `leftForeground` destruction exists by default; see `PopopxSecureSettings.destructiveOnBackground`.
+//  While the app is suspended this path gets no ticks, so the countdown does not move and the remaining
+//  time waits for the process to resume.
+//  The default "pause out on background" keeps the unread message but also keeps no plaintext: `pauseAndExit` erases it and the
+//  card is reopened through biometrics. See `PopopxSecureSettings.destructiveOnBackground` for the opt-in destruction switch.
 //
 //  ### Three verified UIKit facts (all three were written wrong in version one and corrected against the SDK headers)
 //  - A standalone window uses `UIWindow(windowScene:)` (iOS 13+). `initWithFrame:` is marked deprecated from iOS 26,
@@ -104,14 +108,17 @@ struct PopopxSecureHostHooks {
     var sendReceipt: (_ text: String, _ target: PopopxSecureChatTarget) -> Void
 }
 
-/// Session-level security tiers. Deliberately not written to `UserDefaults`: the default of every one of these is "most conservative", and once they became persistable switches
-/// one would also have to answer "after the user turns the guard off, should the bubble keep a trace of that" — which is the next feature's scope, not this file's.
+/// Session-level security tiers. Deliberately not written to `UserDefaults` from this file: the default of every one of these is "most conservative",
+/// and the one tier the user can flip (`destructiveOnBackground`) is seeded at install time from the privacy setting
+/// `DEFAULT_PRIVACY_DESTROY_SECRET_ON_BACKGROUND` and updated live through `setDestructiveOnBackground(_:)`.
 struct PopopxSecureSettings: Hashable, Sendable {
     /// Whether `leftForeground` also destroys.
     ///
-    /// Even switched off it is still **not** the safe choice: see the file header's "the honest boundary" — while suspended the countdown does not move,
-    /// and the plaintext lives past the TTL. So in the UI this tier either cannot be turned off, or turning it off must show that sentence to the user along with it.
-    var destructiveOnBackground = true
+    /// Off by default: leaving the app only pauses the reading session, keeps the message record, and the
+    /// card can be reopened with biometrics. On, `leftForeground` burns like a capture and sends the receipt.
+    /// Even switched off this is still **not** a free read: `pauseAndExit` erases the plaintext before the
+    /// window comes down, and while suspended the countdown does not move - the message stays unread.
+    var destructiveOnBackground = false
     /// Whether to start front-camera attendance (module 3). Off = screenshot/screen-recording detection only (module 4).
     var cameraGuardEnabled = true
     /// The whole-tier switch for the CoreML path (when the model was not imported the engine degrades on its own, and this switch is the user's off switch).
@@ -122,6 +129,12 @@ struct PopopxSecureSettings: Hashable, Sendable {
     var antiPhotoEnabled = true
 
     static let `default` = PopopxSecureSettings()
+
+    /// The one decision table for "does this alert destroy under these settings". Both the manager and the
+    /// unit tests read it, so the switch can never drift from the alert classification.
+    func destroys(on alert: PopopxSecurityAlert) -> Bool {
+        alert.destroysMessage || (alert == .leftForeground && destructiveOnBackground)
+    }
 }
 
 /// Which prerequisite of the biometric check is missing. Four different repairs, so four
@@ -271,6 +284,13 @@ final class PopopxSecureWindowManager {
     func install(host: PopopxSecureHostHooks, settings: PopopxSecureSettings = .default) {
         hostHooks = host
         self.settings = settings
+    }
+
+    /// Live update from the privacy settings switch. `install` runs once at launch, so without this the
+    /// toggle would only take effect after a restart — and the user who just turned destruction *on*
+    /// would be protected a launch too late.
+    func setDestructiveOnBackground(_ enabled: Bool) {
+        settings.destructiveOnBackground = enabled
     }
 
     // MARK: Presenting
@@ -534,14 +554,14 @@ final class PopopxSecureWindowManager {
             interruptCameraAlert(alert)
             return
         }
-        let destroys = alert.destroysMessage
-            || (alert == .leftForeground && settings.destructiveOnBackground)
+        let destroys = settings.destroys(on: alert)
 
         guard destroys else {
-            // Lock only, do not destroy: the countdown keeps running (see `PopopxSecureSettings.destructiveOnBackground` for the reason),
-            // and the only action at this tier is to close and destroy - "unlock and keep reading" would need another biometrics run,
-            // which should be started by the user tapping the card again, not by building another state machine here.
-            sheetModel?.lock(reason: alert.reasonText)
+            // Pause out instead of lock: with destruction off, leaving the foreground must not be a dead end
+            // (the locked mask's only action was "close and destroy"). This closes the window, erases the
+            // plaintext and keeps the record, so the card can be opened again with biometrics - the message
+            // behaves like an unread one, which is exactly what the setting promises.
+            pauseAndExit()
             PopopxHaptics.notice(.warning)
             return
         }
@@ -587,9 +607,10 @@ final class PopopxSecureWindowManager {
         PopopxHaptics.notice(.success)
     }
 
-    /// "Pause and exit": close the window without burning. No record is deleted and no receipt is
-    /// sent - a camera-class alert is a guess, and a guess must not destroy. The card returns to
-    /// its locked state, so the message can be opened again with biometrics.
+    /// "Pause and exit": close the window without burning. No record is deleted and no receipt
+    /// is sent - a camera-class alert is a guess, and a guess must not destroy; leaving the
+    /// foreground with destruction switched off is not a guess either, the user asked to keep it.
+    /// The card returns to its locked state, so the message can be opened again with biometrics.
     ///
     /// `dismissSecureWindow()` is exactly right here because the delete/receipt pair lives only in
     /// `burn()`; everything this path needs (stop channels, erase plaintext, tear the window down)
@@ -609,7 +630,7 @@ final class PopopxSecureWindowManager {
         monitor.start(in: window)
         captureMonitor = monitor
 
-        // Going to the background = `leftForeground`. The one alert that may be "lock only, no destroy"; see `PopopxSecureSettings` for the reason.
+        // Going to the background = `leftForeground`. Pauses out by default; destruction is the opt-in setting. See `PopopxSecureSettings`.
         foregroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
             object: nil,

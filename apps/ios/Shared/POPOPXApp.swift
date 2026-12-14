@@ -145,6 +145,11 @@ struct POPOPXApp: App {
                         for item in items { model.addChatItem(chat.chatInfo, item) }
                     }
                 }
+            ),
+            // The one user-flippable tier: destruction of an unread secret message when leaving the app is
+            // off by default, and the privacy switch seeds it here at launch (live updates go through the manager).
+            settings: PopopxSecureSettings(
+                destructiveOnBackground: UserDefaults.standard.bool(forKey: DEFAULT_PRIVACY_DESTROY_SECRET_ON_BACKGROUND)
             )
         )
     }

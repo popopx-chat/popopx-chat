@@ -10924,3 +10924,8 @@ alert title */
 "The service gateway reported an error. Try again later." = "A szolgáltatás átjárója hibát jelzett. Próbálja újra később.";
 "The service could not be verified and the connection was not saved." = "A szolgáltatást nem sikerült ellenőrizni, és a kapcsolat nem került mentésre.";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "Nincs beállított szolgáltatásátjáró. Olvasson be egy olyan kapcsolódási kódot, amely tartalmazza az átjáró címét.";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "Titkos üzenetek";
+"Destroy unread secret messages on background" = "Olvasatlan titkos üzenetek megsemmisítése háttérben";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "Alapértelmezés szerint ki. Az olvasatlan titkos üzenetek megmaradnak, amikor kilép az appból, és a megnyitott üzenet Face ID vagy Touch ID ellenőrzés után folytatható. Bekapcsolva az appból való kilépés megsemmisíti a nyitott titkos üzenetet, és biztonsági riasztást küld a feladónak.";

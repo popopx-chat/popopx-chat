@@ -289,7 +289,7 @@ enum PopopxSecurityAlert: Hashable, Sendable {
     /// - `captureDestructive` - the screen is already being copied by a mechanism the app cannot stop
     ///   (screenshot, screen recording). The only protection left is to destroy.
     /// - `backgroundNegotiable` - leaving the foreground is sometimes innocent (checking a detail the
-    ///   sender mentioned); the user's switch decides, and destroying is the default.
+    ///   sender mentioned); the user's switch decides, and keeping the message is the default.
     /// - `cameraInterrupt` - an imperfect sensor saw something suspicious (glare, a second face, the
     ///   owner gone, a possible camera). Destroying on this evidence would guess, and a guess must not
     ///   delete a message: the sheet masks the text and asks the viewer.

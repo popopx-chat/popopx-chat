@@ -66,6 +66,51 @@ private extension View {
     }
 }
 
+/// The composer's keyboard rule for an arriving message. Pure so it can be tested without a view:
+/// only a *new* received item, an empty draft and an already-raised keyboard dismiss it. A non-empty
+/// draft is never interrupted - the user is typing, and taking the keyboard away would eat the message.
+/// The identity comparison (`after != before`) keeps re-renders and status flips (rcvNew -> rcvRead)
+/// from counting as arrivals.
+enum PopopxComposerKeyboardPolicy {
+    static func dismissesForInbound(
+        newestItemIdBefore: Int64?,
+        newestItemIdAfter: Int64?,
+        newestItemIsRcvNew: Bool,
+        draft: String,
+        keyboardVisible: Bool
+    ) -> Bool {
+        guard keyboardVisible,
+              draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              newestItemIsRcvNew,
+              let after = newestItemIdAfter,
+              after != newestItemIdBefore
+        else { return false }
+        return true
+    }
+}
+
+/// What the list does when a new item reaches index 0 of `reversedChatItems` (0 is the newest).
+/// Sending from this device always follows the newest message; an incoming message only moves the
+/// list when the reader is near the bottom, or when the empty-draft keyboard dismissal just cleared
+/// the view anyway. While the reader is up in the history the position wins and the floating capsule
+/// offers the way back - the arrival must not yank a half-read conversation.
+enum PopopxChatAutoscrollPolicy {
+    enum Action: Equatable {
+        /// Animated scroll to the newest message.
+        case scrollToLatest
+        /// Keep the reading position; `scroll(by:)` only compensates the inserted height.
+        case keepReading
+    }
+
+    static func action(
+        newestItemIsSent: Bool,
+        isNearBottom: Bool,
+        keyboardJustDismissed: Bool
+    ) -> Action {
+        newestItemIsSent || isNearBottom || keyboardJustDismissed ? .scrollToLatest : .keepReading
+    }
+}
+
 // Spec: spec/client/chat-view.md#ChatView
 struct ChatView: View {
     @EnvironmentObject var chatModel: ChatModel
@@ -91,6 +136,14 @@ struct ChatView: View {
     @State private var selectedRange = NSRange()
     @State private var keyboardVisible = false
     @State private var keyboardHiddenDate = Date.now
+    /// One-shot dismiss requests from the host page (blank-area tap) to the composer's focus, which
+    /// lives in `ComposeView`. A counter rather than a flag so every tap is seen, and both composer
+    /// paths answer it: the binding switch un-focuses the legacy editor, the token the reshaped bar.
+    @State private var keyboardDismissToken = 0
+    /// Set once the first load of this chat has placed the scroll position; without it, every later
+    /// `updateWithInitiallyLoadedItems` (e.g. returning from a pushed screen) would shove a reader who
+    /// is up in the history back to the newest message.
+    @State private var appliedInitialScrollPosition = false
     @State private var connectionStats: ConnectionStats?
     @State private var customUserProfile: Profile?
     @State private var connectionCode: String?
@@ -260,6 +313,7 @@ struct ChatView: View {
                         showCommandsMenu: $showCommandsMenu,
                         keyboardVisible: $keyboardVisible,
                         keyboardHiddenDate: $keyboardHiddenDate,
+                        keyboardDismissToken: $keyboardDismissToken,
                         selectedRange: $selectedRange
                     )
                 } else {
@@ -293,7 +347,11 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .top) {
             VStack(spacing: .zero) {
+                // Fixed vertical gap from the navigation bar above. The bar's background is hidden and
+                // its principal can be two lines tall, so the strip keeps a reserved band of empty space
+                // at its top: the contact name has somewhere to end, and "Encrypted" can never touch it.
                 PopopxChatConnectivityStrip()
+                    .padding(.top, PopopxMetrics.space2XS)
                 if showSearch { searchToolbar() }
                 Divider()
             }
@@ -800,6 +858,51 @@ struct ChatView: View {
         .frame(width: 220)
     }
 
+    /// The merged row below `index` in display order (older), nil at the top of the list. A concrete
+    /// function so the row builder does not have to type-check this lookup inline.
+    private func mergedItemAfter(_ index: Int) -> MergedItem? {
+        let next = index + 1
+        let items = mergedItems.boxedValue.items
+        return next < items.count ? items[next] : nil
+    }
+
+    /// New items reaching the list: re-merge, then decide where the list goes. A method rather than a
+    /// closure on the builder chain - inline, its body alone blew the type-checker's expression budget.
+    private func chatItemsChanged(_ oldItems: [ChatItem], _ items: [ChatItem]) {
+        mergedItems.boxedValue = MergedItems.create(im, revealedItems)
+        scrollView.updateItems(mergedItems.boxedValue.items)
+        guard im.itemAdded else { return }
+        im.itemAdded = false
+        let keyboardDismissed = PopopxComposerKeyboardPolicy.dismissesForInbound(
+            newestItemIdBefore: oldItems.first?.id,
+            newestItemIdAfter: items.first?.id,
+            newestItemIsRcvNew: items.first?.isRcvNew ?? false,
+            draft: composeState.message,
+            keyboardVisible: keyboardVisible
+        )
+        if keyboardDismissed {
+            // An inbound message while nothing is being typed: get the keyboard out of the way so the
+            // message is visible. Both composer paths listen - the legacy editor through the binding,
+            // the reshaped bar through the dismiss token.
+            keyboardVisible = false
+            keyboardDismissToken += 1
+        }
+        // `sent` covers both directions of "my message": one composed here and one synced from another
+        // of my devices - both follow to the bottom. An arrival while the reader is up in the history
+        // is not allowed to pull the list away.
+        let newestItemIsSent = items.first?.chatDir.sent ?? false
+        switch PopopxChatAutoscrollPolicy.action(
+            newestItemIsSent: newestItemIsSent,
+            isNearBottom: scrollView.listState.firstVisibleItemIndex < 2,
+            keyboardJustDismissed: keyboardDismissed
+        ) {
+        case .scrollToLatest:
+            scrollView.scrollToBottomAnimated()
+        case .keepReading:
+            scrollView.scroll(by: 34)
+        }
+    }
+
     private func handleChatIdChange(_ cId: ChatId?) {
         ConnectProgressManager.shared.cancelConnectProgress()
         showChatInfoSheet = false
@@ -814,6 +917,7 @@ struct ChatView: View {
             initChatView()
             theme = buildTheme()
             closeSearch()
+            appliedInitialScrollPosition = false
             mergedItems.boxedValue = MergedItems.create(im, revealedItems)
             scrollView.updateItems(mergedItems.boxedValue.items)
 
@@ -1036,80 +1140,89 @@ struct ChatView: View {
             .map { $0.element }
     }
 
+    /// One row of the message list. Extracted from `ScrollRepresentable`'s closure: inline, the row
+    /// outgrew the type-checker's expression budget - the timeout wandered between neighbouring lines
+    /// as pieces were pulled out one at a time, so the whole row now lives in its own method.
+    private func chatItemsListRow(_ index: Int, _ mergedItem: MergedItem, listWidth: CGFloat) -> some View {
+        let cInfo = chat.chatInfo
+        let ci: ChatItem = switch mergedItem {
+        case let .single(item, _, _): item.item
+        case let .grouped(items, _, _, _, _, _, _, _): items.boxedValue.last!.item
+        }
+        let voiceNoFrame = voiceWithoutFrame(ci)
+        let channelReceived = !ci.chatDir.sent && cInfo.isChannel
+        // consecutive (no-avatar) received messages in channels drop the avatar-sized
+        // left padding (see .leading padding below), so they get the full row width here
+        // too — otherwise the reserved avatar inset would leave a gap on the right
+        let channelReceivedNoAvatar = channelReceived && !shouldShowAvatar(mergedItem.newest().item, mergedItem.oldest().nextItem)
+        let avatarColumn = scaledMemberImageSize(userFont) + 8
+        // The percentage stays row-relative; the hard ceiling is what keeps bubbles and
+        // every task card drawn inside one (progress / approval / choice / result) from
+        // stretching without bound once the window stops being a phone.
+        let rowWidth: CGFloat = cInfo.chatType == .group
+            ? channelReceivedNoAvatar
+                ? listWidth - 26
+                : voiceNoFrame || channelReceived
+                    ? (listWidth - 28) - avatarColumn
+                    : (listWidth - 28) * 0.84 - avatarColumn
+            : voiceNoFrame
+                ? (listWidth - 32)
+                : (listWidth - 32) * 0.84
+        let maxWidth = min(rowWidth, PopopxAdaptiveLayout.maxMessageWidth)
+        let isLastItem: Bool = index == mergedItems.boxedValue.items.count - 1
+        return Group {
+            if case .chatBanner = ci.content {
+                VStack {
+                    ChatBannerView(chat: chat)
+                        .padding(.bottom, 90)
+                        .padding(.top, 8)
+
+                    let listItem = mergedItem.newest()
+                    if let prevItem = listItem.prevItem {
+                        DateSeparator(date: prevItem.meta.itemTs).padding(8)
+                    }
+                }
+            } else {
+                ChatItemWithMenu(
+                    im: im,
+                    chat: chat,
+                    index: index,
+                    isLastItem: isLastItem,
+                    chatItem: ci,
+                    scrollToItem: scrollToItem,
+                    scrollToItemId: $scrollToItemId,
+                    merged: mergedItem,
+                    olderRow: mergedItemAfter(index),
+                    listWidth: listWidth,
+                    maxWidth: maxWidth,
+                    channelTable: popopxBubbleTable,
+                    composeState: $composeState,
+                    selectedMember: $selectedMember,
+                    showChatInfoSheet: $showChatInfoSheet,
+                    revealedItems: $revealedItems,
+                    selectedChatItems: $selectedChatItems,
+                    forwardedChatItems: $forwardedChatItems,
+                    searchText: $searchText,
+                    contentFilter: $contentFilter,
+                    closeKeyboardAndRun: closeKeyboardAndRun,
+                    recognizeSchedule: beginRecognizeSchedule
+                )
+            }
+        }
+        // The modifier stack stays exactly as it was inline: the two environment lines each prevent a
+        // measured crash, and `.id` is what re-fires `onAppear` per cell on iOS 15.
+        .environmentObject(ChatModel.shared) // crashes on Cell size calculation without this line
+        .environmentObject(theme) // crashes without this line when scrolling to the first unread in EndlessScrollVIew
+        .environment(\.terminalLayout, terminal)
+        .id(ci.id) // Required to trigger `onAppear` on iOS15
+    }
+
     // Spec: spec/client/chat-view.md#chatItemsList
     private func chatItemsList() -> some View {
-        let cInfo = chat.chatInfo
         return GeometryReader { g in
             //let _ = logger.debug("Reloading chatItemsList with number of itmes: \(im.reversedChatItems.count)")
             ScrollRepresentable(scrollView: scrollView) { (index: Int, mergedItem: MergedItem) in
-                let ci = switch mergedItem {
-                case let .single(item, _, _): item.item
-                case let .grouped(items, _, _, _, _, _, _, _): items.boxedValue.last!.item
-                }
-                return Group {
-                    if case .chatBanner = ci.content {
-                        VStack {
-                            ChatBannerView(chat: chat)
-                                .padding(.bottom, 90)
-                                .padding(.top, 8)
-
-                            let listItem = mergedItem.newest()
-                            if let prevItem = listItem.prevItem {
-                                DateSeparator(date: prevItem.meta.itemTs).padding(8)
-                            }
-                        }
-                    } else {
-                        let voiceNoFrame = voiceWithoutFrame(ci)
-                        let channelReceived = !ci.chatDir.sent && cInfo.isChannel
-                        // consecutive (no-avatar) received messages in channels drop the avatar-sized
-                        // left padding (see .leading padding below), so they get the full row width here
-                        // too — otherwise the reserved avatar inset would leave a gap on the right
-                        let channelReceivedNoAvatar = channelReceived && !shouldShowAvatar(mergedItem.newest().item, mergedItem.oldest().nextItem)
-                        let avatarColumn = scaledMemberImageSize(userFont) + 8
-                        // The percentage stays row-relative; the hard ceiling is what keeps bubbles and
-                        // every task card drawn inside one (progress / approval / choice / result) from
-                        // stretching without bound once the window stops being a phone.
-                        let rowWidth = cInfo.chatType == .group
-                        ? channelReceivedNoAvatar
-                        ? g.size.width - 26
-                        : voiceNoFrame || channelReceived
-                        ? (g.size.width - 28) - avatarColumn
-                        : (g.size.width - 28) * 0.84 - avatarColumn
-                        : voiceNoFrame
-                        ? (g.size.width - 32)
-                        : (g.size.width - 32) * 0.84
-                        let maxWidth = min(rowWidth, PopopxAdaptiveLayout.maxMessageWidth)
-                        ChatItemWithMenu(
-                            im: im,
-                            chat: chat,
-                            index: index,
-                            isLastItem: index == mergedItems.boxedValue.items.count - 1,
-                            chatItem: ci,
-                            scrollToItem: scrollToItem,
-                            scrollToItemId: $scrollToItemId,
-                            merged: mergedItem,
-                            olderRow: mergedItems.boxedValue.items.indices.contains(index + 1) ? mergedItems.boxedValue.items[index + 1] : nil,
-                            listWidth: g.size.width,
-                            maxWidth: maxWidth,
-                            channelTable: popopxBubbleTable,
-                            composeState: $composeState,
-                            selectedMember: $selectedMember,
-                            showChatInfoSheet: $showChatInfoSheet,
-                            revealedItems: $revealedItems,
-                            selectedChatItems: $selectedChatItems,
-                            forwardedChatItems: $forwardedChatItems,
-                            searchText: $searchText,
-                            contentFilter: $contentFilter,
-                            closeKeyboardAndRun: closeKeyboardAndRun,
-                            recognizeSchedule: beginRecognizeSchedule
-                        )
-                    }
-                }
-                // crashes on Cell size calculation without this line
-                .environmentObject(ChatModel.shared)
-                .environmentObject(theme) // crashes without this line when scrolling to the first unread in EndlessScrollVIew
-                .environment(\.terminalLayout, terminal)
-                .id(ci.id) // Required to trigger `onAppear` on iOS15
+                chatItemsListRow(index, mergedItem, listWidth: g.size.width)
             }
             .onAppear {
                 if !im.isLoading {
@@ -1121,18 +1234,7 @@ struct ChatView: View {
                     updateWithInitiallyLoadedItems()
                 }
             }
-            .onChange(of: im.reversedChatItems) { _, items in
-                mergedItems.boxedValue = MergedItems.create(im, revealedItems)
-                scrollView.updateItems(mergedItems.boxedValue.items)
-                if im.itemAdded {
-                    im.itemAdded = false
-                    if scrollView.listState.firstVisibleItemIndex < 2 {
-                        scrollView.scrollToBottomAnimated()
-                    } else {
-                        scrollView.scroll(by: 34)
-                    }
-                }
-            }
+            .onChange(of: im.reversedChatItems, initial: false, chatItemsChanged)
             .onChange(of: revealedItems) { _, revealed in
                 mergedItems.boxedValue = MergedItems.create(im, revealed)
                 scrollView.updateItems(mergedItems.boxedValue.items)
@@ -1147,7 +1249,13 @@ struct ChatView: View {
                 }
             }
             .padding(.vertical, -100)
-            .onTapGesture { hideKeyboard() }
+            .onTapGesture {
+                // Blank-area tap: un-focus without the freeze-prone `hideKeyboard()` (see its warning at
+                // `AddGroupView` - it must not run on the main thread next to `.focused`). The binding
+                // stops the legacy editor; the token stops the reshaped composer.
+                keyboardVisible = false
+                keyboardDismissToken += 1
+            }
             .onChange(of: searchText) { _, s in
                 if showSearch {
                     searchTextChanged(s)
@@ -1327,12 +1435,21 @@ struct ChatView: View {
         let unreadItemId: Int64? = if let unreadIndex { mergedItems.boxedValue.items[unreadIndex].newest().item.id } else { nil }
         // this helps to speed up initial process of setting scroll position and reduce time needed
         // to layout items on screen
+        let forcePosition = !appliedInitialScrollPosition
+        if forcePosition {
+            appliedInitialScrollPosition = true
+        }
         if let unreadIndex, let unreadItemId {
             scrollView.setScrollPosition(unreadIndex, unreadItemId)
         }
         scrollView.updateItems(mergedItems.boxedValue.items)
         if let unreadIndex {
             scrollView.scrollToItem(unreadIndex)
+        } else if forcePosition {
+            // First load with nothing unread: land deterministically on the newest message. The layout
+            // default would usually end there anyway, but the explicit placement is what makes the
+            // landing independent of when the items and the bounds happen to meet.
+            scrollView.scrollToBottom()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             allowLoadMoreItems = true

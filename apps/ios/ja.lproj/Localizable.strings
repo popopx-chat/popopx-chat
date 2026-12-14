@@ -7318,3 +7318,8 @@ server test failure */
 "The service gateway reported an error. Try again later." = "サービスゲートウェイがエラーを返しました。しばらくしてから再試行してください。";
 "The service could not be verified and the connection was not saved." = "サービスの確認ができなかったため、接続は保存されませんでした。";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "サービスゲートウェイが設定されていません。ゲートウェイのアドレスを含む接続コードをスキャンしてください。";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "極秘メッセージ";
+"Destroy unread secret messages on background" = "未読の極秘メッセージをバックグラウンドで破棄";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "デフォルトはオフです。アプリを離れても未読の極秘メッセージは保持され、開いたメッセージは Face ID または Touch ID の確認後に再開できます。オンにすると、アプリを離れた時点で開いている極秘メッセージが破棄され、送信者にセキュリティ警告が送信されます。";

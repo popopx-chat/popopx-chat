@@ -7413,3 +7413,8 @@ server test failure */
 "The service gateway reported an error. Try again later." = "Brána služby nahlásila chybu. Zkuste to znovu později.";
 "The service could not be verified and the connection was not saved." = "Službu nebylo možné ověřit a připojení nebylo uloženo.";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "Není nakonfigurována brána služby. Naskenujte kód připojení, který obsahuje adresu brány.";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "Tajné zprávy";
+"Destroy unread secret messages on background" = "Zničit nepřečtené tajné zprávy na pozadí";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "Ve výchozím nastavení vypnuto. Nepřečtené tajné zprávy zůstanou po opuštění aplikace zachovány a otevřenou zprávu lze po ověření Face ID nebo Touch ID pokračovat. Je-li zapnuto, opuštění aplikace otevřenou tajnou zprávu zničí a odešle odesílateli bezpečnostní upozornění.";

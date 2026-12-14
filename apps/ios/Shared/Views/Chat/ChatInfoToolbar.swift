@@ -80,6 +80,12 @@ struct ChatInfoToolbar: View {
         }
         .foregroundColor(theme.colors.onBackground)
         .frame(width: 220)
+        // The two stacked lines (name + full name) must fit inside the inline bar's height at every
+        // text size: past ~xLarge the block grows taller than the bar and, because the chat page hides
+        // the bar's background, it draws down into the "Encrypted" strip below. Capping this one
+        // navigation title (full details stay at full size in the chat info sheet) is what keeps the
+        // two apart with a fixed gap instead of leaving it to layout luck.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     private var channelSubscriberCount: Int64? {

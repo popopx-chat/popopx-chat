@@ -7043,3 +7043,8 @@ server test failure */
 "The service gateway reported an error. Try again later." = "Palvelun yhdyskäytävä ilmoitti virheestä. Yritä myöhemmin uudelleen.";
 "The service could not be verified and the connection was not saved." = "Palvelua ei voitu vahvistaa, eikä yhteyttä tallennettu.";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "Palvelun yhdyskäytävää ei ole määritetty. Skannaa yhteyskoodi, joka sisältää yhdyskäytävän osoitteen.";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "Salaiset viestit";
+"Destroy unread secret messages on background" = "Tuhoa lukemattomat salaiset viestit taustalla";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "Oletuksena pois. Lukemattomat salaiset viestit säilyvät, kun poistut sovelluksesta, ja avattua viestiä voi jatkaa Face ID- tai Touch ID -vahvistuksen jälkeen. Kun päällä, sovelluksesta poistuminen tuhoaa avoinna olevan salaisen viestin ja lähettää lähettäjälle turvallisuushälytyksen.";

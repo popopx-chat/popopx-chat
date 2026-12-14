@@ -9802,3 +9802,8 @@ server test failure */
 "The service gateway reported an error. Try again later." = "De dienstgateway meldde een fout. Probeer het later opnieuw.";
 "The service could not be verified and the connection was not saved." = "De dienst kon niet worden geverifieerd en de verbinding is niet opgeslagen.";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "Er is geen dienstgateway geconfigureerd. Scan een verbindingscode met het gatewayadres.";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "Geheime berichten";
+"Destroy unread secret messages on background" = "Ongelezen geheime berichten vernietigen op de achtergrond";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "Standaard uit. Ongelezen geheime berichten blijven bewaard wanneer je de app verlaat, en een geopend bericht kan na verificatie met Face ID of Touch ID worden hervat. Indien aan, vernietigt het verlaten van de app het geopende geheime bericht en stuurt een beveiligingswaarschuwing naar de afzender.";

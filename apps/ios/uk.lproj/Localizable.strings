@@ -10047,3 +10047,8 @@ alert title */
 "The service gateway reported an error. Try again later." = "Шлюз служби повідомив про помилку. Спробуйте пізніше.";
 "The service could not be verified and the connection was not saved." = "Не вдалося перевірити службу, підключення не збережено.";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "Шлюз служби не налаштовано. Відскануйте код підключення з адресою шлюзу.";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "Секретні повідомлення";
+"Destroy unread secret messages on background" = "Знищувати непрочитані секретні повідомлення у фоновому режимі";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "Вимкнено за замовчуванням. Непрочитані секретні повідомлення зберігаються після виходу з програми, а відкрите повідомлення можна продовжити після перевірки Face ID чи Touch ID. Коли ввімкнено, вихід із програми знищує відкрите секретне повідомлення й надсилає відправнику попередження про безпеку.";

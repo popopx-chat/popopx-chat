@@ -25,6 +25,7 @@ struct PrivacySettings: View {
     @AppStorage(GROUP_DEFAULT_PRIVACY_ASK_TO_APPROVE_RELAYS, store: groupDefaults) private var askToApproveRelays = true
     @AppStorage(DEFAULT_DEVELOPER_TOOLS) private var developerTools = false
     @AppStorage(DEFAULT_PRIVACY_PROTECT_SCREEN) private var protectScreen = false
+    @AppStorage(DEFAULT_PRIVACY_DESTROY_SECRET_ON_BACKGROUND) private var destroySecretOnBackground = false
     @AppStorage(DEFAULT_PERFORM_LA) private var prefPerformLA = false
     @State private var currentLAMode = privacyLocalAuthModeDefault.get()
     @AppStorage(DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) private var privacyMediaBlurRadius: Int = 0
@@ -74,6 +75,21 @@ struct PrivacySettings: View {
                     settingsRow("eye.slash", color: theme.colors.secondary) {
                         Toggle("Protect app screen", isOn: $protectScreen)
                     }
+                }
+
+                Section {
+                    settingsRow("flame", color: theme.colors.secondary) {
+                        Toggle("Destroy unread secret messages on background", isOn: $destroySecretOnBackground)
+                            .onChange(of: destroySecretOnBackground) { _, destroy in
+                                PopopxSecureWindowManager.shared.setDestructiveOnBackground(destroy)
+                            }
+                    }
+                } header: {
+                    Text("Secret messages")
+                        .foregroundColor(theme.colors.secondary)
+                } footer: {
+                    Text("Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender.")
+                        .foregroundColor(theme.colors.secondary)
                 }
 
                 Section {

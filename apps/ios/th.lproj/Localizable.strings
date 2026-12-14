@@ -6959,3 +6959,8 @@ server test failure */
 "The service gateway reported an error. Try again later." = "เกตเวย์ของบริการรายงานข้อผิดพลาด โปรดลองอีกครั้งภายหลัง";
 "The service could not be verified and the connection was not saved." = "ไม่สามารถตรวจสอบบริการได้ และการเชื่อมต่อไม่ถูกบันทึก";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "ยังไม่ได้กำหนดค่าเกตเวย์ของบริการ สแกนรหัสเชื่อมต่อที่มีที่อยู่เกตเวย์";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "ข้อความลับ";
+"Destroy unread secret messages on background" = "ทำลายข้อความลับที่ยังไม่ได้อ่านเมื่อออกจากแอป";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "ปิดเป็นค่าเริ่มต้น ข้อความลับที่ยังไม่ได้อ่านจะถูกเก็บไว้เมื่อคุณออกจากแอป และข้อความที่เปิดอยู่สามารถอ่านต่อได้หลังยืนยันด้วย Face ID หรือ Touch ID เมื่อเปิด การออกจากแอปจะทำลายข้อความลับที่เปิดอยู่และส่งการแจ้งเตือนความปลอดภัยไปยังผู้ส่ง";

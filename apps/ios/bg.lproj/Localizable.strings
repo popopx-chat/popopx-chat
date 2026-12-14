@@ -8112,3 +8112,8 @@ server test failure */
 "The service gateway reported an error. Try again later." = "Шлюзът на услугата върна грешка. Опитайте отново по-късно.";
 "The service could not be verified and the connection was not saved." = "Услугата не можа да бъде потвърдена и връзката не беше запазена.";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "Не е конфигуриран шлюз на услугата. Сканирайте код за връзка, който включва адреса на шлюза.";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "Секретни съобщения";
+"Destroy unread secret messages on background" = "Унищожаване на нечетените секретни съобщения при излизане на заден план";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "Изключено по подразбиране. Нечетените секретни съобщения се запазват при напускане на приложението, а отворено съобщение може да бъде продължено след проверка с Face ID или Touch ID. Когато е включено, напускането на приложението унищожава отвореното секретно съобщение и изпраща сигнал за сигурност на подателя.";

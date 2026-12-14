@@ -11242,3 +11242,8 @@ alert title */
 "The service gateway reported an error. Try again later." = "服务网关返回错误，请稍后重试。";
 "The service could not be verified and the connection was not saved." = "无法验证该服务，连接未保存。";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "尚未配置服务网关，请扫描包含网关地址的连接码。";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "绝密消息";
+"Destroy unread secret messages on background" = "未读绝密消息退出前台时自动销毁";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "默认关闭。离开 App 时未读绝密消息会保留，正在阅读的绝密消息可通过 Face ID 或 Touch ID 验证后继续阅读。开启后，离开 App 会销毁当前打开的绝密消息，并向对方发送安全告警。";

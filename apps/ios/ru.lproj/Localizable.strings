@@ -10834,3 +10834,8 @@ alert title */
 "The service gateway reported an error. Try again later." = "Шлюз службы сообщил об ошибке. Повторите попытку позже.";
 "The service could not be verified and the connection was not saved." = "Не удалось проверить службу, подключение не сохранено.";
 "No service gateway is configured. Scan a connection code that includes the gateway address." = "Шлюз службы не настроен. Отсканируйте код подключения с адресом шлюза.";
+
+/* POPOPX secret message background policy */
+"Secret messages" = "Секретные сообщения";
+"Destroy unread secret messages on background" = "Уничтожать непрочитанные секретные сообщения при уходе в фон";
+"Off by default. Unread secret messages are kept when you leave the app, and a message you have open can be continued after Face ID or Touch ID. When on, leaving the app destroys the open secret message and sends a security alert to the sender." = "По умолчанию выключено. Непрочитанные секретные сообщения сохраняются при выходе из приложения, а открытое сообщение можно продолжить после проверки Face ID или Touch ID. Если включено, при выходе из приложения открытое секретное сообщение уничтожается и отправителю отправляется предупреждение безопасности.";
