@@ -1075,6 +1075,11 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
 ///   wrapped broadcasts; afterwards the newest row must be on screen and the first must have left it.
 /// - Group leg: drawer -> Offline groups -> a group created by this test. Eight sends; same assertions.
 ///   The group is named with the marker prefix, so a re-run never collides and the artifact is recognisable.
+/// - Private-chat leg: the 1:1 surface is entered through the drawer's node row for `peerNickname`
+///   (tap -> `openBluetoothChat`), whose first step is a pairing invitation to that peer -- run here
+///   under the user's explicit authorisation for this one peer. The composer's gate is the fuse plus a
+///   non-empty draft (`canSend`), and `sendDraft()` records the own row even when the mesh refuses the
+///   send, so eight self-sends exercise the same follow path without the peer having to answer.
 ///
 /// The package's fields carry no identifiers, so they are matched by placeholder in both shipped spellings
 /// (en / zh-Hans); everything the host identifies is bounded by its identifier. The composer is the radio's
@@ -1085,6 +1090,7 @@ final class PopopxCabinScrollRegressionTests: XCTestCase {
 
     private let app = XCUIApplication()
     private let marker = "POPREG-CABIN"
+    private let peerNickname = "WastefulChortle"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -1170,6 +1176,69 @@ final class PopopxCabinScrollRegressionTests: XCTestCase {
         NSLog("POPREG[cabin-group] '%@' newest=%@ field=%@ oldestOnScreen=%d",
               groupName, rect(newest.frame), rect(field.frame), oldestOnScreen ? 1 : 0)
         attach("cabin-group-after-8-sends")
+    }
+
+    // MARK: Private-chat leg
+
+    func testCabinPrivateChatFollowsNewestOnSelfSend() throws {
+        try openCabinTab()
+        // The plaza's own composer is the cheapest radio probe; the fuse lives on the same runtime.
+        try ensureRadioUsable(self.field(["对这一屋子人喊话", "Say something to the room"]))
+
+        let panel = anchor("popopx.cabin.panel")
+        XCTAssertTrue(panel.waitForExistence(timeout: 8), "no popopx.cabin.panel on the plaza root")
+        panel.tap()
+        usleep(600_000)
+
+        // The drawer's nearby card lists every node the scan has heard (a post is not required), and its
+        // row tap is the second exit into the one 1:1 screen. Tapping it sends this peer the pairing
+        // invitation the user authorised for this run, then pushes the chat whether or not it was taken.
+        let nodeRow = app.buttons
+            .matching(NSPredicate(format: "label CONTAINS %@", peerNickname))
+            .firstMatch
+        guard nodeRow.waitForExistence(timeout: 20) else {
+            // Leave the reading behind: which rows the drawer actually held tells "the peer is quiet"
+            // apart from "the peer is listed under another name" without another instrument.
+            let sheetOpen = anchor("popopx.cabin.panelClose").exists
+            let labels = app.buttons.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }
+            NSLog("POPREG[cabin-private] miss sheetOpen=%d buttons=%@",
+                  sheetOpen ? 1 : 0, labels.joined(separator: " | "))
+            throw XCTSkip("the drawer never listed '\(peerNickname)' -- the peer is not visible to this device's scan, so the 1:1 leg cannot be entered")
+        }
+        nodeRow.tap()
+
+        let field = self.field(["消息只走蓝牙", "Message over Bluetooth only"])
+        guard field.waitForExistence(timeout: 20) else {
+            throw XCTSkip("the chat page did not open after the authorised pairing invitation to '\(peerNickname)' (the peer or the Kit refused it), so the 1:1 leg could not run")
+        }
+        XCTAssertTrue(waitUntil(10) { field.isEnabled },
+                      "the 1:1 composer stayed disabled -- the fuse is off")
+        let send = app.buttons
+            .matching(NSPredicate(format: "label IN %@", ["通过离线组网发送", "Send over the offline mesh"]))
+            .firstMatch
+        try sendMessages(8, prefix: "PC", field: field, send: send)
+
+        let newest = try newestText("\(marker)-PC08")
+        // An untouched idle window over a mesh publication is the discriminator for this screen's
+        // one known reset mode: the model used to be rebuilt from scratch whenever the hosting drawer
+        // re-evaluated (every state publication, each unpaired send's refusal among them), wiping the
+        // thread mid-read. The row must outlive the window with no interaction at all.
+        usleep(5_000_000)
+        let idleAlive = newest.exists && onScreen(newest)
+        XCTAssertTrue(idleAlive,
+                      "the newest 1:1 row vanished after 5 s untouched -- the conversation was reset by a host rebuild")
+        let oldestOnScreen = waitUntil(1) {
+            let oldest = self.text(containing: "\(self.marker)-PC01")
+            return oldest.exists && onScreen(oldest)
+        }
+        XCTAssertFalse(oldestOnScreen,
+                       "the 1:1 thread still shows the first message after 8 sends -- the list did not follow the newest row")
+        XCTAssertLessThan(newest.frame.midY, field.frame.minY + 1,
+                          "the newest 1:1 row sits below the composer's top edge")
+        NSLog("POPREG[cabin-private] peer=%@ newest=%@ field=%@ oldestOnScreen=%d idleAlive=%d",
+              peerNickname, rect(newest.frame), rect(field.frame),
+              oldestOnScreen ? 1 : 0, idleAlive ? 1 : 0)
+        attach("cabin-private-after-8-sends")
     }
 
     // MARK: Navigation and preconditions
