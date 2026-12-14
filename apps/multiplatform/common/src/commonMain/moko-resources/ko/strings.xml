@@ -5238,6 +5238,10 @@
   <string name="profile_builder_text_prompt">이 문단을 작성하세요…</string>
   <string name="profile_builder_threshold_label">열람 가격</string>
   <string name="profile_builder_threshold_prompt">비워 두면 무료로 볼 수 있어요</string>
+  <string name="channels_entry_subtitle">Mac에서 보내는 암호화된 동영상 채널</string>
+  <string name="channels_empty">아직 채널이 없어요. Mac Node가 암호화된 카탈로그를 게시하면 여기에 표시됩니다.</string>
+  <string name="channels_locked_body">이 유료 채널은 아직 이 기기에서 열 수 없어요</string>
+  <string name="channels_unavailable">채널은 Android에서만 사용할 수 있어요</string>
   <string name="profile_builder_threshold_note">카드를 읽는 데 이만큼의 컴퓨트 크레딧이 들어요(최대 %1$d). 비워 두거나 0이면 무료예요.</string>
   <string name="profile_builder_title_count">%1$d/%2$d자</string>
   <string name="profile_builder_title_label">제목</string>

@@ -5238,6 +5238,10 @@
   <string name="profile_builder_text_prompt">اكتب هذه الفقرة…</string>
   <string name="profile_builder_threshold_label">سعر الفتح</string>
   <string name="profile_builder_threshold_prompt">فارغ = متاح مجانًا للعرض</string>
+  <string name="channels_entry_subtitle">قنوات فيديو مشفّرة من Mac الخاص بك</string>
+  <string name="channels_empty">لا توجد قنوات بعد. ستظهر هنا بمجرد أن ينشر Mac Node كتالوجه المشفّر.</string>
+  <string name="channels_locked_body">لا يمكن فتح هذه القناة المدفوعة على هذا الجهاز بعد</string>
+  <string name="channels_unavailable">القنوات متاحة على Android فقط</string>
   <string name="profile_builder_threshold_note">تكلف قراءة البطاقة هذا العدد من نقاط الحوسبة (%1$d كحد أقصى). اتركه فارغًا أو 0 لتبقى مجانية.</string>
   <string name="profile_builder_title_count">%1$d/%2$d حرفًا</string>
   <string name="profile_builder_title_label">العنوان</string>

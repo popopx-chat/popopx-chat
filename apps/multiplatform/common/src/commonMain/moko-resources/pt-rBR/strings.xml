@@ -5238,6 +5238,10 @@
   <string name="profile_builder_text_prompt">Escreva este parágrafo…</string>
   <string name="profile_builder_threshold_label">Preço de desbloqueio</string>
   <string name="profile_builder_threshold_prompt">Vazio = grátis para ver</string>
+  <string name="channels_entry_subtitle">Canais de vídeo criptografados do seu Mac</string>
+  <string name="channels_empty">Ainda não há canais. Eles aparecem aqui quando o seu Mac Node publicar o catálogo criptografado.</string>
+  <string name="channels_locked_body">Este canal pago ainda não pode ser aberto neste dispositivo</string>
+  <string name="channels_unavailable">Os canais estão disponíveis apenas no Android</string>
   <string name="profile_builder_threshold_note">Ler o cartão custa esta quantidade de Compute Credits (%1$d no máximo). Vazio ou 0 o mantém gratuito.</string>
   <string name="profile_builder_title_count">%1$d/%2$d caracteres</string>
   <string name="profile_builder_title_label">Título</string>

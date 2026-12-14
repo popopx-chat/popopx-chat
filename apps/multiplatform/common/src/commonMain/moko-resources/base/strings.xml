@@ -4053,6 +4053,10 @@
   <string name="profile_builder_text_prompt">Write this paragraph…</string>
   <string name="profile_builder_threshold_label">Unlock price</string>
   <string name="profile_builder_threshold_prompt">Empty = free to view</string>
+  <string name="channels_entry_subtitle">Encrypted video channels from your Mac</string>
+  <string name="channels_empty">No channels yet. They appear here once your Mac Node publishes its encrypted catalog.</string>
+  <string name="channels_locked_body">This paid channel cannot be opened on this device yet</string>
+  <string name="channels_unavailable">Channels are available on Android only</string>
   <string name="profile_builder_threshold_note">Reading the card costs this many Compute Credits (%1$d at most). Empty or 0 keeps it free.</string>
   <string name="profile_builder_title_count">%1$d/%2$d characters</string>
   <string name="profile_builder_title_label">Title</string>

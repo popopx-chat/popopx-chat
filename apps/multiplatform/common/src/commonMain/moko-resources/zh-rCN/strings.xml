@@ -5238,6 +5238,10 @@
   <string name="profile_builder_text_prompt">写下这一段…</string>
   <string name="profile_builder_threshold_label">解锁价格</string>
   <string name="profile_builder_threshold_prompt">留空 = 免费查看</string>
+  <string name="channels_entry_subtitle">来自你的 Mac 的加密视频频道</string>
+  <string name="channels_empty">暂无频道。你的 Mac Node 发布加密目录后会出现在这里。</string>
+  <string name="channels_locked_body">此付费频道暂无法在此设备打开</string>
+  <string name="channels_unavailable">频道仅在 Android 端提供</string>
   <string name="profile_builder_threshold_note">每次阅读扣这么多算力积分（最多 %1$d）。留空或 0 则免费。</string>
   <string name="profile_builder_title_count">%1$d/%2$d 字符</string>
   <string name="profile_builder_title_label">标题</string>
