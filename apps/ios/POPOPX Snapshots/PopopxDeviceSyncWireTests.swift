@@ -128,15 +128,16 @@ final class PopopxDeviceSyncWireTests: XCTestCase {
         XCTAssertEqual(decoded, envelope)
     }
 
-    func testAllTwelveKindsRoundtrip() {
+    func testAllThirteenKindsRoundtrip() {
         for kind in PopopxSyncKind.allCases {
             let envelope = PopopxSyncEnvelope(kind: kind, id: "id", payload: [("k", "v")])
             XCTAssertEqual(PopopxSyncWire.decode(PopopxSyncWire.encode(envelope)), envelope, kind.rawValue)
         }
-        XCTAssertEqual(PopopxSyncKind.allCases.count, 12)
+        XCTAssertEqual(PopopxSyncKind.allCases.count, 13)
         XCTAssertEqual(PopopxSyncKind.entitlementSnapshot.rawValue, "ENTITLEMENT_SNAPSHOT")
         XCTAssertEqual(PopopxSyncKind.profileSnapshot.rawValue, "PROFILE_SNAPSHOT")
         XCTAssertEqual(PopopxSyncKind.giftCardsSnapshot.rawValue, "GIFT_CARDS_SNAPSHOT")
+        XCTAssertEqual(PopopxSyncKind.channelManifest.rawValue, "CHANNEL_MANIFEST")
     }
 
     func testEnvelopeDecodeRejectsMalformed() {

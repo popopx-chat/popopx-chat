@@ -3,15 +3,15 @@
 //  What the user actually sees of Channels:
 //
 //  * `PopopxChannelsDiscoverEntry` — the card in Discover's devices tier;
-//  * `PopopxChannelsFeedView` — a full-screen vertical feed over every published video of every
-//    accepted channel, TikTok-style paging on iOS 17 and a plain scroll below it;
+//  * `PopopxChannelsFeedView` — a full-screen vertical feed over every published video of the
+//    accepted channel snapshot, TikTok-style paging on iOS 17 and a plain scroll below it;
 //  * `PopopxChannelPlayerPage` — one video: the decrypted stream through
-//    `PopopxChannelResourceLoader`, the locked/awaiting-key/downloading overlays, and the right
-//    action rail (like, comment, tip) plus the unlock entry.
+//    `PopopxChannelResourceLoader`, the locked / preparing / failed overlays, and the right
+//    action rail (like, comment, tip, unlock).
 //
 //  `PopopxChannelPlaybackModel` owns the AVFoundation objects so the view stays declarative.
-//  Playback only exists while a page is the active one: leaving a page pauses and stops the
-//  spool, which is resumable and picks up at the last completed fragment.
+//  Playback only runs while a page is the active one: leaving a page pauses and clears the
+//  loader's in-memory plaintext, and the next visit resumes from the verified cache.
 //
 //  ⚠️ Xcode project integration: hand-wired into the POPOPX (iOS) target, four insertions.
 
@@ -26,6 +26,7 @@ struct PopopxChannelsDiscoverEntry: View {
     @ObservedObject private var store = PopopxChannelsStore.shared
 
     var body: some View {
+        let count = store.videos.count
         Button {
             PopopxHaptics.selection()
             onOpen()
@@ -49,8 +50,8 @@ struct PopopxChannelsDiscoverEntry: View {
                 }
                 Spacer(minLength: PopopxMetrics.spaceXS)
                 HStack(spacing: PopopxMetrics.spaceXS) {
-                    if store.channelCount > 0 {
-                        Text("\(store.channelCount)")
+                    if count > 0 {
+                        Text("\(count)")
                             .font(PopopxType.metricSmall)
                             .foregroundStyle(PopopxPalette.labelSecondary)
                     }
@@ -78,10 +79,10 @@ struct PopopxChannelsDiscoverEntry: View {
 // MARK: - Feed
 
 struct PopopxChannelFeedItem: Identifiable, Equatable {
-    let record: PopopxChannelRecord
+    let channelId: String
     let video: PopopxChannelVideo
 
-    var id: String { "\(record.channelId)/\(video.videoId)" }
+    var id: String { video.id }
 }
 
 struct PopopxChannelsFeedView: View {
@@ -91,8 +92,11 @@ struct PopopxChannelsFeedView: View {
     @State private var visibleID: String?
 
     private var items: [PopopxChannelFeedItem] {
-        store.allVideos.map { PopopxChannelFeedItem(record: $0.record, video: $0.video) }
+        let channelId = store.channelId ?? store.channels?.nodeId ?? ""
+        return store.videos.map { PopopxChannelFeedItem(channelId: channelId, video: $0) }
     }
+
+    private var publicKey: String { store.channels?.publicKey ?? "" }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -108,11 +112,19 @@ struct PopopxChannelsFeedView: View {
         .onAppear { store.loadIfNeeded() }
         .task {
             store.loadIfNeeded()
-            if visibleID == nil { visibleID = items.first?.id }
+            syncVisibleID(items)
+        }
+        .onChange(of: items) { _, updated in
+            syncVisibleID(updated)
         }
         .sheet(isPresented: $showsSettings) {
             PopopxChannelsSettingsSheet()
         }
+    }
+
+    private func syncVisibleID(_ list: [PopopxChannelFeedItem]) {
+        if let visibleID, list.contains(where: { $0.id == visibleID }) { return }
+        visibleID = list.first?.id
     }
 
     private var emptyState: some View {
@@ -132,6 +144,7 @@ struct PopopxChannelsFeedView: View {
         }
         .padding(PopopxMetrics.spaceXL)
         .frame(maxWidth: 420)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var topBar: some View {
@@ -176,8 +189,10 @@ struct PopopxChannelsFeedView: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
                     ForEach(items) { item in
-                        PopopxChannelPlayerPage(item: item, isActive: visibleID == item.id)
-                            .containerRelativeFrame(.vertical)
+                        PopopxChannelPlayerPage(
+                            item: item, isActive: visibleID == item.id, publicKey: publicKey
+                        )
+                        .containerRelativeFrame(.vertical)
                     }
                 }
                 .scrollTargetLayout()
@@ -187,13 +202,11 @@ struct PopopxChannelsFeedView: View {
             .scrollIndicators(.hidden)
             .ignoresSafeArea()
         } else {
-            // Below iOS 17 there is no paging behaviour; a plain lazy scroll keeps memory
-            // bounded and pages play only while their `onAppear` window holds.
             GeometryReader { proxy in
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
                         ForEach(items) { item in
-                            PopopxChannelPlayerPage(item: item, isActive: true)
+                            PopopxChannelPlayerPage(item: item, isActive: true, publicKey: publicKey)
                                 .frame(width: proxy.size.width, height: proxy.size.height)
                         }
                     }
@@ -211,92 +224,47 @@ struct PopopxChannelsFeedView: View {
 final class PopopxChannelPlaybackModel: ObservableObject {
     enum Phase: Equatable {
         case idle
-        case awaitingKey
-        case downloading
-        case ready
+        case preparing
+        case playing
         case failed(String)
     }
 
     @Published private(set) var phase: Phase = .idle
-    @Published private(set) var completedFragments = 0
     @Published private(set) var player: AVPlayer?
 
-    let totalFragments: Int
-    private let channelId: String
-    private let video: PopopxChannelVideo
-    private var spool: PopopxChannelSpool?
+    private var video: PopopxChannelVideo
+    private var publicKey: String
     private var loader: PopopxChannelResourceLoader?
-    private var spoolObserver: AnyCancellable?
+    private var item: AVPlayerItem?
+    private var statusObserver: AnyCancellable?
+    private var loopObserver: AnyCancellable?
+    private var active = false
 
-    init(channelId: String, video: PopopxChannelVideo) {
-        self.channelId = channelId
+    init(video: PopopxChannelVideo, publicKey: String) {
         self.video = video
-        self.totalFragments = max(1, video.fragmentCount)
+        self.publicKey = publicKey
     }
 
-    /// Builds the player once and resumes. Repeated calls (page re-entry, key arrival) only
-    /// restart a stopped spool or resume playback.
-    func activate(record: PopopxChannelRecord, store: PopopxChannelsStore) {
-        if let spool {
-            spool.start()
-            player?.play()
+    func activate(video: PopopxChannelVideo, publicKey: String) {
+        if video != self.video || publicKey != self.publicKey {
+            self.video = video
+            self.publicKey = publicKey
+            teardown()
+        }
+        guard !video.locked else {
+            teardown()
             return
         }
-        guard let key = store.contentKey(channelId: channelId, epoch: video.epoch) else {
-            phase = .awaitingKey
-            return
+        if let item, item.status == .failed {
+            teardown()
         }
-        guard let assetURL = PopopxChannelResourceLoader.assetURL(
-            channelId: channelId, videoId: video.videoId
-        ) else { return }
-
-        let grantToken = store.grant(channelId: channelId)
-            .flatMap { (try? JSONEncoder().encode($0))?.popopxBase64URL }
-        let spool = PopopxChannelSpool(
-            channelId: channelId,
-            video: video,
-            key: key,
-            sources: PopopxChannelSources.baseURLs(manifest: record.manifest),
-            grantToken: grantToken
-        )
-        let loader = PopopxChannelResourceLoader(
-            plainURL: spool.plainURL,
-            plainBytes: video.plainBytes,
-            initialAvailable: spool.availablePlainBytes
-        )
-        let asset = AVURLAsset(url: assetURL)
-        asset.resourceLoader.setDelegate(loader, queue: DispatchQueue(label: "popopx.channels.playback"))
-        let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-        player.actionAtItemEnd = .pause
-
-        spool.onAppend = { [weak loader] bytes in loader?.noteAvailable(bytes) }
-        spoolObserver = spool.objectWillChange.sink { [weak self] _ in
-            Task { @MainActor [weak self] in self?.syncFromSpool() }
+        active = true
+        if player == nil {
+            build()
         }
-        self.spool = spool
-        self.loader = loader
-        self.player = player
-        phase = .downloading
-        spool.start()
-        player.play()
-    }
-
-    private func syncFromSpool() {
-        guard let spool else { return }
-        completedFragments = spool.completedFragments
-        switch spool.phase {
-        case .idle:
-            if case .failed = phase { /* keep the failure on screen */ } else { phase = .idle }
-        case .locked:
-            phase = .awaitingKey
-        case .downloading:
-            phase = .downloading
-        case .ready:
-            phase = .ready
-        case let .failed(message):
-            phase = .failed(message)
-            loader?.noteFailure(PopopxChannelsError.downloadAborted)
-        }
+        if case .failed = phase { return }
+        if phase == .idle { phase = .preparing }
+        player?.play()
     }
 
     func pause() {
@@ -304,26 +272,99 @@ final class PopopxChannelPlaybackModel: ObservableObject {
     }
 
     func resume() {
-        player?.play()
+        active = true
+        if player == nil {
+            activate(video: video, publicKey: publicKey)
+        } else {
+            player?.play()
+        }
     }
 
     func deactivate() {
+        active = false
         player?.pause()
-        spool?.stop()
+        loader?.cancelAll()
     }
 
-    /// Drops everything for a retry; `activate` builds a fresh player afterwards.
     func teardown() {
-        spoolObserver = nil
-        spool?.onAppend = nil
-        spool?.stop()
+        active = false
+        statusObserver = nil
+        loopObserver = nil
         player?.pause()
-        loader?.detach()
-        spool = nil
-        loader = nil
+        loader?.cancelAll()
         player = nil
-        completedFragments = 0
+        item = nil
+        loader = nil
         phase = .idle
+    }
+
+    func retry() {
+        teardown()
+        activate(video: video, publicKey: publicKey)
+    }
+
+    private func build() {
+        guard let key = PopopxChannelsWire.keyBytes(publicKey) else {
+            phase = .failed(ChannelsCopy.playbackKeyMissing)
+            return
+        }
+        let loader = PopopxChannelResourceLoader(video: video, nodeKey: key) { [weak self] refusal in
+            Task { @MainActor in self?.fail(refusal) }
+        }
+        let asset = AVURLAsset(url: PopopxChannelResourceLoader.streamURL)
+        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+        let item = AVPlayerItem(asset: asset)
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        player.actionAtItemEnd = .none
+
+        statusObserver = item.publisher(for: \.status)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] status in
+                Task { @MainActor in self?.handleStatus(status) }
+            }
+        loopObserver = NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, let player = self.player else { return }
+                    player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+                    player.play()
+                }
+            }
+
+        self.loader = loader
+        self.item = item
+        self.player = player
+    }
+
+    private func handleStatus(_ status: AVPlayerItem.Status) {
+        switch status {
+        case .readyToPlay:
+            if phase == .idle || phase == .preparing {
+                phase = .playing
+            }
+            if active { player?.play() }
+        case .failed:
+            guard active else { return }
+            if case .failed = phase { return }
+            let message = item?.error?.localizedDescription ?? ChannelsCopy.playbackFetchFailed
+            phase = .failed(message)
+        default:
+            break
+        }
+    }
+
+    private func fail(_ refusal: PopopxShardRefusal) {
+        if case .failed = phase { return }
+        let message: String
+        switch refusal {
+        case .key: message = ChannelsCopy.playbackKeyMissing
+        case .decrypt: message = ChannelsCopy.playbackDecryptFailed
+        case .size, .digest, .signature: message = ChannelsCopy.playbackFetchFailed
+        }
+        phase = .failed(message)
+        loader?.cancelAll()
     }
 }
 
@@ -332,6 +373,7 @@ final class PopopxChannelPlaybackModel: ObservableObject {
 struct PopopxChannelPlayerPage: View {
     let item: PopopxChannelFeedItem
     let isActive: Bool
+    let publicKey: String
 
     @ObservedObject private var store = PopopxChannelsStore.shared
     @StateObject private var playback: PopopxChannelPlaybackModel
@@ -340,22 +382,23 @@ struct PopopxChannelPlayerPage: View {
     @State private var showsComment = false
     @State private var showsTip = false
 
-    init(item: PopopxChannelFeedItem, isActive: Bool) {
+    init(item: PopopxChannelFeedItem, isActive: Bool, publicKey: String) {
         self.item = item
         self.isActive = isActive
+        self.publicKey = publicKey
         _playback = StateObject(
-            wrappedValue: PopopxChannelPlaybackModel(channelId: item.record.channelId, video: item.video)
+            wrappedValue: PopopxChannelPlaybackModel(video: item.video, publicKey: publicKey)
         )
     }
 
-    private var channelId: String { item.record.channelId }
-    private var unlocked: Bool { store.isUnlocked(channelId: channelId) }
-    private var liked: Bool { store.isLiked(channelId: channelId, videoId: item.video.videoId) }
+    private var video: PopopxChannelVideo { item.video }
+    private var unlocked: Bool { !video.locked }
+    private var liked: Bool { store.isLiked(video.id) }
 
     var body: some View {
         ZStack {
             Color.black
-            if let player = playback.player, unlocked {
+            if unlocked, let player = playback.player {
                 PopopxChannelVideoSurface(player: player)
                     .onTapGesture(perform: togglePlayback)
             }
@@ -364,31 +407,58 @@ struct PopopxChannelPlayerPage: View {
                 statusOverlays
             } else {
                 lockedOverlay
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        actionRail
+                            .padding(.trailing, PopopxMetrics.gutter)
+                            .padding(.bottom, PopopxMetrics.spaceXL)
+                    }
+                }
             }
         }
         .readyForChannelPage()
-        .onAppear { if isActive { activate() } }
+        .onAppear {
+            store.loadIfNeeded()
+            if isActive { activate() }
+        }
         .onDisappear { playback.deactivate() }
         .onChange(of: isActive) { _, active in
-            if active { activate() } else { playback.deactivate() }
+            if active {
+                activate()
+            } else {
+                playback.deactivate()
+            }
         }
-        .onChange(of: store.keyRevision) { _, _ in activate() }
+        .onChange(of: item.video) { _, updated in
+            userPaused = false
+            if isActive {
+                playback.activate(video: updated, publicKey: publicKey)
+            } else {
+                playback.teardown()
+            }
+        }
+        .onChange(of: publicKey) { _, updated in
+            if isActive {
+                playback.activate(video: video, publicKey: updated)
+            }
+        }
         .sheet(isPresented: $showsUnlock) {
-            PopopxChannelsUnlockSheet(channelId: channelId)
+            PopopxChannelsUnlockSheet(channelId: item.channelId)
         }
         .sheet(isPresented: $showsComment) {
-            PopopxChannelsCommentSheet(item: item)
+            PopopxChannelsCommentSheet(video: video)
         }
         .sheet(isPresented: $showsTip) {
-            PopopxChannelsTipSheet(item: item)
+            PopopxChannelsTipSheet(video: video)
         }
     }
 
     private func activate() {
         guard isActive else { return }
         store.loadIfNeeded()
-        guard unlocked, let record = store.record(channelId: channelId) else { return }
-        playback.activate(record: record, store: store)
+        playback.activate(video: video, publicKey: publicKey)
     }
 
     private func togglePlayback() {
@@ -414,6 +484,12 @@ struct PopopxChannelPlayerPage: View {
                 .font(PopopxType.caption)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            if let active = store.activeSubscription(channelId: item.channelId) {
+                Text(ChannelsCopy.unlockActiveUntil(channelsDateText(active.expiresAtMs)))
+                    .font(PopopxType.caption)
+                    .foregroundStyle(.white.opacity(0.8))
+                    .multilineTextAlignment(.center)
+            }
             PopopxButton(ChannelsCopy.unlock, systemImage: "lock.open", fullWidth: false) {
                 showsUnlock = true
             }
@@ -428,45 +504,46 @@ struct PopopxChannelPlayerPage: View {
 
     @ViewBuilder private var statusOverlays: some View {
         switch playback.phase {
-        case .downloading:
-            if playback.completedFragments == 0 {
-                VStack(spacing: PopopxMetrics.spaceXS) {
-                    ProgressView()
-                        .tint(.white)
-                    Text(ChannelsCopy.downloadProgress)
-                        .font(PopopxType.caption)
-                        .foregroundStyle(.white)
-                }
+        case .preparing:
+            VStack(spacing: PopopxMetrics.spaceXS) {
+                ProgressView()
+                    .tint(.white)
+                Text(ChannelsCopy.downloadProgress)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(.white)
             }
-        case .awaitingKey:
-            lockedOverlay
+            .padding(PopopxMetrics.spaceM)
+            .background(.black.opacity(0.45), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+        case .playing:
+            if userPaused {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 44, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .accessibilityHidden(true)
+            }
         case let .failed(message):
             VStack(spacing: PopopxMetrics.spaceS) {
-                Text(ChannelsCopy.downloadFailed)
+                Text(message)
                     .font(PopopxType.caption)
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
-                Text(message)
-                    .font(PopopxType.metricSmall)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                PopopxButton(ChannelsCopy.retry, systemImage: "arrow.clockwise", role: .secondary, fullWidth: false) {
-                    playback.teardown()
-                    activate()
+                    .fixedSize(horizontal: false, vertical: true)
+                PopopxButton(
+                    ChannelsCopy.retry,
+                    systemImage: "arrow.clockwise",
+                    role: .secondary,
+                    fullWidth: false
+                ) {
+                    userPaused = false
+                    playback.retry()
                 }
             }
             .padding(PopopxMetrics.spaceL)
             .frame(maxWidth: 340)
             .background(.black.opacity(0.65), in: .rect(cornerRadius: PopopxMetrics.radiusCard))
             .padding(PopopxMetrics.gutter)
-        case .idle, .ready:
-            if userPaused, unlocked {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 44, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .accessibilityHidden(true)
-            }
+        case .idle:
+            EmptyView()
         }
     }
 
@@ -475,19 +552,14 @@ struct PopopxChannelPlayerPage: View {
             Spacer()
             HStack(alignment: .bottom, spacing: PopopxMetrics.spaceS) {
                 VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                    Text(item.video.title)
+                    Text(video.title)
                         .font(PopopxType.sectionHeader)
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .accessibilityAddTraits(.isHeader)
-                    Text(item.record.manifest.body.creatorName)
+                    Text(creatorLine)
                         .font(PopopxType.caption)
                         .foregroundStyle(.white.opacity(0.75))
-                    if playback.phase == .downloading {
-                        Text("\(playback.completedFragments) / \(playback.totalFragments)")
-                            .font(PopopxType.metricSmall)
-                            .foregroundStyle(.white.opacity(0.7))
-                    }
                 }
                 .padding(.leading, PopopxMetrics.gutter)
                 Spacer(minLength: PopopxMetrics.spaceS)
@@ -505,19 +577,21 @@ struct PopopxChannelPlayerPage: View {
         }
     }
 
+    private var creatorLine: String {
+        let seconds = video.durationSeconds
+        guard seconds > 0 else { return video.creator }
+        let duration = String(format: "%d:%02d", seconds / 60, seconds % 60)
+        return "\(video.creator) · \(duration)"
+    }
+
     private var actionRail: some View {
         VStack(spacing: PopopxMetrics.spaceM) {
             railButton(
                 symbol: liked ? "heart.fill" : "heart",
                 label: liked ? ChannelsCopy.liked : ChannelsCopy.like
             ) {
-                let target = !liked
                 PopopxHaptics.selection()
-                Task {
-                    _ = await PopopxChannelsInbox.shared.sendLike(
-                        channelId: channelId, videoId: item.video.videoId, liked: target
-                    )
-                }
+                store.toggleLike(video.id)
             }
             railButton(symbol: "bubble.left", label: ChannelsCopy.comment) {
                 showsComment = true
@@ -525,7 +599,7 @@ struct PopopxChannelPlayerPage: View {
             railButton(symbol: "dollarsign.circle", label: ChannelsCopy.tip) {
                 showsTip = true
             }
-            if item.record.manifest.body.paid, !unlocked {
+            if !unlocked {
                 railButton(symbol: "lock.open", label: ChannelsCopy.unlock) {
                     showsUnlock = true
                 }
@@ -545,6 +619,11 @@ struct PopopxChannelPlayerPage: View {
         .buttonStyle(PopopxPressButtonStyle())
         .accessibilityLabel(label)
     }
+}
+
+private func channelsDateText(_ milliseconds: Int64) -> String {
+    Date(timeIntervalSince1970: Double(milliseconds) / 1_000)
+        .formatted(date: .abbreviated, time: .omitted)
 }
 
 // MARK: - Video surface

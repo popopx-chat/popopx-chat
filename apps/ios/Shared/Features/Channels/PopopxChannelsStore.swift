@@ -1,156 +1,72 @@
 //  PopopxChannelsStore.swift
 //
-//  Everything the Channels UI reads, and the one place a manifest becomes a channel: the
-//  verification chain is `PopopxChannelsManifest.verify` (TOFU-pinned per channelId) and nothing
-//  here re-implements it. What this class owns:
+//  Everything the Channels UI reads, and the one place `channels.json` / `manifest.json` become
+//  state: verification lives in `PopopxChannelsWire` / `PopopxTipsWire` and nothing here
+//  re-implements it. What this class owns:
 //
-//  * the accepted manifests (`channels.json` from the bonded Mac, or a `CHANNEL_MANIFEST` sync
-//    frame), kept with the identity key they verified under so a relaunch cannot present content
-//    that was never checked;
-//  * likes, sent money-tip receipts, compute work reports and creator grants;
-//  * the BTCPay order book (default-off; see `PopopxChannelsSettings`), so an invoice that was
-//    paid after the user left the sheet can still be settled;
-//  * the resumable ciphertext/plaintext cache layout and the content keys (Keychain).
+//  * the accepted channels snapshot (`popopx.channels.v1`) and creator tips manifest
+//    (`popopx.tips.v1`), kept with the identity key they verified under, TOFU-pinned;
+//  * likes (local, persisted), v2 channel receipts, orders, tip declarations and compute tickets;
+//  * the verified-ciphertext cache (`Caches/PopopxChannels/shards`), never plaintext;
+//  * the compute-tip switch and the relayed-volume ledger the mirror service meters.
 //
-//  Persistence is plain JSON under Application Support: this is cache and local preference, not
-//  key material. Content keys — the only secrets here — live in the Keychain through
-//  `PopopxChannelsKeyVault` and never in the JSON file.
+//  Persistence is plain JSON under Application Support (cache and preferences, not key material:
+//  video content keys are part of the signed snapshot itself, which is exactly why the snapshot is
+//  signature-verified before it is stored).
 //
 //  ⚠️ Xcode project integration: hand-wired into the POPOPX (iOS) target, four insertions.
 
+import Combine
 import Foundation
-import Security
 import os
 
 // MARK: - Records
 
-struct PopopxChannelRecord: Codable, Hashable, Identifiable, Sendable {
-    var channelId: String
-    var manifest: PopopxChannelsManifest
-    /// The conversation the update arrived in, when it arrived over chat. The sync-channel
-    /// reception falls back to the bonded node's contact id (there is exactly one bond).
-    var senderContactId: Int64?
-    var pinnedIdentityKey: String
-    var receivedAtMs: Int64
-
-    var id: String { channelId }
-}
-
-struct PopopxChannelTipRecord: Codable, Hashable, Sendable {
-    var channelId: String
-    var videoId: String
-    var amountSats: Int64
-    var method: String
-    var txReference: String
-    var atMs: Int64
-}
-
-struct PopopxChannelOrderRecord: Codable, Hashable, Identifiable, Sendable {
+struct PopopxChannelsOrderRecord: Codable, Equatable, Identifiable, Sendable {
     var nonce: String
-    var channelId: String
-    var amountSats: Int64
-    var invoiceURL: String
+    var skuId: String
+    var quantity: Int
     var createdAtMs: Int64
-    var paid: Bool
-    var receipt: String?
+    /// The full order token text (v1 order token + channel target fragment).
+    var token: String
+    var channelId: String
+    var videoId: String?
+    var amountUsd: String?
+    var settledAtMs: Int64?
 
     var id: String { nonce }
 }
 
-struct PopopxChannelsPersistedState: Codable, Sendable {
-    var records: [PopopxChannelRecord] = []
-    var likes: Set<String> = []
-    var tips: [PopopxChannelTipRecord] = []
-    var grants: [PopopxChannelsGrant] = []
-    var btcpayUnlocks: [String: Int64] = [:]
-    var workReports: [PopopxChannelsWorkReport] = []
-    var orders: [PopopxChannelOrderRecord] = []
+struct PopopxChannelsTipRecord: Codable, Equatable, Sendable {
+    var reference: String
+    var scheme: String
+    var amountSats: Int64
+    var videoId: String
+    var claimedAtMs: Int64
+    var sentAtMs: Int64
 }
 
-// MARK: - Key vault
-
-/// Content keys, one Keychain entry per channel and epoch. `AfterFirstUnlockThisDeviceOnly`:
-/// a background fetch that lands before the first unlock after a reboot gets nothing, and the
-/// key never leaves this device through a backup.
-enum PopopxChannelsKeyVault {
-    private static let service = "com.popopxchat.channels.keys"
-
-    private static func account(channelId: String, epoch: Int) -> String {
-        "\(channelId)#\(epoch)"
-    }
-
-    private static func baseQuery(channelId: String, epoch: Int) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account(channelId: channelId, epoch: epoch)
-        ]
-    }
-
-    @discardableResult
-    static func store(key: Data, channelId: String, epoch: Int) -> Bool {
-        guard key.count == 32 else { return false }
-        var query = baseQuery(channelId: channelId, epoch: epoch)
-        SecItemDelete(query as CFDictionary)
-        query[kSecValueData as String] = key
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
-    }
-
-    static func key(channelId: String, epoch: Int) -> Data? {
-        var query = baseQuery(channelId: channelId, epoch: epoch)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data, data.count == 32
-        else { return nil }
-        return data
-    }
+struct PopopxChannelsComputeRecord: Codable, Equatable, Sendable {
+    var bytes: Int64
+    var startedAtMs: Int64
+    var endedAtMs: Int64
+    var sentAtMs: Int64
+    /// The canonical `popopx.tips.compute.v1` JSON text that was sent.
+    var body: String
 }
 
-// MARK: - Settings
-
-/// The two switches this module adds, both default-off and both user-configured. No host is
-/// compiled in: the gateway URL is typed by the user (https, or loopback http for a local suite),
-/// which is also what keeps `check-no-prod-servers.sh` honest.
-enum PopopxChannelsSettings {
-    static let gatewayURLKey = "popopx.channels.btcpayGateway"
-    static let gatewayEnabledKey = "popopx.channels.btcpayEnabled"
-    static let mirrorEnabledKey = "popopx.channels.mirrorEnabled"
-
-    static var gatewayURL: String {
-        UserDefaults.standard.string(forKey: gatewayURLKey) ?? ""
-    }
-
-    static var gatewayEnabled: Bool {
-        UserDefaults.standard.bool(forKey: gatewayEnabledKey)
-    }
-
-    static var mirrorEnabled: Bool {
-        UserDefaults.standard.bool(forKey: mirrorEnabledKey)
-    }
-
-    /// https everywhere, plus http on loopback exactly as the business gateway allows: a local
-    /// test suite is the one place a plain-http gateway exists, and non-loopback cleartext is
-    /// refused rather than silently downgraded.
-    static func normalizedGateway(_ raw: String) -> URL? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.utf8.count <= PopopxChannelsLimits.maximumURLCharacters,
-              let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
-              let host = url.host?.lowercased(), !host.isEmpty
-        else { return nil }
-        if scheme == "https" { return url }
-        if scheme == "http", host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" {
-            return url
-        }
-        return nil
-    }
-
-    static func usableGateway() -> URL? {
-        guard gatewayEnabled, let url = normalizedGateway(gatewayURL) else { return nil }
-        return url
-    }
+private struct PopopxChannelsPersisted: Codable {
+    var channelsSnapshot: Data?
+    var tipsSnapshot: Data?
+    var likedVideoIds: [String] = []
+    var orders: [PopopxChannelsOrderRecord] = []
+    var channelReceipts: [String] = []
+    var tipLog: [PopopxChannelsTipRecord] = []
+    var computeTickets: [PopopxChannelsComputeRecord] = []
+    var computeTipEnabled: Bool = false
+    var computeRelayedBytes: Int64 = 0
+    var computeRelayedSeconds: Int64 = 0
+    var nodeContactId: Int64?
 }
 
 // MARK: - Store
@@ -159,10 +75,17 @@ enum PopopxChannelsSettings {
 final class PopopxChannelsStore: ObservableObject {
     static let shared = PopopxChannelsStore()
 
-    @Published private(set) var state = PopopxChannelsPersistedState()
-    /// Bumped whenever a content key lands in the Keychain. Keys are not part of `state`, so
-    /// without this the player page would never learn that its missing key has arrived.
-    @Published private(set) var keyRevision = 0
+    @Published private(set) var channels: PopopxChannelsSnapshot?
+    @Published private(set) var tips: PopopxTipsSnapshot?
+    @Published private(set) var likedVideoIds: Set<String> = []
+    @Published private(set) var orders: [PopopxChannelsOrderRecord] = []
+    @Published private(set) var channelReceipts: [String] = []
+    @Published private(set) var tipLog: [PopopxChannelsTipRecord] = []
+    @Published private(set) var computeTickets: [PopopxChannelsComputeRecord] = []
+    @Published private(set) var computeTipEnabled = false
+    @Published private(set) var computeRelayedBytes: Int64 = 0
+    @Published private(set) var computeRelayedSeconds: Int64 = 0
+    @Published private(set) var nodeContactId: Int64?
 
     private var loaded = false
     private let log = Logger(subsystem: "com.popopxchat.popopx", category: "channels")
@@ -174,21 +97,46 @@ final class PopopxChannelsStore: ObservableObject {
     func loadIfNeeded() {
         guard !loaded else { return }
         loaded = true
-        guard let data = try? Data(contentsOf: Self.stateURL()) else { return }
-        if let decoded = try? JSONDecoder().decode(PopopxChannelsPersistedState.self, from: data) {
-            state = decoded
-        } else {
-            log.error("channels: persisted state unreadable, starting empty")
+        guard let data = try? Data(contentsOf: Self.stateURL()),
+              let persisted = try? JSONDecoder().decode(PopopxChannelsPersisted.self, from: data) else {
+            return
         }
+        if let snapshotData = persisted.channelsSnapshot {
+            channels = PopopxChannelsSnapshot.fromJSON(snapshotData)
+        }
+        if let tipsData = persisted.tipsSnapshot {
+            tips = PopopxTipsSnapshot.fromJSON(tipsData)
+        }
+        likedVideoIds = Set(persisted.likedVideoIds)
+        orders = persisted.orders
+        channelReceipts = persisted.channelReceipts
+        tipLog = persisted.tipLog
+        computeTickets = persisted.computeTickets
+        computeTipEnabled = persisted.computeTipEnabled
+        computeRelayedBytes = persisted.computeRelayedBytes
+        computeRelayedSeconds = persisted.computeRelayedSeconds
+        nodeContactId = persisted.nodeContactId
     }
 
     private func save() {
+        var persisted = PopopxChannelsPersisted()
+        persisted.channelsSnapshot = channels?.toJSON()
+        persisted.tipsSnapshot = tips?.toJSON()
+        persisted.likedVideoIds = Array(likedVideoIds).sorted()
+        persisted.orders = orders
+        persisted.channelReceipts = channelReceipts
+        persisted.tipLog = tipLog
+        persisted.computeTickets = computeTickets
+        persisted.computeTipEnabled = computeTipEnabled
+        persisted.computeRelayedBytes = computeRelayedBytes
+        persisted.computeRelayedSeconds = computeRelayedSeconds
+        persisted.nodeContactId = nodeContactId
         let url = Self.stateURL()
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true
             )
-            let data = try JSONEncoder().encode(state)
+            let data = try JSONEncoder().encode(persisted)
             try data.write(to: url, options: [.atomic])
         } catch {
             log.error("channels: state could not be written")
@@ -209,240 +157,280 @@ final class PopopxChannelsStore: ObservableObject {
     nonisolated static func cacheRoot() -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return caches.appendingPathComponent("PopopxChannels", isDirectory: true)
+            .appendingPathComponent("shards", isDirectory: true)
     }
 
-    nonisolated static func videoDirectory(channelId: String, videoId: String) -> URL {
+    nonisolated static func safeName(_ text: String) -> String {
+        let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
+        return String(text.map { allowed.contains($0) ? $0 : "_" })
+    }
+
+    /// Location of one cached ciphertext shard. The digest prefix is part of the name so a new
+    /// snapshot with a different shard can never read the old bytes as the new one.
+    nonisolated static func shardFileURL(videoId: String, shard: PopopxChannelShard) -> URL {
         cacheRoot()
-            .appendingPathComponent(Self.safeName(channelId), isDirectory: true)
-            .appendingPathComponent(Self.safeName(videoId), isDirectory: true)
+            .appendingPathComponent(safeName(videoId), isDirectory: true)
+            .appendingPathComponent("\(shard.index)-\(shard.sha256.prefix(16)).bin")
     }
 
-    nonisolated static func cipherURL(channelId: String, videoId: String, index: Int) -> URL {
-        videoDirectory(channelId: channelId, videoId: videoId)
-            .appendingPathComponent(String(format: "frag-%06d.bin", index))
-    }
-
-    nonisolated static func plainURL(channelId: String, videoId: String) -> URL {
-        videoDirectory(channelId: channelId, videoId: videoId)
-            .appendingPathComponent("plain.mp4")
-    }
-
-    /// The manifest validator already restricts ids to this alphabet, so this is the second belt
-    /// rather than the only one: these strings become path components.
-    nonisolated static func safeName(_ raw: String) -> String {
-        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._")
-        let sanitized = raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" }
-        let text = String(sanitized.prefix(80))
-        return text.isEmpty ? "_" : text
+    nonisolated static func readCachedShard(videoId: String, shard: PopopxChannelShard) -> Data? {
+        let url = shardFileURL(videoId: videoId, shard: shard)
+        guard let data = try? Data(contentsOf: url), Int64(data.count) == shard.bytes else { return nil }
+        return data
     }
 
     @discardableResult
-    nonisolated static func ensureVideoDirectory(channelId: String, videoId: String) -> URL? {
-        let url = videoDirectory(channelId: channelId, videoId: videoId)
+    nonisolated static func writeCachedShard(videoId: String, shard: PopopxChannelShard, ciphertext: Data) -> Bool {
+        guard !ciphertext.isEmpty, Int64(ciphertext.count) == shard.bytes else { return false }
+        let url = shardFileURL(videoId: videoId, shard: shard)
         do {
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            return url
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try ciphertext.write(to: url, options: [.atomic])
+            return true
         } catch {
-            return nil
+            return false
         }
     }
 
-    // MARK: Queries
-
-    var channels: [PopopxChannelRecord] { state.records }
-
-    var channelCount: Int { state.records.count }
-
-    /// Every published video across accepted channels, newest first.
-    var allVideos: [(record: PopopxChannelRecord, video: PopopxChannelVideo)] {
-        state.records.flatMap { record in
-            record.manifest.body.videos.map { (record, $0) }
+    /// Every cached ciphertext file, with its size — the mirror service lists these to serve.
+    nonisolated static func cachedShardFiles() -> [(url: URL, videoId: String, index: Int, bytes: Int64)] {
+        let root = cacheRoot()
+        guard let videoDirs = try? FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+        ) else { return [] }
+        var out: [(URL, String, Int, Int64)] = []
+        for videoDir in videoDirs {
+            let videoId = videoDir.lastPathComponent
+            guard let files = try? FileManager.default.contentsOfDirectory(
+                at: videoDir, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]
+            ) else { continue }
+            for file in files {
+                let name = file.deletingPathExtension().lastPathComponent
+                guard let dash = name.firstIndex(of: "-"),
+                      let index = Int(name[..<dash]),
+                      let values = try? file.resourceValues(forKeys: [.fileSizeKey]),
+                      let size = values.fileSize else { continue }
+                out.append((file, videoId, index, Int64(size)))
+            }
         }
-        .sorted { $0.video.publishedAtMs > $1.video.publishedAtMs }
+        return out
     }
 
-    func record(channelId: String) -> PopopxChannelRecord? {
-        state.records.first { $0.channelId == channelId }
+    nonisolated static func cachedByteCount() -> Int64 {
+        cachedShardFiles().reduce(0) { $0 + $1.bytes }
     }
 
-    func manifest(channelId: String) -> PopopxChannelsManifest? {
-        record(channelId: channelId)?.manifest
+    nonisolated static func cachedFragmentCount() -> Int {
+        cachedShardFiles().count
     }
 
-    func senderContactId(channelId: String) -> Int64? {
-        record(channelId: channelId)?.senderContactId
-    }
-
-    func grant(channelId: String, now: Date = Date()) -> PopopxChannelsGrant? {
-        let nowMs = Int64(now.timeIntervalSince1970 * 1_000)
-        return state.grants
-            .filter { $0.channelId == channelId && $0.unlocksChannel(at: nowMs) }
-            .max { $0.expiresAtMs < $1.expiresAtMs }
-    }
-
-    /// Whether the channel's content may be decrypted on this device right now.
-    func isUnlocked(channelId: String, now: Date = Date()) -> Bool {
-        guard let record = record(channelId: channelId) else { return false }
-        if !record.manifest.body.paid { return true }
-        if PopopxCreditsManager.shared.ticket(forChannelId: channelId) != nil { return true }
-        let nowMs = Int64(now.timeIntervalSince1970 * 1_000)
-        if let expiry = state.btcpayUnlocks[channelId], nowMs < expiry { return true }
-        return grant(channelId: channelId, now: now) != nil
+    @discardableResult
+    nonisolated static func clearCache() -> Bool {
+        let root = cacheRoot()
+        do {
+            if FileManager.default.fileExists(atPath: root.path) {
+                try FileManager.default.removeItem(at: root)
+            }
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: Ingestion
 
-    enum IngestResult: Equatable, Sendable {
-        case stored(channelId: String)
-        case refused(channelId: String, reason: PopopxChannelsManifest.Refusal)
-    }
-
-    /// TOFU pinning per channel, the same rule the node feed uses: the first accepted manifest
-    /// pins the identity key, and a later manifest signed by another key is refused and leaves
-    /// the pinned record alone. A manifest that is not strictly newer than the stored one is not
-    /// an error — it is the same update arriving twice, and answering "stored" keeps the caller
-    /// simple.
     @discardableResult
-    func ingest(manifest incoming: PopopxChannelsManifest, senderContactId: Int64?) -> IngestResult {
+    func ingestChannels(data: Data, nowMs: Int64 = PopopxChannelsStore.nowMs(), senderContactId: Int64? = nil) -> PopopxChannelsApply {
         loadIfNeeded()
-        let channelId = incoming.body.channelId
-        let existing = record(channelId: channelId)
-        let outcome = PopopxChannelsManifest.verify(
-            incoming,
-            trustedPublicKey: existing?.pinnedIdentityKey,
-            newerThan: existing?.manifest.body.generatedAtMs
-        )
-        switch outcome {
-        case let .refused(reason):
-            if reason == .stale, existing != nil {
-                // Not newer, but verified against the pinned key: same update, second delivery.
-                return .stored(channelId: channelId)
-            }
-            log.info("channels: manifest refused (\(reason.rawValue, privacy: .public))")
-            return .refused(channelId: channelId, reason: reason)
-        case let .accepted(manifest):
-            let record = PopopxChannelRecord(
-                channelId: channelId,
-                manifest: manifest,
-                senderContactId: senderContactId ?? existing?.senderContactId,
-                pinnedIdentityKey: manifest.body.identityKey,
-                receivedAtMs: Int64(Date().timeIntervalSince1970 * 1_000)
-            )
-            state.records.removeAll { $0.channelId == channelId }
-            state.records.append(record)
-            state.records.sort { $0.manifest.body.generatedAtMs > $1.manifest.body.generatedAtMs }
+        let result = PopopxChannelsWire.ingest(data: data, current: channels, nowMs: nowMs)
+        switch result {
+        case let .stored(snapshot):
+            channels = snapshot
+            if let senderContactId { nodeContactId = senderContactId }
             save()
-            return .stored(channelId: channelId)
+        case let .refused(reason, state):
+            if reason == .keyMismatch, let state, state != channels {
+                channels = state
+                save()
+            }
+            log.log("channels: feed refused (\(reason.rawValue, privacy: .public))")
+        }
+        return result
+    }
+
+    @discardableResult
+    func ingestTips(data: Data, nowMs: Int64 = PopopxChannelsStore.nowMs(), senderContactId: Int64? = nil) -> PopopxTipsApply {
+        loadIfNeeded()
+        let result = PopopxTipsWire.ingest(data: data, current: tips, nowMs: nowMs)
+        switch result {
+        case let .stored(snapshot):
+            tips = snapshot
+            if let senderContactId { nodeContactId = senderContactId }
+            save()
+        case let .refused(reason, state):
+            if reason == .keyMismatch, let state, state != tips {
+                tips = state
+                save()
+            }
+            log.log("channels: tips manifest refused (\(reason.rawValue, privacy: .public))")
+        }
+        return result
+    }
+
+    func recordNodeContact(_ contactId: Int64) {
+        loadIfNeeded()
+        if nodeContactId != contactId {
+            nodeContactId = contactId
+            save()
         }
     }
 
-    /// One `channels.json` update: each manifest verifies on its own; one bad item does not
-    /// throw away its neighbours, and the refusal list is returned for the journal.
-    @discardableResult
-    func ingestUpdateFile(_ data: Data, senderContactId: Int64?) -> [IngestResult] {
-        guard let update = PopopxChannelsUpdate.parse(data) else {
-            return [.refused(channelId: "", reason: .protocolMismatch)]
-        }
-        return update.manifests.map { ingest(manifest: $0, senderContactId: senderContactId) }
+    // MARK: Videos
+
+    /// Newest first; equal timestamps keep the envelope order.
+    var videos: [PopopxChannelVideo] {
+        guard let snapshot = channels else { return [] }
+        return snapshot.videos.enumerated()
+            .sorted { lhs, rhs in
+                let l = lhs.element.publishedAtMs
+                let r = rhs.element.publishedAtMs
+                return l != r ? l > r : lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
+    func video(id: String) -> PopopxChannelVideo? {
+        videos.first { $0.id == id }
+    }
+
+    /// The channel target id an order or receipt names: the snapshot's `nodeId`, when it is a
+    /// valid `[A-Za-z0-9_-]{1,64}` identifier.
+    var channelId: String? {
+        guard let nodeId = channels?.nodeId, PopopxChannelOrderFields.isValidChannelId(nodeId) else { return nil }
+        return nodeId
     }
 
     // MARK: Likes
 
-    private func likeKey(channelId: String, videoId: String) -> String {
-        "\(channelId)/\(videoId)"
-    }
-
-    func isLiked(channelId: String, videoId: String) -> Bool {
-        state.likes.contains(likeKey(channelId: channelId, videoId: videoId))
-    }
-
-    func setLiked(_ liked: Bool, channelId: String, videoId: String) {
+    func isLiked(_ videoId: String) -> Bool {
         loadIfNeeded()
-        let key = likeKey(channelId: channelId, videoId: videoId)
-        if liked { state.likes.insert(key) } else { state.likes.remove(key) }
-        save()
+        return likedVideoIds.contains(videoId)
     }
-
-    // MARK: Tips
-
-    func recordTip(_ record: PopopxChannelTipRecord) {
-        loadIfNeeded()
-        guard !state.tips.contains(where: {
-            $0.channelId == record.channelId && $0.atMs == record.atMs
-                && $0.amountSats == record.amountSats && $0.method == record.method
-        }) else { return }
-        state.tips.append(record)
-        if state.tips.count > 500 { state.tips.removeFirst(state.tips.count - 500) }
-        save()
-    }
-
-    func tips(channelId: String) -> [PopopxChannelTipRecord] {
-        state.tips.filter { $0.channelId == channelId }.sorted { $0.atMs > $1.atMs }
-    }
-
-    // MARK: Grants
 
     @discardableResult
-    func applyGrant(_ grant: PopopxChannelsGrant) -> Bool {
+    func toggleLike(_ videoId: String) -> Bool {
         loadIfNeeded()
-        guard let manifest = manifest(channelId: grant.channelId),
-              grant.isSignatureValid(manifest: manifest)
-        else { return false }
-        state.grants.removeAll { $0.channelId == grant.channelId && $0.issuedAtMs == grant.issuedAtMs }
-        state.grants.append(grant)
-        if state.grants.count > 200 { state.grants.removeFirst(state.grants.count - 200) }
+        let nowLiked: Bool
+        if likedVideoIds.contains(videoId) {
+            likedVideoIds.remove(videoId)
+            nowLiked = false
+        } else {
+            likedVideoIds.insert(videoId)
+            nowLiked = true
+        }
         save()
-        return true
+        return nowLiked
     }
 
-    // MARK: Work reports
+    // MARK: Orders and receipts
 
-    func recordWorkReport(_ report: PopopxChannelsWorkReport) {
+    func recordOrder(_ record: PopopxChannelsOrderRecord) {
         loadIfNeeded()
-        state.workReports.append(report)
-        if state.workReports.count > 200 {
-            state.workReports.removeFirst(state.workReports.count - 200)
+        if let index = orders.firstIndex(where: { $0.nonce == record.nonce }) {
+            orders[index] = record
+        } else {
+            orders.append(record)
+            if orders.count > 200 { orders.removeFirst(orders.count - 200) }
         }
         save()
     }
 
-    // MARK: BTCPay orders
-
-    func upsertOrder(_ order: PopopxChannelOrderRecord) {
-        loadIfNeeded()
-        state.orders.removeAll { $0.nonce == order.nonce }
-        state.orders.append(order)
-        if state.orders.count > 100 { state.orders.removeFirst(state.orders.count - 100) }
-        save()
-    }
-
-    func order(nonce: String) -> PopopxChannelOrderRecord? {
-        state.orders.first { $0.nonce == nonce }
-    }
-
-    /// The fan paid through the gateway and the receipt verified: the channel stays open for the
-    /// period the creator's price page promised, measured from now.
-    func markBTCPayUnlocked(channelId: String, seconds: Int) {
-        loadIfNeeded()
-        let until = Int64(Date().timeIntervalSince1970 * 1_000) + Int64(max(seconds, 0)) * 1_000
-        state.btcpayUnlocks[channelId] = until
-        save()
-    }
-
-    func btcpayUnlockExpiry(channelId: String) -> Int64? {
-        state.btcpayUnlocks[channelId]
-    }
-
-    // MARK: Keys
-
-    func contentKey(channelId: String, epoch: Int) -> Data? {
-        PopopxChannelsKeyVault.key(channelId: channelId, epoch: epoch)
-    }
-
     @discardableResult
-    func storeKey(_ key: Data, channelId: String, epoch: Int) -> Bool {
-        let stored = PopopxChannelsKeyVault.store(key: key, channelId: channelId, epoch: epoch)
-        if stored { keyRevision += 1 }
-        return stored
+    func markOrderSettled(nonce: String, atMs: Int64) -> Bool {
+        loadIfNeeded()
+        guard let index = orders.firstIndex(where: { $0.nonce == nonce }) else { return false }
+        if orders[index].settledAtMs == nil {
+            orders[index].settledAtMs = atMs
+            save()
+        }
+        return true
+    }
+
+    func parsedReceipts() -> [PopopxBotChannelReceiptToken] {
+        loadIfNeeded()
+        return channelReceipts.compactMap { PopopxBotChannelReceiptToken.parseToken($0) }
+    }
+
+    func hasReceipt(nonce: String) -> Bool {
+        loadIfNeeded()
+        return channelReceipts.contains { PopopxBotChannelReceiptToken.parseToken($0)?.nonce == nonce }
+    }
+
+    /// Store one verified v2 receipt; returns true when it was new.
+    @discardableResult
+    func storeReceipt(_ token: PopopxBotChannelReceiptToken) -> Bool {
+        loadIfNeeded()
+        guard token.isIssuerSignatureValid else { return false }
+        if hasReceipt(nonce: token.nonce) { return false }
+        channelReceipts.append(token.wireString())
+        if channelReceipts.count > 200 { channelReceipts.removeFirst(channelReceipts.count - 200) }
+        save()
+        return true
+    }
+
+    /// The active subscription receipt for a channel at `nowMs`, if any (longest remaining term wins).
+    func activeSubscription(channelId: String, nowMs: Int64 = PopopxChannelsStore.nowMs()) -> PopopxBotChannelReceiptToken? {
+        parsedReceipts()
+            .filter { !$0.sku.isTip && $0.channelId == channelId && $0.expiresAtMs > nowMs }
+            .max { $0.expiresAtMs < $1.expiresAtMs }
+    }
+
+    func newestReceipt(channelId: String, nowMs: Int64 = PopopxChannelsStore.nowMs()) -> PopopxBotChannelReceiptToken? {
+        let matching = parsedReceipts().filter { $0.channelId == channelId }
+        let active = matching.filter { !$0.sku.isTip && $0.expiresAtMs > nowMs }
+        if let active = active.max(by: { $0.expiresAtMs < $1.expiresAtMs }) { return active }
+        return matching.max { $0.issuedAtMs < $1.issuedAtMs }
+    }
+
+    // MARK: Tip declarations
+
+    func recordTip(_ record: PopopxChannelsTipRecord) {
+        loadIfNeeded()
+        tipLog.append(record)
+        if tipLog.count > 200 { tipLog.removeFirst(tipLog.count - 200) }
+        save()
+    }
+
+    // MARK: Compute ledger
+
+    func setComputeTipEnabled(_ enabled: Bool) {
+        loadIfNeeded()
+        if computeTipEnabled != enabled {
+            computeTipEnabled = enabled
+            save()
+        }
+    }
+
+    func addRelayed(bytes: Int64, seconds: Int64) {
+        loadIfNeeded()
+        guard bytes > 0 || seconds > 0 else { return }
+        computeRelayedBytes += max(0, bytes)
+        computeRelayedSeconds += max(0, seconds)
+        save()
+    }
+
+    func recordComputeTicket(_ record: PopopxChannelsComputeRecord) {
+        loadIfNeeded()
+        computeTickets.append(record)
+        if computeTickets.count > 100 { computeTickets.removeFirst(computeTickets.count - 100) }
+        save()
+    }
+
+    // MARK: Clock
+
+    nonisolated static func nowMs() -> Int64 {
+        Int64(Date().timeIntervalSince1970 * 1_000)
     }
 }

@@ -2,17 +2,33 @@
 //
 //  The four sheets of Channels:
 //
-//  * `PopopxChannelsUnlockSheet` — compute credits first (the default posture); a BTCPay order
-//    appears only when the fan configured their own gateway and turned it on;
+//  * `PopopxChannelsUnlockSheet` — channel subscription plans minted as v1 order tokens with the
+//    v2 target fragment; the signed v2 receipt arrives in chat and is bridged to the Mac Node by
+//    `PopopxChannelsInbox`;
 //  * `PopopxChannelsCommentSheet` — one message to the creator over the existing E2EE chat;
-//  * `PopopxChannelsTipSheet` — money (addresses out of the signed manifest, receipt frame after
-//    payment) and compute (the integrity sweep / relay work, policy-gated) on two tabs;
-//  * `PopopxChannelsSettingsSheet` — the gateway URL plus the two default-off switches.
+//  * `PopopxChannelsTipSheet` — money (routes out of the signed creator manifest, receipt
+//    declaration after payment) and compute (the policy-gated relay mirror) on one page;
+//  * `PopopxChannelsSettingsSheet` — node identity, routes, fragment cache, mirror switch.
 //
 //  ⚠️ Xcode project integration: hand-wired into the POPOPX (iOS) target, four insertions.
 
 import SwiftUI
 import UIKit
+
+// MARK: - Shared helpers
+
+private func channelsSheetDate(_ milliseconds: Int64, includeTime: Bool = false) -> String {
+    let date = Date(timeIntervalSince1970: Double(milliseconds) / 1_000)
+    return date.formatted(date: .abbreviated, time: includeTime ? .shortened : .omitted)
+}
+
+private func channelsRouteLabel(_ scheme: PopopxTipScheme) -> String {
+    switch scheme {
+    case .btc: return ChannelsCopy.tipRouteBitcoin
+    case .lightning: return ChannelsCopy.tipRouteLightning
+    case .btcpay: return ChannelsCopy.tipRouteBTCPay
+    }
+}
 
 // MARK: - Shared chrome
 
@@ -77,164 +93,160 @@ struct PopopxChannelsUnlockSheet: View {
 
     @ObservedObject private var store = PopopxChannelsStore.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var busy = false
-    @State private var failure: String?
-    @State private var showsCreditsConfirm = false
-    @State private var invoice: PopopxChannelOrderRecord?
-    @State private var orderBusy = false
-    @State private var orderFailure: String?
+    @State private var selectedSku: PopopxChannelSku = .subMonthly
+    @State private var order: PopopxChannelsOrderRecord?
+    @State private var copiedToken = false
+    @State private var invalidChannel = false
 
-    private var manifest: PopopxChannelsManifest? {
-        store.manifest(channelId: channelId)
+    private static let plans: [PopopxChannelSku] = [.subMonthly, .subQuarterly, .subAnnual]
+
+    private var activeSubscription: PopopxBotChannelReceiptToken? {
+        store.activeSubscription(channelId: channelId)
+    }
+
+    private var liveOrder: PopopxChannelsOrderRecord? {
+        guard let order else { return nil }
+        return store.orders.first { $0.nonce == order.nonce } ?? order
     }
 
     var body: some View {
         PopopxChannelsSheetChrome(title: ChannelsCopy.unlockTitle) {
-            if let manifest {
-                VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
-                    if manifest.body.paid {
-                        Text(ChannelsCopy.unlockBody(manifest.body.title, manifest.body.priceCredits))
-                            .font(PopopxType.secondary)
-                            .foregroundStyle(PopopxPalette.label)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        Text(manifest.body.title)
-                            .font(PopopxType.secondary)
-                            .foregroundStyle(PopopxPalette.label)
-                    }
-                    PopopxButton(
-                        manifest.body.paid
-                            ? ChannelsCopy.unlockCreditsAction(manifest.body.priceCredits)
-                            : ChannelsCopy.unlock,
-                        systemImage: "bolt.fill",
-                        isLoading: busy,
-                        loadingTitle: ChannelsCopy.unlockKeyFetching
-                    ) {
-                        if manifest.body.paid {
-                            showsCreditsConfirm = true
-                        } else {
-                            unlock()
-                        }
-                    }
-                }
-
-                if PopopxChannelsSettings.usableGateway() != nil {
-                    VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
-                        Text(ChannelsCopy.settingsGatewayTitle)
-                            .font(PopopxType.sectionHeader)
-                            .foregroundStyle(PopopxPalette.label)
-                        if let invoice {
-                            Text(ChannelsCopy.tipInvoiceWaiting)
-                                .font(PopopxType.caption)
-                                .foregroundStyle(PopopxPalette.labelSecondary)
-                            Link(destination: URL(string: invoice.invoiceURL) ?? URL(fileURLWithPath: "/")) {
-                                Text(ChannelsCopy.tipOpenInvoice)
-                                    .font(PopopxType.emphasis)
-                            }
-                            .disabled(URL(string: invoice.invoiceURL) == nil)
-                            if orderBusy {
-                                ProgressView()
-                                    .tint(PopopxPalette.brand)
-                            }
-                            if let orderFailure {
-                                PopopxChannelsNote(text: orderFailure, tint: PopopxPalette.dangerInk)
-                            }
-                        } else {
-                            PopopxButton(
-                                ChannelsCopy.unlockBitcoinAction,
-                                systemImage: "bitcoinsign.circle",
-                                role: .secondary,
-                                isLoading: orderBusy
-                            ) {
-                                createOrder()
-                            }
-                        }
-                    }
-                    .task(id: invoice?.nonce) { await pollOrder() }
-                }
-
-                if let failure {
-                    PopopxChannelsNote(text: ChannelsCopy.unlockKeyFailed)
-                    PopopxChannelsNote(text: failure, tint: PopopxPalette.labelHint)
-                }
-            } else {
-                PopopxChannelsNote(text: ChannelsCopy.unlockKeyFailed)
+            if let active = activeSubscription {
+                Label(
+                    ChannelsCopy.unlockActiveUntil(channelsSheetDate(active.expiresAtMs)),
+                    systemImage: "checkmark.seal.fill"
+                )
+                .font(PopopxType.emphasis)
+                .foregroundStyle(PopopxPalette.successInk)
             }
-        }
-        .confirmationDialog(
-            manifest.map { ChannelsCopy.unlockCreditsAction($0.body.priceCredits) } ?? ChannelsCopy.unlock,
-            isPresented: $showsCreditsConfirm,
-            titleVisibility: .visible
-        ) {
-            Button(ChannelsCopy.unlock) { unlock() }
-            Button(ChannelsCopy.cancel, role: .cancel) { }
+
+            PopopxChannelsNote(text: ChannelsCopy.unlockBody, tint: PopopxPalette.label)
+
+            if invalidChannel || !PopopxChannelOrderFields.isValidChannelId(channelId) {
+                PopopxChannelsNote(text: ChannelsCopy.unlockInvalidChannel, tint: PopopxPalette.dangerInk)
+            } else {
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                    Text(ChannelsCopy.unlockWithBitcoin)
+                        .font(PopopxType.sectionHeader)
+                        .foregroundStyle(PopopxPalette.label)
+                    ForEach(Self.plans, id: \.productId) { sku in
+                        planRow(sku)
+                    }
+                }
+
+                PopopxButton(ChannelsCopy.unlock, systemImage: "qrcode") {
+                    createOrder()
+                }
+
+                if let record = liveOrder {
+                    if record.settledAtMs != nil {
+                        PopopxChannelsNote(
+                            text: ChannelsCopy.unlockSubscriptionSettled, tint: PopopxPalette.successInk
+                        )
+                    } else {
+                        orderCodeSection(record)
+                    }
+                }
+            }
         }
         .onAppear {
             store.loadIfNeeded()
-            PopopxCreditsManager.shared.loadIfNeeded()
+            if order != nil, let current = liveOrder, current.settledAtMs != nil {
+                PopopxHaptics.notice(.success)
+            }
+        }
+        .onChange(of: liveOrder?.settledAtMs) { _, settled in
+            if settled != nil { PopopxHaptics.notice(.success) }
         }
     }
 
-    private func unlock() {
-        busy = true
-        failure = nil
-        Task {
-            let outcome = await PopopxChannelsInbox.shared.unlockWithCredits(channelId: channelId)
-            busy = false
-            switch outcome {
-            case .unlocked:
-                PopopxHaptics.notice(.success)
-                dismiss()
-            case let .refused(detail):
-                failure = detail
+    private func planRow(_ sku: PopopxChannelSku) -> some View {
+        let selected = sku == selectedSku
+        let title = ChannelsCopy.unlockPlan(sku.fallbackPriceText ?? "", Int(sku.days ?? 0))
+        return Button {
+            selectedSku = sku
+            PopopxHaptics.selection()
+        } label: {
+            HStack(spacing: PopopxMetrics.spaceS) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(selected ? PopopxPalette.brand : PopopxPalette.labelHint)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(PopopxPalette.label)
+                Spacer(minLength: PopopxMetrics.spaceXS)
             }
+            .padding(PopopxMetrics.spaceS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            .overlay(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl)
+                    .strokeBorder(
+                        selected ? PopopxPalette.brand : PopopxPalette.hairlineInner,
+                        lineWidth: selected ? 1.5 : PopopxMetrics.hairline
+                    )
+            )
+        }
+        .buttonStyle(PopopxPressButtonStyle())
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private func orderCodeSection(_ record: PopopxChannelsOrderRecord) -> some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            Text(ChannelsCopy.unlockOrderCode)
+                .font(PopopxType.sectionHeader)
+                .foregroundStyle(PopopxPalette.label)
+            Text(record.token)
+                .font(PopopxType.metricSmall)
+                .foregroundStyle(PopopxPalette.label)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(PopopxMetrics.spaceS)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            Button {
+                UIPasteboard.general.string = record.token
+                copiedToken = true
+                PopopxHaptics.selection()
+            } label: {
+                Text(copiedToken ? ChannelsCopy.copied : ChannelsCopy.copy)
+                    .font(PopopxType.caption)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel(ChannelsCopy.copy)
+            QRCode(uri: record.token, small: true, withLogo: false)
+                .frame(maxWidth: 180)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel(ChannelsCopy.unlockOrderCode)
+            Label(ChannelsCopy.unlockWaiting, systemImage: "clock")
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+            PopopxChannelsNote(text: ChannelsCopy.unlockOrderHint)
         }
     }
 
     private func createOrder() {
-        guard let manifest else { return }
-        orderBusy = true
-        orderFailure = nil
-        Task {
-            do {
-                invoice = try await PopopxChannelsInbox.shared.createBTCPayOrder(
-                    channelId: channelId, amountSats: Int64(manifest.body.priceSats)
-                )
-            } catch {
-                orderFailure = (error as? LocalizedError)?.errorDescription ?? "\(error)"
-            }
-            orderBusy = false
+        guard PopopxChannelOrderFields.isValidChannelId(channelId) else {
+            invalidChannel = true
+            return
         }
-    }
-
-    private func pollOrder() async {
-        guard let invoice else { return }
-        orderBusy = true
-        defer { orderBusy = false }
-        for _ in 0..<30 {
-            if Task.isCancelled { return }
-            do {
-                let paid = try await PopopxChannelsInbox.shared.refreshBTCPayOrder(nonce: invoice.nonce)
-                if paid {
-                    PopopxHaptics.notice(.success)
-                    dismiss()
-                    return
-                }
-            } catch PopopxChannelsError.orderNotPaid {
-                // Not paid yet — this is the expected interim state, keep waiting.
-            } catch {
-                orderFailure = (error as? LocalizedError)?.errorDescription ?? "\(error)"
-                return
-            }
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+        guard let record = PopopxChannelsInbox.shared.mintChannelOrder(
+            sku: selectedSku, videoId: nil, amountUsd: nil
+        ) else {
+            invalidChannel = true
+            return
         }
+        order = record
+        copiedToken = false
+        PopopxHaptics.notice(.success)
     }
 }
 
 // MARK: - Comment
 
 struct PopopxChannelsCommentSheet: View {
-    let item: PopopxChannelFeedItem
+    let video: PopopxChannelVideo
 
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
@@ -245,7 +257,7 @@ struct PopopxChannelsCommentSheet: View {
 
     var body: some View {
         PopopxChannelsSheetChrome(title: ChannelsCopy.commentTitle) {
-            Text(item.video.title)
+            Text(video.title)
                 .font(PopopxType.meta)
                 .foregroundStyle(PopopxPalette.labelSecondary)
                 .lineLimit(2)
@@ -270,7 +282,7 @@ struct PopopxChannelsCommentSheet: View {
             .disabled(trimmed.isEmpty)
 
             if failed {
-                PopopxChannelsNote(text: ChannelsCopy.downloadFailed, tint: PopopxPalette.dangerInk)
+                PopopxChannelsNote(text: ChannelsCopy.commentFailed, tint: PopopxPalette.dangerInk)
             }
         }
     }
@@ -278,13 +290,10 @@ struct PopopxChannelsCommentSheet: View {
     private func send() {
         sending = true
         failed = false
-        let channelId = item.record.channelId
-        let videoId = item.video.videoId
+        let video = self.video
         let body = trimmed
-        Task {
-            let delivered = await PopopxChannelsInbox.shared.sendComment(
-                channelId: channelId, videoId: videoId, text: body
-            )
+        Task { @MainActor in
+            let delivered = await PopopxChannelsInbox.shared.sendComment(video: video, text: body)
             sending = false
             if delivered {
                 PopopxHaptics.notice(.success)
@@ -299,125 +308,119 @@ struct PopopxChannelsCommentSheet: View {
 // MARK: - Tip
 
 struct PopopxChannelsTipSheet: View {
-    enum Tab: Hashable {
-        case money
-        case compute
-    }
-
-    let item: PopopxChannelFeedItem
+    let video: PopopxChannelVideo
 
     @ObservedObject private var store = PopopxChannelsStore.shared
-    @ObservedObject private var runner = PopopxChannelsComputeRunner.shared
-    @ObservedObject private var monitor = PopopxChannelsPowerMonitor.shared
-    @ObservedObject private var mirror = PopopxChannelsMirrorService.shared
-    @State private var tab: Tab = .money
+    @ObservedObject private var mirror = PopopxChannelMirrorService.shared
+    @ObservedObject private var power = PopopxChannelPowerMonitor.shared
     @State private var amountText = "1000"
-    @State private var method = ""
-    @State private var txReference = ""
+    @State private var scheme: PopopxTipScheme = .btc
+    @State private var reference = PopopxTipsWire.newReceiptReference()
     @State private var copiedValue: String?
     @State private var sendingReceipt = false
     @State private var receiptSent = false
     @State private var receiptFailed = false
+    @State private var walletMissing = false
     @State private var refusal: String?
     @State private var showsBatteryConfirm = false
-    @State private var relayedBaseline: Int64 = 0
 
-    private let pollTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    private static let presetAmounts: [Int64] = [1_000, 5_000, 10_000]
 
-    private var manifest: PopopxChannelsManifest? { store.manifest(channelId: item.record.channelId) }
+    private var manifest: PopopxCreatorManifest? { store.tips?.manifest }
+    private var routes: [PopopxTipScheme] { manifest?.routes ?? [] }
 
     private var amountSats: Int64? {
         let trimmed = amountText.trimmingCharacters(in: .whitespaces)
-        guard let value = Int64(trimmed), value > 0,
-              value <= Int64(PopopxChannelsLimits.maximumPriceSats) else { return nil }
+        guard let value = Int64(trimmed), value > 0 else { return nil }
         return value
     }
 
-    private var paymentMethods: [(method: String, label: String, value: String)] {
-        guard let body = manifest?.body else { return [] }
-        var methods: [(String, String, String)] = []
-        if !body.tipBTC.isEmpty { methods.append(("btc", ChannelsCopy.tipAddressBTC, body.tipBTC)) }
-        if !body.tipLightning.isEmpty {
-            methods.append(("lightning", ChannelsCopy.tipAddressLightning, body.tipLightning))
-        }
-        if !body.tipBTCPay.isEmpty {
-            methods.append(("btcpay", ChannelsCopy.tipBTCPayAction, body.tipBTCPay))
-        }
-        return methods
+    private var activeScheme: PopopxTipScheme {
+        routes.contains(scheme) ? scheme : (routes.first ?? .btc)
     }
 
     var body: some View {
         PopopxChannelsSheetChrome(title: ChannelsCopy.tipTitle) {
-            Picker(ChannelsCopy.tipTitle, selection: $tab) {
-                Text(ChannelsCopy.tipMoney).tag(Tab.money)
-                Text(ChannelsCopy.tipCompute).tag(Tab.compute)
-            }
-            .pickerStyle(.segmented)
-
-            switch tab {
-            case .money: moneyForm
-            case .compute: computeForm
-            }
+            moneyForm
+            Divider()
+            computeForm
         }
         .onAppear {
             store.loadIfNeeded()
-            PopopxChannelsPowerMonitor.shared.start()
-            if method.isEmpty { method = paymentMethods.first?.method ?? "" }
+            power.start()
+            mirror.startObservingIfNeeded()
+            if !routes.contains(scheme), let first = routes.first { scheme = first }
+            if mirror.needsBatteryConfirmation { showsBatteryConfirm = true }
         }
-        .onReceive(pollTimer) { _ in
-            if tab == .compute, runner.running {
-                PopopxChannelsMirrorService.shared.synchronizeSnapshot()
-            }
+        .onChange(of: routes) { _, updated in
+            if !updated.contains(scheme), let first = updated.first { scheme = first }
+        }
+        .onChange(of: mirror.needsBatteryConfirmation) { _, needs in
+            if needs { showsBatteryConfirm = true }
         }
         .confirmationDialog(
             ChannelsCopy.computeConfirmBattery,
             isPresented: $showsBatteryConfirm,
             titleVisibility: .visible
         ) {
-            Button(ChannelsCopy.computeStart) { startCompute(confirmed: true) }
+            Button(ChannelsCopy.computeStart) { confirmCompute() }
             Button(ChannelsCopy.cancel, role: .cancel) { }
+        } message: {
+            Text(ChannelsCopy.computeConfirmBody)
         }
     }
 
     // MARK: Money
 
     @ViewBuilder private var moneyForm: some View {
-        if paymentMethods.isEmpty {
-            PopopxChannelsNote(text: ChannelsCopy.tipNoAddress)
-        } else {
+        if let manifest, !manifest.routes.isEmpty {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
-                Text(ChannelsCopy.tipAmount)
-                    .font(PopopxType.sectionHeader)
-                    .foregroundStyle(PopopxPalette.label)
                 HStack(spacing: PopopxMetrics.spaceXS) {
                     TextField("0", text: $amountText)
                         .keyboardType(.numberPad)
                         .font(PopopxType.metric)
                         .padding(PopopxMetrics.spaceS)
                         .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+                        .accessibilityLabel(ChannelsCopy.tipSats)
                     Text(ChannelsCopy.tipSats)
                         .font(PopopxType.caption)
                         .foregroundStyle(PopopxPalette.labelSecondary)
                 }
+                HStack(spacing: PopopxMetrics.spaceXS) {
+                    ForEach(Self.presetAmounts, id: \.self) { sats in
+                        presetChip(sats)
+                    }
+                }
             }
 
-            ForEach(paymentMethods, id: \.method) { entry in
+            if routes.count > 1 {
+                Picker(ChannelsCopy.tipTitle, selection: $scheme) {
+                    ForEach(routes, id: \.self) { route in
+                        Text(channelsRouteLabel(route)).tag(route)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            let chosen = activeScheme
+            let address = manifest.address(for: chosen)
+            if !address.isEmpty {
                 VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                    Text(entry.label)
+                    Text(channelsRouteLabel(chosen))
                         .font(PopopxType.meta)
                         .foregroundStyle(PopopxPalette.labelSecondary)
                     HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
-                        Text(entry.value)
+                        Text(address)
                             .font(PopopxType.metric)
                             .foregroundStyle(PopopxPalette.label)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button {
-                            UIPasteboard.general.string = entry.value
-                            copiedValue = entry.value
+                            UIPasteboard.general.string = address
+                            copiedValue = address
                             PopopxHaptics.selection()
                         } label: {
-                            Text(copiedValue == entry.value ? ChannelsCopy.copied : ChannelsCopy.copy)
+                            Text(copiedValue == address ? ChannelsCopy.copied : ChannelsCopy.copy)
                                 .font(PopopxType.caption)
                         }
                         .buttonStyle(.bordered)
@@ -427,80 +430,114 @@ struct PopopxChannelsTipSheet: View {
                 .padding(PopopxMetrics.spaceS)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
-            }
 
-            if let btc = paymentMethods.first(where: { $0.method == "btc" }) {
-                QRCode(uri: qrPayload(for: btc.value), small: true, withLogo: false)
+                QRCode(uri: paymentPayload(for: chosen, address: address), small: true, withLogo: false)
                     .frame(maxWidth: 180)
                     .frame(maxWidth: .infinity)
-                    .accessibilityLabel(ChannelsCopy.tipAddressBTC)
-            }
+                    .accessibilityLabel(channelsRouteLabel(chosen))
 
-            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
-                if paymentMethods.count > 1 {
-                    Picker(ChannelsCopy.tipAmount, selection: $method) {
-                        ForEach(paymentMethods, id: \.method) { entry in
-                            Text(entry.label).tag(entry.method)
-                        }
-                    }
-                    .pickerStyle(.menu)
+                if chosen == .lightning {
+                    PopopxChannelsNote(text: ChannelsCopy.tipLightningHint)
                 }
-                TextField(ChannelsCopy.tipPaidAction, text: $txReference)
-                    .font(PopopxType.meta)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(PopopxMetrics.spaceS)
-                    .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+
+                PopopxButton(
+                    ChannelsCopy.tipOpenWallet,
+                    systemImage: "arrow.up.right",
+                    role: .secondary
+                ) {
+                    openPayment(for: chosen, address: address)
+                }
+                if walletMissing {
+                    PopopxChannelsNote(text: ChannelsCopy.tipWalletMissing, tint: PopopxPalette.dangerInk)
+                }
+
+                Text(ChannelsCopy.tipReference(reference))
+                    .font(PopopxType.metricSmall)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .textSelection(.enabled)
+
                 PopopxButton(
                     ChannelsCopy.tipPaidAction,
-                    systemImage: "arrow.up.right.circle",
+                    systemImage: "checkmark.seal",
                     role: .secondary,
                     isLoading: sendingReceipt
                 ) {
-                    sendReceipt()
+                    sendReceipt(scheme: chosen)
                 }
-                .disabled(amountSats == nil || method.isEmpty)
+                .disabled(amountSats == nil)
 
                 if receiptSent {
                     PopopxChannelsNote(text: ChannelsCopy.tipReceiptSent, tint: PopopxPalette.successInk)
                 }
                 if receiptFailed {
-                    PopopxChannelsNote(text: ChannelsCopy.downloadFailed, tint: PopopxPalette.dangerInk)
+                    PopopxChannelsNote(text: ChannelsCopy.tipReceiptFailed, tint: PopopxPalette.dangerInk)
                 }
+                PopopxChannelsNote(text: ChannelsCopy.tipReceiptNote)
             }
+        } else {
+            PopopxChannelsNote(text: ChannelsCopy.tipNoAddress)
+        }
+    }
 
-            let history = store.tips(channelId: item.record.channelId).prefix(3)
-            if !history.isEmpty {
-                VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                    Text(ChannelsCopy.tipsHistoryTitle)
-                        .font(PopopxType.sectionHeader)
-                        .foregroundStyle(PopopxPalette.label)
-                    ForEach(Array(history), id: \.atMs) { record in
-                        Text("\(record.amountSats) \(ChannelsCopy.tipSats) · \(record.method)")
-                            .font(PopopxType.metricSmall)
-                            .foregroundStyle(PopopxPalette.labelSecondary)
-                    }
-                }
+    private func presetChip(_ sats: Int64) -> some View {
+        let selected = amountText.trimmingCharacters(in: .whitespaces) == String(sats)
+        let label = ChannelsCopy.tipAmountLabel(sats)
+        return Button {
+            amountText = String(sats)
+            PopopxHaptics.selection()
+        } label: {
+            Text(label)
+                .font(PopopxType.metricSmall)
+                .foregroundStyle(selected ? PopopxPalette.onBrand : PopopxPalette.label)
+                .padding(.horizontal, PopopxMetrics.spaceS)
+                .padding(.vertical, PopopxMetrics.spaceXS)
+                .background(
+                    selected ? PopopxPalette.brand : PopopxPalette.card,
+                    in: Capsule()
+                )
+        }
+        .buttonStyle(PopopxPressButtonStyle())
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func paymentPayload(for scheme: PopopxTipScheme, address: String) -> String {
+        switch scheme {
+        case .btc:
+            var text = "bitcoin:\(address)"
+            if let sats = amountSats, sats > 0 {
+                text += "?amount=\(PopopxTipsWire.bip21AmountText(sats: sats))"
+            }
+            return text
+        case .lightning:
+            return "lightning:\(address)"
+        case .btcpay:
+            return address
+        }
+    }
+
+    private func openPayment(for scheme: PopopxTipScheme, address: String) {
+        guard let url = URL(string: paymentPayload(for: scheme, address: address)) else {
+            walletMissing = true
+            return
+        }
+        UIApplication.shared.open(url, options: [:]) { accepted in
+            Task { @MainActor in
+                walletMissing = !accepted
             }
         }
     }
 
-    private func qrPayload(for address: String) -> String {
-        address.lowercased().hasPrefix("bitcoin:") ? address : "bitcoin:\(address)"
-    }
-
-    private func sendReceipt() {
-        guard let amountSats else { return }
+    private func sendReceipt(scheme: PopopxTipScheme) {
+        guard let sats = amountSats else { return }
         sendingReceipt = true
         receiptSent = false
         receiptFailed = false
-        Task {
+        let video = self.video
+        let reference = self.reference
+        Task { @MainActor in
             let delivered = await PopopxChannelsInbox.shared.sendTipReceipt(
-                channelId: item.record.channelId,
-                videoId: item.video.videoId,
-                amountSats: amountSats,
-                method: method,
-                txReference: txReference.trimmingCharacters(in: .whitespacesAndNewlines)
+                video: video, scheme: scheme, amountSats: sats, reference: reference
             )
             sendingReceipt = false
             receiptSent = delivered
@@ -512,99 +549,89 @@ struct PopopxChannelsTipSheet: View {
     // MARK: Compute
 
     @ViewBuilder private var computeForm: some View {
-        Text(ChannelsCopy.computeTitle)
-            .font(PopopxType.sectionHeader)
-            .foregroundStyle(PopopxPalette.label)
-        PopopxChannelsNote(text: ChannelsCopy.computeBody)
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            Text(ChannelsCopy.computeTitle)
+                .font(PopopxType.sectionHeader)
+                .foregroundStyle(PopopxPalette.label)
+            PopopxChannelsNote(text: ChannelsCopy.computeBody)
 
-        let runningHere = runner.running && runner.runningChannelId == item.record.channelId
-        if runningHere {
-            VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
-                Text(ChannelsCopy.computeProgress(runner.fragmentsSwept, relayedMiB))
-                    .font(PopopxType.metric)
-                    .foregroundStyle(PopopxPalette.label)
-                PopopxButton(
-                    ChannelsCopy.computeStop,
-                    systemImage: "stop.circle",
-                    role: .destructive
-                ) {
-                    Task {
-                        await PopopxChannelsComputeRunner.shared.stopAndReport()
-                        refusal = nil
+            if store.computeTipEnabled {
+                PopopxChannelsNote(text: ChannelsCopy.computePending, tint: PopopxPalette.label)
+                if let blocker = mirror.blocker {
+                    PopopxChannelsNote(
+                        text: blocker == .notOnWiFi
+                            ? ChannelsCopy.computeRequiresWiFi
+                            : ChannelsCopy.computeRequiresCharging,
+                        tint: PopopxPalette.dangerInk
+                    )
+                }
+                Text(ChannelsCopy.computeRelayedTotal(mirror.relayedTotalText))
+                    .font(PopopxType.metricSmall)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                Text(ChannelsCopy.settingsMirrorStatus(mirror.fragmentsServed, mirror.bytesServed))
+                    .font(PopopxType.metricSmall)
+                    .foregroundStyle(PopopxPalette.labelHint)
+                if mirror.blocker != nil || mirror.needsBatteryConfirmation {
+                    PopopxButton(ChannelsCopy.computeRecheck, systemImage: "arrow.clockwise", role: .secondary) {
+                        recheckCompute()
                     }
                 }
-            }
-        } else {
-            PopopxButton(ChannelsCopy.computeStart, systemImage: "bolt.circle") {
-                handleStart()
-            }
-            if let refusal {
-                PopopxChannelsNote(text: refusal, tint: PopopxPalette.dangerInk)
-            }
-        }
-
-        if !runner.lastMessage.isEmpty, !runningHere {
-            PopopxChannelsNote(text: runner.lastMessage, tint: PopopxPalette.successInk)
-        }
-
-        if let grant = latestGrant {
-            VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                let label = grant.badgeLabel.isEmpty ? ChannelsCopy.computeGrantBadge : grant.badgeLabel
-                Label(label, systemImage: "rosette")
-                    .font(PopopxType.emphasis)
-                    .foregroundStyle(PopopxPalette.brand)
-                if grant.unlockSeconds > 0 {
-                    Text(ChannelsCopy.computeGrantUnlock(max(1, grant.unlockSeconds / 3_600)))
-                        .font(PopopxType.caption)
-                        .foregroundStyle(PopopxPalette.labelSecondary)
+                PopopxButton(ChannelsCopy.computeStop, systemImage: "stop.circle", role: .destructive) {
+                    mirror.disable()
+                    refusal = nil
+                    PopopxHaptics.selection()
+                }
+            } else {
+                PopopxButton(ChannelsCopy.computeStart, systemImage: "bolt.circle") {
+                    startCompute()
+                }
+                if let refusal {
+                    PopopxChannelsNote(text: refusal, tint: PopopxPalette.dangerInk)
                 }
             }
-            .padding(PopopxMetrics.spaceS)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            PopopxChannelsNote(text: ChannelsCopy.computeStopNote, tint: PopopxPalette.labelHint)
         }
     }
 
-    private var relayedMiB: Int64 {
-        max(0, mirror.bytesServed - relayedBaseline) / 1_048_576
-    }
-
-    private var latestGrant: PopopxChannelsGrant? {
-        store.state.grants
-            .filter { $0.channelId == item.record.channelId }
-            .max { $0.issuedAtMs < $1.issuedAtMs }
-    }
-
-    private func handleStart() {
-        let verdict = PopopxChannelsWorkPolicy.evaluate(
-            isWiFi: monitor.isWiFi, isCharging: monitor.isCharging,
-            batteryLevel: monitor.batteryLevel, lowBatteryConfirmed: false
-        )
-        switch verdict {
-        case .allowed:
-            startCompute(confirmed: false)
-        case .refused(.batteryTooLow):
-            showsBatteryConfirm = true
-        case .refused(.notOnWiFi):
-            refusal = ChannelsCopy.computeRefusedNoWiFi
-        case .refused(.chargingOnWiFi), .refused(.batteryOnWiFi):
-            refusal = ChannelsCopy.computeRefusedBattery
-        }
-    }
-
-    private func startCompute(confirmed: Bool) {
-        relayedBaseline = PopopxChannelsMirrorService.shared.currentRelayedBytes()
-        let verdict = PopopxChannelsComputeRunner.shared.start(
-            channelId: item.record.channelId, lowBatteryConfirmed: confirmed
-        )
-        switch verdict {
-        case .allowed:
+    private func startCompute() {
+        let decision = mirror.requestStart()
+        switch decision {
+        case .eligible:
             refusal = nil
             PopopxHaptics.notice(.success)
-        case .refused(.notOnWiFi):
-            refusal = ChannelsCopy.computeRefusedNoWiFi
-        case .refused:
-            refusal = ChannelsCopy.computeRefusedBattery
+        case .needsConfirmation:
+            showsBatteryConfirm = true
+        case .ineligible:
+            refusal = mirror.blocker == .notOnWiFi
+                ? ChannelsCopy.computeRequiresWiFi
+                : ChannelsCopy.computeRequiresCharging
+        }
+    }
+
+    private func confirmCompute() {
+        mirror.confirmBatteryAndStart()
+        if mirror.blocker == .notOnWiFi {
+            refusal = ChannelsCopy.computeRequiresWiFi
+        } else if mirror.blocker == .notCharging {
+            refusal = ChannelsCopy.computeRequiresCharging
+        } else if mirror.needsBatteryConfirmation {
+            refusal = ChannelsCopy.computeRequiresCharging
+        } else {
+            refusal = nil
+            PopopxHaptics.notice(.success)
+        }
+    }
+
+    private func recheckCompute() {
+        let decision = mirror.requestStart()
+        if decision == .needsConfirmation {
+            showsBatteryConfirm = true
+        } else if decision == .ineligible {
+            refusal = mirror.blocker == .notOnWiFi
+                ? ChannelsCopy.computeRequiresWiFi
+                : ChannelsCopy.computeRequiresCharging
+        } else {
+            refusal = nil
         }
     }
 }
@@ -613,58 +640,177 @@ struct PopopxChannelsTipSheet: View {
 
 struct PopopxChannelsSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var mirror = PopopxChannelsMirrorService.shared
-    @State private var gateway = PopopxChannelsSettings.gatewayURL
-    @State private var gatewayEnabled = PopopxChannelsSettings.gatewayEnabled
-    @State private var mirrorEnabled = PopopxChannelsSettings.mirrorEnabled
+    @ObservedObject private var store = PopopxChannelsStore.shared
+    @ObservedObject private var mirror = PopopxChannelMirrorService.shared
+    @State private var cacheBytes: Int64 = 0
+    @State private var cacheFragments = 0
+    @State private var cacheCleared = false
+    @State private var showsBatteryConfirm = false
+
+    private var snapshot: PopopxChannelsSnapshot? { store.channels }
+
+    private var fingerprint: String {
+        guard let keyText = snapshot?.publicKey,
+              let raw = PopopxChannelsWire.keyBytes(keyText) else { return "—" }
+        return String(PopopxWireCrypto.sha256Hex(raw).uppercased().prefix(16))
+    }
 
     var body: some View {
         PopopxChannelsSheetChrome(title: ChannelsCopy.settings) {
+            if let snapshot {
+                VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                    Text(ChannelsCopy.settingsNodeTitle)
+                        .font(PopopxType.sectionHeader)
+                        .foregroundStyle(PopopxPalette.label)
+                    infoRow(label: nil, value: snapshot.nodeId)
+                    infoRow(label: ChannelsCopy.settingsPublicKey, value: snapshot.publicKey)
+                    infoRow(label: ChannelsCopy.settingsFingerprint, value: fingerprint)
+                    infoRow(label: ChannelsCopy.settingsVideos, value: "\(snapshot.videos.count)")
+                    infoRow(
+                        label: ChannelsCopy.settingsUpdated,
+                        value: snapshot.generatedAtMs.map { channelsSheetDate($0, includeTime: true) }
+                            ?? snapshot.generatedAt
+                    )
+                    if snapshot.keyChangedAtMs != nil {
+                        PopopxChannelsNote(text: ChannelsCopy.settingsKeyChanged, tint: PopopxPalette.dangerInk)
+                    }
+                }
+            }
+
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
-                Text(ChannelsCopy.settingsGatewayTitle)
+                Text(ChannelsCopy.settingsRoutes)
                     .font(PopopxType.sectionHeader)
                     .foregroundStyle(PopopxPalette.label)
-                TextField(ChannelsCopy.settingsGatewayPlaceholder, text: $gateway)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .font(PopopxType.meta)
-                    .padding(PopopxMetrics.spaceS)
-                    .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
-                Toggle(ChannelsCopy.settingsEnableGateway, isOn: $gatewayEnabled)
-                    .font(PopopxType.secondary)
-                    .tint(PopopxPalette.brand)
-                PopopxChannelsNote(text: ChannelsCopy.settingsGatewayExplainer)
+                if let manifest = store.tips?.manifest, !manifest.routes.isEmpty {
+                    ForEach(manifest.routes, id: \.self) { route in
+                        infoRow(label: channelsRouteLabel(route), value: manifest.address(for: route))
+                    }
+                } else {
+                    PopopxChannelsNote(text: ChannelsCopy.settingsNoRoutes)
+                }
             }
 
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
                 Text(ChannelsCopy.settingsMirrorTitle)
                     .font(PopopxType.sectionHeader)
                     .foregroundStyle(PopopxPalette.label)
-                Toggle(ChannelsCopy.settingsEnableMirror, isOn: $mirrorEnabled)
-                    .font(PopopxType.secondary)
-                    .tint(PopopxPalette.brand)
+                Toggle(isOn: Binding(
+                    get: { store.computeTipEnabled },
+                    set: { enabled in setMirrorEnabled(enabled) }
+                )) {
+                    Text(ChannelsCopy.settingsEnableMirror)
+                        .font(PopopxType.secondary)
+                        .foregroundStyle(PopopxPalette.label)
+                }
+                .tint(PopopxPalette.brand)
                 PopopxChannelsNote(text: ChannelsCopy.settingsMirrorExplainer)
                 Text(ChannelsCopy.settingsMirrorStatus(mirror.fragmentsServed, mirror.bytesServed))
                     .font(PopopxType.metricSmall)
                     .foregroundStyle(PopopxPalette.labelHint)
+                if store.computeTipEnabled, let blocker = mirror.blocker {
+                    PopopxChannelsNote(
+                        text: blocker == .notOnWiFi
+                            ? ChannelsCopy.computeRequiresWiFi
+                            : ChannelsCopy.computeRequiresCharging,
+                        tint: PopopxPalette.dangerInk
+                    )
+                }
+                if store.computeTipEnabled && (mirror.blocker != nil || mirror.needsBatteryConfirmation) {
+                    PopopxButton(ChannelsCopy.computeRecheck, systemImage: "arrow.clockwise", role: .secondary) {
+                        let decision = mirror.requestStart()
+                        if decision == .needsConfirmation { showsBatteryConfirm = true }
+                    }
+                }
+                PopopxChannelsNote(text: ChannelsCopy.computeStopNote, tint: PopopxPalette.labelHint)
+            }
+
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                Text(ChannelsCopy.settingsClearCache)
+                    .font(PopopxType.sectionHeader)
+                    .foregroundStyle(PopopxPalette.label)
+                Text("\(cacheFragments) · \(PopopxTipsWire.relaySizeText(bytes: cacheBytes))")
+                    .font(PopopxType.metricSmall)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                PopopxButton(
+                    ChannelsCopy.settingsClearCache,
+                    systemImage: "trash",
+                    role: .secondary
+                ) {
+                    clearCache()
+                }
+                if cacheCleared {
+                    PopopxChannelsNote(text: ChannelsCopy.settingsCacheCleared, tint: PopopxPalette.successInk)
+                }
             }
 
             PopopxButton(ChannelsCopy.done, systemImage: "checkmark") {
-                save()
+                dismiss()
             }
         }
         .onAppear {
-            PopopxChannelsMirrorService.shared.synchronizeSnapshot()
+            store.loadIfNeeded()
+            mirror.startObservingIfNeeded()
+            refreshCache()
+            if mirror.needsBatteryConfirmation { showsBatteryConfirm = true }
+        }
+        .onChange(of: mirror.needsBatteryConfirmation) { _, needs in
+            if needs { showsBatteryConfirm = true }
+        }
+        .confirmationDialog(
+            ChannelsCopy.computeConfirmBattery,
+            isPresented: $showsBatteryConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(ChannelsCopy.computeStart) {
+                mirror.confirmBatteryAndStart()
+                PopopxHaptics.notice(.success)
+            }
+            Button(ChannelsCopy.cancel, role: .cancel) { }
+        } message: {
+            Text(ChannelsCopy.computeConfirmBody)
         }
     }
 
-    private func save() {
-        let defaults = UserDefaults.standard
-        defaults.set(gateway.trimmingCharacters(in: .whitespacesAndNewlines), forKey: PopopxChannelsSettings.gatewayURLKey)
-        defaults.set(gatewayEnabled, forKey: PopopxChannelsSettings.gatewayEnabledKey)
-        defaults.set(mirrorEnabled, forKey: PopopxChannelsSettings.mirrorEnabledKey)
-        PopopxChannelsMirrorService.shared.refreshPolicy()
-        dismiss()
+    private func infoRow(label: String?, value: String) -> some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+            if let label {
+                Text(label)
+                    .font(PopopxType.meta)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+            }
+            Text(value)
+                .font(PopopxType.metricSmall)
+                .foregroundStyle(PopopxPalette.label)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(PopopxMetrics.spaceS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+    }
+
+    private func setMirrorEnabled(_ enabled: Bool) {
+        if enabled {
+            let decision = mirror.requestStart()
+            if decision == .needsConfirmation || mirror.needsBatteryConfirmation {
+                showsBatteryConfirm = true
+            }
+        } else {
+            mirror.disable()
+            showsBatteryConfirm = false
+        }
+    }
+
+    private func refreshCache() {
+        cacheBytes = PopopxChannelsStore.cachedByteCount()
+        cacheFragments = PopopxChannelsStore.cachedFragmentCount()
+    }
+
+    private func clearCache() {
+        if PopopxChannelsStore.clearCache() {
+            cacheCleared = true
+            refreshCache()
+            PopopxHaptics.notice(.success)
+        }
     }
 }

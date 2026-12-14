@@ -3,555 +3,913 @@ import XCTest
 @testable import POPOPX
 @testable import POPOPXChat
 
-/// Pins the POPOPX Channels v1 wire: the creator-signed manifest (canonical bytes, TOFU pinning,
-/// staleness), the per-epoch key envelope, the creator grant, the chunked AES-GCM fragment layer
-/// (hash-before-decrypt ordering, nonce prefix, channel-bound AAD), the `::popopx_sys::` marker
-/// frames, and the compute-work eligibility matrix. No I/O beyond encoding; the socket paths are
-/// covered by `PopopxChannelsLoopbackTests`.
+/// Pins `popopx.channels.v1` byte-for-byte to the Android vectors: canonical JSON, Ed25519
+/// gates, strict parsing, TOFU/rotation ingest, the shard verification pipeline, and the
+/// BTCPay v2 channel receipt / channel order token shapes (ECDSA P-256, never Ed25519).
 final class PopopxChannelsWireTests: XCTestCase {
 
-    // MARK: - Errors
+    private let digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-    private func assertFails<T>(
-        _ expression: @autoclosure () throws -> T,
-        with expected: PopopxChannelsError,
-        file: StaticString = #filePath, line: UInt = #line
-    ) {
-        XCTAssertThrowsError(try expression(), file: file, line: line) { error in
-            XCTAssertEqual(error as? PopopxChannelsError, expected, file: file, line: line)
+    // MARK: - Helpers
+
+    private func b64(_ data: Data) -> String {
+        PopopxWireBase64.encodeUnpadded(data)
+    }
+
+    private func sign(_ data: Data, with key: Curve25519.Signing.PrivateKey) throws -> String {
+        b64(try key.signature(for: data))
+    }
+
+    private struct Fixture {
+        let key: Curve25519.Signing.PrivateKey
+        let publicKey: String
+        let feed: PopopxChannelsFeed
+        let data: Data
+    }
+
+    private func makeFixture(
+        key: Curve25519.Signing.PrivateKey = Curve25519.Signing.PrivateKey(),
+        title: String = "Hello",
+        generatedAt: String = "2026-12-14T10:00:00Z",
+        nodeId: String = "n1",
+        videoId: String = "v1",
+        contentKey: String = "",
+        shardCount: Int = 1
+    ) throws -> Fixture {
+        let publicKey = b64(key.publicKey.rawRepresentation)
+        var shards: [PopopxChannelShard] = []
+        for index in 0..<max(1, shardCount) {
+            let unsigned = PopopxChannelShard(
+                index: index, url: "https://cdn.example/ch/1/\(index).bin", bytes: 4096,
+                iv: "AAECAwQFBgcICQoL", sha256: digest, signature: "c2ln"
+            )
+            let signature = try sign(PopopxChannelsWire.canonicalShardBody(unsigned), with: key)
+            shards.append(PopopxChannelShard(
+                index: index, url: unsigned.url, bytes: unsigned.bytes, iv: unsigned.iv,
+                sha256: unsigned.sha256, signature: signature
+            ))
+        }
+        let unsignedVideo = PopopxChannelVideo(
+            id: videoId, title: title, creator: "Alice", timestamp: "2026-12-14T00:00:00Z",
+            durationSeconds: 75, contentKey: contentKey, shards: shards,
+            sha256: String(repeating: "0", count: 64), signature: "c2ln"
+        )
+        let videoBody = PopopxChannelsWire.canonicalVideoBody(unsignedVideo)
+        let video = PopopxChannelVideo(
+            id: unsignedVideo.id, title: unsignedVideo.title, creator: unsignedVideo.creator,
+            timestamp: unsignedVideo.timestamp, durationSeconds: unsignedVideo.durationSeconds,
+            contentKey: contentKey, shards: shards,
+            sha256: PopopxWireCrypto.sha256Hex(videoBody),
+            signature: try sign(videoBody, with: key)
+        )
+        let unsignedFeed = PopopxChannelsFeed(
+            schema: PopopxChannelsWire.schemaIdentifier, generatedAt: generatedAt, nodeId: nodeId,
+            publicKey: publicKey, videos: [video], signature: "c2ln"
+        )
+        let envelopeBody = PopopxChannelsWire.canonicalEnvelopeBody(unsignedFeed)
+        let envelopeSignature = try sign(envelopeBody, with: key)
+        let feed = PopopxChannelsFeed(
+            schema: unsignedFeed.schema, generatedAt: generatedAt, nodeId: nodeId,
+            publicKey: publicKey, videos: [video], signature: envelopeSignature
+        )
+        var json = try XCTUnwrap(String(data: envelopeBody, encoding: .utf8))
+        json.removeLast()
+        json += ",\"signature\":\"\(envelopeSignature)\"}"
+        return Fixture(key: key, publicKey: publicKey, feed: feed, data: Data(json.utf8))
+    }
+
+    private func mutated(_ data: Data, _ change: (inout [String: Any]) throws -> Void) throws -> Data {
+        var object = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: data, options: []) as? [String: Any]
+        )
+        try change(&object)
+        return try JSONSerialization.data(withJSONObject: object, options: [])
+    }
+
+    private func mutateShader(_ data: Data, _ change: (inout [String: Any]) -> Void) throws -> Data {
+        try mutated(data) { object in
+            var items = try XCTUnwrap(object["items"] as? [[String: Any]])
+            var shards = try XCTUnwrap(items[0]["shards"] as? [[String: Any]])
+            change(&shards[0])
+            items[0]["shards"] = shards
+            object["items"] = items
         }
     }
 
-    // MARK: - Manifest verification
+    private func mutateVideo(_ data: Data, _ change: (inout [String: Any]) -> Void) throws -> Data {
+        try mutated(data) { object in
+            var items = try XCTUnwrap(object["items"] as? [[String: Any]])
+            change(&items[0])
+            object["items"] = items
+        }
+    }
 
-    func testManifestVerifiesAndPinsIdentity() throws {
-        let identity = Curve25519.Signing.PrivateKey()
-        let fixture = try PopopxChannelsTestFixtures.video(channelId: "chan-wire-1")
-        let manifest = try PopopxChannelsTestFixtures.signedManifest(
-            identity: identity, channelId: "chan-wire-1", videos: [fixture.video]
+    // MARK: - Pinned canonical vectors
+
+    func testPinnedShardBodyVector() {
+        let shard = PopopxChannelShard(
+            index: 0, url: "https://cdn.example/ch/1/0.bin", bytes: 4096,
+            iv: "AAECAwQFBgcICQoL", sha256: digest, signature: "c2ln"
+        )
+        let expected = "{\"bytes\":4096,\"index\":0,\"iv\":\"AAECAwQFBgcICQoL\",\"sha256\":\"\(digest)\",\"url\":\"https://cdn.example/ch/1/0.bin\"}"
+        XCTAssertEqual(
+            String(data: PopopxChannelsWire.canonicalShardBody(shard), encoding: .utf8), expected
+        )
+    }
+
+    func testPinnedVideoBodyVector() {
+        let shard = PopopxChannelShard(
+            index: 0, url: "https://cdn.example/ch/1/0.bin", bytes: 4096,
+            iv: "AAECAwQFBgcICQoL", sha256: digest, signature: "c2ln"
+        )
+        let video = PopopxChannelVideo(
+            id: "v1", title: "He said \"hi\"\n/nice", creator: "Alice",
+            timestamp: "2026-12-14T00:00:00Z", durationSeconds: 75, contentKey: "",
+            shards: [shard], sha256: digest, signature: "c2ln"
+        )
+        let shardJSON = "{\"bytes\":4096,\"index\":0,\"iv\":\"AAECAwQFBgcICQoL\",\"sha256\":\"\(digest)\",\"signature\":\"c2ln\",\"url\":\"https://cdn.example/ch/1/0.bin\"}"
+        let expected = "{\"contentKey\":\"\",\"creator\":\"Alice\",\"durationSeconds\":75,\"id\":\"v1\",\"shards\":[\(shardJSON)],\"timestamp\":\"2026-12-14T00:00:00Z\",\"title\":\"He said \\\"hi\\\"\\n/nice\"}"
+        let actual = String(data: PopopxChannelsWire.canonicalVideoBody(video), encoding: .utf8)
+        XCTAssertEqual(actual, expected)
+        XCTAssertFalse(expected.contains("\\/"), "slashes stay raw in canonical JSON")
+    }
+
+    func testPinnedEnvelopeBodyVector() throws {
+        let shard = PopopxChannelShard(
+            index: 0, url: "https://cdn.example/ch/1/0.bin", bytes: 4096,
+            iv: "AAECAwQFBgcICQoL", sha256: digest, signature: "c2ln"
+        )
+        let video = PopopxChannelVideo(
+            id: "v1", title: "He said \"hi\"\n/nice", creator: "Alice",
+            timestamp: "2026-12-14T00:00:00Z", durationSeconds: 75, contentKey: "",
+            shards: [shard], sha256: digest, signature: "c2ln"
+        )
+        let publicKey = String(repeating: "A", count: 43)
+        XCTAssertEqual(PopopxWireBase64.decodeURL(publicKey)?.count, 32)
+        let feed = PopopxChannelsFeed(
+            schema: "popopx.channels.v1", generatedAt: "2026-12-14T10:00:00Z", nodeId: "n1",
+            publicKey: publicKey, videos: [video], signature: "c2ln"
+        )
+        let shardJSON = "{\"bytes\":4096,\"index\":0,\"iv\":\"AAECAwQFBgcICQoL\",\"sha256\":\"\(digest)\",\"signature\":\"c2ln\",\"url\":\"https://cdn.example/ch/1/0.bin\"}"
+        let videoJSON = "{\"contentKey\":\"\",\"creator\":\"Alice\",\"durationSeconds\":75,\"id\":\"v1\",\"sha256\":\"\(digest)\",\"shards\":[\(shardJSON)],\"signature\":\"c2ln\",\"timestamp\":\"2026-12-14T00:00:00Z\",\"title\":\"He said \\\"hi\\\"\\n/nice\"}"
+        let expected = "{\"generatedAt\":\"2026-12-14T10:00:00Z\",\"items\":[\(videoJSON)],\"nodeId\":\"n1\",\"publicKey\":\"\(publicKey)\",\"schema\":\"popopx.channels.v1\"}"
+        let actual = String(data: PopopxChannelsWire.canonicalEnvelopeBody(feed), encoding: .utf8)
+        XCTAssertEqual(actual, expected)
+        XCTAssertTrue(try XCTUnwrap(actual).hasPrefix("{\"generatedAt\":\"2026-12-14T10:00:00Z\",\"items\":[{\"contentKey\":\"\""))
+        XCTAssertTrue(try XCTUnwrap(actual).hasSuffix(",\"nodeId\":\"n1\",\"publicKey\":\"\(publicKey)\",\"schema\":\"popopx.channels.v1\"}"))
+    }
+
+    func testUnicodeTitleEscapingAndRoundTrip() throws {
+        let title = "标題 \"q\" \\ \u{0001} 🎥"
+        let shard = PopopxChannelShard(
+            index: 0, url: "https://cdn.example/ch/1/0.bin", bytes: 4096,
+            iv: "AAECAwQFBgcICQoL", sha256: digest, signature: "c2ln"
+        )
+        let video = PopopxChannelVideo(
+            id: "v1", title: title, creator: "Alice", timestamp: "2026-12-14T00:00:00Z",
+            durationSeconds: 75, contentKey: "", shards: [shard], sha256: digest, signature: "c2ln"
+        )
+        let canonical = try XCTUnwrap(
+            String(data: PopopxChannelsWire.canonicalVideoBody(video), encoding: .utf8)
+        )
+        XCTAssertTrue(canonical.contains("\"title\":\"标題 \\\"q\\\" \\\\ \\u0001 🎥\""), canonical)
+        XCTAssertTrue(canonical.contains("🎥"), "non-BMP scalars stay raw")
+
+        let fixture = try makeFixture(title: title)
+        let verdict = PopopxChannelsWire.verify(bytes: fixture.data, trustedPublicKey: nil, newerThanMs: nil)
+        guard case let .accepted(feed) = verdict else {
+            return XCTFail("expected accepted, got \(verdict)")
+        }
+        XCTAssertEqual(feed.videos.first?.title, title)
+        let snapshot = PopopxChannelsSnapshot(feed: feed)
+        let encoded = try XCTUnwrap(snapshot.toJSON())
+        XCTAssertEqual(PopopxChannelsSnapshot.fromJSON(encoded), snapshot)
+    }
+
+    // MARK: - Parse refusal matrix
+
+    func testParseMalformedAndSizeRefusals() throws {
+        XCTAssertEqual(
+            PopopxChannelsWire.parse(Data(repeating: 0x20, count: Int(PopopxChannelsWire.maximumFeedBytes) + 1)),
+            .refused(.malformedJSON)
+        )
+        XCTAssertEqual(PopopxChannelsWire.parse(Data("not json".utf8)), .refused(.malformedJSON))
+        XCTAssertEqual(PopopxChannelsWire.parse(Data("[1,2]".utf8)), .refused(.malformedJSON))
+    }
+
+    func testParseSchemaKeyAndSignatureRefusals() throws {
+        let fixture = try makeFixture()
+        XCTAssertEqual(
+            PopopxChannelsWire.parse(try mutated(fixture.data) { $0["schema"] = "popopx.channels.v2" }),
+            .refused(.schema)
+        )
+        XCTAssertEqual(
+            PopopxChannelsWire.parse(try mutated(fixture.data) { $0.removeValue(forKey: "schema") }),
+            .refused(.schema)
+        )
+        XCTAssertEqual(
+            PopopxChannelsWire.parse(try mutated(fixture.data) { $0.removeValue(forKey: "generatedAt") }),
+            .refused(.malformedJSON)
+        )
+        XCTAssertEqual(
+            PopopxChannelsWire.parse(try mutated(fixture.data) { $0["publicKey"] = "" }),
+            .refused(.emptyKey)
+        )
+        XCTAssertEqual(
+            PopopxChannelsWire.parse(try mutated(fixture.data) { $0["publicKey"] = "not base64!" }),
+            .refused(.emptyKey)
+        )
+        XCTAssertEqual(
+            PopopxChannelsWire.parse(try mutated(fixture.data) { $0["signature"] = "" }),
+            .refused(.emptySig)
+        )
+        XCTAssertEqual(
+            PopopxChannelsWire.parse(try mutated(fixture.data) { $0.removeValue(forKey: "signature") }),
+            .refused(.emptySig)
+        )
+    }
+
+    func testParseVideoShapeRefusals() throws {
+        let fixture = try makeFixture()
+        let emptyItems = try mutated(fixture.data) { $0["items"] = [Any]() }
+        XCTAssertEqual(PopopxChannelsWire.parse(emptyItems), .refused(.videoShape))
+        let objectItems = try mutated(fixture.data) { $0["items"] = [String: Any]() }
+        XCTAssertEqual(PopopxChannelsWire.parse(objectItems), .refused(.videoShape))
+        let item = try XCTUnwrap((try JSONSerialization.jsonObject(with: fixture.data) as? [String: Any])?["items"] as? [Any])
+        let tooMany = try mutated(fixture.data) { $0["items"] = Array(repeating: item[0], count: 31) }
+        XCTAssertEqual(PopopxChannelsWire.parse(tooMany), .refused(.videoShape))
+
+        let movedIndex = try mutateShader(fixture.data) { $0["index"] = 1 }
+        XCTAssertEqual(PopopxChannelsWire.parse(movedIndex), .refused(.videoShape))
+        let badIV = try mutateShader(fixture.data) { $0["iv"] = self.b64(Data(repeating: 1, count: 16)) }
+        XCTAssertEqual(PopopxChannelsWire.parse(badIV), .refused(.videoShape))
+        let emptyKey = try mutateVideo(fixture.data) { $0["contentKey"] = "c2ln" }
+        XCTAssertEqual(PopopxChannelsWire.parse(emptyKey), .refused(.videoShape))
+        let emptyShards = try mutateVideo(fixture.data) { $0["shards"] = [Any]() }
+        XCTAssertEqual(PopopxChannelsWire.parse(emptyShards), .refused(.videoShape))
+        let stringDuration = try mutateVideo(fixture.data) { $0["durationSeconds"] = "75" }
+        XCTAssertEqual(PopopxChannelsWire.parse(stringDuration), .refused(.videoShape))
+        let boolDuration = try mutateVideo(fixture.data) { $0["durationSeconds"] = true }
+        XCTAssertEqual(PopopxChannelsWire.parse(boolDuration), .refused(.videoShape))
+        let zeroID = try mutateVideo(fixture.data) { $0["id"] = "" }
+        XCTAssertEqual(PopopxChannelsWire.parse(zeroID), .refused(.videoShape))
+    }
+
+    func testParseAcceptsValidFixtureAndContentKeyShape() throws {
+        let keyBytes = Data((0..<32).map { UInt8($0) })
+        let keyText = b64(keyBytes)
+        let fixture = try makeFixture(contentKey: keyText)
+        guard case let .accepted(feed) = PopopxChannelsWire.parse(fixture.data) else {
+            return XCTFail("valid feed must parse")
+        }
+        XCTAssertEqual(feed, fixture.feed)
+        XCTAssertEqual(feed.videos[0].contentKey, keyText)
+        XCTAssertFalse(feed.videos[0].locked)
+        XCTAssertEqual(PopopxChannelsWire.contentKeyBytes(feed.videos[0]), keyBytes)
+        let lockedFixture = try makeFixture()
+        XCTAssertTrue(lockedFixture.feed.videos[0].locked)
+        XCTAssertNil(PopopxChannelsWire.contentKeyBytes(lockedFixture.feed.videos[0]))
+    }
+
+    // MARK: - Verification gates
+
+    func testVerifyThreeGatesAndTamperClassification() throws {
+        let fixture = try makeFixture()
+        XCTAssertEqual(
+            PopopxChannelsWire.verify(bytes: fixture.data, trustedPublicKey: fixture.publicKey, newerThanMs: nil),
+            .accepted(fixture.feed)
         )
 
+        // Shard signature gate fires first.
+        let badShardSig = try mutateShader(fixture.data) { $0["signature"] = "c2ln" }
         XCTAssertEqual(
-            PopopxChannelsManifest.verify(manifest, trustedPublicKey: nil, newerThan: nil),
-            .accepted(manifest)
+            PopopxChannelsWire.verify(bytes: badShardSig, trustedPublicKey: nil, newerThanMs: nil),
+            .refused(.shardSignature)
         )
+
+        // Renamed title breaks the video digest before the signature check.
+        let renamed = try mutateVideo(fixture.data) { $0["title"] = "Renamed" }
         XCTAssertEqual(
-            PopopxChannelsManifest.verify(
-                manifest, trustedPublicKey: manifest.body.identityKey, newerThan: nil
+            PopopxChannelsWire.verify(bytes: renamed, trustedPublicKey: nil, newerThanMs: nil),
+            .refused(.videoDigest)
+        )
+
+        // Recomputed digest with the old signature fails at the video signature gate.
+        var changedVideo = fixture.feed.videos[0]
+        changedVideo = PopopxChannelVideo(
+            id: changedVideo.id, title: "Renamed", creator: changedVideo.creator,
+            timestamp: changedVideo.timestamp, durationSeconds: changedVideo.durationSeconds,
+            contentKey: changedVideo.contentKey, shards: changedVideo.shards,
+            sha256: changedVideo.sha256, signature: changedVideo.signature
+        )
+        let recomputed = PopopxWireCrypto.sha256Hex(PopopxChannelsWire.canonicalVideoBody(changedVideo))
+        let unsigned = try mutated(renamed) { object in
+            var items = try XCTUnwrap(object["items"] as? [[String: Any]])
+            items[0]["sha256"] = recomputed
+            object["items"] = items
+        }
+        XCTAssertEqual(
+            PopopxChannelsWire.verify(bytes: unsigned, trustedPublicKey: nil, newerThanMs: nil),
+            .refused(.videoSignature)
+        )
+
+        // Envelope signature gate.
+        let strangerSignature = try sign(Data("other bytes".utf8), with: fixture.key)
+        let badEnvelope = try mutated(fixture.data) { $0["signature"] = strangerSignature }
+        XCTAssertEqual(
+            PopopxChannelsWire.verify(bytes: badEnvelope, trustedPublicKey: nil, newerThanMs: nil),
+            .refused(.envelopeSignature)
+        )
+
+        // TOFU pin mismatch.
+        let strangerKey = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
+        XCTAssertEqual(
+            PopopxChannelsWire.verify(
+                bytes: fixture.data, trustedPublicKey: b64(strangerKey), newerThanMs: nil
             ),
-            .accepted(manifest)
-        )
-
-        let stranger = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.popopxBase64URL
-        XCTAssertEqual(
-            PopopxChannelsManifest.verify(manifest, trustedPublicKey: stranger, newerThan: nil),
             .refused(.keyMismatch)
         )
 
-        let decoded = try JSONDecoder().decode(
-            PopopxChannelsManifest.self, from: JSONEncoder().encode(manifest)
-        )
-        XCTAssertEqual(decoded, manifest)
-    }
-
-    func testManifestRefusesTamperedFields() throws {
-        let identity = Curve25519.Signing.PrivateKey()
-        let fixture = try PopopxChannelsTestFixtures.video(channelId: "chan-wire-2")
-        var manifest = try PopopxChannelsTestFixtures.signedManifest(
-            identity: identity, channelId: "chan-wire-2", videos: [fixture.video]
-        )
-
-        manifest.body.title = "Tampered after signing"
+        // Recency is strict.
+        let generatedAtMs = try XCTUnwrap(fixture.feed.generatedAtMs)
         XCTAssertEqual(
-            PopopxChannelsManifest.verify(manifest, trustedPublicKey: nil, newerThan: nil),
-            .refused(.signature)
-        )
-
-        manifest.signature = ""
-        XCTAssertEqual(
-            PopopxChannelsManifest.verify(manifest, trustedPublicKey: nil, newerThan: nil),
-            .refused(.emptySignature)
-        )
-    }
-
-    func testManifestRefusesStaleProtocolAndBadVideos() throws {
-        let identity = Curve25519.Signing.PrivateKey()
-        let fixture = try PopopxChannelsTestFixtures.video(channelId: "chan-wire-3")
-        let manifest = try PopopxChannelsTestFixtures.signedManifest(
-            identity: identity, channelId: "chan-wire-3", videos: [fixture.video]
-        )
-
-        XCTAssertEqual(
-            PopopxChannelsManifest.verify(
-                manifest, trustedPublicKey: nil, newerThan: manifest.body.generatedAtMs
-            ),
+            PopopxChannelsWire.verify(bytes: fixture.data, trustedPublicKey: nil, newerThanMs: generatedAtMs),
             .refused(.stale)
         )
         XCTAssertEqual(
-            PopopxChannelsManifest.verify(
-                manifest, trustedPublicKey: nil, newerThan: manifest.body.generatedAtMs - 1
-            ),
-            .accepted(manifest)
+            PopopxChannelsWire.verify(bytes: fixture.data, trustedPublicKey: nil, newerThanMs: generatedAtMs + 1),
+            .refused(.stale)
         )
-
-        var wrongProto = manifest
-        wrongProto.body.proto = "popopx.channels.manifest.v2"
         XCTAssertEqual(
-            PopopxChannelsManifest.verify(wrongProto, trustedPublicKey: nil, newerThan: nil),
-            .refused(.protocolMismatch)
+            PopopxChannelsWire.verify(bytes: fixture.data, trustedPublicKey: nil, newerThanMs: generatedAtMs - 1),
+            .accepted(fixture.feed)
         )
+    }
 
-        var shortHashes = manifest
-        shortHashes.body.videos[0].fragSha256.removeLast()
+    func testVerifyDirectRefusals() {
+        let key = Curve25519.Signing.PrivateKey()
+        let publicKey = b64(key.publicKey.rawRepresentation)
+        let shard = PopopxChannelShard(
+            index: 0, url: "https://cdn.example/ch/1/0.bin", bytes: 4096,
+            iv: "AAECAwQFBgcICQoL", sha256: digest, signature: "c2ln"
+        )
+        let video = PopopxChannelVideo(
+            id: "v1", title: "T", creator: "Alice", timestamp: "2026-12-14T00:00:00Z",
+            durationSeconds: 1, contentKey: "", shards: [shard], sha256: digest, signature: "c2ln"
+        )
+        let emptyKeyFeed = PopopxChannelsFeed(
+            schema: "popopx.channels.v1", generatedAt: "2026-12-14T10:00:00Z", nodeId: "n1",
+            publicKey: "", videos: [video], signature: "c2ln"
+        )
         XCTAssertEqual(
-            PopopxChannelsManifest.verify(shortHashes, trustedPublicKey: nil, newerThan: nil),
-            .refused(.inconsistentVideo)
+            PopopxChannelsWire.verify(feed: emptyKeyFeed, trustedPublicKey: nil, newerThanMs: nil),
+            .refused(.emptyKey)
         )
-
-        var duplicated = manifest
-        duplicated.body.videos.append(manifest.body.videos[0])
+        let badDateFeed = PopopxChannelsFeed(
+            schema: "popopx.channels.v1", generatedAt: "not-a-date", nodeId: "n1",
+            publicKey: publicKey, videos: [video], signature: "c2ln"
+        )
         XCTAssertEqual(
-            PopopxChannelsManifest.verify(duplicated, trustedPublicKey: nil, newerThan: nil),
-            .refused(.inconsistentVideo)
+            PopopxChannelsWire.verify(feed: badDateFeed, trustedPublicKey: nil, newerThanMs: nil),
+            .refused(.shardSignature)
         )
     }
 
-    func testIdentifierRestrictions() {
-        XCTAssertTrue(PopopxChannelsManifest.isValidIdentifier("abc-DEF_1.2", maximum: 64))
-        XCTAssertFalse(PopopxChannelsManifest.isValidIdentifier("", maximum: 64))
-        XCTAssertFalse(PopopxChannelsManifest.isValidIdentifier("a/b", maximum: 64))
-        XCTAssertFalse(PopopxChannelsManifest.isValidIdentifier("a b", maximum: 64))
-        XCTAssertFalse(PopopxChannelsManifest.isValidIdentifier(String(repeating: "a", count: 65), maximum: 64))
-        XCTAssertEqual(PopopxChannelsStore.safeName("a/b"), "a_b")
-    }
+    // MARK: - Ingest and snapshot
 
-    // MARK: - Key envelope
-
-    func testKeyEnvelopeVerifiesAgainstPinnedIdentity() throws {
-        let identity = Curve25519.Signing.PrivateKey()
-        let fixture = try PopopxChannelsTestFixtures.video(channelId: "chan-wire-4")
-        let manifest = try PopopxChannelsTestFixtures.signedManifest(
-            identity: identity, channelId: "chan-wire-4", videos: [fixture.video]
-        )
-        let key = PopopxChannelsTestFixtures.randomBytes(32)
-
-        let envelope = try XCTUnwrap(
-            PopopxChannelsKeyEnvelope.make(manifest: manifest, epoch: 2, key: key, signingKey: identity)
-        )
-        XCTAssertEqual(envelope.verifiedKey(manifest: manifest), key)
-
-        var wrongKey = envelope
-        wrongKey.key = PopopxChannelsTestFixtures.randomBytes(32).popopxBase64URL
-        XCTAssertNil(wrongKey.verifiedKey(manifest: manifest), "a swapped key must break the signature")
-
-        var wrongChannel = envelope
-        wrongChannel.channelId = "chan-other"
-        XCTAssertNil(wrongChannel.verifiedKey(manifest: manifest))
-
-        let stranger = Curve25519.Signing.PrivateKey()
-        let forged = try XCTUnwrap(
-            PopopxChannelsKeyEnvelope.make(manifest: manifest, epoch: 2, key: key, signingKey: stranger)
-        )
-        XCTAssertNil(forged.verifiedKey(manifest: manifest), "only the pinned identity may sign keys")
-    }
-
-    // MARK: - Grant
-
-    func testGrantVerifiesAndGatesUnlockWindow() throws {
-        let identity = Curve25519.Signing.PrivateKey()
-        let fixture = try PopopxChannelsTestFixtures.video(channelId: "chan-wire-5")
-        let manifest = try PopopxChannelsTestFixtures.signedManifest(
-            identity: identity, channelId: "chan-wire-5", videos: [fixture.video]
-        )
-        let now: Int64 = 1_700_000_000_000
-
-        let grant = PopopxChannelsTestFixtures.signedGrant(
-            identity: identity, channelId: "chan-wire-5", kind: "unlock", badgeLabel: "",
-            unlockSeconds: 3_600, issuedAtMs: now, expiresAtMs: now + 3_600_000
-        )
-        XCTAssertTrue(grant.isSignatureValid(manifest: manifest))
-        XCTAssertTrue(grant.unlocksChannel(at: now))
-        XCTAssertFalse(grant.unlocksChannel(at: now + 3_600_000), "an expired unlock is not an unlock")
-
-        let badge = PopopxChannelsTestFixtures.signedGrant(
-            identity: identity, channelId: "chan-wire-5", kind: "badge", badgeLabel: "Supporter",
-            unlockSeconds: 0, issuedAtMs: now, expiresAtMs: now + 1
-        )
-        XCTAssertTrue(badge.isSignatureValid(manifest: manifest))
-        XCTAssertFalse(badge.unlocksChannel(at: now), "a badge grants no playback")
-
-        var extended = grant
-        extended.unlockSeconds = 7200
-        XCTAssertFalse(extended.isSignatureValid(manifest: manifest), "stretching the window must break the signature")
-
-        var unknownKind = grant
-        unknownKind.grantKind = "lifetime"
-        XCTAssertFalse(unknownKind.isSignatureValid(manifest: manifest))
-
-        let anonymous = PopopxChannelsTestFixtures.signedGrant(
-            identity: Curve25519.Signing.PrivateKey(), channelId: "chan-wire-5", kind: "unlock",
-            badgeLabel: "", unlockSeconds: 3_600, issuedAtMs: now, expiresAtMs: now + 3_600_000
-        )
-        XCTAssertFalse(anonymous.isSignatureValid(manifest: manifest), "strangers cannot issue grants")
-    }
-
-    // MARK: - Fragment crypto
-
-    func testFragmentSealOpenRoundTrip() throws {
-        let fixture = try PopopxChannelsTestFixtures.video(channelId: "chan-wire-6")
-        for index in 0..<fixture.video.fragmentCount {
-            let plain = try PopopxChannelFragmentCrypto.openFragment(
-                fixture.sealed[index], channelId: "chan-wire-6", video: fixture.video, index: index,
-                key: fixture.key
-            )
-            XCTAssertEqual(plain, fixture.plain[index])
+    func testIngestTofuStaleAndRotationStamp() throws {
+        let first = try makeFixture(generatedAt: "2026-12-14T10:00:00Z", nodeId: "node-A")
+        guard case let .stored(snapshot) = PopopxChannelsWire.ingest(
+            data: first.data, current: nil, nowMs: 1_000
+        ) else {
+            return XCTFail("first feed must store")
         }
+        XCTAssertNil(snapshot.keyChangedAtMs)
+        XCTAssertEqual(snapshot.publicKey, first.publicKey)
+
+        // Same feed again is stale.
+        XCTAssertEqual(
+            PopopxChannelsWire.ingest(data: first.data, current: snapshot, nowMs: 1_500),
+            .refused(.stale, snapshot)
+        )
+
+        // Newer feed under a rotated key is refused, but stamps keyChangedAtMs once.
+        let rotatedKey = Curve25519.Signing.PrivateKey()
+        let rotated = try makeFixture(
+            key: rotatedKey, generatedAt: "2026-12-14T11:00:00Z", nodeId: "node-A"
+        )
+        guard case let .refused(.keyMismatch, stamped?) = PopopxChannelsWire.ingest(
+            data: rotated.data, current: snapshot, nowMs: 2_000
+        ) else {
+            return XCTFail("rotation must refuse with a stamped state")
+        }
+        XCTAssertEqual(stamped.keyChangedAtMs, 2_000)
+        XCTAssertEqual(stamped.publicKey, first.publicKey)
+        XCTAssertEqual(stamped.videos, snapshot.videos)
+        XCTAssertEqual(stamped.generatedAt, snapshot.generatedAt)
+
+        // A second rotation refusal does not restamp.
+        XCTAssertEqual(
+            PopopxChannelsWire.ingest(data: rotated.data, current: stamped, nowMs: 3_000),
+            .refused(.keyMismatch, stamped)
+        )
+
+        // A newer feed under the same key still stores.
+        let newer = try makeFixture(
+            key: first.key, title: "Newer", generatedAt: "2026-12-14T12:00:00Z", nodeId: "node-A"
+        )
+        guard case let .stored(next) = PopopxChannelsWire.ingest(
+            data: newer.data, current: snapshot, nowMs: 4_000
+        ) else {
+            return XCTFail("same-key newer feed must store")
+        }
+        XCTAssertEqual(next.videos.first?.title, "Newer")
     }
 
-    func testFragmentRefusalsFollowCheckOrder() throws {
-        let fixture = try PopopxChannelsTestFixtures.video(channelId: "chan-wire-7")
+    func testSnapshotRoundTripAndStrictReader() throws {
+        let fixture = try makeFixture()
+        let snapshot = PopopxChannelsSnapshot(feed: fixture.feed, keyChangedAtMs: 1_234)
+        let data = try XCTUnwrap(snapshot.toJSON())
+        XCTAssertEqual(PopopxChannelsSnapshot.fromJSON(data), snapshot)
 
-        var truncated = fixture.sealed[0]
-        truncated.removeLast()
-        assertFails(
-            try PopopxChannelFragmentCrypto.openFragment(
-                truncated, channelId: "chan-wire-7", video: fixture.video, index: 0, key: fixture.key
-            ),
-            with: .fragmentLength(index: 0)
+        let minimal = PopopxChannelsSnapshot(feed: fixture.feed, keyChangedAtMs: nil)
+        XCTAssertEqual(PopopxChannelsSnapshot.fromJSON(try XCTUnwrap(minimal.toJSON())), minimal)
+
+        let badKeyChanged = try mutated(data) { $0["keyChangedAtMs"] = true }
+        XCTAssertEqual(PopopxChannelsSnapshot.fromJSON(badKeyChanged)?.keyChangedAtMs, nil)
+        let badShard = try mutated(data) { object in
+            var videos = try XCTUnwrap(object["videos"] as? [[String: Any]])
+            videos[0]["shards"] = [Any]()
+            object["videos"] = videos
+        }
+        XCTAssertNil(PopopxChannelsSnapshot.fromJSON(badShard))
+    }
+
+    func testArtifactPredicates() {
+        XCTAssertTrue(PopopxChannelsWire.isArtifact(fileName: "channels.json", byteCount: 1))
+        XCTAssertTrue(PopopxChannelsWire.isArtifact(
+            fileName: "channels.json", byteCount: PopopxChannelsWire.maximumFeedBytes
+        ))
+        XCTAssertFalse(PopopxChannelsWire.isArtifact(fileName: "channels.json", byteCount: 0))
+        XCTAssertFalse(PopopxChannelsWire.isArtifact(
+            fileName: "channels.json", byteCount: PopopxChannelsWire.maximumFeedBytes + 1
+        ))
+        XCTAssertFalse(PopopxChannelsWire.isArtifact(fileName: "Channels.json", byteCount: 10))
+        XCTAssertFalse(PopopxChannelsWire.isArtifact(fileName: "manifest.json", byteCount: 10))
+
+        XCTAssertTrue(PopopxChannelsInbox.isArtifact(fileName: "channels.json", byteCount: 10))
+        XCTAssertTrue(PopopxChannelsInbox.isArtifact(fileName: "manifest.json", byteCount: 10))
+        XCTAssertFalse(PopopxChannelsInbox.isArtifact(fileName: "other.json", byteCount: 10))
+        XCTAssertFalse(PopopxChannelsInbox.isArtifact(fileName: "channels.json", byteCount: 0))
+    }
+
+    // MARK: - Shard pipeline
+
+    private struct SealedFixture {
+        let video: PopopxChannelVideo
+        let shard: PopopxChannelShard
+        let nodeKey: Data
+        let plaintext: Data
+        let ciphertext: Data
+    }
+
+    private func makeSealed(
+        contentKey: Data = Data((0..<32).map { UInt8(0x10 + $0) }),
+        videoContentKey: Data? = nil
+    ) throws -> SealedFixture {
+        let nodeKey = Curve25519.Signing.PrivateKey()
+        let nonceData = Data((0..<12).map { UInt8($0) })
+        let plaintext = Data("channel shard plaintext".utf8)
+        let key = SymmetricKey(data: contentKey)
+        let nonce = try AES.GCM.Nonce(data: nonceData)
+        let sealed = try AES.GCM.seal(plaintext, using: key, nonce: nonce)
+        let ciphertext = sealed.ciphertext + sealed.tag
+        let shardBase = PopopxChannelShard(
+            index: 0, url: "https://cdn.example/ch/1/0.bin", bytes: Int64(ciphertext.count),
+            iv: b64(nonceData), sha256: PopopxWireCrypto.sha256Hex(ciphertext), signature: "c2ln"
         )
-
-        var corrupted = fixture.sealed[0]
-        corrupted[corrupted.index(corrupted.endIndex, offsetBy: -1)] ^= 0xFF
-        assertFails(
-            try PopopxChannelFragmentCrypto.openFragment(
-                corrupted, channelId: "chan-wire-7", video: fixture.video, index: 0, key: fixture.key
-            ),
-            with: .fragmentHash(index: 0)
+        let signature = try sign(PopopxChannelsWire.canonicalShardBody(shardBase), with: nodeKey)
+        let shard = PopopxChannelShard(
+            index: 0, url: shardBase.url, bytes: shardBase.bytes, iv: shardBase.iv,
+            sha256: shardBase.sha256, signature: signature
         )
-
-        let wrongKey = PopopxChannelsTestFixtures.randomBytes(32)
-        assertFails(
-            try PopopxChannelFragmentCrypto.openFragment(
-                fixture.sealed[0], channelId: "chan-wire-7", video: fixture.video, index: 0, key: wrongKey
-            ),
-            with: .fragmentDecrypt(index: 0)
+        let encodedKey = b64(videoContentKey ?? contentKey)
+        let video = PopopxChannelVideo(
+            id: "v1", title: "T", creator: "Alice", timestamp: "2026-12-14T00:00:00Z",
+            durationSeconds: 5, contentKey: encodedKey, shards: [shard],
+            sha256: String(repeating: "a", count: 64), signature: "c2ln"
         )
-
-        assertFails(
-            try PopopxChannelFragmentCrypto.openFragment(
-                fixture.sealed[0], channelId: "chan-wire-other", video: fixture.video, index: 0,
-                key: fixture.key
-            ),
-            with: .fragmentDecrypt(index: 0)
-        )
-
-        var wrongPrefix = fixture.video
-        wrongPrefix.noncePrefix = PopopxChannelsTestFixtures.randomBytes(8).popopxBase64URL
-        assertFails(
-            try PopopxChannelFragmentCrypto.openFragment(
-                fixture.sealed[0], channelId: "chan-wire-7", video: wrongPrefix, index: 0, key: fixture.key
-            ),
-            with: .fragmentHash(index: 0)
-        )
-
-        assertFails(
-            try PopopxChannelFragmentCrypto.openFragment(
-                fixture.sealed[0], channelId: "chan-wire-7", video: fixture.video, index: 99,
-                key: fixture.key
-            ),
-            with: .fragmentLength(index: 99)
+        return SealedFixture(
+            video: video, shard: shard, nodeKey: nodeKey.publicKey.rawRepresentation,
+            plaintext: plaintext, ciphertext: ciphertext
         )
     }
 
-    // MARK: - Marker frames
+    func testShardPipelineOpensVerifiedCiphertext() throws {
+        let fixture = try makeSealed()
+        XCTAssertEqual(
+            PopopxShardPipeline.open(
+                video: fixture.video, shard: fixture.shard,
+                ciphertext: fixture.ciphertext, nodeKey: fixture.nodeKey
+            ),
+            .opened(fixture.plaintext)
+        )
+    }
 
-    func testLikeFrameCodecRoundTripAndTamper() throws {
+    func testShardPipelineSizeBeforeDigestAndSignature() throws {
+        let fixture = try makeSealed()
+        XCTAssertEqual(
+            PopopxShardPipeline.open(
+                video: fixture.video, shard: fixture.shard,
+                ciphertext: Data(fixture.ciphertext.dropLast()), nodeKey: fixture.nodeKey
+            ),
+            .refused(.size)
+        )
+        XCTAssertEqual(
+            PopopxShardPipeline.open(
+                video: fixture.video, shard: fixture.shard,
+                ciphertext: Data(), nodeKey: fixture.nodeKey
+            ),
+            .refused(.size)
+        )
+
+        var flipped = fixture.ciphertext
+        flipped[flipped.count - 1] ^= 0xFF
+        let wrongKey = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
+        XCTAssertEqual(
+            PopopxShardPipeline.open(
+                video: fixture.video, shard: fixture.shard, ciphertext: flipped, nodeKey: wrongKey
+            ),
+            .refused(.digest),
+            "digest is checked before the signature"
+        )
+        XCTAssertEqual(
+            PopopxShardPipeline.open(
+                video: fixture.video, shard: fixture.shard,
+                ciphertext: fixture.ciphertext, nodeKey: wrongKey
+            ),
+            .refused(.signature)
+        )
+    }
+
+    func testShardPipelineSignatureBeforeKey() throws {
+        let fixture = try makeSealed()
+        let wrongKey = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
+        XCTAssertEqual(
+            PopopxShardPipeline.open(
+                video: fixture.video, shard: fixture.shard,
+                ciphertext: fixture.ciphertext, nodeKey: wrongKey
+            ),
+            .refused(.signature)
+        )
+        let lockedVideo = PopopxChannelVideo(
+            id: fixture.video.id, title: fixture.video.title, creator: fixture.video.creator,
+            timestamp: fixture.video.timestamp, durationSeconds: fixture.video.durationSeconds,
+            contentKey: "", shards: fixture.video.shards, sha256: fixture.video.sha256,
+            signature: fixture.video.signature
+        )
+        XCTAssertEqual(
+            PopopxShardPipeline.open(
+                video: lockedVideo, shard: fixture.shard,
+                ciphertext: fixture.ciphertext, nodeKey: wrongKey
+            ),
+            .refused(.signature),
+            "signature gate fires before the missing content key"
+        )
+        XCTAssertEqual(
+            PopopxShardPipeline.open(
+                video: lockedVideo, shard: fixture.shard,
+                ciphertext: fixture.ciphertext, nodeKey: fixture.nodeKey
+            ),
+            .refused(.key)
+        )
+    }
+
+    func testShardPipelineDecryptWithWrongContentKey() throws {
+        let fixture = try makeSealed()
+        let otherKey = Data((0..<32).map { UInt8(0x80 + $0) })
+        let otherVideo = PopopxChannelVideo(
+            id: fixture.video.id, title: fixture.video.title, creator: fixture.video.creator,
+            timestamp: fixture.video.timestamp, durationSeconds: fixture.video.durationSeconds,
+            contentKey: b64(otherKey), shards: fixture.video.shards,
+            sha256: fixture.video.sha256, signature: fixture.video.signature
+        )
+        XCTAssertEqual(
+            PopopxShardPipeline.open(
+                video: otherVideo, shard: fixture.shard,
+                ciphertext: fixture.ciphertext, nodeKey: fixture.nodeKey
+            ),
+            .refused(.decrypt)
+        )
+    }
+
+    func testFetchAndOpenFailsClosedOnUnsupportedScheme() async throws {
+        let fixture = try makeSealed()
+        let ftpShard = PopopxChannelShard(
+            index: 0, url: "ftp://127.0.0.1/0.bin", bytes: fixture.shard.bytes,
+            iv: fixture.shard.iv, sha256: fixture.shard.sha256, signature: fixture.shard.signature
+        )
+        let verdict = await PopopxShardPipeline.fetchAndOpen(
+            video: fixture.video, shard: ftpShard, nodeKey: fixture.nodeKey
+        )
+        XCTAssertEqual(verdict, .refused(.size))
+    }
+
+    // MARK: - v2 channel receipt (ECDSA P-256)
+
+    private struct ReceiptFixture {
+        let key: P256.Signing.PrivateKey
+        let publicKey: String
+        let token: PopopxBotChannelReceiptToken
+        let wire: String
+        let canonical: String
+    }
+
+    private func makeReceipt(
+        sku: PopopxChannelSku = .subMonthly,
+        videoId: String? = nil,
+        channelId: String = "chan_1",
+        issuedAtMs: Int64 = 1_766_000_000_000,
+        expiresAtMs: Int64? = nil,
+        quantity: Int = 1
+    ) throws -> ReceiptFixture {
         let key = P256.Signing.PrivateKey()
-        let signer = key.publicKey.x963Representation.popopxBase64URL
-        let canonical = PopopxCommerceSignature.canonical(
-            kind: "chan_like", parts: ["chan-wire-8", "vid-1", "1", "1700000000000", signer]
+        let publicKey = b64(key.publicKey.x963Representation)
+        let expiry: Int64
+        if let expiresAtMs {
+            expiry = expiresAtMs
+        } else if let days = sku.days {
+            expiry = PopopxChannelSku.subscriptionExpiryMs(
+                days: days, quantity: quantity, issuedAtMs: issuedAtMs
+            )
+        } else {
+            expiry = 0
+        }
+        let nonce = "0123456789abcdef0123456789abcdef"
+        let txId = "tx_abc-123"
+        let parts = [
+            nonce, sku.productId, String(quantity), txId, String(issuedAtMs),
+            channelId, videoId ?? "", String(expiry),
+        ]
+        let canonical = "popopx|btcpay_channel_receipt|" + parts.joined(separator: "|")
+        let signature = b64(try key.signature(for: Data(canonical.utf8)).derRepresentation)
+        let token = PopopxBotChannelReceiptToken(
+            nonce: nonce, sku: sku, quantity: quantity, txId: txId, issuedAtMs: issuedAtMs,
+            channelId: channelId, videoId: videoId, expiresAtMs: expiry,
+            issuerPublicKeyBase64URL: publicKey, signature: signature
         )
-        let frame = PopopxChannelLikeFrame(
-            channelId: "chan-wire-8", videoId: "vid-1", liked: true, atMs: 1_700_000_000_000,
-            signer: signer,
-            signature: try key.signature(for: canonical).derRepresentation.popopxBase64URL
-        )
-        XCTAssertTrue(frame.isSignatureValid())
-
-        let wire = try XCTUnwrap(PopopxChannelsFrameCodec.wire(kind: .like, frame: frame))
-        XCTAssertTrue(wire.hasPrefix("::popopx_sys::CHAN_LIKE_V1::"))
-        let parsed = try XCTUnwrap(PopopxChannelsFrameCodec.parse(wholeText: wire))
-        XCTAssertEqual(parsed.kind, .like)
-        let decoded = try XCTUnwrap(
-            PopopxChannelsFrameCodec.decode(PopopxChannelLikeFrame.self, token: parsed.token)
-        )
-        XCTAssertEqual(decoded, frame)
-
-        var tampered = decoded
-        tampered.liked = false
-        XCTAssertFalse(tampered.isSignatureValid(), "flipping the preference must break the signature")
-    }
-
-    func testUnlockRequestFrameVerification() throws {
-        let key = P256.Signing.PrivateKey()
-        let buyer = key.publicKey.x963Representation.popopxBase64URL
-        let canonical = PopopxCommerceSignature.canonical(
-            kind: "chan_unlock_req",
-            parts: ["chan-wire-9", "3", buyer, "credits", "ticket-1", "1700000000000", buyer]
-        )
-        let frame = PopopxChannelUnlockRequestFrame(
-            channelId: "chan-wire-9", epoch: 3, buyer: buyer, method: "credits", proof: "ticket-1",
-            atMs: 1_700_000_000_000, signer: buyer,
-            signature: try key.signature(for: canonical).derRepresentation.popopxBase64URL
-        )
-        XCTAssertTrue(frame.isSignatureValid())
-
-        var replayed = frame
-        replayed.epoch = 4
-        XCTAssertFalse(replayed.isSignatureValid())
-    }
-
-    func testTipAndWorkFramesVerify() throws {
-        let key = P256.Signing.PrivateKey()
-        let signer = key.publicKey.x963Representation.popopxBase64URL
-
-        let tipCanonical = PopopxCommerceSignature.canonical(
-            kind: "chan_tip", parts: ["chan-wire-9", "vid-1", "2100", "lightning", "preimage-1", "1700000000000", signer]
-        )
-        let tip = PopopxChannelTipFrame(
-            channelId: "chan-wire-9", videoId: "vid-1", amountSats: 2_100, method: "lightning",
-            txReference: "preimage-1", atMs: 1_700_000_000_000, signer: signer,
-            signature: try key.signature(for: tipCanonical).derRepresentation.popopxBase64URL
-        )
-        XCTAssertTrue(tip.isSignatureValid())
-        XCTAssertTrue(tip.isMethodKnown)
-
-        var inflated = tip
-        inflated.amountSats = 2_100_000
-        XCTAssertFalse(inflated.isSignatureValid(), "the receipt binds the amount")
-
-        let workCanonical = PopopxCommerceSignature.canonical(
-            kind: "chan_work",
-            parts: ["chan-wire-9", "60000", "12", "98304", "1700000000000", "1700000060000", signer]
-        )
-        let work = PopopxChannelWorkFrame(
-            channelId: "chan-wire-9", workMs: 60_000, fragmentsSwept: 12, bytesRelayed: 98_304,
-            fromMs: 1_700_000_000_000, toMs: 1_700_000_060_000, signer: signer,
-            signature: try key.signature(for: workCanonical).derRepresentation.popopxBase64URL
-        )
-        XCTAssertTrue(work.isSignatureValid())
-
-        var longer = work
-        longer.workMs = 600_000
-        XCTAssertFalse(longer.isSignatureValid(), "claimed work must match the signed stretch")
-    }
-
-    func testGrantFrameCarriesCreatorSignedGrant() throws {
-        let identity = Curve25519.Signing.PrivateKey()
-        let fixture = try PopopxChannelsTestFixtures.video(channelId: "chan-wire-9")
-        let manifest = try PopopxChannelsTestFixtures.signedManifest(
-            identity: identity, channelId: "chan-wire-9", videos: [fixture.video]
-        )
-        let grant = PopopxChannelsTestFixtures.signedGrant(
-            identity: identity, channelId: "chan-wire-9", kind: "unlock", badgeLabel: "",
-            unlockSeconds: 600, issuedAtMs: 1_700_000_000_000, expiresAtMs: 1_700_000_600_000
-        )
-
-        let wire = try XCTUnwrap(PopopxChannelsFrameCodec.wire(kind: .grant, frame: grant))
-        let parsed = try XCTUnwrap(PopopxChannelsFrameCodec.parse(wholeText: wire))
-        XCTAssertEqual(parsed.kind, .grant)
-        let decoded = try XCTUnwrap(
-            PopopxChannelsFrameCodec.decode(PopopxChannelsGrant.self, token: parsed.token)
-        )
-        XCTAssertEqual(decoded, grant)
-        XCTAssertTrue(decoded.isSignatureValid(manifest: manifest))
-
-        var stretched = decoded
-        stretched.unlockSeconds = 6_000
-        XCTAssertFalse(stretched.isSignatureValid(manifest: manifest))
-    }
-
-    func testFrameParserRefusesEverythingElse() {
-        XCTAssertNil(PopopxChannelsFrameCodec.parse(wholeText: "hello, ordinary message"))
-        XCTAssertNil(PopopxChannelsFrameCodec.parse(wholeText: "::popopx_sys::CHAN_UNKNOWN_V1::abc"))
-        XCTAssertNil(PopopxChannelsFrameCodec.parse(wholeText: "::popopx_sys::CHAN_LIKE_V1::"))
-        let oversized = "::popopx_sys::CHAN_LIKE_V1::" + String(repeating: "A", count: 4_097)
-        XCTAssertNil(PopopxChannelsFrameCodec.parse(wholeText: oversized))
-    }
-
-    // MARK: - Work policy
-
-    func testWorkPolicyMatrix() {
-        typealias Policy = PopopxChannelsWorkPolicy
-        XCTAssertEqual(
-            Policy.evaluate(isWiFi: true, isCharging: true, batteryLevel: 0.1, lowBatteryConfirmed: false),
-            .allowed(.chargingOnWiFi)
-        )
-        XCTAssertEqual(
-            Policy.evaluate(isWiFi: true, isCharging: false, batteryLevel: 0.8, lowBatteryConfirmed: true),
-            .allowed(.batteryOnWiFi)
-        )
-        XCTAssertEqual(
-            Policy.evaluate(isWiFi: true, isCharging: false, batteryLevel: 0.8, lowBatteryConfirmed: false),
-            .refused(.batteryTooLow)
-        )
-        XCTAssertEqual(
-            Policy.evaluate(isWiFi: true, isCharging: false, batteryLevel: 0.5, lowBatteryConfirmed: true),
-            .refused(.batteryTooLow),
-            "the floor is strict: exactly 50% is not above 50%"
-        )
-        XCTAssertEqual(
-            Policy.evaluate(isWiFi: true, isCharging: false, batteryLevel: -1, lowBatteryConfirmed: true),
-            .refused(.batteryTooLow),
-            "UIDevice's unknown level is not a licence"
-        )
-        XCTAssertEqual(
-            Policy.evaluate(isWiFi: false, isCharging: true, batteryLevel: 1, lowBatteryConfirmed: false),
-            .refused(.notOnWiFi)
+        return ReceiptFixture(
+            key: key, publicKey: publicKey, token: token, wire: token.wireString(), canonical: canonical
         )
     }
 
-    // MARK: - Update file
+    func testChannelReceiptCanonicalWireAndP256Verification() throws {
+        let fixture = try makeReceipt()
+        XCTAssertEqual(
+            fixture.canonical,
+            "popopx|btcpay_channel_receipt|0123456789abcdef0123456789abcdef|com.popopx.channel.sub.monthly|1|tx_abc-123|1766000000000|chan_1||1768592000000"
+        )
+        XCTAssertEqual(String(data: fixture.token.canonicalBytes, encoding: .utf8), fixture.canonical)
+        XCTAssertEqual(fixture.token.expiresAtMs, 1_766_000_000_000 + 30 * 86_400_000)
+        XCTAssertEqual(
+            fixture.wire,
+            "popopx://btcpay?kind=receipt&v=2&n=0123456789abcdef0123456789abcdef&sku=com.popopx.channel.sub.monthly&q=1&tx=tx_abc-123&t=1766000000000&ch=chan_1&x=1768592000000&e=\(fixture.publicKey)&s=\(fixture.token.signature)"
+        )
+        XCTAssertFalse(fixture.wire.contains("&vid="))
+        XCTAssertTrue(fixture.token.isIssuerSignatureValid)
+        XCTAssertFalse(fixture.token.isTrustedIssuer)
+        XCTAssertEqual(PopopxBotChannelReceiptToken.parseToken(fixture.wire), fixture.token)
+        XCTAssertEqual(
+            PopopxBotChannelReceiptToken.parse("Payment received\n\(fixture.wire)\nthanks"),
+            fixture.token
+        )
+    }
 
-    func testUpdateFileParsingAndArtifactRules() throws {
-        let identity = Curve25519.Signing.PrivateKey()
-        let fixture = try PopopxChannelsTestFixtures.video(channelId: "chan-wire-10")
-        let manifest = try PopopxChannelsTestFixtures.signedManifest(
-            identity: identity, channelId: "chan-wire-10", videos: [fixture.video]
+    func testChannelReceiptTipAndVideoVariant() throws {
+        let tip = try makeReceipt(
+            sku: .tip, videoId: "video-abc", channelId: "chan_1",
+            issuedAtMs: 1_766_000_000_000, expiresAtMs: 0
+        )
+        XCTAssertEqual(
+            tip.canonical,
+            "popopx|btcpay_channel_receipt|0123456789abcdef0123456789abcdef|com.popopx.channel.tip|1|tx_abc-123|1766000000000|chan_1|video-abc|0"
+        )
+        XCTAssertTrue(tip.token.isIssuerSignatureValid)
+        XCTAssertTrue(tip.wire.contains("&ch=chan_1&vid=video-abc&x=0&e="))
+        XCTAssertEqual(PopopxBotChannelReceiptToken.parseToken(tip.wire), tip.token)
+
+        let channelTip = try makeReceipt(
+            sku: .tip, videoId: nil, issuedAtMs: 1_766_000_000_000, expiresAtMs: 0
+        )
+        XCTAssertFalse(channelTip.wire.contains("&vid="))
+        XCTAssertTrue(channelTip.wire.contains("&ch=chan_1&x=0&e="))
+        XCTAssertEqual(PopopxBotChannelReceiptToken.parseToken(channelTip.wire), channelTip.token)
+
+        let quarterly = try makeReceipt(sku: .subQuarterly)
+        XCTAssertEqual(quarterly.token.expiresAtMs, 1_766_000_000_000 + 90 * 86_400_000)
+        let annual = try makeReceipt(sku: .subAnnual)
+        XCTAssertEqual(annual.token.expiresAtMs, 1_766_000_000_000 + 365 * 86_400_000)
+        let doubled = try makeReceipt(sku: .subMonthly, quantity: 2)
+        XCTAssertEqual(doubled.token.expiresAtMs, 1_766_000_000_000 + 60 * 86_400_000)
+    }
+
+    func testChannelReceiptRejectsTamperingAndWrongAlgorithm() throws {
+        let fixture = try makeReceipt()
+        var mutatedToken = fixture.token
+        mutatedToken = PopopxBotChannelReceiptToken(
+            nonce: mutatedToken.nonce, sku: mutatedToken.sku, quantity: mutatedToken.quantity,
+            txId: mutatedToken.txId, issuedAtMs: mutatedToken.issuedAtMs,
+            channelId: mutatedToken.channelId, videoId: mutatedToken.videoId,
+            expiresAtMs: mutatedToken.expiresAtMs,
+            issuerPublicKeyBase64URL: mutatedToken.issuerPublicKeyBase64URL,
+            signature: b64(Data(repeating: 0x30, count: 64))
+        )
+        XCTAssertFalse(mutatedToken.isIssuerSignatureValid)
+        XCTAssertEqual(
+            PopopxBotChannelReceiptToken.parseToken(
+                fixture.wire.replacingOccurrences(of: "tx=tx_abc-123", with: "tx=tx_abc-124")
+            )?.isIssuerSignatureValid,
+            false
         )
 
-        let update = PopopxChannelsUpdate(
-            proto: PopopxChannelsLimits.protocolUpdate, generatedAtMs: 1, manifests: [manifest]
+        // Ed25519 signature under the canonical bytes must not verify as P-256, even when `e` carries
+        // an Ed25519 key of the right shape.
+        let edKey = Curve25519.Signing.PrivateKey()
+        let edSignature = b64(try edKey.signature(for: fixture.token.canonicalBytes))
+        let edToken = PopopxBotChannelReceiptToken(
+            nonce: fixture.token.nonce, sku: fixture.token.sku, quantity: fixture.token.quantity,
+            txId: fixture.token.txId, issuedAtMs: fixture.token.issuedAtMs,
+            channelId: fixture.token.channelId, videoId: fixture.token.videoId,
+            expiresAtMs: fixture.token.expiresAtMs,
+            issuerPublicKeyBase64URL: b64(edKey.publicKey.rawRepresentation),
+            signature: edSignature
         )
-        let parsed = try XCTUnwrap(PopopxChannelsUpdate.parse(JSONEncoder().encode(update)))
-        XCTAssertEqual(parsed.manifests, [manifest])
+        XCTAssertFalse(edToken.isIssuerSignatureValid, "v2 receipts are ECDSA P-256, never Ed25519")
+        let mixedToken = PopopxBotChannelReceiptToken(
+            nonce: fixture.token.nonce, sku: fixture.token.sku, quantity: fixture.token.quantity,
+            txId: fixture.token.txId, issuedAtMs: fixture.token.issuedAtMs,
+            channelId: fixture.token.channelId, videoId: fixture.token.videoId,
+            expiresAtMs: fixture.token.expiresAtMs,
+            issuerPublicKeyBase64URL: fixture.publicKey, signature: edSignature
+        )
+        XCTAssertFalse(mixedToken.isIssuerSignatureValid)
+    }
 
-        let wrongProto = PopopxChannelsUpdate(proto: "popopx.channels.update.v2", generatedAtMs: 1, manifests: [])
-        XCTAssertNil(PopopxChannelsUpdate.parse(try JSONEncoder().encode(wrongProto)))
-        XCTAssertNil(PopopxChannelsUpdate.parse(Data(repeating: 0x20, count: PopopxChannelsLimits.maximumUpdateBytes + 1)))
+    func testChannelReceiptParseRejectedShapes() throws {
+        let fixture = try makeReceipt()
+        let wire = fixture.wire
+        func replacing(_ old: String, _ new: String) -> String {
+            wire.replacingOccurrences(of: old, with: new)
+        }
+        let invalid: [String] = [
+            replacing("kind=receipt", "kind=receipt2"),
+            replacing("v=2", "v=1"),
+            replacing("kind=receipt", "kind=order"),
+            replacing("n=0123456789abcdef0123456789abcdef", "n=0123456789abcde"),
+            replacing("n=0123456789abcdef0123456789abcdef", "n=0123456789ABCDEF0123456789abcdef"),
+            replacing("sku=com.popopx.channel.sub.monthly", "sku=com.popopx.channel.sub.weekly"),
+            replacing("q=1", "q=0"),
+            replacing("q=1", "q=10"),
+            replacing("tx=tx_abc-123", "tx="),
+            replacing("tx=tx_abc-123", "tx=tx:bad"),
+            replacing("tx=tx_abc-123", "tx=" + String(repeating: "a", count: 81)),
+            replacing("t=1766000000000", "t=17660000000x"),
+            replacing("t=1766000000000", "t=1766000000000000"),
+            replacing("ch=chan_1", "ch=bad:id"),
+            replacing("ch=chan_1", "ch=" + String(repeating: "a", count: 65)),
+            replacing("&ch=chan_1&x=", "&ch=chan_1&vid=&x="),
+            replacing("x=1768592000000", "x=0"),
+            replacing("x=1768592000000", "x=1766000000000"),
+            replacing("x=1768592000000", "x=1765999999999"),
+            replacing("&e=\(fixture.publicKey)", "&e="),
+            replacing("&s=\(fixture.token.signature)", "&s="),
+            wire.replacingOccurrences(of: "popopx://btcpay?", with: "https://btcpay?"),
+            wire.replacingOccurrences(of: "popopx://btcpay?", with: "popopx://evilbtcpay?"),
+            "popopx://btcpay?kind=bogus&" + wire.replacingOccurrences(of: "popopx://btcpay?", with: ""),
+            replacing("e=\(fixture.publicKey)", "e=" + String(repeating: "A", count: 121)),
+        ]
+        for text in invalid {
+            XCTAssertNil(PopopxBotChannelReceiptToken.parseToken(text), "should reject: \(text)")
+        }
 
-        XCTAssertTrue(PopopxChannelsUpdate.isArtifact(fileName: "channels.json", byteCount: 100))
-        XCTAssertFalse(PopopxChannelsUpdate.isArtifact(fileName: "feed.json", byteCount: 100))
-        XCTAssertFalse(PopopxChannelsUpdate.isArtifact(fileName: "channels.json", byteCount: 0))
-        XCTAssertFalse(PopopxChannelsUpdate.isArtifact(
-            fileName: "channels.json", byteCount: Int64(PopopxChannelsLimits.maximumUpdateBytes) + 1
+        let tip = try makeReceipt(sku: .tip, videoId: "video-abc", expiresAtMs: 0)
+        XCTAssertNil(PopopxBotChannelReceiptToken.parseToken(
+            tip.wire.replacingOccurrences(of: "x=0", with: "x=1766000000001")
+        ))
+        XCTAssertNil(PopopxBotChannelReceiptToken.parseToken(
+            tip.wire.replacingOccurrences(of: "q=1", with: "q=2")
+        ))
+        let subscription = try makeReceipt(sku: .subQuarterly)
+        XCTAssertNil(PopopxBotChannelReceiptToken.parseToken(
+            subscription.wire.replacingOccurrences(of: "&x=1773776000000", with: "&x=0")
         ))
     }
 
-    // MARK: - Sources
+    // MARK: - Channel order token and SKUs
 
-    func testSourceNormalizationAndDeduplication() throws {
-        XCTAssertNotNil(PopopxChannelSources.normalized("https://node.example.com"))
-        XCTAssertNotNil(PopopxChannelSources.normalized("http://127.0.0.1:8080"))
-        XCTAssertNil(PopopxChannelSources.normalized("http://node.example.com"), "cleartext off loopback is refused")
-        XCTAssertNil(PopopxChannelSources.normalized("ftp://node.example.com"))
-        XCTAssertNil(PopopxChannelSources.normalized(""))
-
-        let identity = Curve25519.Signing.PrivateKey()
-        let fixture = try PopopxChannelsTestFixtures.video(channelId: "chan-wire-11")
-        let manifest = try PopopxChannelsTestFixtures.signedManifest(
-            identity: identity, channelId: "chan-wire-11", videos: [fixture.video],
-            baseURL: "https://node.example.com",
-            mirrors: ["https://node.example.com", "http://127.0.0.1:9", "not a url"]
+    func testSkuCatalogAndExpiry() {
+        XCTAssertEqual(PopopxChannelSku.subMonthly.productId, "com.popopx.channel.sub.monthly")
+        XCTAssertEqual(PopopxChannelSku.subQuarterly.productId, "com.popopx.channel.sub.quarterly")
+        XCTAssertEqual(PopopxChannelSku.subAnnual.productId, "com.popopx.channel.sub.annual")
+        XCTAssertEqual(PopopxChannelSku.tip.productId, "com.popopx.channel.tip")
+        XCTAssertEqual(PopopxChannelSku.subMonthly.days, 30)
+        XCTAssertEqual(PopopxChannelSku.subQuarterly.days, 90)
+        XCTAssertEqual(PopopxChannelSku.subAnnual.days, 365)
+        XCTAssertNil(PopopxChannelSku.tip.days)
+        XCTAssertTrue(PopopxChannelSku.tip.isTip)
+        XCTAssertFalse(PopopxChannelSku.subMonthly.isTip)
+        XCTAssertEqual(PopopxChannelSku.subMonthly.fallbackPriceText, "$9.99")
+        XCTAssertEqual(PopopxChannelSku.subQuarterly.fallbackPriceText, "$24.99")
+        XCTAssertEqual(PopopxChannelSku.subAnnual.fallbackPriceText, "$79.99")
+        XCTAssertNil(PopopxChannelSku.tip.fallbackPriceText)
+        XCTAssertEqual(
+            PopopxChannelSku.subscriptionExpiryMs(days: 30, quantity: 2, issuedAtMs: 1_000),
+            1_000 + 60 * 86_400_000
         )
-        let urls = PopopxChannelSources.baseURLs(manifest: manifest)
-        XCTAssertEqual(urls.map(\.absoluteString), ["https://node.example.com", "http://127.0.0.1:9"])
+        for sku in PopopxChannelSku.allCases {
+            XCTAssertEqual(PopopxChannelSku.fromProductId(sku.productId), sku)
+        }
+        XCTAssertNil(PopopxChannelSku.fromProductId("com.popopx.badge.node.monthly"))
+    }
 
-        let base = try XCTUnwrap(URL(string: "https://node.example.com/root/"))
-        let fragment = try XCTUnwrap(PopopxChannelSources.fragmentURL(
-            base: base, channelId: "chan-wire-11", videoId: "vid-1", index: 3, grantToken: "tok"
+    func testOrderTokenAndChannelTarget() throws {
+        let nonce = "0123456789abcdef0123456789abcdef"
+        let order = try XCTUnwrap(PopopxBotOrderToken.make(
+            skuId: PopopxChannelSku.subMonthly.productId, quantity: 1,
+            createdAtMs: 1_766_000_000_000, nonce: nonce
         ))
         XCTAssertEqual(
-            fragment.absoluteString,
-            "https://node.example.com/root/channels/chan-wire-11/videos/vid-1/frag/3?g=tok"
+            order.wireString(),
+            "popopx://btcpay?kind=order&v=1&sku=com.popopx.channel.sub.monthly&q=1&n=\(nonce)&t=1766000000000"
         )
-    }
-}
+        XCTAssertEqual(order.shortReference, "01234567")
+        XCTAssertEqual(PopopxBotOrderToken.parse(order.wireString()), order)
+        XCTAssertEqual(PopopxBotOrderToken.parse("see \(order.wireString()) now"), order)
 
-// MARK: - Shared fixtures
-
-enum PopopxChannelsTestFixtures {
-    static func randomBytes(_ count: Int) -> Data {
-        var bytes = [UInt8]()
-        bytes.reserveCapacity(count)
-        var generator = SystemRandomNumberGenerator()
-        for _ in 0..<count { bytes.append(UInt8.random(in: 0...255, using: &generator)) }
-        return Data(bytes)
-    }
-
-    struct VideoFixture {
-        var video: PopopxChannelVideo
-        var key: Data
-        var plain: [Data]
-        var sealed: [Data]
-    }
-
-    /// Two fragments (4 096 + 904 bytes) sealed exactly as a node would serve them, with the
-    /// manifest hash table computed over the served ciphertext.
-    static func video(channelId: String, videoId: String = "vid-1") throws -> VideoFixture {
-        let fragmentBytes = 4 * 1_024
-        let plaintexts = [randomBytes(fragmentBytes), randomBytes(904)]
-        let key = randomBytes(32)
-        let prefix = randomBytes(8)
-        var video = PopopxChannelVideo(
-            videoId: videoId, title: "Fixture video", durationMs: 2_000,
-            fragmentBytes: fragmentBytes, fragmentCount: plaintexts.count,
-            plainBytes: Int64(plaintexts.reduce(0) { $0 + $1.count }),
-            fragSha256: Array(repeating: String(repeating: "0", count: 64), count: plaintexts.count),
-            noncePrefix: prefix.popopxBase64URL, epoch: 1, publishedAtMs: 1_700_000_000_000
+        let target = PopopxChannelOrderTarget(
+            channelId: "chan_1", videoId: "video-abc", amountUsd: "5.00"
         )
-        let sealed = try plaintexts.enumerated().map { index, plain in
-            try PopopxChannelFragmentCrypto.sealFragment(
-                plain, channelId: channelId, video: video, index: index, key: key
-            )
+        XCTAssertEqual(target.queryFragment(), "&channel_id=chan_1&video_id=video-abc&amount_usd=5.00")
+        let channelWire = try XCTUnwrap(order.channelWireString(target: target))
+        XCTAssertEqual(channelWire, order.wireString() + "&channel_id=chan_1&video_id=video-abc&amount_usd=5.00")
+        let parsed = try XCTUnwrap(PopopxBotOrderToken.parseChannelToken(channelWire))
+        XCTAssertEqual(parsed.order, order)
+        XCTAssertEqual(parsed.target, target)
+
+        let subscriptionTarget = PopopxChannelOrderTarget(channelId: "chan_1")
+        let subscriptionWire = try XCTUnwrap(order.channelWireString(target: subscriptionTarget))
+        let parsedSubscription = try XCTUnwrap(PopopxBotOrderToken.parseChannelToken(subscriptionWire))
+        XCTAssertEqual(parsedSubscription.target.channelId, "chan_1")
+        XCTAssertNil(parsedSubscription.target.videoId)
+        XCTAssertNil(parsedSubscription.target.amountUsd)
+        XCTAssertNil(PopopxBotOrderToken.parseChannelToken(order.wireString()), "channel_id is required")
+
+        XCTAssertNil(PopopxBotOrderToken.make(skuId: PopopxChannelSku.tip.productId, quantity: 0, createdAtMs: 1))
+        XCTAssertNil(PopopxBotOrderToken.make(skuId: PopopxChannelSku.tip.productId, quantity: 10, createdAtMs: 1))
+        XCTAssertNil(PopopxBotOrderToken.make(
+            skuId: PopopxChannelSku.tip.productId, quantity: 1, createdAtMs: 1, nonce: "short"
+        ))
+        XCTAssertNil(PopopxBotOrderToken.make(
+            skuId: PopopxChannelSku.tip.productId, quantity: 1, createdAtMs: 1,
+            nonce: "0123456789ABCDEF0123456789abcdef"
+        ))
+        XCTAssertNil(PopopxBotOrderToken.parseToken(
+            order.wireString().replacingOccurrences(of: "com.popopx.channel.sub.monthly", with: "com.popopx.unknown")
+        ))
+        XCTAssertNil(PopopxBotOrderToken.parseToken(order.wireString().replacingOccurrences(of: "v=1", with: "v=2")))
+        let minted = PopopxBotOrderToken.mintNonce()
+        XCTAssertEqual(minted.count, 32)
+        XCTAssertTrue(PopopxBotOrderToken.isValidNonce(minted))
+    }
+
+    func testChannelOrderTargetAndAmountValidation() {
+        XCTAssertTrue(PopopxChannelOrderFields.isValidUsdAmount("1"))
+        XCTAssertTrue(PopopxChannelOrderFields.isValidUsdAmount("12.5"))
+        XCTAssertTrue(PopopxChannelOrderFields.isValidUsdAmount("0.00000001"))
+        XCTAssertTrue(PopopxChannelOrderFields.isValidUsdAmount("01.50"))
+        for bad in ["", "0", "0.00", "1.", ".5", "1,5", "1.000000000", "-1", "1e2", "1.234567890"] {
+            XCTAssertFalse(PopopxChannelOrderFields.isValidUsdAmount(bad), bad)
         }
-        video.fragSha256 = sealed.map(PopopxChannelFragmentCrypto.sha256Hex)
-        return VideoFixture(video: video, key: key, plain: plaintexts, sealed: sealed)
-    }
-
-    static func signedManifest(
-        identity: Curve25519.Signing.PrivateKey,
-        channelId: String,
-        generatedAtMs: Int64 = 1_700_000_000_000,
-        videos: [PopopxChannelVideo],
-        paid: Bool = false,
-        priceCredits: Int = 0,
-        baseURL: String = "https://node.example.com",
-        mirrors: [String] = ["http://127.0.0.1:20401"]
-    ) throws -> PopopxChannelsManifest {
-        let body = PopopxChannelsManifestBody(
-            proto: PopopxChannelsLimits.protocolManifest,
-            channelId: channelId, title: "Fixture channel", creatorName: "Creator",
-            identityKey: identity.publicKey.rawRepresentation.popopxBase64URL,
-            paid: paid, priceCredits: priceCredits, priceSats: 0,
-            tipBTC: "bc1qfixture", tipLightning: "creator@example.com", tipBTCPay: "",
-            baseURL: baseURL, mirrors: mirrors, epoch: 1, generatedAtMs: generatedAtMs,
-            videos: videos
+        XCTAssertTrue(PopopxChannelOrderFields.isValidChannelId("chan_1"))
+        XCTAssertTrue(PopopxChannelOrderFields.isValidVideoId("video-abc"))
+        XCTAssertFalse(PopopxChannelOrderFields.isValidChannelId(""))
+        XCTAssertFalse(PopopxChannelOrderFields.isValidChannelId("chan:1"))
+        XCTAssertFalse(PopopxChannelOrderFields.isValidChannelId(String(repeating: "a", count: 65)))
+        XCTAssertFalse(PopopxChannelOrderTarget(channelId: "chan:1").isValid)
+        XCTAssertFalse(PopopxChannelOrderTarget(channelId: "chan_1", videoId: "bad/video").isValid)
+        XCTAssertFalse(PopopxChannelOrderTarget(channelId: "chan_1", amountUsd: "0").isValid)
+        XCTAssertNil(PopopxChannelOrderTarget(channelId: "chan:1").queryFragment())
+        XCTAssertNil(PopopxChannelOrderTarget(channelId: "chan_1", amountUsd: "0").queryFragment())
+        XCTAssertEqual(
+            PopopxChannelOrderTarget.fromFields([
+                "channel_id": "chan_1", "amount_usd": "2.5",
+            ]),
+            PopopxChannelOrderTarget(channelId: "chan_1", amountUsd: "2.5")
         )
-        let canonical = try PopopxChannelsManifest.canonicalBytes(of: body)
-        let signature = try identity.signature(for: canonical).popopxBase64URL
-        return PopopxChannelsManifest(body: body, signature: signature)
-    }
-
-    static func signedGrant(
-        identity: Curve25519.Signing.PrivateKey,
-        channelId: String,
-        kind: String,
-        badgeLabel: String,
-        unlockSeconds: Int,
-        issuedAtMs: Int64,
-        expiresAtMs: Int64
-    ) -> PopopxChannelsGrant {
-        var grant = PopopxChannelsGrant(
-            proto: PopopxChannelsLimits.protocolGrant,
-            channelId: channelId, grantKind: kind, badgeLabel: badgeLabel,
-            unlockSeconds: unlockSeconds, workMs: 5_000, issuedAtMs: issuedAtMs,
-            expiresAtMs: expiresAtMs, signature: ""
-        )
-        let bodyBytes = try! PopopxChannelsManifest.canonicalEncoder.encode(grant.body)
-        var signed = Data((PopopxChannelsLimits.protocolGrant + "\n").utf8)
-        signed.append(bodyBytes)
-        grant.signature = try! identity.signature(for: signed).popopxBase64URL
-        return grant
+        XCTAssertNil(PopopxChannelOrderTarget.fromFields(["video_id": "video-abc"]))
+        XCTAssertEqual(PopopxCommerceWire.digits("123", maximumDigits: 3), 123)
+        XCTAssertNil(PopopxCommerceWire.digits("1234", maximumDigits: 3))
+        XCTAssertNil(PopopxCommerceWire.digits("12a", maximumDigits: 3))
+        XCTAssertNil(PopopxCommerceWire.digits("-1", maximumDigits: 3))
     }
 }

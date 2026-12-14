@@ -1,809 +1,624 @@
 //  PopopxChannelsModels.swift
 //
-//  Wire v1 of the decentralised private video channels (POPOPX Channels): the creator's signed
-//  manifest, the per-epoch content-key envelope, the creator's work grant, and the four marker
-//  frames that travel over the existing end-to-end encrypted pipe (like / money tip / compute
-//  work / unlock request).
+//  `popopx.channels.v1` — the channel catalog envelope, locked byte-for-byte to Android's
+//  `PopopxChannelsWire.kt` (`chat.popopx.common.channels`, feat/android-parity). The same rules
+//  hold here with no local adaptations:
 //
-//  ### Why the manifest is signed before anything else
-//  Everything else in this module hangs off `PopopxChannelsManifest.identityKey`: fragment
-//  decryption keys are only believed when that key signs them, grants are only believed when
-//  that key signs them, and the payment addresses a fan is about to send bitcoin to are only
-//  shown when they live inside a manifest whose signature verifies. The signing rules are copied
-//  from `PopopxNodeFeedWire` on purpose and not re-invented: canonical bytes are rebuilt from
-//  the **decoded** values with `JSONEncoder` (`[.sortedKeys, .withoutEscapingSlashes]`) behind a
-//  protocol-name prefix, and the signature covers that reconstruction — never the received
-//  bytes, so whitespace or key order cannot make two readers disagree.
+//  * canonical bodies are rendered by hand (sorted keys, one escape table) so the Ed25519
+//    signatures cover the same bytes on both clients;
+//  * strict JSON accessors never coerce: a string is a string, an integer is a JSON integer,
+//    booleans and floats fail every numeric field;
+//  * three gates verify in order — every shard signature, each video digest + signature, then
+//    the envelope signature — followed by the recency check (a strictly newer `generatedAt`);
+//  * `ingest` keeps the TOFU pin and the rotation refusal (KEY_MISMATCH stamps `keyChangedAtMs`,
+//    which is the one refusal that still writes state).
 //
-//  ### What this file deliberately does not do
-//  It does not fetch, decrypt or play; those live in `PopopxChannelsCrypto`, `...Fetcher` and
-//  `...Store`. It also does not decide whether an address is a *valid* bitcoin address — that is
-//  the wallet's job when the fan pastes it. What it does enforce is that the address arrived
-//  inside a signed manifest, i.e. it is the creator's own statement and nobody injected theirs.
+//  The wire names `nodeId` where the rest of the commerce loop wants a `channelId`; the store
+//  uses `nodeId` as that identifier (validated against `[A-Za-z0-9_-]{1,64}` before an order or
+//  receipt can name it).
 //
-//  ⚠️ Xcode project integration: this file must be dragged into the POPOPX (iOS) target by hand.
-//  The red line forbids scripts modifying project.pbxproj.
+//  ⚠️ Xcode project integration: hand-wired into the POPOPX (iOS) target, four insertions.
 
+import CoreFoundation
 import CryptoKit
 import Foundation
 
-// MARK: - Limits
+// MARK: - Strict wire primitives
 
-enum PopopxChannelsLimits {
-    static let protocolManifest = "popopx.channels.manifest.v1"
-    static let protocolKeyEnvelope = "popopx.channels.key.v1"
-    static let protocolGrant = "popopx.channels.grant.v1"
-    static let protocolUpdate = "popopx.channels.update.v1"
-    static let marker = "::popopx_sys::"
-
-    /// A channel update file carries many manifests; 256 KiB matches the node-feed artifact cap
-    /// this one rode in beside.
-    static let maximumUpdateBytes = 262_144
-    static let maximumManifestsPerUpdate = 64
-    static let maximumVideosPerManifest = 200
-    static let maximumChannelIdCharacters = 64
-    static let maximumVideoIdCharacters = 64
-    static let maximumTitleCharacters = 120
-    static let maximumCreatorCharacters = 80
-    static let maximumAddressCharacters = 200
-    static let maximumURLCharacters = 512
-    static let maximumMirrors = 8
-    static let minimumFragmentBytes = 4 * 1_024
-    static let maximumFragmentBytes = 4 * 1_024 * 1_024
-    static let maximumFragments = 8_192
-    /// 8 GiB of plaintext per video. Past that the creator needs a different transport, not a
-    /// client with a bigger counter.
-    static let maximumPlainBytes: Int64 = 8 * 1_024 * 1_024 * 1_024
-    static let maximumEpoch = 1_000_000
-    static let maximumPriceCredits = 100_000
-    static let maximumPriceSats = 21_000_000 * 100_000_000
-    /// One grant may hand out at most ten years; a channel that promises longer is answered with
-    /// a shorter one, not with an error the fan cannot act on.
-    static let maximumGrantSeconds = 10 * 365 * 86_400
-    static let maximumFrameTokenCharacters = 4_096
-    static let maximumTipTxReferenceCharacters = 128
-    static let maximumBadgeLabelCharacters = 40
-}
-
-// MARK: - Manifest
-
-/// One published video. `fragSha256[index]` is the SHA-256 of the **ciphertext** fragment as the
-/// node serves it (the AES-GCM combined form: 12-byte nonce ‖ ciphertext ‖ 16-byte tag), so the
-/// bytes are checked before any key touches them.
-struct PopopxChannelVideo: Codable, Hashable, Sendable {
-    var videoId: String
-    var title: String
-    var durationMs: Int64
-    var fragmentBytes: Int
-    var fragmentCount: Int
-    var plainBytes: Int64
-    var fragSha256: [String]
-    /// Unpadded base64url of the 8-byte nonce prefix; fragment `index` uses prefix ‖ u32be(index).
-    var noncePrefix: String
-    var epoch: Int
-    var publishedAtMs: Int64
-
-    /// The plaintext length of one fragment: full chunks everywhere, the remainder on the last.
-    func plaintextLength(ofFragment index: Int) -> Int? {
-        guard index >= 0, index < fragmentCount else { return nil }
-        if index < fragmentCount - 1 { return fragmentBytes }
-        return Int(plainBytes - Int64(fragmentCount - 1) * Int64(fragmentBytes))
+/// JSON helpers shared by `popopx.channels.v1` and `popopx.tips.v1`. `JSONSerialization` is used
+/// only to build the object tree; every field is then read through the strict accessors below.
+enum PopopxWireJSON {
+    static func parseObject(_ data: Data) -> [String: Any]? {
+        guard let value = try? JSONSerialization.jsonObject(with: data, options: []),
+              let object = value as? [String: Any] else { return nil }
+        return object
     }
 
-    /// Ciphertext length as served: plaintext + 12-byte nonce + 16-byte tag.
-    func ciphertextLength(ofFragment index: Int) -> Int? {
-        plaintextLength(ofFragment: index).map { $0 + 28 }
+    /// A JSON string only — numbers and booleans are not strings.
+    static func strictText(_ object: [String: Any], _ key: String) -> String? {
+        object[key] as? String
     }
 
-    var isInternallyConsistent: Bool {
-        guard fragmentCount >= 1, fragmentCount <= PopopxChannelsLimits.maximumFragments,
-              fragmentBytes >= PopopxChannelsLimits.minimumFragmentBytes,
-              fragmentBytes <= PopopxChannelsLimits.maximumFragmentBytes,
-              plainBytes > 0, plainBytes <= PopopxChannelsLimits.maximumPlainBytes,
-              fragSha256.count == fragmentCount,
-              epoch >= 1, epoch <= PopopxChannelsLimits.maximumEpoch,
-              let prefix = Data(popopxBase64URL: noncePrefix), prefix.count == 8
-        else { return false }
-        let minimumPlain = Int64(fragmentCount - 1) * Int64(fragmentBytes) + 1
-        guard plainBytes >= minimumPlain,
-              plainBytes <= Int64(fragmentCount) * Int64(fragmentBytes) else { return false }
-        return fragSha256.allSatisfy { Self.isHexDigest($0) }
+    /// A JSON integer that fits Int64 — strings, booleans, floats and out-of-range numbers fail.
+    static func strictLong(_ object: [String: Any], _ key: String) -> Int64? {
+        guard let value = object[key] else { return nil }
+        return strictLong(value)
     }
 
-    private static func isHexDigest(_ text: String) -> Bool {
-        text.count == 64 && text.unicodeScalars.allSatisfy { scalar in
-            "0123456789abcdefABCDEF".unicodeScalars.contains(scalar)
+    static func strictLong(_ value: Any) -> Int64? {
+        guard let number = value as? NSNumber else { return nil }
+        if CFGetTypeID(number) == CFBooleanGetTypeID() { return nil }
+        if CFNumberIsFloatType(number) { return nil }
+        let int64 = number.int64Value
+        guard number.stringValue == String(int64) else { return nil }
+        return int64
+    }
+
+    static func strictInt(_ object: [String: Any], _ key: String) -> Int? {
+        guard let value = strictLong(object, key),
+              value >= Int64(Int32.min), value <= Int64(Int32.max) else { return nil }
+        return Int(value)
+    }
+
+    /// The one canonical string escape table: quote, backslash, the five short escapes, and
+    /// `\u00xx` (lowercase hex) for other control characters. `/` and every other scalar stay raw.
+    static func appendQuoted(_ out: inout String, _ text: String) {
+        out.append("\"")
+        escape(into: &out, text)
+        out.append("\"")
+    }
+
+    static func escape(into out: inout String, _ text: String) {
+        let hexDigits: [Character] = Array("0123456789abcdef")
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x22: out.append("\\\"")
+            case 0x5C: out.append("\\\\")
+            case 0x08: out.append("\\b")
+            case 0x0C: out.append("\\f")
+            case 0x09: out.append("\\t")
+            case 0x0A: out.append("\\n")
+            case 0x0D: out.append("\\r")
+            case 0x00...0x1F:
+                out.append("\\u00")
+                out.append(hexDigits[Int(scalar.value >> 4)])
+                out.append(hexDigits[Int(scalar.value & 0x0F)])
+            default:
+                out.unicodeScalars.append(scalar)
+            }
         }
     }
 }
 
-/// The manifest without its signature — exactly the shape the canonical bytes are computed from.
-struct PopopxChannelsManifestBody: Codable, Hashable, Sendable {
-    var proto: String
-    var channelId: String
-    var title: String
-    var creatorName: String
-    var identityKey: String
-    var paid: Bool
-    var priceCredits: Int
-    var priceSats: Int
-    var tipBTC: String
-    var tipLightning: String
-    var tipBTCPay: String
-    var baseURL: String
-    var mirrors: [String]
-    var epoch: Int
-    var generatedAtMs: Int64
-    var videos: [PopopxChannelVideo]
+/// Base64url helpers. Two shapes exist on purpose, matching Android:
+/// * `isUnpaddedBase64URL` — the strict shape signatures, keys, IVs and content keys must have;
+/// * `decodeURL` — the permissive decoder the pipeline uses on the shard signature/IV fields.
+enum PopopxWireBase64 {
+    private static let strictAlphabet = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
-    enum CodingKeys: String, CodingKey {
-        case proto = "protocol"
-        case channelId, title, creatorName, identityKey, paid, priceCredits, priceSats
-        case tipBTC, tipLightning, tipBTCPay, baseURL, mirrors, epoch, generatedAtMs, videos
+    static func isUnpaddedBase64URL(_ text: String) -> Bool {
+        !text.isEmpty && text.allSatisfy { strictAlphabet.contains($0) } && text.count % 4 != 1
+    }
+
+    static func decodeURL(_ text: String) -> Data? {
+        guard !text.isEmpty else { return nil }
+        var normalized = ""
+        normalized.reserveCapacity(text.count + 2)
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "-": normalized.append("+")
+            case "_": normalized.append("/")
+            case "+", "/", "=":
+                normalized.unicodeScalars.append(scalar)
+            default:
+                let value = scalar.value
+                let isDigit = value >= 48 && value <= 57
+                let isUpper = value >= 65 && value <= 90
+                let isLower = value >= 97 && value <= 122
+                guard isDigit || isUpper || isLower else { return nil }
+                normalized.unicodeScalars.append(scalar)
+            }
+        }
+        let remainder = normalized.count % 4
+        if remainder == 1 { return nil }
+        if remainder == 2 { normalized += "==" } else if remainder == 3 { normalized += "=" }
+        return Data(base64Encoded: normalized)
+    }
+
+    static func encodeUnpadded(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
     }
 }
 
-/// `popopx.channels.manifest.v1` — one creator, one channel, signed with the creator's Ed25519
-/// node identity key (the same key `PopopxNodeFeedWire` pins for the bonded Mac).
-struct PopopxChannelsManifest: Codable, Hashable, Sendable {
-    var body: PopopxChannelsManifestBody
-    var signature: String
-
-    enum CodingKeys: String, CodingKey {
-        case proto = "protocol"
-        case channelId, title, creatorName, identityKey, paid, priceCredits, priceSats
-        case tipBTC, tipLightning, tipBTCPay, baseURL, mirrors, epoch, generatedAtMs, videos, signature
+enum PopopxWireCrypto {
+    static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    init(body: PopopxChannelsManifestBody, signature: String) {
-        self.body = body
-        self.signature = signature
+    static func ed25519Verify(publicKey: Data, message: Data, signature: Data) -> Bool {
+        guard publicKey.count == 32, signature.count == 64,
+              let key = try? Curve25519.Signing.PublicKey(rawRepresentation: publicKey)
+        else { return false }
+        return key.isValidSignature(signature, for: message)
+    }
+}
+
+enum PopopxWireInstant {
+    /// ISO-8601 to milliseconds, the twin of kotlinx-datetime's `Instant.parse(...).toEpochMilliseconds()`.
+    static func millis(_ text: String) -> Int64? {
+        guard !text.isEmpty else { return nil }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = plain.date(from: text) ?? fractional.date(from: text) else { return nil }
+        let milliseconds = (date.timeIntervalSince1970 * 1_000).rounded()
+        guard milliseconds.isFinite,
+              milliseconds >= Double(Int64.min), milliseconds <= Double(Int64.max) else { return nil }
+        return Int64(milliseconds)
+    }
+}
+
+// MARK: - Types
+
+struct PopopxChannelShard: Equatable, Sendable {
+    let index: Int
+    let url: String
+    /// Ciphertext length including the 16-byte GCM tag.
+    let bytes: Int64
+    /// Unpadded base64url of the 12-byte AES-GCM nonce.
+    let iv: String
+    /// Lowercase hex SHA-256 of the ciphertext.
+    let sha256: String
+    let signature: String
+
+    func stringField(_ key: String) -> String? {
+        switch key {
+        case "iv": return iv
+        case "sha256": return sha256
+        case "signature": return signature
+        case "url": return url
+        default: return nil
+        }
+    }
+}
+
+struct PopopxChannelVideo: Equatable, Sendable, Identifiable {
+    let id: String
+    let title: String
+    let creator: String
+    let timestamp: String
+    let durationSeconds: Int
+    /// Empty when the video is locked; otherwise unpadded base64url of the 32-byte AES-GCM key.
+    let contentKey: String
+    let shards: [PopopxChannelShard]
+    let sha256: String
+    let signature: String
+
+    var locked: Bool { contentKey.isEmpty }
+
+    var publishedAtMs: Int64 { PopopxWireInstant.millis(timestamp) ?? 0 }
+
+    func stringField(_ key: String) -> String? {
+        switch key {
+        case "contentKey": return contentKey
+        case "creator": return creator
+        case "id": return id
+        case "sha256": return sha256
+        case "signature": return signature
+        case "timestamp": return timestamp
+        case "title": return title
+        default: return nil
+        }
+    }
+}
+
+struct PopopxChannelsFeed: Equatable, Sendable {
+    let schema: String
+    let generatedAt: String
+    let nodeId: String
+    let publicKey: String
+    let videos: [PopopxChannelVideo]
+    let signature: String
+
+    var generatedAtMs: Int64? { PopopxWireInstant.millis(generatedAt) }
+
+    func stringField(_ key: String) -> String? {
+        switch key {
+        case "generatedAt": return generatedAt
+        case "nodeId": return nodeId
+        case "publicKey": return publicKey
+        case "schema": return schema
+        case "signature": return signature
+        default: return nil
+        }
+    }
+}
+
+struct PopopxChannelsSnapshot: Equatable, Sendable {
+    let videos: [PopopxChannelVideo]
+    let generatedAt: String
+    let nodeId: String
+    let publicKey: String
+    /// Milliseconds since 1970 of the first rotation refusal; survives the refused feed.
+    let keyChangedAtMs: Int64?
+
+    init(videos: [PopopxChannelVideo], generatedAt: String, nodeId: String, publicKey: String, keyChangedAtMs: Int64?) {
+        self.videos = videos
+        self.generatedAt = generatedAt
+        self.nodeId = nodeId
+        self.publicKey = publicKey
+        self.keyChangedAtMs = keyChangedAtMs
     }
 
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        body = PopopxChannelsManifestBody(
-            proto: try container.decode(String.self, forKey: .proto),
-            channelId: try container.decode(String.self, forKey: .channelId),
-            title: try container.decode(String.self, forKey: .title),
-            creatorName: try container.decode(String.self, forKey: .creatorName),
-            identityKey: try container.decode(String.self, forKey: .identityKey),
-            paid: try container.decode(Bool.self, forKey: .paid),
-            priceCredits: try container.decode(Int.self, forKey: .priceCredits),
-            priceSats: try container.decode(Int.self, forKey: .priceSats),
-            tipBTC: try container.decode(String.self, forKey: .tipBTC),
-            tipLightning: try container.decode(String.self, forKey: .tipLightning),
-            tipBTCPay: try container.decode(String.self, forKey: .tipBTCPay),
-            baseURL: try container.decode(String.self, forKey: .baseURL),
-            mirrors: try container.decode([String].self, forKey: .mirrors),
-            epoch: try container.decode(Int.self, forKey: .epoch),
-            generatedAtMs: try container.decode(Int64.self, forKey: .generatedAtMs),
-            videos: try container.decode([PopopxChannelVideo].self, forKey: .videos)
+    init(feed: PopopxChannelsFeed, keyChangedAtMs: Int64? = nil) {
+        self.init(
+            videos: feed.videos,
+            generatedAt: feed.generatedAt,
+            nodeId: feed.nodeId,
+            publicKey: feed.publicKey,
+            keyChangedAtMs: keyChangedAtMs
         )
-        signature = try container.decode(String.self, forKey: .signature)
     }
 
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(body.proto, forKey: .proto)
-        try container.encode(body.channelId, forKey: .channelId)
-        try container.encode(body.title, forKey: .title)
-        try container.encode(body.creatorName, forKey: .creatorName)
-        try container.encode(body.identityKey, forKey: .identityKey)
-        try container.encode(body.paid, forKey: .paid)
-        try container.encode(body.priceCredits, forKey: .priceCredits)
-        try container.encode(body.priceSats, forKey: .priceSats)
-        try container.encode(body.tipBTC, forKey: .tipBTC)
-        try container.encode(body.tipLightning, forKey: .tipLightning)
-        try container.encode(body.tipBTCPay, forKey: .tipBTCPay)
-        try container.encode(body.baseURL, forKey: .baseURL)
-        try container.encode(body.mirrors, forKey: .mirrors)
-        try container.encode(body.epoch, forKey: .epoch)
-        try container.encode(body.generatedAtMs, forKey: .generatedAtMs)
-        try container.encode(body.videos, forKey: .videos)
-        try container.encode(signature, forKey: .signature)
+    var generatedAtMs: Int64? { PopopxWireInstant.millis(generatedAt) }
+
+    /// Stored snapshot reader — the same strict rules as the envelope decoder, without the signature
+    /// checks (the bytes were verified before they were stored).
+    static func fromJSON(_ data: Data) -> PopopxChannelsSnapshot? {
+        guard let obj = PopopxWireJSON.parseObject(data) else { return nil }
+        guard let generatedAt = PopopxWireJSON.strictText(obj, "generatedAt"),
+              let nodeId = PopopxWireJSON.strictText(obj, "nodeId"),
+              let publicKey = PopopxWireJSON.strictText(obj, "publicKey"),
+              let rawVideos = obj["videos"] as? [Any] else { return nil }
+        var videos: [PopopxChannelVideo] = []
+        videos.reserveCapacity(rawVideos.count)
+        for raw in rawVideos {
+            guard let item = raw as? [String: Any],
+                  let video = PopopxChannelsWire.decodeVideo(item) else { return nil }
+            videos.append(video)
+        }
+        var keyChangedAtMs: Int64?
+        if let rawKeyChanged = obj["keyChangedAtMs"] {
+            keyChangedAtMs = PopopxWireJSON.strictLong(rawKeyChanged)
+        }
+        return PopopxChannelsSnapshot(
+            videos: videos, generatedAt: generatedAt, nodeId: nodeId, publicKey: publicKey,
+            keyChangedAtMs: keyChangedAtMs
+        )
     }
 
-    // MARK: Canonical bytes
+    func toJSON() -> Data? {
+        var object: [String: Any] = [
+            "generatedAt": generatedAt,
+            "nodeId": nodeId,
+            "publicKey": publicKey,
+            "videos": videos.map { PopopxChannelsWire.encodeVideo($0) },
+        ]
+        if let keyChangedAtMs { object["keyChangedAtMs"] = keyChangedAtMs }
+        return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+}
 
-    static let canonicalEncoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return encoder
-    }()
+enum PopopxChannelsRefusal: String, Equatable, Sendable {
+    case malformedJSON = "MALFORMED_JSON"
+    case schema = "SCHEMA"
+    case emptyKey = "EMPTY_KEY"
+    case emptySig = "EMPTY_SIG"
+    case videoShape = "VIDEO_SHAPE"
+    case videoDigest = "VIDEO_DIGEST"
+    case shardSignature = "SHARD_SIGNATURE"
+    case videoSignature = "VIDEO_SIGNATURE"
+    case envelopeSignature = "ENVELOPE_SIGNATURE"
+    case keyMismatch = "KEY_MISMATCH"
+    case stale = "STALE"
+}
 
-    static func canonicalBytes(of body: PopopxChannelsManifestBody) throws -> Data {
-        var bytes = Data((PopopxChannelsLimits.protocolManifest + "\n").utf8)
-        bytes.append(try canonicalEncoder.encode(body))
-        return bytes
+enum PopopxChannelsVerdict: Equatable, Sendable {
+    case accepted(PopopxChannelsFeed)
+    case refused(PopopxChannelsRefusal)
+}
+
+enum PopopxChannelsApply: Equatable, Sendable {
+    case stored(PopopxChannelsSnapshot)
+    case refused(PopopxChannelsRefusal, PopopxChannelsSnapshot?)
+}
+
+// MARK: - Wire
+
+enum PopopxChannelsWire {
+    static let schemaIdentifier = "popopx.channels.v1"
+    static let maximumVideos = 30
+    static let maximumShardsPerVideo = 512
+    static let maximumShardBytes: Int64 = 67_108_864
+    static let maximumFeedBytes: Int64 = 2_097_152
+    static let artifactFileName = "channels.json"
+
+    private static let ed25519PublicBytes = 32
+    private static let aeadNonceBytes = 12
+
+    /// Sorted keys, measured against Foundation's `.sortedKeys` on the Android vectors.
+    static let shardBodyKeys = ["bytes", "index", "iv", "sha256", "url"]
+    static let shardKeys = ["bytes", "index", "iv", "sha256", "signature", "url"]
+    static let videoBodyKeys = ["contentKey", "creator", "durationSeconds", "id", "shards", "timestamp", "title"]
+    static let videoKeys = ["contentKey", "creator", "durationSeconds", "id", "sha256", "shards", "signature", "timestamp", "title"]
+    static let envelopeBodyKeys = ["generatedAt", "items", "nodeId", "publicKey", "schema"]
+
+    static func isArtifact(fileName: String, byteCount: Int64) -> Bool {
+        fileName == artifactFileName && byteCount > 0 && byteCount <= maximumFeedBytes
     }
 
-    var canonicalBytesForSignature: Data? {
-        try? Self.canonicalBytes(of: body)
+    // MARK: Canonical bodies
+
+    static func canonicalShardBody(_ shard: PopopxChannelShard) -> Data {
+        Data(renderShard(shard, keys: shardBodyKeys).utf8)
+    }
+
+    static func canonicalVideoBody(_ video: PopopxChannelVideo) -> Data {
+        Data(renderVideo(video, keys: videoBodyKeys, shardKeys: shardKeys).utf8)
+    }
+
+    static func canonicalEnvelopeBody(_ feed: PopopxChannelsFeed) -> Data {
+        var out = "{"
+        for (index, key) in envelopeBodyKeys.enumerated() {
+            if index > 0 { out.append(",") }
+            PopopxWireJSON.appendQuoted(&out, key)
+            out.append(":")
+            if key == "items" {
+                out.append("[")
+                for (videoIndex, video) in feed.videos.enumerated() {
+                    if videoIndex > 0 { out.append(",") }
+                    out.append(renderVideo(video, keys: videoKeys, shardKeys: shardKeys))
+                }
+                out.append("]")
+            } else {
+                PopopxWireJSON.appendQuoted(&out, feed.stringField(key) ?? "")
+            }
+        }
+        out.append("}")
+        return Data(out.utf8)
+    }
+
+    private static func renderShard(_ shard: PopopxChannelShard, keys: [String]) -> String {
+        var out = "{"
+        for (index, key) in keys.enumerated() {
+            if index > 0 { out.append(",") }
+            PopopxWireJSON.appendQuoted(&out, key)
+            out.append(":")
+            switch key {
+            case "bytes": out.append(String(shard.bytes))
+            case "index": out.append(String(shard.index))
+            default: PopopxWireJSON.appendQuoted(&out, shard.stringField(key) ?? "")
+            }
+        }
+        out.append("}")
+        return out
+    }
+
+    private static func renderVideo(_ video: PopopxChannelVideo, keys: [String], shardKeys: [String]) -> String {
+        var out = "{"
+        for (index, key) in keys.enumerated() {
+            if index > 0 { out.append(",") }
+            PopopxWireJSON.appendQuoted(&out, key)
+            out.append(":")
+            if key == "durationSeconds" {
+                out.append(String(video.durationSeconds))
+            } else if key == "shards" {
+                out.append("[")
+                for (shardIndex, shard) in video.shards.enumerated() {
+                    if shardIndex > 0 { out.append(",") }
+                    out.append(renderShard(shard, keys: shardKeys))
+                }
+                out.append("]")
+            } else {
+                PopopxWireJSON.appendQuoted(&out, video.stringField(key) ?? "")
+            }
+        }
+        out.append("}")
+        return out
+    }
+
+    // MARK: Parsing
+
+    static func parse(_ bytes: Data) -> PopopxChannelsVerdict {
+        if bytes.count > Int(maximumFeedBytes) { return .refused(.malformedJSON) }
+        guard let obj = PopopxWireJSON.parseObject(bytes) else { return .refused(.malformedJSON) }
+
+        guard let schema = PopopxWireJSON.strictText(obj, "schema") else { return .refused(.schema) }
+        if schema != schemaIdentifier { return .refused(.schema) }
+
+        guard let generatedAt = PopopxWireJSON.strictText(obj, "generatedAt"),
+              let nodeId = PopopxWireJSON.strictText(obj, "nodeId"),
+              let publicKey = PopopxWireJSON.strictText(obj, "publicKey") else { return .refused(.malformedJSON) }
+        if publicKey.isEmpty || keyBytes(publicKey) == nil { return .refused(.emptyKey) }
+        guard let signature = PopopxWireJSON.strictText(obj, "signature"), !signature.isEmpty else {
+            return .refused(.emptySig)
+        }
+
+        guard let rawItems = obj["items"] as? [Any], !rawItems.isEmpty, rawItems.count <= maximumVideos else {
+            return .refused(.videoShape)
+        }
+        var videos: [PopopxChannelVideo] = []
+        videos.reserveCapacity(rawItems.count)
+        for raw in rawItems {
+            guard let item = raw as? [String: Any], let video = decodeVideo(item) else {
+                return .refused(.videoShape)
+            }
+            videos.append(video)
+        }
+        return .accepted(PopopxChannelsFeed(
+            schema: schema, generatedAt: generatedAt, nodeId: nodeId, publicKey: publicKey,
+            videos: videos, signature: signature
+        ))
+    }
+
+    /// Structural decode of one nine-key video object; nil on any deviation. Shared with the
+    /// snapshot reader.
+    static func decodeVideo(_ video: [String: Any]) -> PopopxChannelVideo? {
+        guard let id = PopopxWireJSON.strictText(video, "id"),
+              let title = PopopxWireJSON.strictText(video, "title"),
+              let creator = PopopxWireJSON.strictText(video, "creator"),
+              let timestamp = PopopxWireJSON.strictText(video, "timestamp"),
+              let durationSeconds = PopopxWireJSON.strictInt(video, "durationSeconds"),
+              let contentKey = PopopxWireJSON.strictText(video, "contentKey") else { return nil }
+        if id.isEmpty || durationSeconds < 0 { return nil }
+        if !contentKey.isEmpty {
+            guard isUnpaddedBase64URL(contentKey), PopopxWireBase64.decodeURL(contentKey)?.count == 32 else {
+                return nil
+            }
+        }
+        guard let sha256 = PopopxWireJSON.strictText(video, "sha256"),
+              let signature = PopopxWireJSON.strictText(video, "signature") else { return nil }
+        if sha256.count != 64 || signature.isEmpty { return nil }
+
+        guard let rawShards = video["shards"] as? [Any],
+              !rawShards.isEmpty, rawShards.count <= maximumShardsPerVideo else { return nil }
+        var shards: [PopopxChannelShard] = []
+        shards.reserveCapacity(rawShards.count)
+        for (position, raw) in rawShards.enumerated() {
+            guard let shard = raw as? [String: Any],
+                  let index = PopopxWireJSON.strictInt(shard, "index"),
+                  let url = PopopxWireJSON.strictText(shard, "url"),
+                  let bytes = PopopxWireJSON.strictLong(shard, "bytes"),
+                  let iv = PopopxWireJSON.strictText(shard, "iv"),
+                  let shardSha = PopopxWireJSON.strictText(shard, "sha256"),
+                  let shardSig = PopopxWireJSON.strictText(shard, "signature") else { return nil }
+            if index != position { return nil }
+            if url.isEmpty || bytes <= 0 || bytes > maximumShardBytes { return nil }
+            if shardSha.count != 64 || shardSig.isEmpty { return nil }
+            if !isUnpaddedBase64URL(iv) || PopopxWireBase64.decodeURL(iv)?.count != aeadNonceBytes { return nil }
+            shards.append(PopopxChannelShard(
+                index: index, url: url, bytes: bytes, iv: iv, sha256: shardSha, signature: shardSig
+            ))
+        }
+        return PopopxChannelVideo(
+            id: id, title: title, creator: creator, timestamp: timestamp,
+            durationSeconds: durationSeconds, contentKey: contentKey, shards: shards,
+            sha256: sha256, signature: signature
+        )
+    }
+
+    static func encodeVideo(_ video: PopopxChannelVideo) -> [String: Any] {
+        [
+            "id": video.id,
+            "title": video.title,
+            "creator": video.creator,
+            "timestamp": video.timestamp,
+            "durationSeconds": video.durationSeconds,
+            "contentKey": video.contentKey,
+            "sha256": video.sha256,
+            "signature": video.signature,
+            "shards": video.shards.map { shard -> [String: Any] in
+                [
+                    "index": shard.index,
+                    "url": shard.url,
+                    "bytes": shard.bytes,
+                    "iv": shard.iv,
+                    "sha256": shard.sha256,
+                    "signature": shard.signature,
+                ]
+            },
+        ]
     }
 
     // MARK: Verification
 
-    enum Outcome: Equatable, Sendable {
-        case accepted(PopopxChannelsManifest)
-        case refused(Refusal)
-    }
-
-    enum Refusal: String, Equatable, Sendable {
-        case protocolMismatch
-        case fieldOutOfRange
-        case inconsistentVideo
-        case emptyKey
-        case emptySignature
-        case signature
-        case keyMismatch
-        case stale
-        case tooManyVideos
-    }
-
-    /// Structural and cryptographic checks, least expensive first. `trustedPublicKey` is the key
-    /// pinned for this `channelId` from an earlier accepted manifest, nil when nothing is pinned.
     static func verify(
-        _ manifest: PopopxChannelsManifest, trustedPublicKey: String?, newerThan: Int64?
-    ) -> Outcome {
-        guard manifest.body.proto == PopopxChannelsLimits.protocolManifest else {
-            return .refused(.protocolMismatch)
+        feed: PopopxChannelsFeed,
+        trustedPublicKey: String?,
+        newerThanMs: Int64?
+    ) -> PopopxChannelsVerdict {
+        if let trustedPublicKey, trustedPublicKey != feed.publicKey { return .refused(.keyMismatch) }
+        guard let key = keyBytes(feed.publicKey) else { return .refused(.emptyKey) }
+
+        for video in feed.videos {
+            for shard in video.shards {
+                if !verifySignature(shard.signature, canonicalShardBody(shard), key) {
+                    return .refused(.shardSignature)
+                }
+            }
+            let body = canonicalVideoBody(video)
+            if PopopxWireCrypto.sha256Hex(body) != video.sha256.lowercased() {
+                return .refused(.videoDigest)
+            }
+            if !verifySignature(video.signature, body, key) {
+                return .refused(.videoSignature)
+            }
         }
-        guard isValidIdentifier(manifest.body.channelId, maximum: PopopxChannelsLimits.maximumChannelIdCharacters),
-              manifest.body.title.count <= PopopxChannelsLimits.maximumTitleCharacters,
-              manifest.body.creatorName.count <= PopopxChannelsLimits.maximumCreatorCharacters,
-              manifest.body.epoch >= 1, manifest.body.epoch <= PopopxChannelsLimits.maximumEpoch,
-              manifest.body.priceCredits >= 0,
-              manifest.body.priceCredits <= PopopxChannelsLimits.maximumPriceCredits,
-              manifest.body.priceSats >= 0,
-              manifest.body.priceSats <= PopopxChannelsLimits.maximumPriceSats,
-              manifest.body.tipBTC.count <= PopopxChannelsLimits.maximumAddressCharacters,
-              manifest.body.tipLightning.count <= PopopxChannelsLimits.maximumAddressCharacters,
-              manifest.body.tipBTCPay.count <= PopopxChannelsLimits.maximumURLCharacters,
-              manifest.body.baseURL.count <= PopopxChannelsLimits.maximumURLCharacters,
-              manifest.body.mirrors.count <= PopopxChannelsLimits.maximumMirrors,
-              manifest.body.mirrors.allSatisfy({ $0.count <= PopopxChannelsLimits.maximumURLCharacters })
-        else { return .refused(.fieldOutOfRange) }
-        guard manifest.body.videos.count <= PopopxChannelsLimits.maximumVideosPerManifest else {
-            return .refused(.tooManyVideos)
+        if !verifySignature(feed.signature, canonicalEnvelopeBody(feed), key) {
+            return .refused(.envelopeSignature)
         }
-        let videoIds = Set(manifest.body.videos.map(\.videoId))
-        guard videoIds.count == manifest.body.videos.count,
-              manifest.body.videos.allSatisfy({
-                  isValidIdentifier($0.videoId, maximum: PopopxChannelsLimits.maximumVideoIdCharacters)
-                      && $0.title.count <= PopopxChannelsLimits.maximumTitleCharacters
-                      && $0.isInternallyConsistent
-              })
-        else { return .refused(.inconsistentVideo) }
-        guard trustedPublicKey == nil || trustedPublicKey == manifest.body.identityKey else {
-            return .refused(.keyMismatch)
-        }
-        guard let key = identityBytes(manifest.body.identityKey) else { return .refused(.emptyKey) }
-        guard !manifest.signature.isEmpty else { return .refused(.emptySignature) }
-        guard let body = manifest.canonicalBytesForSignature,
-              verifyIdentitySignature(manifest.signature, body: body, key: key)
-        else { return .refused(.signature) }
-        if let newerThan, manifest.body.generatedAtMs <= newerThan { return .refused(.stale) }
-        return .accepted(manifest)
+        guard let generatedAtMs = feed.generatedAtMs else { return .refused(.stale) }
+        if let newerThanMs, generatedAtMs <= newerThanMs { return .refused(.stale) }
+        return .accepted(feed)
     }
 
-    /// Channel and video ids become URL path segments and disk directory names; both ends of
-    /// this module rely on the same restricted alphabet, so a manifest carrying anything else is
-    /// refused at verification time rather than sanitised somewhere downstream.
-    static func isValidIdentifier(_ text: String, maximum: Int) -> Bool {
-        guard !text.isEmpty, text.count <= maximum else { return false }
-        let allowed = CharacterSet(charactersIn:
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._")
-        return text.unicodeScalars.allSatisfy { allowed.contains($0) }
+    static func verify(bytes: Data, trustedPublicKey: String?, newerThanMs: Int64?) -> PopopxChannelsVerdict {
+        switch parse(bytes) {
+        case let .refused(reason): return .refused(reason)
+        case let .accepted(feed): return verify(feed: feed, trustedPublicKey: trustedPublicKey, newerThanMs: newerThanMs)
+        }
     }
 
-    static func identityBytes(_ text: String) -> Data? {
-        guard let raw = Data(popopxBase64URL: text), raw.count == 32 else { return nil }
-        // A padded key is read (the shared decoder accepts padding) but never written back:
-        // pinning compares the exact string from the accepted manifest.
+    /// TOFU pin + rotation refusal + strict recency. `KEY_MISMATCH` is the one refusal that still
+    /// returns updated state (the rotation stamp), and only the first time.
+    static func ingest(data: Data, current: PopopxChannelsSnapshot?, nowMs: Int64) -> PopopxChannelsApply {
+        switch verify(bytes: data, trustedPublicKey: current?.publicKey, newerThanMs: current?.generatedAtMs) {
+        case let .accepted(feed):
+            return .stored(PopopxChannelsSnapshot(feed: feed, keyChangedAtMs: current?.keyChangedAtMs))
+        case let .refused(reason):
+            if reason != .keyMismatch || current == nil || current?.keyChangedAtMs != nil {
+                return .refused(reason, current)
+            }
+            guard let current else { return .refused(reason, nil) }
+            return .refused(reason, PopopxChannelsSnapshot(
+                videos: current.videos, generatedAt: current.generatedAt, nodeId: current.nodeId,
+                publicKey: current.publicKey, keyChangedAtMs: nowMs
+            ))
+        }
+    }
+
+    // MARK: Primitives
+
+    /// The video's AES-GCM key, or nil for a locked video or a malformed key.
+    static func contentKeyBytes(_ video: PopopxChannelVideo) -> Data? {
+        if video.contentKey.isEmpty { return nil }
+        guard let raw = PopopxWireBase64.decodeURL(video.contentKey), raw.count == 32 else { return nil }
         return raw
     }
 
-    static func verifyIdentitySignature(_ signature: String, body: Data, key: Data) -> Bool {
-        guard let raw = Data(popopxBase64URL: signature), raw.count == 64,
-              let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: key)
-        else { return false }
-        return publicKey.isValidSignature(raw, for: body)
-    }
-}
-
-// MARK: - Update file (`channels.json`)
-
-/// The artifact the bonded Mac pushes beside its discover feed. The wrapper carries no signature
-/// of its own; each manifest verifies on its own terms and the wrapper is only a list.
-struct PopopxChannelsUpdate: Codable, Hashable, Sendable {
-    var proto: String
-    var generatedAtMs: Int64
-    var manifests: [PopopxChannelsManifest]
-
-    enum CodingKeys: String, CodingKey {
-        case proto = "protocol"
-        case generatedAtMs, manifests
-    }
-
-    static func parse(_ data: Data) -> PopopxChannelsUpdate? {
-        guard data.count <= PopopxChannelsLimits.maximumUpdateBytes,
-              let update = try? JSONDecoder().decode(PopopxChannelsUpdate.self, from: data),
-              update.proto == PopopxChannelsLimits.protocolUpdate,
-              update.manifests.count <= PopopxChannelsLimits.maximumManifestsPerUpdate
-        else { return nil }
-        return update
-    }
-
-    static func isArtifact(fileName: String, byteCount: Int64) -> Bool {
-        fileName == "channels.json"
-            && byteCount > 0
-            && byteCount <= Int64(PopopxChannelsLimits.maximumUpdateBytes)
-    }
-}
-
-// MARK: - Key envelope
-
-/// `popopx.channels.key.v1` — the creator's answer to one unlock request: the content key of one
-/// epoch, signed by the channel identity key. The fan stores it only after that signature checks
-/// out against the manifest's pinned identity.
-struct PopopxChannelsKeyEnvelope: Codable, Hashable, Sendable {
-    var proto: String
-    var channelId: String
-    var epoch: Int
-    /// Unpadded base64url of the raw 32-byte AES-GCM key.
-    var key: String
-    var generatedAtMs: Int64
-    var signature: String
-
-    enum CodingKeys: String, CodingKey {
-        case proto = "protocol"
-        case channelId, epoch, key, generatedAtMs, signature
-    }
-
-    struct Body: Codable, Hashable, Sendable {
-        var proto: String
-        var channelId: String
-        var epoch: Int
-        var key: String
-        var generatedAtMs: Int64
-
-        enum CodingKeys: String, CodingKey {
-            case proto = "protocol"
-            case channelId, epoch, key, generatedAtMs
-        }
-    }
-
-    var body: Body {
-        Body(proto: proto, channelId: channelId, epoch: epoch, key: key, generatedAtMs: generatedAtMs)
-    }
-
-    var keyBytes: Data? {
-        guard let raw = Data(popopxBase64URL: key), raw.count == 32 else { return nil }
+    static func keyBytes(_ text: String) -> Data? {
+        guard isUnpaddedBase64URL(text), let raw = PopopxWireBase64.decodeURL(text),
+              raw.count == ed25519PublicBytes else { return nil }
         return raw
     }
 
-    /// Checks structure and the creator signature. Returns the raw key on success.
-    func verifiedKey(manifest: PopopxChannelsManifest) -> Data? {
-        guard proto == PopopxChannelsLimits.protocolKeyEnvelope,
-              channelId == manifest.body.channelId,
-              epoch >= 1, epoch <= PopopxChannelsLimits.maximumEpoch,
-              let identity = PopopxChannelsManifest.identityBytes(manifest.body.identityKey),
-              let keyBytes,
-              let bodyBytes = try? PopopxChannelsManifest.canonicalEncoder.encode(body)
-        else { return nil }
-        var signed = Data((PopopxChannelsLimits.protocolKeyEnvelope + "\n").utf8)
-        signed.append(bodyBytes)
-        guard PopopxChannelsManifest.verifyIdentitySignature(signature, body: signed, key: identity) else {
-            return nil
-        }
-        return keyBytes
+    static func verifySignature(_ signature: String, _ body: Data, _ key: Data) -> Bool {
+        guard isUnpaddedBase64URL(signature), let raw = PopopxWireBase64.decodeURL(signature) else { return false }
+        return PopopxWireCrypto.ed25519Verify(publicKey: key, message: body, signature: raw)
     }
 
-    static func make(manifest: PopopxChannelsManifest, epoch: Int, key: Data,
-                     signingKey: Curve25519.Signing.PrivateKey) -> PopopxChannelsKeyEnvelope? {
-        guard key.count == 32 else { return nil }
-        var envelope = PopopxChannelsKeyEnvelope(
-            proto: PopopxChannelsLimits.protocolKeyEnvelope,
-            channelId: manifest.body.channelId,
-            epoch: epoch,
-            key: key.popopxBase64URL,
-            generatedAtMs: Int64(Date().timeIntervalSince1970 * 1_000),
-            signature: ""
-        )
-        guard let bodyBytes = try? PopopxChannelsManifest.canonicalEncoder.encode(envelope.body) else { return nil }
-        var signed = Data((PopopxChannelsLimits.protocolKeyEnvelope + "\n").utf8)
-        signed.append(bodyBytes)
-        guard let signature = try? signingKey.signature(for: signed) else { return nil }
-        envelope.signature = Data(signature).popopxBase64URL
-        return envelope
-    }
-}
-
-// MARK: - Grant
-
-/// `popopx.channels.grant.v1` — what a creator hands back after accepting compute work: a badge
-/// label and/or an unlock window. Signed by the channel identity key, so a fan can tell a real
-/// grant from a stranger's message without asking any server.
-struct PopopxChannelsGrant: Codable, Hashable, Sendable {
-    var proto: String
-    var channelId: String
-    /// "badge" or "unlock".
-    var grantKind: String
-    var badgeLabel: String
-    var unlockSeconds: Int
-    var workMs: Int64
-    var issuedAtMs: Int64
-    var expiresAtMs: Int64
-    var signature: String
-
-    enum CodingKeys: String, CodingKey {
-        case proto = "protocol"
-        case channelId, grantKind, badgeLabel, unlockSeconds, workMs, issuedAtMs, expiresAtMs, signature
+    static func isUnpaddedBase64URL(_ text: String) -> Bool {
+        PopopxWireBase64.isUnpaddedBase64URL(text)
     }
 
-    struct Body: Codable, Hashable, Sendable {
-        var proto: String
-        var channelId: String
-        var grantKind: String
-        var badgeLabel: String
-        var unlockSeconds: Int
-        var workMs: Int64
-        var issuedAtMs: Int64
-        var expiresAtMs: Int64
-
-        enum CodingKeys: String, CodingKey {
-            case proto = "protocol"
-            case channelId, grantKind, badgeLabel, unlockSeconds, workMs, issuedAtMs, expiresAtMs
-        }
-    }
-
-    var body: Body {
-        Body(proto: proto, channelId: channelId, grantKind: grantKind, badgeLabel: badgeLabel,
-             unlockSeconds: unlockSeconds, workMs: workMs, issuedAtMs: issuedAtMs, expiresAtMs: expiresAtMs)
-    }
-
-    func isSignatureValid(manifest: PopopxChannelsManifest) -> Bool {
-        guard proto == PopopxChannelsLimits.protocolGrant,
-              channelId == manifest.body.channelId,
-              grantKind == "badge" || grantKind == "unlock",
-              badgeLabel.count <= PopopxChannelsLimits.maximumBadgeLabelCharacters,
-              unlockSeconds >= 0, unlockSeconds <= PopopxChannelsLimits.maximumGrantSeconds,
-              let identity = PopopxChannelsManifest.identityBytes(manifest.body.identityKey),
-              let bodyBytes = try? PopopxChannelsManifest.canonicalEncoder.encode(body)
-        else { return false }
-        var signed = Data((PopopxChannelsLimits.protocolGrant + "\n").utf8)
-        signed.append(bodyBytes)
-        return PopopxChannelsManifest.verifyIdentitySignature(signature, body: signed, key: identity)
-    }
-
-    func unlocksChannel(at nowMs: Int64) -> Bool {
-        grantKind == "unlock" && unlockSeconds > 0 && nowMs < expiresAtMs
-    }
-}
-
-// MARK: - Marker frames over the encrypted pipe
-
-/// The four frames this module sends as `::popopx_sys::<KING>::<token>` text messages. The token
-/// is the JSON of the frame (unpadded base64url); the signature covers a canonical `|`-joined
-/// reconstruction with fixed field order, and always binds the sender's own public key.
-///
-/// None of these is a `PopopxCommerceSignalKind`: that parser caps payloads at 1 024 characters
-/// and answers a fixed kind table, while the render suppression only needs the `::popopx_sys::`
-/// prefix — which `PopopxSysMarker.isSignalText` already covers for any kind (its seventh term).
-enum PopopxChannelsFrameKind: String, CaseIterable, Sendable {
-    case like = "CHAN_LIKE_V1"
-    case tip = "CHAN_TIP_V1"
-    case work = "CHAN_WORK_V1"
-    case unlockRequest = "CHAN_UNLOCK_REQ_V1"
-    /// Creator → fan. Carries the grant JSON itself, which is already Ed25519-signed by the
-    /// channel identity, so this frame adds only the transport.
-    case grant = "CHAN_GRANT_V1"
-}
-
-struct PopopxChannelLikeFrame: Codable, Hashable, Sendable {
-    static let kind = PopopxChannelsFrameKind.like
-    var channelId: String
-    var videoId: String
-    var liked: Bool
-    var atMs: Int64
-    var signer: String
-    var signature: String
-
-    var canonicalBytes: Data {
-        PopopxCommerceSignature.canonical(
-            kind: "chan_like",
-            parts: [channelId, videoId, liked ? "1" : "0", String(atMs), signer]
-        )
-    }
-
-    func isSignatureValid() -> Bool {
-        PopopxCommerceSignature.verify(
-            signatureBase64URL: signature, for: canonicalBytes, publicKeyBase64URL: signer
-        )
-    }
-
-    static func make(channelId: String, videoId: String, liked: Bool) -> PopopxChannelLikeFrame? {
-        let signer = PopopxCommerceSignature.localPublicKeyBase64URL()
-        guard !signer.isEmpty else { return nil }
-        let atMs = Int64(Date().timeIntervalSince1970 * 1_000)
-        let canonical = PopopxCommerceSignature.canonical(
-            kind: "chan_like", parts: [channelId, videoId, liked ? "1" : "0", String(atMs), signer]
-        )
-        guard let signature = PopopxCommerceSignature.signatureBase64URL(for: canonical) else { return nil }
-        return PopopxChannelLikeFrame(
-            channelId: channelId, videoId: videoId, liked: liked, atMs: atMs,
-            signer: signer, signature: signature
-        )
-    }
-}
-
-struct PopopxChannelTipFrame: Codable, Hashable, Sendable {
-    static let kind = PopopxChannelsFrameKind.tip
-    var channelId: String
-    /// Empty for a channel-level tip.
-    var videoId: String
-    var amountSats: Int64
-    /// "btc", "lightning" or "btcpay".
-    var method: String
-    var txReference: String
-    var atMs: Int64
-    var signer: String
-    var signature: String
-
-    var canonicalBytes: Data {
-        PopopxCommerceSignature.canonical(
-            kind: "chan_tip",
-            parts: [channelId, videoId, String(amountSats), method, txReference, String(atMs), signer]
-        )
-    }
-
-    func isSignatureValid() -> Bool {
-        PopopxCommerceSignature.verify(
-            signatureBase64URL: signature, for: canonicalBytes, publicKeyBase64URL: signer
-        )
-    }
-
-    var isMethodKnown: Bool { ["btc", "lightning", "btcpay"].contains(method) }
-
-    static func make(channelId: String, videoId: String, amountSats: Int64, method: String,
-                     txReference: String) -> PopopxChannelTipFrame? {
-        guard amountSats > 0, amountSats <= Int64(PopopxChannelsLimits.maximumPriceSats),
-              ["btc", "lightning", "btcpay"].contains(method),
-              txReference.count <= PopopxChannelsLimits.maximumTipTxReferenceCharacters
-        else { return nil }
-        let signer = PopopxCommerceSignature.localPublicKeyBase64URL()
-        guard !signer.isEmpty else { return nil }
-        let atMs = Int64(Date().timeIntervalSince1970 * 1_000)
-        let canonical = PopopxCommerceSignature.canonical(
-            kind: "chan_tip",
-            parts: [channelId, videoId, String(amountSats), method, txReference, String(atMs), signer]
-        )
-        guard let signature = PopopxCommerceSignature.signatureBase64URL(for: canonical) else { return nil }
-        return PopopxChannelTipFrame(
-            channelId: channelId, videoId: videoId, amountSats: amountSats, method: method,
-            txReference: txReference, atMs: atMs, signer: signer, signature: signature
-        )
-    }
-}
-
-struct PopopxChannelWorkFrame: Codable, Hashable, Sendable {
-    static let kind = PopopxChannelsFrameKind.work
-    var channelId: String
-    var workMs: Int64
-    var fragmentsSwept: Int
-    var bytesRelayed: Int64
-    var fromMs: Int64
-    var toMs: Int64
-    var signer: String
-    var signature: String
-
-    var canonicalBytes: Data {
-        PopopxCommerceSignature.canonical(
-            kind: "chan_work",
-            parts: [channelId, String(workMs), String(fragmentsSwept), String(bytesRelayed),
-                    String(fromMs), String(toMs), signer]
-        )
-    }
-
-    func isSignatureValid() -> Bool {
-        PopopxCommerceSignature.verify(
-            signatureBase64URL: signature, for: canonicalBytes, publicKeyBase64URL: signer
-        )
-    }
-
-    static func make(channelId: String, report: PopopxChannelsWorkReport) -> PopopxChannelWorkFrame? {
-        let signer = PopopxCommerceSignature.localPublicKeyBase64URL()
-        guard !signer.isEmpty else { return nil }
-        let canonical = PopopxCommerceSignature.canonical(
-            kind: "chan_work",
-            parts: [channelId, String(report.workMs), String(report.fragmentsSwept),
-                    String(report.bytesRelayed), String(report.fromMs), String(report.toMs), signer]
-        )
-        guard let signature = PopopxCommerceSignature.signatureBase64URL(for: canonical) else { return nil }
-        return PopopxChannelWorkFrame(
-            channelId: channelId, workMs: report.workMs, fragmentsSwept: report.fragmentsSwept,
-            bytesRelayed: report.bytesRelayed, fromMs: report.fromMs, toMs: report.toMs,
-            signer: signer, signature: signature
-        )
-    }
-}
-
-struct PopopxChannelUnlockRequestFrame: Codable, Hashable, Sendable {
-    static let kind = PopopxChannelsFrameKind.unlockRequest
-    var channelId: String
-    var epoch: Int
-    var buyer: String
-    /// "credits" or "btcpay".
-    var method: String
-    /// The redemption proof this side holds: a compute-credits ticket transaction id, or a
-    /// BTCPay receipt token. Empty when the channel is free.
-    var proof: String
-    var atMs: Int64
-    var signer: String
-    var signature: String
-
-    var canonicalBytes: Data {
-        PopopxCommerceSignature.canonical(
-            kind: "chan_unlock_req",
-            parts: [channelId, String(epoch), buyer, method, proof, String(atMs), signer]
-        )
-    }
-
-    func isSignatureValid() -> Bool {
-        PopopxCommerceSignature.verify(
-            signatureBase64URL: signature, for: canonicalBytes, publicKeyBase64URL: signer
-        )
-    }
-
-    static func make(channelId: String, epoch: Int, method: String, proof: String) -> PopopxChannelUnlockRequestFrame? {
-        let signer = PopopxCommerceSignature.localPublicKeyBase64URL()
-        guard !signer.isEmpty else { return nil }
-        let atMs = Int64(Date().timeIntervalSince1970 * 1_000)
-        let canonical = PopopxCommerceSignature.canonical(
-            kind: "chan_unlock_req",
-            parts: [channelId, String(epoch), signer, method, proof, String(atMs), signer]
-        )
-        guard let signature = PopopxCommerceSignature.signatureBase64URL(for: canonical) else { return nil }
-        return PopopxChannelUnlockRequestFrame(
-            channelId: channelId, epoch: epoch, buyer: signer, method: method, proof: proof,
-            atMs: atMs, signer: signer, signature: signature
-        )
-    }
-}
-
-/// Decoding half of the marker frames. Accepts only a whole-string `::popopx_sys::` frame whose
-/// kind is one of ours; an ordinary sentence never reaches a decoder.
-enum PopopxChannelsFrameCodec {
-    struct Parsed {
-        var kind: PopopxChannelsFrameKind
-        var token: String
-    }
-
-    static func parse(wholeText text: String) -> Parsed? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix(PopopxChannelsLimits.marker) else { return nil }
-        let rest = trimmed.dropFirst(PopopxChannelsLimits.marker.count)
-        guard let separator = rest.range(of: "::") else { return nil }
-        guard let kind = PopopxChannelsFrameKind(rawValue: String(rest[..<separator.lowerBound])) else {
-            return nil
-        }
-        let token = String(rest[separator.upperBound...])
-        guard !token.isEmpty, token.count <= PopopxChannelsLimits.maximumFrameTokenCharacters else {
-            return nil
-        }
-        return Parsed(kind: kind, token: token)
-    }
-
-    static func wire<T: Encodable>(kind: PopopxChannelsFrameKind, frame: T) -> String? {
-        guard let data = try? PopopxChannelsManifest.canonicalEncoder.encode(frame) else { return nil }
-        let token = data.popopxBase64URL
-        guard token.count <= PopopxChannelsLimits.maximumFrameTokenCharacters else { return nil }
-        return "\(PopopxChannelsLimits.marker)\(kind.rawValue)::\(token)"
-    }
-
-    static func decode<T: Decodable>(_ type: T.Type, token: String) -> T? {
-        guard let data = Data(popopxBase64URL: token) else { return nil }
-        return try? JSONDecoder().decode(T.self, from: data)
-    }
-}
-
-// MARK: - Compute work
-
-/// One completed stretch of on-device work for a creator: an integrity sweep over the ciphertext
-/// fragments this phone already cached (re-hashing them against the manifest) plus whatever this
-/// phone relayed to other fans through the mirror server. Both are real work this build performs;
-/// transcoding and subtitle jobs are reserved wire values a later build can add.
-struct PopopxChannelsWorkReport: Codable, Hashable, Sendable {
-    var channelId: String
-    var workMs: Int64
-    var fragmentsSwept: Int
-    var bytesRelayed: Int64
-    var fromMs: Int64
-    var toMs: Int64
-}
-
-/// The eligibility rule, pure so it is testable without a radio or a battery: compute tips only
-/// run on Wi-Fi, and either while charging or — with an explicit user confirmation — above 50%.
-struct PopopxChannelsWorkPolicy {
-    enum Verdict: Equatable, Sendable {
-        case allowed(VerdictReason)
-        case refused(VerdictReason)
-    }
-
-    enum VerdictReason: Equatable, Sendable {
-        case chargingOnWiFi
-        case batteryOnWiFi
-        case notOnWiFi
-        case batteryTooLow
-    }
-
-    static let lowBatteryConfirmationFloor: Float = 0.5
-
-    static func evaluate(isWiFi: Bool, isCharging: Bool, batteryLevel: Float,
-                         lowBatteryConfirmed: Bool) -> Verdict {
-        guard isWiFi else { return .refused(.notOnWiFi) }
-        if isCharging { return .allowed(.chargingOnWiFi) }
-        // A negative level is UIDevice's "unknown"; unknown is not a licence to spend battery.
-        guard batteryLevel > lowBatteryConfirmationFloor, lowBatteryConfirmed else {
-            return .refused(.batteryTooLow)
-        }
-        return .allowed(.batteryOnWiFi)
-    }
-}
-
-// MARK: - Errors
-
-enum PopopxChannelsError: Error, LocalizedError, Hashable {
-    case manifestRefused(PopopxChannelsManifest.Refusal)
-    case keyUnavailable
-    case keySignature
-    case fragmentHash(index: Int)
-    case fragmentLength(index: Int)
-    case fragmentDecrypt(index: Int)
-    case sourcesExhausted
-    case creditsConflict
-    case creditsUnavailable
-    case notUnlocked
-    case orderGatewayUnavailable
-    case orderRejected
-    case orderNotPaid
-    case receiptRefused
-    case downloadAborted
-
-    var errorDescription: String? {
-        switch self {
-        case let .manifestRefused(reason): return "channel manifest refused: \(reason.rawValue)"
-        case .keyUnavailable: return "the channel key has not arrived yet"
-        case .keySignature: return "the channel key signature does not verify"
-        case let .fragmentHash(index): return "fragment \(index) failed its SHA-256 check"
-        case let .fragmentLength(index): return "fragment \(index) has the wrong length"
-        case let .fragmentDecrypt(index): return "fragment \(index) did not decrypt"
-        case .sourcesExhausted: return "no source served every fragment"
-        case .creditsConflict: return "this channel was paid for under a different identity key"
-        case .creditsUnavailable: return "not enough compute credits"
-        case .notUnlocked: return "the channel is locked"
-        case .orderGatewayUnavailable: return "no payment gateway is configured"
-        case .orderRejected: return "the payment gateway rejected the order"
-        case .orderNotPaid: return "the order is not paid yet"
-        case .receiptRefused: return "the payment receipt did not verify"
-        case .downloadAborted: return "the download was aborted"
-        }
+    static func instantMillis(_ text: String) -> Int64? {
+        PopopxWireInstant.millis(text)
     }
 }
 
 // MARK: - Copy
 
-/// Every phrase this module draws. English source text is the catalogue key, one spelling each.
+/// Every phrase this module draws. English source text is the catalogue key, one spelling each —
+/// keys reused from the previous round already exist in all shipped `.lproj` files.
 enum ChannelsCopy {
     static let entryTitle = NSLocalizedString("Channels", comment: "discover entry: video channels")
     static let entrySubtitle = NSLocalizedString(
         "Private video channels from creators you follow, decrypted on this device",
         comment: "discover entry subtitle"
-    )
-    static let entryFooter = NSLocalizedString(
-        "Updates arrive from your bonded Mac as signed frames. Videos are fetched as encrypted fragments and decrypted here.",
-        comment: "discover entry footer"
     )
     static let feedEmptyTitle = NSLocalizedString("No channel updates yet", comment: "channels feed empty title")
     static let feedEmptyBody = NSLocalizedString(
@@ -822,22 +637,137 @@ enum ChannelsCopy {
     static let tip = NSLocalizedString("Tip", comment: "channels: tip action")
     static let unlock = NSLocalizedString("Unlock", comment: "channels: unlock action")
     static let settings = NSLocalizedString("Channel settings", comment: "channels: settings sheet title")
-    static let settingsGatewayTitle = NSLocalizedString(
-        "Payment gateway", comment: "channels settings: gateway section title"
+
+    static let lockedTitle = NSLocalizedString("Locked channel", comment: "channels player: locked overlay title")
+    static let lockedBody = NSLocalizedString(
+        "This video is encrypted. Unlock the channel to play it.", comment: "channels player: locked overlay body"
     )
-    static let settingsGatewayPlaceholder = NSLocalizedString(
-        "https://gateway.example.com", comment: "channels settings: gateway URL field"
+    static let downloadProgress = NSLocalizedString(
+        "Decrypting fragments…", comment: "channels player: download progress label"
     )
-    static let settingsGatewayExplainer = NSLocalizedString(
-        "Off by default. When you configure your own BTCPay-compatible gateway and turn this on, paid channels offer a bitcoin option beside compute credits.",
-        comment: "channels settings: gateway footnote"
+    static let downloadFailed = NSLocalizedString(
+        "The fragments could not be verified from any source.", comment: "channels player: download failed"
     )
-    static let settingsEnableGateway = NSLocalizedString(
-        "Offer bitcoin payments through this gateway", comment: "channels settings: gateway toggle"
+    static let playbackFetchFailed = NSLocalizedString(
+        "The encrypted fragment could not be downloaded.", comment: "channels player: fragment fetch failed"
+    )
+    static let playbackKeyMissing = NSLocalizedString(
+        "This video has no content key on this device yet.", comment: "channels player: key missing"
+    )
+    static let playbackDecryptFailed = NSLocalizedString(
+        "The encrypted fragment could not be decrypted.", comment: "channels player: decrypt failed"
+    )
+
+    static let commentTitle = NSLocalizedString("Send a comment", comment: "channels comment: sheet title")
+    static let commentPlaceholder = NSLocalizedString(
+        "This goes to the creator over the encrypted chat, not as a public comment.",
+        comment: "channels comment: field placeholder"
+    )
+    static let commentSend = NSLocalizedString("Send", comment: "channels comment: send button")
+    static let commentSent = NSLocalizedString("Comment sent", comment: "channels comment: sent confirmation")
+    static let commentFailed = NSLocalizedString(
+        "The comment could not be sent. Pair your Mac Node first.", comment: "channels comment: send failed"
+    )
+
+    static let tipTitle = NSLocalizedString("Support this creator", comment: "channels tip: sheet title")
+    static let tipNoAddress = NSLocalizedString(
+        "The creator has not published a payment address for this channel.", comment: "channels tip: no address"
+    )
+    static let tipRouteBitcoin = NSLocalizedString("Bitcoin", comment: "channels tip: route bitcoin")
+    static let tipRouteLightning = NSLocalizedString("Lightning", comment: "channels tip: route lightning")
+    static let tipRouteBTCPay = NSLocalizedString("BTCPay", comment: "channels tip: route btcpay")
+    static let tipSats = NSLocalizedString("sats", comment: "channels tip: satoshi unit")
+    static func tipAmountLabel(_ sats: Int64) -> String {
+        String(format: NSLocalizedString("%lld sats", comment: "channels tip: amount chip"), sats)
+    }
+    static func tipReference(_ reference: String) -> String {
+        String(format: NSLocalizedString("Reference · %@", comment: "channels tip: reference line"), reference)
+    }
+    static let tipLightningHint = NSLocalizedString(
+        "Pay this Lightning address from your wallet; enter the amount there.",
+        comment: "channels tip: lightning hint"
+    )
+    static let tipWalletMissing = NSLocalizedString(
+        "No wallet app on this device accepted the payment link.", comment: "channels tip: no wallet"
+    )
+    static let tipPaidAction = NSLocalizedString(
+        "I have paid — send the receipt", comment: "channels tip: confirm payment button"
+    )
+    static let tipReceiptNote = NSLocalizedString(
+        "The receipt records your own declaration; the creator reconciles it on their side.",
+        comment: "channels tip: receipt note"
+    )
+    static let tipReceiptSent = NSLocalizedString(
+        "Receipt sent to the creator over the encrypted chat.", comment: "channels tip: receipt confirmation"
+    )
+    static let tipReceiptFailed = NSLocalizedString(
+        "Could not send the receipt. Pair your Mac Node first.", comment: "channels tip: receipt failed"
+    )
+    static let tipOpenWallet = NSLocalizedString("Open wallet", comment: "channels tip: open wallet button")
+    static let needNodeContact = NSLocalizedString(
+        "Pair your Mac Node to send this to the creator.", comment: "channels: no node contact"
+    )
+
+    static let computeTitle = NSLocalizedString("Tip with compute, not money", comment: "channels compute tip: title")
+    static let computeBody = NSLocalizedString(
+        "While this phone is on Wi-Fi and charging, it relays cached encrypted fragments to other subscribers. The creator receives a signed work report and can issue a badge or unlock time.",
+        comment: "channels compute tip: body"
+    )
+    static let computeStart = NSLocalizedString("Start", comment: "channels compute tip: start button")
+    static let computeStop = NSLocalizedString("Turn off", comment: "channels compute tip: stop button")
+    static let computeRequiresWiFi = NSLocalizedString(
+        "Requires Wi-Fi", comment: "channels compute tip: requires wifi"
+    )
+    static let computeRequiresCharging = NSLocalizedString(
+        "Requires charging, or above 50% battery after your confirmation",
+        comment: "channels compute tip: requires charging"
+    )
+    static let computeConfirmBattery = NSLocalizedString(
+        "Use battery above 50% for a compute tip?", comment: "channels compute tip: battery confirmation"
+    )
+    static let computeConfirmBody = NSLocalizedString(
+        "Battery is above 50 percent and the phone is not charging. Relaying uses battery and network.",
+        comment: "channels compute tip: battery confirmation body"
+    )
+    static let computePending = NSLocalizedString(
+        "Compute tipping is on. Only cached encrypted fragments of videos you follow are mirrored; turning off Wi-Fi or power stops it at once.",
+        comment: "channels compute tip: enabled state"
+    )
+    static let computeRecheck = NSLocalizedString("Re-check", comment: "channels compute tip: refresh status")
+    static func computeRelayedTotal(_ text: String) -> String {
+        String(format: NSLocalizedString("Relayed so far: %@", comment: "channels compute tip: relayed total"), text)
+    }
+    static let computeStopNote = NSLocalizedString(
+        "Relaying stops immediately when Wi-Fi or power is removed.",
+        comment: "channels compute tip: stop note"
+    )
+
+    static let settingsNodeTitle = NSLocalizedString("Mac Node", comment: "channels settings: node section")
+    static let settingsPublicKey = NSLocalizedString("Public key", comment: "channels settings: node public key")
+    static let settingsFingerprint = NSLocalizedString(
+        "Fingerprint", comment: "channels settings: node key fingerprint"
+    )
+    static let settingsVideos = NSLocalizedString("Videos", comment: "channels settings: video count")
+    static let settingsUpdated = NSLocalizedString("Updated", comment: "channels settings: last update time")
+    static let settingsRoutes = NSLocalizedString(
+        "Payment details", comment: "channels settings: tips manifest routes"
+    )
+    static let settingsNoRoutes = NSLocalizedString(
+        "No payment details from the creator yet.", comment: "channels settings: no tips manifest"
+    )
+    static let settingsKeyChanged = NSLocalizedString(
+        "The creator's signing key changed since the last verified update. Review the new key before trusting new videos.",
+        comment: "channels settings: key rotation warning"
+    )
+    static let settingsClearCache = NSLocalizedString(
+        "Clear cached fragments", comment: "channels settings: clear cache button"
+    )
+    static let settingsCacheCleared = NSLocalizedString(
+        "Cached fragments cleared", comment: "channels settings: cache cleared"
     )
     static let settingsMirrorTitle = NSLocalizedString("Help other fans", comment: "channels settings: mirror title")
     static let settingsMirrorExplainer = NSLocalizedString(
-        "While on Wi-Fi and charging (or above 50% battery, after you confirm), this phone can pass cached encrypted fragments to other subscribers of the same channel. It never serves fragments of a channel you have not unlocked, and it never serves decrypted content.",
+        "While on Wi-Fi and charging (or above 50% battery, after you confirm), this phone can pass cached encrypted fragments to other subscribers. It never serves decrypted content.",
         comment: "channels settings: mirror footnote"
     )
     static let settingsEnableMirror = NSLocalizedString(
@@ -849,92 +779,43 @@ enum ChannelsCopy {
             fragmentsServed, bytesServed
         )
     }
+
     static let unlockTitle = NSLocalizedString("Unlock this channel", comment: "channels unlock: sheet title")
-    static func unlockBody(_ title: String, _ credits: Int) -> String {
+    static let unlockBody = NSLocalizedString(
+        "Choose a plan. The order code goes to the payment bot in your chat, and the signed receipt arrives the same way. This device forwards it to your Mac Node to receive the channel key.",
+        comment: "channels unlock: body"
+    )
+    static let unlockWithBitcoin = NSLocalizedString(
+        "Unlock with Bitcoin", comment: "channels unlock: plans section"
+    )
+    static func unlockPlan(_ price: String, _ days: Int) -> String {
+        String(format: NSLocalizedString("%1$@ · %2$lld days", comment: "channels unlock: plan row"), price, days)
+    }
+    static let unlockOrderCode = NSLocalizedString("Order code", comment: "channels unlock: order token title")
+    static let unlockOrderHint = NSLocalizedString(
+        "Show this code to the payment bot in your chat. The signed v2 receipt arrives as a message, and this device sends it to your Mac Node.",
+        comment: "channels unlock: order instructions"
+    )
+    static let unlockWaiting = NSLocalizedString(
+        "Waiting for the signed receipt…", comment: "channels unlock: waiting for receipt"
+    )
+    static func unlockActiveUntil(_ date: String) -> String {
         String(
             format: NSLocalizedString(
-                "Unlock %1$@ with %2$lld Compute Credits. The key is issued by the creator and checked against their channel signature on this device.",
-                comment: "channels unlock: body with credits price"
+                "Subscription active until %@", comment: "channels unlock: active membership"
             ),
-            title, credits
+            date
         )
     }
-    static func unlockCreditsAction(_ credits: Int) -> String {
-        String(format: NSLocalizedString("Unlock for %lld Compute Credits", comment: "channels unlock: credits button"), credits)
-    }
-    static let unlockBitcoinAction = NSLocalizedString(
-        "Pay with Bitcoin (BTCPay)", comment: "channels unlock: bitcoin button"
+    static let unlockTipNote = NSLocalizedString(
+        "Tips are sent from the Tip sheet with a custom amount.", comment: "channels unlock: tip note"
     )
-    static let unlockKeyFetching = NSLocalizedString("Requesting the channel key…", comment: "channels unlock: progress")
-    static let unlockKeyFailed = NSLocalizedString(
-        "The creator has not issued the key yet. Try again in a moment.", comment: "channels unlock: key failed"
+    static let unlockSubscriptionSettled = NSLocalizedString(
+        "Signed receipt received and forwarded to your Mac Node.", comment: "channels unlock: receipt settled"
     )
-    static let lockedTitle = NSLocalizedString("Locked channel", comment: "channels player: locked overlay title")
-    static let lockedBody = NSLocalizedString(
-        "This video is encrypted. Unlock the channel to play it.", comment: "channels player: locked overlay body"
+    static let unlockReceiptInvalid = NSLocalizedString(
+        "The receipt signature did not verify.", comment: "channels unlock: invalid receipt"
     )
-    static let downloadProgress = NSLocalizedString(
-        "Decrypting fragments…", comment: "channels player: download progress label"
-    )
-    static let downloadFailed = NSLocalizedString(
-        "The fragments could not be verified from any source.", comment: "channels player: download failed"
-    )
-    static let commentTitle = NSLocalizedString("Send a comment", comment: "channels comment: sheet title")
-    static let commentPlaceholder = NSLocalizedString(
-        "This goes to the creator over the encrypted chat, not as a public comment.",
-        comment: "channels comment: field placeholder"
-    )
-    static let commentSend = NSLocalizedString("Send", comment: "channels comment: send button")
-    static let commentSent = NSLocalizedString("Comment sent", comment: "channels comment: sent confirmation")
-    static let tipTitle = NSLocalizedString("Support this creator", comment: "channels tip: sheet title")
-    static let tipMoney = NSLocalizedString("Send bitcoin", comment: "channels tip: money tab")
-    static let tipCompute = NSLocalizedString("Use compute", comment: "channels tip: compute tab")
-    static let tipAmount = NSLocalizedString("Amount", comment: "channels tip: amount label")
-    static let tipSats = NSLocalizedString("sats", comment: "channels tip: satoshi unit")
-    static let tipAddressBTC = NSLocalizedString("Bitcoin address", comment: "channels tip: on-chain address label")
-    static let tipAddressLightning = NSLocalizedString("Lightning address", comment: "channels tip: lightning label")
-    static let tipNoAddress = NSLocalizedString(
-        "The creator has not published a payment address for this channel.", comment: "channels tip: no address"
-    )
-    static let tipPaidAction = NSLocalizedString(
-        "I have paid — send the receipt", comment: "channels tip: confirm payment button"
-    )
-    static let tipReceiptSent = NSLocalizedString(
-        "Receipt sent to the creator over the encrypted chat.", comment: "channels tip: receipt confirmation"
-    )
-    static let tipBTCPayAction = NSLocalizedString("Open a BTCPay invoice", comment: "channels tip: btcpay button")
-    static let tipOpenInvoice = NSLocalizedString("Open invoice", comment: "channels tip: open invoice link")
-    static let tipInvoiceWaiting = NSLocalizedString(
-        "Waiting for the gateway to confirm payment…", comment: "channels tip: invoice status"
-    )
-    static let computeTitle = NSLocalizedString(
-        "Tip with compute, not money", comment: "channels compute tip: title"
-    )
-    static let computeBody = NSLocalizedString(
-        "While this phone is on Wi-Fi and charging, it re-verifies cached encrypted fragments and relays them to other subscribers. The creator receives a signed work report and can issue a badge or unlock time.",
-        comment: "channels compute tip: body"
-    )
-    static let computeStart = NSLocalizedString("Start helping", comment: "channels compute tip: start button")
-    static let computeStop = NSLocalizedString("Stop and send report", comment: "channels compute tip: stop button")
-    static func computeProgress(_ fragmentsVerified: Int, _ megabytesRelayed: Int64) -> String {
-        String(
-            format: NSLocalizedString("%lld fragments verified · %lld MB relayed", comment: "channels compute tip: progress line"),
-            fragmentsVerified, megabytesRelayed
-        )
-    }
-    static let computeRefusedNoWiFi = NSLocalizedString(
-        "Connect to Wi-Fi first — compute tips never run on cellular.", comment: "channels compute tip: refused wifi"
-    )
-    static let computeRefusedBattery = NSLocalizedString(
-        "Plug in, or confirm this is fine above 50% battery.", comment: "channels compute tip: refused battery"
-    )
-    static let computeConfirmBattery = NSLocalizedString(
-        "Use battery above 50% for a compute tip?", comment: "channels compute tip: battery confirmation"
-    )
-    static let computeGrantBadge = NSLocalizedString("Compute supporter", comment: "channels compute: badge fallback")
-    static func computeGrantUnlock(_ hours: Int) -> String {
-        String(format: NSLocalizedString("Unlocked for %lld hours", comment: "channels compute: grant line"), hours)
-    }
-    static let tipsHistoryTitle = NSLocalizedString("Recent support", comment: "channels tip: history title")
-    static let followCreator = NSLocalizedString("Follow", comment: "channels feed: follow hint button")
+    static let unlockInvalidChannel = NSLocalizedString(
+        "This channel id cannot carry a v2 order.", comment: "channels unlock: invalid target")
 }

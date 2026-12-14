@@ -3061,9 +3061,9 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     await receiveFile(user: user, fileId: fileId, auto: true)
                 }
             }
-            // `channels.json` rides the same lane as `feed.json`, under the same bond gate: each
-            // manifest inside verifies against the creator's Ed25519 key before it is stored, so
-            // the download exception is the sender, exactly as above.
+            // `channels.json` / `manifest.json` ride the same lane as `feed.json`, under the same
+            // bond gate: each snapshot verifies against the creator's Ed25519 key before it is
+            // stored, so the download exception is the sender, exactly as above.
             if let artifact = popopxChannelsArtifact(cInfo, cItem) {
                 let fileId = artifact.fileId
                 let chatId = cInfo.apiId
@@ -3126,8 +3126,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     if signalIncoming && signalChatType == .direct {
                         PopopxAutoReplyCoordinator.shared.observeIncoming(contactId: signalChatId, text: text)
                     }
-                    // Mount point of Channels (the `::popopx_sys::CHAN_*_V1` frames: likes, tip
-                    // receipts, work reports, unlock requests and grants). Sixth in the same block,
+                    // Mount point of Channels (v2 channel receipts `popopx://btcpay?kind=receipt&v=2`
+                    // from the payment bot, bridged to the Mac Node). Sixth in the same block,
                     // same reason as the five above: one site owns the text read and the main-actor
                     // hop. `sent` rides along so the sender's own echo can be suppressed without
                     // deleting the bubble it just appended.
@@ -4772,7 +4772,7 @@ private func ingestPopopxNodeFeed(_ aChatItem: AChatItem) {
 private func popopxChannelsArtifact(_ cInfo: ChatInfo, _ cItem: ChatItem) -> CIFile? {
     guard cInfo.chatType == .direct, let file = cItem.file,
           file.fileStatus == .rcvInvitation, file.fileProtocol == .xftp else { return nil }
-    return PopopxChannelsUpdate.isArtifact(fileName: file.fileName, byteCount: file.fileSize)
+    return PopopxChannelsInbox.isArtifact(fileName: file.fileName, byteCount: file.fileSize)
         ? file : nil
 }
 
@@ -4780,14 +4780,15 @@ private func popopxChannelsArtifact(_ aChatItem: AChatItem) -> CIFile? {
     guard aChatItem.chatInfo.chatType == .direct, let file = aChatItem.chatItem.file,
           file.fileProtocol == .xftp, file.fileStatus == .rcvComplete,
           file.loaded,
-          PopopxChannelsUpdate.isArtifact(fileName: file.fileName, byteCount: file.fileSize)
+          PopopxChannelsInbox.isArtifact(fileName: file.fileName, byteCount: file.fileSize)
     else { return nil }
     return file
 }
 
-/// Reads and ingests one delivered update, then removes every byte of it this device kept —
+/// Reads and ingests one delivered artifact, then removes every byte of it this device kept —
 /// the same decrypt-read-cleanup path as `ingestPopopxNodeFeed`. Verification happens inside
-/// `PopopxChannelsStore.ingest`; this function never decides whether a manifest is authentic.
+/// `PopopxChannelsInbox.ingestArtifact` (schema picks the channels or tips wire); this function
+/// never decides whether an artifact is authentic.
 @MainActor
 private func ingestPopopxChannels(_ aChatItem: AChatItem) {
     guard let file = popopxChannelsArtifact(aChatItem), let stored = file.fileSource else { return }
