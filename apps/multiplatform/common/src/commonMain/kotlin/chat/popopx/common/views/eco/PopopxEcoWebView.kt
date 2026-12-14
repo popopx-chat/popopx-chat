@@ -13,7 +13,9 @@ import androidx.compose.ui.Modifier
  * user to the service account, so leaking it to a third-party process would leak the credential.
  *
  * The Android actual therefore keeps the page in-process and narrows what that process may reach: http/https
- * only, no file or content URIs, no DOM storage, no cache, and no navigation to another scheme.
+ * only, no file or content URIs, no cache, and no navigation to another scheme. DOM storage stays off unless
+ * the caller names one page that needs it: the BTCPay checkout ([allowDomStorage] from the payment lane)
+ * keeps its per-page state there, while the signed service page never has.
  */
 @Composable
-expect fun PopopxEcoWebView(url: String, modifier: Modifier = Modifier)
+expect fun PopopxEcoWebView(url: String, modifier: Modifier = Modifier, allowDomStorage: Boolean = false)

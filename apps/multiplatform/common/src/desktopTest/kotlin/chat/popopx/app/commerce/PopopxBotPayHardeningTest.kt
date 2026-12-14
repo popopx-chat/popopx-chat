@@ -127,4 +127,18 @@ class PopopxBotPayHardeningTest {
     val next = PopopxBotPay.serializeOrders { "ran" }
     assertEquals("ran", next, "the gate is released on every path; no waiter leaks")
   }
+
+  @Test
+  fun theAssistantBarHidesOnlyOnThePaymentBotsOwnChat() {
+    val prefix = "https://smp9.example.invalid/a#bot"
+    // The invite link the chat was created from, with and without the certificate parameter, plus a
+    // canonical /contact#/ address: all three are the bot's own conversation.
+    assertTrue(PopopxBotPay.hidesAssistant("$prefix?c=cs", prefix))
+    assertTrue(PopopxBotPay.hidesAssistant(prefix, prefix))
+    assertTrue(PopopxBotPay.hidesAssistant("https://popopx.chat/contact#/Zm9vYmFy", "https://popopx.chat/contact#/Zm9vYmFy"))
+    // Every other chat keeps its bar: a different address, the same host under another path, no address.
+    assertFalse(PopopxBotPay.hidesAssistant("https://smp1.example.invalid/a#other?c=cs", prefix))
+    assertFalse(PopopxBotPay.hidesAssistant(null, prefix))
+    assertFalse(PopopxBotPay.hidesAssistant("$prefix?c=cs", null), "no sealed address means no bot chat to hide")
+  }
 }

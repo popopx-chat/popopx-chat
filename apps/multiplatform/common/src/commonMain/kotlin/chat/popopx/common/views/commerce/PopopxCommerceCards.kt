@@ -18,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -685,7 +684,6 @@ private fun PopopxBotInvoiceCard(invoice: PopopxBotInvoice, context: PopopxComme
     LaunchedEffect(invoice.invoiceId, contactId) { orders.bindInvoice(invoice, contactId) }
   }
   val status = invoice.status(orders.orderForInvoice(invoice.invoiceId), commerceNowMs())
-  val uriHandler = LocalUriHandler.current
   val title = when {
     invoice.sku.isBadge -> stringResource(
       MR.strings.commerce_badge_days_product,
@@ -745,14 +743,14 @@ private fun PopopxBotInvoiceCard(invoice: PopopxBotInvoice, context: PopopxComme
           MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
         )
         CommerceActionButton(stringResource(MR.strings.commerce_bot_pay_checkout), loading = false) {
-          runCatching { uriHandler.openUri(invoice.checkoutUrl) }
+          showPopopxBotCheckoutSheet(invoice)
         }
       }
       else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (invoice.methods.isEmpty()) {
           // No usable payment link means the native sheet would hold nothing but the checkout fallback.
           CommerceActionButton(stringResource(MR.strings.commerce_bot_pay_checkout), loading = false, primary = true) {
-            runCatching { uriHandler.openUri(invoice.checkoutUrl) }
+            showPopopxBotCheckoutSheet(invoice)
           }
         } else {
           CommerceActionButton(stringResource(MR.strings.commerce_bot_invoice_pay), loading = false, primary = true) {

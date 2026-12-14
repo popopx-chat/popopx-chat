@@ -1,6 +1,5 @@
 package chat.popopx.common.mesh
 
-import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -846,13 +845,8 @@ private class PopopxBLETransportAndroid(
   /** Null when the radio may be used. Which permission is missing is the UI's message, not this class's. */
   private fun missingPermissions(): String? {
     val context = context ?: return null
-    val needed =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
-      } else {
-        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-      }
-    return needed.firstOrNull { guarded { context.checkSelfPermission(it) } != PackageManager.PERMISSION_GRANTED }
+    return PopopxMeshPermissionPolicy.radioRequirements(Build.VERSION.SDK_INT)
+      .firstOrNull { guarded { context.checkSelfPermission(it) } != PackageManager.PERMISSION_GRANTED }
   }
 
   private fun scanner(): BluetoothLeScanner? = guarded { adapter?.bluetoothLeScanner }

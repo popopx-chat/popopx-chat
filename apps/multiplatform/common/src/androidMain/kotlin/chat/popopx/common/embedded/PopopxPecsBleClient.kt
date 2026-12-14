@@ -36,9 +36,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * ```
  *
  * Permission gate: every call runs behind `PopopxMeshRadioGate.ensureReady()` at the UI layer —
- * `BLUETOOTH_SCAN` + `BLUETOOTH_CONNECT` from API 31, `ACCESS_FINE_LOCATION` at or below 30 — and
- * every stack call the platform gates with a permission is wrapped so a stale grant surfaces as a
- * [PopopxPecsBleException], never a crash.
+ * `BLUETOOTH_SCAN` + `BLUETOOTH_CONNECT` + `ACCESS_FINE_LOCATION` from API 31 (the manifest does not
+ * claim `neverForLocation`), `ACCESS_FINE_LOCATION` alone at or below 30 — and every stack call the
+ * platform gates with a permission is wrapped so a stale grant surfaces as a [PopopxPecsBleException],
+ * never a crash.
  */
 class PopopxPecsBleException(message: String) : Exception(message)
 

@@ -13,13 +13,13 @@ import java.io.ByteArrayInputStream
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-actual fun PopopxEcoWebView(url: String, modifier: Modifier) {
+actual fun PopopxEcoWebView(url: String, modifier: Modifier, allowDomStorage: Boolean) {
   AndroidView(
     modifier = modifier,
     factory = { context ->
       WebView(context).apply {
         settings.javaScriptEnabled = true
-        settings.domStorageEnabled = false
+        settings.domStorageEnabled = allowDomStorage
         settings.databaseEnabled = false
         settings.allowFileAccess = false
         settings.allowContentAccess = false

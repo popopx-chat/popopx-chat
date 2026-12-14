@@ -100,6 +100,16 @@ object PopopxBotPay {
   }
 
   /**
+   * The payment bot's conversation shows no assistant surface. The whisper bar — with its `@助理`
+   * summon, live indicator and per-chat auto-reply controls — exists to draft words for a person;
+   * this chat's other side is a checkout counter that only parses order and settlement lines, so
+   * the bar would offer a conversation the bot cannot have. Identity follows the order lane's rule
+   * ([botLinkPrefix]); the explicit [prefix] lets the desktop tests pin it without the sealed address.
+   */
+  internal fun hidesAssistant(contactLink: String?, prefix: String? = botLinkPrefix()): Boolean =
+    prefix != null && contactLink != null && contactLink.startsWith(prefix)
+
+  /**
    * The reuse rule, pure so the desktop tests can pin it without a core: the first direct chat whose
    * contact link starts with [prefix] and whose CONTACT (not the chat-level compose gate) reports a
    * working sender queue.

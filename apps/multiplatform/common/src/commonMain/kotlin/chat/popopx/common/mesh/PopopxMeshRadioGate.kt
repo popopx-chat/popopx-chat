@@ -18,7 +18,10 @@ enum class PopopxRadioReadiness {
   /** A runtime permission the radio needs was not granted (and the system dialog has now been asked). */
   PERMISSIONS_MISSING,
 
-  /** Android 10 and below tie BLE scanning to the system Location services switch, which is off. */
+  /**
+   * The system Location-services switch is off. Scanning is only trusted with it on at every supported API
+   * level: the manifest does not claim `neverForLocation`, so Android 12+ keeps the location coupling.
+   */
   LOCATION_SERVICES_OFF,
 
   /** The adapter itself is off; the app cannot flip it, only ask. */
@@ -40,7 +43,7 @@ interface PopopxMeshRadioGate {
   /** Requests whatever is missing and suspends until the system dialogs are answered. */
   suspend fun ensureReady(): PopopxRadioReadiness
 
-  /** The system's Location-services page (the switch a scan on API<=30 needs). */
+  /** The system's Location-services page (the switch a scan needs on every supported level). */
   fun openLocationServices()
 
   /** The system's Bluetooth page — on Android this is the "turn Bluetooth on?" request. */

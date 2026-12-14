@@ -201,8 +201,8 @@ private fun PopopxBotPaymentSheet(invoice: PopopxBotInvoice, close: () -> Unit) 
           }
           PopopxSecondaryButton(
             text = stringResource(MR.strings.commerce_bot_pay_checkout),
-            icon = MR.images.ic_arrow_outward,
-            onClick = { runCatching { uriHandler.openUri(invoice.checkoutUrl) } },
+            icon = MR.images.ic_cart,
+            onClick = { close(); showPopopxBotCheckoutSheet(invoice) },
             modifier = Modifier.fillMaxWidth(),
           )
           if (state is PopopxBotInvoiceStatus.Open && link != null) {

@@ -1,6 +1,5 @@
 package chat.popopx.common.mesh
 
-import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -19,7 +18,8 @@ import kotlinx.coroutines.CompletableDeferred
 
 /**
  * The runtime half of [PopopxMeshRadioGate]: the `RequestMultiplePermissions` dialog, the Location-services
- * switch (only relevant at or below API 30, where a BLE scan requires it), and the adapter state.
+ * switch (a scan is only trusted with it on, at every supported API level — see
+ * [PopopxMeshPermissionPolicy.scanNeedsLocationServices]), and the adapter state.
  */
 private class PopopxMeshRadioGateAndroid(private val context: Context) : PopopxMeshRadioGate {
   private var launchPermissions: ((Array<String>) -> Unit)? = null
@@ -35,12 +35,7 @@ private class PopopxMeshRadioGateAndroid(private val context: Context) : PopopxM
   }
 
   private fun requiredPermissions(): List<String> =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
-    } else {
-      // Below S the scan is gated on location instead; BLUETOOTH/BLUETOOTH_ADMIN are install-time grants.
-      listOf(Manifest.permission.ACCESS_FINE_LOCATION)
-    }
+    PopopxMeshPermissionPolicy.runtimeGrantRequests(Build.VERSION.SDK_INT)
 
   private fun missingPermissions(): List<String> =
     requiredPermissions().filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
@@ -66,11 +61,12 @@ private class PopopxMeshRadioGateAndroid(private val context: Context) : PopopxM
   }
 
   /**
-   * Location-scan coupling stops at API 31: from S on, `BLUETOOTH_SCAN` replaced the location requirement,
-   * so the check runs only where the platform still has it.
+   * The switch is checked on every level [PopopxMeshPermissionPolicy.scanNeedsLocationServices] names: the
+   * manifest does not claim `neverForLocation`, so `BLUETOOTH_SCAN` alone does not restore scan results on
+   * Android 12+ the way it would if the flag were set.
    */
   private fun locationServicesOn(): Boolean {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return true
+    if (!PopopxMeshPermissionPolicy.scanNeedsLocationServices(Build.VERSION.SDK_INT)) return true
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return true
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       manager.isLocationEnabled
