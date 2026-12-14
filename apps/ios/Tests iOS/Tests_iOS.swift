@@ -48,7 +48,13 @@ class Tests_iOS: XCTestCase {
 /// (c) the reply quote strip and the attachment preview strip draw above the input bar and never overlap it.
 ///
 /// Locators trust accessibilityIdentifier only: language-independent, a reskin never moves an anchor.
-/// `popopx.inputBar.textField` / `.sendButton` / `.plusButton`, `popopx.bubble.channel`.
+/// `popopx.inputBar.textField` / `.sendButton` / `.voiceButton` / `.plusButton`, `popopx.bubble.channel`.
+///
+/// "The sent bubble appeared" has two witnesses, because a chat's rows do not always expose their text to
+/// accessibility (measured on iPhone 15 Pro / iOS 27.2.1: the chat renders the classic layout, every row's AX
+/// label is blank, yet the bubble is visibly on screen). Tier 1 finds an AX element whose label carries the
+/// text; tier 2 long-presses the newest row, taps Reply, and reads the text off the quote strip above the
+/// input bar. T1 needs the modern bubble to check the badge, so on a classic-layout chat it skips with evidence.
 ///
 /// Before running them: legs one through four need a device holding a 1:1 chat with an active contact -- adding a friend is a real SMP
 /// handshake, the peer lives on another device, and this device cannot create that contact. With no such chat those four legs call `XCTSkip` and tell the truth,
@@ -59,6 +65,7 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
     private enum Anchor {
         static let field = "popopx.inputBar.textField"
         static let send = "popopx.inputBar.sendButton"
+        static let voice = "popopx.inputBar.voiceButton"
         static let plus = "popopx.inputBar.plusButton"
         static let badge = "popopx.bubble.channel"
         static let headerPlus = "popopx.header.plus"
@@ -106,21 +113,22 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
     func testT1PlainBubbleCarriesChannelBadge() throws {
         let chat = try openEligibleDirectChat(tag: "T1")
         let text = "\(markerPrefix)-\(UUID().uuidString.prefix(6))"
-        try typeAndSend(text)
-
-        let bubble = try waited(app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch,
-                                15, "T1 the sent '\(text)' never appeared in chat '\(chat)'")
-        let badges = anchors(Anchor.badge)
-        XCTAssertFalse(badges.isEmpty,
-                       "T1 drew the bubble, but the whole screen has no popopx.bubble.channel -- the B5 resolver resolved a channel for no row at all")
-        guard let badge = badges.min(by: { abs($0.frame.midY - bubble.frame.maxY) < abs($1.frame.midY - bubble.frame.maxY) }) else { return }
-        XCTAssertTrue(hit(badge), "T1 the channel badge exists but is not hittable: it is not on the screen you are looking at")
-        XCTAssertGreaterThanOrEqual(badge.frame.midY, bubble.frame.midY,
-                                    "T1 the badge sits above the body text -- it must not draw at the bubble's top edge")
-        XCTAssertLessThanOrEqual(badge.frame.midY, bubble.frame.maxY + 44,
-                                 "T1 the badge is too far from this row (\(Int(badge.frame.midY)) vs row bottom \(Int(bubble.frame.maxY))) -- it is not this row's badge")
-        NSLog("POPREG[T1] chat=%@ text='%@' bubble=%@ badge=%@ label='%@'",
-              chat, text, rect(bubble.frame), rect(badge.frame), badge.label)
+        switch try typeAndSend(text) {
+        case let .quoteStrip(strip):
+            throw XCTSkip("T1 sent '\(text)' into chat '\(chat)' and the app proved it (the quote strip above the input bar spells it out, \(rect(strip.frame))), but this chat draws the classic row layout, which exposes no bubble text and no popopx.bubble.channel to accessibility -- the badge geometry cannot be located on this renderer")
+        case let .bubble(bubble):
+            let badges = anchors(Anchor.badge)
+            XCTAssertFalse(badges.isEmpty,
+                           "T1 drew the bubble, but the whole screen has no popopx.bubble.channel -- the B5 resolver resolved a channel for no row at all")
+            guard let badge = badges.min(by: { abs($0.frame.midY - bubble.frame.maxY) < abs($1.frame.midY - bubble.frame.maxY) }) else { return }
+            XCTAssertTrue(hit(badge), "T1 the channel badge exists but is not hittable: it is not on the screen you are looking at")
+            XCTAssertGreaterThanOrEqual(badge.frame.midY, bubble.frame.midY,
+                                        "T1 the badge sits above the body text -- it must not draw at the bubble's top edge")
+            XCTAssertLessThanOrEqual(badge.frame.midY, bubble.frame.maxY + 44,
+                                     "T1 the badge is too far from this row (\(Int(badge.frame.midY)) vs row bottom \(Int(bubble.frame.maxY))) -- it is not this row's badge")
+            NSLog("POPREG[T1] chat=%@ text='%@' bubble=%@ badge=%@ label='%@'",
+                  chat, text, rect(bubble.frame), rect(badge.frame), badge.label)
+        }
     }
 
     // MARK: - T2 (b) attachment-only draft, no text
@@ -143,10 +151,12 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
         send.tap()
         XCTAssertTrue(waitUntil(25) { attachmentPreview() == nil },
                       "T2 tapped send and the attachment preview is still up: this draft was not consumed")
-        XCTAssertTrue(waitUntil(10) { !anchor(Anchor.send).isEnabled },
-                      "T2 after sending the send button is still enabled: the draft was not cleared")
+        // The draft clearing swaps the send key back to the voice key (PopopxInputBar.primaryKey); the send key
+        // leaves the hierarchy, and .isEnabled on a vanished element throws.
+        XCTAssertTrue(waitUntil(10) { !self.anchor(Anchor.send).exists && self.anchor(Anchor.voice).exists },
+                      "T2 after sending the primary key did not return to the voice button: the draft was not cleared")
         // Do not judge by the row count: ChatView's message stream is ScrollView+LazyVStack, its rows are not cells and `app.cells` stays 0,
-        // so asserting "it sent" from that fails falsely forever. The real criteria are the two above: the preview got consumed, the send button went back to disabled.
+        // so asserting "it sent" from that fails falsely forever. The real criteria are the two above: the preview got consumed, the primary key swapped back.
         NSLog("POPREG[T2] attachment-only draft sent; preview was %@, cells %d → %d, images now %d",
               rect(preview.frame), rowsBefore, app.cells.count, app.images.count)
     }
@@ -156,16 +166,20 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
     func testT3ReplyStripSitsAboveInputBar() throws {
         _ = try openEligibleDirectChat(tag: "T3")
         let text = "\(markerPrefix)-quote-\(UUID().uuidString.prefix(6))"
-        try typeAndSend(text)
-        let bubble = try waitedOn({ self.app.staticTexts.matching(NSPredicate(format: "label == %@", text))
-            .allElementsBoundByIndex.first { onScreen($0) } }, 15, "T3 the message that was sent never appeared")
-        bubble.press(forDuration: 1.2)
-        guard tapAny(["Reply", "Reply"]) != nil else {
-            throw XCTSkip("T3 after the long press there was no 'Reply' item (this device's message menu did not carry one), so the occlusion check did not run")
+        switch try typeAndSend(text) {
+        case let .bubble(bubble):
+            // The tree exposes the bubble: drive the app's own menu from it.
+            bubble.press(forDuration: 1.2)
+            guard tapAny(["Reply", "回复"]) != nil else {
+                throw XCTSkip("T3 after the long press there was no 'Reply' item (this device's message menu did not carry one), so the occlusion check did not run")
+            }
+        case let .quoteStrip(strip):
+            // The send was already proven by long-pressing the newest row and tapping Reply: the strip is up.
+            NSLog("POPREG[T3] reply strip was mounted while proving the send, %@", rect(strip.frame))
         }
         let bar = try waitedOn({ hit(self.anchor(Anchor.field)) ? self.anchor(Anchor.field) : nil },
                                6, "T3 after tapping Reply the input-bar anchor is not hittable")
-        let strip = app.staticTexts.matching(NSPredicate(format: "label == %@", text))
+        let strip = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text))
             .allElementsBoundByIndex.first { onScreen($0) && $0.frame.maxY <= bar.frame.minY + 0.5 }
         XCTAssertNotNil(strip,
                         "T3 the reply quote strip did not appear above the input bar's top edge ('\(text)' is left only at the bubble)")
@@ -738,7 +752,17 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
 
     // MARK: - Actions on the input bar
 
-    @discardableResult private func typeAndSend(_ text: String) throws -> XCUIElement {
+    /// How the send was witnessed; the caller decides how much of its contract the witness unlocks.
+    private enum SendProof {
+        /// The tree exposes the text: the bubble element itself is handed back.
+        case bubble(XCUIElement)
+        /// The tree exposes no bubble text (a classic-layout chat blanks every row's AX label, measured on
+        /// iPhone 15 Pro / iOS 27.2.1), so the witness is the app's own quote strip above the input bar,
+        /// carrying the message text as plain text.
+        case quoteStrip(XCUIElement)
+    }
+
+    @discardableResult private func typeAndSend(_ text: String) throws -> SendProof {
         let field = anchor(Anchor.field)
         XCTAssertTrue(field.waitForExistence(timeout: 8), "no popopx.inputBar.textField in the chat")
         XCTAssertTrue(hit(field), "the field is in the tree but not hittable (covered by the keyboard or a sheet?)")
@@ -748,9 +772,61 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
         XCTAssertTrue(waitUntil(8) { send.exists && send.isEnabled },
                       "after typing, popopx.inputBar.sendButton is still disabled")
         send.tap()
-        XCTAssertTrue(waitUntil(8) { self.anchor(Anchor.send).isEnabled == false },
-                      "the send button is still enabled after sending: this text never went out")
-        return app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
+        // Design (PopopxInputBar.primaryKey): an empty draft swaps the send key back to the voice key, so the
+        // send key leaves the hierarchy instead of staying disabled -- .isEnabled on a vanished element throws.
+        XCTAssertTrue(waitUntil(8) { !self.anchor(Anchor.send).exists && self.anchor(Anchor.voice).exists },
+                      "after sending, the primary key did not return to the voice button (send key still present or voice key missing): the draft never went out")
+        // CONTAINS, not ==: a modern bubble merges its sentence into one label ("author, text, time, receipt, channel").
+        let bubble = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        if bubble.waitForExistence(timeout: 12) {
+            return .bubble(bubble)
+        }
+        NSLog("POPREG[send] no AX element carries '%@'; proving the send through the reply quote strip instead", text)
+        return .quoteStrip(try mountQuoteStrip(for: text))
+    }
+
+    /// Long-press the newest message row and tap Reply, so the quote strip above the input bar spells the message
+    /// out in plain text. The row is located by geometry: every row carries the swipe-to-reply icon
+    /// (`arrowshape.turn.up.left`, ChatView.swift:2577; the icon itself sits off the screen edge behind the swipe
+    /// reveal, but its midY is the row's midY), the newest row's icon is the lowest above the input bar, and the
+    /// press lands on that row's widest text -- a clear area next to the text would not receive the long press.
+    private func mountQuoteStrip(for text: String) throws -> XCUIElement {
+        let field = anchor(Anchor.field)
+        let bar = try waitedOn({ hit(field) ? field : nil }, 6,
+                               "the input bar is not hittable, so the newest row cannot be pressed to prove the send")
+        let w = app.windows.firstMatch.frame
+        let icons = app.images.matching(identifier: "arrowshape.turn.up.left").allElementsBoundByIndex
+            .filter { $0.exists && $0.frame.midY > 0 && $0.frame.maxY <= bar.frame.minY }
+        guard let row = icons.max(by: { $0.frame.midY < $1.frame.midY }) else {
+            throw XCTSkip("no swipe-to-reply icon above the input bar, so the newest row cannot be pressed and the send of '\(text)' stays unproven")
+        }
+        let band = row.frame.midY
+        let texts = app.staticTexts.allElementsBoundByIndex
+            .filter { $0.exists && abs($0.frame.midY - band) <= 24 && $0.frame.width >= 40 }
+        if let widest = texts.max(by: { $0.frame.width < $1.frame.width }) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: widest.frame.midX / w.width, dy: band / w.height))
+                .press(forDuration: 1.2)
+            NSLog("POPREG[send] pressed newest row band y=%.0f at its widest text (%.0fpt wide)", band, widest.frame.width)
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: band / w.height)).press(forDuration: 1.2)
+            NSLog("POPREG[send] pressed newest row band y=%.0f at 78%% of the width", band)
+        }
+        var replied = false
+        _ = waitUntil(6) { replied = self.tapAny(["Reply", "回复"]) != nil; return replied }
+        guard replied else {
+            throw XCTSkip("long-pressing the newest row (band y=\(Int(band))) brought no Reply item, so the quote strip cannot spell the sent '\(text)' out")
+        }
+        return try waitedOn({ self.stripCarrying(text) }, 8,
+                             "tapped Reply but no quote strip carrying '\(text)' appeared above the input bar")
+    }
+
+    /// The quote strip: plain text carrying the message, drawn above the input bar's top edge (the bubble copy of
+    /// the same text, if one is exposed at all, sits higher in the message list and does not qualify).
+    private func stripCarrying(_ text: String) -> XCUIElement? {
+        let bar = anchor(Anchor.field)
+        guard bar.exists else { return nil }
+        return app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text))
+            .allElementsBoundByIndex.first { onScreen($0) && $0.frame.maxY <= bar.frame.minY + 1 }
     }
 
     /// The '+' panel -> Album -> the first photo in the system picker -> Done/Add. Whichever step it cannot reach returns false and the caller skips.
