@@ -40,11 +40,15 @@ import chat.popopx.common.linking.PopopxLinkedDeviceStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.base64ToBitmap
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.platform
 import chat.popopx.common.platform.ColumnWithScrollBarNoAppBar
 import chat.popopx.common.platform.showToast
+import chat.popopx.common.profile.PopopxProfileBuilderScreen
+import chat.popopx.common.profile.PopopxProfileStore
+import chat.popopx.common.profile.popopxProfileOneLine
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxPickerRow
 import chat.popopx.common.ui.components.PopopxPrimaryButton
@@ -76,6 +80,8 @@ import chat.popopx.common.views.usersettings.doWithAuth
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlin.math.ceil
 import kotlin.math.max
@@ -560,29 +566,27 @@ private fun MeSpaceCard(startModalCount: Int) {
     PopopxP2PVoucherVault.shared.badgeVouchers(PopopxVoucherState.UNUSED).count()
   }
   var showGiftMenu by remember { mutableStateOf(false) }
+  // iOS `spaceEntries` opens the encrypted home page builder. The row's value reads the archived draft
+  // (`manifest.json` title) once per sheet close, so a save is reflected without leaving Me.
+  var profileReload by remember { mutableStateOf(0) }
+  val profileDraft by produceState<String?>(null, startModalCount, profileReload) {
+    value = if (!appPlatform.isAndroid) null else withContext(Dispatchers.IO) {
+      PopopxProfileStore.shared.loadEditable()?.let { popopxProfileOneLine(it.title) }
+    }
+  }
   PopopxSection(title = stringResource(MR.strings.me_group_space)) {
-    // iOS `spaceEntries` opens the encrypted home page builder. This tree has no
-    // ProfileBuilder/ProfileStorageManager port, so instead of dropping the row the sheet says so:
-    // an entry that silently does nothing would read as a broken page.
     PopopxPickerRow(
       label = stringResource(MR.strings.me_profile_page),
-      value = stringResource(MR.strings.me_profile_not_created),
+      value = profileDraft ?: stringResource(MR.strings.me_profile_not_created),
       icon = MR.images.ic_id_card,
       tint = PopopxBrand,
       stacked = true,
       solidIcon = true,
       onClick = {
-        ModalManager.start.showModalCloseable(cardScreen = true) {
-          ColumnWithScrollBar {
-            AppBarTitle(stringResource(MR.strings.me_profile_page))
-            PopopxSection {
-              Text(
-                stringResource(MR.strings.me_profile_unavailable),
-                style = PopopxTypeScale.callout,
-                color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary)
-              )
-            }
-            SectionBottomSpacer()
+        ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+          PopopxProfileBuilderScreen {
+            close()
+            profileReload += 1
           }
         }
       }

@@ -35,6 +35,10 @@ import chat.popopx.common.commerce.popopxComposeSendLocked
 import chat.popopx.common.copilot.PopopxEcoAssistantState
 import chat.popopx.common.copilot.PopopxEcoWhisperBar
 import chat.popopx.common.location.PopopxLocationPayload
+import chat.popopx.common.profile.PopopxProfileMediaKind
+import chat.popopx.common.profile.PopopxProfilePayload
+import chat.popopx.common.profile.PopopxProfileStore
+import chat.popopx.common.profile.mediaItem
 import chat.popopx.common.media.*
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatModel.controller
@@ -52,6 +56,7 @@ import chat.popopx.common.views.chat.group.relayConnStatus
 import chat.popopx.common.views.chat.item.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.schedule.PopopxScheduleComposerView
+import chat.popopx.common.views.commerce.PopopxBotPay
 import chat.popopx.common.views.commerce.PopopxGiftBadgeCardSheet
 import chat.popopx.common.views.commerce.PopopxSendRedPacketSheet
 import chat.popopx.common.views.commerce.PopopxMembershipExpiredComposeLock
@@ -72,6 +77,7 @@ import kotlinx.serialization.encoding.Encoder
 import java.io.File
 import java.net.URI
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.math.min
 
 const val MAX_NUMBER_OF_MENTIONS = 3
@@ -308,6 +314,7 @@ expect fun AttachmentSelection(
   filesProhibited: Boolean,
   filesProhibitedMessage: String?,
   sendLocation: (PopopxLocationPayload) -> Unit,
+  sendProfile: (PopopxProfilePayload) -> Unit,
 )
 
 fun MutableState<ComposeState>.onFilesAttached(uris: List<URI>) {
@@ -1215,6 +1222,68 @@ fun ComposeView(
     }
   }
 
+  // The destination of the profile sheet's Send (iOS `popopxSendProfile`): the two-line card goes first as one
+  // plain text message, then each archived image/video follows as its own attachment message. The file name
+  // carries the profile id and the media id (`popopx-profile-<profile>-<media>.<jpg|mp4>`) so a receiver can
+  // pair the arrived bytes with the manifest slots; the caption line repeats the same two ids. Like a location
+  // this is standalone: the draft in the box and its link preview are left exactly as they are.
+  fun popopxSendProfile(payload: PopopxProfilePayload) {
+    if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return
+    withLongRunningApi {
+      val manifest = payload.manifest
+      send(
+        chat, MsgContent.MCText(payload.messageContent),
+        quoted = null, file = null, live = false, ttl = null, mentions = emptyMap(), sign = false
+      ) ?: return@withLongRunningApi
+      for (block in manifest.blocks) {
+        val media = block.mediaItem ?: continue
+        val archived = PopopxProfileStore.shared.mediaFile(manifest.profileId, media.mediaId, media.kind)
+        if (!archived.isFile) continue
+        val uri = archived.toURI()
+        val wireName = "popopx-profile-${manifest.profileId}-${media.mediaId}.${media.kind.fileExtension}"
+        val actualFile = File(getAppFilePath(wireName))
+        val cryptoFile = withContext(Dispatchers.IO) {
+          if (chatController.appPrefs.privacyEncryptLocalFiles.get()) {
+            val args = try {
+              encryptCryptoFile(archived.absolutePath, actualFile.absolutePath)
+            } catch (e: Exception) {
+              Log.e(TAG, "Unable to encrypt profile media: ${e.stackTraceToString()}")
+              null
+            }
+            args?.let { CryptoFile(actualFile.name, it) }
+          } else {
+            try {
+              Files.copy(archived.toPath(), actualFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+              CryptoFile.plain(actualFile.name)
+            } catch (e: Exception) {
+              Log.e(TAG, "Unable to stage profile media: ${e.stackTraceToString()}")
+              null
+            }
+          }
+        } ?: continue
+        val preview = withContext(Dispatchers.IO) {
+          when (media.kind) {
+            PopopxProfileMediaKind.IMAGE -> getBitmapFromUri(uri, withAlertOnException = false)
+            PopopxProfileMediaKind.VIDEO ->
+              getBitmapFromVideo(uri, timestamp = 0L, random = false, withAlertOnException = false).preview
+          }
+        } ?: continue
+        val caption = "👤 " + generalGetString(MR.strings.profile_attach_line_tag) +
+          " profile=" + manifest.profileId + " media=" + media.mediaId
+        val mc = when (media.kind) {
+          PopopxProfileMediaKind.IMAGE -> MsgContent.MCImage(caption, resizeImageToStrSize(preview, 14_000L))
+          PopopxProfileMediaKind.VIDEO -> MsgContent.MCVideo(
+            caption, resizeImageToStrSize(preview, 14_000L), (media.durationSeconds ?: 1) * 1_000
+          )
+        }
+        send(
+          chat, mc,
+          quoted = null, file = cryptoFile, live = false, ttl = null, mentions = emptyMap(), sign = false
+        )
+      }
+    }
+  }
+
   // The attachment pickers live down here only because `popopxSendLocation` above is a local function
   // and Kotlin has no forward references; the iOS mount (`ComposeView.swift:853-856`) sits at the same
   // level - the chat view, where the picker's confirmation gate also lives.
@@ -1226,7 +1295,9 @@ fun ComposeView(
     sendMsgEnabled = chat.chatInfo.sendMsgEnabled,
     filesProhibited = chatsCtx.secondaryContextFilter == null && !chat.chatInfo.featureEnabled(ChatFeature.Files),
     filesProhibitedMessage = if (chat.chatInfo is ChatInfo.Group) generalGetString(MR.strings.only_owners_can_enable_files_and_media) else null,
-  ) { payload -> popopxSendLocation(payload) }
+    sendLocation = { payload -> popopxSendLocation(payload) },
+    sendProfile = { payload -> popopxSendProfile(payload) },
+  )
 
   // The wrap-up after a successful top-secret send: the plaintext in the box, the link preview
   // (a second copy of that same draft) and both tiers go back to empty - one send, one choice.
@@ -2350,16 +2421,22 @@ fun ComposeView(
         // tap, so this detector only sees the blanks.
         val dismissIme = rememberPopopxChatImeDismiss()
         Column(Modifier.fillMaxWidth().popopxChatImeDismissOnTap(dismissIme, enabled = appPlatform.isAndroid)) {
-          // The Private Whisper Bar. It is given a local state key, the draft as a value and a reader for
-          // recent text — no chat, no recipient, nothing it could send with. On a platform that installed
-          // no copilot glue it renders nothing, so this line is inert everywhere but Android.
-          PopopxEcoWhisperBar(
-            sessionKey = if (rhId == null) chat.id else "$rhId:${chat.id}",
-            draftText = composeState.value.message.text,
-            history = { chatsCtx.chatItems.value.takeLast(PopopxEcoAssistantState.CONTEXT_WINDOW).map { it.text } },
-            autoReplyContactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId,
-          )
-          Divider()
+          // The payment bot's chat counts money, it does not converse: the assistant bar (and with it
+          // the @-summon and the per-chat auto-reply controls) is not shown there. Same identity rule
+          // as the order lane — the chat was created from the sealed bot address.
+          val payBotChat = PopopxBotPay.hidesAssistant((chat.chatInfo as? ChatInfo.Direct)?.contact?.contactLink)
+          if (!payBotChat) {
+            // The Private Whisper Bar. It is given a local state key, the draft as a value and a reader for
+            // recent text — no chat, no recipient, nothing it could send with. On a platform that installed
+            // no copilot glue it renders nothing, so this line is inert everywhere but Android.
+            PopopxEcoWhisperBar(
+              sessionKey = if (rhId == null) chat.id else "$rhId:${chat.id}",
+              draftText = composeState.value.message.text,
+              history = { chatsCtx.chatItems.value.takeLast(PopopxEcoAssistantState.CONTEXT_WINDOW).map { it.text } },
+              autoReplyContactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId,
+            )
+            Divider()
+          }
           val broadcastPlaceholder = (chat.chatInfo as? ChatInfo.Group)?.groupInfo?.let { gi ->
             if (gi.useRelays && gi.membership.memberRole >= GroupMemberRole.Owner && chat.chatInfo.groupChatScope() == null) generalGetString(MR.strings.compose_view_broadcast)
             else null

@@ -16,6 +16,8 @@ import androidx.core.content.ContextCompat
 import chat.popopx.common.helpers.toURI
 import chat.popopx.common.location.PopopxLocationPayload
 import chat.popopx.common.platform.*
+import chat.popopx.common.profile.PopopxProfilePayload
+import chat.popopx.common.profile.PopopxProfileSendSheet
 import chat.popopx.common.views.helpers.*
 import chat.popopx.res.*
 import java.net.URI
@@ -30,6 +32,7 @@ actual fun AttachmentSelection(
   filesProhibited: Boolean,
   filesProhibitedMessage: String?,
   sendLocation: (PopopxLocationPayload) -> Unit,
+  sendProfile: (PopopxProfilePayload) -> Unit,
 ) {
   val cameraLauncher = rememberCameraLauncher { uri: Uri? ->
     if (uri != null) {
@@ -51,6 +54,7 @@ actual fun AttachmentSelection(
   val galleryMediaLauncherFallback = rememberGetMultipleContentsLauncher { processPickedMedia(it.map { it.toURI() }, null) }
   val filesLauncher = rememberGetContentLauncher { processPickedFile(it?.toURI(), null) }
   var showLocationPicker by remember { mutableStateOf(false) }
+  var showProfileSheet by remember { mutableStateOf(false) }
   LaunchedEffect(attachmentOption.value) {
     when (attachmentOption.value) {
       // The three media cells share iOS's gate (ComposeView.swift `popopxPlusAction(.photo/.camera/.file)`):
@@ -118,9 +122,8 @@ actual fun AttachmentSelection(
         attachmentOption.value = null
       }
       // iOS `popopxPlusAction(.profile)`: a draft mid-flight is refused first, then a chat that
-      // cannot send; only the clear path would open the profile sheet. That sheet's editor is not
-      // part of this build, so the clear path states that in the same words as the Me page
-      // (`me_profile_unavailable`) instead of shipping a silent no-op or a reduced editor.
+      // cannot send; the clear path opens the send sheet, which loads the draft saved on this
+      // device and lets this send change mode and reading window without touching that draft.
       AttachmentOption.PersonalProfile -> {
         when {
           composeState.value.attachmentDisabled -> AlertManager.shared.showAlertMsg(
@@ -131,10 +134,7 @@ actual fun AttachmentSelection(
             title = generalGetString(MR.strings.chat_not_ready_title),
             text = generalGetString(MR.strings.chat_not_ready_send_msg),
           )
-          else -> AlertManager.shared.showAlertMsg(
-            title = generalGetString(MR.strings.me_profile_page),
-            text = generalGetString(MR.strings.me_profile_unavailable),
-          )
+          else -> showProfileSheet = true
         }
         attachmentOption.value = null
       }
@@ -154,6 +154,22 @@ actual fun AttachmentSelection(
           onSend = { payload ->
             showLocationPicker = false
             sendLocation(payload)
+          },
+        )
+      }
+    }
+  }
+  if (showProfileSheet) {
+    Dialog(
+      onDismissRequest = { showProfileSheet = false },
+      properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+      Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        PopopxProfileSendSheet(
+          onDismiss = { showProfileSheet = false },
+          onSend = { payload ->
+            showProfileSheet = false
+            sendProfile(payload)
           },
         )
       }

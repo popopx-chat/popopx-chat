@@ -27,6 +27,8 @@ import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.location.PopopxLocationCardBubble
 import chat.popopx.common.location.PopopxLocationPayload
+import chat.popopx.common.profile.PopopxProfileCardMount
+import chat.popopx.common.profile.PopopxProfilePayload
 import chat.popopx.common.secure.PopopxSecureCardMount
 import chat.popopx.common.secure.PopopxSecurePayload
 import chat.popopx.common.ui.theme.*
@@ -619,10 +621,19 @@ fun CIMarkdownText(
   val securePayload = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct && text.contains("popopx://sec?"))
     remember(text) { PopopxSecurePayload.parse(text) } else null
 
+  // [encrypted profile]: iOS's `msgBody` puts the profile card right after the secure card. No chat-kind gate —
+  // a profile can travel in a group as well; only the unlock receipt is Direct-only and the card decides that.
+  // The literal pre-check keeps ordinary messages from paying a URI parse, and a percent-encoded scheme/host
+  // would not parse on iOS either, so the gate cannot lose a valid payload.
+  val profilePayload = if (appPlatform.isAndroid && text.contains("popopx://profile?"))
+    remember(text) { PopopxProfilePayload.parse(text) } else null
+
   if (locationPayload != null) {
     PopopxLocationCardBubble(locationPayload)
   } else if (securePayload != null) {
     PopopxSecureCardMount(securePayload, chat, ci)
+  } else if (profilePayload != null) {
+    PopopxProfileCardMount(profilePayload, chat, ci)
   } else if (commerceFirst) {
     PopopxCommerceCard(
       commerce!!,

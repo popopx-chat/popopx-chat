@@ -3,6 +3,7 @@ package chat.popopx.common.views.chat
 import androidx.compose.runtime.*
 import chat.popopx.common.location.PopopxLocationPayload
 import chat.popopx.common.platform.*
+import chat.popopx.common.profile.PopopxProfilePayload
 import chat.popopx.common.views.helpers.*
 import java.net.URI
 
@@ -16,6 +17,7 @@ actual fun AttachmentSelection(
   filesProhibited: Boolean,
   filesProhibitedMessage: String?,
   sendLocation: (PopopxLocationPayload) -> Unit,
+  sendProfile: (PopopxProfilePayload) -> Unit,
 ) {
   val imageLauncher = rememberFileChooserMultipleLauncher {
     processPickedMedia(it, null)
