@@ -6,7 +6,10 @@ import kotlinx.coroutines.channels.Channel
  * The mesh's outward-facing values and its event fan-out — a port of
  * `apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Events/PopopxMeshEvents.swift`, so the app layers
  * above the engine (banner, Cabin list, timeline) consume the same five events on both platforms and
- * nothing in here imports the app.
+ * nothing in here imports the app. Two Android-only queue notices are added on top: a held
+ * broadcast states its live depth (`PendingForwardHeld`) and the queue states when it empties
+ * (`PendingForwardDrained`), so the 「待转发」 line a composer draws cannot outlive the queue it
+ * describes — iOS keeps that note on its plaza model until the next send.
  *
  * `Date` becomes epoch milliseconds, which is what every other mesh type in this port already uses.
  */
@@ -194,6 +197,16 @@ sealed class PopopxMeshEvent {
 
   /** The mesh could not put a message on the radio at all. A BLE ACK timeout is module 4's verdict, not this. */
   class SendFailed(val messageId: String, val peer: PopopxMeshPeerID?, val reason: PopopxMeshSendFailure) : PopopxMeshEvent()
+
+  /**
+   * A broadcast found no link and was held for the next one; [depth] is what the queue holds now.
+   * Deliberately not [SendFailed]: nothing failed, and the flush that carries the queue out publishes
+   * [PendingForwardDrained] to clear any line drawn from this.
+   */
+  class PendingForwardHeld(val depth: Int) : PopopxMeshEvent()
+
+  /** The held queue emptied — a link took every held send, or the radio died and dropped them. */
+  object PendingForwardDrained : PopopxMeshEvent()
 }
 
 /**

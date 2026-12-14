@@ -214,6 +214,12 @@ class PopopxCabinStore(
   /** Mesh public keys this device has actually held a Noise session with this run. */
   val channels = MutableStateFlow<Set<String>>(emptySet())
   val pendingPairings = MutableStateFlow<List<PopopxCabinPairingRequest>>(emptyList())
+  /**
+   * The engine's held-for-forwarding queue depth. The broadcast composers draw their 「待转发」 line
+   * from this rather than from the throw that queued the post, so the line clears itself when the
+   * flush empties the queue instead of waiting for the user's next send (iOS' `lastFailure`).
+   */
+  val pendingForwardDepth = MutableStateFlow(0)
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private var pump: Job? = null
@@ -246,6 +252,7 @@ class PopopxCabinStore(
     privateThreads.value = emptyMap()
     channels.value = emptySet()
     pendingPairings.value = emptyList()
+    pendingForwardDepth.value = 0
   }
 
   /**
@@ -292,6 +299,10 @@ class PopopxCabinStore(
       }
 
       is PopopxMeshEvent.SendFailed -> markAwaitingRelay(event.messageId)
+
+      is PopopxMeshEvent.PendingForwardHeld -> pendingForwardDepth.value = event.depth
+
+      is PopopxMeshEvent.PendingForwardDrained -> pendingForwardDepth.value = 0
     }
   }
 
@@ -398,6 +409,7 @@ fun PopopxCabinView(onBack: () -> Unit) {
   val peers by store.peers.collectAsState()
   val posts by store.broadcasts.collectAsState()
   val nickname by fuse.nickname.collectAsState()
+  val heldDepth by store.pendingForwardDepth.collectAsState()
   // The Messages profile's name, which the mesh advertises and this screen shows until the user saves a
   // Cabin name of their own — a neighbour should read the name the user answers to in Messages, not a
   // placeholder. Reading `currentUser` here is snapshot state, so a profile rename re-renders the field.
@@ -453,9 +465,10 @@ fun PopopxCabinView(onBack: () -> Unit) {
         val error = result.exceptionOrNull() as? PopopxMeshSendError
         val messageId = result.getOrNull() ?: error?.messageId ?: UUID.randomUUID().toString().lowercase()
         store.noteLocal(body, messageId)
-        // A held send (`pendingForward`) is not a red failure: the footer states 「held for
-        // forwarding」 and the post stays a normal local bubble, as on iOS.
-        failure = error?.failure
+        // A held flood (`pendingForward`) is not a failure: the post stays a normal local bubble, and
+        // the footer's 「待转发」 line reads the store's live queue depth, so it clears itself the
+        // moment the flush empties the queue — not only on the next send, as iOS' lastFailure does.
+        failure = error?.failure?.takeUnless { it is PopopxMeshSendFailure.PendingForward }
       } finally {
         sending = false
       }
@@ -575,7 +588,7 @@ fun PopopxCabinView(onBack: () -> Unit) {
 
     if (enabled) {
       PopopxDivider()
-      RoomFooter(radio, peers.size, failure)
+      RoomFooter(radio, peers.size, failure, heldDepth)
       RoomComposer(
         nicknameDraft = nicknameDraft,
         draft = draft,
@@ -692,7 +705,7 @@ private fun RoomScopeRow(hops: Int) {
 
 /** `MeshPlazaView.footer`: the radio reading, or why nothing can be heard, plus the last send failure. */
 @Composable
-private fun RoomFooter(radio: PopopxBluetoothState, neighbours: Int, failure: PopopxMeshSendFailure?) {
+private fun RoomFooter(radio: PopopxBluetoothState, neighbours: Int, failure: PopopxMeshSendFailure?, heldDepth: Int) {
   val ttl = PopopxMeshConfig.default.ttlDefault
   Row(
     Modifier.fillMaxWidth().padding(horizontal = CABIN_GUTTER, vertical = 6.dp),
@@ -711,10 +724,13 @@ private fun RoomFooter(radio: PopopxBluetoothState, neighbours: Int, failure: Po
       color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
       modifier = Modifier.weight(1f),
     )
-    if (failure != null) {
+    // A real refusal outranks the held line; the held line itself lives only as long as the queue.
+    val note = failure?.let { cabinFailureWords(it) }
+      ?: if (heldDepth > 0) cabinFailureWords(PopopxMeshSendFailure.PendingForward(heldDepth)) else null
+    if (note != null) {
       Spacer(Modifier.width(8.dp))
       Text(
-        cabinFailureWords(failure),
+        note,
         style = PopopxTypeScale.caption,
         color = MaterialTheme.colors.error,
         maxLines = 2,

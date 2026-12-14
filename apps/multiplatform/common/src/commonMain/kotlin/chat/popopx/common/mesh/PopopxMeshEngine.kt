@@ -272,8 +272,9 @@ class PopopxMeshEngine(
    *
    * A flood with no link is held for the next one rather than lost, and says so: the plaza has no
    * queue of its own, so this is the only place that can tell the user their post went nowhere *yet*.
-   * A held send throws [PopopxMeshSendFailure.PendingForward] and publishes nothing — the same
-   * contract as iOS' `sendBroadcast` (`PopopxMeshEngine.swift:288-308`).
+   * A held send throws [PopopxMeshSendFailure.PendingForward] and publishes no `sendFailed` — the same
+   * refusal contract as iOS' `sendBroadcast` (`PopopxMeshEngine.swift:288-308`) — but the queue does
+   * state its depth (`PendingForwardHeld`), which the flush later drains (`PendingForwardDrained`).
    */
   suspend fun sendBroadcast(text: String): String = withContext(dispatcher) {
     if (!runningFlag) {
@@ -474,9 +475,10 @@ class PopopxMeshEngine(
       if (direct.isNotEmpty()) writable = direct
     }
     if (writable.isEmpty()) {
-      // No link could take it, so it waits for the next one that can. Nothing is published for a
-      // queued flood: the clock iOS' merged timeline draws for `sendFailed` would then have no flush
-      // that knows to clear it, and the caller reports 「待转发」 from the return value instead.
+      // No link could take it, so it waits for the next one that can. The queue states its depth
+      // (`PendingForwardHeld`) instead of publishing `sendFailed`: the clock iOS' merged timeline
+      // draws for a failure would then have no flush that knows to clear it, while a depth is
+      // emptied by the very flush that carries the queue out (`PendingForwardDrained`).
       if (queueWhenBlocked && radioState.isUsable &&
         enqueuePendingForward(PendingForward(packet, messageId, peer?.meshPublicKeyHex))
       ) {
@@ -541,6 +543,9 @@ class PopopxMeshEngine(
       val removed = pendingForward.removeAt(0)
       pendingForwardIDs.remove(removed.messageId)
     }
+    // The live depth is what a composer's 「待转发」 line states; publishing it here keeps the number
+    // on screen equal to what the queue actually holds, evictions included.
+    publish(PopopxMeshEvent.PendingForwardHeld(pendingForward.size))
     return true
   }
 
@@ -554,8 +559,10 @@ class PopopxMeshEngine(
   }
 
   private fun clearPendingForwards() {
+    if (pendingForward.isEmpty()) return
     pendingForward.clear()
     pendingForwardIDs.clear()
+    publish(PopopxMeshEvent.PendingForwardDrained)
   }
 
   /** Re-offers this device's held sends to the links that exist now. */
@@ -566,6 +573,10 @@ class PopopxMeshEngine(
       val peer = entry.peerMeshPublicKeyHex?.let { peersByHex[it] }
       deliver(entry.packet, entry.messageId, peer, null, queueWhenBlocked = true)
     }
+    // An entry that found nothing writable went back into the empty queue and re-published its depth;
+    // an empty queue now means every held send left (or was refused by a link), so the 「待转发」
+    // line each composer drew from the depth is no longer true.
+    if (pendingForward.isEmpty()) publish(PopopxMeshEvent.PendingForwardDrained)
   }
 
   /**

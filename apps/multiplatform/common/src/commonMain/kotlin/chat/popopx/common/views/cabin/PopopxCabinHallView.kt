@@ -96,6 +96,9 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
   val peers by store.peers.collectAsState()
   val posts by store.broadcasts.collectAsState()
   val nickname by fuse.nickname.collectAsState()
+  // The engine's live held-for-forwarding queue depth: the 「待转发」 line below states this, so the
+  // line clears itself when the flush empties the queue instead of outliving it.
+  val heldDepth by store.pendingForwardDepth.collectAsState()
   // Same rule as the root screen: until a Cabin name is saved, the field carries the Messages profile's
   // name, and a rename while the mesh runs re-announces this node under it.
   val profileNickname = PopopxMeshNicknameStore.clamped(chatModel.currentUser.value?.displayName)
@@ -136,9 +139,10 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
         val error = result.exceptionOrNull() as? PopopxMeshSendError
         val messageId = result.getOrNull() ?: error?.messageId ?: UUID.randomUUID().toString().lowercase()
         store.noteLocal(body, messageId)
-        // A held send (`pendingForward`) is not a red failure: the footer states 「held for
-        // forwarding」 and the post stays a normal local bubble, as on iOS.
-        failure = error?.failure
+        // A held flood (`pendingForward`) is not a failure: the post stays a normal local bubble, and
+        // the footer's 「待转发」 line reads the store's live queue depth, so it clears itself the
+        // moment the flush empties the queue — not only on the next send, as iOS' lastFailure does.
+        failure = error?.failure?.takeUnless { it is PopopxMeshSendFailure.PendingForward }
       } finally {
         sending = false
       }
@@ -256,7 +260,9 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
             color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
           )
         }
+        // A real refusal outranks the held line; the held line itself lives only as long as the queue.
         val note = failure?.let { cabinFailureWords(it) }
+          ?: if (heldDepth > 0) cabinFailureWords(PopopxMeshSendFailure.PendingForward(heldDepth)) else null
         when {
           note != null -> Text(note, style = PopopxTypeScale.subheadline, color = MaterialTheme.colors.error)
           draft.value.text.length > CABIN_MAX_DRAFT_CHARACTERS ->

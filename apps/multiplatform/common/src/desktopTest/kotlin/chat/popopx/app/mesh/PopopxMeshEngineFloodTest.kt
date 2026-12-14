@@ -133,6 +133,60 @@ class PopopxMeshEngineFloodTest {
     }
   }
 
+  // A composer's 「待转发」 line must not outlive the queue it describes: the queue states its live
+  // depth while held, and one drained notice the moment a link carries everything out.
+  @Test
+  fun aHeldQueueStatesItsLiveDepthAndSaysWhenItIsEmpty() = runBlocking {
+    val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("a", writable = false)))
+    val (engine, events) = engineWith(transport)
+    try {
+      engine.start()
+      events.drain()
+      assertFailsWith<PopopxMeshSendError> { engine.sendBroadcast("first") }
+      assertFailsWith<PopopxMeshSendError> { engine.sendBroadcast("second") }
+      assertEquals(
+        listOf(1, 2),
+        events.drain().filterIsInstance<PopopxMeshEvent.PendingForwardHeld>().map { it.depth },
+        "each held broadcast publishes the depth the queue is at",
+      )
+      transport.linkList[0] = meshLink("a", writable = true)
+      transport.sink!!.didBecomeWritable(meshLink("a"))
+      withTimeout(3_000) { while (transport.sent.size < 2) delay(10) }
+      withTimeout(3_000) {
+        var drained = false
+        while (!drained) drained = events.channel.receive() is PopopxMeshEvent.PendingForwardDrained
+      }
+    } finally {
+      engine.stop()
+      engine.shutdown()
+    }
+  }
+
+  // The fuse rule: a queue must not outlive the radio, and the depth line it drew goes with it.
+  @Test
+  fun aRadioThatDiesDropsHeldBroadcastsAndSaysTheQueueIsEmpty() = runBlocking {
+    val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("a", writable = false)))
+    val (engine, events) = engineWith(transport)
+    try {
+      engine.start()
+      events.drain()
+      assertFailsWith<PopopxMeshSendError> { engine.sendBroadcast("nobody yet") }
+      events.drain()
+      transport.radio = PopopxBluetoothState.POWERED_OFF
+      transport.sink!!.didUpdateState(PopopxBluetoothState.POWERED_OFF)
+      withTimeout(3_000) {
+        var drained = false
+        while (!drained) drained = events.channel.receive() is PopopxMeshEvent.PendingForwardDrained
+      }
+      // And a radio that is off refuses outright: nothing is re-held to wait for a link it cannot get.
+      val refused = assertFailsWith<PopopxMeshSendError> { engine.sendBroadcast("after the radio died") }
+      assertTrue(refused.failure is PopopxMeshSendFailure.RadioUnavailable, "reported as ${refused.failure}")
+    } finally {
+      engine.stop()
+      engine.shutdown()
+    }
+  }
+
   @Test
   fun aForeignBroadcastIsRelayedOnceOneHopLessAndNotBackOutItsOwnLink() = runBlocking {
     val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("in"), meshLink("out"), meshLink("other")))

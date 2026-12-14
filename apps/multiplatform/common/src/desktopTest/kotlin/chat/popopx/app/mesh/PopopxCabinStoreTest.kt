@@ -221,12 +221,24 @@ class PopopxCabinStoreTest {
     assertEquals(emptyList(), store.pendingPairings.value)
   }
 
+  // The composers' 「待转发」 line reads this depth, not the throw that queued the post: it must
+  // follow the queue down to empty, or the line would outlive the condition it states.
+  @Test
+  fun theHeldQueueDepthFollowsTheEngineDownToEmpty() {
+    val store = PopopxCabinStore(PopopxMeshEventHub())
+    store.ingest(PopopxMeshEvent.PendingForwardHeld(3))
+    assertEquals(3, store.pendingForwardDepth.value)
+    store.ingest(PopopxMeshEvent.PendingForwardDrained)
+    assertEquals(0, store.pendingForwardDepth.value)
+  }
+
   @Test
   fun startingHoldsOneHubSlotAndStoppingHoldsNoneAndRetainsNothing() {
     val hub = PopopxMeshEventHub()
     val store = PopopxCabinStore(hub)
     store.ingest(PopopxMeshEvent.BluetoothState(PopopxBluetoothState.POWERED_ON))
     store.ingest(PopopxMeshEvent.PeerAppeared(peer(0x10)))
+    store.ingest(PopopxMeshEvent.PendingForwardHeld(2))
     store.noteLocal("kept?", "x1")
     assertEquals(0, hub.subscriberCount)
 
@@ -242,5 +254,6 @@ class PopopxCabinStoreTest {
     assertEquals(emptyList(), store.peers.value)
     assertEquals(emptyList(), store.broadcasts.value)
     assertEquals(emptyMap(), store.privateThreads.value)
+    assertEquals(0, store.pendingForwardDepth.value)
   }
 }
