@@ -1,6 +1,7 @@
 package chat.popopx.common.cfgsec
 
 import chat.popopx.common.model.Chat
+import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatType
 import chat.popopx.common.model.SMPServerSummary
 import chat.popopx.common.model.SMPProxyMode
@@ -949,8 +950,37 @@ object PopopxOfficialConfigLinks {
 }
 
 /**
+ * Whether a conversation is the official one-to-one configuration service account, recognised by the address
+ * its contact row was created from rather than by a recorded id.
+ *
+ * The recorded-id test only covers chats whose id was written when this install joined the address or first
+ * received a frame from it: a profile that joined under an earlier build carries no record, and the row was
+ * drawn as an ordinary contact ever since. The address is the stable identity — it is what the join was dialled
+ * with, the server fixes the fragment per user, and the `?c=` query only names the server key, so the keyed and
+ * the bare form of the same address both match and no other address can. The stripping rule mirrors the one
+ * that recognises the payment bot's contact (`PopopxBotPay`), which has held up in the field. [botUri] is a
+ * parameter so a test can mint its own address without a production literal.
+ *
+ * Direct rows only: the channel is joined as a group and a group member row never carries a contact link.
+ */
+fun popopxOfficialConfigContactHides(
+  chatInfo: ChatInfo,
+  botUri: String = PopopxOfficialConfigLinks.BOT_URI,
+): Boolean {
+  val contact = (chatInfo as? ChatInfo.Direct)?.contact ?: return false
+  val link = contact.profile.contactLink ?: return false
+  val prefix = if (botUri.contains("/contact#/")) botUri else botUri.substringBefore("?")
+  return prefix.isNotEmpty() && link.startsWith(prefix)
+}
+
+/**
  * Whether a conversation is one of the official configuration chats this module joined by itself, and must
  * therefore never be drawn.
+ *
+ * Two identities, because the mechanism can leave two kinds of row: a recorded id (below), and a direct
+ * contact row created from the official address, which [popopxOfficialConfigContactHides] recognises even
+ * when no id was ever recorded for it — the shape a pre-record install actually left in the contacts list.
+ * The address test reads nothing but the chat itself; the id test needs the store and the active profile.
  *
  * The ids come from the store rather than from the addresses above because what is hidden is the *chat*: a
  * profile that joined the channel has an ordinary contact or group row, and only the recorded id says that this
@@ -964,6 +994,8 @@ object PopopxOfficialConfigLinks {
  * filter must not be a new term in a shared view's predicate for a platform that has nothing to hide.
  */
 fun popopxServerConfigHiddenChat(chat: Chat): Boolean {
+  if (!appPlatform.isAndroid) return false
+  if (popopxOfficialConfigContactHides(chat.chatInfo)) return true
   val userId = chatModel.currentUser.value?.userId ?: return false
   return popopxServerConfigHiddenChatId(userId, chat.chatInfo.chatType, chat.chatInfo.apiId)
 }

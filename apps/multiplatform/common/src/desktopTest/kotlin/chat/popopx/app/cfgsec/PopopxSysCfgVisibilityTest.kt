@@ -1,7 +1,9 @@
 package chat.popopx.app.cfgsec
 
 import androidx.compose.runtime.mutableStateOf
+import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
 import chat.popopx.common.cfgsec.PopopxServerConfigStore
+import chat.popopx.common.cfgsec.popopxOfficialConfigContactHides
 import chat.popopx.common.cfgsec.popopxSystemConfigChatHides
 import chat.popopx.common.model.*
 import chat.popopx.common.views.chat.group.popopxContactsToAdd
@@ -45,8 +47,9 @@ class PopopxSysCfgVisibilityTest {
     settings: ChatSettings = ChatSettings.defaults,
     stats: Chat.ChatStats = Chat.ChatStats(),
     chatDeleted: Boolean = false,
+    contactLink: String? = null,
   ): Chat {
-    val profile = LocalProfile.sampleData.copy(profileId = id, displayName = name, fullName = name)
+    val profile = LocalProfile.sampleData.copy(profileId = id, displayName = name, fullName = name, contactLink = contactLink)
     val contact = Contact.sampleData.copy(
       contactId = id,
       localDisplayName = name,
@@ -276,5 +279,79 @@ class PopopxSysCfgVisibilityTest {
     // type and the folder id — which is what opens the local encrypted notes screen.
     assertEquals(ChatType.Local, notes.chatInfo.chatType)
     assertEquals(1L, notes.chatInfo.apiId)
+  }
+
+  @Test
+  fun theConfigServiceContactIsRecognisedByItsAddressAlone() {
+    val botUri = PopopxOfficialConfigLinks.BOT_URI
+    val bare = botUri.substringBefore("?")
+    fun config(link: String?) = directChat(905, "POPOPX Config Service", contactLink = link).chatInfo
+
+    // The address the seeding pass dialled is the identity, with and without its `?c=` server key: the
+    // keyhash names the server's key, not the account, so a re-keyed form of the same address is the same
+    // account. Names are served by the peer and can change, so nothing here reads a display name.
+    assertTrue(botUri != bare, "the shipped form carries the ?c= query, making the bare-form case meaningful")
+    assertTrue(popopxOfficialConfigContactHides(config(botUri)), "keyed form")
+    assertTrue(popopxOfficialConfigContactHides(config(bare)), "bare form")
+    assertTrue(popopxOfficialConfigContactHides(config("$bare?c=" + "A".repeat(43))), "re-keyed form of the same address")
+
+    // Nothing else matches: a different account on the same server, the same fragment on another server,
+    // no link at all, and a group row — the channel has no contact link to recognise.
+    val fragment = botUri.substringAfter("#").substringBefore("?")
+    assertFalse(popopxOfficialConfigContactHides(config(botUri.substringBefore("#") + "#SomeOtherAccount?c=x")))
+    assertFalse(popopxOfficialConfigContactHides(config("https://smp1.example.invalid/a#$fragment?c=x")))
+    assertFalse(popopxOfficialConfigContactHides(config(null)))
+    assertFalse(popopxOfficialConfigContactHides(groupChat(906, "sys-cfg-group").chatInfo))
+
+    // The other deployed address shape: a `/contact#/` link has no per-account fragment, so the whole
+    // string (query included) is the identity, mirroring the payment bot's contact match.
+    val contactForm = "https://smp4.example.invalid/contact#/AbCdEf?c=k"
+    assertTrue(popopxOfficialConfigContactHides(config(contactForm), botUri = contactForm))
+  }
+
+  @Test
+  fun aSilentlyJoinedConfigContactIsStoredButInvisibleInContactsAndPickers() {
+    // The state a real install leaves behind: the conversations are in the model and the service account's
+    // id is recorded in the store. One direct row also carries the official address — a join from a build
+    // that never recorded ids leaves exactly this row, and it is the row the device drew in Contacts — so
+    // both terms of the production predicate are exercised on one fixture set.
+    val defaults = cfgSettings()
+    defaults.putString(PopopxServerConfigStore.SYSTEM_CONFIG_CHAT_IDS, """{"1":["direct:900","group:901"]}""")
+    val stored = PopopxServerConfigStore(defaults).systemConfigChatIds(1L)
+    val hidden: (Chat) -> Boolean = {
+      popopxSystemConfigChatHides(stored, it.chatInfo.chatType, it.chatInfo.apiId) ||
+        popopxOfficialConfigContactHides(it.chatInfo)
+    }
+
+    val storedBot = directChat(900, "POPOPX Config Service", contactLink = PopopxOfficialConfigLinks.BOT_URI)
+    val unrecordedBot = directChat(907, "popopx-sys-cfg", contactLink = PopopxOfficialConfigLinks.BOT_URI)
+    val channelById = groupChat(901, "official-channel")
+    val alice = directChat(11, "alice")
+    val all = listOf(storedBot, unrecordedBot, channelById, alice)
+
+    // Silently connected and stored: every row is in the model, and computing the visibility answer leaves
+    // the store record byte-identical — hiding is a display predicate, never a deletion, so the handler
+    // still receives, verifies and applies frames from these conversations.
+    assertEquals(4, all.size)
+    assertEquals(stored, PopopxServerConfigStore(defaults).systemConfigChatIds(1L))
+
+    // Contacts tab: main list, recents strip and search all draw only the ordinary contact.
+    assertEquals(listOf(alice.id), ids(all.filter { popopxContactChat(it, hidden) }))
+    assertEquals(listOf(alice.id), ids(popopxRecentContacts(all, hidden = hidden)))
+    assertEquals(emptyList(), ids(filtered(all, searchText = "POPOPX", hidden = hidden)))
+    assertEquals(emptyList(), ids(filtered(all, searchText = "sys-cfg", hidden = hidden)))
+
+    // Pickers: the new-chat contact list, the group-member candidates and the forward/share list.
+    assertEquals(listOf(alice.id), ids(filterContactTypes(all, listOf(ContactType.RECENT), hidden = hidden)))
+    assertEquals(listOf(alice.chatInfo.apiId), popopxContactsToAdd(all, emptySet(), "", hidden = hidden).map { it.contactId })
+    assertEquals(listOf(alice.id), ids(filtered(all, hidden = hidden)))
+
+    // Controls on the same fixtures: with a predicate that hides nothing every row is present, so a
+    // fixture that vanished for an unrelated reason cannot pass as this being green.
+    assertEquals(4, all.filter { popopxContactChat(it, hidden = { false }) }.size)
+    assertEquals(3, popopxRecentContacts(all, hidden = { false }).size)
+    assertEquals(3, filterContactTypes(all, listOf(ContactType.RECENT), hidden = { false }).size)
+    assertEquals(3, popopxContactsToAdd(all, emptySet(), "", hidden = { false }).size)
+    assertEquals(4, filtered(all, hidden = { false }).size)
   }
 }
