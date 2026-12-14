@@ -40,7 +40,7 @@ import Data.Foldable (foldr')
 import Data.Functor (($>))
 import Data.Functor.Identity
 import Data.Int (Int64)
-import Data.List (foldl', mapAccumL, partition)
+import Data.List (find, foldl', mapAccumL, partition)
 import Data.List.NonEmpty (NonEmpty (..), (<|))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
@@ -1691,7 +1691,26 @@ groupLinkData (GIK gInfo@GroupInfo {groupProfile, groupSummary = GroupSummary {p
    in (userLinkData, crClientData)
 
 restoreShortLink' :: ConnShortLink m -> CM (ConnShortLink m)
-restoreShortLink' l = (`restoreShortLink` l) <$> asks (shortLinkPresetServers . config)
+restoreShortLink' l = do
+  srvs <- asks (shortLinkPresetServers . config)
+  pure $ restoreLinkPorts srvs (restoreShortLink srvs l)
+
+-- restoreShortLink only expands the fully bare-host form. A peer that stored a
+-- preset server as primary-host-only while keeping the key hash embeds a link
+-- server with an EMPTY port, which is dialled on the dead native port (5223).
+-- Fill an empty port from the preset row with the same primary-host equality;
+-- non-empty ports and every other field are left untouched.
+restoreLinkPorts :: NonEmpty SMPServer -> ConnShortLink m -> ConnShortLink m
+restoreLinkPorts srvs = \case
+  CSLInvitation sch srv lnkId linkKey -> CSLInvitation sch (fillPort srv) lnkId linkKey
+  CSLContact sch ct srv linkKey -> CSLContact sch ct (fillPort srv) linkKey
+  where
+    fillPort :: SMPServer -> SMPServer
+    fillPort srv@(SMP.ProtocolServer _ (h :| _) p _)
+      | null p = maybe srv (setPortOf srv) $ find (\case SMP.ProtocolServer _ (h' :| _) _ _ -> h' == h) srvs
+      | otherwise = srv
+    setPortOf :: SMPServer -> SMPServer -> SMPServer
+    setPortOf (SMP.ProtocolServer sch hs _ kh) (SMP.ProtocolServer _ _ p' _) = SMP.ProtocolServer sch hs p' kh
 
 getShortLinkConnReq' :: NetworkRequestMode -> User -> ConnShortLink m -> CM (FixedLinkData m, ConnLinkData m, ConnectionRequestUri m)
 getShortLinkConnReq' nm user l = do

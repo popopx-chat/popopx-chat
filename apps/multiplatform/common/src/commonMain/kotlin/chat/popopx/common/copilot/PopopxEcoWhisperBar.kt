@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -91,6 +92,9 @@ fun PopopxEcoWhisperBar(
   autoReplyContactId: Long? = null,
 ) {
   val session = remember(sessionKey) { PopopxEcoAssistantHost.session(sessionKey) } ?: return
+  // Folded state is per session and saveable; only the two tap handlers below write it, so a late
+  // reply or a recomposition cannot reopen the box the user folded.
+  val collapse = rememberSaveable(sessionKey, saver = PopopxWhisperBarCollapse.Saver) { PopopxWhisperBarCollapse() }
   val scope = rememberCoroutineScope()
   val text = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
   // One summon per distinct draft. Without this, every keystroke after "@助理" would start a new turn
@@ -127,6 +131,10 @@ fun PopopxEcoWhisperBar(
       .background(PopopxFieldSurface)
       .padding(horizontal = DEFAULT_PADDING_HALF, vertical = 8.dp)
   ) {
+    if (collapse.collapsed) {
+      PopopxEcoWhisperBarFoldedRow(onExpand = { collapse.expand() })
+      return@Column
+    }
     if (session.liveIndicator) {
       PopopxEcoLiveIndicator(onTurnOff = { session.turnOff() })
       Spacer(Modifier.height(6.dp))
@@ -167,6 +175,22 @@ fun PopopxEcoWhisperBar(
           contentDescription = stringResource(if (session.working) MR.strings.copilot_working else MR.strings.copilot_ask),
           tint = if (session.working) PopopxLabelHint else PopopxBrand,
           modifier = Modifier.size(24.dp)
+        )
+      }
+      // The fold control: a full 48dp hit area holding the small chevron, so the arrow the eye
+      // sees is a target the thumb can actually land on at the card's right edge.
+      Box(
+        Modifier
+          .size(48.dp)
+          .clip(RoundedCornerShape(PopopxRadiusChip))
+          .clickable(onClick = { collapse.collapse() }),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          painterResource(MR.images.ic_chevron_down),
+          contentDescription = stringResource(MR.strings.copilot_collapse),
+          tint = MaterialTheme.colors.secondary,
+          modifier = Modifier.size(18.dp)
         )
       }
     }
@@ -263,6 +287,45 @@ fun PopopxEcoWhisperBar(
       PopopxEcoAutoReplySwitchRow(contactId)
       PopopxEcoReplyRoleRow(contactId)
     }
+  }
+}
+
+/**
+ * The bar after the chevron-down tap: the whole assistant box — live pill, answers, cards, the ask
+ * field — folds into one row that keeps its name. The row is the single way back; nothing else
+ * reopens it. The draft text survives the fold because it lives in `rememberSaveable` above this
+ * branch, not inside it.
+ */
+@Composable
+private fun PopopxEcoWhisperBarFoldedRow(onExpand: () -> Unit) {
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = 48.dp)
+      .clip(RoundedCornerShape(PopopxRadiusChip))
+      .clickable(onClick = onExpand)
+      .padding(horizontal = 4.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Icon(
+      painterResource(MR.images.ic_auto_awesome),
+      contentDescription = null,
+      tint = MaterialTheme.colors.secondary,
+      modifier = Modifier.size(18.dp)
+    )
+    Spacer(Modifier.width(8.dp))
+    Text(
+      stringResource(MR.strings.copilot_bar_placeholder),
+      style = PopopxTypeScale.callout,
+      color = PopopxLabelHint,
+      modifier = Modifier.weight(1f)
+    )
+    Icon(
+      painterResource(MR.images.ic_chevron_up),
+      contentDescription = stringResource(MR.strings.expand_verb),
+      tint = MaterialTheme.colors.secondary,
+      modifier = Modifier.size(18.dp)
+    )
   }
 }
 

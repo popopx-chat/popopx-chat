@@ -39,6 +39,9 @@ add_library( # Sets the name of the library.
     ../presets/PopopxPresetNodes.c
     ../presets/popopx_preset_nodes_jni.c
     ../presets/PopopxPresetNodesData.generated.c
+    ../presets/PopopxIceServers.c
+    ../presets/popopx_ice_servers_jni.c
+    ../presets/PopopxIceServersData.generated.c
     ${POPOPX_PRESETS_TABLE})
 
 # The generated table lives outside this directory (common/build/presets), so its `#include

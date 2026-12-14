@@ -242,6 +242,15 @@ actual fun ActiveCallView() {
           }
           is WCallResponse.Error -> {
             Log.e(TAG, "ActiveCallView: command error ${r.message}")
+            // D2: a build without relay configuration cannot place a call at all. Say so and end
+            // it, instead of leaving both ends "connecting" until the peer's watchdog gives up.
+            if (r.message.contains("ice_servers_not_configured")) {
+              AlertManager.shared.showAlertMsg(
+                generalGetString(MR.strings.error),
+                generalGetString(MR.strings.call_ice_servers_not_configured)
+              )
+              withBGApi { chatModel.callManager.endCall(call) }
+            }
           }
         }
       }
@@ -750,6 +759,18 @@ fun WebRTCView(callCommand: SnapshotStateList<WCallCommand>, onResponse: (WVAPIM
                   Log.d(TAG, "Permission request from webview denied.")
                   request.deny()
                 }
+              }
+
+              // call.js prefixes its call diagnostics (ICE servers without credentials, gathering
+              // and connection state transitions, end reasons) with POPOPX_CALL; forward them to
+              // logcat unconditionally so a field call is observable without developer tools.
+              override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                val line = consoleMessage.message()
+                if (line.startsWith("POPOPX_CALL ")) {
+                  android.util.Log.i("POPOPX_CALL", line.removePrefix("POPOPX_CALL "))
+                  return true
+                }
+                return super.onConsoleMessage(consoleMessage)
               }
             }
             this.webViewClient = LocalContentWebViewClient(webView, assetLoader)

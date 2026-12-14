@@ -26,6 +26,12 @@
 # carry must appear zero times across classes*.dex and libapp-lib.so. Only counts are printed; the
 # values never reach the log.
 #
+# ICE (STUN/TURN) gate, per flavor: the relay table compiled into libapp-lib.so is decoded from the
+# ELF symbol table (scripts/android/preset-core-gate.sh) and must match the build's mode - injected:
+# provenance marker 1, at least one STUN url and one credentialed TURN url, no .invalid placeholder;
+# fallback: marker 0 and an empty payload. This is what makes the D2 guarantee checkable: an
+# operator build can no longer silently ship calls without a relay.
+#
 # Injected-core hard gate (round decision 2026-12-13): whenever node injection is active for this
 # build (POPOPX_PRESET_NODES_ENV set, or local/private-servers/preset-nodes.env present), the core
 # packaged into the APK must be the injected one - the runtime seam is statically bound inside
@@ -73,6 +79,9 @@ INJECT_MODE=0
 if [ -n "${POPOPX_PRESET_NODES_ENV:-}" ] || [ -f "$REPO_ROOT/local/private-servers/preset-nodes.env" ]; then
   INJECT_MODE=1
 fi
+# The ICE (STUN/TURN) table rides in the same glue library: an injected build must carry the
+# relay configuration (D2), while a public build must carry no relay records at all.
+if [ "$INJECT_MODE" -eq 1 ]; then ICE_MODE=injected; else ICE_MODE=fallback; fi
 
 # Absolute paths on purpose: the gradle step below runs from apps/multiplatform, and the EXIT trap must
 # still find the same files if that step fails.
@@ -191,6 +200,7 @@ for flavor in "${flavors[@]}"; do
   if [ "$INJECT_MODE" -eq 1 ]; then
     preset_core_gate "$probe/lib/arm64-v8a/libpopopx.so" "$flavor packaged core" || { rm -rf "$probe"; exit 1; }
   fi
+  preset_ice_gate "$probe/lib/arm64-v8a/libapp-lib.so" "$flavor packaged ICE table" "$ICE_MODE" || { rm -rf "$probe"; exit 1; }
 
   if [ -f "$manifest" ]; then
     checked=0

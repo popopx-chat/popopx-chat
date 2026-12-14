@@ -67,6 +67,7 @@
     <string name="create_your_profile">내 프로필 생성</string>
     <string name="onboarding_notifications_mode_periodic_desc"><![CDATA[<b>배터리에 좋음</b>. 앱이 10분마다 메시지를 확인합니다. 전화나 긴급 메시지를 놓칠 수 있습니다.]]></string>
     <string name="call_already_ended">통화가 이미 종료되었습니다!</string>
+    <string name="call_ice_servers_not_configured">이 빌드에는 통화 릴레이(STUN/TURN) 구성이 없어 통화가 연결될 수 없습니다.</string>
     <string name="always_use_relay">항상 릴레이 사용</string>
     <string name="icon_descr_audio_call">음성 통화</string>
     <string name="settings_audio_video_calls">음성 &amp; 영상 통화</string>
@@ -1536,6 +1537,8 @@
     <string name="network_error_unknown_ca">서버 주소의 지문이 인증서와 일치하지 않아요: %1$s.</string>
     <string name="network_error_broker_host_desc">서버 주소가 네트워크 설정과 호환되지 않아요: %1$s.</string>
     <string name="network_error_broker_version_desc">서버 버전이 앱과 호환되지 않아요: %1$s.</string>
+    <string name="smp_servers_unreachable_try_later">지금은 서버에 연결할 수 없어요. 네트워크 연결을 확인한 후 다시 시도해 주세요.</string>
+    <string name="smp_failover_progress_format">릴레이 노드 시도 중 (%1$d/%2$d)…</string>
     <string name="private_routing_timeout">비공개 라우팅 시간 초과</string>
     <string name="private_routing_error">비공개 라우팅 오류</string>
     <string name="private_routing_no_session">비공개 라우팅 세션 없음</string>
@@ -3377,6 +3380,7 @@
     <string name="discover_private_assistant">나만의 비공개 어시스턴트</string>
     <string name="copilot_local_only_note">이 휴대폰에서만 · 전송되지 않음</string>
     <string name="copilot_bar_placeholder">기기 내 어시스턴트에게 물어보기</string>
+    <string name="copilot_collapse">어시스턴트 상자 접기</string>
     <string name="copilot_ask">문의</string>
     <string name="copilot_working">생각 중</string>
     <string name="copilot_live_on">이 채팅에서 기기 내 지원이 켜져 있어요 · 데이터는 이 기기를 떠나지 않아요</string>

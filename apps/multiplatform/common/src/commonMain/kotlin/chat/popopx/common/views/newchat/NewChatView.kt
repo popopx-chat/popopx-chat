@@ -67,6 +67,10 @@ fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRC
   val contactConnection: MutableState<PendingContactConnection?> = rememberSaveable(stateSaver = serializableSaver()) { mutableStateOf(chatModel.showingInvitation.value?.conn) }
   val connLinkInvitation by remember { derivedStateOf { chatModel.showingInvitation.value?.connLink ?: CreatedConnLink("", null) } }
   val creatingConnReq = rememberSaveable { mutableStateOf(false) }
+  // The live attempt counter the silent SMP failover reports while the link is being created,
+  // and the job that owns the poll so leaving the screen can abort it.
+  val creatingProgress = remember { mutableStateOf<Pair<Int, Int>?>(null) }
+  val createJob = remember { mutableStateOf<Job?>(null) }
   val pastedLink = rememberSaveable { mutableStateOf("") }
   // Handoff from another entry ("Use from desktop" closing itself and reopening this page): the text is
   // routed once, exactly as if it had been scanned here.
@@ -86,11 +90,17 @@ fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRC
       && contactConnection.value == null
       && !creatingConnReq.value
     ) {
-      createInvitation(rh?.remoteHostId, creatingConnReq, connLinkInvitation, contactConnection)
+      createInvitation(rh?.remoteHostId, creatingConnReq, connLinkInvitation, contactConnection, creatingProgress, createJob)
     }
   }
   DisposableEffect(Unit) {
     onDispose {
+      // Backing out of the screen is a cancellation: the poll aborts between attempts and the
+      // progress state is cleared, so no dialog can fire after the user left.
+      createJob.value?.cancel()
+      createJob.value = null
+      creatingConnReq.value = false
+      creatingProgress.value = null
       /** When [AddContactLearnMore] is open, we don't need to drop [ChatModel.showingInvitation].
        * Otherwise, it will be called here AFTER [AddContactLearnMore] is launched and will clear the value too soon.
        * It will be dropped automatically when connection established or when user goes away from this screen.
@@ -133,7 +143,7 @@ fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRC
     ColumnWithScrollBar {
       Spacer(Modifier.height(DEFAULT_PADDING))
       when (selection.value) {
-        NewChatOption.INVITE -> PrepareAndInviteView(rh?.remoteHostId, contactConnection, connLinkInvitation, creatingConnReq, onboarding = true)
+        NewChatOption.INVITE -> PrepareAndInviteView(rh?.remoteHostId, contactConnection, connLinkInvitation, creatingConnReq, creatingProgress, createJob, onboarding = true)
         NewChatOption.CONNECT -> ConnectView(rh?.remoteHostId, showQRCodeScanner, pastedLink, close, onboarding = true)
       }
       SectionBottomSpacer()
@@ -186,7 +196,7 @@ fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRC
             Spacer(Modifier.height(DEFAULT_PADDING))
             when (index) {
               NewChatOption.INVITE.ordinal -> {
-                PrepareAndInviteView(rh?.remoteHostId, contactConnection, connLinkInvitation, creatingConnReq)
+                PrepareAndInviteView(rh?.remoteHostId, contactConnection, connLinkInvitation, creatingConnReq, creatingProgress, createJob)
               }
               NewChatOption.CONNECT.ordinal -> {
                 ConnectView(rh?.remoteHostId, showQRCodeScanner, pastedLink, close)
@@ -201,7 +211,7 @@ fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRC
 }
 
 @Composable
-private fun PrepareAndInviteView(rhId: Long?, contactConnection: MutableState<PendingContactConnection?>, connLinkInvitation: CreatedConnLink, creatingConnReq: MutableState<Boolean>, onboarding: Boolean = false) {
+private fun PrepareAndInviteView(rhId: Long?, contactConnection: MutableState<PendingContactConnection?>, connLinkInvitation: CreatedConnLink, creatingConnReq: MutableState<Boolean>, creatingProgress: MutableState<Pair<Int, Int>?>, createJob: MutableState<Job?>, onboarding: Boolean = false) {
   if (connLinkInvitation.connFullLink.isNotEmpty()) {
     InviteView(
       rhId,
@@ -210,15 +220,18 @@ private fun PrepareAndInviteView(rhId: Long?, contactConnection: MutableState<Pe
       onboarding = onboarding,
     )
   } else if (creatingConnReq.value) {
-    CreatingLinkProgressView()
+    CreatingLinkProgressView(creatingProgress.value)
   } else {
-    RetryButton { createInvitation(rhId, creatingConnReq, connLinkInvitation, contactConnection) }
+    RetryButton { createInvitation(rhId, creatingConnReq, connLinkInvitation, contactConnection, creatingProgress, createJob) }
   }
 }
 
 @Composable
-private fun CreatingLinkProgressView() {
-  DefaultProgressView(stringResource(MR.strings.creating_link))
+private fun CreatingLinkProgressView(progress: Pair<Int, Int>?) {
+  DefaultProgressView(
+    stringResource(MR.strings.creating_link),
+    detail = progress?.let { (index, total) -> stringResource(MR.strings.smp_failover_progress_format, index, total) },
+  )
 }
 
 private fun updateShownConnection(conn: PendingContactConnection) {
@@ -943,17 +956,27 @@ private fun createInvitation(
   rhId: Long?,
   creatingConnReq: MutableState<Boolean>,
   connLinkInvitation: CreatedConnLink,
-  contactConnection: MutableState<PendingContactConnection?>
+  contactConnection: MutableState<PendingContactConnection?>,
+  creatingProgress: MutableState<Pair<Int, Int>?>,
+  createJob: MutableState<Job?>,
 ) {
   if (connLinkInvitation.connFullLink.isNotEmpty() || contactConnection.value != null || creatingConnReq.value) return
   creatingConnReq.value = true
-  withBGApi {
+  creatingProgress.value = null
+  createJob.value = withBGApi {
     try {
       // The 15 s ceiling releases the create button even when the request never answers,
-      // the same fallback as the iOS `PopopxAsyncActionGate`.
+      // the same fallback as the iOS `PopopxAsyncActionGate`. The silent failover reports each
+      // attempt as it starts; the counter is cleared the moment the call answers, and the
+      // screen's dispose cancels the job so leaving is a cancellation, not a background poll.
       val outcome = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
-        controller.apiAddContact(rhId, incognito = controller.appPrefs.incognito.get())
+        controller.apiAddContact(
+          rhId,
+          incognito = controller.appPrefs.incognito.get(),
+          onProgress = { index, total -> creatingProgress.value = index to total },
+        )
       }
+      creatingProgress.value = null
       if (outcome == null) {
         creatingConnReq.value = false
         return@withBGApi
@@ -974,6 +997,9 @@ private fun createInvitation(
     } catch (e: Throwable) {
       creatingConnReq.value = false
       throw e
+    } finally {
+      creatingProgress.value = null
+      createJob.value = null
     }
   }
 }

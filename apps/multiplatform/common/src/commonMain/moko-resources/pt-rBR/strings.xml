@@ -36,6 +36,7 @@
     <string name="callstatus_in_progress">chamada em andamento</string>
     <string name="accept">Aceitar</string>
     <string name="call_already_ended">Chamada já encerrada!</string>
+    <string name="call_ice_servers_not_configured">Esta compilação não tem configuração de retransmissão de chamadas (STUN/TURN), portanto a chamada não pode conectar.</string>
     <string name="icon_descr_call_progress">Chamada em andamento</string>
     <string name="icon_descr_call_ended">Chamada encerrada</string>
     <string name="answer_call">Atender chamada</string>
@@ -1867,6 +1868,8 @@
     <string name="migrate_from_device_stopping_chat">Encerrando o chat</string>
     <string name="migrate_from_device_try_again">Você pode tentar novamente.</string>
     <string name="network_error_broker_version_desc">A versão do servidor é incompatível com seu aplicativo: %1$s.</string>
+    <string name="smp_servers_unreachable_try_later">Não foi possível conectar aos servidores agora. Verifique sua conexão de rede e tente novamente.</string>
+    <string name="smp_failover_progress_format">Tentando nó de retransmissão (%1$d/%2$d)…</string>
     <string name="private_routing_error">Erro de roteamento privado</string>
     <string name="network_error_broker_host_desc">O endereço do servidor é incompatível com as configurações de rede: %1$s.</string>
     <string name="snd_error_proxy_relay">Servidor de encaminhamento: %1$s \nErro no servidor de destino: %2$s</string>
@@ -3377,6 +3380,7 @@
     <string name="discover_private_assistant">Meu assistente privado</string>
     <string name="copilot_local_only_note">Neste celular · nunca enviado</string>
     <string name="copilot_bar_placeholder">Pergunte ao assistente no dispositivo</string>
+    <string name="copilot_collapse">Recolher a caixa do assistente</string>
     <string name="copilot_ask">Perguntar</string>
     <string name="copilot_working">Pensando</string>
     <string name="copilot_live_on">A assistência no dispositivo está ativa nesta conversa · os dados nunca saem do dispositivo</string>

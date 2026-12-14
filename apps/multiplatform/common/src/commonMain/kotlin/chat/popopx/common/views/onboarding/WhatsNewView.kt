@@ -1011,6 +1011,7 @@ fun isInUs(): Boolean =
 fun CreateUpdateAddressShortLinkView(modalManager: ModalManager) {
   val clipboard = LocalClipboardManager.current
   val progressIndicator = remember { mutableStateOf(false) }
+  val failoverProgress = remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
   fun share(userAddress: String) { clipboard.shareText(userAddress) }
 
@@ -1046,7 +1047,7 @@ fun CreateUpdateAddressShortLinkView(modalManager: ModalManager) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
               ) {
-                showAddShortLinkAlert(progressIndicator = progressIndicator, share = ::share)
+                showAddShortLinkAlert(progressIndicator = progressIndicator, failoverProgress = failoverProgress, share = ::share)
               }
           )
           if (progressIndicator.value) {

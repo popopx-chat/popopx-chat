@@ -118,6 +118,37 @@ fun popopxInviteLinkURI(value: String): String? {
 private fun isConnectableOpened(text: String): Boolean =
   PopopxOpaqueInviteCodec.OPENABLE_SCHEMES.any { text.startsWith(it) }
 
+/** What a received string turned out to be when it entered the connection funnel. */
+sealed class PopopxReceivedLink {
+  /** Not one of our sealed shares (a plain / short link, a name, a Mac Node pairing offer...):
+   * handled exactly as before. */
+  data class Plain(val uri: String) : PopopxReceivedLink()
+  /** A sealed share that opened to a connectable connection address. */
+  data class Opened(val uri: String, val opened: String) : PopopxReceivedLink()
+  /** A string with our sealed-share shape whose envelope does not verify. Unlike a stranger's URL,
+   * this one is provably ours-shaped, so the connect flow reports it as a damaged invitation
+   * immediately instead of waiting out the plan request (2026-12-13 cross-end defect D1). */
+  data class Unreadable(val uri: String) : PopopxReceivedLink()
+}
+
+/** Classifies a received string for the connect flow. A PPXNODE1 pairing offer that was sealed into
+ * an `/i/v1/` envelope opens but is not a connection address - it stays [PopopxReceivedLink.Plain]
+ * so it keeps failing like any other non-link, never as a damaged invitation (see
+ * [isConnectableOpened]). */
+fun classifyReceivedLink(value: String): PopopxReceivedLink {
+  val uri = value.trim()
+  if (!PopopxOpaqueInviteCodec.looksLikeOpaqueLink(uri)) return PopopxReceivedLink.Plain(uri)
+  val opened = PopopxOpaqueInviteCodec.uriIfOpaqueLink(uri) ?: return PopopxReceivedLink.Unreadable(uri)
+  return when {
+    isConnectableOpened(opened) -> PopopxReceivedLink.Opened(uri, opened)
+    else -> PopopxReceivedLink.Plain(uri)
+  }
+}
+
 /** What the connection funnel hands to the classifier and to the core: the opened address for a
  * readable share, the string unchanged for everything else. */
-fun popopxConnectURI(value: String): String = popopxInviteLinkURI(value) ?: value
+fun popopxConnectURI(value: String): String = when (val received = classifyReceivedLink(value)) {
+  is PopopxReceivedLink.Opened -> received.opened
+  is PopopxReceivedLink.Plain -> received.uri
+  is PopopxReceivedLink.Unreadable -> received.uri
+}

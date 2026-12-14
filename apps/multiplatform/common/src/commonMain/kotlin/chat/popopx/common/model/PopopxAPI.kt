@@ -959,6 +959,47 @@ object ChatController {
     }
   }
 
+  /**
+   * Silent SMP failover for the creation/connect flows: the command is re-issued while the answer
+   * stays a retryable network failure, with no dialog between attempts (see [PopopxSmpFailover]).
+   * The terminal outcome is the caller's: an answer passes through exactly as [sendCmdWithRetry]
+   * would return it, an exhausted run returns null after raising the caller's single aggregated
+   * notice, and a cancelled operation returns null silently.
+   */
+  private suspend fun sendCmdSilentlyFailover(
+    rhId: Long?,
+    cmd: CC,
+    isActive: () -> Boolean = { true },
+    onProgress: ((index: Int, total: Int) -> Unit)? = null,
+    onExhausted: ((attempts: Int) -> Unit)? = null,
+    log: Boolean = true,
+  ): API? {
+    val outcome = PopopxSmpFailover.run(
+      attempt = { sendCmd(rhId, cmd, log = log) },
+      isRetryable = { r -> r is API.Error && retryableNetworkErrorAlert(r.err) != null },
+      isActive = isActive,
+      onAttempt = onProgress,
+      onExhausted = onExhausted,
+    )
+    return when (outcome) {
+      is SmpFailoverOutcome.Answered -> outcome.result
+      is SmpFailoverOutcome.Exhausted -> {
+        Log.i(TAG, "silent SMP failover exhausted after ${outcome.attempts} attempts: ${cmd.cmdType}")
+        null
+      }
+      SmpFailoverOutcome.Cancelled -> null
+    }
+  }
+
+  /** The one aggregated notice a silent failover raises after every attempt failed: no server
+   * named, just what the user can act on (the iOS twin's host-free copy rule). */
+  private fun smpFailoverExhaustedAlert() {
+    AlertManager.shared.showAlertMsg(
+      generalGetString(MR.strings.connection_error),
+      generalGetString(MR.strings.smp_servers_unreachable_try_later)
+    )
+  }
+
   private fun showRetryAlert(alert: Pair<StringResource, String>, onCancel: () -> Unit, onRetry: () -> Unit) {
     AlertManager.shared.showAlertDialog(
       title = generalGetString(alert.first),
@@ -1701,9 +1742,12 @@ object ChatController {
     return null
   }
 
-  suspend fun apiAddContact(rh: Long?, incognito: Boolean): Pair<Pair<CreatedConnLink, PendingContactConnection>?, (() -> Unit)?> {
+  suspend fun apiAddContact(rh: Long?, incognito: Boolean, onProgress: ((index: Int, total: Int) -> Unit)? = null): Pair<Pair<CreatedConnLink, PendingContactConnection>?, (() -> Unit)?> {
     val userId = try { currentUserId("apiAddContact") } catch (e: Exception) { return null to null }
-    val r = sendCmdWithRetry(rh, CC.APIAddContact(userId, incognito = incognito))
+    // Silent SMP failover: one-time links are created while the core rotates relays, so a
+    // per-attempt retry dialog would report servers the user never asked about - and could show
+    // an error for attempt 1 while attempt 2 succeeds (2026-12-13 ambiguous-popup defect).
+    val r = sendCmdSilentlyFailover(rh, CC.APIAddContact(userId, incognito = incognito), onProgress = onProgress, onExhausted = { smpFailoverExhaustedAlert() })
     return when {
       r is API.Result && r.res is CR.Invitation -> (r.res.connLinkInvitation to r.res.connection) to null
       r == null -> null to null
@@ -1731,13 +1775,27 @@ object ChatController {
     return null
   }
 
-  suspend fun apiConnectPlan(rh: Long?, connLink: String, resolveMode: PlanResolveMode = PlanResolveMode.PRMUnknown, linkOwnerSig: LinkOwnerSig? = null, inProgress: MutableState<Boolean>): ConnectionPlanResult? {
+  suspend fun apiConnectPlan(rh: Long?, connLink: String, resolveMode: PlanResolveMode = PlanResolveMode.PRMUnknown, linkOwnerSig: LinkOwnerSig? = null, inProgress: MutableState<Boolean>, silentFailover: Boolean = false, onProgress: ((index: Int, total: Int) -> Unit)? = null): ConnectionPlanResult? {
     val userId = kotlin.runCatching { currentUserId("apiConnectPlan") }.getOrElse { return null }
     // This build's core carries placeholder presets, so a host-only short link cannot be completed to
     // a pinned server there; do the same swap the desktop core's restoreShortLink performs, from the
     // signed server table the core itself was configured with.
     val planLink = PopopxShortLinkPin.pinned(connLink, shortLinkRoster.get { getUserServers(rh) })
-    val r = sendCmdWithRetry(rh, CC.APIConnectPlan(userId, planLink, resolveMode, linkOwnerSig), inProgress = inProgress)
+    val r = if (silentFailover) {
+      // The connect flow polls relays silently: no dialog between attempts, the pending progress
+      // is the only signal, and dismissing it (inProgress=false) aborts the remaining attempts
+      // without a late dialog. Bot and typing-search lanes keep the plain path below, where
+      // inProgress=false means "suppress alerts", not "cancelled".
+      sendCmdSilentlyFailover(
+        rh,
+        CC.APIConnectPlan(userId, planLink, resolveMode, linkOwnerSig),
+        isActive = { inProgress.value },
+        onProgress = onProgress,
+        onExhausted = { if (inProgress.value) smpFailoverExhaustedAlert() },
+      )
+    } else {
+      sendCmdWithRetry(rh, CC.APIConnectPlan(userId, planLink, resolveMode, linkOwnerSig), inProgress = inProgress)
+    }
     if (r is API.Result && r.res is CR.CRConnectionPlan) return ConnectionPlanResult(r.res.connLink, r.res.planPopopxName, r.res.otherPopopxName, r.res.connectionPlan)
     // Callers that suppress the alert (inProgress=false, e.g. the bot-order lane) would otherwise lose
     // the reason entirely; the layer names only — rendered errors embed whole links with keys.
@@ -1761,9 +1819,15 @@ object ChatController {
     return null
   }
 
-  suspend fun apiConnect(rh: Long?, incognito: Boolean, connLink: CreatedConnLink): PendingContactConnection?  {
+  suspend fun apiConnect(rh: Long?, incognito: Boolean, connLink: CreatedConnLink, silentFailover: Boolean = false): PendingContactConnection?  {
     val userId = try { currentUserId("apiConnect") } catch (e: Exception) { return null }
-    val r = sendCmdWithRetry(rh, CC.APIConnect(userId, incognito, connLink))
+    // The user-facing connect flow opts into the silent relay failover (one terminal notice at
+    // most); silent lanes keep the plain path.
+    val r = if (silentFailover) {
+      sendCmdSilentlyFailover(rh, CC.APIConnect(userId, incognito, connLink), onExhausted = { smpFailoverExhaustedAlert() })
+    } else {
+      sendCmdWithRetry(rh, CC.APIConnect(userId, incognito, connLink))
+    }
     when {
       r is API.Result && r.res is CR.SentConfirmation -> return r.res.connection
       r is API.Result && r.res is CR.SentInvitation -> return r.res.connection
@@ -2147,9 +2211,11 @@ object ChatController {
     return false
   }
 
-  suspend fun apiCreateUserAddress(rh: Long?): CreatedConnLink? {
+  suspend fun apiCreateUserAddress(rh: Long?, onProgress: ((index: Int, total: Int) -> Unit)? = null): CreatedConnLink? {
     val userId = kotlin.runCatching { currentUserId("apiCreateUserAddress") }.getOrElse { return null }
-    val r = sendCmdWithRetry(rh, CC.ApiCreateMyAddress(userId))
+    // Silent SMP failover, as for one-time links: the address is created while the core rotates
+    // relays, so only the terminal outcome may reach the UI.
+    val r = sendCmdSilentlyFailover(rh, CC.ApiCreateMyAddress(userId), onProgress = onProgress, onExhausted = { smpFailoverExhaustedAlert() })
     if (r is API.Result && r.res is CR.UserContactLinkCreated) return r.res.connLinkContact
     if (r is API.Error && r.err is ChatError.ChatErrorAgent && r.err.agentError is AgentErrorType.NOTICE) {
       val e = r.err.agentError
@@ -2185,9 +2251,10 @@ object ChatController {
     return null
   }
 
-  suspend fun apiAddMyAddressShortLink(rh: Long?): UserContactLinkRec? {
+  suspend fun apiAddMyAddressShortLink(rh: Long?, onProgress: ((index: Int, total: Int) -> Unit)? = null): UserContactLinkRec? {
     val userId = kotlin.runCatching { currentUserId("apiAddMyAddressShortLink") }.getOrElse { return null }
-    val r = sendCmdWithRetry(rh, CC.ApiAddMyAddressShortLink(userId))
+    // Silent SMP failover, as for address creation: one terminal notice at most.
+    val r = sendCmdSilentlyFailover(rh, CC.ApiAddMyAddressShortLink(userId), onProgress = onProgress, onExhausted = { smpFailoverExhaustedAlert() })
     if (r is API.Result && r.res is CR.UserContactLink) return r.res.contactLink
     if (r == null) return null
     if (!(networkErrorAlert(r))) {

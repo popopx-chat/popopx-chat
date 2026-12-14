@@ -41,3 +41,14 @@ add_executable(popopx_preset_nodes_test
 target_include_directories(popopx_preset_nodes_test PRIVATE ..)
 
 add_test(NAME preset_nodes_roundtrip COMMAND popopx_preset_nodes_test)
+
+# The ICE (STUN/TURN) record contract: the committed fallback decodes to zero records
+# (single "\n"), the -2 probe leaves the buffer untouched, and the provenance marker is
+# 0. Always runs against the committed generated table.
+add_executable(popopx_ice_servers_test
+  popopx_ice_servers_test.c
+  ../PopopxIceServers.c
+  ../PopopxIceServersData.generated.c)
+target_include_directories(popopx_ice_servers_test PRIVATE ..)
+
+add_test(NAME ice_servers_roundtrip COMMAND popopx_ice_servers_test)

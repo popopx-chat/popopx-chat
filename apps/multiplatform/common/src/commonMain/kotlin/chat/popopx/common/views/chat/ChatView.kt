@@ -661,12 +661,14 @@ fun ChatView(
             acceptCall = { contact ->
               hideKeyboard(view)
               withBGApi {
-                val invitation = chatModel.callInvitations.remove(contact.id)
+                val invitation = chatModel.callInvitations[contact.id]
                   ?: controller.apiGetCallInvitations(chatModel.remoteHostId()).firstOrNull { it.contact.id == contact.id }
                 if (invitation == null) {
                   AlertManager.shared.showAlertMsg(generalGetString(MR.strings.call_already_ended))
                 } else {
-                  chatModel.callManager.acceptIncomingCall(invitation = invitation)
+                  // The chat banner only opens the three-button incoming call sheet: accepting a call
+                  // must stay an explicit tap there, never the banner tap itself.
+                  chatModel.activeCallInvitation.value = invitation
                 }
               }
             },

@@ -61,6 +61,8 @@ fun UserAddressView(
   // TODO close when remote host changes
   val shareViaProfile = remember { mutableStateOf(shareViaProfile) }
   val progressIndicator = remember { mutableStateOf(false) }
+  // The live attempt counter the silent SMP failover reports while the address is minted.
+  val failoverProgress = remember { mutableStateOf<Pair<Int, Int>?>(null) }
   val user = remember { chatModel.currentUser }
   val clipboard = LocalClipboardManager.current
   KeyChangeEffect(user.value?.remoteHostId, user.value?.userId) {
@@ -87,7 +89,12 @@ fun UserAddressView(
   fun createAddress() {
     withBGApi {
       progressIndicator.value = true
-      val connReqContact = chatModel.controller.apiCreateUserAddress(user.value?.remoteHostId)
+      failoverProgress.value = null
+      val connReqContact = chatModel.controller.apiCreateUserAddress(
+        user.value?.remoteHostId,
+        onProgress = { index, total -> failoverProgress.value = index to total },
+      )
+      failoverProgress.value = null
       if (connReqContact != null) {
         val slDataSet = connReqContact.connShortLink != null
         chatModel.userAddress.value = UserContactLinkRec(
@@ -142,7 +149,7 @@ fun UserAddressView(
       onboarding = onboarding,
       createAddress = ::createAddress,
       showAddShortLinkAlert = { shareAddress: (() -> Unit)? ->
-        showAddShortLinkAlert(progressIndicator = progressIndicator, share = ::share, shareAddress = shareAddress)
+        showAddShortLinkAlert(progressIndicator = progressIndicator, failoverProgress = failoverProgress, share = ::share, shareAddress = shareAddress)
       },
       learnMore = {
         ModalManager.start.showModal {
@@ -204,25 +211,41 @@ fun UserAddressView(
       if (userAddress.value != null) {
         Surface(Modifier.size(50.dp), color = MaterialTheme.colors.background.copy(0.9f), contentColor = LocalContentColor.current, shape = RoundedCornerShape(50)){}
       }
-      CircularProgressIndicator(
-        Modifier
-          .padding(horizontal = 2.dp)
-          .size(30.dp),
-        color = MaterialTheme.colors.secondary,
-        strokeWidth = 3.dp
-      )
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator(
+          Modifier
+            .padding(horizontal = 2.dp)
+            .size(30.dp),
+          color = MaterialTheme.colors.secondary,
+          strokeWidth = 3.dp
+        )
+        failoverProgress.value?.let { (index, total) ->
+          Text(
+            stringResource(MR.strings.smp_failover_progress_format, index, total),
+            Modifier.padding(top = 8.dp),
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colors.secondary
+          )
+        }
+      }
     }
   }
 }
 
 private fun addShortLink(
   progressIndicator: MutableState<Boolean>,
+  failoverProgress: MutableState<Pair<Int, Int>?>,
   share: (String) -> Unit,
   shareOnCompletion: Boolean = false
 ) {
   withBGApi {
     progressIndicator.value = true
-    val userAddress = chatModel.controller.apiAddMyAddressShortLink(chatModel.currentUser.value?.remoteHostId)
+    failoverProgress.value = null
+    val userAddress = chatModel.controller.apiAddMyAddressShortLink(
+      chatModel.currentUser.value?.remoteHostId,
+      onProgress = { index, total -> failoverProgress.value = index to total },
+    )
+    failoverProgress.value = null
     if (userAddress != null) {
       chatModel.userAddress.value = userAddress
       if (shareOnCompletion) {
@@ -237,6 +260,7 @@ private fun addShortLink(
 
 fun showAddShortLinkAlert(
   progressIndicator: MutableState<Boolean>,
+  failoverProgress: MutableState<Pair<Int, Int>?>,
   share: (String) -> Unit,
   shareAddress: (() -> Unit)? = null
 ) {
@@ -247,7 +271,7 @@ fun showAddShortLinkAlert(
       Column {
         SectionItemView({
           AlertManager.shared.hideAlert()
-          addShortLink(progressIndicator = progressIndicator, share = share, shareOnCompletion = shareAddress != null)
+          addShortLink(progressIndicator = progressIndicator, failoverProgress = failoverProgress, share = share, shareOnCompletion = shareAddress != null)
         }) {
           Text(
             generalGetString(MR.strings.share_profile_via_link_alert_confirm),

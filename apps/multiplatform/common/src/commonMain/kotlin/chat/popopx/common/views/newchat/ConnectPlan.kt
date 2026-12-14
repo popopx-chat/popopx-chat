@@ -11,7 +11,8 @@ import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.stringResource
 import chat.popopx.common.commerce.PopopxMembershipAction
 import chat.popopx.common.commerce.PopopxMembershipGate
-import chat.popopx.common.invite.popopxConnectURI
+import chat.popopx.common.invite.PopopxReceivedLink
+import chat.popopx.common.invite.classifyReceivedLink
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.chat.subscriberCountStr
@@ -41,10 +42,21 @@ suspend fun planAndConnect(
   // before anything below looks at it: the classifier, the plan request and the core all speak the
   // plain address. Unwrapped here rather than at each entry point on purpose - pasted, scanned, tapped
   // and universal-link invites then behave identically, instead of one route working and another
-  // reporting the same link as invalid. A share of that shape which will not open is passed through
-  // unchanged, because this app cannot tell its own damaged link from a stranger's URL and has no
-  // business claiming which it got; the plan below fails the way it fails for any other non-link.
-  val shortOrFullLink = popopxConnectURI(receivedLink.trim())
+  // reporting the same link as invalid. A share of that shape which will not open is a damaged
+  // invitation and is reported as one right away: passing it through used to surface as a minutes-long
+  // "loading profile" wait ending in a timeout (2026-12-13 cross-end defect D1).
+  val shortOrFullLink = when (val received = classifyReceivedLink(receivedLink)) {
+    is PopopxReceivedLink.Unreadable -> {
+      AlertManager.shared.showAlertMsg(
+        generalGetString(MR.strings.invalid_connection_link),
+        generalGetString(MR.strings.please_check_correct_link_and_maybe_ask_for_a_new_one)
+      )
+      cleanup?.invoke()
+      return CompletableDeferred(false)
+    }
+    is PopopxReceivedLink.Opened -> received.opened
+    is PopopxReceivedLink.Plain -> received.uri
+  }
   when (val target = strConnectTarget(shortOrFullLink)) {
     is ConnectTarget.Link -> {
       if (target.linkType == PopopxLinkType.relay) {
@@ -89,7 +101,18 @@ private suspend fun planAndConnectTask(
     cleanup?.invoke()
     completable.complete(!completable.isActive)
   }
-  val result = chatModel.controller.apiConnectPlan(rhId, shortOrFullLink, linkOwnerSig = linkOwnerSig, inProgress = inProgress)
+  val result = chatModel.controller.apiConnectPlan(
+    rhId,
+    shortOrFullLink,
+    linkOwnerSig = linkOwnerSig,
+    inProgress = inProgress,
+    silentFailover = true,
+    onProgress = { index, total ->
+      connectProgressManager.updateProgressText(
+        String.format(generalGetString(MR.strings.smp_failover_progress_format), index, total)
+      )
+    },
+  )
   connectProgressManager.stopConnectProgress()
   if (!inProgress.value) { return completable }
   if (result != null) {
@@ -429,7 +452,7 @@ suspend fun connectViaUri(
   close: (() -> Unit)?,
   cleanup: (() -> Unit)?,
 ): Boolean {
-  val pcc = chatModel.controller.apiConnect(rhId, incognito, connLink)
+  val pcc = chatModel.controller.apiConnect(rhId, incognito, connLink, silentFailover = true)
   val connLinkType = if (connectionPlan != null) planToConnectionLinkType(connectionPlan) ?: ConnectionLinkType.INVITATION else ConnectionLinkType.INVITATION
   if (pcc != null) {
     withContext(Dispatchers.Main) {

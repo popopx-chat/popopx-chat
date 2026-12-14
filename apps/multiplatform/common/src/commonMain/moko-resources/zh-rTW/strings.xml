@@ -78,6 +78,7 @@
     <string name="encrypted_video_call">端對端加密的視訊通話</string>
     <string name="video_call_no_encryption">視訊通話（沒有端對端加密）</string>
     <string name="call_already_ended">通話已經結束了！</string>
+    <string name="call_ice_servers_not_configured">此建置未設定通話中繼（STUN/TURN），無法建立通話連線。</string>
     <string name="icon_descr_audio_off">關閉語音</string>
     <string name="icon_descr_audio_on">開啟語音</string>
     <string name="icon_descr_call_ended">通話已結束</string>
@@ -2119,6 +2120,8 @@
     <string name="network_error_unknown_ca">伺服器地址中的指紋與憑證不符：%1$s。</string>
     <string name="network_error_broker_host_desc">伺服器地址與網路設定不相容：%1$s。</string>
     <string name="network_error_broker_version_desc">伺服器版本與你的應用程式不相容：%1$s。</string>
+    <string name="smp_servers_unreachable_try_later">目前無法連線到伺服器。請檢查你的網路連線，然後再試一次。</string>
+    <string name="smp_failover_progress_format">正在嘗試中繼節點 (%1$d/%2$d)…</string>
     <string name="private_routing_timeout">私密路由逾時</string>
     <string name="private_routing_no_session">沒有私密路由工作階段</string>
     <string name="smp_proxy_error_unknown_ca">轉發伺服器地址中的指紋與憑證不符：%1$s。</string>
@@ -2971,6 +2974,7 @@
     <string name="discover_private_assistant">我的私人助理</string>
     <string name="copilot_local_only_note">僅在本機 · 不會外傳</string>
     <string name="copilot_bar_placeholder">問本機助理</string>
+    <string name="copilot_collapse">收合本機助理</string>
     <string name="copilot_ask">處理</string>
     <string name="copilot_working">正在思考</string>
     <string name="copilot_live_on">本機助理即時協助中 · 資料不離開裝置</string>

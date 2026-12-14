@@ -70,6 +70,12 @@ object ConnectProgressManager {
     connectProgressByTimeout.value = false
   }
 
+  /** The silent relay failover's live attempt line; ignored once the progress was dismissed or
+   * finished, so a late attempt event cannot resurrect a closed progress. */
+  fun updateProgressText(text: String) {
+    if (connectInProgress.value != null) connectInProgress.value = text
+  }
+
   fun cancelConnectProgress() {
     onCancel?.invoke()
     stopConnectProgress()

@@ -8,17 +8,25 @@
 #   - both provenance markers read 1 (the app layer's injected node table is present),
 #   - no host ends in .example.invalid (the tracked alias placeholder),
 #   - each list has exactly as many hosts as enabledPopopxChatSMPServers / popopxXFTPServers
-#     offer in the checkout's Presets.hs (13 / 5 today; a preview override can pass others).
-# Only counts are printed; the decoded hostnames never reach the log.
+#     offer in the checkout's Presets.hs (13 / 5 today; a preview override can pass others),
+#   - the ICE (STUN/TURN) table decodes consistently: injected (marker 1, >=1 STUN url and
+#     >=1 credentialed TURN group) or fallback (marker 0, no relay records), malformed 0.
+# Only counts are printed; the decoded hostnames and relay urls never reach the log.
 #
-# usage: run-preset-effective-hosts-probe.sh <apk> [expected-smp expected-xftp]
+# usage: run-preset-effective-hosts-probe.sh <apk> [expected-smp expected-xftp [ice-mode]]
+#        ice-mode: injected | fallback | any (default any: internal consistency only)
 # env:   ANDROID_SERIAL picks the device; ANDROID_NDK_HOME/ANDROID_HOME/ANDROID_SDK_ROOT
 #        locate the NDK (falls back to ~/Library/Android/sdk/ndk/*).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-APK="${1:?usage: $0 <apk> [expected-smp expected-xftp]}"
+APK="${1:?usage: $0 <apk> [expected-smp expected-xftp [ice-mode]]}"
 APK="$(cd "$(dirname "$APK")" && pwd)/$(basename "$APK")"
+ICE_MODE="${4:-any}"
+case "$ICE_MODE" in
+  injected|fallback|any) ;;
+  *) echo "error: ice-mode must be injected, fallback or any (got '$ICE_MODE')" >&2; exit 2 ;;
+esac
 
 expected_counts() {
   python3 - "$REPO_ROOT/src/Popopx/Chat/Operators/Presets.hs" <<'EOF'
@@ -119,6 +127,48 @@ if ! grep -E '^SYMS smp_marker=1 xftp_marker=1 ' "$out" >/dev/null; then
   exit 1
 fi
 
+ice_field() { awk -F'[ =]' -v k="$1" '/^ICE marker=/{for (i = 1; i < NF; i++) if ($i == k) { print $(i + 1); exit }}' "$out"; }
+ice_marker="$(ice_field marker)"
+ice_rc="$(ice_field rc)"
+ice_stun="$(ice_field stun_urls)"
+ice_turn="$(ice_field turn_urls)"
+ice_groups="$(ice_field turn_groups)"
+ice_malformed="$(ice_field malformed)"
+if [ -z "${ice_marker:-}" ] || [ -z "${ice_rc:-}" ]; then
+  echo "error: the device probe printed no ICE line" >&2
+  exit 1
+fi
+if [ "$ice_rc" != 0 ]; then
+  echo "error: the ICE table did not decode on the device (rc=$ice_rc; values withheld)" >&2
+  exit 1
+fi
+if [ "${ice_malformed:-0}" -ne 0 ]; then
+  echo "error: the decoded ICE table has $ice_malformed malformed record url(s) (values withheld)" >&2
+  exit 1
+fi
+if [ "$ice_marker" = 1 ]; then
+  if [ "${ice_stun:-0}" -lt 1 ] || [ "${ice_turn:-0}" -lt 1 ] || [ "${ice_groups:-0}" -lt 1 ]; then
+    echo "error: the injected ICE table is incomplete (stun=$ice_stun turn=$ice_turn groups=$ice_groups; values withheld)" >&2
+    exit 1
+  fi
+elif [ "$ice_marker" = 0 ]; then
+  if [ "${ice_stun:-0}" -ne 0 ] || [ "${ice_turn:-0}" -ne 0 ]; then
+    echo "error: a fallback ICE table still carries relay records (stun=$ice_stun turn=$ice_turn; values withheld)" >&2
+    exit 1
+  fi
+else
+  echo "error: the ICE provenance marker is unreadable (marker=$ice_marker)" >&2
+  exit 1
+fi
+if [ "$ICE_MODE" = injected ] && [ "$ice_marker" != 1 ]; then
+  echo "error: this APK was expected to carry injected ICE servers, but the table is the fallback" >&2
+  exit 1
+fi
+if [ "$ICE_MODE" = fallback ] && [ "$ice_marker" != 0 ]; then
+  echo "error: this APK was expected to carry no ICE servers, but the table is injected" >&2
+  exit 1
+fi
+
 section() { # section <SMP|XFTP>
   awk -v h="^$1 rc=0$" -v kind="$1" '
     $0 ~ h { on = 1; next }
@@ -150,4 +200,5 @@ for kind in SMP XFTP; do
 done
 
 echo "markers: smp=1 xftp=1"
-echo "effective-hosts probe passed (real hosts confirmed; values withheld)"
+echo "ICE relay: marker=$ice_marker stun_urls=$ice_stun turn_urls=$ice_turn turn_groups=$ice_groups malformed=0 (values withheld)"
+echo "effective-hosts probe passed (real hosts and relay configuration confirmed; values withheld)"

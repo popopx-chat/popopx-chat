@@ -161,6 +161,8 @@
   <string name="network_error_desc">Please check your network connection with %1$s and try again.</string>
   <string name="network_error_broker_host_desc">Server address is incompatible with network settings: %1$s.</string>
   <string name="network_error_broker_version_desc">Server version is incompatible with your app: %1$s.</string>
+  <string name="smp_servers_unreachable_try_later">Unable to connect to the servers right now. Please check your network connection and try again.</string>
+  <string name="smp_failover_progress_format">Trying relay node (%1$d/%2$d)…</string>
   <string name="private_routing_timeout">Private routing timeout</string>
   <string name="private_routing_error">Private routing error</string>
   <string name="private_routing_no_session">No private routing session</string>
@@ -1428,6 +1430,7 @@
   <string name="reject">Reject</string>
   <string name="ignore">Ignore</string>
   <string name="call_already_ended">Call already ended!</string>
+  <string name="call_ice_servers_not_configured">This build has no call relay (STUN/TURN) configuration, so the call cannot connect.</string>
   <string name="icon_descr_video_call">video call</string>
   <string name="icon_descr_audio_call">audio call</string>
   <string name="call_desktop_permission_denied_title">To make calls, allow to use your microphone. End the call and try to call again.</string>
@@ -3862,6 +3865,7 @@
   <string name="discover_guide_pair_now">Pair now</string>
   <string name="copilot_local_only_note">On this phone · never sent</string>
   <string name="copilot_bar_placeholder">Ask the on-device assistant</string>
+  <string name="copilot_collapse">Collapse the assistant box</string>
   <string name="copilot_ask">Ask</string>
   <string name="copilot_working">Thinking</string>
   <string name="copilot_live_on">On-device assist is live for this chat · data never leaves the device</string>
