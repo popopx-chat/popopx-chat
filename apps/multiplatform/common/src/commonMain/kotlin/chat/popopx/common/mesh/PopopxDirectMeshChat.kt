@@ -153,24 +153,24 @@ object PopopxDirectMeshChat {
       ?: throw IllegalArgumentException("invalid mesh fingerprint")
     val publicKeyHex = engine.meshPublicKeyHexForFingerprint(fingerprint)
       ?: throw IllegalArgumentException("mesh peer not observed for fingerprint")
-    val ciphertext = text.encodeToByteArray()
-    val header = PopopxMeshSMPDeliveryTarget.header(link.smpIdentity)
-    val attachment = if (
-      !localMeshOnly &&
-      header != null &&
-      ciphertext.isNotEmpty() &&
-      ciphertext.size <= PopopxMeshBridgeLimits.maxCiphertextBytes &&
-      messageId.encodeToByteArray().size <= PopopxMeshBridgeLimits.maxMessageIdBytes
-    ) {
-      PopopxMeshSMPBridgeAttachment(
-        smpHeader = header,
-        ciphertext = ciphertext,
-        payloadKind = PopopxMeshBridgePayloadKind.TEXT,
-      )
+    val header = PopopxMeshBridgeHeaderBuilder.header(link.smpIdentity)
+    val attachment = if (!localMeshOnly && header != null) {
+      val ciphertext = engine.bridgeCiphertext(messageId, text, publicKeyHex)
+      if (ciphertext != null &&
+        ciphertext.isNotEmpty() &&
+        ciphertext.size <= PopopxMeshBridgeLimits.maxCiphertextBytes
+      ) {
+        PopopxMeshSMPBridgeAttachment(
+          smpHeader = header,
+          ciphertext = ciphertext,
+          payloadKind = PopopxMeshBridgePayloadKind.TEXT,
+        )
+      } else null
     } else null
     val envelope = PopopxMeshEnvelope.text(
       id = messageId,
       body = text,
+      hopTTL = engine.currentDefaultHopTTL,
       localMeshOnly = localMeshOnly,
       smpBridge = attachment,
     )

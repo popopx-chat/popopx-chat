@@ -1,5 +1,7 @@
 package chat.popopx.common.model
 
+import chat.popopx.common.mesh.PopopxMeshBridgeCarrier
+import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
 import SectionItemView
 import androidx.compose.foundation.layout.*
@@ -567,6 +569,15 @@ class AppPreferences {
 }
 
 private const val MESSAGE_TIMEOUT: Int = 300_000_000
+
+/** iOS `appChatItemDedupID`: one stable row identity shared by every inbound channel. */
+internal fun popopxAppChatItemDedupId(
+  userId: Long,
+  chatType: ChatType,
+  apiId: Long,
+  itemId: Long,
+  updatedMs: Long,
+): String = "app:$userId:${chatType.type}:$apiId:$itemId:$updatedMs"
 
 object ChatController {
   private var chatCtrl: ChatCtrl? = -1
@@ -3240,16 +3251,49 @@ object ChatController {
       is CR.NewChatItems -> withBGApi {
         r.chatItems.forEach { chatItem ->
           val cInfo = chatItem.chatInfo
-          val cItem = chatItem.chatItem
-          // Cross-channel idempotency: BLE mesh and SMP share one persistent received-id table. A
-          // duplicate is dropped before the chat list, observers and notifications see it, whichever
-          // transport arrived first.
-          if (!cItem.chatDir.sent) {
-            val uniqueId = PopopxSharedMessageDeduplicator.normalize(cItem.meta.msgUuid.orEmpty())
-              ?: PopopxSharedMessageDeduplicator.normalize(
-                "smp:${cInfo.chatType.name}:${cInfo.apiId}:${cItem.id}",
-              )
-            if (uniqueId != null && !PopopxSharedMessageDeduplicator.shared.claim(uniqueId)) return@forEach
+          var cItem = chatItem.chatItem
+          val rawText = (cItem.content.msgContent as? MsgContent.MCText)?.text
+          if (cInfo.chatType == ChatType.Direct &&
+            rawText != null &&
+            rawText.startsWith(PopopxMeshBridgeCarrier.WIRE_PREFIX)
+          ) {
+            val carrier = PopopxMeshBridgeCarrier.decode(rawText)
+            val opened = carrier?.let { PopopxMeshBridgeProductionDelivery.openCarrier(it) }
+            if (carrier == null || opened == null) {
+              Log.w("POPOPX_MESH", "bridge_carrier_rejected chat=${cInfo.apiId} item=${cItem.id}")
+              PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+              return@forEach
+            }
+            if (!PopopxSharedMessageDeduplicator.shared.claim(carrier.messageId)) {
+              Log.i("POPOPX_MESH", "dedup_drop channel=bridge message=${carrier.messageId}")
+              PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+              return@forEach
+            }
+            cItem = cItem.copy(
+              content = when (val content = cItem.content) {
+                is CIContent.RcvMsgContent -> CIContent.RcvMsgContent(MsgContent.MCText(opened))
+                is CIContent.SndMsgContent -> CIContent.SndMsgContent(MsgContent.MCText(opened))
+                else -> content
+              }
+            )
+            Log.i(
+              "POPOPX_MESH",
+              "bridge_carrier_decoded chat=${cInfo.apiId} item=${cItem.id} message=${carrier.messageId}",
+            )
+          }
+          // Cross-channel idempotency: BLE mesh, SMP and the bridge carrier share one persistent
+          // received-id table. A duplicate is dropped before the chat list, observers and
+          // notifications see it, whichever transport arrived first.
+          val dedupID = popopxAppChatItemDedupId(
+            userId = r.user.userId,
+            chatType = cInfo.chatType,
+            apiId = cInfo.apiId,
+            itemId = cItem.meta.itemId,
+            updatedMs = cItem.meta.updatedAt.toEpochMilliseconds(),
+          )
+          if (!PopopxSharedMessageDeduplicator.shared.claim(dedupID)) {
+            Log.i("POPOPX_MESH", "dedup_drop channel=app id=$dedupID")
+            return@forEach
           }
           if (active(r.user)) {
             withContext(Dispatchers.Main) {

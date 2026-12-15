@@ -171,7 +171,7 @@ fun MainScreen() {
     }
   }
   LaunchedEffect(Unit) {
-    PopopxMeshBridgeProduction.install()
+    PopopxMeshBridgeProduction.installProduction()
     PopopxDirectMeshIngress.shared.start()
     runCatching { PopopxMeshKillSwitch.shared.restore() }
   }

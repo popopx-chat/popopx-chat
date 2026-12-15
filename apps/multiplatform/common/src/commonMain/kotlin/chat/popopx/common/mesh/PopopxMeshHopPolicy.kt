@@ -49,15 +49,35 @@ class PopopxMeshAdvancedSettings(
     runCatching { defaults.putBoolean(ALLOW_ANONYMOUS_BRIDGE_KEY, enabled) }
   }
 
+  fun localMeshOnly(contactId: Long): Boolean {
+    val key = localMeshOnlyKey(contactId) ?: return false
+    return runCatching { defaults.getBooleanOrNull(key) }.getOrNull() ?: false
+  }
+
+  fun setLocalMeshOnly(enabled: Boolean, contactId: Long) {
+    val key = localMeshOnlyKey(contactId) ?: return
+    runCatching {
+      if (enabled) defaults.putBoolean(key, true) else defaults.remove(key)
+    }
+  }
+
   companion object {
     const val DEFAULT_HOP_TTL_KEY: String = "chat.popopx.mesh.advanced.defaultHopTTL"
     const val ALLOW_ANONYMOUS_BRIDGE_KEY: String = "chat.popopx.mesh.advanced.allowAnonymousBridge"
+    const val LOCAL_MESH_ONLY_KEY_PREFIX: String = "chat.popopx.mesh.advanced.localOnly.contact."
+
+    private fun localMeshOnlyKey(contactId: Long): String? =
+      if (contactId > 0) "$LOCAL_MESH_ONLY_KEY_PREFIX$contactId" else null
 
     fun defaultHopTTL(defaults: Settings): Int = PopopxMeshAdvancedSettings(defaults).defaultHopTTL()
     fun setDefaultHopTTL(value: Int, defaults: Settings) = PopopxMeshAdvancedSettings(defaults).setDefaultHopTTL(value)
     fun allowAnonymousBridge(defaults: Settings): Boolean = PopopxMeshAdvancedSettings(defaults).allowAnonymousBridge()
     fun setAllowAnonymousBridge(enabled: Boolean, defaults: Settings) =
       PopopxMeshAdvancedSettings(defaults).setAllowAnonymousBridge(enabled)
+    fun localMeshOnly(contactId: Long, defaults: Settings): Boolean =
+      PopopxMeshAdvancedSettings(defaults).localMeshOnly(contactId)
+    fun setLocalMeshOnly(enabled: Boolean, contactId: Long, defaults: Settings) =
+      PopopxMeshAdvancedSettings(defaults).setLocalMeshOnly(enabled, contactId)
   }
 }
 

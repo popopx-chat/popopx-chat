@@ -1,0 +1,368 @@
+package chat.popopx.common.mesh
+
+import chat.popopx.common.crypto.chacha20Poly1305Open
+import chat.popopx.common.crypto.chacha20Poly1305Seal
+import chat.popopx.common.crypto.hexDecode
+import chat.popopx.common.crypto.hmacSha256
+import chat.popopx.common.crypto.randomBytes
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.util.Base64
+import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.X25519PublicKeyParameters
+
+/**
+ * X25519 + HKDF-SHA256 + ChaCha20-Poly1305 as iOS `PopopxMeshBridgeCrypto` writes it:
+ * `0x01 || senderPub(32) || nonce(12) || ciphertext || tag(16)`, AAD
+ * `"popopx.mesh.bridge.v1" || 0x00 || messageId || 0x00 || senderPub || recipientPub`.
+ */
+object PopopxMeshBridgeCrypto {
+  const val VERSION: Int = 1
+  const val SENDER_KEY_BYTES: Int = 32
+  const val NONCE_BYTES: Int = 12
+  const val TAG_BYTES: Int = 16
+  const val HEADER_BYTES: Int = 1 + SENDER_KEY_BYTES
+  const val OVERHEAD_BYTES: Int = HEADER_BYTES + NONCE_BYTES + TAG_BYTES
+  private const val DOMAIN: String = "popopx.mesh.bridge.v1"
+
+  fun seal(
+    messageId: String,
+    text: String,
+    sender: PopopxMeshIdentity,
+    recipientMeshPublicKeyHex: String,
+  ): ByteArray? =
+    sealWithNonce(messageId, text, sender, recipientMeshPublicKeyHex, randomBytes(NONCE_BYTES))
+
+  internal fun sealWithNonce(
+    messageId: String,
+    text: String,
+    sender: PopopxMeshIdentity,
+    recipientMeshPublicKeyHex: String,
+    nonce: ByteArray,
+  ): ByteArray? {
+    if (nonce.size != NONCE_BYTES) return null
+    val trimmedId = messageId.trim()
+    if (trimmedId.isEmpty()) return null
+    val idBytes = trimmedId.encodeToByteArray()
+    if (idBytes.size > PopopxMeshBridgeLimits.maxMessageIdBytes) return null
+    val recipientRaw = hexDecode(recipientMeshPublicKeyHex, SENDER_KEY_BYTES) ?: return null
+    if (recipientRaw.size != SENDER_KEY_BYTES) return null
+    val recipientKey = validatedBridgePublicKey(recipientRaw) ?: return null
+    val senderPrivate = sender.keyAgreementPrivateKey() ?: return null
+    val senderPublic = sender.publicKey
+    if (senderPublic.size != SENDER_KEY_BYTES) return null
+    val shared = bridgeSharedSecret(senderPrivate, recipientKey) ?: return null
+    val plaintext = text.encodeToByteArray()
+    if (plaintext.size + OVERHEAD_BYTES > PopopxMeshBridgeLimits.maxCiphertextBytes) return null
+    val aad = associatedData(idBytes, senderPublic, recipientRaw)
+    val key = deriveKey(shared, aad) ?: return null
+    val sealed = chacha20Poly1305Seal(key, nonce, plaintext, aad) ?: return null
+    val output = ByteArray(HEADER_BYTES + NONCE_BYTES + sealed.size)
+    output[0] = VERSION.toByte()
+    senderPublic.copyInto(output, 1)
+    nonce.copyInto(output, HEADER_BYTES)
+    sealed.copyInto(output, HEADER_BYTES + NONCE_BYTES)
+    return if (output.size <= PopopxMeshBridgeLimits.maxCiphertextBytes) output else null
+  }
+
+  fun open(
+    ciphertext: ByteArray,
+    messageId: String,
+    recipient: PopopxMeshIdentity,
+  ): String? {
+    val trimmedId = messageId.trim()
+    if (trimmedId.isEmpty()) return null
+    val idBytes = trimmedId.encodeToByteArray()
+    if (idBytes.size > PopopxMeshBridgeLimits.maxMessageIdBytes) return null
+    if (ciphertext.size > PopopxMeshBridgeLimits.maxCiphertextBytes) return null
+    if (ciphertext.size < OVERHEAD_BYTES) return null
+    if ((ciphertext[0].toInt() and 0xFF) != VERSION) return null
+    val senderRaw = ciphertext.copyOfRange(1, 1 + SENDER_KEY_BYTES)
+    val senderKey = validatedBridgePublicKey(senderRaw) ?: return null
+    val nonce = ciphertext.copyOfRange(HEADER_BYTES, HEADER_BYTES + NONCE_BYTES)
+    val sealed = ciphertext.copyOfRange(HEADER_BYTES + NONCE_BYTES, ciphertext.size)
+    val recipientPrivate = recipient.keyAgreementPrivateKey() ?: return null
+    val recipientPublic = recipient.publicKey
+    if (recipientPublic.size != SENDER_KEY_BYTES) return null
+    val shared = bridgeSharedSecret(recipientPrivate, senderKey) ?: return null
+    val aad = associatedData(idBytes, senderRaw, recipientPublic)
+    val key = deriveKey(shared, aad) ?: return null
+    val plaintext = chacha20Poly1305Open(key, nonce, sealed, aad) ?: return null
+    return decodeBridgeUtf8Strict(plaintext)
+  }
+
+  /**
+   * iOS CryptoKit refuses the all-zero public encoding and a degenerate shared secret; BouncyCastle
+   * accepts them quietly, so both refusals live here, matching PopopxNoiseXX's key agreement rule.
+   */
+  private fun validatedBridgePublicKey(bytes: ByteArray): X25519PublicKeyParameters? {
+    if (bytes.size != SENDER_KEY_BYTES) return null
+    var accumulator = 0
+    for (byte in bytes) accumulator = accumulator or (byte.toInt() and 0xFF)
+    if (accumulator == 0) return null
+    return runCatching { X25519PublicKeyParameters(bytes, 0) }.getOrNull()
+  }
+
+  private fun bridgeSharedSecret(
+    privateKey: X25519PrivateKeyParameters,
+    remote: X25519PublicKeyParameters,
+  ): ByteArray? {
+    val secret = ByteArray(SENDER_KEY_BYTES)
+    runCatching { privateKey.generateSecret(remote, secret, 0) }.getOrElse { return null }
+    var accumulator = 0
+    for (byte in secret) accumulator = accumulator or (byte.toInt() and 0xFF)
+    if (accumulator == 0) return null
+    return secret
+  }
+
+  internal fun sharedSecret(
+    sender: PopopxMeshIdentity,
+    recipientMeshPublicKeyHex: String,
+  ): ByteArray? {
+    val recipientRaw = hexDecode(recipientMeshPublicKeyHex, SENDER_KEY_BYTES) ?: return null
+    if (recipientRaw.size != SENDER_KEY_BYTES) return null
+    val recipientKey = validatedBridgePublicKey(recipientRaw) ?: return null
+    val senderPrivate = sender.keyAgreementPrivateKey() ?: return null
+    return bridgeSharedSecret(senderPrivate, recipientKey)
+  }
+
+  /** HKDF-SHA256, empty salt (32 zero bytes), info = AAD, one 32-byte block. */
+  internal fun deriveKey(shared: ByteArray, aad: ByteArray): ByteArray? {
+    val prk = hmacSha256(ByteArray(32), shared) ?: return null
+    val info = ByteArray(aad.size + 1)
+    aad.copyInto(info)
+    info[aad.size] = 1
+    return hmacSha256(prk, info)
+  }
+
+  internal fun associatedData(
+    messageIdBytes: ByteArray,
+    senderPublicKey: ByteArray,
+    recipientPublicKey: ByteArray,
+  ): ByteArray {
+    val domain = DOMAIN.encodeToByteArray()
+    val out = ByteArray(domain.size + 1 + messageIdBytes.size + 1 + senderPublicKey.size + recipientPublicKey.size)
+    var cursor = 0
+    domain.copyInto(out, cursor)
+    cursor += domain.size
+    out[cursor++] = 0
+    messageIdBytes.copyInto(out, cursor)
+    cursor += messageIdBytes.size
+    out[cursor++] = 0
+    senderPublicKey.copyInto(out, cursor)
+    cursor += senderPublicKey.size
+    recipientPublicKey.copyInto(out, cursor)
+    return out
+  }
+}
+
+internal fun decodeBridgeUtf8Strict(bytes: ByteArray): String? = try {
+  Charsets.UTF_8.newDecoder()
+    .onMalformedInput(CodingErrorAction.REPORT)
+    .onUnmappableCharacter(CodingErrorAction.REPORT)
+    .decode(ByteBuffer.wrap(bytes))
+    .toString()
+} catch (e: CharacterCodingException) {
+  null
+}
+
+/** Parses a contact link into the minimal SMP delivery header iOS' `PopopxMeshBridgeHeaderBuilder` builds. */
+object PopopxMeshBridgeHeaderBuilder {
+  fun header(forContactLink: String?): PopopxMeshSMPDeliveryHeader? {
+    val link = forContactLink?.trim().orEmpty()
+    if (link.isEmpty() || link.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) return null
+    val relay = smpRelayAddress(link) ?: return null
+    val header = PopopxMeshSMPDeliveryHeader(
+      relayAddress = relay,
+      recipientKey = link,
+      queueID = queueID(relay),
+    )
+    return header.takeIf { it.isValid }
+  }
+
+  fun smpRelayAddress(forContactLink: String?): String? {
+    val link = forContactLink?.trim().orEmpty()
+    val marker = link.indexOf("smp=")
+    if (marker < 0) return null
+    val start = marker + 4
+    var end = link.length
+    for (index in start until link.length) {
+      if (link[index] == '&' || link[index] == '#') {
+        end = index
+        break
+      }
+    }
+    val encoded = link.substring(start, end)
+    val decoded = percentDecodeStrict(encoded)?.trim().orEmpty()
+    if (!decoded.startsWith("smp://")) return null
+    if (decoded.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) return null
+    return decoded
+  }
+
+  fun queueID(fromRelayAddress: String?): String? {
+    val relay = fromRelayAddress?.trim().orEmpty()
+    if (!relay.startsWith("smp://")) return null
+    val base = relay.substringBefore('#')
+    val noQuery = base.substringBefore('?')
+    val rest = noQuery.removePrefix("smp://")
+    val slash = rest.indexOf('/')
+    if (slash < 0) return null
+    val path = rest.substring(slash + 1)
+    val last = path.split('/').lastOrNull { it.isNotEmpty() } ?: return null
+    val decoded = percentDecodeStrict(last)?.trim().orEmpty()
+    if (decoded.isEmpty() || decoded.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) return null
+    return decoded
+  }
+
+  /** Swift's `removingPercentEncoding`: `+` stays `+`, malformed escapes or UTF-8 return nil. */
+  private fun percentDecodeStrict(value: String): String? {
+    if ('%' !in value) return value
+    val out = java.io.ByteArrayOutputStream(value.length)
+    var index = 0
+    while (index < value.length) {
+      val char = value[index]
+      if (char == '%') {
+        if (index + 2 >= value.length) return null
+        val high = hexDigit(value[index + 1]) ?: return null
+        val low = hexDigit(value[index + 2]) ?: return null
+        out.write((high shl 4) or low)
+        index += 3
+      } else {
+        val codePoint = value.codePointAt(index)
+        out.write(String(Character.toChars(codePoint)).encodeToByteArray())
+        index += Character.charCount(codePoint)
+      }
+    }
+    return decodeBridgeUtf8Strict(out.toByteArray())
+  }
+
+  private fun hexDigit(char: Char): Int? = when (char) {
+    in '0'..'9' -> char - '0'
+    in 'a'..'f' -> char - 'a' + 10
+    in 'A'..'F' -> char - 'A' + 10
+    else -> null
+  }
+}
+
+/**
+ * `PPXBRG1:` + unpadded base64url of the sorted-key JSON
+ * `{"ciphertext":"<base64>","message_id":...,"packet_id":...,"v":1}`, byte-identical to iOS'
+ * `PopopxMeshBridgeCarrier.encodedText()`.
+ */
+class PopopxMeshBridgeCarrier private constructor(
+  val v: Int,
+  val messageId: String,
+  val packetId: String,
+  val ciphertext: ByteArray,
+) {
+  fun encodedText(): String? {
+    val json = buildString {
+      append("{\"ciphertext\":")
+      append(PopopxMeshEnvelope.jsonString(Base64.getEncoder().encodeToString(ciphertext)))
+      append(",\"message_id\":")
+      append(PopopxMeshEnvelope.jsonString(messageId))
+      append(",\"packet_id\":")
+      append(PopopxMeshEnvelope.jsonString(packetId))
+      append(",\"v\":")
+      append(SCHEMA_VERSION)
+      append('}')
+    }.encodeToByteArray()
+    val text = WIRE_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(json)
+    return if (text.encodeToByteArray().size <= MAX_ENCODED_TEXT_BYTES) text else null
+  }
+
+  override fun equals(other: Any?): Boolean =
+    other is PopopxMeshBridgeCarrier &&
+      other.v == v &&
+      other.messageId == messageId &&
+      other.packetId == packetId &&
+      other.ciphertext.contentEquals(ciphertext)
+
+  override fun hashCode(): Int {
+    var result = v
+    result = 31 * result + messageId.hashCode()
+    result = 31 * result + packetId.hashCode()
+    result = 31 * result + ciphertext.contentHashCode()
+    return result
+  }
+
+  override fun toString(): String =
+    "PopopxMeshBridgeCarrier(v=$v, messageId=$messageId, packetId=$packetId, ciphertext=${ciphertext.size}B)"
+
+  companion object {
+    const val WIRE_PREFIX: String = "PPXBRG1:"
+    const val SCHEMA_VERSION: Int = 1
+    const val MAX_ENCODED_TEXT_BYTES: Int = 8192
+
+    fun of(messageId: String, packetId: String? = null, ciphertext: ByteArray): PopopxMeshBridgeCarrier? {
+      val trimmedMessage = messageId.trim()
+      val trimmedPacket = (packetId ?: messageId).trim()
+      if (trimmedMessage.isEmpty() ||
+        trimmedMessage.encodeToByteArray().size > PopopxMeshBridgeLimits.maxMessageIdBytes
+      ) return null
+      if (trimmedPacket.isEmpty() ||
+        trimmedPacket.encodeToByteArray().size > PopopxMeshBridgeLimits.maxPacketIdBytes
+      ) return null
+      if (ciphertext.isEmpty() || ciphertext.size > PopopxMeshBridgeLimits.maxCiphertextBytes) return null
+      return PopopxMeshBridgeCarrier(SCHEMA_VERSION, trimmedMessage, trimmedPacket, ciphertext.copyOf())
+    }
+
+    fun of(envelope: PopopxMeshBridgeEnvelope): PopopxMeshBridgeCarrier? =
+      of(envelope.messageId, envelope.packetId, envelope.ciphertext)
+
+    fun decode(text: String): PopopxMeshBridgeCarrier? {
+      if (text.encodeToByteArray().size > MAX_ENCODED_TEXT_BYTES) return null
+      if (!text.startsWith(WIRE_PREFIX)) return null
+      val encoded = text.substring(WIRE_PREFIX.length)
+      val data = decodeBase64UrlStrict(encoded) ?: return null
+      val json = decodeBridgeUtf8Strict(data) ?: return null
+      val fields = JsonFlatReader(json, rejectDuplicateKeys = true).readObject() ?: return null
+      val version = when (val value = fields["v"]) {
+        null, is JsonValue.Null -> 0
+        is JsonValue.Num -> PopopxMeshEnvelope.signedInt(value.literal) ?: return null
+        else -> return null
+      }
+      if (version != SCHEMA_VERSION) return null
+      val messageId = (fields["message_id"] as? JsonValue.Str)?.text ?: return null
+      val packetId = when (val value = fields["packet_id"]) {
+        null, is JsonValue.Null -> messageId
+        is JsonValue.Str -> value.text
+        else -> return null
+      }
+      val ciphertextRaw = (fields["ciphertext"] as? JsonValue.Str)?.text ?: return null
+      val ciphertext = decodeBase64Strict(ciphertextRaw) ?: return null
+      return of(messageId, packetId, ciphertext)
+    }
+
+    private fun decodeBase64UrlStrict(text: String): ByteArray? {
+      if (text.isEmpty()) return null
+      for (char in text) {
+        val valid = char in 'A'..'Z' || char in 'a'..'z' || char in '0'..'9' || char == '-' || char == '_'
+        if (!valid) return null
+      }
+      var base64 = text.replace('-', '+').replace('_', '/')
+      val remainder = base64.length % 4
+      if (remainder == 1) return null
+      if (remainder > 0) base64 += "=".repeat(4 - remainder)
+      return runCatching { Base64.getDecoder().decode(base64) }.getOrNull()
+    }
+
+    private fun decodeBase64Strict(text: String): ByteArray? {
+      if (text.isEmpty() || text.length % 4 != 0) return null
+      var padding = 0
+      for (char in text) {
+        val isBase64 = char in 'A'..'Z' || char in 'a'..'z' || char in '0'..'9' || char == '+' || char == '/'
+        if (char == '=') {
+          padding += 1
+          if (padding > 2) return null
+        } else if (!isBase64) {
+          return null
+        } else if (padding > 0) {
+          return null
+        }
+      }
+      return runCatching { Base64.getDecoder().decode(text) }.getOrNull()
+    }
+  }
+}

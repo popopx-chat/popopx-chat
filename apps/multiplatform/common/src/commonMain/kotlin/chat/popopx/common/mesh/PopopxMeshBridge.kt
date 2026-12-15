@@ -448,6 +448,11 @@ object PopopxMeshBridgeProduction {
     }
   }
 
+  /** Registers the real `PPXBRG1:` SMP carrier deliverer used in production. */
+  fun installProduction() {
+    registerQueueSender(PopopxMeshBridgeProductionDelivery.shared)
+  }
+
   fun isInstalled(): Boolean = installed
 }
 

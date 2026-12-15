@@ -10,15 +10,19 @@ import chat.popopx.common.mesh.PopopxDirectMeshIngress
 import chat.popopx.common.mesh.PopopxMeshBody
 import chat.popopx.common.mesh.PopopxMeshBridgeEnvelope
 import chat.popopx.common.mesh.PopopxMeshBridgePayloadKind
+import chat.popopx.common.mesh.PopopxMeshSMPBridgeAttachment
+import chat.popopx.common.mesh.PopopxMeshSMPDeliveryHeader
 import chat.popopx.common.mesh.PopopxMeshBridgeService
 import chat.popopx.common.mesh.PopopxMeshConfig
 import chat.popopx.common.mesh.PopopxMeshContactLink
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
 import chat.popopx.common.mesh.PopopxMeshControlFrame
 import chat.popopx.common.mesh.PopopxMeshEngine
+import chat.popopx.common.mesh.PopopxMeshEnvelope
 import chat.popopx.common.mesh.PopopxMeshEvent
 import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshIdentity
+import chat.popopx.common.mesh.PopopxMeshMessageType
 import chat.popopx.common.mesh.PopopxMeshInbound
 import chat.popopx.common.mesh.PopopxMeshPeerID
 import chat.popopx.common.mesh.PopopxMeshBridgedAck
@@ -299,11 +303,12 @@ class PopopxDirectMeshFallbackTest {
     val pair = pair(bridge)
     try {
       pair.start()
+      val contactLink = "https://relay.example/contact#/?smp=smp%3A%2F%2Fpeer-b%40relay.example%2Fqueue"
       val binding = assertNotNull(
         PopopxMeshContactLinkStore(FakeMeshSecrets()).bind(
           42L,
           pair.b.localMeshFingerprintHex,
-          "smp://peer-b@relay.example/queue",
+          contactLink,
           nowMillis = 100L,
         )
       )
@@ -339,9 +344,9 @@ class PopopxDirectMeshFallbackTest {
       assertEquals("direct-msg-1", carried.messageId)
       assertEquals("direct-msg-1", carried.packetId)
       assertEquals("smp://peer-b@relay.example/queue", carried.smpHeader.relayAddress)
-      assertEquals("peer-b", carried.smpHeader.recipientKey)
+      assertEquals(contactLink, carried.smpHeader.recipientKey)
       assertEquals("queue", carried.smpHeader.queueID)
-      assertTrue("offline hello".encodeToByteArray().contentEquals(carried.ciphertext))
+      assertEquals("offline hello", pair.b.openBridgeCiphertext(carried.ciphertext, carried.messageId))
       assertEquals(PopopxMeshBridgePayloadKind.TEXT, carried.payloadKind)
       assertFalse(carried.localMeshOnly)
       assertEquals(5, carried.hopTTL)
@@ -362,8 +367,9 @@ class PopopxDirectMeshFallbackTest {
     try {
       pair.start()
       val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+      val contactLink = "https://relay.example/contact#/?smp=smp%3A%2F%2Fpeer-b%40relay.example%2Fqueue"
       val bound = assertNotNull(
-        store.bind(43L, pair.b.localMeshFingerprintHex, "smp://peer-b@relay.example/queue", nowMillis = 100L)
+        store.bind(43L, pair.b.localMeshFingerprintHex, contactLink, nowMillis = 100L)
       )
       withTimeout(5_000) {
         PopopxDirectMeshChat.sendOverMesh(
@@ -375,6 +381,22 @@ class PopopxDirectMeshFallbackTest {
         )
       }
       awaitMeshText(pair.eventsB, "local only")
+      delay(100)
+      assertTrue(deliverer.delivered.isEmpty())
+      assertTrue(pair.eventsA.drain().none { it is PopopxMeshEvent.BridgedAck })
+
+      val rawTarget = assertNotNull(
+        store.bind(45L, pair.b.localMeshFingerprintHex, "smp://peer-b@relay.example/queue", nowMillis = 102L)
+      )
+      withTimeout(5_000) {
+        PopopxDirectMeshChat.sendOverMesh(
+          engine = pair.a,
+          link = rawTarget,
+          text = "raw target no bridge",
+          messageId = "raw-target-1",
+        )
+      }
+      awaitMeshText(pair.eventsB, "raw target no bridge")
       delay(100)
       assertTrue(deliverer.delivered.isEmpty())
       assertTrue(pair.eventsA.drain().none { it is PopopxMeshEvent.BridgedAck })
@@ -393,6 +415,43 @@ class PopopxDirectMeshFallbackTest {
       awaitMeshText(pair.eventsB, "no bridge target")
       delay(100)
       assertTrue(deliverer.delivered.isEmpty())
+    } finally {
+      pair.stop()
+    }
+  }
+
+  @Test
+  fun engineSkipsBridgeBroadcastWhenLocalMeshOnlyIsSet() = runBlocking {
+    val deliverer = RecordingDeliverer()
+    val bridge = PopopxMeshBridgeService(
+      enabledProvider = { true },
+      onlineProvider = { true },
+      deliverer = deliverer,
+    )
+    val pair = pair(bridge)
+    try {
+      pair.start()
+      val ciphertext = assertNotNull(
+        pair.a.bridgeCiphertext("strip-1", "local only strip", pair.b.localMeshPublicKeyHex)
+      )
+      val attachment = PopopxMeshSMPBridgeAttachment(
+        smpHeader = PopopxMeshSMPDeliveryHeader("smp://peer-b@relay.example/queue", "peer-b", "queue"),
+        ciphertext = ciphertext,
+      )
+      val envelope = PopopxMeshEnvelope.text(
+        id = "strip-1",
+        body = "local only strip",
+        hopTTL = 5,
+        localMeshOnly = true,
+        smpBridge = attachment,
+      )
+      pair.a.send(envelope, pair.b.localMeshPublicKeyHex)
+      val inbound = awaitMeshText(pair.eventsB, "local only strip")
+      assertEquals("strip-1", inbound.inbound.messageId)
+      delay(100)
+      assertTrue(pair.wireA.packets().none { it.type == PopopxMeshMessageType.MESH_BRIDGE.wireValue })
+      assertTrue(deliverer.delivered.isEmpty())
+      assertTrue(pair.eventsA.drain().none { it is PopopxMeshEvent.BridgedAck })
     } finally {
       pair.stop()
     }

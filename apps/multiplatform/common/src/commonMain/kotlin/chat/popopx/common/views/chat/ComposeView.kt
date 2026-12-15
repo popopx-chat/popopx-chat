@@ -42,6 +42,7 @@ import chat.popopx.common.profile.mediaItem
 import chat.popopx.common.media.*
 import chat.popopx.common.mesh.PopopxChatTransport
 import chat.popopx.common.mesh.PopopxDirectMeshChat
+import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshSecretStore
@@ -683,8 +684,9 @@ fun ComposeView(
         val link = PopopxDirectMeshChat.newestLink(links)
         val engine = PopopxMeshKillSwitch.shared.engine()
         if (link != null && engine != null) {
+          val localMeshOnly = PopopxMeshAdvancedSettings().localMeshOnly(cInfo.contact.contactId)
           val sent = try {
-            PopopxDirectMeshChat.sendOverMesh(engine, link, meshFallbackText)
+            PopopxDirectMeshChat.sendOverMesh(engine, link, meshFallbackText, localMeshOnly = localMeshOnly)
           } catch (e: Throwable) {
             null
           }

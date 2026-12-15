@@ -262,9 +262,13 @@ internal sealed class JsonValue {
 
 /**
  * The smallest reader that reproduces iOS' `JSONDecoder` for this document. Duplicate keys keep the
- * first occurrence, as iOS does.
+ * first occurrence, as iOS does; the bridge carrier decoder turns on [rejectDuplicateKeys] because the
+ * `PPXBRG1:` contract requires strict duplicate rejection.
  */
-internal class JsonFlatReader(private val text: String) {
+internal class JsonFlatReader(
+  private val text: String,
+  private val rejectDuplicateKeys: Boolean = false,
+) {
   private var pos = 0
 
   fun readObject(): Map<String, JsonValue>? {
@@ -288,7 +292,11 @@ internal class JsonFlatReader(private val text: String) {
       if (!consume(':')) return null
       skipWhitespace()
       val value = readValue() ?: return null
-      if (!members.containsKey(key)) members[key] = value
+      if (members.containsKey(key)) {
+        if (rejectDuplicateKeys) return null
+      } else {
+        members[key] = value
+      }
       skipWhitespace()
       if (consume(',')) continue
       if (consume('}')) return members

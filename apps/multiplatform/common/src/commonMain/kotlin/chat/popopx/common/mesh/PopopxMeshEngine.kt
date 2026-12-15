@@ -1,5 +1,6 @@
 package chat.popopx.common.mesh
 
+import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.tmpDir
 import java.io.File
 import java.util.concurrent.Executors
@@ -221,6 +222,14 @@ class PopopxMeshEngine(
 
   val localMeshFingerprintHex: String get() = identityValue.meshFingerprintHex
 
+  /** Seals a bridge payload for [peerMeshPublicKeyHex] with this node's mesh identity. */
+  fun bridgeCiphertext(messageId: String, text: String, peerMeshPublicKeyHex: String): ByteArray? =
+    PopopxMeshBridgeCrypto.seal(messageId, text, identityValue, peerMeshPublicKeyHex)
+
+  /** Opens a `PPXBRG1:` payload addressed to this node's mesh identity. */
+  fun openBridgeCiphertext(ciphertext: ByteArray, messageId: String): String? =
+    PopopxMeshBridgeCrypto.open(ciphertext, messageId, identityValue)
+
   /**
    * Panic wipe (module 7), step 2's mesh half — iOS' `destroyIdentity()` (`Engine:157-164`): the static key
    * leaves the keystore and memory and every session dies with it. A fresh key is generated rather than a
@@ -388,6 +397,35 @@ class PopopxMeshEngine(
   suspend fun send(envelope: PopopxMeshEnvelope, to: String) {
     withContext(dispatcher) {
       val normalized = envelope.withTransport(hopTTL = configuredDefaultHopTtl)
+      Log.i(
+        "POPOPX_MESH",
+        "send id=${normalized.id} kind=${normalized.kind.wire} hop_ttl=${normalized.hopTTL} " +
+          "bridge=${normalized.smpBridge != null} local_mesh_only=${normalized.localMeshOnly}",
+      )
+      val bridge = normalized.smpBridge
+      if (bridge != null && !normalized.localMeshOnly) {
+        val bridgeEnvelope = PopopxMeshBridgeEnvelope(
+          messageId = normalized.id,
+          packetId = normalized.packetID,
+          smpHeader = bridge.smpHeader,
+          ciphertext = bridge.ciphertext,
+          payloadKind = bridge.payloadKind,
+          localMeshOnly = normalized.localMeshOnly,
+          hopTTL = normalized.hopTTL,
+        )
+        runCatching { sendBridge(bridgeEnvelope) }
+          .onSuccess {
+            Log.i(
+              "POPOPX_MESH",
+              "mesh_bridge_enqueue id=${normalized.id} packet=$it hop_ttl=${normalized.hopTTL} bytes=${bridge.ciphertext.size}",
+            )
+          }
+          .onFailure {
+            Log.w("POPOPX_MESH", "mesh_bridge_enqueue_failed id=${normalized.id} reason=${it::class.simpleName}")
+          }
+      } else if (bridge != null && normalized.localMeshOnly) {
+        Log.i("POPOPX_MESH", "mesh_bridge_skipped id=${normalized.id} local_mesh_only=1")
+      }
       sendSealed(PopopxMeshEnvelope.encode(normalized), PopopxMeshMessageType.NOISE_ENCRYPTED, to.trim().lowercase(), envelope.id)
     }
   }
@@ -1298,12 +1336,18 @@ class PopopxMeshEngine(
     peersByHex[meshHex]?.session = session
     touch(meshHex, hopCount, linkID)
     val envelope = PopopxMeshEnvelope.decode(plaintext) ?: return true
+    Log.i(
+      "POPOPX_MESH",
+      "envelope_recv id=${envelope.id} kind=${envelope.kind.wire} hop_ttl=${envelope.hopTTL} hops=$hopCount " +
+        "bridge=${envelope.smpBridge != null} local_mesh_only=${envelope.localMeshOnly}",
+    )
     if (!PopopxMeshHopPolicy.isValid(envelope.hopTTL)) {
       if (envelope.hopTTL > PopopxMeshHopPolicy.maxHopTTL) {
         riskCounters.recordHopTTLOverflowEnvelope()
       } else {
         riskCounters.recordZeroTTLPacket()
       }
+      Log.w("POPOPX_MESH", "envelope_hop_ttl_rejected id=${envelope.id} hop_ttl=${envelope.hopTTL}")
       return true
     }
     envelope.smpBridge?.let { attachment ->
@@ -1317,6 +1361,7 @@ class PopopxMeshEngine(
       }
     }
     if (body is PopopxMeshBody.Control && body.frame is PopopxMeshControlFrame.BridgedAck) {
+      Log.i("POPOPX_MESH", "bridged_ack_recv message=${(body.frame as PopopxMeshControlFrame.BridgedAck).messageId}")
       publish(
         PopopxMeshEvent.BridgedAck(
           PopopxMeshBridgedAck(messageId = (body.frame as PopopxMeshControlFrame.BridgedAck).messageId, accepted = true)
@@ -1382,14 +1427,21 @@ class PopopxMeshEngine(
     sourceMeshHex: String?,
     sourcePeerID: PopopxMeshPeerID? = null,
   ) {
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_handle message=${envelope.messageId} hop_ttl=${envelope.hopTTL} " +
+        "local_mesh_only=${envelope.localMeshOnly} bytes=${envelope.ciphertext.size}",
+    )
     val result = effectiveBridgeService.handle(envelope, sourceMeshHex)
     result.fold(
       onSuccess = { ack ->
+        Log.i("POPOPX_MESH", "bridge_accepted message=${envelope.messageId} packet=${envelope.packetId}")
         publish(PopopxMeshEvent.BridgedAck(ack))
         if (sourcePeerID != null) sendBridgedAck(envelope.messageId, sourcePeerID)
       },
       onFailure = { error ->
         val code = (error as? PopopxMeshBridgeError)?.code ?: "delivery_rejected"
+        Log.w("POPOPX_MESH", "bridge_rejected message=${envelope.messageId} code=$code")
         publish(
           PopopxMeshEvent.BridgedAck(
             PopopxMeshBridgedAck(
@@ -1408,6 +1460,7 @@ class PopopxMeshEngine(
     if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) return true
     val text = packet.payload.decodeToString()
     val frame = PopopxMeshControlFrame.of(text) as? PopopxMeshControlFrame.BridgedAck ?: return true
+    Log.i("POPOPX_MESH", "bridged_ack_recv message=${frame.messageId}")
     publish(PopopxMeshEvent.BridgedAck(PopopxMeshBridgedAck(messageId = frame.messageId, accepted = true)))
     return true
   }
@@ -1417,6 +1470,7 @@ class PopopxMeshEngine(
     val envelope = PopopxMeshBridgeCodec.decode(packet.payload)
     if (envelope == null) {
       riskCounters.recordBridgeRejected()
+      Log.w("POPOPX_MESH", "bridge_decode_failed packet=${packet.packetID.meshHex()}")
       return true
     }
     if (!PopopxMeshHopPolicy.isValid(envelope.hopTTL)) {
@@ -1424,31 +1478,16 @@ class PopopxMeshEngine(
         riskCounters.recordHopTTLOverflowEnvelope()
       }
       riskCounters.recordBridgeRejected()
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_hop_ttl_rejected message=${envelope.messageId} hop_ttl=${envelope.hopTTL}",
+      )
       return true
     }
     val sender = packet.senderPeerID
     val senderMeshHex = sender?.let { meshHexByPeerID[it.hex] }
     if (senderMeshHex != null) touch(senderMeshHex, hopCount, linkID)
-    val result = effectiveBridgeService.handle(envelope, senderMeshHex)
-    result.fold(
-      onSuccess = { ack ->
-        publish(PopopxMeshEvent.BridgedAck(ack))
-        if (sender != null) sendBridgedAck(envelope.messageId, sender)
-      },
-      onFailure = { error ->
-        val code = (error as? PopopxMeshBridgeError)?.code ?: "delivery_rejected"
-        publish(
-          PopopxMeshEvent.BridgedAck(
-            PopopxMeshBridgedAck(
-              messageId = envelope.messageId,
-              packetId = envelope.packetId,
-              accepted = false,
-              reason = code,
-            )
-          )
-        )
-      },
-    )
+    forwardBridge(envelope, senderMeshHex, sender)
     return true
   }
 
@@ -1456,6 +1495,7 @@ class PopopxMeshEngine(
     if (!runningFlag || messageId.isEmpty() ||
       messageId.encodeToByteArray().size > PopopxMeshControlFrame.MAX_ARGUMENT_LENGTH
     ) return
+    Log.i("POPOPX_MESH", "bridged_ack_send message=$messageId")
     val frame = PopopxMeshControlFrame.BridgedAck(messageId)
     val packet = packet(
       PopopxMeshMessageType.BRIDGED_ACK,
@@ -1650,6 +1690,7 @@ class PopopxMeshEngine(
     if (packet.ttl <= 1) {
       // A frame that dies at our door is not a delivery failure of ours: the health layer owns that verdict
       // for traffic we sent, and this traffic belongs to someone else.
+      Log.i("POPOPX_MESH", "packet_drop_ttl type=${packet.type} packet=${packet.packetID.meshHex()} ttl=${packet.ttl}")
       return false
     }
     val forwarded = PopopxMeshPacket(
@@ -1661,6 +1702,10 @@ class PopopxMeshEngine(
       recipientID = packet.recipientID,
       payload = packet.payload,
       signature = packet.signature,
+    )
+    Log.i(
+      "POPOPX_MESH",
+      "packet_relay type=${packet.type} packet=${packet.packetID.meshHex()} ttl=${packet.ttl}->${forwarded.ttl}",
     )
     val delaySeconds = relayDelay()
     if (delaySeconds > 0.0) delay((delaySeconds * 1000).toLong())
