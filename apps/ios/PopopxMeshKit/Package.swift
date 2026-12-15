@@ -33,7 +33,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PopopxMeshUITests",
-            dependencies: ["PopopxMeshUI"]
+            dependencies: ["PopopxMeshUI", "PopopxMeshKit"]
         ),
 
         // `MeshVec --check <PopopxMeshSwiftVectors.kt>` re-derives every frozen row and exits

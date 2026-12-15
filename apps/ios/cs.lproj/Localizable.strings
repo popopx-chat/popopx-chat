@@ -5361,6 +5361,7 @@ server test failure */
 "Blocks %1$lld · Images %2$lld · Videos %3$lld" = "Bloků %1$lld · Obrázků %2$lld · Videí %3$lld";
 "Bluetooth handed over to face-to-face friend adding" = "Bluetooth teď obsluhuje přidávání přátel tváří v tvář";
 "Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending." = "Bluetooth nefunguje a nebyla vyměněna žádná karta POPOPX z veřejné sítě — pro pokračování v odesílání se přiblížte.";
+"Not paired with this device yet — move closer and confirm pairing before sending." = "S tímto zařízením ještě nejste spárováni — přibližte se a před odesláním potvrďte spárování.";
 "Bluetooth is not available on this device right now" = "Bluetooth není v tomto zařízení právě teď k dispozici";
 "Bluetooth is not available right now" = "Bluetooth právě teď není k dispozici";
 "Bluetooth is not being used by this page" = "Tato stránka Bluetooth nepoužívá";

@@ -154,7 +154,7 @@ struct PopopxMeshBannerModelTests {
         let stranded = makeHarness()
         await stranded.model.noteOutboundBlocked(peerMeshPublicKeyHex: PopopxMeshTestKeys.peerB)
         let strandedCopy = try #require(stranded.model.presentation)
-        #expect(strandedCopy.detail?.contains("public-network card") == true)
+        #expect(strandedCopy.detail?.contains("Not paired with this device yet") == true)
         #expect(strandedCopy.actions == [.dismiss])
     }
 

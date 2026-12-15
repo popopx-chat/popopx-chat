@@ -51,15 +51,20 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     /// state restoration hands this back rather than rebuilding it.
     private var characteristic: CBMutableCharacteristic?
 
-    /// Peripherals we dialed that are connected, keyed by link id (which is the peer's `identifier`).
+    /// Peripherals we dialed that are connected, keyed by their central-role link id.
     private var peripherals: [UUID: CBPeripheral] = [:]
     /// The writable characteristic of each dialed peer; without it a link is connected but mute.
     private var writeTargets: [UUID: CBCharacteristic] = [:]
     /// Handles kept from discovery, restoration and disconnection, so `connect(to:)` can redial a peer
     /// it has seen. CoreBluetooth will not accept a bare UUID in place of a `CBPeripheral`.
     private var dialablePeripherals: [UUID: CBPeripheral] = [:]
-    /// Centrals connected to us (peripheral role), keyed by their `identifier`.
+    /// Centrals connected to us (peripheral role), keyed by their peripheral-role link id.
     private var centrals: [UUID: CBCentral] = [:]
+    /// Peers whose advertised characteristic could not be subscribed to (missing CCCD / CBATTError
+    /// 10). Re-dialing them on every scan duty only tears down the bearer the peer dialed into us, so
+    /// the dial is skipped until this cooldown expires.
+    private var dialCooldownUntil: [UUID: Date] = [:]
+    private static let unsubscribableDialCooldown: TimeInterval = 60
 
     /// Connect attempts waiting on a callback. A link id is present only between `beginDial` and
     /// `didConnect` / `didFailToConnect` / close / its deadline, and each of those removes it before
@@ -219,6 +224,31 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     private var centralRoleIsUsable: Bool { centralRoleState == .poweredOn }
     private var peripheralRoleIsUsable: Bool { peripheralRoleState == .poweredOn }
 
+    private func centralLinkID(for peerID: UUID) -> UUID {
+        PopopxBLELinkIdentity.linkID(peerID: peerID, isCentralRole: true)
+    }
+
+    private func peripheralLinkID(for peerID: UUID) -> UUID {
+        PopopxBLELinkIdentity.linkID(peerID: peerID, isCentralRole: false)
+    }
+
+    private func isDialCoolingDown(_ peerID: UUID) -> Bool {
+        guard let until = dialCooldownUntil[peerID] else { return false }
+        guard until <= Date() else { return true }
+        dialCooldownUntil.removeValue(forKey: peerID)
+        return false
+    }
+
+    /// Closes a dialed link and drops the CBPeripheral connection too: closing only our tables leaves
+    /// CoreBluetooth reconnecting and re-running discovery for a peer we cannot use.
+    private func abandonCentralLink(_ peripheral: CBPeripheral, linkID: UUID, error: (any Error)?, coolDown: Bool) {
+        if coolDown {
+            dialCooldownUntil[peripheral.identifier] = Date().addingTimeInterval(Self.unsubscribableDialCooldown)
+        }
+        centralManager?.cancelPeripheralConnection(peripheral)
+        closeLink(linkID, error: error)
+    }
+
     // MARK: - Start / stop
 
     private func begin() {
@@ -268,6 +298,7 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         dropAllLinks(error: nil)
         writeTargets.removeAll()
         dialablePeripherals.removeAll()
+        dialCooldownUntil.removeAll()
         characteristic = nil
 
         // Detached from inside `queue`, the one point at which Apple guarantees no further callback
@@ -453,8 +484,7 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     /// here, and `bleMaxMTU` is the ceiling we honour by never writing past it.
     private func readLinkMTU(of peripheral: CBPeripheral, linkID: UUID) {
         let usable = Int(peripheral.maximumWriteValueLength(for: .withoutResponse))
-        guard usable > 0 else { return }
-        linkTable.recordWriteBudget(usableBytes: usable, for: linkID)
+        recordWriteBudget(usableBytes: usable, for: linkID)
     }
 
     // MARK: - Link events
@@ -499,6 +529,9 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
             // Splitting a message into MTU-sized pieces is the engine's job — it owns fragment
             // lifetimes, relay TTLs and reassembly — while a transport that quietly cut a frame in
             // half would hand the peer a corrupt packet instead of an error it can act on.
+            PopopxMeshLog.ble.debug(
+                "send refused link=\(linkID.uuidString.prefix(8), privacy: .public) error=\(String(describing: error), privacy: .public)"
+            )
             delegate?.bleTransport(self, didFailToSend: data, to: linkID, error: error)
             return false
         case .queued:
@@ -537,11 +570,17 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
 
     private func notifyAsPeripheral(_ frame: Data, to linkID: UUID) -> Bool {
         guard let characteristic, let central = centrals[linkID],
-              (characteristic.subscribedCentrals ?? []).contains(where: { $0.identifier == central.identifier }),
+              isSubscribed(central, on: characteristic),
               let peripheralManager
         else {
             // Either the peer never subscribed for notifications or our service is gone: a notification
             // to that central cannot exist, so fail the frame instead of queueing it forever.
+            PopopxMeshLog.ble.notice(
+                "notify failed link=\(linkID.uuidString, privacy: .public) char=\(self.characteristic != nil ? 1 : 0, privacy: .public) central=\(self.centrals[linkID] != nil ? 1 : 0, privacy: .public) centralID=\(self.centrals[linkID]?.identifier.uuidString ?? "nil", privacy: .public) subscribed=\((self.characteristic?.subscribedCentrals ?? []).count, privacy: .public) subscribedIDs=\((self.characteristic?.subscribedCentrals ?? []).map { $0.identifier.uuidString }.joined(separator: ","), privacy: .public)"
+            )
+            // An unsubscribed central can still write (and did): keep the receive path, but shut the
+            // write gate so the engine stops choosing a link that can never carry a notification.
+            _ = linkTable.setCanSend(false, for: linkID)
             linkTable.abandonFrame(linkID: linkID)
             delegate?.bleTransport(self, didFailToSend: frame, to: linkID, error: PopopxBLETransportError.linkNotFound(linkID))
             return false
@@ -573,7 +612,29 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
 
     private func receive(_ data: Data, on linkID: UUID) {
         guard wantsToRun, !data.isEmpty, linkTable.link(for: linkID) != nil else { return }
+        refreshWriteBudget(for: linkID)
         delegate?.bleTransport(self, didReceive: data, from: linkID)
+    }
+
+    /// Re-reads the peer's write budget. A central role can raise the ATT MTU after the
+    /// subscription event, so the value sampled at subscribe time can stay at the 23-byte default;
+    /// without a refresh every frame past 20 bytes is refused locally while the radio can carry it.
+    private func refreshWriteBudget(for linkID: UUID) {
+        if let central = centrals[linkID] {
+            recordWriteBudget(usableBytes: Int(central.maximumUpdateValueLength), for: linkID)
+        } else if let peripheral = peripherals[linkID] {
+            readLinkMTU(of: peripheral, linkID: linkID)
+        }
+    }
+
+    private func recordWriteBudget(usableBytes: Int, for linkID: UUID) {
+        guard usableBytes > 0 else { return }
+        let before = linkTable.link(for: linkID)?.negotiatedMTU
+        guard let after = linkTable.recordWriteBudget(usableBytes: usableBytes, for: linkID),
+              after != before else { return }
+        PopopxMeshLog.ble.notice(
+            "📶 link \(linkID.uuidString.prefix(8), privacy: .public) write budget \(usableBytes, privacy: .public) B mtu=\(after, privacy: .public)"
+        )
     }
 
     // MARK: - Radio state
@@ -624,6 +685,7 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         cancelTimers()
         dropAllLinks(error: PopopxBLETransportError.radioOff)
         writeTargets.removeAll()
+        dialCooldownUntil.removeAll()
         characteristic = nil
     }
 
@@ -656,7 +718,7 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     public func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
         let restored = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]) ?? []
         for peripheral in restored {
-            let linkID = peripheral.identifier
+            let linkID = centralLinkID(for: peripheral.identifier)
             peripheral.delegate = self
             dialablePeripherals[linkID] = peripheral
             guard peripheral.state == .connected else { continue }
@@ -687,20 +749,21 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         guard ((advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []).contains(serviceUUID) else { return }
         guard (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true else { return }
 
-        let linkID = peripheral.identifier
+        let linkID = centralLinkID(for: peripheral.identifier)
         dialablePeripherals[linkID] = peripheral
         let rssi = Int8(clamping: RSSI.intValue)
         if linkTable.link(for: linkID) != nil {
             linkTable.record(rssi: rssi, for: linkID)
             return
         }
+        guard !isDialCoolingDown(peripheral.identifier) else { return }
         // Over `bleMaxCentralLinks`: keep the handle, spend nothing. The next duty cycle offers it again.
         guard linkTable.admitsCentralLink() else { return }
         _ = beginDial(linkID, to: peripheral)
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        let linkID = peripheral.identifier
+        let linkID = centralLinkID(for: peripheral.identifier)
         guard wantsToRun, linkTable.link(for: linkID) != nil else {
             central.cancelPeripheralConnection(peripheral)
             resumeConnect(linkID: linkID, with: false)
@@ -719,45 +782,49 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     }
 
     public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
-        closeLink(peripheral.identifier, error: error)
+        closeLink(centralLinkID(for: peripheral.identifier), error: error)
     }
 
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: (any Error)?) {
         // Keep the handle: it is the cheapest way to redial this neighbour if `connect(to:)` asks
         // before the next discovery event.
-        dialablePeripherals[peripheral.identifier] = peripheral
-        closeLink(peripheral.identifier, error: error)
+        let linkID = centralLinkID(for: peripheral.identifier)
+        dialablePeripherals[linkID] = peripheral
+        closeLink(linkID, error: error)
     }
 
     // MARK: - CBPeripheralDelegate
 
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
-        let linkID = peripheral.identifier
+        let linkID = centralLinkID(for: peripheral.identifier)
         guard wantsToRun else { return }
         guard error == nil else {
-            closeLink(linkID, error: error)
+            abandonCentralLink(peripheral, linkID: linkID, error: error, coolDown: false)
             return
         }
         guard let service = peripheral.services?.first(where: { $0.uuid == serviceUUID }) else {
             // Nothing of ours behind that advertisement — stop paying ATT traffic for it.
-            centralManager?.cancelPeripheralConnection(peripheral)
-            closeLink(linkID, error: nil)
+            abandonCentralLink(peripheral, linkID: linkID, error: nil, coolDown: false)
             return
         }
         peripheral.discoverCharacteristics([characteristicUUID], for: service)
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?) {
-        let linkID = peripheral.identifier
+        let linkID = centralLinkID(for: peripheral.identifier)
         guard wantsToRun else { return }
         guard error == nil else {
-            closeLink(linkID, error: error)
+            abandonCentralLink(peripheral, linkID: linkID, error: error, coolDown: false)
             return
         }
         guard let target = service.characteristics?.first(where: { $0.uuid == characteristicUUID }) else {
             // Our service without our characteristic is not a POPOPX peer we can speak to.
-            centralManager?.cancelPeripheralConnection(peripheral)
-            closeLink(linkID, error: nil)
+            abandonCentralLink(peripheral, linkID: linkID, error: nil, coolDown: false)
+            return
+        }
+        guard target.properties.contains(.notify) || target.properties.contains(.indicate) else {
+            PopopxMeshLog.ble.notice("characteristic on \(linkID.uuidString.prefix(8), privacy: .public) cannot notify; skipping dial")
+            abandonCentralLink(peripheral, linkID: linkID, error: nil, coolDown: true)
             return
         }
         writeTargets[linkID] = target
@@ -766,10 +833,13 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: (any Error)?) {
-        let linkID = peripheral.identifier
+        let linkID = centralLinkID(for: peripheral.identifier)
         guard wantsToRun else { return }
         guard error == nil else {
-            closeLink(linkID, error: error)
+            PopopxMeshLog.ble.notice(
+                "subscribing to \(linkID.uuidString.prefix(8), privacy: .public) failed: \(error?.localizedDescription ?? "unknown", privacy: .public); cooling down dial"
+            )
+            abandonCentralLink(peripheral, linkID: linkID, error: error, coolDown: true)
             return
         }
         guard characteristic.isNotifying else { return }
@@ -782,10 +852,10 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?) {
-        let linkID = peripheral.identifier
+        let linkID = centralLinkID(for: peripheral.identifier)
         guard wantsToRun else { return }
         guard error == nil else {
-            closeLink(linkID, error: error)
+            abandonCentralLink(peripheral, linkID: linkID, error: error, coolDown: false)
             return
         }
         guard characteristic.uuid == characteristicUUID, let value = characteristic.value else { return }
@@ -803,7 +873,7 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
 
     public func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
         guard wantsToRun else { return }
-        let linkID = peripheral.identifier
+        let linkID = centralLinkID(for: peripheral.identifier)
         makeLinkWritable(linkID)
         drain(linkID)
     }
@@ -855,7 +925,7 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
 
     public func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
         guard characteristic.uuid == characteristicUUID else { return }
-        closeLink(central.identifier, error: nil)
+        closeLink(peripheralLinkID(for: central.identifier), error: nil)
         // Giving up a subscriber is a moment our own advertisement can quietly vanish behind.
         if wantsToRun, peripheralRoleIsUsable, !peripheral.isAdvertising {
             peripheral.startAdvertising(advertisementPayload)
@@ -876,16 +946,18 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         for request in requests.sorted(by: { $0.offset < $1.offset }) {
             if let chunk = request.value { value.append(chunk) }
         }
-        let linkID = first.central.identifier
+        let linkID = peripheralLinkID(for: first.central.identifier)
         if linkTable.link(for: linkID) == nil {
             // A central can write without ever subscribing. That makes it a live link we must be able
             // to attribute traffic to, but not a writable one: notifications need a subscription.
             _ = linkTable.open(linkID: linkID, isCentralRole: false)
-            centrals[linkID] = first.central
             if let link = linkTable.link(for: linkID) {
                 delegate?.bleTransport(self, didOpen: link)
             }
         }
+        // Keep the freshest CBCentral instance: subscriptions are matched by identifier against this
+        // object, and after a reconnect the old instance can still be the one stored here.
+        centrals[linkID] = first.central
         receive(value, on: linkID)
     }
 
@@ -894,14 +966,27 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         // Our one characteristic is shared, so a full queue is reported without naming the central that
         // caused it: open every gate that has a queue behind it and let the drains find the work. The
         // table keeps a refused frame from overtaking the ones already waiting.
-        for linkID in Array(centrals.keys) {
+        //
+        // Only subscribers may be reopened: a central that wrote without subscribing (or whose
+        // subscription was torn down without unsubscribing) is receive-only, and marking it writable
+        // sends every broadcast into the notify guard above.
+        for (linkID, central) in centrals {
+            guard let characteristic, isSubscribed(central, on: characteristic) else {
+                _ = linkTable.setCanSend(false, for: linkID)
+                continue
+            }
+            refreshWriteBudget(for: linkID)
             makeLinkWritable(linkID)
             drain(linkID)
         }
     }
 
+    private func isSubscribed(_ central: CBCentral, on characteristic: CBMutableCharacteristic) -> Bool {
+        (characteristic.subscribedCentrals ?? []).contains(where: { $0.identifier == central.identifier })
+    }
+
     private func registerSubscriber(_ central: CBCentral) {
-        let linkID = central.identifier
+        let linkID = peripheralLinkID(for: central.identifier)
         if linkTable.link(for: linkID) == nil {
             _ = linkTable.open(linkID: linkID, isCentralRole: false)
             if let link = linkTable.link(for: linkID) {
@@ -912,10 +997,14 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         // The per-central notify budget is the ATT MTU this peer negotiated with us, header included
         // again by the table. Without it a link would sit at the 23-byte default and refuse frames the
         // peer could actually take.
-        let usable = Int(central.maximumUpdateValueLength)
-        if usable > 0 { linkTable.recordWriteBudget(usableBytes: usable, for: linkID) }
+        refreshWriteBudget(for: linkID)
         _ = linkTable.completeHandshake(for: linkID)
         makeLinkWritable(linkID)
         drain(linkID)
+        // Android requests its MTU right after the CCCD write; sample again once the exchange lands.
+        queue.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self, self.wantsToRun, self.linkTable.link(for: linkID) != nil else { return }
+            self.refreshWriteBudget(for: linkID)
+        }
     }
 }

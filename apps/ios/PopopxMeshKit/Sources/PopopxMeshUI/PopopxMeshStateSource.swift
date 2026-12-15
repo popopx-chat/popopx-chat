@@ -42,13 +42,17 @@ public struct PopopxMeshStreamState: Hashable, Sendable {
     /// ids an online neighbour confirmed it handed to the target SMP queue (`bridged_ack`).
     public let bridgedMessageIDs: Set<String>
 
+    /// ids a peer acknowledged with `BLE_ACK:` (a delivery ack inbound control frame).
+    public let acknowledgedMessageIDs: Set<String>
+
     public init(
         radioState: PopopxBluetoothState = .unknown,
         peers: [PopopxMeshPeer] = [],
         privateMessages: [PopopxMeshTimelineMessage] = [],
         broadcasts: [PopopxMeshTimelineMessage] = [],
         awaitingRelayMessageIDs: Set<String> = [],
-        bridgedMessageIDs: Set<String> = []
+        bridgedMessageIDs: Set<String> = [],
+        acknowledgedMessageIDs: Set<String> = []
     ) {
         self.radioState = radioState
         self.peers = peers
@@ -56,6 +60,7 @@ public struct PopopxMeshStreamState: Hashable, Sendable {
         self.broadcasts = broadcasts
         self.awaitingRelayMessageIDs = awaitingRelayMessageIDs
         self.bridgedMessageIDs = bridgedMessageIDs
+        self.acknowledgedMessageIDs = acknowledgedMessageIDs
     }
 
     public func peer(withHex hex: String) -> PopopxMeshPeer? {
@@ -261,8 +266,11 @@ public final class PopopxMeshStateSource: ObservableObject, PopopxMeshSwitchable
 
         case let .inbound(inbound):
             var relayIDs = state.awaitingRelayMessageIDs
+            var ackIDs = state.acknowledgedMessageIDs
             if let frame = inbound.controlFrame, case let .deliveryAck(acknowledged) = frame {
                 relayIDs.remove(acknowledged)
+                if ackIDs.count > 256 { ackIDs.removeAll() }
+                ackIDs.insert(acknowledged)
             }
             let message = PopopxMeshTimelineMessage(
                 offline: inbound,
@@ -271,12 +279,14 @@ public final class PopopxMeshStateSource: ObservableObject, PopopxMeshSwitchable
             if inbound.isBroadcast {
                 publish(
                     broadcasts: Self.append(message, to: state.broadcasts, capacity: capacity),
-                    relayIDs: relayIDs
+                    relayIDs: relayIDs,
+                    ackIDs: ackIDs
                 )
             } else {
                 publish(
                     privateMessages: Self.append(message, to: state.privateMessages, capacity: capacity),
-                    relayIDs: relayIDs
+                    relayIDs: relayIDs,
+                    ackIDs: ackIDs
                 )
             }
 
@@ -312,7 +322,8 @@ public final class PopopxMeshStateSource: ObservableObject, PopopxMeshSwitchable
         privateMessages: [PopopxMeshTimelineMessage]? = nil,
         broadcasts: [PopopxMeshTimelineMessage]? = nil,
         relayIDs: Set<String>? = nil,
-        bridgedIDs: Set<String>? = nil
+        bridgedIDs: Set<String>? = nil,
+        ackIDs: Set<String>? = nil
     ) {
         state = PopopxMeshStreamState(
             radioState: radioState ?? state.radioState,
@@ -320,7 +331,8 @@ public final class PopopxMeshStateSource: ObservableObject, PopopxMeshSwitchable
             privateMessages: privateMessages ?? state.privateMessages,
             broadcasts: broadcasts ?? state.broadcasts,
             awaitingRelayMessageIDs: relayIDs ?? state.awaitingRelayMessageIDs,
-            bridgedMessageIDs: bridgedIDs ?? state.bridgedMessageIDs
+            bridgedMessageIDs: bridgedIDs ?? state.bridgedMessageIDs,
+            acknowledgedMessageIDs: ackIDs ?? state.acknowledgedMessageIDs
         )
         mailbox.yield(state)
     }

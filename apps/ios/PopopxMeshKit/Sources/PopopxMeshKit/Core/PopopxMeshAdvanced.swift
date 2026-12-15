@@ -206,6 +206,9 @@ public actor PopopxSharedMessageDeduplicator {
         prune(now: now)
         if index.contains(key) {
             hits += 1
+            PopopxMeshLog.store.notice(
+                "PopopxSharedMessageDeduplicator duplicate id=\(key.prefix(8), privacy: .public) hits=\(self.hits, privacy: .public)"
+            )
             return false
         }
         entries.append(Entry(id: key, seenAtMs: Self.millis(now)))

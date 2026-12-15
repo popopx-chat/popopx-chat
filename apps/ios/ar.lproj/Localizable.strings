@@ -619,6 +619,7 @@
 "Bluetooth" = "Bluetooth";
 "Bluetooth handed over to face-to-face friend adding" = "تم تسليم Bluetooth إلى ميزة إضافة الأصدقاء وجهًا لوجه";
 "Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending." = "Bluetooth متوقف ولم تُتبادل بطاقة شبكة POPOPX العامة بعد — اقترب أكثر لمتابعة الإرسال.";
+"Not paired with this device yet — move closer and confirm pairing before sending." = "لم تتم إقرانك بهذا الجهاز بعد — اقترب وأكّد الإقران قبل الإرسال.";
 "Bluetooth is not available on this device right now" = "Bluetooth غير متاح على هذا الجهاز الآن";
 "Bluetooth is not available right now" = "Bluetooth غير متاح الآن";
 "Bluetooth is not being used by this page" = "هذه الصفحة لا تستخدم Bluetooth";

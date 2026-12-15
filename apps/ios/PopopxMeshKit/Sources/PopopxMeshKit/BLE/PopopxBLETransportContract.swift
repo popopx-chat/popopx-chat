@@ -49,6 +49,20 @@ public struct PopopxBLELink: Hashable, Sendable {
     }
 }
 
+/// CoreBluetooth identifies a peer, not a bearer: the same phone appears under one `identifier` when
+/// we dial it as a peripheral and again as a `CBCentral` when it dials us. Both bearers can be live
+/// at once, so the transport derives a role-scoped link id — the split Android applies with its
+/// `centralLinkID`/`peripheralLinkID` prefixes — instead of letting one overwrite the other in the
+/// link table.
+enum PopopxBLELinkIdentity {
+    static func linkID(peerID: UUID, isCentralRole: Bool) -> UUID {
+        guard isCentralRole else { return peerID }
+        var bytes = peerID.uuid
+        withUnsafeMutableBytes(of: &bytes) { raw in raw[15] ^= 0x01 }
+        return UUID(uuid: bytes)
+    }
+}
+
 public protocol PopopxBLETransportDelegate: AnyObject, Sendable {
     func bleTransport(_ transport: any PopopxBLETransporting, didUpdateState state: PopopxBluetoothState)
     /// A link is open but not yet writable.

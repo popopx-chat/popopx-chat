@@ -5262,6 +5262,7 @@ server test failure */
 "Blocks %1$lld · Images %2$lld · Videos %3$lld" = "ブロック %1$lld · 画像 %2$lld · 動画 %3$lld";
 "Bluetooth handed over to face-to-face friend adding" = "Bluetooth を対面の友達追加に引き渡しました";
 "Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending." = "Bluetooth が使えず POPOPX の公衆ネットワークカードもまだ交換されていないため、近づいてから送信を続けてください。";
+"Not paired with this device yet — move closer and confirm pairing before sending." = "このデバイスとはまだペア設定されていません — 近づいてペア設定を確認してから送信してください。";
 "Bluetooth is not available on this device right now" = "このデバイスでは現在 Bluetooth を利用できません";
 "Bluetooth is not available right now" = "現在 Bluetooth を利用できません";
 "Bluetooth is not being used by this page" = "このページは Bluetooth を使用していません";

@@ -354,7 +354,10 @@ public actor ManualPairingManager {
 
     private func handlePairingAck(_ meshPublicKey: String, from peerMeshPublicKeyHex: String) async {
         let localMeshPublicKeyHex = await outbound.localMeshPublicKeyHex
-        guard meshPublicKey == localMeshPublicKeyHex else {
+        let ackKey = meshPublicKey.lowercased()
+        let localKey = localMeshPublicKeyHex.lowercased()
+        let peerKey = peerMeshPublicKeyHex.lowercased()
+        guard ackKey == localKey || ackKey == peerKey else {
             // An ack naming someone else is either a stale relay or a lie; neither binds us.
             PopopxMeshLog.pairing.warning(
                 "⚠️ pairing ack for a different key from \(peerMeshPublicKeyHex.prefix(8), privacy: .public) — ignored"
@@ -370,7 +373,7 @@ public actor ManualPairingManager {
     private func acknowledge(pairingWith peerMeshPublicKeyHex: String) async throws(PopopxPairingError) {
         do {
             try await outbound.send(
-                control: .pairingAck(meshPublicKey: await outbound.localMeshPublicKeyHex),
+                control: .pairingAck(meshPublicKey: peerMeshPublicKeyHex),
                 to: peerMeshPublicKeyHex
             )
         } catch {

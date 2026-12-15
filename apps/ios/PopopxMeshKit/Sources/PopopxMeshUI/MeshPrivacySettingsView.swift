@@ -174,6 +174,12 @@ public final class PopopxMeshSettingsModel: ObservableObject {
             ?? UserDefaults.standard.bool(forKey: PopopxMeshKillSwitch.enabledDefaultsKey)
     }
 
+    /// The same module 3 object, for the private-chat screen's live pairing header. `nil` when the
+    /// host only handed a forget-capable seam.
+    var pairingControlling: (any PopopxMeshPairingControlling)? {
+        pairing as? any PopopxMeshPairingControlling
+    }
+
     /// Pulls what the store owns. Called on appear and after every write, so the page cannot drift.
     public func refresh() async {
         pairingPolicy = await store.pairingPolicy()
@@ -470,7 +476,8 @@ public struct MeshPrivacySettingsView: View {
             settingsRow("message") {
                 NavigationLink(
                     destination: PopopxMeshPrivateChatView(
-                        peerMeshPublicKeyHex: binding.meshPublicKeyHex
+                        peerMeshPublicKeyHex: binding.meshPublicKeyHex,
+                        pairing: model.pairingControlling
                     )
                 ) {
                     HStack {

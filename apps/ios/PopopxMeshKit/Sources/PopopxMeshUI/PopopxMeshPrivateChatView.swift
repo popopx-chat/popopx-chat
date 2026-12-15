@@ -247,12 +247,11 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
     private var ownRecords: [PopopxMeshTimelineMessage] = []
     private var pushedIncoming: [PopopxMeshTimelineMessage] = []
     private var mirroredIncoming: [PopopxMeshTimelineMessage] = []
-    /// The ids this screen authored that it handed to the mesh.
-    private var handedOffIDs: Set<String> = []
     private var acknowledgedIDs: Set<String> = []
     private var refusalsByID: [String: PopopxMeshPrivateChatRefusal] = [:]
     private var mirroredRelayIDs: Set<String> = []
     private var pumpTask: Task<Void, Never>?
+    private var pairingEvidenceTask: Task<Void, Never>?
 
     /// - Parameters:
     ///   - peerMeshPublicKeyHex: the ONE peer this screen talks to, in the 64-hex spelling
@@ -386,6 +385,8 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
     public func stop() {
         pumpTask?.cancel()
         pumpTask = nil
+        pairingEvidenceTask?.cancel()
+        pairingEvidenceTask = nil
         // A stream that ended because this screen went away is not evidence about the mesh; the next
         // `apply` starts from the mirror's own current state instead of from a stale comparison.
         mirroredRelayIDs = []
@@ -434,7 +435,6 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
                 envelope: .text(id: messageId, body: trimmed),
                 to: peerMeshPublicKeyHex
             )
-            handedOffIDs.insert(messageId)
         } catch {
             refusalsByID[messageId] = .transport(error.failure)
             lastRefusal = .transport(error.failure)
@@ -505,7 +505,7 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
 
     private func apply(state: PopopxMeshStreamState) {
         guard pumpTask != nil else { return }
-        noteAcknowledgements(in: state.awaitingRelayMessageIDs)
+        noteAcknowledgements(in: state.acknowledgedMessageIDs)
         mirroredRelayIDs = state.awaitingRelayMessageIDs
         radioState = state.radioState
         mirroredIncoming = state.privateMessages.filter { isFromPeer($0) }
@@ -513,21 +513,27 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
             peer = PopopxMeshPrivateChatPeer(mirrored: mirrored)
         }
         rebuild()
+        refreshPairingEvidenceSoon()
     }
 
-    /// The only thing that removes an id from the mirror's owed-relay set is a `BLE_ACK:` naming it
-    /// (`PopopxMeshStateSource.ingest`), so an id this screen handed over that has left the set was
-    /// acknowledged. Anything else stays "no BLE_ACK recorded", which is the honest label rather than
-    /// a "delivered" one: module 4's ack guard runs inside the core and never reaches module 7's state, so
-    /// a send the mesh accepted without complaint has no evidence this layer is allowed to read as
-    /// delivered. Saying "on the mesh — no BLE_ACK recorded yet" for it is the ceiling of what an
-    /// offline screen can promise, and promising more would be the bug.
-    private func noteAcknowledgements(in next: Set<String>) {
-        let gone = mirroredRelayIDs.subtracting(next)
-        guard !gone.isEmpty else { return }
-        for messageId in gone where handedOffIDs.contains(messageId) {
-            acknowledgedIDs.insert(messageId)
+    private func refreshPairingEvidenceSoon() {
+        guard pairing != nil || bindings != nil else { return }
+        pairingEvidenceTask?.cancel()
+        pairingEvidenceTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.refreshPairingEvidence()
+            guard !Task.isCancelled else { return }
+            self.rebuild()
         }
+    }
+
+    /// The only positive evidence this layer accepts is a `BLE_ACK:` frame the mirror recorded in
+    /// `acknowledgedMessageIDs`. Anything else stays "no BLE_ACK recorded", which is the honest
+    /// label rather than a "delivered" one: module 4's ack guard runs inside the core and never
+    /// reaches module 7's state, so a send the mesh accepted without complaint has no evidence this
+    /// layer is allowed to read as delivered.
+    private func noteAcknowledgements(in acknowledged: Set<String>) {
+        acknowledgedIDs.formUnion(acknowledged)
     }
 
     private func recordOwn(text: String, messageId: String) {
@@ -771,6 +777,7 @@ public struct PopopxMeshPrivateChatView: View {
         outbound: any PopopxMeshOutbound = PopopxMeshEngine.shared,
         source: PopopxMeshStateSource = .shared,
         store: IdentityMappingStore = .shared,
+        pairing: (any PopopxMeshPairingControlling)? = nil,
         killSwitch: PopopxMeshKillSwitch = .shared
     ) {
         self.init(
@@ -779,6 +786,7 @@ public struct PopopxMeshPrivateChatView: View {
                 outbound: outbound,
                 source: source,
                 nicknameApplier: killSwitch,
+                pairing: pairing,
                 bindings: store,
                 killSwitch: killSwitch
             )

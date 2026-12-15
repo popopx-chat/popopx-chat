@@ -8738,6 +8738,7 @@ alert title */
 "Blocks %1$lld · Images %2$lld · Videos %3$lld" = "文本块 %1$lld · 图片 %2$lld · 视频 %3$lld";
 "Bluetooth handed over to face-to-face friend adding" = "蓝牙已交给面对面添加好友";
 "Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending." = "蓝牙已关，双方也还没换发 POPOPX 公网卡 —— 请靠近一些再继续发送。";
+"Not paired with this device yet — move closer and confirm pairing before sending." = "尚未与此设备配对 —— 请靠近并确认配对后再发送。";
 "Bluetooth is not available on this device right now" = "本机当前无法使用蓝牙";
 "Bluetooth is not available right now" = "当前无法使用蓝牙";
 "Bluetooth is not being used by this page" = "本页未在使用蓝牙";

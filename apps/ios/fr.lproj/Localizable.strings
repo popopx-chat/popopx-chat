@@ -8868,6 +8868,7 @@ alert title */
 "Blocks %1$lld · Images %2$lld · Videos %3$lld" = "Blocs %1$lld · Images %2$lld · Vidéos %3$lld";
 "Bluetooth handed over to face-to-face friend adding" = "Bluetooth remis à l'ajout d'ami en face à face";
 "Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending." = "Bluetooth est hors service et aucune carte POPOPX sur réseau public n'a encore été échangée — approchez-vous pour continuer l'envoi.";
+"Not paired with this device yet — move closer and confirm pairing before sending." = "Pas encore associé à cet appareil — rapprochez-vous et confirmez l'association avant d'envoyer.";
 "Bluetooth is not available on this device right now" = "Bluetooth n'est pas disponible sur cet appareil pour le moment";
 "Bluetooth is not available right now" = "Bluetooth n'est pas disponible pour le moment";
 "Bluetooth is not being used by this page" = "Cette page n'utilise pas Bluetooth";

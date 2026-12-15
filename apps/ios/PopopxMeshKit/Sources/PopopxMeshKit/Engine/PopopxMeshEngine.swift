@@ -52,6 +52,7 @@ public actor PopopxMeshEngine {
     private let secrets: any PopopxMeshSecretStoring
     private let riskCounters: PopopxMeshSecurityRiskCounters
     private let bridgeService: PopopxMeshBridgeService
+    private let anonymousBridgeAllowedProvider: @Sendable () -> Bool
     private var defaultHopTTL: Int
 
     private(set) public var identity: PopopxMeshIdentity
@@ -107,6 +108,9 @@ public actor PopopxMeshEngine {
         groupHub: PopopxMeshGroupEventHub = .shared,
         defaultHopTTL: Int? = nil,
         bridgeService: PopopxMeshBridgeService? = nil,
+        anonymousBridgeAllowedProvider: @escaping @Sendable () -> Bool = {
+            PopopxMeshAdvancedSettings.allowAnonymousBridge()
+        },
         riskCounters: PopopxMeshSecurityRiskCounters = .shared
     ) {
         self.config = config
@@ -117,6 +121,7 @@ public actor PopopxMeshEngine {
             defaultHopTTL ?? PopopxMeshAdvancedSettings.defaultHopTTL()
         )
         self.bridgeService = bridgeService ?? PopopxMeshBridgeService(onlineProvider: { false })
+        self.anonymousBridgeAllowedProvider = anonymousBridgeAllowedProvider
         self.riskCounters = riskCounters
         self.recentPackets = PopopxMeshDeduplicator(config: config)
         self.fragments = PopopxMeshFragmentAssembler(
@@ -271,17 +276,39 @@ public actor PopopxMeshEngine {
 
     public func send(envelope: PopopxMeshEnvelope, to meshPublicKeyHex: String) async throws(PopopxMeshSendError) {
         let normalized = envelope.withTransport(hopTTL: defaultHopTTL)
+        PopopxMeshLog.route.notice(
+            "PopopxMeshEngine send id=\(normalized.id.prefix(8), privacy: .public) to=\(meshPublicKeyHex.prefix(8), privacy: .public) hop_ttl=\(normalized.hopTTL, privacy: .public) smp_bridge=\(normalized.smpBridge == nil ? 0 : 1, privacy: .public) local_mesh_only=\(normalized.localMeshOnly ? 1 : 0, privacy: .public)"
+        )
         if let attachment = normalized.smpBridge, !normalized.localMeshOnly {
-            let bridgeEnvelope = PopopxMeshBridgeEnvelope(
-                messageId: normalized.id,
-                packetId: normalized.packetID,
-                smpHeader: attachment.smpHeader,
-                ciphertext: attachment.ciphertext,
-                payloadKind: attachment.payloadKind,
-                localMeshOnly: normalized.localMeshOnly,
-                hopTTL: normalized.hopTTL
+            if anonymousBridgeAllowedProvider() {
+                let bridgeEnvelope = PopopxMeshBridgeEnvelope(
+                    messageId: normalized.id,
+                    packetId: normalized.packetID,
+                    smpHeader: attachment.smpHeader,
+                    ciphertext: attachment.ciphertext,
+                    payloadKind: attachment.payloadKind,
+                    localMeshOnly: normalized.localMeshOnly,
+                    hopTTL: normalized.hopTTL
+                )
+                do {
+                    let bridgePacketID = try await sendBridge(envelope: bridgeEnvelope, toMeshPublicKeyHex: nil)
+                    PopopxMeshLog.bridge.notice(
+                        "PopopxMeshEngine .meshBridge broadcast ok id=\(normalized.id.prefix(8), privacy: .public) hop_ttl=\(normalized.hopTTL, privacy: .public) ciphertext_bytes=\(attachment.ciphertext.count, privacy: .public) frame_bytes=\(bridgePacketID.count, privacy: .public)"
+                    )
+                } catch {
+                    PopopxMeshLog.bridge.warning(
+                        "PopopxMeshEngine .meshBridge broadcast failed id=\(normalized.id.prefix(8), privacy: .public) ttl=\(normalized.hopTTL, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+                    )
+                }
+            } else {
+                PopopxMeshLog.route.notice(
+                    "PopopxMeshEngine .meshBridge skipped id=\(normalized.id.prefix(8), privacy: .public) allow_anonymous_bridge=0"
+                )
+            }
+        } else if normalized.smpBridge != nil, normalized.localMeshOnly {
+            PopopxMeshLog.route.notice(
+                "PopopxMeshEngine .meshBridge skipped id=\(normalized.id.prefix(8), privacy: .public) local_mesh_only=1"
             )
-            _ = try? await sendBridge(envelope: bridgeEnvelope, toMeshPublicKeyHex: nil)
         }
         try await send(
             plaintext: Self.encode(normalized),
@@ -510,7 +537,21 @@ public actor PopopxMeshEngine {
             recipientID: peer.peerID.bytes,
             payload: message
         )
-        await deliver(packet, messageId: packet.packetID.popopxHex, peer: peer, origin: nil)
+        let outcome = await deliver(
+            packet,
+            messageId: packet.packetID.popopxHex,
+            peer: peer,
+            origin: nil,
+            queueWhenBlocked: true
+        )
+        switch outcome {
+        case .handedOff:
+            PopopxMeshLog.noise.notice("📡 handshake msg1 sent to \(meshPublicKeyHex.prefix(8), privacy: .public)")
+        case .queued:
+            PopopxMeshLog.noise.notice("🍃 handshake msg1 held for \(meshPublicKeyHex.prefix(8), privacy: .public)")
+        case .refused(let failure):
+            PopopxMeshLog.noise.warning("🚫 handshake msg1 refused for \(meshPublicKeyHex.prefix(8), privacy: .public): \(String(describing: failure), privacy: .public)")
+        }
     }
 
     /// The record for a peer named by public key, created from that key if we have never seen it.
@@ -647,24 +688,20 @@ public actor PopopxMeshEngine {
         }
         let frames = frames(of: packet, encoded: encoded, for: writable)
         var handedOff = false
+        var failure: PopopxMeshSendFailure?
         for frame in frames {
             for link in writable {
                 guard frame.count <= link.usablePayloadBytes else {
-                    await publish(
-                        .sendFailed(
-                            messageId: messageId,
-                            peer: peer?.peerID,
-                            reason: .oversized(payloadBytes: frame.count, limitBytes: link.usablePayloadBytes)
-                        )
-                    )
+                    failure = failure ?? .oversized(payloadBytes: frame.count, limitBytes: link.usablePayloadBytes)
                     continue
                 }
                 if await transport.send(frame, to: link.linkID) { handedOff = true }
             }
         }
         guard handedOff else {
-            await publish(.sendFailed(messageId: messageId, peer: peer?.peerID, reason: .noLinkToPeer))
-            return .refused(.noLinkToPeer)
+            let reason = failure ?? .noLinkToPeer
+            await publish(.sendFailed(messageId: messageId, peer: peer?.peerID, reason: reason))
+            return .refused(reason)
         }
         // Remember it as soon as we transmit, so our own flood coming back is dropped, and only
         // after the fragments exist, so a failed send stays retryable.
@@ -676,10 +713,10 @@ public actor PopopxMeshEngine {
     /// link's payload minus what every fragment packet itself carries: the fixed header plus the
     /// sender and recipient fields, which the fragmenter keeps so a relay still dedups the run.
     private func frames(of packet: PopopxMeshPacket, encoded: Data, for links: [PopopxBLELink]) -> [Data] {
-        let smallest = links.map(\.usablePayloadBytes).min() ?? 0
-        guard encoded.count > smallest else { return [encoded] }
+        let largest = links.map(\.usablePayloadBytes).max() ?? 0
+        guard encoded.count > largest else { return [encoded] }
         let frameOverhead = PopopxMeshPacket.headerSize + PopopxMeshPeerID.byteCount * 2
-        let budget = smallest - frameOverhead
+        let budget = largest - frameOverhead
         guard budget > PopopxMeshFragmentHeader.byteCount,
               let fragments = PopopxMeshFragmenter.fragment(packet, maxPayloadBytes: budget) else {
             return [encoded]
@@ -710,12 +747,15 @@ public actor PopopxMeshEngine {
         if packet.senderPeerID == identity.peerID { return }
         guard packet.ttl > 0 else {
             await riskCounters.recordZeroTTLPacket()
+            PopopxMeshLog.route.warning(
+                "PopopxMeshEngine 🛑 packet ttl 0 dropped type=\(packet.type, privacy: .public)"
+            )
             return
         }
         guard Int(packet.ttl) <= PopopxMeshHopPolicy.maxHopTTL else {
             await riskCounters.recordHopTTLOverflowPacket()
             PopopxMeshLog.route.warning(
-                "🛑 packet ttl overflow \(packet.ttl, privacy: .public) > \(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) dropped"
+                "PopopxMeshEngine 🛑 packet ttl overflow \(packet.ttl, privacy: .public) > \(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) dropped"
             )
             return
         }
@@ -1082,10 +1122,13 @@ public actor PopopxMeshEngine {
                 await riskCounters.recordZeroTTLPacket()
             }
             PopopxMeshLog.route.warning(
-                "🛑 envelope hop_ttl \(envelope.hopTTL, privacy: .public) outside 1...\(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) dropped"
+                "PopopxMeshEngine 🛑 envelope hop_ttl \(envelope.hopTTL, privacy: .public) outside 1...\(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) dropped"
             )
             return true
         }
+        PopopxMeshLog.route.notice(
+            "PopopxMeshEngine envelope recv id=\(envelope.id.prefix(8), privacy: .public) hop_ttl=\(envelope.hopTTL, privacy: .public) hop_count=\(hopCount, privacy: .public) bridge=\(envelope.smpBridge == nil ? 0 : 1, privacy: .public) local_mesh_only=\(envelope.localMeshOnly ? 1 : 0, privacy: .public) from=\(meshHex.prefix(8), privacy: .public)"
+        )
         if let attachment = envelope.smpBridge {
             await handleBridgeAttachment(
                 attachment,
@@ -1106,6 +1149,9 @@ public actor PopopxMeshEngine {
             body = .control(frame)
         }
         if case let .control(frame) = body, case let .bridgedAck(id) = frame {
+            PopopxMeshLog.bridge.notice(
+                "PopopxMeshEngine bridged_ack received id=\(id.prefix(8), privacy: .public) accepted=true source=control"
+            )
             await publish(.bridgedAck(PopopxMeshBridgedAck(messageId: id, accepted: true)))
             return true
         }
@@ -1155,17 +1201,26 @@ public actor PopopxMeshEngine {
         sourceMeshHex: String?,
         sourcePeerID: PopopxMeshPeerID? = nil
     ) async {
+        PopopxMeshLog.bridge.notice(
+            "PopopxMeshEngine bridge forward start id=\(envelope.messageId.prefix(8), privacy: .public) hop_ttl=\(envelope.hopTTL, privacy: .public) ciphertext_bytes=\(envelope.ciphertext.count, privacy: .public) local_mesh_only=\(envelope.localMeshOnly ? 1 : 0, privacy: .public)"
+        )
         let result = await bridgeService.handle(
             envelope: envelope,
             sourceMeshPublicKeyHex: sourceMeshHex
         )
         switch result {
         case let .success(ack):
+            PopopxMeshLog.bridge.notice(
+                "PopopxMeshEngine bridge accepted id=\(envelope.messageId.prefix(8), privacy: .public) bridged_ack=true relay_ref=\(ack.relayReference ?? "none", privacy: .public)"
+            )
             await publish(.bridgedAck(ack))
             if let source = sourcePeerID {
                 await sendBridgedAck(messageId: envelope.messageId, to: source)
             }
         case let .failure(error):
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshEngine bridge rejected id=\(envelope.messageId.prefix(8), privacy: .public) bridged_ack=false reason=\(error.code, privacy: .public)"
+            )
             await publish(
                 .bridgedAck(
                     PopopxMeshBridgedAck(
@@ -1186,6 +1241,9 @@ public actor PopopxMeshEngine {
               case let .bridgedAck(messageId) = frame else {
             return true
         }
+        PopopxMeshLog.bridge.notice(
+            "PopopxMeshEngine bridged_ack received id=\(messageId.prefix(8), privacy: .public) accepted=true source=packet"
+        )
         await publish(.bridgedAck(PopopxMeshBridgedAck(messageId: messageId, accepted: true)))
         return true
     }
@@ -1198,27 +1256,44 @@ public actor PopopxMeshEngine {
         guard packet.isBroadcast || packet.recipientPeerID == identity.peerID else { return true }
         guard let envelope = PopopxMeshBridgeCodec.decode(packet.payload) else {
             await riskCounters.recordBridgeRejected()
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshEngine .meshBridge decode failed bytes=\(packet.payload.count, privacy: .public) — bridge envelope rejected"
+            )
             return true
         }
         guard PopopxMeshHopPolicy.isValid(envelope.hopTTL) else {
             if envelope.hopTTL > PopopxMeshHopPolicy.maxHopTTL {
                 await riskCounters.recordHopTTLOverflowEnvelope()
+            } else {
+                await riskCounters.recordZeroTTLPacket()
             }
             await riskCounters.recordBridgeRejected()
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshEngine .meshBridge hop_ttl \(envelope.hopTTL, privacy: .public) outside 1...\(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) dropped"
+            )
             return true
         }
         if let sender = packet.senderPeerID, let meshHex = meshHexByPeerID[sender.hex] {
             touch(meshPublicKeyHex: meshHex, hopCount: hopCount, linkID: linkID)
         }
         let sourceMeshHex = packet.senderPeerID.flatMap { meshHexByPeerID[$0.hex] }
+        PopopxMeshLog.bridge.notice(
+            "PopopxMeshEngine .meshBridge recv id=\(envelope.messageId.prefix(8), privacy: .public) hop_ttl=\(envelope.hopTTL, privacy: .public) hop_count=\(hopCount, privacy: .public) ciphertext_bytes=\(envelope.ciphertext.count, privacy: .public) local_mesh_only=\(envelope.localMeshOnly ? 1 : 0, privacy: .public)"
+        )
         let result = await bridgeService.handle(envelope: envelope, sourceMeshPublicKeyHex: sourceMeshHex)
         switch result {
         case let .success(ack):
+            PopopxMeshLog.bridge.notice(
+                "PopopxMeshEngine bridge accepted id=\(envelope.messageId.prefix(8), privacy: .public) bridged_ack=true relay_ref=\(ack.relayReference ?? "none", privacy: .public)"
+            )
             await publish(.bridgedAck(ack))
             if let source = PopopxMeshPeerID(packet.senderID) {
                 await sendBridgedAck(messageId: envelope.messageId, to: source)
             }
         case let .failure(error):
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshEngine bridge rejected id=\(envelope.messageId.prefix(8), privacy: .public) bridged_ack=false reason=\(error.code, privacy: .public)"
+            )
             await publish(
                 .bridgedAck(
                     PopopxMeshBridgedAck(
@@ -1246,6 +1321,9 @@ public actor PopopxMeshEngine {
             senderID: identity.peerID.bytes,
             recipientID: peerID.bytes,
             payload: frame.payload
+        )
+        PopopxMeshLog.bridge.notice(
+            "PopopxMeshEngine bridged_ack sent id=\(messageId.prefix(8), privacy: .public) to=\(peerID.hex.prefix(8), privacy: .public) ttl=\(packet.ttl, privacy: .public)"
         )
         if let meshHex = meshHexByPeerID[peerID.hex], let peer = peersByHex[meshHex] {
             await deliver(packet, messageId: packet.packetID.popopxHex, peer: peer, origin: nil)
@@ -1424,12 +1502,15 @@ public actor PopopxMeshEngine {
             // A frame that dies at our door is not a delivery failure of ours: module 4 owns that
             // verdict for traffic we sent, and this traffic belongs to someone else.
             PopopxMeshLog.route.debug(
-                "⏳ ttl spent, \(packet.decodedType.map { String($0.rawValue) } ?? "?", privacy: .public) not forwarded"
+                "PopopxMeshEngine ⏳ ttl spent, \(packet.decodedType.map { String($0.rawValue) } ?? "?", privacy: .public) not forwarded"
             )
             return false
         }
         var forwarded = packet
         forwarded.ttl = packet.ttl - 1
+        PopopxMeshLog.route.notice(
+            "PopopxMeshEngine relay type=\(packet.decodedType.map { String($0.rawValue) } ?? "?", privacy: .public) packet=\(packet.packetID.popopxHex.prefix(8), privacy: .public) ttl=\(packet.ttl, privacy: .public)->\(forwarded.ttl, privacy: .public)"
+        )
         let delay = TimeInterval.random(in: config.relayMinDelay...config.relayMaxDelay)
         try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         guard running else { return false }
@@ -1788,7 +1869,7 @@ extension PopopxMeshEngine: PopopxBLETransportDelegate {
     private func linkOpened(_ link: PopopxBLELink) async {
         // Nothing is bound yet: a link becomes a peer's link when a packet names it.
         PopopxMeshLog.ble.debug(
-            "🔗 link open mtu=\(link.negotiatedMTU, privacy: .public) central=\(link.isCentralRole, privacy: .public)"
+            "🔗 link open link=\(link.linkID.uuidString, privacy: .public) mtu=\(link.negotiatedMTU, privacy: .public) central=\(link.isCentralRole, privacy: .public)"
         )
     }
 
@@ -1855,9 +1936,9 @@ extension PopopxMeshEngine: PopopxBLETransportDelegate {
         } else {
             reason = .noLinkToPeer
         }
+        PopopxMeshLog.ble.debug(
+            "⚠️ write failed link=\(linkID.uuidString.prefix(8), privacy: .public) peer=\(String(describing: peer?.hex.prefix(8)), privacy: .public) reason=\(String(describing: reason), privacy: .public) error=\(String(describing: error), privacy: .public)"
+        )
         await publish(.sendFailed(messageId: packet.packetID.popopxHex, peer: peer, reason: reason))
-        if case .linkDropped = reason, let meshHex = peer.flatMap({ meshHexByPeerID[$0.hex] }) {
-            peersByHex[meshHex]?.session = nil
-        }
     }
 }

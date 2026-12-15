@@ -619,6 +619,7 @@
 "Bluetooth" = "Bluetooth";
 "Bluetooth handed over to face-to-face friend adding" = "Bluetooth가 대면 친구 추가로 넘어갔어요";
 "Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending." = "Bluetooth가 꺼져 있고 아직 POPOPX 공용 네트워크 카드를 교환하지 않았습니다 — 계속 보내려면 더 가까이 이동하세요.";
+"Not paired with this device yet — move closer and confirm pairing before sending." = "이 기기와 아직 페어링되지 않았습니다 — 가까이 이동해 페어링을 확인한 후 보내세요.";
 "Bluetooth is not available on this device right now" = "지금 이 기기에서 Bluetooth를 사용할 수 없어요";
 "Bluetooth is not available right now" = "지금 Bluetooth를 사용할 수 없어요";
 "Bluetooth is not being used by this page" = "이 페이지에서는 Bluetooth를 사용하지 않아요";

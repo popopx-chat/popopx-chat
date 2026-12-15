@@ -333,7 +333,6 @@ public actor BluetoothHealthMonitor {
     }
 
     private func expired(messageId: String) {
-        guard outstanding.removeValue(forKey: messageId) != nil else { return }
         fail(messageId: messageId, reason: .ackTimeout)
     }
 

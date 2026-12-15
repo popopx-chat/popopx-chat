@@ -97,6 +97,26 @@ private final class HandshakeEventLog: @unchecked Sendable {
             }
         }
     }
+
+    var deliveryAcks: [String] {
+        lock.withLock {
+            events.compactMap { event in
+                guard case let .inbound(message) = event,
+                      case let .control(frame) = message.body,
+                      case let .deliveryAck(id) = frame else { return nil }
+                return id
+            }
+        }
+    }
+
+    var failures: [PopopxMeshSendFailure] {
+        lock.withLock {
+            events.compactMap { event in
+                guard case let .sendFailed(_, _, reason) = event else { return nil }
+                return reason
+            }
+        }
+    }
 }
 
 private struct HandshakeHarnessFailure: Error, CustomStringConvertible {
@@ -210,6 +230,72 @@ func handshakeExchangesAllThreeMessages() async throws {
         }
         let aliceRead = await handshakeUntil { alice.log.inboundTexts.contains("hello from responder") }
         #expect(aliceRead, "the initiator decrypts the reply with the session it finalized after msg3")
+    } teardown: {
+        alice.log.stop()
+        bob.log.stop()
+        try? FileManager.default.removeItem(at: alice.directory)
+        try? FileManager.default.removeItem(at: bob.directory)
+        await alice.engine.stop()
+        await bob.engine.stop()
+    }
+}
+
+// MARK: - Transport write failure
+
+@Test("a failed write on a link does not drop the Noise session, so the peer's ack and reply still decrypt")
+func writeFailureKeepsNoiseSession() async throws {
+    let alice = try await makeHandshakeNode(nickname: "Alice")
+    let bob = try await makeHandshakeNode(nickname: "Bob")
+    let aliceKey = await alice.engine.localMeshPublicKeyHex
+    let bobKey = await bob.engine.localMeshPublicKeyHex
+
+    try await withTeardown {
+        await alice.engine.beginHandshake(with: bobKey)
+        let sentMsg1 = await handshakeUntil { !alice.transport.frames(of: .noiseHandshake).isEmpty }
+        #expect(sentMsg1)
+        bob.engine.bleTransport(bob.transport, didReceive: try #require(alice.transport.frames(of: .noiseHandshake).first), from: bob.link.linkID)
+        let bobAnswered = await handshakeUntil { !bob.transport.frames(of: .noiseHandshake).isEmpty }
+        #expect(bobAnswered)
+        alice.engine.bleTransport(alice.transport, didReceive: try #require(bob.transport.frames(of: .noiseHandshake).first), from: alice.link.linkID)
+        let aliceFinished = await handshakeUntil { alice.transport.frames(of: .noiseHandshake).count >= 2 }
+        #expect(aliceFinished)
+        bob.engine.bleTransport(bob.transport, didReceive: try #require(alice.transport.frames(of: .noiseHandshake).last), from: bob.link.linkID)
+        let bobHasAlice = await handshakeUntil { await hasPeer(bob.engine, meshHex: aliceKey) }
+        #expect(bobHasAlice)
+
+        try await alice.engine.send(envelope: .text(id: "keep-1", body: "first"), to: bobKey)
+        let sentMessage = await handshakeUntil { !alice.transport.frames(of: .noiseEncrypted).isEmpty }
+        #expect(sentMessage)
+        let messageFrame = try #require(alice.transport.frames(of: .noiseEncrypted).first)
+        bob.engine.bleTransport(bob.transport, didReceive: messageFrame, from: bob.link.linkID)
+        let bobRead = await handshakeUntil { bob.log.inboundTexts.contains("first") }
+        #expect(bobRead)
+        let ackSent = await handshakeUntil { !bob.transport.frames(of: .noiseEncrypted).isEmpty }
+        #expect(ackSent)
+        let ackFrame = try #require(bob.transport.frames(of: .noiseEncrypted).first)
+
+        let failuresBefore = alice.log.failures.count
+        alice.engine.bleTransport(
+            alice.transport,
+            didFailToSend: messageFrame,
+            to: alice.link.linkID,
+            error: PopopxBLETransportError.linkNotFound(alice.link.linkID)
+        )
+        let failureReported = await handshakeUntil { alice.log.failures.count > failuresBefore }
+        #expect(failureReported)
+
+        alice.engine.bleTransport(alice.transport, didReceive: ackFrame, from: alice.link.linkID)
+        let ackRead = await handshakeUntil { alice.log.deliveryAcks.contains("keep-1") }
+        #expect(ackRead, "the delivery ack must decrypt through the session the failed write must not clear")
+
+        try await bob.engine.send(envelope: .text(id: "keep-reply", body: "still here"), to: aliceKey)
+        let replySent = await handshakeUntil { bob.transport.frames(of: .noiseEncrypted).count >= 2 }
+        #expect(replySent)
+        if let replyFrame = bob.transport.frames(of: .noiseEncrypted).last {
+            alice.engine.bleTransport(alice.transport, didReceive: replyFrame, from: alice.link.linkID)
+        }
+        let aliceRead = await handshakeUntil { alice.log.inboundTexts.contains("still here") }
+        #expect(aliceRead, "the reply must decrypt through the same session after the write failure")
     } teardown: {
         alice.log.stop()
         bob.log.stop()

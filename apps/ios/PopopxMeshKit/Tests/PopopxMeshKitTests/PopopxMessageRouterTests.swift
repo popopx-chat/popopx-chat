@@ -100,6 +100,7 @@ actor FakeSMPCore: PopopxSMPChatCore {
     private var appChatItemIDs: [String: Int64] = [:]
     private var bridgeHeaders: [Int64: PopopxMeshSMPDeliveryHeader] = [:]
     private var localMeshOnlyContacts: Set<Int64> = []
+    private var anonymousBridgeAllowed = true
     private(set) var requests: [PopopxSMPSendRequest] = []
     private(set) var pairingCalls = 0
 
@@ -114,6 +115,7 @@ actor FakeSMPCore: PopopxSMPChatCore {
     func setLocalMeshOnly(_ flag: Bool, contactId: Int64) {
         if flag { localMeshOnlyContacts.insert(contactId) } else { localMeshOnlyContacts.remove(contactId) }
     }
+    func setAnonymousBridgeAllowed(_ flag: Bool) { anonymousBridgeAllowed = flag }
 
     func bridgeDeliveryHeader(forContactId contactId: Int64) async -> PopopxMeshSMPDeliveryHeader? {
         bridgeHeaders[contactId]
@@ -121,6 +123,10 @@ actor FakeSMPCore: PopopxSMPChatCore {
 
     func isLocalMeshOnly(contactId: Int64) async -> Bool {
         localMeshOnlyContacts.contains(contactId)
+    }
+
+    func isAnonymousBridgeAllowed() async -> Bool {
+        anonymousBridgeAllowed
     }
 
     /// Module 2's two methods are part of the same door; the router must never ring them.

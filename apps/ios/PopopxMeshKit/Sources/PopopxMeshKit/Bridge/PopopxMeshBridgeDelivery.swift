@@ -35,9 +35,19 @@ public enum PopopxMeshBridgeCrypto {
               let recipientKey = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: recipientRaw),
               let senderPrivate = sender.keyAgreementPrivateKey(),
               let shared = try? senderPrivate.sharedSecretFromKeyAgreement(with: recipientKey)
-        else { return nil }
+        else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshBridgeCrypto seal nil msg=\(trimmedId.prefix(8), privacy: .public) reason=key_or_id"
+            )
+            return nil
+        }
         let plaintext = Data(text.utf8)
-        guard plaintext.count + overheadBytes <= PopopxMeshBridgeLimits.maxCiphertextBytes else { return nil }
+        guard plaintext.count + overheadBytes <= PopopxMeshBridgeLimits.maxCiphertextBytes else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshBridgeCrypto seal nil msg=\(trimmedId.prefix(8), privacy: .public) reason=oversized plaintext_bytes=\(plaintext.count, privacy: .public)"
+            )
+            return nil
+        }
         let aad = associatedData(
             messageId: trimmedId,
             senderPublicKey: sender.publicKey,
@@ -45,12 +55,26 @@ public enum PopopxMeshBridgeCrypto {
         )
         let key = deriveKey(shared: shared, aad: aad)
         guard let sealed = try? ChaChaPoly.seal(plaintext, using: key, authenticating: aad)
-        else { return nil }
+        else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshBridgeCrypto seal nil msg=\(trimmedId.prefix(8), privacy: .public) reason=seal_failed"
+            )
+            return nil
+        }
         let combined = sealed.combined
         var output = Data([version])
         output.append(sender.publicKey)
         output.append(combined)
-        return output.count <= PopopxMeshBridgeLimits.maxCiphertextBytes ? output : nil
+        guard output.count <= PopopxMeshBridgeLimits.maxCiphertextBytes else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshBridgeCrypto seal nil msg=\(trimmedId.prefix(8), privacy: .public) reason=oversized_ciphertext"
+            )
+            return nil
+        }
+        PopopxMeshLog.bridge.notice(
+            "PopopxMeshBridgeCrypto seal ok msg=\(trimmedId.prefix(8), privacy: .public) ciphertext_bytes=\(output.count, privacy: .public) plaintext_bytes=\(plaintext.count, privacy: .public)"
+        )
+        return output
     }
 
     public static func open(
@@ -63,22 +87,42 @@ public enum PopopxMeshBridgeCrypto {
               ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes,
               ciphertext.count >= overheadBytes,
               ciphertext.first == version
-        else { return nil }
+        else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshBridgeCrypto open nil msg=\(trimmedId.prefix(8), privacy: .public) reason=shape bytes=\(ciphertext.count, privacy: .public)"
+            )
+            return nil
+        }
         let senderRaw = ciphertext.subdata(in: 1..<(1 + senderKeyBytes))
         let combined = ciphertext.subdata(in: (1 + senderKeyBytes)..<ciphertext.count)
         guard let senderKey = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: senderRaw),
               let recipientPrivate = recipient.keyAgreementPrivateKey(),
               let shared = try? recipientPrivate.sharedSecretFromKeyAgreement(with: senderKey),
               let box = try? ChaChaPoly.SealedBox(combined: combined)
-        else { return nil }
+        else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshBridgeCrypto open nil msg=\(trimmedId.prefix(8), privacy: .public) reason=key_or_box"
+            )
+            return nil
+        }
         let aad = associatedData(
             messageId: trimmedId,
             senderPublicKey: senderRaw,
             recipientPublicKey: recipient.publicKey
         )
         let key = deriveKey(shared: shared, aad: aad)
-        guard let plaintext = try? ChaChaPoly.open(box, using: key, authenticating: aad) else { return nil }
-        return String(data: plaintext, encoding: .utf8)
+        guard let plaintext = try? ChaChaPoly.open(box, using: key, authenticating: aad),
+              let opened = String(data: plaintext, encoding: .utf8)
+        else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshBridgeCrypto open nil msg=\(trimmedId.prefix(8), privacy: .public) reason=auth_or_utf8"
+            )
+            return nil
+        }
+        PopopxMeshLog.bridge.notice(
+            "PopopxMeshBridgeCrypto open ok msg=\(trimmedId.prefix(8), privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public) plaintext_bytes=\(plaintext.count, privacy: .public)"
+        )
+        return opened
     }
 
     private static func deriveKey(shared: SharedSecret, aad: Data) -> SymmetricKey {
@@ -217,14 +261,33 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(self) else { return nil }
         let text = Self.wirePrefix + Self.encodeBase64URL(data)
-        return text.utf8.count <= Self.maxEncodedTextBytes ? text : nil
+        guard text.utf8.count <= Self.maxEncodedTextBytes else {
+            PopopxMeshLog.bridge.warning(
+                "PPXBRG1: carrier encode nil msg=\(self.messageId.prefix(8), privacy: .public) reason=oversized"
+            )
+            return nil
+        }
+        PopopxMeshLog.bridge.notice(
+            "PPXBRG1: carrier encoded msg=\(self.messageId.prefix(8), privacy: .public) text_bytes=\(text.utf8.count, privacy: .public) ciphertext_bytes=\(self.ciphertext.count, privacy: .public)"
+        )
+        return text
     }
 
     public static func decode(_ text: String) -> PopopxMeshBridgeCarrier? {
         guard text.utf8.count <= maxEncodedTextBytes, text.hasPrefix(wirePrefix) else { return nil }
         let encoded = String(text.dropFirst(wirePrefix.count))
-        guard let data = decodeBase64URL(encoded) else { return nil }
-        return try? JSONDecoder().decode(PopopxMeshBridgeCarrier.self, from: data)
+        guard let data = decodeBase64URL(encoded) else {
+            PopopxMeshLog.bridge.warning("PPXBRG1: carrier decode nil reason=base64url")
+            return nil
+        }
+        guard let carrier = try? JSONDecoder().decode(PopopxMeshBridgeCarrier.self, from: data) else {
+            PopopxMeshLog.bridge.warning("PPXBRG1: carrier decode nil reason=json")
+            return nil
+        }
+        PopopxMeshLog.bridge.notice(
+            "PPXBRG1: carrier decoded msg=\(carrier.messageId.prefix(8), privacy: .public) ciphertext_bytes=\(carrier.ciphertext.count, privacy: .public)"
+        )
+        return carrier
     }
 
     private static func encodeBase64URL(_ data: Data) -> String {

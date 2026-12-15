@@ -391,4 +391,26 @@ struct PopopxBLELinkTableTests {
         #expect(table.queueDepth == 0)
         #expect(table.framesInFlight == 0)
     }
+
+    @Test func roleScopedIDsKeepCentralAndPeripheralBearersOfOnePeerApart() {
+        let peer = UUID()
+        let centralID = PopopxBLELinkIdentity.linkID(peerID: peer, isCentralRole: true)
+        let peripheralID = PopopxBLELinkIdentity.linkID(peerID: peer, isCentralRole: false)
+        #expect(centralID != peripheralID)
+        #expect(peripheralID == peer)
+        #expect(PopopxBLELinkIdentity.linkID(peerID: peer, isCentralRole: true) == centralID)
+
+        let table = makeTable()
+        _ = table.open(linkID: centralID, isCentralRole: true)
+        _ = table.open(linkID: peripheralID, isCentralRole: false)
+        #expect(table.linkCount == 2)
+        #expect(table.link(for: centralID)?.isCentralRole == true)
+        #expect(table.link(for: peripheralID)?.isCentralRole == false)
+
+        _ = table.setCanSend(true, for: centralID)
+        _ = table.setCanSend(true, for: peripheralID)
+        _ = table.setCanSend(false, for: centralID)
+        #expect(table.link(for: centralID)?.canSend == false)
+        #expect(table.link(for: peripheralID)?.canSend == true)
+    }
 }

@@ -3051,15 +3051,22 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 guard let carrier = PopopxMeshBridgeCarrier.decode(rawText),
                       let openedText = await PopopxMeshBridgeProductionDelivery.openCarrier(carrier)
                 else {
-                    logger.error("mesh bridge carrier rejected item=\(cItem.id, privacy: .public)")
+                    PopopxMeshLog.bridge.error(
+                        "PPXBRG1: mesh bridge carrier rejected item=\(cItem.id, privacy: .public)"
+                    )
                     PopopxMeshBridgeProductionDelivery.discardInboundCarrier(cInfo, itemId: cItem.id)
                     continue
                 }
                 guard await PopopxSharedMessageDeduplicator.shared.claim(id: carrier.messageId) else {
-                    logger.debug("mesh bridge duplicate dropped msg_uuid=\(carrier.messageId, privacy: .public)")
+                    PopopxMeshLog.bridge.notice(
+                        "PPXBRG1: duplicate dropped msg_uuid=\(carrier.messageId, privacy: .public) by PopopxSharedMessageDeduplicator"
+                    )
                     PopopxMeshBridgeProductionDelivery.discardInboundCarrier(cInfo, itemId: cItem.id)
                     continue
                 }
+                PopopxMeshLog.bridge.notice(
+                    "PPXBRG1: opened msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) item=\(cItem.id, privacy: .public) plaintext_bytes=\(openedText.utf8.count, privacy: .public)"
+                )
                 if case .rcvMsgContent = cItem.content {
                     cItem.content = .rcvMsgContent(msgContent: .text(openedText))
                 } else if case .sndMsgContent = cItem.content {
@@ -3068,7 +3075,9 @@ func processReceivedMsg(_ res: ChatEvent) async {
             }
             let dedupID = appChatItemDedupID(user: user, chatInfo: cInfo, item: cItem)
             guard await PopopxSharedMessageDeduplicator.shared.claim(id: dedupID) else {
-                logger.debug("newChatItems duplicate dropped id=\(dedupID, privacy: .public)")
+                PopopxMeshLog.bridge.debug(
+                    "newChatItems duplicate dropped id=\(dedupID, privacy: .public) by PopopxSharedMessageDeduplicator"
+                )
                 continue
             }
             await MainActor.run {
@@ -3905,6 +3914,25 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
     /// validates, the pending connection is a real `PendingContactConnection`, and the incognito flag
     /// means what it means everywhere else in the app.
     func createOfflineInvite(incognito: Bool) async throws -> PopopxOfflineInvite {
+        // `/_connect` needs a live agent, so with the public path explicitly down it cannot mint a
+        // real pending connection. The mesh pairing handshake still has to work in airplane mode:
+        // mint a command-line-safe token that peers can accept over Bluetooth, and give it a
+        // negative id so it can never collide with a core-issued pending connection.
+        let path = await NetworkStateMonitor.shared.currentPath()
+        let hasPublicPath = path?.isConnected == true && {
+            switch path?.interface {
+            case .wifi, .cellular, .wiredEthernet: return true
+            default: return false
+            }
+        }()
+        if !hasPublicPath {
+            let token = "popopx:/contact#offline-" + UUID().uuidString.lowercased()
+            let tempConnId = -Int64.random(in: 1...Int64.max)
+            PopopxMeshLog.offline.notice(
+                "📨 offline invite minted without network for pending :\(tempConnId, privacy: .public)"
+            )
+            return PopopxOfflineInvite(inviteLink: token, tempConnId: tempConnId)
+        }
         guard let (link, connection) = await apiAddContact(incognito: incognito) else {
             throw PopopxMeshChatCoreError.inviteUnavailable(reason: "apiAddContact returned no invitation")
         }
@@ -3983,6 +4011,10 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
 
     func isLocalMeshOnly(contactId: Int64) async -> Bool {
         PopopxMeshAdvancedSettings.localMeshOnly(contactId: contactId)
+    }
+
+    func isAnonymousBridgeAllowed() async -> Bool {
+        PopopxMeshAdvancedSettings.allowAnonymousBridge()
     }
 }
 
@@ -4098,7 +4130,12 @@ final class PopopxMeshEngineBackend: PopopxMeshSwitchable, PopopxMeshOutbound, P
         text: String,
         peerMeshPublicKeyHex: String
     ) async -> Data? {
-        guard hasExisted() else { return nil }
+        guard hasExisted() else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshAppBridgeDeliverer bridgeCiphertext unavailable msg=\(messageId.prefix(8), privacy: .public) reason=mesh_engine_not_mounted"
+            )
+            return nil
+        }
         let identity = await PopopxMeshEngine.shared.identity
         return PopopxMeshBridgeCrypto.seal(
             messageId: messageId,
@@ -4113,7 +4150,12 @@ final class PopopxMeshEngineBackend: PopopxMeshSwitchable, PopopxMeshOutbound, P
     }
 
     func openBridgeCiphertext(_ ciphertext: Data, messageId: String) async -> String? {
-        guard hasExisted() else { return nil }
+        guard hasExisted() else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshAppBridgeDeliverer openBridgeCiphertext unavailable msg=\(messageId.prefix(8), privacy: .public) reason=mesh_engine_not_mounted"
+            )
+            return nil
+        }
         let identity = await PopopxMeshEngine.shared.identity
         return PopopxMeshBridgeCrypto.open(
             ciphertext: ciphertext,
@@ -4324,12 +4366,21 @@ enum PopopxMeshBridgeProductionDelivery {
     static func deliver(
         _ envelope: PopopxMeshBridgeEnvelope
     ) async -> Result<PopopxSMPBridgeReceipt, PopopxMeshBridgeError> {
+        PopopxMeshLog.bridge.notice(
+            "PopopxMeshAppBridgeDeliverer deliver start msg=\(envelope.messageId.prefix(8), privacy: .public) hop_ttl=\(envelope.hopTTL, privacy: .public) ciphertext_bytes=\(envelope.ciphertext.count, privacy: .public) local_mesh_only=\(envelope.localMeshOnly ? 1 : 0, privacy: .public)"
+        )
         guard PopopxMeshFuse.isOn,
               PopopxMeshAdvancedSettings.allowAnonymousBridge()
-        else { return .failure(.disabled) }
-        guard await NetworkStateMonitor.shared.isConnectedNow() else { return .failure(.offline) }
-        guard !envelope.localMeshOnly else { return .failure(.localMeshOnly) }
-        guard envelope.payloadKind.isSmallPayload else { return .failure(.unsupportedPayload) }
+        else { return rejected(.disabled, messageId: envelope.messageId) }
+        guard await NetworkStateMonitor.shared.isConnectedNow() else {
+            return rejected(.offline, messageId: envelope.messageId)
+        }
+        guard !envelope.localMeshOnly else {
+            return rejected(.localMeshOnly, messageId: envelope.messageId)
+        }
+        guard envelope.payloadKind.isSmallPayload else {
+            return rejected(.unsupportedPayload, messageId: envelope.messageId)
+        }
         let messageId = envelope.messageId.trimmingCharacters(in: .whitespacesAndNewlines)
         let packetId = envelope.packetId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !messageId.isEmpty,
@@ -4337,19 +4388,31 @@ enum PopopxMeshBridgeProductionDelivery {
               !packetId.isEmpty,
               packetId.utf8.count <= PopopxMeshBridgeLimits.maxPacketIdBytes,
               PopopxMeshHopPolicy.isValid(envelope.hopTTL)
-        else { return .failure(.invalidEnvelope) }
-        guard envelope.smpHeader.isValid else { return .failure(.invalidDeliveryHeader) }
-        guard !envelope.ciphertext.isEmpty else { return .failure(.invalidEnvelope) }
-        guard envelope.ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes else {
-            return .failure(.oversizedCiphertext(limit: PopopxMeshBridgeLimits.maxCiphertextBytes))
+        else { return rejected(.invalidEnvelope, messageId: envelope.messageId) }
+        guard envelope.smpHeader.isValid else {
+            return rejected(.invalidDeliveryHeader, messageId: envelope.messageId)
         }
-        guard await limiter.allow() else { return .failure(.rateLimited) }
+        guard !envelope.ciphertext.isEmpty else {
+            return rejected(.invalidEnvelope, messageId: envelope.messageId)
+        }
+        guard envelope.ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes else {
+            return rejected(
+                .oversizedCiphertext(limit: PopopxMeshBridgeLimits.maxCiphertextBytes),
+                messageId: envelope.messageId
+            )
+        }
+        guard await limiter.allow() else {
+            return rejected(.rateLimited, messageId: envelope.messageId)
+        }
         guard let carrier = PopopxMeshBridgeCarrier(envelope: envelope),
               let carrierText = carrier.encodedText()
-        else { return .failure(.invalidEnvelope) }
+        else { return rejected(.invalidEnvelope, messageId: envelope.messageId) }
         guard let contactId = await resolveContactId(for: envelope.smpHeader) else {
-            return .failure(.deliveryUnavailable)
+            return rejected(.deliveryUnavailable, messageId: envelope.messageId)
         }
+        PopopxMeshLog.bridge.notice(
+            "PopopxMeshAppBridgeDeliverer PPXBRG1: carrier send msg=\(messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) text_bytes=\(carrierText.utf8.count, privacy: .public)"
+        )
         let composed = ComposedMessage(msgContent: .text(carrierText))
         let command: ChatCommand = .apiSendMessages(
             type: .direct,
@@ -4364,14 +4427,18 @@ enum PopopxMeshBridgeProductionDelivery {
         let response: APIResult<ChatResponse1> = await chatApiSendCmd(command, bgTask: false)
         guard case let .result(.newChatItems(_, sentItems)) = response,
               let item = sentItems.last?.chatItem else {
-            return .failure(.deliveryRejected(code: "smp_send_failed"))
+            return rejected(.deliveryRejected(code: "smp_send_failed"), messageId: messageId)
         }
         let itemIds = sentItems.map(\.chatItem.id)
+        let receipt = PopopxSMPBridgeReceipt(
+            relayReference: "smp-\(contactId)-\(item.id)",
+            acceptedAt: .now
+        )
         guard let chat = await MainActor.run(body: { ChatModel.shared.getContactChat(contactId) }) else {
-            return .success(PopopxSMPBridgeReceipt(
-                relayReference: "smp-\(contactId)-\(item.id)",
-                acceptedAt: .now
-            ))
+            PopopxMeshLog.bridge.notice(
+                "PopopxMeshAppBridgeDeliverer delivered msg=\(messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) relay_ref=\(receipt.relayReference, privacy: .public)"
+            )
+            return .success(receipt)
         }
         let chatInfo = chat.chatInfo
         if let deletions = try? await apiDeleteChatItems(
@@ -4381,6 +4448,9 @@ enum PopopxMeshBridgeProductionDelivery {
             itemIds: itemIds,
             mode: .cidmInternal
         ) {
+            PopopxMeshLog.bridge.notice(
+                "PopopxMeshAppBridgeDeliverer local carrier cleaned mode=cidmInternal items=\(itemIds.count, privacy: .public)"
+            )
             await MainActor.run {
                 let model = ChatModel.shared
                 for deletion in deletions {
@@ -4392,16 +4462,36 @@ enum PopopxMeshBridgeProductionDelivery {
                     model.updateChatInfo(deletion.deletedChatItem.chatInfo)
                 }
             }
+        } else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshAppBridgeDeliverer local carrier cleanup failed mode=cidmInternal items=\(itemIds.count, privacy: .public)"
+            )
         }
-        return .success(PopopxSMPBridgeReceipt(
-            relayReference: "smp-\(contactId)-\(item.id)",
-            acceptedAt: .now
-        ))
+        PopopxMeshLog.bridge.notice(
+            "PopopxMeshAppBridgeDeliverer delivered msg=\(messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) bridged_ack=true relay_ref=\(receipt.relayReference, privacy: .public)"
+        )
+        return .success(receipt)
+    }
+
+    private static func rejected(
+        _ error: PopopxMeshBridgeError,
+        messageId: String
+    ) -> Result<PopopxSMPBridgeReceipt, PopopxMeshBridgeError> {
+        PopopxMeshLog.bridge.warning(
+            "PopopxMeshAppBridgeDeliverer rejected msg=\(messageId.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
+        )
+        return .failure(error)
     }
 
     static func openCarrier(_ carrier: PopopxMeshBridgeCarrier) async -> String? {
         let backend = await MainActor.run { PopopxMeshRuntime.shared.engineBackend }
-        return await backend.openBridgeCiphertext(carrier.ciphertext, messageId: carrier.messageId)
+        let opened = await backend.openBridgeCiphertext(carrier.ciphertext, messageId: carrier.messageId)
+        if opened == nil {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshAppBridgeDeliverer openBridgeCiphertext failed msg=\(carrier.messageId.prefix(8), privacy: .public)"
+            )
+        }
+        return opened
     }
 
     static func discardInboundCarrier(_ chatInfo: ChatInfo, itemId: Int64) {

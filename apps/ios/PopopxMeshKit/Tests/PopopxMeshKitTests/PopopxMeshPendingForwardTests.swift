@@ -26,6 +26,7 @@ import Testing
 private final class HeldLinkTransport: PopopxBLETransporting, @unchecked Sendable {
     private let lock = TestMutex()
     private var sentFrames: [Data] = []
+    private var sentByLink: [UUID: [Data]] = [:]
     private var linkTable: [PopopxBLELink]
     private let radio: PopopxBluetoothState
 
@@ -39,6 +40,10 @@ private final class HeldLinkTransport: PopopxBLETransporting, @unchecked Sendabl
 
     var frames: [Data] { lock.withLock { sentFrames } }
     var packets: [PopopxMeshPacket] { frames.compactMap { PopopxMeshPacket.decode($0) } }
+
+    func frames(to linkID: UUID) -> [Data] {
+        lock.withLock { sentByLink[linkID] ?? [] }
+    }
 
     func packets(of type: PopopxMeshMessageType) -> [PopopxMeshPacket] {
         packets.filter { $0.decodedType == type }
@@ -58,7 +63,10 @@ private final class HeldLinkTransport: PopopxBLETransporting, @unchecked Sendabl
     func stop() async {}
 
     func send(_ data: Data, to linkID: UUID) async -> Bool {
-        lock.withLock { sentFrames.append(data) }
+        lock.withLock {
+            sentFrames.append(data)
+            sentByLink[linkID, default: []].append(data)
+        }
         return true
     }
 
@@ -228,6 +236,56 @@ func heldBroadcastsKeepTheirOrder() async throws {
     #expect(
         transport.packets(of: .message).map { String(decoding: $0.payload, as: UTF8.self) } == texts
     )
+
+    await engine.stop()
+}
+
+// MARK: - Engine: handshake hold
+
+@Test("a handshake msg1 with no writable link is held and sent once a link opens")
+func handshakeMsg1IsHeldThenFlushed() async throws {
+    let alice = try await makeHeldEngine(nickname: "Alice")
+    let bob = try await makeHeldEngine(nickname: "Bob")
+    defer {
+        try? FileManager.default.removeItem(at: alice.2)
+        try? FileManager.default.removeItem(at: bob.2)
+    }
+    let bobKey = await bob.0.localMeshPublicKeyHex
+
+    await alice.0.beginHandshake(with: bobKey)
+    let early = await held(timeout: 0.3) { !alice.1.frames.isEmpty }
+    #expect(!early, "msg1 waits for a link instead of being dropped")
+
+    let link = alice.1.openWritableLink(mtu: 517)
+    alice.0.bleTransport(alice.1, didBecomeWritable: link)
+    let flushed = await held { alice.1.packets(of: .noiseHandshake).count == 1 }
+    #expect(flushed, "the held msg1 leaves when the first writable link opens")
+    let msg1 = try #require(alice.1.packets(of: .noiseHandshake).first)
+    #expect(msg1.payload.count == 32)
+    #expect(msg1.ttl == UInt8(PopopxMeshHopPolicy.defaultHopTTL))
+
+    await alice.0.stop()
+    await bob.0.stop()
+}
+
+// MARK: - Engine: mixed link budgets
+
+@Test("a large send fragments for the largest writable link, not the smallest link's budget")
+func largestLinkBudgetDrivesFragmentation() async throws {
+    let (engine, transport, directory) = try await makeHeldEngine(nickname: "MixedBudgets")
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let small = transport.openWritableLink(mtu: 23)
+    let large = transport.openWritableLink(mtu: 517)
+    try await engine.sendBroadcast(text: String(repeating: "x", count: 1200))
+
+    let toLarge = transport.frames(to: large.linkID)
+    let toSmall = transport.frames(to: small.linkID)
+    #expect(toSmall.isEmpty, "the 20-byte link cannot take any fragment")
+    #expect(!toLarge.isEmpty)
+    #expect(transport.packets.allSatisfy { $0.decodedType == .fragment })
+    #expect(toLarge.allSatisfy { $0.count <= large.usablePayloadBytes })
+    #expect(toLarge.count == transport.frames.count)
 
     await engine.stop()
 }

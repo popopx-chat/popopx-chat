@@ -8800,6 +8800,7 @@ alert title */
 "Blocks %1$lld · Images %2$lld · Videos %3$lld" = "Блоков: %1$lld · изображений: %2$lld · видео: %3$lld";
 "Bluetooth handed over to face-to-face friend adding" = "Bluetooth передан добавлению друзей лицом к лицу";
 "Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending." = "Bluetooth выключен, а карточка публичной сети POPOPX ещё не обменяна — подойдите ближе, чтобы продолжить отправку.";
+"Not paired with this device yet — move closer and confirm pairing before sending." = "Это устройство ещё не сопряжено с данным — подойдите ближе и подтвердите сопряжение перед отправкой.";
 "Bluetooth is not available on this device right now" = "Bluetooth сейчас недоступен на этом устройстве";
 "Bluetooth is not available right now" = "Bluetooth сейчас недоступен";
 "Bluetooth is not being used by this page" = "Эта страница не использует Bluetooth";

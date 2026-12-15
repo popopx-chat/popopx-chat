@@ -99,11 +99,16 @@ public protocol PopopxSMPChatCore: PopopxOfflineChatCore {
     /// Whether this contact's mesh traffic is locked to local links and must never carry a bridge
     /// attachment.
     func isLocalMeshOnly(contactId: Int64) async -> Bool
+
+    /// Whether the anonymous Internet bridge switch is on. Off means no outbound envelope may carry
+    /// a bridge attachment, and the mesh engine must not broadcast `.meshBridge`.
+    func isAnonymousBridgeAllowed() async -> Bool
 }
 
 public extension PopopxSMPChatCore {
     func bridgeDeliveryHeader(forContactId contactId: Int64) async -> PopopxMeshSMPDeliveryHeader? { nil }
     func isLocalMeshOnly(contactId: Int64) async -> Bool { false }
+    func isAnonymousBridgeAllowed() async -> Bool { true }
 }
 
 // MARK: - Addresses
@@ -447,7 +452,7 @@ public actor PopopxMessageRouter {
     /// Unbound-stranger notice, exactly as module 5 writes it. Reachable from `PopopxRoutingStatus
     /// .unboundStranger.displayText`, from the status stream and from the notification's `userInfo`,
     /// so no chat page has to rebuild the sentence.
-    public static let unboundStrangerStatusText = NSLocalizedString("Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending.", comment: "")
+    public static let unboundStrangerStatusText = NSLocalizedString("Not paired with this device yet — move closer and confirm pairing before sending.", comment: "")
 
     /// Posted whenever the routing status changes — including the card-upgraded notification module 6
     /// forwards. `userInfo` carries `statusCode`, and `statusText` only when there is something to
@@ -1034,7 +1039,7 @@ public actor PopopxMessageRouter {
     public func recordIncoming(_ record: PopopxMeshOfflineRecord) async -> Bool {
         guard await shouldDeliver(messageId: record.messageId) else {
             PopopxMeshLog.route.debug(
-                "🔁 id=\(record.messageId.prefix(8), privacy: .public) already delivered over another channel — not recorded twice"
+                "PopopxMessageRouter 🔁 id=\(record.messageId.prefix(8), privacy: .public) already delivered over another channel — not recorded twice (PopopxSharedMessageDeduplicator)"
             )
             return false
         }
@@ -1258,16 +1263,27 @@ public actor PopopxMessageRouter {
         if let resolvedContactId {
             localOnly = await core.isLocalMeshOnly(contactId: resolvedContactId)
         }
+        let anonymousBridgeAllowed = await core.isAnonymousBridgeAllowed()
         let requestedTTL = await outbound.bridgeHopTTL()
         let ttlValid = PopopxMeshHopPolicy.isValid(requestedTTL)
         let hopTTL = ttlValid ? requestedTTL : PopopxMeshHopPolicy.defaultHopTTL
         if !ttlValid {
             PopopxMeshLog.route.warning(
-                "🛑 bridge hop_ttl \(requestedTTL, privacy: .public) outside 1...\(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) — bridge attachment refused"
+                "PopopxMessageRouter 🛑 bridge hop_ttl \(requestedTTL, privacy: .public) outside 1...\(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) — bridge attachment refused"
+            )
+        }
+        if localOnly {
+            PopopxMeshLog.route.notice(
+                "PopopxMessageRouter local_mesh_only=1 id=\(messageId.prefix(8), privacy: .public) — smpBridge not attached, local BLE only"
+            )
+        }
+        if !anonymousBridgeAllowed {
+            PopopxMeshLog.route.notice(
+                "PopopxMessageRouter allow_anonymous_bridge=0 id=\(messageId.prefix(8), privacy: .public) — smpBridge not attached, local BLE only"
             )
         }
         var bridgeAttachment: PopopxMeshSMPBridgeAttachment?
-        if ttlValid, !localOnly, let resolvedContactId,
+        if ttlValid, !localOnly, anonymousBridgeAllowed, let resolvedContactId,
            let header = await core.bridgeDeliveryHeader(forContactId: resolvedContactId),
            header.isValid,
            let ciphertext = await outbound.bridgeCiphertext(
@@ -1281,6 +1297,13 @@ public actor PopopxMessageRouter {
                 smpHeader: header,
                 ciphertext: ciphertext,
                 payloadKind: .text
+            )
+            PopopxMeshLog.route.notice(
+                "PopopxMessageRouter smpBridge attached id=\(messageId.prefix(8), privacy: .public) hop_ttl=\(hopTTL, privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public)"
+            )
+        } else if !localOnly, ttlValid {
+            PopopxMeshLog.route.debug(
+                "PopopxMessageRouter smpBridge not attached id=\(messageId.prefix(8), privacy: .public) (missing header or ciphertext\(anonymousBridgeAllowed ? "" : "; allow_anonymous_bridge=0"))"
             )
         }
         let envelope = PopopxMeshEnvelope.text(
@@ -1303,7 +1326,7 @@ public actor PopopxMessageRouter {
         unacknowledgedMeshMessages[messageId] = nil
         persistQueue()
         PopopxMeshLog.route.notice(
-            "📶 sent id=\(messageId.prefix(8), privacy: .public) over mesh to \(peerMeshPublicKeyHex.prefix(8), privacy: .public), BLE_ACK guard armed"
+            "PopopxMessageRouter 📶 sent id=\(messageId.prefix(8), privacy: .public) over mesh to \(peerMeshPublicKeyHex.prefix(8), privacy: .public), hop_ttl=\(hopTTL, privacy: .public), local_mesh_only=\(localOnly ? 1 : 0, privacy: .public), smp_bridge=\(bridgeAttachment == nil ? 0 : 1, privacy: .public), BLE_ACK guard armed"
         )
         return .meshSent(peerMeshPublicKeyHex: peerMeshPublicKeyHex)
     }

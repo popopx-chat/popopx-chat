@@ -239,7 +239,7 @@ public final class PopopxMeshBannerModel: ObservableObject {
         } else if bound {
             detail = "Bluetooth is down and there is no network — move closer to continue sending."
         } else {
-            detail = NSLocalizedString("Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending.", comment: "POPOPX mesh pairing banner")
+            detail = NSLocalizedString("Not paired with this device yet — move closer and confirm pairing before sending.", comment: "POPOPX mesh pairing banner")
         }
         presentation = PopopxMeshBannerPresentation(
             content: .peerOutOfRange(

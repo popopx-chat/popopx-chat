@@ -182,7 +182,9 @@ private func bridgeWait(timeout: TimeInterval = 3, _ condition: () async -> Bool
 private func makeBridgeNode(
     name: String,
     defaultHopTTL: Int = 5,
-    bridgeService: PopopxMeshBridgeService
+    bridgeService: PopopxMeshBridgeService,
+    anonymousBridgeAllowedProvider: @escaping @Sendable () -> Bool = { true },
+    handshakeTimeout: TimeInterval? = nil
 ) async throws -> BridgeTestNode {
     let directory = try bridgeTemporaryDirectory()
     let secrets = BridgeTestSecrets()
@@ -195,6 +197,7 @@ private func makeBridgeNode(
     config.relayMinDelay = 0
     config.relayMaxDelay = 0.001
     config.maintenanceInterval = 3_600
+    if let handshakeTimeout { config.handshakeTimeout = handshakeTimeout }
     let engine = PopopxMeshEngine(
         config: config,
         transport: transport,
@@ -204,6 +207,7 @@ private func makeBridgeNode(
         groupHub: PopopxMeshGroupEventHub(),
         defaultHopTTL: defaultHopTTL,
         bridgeService: bridgeService,
+        anonymousBridgeAllowedProvider: anonymousBridgeAllowedProvider,
         riskCounters: risk
     )
     await engine.start(nickname: name)
@@ -1113,6 +1117,18 @@ struct PopopxMeshBridgeRouterIntegrationTests {
         #expect(noneEnvelope.smpBridge == nil)
         #expect(await parts.outbound.bridgeCiphertextCallCount() == 0)
 
+        // 5. Turning the global anonymous bridge switch off blocks the attachment too.
+        await parts.core.setAnonymousBridgeAllowed(false)
+        let anonOffRouted = await router.send(
+            PopopxOutboundMessage(messageId: "id-bridge-anon-off", target: .contactId(778), text: "anonymous off")
+        )
+        #expect(anonOffRouted.outcome == .meshSent(peerMeshPublicKeyHex: targetTTL.meshPublicKeyHex))
+        let anonOffEnvelope = try #require(await parts.outbound.lastEnvelope)
+        #expect(anonOffEnvelope.localMeshOnly == false)
+        #expect(anonOffEnvelope.smpBridge == nil)
+        #expect(await parts.outbound.bridgeCiphertextCallCount() == 0)
+        await parts.core.setAnonymousBridgeAllowed(true)
+
         // A valid hop_ttl still works after the refused one.
         await parts.outbound.setBridgeHopTTL(7)
         let validRouted = await router.send(
@@ -1364,6 +1380,74 @@ struct PopopxMeshBridgeEngineBroadcastTests {
             )
             try await sender.engine.send(envelope: localEnvelope, to: targetKey)
             #expect(sender.transport.packets(of: .meshBridge).count == before)
+        } catch {
+            for node in nodes {
+                await node.engine.stop()
+                node.cleanUp()
+            }
+            throw error
+        }
+        for node in nodes {
+            await node.engine.stop()
+            node.cleanUp()
+        }
+    }
+
+    @Test("anonymous bridge off suppresses .meshBridge broadcast")
+    func anonymousBridgeOffSuppressesBroadcast() async throws {
+        final class Flag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value: Bool
+            init(_ value: Bool) { self.value = value }
+            var isOn: Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                return value
+            }
+            func set(_ newValue: Bool) {
+                lock.lock()
+                value = newValue
+                lock.unlock()
+            }
+        }
+        let flag = Flag(false)
+        var nodes: [BridgeTestNode] = []
+        do {
+            let sender = try await makeBridgeNode(
+                name: "anon-bridge-off",
+                bridgeService: disabledBridgeService(),
+                anonymousBridgeAllowedProvider: { flag.isOn },
+                handshakeTimeout: 0.1
+            )
+            nodes.append(sender)
+            let targetKey = PopopxMeshIdentity.generate().meshPublicKeyHex
+            let header = PopopxMeshSMPDeliveryHeader(
+                relayAddress: "smp://relay.example.invalid/queue",
+                recipientKey: "recipient-key-1234",
+                queueID: "queue-1"
+            )
+            let ciphertext = Data("opaque-bridge-ciphertext".utf8)
+            func envelope(id: String, packetId: String) -> PopopxMeshEnvelope {
+                PopopxMeshEnvelope.text(
+                    id: id,
+                    body: "hello",
+                    hopTTL: PopopxMeshHopPolicy.defaultHopTTL,
+                    packetID: packetId,
+                    localMeshOnly: false,
+                    smpBridge: PopopxMeshSMPBridgeAttachment(
+                        smpHeader: header,
+                        ciphertext: ciphertext,
+                        payloadKind: .text
+                    )
+                )
+            }
+
+            try? await sender.engine.send(envelope: envelope(id: "anon-off-1", packetId: "pkt-off-1"), to: targetKey)
+            #expect(sender.transport.packets(of: .meshBridge).isEmpty)
+
+            flag.set(true)
+            try? await sender.engine.send(envelope: envelope(id: "anon-on-1", packetId: "pkt-on-1"), to: targetKey)
+            #expect(sender.transport.packets(of: .meshBridge).count == 1)
         } catch {
             for node in nodes {
                 await node.engine.stop()

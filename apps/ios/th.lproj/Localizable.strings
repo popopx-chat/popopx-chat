@@ -4905,6 +4905,7 @@ server test failure */
 "Blocks %1$lld · Images %2$lld · Videos %3$lld" = "บล็อก %1$lld · ภาพ %2$lld · วิดีโอ %3$lld";
 "Bluetooth handed over to face-to-face friend adding" = "Bluetooth ถูกยกให้โหมดเพิ่มเพื่อนแบบเจอหน้ากัน";
 "Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending." = "Bluetooth ปิดอยู่ และยังไม่มีการแลกบัตรเครือข่ายสาธารณะ POPOPX — ขยับให้ใกล้ขึ้นเพื่อส่งต่อ";
+"Not paired with this device yet — move closer and confirm pairing before sending." = "ยังไม่ได้จับคู่กับอุปกรณ์นี้ — ขยับให้ใกล้ขึ้นและยืนยันการจับคู่ก่อนส่ง";
 "Bluetooth is not available on this device right now" = "Bluetooth ไม่พร้อมใช้งานบนเครื่องนี้ตอนนี้";
 "Bluetooth is not available right now" = "Bluetooth ไม่พร้อมใช้งานตอนนี้";
 "Bluetooth is not being used by this page" = "หน้านี้ไม่ได้ใช้ Bluetooth";

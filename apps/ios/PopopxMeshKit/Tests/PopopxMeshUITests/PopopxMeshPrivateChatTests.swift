@@ -28,7 +28,7 @@
 import Foundation
 import Testing
 @testable import PopopxMeshUI
-import PopopxMeshKit
+@testable import PopopxMeshKit
 
 @MainActor
 @Suite("PopopxMeshPrivateChatModel")
@@ -385,6 +385,38 @@ struct PopopxMeshPrivateChatModelTests {
         )
     }
 
+    @Test("A BLE_ACK arriving on the mesh marks the private row delivered")
+    func deliveryAckThroughStateSourceMarksRowDelivered() async throws {
+        let made = try await makeHarness(label: "chat-ack-mirror")
+        let model = made.model
+        defer { made.directory.remove() }
+        model.start()
+        defer { model.stop() }
+
+        model.draft = "ack me"
+        await model.sendDraft()
+        let messageId = try #require(model.messages.first?.id)
+        #expect(model.messages.first?.delivery == .handedToMesh)
+
+        let peerData = try #require(Data(popopxHex: peer))
+        let ack = PopopxMeshInbound(
+            messageId: "ack-envelope-1",
+            sender: PopopxMeshPeerID(publicKey: peerData),
+            senderMeshPublicKey: peerData,
+            recipient: nil,
+            hopCount: 0,
+            isBroadcast: false,
+            receivedAt: .now,
+            body: .control(.deliveryAck(messageId: messageId))
+        )
+        made.source.ingest(.inbound(ack))
+        try await popopxMeshWaitUntil("the BLE_ACK to clear the row") {
+            model.messages.first?.delivery == .acknowledged
+        }
+        #expect(model.messages.first?.delivery == .acknowledged)
+        #expect(model.messages.count == 1)
+    }
+
     @Test("A send the mesh refused keeps the text and names the failure")
     func transportRefusalKeepsText() async throws {
         let made = try await makeHarness(
@@ -438,6 +470,23 @@ struct PopopxMeshPrivateChatModelTests {
         #expect(model.messages.count == 2)
         #expect(model.messages.last?.delivery == .handedToMesh)
         #expect(model.lastRefusal == nil)
+    }
+
+    @Test("The pairing header refreshes when a pairing lands through the mirror")
+    func pairingHeaderRefreshesFromMirror() async throws {
+        let made = try await makeHarness(label: "chat-pairing-refresh", pairingStates: [:], mappings: [])
+        let model = made.model
+        defer { made.directory.remove() }
+        model.start()
+        defer { model.stop() }
+        try await popopxMeshWaitUntil("the initial unlinked read") { model.pairingState == .unlinked }
+
+        try await made.pairing.approve(PopopxMeshTestKeys.request(for: peer))
+        made.source.ingest(.bluetoothState(.poweredOn))
+        try await popopxMeshWaitUntil("the pairing state to follow the mirror") {
+            model.pairingState == .paired
+        }
+        #expect(model.peerIsPaired)
     }
 
     @Test("A durable binding is a proof even when module 3 has forgotten the peer")

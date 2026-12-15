@@ -8730,6 +8730,7 @@ alert title */
 "Blocks %1$lld · Images %2$lld · Videos %3$lld" = "文本塊 %1$lld · 圖片 %2$lld · 視頻 %3$lld";
 "Bluetooth handed over to face-to-face friend adding" = "藍牙已交給面對面添加好友";
 "Bluetooth is down and no POPOPX public-network card has been exchanged yet — move closer to continue sending." = "藍牙已關，雙方也還沒換髮 POPOPX 公網卡 —— 請靠近一些再繼續發送。";
+"Not paired with this device yet — move closer and confirm pairing before sending." = "尚未與此裝置配對 —— 請靠近並確認配對後再傳送。";
 "Bluetooth is not available on this device right now" = "本機當前無法使用藍牙";
 "Bluetooth is not available right now" = "當前無法使用藍牙";
 "Bluetooth is not being used by this page" = "本頁未在使用藍牙";

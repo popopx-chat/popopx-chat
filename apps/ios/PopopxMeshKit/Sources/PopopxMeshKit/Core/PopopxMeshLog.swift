@@ -19,4 +19,5 @@ public enum PopopxMeshLog {
     public static let store = Logger(subsystem: subsystem, category: "store")
     public static let health = Logger(subsystem: subsystem, category: "health")
     public static let offline = Logger(subsystem: subsystem, category: "offline")
+    public static let bridge = Logger(subsystem: subsystem, category: "bridge")
 }

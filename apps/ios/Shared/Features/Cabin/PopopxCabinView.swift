@@ -453,6 +453,7 @@ enum PopopxCabinAuthor {
             outbound: runtime.engineBackend,
             source: runtime.stateSource,
             store: runtime.mappingStore,
+            pairing: runtime.pairing,
             killSwitch: runtime.killSwitch
         )
         .navigationTitle(Copy.privateChatTitle)
