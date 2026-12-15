@@ -889,6 +889,7 @@ private fun PopopxBotTierCards(botBusy: MutableState<PopopxBotSku?>, place: (Pop
       enabled = botBusy.value == null,
       loading = botBusy.value == botSku,
       statement = stringResource(MR.strings.commerce_bot_tier_statement),
+      stackAction = true,
       onBuy = { place(botSku) },
     )
   }
@@ -908,6 +909,7 @@ private fun PopopxBotCreditPacks(botBusy: MutableState<PopopxBotSku?>, place: (P
       enabled = botBusy.value == null,
       loading = botBusy.value == botSku,
       statement = null,
+      stackAction = true,
       onBuy = { place(botSku) },
     )
   }
@@ -965,6 +967,7 @@ private fun PopopxTierCard(
   enabled: Boolean,
   loading: Boolean,
   statement: String?,
+  stackAction: Boolean = false,
   onBuy: () -> Unit,
 ) {
   val shape = RoundedCornerShape(PopopxRadiusCard)
@@ -997,43 +1000,60 @@ private fun PopopxTierCard(
         )
       }
     }
-    Row(
-      Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-        Text(priceText, style = PopopxTypeScale.display, color = PopopxOnBrand, maxLines = 1)
-        if (priceSuffix != null) {
-          Text(
-            "\u00A0$priceSuffix",
-            style = PopopxTypeScale.callout,
-            color = PopopxOnBrand.copy(alpha = 0.9f),
-            maxLines = 1,
-            modifier = Modifier.padding(bottom = 5.dp),
-          )
-        }
+    if (stackAction) {
+      TierPriceRow(priceText, priceSuffix, Modifier.fillMaxWidth())
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TierAction(actionText, enabled, loading, onBuy)
       }
-      PopopxPressable(onClick = onBuy, enabled = enabled && !loading, haptic = true) {
-        Row(
-          Modifier
-            .alpha(if (enabled) 1f else 0.5f)
-            .background(PopopxSurface, RoundedCornerShape(PopopxRadiusChip))
-            .heightIn(min = PopopxSpace.xxl)
-            .padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.xs),
-          horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          if (loading) {
-            CircularProgressIndicator(Modifier.size(14.dp), color = PopopxBrand, strokeWidth = 1.5.dp)
-          } else {
-            Text(actionText, style = PopopxTypeScale.headline, color = PopopxBrand, maxLines = 1)
-          }
-        }
+    } else {
+      Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        TierPriceRow(priceText, priceSuffix, Modifier.weight(1f))
+        TierAction(actionText, enabled, loading, onBuy)
       }
     }
     if (statement != null) {
       Text(statement, style = PopopxTypeScale.caption, color = PopopxOnBrand.copy(alpha = 0.8f))
+    }
+  }
+}
+
+@Composable
+private fun TierPriceRow(priceText: String, priceSuffix: String?, modifier: Modifier = Modifier) {
+  Row(modifier, verticalAlignment = Alignment.Bottom) {
+    Text(priceText, style = PopopxTypeScale.display, color = PopopxOnBrand, maxLines = 1)
+    if (priceSuffix != null) {
+      Text(
+        "\u00A0$priceSuffix",
+        style = PopopxTypeScale.callout,
+        color = PopopxOnBrand.copy(alpha = 0.9f),
+        maxLines = 1,
+        modifier = Modifier.padding(bottom = 5.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun TierAction(actionText: String, enabled: Boolean, loading: Boolean, onBuy: () -> Unit) {
+  PopopxPressable(onClick = onBuy, enabled = enabled && !loading, haptic = true) {
+    Row(
+      Modifier
+        .alpha(if (enabled) 1f else 0.5f)
+        .background(PopopxSurface, RoundedCornerShape(PopopxRadiusChip))
+        .heightIn(min = PopopxSpace.xxl)
+        .padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.xs),
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      if (loading) {
+        CircularProgressIndicator(Modifier.size(14.dp), color = PopopxBrand, strokeWidth = 1.5.dp)
+      } else {
+        Text(actionText, style = PopopxTypeScale.headline, color = PopopxBrand, maxLines = 1)
+      }
     }
   }
 }
