@@ -204,6 +204,43 @@ struct PopopxMeshPlazaModelTests {
         #expect(deduped.last?.displayName == "You")
     }
 
+    @Test("A send in flight rejects a second tap and leaves the new draft alone")
+    func broadcastInFlightRejectsSecondTap() async throws {
+        let directory = try PopopxMeshTestDirectory(label: "plaza-in-flight")
+        defer { directory.remove() }
+        let source = PopopxMeshStateSource(hub: PopopxMeshEventHub())
+        let outbound = PopopxMeshGatedBroadcastOutbound()
+        let model = PopopxMeshPlazaModel(
+            outbound: outbound,
+            source: source,
+            nicknameStore: PopopxMeshNicknameStore(directory: directory.url)
+        )
+        model.start()
+        defer { model.stop() }
+        source.ingest(.bluetoothState(.poweredOn))
+        try await popopxMeshWaitUntil("the radio state to reach the plaza") { model.radioState == .poweredOn }
+        model.draft = "first"
+        #expect(model.canBroadcast)
+
+        let first = Task { await model.broadcastDraft() }
+        await outbound.waitUntilStarted()
+        try await popopxMeshWaitUntil("the first broadcast to be in flight") { model.isSending }
+        #expect(model.draft.isEmpty)
+        #expect(model.canBroadcast == false)
+
+        model.draft = "second"
+        #expect(model.canBroadcast == false)
+        await model.broadcastDraft()
+        #expect(model.draft == "second")
+
+        await outbound.allowToFinish()
+        await first.value
+        #expect(await outbound.sentTexts == ["first"])
+        #expect(model.isSending == false)
+        #expect(model.canBroadcast == true)
+        #expect(model.posts.map(\.text) == ["first"])
+    }
+
     @Test("The scope line is the TTL the config carries, stated as a radius")
     func scopeIsFromConfig() throws {
         let made = try makeModel(label: "plaza-scope")
@@ -222,5 +259,55 @@ struct PopopxMeshPlazaModelTests {
         #expect(PopopxMeshReachEstimate.description(hops: 34) == "34 hops · ≈1.0 km")
         #expect(PopopxMeshReachEstimate.neighbourhood(neighbours: 3, hops: 2)
                 == "3 neighbour(s) · broadcast radius 2 hops · ≈60 m")
+    }
+}
+
+/// An outbound whose broadcast stays suspended until the test releases it, so the in-flight window can
+/// be inspected without a timer.
+private actor PopopxMeshGatedBroadcastOutbound: PopopxMeshOutbound {
+    private var entered: CheckedContinuation<Void, Never>?
+    private var release: CheckedContinuation<Void, Never>?
+    private var isStarted = false
+    private var wantsRelease = false
+    private var texts: [String] = []
+
+    var localMeshPublicKeyHex: String {
+        get async { String(repeating: "a", count: 64) }
+    }
+
+    func send(envelope: PopopxMeshEnvelope, to meshPublicKeyHex: String) async throws(PopopxMeshSendError) {}
+
+    func sendBroadcast(text: String) async throws(PopopxMeshSendError) {
+        texts.append(text)
+        isStarted = true
+        entered?.resume()
+        entered = nil
+        guard !wantsRelease else { return }
+        await withCheckedContinuation { continuation in
+            if wantsRelease {
+                continuation.resume()
+            } else {
+                release = continuation
+            }
+        }
+    }
+
+    var sentTexts: [String] { texts }
+
+    func waitUntilStarted() async {
+        guard !isStarted else { return }
+        await withCheckedContinuation { continuation in
+            if isStarted {
+                continuation.resume()
+            } else {
+                entered = continuation
+            }
+        }
+    }
+
+    func allowToFinish() {
+        wantsRelease = true
+        release?.resume()
+        release = nil
     }
 }

@@ -247,7 +247,7 @@ public final class PopopxMeshPlazaModel: ObservableObject, PopopxMeshSwitchable 
     public var neighbourCount: Int { peers.count }
 
     public var canBroadcast: Bool {
-        radioState.isUsable && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        radioState.isUsable && !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Mirrors the mesh's broadcast stream. Idempotent; a plaza opened while the fuse is off simply
@@ -274,6 +274,7 @@ public final class PopopxMeshPlazaModel: ObservableObject, PopopxMeshSwitchable 
     /// the plaza has no queue and no acknowledgement by design, so saying so is the whole error
     /// handling it deserves.
     public func broadcastDraft() async {
+        guard !isSending else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let trimmed = String(text.prefix(Self.maxDraftCharacters))
@@ -681,17 +682,26 @@ public struct MeshPlazaView: View {
                 TextField("Say something to the room", text: $model.draft)
                     .disabled(!model.radioState.isUsable)
                     .focused($focusedField, equals: .draft)
+                    .submitLabel(.send)
+                    .onSubmit {
+                        Task { await model.broadcastDraft() }
+                    }
                 Button {
                     Task { await model.broadcastDraft() }
                 } label: {
-                    if model.isSending {
-                        ProgressView()
-                    } else {
-                        Image(systemName: "paperplane.fill")
+                    Group {
+                        if model.isSending {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "paperplane.fill")
+                        }
                     }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .disabled(!model.canBroadcast)
                 .accessibilityLabel(Text("Broadcast to #mesh"))
+                .accessibilityIdentifier("popopx.mesh.plaza.send")
             }
         }
         .padding(12)
