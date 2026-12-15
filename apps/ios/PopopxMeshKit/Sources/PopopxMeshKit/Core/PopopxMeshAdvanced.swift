@@ -34,6 +34,7 @@ public enum PopopxMeshHopPolicy {
 public enum PopopxMeshAdvancedSettings {
     public static let defaultHopTTLKey = "chat.popopx.mesh.advanced.defaultHopTTL"
     public static let allowAnonymousBridgeKey = "chat.popopx.mesh.advanced.allowAnonymousBridge"
+    public static let localMeshOnlyKeyPrefix = "chat.popopx.mesh.advanced.localOnly.contact."
 
     public static func defaultHopTTL(defaults: UserDefaults = .standard) -> Int {
         guard defaults.object(forKey: defaultHopTTLKey) != nil else {
@@ -52,6 +53,18 @@ public enum PopopxMeshAdvancedSettings {
 
     public static func setAllowAnonymousBridge(_ enabled: Bool, defaults: UserDefaults = .standard) {
         defaults.set(enabled, forKey: allowAnonymousBridgeKey)
+    }
+
+    public static func localMeshOnly(contactId: Int64, defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: localMeshOnlyKeyPrefix + String(contactId))
+    }
+
+    public static func setLocalMeshOnly(
+        _ enabled: Bool,
+        contactId: Int64,
+        defaults: UserDefaults = .standard
+    ) {
+        defaults.set(enabled, forKey: localMeshOnlyKeyPrefix + String(contactId))
     }
 }
 

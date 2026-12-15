@@ -91,6 +91,19 @@ public protocol PopopxSMPChatCore: PopopxOfflineChatCore {
     /// falls back to the mesh or to `unacknowledgedMeshMessages`; it never retries on its own, because
     /// the chat core owns SMP's own retry queue.
     func sendTextOverSMP(_ request: PopopxSMPSendRequest) async throws -> PopopxSMPAck
+
+    /// Target SMP queue header for a bound contact, when the band has one cached. Nil keeps the mesh
+    /// envelope free of a bridge attachment.
+    func bridgeDeliveryHeader(forContactId contactId: Int64) async -> PopopxMeshSMPDeliveryHeader?
+
+    /// Whether this contact's mesh traffic is locked to local links and must never carry a bridge
+    /// attachment.
+    func isLocalMeshOnly(contactId: Int64) async -> Bool
+}
+
+public extension PopopxSMPChatCore {
+    func bridgeDeliveryHeader(forContactId contactId: Int64) async -> PopopxMeshSMPDeliveryHeader? { nil }
+    func isLocalMeshOnly(contactId: Int64) async -> Bool { false }
 }
 
 // MARK: - Addresses
@@ -686,7 +699,8 @@ public actor PopopxMessageRouter {
            let outcome = await sendOverMesh(
                 messageId: message.messageId,
                 text: message.text,
-                peerMeshPublicKeyHex: peerMeshPublicKeyHex
+                peerMeshPublicKeyHex: peerMeshPublicKeyHex,
+                contactId: binding.contactId
            ) {
             publishStatus(for: outcome)
             return PopopxRoutedMessage(
@@ -759,7 +773,8 @@ public actor PopopxMessageRouter {
             if let outcome = await sendOverMesh(
                 messageId: messageId,
                 text: attempt.text,
-                peerMeshPublicKeyHex: peerKey
+                peerMeshPublicKeyHex: peerKey,
+                contactId: attempt.contactId
             ) {
                 let spent = attempt.bleRetries
                 let ceiling = config.meshDeliveryRetries
@@ -1204,7 +1219,8 @@ public actor PopopxMessageRouter {
            await sendOverMesh(
                 messageId: messageId,
                 text: text,
-                peerMeshPublicKeyHex: peerMeshPublicKeyHex
+                peerMeshPublicKeyHex: peerMeshPublicKeyHex,
+                contactId: contactId
            ) != nil {
             let outcome = PopopxRouteOutcome.smpUnacknowledgedMeshParallel(
                 contactId: contactId,
@@ -1229,10 +1245,53 @@ public actor PopopxMessageRouter {
     private func sendOverMesh(
         messageId: String,
         text: String,
-        peerMeshPublicKeyHex: String
+        peerMeshPublicKeyHex: String,
+        contactId: Int64? = nil
     ) async -> PopopxRouteOutcome? {
+        let resolvedContactId: Int64?
+        if let contactId {
+            resolvedContactId = contactId
+        } else {
+            resolvedContactId = await store.resolveContactId(forMeshPublicKeyHex: peerMeshPublicKeyHex)
+        }
+        var localOnly = false
+        if let resolvedContactId {
+            localOnly = await core.isLocalMeshOnly(contactId: resolvedContactId)
+        }
+        let requestedTTL = await outbound.bridgeHopTTL()
+        let ttlValid = PopopxMeshHopPolicy.isValid(requestedTTL)
+        let hopTTL = ttlValid ? requestedTTL : PopopxMeshHopPolicy.defaultHopTTL
+        if !ttlValid {
+            PopopxMeshLog.route.warning(
+                "🛑 bridge hop_ttl \(requestedTTL, privacy: .public) outside 1...\(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) — bridge attachment refused"
+            )
+        }
+        var bridgeAttachment: PopopxMeshSMPBridgeAttachment?
+        if ttlValid, !localOnly, let resolvedContactId,
+           let header = await core.bridgeDeliveryHeader(forContactId: resolvedContactId),
+           header.isValid,
+           let ciphertext = await outbound.bridgeCiphertext(
+                messageId: messageId,
+                text: text,
+                peerMeshPublicKeyHex: peerMeshPublicKeyHex
+           ),
+           !ciphertext.isEmpty,
+           ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes {
+            bridgeAttachment = PopopxMeshSMPBridgeAttachment(
+                smpHeader: header,
+                ciphertext: ciphertext,
+                payloadKind: .text
+            )
+        }
+        let envelope = PopopxMeshEnvelope.text(
+            id: messageId,
+            body: text,
+            hopTTL: hopTTL,
+            localMeshOnly: localOnly,
+            smpBridge: bridgeAttachment
+        )
         do {
-            try await outbound.send(envelope: .text(id: messageId, body: text), to: peerMeshPublicKeyHex)
+            try await outbound.send(envelope: envelope, to: peerMeshPublicKeyHex)
         } catch {
             PopopxMeshLog.route.warning(
                 "📡 mesh refused id=\(messageId.prefix(8), privacy: .public): \(error.failureReason, privacy: .public)"
@@ -1396,7 +1455,8 @@ public actor PopopxMessageRouter {
                await sendOverMesh(
                     messageId: messageId,
                     text: attempt.text,
-                    peerMeshPublicKeyHex: peerMeshPublicKeyHex
+                    peerMeshPublicKeyHex: peerMeshPublicKeyHex,
+                    contactId: attempt.contactId
                ) != nil {
                 attempts[messageId]?.sentOverMesh = true
                 return

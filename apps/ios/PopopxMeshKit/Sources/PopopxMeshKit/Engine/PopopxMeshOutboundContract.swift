@@ -35,6 +35,19 @@ public protocol PopopxMeshOutbound: Sendable {
 
     /// The local `#mesh` plaza: unencrypted, flooded, never acknowledged.
     func sendBroadcast(text: String) async throws(PopopxMeshSendError)
+
+    /// End-to-end ciphertext for an offline fallback that a nearby online node may bridge to the
+    /// recipient's SMP queue. Nil means this outbound cannot seal for the peer, so the router sends
+    /// the ordinary mesh envelope without a bridge attachment.
+    func bridgeCiphertext(
+        messageId: String,
+        text: String,
+        peerMeshPublicKeyHex: String
+    ) async -> Data?
+
+    /// The hop budget stamped on mesh envelopes this node sends. Values outside `1...7` are refused
+    /// by the router's bridge path and clamped by the engine.
+    func bridgeHopTTL() async -> Int
 }
 
 public extension PopopxMeshOutbound {
@@ -46,4 +59,12 @@ public extension PopopxMeshOutbound {
             to: meshPublicKeyHex
         )
     }
+
+    func bridgeCiphertext(
+        messageId: String,
+        text: String,
+        peerMeshPublicKeyHex: String
+    ) async -> Data? { nil }
+
+    func bridgeHopTTL() async -> Int { PopopxMeshHopPolicy.defaultHopTTL }
 }

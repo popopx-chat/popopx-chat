@@ -271,6 +271,18 @@ public actor PopopxMeshEngine {
 
     public func send(envelope: PopopxMeshEnvelope, to meshPublicKeyHex: String) async throws(PopopxMeshSendError) {
         let normalized = envelope.withTransport(hopTTL: defaultHopTTL)
+        if let attachment = normalized.smpBridge, !normalized.localMeshOnly {
+            let bridgeEnvelope = PopopxMeshBridgeEnvelope(
+                messageId: normalized.id,
+                packetId: normalized.packetID,
+                smpHeader: attachment.smpHeader,
+                ciphertext: attachment.ciphertext,
+                payloadKind: attachment.payloadKind,
+                localMeshOnly: normalized.localMeshOnly,
+                hopTTL: normalized.hopTTL
+            )
+            _ = try? await sendBridge(envelope: bridgeEnvelope, toMeshPublicKeyHex: nil)
+        }
         try await send(
             plaintext: Self.encode(normalized),
             as: .noiseEncrypted,

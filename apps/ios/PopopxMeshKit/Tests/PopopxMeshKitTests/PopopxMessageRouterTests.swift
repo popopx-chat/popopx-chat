@@ -98,6 +98,8 @@ actor FakeSMPCore: PopopxSMPChatCore {
     private var refuses = false
     private var wrongIdInAck = false
     private var appChatItemIDs: [String: Int64] = [:]
+    private var bridgeHeaders: [Int64: PopopxMeshSMPDeliveryHeader] = [:]
+    private var localMeshOnlyContacts: Set<Int64> = []
     private(set) var requests: [PopopxSMPSendRequest] = []
     private(set) var pairingCalls = 0
 
@@ -106,6 +108,20 @@ actor FakeSMPCore: PopopxSMPChatCore {
     func setWrongIdInAck(_ flag: Bool) { wrongIdInAck = flag }
     /// The row ids the host's database would give these messages — what ruling 1's ack field carries.
     func setAppChatItemIDs(_ ids: [String: Int64]) { appChatItemIDs = ids }
+    func setBridgeHeader(_ header: PopopxMeshSMPDeliveryHeader?, contactId: Int64) {
+        bridgeHeaders[contactId] = header
+    }
+    func setLocalMeshOnly(_ flag: Bool, contactId: Int64) {
+        if flag { localMeshOnlyContacts.insert(contactId) } else { localMeshOnlyContacts.remove(contactId) }
+    }
+
+    func bridgeDeliveryHeader(forContactId contactId: Int64) async -> PopopxMeshSMPDeliveryHeader? {
+        bridgeHeaders[contactId]
+    }
+
+    func isLocalMeshOnly(contactId: Int64) async -> Bool {
+        localMeshOnlyContacts.contains(contactId)
+    }
 
     /// Module 2's two methods are part of the same door; the router must never ring them.
     func createOfflineInvite(incognito: Bool) async throws -> PopopxOfflineInvite {
@@ -138,10 +154,16 @@ actor FakeSMPCore: PopopxSMPChatCore {
 /// the whole promise.
 actor FakeOutbound: PopopxMeshOutbound {
     private var refuses = false
+    private var bridgeTTL = PopopxMeshHopPolicy.defaultHopTTL
+    private var bridgeSealer: PopopxMeshIdentity?
     private(set) var sent: [(id: String, body: String, peer: String)] = []
+    private(set) var envelopes: [PopopxMeshEnvelope] = []
     private(set) var broadcastTexts: [String] = []
+    private(set) var bridgeCiphertextCalls = 0
 
     func setRefuses(_ flag: Bool) { refuses = flag }
+    func setBridgeHopTTL(_ ttl: Int) { bridgeTTL = ttl }
+    func setBridgeSealer(_ identity: PopopxMeshIdentity?) { bridgeSealer = identity }
 
     var localMeshPublicKeyHex: String { "6c6f63616c" }
 
@@ -152,12 +174,34 @@ actor FakeOutbound: PopopxMeshOutbound {
         #expect(envelope.kind == .text, "the router sends chat text, never a control frame")
         #expect(!envelope.body.isEmpty, "the text travels inside the envelope")
         sent.append((envelope.id, envelope.body, meshPublicKeyHex))
+        envelopes.append(envelope)
     }
 
     func sendBroadcast(text: String) async throws(PopopxMeshSendError) {
         broadcastTexts.append(text)
     }
 
+    func bridgeCiphertext(
+        messageId: String,
+        text: String,
+        peerMeshPublicKeyHex: String
+    ) async -> Data? {
+        bridgeCiphertextCalls += 1
+        if let bridgeSealer {
+            return PopopxMeshBridgeCrypto.seal(
+                messageId: messageId,
+                text: text,
+                sender: bridgeSealer,
+                recipientMeshPublicKeyHex: peerMeshPublicKeyHex
+            )
+        }
+        return Data("opaque-\(messageId)".utf8)
+    }
+
+    func bridgeHopTTL() async -> Int { bridgeTTL }
+
+    func bridgeCiphertextCallCount() -> Int { bridgeCiphertextCalls }
+    var lastEnvelope: PopopxMeshEnvelope? { envelopes.last }
     var sentMessageIds: [String] { sent.map(\.id) }
 }
 

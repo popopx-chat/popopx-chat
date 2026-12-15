@@ -54,6 +54,8 @@ private final class BridgeTestTransport: PopopxBLETransporting, @unchecked Senda
         PopopxBLELink(isCentralRole: true, canSend: true, negotiatedMTU: 517)
     ]
 
+    var linkID: UUID { linkTable[0].linkID }
+
     var state: PopopxBluetoothState { get async { .poweredOn } }
     var links: [PopopxBLELink] { get async { linkTable } }
 
@@ -868,5 +870,510 @@ struct PopopxMeshCrossChannelDedupTests {
         #expect(await reloaded.claim(id: "cross-msg-2") == false)
         #expect(await reloaded.claim(id: "cross-msg-3") == false)
         #expect(await reloaded.claim(id: "cross-msg-4") == false)
+    }
+}
+
+// MARK: - ⑥ Production bridge glue: crypto, carrier, router attachment, end-to-end chain
+
+@Suite("PopopxMeshBridgeCryptoAndCarrier")
+struct PopopxMeshBridgeCryptoAndCarrierTests {
+
+    @Test("Header builder extracts the SMP relay and queue from a percent-encoded contact link")
+    func headerBuilderParsesContactLink() throws {
+        let link = "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.example.invalid%2Fqueue-target%23%2F%3Fv%3D1"
+        let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: link))
+        #expect(header.relayAddress == "smp://targetKey@relay.example.invalid/queue-target#/?v=1")
+        #expect(header.recipientKey == link)
+        #expect(header.queueID == "queue-target")
+        #expect(header.isValid)
+
+        let decodedRelay = try #require(PopopxMeshBridgeHeaderBuilder.smpRelayAddress(fromContactLink: link))
+        #expect(decodedRelay == header.relayAddress)
+        #expect(PopopxMeshBridgeHeaderBuilder.queueID(fromRelayAddress: decodedRelay) == "queue-target")
+
+        #expect(PopopxMeshBridgeHeaderBuilder.header(forContactLink: "https://not-smp.example.invalid/queue") == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.header(forContactLink: "smp=not-smp") == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.queueID(fromRelayAddress: "https://relay.invalid/q") == nil)
+    }
+
+    @Test("Seal/open round-trips only for the bound message id and recipient; tamper and oversize fail")
+    func cryptoRoundTripAndRejections() throws {
+        let sender = PopopxMeshIdentity.generate()
+        let recipient = PopopxMeshIdentity.generate()
+        let stranger = PopopxMeshIdentity.generate()
+        let messageId = "msg-crypto-1"
+        let text = "bridge e2e payload"
+
+        let ciphertext = try #require(PopopxMeshBridgeCrypto.seal(
+            messageId: messageId,
+            text: text,
+            sender: sender,
+            recipientMeshPublicKeyHex: recipient.meshPublicKeyHex
+        ))
+        #expect(ciphertext.count == text.utf8.count + PopopxMeshBridgeCrypto.overheadBytes)
+        #expect(PopopxMeshBridgeCrypto.open(ciphertext: ciphertext, messageId: messageId, recipient: recipient) == text)
+        #expect(PopopxMeshBridgeCrypto.open(ciphertext: ciphertext, messageId: messageId, recipient: stranger) == nil)
+        #expect(PopopxMeshBridgeCrypto.open(ciphertext: ciphertext, messageId: messageId, recipient: sender) == nil)
+        #expect(PopopxMeshBridgeCrypto.open(ciphertext: ciphertext, messageId: "msg-other", recipient: recipient) == nil)
+
+        var tampered = ciphertext
+        let last = tampered.index(before: tampered.endIndex)
+        tampered[last] ^= 0x01
+        #expect(PopopxMeshBridgeCrypto.open(ciphertext: tampered, messageId: messageId, recipient: recipient) == nil)
+
+        let oversized = String(repeating: "a", count: PopopxMeshBridgeLimits.maxCiphertextBytes)
+        #expect(PopopxMeshBridgeCrypto.seal(
+            messageId: messageId,
+            text: oversized,
+            sender: sender,
+            recipientMeshPublicKeyHex: recipient.meshPublicKeyHex
+        ) == nil)
+        #expect(PopopxMeshBridgeCrypto.seal(
+            messageId: "   ",
+            text: text,
+            sender: sender,
+            recipientMeshPublicKeyHex: recipient.meshPublicKeyHex
+        ) == nil)
+    }
+
+    @Test("The textual PPXBRG1 carrier round-trips and rejects malformed or oversized input")
+    func carrierRoundTripAndValidation() throws {
+        let ciphertext = Data("opaque-ciphertext".utf8)
+        let carrier = try #require(PopopxMeshBridgeCarrier(
+            messageId: "msg-carrier-1",
+            packetId: "pkt-carrier-1",
+            ciphertext: ciphertext
+        ))
+        let encoded = try #require(carrier.encodedText())
+        #expect(encoded.hasPrefix(PopopxMeshBridgeCarrier.wirePrefix))
+        #expect(!encoded.contains("="), "base64url padding is stripped")
+        let decoded = try #require(PopopxMeshBridgeCarrier.decode(encoded))
+        #expect(decoded == carrier)
+        #expect(decoded.messageId == "msg-carrier-1")
+        #expect(decoded.packetId == "pkt-carrier-1")
+        #expect(decoded.v == PopopxMeshBridgeCarrier.schemaVersion)
+
+        #expect(PopopxMeshBridgeCarrier.decode("PPXBRG1:not base64!!") == nil)
+        #expect(PopopxMeshBridgeCarrier.decode("OTHER:\(encoded)") == nil)
+        #expect(PopopxMeshBridgeCarrier(messageId: " ", ciphertext: ciphertext) == nil)
+        #expect(PopopxMeshBridgeCarrier(messageId: "msg", ciphertext: Data()) == nil)
+        #expect(PopopxMeshBridgeCarrier(
+            messageId: "msg",
+            ciphertext: Data(repeating: 0x7A, count: PopopxMeshBridgeLimits.maxCiphertextBytes + 1)
+        ) == nil)
+    }
+}
+
+private actor ProductionBridgeQueueSimulator: PopopxSMPBridgeDelivering {
+    private(set) var envelopes: [PopopxMeshBridgeEnvelope] = []
+    private(set) var carriers: [String] = []
+
+    func deliverBridgeEnvelope(
+        _ envelope: PopopxMeshBridgeEnvelope
+    ) async -> Result<PopopxSMPBridgeReceipt, PopopxMeshBridgeError> {
+        guard let carrier = PopopxMeshBridgeCarrier(envelope: envelope),
+              let text = carrier.encodedText()
+        else { return .failure(.invalidEnvelope) }
+        envelopes.append(envelope)
+        carriers.append(text)
+        return .success(PopopxSMPBridgeReceipt(
+            relayReference: "sim-smp-\(envelopes.count)",
+            acceptedAt: Date(timeIntervalSince1970: 1_800_000_000)
+        ))
+    }
+
+    var count: Int { envelopes.count }
+    var firstEnvelope: PopopxMeshBridgeEnvelope? { envelopes.first }
+    var firstCarrier: String? { carriers.first }
+}
+
+@Suite("PopopxMeshBridgeRouterIntegration")
+struct PopopxMeshBridgeRouterIntegrationTests {
+
+    @Test("sendOverMesh fills smpBridge with the validated header and opaque ciphertext")
+    func sendOverMeshPopulatesBridgeAttachment() async throws {
+        let sandbox = try MeshTestSandbox(label: "bridge-router")
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let senderIdentity = PopopxMeshIdentity.generate()
+        let targetIdentity = PopopxMeshIdentity.generate()
+        let hex = targetIdentity.meshPublicKeyHex
+        try await bindAsContact(store, hex: hex, tempConnId: 3_101, contactId: 777)
+        let (router, parts) = await makeRouterParts(store: store, online: false, reachable: [hex])
+        defer { parts.openLatches() }
+
+        let link = "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.example.invalid%2Fqueue-target"
+        let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: link))
+        await parts.core.setBridgeHeader(header, contactId: 777)
+        await parts.outbound.setBridgeSealer(senderIdentity)
+
+        let messageId = "id-bridge-attach"
+        let text = "hello through the nearest online relay"
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: messageId, target: .contactId(777), text: text)
+        )
+        #expect(routed.outcome == .meshSent(peerMeshPublicKeyHex: hex))
+
+        let captured = await parts.outbound.lastEnvelope
+        let envelope = try #require(captured)
+        #expect(envelope.id == messageId)
+        #expect(envelope.hopTTL == PopopxMeshHopPolicy.defaultHopTTL)
+        #expect(envelope.localMeshOnly == false)
+        let attachment = try #require(envelope.smpBridge)
+        #expect(attachment.smpHeader == header)
+        #expect(attachment.payloadKind == .text)
+        #expect(!attachment.ciphertext.isEmpty)
+        #expect(attachment.ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes)
+        #expect(PopopxMeshBridgeCrypto.open(
+            ciphertext: attachment.ciphertext,
+            messageId: messageId,
+            recipient: targetIdentity
+        ) == text)
+        #expect(PopopxMeshBridgeCrypto.open(
+            ciphertext: attachment.ciphertext,
+            messageId: messageId,
+            recipient: senderIdentity
+        ) == nil)
+        #expect(await parts.outbound.bridgeCiphertextCallCount() == 1)
+    }
+
+    @Test("hop_ttl above 7, localMeshOnly and missing/invalid headers all omit smpBridge")
+    func gatesRefuseBridgeAttachment() async throws {
+        let sandbox = try MeshTestSandbox(label: "bridge-gates")
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let targetTTL = PopopxMeshIdentity.generate()
+        let targetLocal = PopopxMeshIdentity.generate()
+        let targetStrict = PopopxMeshIdentity.generate()
+        let targetNoHeader = PopopxMeshIdentity.generate()
+        try await bindAsContact(store, hex: targetTTL.meshPublicKeyHex, tempConnId: 3_111, contactId: 778)
+        try await bindAsContact(store, hex: targetLocal.meshPublicKeyHex, tempConnId: 3_112, contactId: 779)
+        try await bindAsContact(store, hex: targetStrict.meshPublicKeyHex, tempConnId: 3_113, contactId: 780)
+        try await bindAsContact(store, hex: targetNoHeader.meshPublicKeyHex, tempConnId: 3_114, contactId: 781)
+        let reachable: Set<String> = [
+            targetTTL.meshPublicKeyHex,
+            targetLocal.meshPublicKeyHex,
+            targetStrict.meshPublicKeyHex,
+            targetNoHeader.meshPublicKeyHex
+        ]
+        let (router, parts) = await makeRouterParts(store: store, online: false, reachable: reachable)
+        defer { parts.openLatches() }
+
+        let link = "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.example.invalid%2Fqueue-target"
+        let validHeader = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: link))
+        await parts.core.setBridgeHeader(validHeader, contactId: 778)
+        await parts.core.setBridgeHeader(validHeader, contactId: 779)
+        await parts.core.setBridgeHeader(
+            PopopxMeshSMPDeliveryHeader(
+                relayAddress: "https://not-smp.example.invalid/queue",
+                recipientKey: link,
+                queueID: "queue-target"
+            ),
+            contactId: 780
+        )
+        await parts.outbound.setBridgeSealer(PopopxMeshIdentity.generate())
+
+        // 1. hop_ttl 8 is refused; envelope falls back to the default 5 and carries no bridge.
+        await parts.outbound.setBridgeHopTTL(8)
+        let ttlRouted = await router.send(
+            PopopxOutboundMessage(messageId: "id-bridge-ttl8", target: .contactId(778), text: "ttl eight")
+        )
+        #expect(ttlRouted.outcome == .meshSent(peerMeshPublicKeyHex: targetTTL.meshPublicKeyHex))
+        let ttlEnvelope = try #require(await parts.outbound.lastEnvelope)
+        #expect(ttlEnvelope.hopTTL == PopopxMeshHopPolicy.defaultHopTTL)
+        #expect(ttlEnvelope.smpBridge == nil)
+        #expect(await parts.outbound.bridgeCiphertextCallCount() == 0)
+
+        // 2. localMeshOnly blocks the attachment even when hop_ttl is valid.
+        await parts.outbound.setBridgeHopTTL(5)
+        await parts.core.setLocalMeshOnly(true, contactId: 779)
+        let localRouted = await router.send(
+            PopopxOutboundMessage(messageId: "id-bridge-local", target: .contactId(779), text: "local only")
+        )
+        #expect(localRouted.outcome == .meshSent(peerMeshPublicKeyHex: targetLocal.meshPublicKeyHex))
+        let localEnvelope = try #require(await parts.outbound.lastEnvelope)
+        #expect(localEnvelope.localMeshOnly == true)
+        #expect(localEnvelope.smpBridge == nil)
+        #expect(await parts.outbound.bridgeCiphertextCallCount() == 0)
+
+        // 3. An invalid SMP header blocks the attachment.
+        let invalidRouted = await router.send(
+            PopopxOutboundMessage(messageId: "id-bridge-bad-header", target: .contactId(780), text: "bad header")
+        )
+        #expect(invalidRouted.outcome == .meshSent(peerMeshPublicKeyHex: targetStrict.meshPublicKeyHex))
+        let invalidEnvelope = try #require(await parts.outbound.lastEnvelope)
+        #expect(invalidEnvelope.smpBridge == nil)
+
+        // 4. No SMP header at all blocks the attachment.
+        let noneRouted = await router.send(
+            PopopxOutboundMessage(messageId: "id-bridge-no-header", target: .contactId(781), text: "no header")
+        )
+        #expect(noneRouted.outcome == .meshSent(peerMeshPublicKeyHex: targetNoHeader.meshPublicKeyHex))
+        let noneEnvelope = try #require(await parts.outbound.lastEnvelope)
+        #expect(noneEnvelope.smpBridge == nil)
+        #expect(await parts.outbound.bridgeCiphertextCallCount() == 0)
+
+        // A valid hop_ttl still works after the refused one.
+        await parts.outbound.setBridgeHopTTL(7)
+        let validRouted = await router.send(
+            PopopxOutboundMessage(messageId: "id-bridge-ttl7", target: .contactId(778), text: "ttl seven")
+        )
+        #expect(validRouted.outcome == .meshSent(peerMeshPublicKeyHex: targetTTL.meshPublicKeyHex))
+        let validEnvelope = try #require(await parts.outbound.lastEnvelope)
+        #expect(validEnvelope.hopTTL == 7)
+        #expect(validEnvelope.smpBridge != nil)
+    }
+
+    @Test("sendOverMesh -> bridge node deliverer -> bridged_ack -> target decrypts -> cross-channel dedup")
+    func endToEndBridgeChain() async throws {
+        let sandbox = try MeshTestSandbox(label: "bridge-chain")
+        defer { sandbox.reset() }
+        let directory = try bridgeTemporaryDirectory()
+        let ledgerURL = directory.appendingPathComponent("received_message_ids.json")
+        let shared = PopopxSharedMessageDeduplicator(fileURL: ledgerURL, persists: true)
+        let store = try sandbox.makeStore()
+        let targetIdentity = PopopxMeshIdentity.generate()
+        let targetHex = targetIdentity.meshPublicKeyHex
+        try await bindAsContact(store, hex: targetHex, tempConnId: 3_201, contactId: 555)
+
+        var sourceNode: BridgeTestNode?
+        var bridgeNode: BridgeTestNode?
+        try await withTeardown({
+            let source = try await makeBridgeNode(name: "chain-source", bridgeService: disabledBridgeService())
+            sourceNode = source
+            let simulator = ProductionBridgeQueueSimulator()
+            let service = PopopxMeshBridgeService(
+                enabledProvider: { true },
+                onlineProvider: { true },
+                deliverer: simulator
+            )
+            let bridge = try await makeBridgeNode(name: "chain-bridge", bridgeService: service)
+            bridgeNode = bridge
+
+            let (router, parts) = await makeRouterParts(store: store, online: false, reachable: [targetHex])
+            parts.openLatches()
+            let link = "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.example.invalid%2Fqueue-target"
+            let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: link))
+            await parts.core.setBridgeHeader(header, contactId: 555)
+            let sourceIdentity = await source.engine.identity
+            await parts.outbound.setBridgeSealer(sourceIdentity)
+
+            let messageId = "id-bridge-chain"
+            let text = "bridged end to end"
+            let routed = await router.send(
+                PopopxOutboundMessage(messageId: messageId, target: .contactId(555), text: text)
+            )
+            #expect(routed.outcome == .meshSent(peerMeshPublicKeyHex: targetHex))
+            let capturedOptional = await parts.outbound.lastEnvelope
+            let captured = try #require(capturedOptional)
+            let attachment = try #require(captured.smpBridge)
+            #expect(captured.id == messageId)
+            #expect(PopopxMeshBridgeCrypto.open(
+                ciphertext: attachment.ciphertext,
+                messageId: captured.id,
+                recipient: targetIdentity
+            ) == text)
+
+            // The online intermediate node receives the bridgeable envelope as a BLE meshBridge frame.
+            let bridgeEnvelope = PopopxMeshBridgeEnvelope(
+                messageId: captured.id,
+                packetId: captured.packetID,
+                smpHeader: attachment.smpHeader,
+                ciphertext: attachment.ciphertext,
+                payloadKind: attachment.payloadKind,
+                localMeshOnly: captured.localMeshOnly,
+                hopTTL: captured.hopTTL
+            )
+            let payload = try #require(PopopxMeshBridgeCodec.encode(bridgeEnvelope))
+            let sourcePeerID = sourceIdentity.peerID
+            let packet = PopopxMeshPacket(
+                type: PopopxMeshMessageType.meshBridge.rawValue,
+                ttl: UInt8(captured.hopTTL),
+                timestamp: PopopxMeshPacket.nowMillis,
+                senderID: sourcePeerID.bytes,
+                recipientID: nil,
+                payload: payload
+            )
+            let frame = try #require(packet.encoded(padded: false))
+            bridge.engine.bleTransport(bridge.transport, didReceive: frame, from: UUID())
+
+            let bridgeAck = await bridge.collector.waitForAck(messageId: messageId, accepted: true)
+            #expect(bridgeAck?.accepted == true)
+            #expect(bridgeAck?.relayReference == "sim-smp-1")
+            #expect(await simulator.count == 1)
+            let delivered = await simulator.firstEnvelope
+            #expect(delivered?.ciphertext == attachment.ciphertext)
+            #expect(delivered?.smpHeader == header)
+            let bridgeIdentity = await bridge.engine.identity
+            #expect(PopopxMeshBridgeCrypto.open(
+                ciphertext: attachment.ciphertext,
+                messageId: messageId,
+                recipient: bridgeIdentity
+            ) == nil, "the bridge node must not be able to read the opaque ciphertext")
+
+            // The lightweight bridged_ack travels back to the BLE source and marks the bubble bridged.
+            let emittedAck = await bridgeWait {
+                !bridge.transport.packets(of: .bridgedAck).isEmpty
+            }
+            #expect(emittedAck)
+            let ackPacket = try #require(bridge.transport.packets(of: .bridgedAck).first)
+            let ackFrame = try #require(ackPacket.encoded(padded: false))
+            source.engine.bleTransport(source.transport, didReceive: ackFrame, from: UUID())
+            let sourceAck = await source.collector.waitForAck(messageId: messageId, accepted: true)
+            #expect(sourceAck != nil)
+
+            // The target later comes online, pulls the carrier from its SMP queue and opens it.
+            let carrierTextOptional = await simulator.firstCarrier
+            let carrierText = try #require(carrierTextOptional)
+            #expect(carrierText.hasPrefix(PopopxMeshBridgeCarrier.wirePrefix))
+            let carrier = try #require(PopopxMeshBridgeCarrier.decode(carrierText))
+            #expect(carrier.messageId == messageId)
+            #expect(carrier.packetId == captured.packetID)
+            #expect(PopopxMeshBridgeCrypto.open(
+                ciphertext: carrier.ciphertext,
+                messageId: carrier.messageId,
+                recipient: targetIdentity
+            ) == text)
+
+            // Direct BLE copy and bridged/SMP copy share msg_uuid: only one row survives, both orders.
+            let (bleRouter, bleParts) = await makeRouterParts(
+                store: store,
+                sharedDeduplicator: shared,
+                queueURL: directory.appendingPathComponent("ble-queue.json"),
+                recordsURL: directory.appendingPathComponent("ble-records.json")
+            )
+            let (smpRouter, smpParts) = await makeRouterParts(
+                store: store,
+                sharedDeduplicator: shared,
+                queueURL: directory.appendingPathComponent("smp-queue.json"),
+                recordsURL: directory.appendingPathComponent("smp-records.json")
+            )
+            bleParts.openLatches()
+            smpParts.openLatches()
+            #expect(await bleRouter.shouldDeliver(messageId: captured.id))
+            #expect(await smpRouter.shouldDeliver(messageId: carrier.messageId) == false)
+            let reloaded = PopopxSharedMessageDeduplicator(fileURL: ledgerURL, persists: true)
+            #expect(await reloaded.claim(id: carrier.messageId.uppercased()) == false)
+            #expect(await shared.count() == 1)
+        }, teardown: {
+            if let sourceNode {
+                await sourceNode.engine.stop()
+                sourceNode.cleanUp()
+            }
+            if let bridgeNode {
+                await bridgeNode.engine.stop()
+                bridgeNode.cleanUp()
+            }
+            try? FileManager.default.removeItem(at: directory)
+        })
+    }
+}
+
+@Suite("PopopxMeshBridgeEngineBroadcast")
+struct PopopxMeshBridgeEngineBroadcastTests {
+
+    @Test("send(envelope with smpBridge) also broadcasts a meshBridge packet for online neighbours")
+    func envelopeWithBridgeBroadcastsForNeighbours() async throws {
+        var nodes: [BridgeTestNode] = []
+        do {
+            let sender = try await makeBridgeNode(name: "bcast-sender", bridgeService: disabledBridgeService())
+            nodes.append(sender)
+            let target = try await makeBridgeNode(name: "bcast-target", bridgeService: disabledBridgeService())
+            nodes.append(target)
+            let senderKey = await sender.engine.localMeshPublicKeyHex
+            let targetKey = await target.engine.localMeshPublicKeyHex
+
+            // Complete the three-message Noise handshake between sender and target.
+            await sender.engine.beginHandshake(with: targetKey)
+            let sentMsg1 = await bridgeWait { !sender.transport.packets(of: .noiseHandshake).isEmpty }
+            #expect(sentMsg1)
+            let msg1 = try #require(sender.transport.packets(of: .noiseHandshake).first)
+            target.engine.bleTransport(
+                target.transport,
+                didReceive: try #require(msg1.encoded(padded: false)),
+                from: target.transport.linkID
+            )
+            let sentMsg2 = await bridgeWait { !target.transport.packets(of: .noiseHandshake).isEmpty }
+            #expect(sentMsg2)
+            let msg2 = try #require(target.transport.packets(of: .noiseHandshake).first)
+            sender.engine.bleTransport(
+                sender.transport,
+                didReceive: try #require(msg2.encoded(padded: false)),
+                from: sender.transport.linkID
+            )
+            let sentMsg3 = await bridgeWait { sender.transport.packets(of: .noiseHandshake).count >= 2 }
+            #expect(sentMsg3)
+            let msg3 = try #require(sender.transport.packets(of: .noiseHandshake).last)
+            target.engine.bleTransport(
+                target.transport,
+                didReceive: try #require(msg3.encoded(padded: false)),
+                from: target.transport.linkID
+            )
+            let handshakeDone = await bridgeWait {
+                let senderPeers = await sender.engine.peers()
+                let targetPeers = await target.engine.peers()
+                return senderPeers.contains { $0.meshPublicKey == Data(popopxHex: targetKey) }
+                    && targetPeers.contains { $0.meshPublicKey == Data(popopxHex: senderKey) }
+            }
+            #expect(handshakeDone)
+
+            let header = PopopxMeshSMPDeliveryHeader(
+                relayAddress: "smp://relay.example.invalid/queue",
+                recipientKey: "recipient-key-1234",
+                queueID: "queue-1"
+            )
+            let ciphertext = Data("opaque-broadcast-ciphertext".utf8)
+            let envelope = PopopxMeshEnvelope.text(
+                id: "bcast-bridge-1",
+                body: "hello",
+                hopTTL: PopopxMeshHopPolicy.defaultHopTTL,
+                packetID: "pkt-bcast-1",
+                localMeshOnly: false,
+                smpBridge: PopopxMeshSMPBridgeAttachment(
+                    smpHeader: header,
+                    ciphertext: ciphertext,
+                    payloadKind: .text
+                )
+            )
+            try await sender.engine.send(envelope: envelope, to: targetKey)
+
+            let bridgePacket = try #require(sender.transport.packets(of: .meshBridge).last)
+            #expect(bridgePacket.isBroadcast)
+            #expect(bridgePacket.ttl == UInt8(PopopxMeshHopPolicy.defaultHopTTL))
+            let bridgeEnvelope = try #require(PopopxMeshBridgeCodec.decode(bridgePacket.payload))
+            #expect(bridgeEnvelope.messageId == "bcast-bridge-1")
+            #expect(bridgeEnvelope.packetId == "pkt-bcast-1")
+            #expect(bridgeEnvelope.smpHeader == header)
+            #expect(bridgeEnvelope.ciphertext == ciphertext)
+            #expect(bridgeEnvelope.localMeshOnly == false)
+            #expect(!sender.transport.packets(of: .noiseEncrypted).isEmpty)
+
+            // localMeshOnly envelopes must not leak a broadcast bridge packet.
+            let before = sender.transport.packets(of: .meshBridge).count
+            let localEnvelope = PopopxMeshEnvelope.text(
+                id: "bcast-local-1",
+                body: "local",
+                hopTTL: PopopxMeshHopPolicy.defaultHopTTL,
+                packetID: "pkt-local-1",
+                localMeshOnly: true,
+                smpBridge: PopopxMeshSMPBridgeAttachment(
+                    smpHeader: header,
+                    ciphertext: ciphertext,
+                    payloadKind: .text
+                )
+            )
+            try await sender.engine.send(envelope: localEnvelope, to: targetKey)
+            #expect(sender.transport.packets(of: .meshBridge).count == before)
+        } catch {
+            for node in nodes {
+                await node.engine.stop()
+                node.cleanUp()
+            }
+            throw error
+        }
+        for node in nodes {
+            await node.engine.stop()
+            node.cleanUp()
+        }
     }
 }
