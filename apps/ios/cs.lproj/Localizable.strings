@@ -7580,3 +7580,11 @@ server test failure */
 "AI compute" = "AI výpočet";
 "Awaiting confirmation" = "Čeká na potvrzení";
 "Fulfilled" = "Splněno";
+
+/* Mesh hop limit, anonymous bridge and near-field channel */
+"Bluetooth direct" = "Přímé Bluetooth";
+"Sent via a nearby online relay" = "Odesláno přes blízký online relay";
+"Default hop limit" = "Výchozí limit přeskoků";
+"Allow anonymous Internet bridge for nearby offline devices" = "Povolit anonymní internetový most pro blízká offline zařízení";
+"Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Výchozí limit přeskoků řídí, kolik Bluetooth relay přeskoků může nová zpráva urazit (1...7, výchozí 5; pevný strop 7). Anonymní most přeposílá pouze malé textové/řídicí obálky s platnou doručovací hlavičkou SMP a nikdy pakety určené jen pro lokální mesh.";
+"Advanced" = "Pokročilé";

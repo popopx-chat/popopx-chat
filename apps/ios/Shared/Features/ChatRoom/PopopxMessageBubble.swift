@@ -58,6 +58,8 @@ enum PopopxBubbleChannel: Hashable {
     case mesh(hops: Int)
     /// Still sitting in the Mesh relay queue, not one message out: grey clock. `reason` is the reason, when there is one.
     case awaitingRelay(reason: PopopxBubbleQueueReason?)
+    /// Handed off by an online neighbour to the target SMP relay queue (`bridged_ack`).
+    case bridged
     /// This row can promise no channel: system rows, local notes, the table not read out yet. No badge is drawn, and nothing is guessed.
     case none
 
@@ -86,6 +88,7 @@ enum PopopxBubbleChannel: Hashable {
         case .smp: PopopxBubbleCopy.channelSmp
         case let .mesh(hops): PopopxBubbleCopy.channelMesh(hops)
         case let .awaitingRelay(reason): reason.map { PopopxBubbleCopy.awaitingRelay($0) } ?? PopopxBubbleCopy.awaitingRelayPlain
+        case .bridged: PopopxBubbleCopy.bridged
         case .none: PopopxBubbleCopy.channelNone
         }
     }
@@ -656,7 +659,7 @@ private struct PopopxBubbleInk {
             onCard = false
             failure = PopopxPalette.onBrand
             caution = PopopxPalette.onBrand
-        case (.sent, .awaitingRelay), (.sent, .none):
+        case (.sent, .awaitingRelay), (.sent, .bridged), (.sent, .none):
             // Ruling 3: sender bubbles uniformly use the modern deep indigo-violet primary (brand); awaiting-relay / not-sent is distinguished by the grey clock badge at the bottom right.
             fill = PopopxPalette.brand
             text = PopopxPalette.onBrand
@@ -718,6 +721,13 @@ struct PopopxBadge: View {
                 Text(verbatim: reason?.words ?? PopopxBubbleCopy.awaitingRelayPlain)
                     .font(PopopxType.microTag)
                     .foregroundStyle(accent(PopopxPalette.labelSecondary))
+            }
+        case .bridged:
+            HStack(spacing: PopopxMetrics.space2XS) {
+                glyph("antenna.radiowaves.left.and.right", tint: accent(PopopxPalette.meshInk))
+                Text(verbatim: PopopxBubbleCopy.bridged)
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(accent(PopopxPalette.meshInk))
             }
         }
     }
@@ -816,6 +826,8 @@ struct PopopxBubbleTransportSources: Hashable {
     var channels: [String: PopopxBubbleChannel] = [:]
     /// mesh message id → queue reason (`PopopxMessageRouter.pendingMessages()`, Router/PopopxMessageRouter.swift:866).
     var queueReasons: [String: PopopxQueueReason] = [:]
+    /// mesh message ids an online neighbour acknowledged as bridged to SMP.
+    var bridgedMessageIDs: Set<String> = []
     /// app row id → mesh message id, from ruling 1's dual-id table
     /// (`recordedFlushedAppChatItemIDs()`, :878 in the same file; the app row key form is documented at POPOPXAPI.swift:3990).
     var meshKeyByRowKey: [String: String] = [:]
@@ -895,6 +907,7 @@ enum PopopxBubbleTransportResolver {
         for id in state.awaitingRelayMessageIDs where channels[id] == nil {
             channels[id] = .awaitingRelay(reason: nil)
         }
+        sources.bridgedMessageIDs = state.bridgedMessageIDs
         sources.channels = channels
 
         // When the fuse is off, not one key in the binding table counts (the live app uses the same predicate: ChatsListView.swift:458-459),
@@ -952,6 +965,10 @@ enum PopopxBubbleTransportResolver {
         guard sources.isLoaded else { return .none }
 
         let meshKey = sources.meshKeyByRowKey[address.messageKey]
+        if sources.bridgedMessageIDs.contains(address.messageKey)
+            || meshKey.map({ sources.bridgedMessageIDs.contains($0) }) == true {
+            return .bridged
+        }
         if let reason = sources.queueReasons[address.messageKey] ?? meshKey.flatMap({ sources.queueReasons[$0] }) {
             return .awaitingRelay(reason: PopopxBubbleQueueReason(reason))
         }
@@ -960,6 +977,8 @@ enum PopopxBubbleTransportResolver {
         switch found {
         case .smp, .none:
             return .smp
+        case .bridged:
+            return .bridged
         case let .awaitingRelay(reason):
             return .awaitingRelay(reason: reason)
         case let .mesh(hops):
@@ -1014,6 +1033,7 @@ enum PopopxBubbleCopy {
     static let channelSmp = NSLocalizedString("SMP online encryption", comment: "")
     static let channelNone = NSLocalizedString("No channel used", comment: "")
     static let awaitingRelayPlain = NSLocalizedString("Awaiting relay", comment: "")
+    static let bridged = NSLocalizedString("Sent via a nearby online relay", comment: "")
 
     static let reasonNoNetwork = NSLocalizedString("Awaiting relay · no internet", comment: "")
     static let reasonPeerUnreachable = NSLocalizedString("Awaiting relay · the neighbour is out of reach", comment: "")

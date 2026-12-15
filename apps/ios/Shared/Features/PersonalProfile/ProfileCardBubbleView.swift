@@ -381,6 +381,7 @@ struct ProfileCardBubbleView: View {
         case .smp: return NSLocalizedString("Delivered online over the encrypted route", comment: "card accessibility, delivery channel")
         case .mesh: return NSLocalizedString("Delivered offline over the mesh", comment: "card accessibility, delivery channel")
         case .awaitingRelay: return NSLocalizedString("Still waiting in the relay queue", comment: "card accessibility, delivery channel")
+        case .bridged: return NSLocalizedString("Sent via a nearby online relay", comment: "card accessibility, delivery channel")
         case .none: return nil
         }
     }

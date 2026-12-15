@@ -30,6 +30,9 @@ public enum PopopxMeshMessageType: UInt8, Sendable {
     case pairingRequest = 0x30
     case pairingAck = 0x31
     case deliveryAck = 0x32
+    /// Lightweight acknowledgement sent back toward a BLE source after a bridge node hands an
+    /// opaque envelope to the target SMP queue. Additive: an older peer ignores the unknown type.
+    case bridgedAck = 0x33
 
     // MARK: Private groups (0x40 and up are this package's own space)
 
@@ -42,6 +45,9 @@ public enum PopopxMeshMessageType: UInt8, Sendable {
     /// signed it, and signing the outer frame would make the flood dedupable only by sender), and
     /// unreadable to every node that does not hold the group key. Bitchat's MessageType 0x25.
     case groupMessage = 0x41
+    /// Mesh-to-Internet bridge packet: the payload is a bridge envelope (SMP header + opaque
+    /// ciphertext), readable only for routing/dedup; the payload itself is never decrypted.
+    case meshBridge = 0x42
 }
 
 // MARK: - Peer identity on the wire
@@ -83,10 +89,12 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
     public static let pairingRequestPrefix = "SYS_POPOPX_REQ:"
     public static let pairingAckPrefix = "SYS_POPOPX_ACK:"
     public static let deliveryAckPrefix = "BLE_ACK:"
+    public static let bridgedAckPrefix = "BRIDGED_ACK:"
 
     case pairingRequest(inviteLink: String)
     case pairingAck(meshPublicKey: String)
     case deliveryAck(messageId: String)
+    case bridgedAck(messageId: String)
 
     /// nil for anything that is not one of the three frames, or whose argument is unusable.
     public init?(_ text: String) {
@@ -102,6 +110,10 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
             let id = String(text.dropFirst(Self.deliveryAckPrefix.count))
             guard !id.isEmpty, id.count <= PopopxMeshControlFrame.maxArgumentLength else { return nil }
             self = .deliveryAck(messageId: id)
+        } else if text.hasPrefix(Self.bridgedAckPrefix) {
+            let id = String(text.dropFirst(Self.bridgedAckPrefix.count))
+            guard !id.isEmpty, id.count <= PopopxMeshControlFrame.maxArgumentLength else { return nil }
+            self = .bridgedAck(messageId: id)
         } else {
             return nil
         }
@@ -120,6 +132,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
         case let .pairingRequest(link): Self.pairingRequestPrefix + link
         case let .pairingAck(key): Self.pairingAckPrefix + key
         case let .deliveryAck(id): Self.deliveryAckPrefix + id
+        case let .bridgedAck(id): Self.bridgedAckPrefix + id
         }
     }
 
@@ -128,6 +141,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
         case .pairingRequest: .pairingRequest
         case .pairingAck: .pairingAck
         case .deliveryAck: .deliveryAck
+        case .bridgedAck: .bridgedAck
         }
     }
 

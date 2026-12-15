@@ -203,6 +203,7 @@ actor FakeConnectivity: PopopxConnectivitySource {
 actor FakeBluetoothJudge: PopopxBluetoothJudging {
     private var radio: PopopxBluetoothState = .poweredOn
     private var reachableKeys: Set<String> = []
+    private var observedKeys: [String] = []
     private var handler: (@Sendable (PopopxBluetoothDeliveryFailure) async -> Void)?
     private(set) var reachabilityAsks: [(key: String, timeout: TimeInterval)] = []
     private(set) var installCount = 0
@@ -211,6 +212,9 @@ actor FakeBluetoothJudge: PopopxBluetoothJudging {
 
     func setRadio(_ state: PopopxBluetoothState) { radio = state }
     func setReachable(_ keys: Set<String>) { reachableKeys = keys }
+    func setObserved(_ keys: [String]) { observedKeys = keys }
+
+    func observedMeshPublicKeyHexes() async -> [String] { observedKeys }
 
     func isPeerReachable(publicKey meshPublicKeyHex: String, timeout: TimeInterval) -> Bool {
         reachabilityAsks.append((meshPublicKeyHex, timeout))
@@ -395,6 +399,7 @@ func makeRouterParts(
     meshRefuses: Bool = false,
     config: PopopxMeshConfig = .default,
     deduplicator: PopopxMeshDeduplicator? = nil,
+    sharedDeduplicator: PopopxSharedMessageDeduplicator? = nil,
     queueURL: URL? = nil,
     recordsURL: URL? = nil
 ) async -> (PopopxMessageRouter, RouterParts) {
@@ -429,6 +434,7 @@ func makeRouterParts(
         health: judge,
         store: store,
         deduplicator: dedup,
+        sharedDeduplicator: sharedDeduplicator ?? .inMemory(),
         config: config,
         clock: clock,
         queueURL: queueURL,
@@ -1254,8 +1260,13 @@ struct PopopxMessageRouterTests {
         defer { sandbox.reset() }
         let store = try sandbox.makeStore()
         let dedup = PopopxMeshDeduplicator()
-        let (first, firstParts) = await makeRouterParts(store: store, deduplicator: dedup)
-        let (second, secondParts) = await makeRouterParts(store: store, deduplicator: dedup)
+        let shared = PopopxSharedMessageDeduplicator.inMemory()
+        let (first, firstParts) = await makeRouterParts(
+            store: store, deduplicator: dedup, sharedDeduplicator: shared
+        )
+        let (second, secondParts) = await makeRouterParts(
+            store: store, deduplicator: dedup, sharedDeduplicator: shared
+        )
         defer { firstParts.openLatches(); secondParts.openLatches() }
 
         #expect(await first.shouldDeliver(messageId: "shared-id"))

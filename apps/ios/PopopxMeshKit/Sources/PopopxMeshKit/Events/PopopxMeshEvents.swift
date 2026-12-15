@@ -43,6 +43,30 @@ public struct PopopxMeshPeer: Hashable, Sendable {
 
 // MARK: - Traffic
 
+/// Optional SMP bridge attachment inside an envelope: the opaque target header and the ciphertext
+/// that may be handed to the Internet bridge. The bridge node never reads the body plaintext.
+public struct PopopxMeshSMPBridgeAttachment: Codable, Hashable, Sendable {
+    public let smpHeader: PopopxMeshSMPDeliveryHeader
+    public let ciphertext: Data
+    public let payloadKind: PopopxMeshBridgePayloadKind
+
+    enum CodingKeys: String, CodingKey {
+        case smpHeader = "smp_header"
+        case ciphertext
+        case payloadKind = "payload_kind"
+    }
+
+    public init(
+        smpHeader: PopopxMeshSMPDeliveryHeader,
+        ciphertext: Data,
+        payloadKind: PopopxMeshBridgePayloadKind = .text
+    ) {
+        self.smpHeader = smpHeader
+        self.ciphertext = ciphertext
+        self.payloadKind = payloadKind
+    }
+}
+
 public struct PopopxMeshEnvelope: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case text
@@ -56,20 +80,111 @@ public struct PopopxMeshEnvelope: Codable, Hashable, Sendable {
     public let kind: Kind
     /// For `.control`, the frame text, e.g. `SYS_POPOPX_REQ:popopx:/contact#…`.
     public let body: String
+    /// Multi-hop budget carried in the opaque envelope. Defaults to the protocol constant (5) and
+    /// is ceiling-checked against `maxHopTTL` (7) on receipt.
+    public let hopTTL: Int
+    /// Wire packet id used by the sliding-window LRU dedup table. Legacy envelopes default it to `id`.
+    public let packetID: String
+    /// When true the message must never be bridged to the public Internet.
+    public let localMeshOnly: Bool
+    /// Optional SMP delivery attachment for the Mesh-to-Internet bridge.
+    public let smpBridge: PopopxMeshSMPBridgeAttachment?
 
-    public init(id: String, sentAt: UInt64 = PopopxMeshPacket.nowMillis, kind: PopopxMeshEnvelope.Kind, body: String) {
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sentAt
+        case kind
+        case body
+        case hopTTL = "hop_ttl"
+        case packetID = "packet_id"
+        case localMeshOnly = "local_mesh_only"
+        case smpBridge = "smp_bridge"
+    }
+
+    public init(
+        id: String,
+        sentAt: UInt64 = PopopxMeshPacket.nowMillis,
+        kind: PopopxMeshEnvelope.Kind,
+        body: String,
+        hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL,
+        packetID: String? = nil,
+        localMeshOnly: Bool = false,
+        smpBridge: PopopxMeshSMPBridgeAttachment? = nil
+    ) {
         self.id = id
         self.sentAt = sentAt
         self.kind = kind
         self.body = body
+        self.hopTTL = hopTTL
+        self.packetID = packetID ?? id
+        self.localMeshOnly = localMeshOnly
+        self.smpBridge = smpBridge
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        sentAt = try container.decodeIfPresent(UInt64.self, forKey: .sentAt) ?? PopopxMeshPacket.nowMillis
+        kind = try container.decode(Kind.self, forKey: .kind)
+        body = try container.decode(String.self, forKey: .body)
+        hopTTL = try container.decodeIfPresent(Int.self, forKey: .hopTTL) ?? PopopxMeshHopPolicy.defaultHopTTL
+        packetID = try container.decodeIfPresent(String.self, forKey: .packetID) ?? id
+        localMeshOnly = try container.decodeIfPresent(Bool.self, forKey: .localMeshOnly) ?? false
+        smpBridge = try container.decodeIfPresent(PopopxMeshSMPBridgeAttachment.self, forKey: .smpBridge)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(sentAt, forKey: .sentAt)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(body, forKey: .body)
+        // Defaults are omitted so legacy-sized envelopes (e.g. BLE_ACK) keep their wire size and do
+        // not start fragmenting on small-MTU links; decoders restore the same defaults.
+        if hopTTL != PopopxMeshHopPolicy.defaultHopTTL {
+            try container.encode(hopTTL, forKey: .hopTTL)
+        }
+        if packetID != id {
+            try container.encode(packetID, forKey: .packetID)
+        }
+        if localMeshOnly { try container.encode(true, forKey: .localMeshOnly) }
+        if let smpBridge { try container.encode(smpBridge, forKey: .smpBridge) }
     }
 
     public var controlFrame: PopopxMeshControlFrame? {
         kind == .control ? PopopxMeshControlFrame(body) : nil
     }
 
-    public static func text(id: String, body: String) -> PopopxMeshEnvelope {
-        PopopxMeshEnvelope(id: id, kind: .text, body: body)
+    public func withTransport(hopTTL: Int, packetID: String? = nil) -> PopopxMeshEnvelope {
+        PopopxMeshEnvelope(
+            id: id,
+            sentAt: sentAt,
+            kind: kind,
+            body: body,
+            hopTTL: hopTTL,
+            packetID: packetID ?? self.packetID,
+            localMeshOnly: localMeshOnly,
+            smpBridge: smpBridge
+        )
+    }
+
+    public static func text(
+        id: String,
+        body: String,
+        hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL,
+        packetID: String? = nil,
+        localMeshOnly: Bool = false,
+        smpBridge: PopopxMeshSMPBridgeAttachment? = nil
+    ) -> PopopxMeshEnvelope {
+        PopopxMeshEnvelope(
+            id: id,
+            kind: .text,
+            body: body,
+            hopTTL: hopTTL,
+            packetID: packetID,
+            localMeshOnly: localMeshOnly,
+            smpBridge: smpBridge
+        )
     }
 
     public static func control(id: String, frame: PopopxMeshControlFrame) -> PopopxMeshEnvelope {
@@ -124,6 +239,9 @@ public enum PopopxMeshEvent: Sendable {
     /// The mesh could not put a message on the radio at all. Distinct from a Bluetooth ACK
     /// timeout, which module 4 owns: this is "never left the device".
     case sendFailed(messageId: String, peer: PopopxMeshPeerID?, reason: PopopxMeshSendFailure)
+    /// A bridge node answered a source's bridgeable envelope: accepted (delivered to the target SMP
+    /// queue) or refused with a machine-readable reason.
+    case bridgedAck(PopopxMeshBridgedAck)
 }
 
 // MARK: - Fan-out

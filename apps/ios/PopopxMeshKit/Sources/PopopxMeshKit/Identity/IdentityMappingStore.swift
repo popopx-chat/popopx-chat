@@ -44,6 +44,8 @@ public struct PopopxMeshContactMapping: Codable, Hashable, Sendable {
     public var createdAt: Date
     public var updatedAt: Date
     public var nickname: String?
+    /// Optional SHA-256 fingerprint of the peer's mesh public key (`mesh_fp`) carried by the invite.
+    public var meshFingerprintHex: String?
 
     public init(
         meshPublicKeyHex: String,
@@ -51,7 +53,8 @@ public struct PopopxMeshContactMapping: Codable, Hashable, Sendable {
         tempConnId: Int64? = nil,
         createdAt: Date = .now,
         updatedAt: Date = .now,
-        nickname: String? = nil
+        nickname: String? = nil,
+        meshFingerprintHex: String? = nil
     ) {
         self.meshPublicKeyHex = meshPublicKeyHex
         self.contactId = contactId
@@ -59,10 +62,36 @@ public struct PopopxMeshContactMapping: Codable, Hashable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.nickname = nickname
+        self.meshFingerprintHex = meshFingerprintHex
     }
 
     /// Bound to a pending connection only — module 6 lists these as "offline pairing, not yet a contact".
     public var isPending: Bool { contactId == nil && tempConnId != nil }
+}
+
+/// A `mesh_fp` binding learned from a scanned invite before the peer's full mesh public key is
+/// known. Once the peer's announce arrives, the engine/health path can match the fingerprint and
+/// attach the full key without a second confirmation.
+public struct PopopxMeshFingerprintBinding: Codable, Hashable, Sendable {
+    public let meshFingerprintHex: String
+    public let contactId: Int64
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var nickname: String?
+
+    public init(
+        meshFingerprintHex: String,
+        contactId: Int64,
+        createdAt: Date = .now,
+        updatedAt: Date = .now,
+        nickname: String? = nil
+    ) {
+        self.meshFingerprintHex = meshFingerprintHex
+        self.contactId = contactId
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.nickname = nickname
+    }
 }
 
 /// One case per panic-wipe step, because the caller has to know which step left something behind
@@ -122,6 +151,7 @@ public actor IdentityMappingStore {
     private let secrets: any PopopxMeshSecretStoring
 
     private var mappings: [String: PopopxMeshContactMapping] = [:]
+    private var fingerprintBindings: [String: PopopxMeshFingerprintBinding] = [:]
     private var contactIndex: [Int64: Set<String>] = [:]
     private var pendingIndex: [Int64: Set<String>] = [:]
     private var loaded = false
@@ -185,6 +215,36 @@ public actor IdentityMappingStore {
     public func meshPublicKeyHexes(forContactId contactId: Int64) -> [String] {
         loadIfNeeded()
         return (contactIndex[contactId] ?? []).sorted()
+    }
+
+    public func contactId(forMeshFingerprintHex candidate: String) -> Int64? {
+        loadIfNeeded()
+        return fingerprintBindings[candidate.lowercased()]?.contactId
+    }
+
+    public func fingerprintBindings(forContactId contactId: Int64) -> [PopopxMeshFingerprintBinding] {
+        loadIfNeeded()
+        return fingerprintBindings.values
+            .filter { $0.contactId == contactId }
+            .sorted { $0.meshFingerprintHex < $1.meshFingerprintHex }
+    }
+
+    public func allFingerprintBindings() -> [PopopxMeshFingerprintBinding] {
+        loadIfNeeded()
+        return fingerprintBindings.values.sorted {
+            if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
+            return $0.meshFingerprintHex < $1.meshFingerprintHex
+        }
+    }
+
+    /// Resolves a peer's announced mesh key to a contact even when only `mesh_fp` was bound at
+    /// scan time: compute the key's fingerprint and consult the fingerprint table.
+    public func resolveContactId(forMeshPublicKeyHex candidate: String) -> Int64? {
+        if let direct = contactId(forMeshPublicKeyHex: candidate) { return direct }
+        guard let hex = Self.canonicalMeshPublicKeyHex(candidate),
+              let key = Data(popopxHex: hex) else { return nil }
+        let fingerprint = PopopxMeshIdentity.fingerprintHex(publicKey: key)
+        return contactId(forMeshFingerprintHex: fingerprint)
     }
 
     public func mapping(forMeshPublicKeyHex candidate: String) -> PopopxMeshContactMapping? {
@@ -253,6 +313,83 @@ public actor IdentityMappingStore {
         return mapping
     }
 
+    /// First-connect auto binding from a scanned invite: bind the new contact to the peer's mesh
+    /// key and/or `mesh_fp` directly, with no pending connection step.
+    @discardableResult
+    public func bind(
+        contactId: Int64,
+        meshPublicKeyHex candidate: String,
+        nickname: String?,
+        meshFingerprintHex: String? = nil
+    ) throws(IdentityMappingError) -> PopopxMeshContactMapping {
+        loadIfNeeded()
+        guard let hex = Self.canonicalMeshPublicKeyHex(candidate) else {
+            throw .meshPublicKeyRejected(characterCount: candidate.count)
+        }
+        let fp = Self.canonicalFingerprint(meshFingerprintHex)
+        let previous = mappings[hex]
+        let mapping = PopopxMeshContactMapping(
+            meshPublicKeyHex: hex,
+            contactId: contactId,
+            tempConnId: nil,
+            createdAt: previous?.createdAt ?? .now,
+            updatedAt: .now,
+            nickname: Self.clamped(nickname) ?? previous?.nickname,
+            meshFingerprintHex: fp ?? previous?.meshFingerprintHex
+        )
+        var next = mappings
+        next[hex] = mapping
+        var nextFP = fingerprintBindings
+        if let fp {
+            let existing = nextFP[fp]
+            nextFP[fp] = PopopxMeshFingerprintBinding(
+                meshFingerprintHex: fp,
+                contactId: contactId,
+                createdAt: existing?.createdAt ?? .now,
+                updatedAt: .now,
+                nickname: Self.clamped(nickname) ?? existing?.nickname
+            )
+        }
+        try writeThrough(next, fingerprintBindings: nextFP)
+        PopopxMeshLog.store.notice(
+            "🔗 auto-bound \(hex.prefix(8), privacy: .public) to @\(contactId, privacy: .public)"
+        )
+        return mapping
+    }
+
+    @discardableResult
+    public func bindFingerprint(
+        contactId: Int64,
+        meshFingerprintHex candidate: String,
+        nickname: String? = nil
+    ) throws(IdentityMappingError) -> PopopxMeshFingerprintBinding {
+        loadIfNeeded()
+        guard let fp = Self.canonicalFingerprint(candidate) else {
+            throw .meshPublicKeyRejected(characterCount: candidate.count)
+        }
+        let existing = fingerprintBindings[fp]
+        let binding = PopopxMeshFingerprintBinding(
+            meshFingerprintHex: fp,
+            contactId: contactId,
+            createdAt: existing?.createdAt ?? .now,
+            updatedAt: .now,
+            nickname: Self.clamped(nickname) ?? existing?.nickname
+        )
+        var nextFP = fingerprintBindings
+        nextFP[fp] = binding
+        try writeThrough(mappings, fingerprintBindings: nextFP)
+        PopopxMeshLog.store.notice(
+            "🧬 bound mesh_fp \(fp.prefix(8), privacy: .public) to @\(contactId, privacy: .public)"
+        )
+        return binding
+    }
+
+    public static func canonicalFingerprint(_ candidate: String?) -> String? {
+        guard let raw = candidate?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              PopopxMeshIdentity.isValidMeshFingerprint(raw) else { return nil }
+        return raw
+    }
+
     /// module 6 calls this when `contactConnected` (`Shared/Model/AppAPITypes.swift:1240`,
     /// `Contact.contactId`) names the pending connection: the row survives, the temporary id does not.
     /// - Returns: how many mesh keys moved onto the contact — more than one when the peer has
@@ -273,7 +410,8 @@ public actor IdentityMappingStore {
                 tempConnId: nil,
                 createdAt: current.createdAt,
                 updatedAt: .now,
-                nickname: current.nickname
+                nickname: current.nickname,
+                meshFingerprintHex: current.meshFingerprintHex
             )
         }
         try writeThrough(next)
@@ -289,7 +427,12 @@ public actor IdentityMappingStore {
         guard let hex = Self.canonicalMeshPublicKeyHex(candidate), mappings[hex] != nil else { return false }
         var next = mappings
         next[hex] = nil
-        try writeThrough(next)
+        var nextFP = fingerprintBindings
+        if let fp = mappings[hex]?.meshFingerprintHex,
+           !next.values.contains(where: { $0.meshFingerprintHex == fp }) {
+            nextFP[fp] = nil
+        }
+        try writeThrough(next, fingerprintBindings: nextFP)
         PopopxMeshLog.store.notice("✂️ unbound \(hex.prefix(8), privacy: .public)")
         return true
     }
@@ -299,12 +442,15 @@ public actor IdentityMappingStore {
     public func unbindAll(forContactId contactId: Int64) throws(IdentityMappingError) -> Int {
         loadIfNeeded()
         let hexes = contactIndex[contactId] ?? []
-        guard !hexes.isEmpty else { return 0 }
+        let fps = Set(fingerprintBindings.values.filter { $0.contactId == contactId }.map(\.meshFingerprintHex))
+        guard !hexes.isEmpty || !fps.isEmpty else { return 0 }
         var next = mappings
         for hex in hexes { next[hex] = nil }
-        try writeThrough(next)
-        PopopxMeshLog.store.notice("✂️ unbound \(hexes.count, privacy: .public) mesh key(s) of @\(contactId, privacy: .public)")
-        return hexes.count
+        var nextFP = fingerprintBindings
+        for fp in fps { nextFP[fp] = nil }
+        try writeThrough(next, fingerprintBindings: nextFP)
+        PopopxMeshLog.store.notice("✂️ unbound \(hexes.count + fps.count, privacy: .public) mesh binding(s) of @\(contactId, privacy: .public)")
+        return hexes.count + fps.count
     }
 
     /// Panic mode: everything this package remembered, gone, in one call that never stops early.
@@ -317,6 +463,7 @@ public actor IdentityMappingStore {
         var failures: [PopopxMeshWipeFailure] = []
 
         apply([:])
+        fingerprintBindings = [:]
         preservedPayload = nil
         payloadIssue = nil
         loaded = true
@@ -368,12 +515,16 @@ public actor IdentityMappingStore {
     private struct Snapshot: Codable {
         let schemaVersion: Int
         let mappings: [PopopxMeshContactMapping]
+        let fingerprintBindings: [PopopxMeshFingerprintBinding]?
     }
 
     /// Backup before write: the payload currently in the Keychain is read first and put back if
     /// the new one is refused, so a failed upgrade leaves the table exactly as it was. The table
     /// is only swapped in memory once the Keychain has accepted it — the two copies cannot drift.
-    private func writeThrough(_ next: [String: PopopxMeshContactMapping]) throws(IdentityMappingError) {
+    private func writeThrough(
+        _ next: [String: PopopxMeshContactMapping],
+        fingerprintBindings nextFingerprints: [String: PopopxMeshFingerprintBinding]? = nil
+    ) throws(IdentityMappingError) {
         if let issue = payloadIssue {
             PopopxMeshLog.store.error(
                 "🚫 write refused, stored payload preserved: \(String(describing: issue), privacy: .public)"
@@ -386,7 +537,15 @@ public actor IdentityMappingStore {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
-            payload = try encoder.encode(Snapshot(schemaVersion: 1, mappings: sorted))
+            let fingerprints = (nextFingerprints ?? fingerprintBindings).values
+                .sorted { $0.meshFingerprintHex < $1.meshFingerprintHex }
+            payload = try encoder.encode(
+                Snapshot(
+                    schemaVersion: 1,
+                    mappings: sorted,
+                    fingerprintBindings: fingerprints.isEmpty ? nil : fingerprints
+                )
+            )
         } catch {
             throw .payloadRejected(reason: Self.describe(error))
         }
@@ -413,6 +572,7 @@ public actor IdentityMappingStore {
             throw .keychainWriteFailed(reason: Self.describe(error))
         }
         apply(next)
+        if let nextFingerprints { fingerprintBindings = nextFingerprints }
     }
 
     private func loadIfNeeded() {
@@ -432,7 +592,10 @@ public actor IdentityMappingStore {
             decoder.dateDecodingStrategy = .iso8601
             let snapshot = try decoder.decode(Snapshot.self, from: payload)
             apply(Dictionary(uniqueKeysWithValues: snapshot.mappings.map { ($0.meshPublicKeyHex, $0) }))
-            PopopxMeshLog.store.info("📖 identity map loaded — \(snapshot.mappings.count, privacy: .public) binding(s)")
+            fingerprintBindings = Dictionary(
+                uniqueKeysWithValues: (snapshot.fingerprintBindings ?? []).map { ($0.meshFingerprintHex, $0) }
+            )
+            PopopxMeshLog.store.info("📖 identity map loaded — \(snapshot.mappings.count, privacy: .public) binding(s), \(self.fingerprintBindings.count, privacy: .public) fingerprint(s)")
         } catch {
             preservedPayload = payload
             payloadIssue = .undecodablePayload(byteCount: payload.count)

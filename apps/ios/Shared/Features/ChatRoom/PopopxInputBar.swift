@@ -146,6 +146,17 @@ struct PopopxMeshEligibility: Equatable {
     var networkConnected: Bool?
     /// The number of messages already in the offline fallback queue that have not received an ACK — the only data source of the grey `clock`.
     var queuedCount = 0
+    /// Module 5's latest routing verdict. Used only to follow a relay timeout that already stepped over to Bluetooth for this same peer.
+    var routingStatus: PopopxRoutingStatus = .pathUnknown
+
+    /// The peer whose relay attempt has already fallen back to Bluetooth, when module 5 says so.
+    var relayFallbackPeerKey: String? {
+        switch routingStatus {
+        case let .dualChannel(peerMeshPublicKeyHex): return peerMeshPublicKeyHex
+        case let .meshOnly(peerMeshPublicKeyHex): return peerMeshPublicKeyHex
+        default: return nil
+        }
+    }
 
     /// Whether Bluetooth can carry a message away at this moment.
     var isMeshCapable: Bool {
@@ -433,10 +444,12 @@ enum PopopxComposerRouting {
     /// because that information is a state, not a verdict about one particular message.
     static func channel(eligibility: PopopxMeshEligibility, ttlSeconds: Int?, hops: Int?) -> PopopxComposerChannel {
         guard ttlSeconds == nil, eligibility.fuseOn, eligibility.isMeshCapable else { return .smp }
+        let relayFellBack = eligibility.relayFallbackPeerKey != nil
+            && eligibility.relayFallbackPeerKey == eligibility.reachableMeshKey
         switch eligibility.networkConnected {
-        case true: return .smp
+        case true: return relayFellBack ? .mesh(hops: hops) : .smp
         case false: return .mesh(hops: hops)
-        case nil: return .undetermined
+        case nil: return relayFellBack ? .mesh(hops: hops) : .undetermined
         }
     }
 }
@@ -481,6 +494,18 @@ final class PopopxInputBarModel: ObservableObject {
         }
     }
 
+    /// Follows module 5's routing verdict while the bar is mounted, so a relay timeout that
+    /// already stepped over to Bluetooth flips the capsule without waiting for the next poll.
+    func observeRouting() async {
+        let stream = await PopopxMeshRuntime.shared.router.statusChanges()
+        for await status in stream {
+            if Task.isCancelled { break }
+            var next = eligibility
+            next.routingStatus = status
+            if next != eligibility { eligibility = next }
+        }
+    }
+
     /// One batched read, four hops at most, happening only when the session opens and on the 5 s tick - never on the keypress path.
     ///
     /// The ordering of the verdicts copies module 5's `predictBluetooth` (`PopopxMessageRouter.swift:1054`-`:1063`) exactly:
@@ -496,7 +521,27 @@ final class PopopxInputBarModel: ObservableObject {
             return snapshot
         }
         let judge = PopopxBluetoothHealthJudge(monitor: runtime.healthMonitor)
-        let hexes = await runtime.mappingStore.meshPublicKeyHexes(forContactId: contactId)
+        var hexes = await runtime.mappingStore.meshPublicKeyHexes(forContactId: contactId)
+        if hexes.isEmpty {
+            let fingerprints = await runtime.mappingStore.fingerprintBindings(forContactId: contactId)
+            if !fingerprints.isEmpty {
+                for node in await runtime.healthMonitor.allNodes() {
+                    guard let hex = node.meshPublicKeyHex,
+                          let key = Data(popopxHex: hex) else { continue }
+                    let fingerprint = PopopxMeshIdentity.fingerprintHex(publicKey: key)
+                    guard let bound = fingerprints.first(where: { $0.meshFingerprintHex == fingerprint }) else { continue }
+                    if (try? await runtime.mappingStore.bind(
+                        contactId: contactId,
+                        meshPublicKeyHex: hex,
+                        nickname: bound.nickname,
+                        meshFingerprintHex: fingerprint
+                    )) != nil {
+                        hexes = await runtime.mappingStore.meshPublicKeyHexes(forContactId: contactId)
+                    }
+                    break
+                }
+            }
+        }
         snapshot.bindingLoaded = true
         snapshot.meshPublicKeyHex = hexes.first
         let radio = await judge.radioState
@@ -517,6 +562,7 @@ final class PopopxInputBarModel: ObservableObject {
         // nil is left exactly as it is: that means "not reported yet", not "disconnected".
         snapshot.networkConnected = await NetworkStateMonitor.shared.currentPath()?.isConnected
         snapshot.queuedCount = await runtime.router.pendingMessageCount
+        snapshot.routingStatus = await runtime.router.currentStatus()
         return snapshot
     }
 }
@@ -763,6 +809,7 @@ struct PopopxInputBar: View {
             await model.refresh(contactId: context.contactId)
         }
         .task(id: runtime.isFuseOn) { await model.poll(contactId: context.contactId) }
+        .task(id: runtime.isFuseOn) { await model.observeRouting() }
     }
 
     // MARK: Assistant vs keyboard
@@ -864,13 +911,8 @@ struct PopopxInputBar: View {
             Label("Online encryption · SMP", systemImage: "lock.shield.fill")
                 .font(PopopxType.microTag)
                 .foregroundStyle(PopopxPalette.brand)
-        case let .mesh(hops):
-            // The closure returns `LocalizedStringKey` explicitly: the type of the whole expression decides which `Label` overload is taken,
-            // and landing on `String` is the same as not localizing.
-            Label(
-                hops.map { (n: Int) -> LocalizedStringKey in "Mesh offline · \(n) hops" } ?? "Mesh offline",
-                systemImage: "antenna.radiowaves.left.and.right"
-            )
+        case .mesh:
+            Label("Bluetooth direct", systemImage: "antenna.radiowaves.left.and.right")
                 .font(PopopxType.microTag)
                 .foregroundStyle(PopopxPalette.meshInk)
         case .undetermined:
@@ -892,6 +934,13 @@ struct PopopxInputBar: View {
                 ? NSLocalizedString("If the internet does not acknowledge within 3 seconds it is also sent over Bluetooth", comment: "composer channel strip")
                 : nil
         case .mesh:
+            if model.eligibility.networkConnected == true {
+                let key = model.eligibility.reachableMeshKey ?? ""
+                return String(
+                    format: NSLocalizedString("The public network is slow — also sending over Bluetooth mesh (%@)", comment: "composer channel strip"),
+                    String(key.prefix(8))
+                )
+            }
             return NSLocalizedString("No internet connection; this message will be relayed over Bluetooth", comment: "composer channel strip")
         case .undetermined:
             return nil

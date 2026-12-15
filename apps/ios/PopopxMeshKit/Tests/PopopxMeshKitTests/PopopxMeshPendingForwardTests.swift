@@ -192,7 +192,7 @@ func groupSendIsHeldThenFlushedOnce() async throws {
     let sent = try #require(transport.packets(of: .groupMessage).first)
     // What went out is what was held: same flood TTL, same ciphertext.
     #expect(sent.isBroadcast)
-    #expect(sent.ttl == PopopxMeshConfig().ttlDefault)
+    #expect(sent.ttl == UInt8(PopopxMeshHopPolicy.defaultHopTTL))
 
     // A second writability signal — the drain of a write queue, which CoreBluetooth reports per frame —
     // must not resend the message the neighbour already has.

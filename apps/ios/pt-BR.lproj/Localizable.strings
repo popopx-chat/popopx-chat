@@ -6005,3 +6005,11 @@
 "AI compute" = "Computação de IA";
 "Awaiting confirmation" = "Aguardando confirmação";
 "Fulfilled" = "Concluído";
+
+/* Mesh hop limit, anonymous bridge and near-field channel */
+"Bluetooth direct" = "Bluetooth direto";
+"Sent via a nearby online relay" = "Enviado por um relé online próximo";
+"Default hop limit" = "Limite de saltos padrão";
+"Allow anonymous Internet bridge for nearby offline devices" = "Permitir ponte anônima à Internet para dispositivos offline próximos";
+"Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "O limite de saltos padrão controla quantos saltos de relé Bluetooth uma nova mensagem pode percorrer (1...7, padrão 5; teto rígido 7). A ponte anônima só encaminha pequenos envelopes de texto/controle que já carregam um cabeçalho de entrega SMP válido e nunca pacotes somente mesh local.";
+"Advanced" = "Avançado";

@@ -10266,3 +10266,11 @@ alert title */
 "AI compute" = "Obliczenia AI";
 "Awaiting confirmation" = "Oczekiwanie na potwierdzenie";
 "Fulfilled" = "Zrealizowane";
+
+/* Mesh hop limit, anonymous bridge and near-field channel */
+"Bluetooth direct" = "Bluetooth bezpośredni";
+"Sent via a nearby online relay" = "Wysłano przez pobliską przekaźnię online";
+"Default hop limit" = "Domyślny limit skoków";
+"Allow anonymous Internet bridge for nearby offline devices" = "Zezwalaj na anonimowy most internetowy dla pobliskich urządzeń offline";
+"Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Domyślny limit skoków określa, ile skoków przekaźnika Bluetooth może pokonać nowa wiadomość (1...7, domyślnie 5; twardy limit 7). Anonimowy most przekazuje tylko małe koperty tekstowe/sterujące z ważnym nagłówkiem dostarczenia SMP i nigdy pakietów tylko lokalnego mesha.";
+"Advanced" = "Zaawansowane";

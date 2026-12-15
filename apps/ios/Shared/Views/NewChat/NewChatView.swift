@@ -972,6 +972,7 @@ extension PopopxInviteShare {
             fullLink: link.connFullLink,
             shortLink: link.connShortLink,
             short: short,
+            meshFingerprintHex: PopopxMeshEngine.localMeshFingerprintHex(),
             seal: PopopxInviteSealCache.link(forURI:)
         )
     }
@@ -1307,6 +1308,14 @@ private func showPrepareContactAlert(
             Task {
                 do {
                     let chat = try await apiPrepareContact(connLink: connectionLink, contactShortLinkData: contactShortLinkData, verifiedDomain: verifiedDomain)
+                    if case let .direct(contact) = chat.chatInfo {
+                        await PopopxMeshInviteFingerprintBinder.shared.bindPending(
+                            contactId: contact.contactId,
+                            connId: contact.activeConn?.connId,
+                            links: [connectionLink.connFullLink, connectionLink.connShortLink, contact.contactLink].compactMap { $0 },
+                            nickname: contact.profile.displayName
+                        )
+                    }
                     await MainActor.run {
                         ChatModel.shared.addChat(Chat(chat))
                         openKnownChat(chat.id, dismiss: dismiss, cleanup: cleanup)
@@ -1493,6 +1502,7 @@ func planAndConnect(
     // scanned, tapped and universal-link invites then behave identically, instead of one route working
     // and another reporting the same link as invalid.
     let plainLink: String
+    let scannedMeshFingerprint: String?
     if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(shortOrFullLink) {
         guard let opened = PopopxOpaqueInviteCodec.uriIfOpaqueLink(shortOrFullLink),
               PopopxOpaqueInviteCodec.isConnectableOpened(opened) else {
@@ -1503,10 +1513,18 @@ func planAndConnect(
             )
             return
         }
-        plainLink = opened
+        let extracted = PopopxInviteMeshFingerprint.extract(from: opened)
+        plainLink = extracted.cleanURI
+        scannedMeshFingerprint = extracted.meshFingerprintHex
     } else {
-        plainLink = shortOrFullLink
+        let extracted = PopopxInviteMeshFingerprint.extract(from: shortOrFullLink)
+        plainLink = extracted.cleanURI
+        scannedMeshFingerprint = extracted.meshFingerprintHex
     }
+    PopopxMeshInviteFingerprintBinder.shared.register(
+        links: [shortOrFullLink, plainLink],
+        fingerprint: scannedMeshFingerprint
+    )
     switch strConnectTarget(plainLink) {
     case let .link(_, linkType, _):
         if linkType == .relay {
@@ -1545,6 +1563,10 @@ func planAndConnect(
             if let result {
                 let connectionLink = result.connLink
                 let connectionPlan = result.connectionPlan
+                PopopxMeshInviteFingerprintBinder.shared.register(
+                    links: [connectionLink.connFullLink, connectionLink.connShortLink].compactMap { $0 },
+                    fingerprint: scannedMeshFingerprint
+                )
                 let planPopopxName = result.planPopopxName
                 // the name can also resolve to the other kind; its type picks the verb, its short form the label and target
                 let connectOtherLink = result.otherPopopxName?.shortStr
@@ -1901,6 +1923,10 @@ private func connectViaLink(
             ConnectProgressManager.shared.stopConnectProgress()
         }
         if let (connReqType, pcc) = connectResult {
+            let pendingFingerprint = PopopxMeshInviteFingerprintBinder.shared.lookup(
+                links: [connectionLink.connFullLink, connectionLink.connShortLink].compactMap { $0 }
+            )
+            PopopxMeshInviteFingerprintBinder.shared.register(connId: pcc.pccConnId, fingerprint: pendingFingerprint)
             await MainActor.run {
                 ChatModel.shared.updateContactConnection(pcc)
             }

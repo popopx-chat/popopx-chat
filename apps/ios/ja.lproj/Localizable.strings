@@ -7485,3 +7485,11 @@ server test failure */
 "AI compute" = "AI コンピュート";
 "Awaiting confirmation" = "確認待ち";
 "Fulfilled" = "履行済み";
+
+/* Mesh hop limit, anonymous bridge and near-field channel */
+"Bluetooth direct" = "Bluetooth 近距離直通";
+"Sent via a nearby online relay" = "近くのオンライン中継ノード経由で送信";
+"Default hop limit" = "デフォルトのホップ上限";
+"Allow anonymous Internet bridge for nearby offline devices" = "近くのオフライン端末のために匿名の中継を許可";
+"Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "デフォルトのホップ上限は、新しいメッセージが経由できる Bluetooth 中継ホップ数を制御します（1...7、デフォルト 5、上限 7）。匿名中継は、有効な SMP 配送ヘッダーを含む小さなテキスト／制御エンベロープのみを転送し、ローカルメッシュ専用パケットは決して転送しません。";
+"Advanced" = "詳細設定";

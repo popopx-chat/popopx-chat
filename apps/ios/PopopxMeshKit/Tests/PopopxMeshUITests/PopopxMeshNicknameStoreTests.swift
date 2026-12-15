@@ -241,13 +241,13 @@ struct PopopxMeshPlazaModelTests {
         #expect(model.posts.map(\.text) == ["first"])
     }
 
-    @Test("The scope line is the TTL the config carries, stated as a radius")
+    @Test("The scope line is the hop policy default, stated as a radius")
     func scopeIsFromConfig() throws {
         let made = try makeModel(label: "plaza-scope")
         let model = made.0
         defer { made.2.remove() }
 
-        let hops = Int(PopopxMeshConfig.default.ttlDefault)
+        let hops = PopopxMeshHopPolicy.defaultHopTTL
         #expect(model.scopeDescription == PopopxMeshReachEstimate.description(hops: hops))
         #expect(PopopxMeshReachEstimate.metres(hops: 7) == 7 * PopopxMeshReachEstimate.metresPerHop)
         #expect(PopopxMeshReachEstimate.radius(hops: 34) == "1.0 km")

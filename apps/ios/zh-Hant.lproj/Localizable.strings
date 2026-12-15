@@ -11021,3 +11021,11 @@ alert title */
 "AI compute" = "AI 運算";
 "Awaiting confirmation" = "等待確認";
 "Fulfilled" = "已履行";
+
+/* Mesh hop limit, anonymous bridge and near-field channel */
+"Bluetooth direct" = "藍牙近場直連";
+"Sent via a nearby online relay" = "已透過近場聯網節點中繼發出";
+"Default hop limit" = "預設跳數上限";
+"Allow anonymous Internet bridge for nearby offline devices" = "允許為近場離線裝置提供匿名網路擺渡";
+"Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "預設跳數上限控制新訊息可經過的藍牙中繼跳數（1...7，預設 5；硬上限 7）。匿名擺渡僅轉發已攜帶合法 SMP 投遞標頭的小型文字／控制信封，絕不轉發僅限本機 Mesh 的封包。";
+"Advanced" = "進階";

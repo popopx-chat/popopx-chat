@@ -391,3 +391,11 @@
 "Off by default. Shard sharing uses the POPOPX encrypted relay so peers never see your IP. Direct connections are used only on the same local Wi-Fi with a nearby Cabin peer, or when you turn this on." = "Off by default. Shard sharing uses the POPOPX encrypted relay so peers never see your IP. Direct connections are used only on the same local Wi-Fi with a nearby Cabin peer, or when you turn this on.";
 "Only members who follow this channel can request its encrypted fragments; cross-channel subscription lists are never shared." = "Only members who follow this channel can request its encrypted fragments; cross-channel subscription lists are never shared.";
 "Cached fragments are ciphertext only and are cleaned up automatically: oldest unused fragments are evicted first, and every fragment expires after 24 hours." = "Cached fragments are ciphertext only and are cleaned up automatically: oldest unused fragments are evicted first, and every fragment expires after 24 hours.";
+
+/* Mesh hop limit, anonymous bridge and near-field channel */
+"Bluetooth direct" = "Bluetooth direct";
+"Sent via a nearby online relay" = "Sent via a nearby online relay";
+"Default hop limit" = "Default hop limit";
+"Allow anonymous Internet bridge for nearby offline devices" = "Allow anonymous Internet bridge for nearby offline devices";
+"Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets.";
+"Advanced" = "Advanced";

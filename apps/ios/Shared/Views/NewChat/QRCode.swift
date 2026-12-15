@@ -51,7 +51,11 @@ struct POPOPXCreatedLinkQRCode: View {
 /// the codec refuses it. Migration file links and relay addresses are not connection addresses and
 /// must not be passed here — they are consumed in their plain form by other parsers.
 func popopxSharedLink(_ uri: String) -> String {
-    PopopxInviteShare.sharedLink(forURI: uri, seal: PopopxInviteSealCache.link(forURI:))
+    PopopxInviteShare.sharedLink(
+        forURI: uri,
+        meshFingerprintHex: PopopxMeshEngine.localMeshFingerprintHex(),
+        seal: PopopxInviteSealCache.link(forURI:)
+    )
 }
 
 struct POPOPXLinkQRCode: View {

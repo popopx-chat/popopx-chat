@@ -383,6 +383,14 @@ public protocol PopopxBluetoothJudging: Sendable {
     func setDeliveryFailureHandler(
         _ handler: (@Sendable (PopopxBluetoothDeliveryFailure) async -> Void)?
     ) async
+
+    /// Mesh public keys the radio currently knows about, used to resolve a contact that was bound
+    /// by `mesh_fp` alone (invite QR scanned before the first Bluetooth sighting).
+    func observedMeshPublicKeyHexes() async -> [String]
+}
+
+public extension PopopxBluetoothJudging {
+    func observedMeshPublicKeyHexes() async -> [String] { [] }
 }
 
 /// The production judge: module 4's `BluetoothHealthMonitor`, reached through the three calls that
@@ -409,6 +417,10 @@ public struct PopopxBluetoothHealthJudge: PopopxBluetoothJudging {
         _ handler: (@Sendable (PopopxBluetoothDeliveryFailure) async -> Void)?
     ) async {
         await monitor.setDeliveryFailureHandler(handler)
+    }
+
+    public func observedMeshPublicKeyHexes() async -> [String] {
+        await monitor.allNodes().compactMap(\.meshPublicKeyHex)
     }
 }
 
@@ -508,6 +520,7 @@ public actor PopopxMessageRouter {
     private let health: any PopopxBluetoothJudging
     private let store: IdentityMappingStore
     private let deduplicator: PopopxMeshDeduplicator
+    private let sharedDeduplicator: PopopxSharedMessageDeduplicator
     private let config: PopopxMeshConfig
     private let clock: PopopxRoutingClock
 
@@ -548,6 +561,7 @@ public actor PopopxMessageRouter {
         health: any PopopxBluetoothJudging = PopopxBluetoothHealthJudge(),
         store: IdentityMappingStore = .shared,
         deduplicator: PopopxMeshDeduplicator = PopopxMeshDeduplicator(),
+        sharedDeduplicator: PopopxSharedMessageDeduplicator = .shared,
         config: PopopxMeshConfig = .default,
         clock: PopopxRoutingClock = .wall,
         queueURL: URL? = nil,
@@ -559,6 +573,7 @@ public actor PopopxMessageRouter {
         self.health = health
         self.store = store
         self.deduplicator = deduplicator
+        self.sharedDeduplicator = sharedDeduplicator
         self.config = config
         self.clock = clock
         self.queueURL = queueURL
@@ -763,7 +778,7 @@ public actor PopopxMessageRouter {
         var contactId = binding.contactId
         if contactId == nil, let peerMeshPublicKeyHex = peerMeshKey {
             // The failure callback only knows the mesh key; module 1 turns it into the SMP address.
-            contactId = await store.contactId(forMeshPublicKeyHex: peerMeshPublicKeyHex)
+            contactId = await store.resolveContactId(forMeshPublicKeyHex: peerMeshPublicKeyHex)
         }
         let online = await isConnected()
 
@@ -993,7 +1008,9 @@ public actor PopopxMessageRouter {
     /// ledger — `PopopxMeshDeduplicator` is the thing that decides, keyed by the id the sender minted
     /// and reuses verbatim across Bluetooth and SMP.
     public func shouldDeliver(messageId: String) async -> Bool {
-        await deduplicator.noteMessage(id: messageId)
+        guard await deduplicator.noteMessage(id: messageId) else { return false }
+        guard await sharedDeduplicator.claim(id: messageId) else { return false }
+        return true
     }
 
     /// Records an offline Bluetooth message for its recipient, answering `false` — and storing nothing —
@@ -1065,10 +1082,33 @@ public actor PopopxMessageRouter {
     private func resolveBinding(for target: PopopxRouteTarget) async -> Binding {
         switch target {
         case let .contactId(contactId):
+            var keys = await store.meshPublicKeyHexes(forContactId: contactId)
+            if keys.isEmpty {
+                let fingerprints = await store.fingerprintBindings(forContactId: contactId)
+                if !fingerprints.isEmpty {
+                    let observed = await health.observedMeshPublicKeyHexes()
+                    for hex in observed {
+                        guard let data = Data(popopxHex: hex) else { continue }
+                        let candidate = PopopxMeshIdentity.fingerprintHex(publicKey: data)
+                        guard let bound = fingerprints.first(where: { $0.meshFingerprintHex == candidate }) else {
+                            continue
+                        }
+                        if (try? await store.bind(
+                            contactId: contactId,
+                            meshPublicKeyHex: hex,
+                            nickname: bound.nickname,
+                            meshFingerprintHex: candidate
+                        )) != nil {
+                            keys = await store.meshPublicKeyHexes(forContactId: contactId)
+                        }
+                        break
+                    }
+                }
+            }
             return Binding(
                 target: target,
                 contactId: contactId,
-                meshPublicKeyHexes: await store.meshPublicKeyHexes(forContactId: contactId)
+                meshPublicKeyHexes: keys
             )
         case let .tempConnId(tempConnId):
             let rows = await store.pendingMappings(forTempConnId: tempConnId)
@@ -1079,10 +1119,14 @@ public actor PopopxMessageRouter {
             )
         case let .meshPublicKeyHex(hex):
             let mapping = await store.mapping(forMeshPublicKeyHex: hex)
+            var contactId = mapping?.contactId
+            if contactId == nil {
+                contactId = await store.resolveContactId(forMeshPublicKeyHex: hex)
+            }
             return Binding(
                 target: target,
-                contactId: mapping?.contactId,
-                meshPublicKeyHexes: mapping == nil ? [] : [hex]
+                contactId: contactId,
+                meshPublicKeyHexes: (mapping == nil && contactId == nil) ? [] : [hex]
             )
         }
     }

@@ -130,6 +130,8 @@ public final class PopopxMeshSettingsModel: ObservableObject {
     /// The fuse's own report, re-read on every refresh: this page is where a user comes to check
     /// that switching the mesh off really did stop the Bluetooth work.
     @Published public private(set) var activity: PopopxMeshActivitySnapshot
+    @Published public private(set) var defaultHopTTL: Int
+    @Published public private(set) var allowAnonymousBridge: Bool
 
     private let store: any PopopxMeshBindingObserving
     private let pairing: (any PopopxMeshPairingForgetting)?
@@ -150,6 +152,8 @@ public final class PopopxMeshSettingsModel: ObservableObject {
         self.pairing = pairing
         self.killSwitch = killSwitch
         self.pairingPolicy = .manualConfirm
+        self.defaultHopTTL = PopopxMeshAdvancedSettings.defaultHopTTL()
+        self.allowAnonymousBridge = PopopxMeshAdvancedSettings.allowAnonymousBridge()
         self.activity = PopopxMeshActivitySnapshot(
             phase: .off,
             persistedSwitch: false,
@@ -173,6 +177,8 @@ public final class PopopxMeshSettingsModel: ObservableObject {
     /// Pulls what the store owns. Called on appear and after every write, so the page cannot drift.
     public func refresh() async {
         pairingPolicy = await store.pairingPolicy()
+        defaultHopTTL = PopopxMeshAdvancedSettings.defaultHopTTL()
+        allowAnonymousBridge = PopopxMeshAdvancedSettings.allowAnonymousBridge()
         bindings = await store.allMappings().map(PopopxMeshBindingSummary.init)
         if let killSwitch {
             activity = await killSwitch.verifiedActivitySnapshot()
@@ -192,6 +198,19 @@ public final class PopopxMeshSettingsModel: ObservableObject {
         pairingPolicy = policy
         PopopxMeshLog.pairing.info("⚙️ mesh settings: policy = \(policy.rawValue, privacy: .public)")
         await refresh()
+    }
+
+    public func updateDefaultHopTTL(_ value: Int) async {
+        let clamped = PopopxMeshHopPolicy.clamped(value)
+        PopopxMeshAdvancedSettings.setDefaultHopTTL(clamped)
+        defaultHopTTL = clamped
+        await PopopxMeshEngine.shared.setDefaultHopTTL(clamped)
+    }
+
+    public func updateAllowAnonymousBridge(_ enabled: Bool) async {
+        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(enabled)
+        allowAnonymousBridge = enabled
+        PopopxMeshLog.route.info("⚙️ mesh settings: anonymous bridge = \(enabled, privacy: .public)")
     }
 
     /// Global kill switch, through the fuse — the only component allowed to start or stop a radio.
@@ -308,6 +327,41 @@ public struct MeshPrivacySettingsView: View {
                 )
                 + Text("\nCurrently: ")
                 + Text(verbatim: MeshPrivacySettingsView.words(for: model.activity))
+            }
+
+            Section {
+                settingsRow("arrow.triangle.branch") {
+                    Picker(
+                        "Default hop limit",
+                        selection: Binding(
+                            get: { model.defaultHopTTL },
+                            set: { value in
+                                Task { await model.updateDefaultHopTTL(value) }
+                            }
+                        )
+                    ) {
+                        ForEach(1...PopopxMeshHopPolicy.maxHopTTL, id: \.self) { hops in
+                            Text(verbatim: "\(hops)").tag(hops)
+                        }
+                    }
+                }
+                settingsRow("network") {
+                    Toggle(
+                        "Allow anonymous Internet bridge for nearby offline devices",
+                        isOn: Binding(
+                            get: { model.allowAnonymousBridge },
+                            set: { enabled in
+                                Task { await model.updateAllowAnonymousBridge(enabled) }
+                            }
+                        )
+                    )
+                }
+            } header: {
+                Text("Advanced")
+            } footer: {
+                Text(
+                    "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets."
+                )
             }
 
             Section {

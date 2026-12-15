@@ -727,7 +727,7 @@ func keylessNodeRelaysTheFlood() async throws {
     // A broadcast at the config's TTL, with the 16-byte group id in the clear so a relay can dedup it
     // without being able to read it.
     #expect(original.isBroadcast)
-    #expect(original.ttl == config.ttlDefault)
+    #expect(original.ttl == UInt8(PopopxMeshHopPolicy.defaultHopTTL))
     #expect(original.payload.contains(Data([0x01, 0x00, 0x10])))
     // The speaker's own hub got exactly one — its local copy — and nothing came back.
     #expect(log.messageCount == 0)
@@ -739,7 +739,7 @@ func keylessNodeRelaysTheFlood() async throws {
     let relayed = try #require(relayTransport.packets(of: .groupMessage).first)
     // TTL down by one and the payload byte-identical: a relay that rewrote the ciphertext would break
     // every member downstream.
-    #expect(relayed.ttl == config.ttlDefault - 1)
+    #expect(relayed.ttl == UInt8(PopopxMeshHopPolicy.defaultHopTTL - 1))
     #expect(relayed.payload == original.payload)
     #expect(relayed.senderID == original.senderID)
     #expect(relayed.packetID == original.packetID)

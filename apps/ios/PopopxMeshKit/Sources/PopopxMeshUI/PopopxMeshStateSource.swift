@@ -39,18 +39,23 @@ public struct PopopxMeshStreamState: Hashable, Sendable {
     /// the timeline marks with the grey clock.
     public let awaitingRelayMessageIDs: Set<String>
 
+    /// ids an online neighbour confirmed it handed to the target SMP queue (`bridged_ack`).
+    public let bridgedMessageIDs: Set<String>
+
     public init(
         radioState: PopopxBluetoothState = .unknown,
         peers: [PopopxMeshPeer] = [],
         privateMessages: [PopopxMeshTimelineMessage] = [],
         broadcasts: [PopopxMeshTimelineMessage] = [],
-        awaitingRelayMessageIDs: Set<String> = []
+        awaitingRelayMessageIDs: Set<String> = [],
+        bridgedMessageIDs: Set<String> = []
     ) {
         self.radioState = radioState
         self.peers = peers
         self.privateMessages = privateMessages
         self.broadcasts = broadcasts
         self.awaitingRelayMessageIDs = awaitingRelayMessageIDs
+        self.bridgedMessageIDs = bridgedMessageIDs
     }
 
     public func peer(withHex hex: String) -> PopopxMeshPeer? {
@@ -279,6 +284,14 @@ public final class PopopxMeshStateSource: ObservableObject, PopopxMeshSwitchable
             var relayIDs = state.awaitingRelayMessageIDs
             relayIDs.insert(messageId)
             publish(relayIDs: relayIDs)
+        case let .bridgedAck(ack):
+            guard ack.accepted else { break }
+            var relayIDs = state.awaitingRelayMessageIDs
+            relayIDs.remove(ack.messageId)
+            var bridged = state.bridgedMessageIDs
+            if bridged.count > 256 { bridged.removeAll() }
+            bridged.insert(ack.messageId)
+            publish(relayIDs: relayIDs, bridgedIDs: bridged)
         }
     }
 
@@ -298,14 +311,16 @@ public final class PopopxMeshStateSource: ObservableObject, PopopxMeshSwitchable
         peers: [PopopxMeshPeer]? = nil,
         privateMessages: [PopopxMeshTimelineMessage]? = nil,
         broadcasts: [PopopxMeshTimelineMessage]? = nil,
-        relayIDs: Set<String>? = nil
+        relayIDs: Set<String>? = nil,
+        bridgedIDs: Set<String>? = nil
     ) {
         state = PopopxMeshStreamState(
             radioState: radioState ?? state.radioState,
             peers: peers ?? state.peers,
             privateMessages: privateMessages ?? state.privateMessages,
             broadcasts: broadcasts ?? state.broadcasts,
-            awaitingRelayMessageIDs: relayIDs ?? state.awaitingRelayMessageIDs
+            awaitingRelayMessageIDs: relayIDs ?? state.awaitingRelayMessageIDs,
+            bridgedMessageIDs: bridgedIDs ?? state.bridgedMessageIDs
         )
         mailbox.yield(state)
     }

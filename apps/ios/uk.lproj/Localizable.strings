@@ -10214,3 +10214,11 @@ alert title */
 "AI compute" = "ШІ-обчислення";
 "Awaiting confirmation" = "Очікує підтвердження";
 "Fulfilled" = "Виконано";
+
+/* Mesh hop limit, anonymous bridge and near-field channel */
+"Bluetooth direct" = "Прямий Bluetooth";
+"Sent via a nearby online relay" = "Надіслано через найближчий онлайн-ретранслятор";
+"Default hop limit" = "Типове обмеження переходів";
+"Allow anonymous Internet bridge for nearby offline devices" = "Дозволити анонімний інтернет-шлюз для найближчих офлайн-пристроїв";
+"Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Типове обмеження переходів визначає, скільки Bluetooth-переходів може пройти нове повідомлення (1...7, типово 5; жорстка межа 7). Анонімний шлюз пересилає лише невеликі текстові/керівні конверти з чинним заголовком доставки SMP і ніколи — пакети лише локальної сітки.";
+"Advanced" = "Додатково";

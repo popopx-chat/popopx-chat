@@ -2881,6 +2881,13 @@ class ChatReceiver {
     }
 }
 
+/// Stable key for the app's row stream: the shared ledger is claimed before any row, unread
+/// counter, sound or auto-download side effect, so a replayed or cross-channel duplicate is inert.
+private func appChatItemDedupID(user: UserRef, chatInfo: ChatInfo, item: ChatItem) -> String {
+    let updatedMs = Int64(item.meta.updatedAt.timeIntervalSince1970 * 1000)
+    return "app:\(user.userId):\(chatInfo.chatType.rawValue):\(chatInfo.apiId):\(item.meta.itemId):\(updatedMs)"
+}
+
 // Spec: spec/api.md#processReceivedMsg
 func processReceivedMsg(_ res: ChatEvent) async {
     let m = ChatModel.shared
@@ -2894,6 +2901,12 @@ func processReceivedMsg(_ res: ChatEvent) async {
         }
     case let .contactConnected(user, contact, _):
         if active(user) && contact.directOrUsed {
+            await PopopxMeshInviteFingerprintBinder.shared.bindPending(
+                contactId: contact.contactId,
+                connId: contact.activeConn?.connId,
+                links: [contact.contactLink].compactMap { $0 },
+                nickname: contact.profile.displayName
+            )
             await MainActor.run {
                 // A redemption's one-time connection: register the temporary contact BEFORE `updateContact`
                 // inserts its chat row, so the row is hidden from birth (`PopopxSystemChatFilter` consults the
@@ -2956,6 +2969,12 @@ func processReceivedMsg(_ res: ChatEvent) async {
         }
     case let .contactSndReady(user, contact):
         if active(user) && contact.directOrUsed {
+            await PopopxMeshInviteFingerprintBinder.shared.bindPending(
+                contactId: contact.contactId,
+                connId: contact.activeConn?.connId,
+                links: [contact.contactLink].compactMap { $0 },
+                nickname: contact.profile.displayName
+            )
             await MainActor.run {
                 m.updateContact(contact)
                 if let conn = contact.activeConn {
@@ -3026,6 +3045,11 @@ func processReceivedMsg(_ res: ChatEvent) async {
         for chatItem in chatItems {
             let cInfo = chatItem.chatInfo
             let cItem = chatItem.chatItem
+            let dedupID = appChatItemDedupID(user: user, chatInfo: cInfo, item: cItem)
+            guard await PopopxSharedMessageDeduplicator.shared.claim(id: dedupID) else {
+                logger.debug("newChatItems duplicate dropped id=\(dedupID, privacy: .public)")
+                continue
+            }
             await MainActor.run {
                 if active(user) {
                     m.addChatItem(cInfo, cItem)
@@ -3994,6 +4018,10 @@ final class PopopxMeshEngineBackend: PopopxMeshSwitchable, PopopxMeshOutbound, P
 
     func meshSwitchDidTurnOn(nickname: String?) async {
         markExisted()
+        await PopopxMeshEngine.shared.setBridgeOnlineProvider {
+            await NetworkStateMonitor.shared.isConnectedNow()
+        }
+        await PopopxMeshEngine.shared.setBridgeDeliverer(PopopxMeshAppBridgeDeliverer.shared)
         await PopopxMeshEngine.shared.start(nickname: nickname)
     }
 
@@ -4119,6 +4147,138 @@ final class PopopxMeshEngineBackend: PopopxMeshSwitchable, PopopxMeshOutbound, P
 /// started monitor, no mounted notification observer, no running timer, until the persisted key says
 /// on. That is what lets `ChatView`, the settings page and the app root mount against a stable
 /// reference (one line each) instead of branching on the fuse and rebuilding their own view trees.
+/// Carries the optional `mesh_fp` from a scanned invitation into the first connect handshake so the
+/// contact's SMP identity and Bluetooth mesh fingerprint are persisted together. Pending entries are
+/// bounded process memory only; the durable binding lives in `IdentityMappingStore`.
+final class PopopxMeshInviteFingerprintBinder: @unchecked Sendable {
+    static let shared = PopopxMeshInviteFingerprintBinder()
+
+    private let lock = NSLock()
+    private var pendingByLink: [String: String] = [:]
+    private var pendingByConnId: [Int64: String] = [:]
+    private var pendingByContactId: [Int64: String] = [:]
+    private static let maxEntries = 256
+
+    private init() {}
+
+    static func canonicalFingerprint(_ raw: String?) -> String? {
+        guard let fp = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              fp.count == 64,
+              fp.unicodeScalars.allSatisfy({ (0x30...0x39).contains($0.value) || (0x61...0x66).contains($0.value) })
+        else { return nil }
+        return fp
+    }
+
+    private static func keyVariants(_ uri: String) -> [String] {
+        let trimmed = uri.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        var keys = [trimmed]
+        let tappable = PopopxInviteShare.tappable(trimmed)
+        if tappable != trimmed { keys.append(tappable) }
+        return keys
+    }
+
+    func register(links: [String], fingerprint: String?) {
+        guard let fp = Self.canonicalFingerprint(fingerprint) else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        if pendingByLink.count > Self.maxEntries { pendingByLink.removeAll() }
+        for link in links {
+            for key in Self.keyVariants(link) { pendingByLink[key] = fp }
+        }
+    }
+
+    func register(connId: Int64, fingerprint: String?) {
+        guard let fp = Self.canonicalFingerprint(fingerprint) else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        if pendingByConnId.count > Self.maxEntries { pendingByConnId.removeAll() }
+        pendingByConnId[connId] = fp
+    }
+
+    func lookup(links: [String]) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        for link in links {
+            for key in Self.keyVariants(link) {
+                if let fp = pendingByLink[key] { return fp }
+            }
+        }
+        return nil
+    }
+
+    func lookup(contactId: Int64?, connId: Int64?, links: [String]) -> String? {
+        lock.lock()
+        if let contactId, let fp = pendingByContactId[contactId] {
+            lock.unlock()
+            return fp
+        }
+        if let connId, let fp = pendingByConnId[connId] {
+            lock.unlock()
+            return fp
+        }
+        lock.unlock()
+        return lookup(links: links)
+    }
+
+    @discardableResult
+    func bindPending(
+        contactId: Int64,
+        connId: Int64?,
+        links: [String],
+        nickname: String?
+    ) async -> Bool {
+        guard let fp = lookup(contactId: contactId, connId: connId, links: links) else { return false }
+        do {
+            _ = try await IdentityMappingStore.shared.bindFingerprint(
+                contactId: contactId,
+                meshFingerprintHex: fp,
+                nickname: nickname
+            )
+        } catch {
+            PopopxMeshLog.store.error(
+                "mesh_fp bind failed contact=\(contactId, privacy: .public): \(String(describing: error), privacy: .public)"
+            )
+            return false
+        }
+        lock.lock()
+        if pendingByContactId.count > Self.maxEntries { pendingByContactId.removeAll() }
+        pendingByContactId[contactId] = fp
+        lock.unlock()
+        return true
+    }
+}
+
+/// Host seam for the Mesh-to-Internet bridge. The chat core does not expose a raw SMP queue
+/// SEND command, so the default adapter refuses with `delivery_unavailable`; a host or test can
+/// register a transport that places the opaque ciphertext into the target queue.
+final class PopopxMeshAppBridgeDeliverer: PopopxSMPBridgeDelivering, @unchecked Sendable {
+    static let shared = PopopxMeshAppBridgeDeliverer()
+
+    private let lock = NSLock()
+    private var handler: (@Sendable (PopopxMeshBridgeEnvelope) async -> Result<PopopxSMPBridgeReceipt, PopopxMeshBridgeError>)?
+
+    private init() {}
+
+    func register(
+        _ handler: (@Sendable (PopopxMeshBridgeEnvelope) async -> Result<PopopxSMPBridgeReceipt, PopopxMeshBridgeError>)?
+    ) {
+        lock.lock()
+        self.handler = handler
+        lock.unlock()
+    }
+
+    func deliverBridgeEnvelope(
+        _ envelope: PopopxMeshBridgeEnvelope
+    ) async -> Result<PopopxSMPBridgeReceipt, PopopxMeshBridgeError> {
+        lock.lock()
+        let handler = self.handler
+        lock.unlock()
+        guard let handler else { return .failure(.deliveryUnavailable) }
+        return await handler(envelope)
+    }
+}
+
 @MainActor
 final class PopopxMeshRuntime: ObservableObject {
     static let shared = PopopxMeshRuntime()

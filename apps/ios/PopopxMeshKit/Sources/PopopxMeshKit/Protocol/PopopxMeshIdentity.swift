@@ -54,6 +54,20 @@ public struct PopopxMeshIdentity: Sendable {
         PopopxMeshPeerID(publicKey: publicKey)
     }
 
+    /// SHA-256 of the 32-byte X25519 public key, lowercase hex. This is the `mesh_fp` carried in
+    /// invite QR codes and bound to the SMP contact on first connect.
+    public var meshFingerprintHex: String {
+        Self.fingerprintHex(publicKey: publicKey)
+    }
+
+    public static func fingerprintHex(publicKey: Data) -> String {
+        SHA256.hash(data: publicKey).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func isValidMeshFingerprint(_ candidate: String) -> Bool {
+        candidate.count == 64 && candidate.allSatisfy(\.isHexDigit)
+    }
+
     public func keyAgreementPrivateKey() -> Curve25519.KeyAgreement.PrivateKey? {
         try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: privateSeed)
     }

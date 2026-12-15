@@ -310,6 +310,8 @@ public actor BluetoothHealthMonitor {
                     "⚠️ mesh refused broadcast id=\(messageId.prefix(8), privacy: .public) reason=\(String(describing: reason), privacy: .public)"
                 )
             }
+        case .bridgedAck:
+            break
         }
     }
 

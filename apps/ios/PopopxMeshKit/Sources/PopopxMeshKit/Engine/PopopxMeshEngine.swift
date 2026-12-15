@@ -50,6 +50,9 @@ public actor PopopxMeshEngine {
     private let transport: any PopopxBLETransporting
     private let hub: PopopxMeshEventHub
     private let secrets: any PopopxMeshSecretStoring
+    private let riskCounters: PopopxMeshSecurityRiskCounters
+    private let bridgeService: PopopxMeshBridgeService
+    private var defaultHopTTL: Int
 
     private(set) public var identity: PopopxMeshIdentity
 
@@ -101,12 +104,20 @@ public actor PopopxMeshEngine {
         hub: PopopxMeshEventHub = .shared,
         secrets: any PopopxMeshSecretStoring = PopopxMeshKeychain.shared,
         groupStore: PopopxGroupStore? = nil,
-        groupHub: PopopxMeshGroupEventHub = .shared
+        groupHub: PopopxMeshGroupEventHub = .shared,
+        defaultHopTTL: Int? = nil,
+        bridgeService: PopopxMeshBridgeService? = nil,
+        riskCounters: PopopxMeshSecurityRiskCounters = .shared
     ) {
         self.config = config
         self.transport = transport
         self.hub = hub
         self.secrets = secrets
+        self.defaultHopTTL = PopopxMeshHopPolicy.clamped(
+            defaultHopTTL ?? PopopxMeshAdvancedSettings.defaultHopTTL()
+        )
+        self.bridgeService = bridgeService ?? PopopxMeshBridgeService(onlineProvider: { false })
+        self.riskCounters = riskCounters
         self.recentPackets = PopopxMeshDeduplicator(config: config)
         self.fragments = PopopxMeshFragmentAssembler(
             lifetime: config.fragmentLifetime,
@@ -149,6 +160,41 @@ public actor PopopxMeshEngine {
     }
 
     public var localMeshPublicKeyHex: String { identity.meshPublicKeyHex }
+
+    public var localMeshFingerprintHex: String { identity.meshFingerprintHex }
+
+    /// Static identity fingerprint usable from a QR/share path that must not open the radio.
+    public static func localMeshFingerprintHex(
+        secrets: any PopopxMeshSecretStoring = PopopxMeshKeychain.shared
+    ) -> String {
+        loadOrMakeIdentity(secrets: secrets).meshFingerprintHex
+    }
+
+    public var currentDefaultHopTTL: Int { defaultHopTTL }
+
+    public func setDefaultHopTTL(_ value: Int, persist: Bool = true) {
+        let clamped = PopopxMeshHopPolicy.clamped(value)
+        defaultHopTTL = clamped
+        if persist { PopopxMeshAdvancedSettings.setDefaultHopTTL(clamped) }
+    }
+
+    public func setBridgeOnline(_ online: Bool) async {
+        await bridgeService.setOnlineProvider { online }
+    }
+
+    public func setBridgeOnlineProvider(_ provider: @escaping @Sendable () async -> Bool) async {
+        await bridgeService.setOnlineProvider(provider)
+    }
+
+    public func setBridgeDeliverer(_ deliverer: (any PopopxSMPBridgeDelivering)?) async {
+        await bridgeService.setDeliverer(deliverer)
+    }
+
+    public func bridgeServiceHandle() -> PopopxMeshBridgeService { bridgeService }
+
+    public func securityRiskSnapshot() async -> PopopxMeshSecurityRiskSnapshot {
+        await riskCounters.current()
+    }
 
     /// Panic wipe (module 7), the group half. `destroyIdentity()` cannot call this: it is synchronous
     /// and app-facing, while burning group state is an actor hop, a Keychain `removeAll` and a file
@@ -224,12 +270,59 @@ public actor PopopxMeshEngine {
     // MARK: - Outbound
 
     public func send(envelope: PopopxMeshEnvelope, to meshPublicKeyHex: String) async throws(PopopxMeshSendError) {
+        let normalized = envelope.withTransport(hopTTL: defaultHopTTL)
         try await send(
-            plaintext: Self.encode(envelope),
+            plaintext: Self.encode(normalized),
             as: .noiseEncrypted,
             to: meshPublicKeyHex,
             messageId: envelope.id
         )
+    }
+
+    /// Sends a bridgeable opaque envelope over the mesh. It is broadcast when no target mesh key is
+    /// given so any online neighbour may act as the bridge; `hop_ttl` is bounded by the protocol
+    /// ceiling and the payload is never inspected beyond the bridge envelope header.
+    @discardableResult
+    public func sendBridge(
+        envelope: PopopxMeshBridgeEnvelope,
+        toMeshPublicKeyHex: String? = nil
+    ) async throws(PopopxMeshSendError) -> Data {
+        guard running else {
+            throw PopopxMeshSendError(messageId: envelope.messageId, failure: .radioUnavailable(radioState))
+        }
+        guard PopopxMeshHopPolicy.isValid(envelope.hopTTL),
+              !envelope.messageId.isEmpty, envelope.messageId.utf8.count <= PopopxMeshBridgeLimits.maxMessageIdBytes,
+              envelope.ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes,
+              envelope.payloadKind.isSmallPayload,
+              envelope.smpHeader.isValid
+        else {
+            throw PopopxMeshSendError(
+                messageId: envelope.messageId,
+                failure: envelope.ciphertext.count > PopopxMeshBridgeLimits.maxCiphertextBytes
+                    ? .oversized(payloadBytes: envelope.ciphertext.count, limitBytes: PopopxMeshBridgeLimits.maxCiphertextBytes)
+                    : .ttlExhausted
+            )
+        }
+        guard let payload = PopopxMeshBridgeCodec.encode(envelope) else {
+            throw PopopxMeshSendError(messageId: envelope.messageId, failure: .noLinkToPeer)
+        }
+        let peer = toMeshPublicKeyHex.flatMap { peersByHex[$0] }
+        let packet = PopopxMeshPacket(
+            type: PopopxMeshMessageType.meshBridge.rawValue,
+            ttl: UInt8(PopopxMeshHopPolicy.clamped(envelope.hopTTL)),
+            timestamp: PopopxMeshPacket.nowMillis,
+            senderID: identity.peerID.bytes,
+            recipientID: peer?.peerID.bytes,
+            payload: payload
+        )
+        switch await deliver(packet, messageId: envelope.messageId, peer: peer, origin: nil, queueWhenBlocked: true) {
+        case .handedOff:
+            return packet.packetID
+        case .queued:
+            throw PopopxMeshSendError(messageId: envelope.messageId, failure: .pendingForward(queued: pendingForward.count))
+        case let .refused(failure):
+            throw PopopxMeshSendError(messageId: envelope.messageId, failure: failure)
+        }
     }
 
     /// One plaintext, sealed in the Noise session with `meshPublicKeyHex` and put on the radio as
@@ -586,10 +679,11 @@ public actor PopopxMeshEngine {
     /// broadcasts are clamped the way Bitchat clamps them. Directed traffic keeps its TTL: losing
     /// hops there means losing the message.
     private func outboundTTL(broadcast: Bool) -> UInt8 {
-        guard broadcast else { return config.ttlDefault }
+        let base = PopopxMeshHopPolicy.clamped(defaultHopTTL)
+        guard broadcast else { return UInt8(base) }
         let neighbours = peersByHex.values.filter(\.isDirect).count
-        guard neighbours > config.highDegreeThreshold else { return config.ttlDefault }
-        return min(config.ttlDefault, config.denseBroadcastTtlCap)
+        guard neighbours > config.highDegreeThreshold else { return UInt8(base) }
+        return UInt8(min(base, Int(config.denseBroadcastTtlCap)))
     }
 
     // MARK: - Inbound
@@ -602,15 +696,29 @@ public actor PopopxMeshEngine {
         }
         guard packet.senderID.count == PopopxMeshPeerID.byteCount else { return }
         if packet.senderPeerID == identity.peerID { return }
+        guard packet.ttl > 0 else {
+            await riskCounters.recordZeroTTLPacket()
+            return
+        }
+        guard Int(packet.ttl) <= PopopxMeshHopPolicy.maxHopTTL else {
+            await riskCounters.recordHopTTLOverflowPacket()
+            PopopxMeshLog.route.warning(
+                "🛑 packet ttl overflow \(packet.ttl, privacy: .public) > \(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) dropped"
+            )
+            return
+        }
         // The id is claimed, not remembered: taking it up-front put the packet in the flood window
         // before this node knew whether it could do anything with it, and the retransmission that
         // would have finished the job — the sibling fragment of a stream with a hole in it, the copy
         // that arrives after the handshake it was waiting on — carries the same bytes, so it was
         // eaten for the rest of the window. A claim holds for the short window instead, and only a
         // packet this node actually used or forwarded is promoted to the flood memory.
-        guard await recentPackets.claim(packetID: packet.packetID) else { return }
+        guard await recentPackets.claim(packetID: packet.packetID) else {
+            await riskCounters.recordDuplicatePacket()
+            return
+        }
 
-        let hopCount = max(0, Int(config.ttlDefault) - Int(packet.ttl))
+        let hopCount = max(0, max(defaultHopTTL, Int(packet.ttl)) - Int(packet.ttl))
         if let sender = packet.senderPeerID, let meshHex = meshHexByPeerID[sender.hex] {
             touch(meshPublicKeyHex: meshHex, hopCount: hopCount, linkID: linkID)
         }
@@ -660,6 +768,10 @@ public actor PopopxMeshEngine {
             return await consumeGroupState(packet, hopCount: hopCount, linkID: linkID)
         case .groupMessage:
             return await consumeGroupMessage(packet, hopCount: hopCount)
+        case .bridgedAck:
+            return await consumeBridgedAck(packet)
+        case .meshBridge:
+            return await consumeMeshBridge(packet, hopCount: hopCount, linkID: linkID)
         case .pairingRequest, .pairingAck, .deliveryAck:
             // These ride `.noiseEncrypted`; a bare one on the wire is not ours to trust.
             PopopxMeshLog.pairing.debug("🚫 unencrypted control frame type \(packet.type, privacy: .public) ignored")
@@ -951,6 +1063,25 @@ public actor PopopxMeshEngine {
             PopopxMeshLog.route.debug("🗑 undecodable envelope from \(meshHex.prefix(8), privacy: .public)")
             return true
         }
+        guard PopopxMeshHopPolicy.isValid(envelope.hopTTL) else {
+            if envelope.hopTTL > PopopxMeshHopPolicy.maxHopTTL {
+                await riskCounters.recordHopTTLOverflowEnvelope()
+            } else {
+                await riskCounters.recordZeroTTLPacket()
+            }
+            PopopxMeshLog.route.warning(
+                "🛑 envelope hop_ttl \(envelope.hopTTL, privacy: .public) outside 1...\(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) dropped"
+            )
+            return true
+        }
+        if let attachment = envelope.smpBridge {
+            await handleBridgeAttachment(
+                attachment,
+                envelope: envelope,
+                sourceMeshHex: meshHex,
+                sourcePeerID: sender
+            )
+        }
         let body: PopopxMeshBody
         switch envelope.kind {
         case .text:
@@ -961,6 +1092,10 @@ public actor PopopxMeshEngine {
                 return true
             }
             body = .control(frame)
+        }
+        if case let .control(frame) = body, case let .bridgedAck(id) = frame {
+            await publish(.bridgedAck(PopopxMeshBridgedAck(messageId: id, accepted: true)))
+            return true
         }
         await publish(
             .inbound(
@@ -983,14 +1118,145 @@ public actor PopopxMeshEngine {
         return true
     }
 
+    // MARK: - Mesh-to-Internet bridge
+
+    private func handleBridgeAttachment(
+        _ attachment: PopopxMeshSMPBridgeAttachment,
+        envelope: PopopxMeshEnvelope,
+        sourceMeshHex: String?,
+        sourcePeerID: PopopxMeshPeerID?
+    ) async {
+        let bridgeEnvelope = PopopxMeshBridgeEnvelope(
+            messageId: envelope.id,
+            packetId: envelope.packetID,
+            smpHeader: attachment.smpHeader,
+            ciphertext: attachment.ciphertext,
+            payloadKind: attachment.payloadKind,
+            localMeshOnly: envelope.localMeshOnly,
+            hopTTL: envelope.hopTTL
+        )
+        await forwardBridge(bridgeEnvelope, sourceMeshHex: sourceMeshHex, sourcePeerID: sourcePeerID)
+    }
+
+    private func forwardBridge(
+        _ envelope: PopopxMeshBridgeEnvelope,
+        sourceMeshHex: String?,
+        sourcePeerID: PopopxMeshPeerID? = nil
+    ) async {
+        let result = await bridgeService.handle(
+            envelope: envelope,
+            sourceMeshPublicKeyHex: sourceMeshHex
+        )
+        switch result {
+        case let .success(ack):
+            await publish(.bridgedAck(ack))
+            if let source = sourcePeerID {
+                await sendBridgedAck(messageId: envelope.messageId, to: source)
+            }
+        case let .failure(error):
+            await publish(
+                .bridgedAck(
+                    PopopxMeshBridgedAck(
+                        messageId: envelope.messageId,
+                        packetId: envelope.packetId,
+                        accepted: false,
+                        reason: error.code
+                    )
+                )
+            )
+        }
+    }
+
+    private func consumeBridgedAck(_ packet: PopopxMeshPacket) async -> Bool {
+        guard packet.isBroadcast || packet.recipientPeerID == identity.peerID else { return true }
+        guard let text = String(data: packet.payload, encoding: .utf8),
+              let frame = PopopxMeshControlFrame(text),
+              case let .bridgedAck(messageId) = frame else {
+            return true
+        }
+        await publish(.bridgedAck(PopopxMeshBridgedAck(messageId: messageId, accepted: true)))
+        return true
+    }
+
+    private func consumeMeshBridge(
+        _ packet: PopopxMeshPacket,
+        hopCount: Int,
+        linkID: UUID
+    ) async -> Bool {
+        guard packet.isBroadcast || packet.recipientPeerID == identity.peerID else { return true }
+        guard let envelope = PopopxMeshBridgeCodec.decode(packet.payload) else {
+            await riskCounters.recordBridgeRejected()
+            return true
+        }
+        guard PopopxMeshHopPolicy.isValid(envelope.hopTTL) else {
+            if envelope.hopTTL > PopopxMeshHopPolicy.maxHopTTL {
+                await riskCounters.recordHopTTLOverflowEnvelope()
+            }
+            await riskCounters.recordBridgeRejected()
+            return true
+        }
+        if let sender = packet.senderPeerID, let meshHex = meshHexByPeerID[sender.hex] {
+            touch(meshPublicKeyHex: meshHex, hopCount: hopCount, linkID: linkID)
+        }
+        let sourceMeshHex = packet.senderPeerID.flatMap { meshHexByPeerID[$0.hex] }
+        let result = await bridgeService.handle(envelope: envelope, sourceMeshPublicKeyHex: sourceMeshHex)
+        switch result {
+        case let .success(ack):
+            await publish(.bridgedAck(ack))
+            if let source = PopopxMeshPeerID(packet.senderID) {
+                await sendBridgedAck(messageId: envelope.messageId, to: source)
+            }
+        case let .failure(error):
+            await publish(
+                .bridgedAck(
+                    PopopxMeshBridgedAck(
+                        messageId: envelope.messageId,
+                        packetId: envelope.packetId,
+                        accepted: false,
+                        reason: error.code
+                    )
+                )
+            )
+        }
+        return true
+    }
+
+    /// The lightweight acknowledgement goes back toward the BLE source as a bare directed control
+    /// packet, so it works even when the source had no Noise session with this bridge node.
+    private func sendBridgedAck(messageId: String, to peerID: PopopxMeshPeerID) async {
+        guard running, !messageId.isEmpty,
+              messageId.count <= PopopxMeshControlFrame.maxArgumentLength else { return }
+        let frame = PopopxMeshControlFrame.bridgedAck(messageId: messageId)
+        let packet = PopopxMeshPacket(
+            type: PopopxMeshMessageType.bridgedAck.rawValue,
+            ttl: outboundTTL(broadcast: false),
+            timestamp: PopopxMeshPacket.nowMillis,
+            senderID: identity.peerID.bytes,
+            recipientID: peerID.bytes,
+            payload: frame.payload
+        )
+        if let meshHex = meshHexByPeerID[peerID.hex], let peer = peersByHex[meshHex] {
+            await deliver(packet, messageId: packet.packetID.popopxHex, peer: peer, origin: nil)
+        } else {
+            await deliverKnownPeer(
+                packet,
+                messageId: packet.packetID.popopxHex,
+                peerIDHex: peerID.hex,
+                on: nil
+            )
+        }
+    }
+
     /// `BLE_ACK:<messageId>`, back over the same session the message came in on.
     private func acknowledge(messageId: String, to meshPublicKeyHex: String) async {
         guard running, messageId.count <= PopopxMeshControlFrame.maxArgumentLength else { return }
         let frame = PopopxMeshControlFrame.deliveryAck(messageId: messageId)
         guard var record = peersByHex[meshPublicKeyHex], var session = record.session else { return }
-        let envelope = PopopxMeshEnvelope.control(
+        let envelope = PopopxMeshEnvelope(
             id: UUID().uuidString.lowercased(),
-            frame: frame
+            kind: .control,
+            body: frame.text,
+            hopTTL: defaultHopTTL
         )
         let ciphertext: Data
         do {

@@ -45,10 +45,12 @@ public struct PopopxInviteShare: Hashable, Sendable {
         fullLink: String,
         shortLink: String? = nil,
         short: Bool,
+        meshFingerprintHex: String? = nil,
         seal: (String) -> String? = { PopopxOpaqueInviteCodec.link(forURI: $0) }
     ) -> PopopxInviteShare {
         let full = tappable(fullLink)
-        let chosen = short ? shortLink.map { tappable($0) } ?? full : full
+        let base = short ? shortLink.map { tappable($0) } ?? full : full
+        let chosen = PopopxInviteMeshFingerprint.attach(to: base, meshFingerprintHex: meshFingerprintHex)
         return PopopxInviteShare(opaque: seal(chosen), fallback: chosen, original: chosen)
     }
 
@@ -65,10 +67,12 @@ public struct PopopxInviteShare: Hashable, Sendable {
     /// addresses and are consumed by other parsers in their plain form.
     public static func sharedLink(
         forURI uri: String,
+        meshFingerprintHex: String? = nil,
         seal: (String) -> String? = { PopopxOpaqueInviteCodec.link(forURI: $0) }
     ) -> String {
         let plain = tappable(uri)
         if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(plain) { return plain }
-        return seal(plain) ?? plain
+        let annotated = PopopxInviteMeshFingerprint.attach(to: plain, meshFingerprintHex: meshFingerprintHex)
+        return seal(annotated) ?? annotated
     }
 }

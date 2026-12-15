@@ -279,7 +279,7 @@ public actor ManualPairingManager {
                 await handlePairingRequest(inviteLink, from: peerMeshPublicKeyHex)
             case let .pairingAck(meshPublicKey):
                 await handlePairingAck(meshPublicKey, from: peerMeshPublicKeyHex)
-            case .deliveryAck:
+            case .deliveryAck, .bridgedAck:
                 break
             }
 
@@ -290,7 +290,7 @@ public actor ManualPairingManager {
                 PopopxMeshLog.pairing.info("📡 radio unavailable (\(String(describing: state), privacy: .public))")
             }
 
-        case .peerAppeared, .peerDisappeared, .sendFailed:
+        case .peerAppeared, .peerDisappeared, .sendFailed, .bridgedAck:
             break
         }
     }

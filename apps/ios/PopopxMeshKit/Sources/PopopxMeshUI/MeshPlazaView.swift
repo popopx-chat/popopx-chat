@@ -202,8 +202,8 @@ public final class PopopxMeshPlazaModel: ObservableObject, PopopxMeshSwitchable 
     private let nicknameStore: PopopxMeshNicknameStore
     private let nicknameApplier: (any PopopxMeshNicknameApplying)?
     private let profileName: (@MainActor () -> String?)?
-    /// Module 2's engine floods at `config.ttlDefault`; the plaza shows that as a radius, so the number
-    /// comes from the config rather than being retyped here.
+    /// The engine's outbound flood uses the hop policy default; the plaza shows that as a radius,
+    /// so the number comes from the policy rather than being retyped here.
     private let ttlHops: Int
     private var pumpTask: Task<Void, Never>?
 
@@ -212,7 +212,7 @@ public final class PopopxMeshPlazaModel: ObservableObject, PopopxMeshSwitchable 
         source: PopopxMeshStateSource = .shared,
         nicknameStore: PopopxMeshNicknameStore = PopopxMeshNicknameStore(),
         nicknameApplier: (any PopopxMeshNicknameApplying)? = nil,
-        ttlHops: Int = Int(PopopxMeshConfig.default.ttlDefault),
+        ttlHops: Int = PopopxMeshHopPolicy.defaultHopTTL,
         profileName: (@MainActor () -> String?)? = nil
     ) {
         self.outbound = outbound
