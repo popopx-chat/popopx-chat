@@ -1531,7 +1531,10 @@ class PopopxMeshEngine(
     peersByHex[meshPublicKeyHex]?.session = session
     record.session = session
     val packet = packet(PopopxMeshMessageType.NOISE_ENCRYPTED, outboundTTL(broadcast = false), record.peerID.bytes, ciphertext)
-    deliver(packet, packet.packetID.meshHex(), record, null)
+    // A DeliveryAck must survive a link whose write gate is briefly shut (backoff or handshake settle).
+    // Queue it through the same pending-forward path that `didBecomeWritable` flushes, instead of
+    // dropping it as SendFailed(NoLinkToPeer).
+    deliver(packet, packet.packetID.meshHex(), record, null, queueWhenBlocked = true)
   }
 
   private suspend fun consumeFragment(packet: PopopxMeshPacket, hopCount: Int, linkID: String): Boolean {
