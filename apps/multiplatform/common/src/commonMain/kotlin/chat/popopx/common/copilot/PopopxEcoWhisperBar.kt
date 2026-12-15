@@ -3,6 +3,7 @@ package chat.popopx.common.copilot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +43,8 @@ import chat.popopx.common.autoreply.PopopxReplyRoleBinding
 import chat.popopx.common.autoreply.popopxAutoReplyModeLabel
 import chat.popopx.common.autoreply.popopxReplyPresetLabel
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.ui.glass.GlisseGlassCard
+import chat.popopx.common.ui.glass.PopopxGlassTier
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.DefaultBasicTextField
@@ -57,7 +60,7 @@ import kotlinx.coroutines.launch
 /**
  * The Private Whisper Bar.
  *
- * It sits above the user's own message input, and it is not a second way to talk to the contact. The
+ * It sits below the user's own message input, and it is not a second way to talk to the contact. The
  * signature proves it: this composable takes a **local state key** (`sessionKey`, which is a chat id
  * or the string "discover"), the draft text as a value, and a function that reads recent message
  * text. There is no `Chat`, no `ChatRef`, no `apiSendMessages` and no `ChatModel` in scope. The one
@@ -123,17 +126,20 @@ fun PopopxEcoWhisperBar(
     }
   }
 
-  Column(
-    Modifier
+  GlisseGlassCard(
+    modifier = Modifier
       .fillMaxWidth()
-      .padding(horizontal = DEFAULT_PADDING_HALF, vertical = 4.dp)
-      .clip(RoundedCornerShape(PopopxRadiusControl))
-      .background(PopopxFieldSurface)
-      .padding(horizontal = DEFAULT_PADDING_HALF, vertical = 8.dp)
+      .padding(horizontal = DEFAULT_PADDING_HALF, vertical = 4.dp),
+    cornerRadius = PopopxRadiusControl,
+    tier = PopopxGlassTier.Regular,
+    contentPadding = PaddingValues(
+      horizontal = DEFAULT_PADDING_HALF,
+      vertical = if (collapse.collapsed) 0.dp else 8.dp,
+    ),
   ) {
     if (collapse.collapsed) {
       PopopxEcoWhisperBarFoldedRow(onExpand = { collapse.expand() })
-      return@Column
+      return@GlisseGlassCard
     }
     if (session.liveIndicator) {
       PopopxEcoLiveIndicator(onTurnOff = { session.turnOff() })
@@ -165,7 +171,7 @@ fun PopopxEcoWhisperBar(
       Spacer(Modifier.width(8.dp))
       Box(
         Modifier
-          .size(26.dp)
+          .size(48.dp)
           .clip(CircleShape)
           .clickable(enabled = !session.working) { submit() },
         contentAlignment = Alignment.Center
@@ -302,9 +308,9 @@ private fun PopopxEcoWhisperBarFoldedRow(onExpand: () -> Unit) {
     Modifier
       .fillMaxWidth()
       .heightIn(min = 48.dp)
-      .clip(RoundedCornerShape(PopopxRadiusChip))
+      .clip(RoundedCornerShape(PopopxRadiusControl))
       .clickable(onClick = onExpand)
-      .padding(horizontal = 4.dp),
+      .padding(horizontal = PopopxSpace.xs),
     verticalAlignment = Alignment.CenterVertically
   ) {
     Icon(

@@ -89,7 +89,7 @@ private fun VerifyCodeLayout(
       }
       Box(Modifier.weight(1f)) {
         val clipboard = LocalClipboardManager.current
-        IconButton({ clipboard.shareText(connectionCode) }, Modifier.size(20.dp).align(Alignment.CenterStart)) {
+        IconButton({ clipboard.shareText(connectionCode) }, Modifier.size(48.dp).align(Alignment.CenterStart)) {
           Icon(painterResource(MR.images.ic_share_filled), null, tint = MaterialTheme.colors.primary)
         }
       }

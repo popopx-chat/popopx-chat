@@ -925,7 +925,6 @@ fun deleteContactConnectionAlert(rhId: Long?, connection: PendingContactConnecti
   )
 }
 
-// TODO why is it not used
 fun pendingContactAlertDialog(rhId: Long?, chatInfo: ChatInfo, chatModel: ChatModel) {
   AlertManager.shared.showAlertDialog(
     title = generalGetString(MR.strings.alert_title_contact_connection_pending),

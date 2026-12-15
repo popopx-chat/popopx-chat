@@ -307,7 +307,7 @@ private fun ProfileStepView(
           )
           if (!isValidDisplayName(displayName.value.trim())) {
             Spacer(Modifier.size(DEFAULT_PADDING_HALF))
-            IconButton({ showInvalidNameAlert(mkValidName(displayName.value.trim()), displayName) }, Modifier.size(20.dp)) {
+            IconButton({ showInvalidNameAlert(mkValidName(displayName.value.trim()), displayName) }, Modifier.size(48.dp)) {
               Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
             }
           }

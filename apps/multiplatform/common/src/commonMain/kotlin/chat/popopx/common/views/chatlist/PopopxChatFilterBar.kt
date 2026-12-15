@@ -323,7 +323,7 @@ private fun PopopxListsMenuCapsule(
         }
       }
       if (!hasUserLists) {
-        DropdownMenuItem(onClick = {}, enabled = false) {
+        DropdownMenuItem(onClick = { expanded = false }, enabled = false) {
           Text(
             stringResource(MR.strings.chats_filter_no_lists_hint),
             style = PopopxTypeScale.subheadline,

@@ -1,5 +1,7 @@
 package chat.popopx.common.mesh
 
+import chat.popopx.common.platform.tmpDir
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.UUID
 import kotlin.random.Random
@@ -13,6 +15,28 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** One entry of the held-send queue, shaped for the settings UI. */
+class PopopxPendingForwardInfo(
+  val messageId: String,
+  val packetType: PopopxMeshMessageType?,
+  val peerMeshPublicKeyHex: String?,
+  val recipientPeerIDHex: String?,
+  val queuedAtMillis: Long,
+  val attempts: Int,
+  val payloadBytes: Int,
+  val groupIDHex: String?,
+  val groupName: String?,
+) {
+  val kind: String
+    get() = when (packetType) {
+      PopopxMeshMessageType.GROUP_MESSAGE -> "group"
+      PopopxMeshMessageType.GROUP_STATE -> "groupState"
+      PopopxMeshMessageType.NOISE_ENCRYPTED -> "direct"
+      PopopxMeshMessageType.MESSAGE -> "broadcast"
+      else -> packetType?.name?.lowercase() ?: "unknown"
+    }
+}
 
 /**
  * The mesh's only façade — a port of
@@ -32,10 +56,9 @@ import kotlinx.coroutines.withContext
  * [CompletableDeferred]) rather than a park. The relay jitter, the connect timeout and the maintenance
  * tick all yield the thread.
  *
- * The private-group layer (module 8) is not mounted here, so `groupState` and `groupMessage` frames are
- * decoded and ignored rather than applied, and an announce carries no `signpub` field. Routing, health
- * and pairing are held too: `deliver` does not notify a monitor, and a bare control packet type on the
- * wire is refused exactly as iOS refuses it.
+ * The private-group layer, pairings and pending-forward queue live beside the Noise session table:
+ * `groupState` / `groupMessage` frames route to the group coordinator, announces carry `signpub`, and
+ * handshake admission consults the persisted pairing policy and binding store.
  */
 class PopopxMeshEngine(
   private val config: PopopxMeshConfig = PopopxMeshConfig.default,
@@ -46,6 +69,11 @@ class PopopxMeshEngine(
   private val nowMillis: () -> Long = { System.currentTimeMillis() },
   /** Seconds, drawn from `relayMinDelay...relayMaxDelay`. A test pins it to 0 to keep the flood synchronous. */
   private val relayDelay: () -> Double = { Random.nextDouble(config.relayMinDelay, config.relayMaxDelay) },
+  /** Where durable group metadata lives; tests inject a temp directory so cases cannot collide. */
+  private val groupDirectory: File = File(File(tmpDir, "popopx"), PopopxMeshSecretStore.DIRECTORY_NAME),
+  private val pairingPolicyStore: PopopxMeshPairingPolicyStore = PopopxMeshPairingPolicyStore(),
+  private val groupHub: PopopxMeshGroupEventHub = PopopxMeshGroupEventHub.shared,
+  private val pairingHub: PopopxMeshPairingEventHub = PopopxMeshPairingEventHub.shared,
 ) : PopopxBLETransportDelegate {
 
   /**
@@ -107,6 +135,24 @@ class PopopxMeshEngine(
   private var nickname: String? = null
   private var lastAnnounceAtMillis: Long? = null
 
+  private val groupCoordinator = PopopxMeshGroupCoordinator(
+    secrets = secrets,
+    directory = File(groupDirectory, "groups"),
+    hub = groupHub,
+    nowMillis = nowMillis,
+    localMeshPublicKeyHex = { identityValue.meshPublicKeyHex },
+    localNickname = { nickname },
+    sendState = { payload, target, messageId -> sendGroupStateInternal(payload, target, messageId) },
+  )
+  private val bindingStore = PopopxMeshBindingStore(secrets)
+  private val pairingCoordinator = PopopxMeshPairingCoordinator(
+    bindings = bindingStore,
+    policyStore = pairingPolicyStore,
+    hub = pairingHub,
+    nowMillis = nowMillis,
+    localMeshPublicKeyHex = { identityValue.meshPublicKeyHex },
+  )
+
   private var recentPackets = PopopxMeshDeduplicator(config, nowMillis)
   private var fragments = PopopxMeshFragmentAssembler(
     lifetime = config.fragmentLifetime,
@@ -133,6 +179,8 @@ class PopopxMeshEngine(
     val packet: PopopxMeshPacket,
     val messageId: String,
     val peerMeshPublicKeyHex: String?,
+    val queuedAtMillis: Long,
+    var attempts: Int = 0,
   )
 
   private sealed class DeliveryOutcome {
@@ -176,6 +224,8 @@ class PopopxMeshEngine(
     meshHexByLink.clear()
     responders.clear()
     settleAllHandshakeWaiters()
+    groupCoordinator.destroyAll()
+    pairingCoordinator.wipe()
     secrets.remove(PopopxMeshSecretStore.IDENTITY_SERVICE, PopopxMeshSecretStore.IDENTITY_ACCOUNT)
   }
 
@@ -231,6 +281,7 @@ class PopopxMeshEngine(
         maxReassembledBytes = config.maxReassembledBytes,
       )
       retransmits.clear()
+      groupCoordinator.clearTransient()
       radioState = PopopxBluetoothState.UNKNOWN
     }
   }
@@ -309,6 +360,7 @@ class PopopxMeshEngine(
     type: PopopxMeshMessageType,
     to: String,
     messageId: String,
+    queueWhenBlocked: Boolean = false,
   ) {
     if (!runningFlag) throw PopopxMeshSendError(messageId, PopopxMeshSendFailure.RadioUnavailable(radioState))
     val session = openSession(to, messageId)
@@ -322,7 +374,7 @@ class PopopxMeshEngine(
     }
     val peer = peersByHex[to] ?: throw PopopxMeshSendError(messageId, PopopxMeshSendFailure.NoSessionWithPeer)
     val packet = packet(type, outboundTTL(broadcast = false), peer.peerID.bytes, ciphertext)
-    deliver(packet, messageId, peer, null)
+    deliver(packet, messageId, peer, null, queueWhenBlocked = queueWhenBlocked)
     // module 4's ACK watchdog would record the outbound envelope here; the health monitor is not mounted
     // in this phase, so nothing waits on the reply and nothing is claimed about it.
   }
@@ -343,7 +395,9 @@ class PopopxMeshEngine(
    * honest criterion, and the engine's own table is the only place that knows it.
    */
   suspend fun channelMeshPublicKeyHexes(): Set<String> = withContext(dispatcher) {
-    peersByHex.values.filter { it.session != null }.map { it.meshPublicKeyHex }.toSet()
+    val keys = peersByHex.values.filter { it.session != null }.map { it.meshPublicKeyHex }.toMutableSet()
+    keys.addAll(bindingStore.all().map { it.meshPublicKeyHex })
+    keys
   }
 
   /** Direct neighbours, which is what decides a broadcast's TTL. */
@@ -353,6 +407,190 @@ class PopopxMeshEngine(
 
   /** The name `start` was given — what this node announces. Read by the tests that pin the follow rules. */
   internal val advertisedName: String? get() = nickname
+
+  private suspend fun sendControlOnThread(frame: PopopxMeshControlFrame, to: String) {
+    val id = UUID.randomUUID().toString().lowercase()
+    sendSealed(PopopxMeshEnvelope.encode(PopopxMeshEnvelope.control(id, frame)), PopopxMeshMessageType.NOISE_ENCRYPTED, to, id)
+  }
+
+  // MARK: - Offline groups
+
+  suspend fun localGroupSigningPublicKeyHex(): String = withContext(dispatcher) {
+    groupCoordinator.localSigningPublicKeyHex
+  }
+
+  suspend fun meshGroups(): List<PopopxMeshGroup> = withContext(dispatcher) { groupCoordinator.groups() }
+
+  suspend fun createMeshGroup(name: String): PopopxMeshGroup = withContext(dispatcher) {
+    groupCoordinator.createGroup(name)
+  }
+
+  suspend fun inviteMeshGroupMember(groupIDHex: String, peerMeshPublicKeyHex: String): PopopxMeshGroup =
+    withContext(dispatcher) { groupCoordinator.invite(groupIDHex, peerMeshPublicKeyHex) }
+
+  suspend fun removeMeshGroupMember(groupIDHex: String, memberMeshPublicKeyHex: String): PopopxMeshGroup =
+    withContext(dispatcher) { groupCoordinator.removeMember(groupIDHex, memberMeshPublicKeyHex) }
+
+  suspend fun invitableMeshGroupPeers(groupIDHex: String): List<PopopxMeshGroupMember> =
+    withContext(dispatcher) { groupCoordinator.invitablePeers(groupIDHex) }
+
+  suspend fun sendMeshGroupMessage(groupIDHex: String, text: String): PopopxMeshGroupMessage =
+    withContext(dispatcher) {
+      val (message, payload) = groupCoordinator.sealMessage(text, groupIDHex)
+      val packet = packet(PopopxMeshMessageType.GROUP_MESSAGE, outboundTTL(broadcast = true), null, payload)
+      when (val outcome = deliver(packet, message.id, null, null, queueWhenBlocked = true)) {
+        DeliveryOutcome.HandedOff, DeliveryOutcome.Queued -> message
+        is DeliveryOutcome.Refused -> throw PopopxMeshSendError(message.id, outcome.failure)
+      }
+    }
+
+  suspend fun meshGroupCredential(groupIDHex: String): String? = withContext(dispatcher) {
+    groupCoordinator.credential(groupIDHex)
+  }
+
+  suspend fun importMeshGroupCredential(text: String): Boolean = withContext(dispatcher) {
+    groupCoordinator.importCredential(text)
+  }
+
+  private suspend fun sendGroupStateInternal(payload: ByteArray, targetMeshPublicKeyHex: String, messageId: String) {
+    if (!runningFlag) return
+    sendSealed(
+      payload,
+      PopopxMeshMessageType.GROUP_STATE,
+      targetMeshPublicKeyHex,
+      messageId,
+      queueWhenBlocked = true,
+    )
+  }
+
+  private suspend fun consumeGroupState(packet: PopopxMeshPacket, hopCount: Int, linkID: String): Boolean {
+    val sender = packet.senderPeerID ?: return false
+    val meshHex = meshHexByPeerID[sender.hex] ?: return false
+    val session = peersByHex[meshHex]?.session ?: return false
+    if (packet.recipientPeerID != identityValue.peerID) return true
+    val plaintext = try {
+      session.decrypt(packet.payload)
+    } catch (e: Throwable) {
+      return true
+    }
+    touch(meshHex, hopCount, linkID)
+    groupCoordinator.applyState(plaintext, meshHex)
+    return true
+  }
+
+  private fun consumeGroupMessage(packet: PopopxMeshPacket, hopCount: Int) {
+    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) return
+    groupCoordinator.receiveMessage(packet.payload, hopCount)
+  }
+
+  // MARK: - Pairing policy and durable offline bindings
+
+  suspend fun pairingPolicy(): PopopxMeshPairingPolicy = withContext(dispatcher) { pairingCoordinator.policy }
+
+  suspend fun setPairingPolicy(policy: PopopxMeshPairingPolicy): Boolean =
+    withContext(dispatcher) { pairingCoordinator.setPolicy(policy) }
+
+  suspend fun pairingPolicyValue(): PopopxMeshPairingPolicy = pairingPolicy()
+
+  suspend fun pendingPairingRequests(): List<PopopxMeshPendingPairing> =
+    withContext(dispatcher) { pairingCoordinator.pendingRequests() }
+
+  suspend fun boundOfflineContacts(): List<PopopxMeshContactBinding> =
+    withContext(dispatcher) { bindingStore.all() }
+
+  suspend fun approvePairingRequest(meshPublicKeyHex: String): PopopxMeshContactBinding? =
+    withContext(dispatcher) {
+      val key = meshPublicKeyHex.lowercase()
+      val bound = pairingCoordinator.approve(key, peersByHex[key]?.nickname) ?: return@withContext null
+      if (peersByHex[key]?.session != null && runningFlag) {
+        runCatching { sendControlOnThread(PopopxMeshControlFrame.PairingAck(identityValue.meshPublicKeyHex), key) }
+      }
+      bound
+    }
+
+  suspend fun declinePairingRequest(meshPublicKeyHex: String): Boolean = withContext(dispatcher) {
+    val key = meshPublicKeyHex.lowercase()
+    val declined = pairingCoordinator.decline(key)
+    peersByHex[key]?.let {
+      it.session = null
+      it.handshake = null
+      it.handshakeStartedAtMillis = null
+    }
+    declined
+  }
+
+  suspend fun wipeOfflineGroupsAndBindings(): Boolean = withContext(dispatcher) {
+    groupCoordinator.wipe()
+    pairingCoordinator.wipe()
+    clearPendingForwards()
+    true
+  }
+
+  suspend fun renameBoundContact(meshPublicKeyHex: String, nickname: String): Boolean =
+    withContext(dispatcher) { pairingCoordinator.rename(meshPublicKeyHex, nickname) }
+
+  suspend fun unbindOfflineContact(meshPublicKeyHex: String): Boolean = withContext(dispatcher) {
+    val key = meshPublicKeyHex.lowercase()
+    val ok = pairingCoordinator.unbind(key)
+    val record = peersByHex[key]
+    if (record != null) {
+      record.session = null
+      record.handshake = null
+      record.handshakeStartedAtMillis = null
+      val peerID = record.peerID
+      for (linkID in record.linkIDs) transport.disconnect(linkID)
+      forget(key)
+      publish(PopopxMeshEvent.PeerDisappeared(peerID))
+    }
+    ok
+  }
+
+  // MARK: - Pending link queue operations
+
+  suspend fun pendingForwardEntries(): List<PopopxPendingForwardInfo> = withContext(dispatcher) {
+    pendingForward.map { entry ->
+      val groupID = if (entry.packet.decodedType == PopopxMeshMessageType.GROUP_MESSAGE) {
+        groupIDFromGroupPayload(entry.packet.payload)
+      } else null
+      PopopxPendingForwardInfo(
+        messageId = entry.messageId,
+        packetType = entry.packet.decodedType,
+        peerMeshPublicKeyHex = entry.peerMeshPublicKeyHex,
+        recipientPeerIDHex = entry.packet.recipientPeerID?.hex,
+        queuedAtMillis = entry.queuedAtMillis,
+        attempts = entry.attempts,
+        payloadBytes = entry.packet.payload.size,
+        groupIDHex = groupID,
+        groupName = groupID?.let { groupCoordinator.group(it)?.name },
+      )
+    }
+  }
+
+  private fun groupIDFromGroupPayload(payload: ByteArray): String? {
+    if (payload.size < 19) return null
+    if ((payload[0].toInt() and 0xFF) != 1) return null
+    val length = ((payload[1].toInt() and 0xFF) shl 8) or (payload[2].toInt() and 0xFF)
+    if (length != PopopxMeshGroupProtocol.GROUP_ID_BYTES || payload.size < 3 + length) return null
+    return payload.copyOfRange(3, 3 + length).meshHex()
+  }
+
+  suspend fun flushPendingForwardsNow() = withContext(dispatcher) { flushPendingForwards() }
+
+  suspend fun discardPendingForward(messageId: String): Boolean = withContext(dispatcher) {
+    val index = pendingForward.indexOfFirst { it.messageId == messageId }
+    if (index < 0) return@withContext false
+    pendingForward.removeAt(index)
+    pendingForwardIDs.remove(messageId)
+    if (pendingForward.isEmpty()) publish(PopopxMeshEvent.PendingForwardDrained)
+    else publish(PopopxMeshEvent.PendingForwardHeld(pendingForward.size))
+    true
+  }
+
+  suspend fun discardAllPendingForwards(): Int = withContext(dispatcher) {
+    val count = pendingForward.size
+    clearPendingForwards()
+    count
+  }
 
   // MARK: - Sessions
 
@@ -480,7 +718,7 @@ class PopopxMeshEngine(
       // draws for a failure would then have no flush that knows to clear it, while a depth is
       // emptied by the very flush that carries the queue out (`PendingForwardDrained`).
       if (queueWhenBlocked && radioState.isUsable &&
-        enqueuePendingForward(PendingForward(packet, messageId, peer?.meshPublicKeyHex))
+        enqueuePendingForward(PendingForward(packet, messageId, peer?.meshPublicKeyHex, nowMillis()))
       ) {
         return DeliveryOutcome.Queued
       }
@@ -570,6 +808,7 @@ class PopopxMeshEngine(
     if (pendingForward.isEmpty()) return
     val held = drainPendingForwards()
     for (entry in held) {
+      entry.attempts += 1
       val peer = entry.peerMeshPublicKeyHex?.let { peersByHex[it] }
       deliver(entry.packet, entry.messageId, peer, null, queueWhenBlocked = true)
     }
@@ -691,9 +930,11 @@ class PopopxMeshEngine(
         consumeLeave(packet)
         true
       }
-      // The group layer is not mounted in this phase: a group frame is still relayed by `relay`, which is
-      // the whole point of it being its own packet type, and we simply cannot read it. Nothing to retry.
-      PopopxMeshMessageType.GROUP_STATE, PopopxMeshMessageType.GROUP_MESSAGE -> true
+      PopopxMeshMessageType.GROUP_STATE -> consumeGroupState(packet, hopCount, linkID)
+      PopopxMeshMessageType.GROUP_MESSAGE -> {
+        consumeGroupMessage(packet, hopCount)
+        true
+      }
       // These ride `.noiseEncrypted`; a bare one on the wire is not ours to trust.
       PopopxMeshMessageType.PAIRING_REQUEST,
       PopopxMeshMessageType.PAIRING_ACK,
@@ -847,6 +1088,16 @@ class PopopxMeshEngine(
       lastSeenAtMillis = nowMillis(),
       isDirect = false,
     ).also { peersByHex[meshHex] = it }
+    if (pairingCoordinator.onHandshakeCompleted(meshHex, record.nickname) ==
+      PopopxMeshPairingCoordinator.HandshakeAdmission.Denied
+    ) {
+      record.session = null
+      record.handshake = null
+      record.handshakeStartedAtMillis = null
+      settleHandshakeWaiters(meshHex)
+      if (knownMeshPublicKeyHex != null && knownMeshPublicKeyHex != meshHex) settleHandshakeWaiters(knownMeshPublicKeyHex)
+      return
+    }
     record.session = session
     record.handshake = null
     record.handshakeStartedAtMillis = null
@@ -918,6 +1169,21 @@ class PopopxMeshEngine(
       PopopxMeshEnvelope.Kind.CONTROL -> {
         val frame = PopopxMeshControlFrame.of(envelope.body) ?: return true
         PopopxMeshBody.Control(frame)
+      }
+    }
+    if (body is PopopxMeshBody.Control) {
+      when (val frame = body.frame) {
+        is PopopxMeshControlFrame.PairingRequest -> {
+          val autoAck = pairingCoordinator.onPairingRequest(
+            meshHex, peersByHex[meshHex]?.nickname, frame.text.removePrefix(PopopxMeshControlFrame.PAIRING_REQUEST_PREFIX),
+          )
+          if (autoAck) sendControlOnThread(PopopxMeshControlFrame.PairingAck(identityValue.meshPublicKeyHex), meshHex)
+        }
+        is PopopxMeshControlFrame.PairingAck -> {
+          val ackKey = frame.text.removePrefix(PopopxMeshControlFrame.PAIRING_ACK_PREFIX)
+          pairingCoordinator.onPairingAck(meshHex, ackKey, peersByHex[meshHex]?.nickname)
+        }
+        is PopopxMeshControlFrame.DeliveryAck -> {}
       }
     }
     publish(
@@ -1025,6 +1291,9 @@ class PopopxMeshEngine(
       isDirect = false,
     ).also { peersByHex[meshHex] = it }
     record.nickname = fields[ANNOUNCE_NICKNAME_FIELD] ?: record.nickname
+    val signing = fields[ANNOUNCE_SIGNING_KEY_FIELD]?.takeIf { it.isMeshPublicKey() }
+    groupCoordinator.recordPeer(meshHex, signing, record.nickname)
+    if (bindingStore.noteSeen(meshHex, record.nickname, nowMillis())) pairingCoordinator.refreshBindings()
     touch(hopCount, linkID, record)
     meshHexByPeerID[sender.hex] = meshHex
     publish(PopopxMeshEvent.PeerAppeared(record.peer))
@@ -1050,6 +1319,7 @@ class PopopxMeshEngine(
     val chosen = nickname
     if (chosen != null && chosen.isNotEmpty()) fields[ANNOUNCE_NICKNAME_FIELD] = chosen
     fields[ANNOUNCE_PUBLIC_KEY_FIELD] = identityValue.meshPublicKeyHex
+    fields[ANNOUNCE_SIGNING_KEY_FIELD] = groupCoordinator.localSigningPublicKeyHex
     // Key order is sorted, deliberately not a copy of iOS': the announce goes through a plain JSONEncoder
     // there, so its order comes from a per-process seed and varies between runs (measured as
     // `announce.distinctOrderings` in the vector file). A reader cannot depend on it, and every reader here

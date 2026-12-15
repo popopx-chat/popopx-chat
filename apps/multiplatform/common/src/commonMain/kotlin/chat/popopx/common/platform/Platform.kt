@@ -48,8 +48,7 @@ interface PlatformInterface {
   // Requests the Google Play account country into [androidPlayStoreCountry]
   fun androidLoadPlayStoreCountry() {}
   // Play Billing, only implemented in the play flavor
-  // TODO [badges] desktop and foss pay via Stripe/crypto - these defaults leave them without any
-  // product until that path is implemented
+  // Desktop and foss pay through the voucher/BTCPay lane instead of a platform store.
   val androidHasPlatformStore: Boolean get() = false
   suspend fun androidLoadBadgeProducts(oneTimeIds: List<BadgeStoreProductId>, subscriptionIds: List<BadgeStoreProductId>): List<BadgeProduct> {
     Log.w(TAG, "androidLoadBadgeProducts: no store on this platform")

@@ -441,7 +441,7 @@ fun PopopxDisplayLanguageView() {
           Row(
             Modifier
               .fillMaxWidth()
-              .heightIn(min = PopopxSize.control)
+              .heightIn(min = PopopxSize.hitTarget)
               .clickable {
                 platform.androidApplyAppLanguage(if (code == "system") null else code)
               }

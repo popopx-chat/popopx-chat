@@ -284,7 +284,7 @@ private fun LegalCapsule(
 ) {
   Row(
     modifier
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .background(PopopxBrand.copy(alpha = 0.10f), CircleShape)
       .border(PopopxSize.hairline, PopopxBrand.copy(alpha = PopopxAlpha.hint), CircleShape)
       .clickable(onClick = onOpen)

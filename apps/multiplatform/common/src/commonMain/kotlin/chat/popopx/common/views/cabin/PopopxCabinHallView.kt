@@ -403,7 +403,7 @@ private fun HallAuthorMenu(name: String, onOpenChat: () -> Unit) {
       style = PopopxTypeScale.subheadline,
       color = PopopxMeshInk,
       modifier = Modifier
-        .heightIn(min = PopopxSize.control)
+        .heightIn(min = PopopxSize.hitTarget)
         .clickable { expanded = true }
         .padding(horizontal = 4.dp, vertical = 12.dp)
         .semantics { contentDescription = hint },

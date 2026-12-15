@@ -78,19 +78,25 @@ fun ComposeImageView(media: ComposePreview.MediaPreview, removeImage: (Int) -> U
               Box(
                 Modifier
                   .align(Alignment.TopEnd)
-                  .padding(2.dp)
-                  .size(20.dp)
-                  .clip(CircleShape)
-                  .background(Color.Black.copy(alpha = 0.55f))
+                  .size(48.dp)
                   .clickable { removeImage(index) },
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.TopEnd
               ) {
-                Icon(
-                  painterResource(MR.images.ic_close),
-                  stringResource(MR.strings.remove_attachment_format, index + 1),
-                  Modifier.size(13.dp),
-                  tint = Color.White
-                )
+                Box(
+                  Modifier
+                    .padding(2.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                  contentAlignment = Alignment.Center
+                ) {
+                  Icon(
+                    painterResource(MR.images.ic_close),
+                    stringResource(MR.strings.remove_attachment_format, index + 1),
+                    Modifier.size(13.dp),
+                    tint = Color.White
+                  )
+                }
               }
             }
           }

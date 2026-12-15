@@ -89,7 +89,6 @@ abstract class NtfManager {
         chatModel.clearOverlays.value = true
       }
       val isCurrentUser = chatModel.currentUser.value?.userId == userId
-      // TODO include remote host in notification
       acceptContactRequest(null, incognito, apiId, isCurrentUser, chatModel)
       cancelNotificationsForChat(chatId)
     }
@@ -99,7 +98,6 @@ abstract class NtfManager {
     withLongRunningApi {
       awaitChatStartedIfNeeded(chatModel)
       if (userId != null && userId != chatModel.currentUser.value?.userId && chatModel.currentUser.value != null) {
-        // TODO include remote host ID in desktop notifications?
         chatModel.controller.showProgressIfNeeded {
           chatModel.controller.changeActiveUser(null, userId, null)
         }
@@ -114,7 +112,6 @@ abstract class NtfManager {
     withLongRunningApi {
       awaitChatStartedIfNeeded(chatModel)
       if (userId != null && userId != chatModel.currentUser.value?.userId && chatModel.currentUser.value != null) {
-        // TODO include remote host ID in desktop notifications?
         chatModel.controller.showProgressIfNeeded {
           chatModel.controller.changeActiveUser(null, userId, null)
         }

@@ -16,10 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxDivider
-import chat.popopx.common.ui.components.PopopxPrimaryButton
-import chat.popopx.common.ui.components.PopopxSecondaryButton
+import chat.popopx.common.ui.glass.CommerceSurface
+import chat.popopx.common.ui.glass.GlisseActionButton
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxSpace
@@ -42,7 +41,7 @@ fun PopopxBusinessCardView(
   onAction: ((PopopxBusinessAction) -> Unit)? = null,
   busyActionId: String? = null,
 ) {
-  PopopxCard {
+  CommerceSurface(modifier = Modifier.fillMaxWidth()) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text(
         bizCardTypeTitle(card.cardType),
@@ -97,11 +96,15 @@ private fun ActionButton(
 ) {
   val busy = busyActionId == action.actionId
   val label = bizActionLabel(action)
-  if (busy) {
-    PopopxPrimaryButton(text = "", onClick = {}, loading = true, loadingText = label)
-  } else {
-    PopopxSecondaryButton(text = label, onClick = { onAction(action) })
-  }
+  GlisseActionButton(
+    text = label,
+    onClick = { if (!busy) onAction(action) },
+    enabled = !busy,
+    loading = busy,
+    loadingText = label,
+    primary = false,
+    modifier = Modifier.fillMaxWidth(),
+  )
 }
 
 // MARK: - per-type bodies

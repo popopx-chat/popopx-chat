@@ -569,20 +569,18 @@ private fun DevicePickerRow(
         icon = painterResource(MR.images.ic_smartphone_300),
         text = activeHost.hostDeviceName,
         actionButtonVisible = activeHost.sessionState is RemoteHostSessionState.Connected,
-        onActionButtonClick = { onRemoteHostActionButtonClick(activeHost) }
-      ) {
-        onRemoteHostClick(activeHost, connecting)
-      }
+        onActionButtonClick = { onRemoteHostActionButtonClick(activeHost) },
+        onClick = { onRemoteHostClick(activeHost, connecting) }
+      )
     }
 
     DevicePill(
       active = localDeviceActive,
       icon = painterResource(MR.images.ic_desktop),
       text = stringResource(MR.strings.this_device),
-      actionButtonVisible = false
-    ) {
-      onLocalDeviceClick()
-    }
+      actionButtonVisible = false,
+      onClick = { onLocalDeviceClick() }
+    )
 
     remoteHosts.filter { h -> h.sessionState is RemoteHostSessionState.Connected && !h.activeHost }.forEach { h ->
       val connecting = rememberSaveable { mutableStateOf(false) }
@@ -592,10 +590,9 @@ private fun DevicePickerRow(
         icon = painterResource(MR.images.ic_smartphone_300),
         text = h.hostDeviceName,
         actionButtonVisible = h.sessionState is RemoteHostSessionState.Connected,
-        onActionButtonClick = { onRemoteHostActionButtonClick(h) }
-      ) {
-        onRemoteHostClick(h, connecting)
-      }
+        onActionButtonClick = { onRemoteHostActionButtonClick(h) },
+        onClick = { onRemoteHostClick(h, connecting) },
+      )
     }
   }
 }
@@ -622,7 +619,7 @@ fun DevicePill(
   text: String,
   actionButtonVisible: Boolean,
   onActionButtonClick: (() -> Unit)? = null,
-  onClick: () -> Unit) {
+  onClick: (() -> Unit)? = null) {
   Row(
     Modifier
       .clip(RoundedCornerShape(8.dp))
@@ -632,8 +629,8 @@ fun DevicePill(
       )
       .background(if (active) MaterialTheme.colors.secondaryVariant else Color.Transparent)
       .clickable(
-        enabled = !active,
-        onClick = onClick,
+        enabled = !active && onClick != null,
+        onClick = { onClick?.invoke() },
         interactionSource = remember { MutableInteractionSource() },
         indication = LocalIndication.current
       ),
@@ -679,7 +676,7 @@ fun DevicePill(
 fun HostDisconnectButton(onClick: (() -> Unit)?) {
   val interactionSource = remember { MutableInteractionSource() }
   val hovered = interactionSource.collectIsHoveredAsState().value
-  IconButton(onClick ?: {}, Modifier.requiredSize(20.dp * fontSizeSqrtMultiplier), enabled = onClick != null) {
+  IconButton(onClick ?: {}, Modifier.size(48.dp), enabled = onClick != null) {
     Icon(
       painterResource(if (onClick == null) MR.images.ic_desktop else if (hovered) MR.images.ic_wifi_off else MR.images.ic_wifi),
       null,

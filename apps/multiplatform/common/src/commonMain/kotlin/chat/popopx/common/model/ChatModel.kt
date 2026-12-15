@@ -410,7 +410,6 @@ object ChatModel {
       }
     }
   }
-  // TODO pass rhId?
   fun getChat(id: String): Chat? = chats.value.firstOrNull { it.id == id }
   fun getContactChat(contactId: Long): Chat? = chats.value.firstOrNull { it.chatInfo is ChatInfo.Direct && it.chatInfo.apiId == contactId }
   fun getGroupChat(groupId: Long): Chat? = chats.value.firstOrNull { it.chatInfo is ChatInfo.Group && it.chatInfo.apiId == groupId }
@@ -798,7 +797,7 @@ object ChatModel {
       val fullDeletePref = groupInfo.fullGroupPreferences.fullDelete
       val fullDelete = fullDeletePref.on &&
         byMember.memberRole >= (fullDeletePref.role ?: GroupMemberRole.Observer)
-      val cInfo = ChatInfo.Group(groupInfo, groupChatScope = null) // TODO [knocking] review
+      val cInfo = ChatInfo.Group(groupInfo, groupChatScope = null)
       if (chatId.value == groupInfo.id) {
         if (fullDelete) {
           for (item in chatItems.value) {
@@ -862,7 +861,6 @@ object ChatModel {
 
     val popChatCollector = PopChatCollector(this)
 
-    // TODO [contexts] no reason for this to be nested?
     class PopChatCollector(chatsCtx: ChatsContext) {
       private val subject = MutableSharedFlow<Unit>()
       private var remoteHostId: Long? = null
@@ -3963,7 +3961,6 @@ fun MutableState<SnapshotStateList<Chat>>.removeAll(block: (Chat) -> Boolean) {
   value = SnapshotStateList<Chat>().apply { addAll(value); removeAll(block) }
 }
 
-// TODO [contexts] operates with both contexts?
 // Removes item(s) from chatItems and notifies a listener about removed item(s)
 fun MutableState<SnapshotStateList<ChatItem>>.removeAllAndNotify(block: (ChatItem) -> Boolean) {
   val toRemove = ArrayList<Triple<Long, Int, Boolean>>()
@@ -3999,7 +3996,6 @@ fun MutableState<SnapshotStateList<Chat>>.clear() {
   value = SnapshotStateList()
 }
 
-// TODO [contexts] operates with both contexts?
 // Removes all chatItems and notifies a listener about it
 fun MutableState<SnapshotStateList<ChatItem>>.clearAndNotify() {
   value = SnapshotStateList()

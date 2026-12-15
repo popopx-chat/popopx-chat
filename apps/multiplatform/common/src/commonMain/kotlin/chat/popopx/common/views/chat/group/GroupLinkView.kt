@@ -232,14 +232,9 @@ fun GroupLinkLayout(
           }
           initialLaunch = false
         }
-        val showShortLink = remember { mutableStateOf(true) }
-        SectionViewWithButton(
-          titleButton =
-            if (!isChannel && groupLink.connLinkContact.connShortLink != null) {
-              { ToggleShortLinkButton(showShortLink) }
-            } else null) {
+        SectionView {
           Box(Modifier.padding(vertical = DEFAULT_PADDING_HALF)) {
-            POPOPXCreatedLinkQRCode(groupLink.connLinkContact, short = showShortLink.value)
+            POPOPXCreatedLinkQRCode(groupLink.connLinkContact, short = true)
           }
           if (!isChannel && groupLink.shouldBeUpgraded) {
             SettingsActionItem(
@@ -257,10 +252,10 @@ fun GroupLinkLayout(
             click = {
               if (!isChannel && groupLink.shouldBeUpgraded) {
                 showAddShortLinkAlert {
-                  clipboard.shareText(PopopxInviteShareForm.make(groupLink.connLinkContact, short = showShortLink.value).display)
+                  clipboard.shareText(PopopxInviteShareForm.make(groupLink.connLinkContact, short = true).display)
                 }
               } else {
-                clipboard.shareText(PopopxInviteShareForm.make(groupLink.connLinkContact, short = showShortLink.value).display)
+                clipboard.shareText(PopopxInviteShareForm.make(groupLink.connLinkContact, short = true).display)
               }
             },
             iconColor = MaterialTheme.colors.primary,

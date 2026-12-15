@@ -20,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +43,7 @@ import chat.popopx.common.duress.PopopxDuressAuthManager
 import chat.popopx.common.duress.PopopxDuressSetupError
 import chat.popopx.common.duress.PopopxLockoutSchedule
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.platform
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.ui.components.LocalPopopxToast
 import chat.popopx.common.ui.components.PopopxCard
@@ -109,6 +112,14 @@ private fun PopopxAntiTheftPage() {
   var coolingSeconds by remember { mutableStateOf(manager.remainingLockoutSeconds) }
   var retainCandidates by remember { mutableStateOf<List<AntiTheftRetainCandidate>?>(null) }
   var retainLoaded by remember { mutableStateOf(false) }
+
+  // The page exposes entry/duress codes and the recovery phrase; keep the window secure while it is open
+  // even when the global screen-protection toggle is off, restoring the user's preference on exit.
+  DisposableEffect(Unit) {
+    val restore = chatModel.controller.appPrefs.privacyProtectScreen.get()
+    platform.androidApplyScreenProtection(true)
+    onDispose { platform.androidApplyScreenProtection(restore) }
+  }
 
   // Resolved once: the sensor inventory does not change while this page is open.
   val biometricsAvailable = remember { manager.biometricsAvailable }
@@ -820,6 +831,7 @@ private fun AntiTheftMnemonicSheet(
   dismiss: () -> Unit,
 ) {
   val toast = LocalPopopxToast.current
+  val clipboard = LocalClipboardManager.current
   var configured by remember { mutableStateOf(manager.mnemonicConfigured) }
   var words by remember { mutableStateOf<List<String>>(emptyList()) }
   var unlockPin by rememberSaveable { mutableStateOf("") }
@@ -838,6 +850,7 @@ private fun AntiTheftMnemonicSheet(
   val regenTitle = stringResource(MR.strings.at_mnemonic_regen_title)
   val regenMessage = stringResource(MR.strings.at_mnemonic_regen_message)
   val regenConfirm = stringResource(MR.strings.at_mnemonic_regen_confirm)
+  val copiedText = stringResource(MR.strings.copied)
 
   val pinValid = PopopxDuressAuthManager.isValidPin(unlockPin)
   val door = when {
@@ -1019,14 +1032,30 @@ private fun AntiTheftMnemonicSheet(
       }
     }
     if (words.isNotEmpty()) {
-      PopopxSecondaryButton(
-        text = stringResource(MR.strings.at_mnemonic_sheet_hide),
-        enabled = !busy,
-        onClick = {
-          words = emptyList()
-          feedback = null
-        },
-      )
+      Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s),
+      ) {
+        PopopxSecondaryButton(
+          text = stringResource(MR.strings.copy_verb),
+          icon = MR.images.ic_content_copy,
+          enabled = !busy,
+          modifier = Modifier.weight(1f),
+          onClick = {
+            clipboard.setText(AnnotatedString(words.joinToString(" ")))
+            toast.show(copiedText, PopopxToastTone.Success)
+          },
+        )
+        PopopxSecondaryButton(
+          text = stringResource(MR.strings.at_mnemonic_sheet_hide),
+          enabled = !busy,
+          modifier = Modifier.weight(1f),
+          onClick = {
+            words = emptyList()
+            feedback = null
+          },
+        )
+      }
     }
     if (feedback != null) {
       Text(

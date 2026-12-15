@@ -370,7 +370,7 @@ internal fun PopopxPrivateToolsSheet(close: () -> Unit) {
           Row(
             Modifier
               .fillMaxWidth()
-              .heightIn(min = PopopxSize.control)
+              .heightIn(min = PopopxSize.hitTarget)
               .clickable {
                 expanded = if (open) expanded - topic.id else expanded + topic.id
               },

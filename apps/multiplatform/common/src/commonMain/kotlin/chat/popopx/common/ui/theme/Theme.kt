@@ -816,7 +816,6 @@ fun reactOnDarkThemeChanges(isDark: Boolean) {
 // Spec: spec/services/theme.md#POPOPXTheme
 @Composable
 fun POPOPXTheme(darkTheme: Boolean? = null, content: @Composable () -> Unit) {
-// TODO: Fix preview working with dark/light theme
 
 //  LaunchedEffect(darkTheme) {
 //    // For preview

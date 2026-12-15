@@ -48,6 +48,8 @@ import chat.popopx.common.commerce.status
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxGhostButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
+import chat.popopx.common.ui.glass.CommerceSurface
+import chat.popopx.common.ui.glass.GlisseActionButton
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxCanvas
@@ -92,6 +94,7 @@ private fun PopopxBotPaymentSheet(invoice: PopopxBotInvoice, close: () -> Unit) 
 
   var method by remember(invoice.invoiceId) { mutableStateOf(invoice.methods.firstOrNull()) }
   var walletMissing by remember { mutableStateOf(false) }
+  var actionBusy by remember(invoice.invoiceId) { mutableStateOf(false) }
 
   val state = invoice.status(orders.orderForInvoice(invoice.invoiceId), commerceNowMs())
   val title = when {
@@ -179,15 +182,24 @@ private fun PopopxBotPaymentSheet(invoice: PopopxBotInvoice, close: () -> Unit) 
                 ),
                 icon = MR.images.ic_content_copy,
                 onClick = {
+                  if (actionBusy) return@PopopxSecondaryButton
+                  actionBusy = true
                   clipboard.setText(AnnotatedString(link.copyText()))
                   showToast(copiedText)
+                  actionBusy = false
                 },
                 modifier = Modifier.weight(1f),
               )
               PopopxSecondaryButton(
                 text = stringResource(MR.strings.commerce_bot_pay_open_wallet),
                 icon = MR.images.ic_arrow_outward,
-                onClick = { runCatching { uriHandler.openUri(link.uri) }.onFailure { walletMissing = true } },
+                onClick = {
+                  if (actionBusy) return@PopopxSecondaryButton
+                  actionBusy = true
+                  runCatching { uriHandler.openUri(link.uri) }
+                    .onFailure { walletMissing = true }
+                    .also { actionBusy = false }
+                },
                 modifier = Modifier.weight(1f),
               )
             }
@@ -199,10 +211,16 @@ private fun PopopxBotPaymentSheet(invoice: PopopxBotInvoice, close: () -> Unit) 
               )
             }
           }
-          PopopxSecondaryButton(
+          GlisseActionButton(
             text = stringResource(MR.strings.commerce_bot_pay_checkout),
             icon = MR.images.ic_cart,
-            onClick = { close(); showPopopxBotCheckoutSheet(invoice) },
+            onClick = {
+              if (actionBusy) return@GlisseActionButton
+              actionBusy = true
+              close()
+              showPopopxBotCheckoutSheet(invoice)
+            },
+            enabled = !actionBusy,
             modifier = Modifier.fillMaxWidth(),
           )
           if (state is PopopxBotInvoiceStatus.Open && link != null) {
@@ -231,7 +249,7 @@ private fun BotPayMethodTabs(
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = 44.dp)
+      .heightIn(min = 48.dp)
       .background(PopopxFieldSurface, shape)
       .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
       .padding(2.dp),
@@ -242,7 +260,7 @@ private fun BotPayMethodTabs(
       Box(
         Modifier
           .weight(1f)
-          .heightIn(min = 40.dp)
+          .heightIn(min = 48.dp)
           .clip(shape)
           .background(if (isSelected) PopopxBrand else Color.Transparent)
           .clickable { onSelect(candidate) },
@@ -272,35 +290,31 @@ private fun PaymentQrPlate(uri: String, label: String, side: androidx.compose.ui
       null
     }
   }
-  Column(
-    Modifier
-      .fillMaxWidth()
-      .background(PopopxCanvas, RoundedCornerShape(PopopxRadiusCard))
-      .padding(PopopxSpace.m),
-    horizontalAlignment = Alignment.CenterHorizontally,
-  ) {
-    if (qr != null) {
-      Image(
-        bitmap = qr,
-        contentDescription = "${stringResource(MR.strings.commerce_bot_pay_title)} — $label",
-        modifier = Modifier.size(side),
-        contentScale = ContentScale.Fit,
-        filterQuality = FilterQuality.None,
-      )
-    } else {
-      Box(
-        Modifier
-          .size(side)
-          .background(PopopxSeparator.copy(alpha = 0.5f), RoundedCornerShape(PopopxRadiusControl)),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text(
-          stringResource(MR.strings.commerce_bot_pay_no_wallet),
-          style = PopopxTypeScale.caption,
-          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-          textAlign = TextAlign.Center,
-          modifier = Modifier.padding(PopopxSpace.s),
+  CommerceSurface(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+      if (qr != null) {
+        Image(
+          bitmap = qr,
+          contentDescription = "${stringResource(MR.strings.commerce_bot_pay_title)} — $label",
+          modifier = Modifier.size(side).background(PopopxCanvas, RoundedCornerShape(PopopxRadiusControl)),
+          contentScale = ContentScale.Fit,
+          filterQuality = FilterQuality.None,
         )
+      } else {
+        Box(
+          Modifier
+            .size(side)
+            .background(PopopxSeparator.copy(alpha = 0.5f), RoundedCornerShape(PopopxRadiusControl)),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            stringResource(MR.strings.commerce_bot_pay_no_wallet),
+            style = PopopxTypeScale.caption,
+            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(PopopxSpace.s),
+          )
+        }
       }
     }
   }

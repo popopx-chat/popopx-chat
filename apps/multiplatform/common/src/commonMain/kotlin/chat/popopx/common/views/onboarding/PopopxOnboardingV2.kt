@@ -386,7 +386,7 @@ fun PopopxOnboardingToggleRow(
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .clickable(enabled = enabled) { onCheckedChange(!checked) }
       .padding(vertical = PopopxSpace.xs),
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s),

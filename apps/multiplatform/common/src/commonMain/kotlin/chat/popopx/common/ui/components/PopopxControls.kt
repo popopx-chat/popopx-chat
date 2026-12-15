@@ -283,7 +283,7 @@ fun PopopxGhostButton(
     Row(
       Modifier
         .fillMaxWidth()
-        .heightIn(min = PopopxSize.control)
+        .heightIn(min = PopopxSize.hitTarget)
         .padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.s),
       horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs, Alignment.CenterHorizontally),
       verticalAlignment = Alignment.CenterVertically
@@ -300,7 +300,7 @@ fun PopopxGhostButton(
   }
 }
 
-/** The paired action of a QR pass card: one primary, one outlined, both 44dp. */
+/** The paired action of a QR pass card: one primary, one outlined, both 48dp. */
 @Composable
 fun PopopxActionButton(
   text: String,
@@ -335,7 +335,7 @@ fun PopopxActionButton(
     Surface(
       modifier = Modifier
         .fillMaxWidth()
-        .heightIn(min = PopopxSize.control),
+        .heightIn(min = PopopxSize.hitTarget),
       shape = RoundedCornerShape(PopopxRadiusControl),
       color = if (primary) PopopxBrand.copy(alpha = if (enabled) 1f else PopopxAlpha.disabled) else PopopxSurface,
       border = if (primary) null else BorderStroke(PopopxSize.hairline, PopopxHairlineStrong),
@@ -343,7 +343,7 @@ fun PopopxActionButton(
       Row(
         Modifier
           .fillMaxWidth()
-          .heightIn(min = PopopxSize.control)
+          .heightIn(min = PopopxSize.hitTarget)
           .padding(horizontal = PopopxSpace.s, vertical = PopopxSpace.s),
         horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
@@ -364,7 +364,7 @@ fun PopopxActionButton(
 }
 
 /**
- * A filter chip: a 32dp visual inside a 44dp hit target, brand-filled when selected. The visual is
+ * A filter chip: a 32dp visual inside a 48dp hit target, brand-filled when selected. The visual is
  * the state; the semantics expose selected so TalkBack does not have to infer it from colour.
  */
 @Composable
@@ -379,7 +379,7 @@ fun PopopxChip(
   val shape = RoundedCornerShape(PopopxRadiusChip)
   Box(
     modifier
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .clip(RoundedCornerShape(PopopxRadiusControl))
       .selectable(
         selected = selected,
@@ -528,7 +528,7 @@ fun PopopxPickerRow(
   Row(
     modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
       .padding(vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically
@@ -597,7 +597,7 @@ fun PopopxPickerRow(
   }
 }
 
-/** A labelled switch row. The row is the 44dp control; the switch itself is drawn, not a second target. */
+/** A labelled switch row. The row is the 48dp target; the switch itself is drawn, not a second target. */
 @Composable
 fun PopopxToggleRow(
   title: String,
@@ -614,7 +614,7 @@ fun PopopxToggleRow(
   Row(
     modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .toggleable(
         value = checked,
         enabled = enabled,

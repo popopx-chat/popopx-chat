@@ -422,7 +422,7 @@ private fun PopopxHelpAppealsSheet(close: () -> Unit) {
         if (delivery == TicketDelivery.SENDING) {
           PopopxPrimaryButton(
             stringResource(MR.strings.help_appeals_sending),
-            onClick = {},
+            onClick = { copyAndEmail(openedTicket) },
             loading = true
           )
         } else {

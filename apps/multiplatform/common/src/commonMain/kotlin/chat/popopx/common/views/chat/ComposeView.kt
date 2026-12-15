@@ -292,7 +292,6 @@ fun chatItemPreview(chatItem: ChatItem): ComposePreview {
   return when (val mc = chatItem.content.msgContent) {
     is MsgContent.MCText -> ComposePreview.NoPreview
     is MsgContent.MCLink -> ComposePreview.CLinkPreview(linkPreview = mc.preview)
-    // TODO: include correct type
     is MsgContent.MCImage -> ComposePreview.MediaPreview(images = listOf(mc.image), listOf(UploadContent.SimpleImage(getAppFileUri(fileName))))
     is MsgContent.MCVideo -> ComposePreview.MediaPreview(images = listOf(mc.image), listOf(UploadContent.SimpleImage(getAppFileUri(fileName))))
     is MsgContent.MCVoice -> ComposePreview.VoicePreview(voice = fileName, mc.duration / 1000, true)
@@ -674,7 +673,6 @@ fun ComposeView(
     return null
   }
 
-  // TODO [short links] connectCheckLinkPreview
   // the state is passed in by a send that must not read the current one - see sendMessageAsync
   fun checkLinkPreview(cs: ComposeState = composeState.value): MsgContent {
     val msgText = cs.message.text
@@ -942,7 +940,6 @@ fun ComposeView(
           msgs.add(MsgContent.MCChat(text, preview.chatLink, preview.ownerSig))
         }
         is ComposePreview.MediaPreview -> {
-          // TODO batch send: batch media previews
           // The ceiling is a property of the conversation the bytes are going to, which for an inline reply is
           // `toChat` rather than the chat the composer is attached to.
           val members = popopxGroupMemberCount(toChat)
@@ -2415,28 +2412,16 @@ fun ComposeView(
           groupDirectInv = chat.chatInfo.contact.groupDirectInv
         )
       } else {
-        // The whisper bar and the gaps around it sit below the message list, outside its tap
-        // detector; on a phone with the keyboard up they cover most of the screen, so taps on
-        // their blank parts must close the keyboard too. Every control here consumes its own
-        // tap, so this detector only sees the blanks.
+        // The composer and the whisper bar sit below the message list, outside its tap detector; on
+        // a phone with the keyboard up they cover most of the screen, so taps on their blank parts
+        // must close the keyboard too. Every control here consumes its own tap, so this detector
+        // only sees the blanks.
         val dismissIme = rememberPopopxChatImeDismiss()
         Column(Modifier.fillMaxWidth().popopxChatImeDismissOnTap(dismissIme, enabled = appPlatform.isAndroid)) {
           // The payment bot's chat counts money, it does not converse: the assistant bar (and with it
           // the @-summon and the per-chat auto-reply controls) is not shown there. Same identity rule
           // as the order lane — the chat was created from the sealed bot address.
           val payBotChat = PopopxBotPay.hidesAssistant((chat.chatInfo as? ChatInfo.Direct)?.contact?.contactLink)
-          if (!payBotChat) {
-            // The Private Whisper Bar. It is given a local state key, the draft as a value and a reader for
-            // recent text — no chat, no recipient, nothing it could send with. On a platform that installed
-            // no copilot glue it renders nothing, so this line is inert everywhere but Android.
-            PopopxEcoWhisperBar(
-              sessionKey = if (rhId == null) chat.id else "$rhId:${chat.id}",
-              draftText = composeState.value.message.text,
-              history = { chatsCtx.chatItems.value.takeLast(PopopxEcoAssistantState.CONTEXT_WINDOW).map { it.text } },
-              autoReplyContactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId,
-            )
-            Divider()
-          }
           val broadcastPlaceholder = (chat.chatInfo as? ChatInfo.Group)?.groupInfo?.let { gi ->
             if (gi.useRelays && gi.membership.memberRole >= GroupMemberRole.Owner && chat.chatInfo.groupChatScope() == null) generalGetString(MR.strings.compose_view_broadcast)
             else null
@@ -2458,6 +2443,19 @@ fun ComposeView(
               ComposeActionButtons()
               SendMsgView_(disableSendButton = disableSendButton, placeholder = broadcastPlaceholder)
             }
+          }
+          if (!payBotChat) {
+            Divider()
+            // The Private Whisper Bar sits beneath the input, matching the iOS input stack. It is given
+            // a local state key, the draft as a value and a reader for recent text — no chat, no
+            // recipient, nothing it could send with. On a platform that installed no copilot glue it
+            // renders nothing, so this line is inert everywhere but Android.
+            PopopxEcoWhisperBar(
+              sessionKey = if (rhId == null) chat.id else "$rhId:${chat.id}",
+              draftText = composeState.value.message.text,
+              history = { chatsCtx.chatItems.value.takeLast(PopopxEcoAssistantState.CONTEXT_WINDOW).map { it.text } },
+              autoReplyContactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId,
+            )
           }
         }
       }

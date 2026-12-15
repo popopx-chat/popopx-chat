@@ -681,7 +681,7 @@ private fun CreditAmountChooser(selected: Int, onSelect: (Int) -> Unit) {
             .background(if (isSelected) PopopxBrand else PopopxFieldSurface)
             .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
             .clickable { onSelect(amount) }
-            .heightIn(min = PopopxSize.control),
+            .heightIn(min = PopopxSize.hitTarget),
           contentAlignment = Alignment.Center,
         ) {
           Text(
@@ -760,7 +760,7 @@ private fun VoucherRow(
       Modifier
         .clip(RoundedCornerShape(PopopxRadiusControl))
         .clickable(enabled = busy == null, onClick = onGenerate)
-        .heightIn(min = PopopxSize.control)
+        .heightIn(min = PopopxSize.hitTarget)
         .padding(horizontal = PopopxSpace.xs)
         .semantics {
           // Name what will be minted, not just the verb: the rows differ only in their title.

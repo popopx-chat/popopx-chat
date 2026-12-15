@@ -79,7 +79,6 @@ private fun HostDeviceTitle(hostDevice: Pair<Long?, String>, extraPadding: Boole
   Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = if (extraPadding) DEFAULT_PADDING * 2 else DEFAULT_PADDING_HALF), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Start) {
     DevicePill(
       active = true,
-      onClick = {},
       actionButtonVisible = false,
       icon = painterResource(if (hostDevice.first == null) MR.images.ic_desktop else MR.images.ic_smartphone_300),
       text = hostDevice.second

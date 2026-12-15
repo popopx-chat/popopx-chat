@@ -282,7 +282,7 @@ private fun PopopxAutoReplyChoiceRow(
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
       .padding(vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically

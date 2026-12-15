@@ -77,6 +77,9 @@ object PopopxMeshWipe {
     if (!runCatching { secrets.removeAll(PopopxMeshSecretStore.IDENTITY_MAP_SERVICE) }.getOrDefault(false)) {
       reasons.add("identity map: the mapping service was not fully erased")
     }
+    if (!runCatching { secrets.removeAll(PopopxMeshGroupProtocol.SIGNING_SERVICE) }.getOrDefault(false)) {
+      reasons.add("offline groups: the group signing and key service was not fully erased")
+    }
     defaults.remove(PopopxMeshSecretStore.PAIRING_POLICY_KEY)
     defaults.remove(PopopxMeshSecretStore.MESH_ENABLED_KEY)
     defaults.remove(PopopxMeshNicknameStore.KEY)

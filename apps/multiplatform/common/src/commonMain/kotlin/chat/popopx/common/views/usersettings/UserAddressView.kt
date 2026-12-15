@@ -58,7 +58,6 @@ fun UserAddressView(
   onboarding: Boolean = false,
   close: () -> Unit
 ) {
-  // TODO close when remote host changes
   val shareViaProfile = remember { mutableStateOf(shareViaProfile) }
   val progressIndicator = remember { mutableStateOf(false) }
   // The live attempt counter the silent SMP failover reports while the address is minted.
@@ -162,7 +161,7 @@ fun UserAddressView(
         uriHandler.sendEmail(
           generalGetString(MR.strings.email_invite_subject),
           generalGetString(MR.strings.email_invite_body).format(
-            PopopxInviteShareForm.make(userAddress.connLinkContact, short = false).display
+            PopopxInviteShareForm.make(userAddress.connLinkContact, short = true).display
           )
         )
       },
@@ -363,8 +362,6 @@ private fun UserAddressLayout(
           }
         }
       } else {
-        val showShortLink = remember { mutableStateOf(true) }
-
         if (onboarding) {
           Text(
             stringResource(MR.strings.onboarding_post_address),
@@ -373,19 +370,19 @@ private fun UserAddressLayout(
           )
           // The printed line and the copy/share icons beside it carry the sealed code, not the
           // address: both forms of it name the SMP host in plaintext.
-          LinkTextView(PopopxInviteShareForm.make(userAddress.connLinkContact, short = showShortLink.value).display, true)
+          LinkTextView(PopopxInviteShareForm.make(userAddress.connLinkContact, short = true).display, true)
           Text(
             stringResource(MR.strings.onboarding_or_use_qr_code),
             Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
             style = MaterialTheme.typography.body1
           )
-          POPOPXCreatedLinkQRCode(userAddress.connLinkContact, short = showShortLink.value)
+          POPOPXCreatedLinkQRCode(userAddress.connLinkContact, short = true)
         } else {
           val addressSettingsState = remember { mutableStateOf(AddressSettingsState(settings = userAddress.addressSettings)) }
           val savedAddressSettingsState = remember { mutableStateOf(addressSettingsState.value) }
           // The single sealed form this card prints, encodes and shares; memoised by address, so the
           // plate's caption, its QR and both share rows carry one link.
-          val shareForm = PopopxInviteShareForm.make(userAddress.connLinkContact, short = showShortLink.value)
+          val shareForm = PopopxInviteShareForm.make(userAddress.connLinkContact, short = true)
 
           if (appPlatform.isAndroid) {
             // Module 3 ⑤: the pass-card QR (brand-gradient face, white plate, centred logo badge)
@@ -405,7 +402,6 @@ private fun UserAddressLayout(
                 color = MaterialTheme.colors.secondary,
                 modifier = Modifier.weight(1f)
               )
-              if (userAddress.connLinkContact.connShortLink != null) ToggleShortLinkButton(showShortLink)
             }
             Column(
               Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
@@ -441,10 +437,7 @@ private fun UserAddressLayout(
             }
             SectionDividerSpaced()
           } else {
-          SectionViewWithButton(
-            stringResource(MR.strings.for_social_media),
-            titleButton = if (userAddress.connLinkContact.connShortLink != null) {{ ToggleShortLinkButton(showShortLink) }} else null
-          ) {
+          SectionView(stringResource(MR.strings.for_social_media)) {
             PopopxQRPlate(shareForm.display)
             if (userAddress.shouldBeUpgraded) {
               AddShortLinkButton(text = stringResource(MR.strings.add_short_link)) { showAddShortLinkAlert(null) }

@@ -25,8 +25,7 @@ import java.util.UUID
 // is identified by both; one-time products have no base plan
 data class BadgeStoreProductId(val productId: String, val basePlanId: String? = null)
 
-// TODO [badges] ids will come from app config and prices from the badge service catalog;
-// hardcoded here so the Play Store integration can be tested before the purchase API lands.
+// Play product ids are paired with the service catalog; prices arrive from the store.
 fun badgeStoreProductId(level: BadgeLevel, period: BadgePeriod): BadgeStoreProductId = when (level) {
   BadgeLevel.Supporter -> when (period) {
     BadgePeriod.OneMonth -> BadgeStoreProductId("badge_supporter_01")
@@ -142,9 +141,7 @@ data class BadgeStoreReceipt(
   val autoRenewing: Boolean? = null
 )
 
-// TODO [badges] Play Billing has no offline product configuration. Set to true to price the screens
-// and walk the purchase flow without Play Console products; the purchase is simulated and its
-// receipt says so.
+// Test products stand in for Play Console products when exercising the purchase flow offline.
 const val useBadgeTestProducts = false
 
 // test products stand in for a store, so the lane is offered without one
@@ -273,8 +270,7 @@ object BadgeStore {
   suspend fun load() {
     if (!startLoading()) return
     try {
-      // TODO [badges] desktop and the foss build will price from the badge service catalog and pay
-      // via Stripe/crypto instead of a store; only the google build reaches the platform store
+      // Only the play flavor reaches the platform store; other builds use the voucher/BTCPay lane.
       val loaded = if (useBadgeTestProducts) testBadgeProducts else platform.androidLoadBadgeProducts(
         oneTimeIds = badgeStoreProductIds.filter { it.basePlanId == null },
         subscriptionIds = badgeStoreProductIds.filter { it.basePlanId != null }

@@ -280,7 +280,7 @@ private fun PrivateChatNicknameRow(
       style = PopopxTypeScale.calloutSmall,
       color = PopopxMeshInk,
       modifier = Modifier
-        .heightIn(min = PopopxSize.control)
+        .heightIn(min = PopopxSize.hitTarget)
         .clickable { onRevert() }
         .padding(horizontal = 4.dp, vertical = 12.dp),
     )

@@ -411,7 +411,7 @@ private fun choicesBlock(
         border = BorderStroke(1.dp, PopopxBrand.copy(alpha = if (spent) 0.3f else 0.8f)),
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(min = 44.dp)
+          .heightIn(min = 48.dp)
           .clickable(enabled = !spent && !sending) { choose(choice) }
       ) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -511,7 +511,7 @@ private fun AgentActionButton(
     color = if (filled) PopopxBrand else PopopxSurface,
     border = if (filled) null else BorderStroke(1.dp, PopopxLabelHint),
     modifier = modifier
-      .heightIn(min = 44.dp)
+      .heightIn(min = 48.dp)
       .clickable(enabled = enabled, onClick = click)
   ) {
     Row(
@@ -902,7 +902,7 @@ fun PopopxActiveAgentBar(index: PopopxAgentTaskIndex, onOpen: (Chat) -> Unit) {
     Row(
       Modifier
         .fillMaxWidth()
-        .heightIn(min = 44.dp)
+        .heightIn(min = 48.dp)
         .clickable { expanded = !expanded }
         .padding(horizontal = 16.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -958,7 +958,7 @@ private fun agentBarGroup(title: String, entries: List<PopopxAgentChatTask>, onO
     Row(
       Modifier
         .fillMaxWidth()
-        .heightIn(min = 44.dp)
+        .heightIn(min = 48.dp)
         .clickable { onOpen(entry.chat) }
         .padding(horizontal = 16.dp, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,

@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -220,7 +221,14 @@ fun PopopxGlassSurface(
   val shape = RoundedCornerShape(cornerRadius)
   val realtime = backdrop != null && backdropOrigin.isSpecified && popopxGlassRealtimeSupported()
   var surfaceOrigin by remember { mutableStateOf(Offset.Unspecified) }
-  Box(modifier.clip(shape).onGloballyPositioned { surfaceOrigin = it.positionInRoot() }) {
+  // Soft diffuse layered shadow: two low-alpha shadows under the glass, Android only (desktop's
+  // legacy style carries a transparent shadow, so its snapshots never see an extra draw).
+  val shadowLayer = if (appPlatform.isAndroid && style.shadow.alpha > 0f) {
+    Modifier
+      .shadow(4.dp, shape, clip = false, ambientColor = style.shadow, spotColor = style.shadow)
+      .shadow(16.dp, shape, clip = false, ambientColor = style.shadow, spotColor = style.shadow)
+  } else Modifier
+  Box(modifier.then(shadowLayer).clip(shape).onGloballyPositioned { surfaceOrigin = it.positionInRoot() }) {
     if (realtime) {
       Box(
         Modifier
@@ -303,7 +311,8 @@ private fun DrawScope.popopxGlassRimRing(cornerRadiusPx: Float, shine: Float, ed
     drawRoundRect(brush = brush, cornerRadius = corner, style = Stroke(width = stroke))
   }
   if (edge.alpha > 0f) {
-    drawRoundRect(color = edge, cornerRadius = corner, style = Stroke(width = 0.75.dp.toPx()))
+    // Glisse's specular hairline is 1dp on Android; the legacy diagonal rim keeps 0.75dp.
+    drawRoundRect(color = edge, cornerRadius = corner, style = Stroke(width = (if (topLit) 1.dp else 0.75.dp).toPx()))
   }
 }
 

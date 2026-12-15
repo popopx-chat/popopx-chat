@@ -787,7 +787,7 @@ private fun PopopxPaywallSegmented(selected: PopopxPaywallTab, onSelect: (Popopx
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = 44.dp)
+      .heightIn(min = 48.dp)
       .background(PopopxSurface, shape)
       .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
       .padding(2.dp),
@@ -798,7 +798,7 @@ private fun PopopxPaywallSegmented(selected: PopopxPaywallTab, onSelect: (Popopx
       Box(
         Modifier
           .weight(1f)
-          .heightIn(min = 40.dp)
+          .heightIn(min = 48.dp)
           .clip(shape)
           .background(if (isSelected) PopopxBrand else Color.Transparent)
           .clickable { onSelect(tab) },
@@ -834,13 +834,7 @@ private fun PopopxPaywallGroupHeader(title: String) {
  */
 @Composable
 private fun PopopxExternalCheckoutCard(onCheckout: () -> Unit, onEnterCode: () -> Unit) {
-  Column(
-    Modifier
-      .fillMaxWidth()
-      .background(PopopxFieldSurface, RoundedCornerShape(PopopxRadiusCard))
-      .padding(PopopxSpace.m),
-    verticalArrangement = Arrangement.spacedBy(PopopxSpace.s),
-  ) {
+  CommerceSurface {
     Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs), verticalAlignment = Alignment.CenterVertically) {
       Icon(painterResource(MR.images.ic_secure_shield_lock), null, Modifier.size(PopopxSize.iconM), tint = PopopxLabelHint)
       Text(
@@ -1017,8 +1011,8 @@ private fun PopopxTierCard(
           Modifier
             .alpha(if (enabled) 1f else 0.5f)
             .background(PopopxSurface, RoundedCornerShape(PopopxRadiusChip))
-            .heightIn(min = 40.dp)
-            .padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.xxs),
+            .heightIn(min = PopopxSpace.xxl)
+            .padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.xs),
           horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1160,16 +1154,21 @@ private fun PopopxFooterLink(
   enabled: Boolean = true,
   onClick: () -> Unit,
 ) {
-  Text(
-    text,
-    style = PopopxTypeScale.caption,
-    color = color,
-    maxLines = 1,
-    modifier = Modifier
+  Box(
+    Modifier
+      .heightIn(min = 48.dp)
       .clip(RoundedCornerShape(PopopxRadiusChip))
       .clickable(enabled = enabled, onClick = onClick)
-      .padding(horizontal = 2.dp, vertical = 6.dp),
-  )
+      .padding(horizontal = PopopxSpace.xs),
+    contentAlignment = Alignment.Center,
+  ) {
+    Text(
+      text,
+      style = PopopxTypeScale.caption,
+      color = color,
+      maxLines = 1,
+    )
+  }
 }
 
 // MARK: - Compute-credits centre (`PopopxCreditsStoreView.swift`, top-up half)
@@ -1272,24 +1271,23 @@ fun PopopxCreditsCenterSheet(close: () -> Unit) {
               color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
             )
           }
-          Row(
-            Modifier
-              .fillMaxWidth()
-              .background(PopopxFieldSurface, RoundedCornerShape(PopopxRadiusCard))
-              .padding(PopopxSpace.m),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              stringResource(MR.strings.discover_credits_balance),
-              style = PopopxTypeScale.caption,
-              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-              modifier = Modifier.weight(1f)
-            )
-            Text(
-              stringResource(MR.strings.popopx_paywall_credits_amount).format(balance),
-              style = PopopxTypeScale.title2,
-              color = MaterialTheme.colors.onBackground,
-            )
+          CommerceSurface {
+            Row(
+              Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                stringResource(MR.strings.discover_credits_balance),
+                style = PopopxTypeScale.caption,
+                color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+                modifier = Modifier.weight(1f)
+              )
+              Text(
+                stringResource(MR.strings.popopx_paywall_credits_amount).format(balance),
+                style = PopopxTypeScale.title2,
+                color = MaterialTheme.colors.onBackground,
+              )
+            }
           }
           PopopxPaywallGroupHeader(stringResource(MR.strings.popopx_credits_top_up_title))
           if (canPurchase) {

@@ -18,7 +18,7 @@ fun loadPlayStoreCountry() {}
 const val hasPlatformStore = false
 
 // No store in this flavor: no product is offered, so the purchase screen shows nothing to buy
-// TODO [badges] this build pays via Stripe/crypto - the badge service catalog replaces these
+// This build pays through the voucher/BTCPay lane instead of a platform store.
 @Suppress("UNUSED_PARAMETER")
 suspend fun loadBadgeProducts(oneTimeIds: List<BadgeStoreProductId>, subscriptionIds: List<BadgeStoreProductId>): List<BadgeProduct> {
   Log.w(TAG, "loadBadgeProducts: no store in the foss build, use the play variant to buy from Play")

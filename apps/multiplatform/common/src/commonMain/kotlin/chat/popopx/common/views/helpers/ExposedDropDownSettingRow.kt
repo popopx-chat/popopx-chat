@@ -41,7 +41,7 @@ fun <T> ExposedDropDownSetting(
     }
   ) {
     Row(
-      Modifier.padding(start = 10.dp),
+      Modifier.padding(start = 10.dp).clickable(enabled = enabled.value) { expanded.value = !expanded.value },
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.End
     ) {
@@ -112,7 +112,7 @@ fun <T> ExposedDropDownSettingWithIcon(
         .background(background, CircleShape)
         .size(boxSize)
         .clickable(
-          onClick = {},
+          onClick = { if (enabled.value) expanded.value = !expanded.value },
           role = Role.Button,
           interactionSource = remember { MutableInteractionSource() },
           indication = ripple,

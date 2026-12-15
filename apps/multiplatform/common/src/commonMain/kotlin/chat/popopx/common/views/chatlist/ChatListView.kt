@@ -213,17 +213,21 @@ fun ToggleChatListCard() {
         activeBg = activeBg,
         modifier = Modifier.fillMaxSize()
       ) { appPrefs.oneHandUI.set(false) }
-      Icon(
-        painterResource(MR.images.ic_close), null,
+      Box(
         Modifier
           .align(Alignment.CenterEnd)
           .padding(end = 4.dp)
+          .size(48.dp)
           .clip(CircleShape)
-          .clickable(onClick = onClose)
-          .padding(8.dp)
-          .size(16.dp),
-        tint = MaterialTheme.colors.secondary
-      )
+          .clickable(onClick = onClose),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          painterResource(MR.images.ic_close), null,
+          Modifier.size(16.dp),
+          tint = MaterialTheme.colors.secondary
+        )
+      }
     }
   }
 }
@@ -1054,7 +1058,7 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
           color = PopopxBrand,
           maxLines = 1,
           modifier = Modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clickable(
               interactionSource = remember { MutableInteractionSource() },
               indication = LocalIndication.current,

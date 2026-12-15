@@ -480,7 +480,7 @@ private fun PopopxContactsSearchField(value: String, onChange: (String) -> Unit)
     trailingIcon = if (value.isNotEmpty()) {
       {
         Box(
-          Modifier.size(32.dp).clip(RoundedCornerShape(percent = 50)).clickable { onChange("") },
+          Modifier.size(PopopxSize.hitTarget).clip(RoundedCornerShape(percent = 50)).clickable { onChange("") },
           contentAlignment = Alignment.Center
         ) {
           Icon(
@@ -638,7 +638,7 @@ private fun PopopxSidebarRow(
   Row(
     modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .clickable(role = Role.Button, onClick = onClick)
       .padding(vertical = PopopxSpace.xs),
     verticalAlignment = Alignment.CenterVertically
@@ -736,7 +736,7 @@ internal fun PopopxContactRow(
   Row(
     modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .clickable(role = Role.Button, onClick = onOpen)
       .padding(vertical = PopopxSpace.s),
     verticalAlignment = Alignment.CenterVertically
@@ -1035,7 +1035,7 @@ private fun PopopxNewConnectionsPage() {
               Row(
                 Modifier
                   .fillMaxWidth()
-                  .heightIn(min = PopopxSize.control)
+                  .heightIn(min = PopopxSize.hitTarget)
                   .clickable(role = Role.Button) {
                     ModalManager.start.showModalCloseable(cardScreen = true) { close ->
                       ContactConnectionInfoView(
@@ -1356,7 +1356,7 @@ private fun PopopxChannelRow(chat: Chat, showsPreview: Boolean, onOpen: () -> Un
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .clickable(role = Role.Button, onClick = onOpen)
       .padding(vertical = PopopxSpace.s),
     verticalAlignment = Alignment.CenterVertically
@@ -1684,7 +1684,7 @@ private fun PopopxIdentityRow(
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
       .padding(vertical = PopopxSpace.s),
     verticalAlignment = Alignment.CenterVertically

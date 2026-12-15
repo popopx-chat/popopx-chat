@@ -353,9 +353,9 @@ private fun CustomDisappearingMessageDialog(
 private fun BoxScope.DeleteTextButton(composeState: MutableState<ComposeState>) {
   IconButton(
     { composeState.value = composeState.value.copy(message = ComposeMessage()) },
-    Modifier.align(Alignment.CenterEnd).size(36.dp)
+    Modifier.align(Alignment.CenterEnd).size(48.dp)
   ) {
-    Icon(painterResource(MR.images.ic_close), null, Modifier.padding(7.dp).size(36.dp), tint = MaterialTheme.colors.secondary)
+    Icon(painterResource(MR.images.ic_close), null, Modifier.size(20.dp), tint = MaterialTheme.colors.secondary)
   }
 }
 
@@ -435,7 +435,7 @@ private fun RecordVoiceView(recState: MutableState<RecordingState>) {
 
 @Composable
 private fun DisallowedVoiceButton(onClick: () -> Unit) {
-  IconButton(onClick, Modifier.size(36.dp)) {
+  IconButton(onClick, Modifier.size(48.dp)) {
     Icon(
       painterResource(MR.images.ic_keyboard_voice),
       stringResource(MR.strings.icon_descr_record_voice_message),
@@ -449,7 +449,7 @@ private fun DisallowedVoiceButton(onClick: () -> Unit) {
 
 @Composable
 fun VoiceButtonWithoutPermission(onClick: () -> Unit) {
-  IconButton(onClick, Modifier.size(36.dp)) {
+  IconButton(onClick, Modifier.size(48.dp)) {
     Icon(
       painterResource(MR.images.ic_keyboard_voice_filled),
       stringResource(MR.strings.icon_descr_record_voice_message),
@@ -463,7 +463,7 @@ fun VoiceButtonWithoutPermission(onClick: () -> Unit) {
 
 @Composable
 private fun RecordVoiceButton(gesture: Modifier) {
-  IconButton({}, Modifier.size(36.dp).then(gesture)) {
+  IconButton({}, Modifier.size(48.dp).then(gesture)) {
     Icon(
       painterResource(MR.images.ic_keyboard_voice_filled),
       stringResource(MR.strings.icon_descr_record_voice_message),
@@ -484,7 +484,7 @@ fun ComposeProgressIndicator() {
 private fun CancelLiveMessageButton(
   onClick: () -> Unit
 ) {
-  IconButton(onClick, Modifier.size(36.dp)) {
+  IconButton(onClick, Modifier.size(48.dp)) {
     Icon(
       painterResource(MR.images.ic_close),
       stringResource(MR.strings.icon_descr_cancel_live_message),
@@ -510,7 +510,7 @@ private fun SendMsgButton(
   val interactionSource = remember { MutableInteractionSource() }
   val ripple = remember { ripple(bounded = false, radius = 24.dp) }
   Box(
-    modifier = Modifier.requiredSize(36.dp)
+    modifier = Modifier.requiredSize(PopopxSize.hitTarget)
       .combinedClickable(
         onClick = {
           if (sendToConnect != null) {
@@ -548,7 +548,7 @@ private fun StartLiveMessageButton(onClick: () -> Unit) {
   val interactionSource = remember { MutableInteractionSource() }
   val ripple = remember { ripple(bounded = false, radius = 24.dp) }
   Box(
-    modifier = Modifier.requiredSize(36.dp)
+    modifier = Modifier.requiredSize(PopopxSize.hitTarget)
       .clickable(
         onClick = onClick,
         role = Role.Button,

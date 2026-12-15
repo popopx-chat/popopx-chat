@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -19,7 +22,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
+import androidx.compose.material.Icon
+import chat.popopx.common.ui.glass.GlisseActionButton
 import androidx.compose.ui.text.input.KeyboardType
 import chat.popopx.common.ui.components.LocalPopopxToast
 import chat.popopx.common.ui.components.PopopxPrimaryButton
@@ -32,6 +39,7 @@ import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.helpers.withBGApi
 import chat.popopx.res.*
+import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 
 /**
@@ -48,6 +56,7 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
   // should land the sheet ready to connect. The field stays editable, and trust never depends on it.
   var origin by rememberSaveable { mutableStateOf(connectOriginInitial(link?.gateway, PopopxBusinessStore.lastOrigin)) }
   var phase by remember { mutableStateOf<Phase>(if (link == null) Phase.Invalid else Phase.Idle) }
+  var confirming by remember { mutableStateOf(false) }
 
   val titleText = stringResource(MR.strings.biz_connect_title)
   val originLabel = stringResource(MR.strings.biz_connect_origin)
@@ -64,6 +73,7 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
   val connectedText = stringResource(MR.strings.biz_connect_connected)
 
   fun verify() {
+    if (phase is Phase.Busy || phase is Phase.Verified) return
     val target = link ?: return
     when (val decision = decideConnectOrigin(origin)) {
       is ConnectOrigin.Refused -> phase = Phase.Failed(decision.code)
@@ -83,9 +93,12 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
   }
 
   fun confirm(verified: Phase.Verified) {
+    if (confirming) return
     val target = link ?: return
     val redeemed = verified.redeemed
+    confirming = true
     if (!PopopxBusinessSessionVault.store(target.serviceId, redeemed.sessionToken)) {
+      confirming = false
       phase = Phase.Failed("vault_failed")
       return
     }
@@ -104,6 +117,7 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
         lastOkAtMs = 0L,
       )
     )
+    confirming = false
     toast.show(connectedText, PopopxToastTone.Success)
     close()
   }
@@ -137,15 +151,26 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
         )
         if (current is Phase.Failed) {
           Spacer(Modifier.height(PopopxSpace.s))
-          Text(bizErrorString(current.code), style = PopopxTypeScale.body, color = MaterialTheme.colors.error)
+          Row(
+            Modifier
+              .fillMaxWidth()
+              .background(MaterialTheme.colors.error.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+              .padding(PopopxSpace.s),
+            horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(painterResource(MR.images.ic_error), contentDescription = null, tint = MaterialTheme.colors.error, modifier = Modifier.size(18.dp))
+            Text(bizErrorString(current.code), style = PopopxTypeScale.body, color = MaterialTheme.colors.error)
+          }
         }
         Spacer(Modifier.height(PopopxSpace.m))
-        PopopxPrimaryButton(
+        GlisseActionButton(
           text = if (current is Phase.Busy) busyText else connectText,
           onClick = ::verify,
           loading = current is Phase.Busy,
-          enabled = link != null,
           loadingText = busyText,
+          enabled = link != null,
+          modifier = Modifier.fillMaxWidth(),
         )
       }
       is Phase.Verified -> {
@@ -171,11 +196,17 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
           color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
         )
         Spacer(Modifier.height(PopopxSpace.m))
-        PopopxPrimaryButton(text = confirmText, onClick = { confirm(current) })
+        GlisseActionButton(
+          text = confirmText,
+          onClick = { confirm(current) },
+          enabled = !confirming,
+          loading = confirming,
+          modifier = Modifier.fillMaxWidth(),
+        )
       }
     }
     Spacer(Modifier.height(PopopxSpace.s))
-    PopopxSecondaryButton(text = closeText, onClick = close)
+    PopopxSecondaryButton(text = closeText, onClick = close, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(PopopxSpace.m))
   }
 }

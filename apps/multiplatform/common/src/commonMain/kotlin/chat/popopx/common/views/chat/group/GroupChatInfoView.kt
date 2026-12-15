@@ -73,7 +73,6 @@ fun ModalData.GroupChatInfoView(
   onSearchClicked: () -> Unit
 ) {
   BackHandler(onBack = close)
-  // TODO derivedStateOf?
   val chat = chatModel.chats.value.firstOrNull { ch -> ch.id == chatId && ch.remoteHostId == rhId }
   val currentUser = chatModel.currentUser.value
   val developerTools = chatModel.controller.appPrefs.developerTools.get()
@@ -570,8 +569,7 @@ fun ModalData.GroupChatInfoLayout(
         bottom = navBarPadding +
             imePadding +
             selectedItemsBarHeight +
-            // TODO: that's workaround but works. Actually, something in the codebase doesn't consume padding for AppBar and it produce
-            // different padding when the user has NavigationBar and doesn't have it with ime shown (developer options helps to test it nav bars)
+            // Compensates for the unconsumed top app-bar inset when both the navigation bar and IME are present.
             (if (navBarPadding > 0.dp && imePadding > 0.dp) 0.dp else AppBarHeight * fontSizeSqrtMultiplier)
       )
     } else {

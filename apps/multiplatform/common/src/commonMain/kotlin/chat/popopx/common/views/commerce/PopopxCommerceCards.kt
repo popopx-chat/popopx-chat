@@ -42,6 +42,8 @@ import chat.popopx.common.signal.PopopxSignalFailure
 import chat.popopx.common.signal.PopopxSignalTarget
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.theme.PopopxLabelHint
+import chat.popopx.common.ui.theme.PopopxSize
+import chat.popopx.common.ui.glass.CommerceSurface as PopopxGlisseCommerceSurface
 import chat.popopx.common.ui.theme.PopopxMeshInk
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.ui.theme.PopopxSuccessInk
@@ -771,19 +773,9 @@ private fun PopopxBotInvoiceCard(invoice: PopopxBotInvoice, context: PopopxComme
  */
 @Composable
 internal fun CommerceSurface(content: @Composable ColumnScope.() -> Unit) {
-  // iOS's `PopopxCommerceCardSurface` (PopopxCommerceCards.swift:103-120): 16dp round, 0.5dp hairline,
-  // 16dp in, 12dp between the rows — the same plate the service card uses, because both are "a thing you tap".
-  val shape = RoundedCornerShape(16.dp)
-  Column(
-    Modifier
-      .fillMaxWidth()
-      .clip(shape)
-      .background(MaterialTheme.colors.surface)
-      .border(0.5.dp, PopopxSeparator, shape)
-      .padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-    content = content,
-  )
+  // Every commerce plate now resolves through the shared Glisse glass material: 16dp corner, 1dp
+  // specular hairline, soft shadow on Android and the legacy surface constants on desktop.
+  PopopxGlisseCommerceSurface(modifier = Modifier.fillMaxWidth(), content = content)
 }
 
 @Composable
@@ -834,12 +826,12 @@ internal fun CommerceActionButton(label: String, loading: Boolean, primary: Bool
   val shape = RoundedCornerShape(12.dp)
   val fill = if (primary) MaterialTheme.colors.primary else MaterialTheme.colors.surface
   val ink = if (primary) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSurface
-  // iOS's `PopopxButton` secondary/primary roles (:100-117 of PopopxControls.swift): 12dp round, 44dp tall,
-  // emphasis label, and the secondary role outlined rather than a second filled bar.
+  // iOS's `PopopxButton` secondary/primary roles (:100-117 of PopopxControls.swift): 12dp round,
+  // 48dp minimum touch target on Android, emphasis label, secondary outlined rather than a second bar.
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = 44.dp)
+      .heightIn(min = PopopxSize.hitTarget)
       .clip(shape)
       .background(fill)
       .then(if (primary) Modifier else Modifier.border(1.dp, PopopxLabelHint, shape))

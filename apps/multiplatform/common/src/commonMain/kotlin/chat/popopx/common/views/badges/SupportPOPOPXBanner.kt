@@ -152,17 +152,21 @@ fun Modifier.bannerCard(onTap: () -> Unit): Modifier {
 // Same X pattern as OneHandUICard: circle-clipped clickable region with inner padding for hit area.
 @Composable
 fun BannerDismissButton(modifier: Modifier, onDismiss: () -> Unit) {
-  Icon(
-    painterResource(MR.images.ic_close),
-    contentDescription = stringResource(MR.strings.icon_descr_close_button),
-    tint = if (isInDarkTheme()) MaterialTheme.colors.onBackground else MaterialTheme.colors.secondary,
-    modifier = modifier
+  Box(
+    modifier
       .padding(end = 4.dp, top = 4.dp)
+      .size(48.dp)
       .clip(CircleShape)
-      .clickable(onClick = onDismiss)
-      .padding(8.dp)
-      .size(16.dp)
-  )
+      .clickable(onClick = onDismiss),
+    contentAlignment = Alignment.Center
+  ) {
+    Icon(
+      painterResource(MR.images.ic_close),
+      contentDescription = stringResource(MR.strings.icon_descr_close_button),
+      tint = if (isInDarkTheme()) MaterialTheme.colors.onBackground else MaterialTheme.colors.secondary,
+      modifier = Modifier.size(16.dp)
+    )
+  }
 }
 
 // Geometry-aware gradient with asymmetric scale: start (dark) pushed further below the card than

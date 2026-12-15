@@ -274,7 +274,7 @@ enum class PopopxNodeServiceId(
   /**
    * The plaza name. iOS runs this through `NSLocalizedString` keyed by [nodeDisplayName]
    * (:265-268), and a locale without an entry falls back to exactly that key — which is the only
-   * behaviour this module has, and the reason it stays identity here rather than a TODO.
+   * behaviour this module has, and the reason it stays identity here.
    */
   val title: String get() = nodeDisplayName
 

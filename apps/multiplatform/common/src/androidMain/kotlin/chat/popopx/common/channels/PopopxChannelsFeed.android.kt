@@ -103,14 +103,19 @@ actual fun PopopxChannelsFeedView(close: () -> Unit) {
         style = PopopxTypeScale.headline,
         color = Color.White,
       )
-      Icon(
-        painterResource(MR.images.ic_close),
-        null,
+      Box(
         Modifier
-          .size(28.dp)
+          .size(48.dp)
           .clickable(onClick = close),
-        tint = Color.White,
-      )
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          painterResource(MR.images.ic_close),
+          null,
+          Modifier.size(28.dp),
+          tint = Color.White,
+        )
+      }
     }
 
     val current = videos.getOrNull(pagerState.currentPage)
@@ -147,22 +152,32 @@ actual fun PopopxChannelsFeedView(close: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(PopopxSpace.m),
       ) {
-        Icon(
-          painterResource(MR.images.ic_heart),
-          null,
+        Box(
           Modifier
-            .size(28.dp)
+            .size(48.dp)
             .clickable { showPopopxChannelTipSheet(current) },
-          tint = Color.White,
-        )
-        Icon(
-          painterResource(if (muted) MR.images.ic_volume_off else MR.images.ic_volume_up),
-          null,
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            painterResource(MR.images.ic_heart),
+            null,
+            Modifier.size(28.dp),
+            tint = Color.White,
+          )
+        }
+        Box(
           Modifier
-            .size(28.dp)
+            .size(48.dp)
             .clickable { muted = !muted },
-          tint = Color.White,
-        )
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            painterResource(if (muted) MR.images.ic_volume_off else MR.images.ic_volume_up),
+            null,
+            Modifier.size(28.dp),
+            tint = Color.White,
+          )
+        }
       }
     }
   }

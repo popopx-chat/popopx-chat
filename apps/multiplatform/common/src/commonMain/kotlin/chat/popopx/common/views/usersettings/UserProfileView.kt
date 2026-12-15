@@ -192,7 +192,7 @@ fun UserProfileLayout(
               )
               if (!isValidNewProfileName(displayName.value, profile)) {
                 Spacer(Modifier.width(DEFAULT_PADDING_HALF))
-                IconButton({ showInvalidNameAlert(mkValidName(displayName.value), displayName) }, Modifier.size(20.dp)) {
+                IconButton({ showInvalidNameAlert(mkValidName(displayName.value), displayName) }, Modifier.size(48.dp)) {
                   Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
                 }
               }
@@ -219,7 +219,7 @@ fun UserProfileLayout(
                 Spacer(Modifier.size(DEFAULT_PADDING_HALF))
                 IconButton(
                   onClick = { AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.bio_too_large)) },
-                  Modifier.size(20.dp)
+                  Modifier.size(48.dp)
                 ) {
                   Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
                 }
@@ -263,7 +263,7 @@ fun UserProfileLayout(
 fun EditImageButton(click: () -> Unit) {
   IconButton(
     onClick = click,
-    modifier = Modifier.size(30.dp)
+    modifier = Modifier.size(48.dp)
   ) {
     Icon(
       painterResource(MR.images.ic_photo_camera),

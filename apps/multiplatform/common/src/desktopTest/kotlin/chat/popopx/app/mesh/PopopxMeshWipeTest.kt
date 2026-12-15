@@ -116,8 +116,9 @@ class PopopxMeshWipeTest {
       putString(PopopxMeshSecretStore.PAIRING_POLICY_KEY, "manual")
     }
     assertEquals(emptyList(), PopopxMeshWipe.eraseMappings(secrets, defaults))
-    assertEquals(1, secrets.removeAllCalls)
+    assertEquals(2, secrets.removeAllCalls)
     assertEquals(emptyList(), secrets.items.keys.filter { it.startsWith(PopopxMeshSecretStore.IDENTITY_MAP_SERVICE) })
+    assertEquals(emptyList(), secrets.items.keys.filter { it.startsWith("chat.popopx.mesh.groups") })
     assertFalse(defaults.hasKey(meshEnabledKey()))
     assertFalse(defaults.hasKey(PopopxMeshSecretStore.PAIRING_POLICY_KEY))
   }
@@ -126,7 +127,13 @@ class PopopxMeshWipeTest {
   fun aMappingServiceThatRefusesToEmptyIsNamedAsAFailure() = runBlocking {
     val secrets = FakeMeshSecrets(refuseRemove = true)
     val reasons = PopopxMeshWipe.eraseMappings(secrets, newSettings())
-    assertEquals(listOf("identity map: the mapping service was not fully erased"), reasons)
+    assertEquals(
+      listOf(
+        "identity map: the mapping service was not fully erased",
+        "offline groups: the group signing and key service was not fully erased",
+      ),
+      reasons,
+    )
   }
 
   @Test

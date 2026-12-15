@@ -50,7 +50,17 @@ import chat.popopx.common.mesh.PopopxMeshEngine
 import chat.popopx.common.mesh.PopopxMeshEvent
 import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshFusePhase
+import chat.popopx.common.mesh.PopopxMeshContactBinding
+import chat.popopx.common.mesh.PopopxMeshGroup
+import chat.popopx.common.mesh.PopopxMeshGroupEvent
+import chat.popopx.common.mesh.PopopxMeshGroupEventHub
+import chat.popopx.common.mesh.PopopxMeshGroupMessage
 import chat.popopx.common.mesh.PopopxMeshInbound
+import chat.popopx.common.mesh.PopopxMeshPairingEvent
+import chat.popopx.common.mesh.PopopxMeshPairingEventHub
+import chat.popopx.common.mesh.PopopxMeshPairingPolicy
+import chat.popopx.common.mesh.PopopxMeshPendingPairing
+import chat.popopx.common.mesh.PopopxPendingForwardInfo
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshNicknameStore
 import chat.popopx.common.mesh.PopopxMeshPeer
@@ -118,13 +128,8 @@ import kotlin.math.sin
 // settings centre in `PopopxCabinSettingsView.kt`, on the same atoms. It is reached only through `PopopxTab.CABIN`, which the tab bar shows on Android alone, so the
 // desktop tree and its 376 snapshot baselines never compose this file.
 //
-// Two things are still deliberately absent, and the screens say so rather than faking them:
-// - pairing, proximity, health and the SMP router. A peer with no mesh session is reported as having
-//   none; nothing here falls back to the internet, which is the whole point of the screen. The channels
-//   card keeps iOS' third row and states "not in this build" because GROUP_STATE/GROUP_MESSAGE are relayed
-//   but not read on this platform.
-// - the nickname is ported now (`PopopxMeshNicknameStore` + `PopopxMeshKillSwitch.setNickname`), so the
-//   engine advertises whatever the hall's nickname card last saved.
+// Offline groups, durable pairing bindings and the pending-link queue are mounted in the mesh
+// engine; nothing here falls back to the internet, which is the whole point of the screen.
 //
 // Reduce Motion: iOS stops the radar pulse when the system asks. The radar reads the same gate here
 // (`popopxReducedMotion`) and, when it is set, draws its travelling ring at a fixed radius instead of
@@ -206,6 +211,8 @@ class PopopxCabinPairingRequest(
 class PopopxCabinStore(
   private val hub: PopopxMeshEventHub = PopopxMeshEventHub.shared,
   private val capacity: Int = DEFAULT_CAPACITY,
+  private val groupHub: PopopxMeshGroupEventHub = PopopxMeshGroupEventHub.shared,
+  private val pairingHub: PopopxMeshPairingEventHub = PopopxMeshPairingEventHub.shared,
 ) {
   val radioState = MutableStateFlow(PopopxBluetoothState.UNKNOWN)
   val peers = MutableStateFlow<List<PopopxMeshPeer>>(emptyList())
@@ -220,10 +227,20 @@ class PopopxCabinStore(
    * flush empties the queue instead of waiting for the user's next send (iOS' `lastFailure`).
    */
   val pendingForwardDepth = MutableStateFlow(0)
+  val pendingForwardEntries = MutableStateFlow<List<PopopxPendingForwardInfo>>(emptyList())
+  val groups = MutableStateFlow<List<PopopxMeshGroup>>(emptyList())
+  val groupMessages = MutableStateFlow<Map<String, List<PopopxMeshGroupMessage>>>(emptyMap())
+  val pairingRequests = MutableStateFlow<List<PopopxMeshPendingPairing>>(emptyList())
+  val bindings = MutableStateFlow<List<PopopxMeshContactBinding>>(emptyList())
+  val pairingPolicy = MutableStateFlow(PopopxMeshPairingPolicy.MANUAL_CONFIRM)
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private var pump: Job? = null
+  private var groupPump: Job? = null
+  private var pairingPump: Job? = null
   private var stream: Channel<PopopxMeshEvent>? = null
+  private var groupStream: Channel<PopopxMeshGroupEvent>? = null
+  private var pairingStream: Channel<PopopxMeshPairingEvent>? = null
 
   val isPumping: Boolean get() = pump?.isActive == true
 
@@ -238,6 +255,16 @@ class PopopxCabinStore(
       // reads. A timeline that stops without a symptom is the one failure the screen cannot show.
       for (event in channel) runCatching { ingest(event) }
     }
+    val groupChannel = groupHub.subscribe()
+    groupStream = groupChannel
+    groupPump = scope.launch {
+      for (event in groupChannel) runCatching { ingestGroup(event) }
+    }
+    val pairingChannel = pairingHub.subscribe()
+    pairingStream = pairingChannel
+    pairingPump = scope.launch {
+      for (event in pairingChannel) runCatching { ingestPairing(event) }
+    }
   }
 
   /** Stops the pump, releases the hub slot and forgets the timeline. */
@@ -246,6 +273,14 @@ class PopopxCabinStore(
     pump = null
     stream?.close()
     stream = null
+    groupPump?.cancel()
+    groupPump = null
+    groupStream?.close()
+    groupStream = null
+    pairingPump?.cancel()
+    pairingPump = null
+    pairingStream?.close()
+    pairingStream = null
     radioState.value = PopopxBluetoothState.UNKNOWN
     peers.value = emptyList()
     broadcasts.value = emptyList()
@@ -253,6 +288,42 @@ class PopopxCabinStore(
     channels.value = emptySet()
     pendingPairings.value = emptyList()
     pendingForwardDepth.value = 0
+    pendingForwardEntries.value = emptyList()
+    groups.value = emptyList()
+    groupMessages.value = emptyMap()
+    pairingRequests.value = emptyList()
+    bindings.value = emptyList()
+    pairingPolicy.value = PopopxMeshPairingPolicy.MANUAL_CONFIRM
+  }
+
+  fun ingestGroup(event: PopopxMeshGroupEvent) {
+    when (event) {
+      is PopopxMeshGroupEvent.Changed -> {
+        val rest = groups.value.filter { it.idHex != event.group.idHex }
+        groups.value = (rest + event.group).sortedBy { it.name.lowercase() }
+      }
+      is PopopxMeshGroupEvent.Removed -> {
+        groups.value = groups.value.filter { it.idHex != event.groupIDHex }
+        groupMessages.value = groupMessages.value - event.groupIDHex
+      }
+      is PopopxMeshGroupEvent.Message -> {
+        val key = event.message.groupIDHex
+        val history = groupMessages.value[key].orEmpty()
+        if (history.any { it.id == event.message.id }) return
+        val next = history + event.message
+        val trimmed = if (next.size > capacity) next.subList(next.size - capacity, next.size).toList() else next
+        groupMessages.value = groupMessages.value + (key to trimmed)
+      }
+      is PopopxMeshGroupEvent.StateRefused -> {}
+    }
+  }
+
+  fun ingestPairing(event: PopopxMeshPairingEvent) {
+    when (event) {
+      is PopopxMeshPairingEvent.PendingChanged -> pairingRequests.value = event.requests
+      is PopopxMeshPairingEvent.BindingsChanged -> bindings.value = event.bindings
+      is PopopxMeshPairingEvent.PolicyChanged -> pairingPolicy.value = event.policy
+    }
   }
 
   /**
@@ -358,11 +429,22 @@ class PopopxCabinStore(
     pendingPairings.value = (rest + request).sortedByDescending { it.receivedAtMillis }
   }
 
+  fun dismissPendingPairing(meshPublicKeyHex: String) {
+    pendingPairings.value = pendingPairings.value.filterNot { it.meshPublicKeyHex == meshPublicKeyHex }
+    pairingRequests.value = pairingRequests.value.filterNot { it.meshPublicKeyHex == meshPublicKeyHex }
+  }
+
   /** Re-seeds from a live engine, because a screen that mounts after the first announce must not wait for the next one. */
   suspend fun seed(engine: PopopxMeshEngine) {
     radioState.value = engine.bluetoothState
     peers.value = engine.peers()
     channels.value = engine.channelMeshPublicKeyHexes()
+    groups.value = engine.meshGroups()
+    pairingRequests.value = engine.pendingPairingRequests()
+    bindings.value = engine.boundOfflineContacts()
+    pairingPolicy.value = engine.pairingPolicy()
+    pendingForwardEntries.value = engine.pendingForwardEntries()
+    pendingForwardDepth.value = pendingForwardEntries.value.size
   }
 
   private fun markAwaitingRelay(messageId: String) {
@@ -624,6 +706,7 @@ private fun PopopxCabinPanelView(close: () -> Unit) {
   val peers by store.peers.collectAsState()
   val posts by store.broadcasts.collectAsState()
   val channels by store.channels.collectAsState()
+  val groups by store.groups.collectAsState()
 
   // The same funnel as the room screen: the panel's switch and the nearby card are the other two ways on.
   val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
@@ -656,8 +739,10 @@ private fun PopopxCabinPanelView(close: () -> Unit) {
         enabled = enabled,
         broadcastCount = posts.size,
         channelCount = if (enabled) peers.count { peer -> peer.meshPublicKey?.meshHex()?.let { it in channels } == true } else 0,
+        groupCount = groups.size,
         onHall = { showPopopxCabinHall() },
         onEncryptedChannels = { showPopopxCabinChannels() },
+        onGroups = { showPopopxCabinGroups() },
       )
 
       PopopxCabinNearbyCard(
@@ -831,7 +916,7 @@ private fun PopopxCabinGuideCard(onDismiss: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
       Box(
         Modifier
-          .heightIn(min = PopopxSize.control)
+          .heightIn(min = PopopxSize.hitTarget)
           .clip(RoundedCornerShape(PopopxRadiusChip))
           .background(PopopxBrand)
           .clickable(onClick = onDismiss)
@@ -906,7 +991,7 @@ private fun CabinSettingsCapsule(enabled: Boolean) {
   )
   Row(
     Modifier
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .background(PopopxSurface, RoundedCornerShape(PopopxRadiusControl))
       .clickable { showPopopxCabinSettings() }
       .padding(horizontal = 10.dp)
@@ -970,17 +1055,18 @@ private fun CabinBackCapsule(onBack: () -> Unit) {
 // MARK: - channels
 
 /**
- * `PopopxCabinView.channelsCard`: the channel entries of the page. The hall and the encrypted-channel
- * screens are real; the offline group row keeps iOS' three-row shape and says "not in this build" instead
- * of opening a screen whose engine layer (GROUP_STATE / GROUP_MESSAGE) is not mounted on this platform.
+ * `PopopxCabinView.channelsCard`: the channel entries of the page. The hall, encrypted-channel and
+ * offline-group screens are real local Bluetooth surfaces backed by the engine's Noise and group layers.
  */
 @Composable
 private fun PopopxCabinChannelsCard(
   enabled: Boolean,
   broadcastCount: Int,
   channelCount: Int,
+  groupCount: Int,
   onHall: () -> Unit,
   onEncryptedChannels: () -> Unit,
+  onGroups: () -> Unit,
 ) {
   PopopxSection(
     title = stringResource(MR.strings.cabin_channels_title),
@@ -1012,10 +1098,13 @@ private fun PopopxCabinChannelsCard(
     PopopxDivider()
     PopopxPickerRow(
       label = stringResource(MR.strings.cabin_groups_row),
-      value = stringResource(MR.strings.cabin_groups_absent),
+      value = if (!enabled) {
+        stringResource(MR.strings.cabin_fuse_off_value)
+      } else {
+        stringResource(MR.strings.cabin_groups_count, groupCount)
+      },
       icon = MR.images.ic_group_filled,
-      enabled = false,
-      onClick = {},
+      onClick = onGroups,
       tint = PopopxMesh,
     )
   }
@@ -1341,6 +1430,7 @@ internal fun PopopxCabinNodeRow(
   Row(
     Modifier
       .fillMaxWidth()
+      .heightIn(min = PopopxSize.hitTarget)
       .clip(RoundedCornerShape(10.dp))
       .clickable(enabled = key != null, onClick = onOpenChat)
       .padding(vertical = 8.dp, horizontal = 4.dp),

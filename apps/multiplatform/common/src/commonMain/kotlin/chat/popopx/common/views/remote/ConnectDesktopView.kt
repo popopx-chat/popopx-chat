@@ -607,7 +607,7 @@ private fun DisconnectButton(label: String = generalGetString(MR.strings.disconn
 private fun useMulticast(remoteCtrls: List<RemoteCtrlInfo>): Boolean =
   controller.appPrefs.connectRemoteViaMulticast.get() && remoteCtrls.isNotEmpty()
 
-private fun disconnectDesktop(close: (() -> Unit)? = null) {
+internal fun disconnectDesktop(close: (() -> Unit)? = null) {
   withBGApi {
     controller.stopRemoteCtrl()
     chatModel.remoteCtrlAttemptedEndpoint.value = null
@@ -673,7 +673,13 @@ private fun showBadVersionAlert(v: String?) {
 }
 
 private fun showDesktopDisconnectedErrorAlert() {
+  val endpoint = chatModel.remoteCtrlAttemptedEndpoint.value
   AlertManager.shared.showAlertMsg(
     title = generalGetString(MR.strings.desktop_connection_terminated),
+    text = if (endpoint != null) {
+      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc_named).format(endpoint)
+    } else {
+      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc)
+    },
   )
 }

@@ -144,7 +144,7 @@ class AppPreferences {
   val privacyVerifyPopopxNames = mkBoolPreference(SHARED_PREFS_PRIVACY_VERIFY_POPOPX_NAMES, false)
   val privacyLinkPreviewsShowAlert = mkBoolPreference(SHARED_PREFS_PRIVACY_LINK_PREVIEWS_SHOW_ALERT, true)
   val privacySanitizeLinks = mkBoolPreference(SHARED_PREFS_PRIVACY_SANITIZE_LINKS, false)
-  // TODO remove
+  // Legacy preference retained for existing installs.
   val privacyChatListOpenLinks = mkEnumPreference(SHARED_PREFS_PRIVACY_CHAT_LIST_OPEN_LINKS, PrivacyChatListOpenLinksMode.ASK) { PrivacyChatListOpenLinksMode.values().firstOrNull { it.name == this } }
   val popopxLinkMode: SharedPreference<PopopxLinkMode> = mkSafeEnumPreference(SHARED_PREFS_PRIVACY_POPOPX_LINK_MODE, PopopxLinkMode.default)
   val privacyShowChatPreviews = mkBoolPreference(SHARED_PREFS_PRIVACY_SHOW_CHAT_PREVIEWS, true)
@@ -449,7 +449,7 @@ class AppPreferences {
     private const val SHARED_PREFS_PRIVACY_VERIFY_POPOPX_NAMES = "PrivacyVerifyPopopxNames"
     private const val SHARED_PREFS_PRIVACY_LINK_PREVIEWS_SHOW_ALERT = "PrivacyLinkPreviewsShowAlert"
     private const val SHARED_PREFS_PRIVACY_SANITIZE_LINKS = "PrivacySanitizeLinks"
-    private const val SHARED_PREFS_PRIVACY_CHAT_LIST_OPEN_LINKS = "ChatListOpenLinks" // TODO remove
+    private const val SHARED_PREFS_PRIVACY_CHAT_LIST_OPEN_LINKS = "ChatListOpenLinks"
     private const val SHARED_PREFS_PRIVACY_POPOPX_LINK_MODE = "PrivacyPopopxLinkMode"
     private const val SHARED_PREFS_PRIVACY_SHOW_CHAT_PREVIEWS = "PrivacyShowChatPreviews"
     private const val SHARED_PREFS_PRIVACY_SHOW_SIGNATURE = "PrivacyShowSignature"
@@ -3398,7 +3398,6 @@ object ChatController {
             // update so that repeat group invitations are not duplicated
             chatModel.chatsContext.updateGroup(rhId, r.groupInfo)
           }
-          // TODO NtfManager.shared.notifyGroupInvitation
         }
       }
       is CR.ReceivedGroupInvitationViaGroup -> {
@@ -3459,7 +3458,7 @@ object ChatController {
             chatModel.chatsContext.updateGroup(rhId, r.groupInfo)
           }
         }
-      is CR.DeletedMemberUser -> // TODO update user member
+      is CR.DeletedMemberUser ->
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateGroup(rhId, r.groupInfo)
@@ -3530,7 +3529,7 @@ object ChatController {
             chatModel.secondaryChatsContext.value?.upsertGroupMember(rhId, r.groupInfo, r.member)
           }
         }
-      is CR.GroupDeleted -> // TODO update user member
+      is CR.GroupDeleted ->
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateGroup(rhId, r.groupInfo)
@@ -3724,7 +3723,6 @@ object ChatController {
         chatModel.remoteHostPairing.value = r.remoteHost_ to RemoteHostSessionState.PendingConfirmation(r.sessionCode)
       }
       is CR.RemoteHostConnected -> {
-        // TODO needs to update it instead in sessions
         chatModel.currentRemoteHost.value = r.remoteHost
         ModalManager.start.closeModals()
         switchUIRemoteHost(r.remoteHost.remoteHostId)
@@ -3790,7 +3788,6 @@ object ChatController {
         chatModel.remoteCtrlSession.value = chatModel.remoteCtrlSession.value?.copy(sessionState = state)
       }
       is CR.RemoteCtrlConnected -> {
-        // TODO currently it is returned in response to command, so it is redundant
         val state = UIRemoteCtrlSessionState.Connected(remoteCtrl = r.remoteCtrl, sessionCode = chatModel.remoteCtrlSession.value?.sessionCode ?: "")
         chatModel.remoteCtrlSession.value = chatModel.remoteCtrlSession.value?.copy(sessionState = state)
       }
@@ -4005,7 +4002,7 @@ object ChatController {
       chatModel.users.addAll(users)
       return
     }
-    val cInfo = ChatInfo.Group(r.groupInfo, groupChatScope = null) // TODO [knocking] get scope from items?
+    val cInfo = ChatInfo.Group(r.groupInfo, groupChatScope = null)
     withContext(Dispatchers.Main) {
       val chatsCtx = chatModel.chatsContext
       r.chatItemIDs.forEach { itemId ->
@@ -4075,7 +4072,6 @@ object ChatController {
   }
 
   suspend fun switchUIRemoteHost(rhId: Long?) = showProgressIfNeeded {
-    // TODO lock the switch so that two switches can't run concurrently?
     chatModel.chatId.value = null
     ModalManager.center.closeModals()
     ModalManager.end.closeModals()

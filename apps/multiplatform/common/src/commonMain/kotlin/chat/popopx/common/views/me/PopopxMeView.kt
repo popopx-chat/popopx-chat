@@ -178,7 +178,7 @@ private fun MeIdentityCard(user: User) {
       Row(
         Modifier
           .weight(1f)
-          .heightIn(min = PopopxSize.control)
+          .heightIn(min = PopopxSize.hitTarget)
           .clickable { showManageIdentities() }
           .padding(vertical = PopopxSpace.xxs),
         verticalAlignment = Alignment.CenterVertically
@@ -209,7 +209,7 @@ private fun MeIdentityCard(user: User) {
       // only lets the outer one win, and then this button would never open.
       Box(
         Modifier
-          .size(PopopxSize.control)
+          .size(PopopxSize.hitTarget)
           .clickable { showProfileQR() },
         contentAlignment = Alignment.Center
       ) {
@@ -238,7 +238,7 @@ private fun MeIdentityCard(user: User) {
       // The iOS ghost button: the words plus the copy glyph, both brand-coloured (doc.on.doc).
       Row(
         Modifier
-          .heightIn(min = PopopxSize.control)
+          .heightIn(min = PopopxSize.hitTarget)
           .clickable {
             clipboard.setText(AnnotatedString("${user.userId}"))
             showToast(generalGetString(MR.strings.me_identity_number_copied))
@@ -393,7 +393,7 @@ private fun MeIdentityChip(info: UserInfo, busy: Boolean, blocked: Boolean, acti
   val shape = RoundedCornerShape(PopopxRadiusControl)
   Row(
     Modifier
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .background(PopopxFieldSurface, shape)
       .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
       .clickable(enabled = !busy && !blocked, onClick = action)

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -22,14 +23,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.ui.components.LocalPopopxToast
 import chat.popopx.common.ui.components.PopopxGhostButton
 import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSection
+import chat.popopx.common.ui.glass.CommerceSurface
+import chat.popopx.common.ui.glass.GlisseActionButton
+import chat.popopx.common.ui.glass.GlissePillBadge
 import chat.popopx.common.ui.components.PopopxToastTone
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
@@ -71,11 +77,80 @@ fun showPopopxBusinessDesk(connection: PopopxBusinessConnection) {
   ModalManager.start.showCustomModal { close -> PopopxBusinessDesk(connection, close) }
 }
 
+private data class PopopxAggregatedOrder(val merchant: String, val line: String)
+
 @Composable
 private fun PopopxMyBusinessPage() {
   val connections = PopopxBusinessStore.connections
+  val toast = LocalPopopxToast.current
   val note = stringResource(MR.strings.biz_note)
   val empty = stringResource(MR.strings.biz_page_empty)
+  val disconnectedText = stringResource(MR.strings.biz_disconnect_done)
+  val disconnectedUnrevokedText = stringResource(MR.strings.biz_disconnect_done_unrevoked)
+  var ordersLoading by remember { mutableStateOf(false) }
+  var ordersError by remember { mutableStateOf<String?>(null) }
+  var orders by remember { mutableStateOf<List<PopopxAggregatedOrder>>(emptyList()) }
+  var busyDisconnectId by remember { mutableStateOf<String?>(null) }
+
+  fun loadOrdersAcross() {
+    if (ordersLoading) return
+    val snapshot = connections
+    if (snapshot.isEmpty()) {
+      orders = emptyList()
+      ordersError = null
+      return
+    }
+    ordersLoading = true
+    ordersError = null
+    withBGApi {
+      val collected = ArrayList<PopopxAggregatedOrder>()
+      var failure: String? = null
+      snapshot.forEach { connection ->
+        val token = PopopxBusinessSessionVault.read(connection.serviceId) ?: return@forEach
+        when (val outcome = PopopxBusinessClient.mine(connection, token)) {
+          is PopopxBusinessOutcome.Ok -> {
+            val tree = outcome.value as? PopopxJsonValue.Obj
+            val items = PopopxBusinessJson.arrAt(tree?.find("orders"))?.items.orEmpty()
+            items.take(PopopxBusinessLimits.MAXIMUM_MINE_ITEMS).forEach { item ->
+              mineItemText(item)?.let { collected.add(PopopxAggregatedOrder(connection.displayName, it)) }
+            }
+            PopopxBusinessStore.touch(connection.serviceId)
+          }
+          is PopopxBusinessOutcome.Failure -> if (failure == null) failure = outcome.code
+        }
+      }
+      orders = collected
+      ordersError = failure
+      ordersLoading = false
+    }
+  }
+
+  fun disconnect(connection: PopopxBusinessConnection) {
+    if (busyDisconnectId != null) return
+    busyDisconnectId = connection.serviceId
+    withBGApi {
+      val token = PopopxBusinessSessionVault.read(connection.serviceId)
+      var revoked = false
+      if (token != null) {
+        when (PopopxBusinessClient.disconnectBestEffort(connection, token)) {
+          is PopopxBusinessOutcome.Ok -> revoked = true
+          is PopopxBusinessOutcome.Failure -> revoked = false
+        }
+      }
+      PopopxBusinessStore.remove(connection.serviceId)
+      busyDisconnectId = null
+      if (revoked) {
+        toast.show(disconnectedText, PopopxToastTone.Success)
+      } else {
+        toast.show(disconnectedUnrevokedText, PopopxToastTone.Warning)
+      }
+    }
+  }
+
+  LaunchedEffect(connections.map { it.serviceId }.joinToString("|")) {
+    loadOrdersAcross()
+  }
+
   Column(Modifier.fillMaxWidth()) {
     Text(
       note,
@@ -91,12 +166,64 @@ private fun PopopxMyBusinessPage() {
         modifier = Modifier.padding(horizontal = PopopxSpace.xxs),
       )
     }
+    if (connections.isNotEmpty()) {
+      CommerceSurface(modifier = Modifier.fillMaxWidth().padding(bottom = PopopxSpace.m)) {
+        Text(stringResource(MR.strings.biz_mine_title), style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
+        when {
+          ordersLoading && orders.isEmpty() -> Text(
+            stringResource(MR.strings.biz_mine_loading),
+            style = PopopxTypeScale.body,
+            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+          )
+          orders.isEmpty() && ordersError != null -> Text(
+            bizErrorString(ordersError ?: ""),
+            style = PopopxTypeScale.body,
+            color = MaterialTheme.colors.error,
+          )
+          orders.isEmpty() -> Text(
+            stringResource(MR.strings.biz_mine_empty),
+            style = PopopxTypeScale.body,
+            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+          )
+          else -> orders.forEach { order ->
+            Row(
+              Modifier.fillMaxWidth().heightIn(min = 40.dp),
+              horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                order.merchant,
+                style = PopopxTypeScale.caption,
+                color = PopopxBrand,
+                modifier = Modifier.weight(0.35f),
+              )
+              Text(
+                order.line,
+                style = PopopxTypeScale.subheadline,
+                color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+                modifier = Modifier.weight(0.65f),
+              )
+            }
+          }
+        }
+        if (ordersError != null && orders.isNotEmpty()) {
+          Text(bizErrorString(ordersError ?: ""), style = PopopxTypeScale.caption, color = MaterialTheme.colors.error)
+        }
+      }
+    }
     connections.forEach { connection ->
-      PopopxSection(
-        title = connection.displayName,
-        footnote = connection.serviceId,
-        modifier = Modifier.padding(bottom = PopopxSpace.m),
-      ) {
+      val disconnecting = busyDisconnectId == connection.serviceId
+      CommerceSurface(modifier = Modifier.fillMaxWidth().padding(bottom = PopopxSpace.m)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            connection.displayName,
+            style = PopopxTypeScale.headline,
+            color = MaterialTheme.colors.onBackground,
+            modifier = Modifier.weight(1f),
+          )
+          GlissePillBadge(stringResource(MR.strings.biz_connect_connected))
+        }
+        Text(connection.serviceId, style = PopopxTypeScale.caption, color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary))
         BizRow(stringResource(MR.strings.biz_fingerprint), connection.fingerprint.take(16) + "…")
         BizRow(
           stringResource(MR.strings.biz_connection_scopes),
@@ -105,11 +232,21 @@ private fun PopopxMyBusinessPage() {
             .joinToString(", "),
         )
         BizRow(stringResource(MR.strings.biz_connection_connected_at), bizTimeText(connection.connectedAtMs))
-        Spacer(Modifier.height(PopopxSpace.xs))
-        PopopxPrimaryButton(
-          text = stringResource(MR.strings.biz_desk_title),
-          onClick = { showPopopxBusinessDesk(connection) },
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+          GlisseActionButton(
+            text = stringResource(MR.strings.biz_desk_title),
+            onClick = { showPopopxBusinessDesk(connection) },
+            modifier = Modifier.weight(1f),
+          )
+          GlisseActionButton(
+            text = stringResource(MR.strings.biz_connection_disconnect),
+            onClick = { disconnect(connection) },
+            enabled = busyDisconnectId == null,
+            loading = disconnecting,
+            primary = false,
+            modifier = Modifier.weight(1f),
+          )
+        }
       }
     }
   }
@@ -146,6 +283,7 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
   val refusedText = stringResource(MR.strings.biz_card_refused_notice)
 
   fun loadMine() {
+    if (mineLoading) return
     val token = sessionToken ?: return
     mineLoading = true
     mineError = null
@@ -162,6 +300,7 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
   }
 
   fun loadCatalog() {
+    if (busyKey != null) return
     val token = sessionToken ?: return
     busyKey = "catalog"
     catalogError = null
@@ -179,6 +318,7 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
   }
 
   fun loadSlots() {
+    if (busyKey != null) return
     val token = sessionToken ?: return
     busyKey = "slots"
     slotError = null
@@ -200,6 +340,7 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
     payload: JsonObject?,
     query: Map<String, String>,
   ) {
+    if (busyKey != null) return
     val token = sessionToken
     if (token == null) {
       toast.show(failedText, PopopxToastTone.Warning)
@@ -465,6 +606,7 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
       text = { Text(stringResource(MR.strings.biz_disconnect_confirm_body)) },
       confirmButton = {
         TextButton(onClick = {
+          if (disconnectBusy) return@TextButton
           confirmingDisconnect = false
           disconnectBusy = true
           val token = sessionToken
@@ -524,9 +666,8 @@ private fun MineLists(tree: PopopxJsonValue.Obj) {
   }
 }
 
-@Composable
-private fun MineItemRow(item: PopopxJsonValue) {
-  val obj = item as? PopopxJsonValue.Obj ?: return
+private fun mineItemText(item: PopopxJsonValue): String? {
+  val obj = item as? PopopxJsonValue.Obj ?: return null
   val preferred = listOf(
     "order_id", "workflow_id", "ticket_id", "task_id", "entitlement_id", "id",
     "state", "status", "kind", "total_minor", "progress",
@@ -541,9 +682,15 @@ private fun MineItemRow(item: PopopxJsonValue) {
     }
     if (!text.isNullOrEmpty()) parts.add(text.take(60))
   }
-  if (parts.isEmpty()) return
+  if (parts.isEmpty()) return null
+  return parts.joinToString(" · ")
+}
+
+@Composable
+private fun MineItemRow(item: PopopxJsonValue) {
+  val line = mineItemText(item) ?: return
   Text(
-    parts.joinToString(" · "),
+    line,
     style = PopopxTypeScale.subheadline,
     color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
   )
@@ -637,7 +784,10 @@ private fun BizInputDialog(
                   bizTicketKindLabel(candidate),
                   style = PopopxTypeScale.headline,
                   color = if (kind == candidate) PopopxBrand else MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-                  modifier = Modifier.clickable { kind = candidate }.padding(vertical = PopopxSpace.xxs),
+                  modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable { kind = candidate }
+                    .padding(vertical = PopopxSpace.s),
                 )
               }
             }

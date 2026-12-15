@@ -368,7 +368,7 @@ private fun ReaderHeader(
     }
     Box(
       Modifier
-        .size(40.dp)
+        .size(48.dp)
         .clip(CircleShape)
         .background(closeFill)
         .clickable(onClick = onClose),

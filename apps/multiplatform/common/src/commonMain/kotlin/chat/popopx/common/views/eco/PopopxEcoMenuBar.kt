@@ -230,7 +230,7 @@ private fun PopopxEcoMenuPopup(rows: List<PopopxEcoMenu.Item>, onSelect: (Popopx
       if (index > 0) Spacer(Modifier.height(0.5.dp).fillMaxWidth().background(PopopxSeparator))
       Row(
         Modifier.fillMaxWidth().clickable { onSelect(item) }
-          .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+          .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(item.title, fontSize = 15.sp, color = MaterialTheme.colors.onSurface, maxLines = 2, modifier = Modifier.weight(1f))
@@ -257,15 +257,19 @@ private fun PopopxEcoMenuPlainRow(onHideKeyboard: () -> Unit) {
 @Composable
 private fun PopopxEcoMenuCollapseKey(onHideKeyboard: () -> Unit) {
   val shape = RoundedCornerShape(12.dp)
-  Icon(
-    painterResource(MR.images.ic_keyboard),
-    generalGetString(MR.strings.eco_menu_collapse),
-    Modifier.size(44.dp).clip(shape).background(MaterialTheme.colors.surface)
+  Box(
+    Modifier.size(48.dp).clip(shape).background(MaterialTheme.colors.surface)
       .border(0.5.dp, PopopxSeparator, shape)
-      .clickable { onHideKeyboard() }
-      .padding(11.dp),
-    tint = MaterialTheme.colors.secondary
-  )
+      .clickable { onHideKeyboard() },
+    contentAlignment = Alignment.Center
+  ) {
+    Icon(
+      painterResource(MR.images.ic_keyboard),
+      generalGetString(MR.strings.eco_menu_collapse),
+      Modifier.size(26.dp),
+      tint = MaterialTheme.colors.secondary
+    )
+  }
 }
 
 private fun ecoMenuGlyph(item: PopopxEcoMenu.Item): ImageResource = when (item.kind) {

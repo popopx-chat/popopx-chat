@@ -250,7 +250,7 @@ private fun RetryButton(onClick: () -> Unit) {
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.Center
   ) {
-    IconButton(onClick, Modifier.size(30.dp)) {
+    IconButton(onClick, Modifier.size(48.dp)) {
       Icon(painterResource(MR.images.ic_refresh), null)
     }
     Spacer(Modifier.height(DEFAULT_PADDING))
@@ -501,10 +501,9 @@ fun ActiveProfilePicker(
 
 @Composable
 private fun InviteView(rhId: Long?, connLinkInvitation: CreatedConnLink, contactConnection: MutableState<PendingContactConnection?>, onboarding: Boolean = false) {
-  val showShortLink = remember { mutableStateOf(true) }
-  // The single form this screen prints, encodes as a QR and shares. Computed per composition and cheap
-  // to compute: the seal behind it is memoised by address, so text, code and share sheet carry one link.
-  val shareForm = PopopxInviteShareForm.make(connLinkInvitation, showShortLink.value)
+  // The single sealed short form this screen prints, encodes as a QR and shares. The raw server
+  // address is never exposed: the seal is memoised by address, so text, code and share carry one link.
+  val shareForm = PopopxInviteShareForm.make(connLinkInvitation, short = true)
 
   if (BuildConfigCommon.POPOPX_ASSETS) {
     Image(
@@ -528,25 +527,15 @@ private fun InviteView(rhId: Long?, connLinkInvitation: CreatedConnLink, contact
       style = MaterialTheme.typography.body1
     )
     LinkTextView(shareForm.display, true)
-    PopopxOriginalLinkFold(shareForm)
-    Text(
-      stringResource(MR.strings.onboarding_or_show_qr_code),
-      Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
-      style = MaterialTheme.typography.body1
-    )
-    POPOPXCreatedLinkQRCode(connLinkInvitation, short = showShortLink.value, encodedURI = shareForm.display, onShare = { chatModel.markShowingInvitationUsed() })
+    POPOPXCreatedLinkQRCode(connLinkInvitation, short = true, encodedURI = shareForm.display, onShare = { chatModel.markShowingInvitationUsed() })
   } else {
     SectionView(stringResource(MR.strings.share_this_1_time_link), headerBottomPadding = 5.dp) {
       LinkTextView(shareForm.display, true)
-      PopopxOriginalLinkFold(shareForm)
     }
 
     Spacer(Modifier.height(DEFAULT_PADDING))
 
-    SectionViewWithButton(
-      stringResource(MR.strings.or_show_this_qr_code).uppercase(),
-      titleButton = if (connLinkInvitation.connShortLink != null) {{ ToggleShortLinkButton(showShortLink) }} else null
-    ) {
+    SectionView(stringResource(MR.strings.one_time_link)) {
       // The link row above already carries the copy/share pair, so the plate prints the link and the
       // code only; showing the two actions a second time inside the same screen would be noise.
       PopopxQRPlate(shareForm.display, withActions = false)
@@ -561,8 +550,7 @@ private fun InviteView(rhId: Long?, connLinkInvitation: CreatedConnLink, contact
             showPopopxQRCardSheet(
               shareForm.display,
               chatModel.currentUser.value?.displayName?.takeIf { it.isNotBlank() }
-                ?: generalGetString(MR.strings.profile_qr_identity_fallback),
-              shareForm.original.takeIf { shareForm.isSealed }
+                ?: generalGetString(MR.strings.profile_qr_identity_fallback)
             )
           }
         )
@@ -637,20 +625,6 @@ private fun InviteView(rhId: Long?, connLinkInvitation: CreatedConnLink, contact
       SectionTextFooter(generalGetString(MR.strings.connect__a_new_random_profile_will_be_shared))
     }
   }
-  }
-}
-
-@Composable
-fun ToggleShortLinkButton(short: MutableState<Boolean>) {
-  if (appPrefs.developerTools.state.value) {
-    Text(
-      stringResource(if (short.value) MR.strings.full_link_button_text else MR.strings.short_link_button_text),
-      modifier = Modifier.clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null
-      ) { short.value = !short.value },
-      style = MaterialTheme.typography.body2, fontSize = 14.sp, color = MaterialTheme.colors.primary
-    )
   }
 }
 
@@ -802,66 +776,16 @@ fun LinkTextView(link: String, share: Boolean) {
       IconButton({
         chatModel.markShowingInvitationUsed()
         clipboard.setText(AnnotatedString(link))
-      }, Modifier.size(20.dp)) {
+      }, Modifier.size(48.dp)) {
         Icon(painterResource(MR.images.ic_content_copy), null, tint = MaterialTheme.colors.primary)
       }
       Spacer(Modifier.width(DEFAULT_PADDING))
       IconButton({
         chatModel.markShowingInvitationUsed()
         clipboard.shareText(popopxInviteShareText(link))
-      }, Modifier.size(20.dp)) {
+      }, Modifier.size(48.dp)) {
         Icon(painterResource(MR.images.ic_share_filled), null, tint = MaterialTheme.colors.primary)
       }
-    }
-  }
-}
-
-/** The "show the original server link" fold: the plain address, host included, behind an opt-in.
- *
- * It renders only for a link that was actually sealed, so an address the codec refuses leaves the
- * screen exactly as it was; every form a core hands out - full and short alike - is sealed, so both
- * get the fold. Revealing the original is opt-in because some users
- * verify a link by its host, and because a recipient on a build without this codec needs the plain form.
- * The copy names it an "original server link" and never an encrypted one: v1 hides the host from
- * previews, screenshots and forwards, it does not protect the invitation from someone who reads it.
- */
-@Composable
-fun PopopxOriginalLinkFold(form: PopopxInviteShareForm) {
-  if (!form.isSealed) return
-  val showingOriginal = remember { mutableStateOf(false) }
-  Column(Modifier.fillMaxWidth()) {
-    Row(
-      Modifier
-        .fillMaxWidth()
-        .clickable { showingOriginal.value = !showingOriginal.value }
-        .padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Text(
-        stringResource(if (showingOriginal.value) MR.strings.invite_hide_original_link else MR.strings.invite_show_original_link),
-        style = MaterialTheme.typography.body2,
-        fontSize = 14.sp,
-        color = MaterialTheme.colors.secondary
-      )
-      Spacer(Modifier.width(4.dp))
-      Icon(
-        painterResource(if (showingOriginal.value) MR.images.ic_chevron_up else MR.images.ic_chevron_down),
-        null,
-        tint = MaterialTheme.colors.secondary,
-        modifier = Modifier.size(16.dp)
-      )
-    }
-    if (showingOriginal.value) {
-      LinkTextView(form.original, true)
-      Text(
-        stringResource(MR.strings.invite_original_link_note),
-        Modifier
-          .fillMaxWidth()
-          .padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
-        style = MaterialTheme.typography.body2,
-        fontSize = 12.sp,
-        color = MaterialTheme.colors.secondary
-      )
     }
   }
 }

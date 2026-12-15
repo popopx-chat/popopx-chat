@@ -567,7 +567,7 @@ private fun slotRow(
     ),
     modifier = Modifier
       .fillMaxWidth()
-      .heightIn(min = 44.dp)
+      .heightIn(min = 48.dp)
       .clickable(enabled = actionable, onClick = select)
   ) {
     Row(
@@ -673,7 +673,7 @@ private fun ScheduleActionButton(
     color = if (filled) PopopxBrand else PopopxSurface,
     border = if (filled) null else BorderStroke(1.dp, PopopxLabelHint),
     modifier = modifier
-      .heightIn(min = 44.dp)
+      .heightIn(min = 48.dp)
       .clickable(enabled = enabled, onClick = click)
   ) {
     Row(

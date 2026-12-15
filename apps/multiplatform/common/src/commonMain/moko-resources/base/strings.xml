@@ -972,9 +972,6 @@
   <string name="paste_link">Paste link</string>
   <string name="one_time_link">One-time invitation link</string>
   <string name="one_time_link_short">1-time link</string>
-  <string name="invite_show_original_link">Show the original server link</string>
-  <string name="invite_hide_original_link">Hide the original server link</string>
-  <string name="invite_original_link_note">This is the same invitation with the server address visible. The shareable link above hides it; neither form is encrypted, so treat either as public.</string>
   <string name="popopx_address">POPOPX address</string>
   <string name="verify_popopx_name_action">Verify name</string>
   <string name="verify_popopx_names">Verify POPOPX names</string>
@@ -986,9 +983,6 @@
   <string name="popopx_name_owner_no_address">The POPOPX name %1$s is registered without POPOPX address. Add your POPOPX address to the name via the registration page.</string>
   <string name="set_user_popopx_name_footer">Let people connect to you via name registered with your POPOPX address.</string>
   <string name="set_channel_popopx_name_footer">Let people join via name registered with this channel link.</string>
-  <string name="or_show_this_qr_code">Or show this code</string>
-  <string name="full_link_button_text">Full link</string>
-  <string name="short_link_button_text">Short link</string>
   <string name="new_chat_share_profile">Share profile</string>
   <string name="select_chat_profile">Select chat profile</string>
   <string name="switching_profile_error_title">Error switching profile</string>
@@ -1233,7 +1227,6 @@
   <string name="create_1_time_link">Create 1-time link</string>
   <string name="new_1_time_link">New 1-time link</string>
   <string name="onboarding_send_1_time_link">Send the link via any messenger - it\'s secure. Ask to paste into POPOPX.</string>
-  <string name="onboarding_or_show_qr_code">Or show QR in person or via video call.</string>
   <string name="onboarding_post_address">Use this address in your social media profile, website, or email signature.</string>
   <string name="onboarding_or_use_qr_code">Or use this QR - print or show online.</string>
   <string name="address_settings">Address settings</string>
@@ -2568,7 +2561,7 @@
   <string name="v4_5_private_filenames">Private filenames</string>
   <string name="v4_5_private_filenames_descr">To protect timezone, image/voice files use UTC.</string>
   <string name="v4_5_reduced_battery_usage">Reduced battery usage</string>
-  <string name="v4_5_reduced_battery_usage_descr">More improvements are coming soon!</string>
+  <string name="v4_5_reduced_battery_usage_descr">Battery usage is reduced in this version.</string>
   <string name="v4_5_italian_interface">Italian interface</string>
   <string name="v4_5_italian_interface_descr">Thanks to the users – contribute via Weblate!</string>
   <string name="v4_6_hidden_chat_profiles">Hidden chat profiles</string>
@@ -2580,7 +2573,7 @@
   <string name="v4_6_group_welcome_message">Group welcome message</string>
   <string name="v4_6_group_welcome_message_descr">Set the message shown to new members!</string>
   <string name="v4_6_reduced_battery_usage">Further reduced battery usage</string>
-  <string name="v4_6_reduced_battery_usage_descr">More improvements are coming soon!</string>
+  <string name="v4_6_reduced_battery_usage_descr">Battery usage is reduced in this version.</string>
   <string name="v4_6_chinese_spanish_interface">Chinese and Spanish interface</string>
   <string name="v4_6_chinese_spanish_interface_descr">Thanks to the users – contribute via Weblate!</string>
   <string name="v5_0_large_files_support">Videos and files up to 1gb</string>
@@ -2844,8 +2837,6 @@
   <string name="remote_ctrl_error_bad_version">Desktop has an unsupported version. Please, make sure you use the same version on both devices</string>
 
   <!-- Under development -->
-  <string name="in_developing_title">Coming soon!</string>
-  <string name="in_developing_desc">This feature is not yet supported. Try the next release.</string>
 
   <!-- Connection plan -->
   <string name="connect_plan_connect_to_yourself">Connect to yourself?</string>
@@ -3737,9 +3728,8 @@
   <string name="cabin_channels_row">Local encrypted channels</string>
   <string name="cabin_encrypted_channels_value">%1$d established</string>
   <string name="cabin_groups_row">Offline group chat</string>
-  <string name="cabin_groups_absent">Not in this build</string>
   <string name="cabin_channel_list_title">Private chats established · %1$d</string>
-  <string name="cabin_channel_footnote">One channel is a live Noise session this device holds with one neighbour. Tap a row to go straight into the Bluetooth private chat.</string>
+  <string name="cabin_channel_footnote">One channel is a live Noise session or a bound offline contact this device holds with one neighbour. Tap a row to go straight into the Bluetooth private chat.</string>
   <string name="cabin_channel_footnote_off">While the master switch is closed the engine holds no session and no channel is listed.</string>
   <string name="cabin_channel_empty">This device has no encrypted channel with any Bluetooth neighbour yet. Send a message from a device in the nearby list to open one.</string>
   <string name="cabin_channel_empty_off">The master switch is closed, so this page has no session that could be opened.</string>
@@ -3749,11 +3739,11 @@
   <string name="cabin_pending_row">Pairing requests received</string>
   <string name="cabin_pending_none">None</string>
   <string name="cabin_pending_waiting">%1$d waiting</string>
-  <string name="cabin_pending_footnote">Read from the sealed pairing invitations this device\'s radio actually received; this build holds no contact binding, so the list is read-only.</string>
+  <string name="cabin_pending_footnote">Read from sealed pairing invitations and pairing requests this device\'s radio actually received; open the list to accept or decline.</string>
   <string name="cabin_pending_sheet_title">Pairing requests received</string>
   <string name="cabin_pending_sheet_subtitle">Each invitation was sealed to this device\'s mesh key.</string>
   <string name="cabin_pending_sheet_empty">Nothing has arrived yet.</string>
-  <string name="cabin_pending_invite_hint">This build has no contact binding yet, so the invitation is listed without an accept or decline.</string>
+  <string name="cabin_pending_invite_hint">This invitation was sealed to this device\'s mesh key. Accept to bind this neighbour, or decline to refuse pairing for a minute.</string>
   <string name="cabin_pending_since">Received %1$s</string>
   <string name="cabin_close">Close</string>
   <string name="cabin_hall_row">#Cabin Hall</string>
@@ -3805,7 +3795,6 @@
   <string name="cabin_settings_card_switch">Mesh switch and pairing</string>
   <string name="cabin_settings_switch_footnote">Closing the master switch stops Bluetooth scanning, advertising and relaying all at once; the other rows on this page stay readable but start no Bluetooth object.</string>
   <string name="cabin_settings_pairing">Nearby pairing policy</string>
-  <string name="cabin_settings_pairing_absent">This build has no pairing layer: the Cabin opens a private chat with a nearby device but never binds a contact, so there is no policy to choose here.</string>
   <string name="cabin_settings_policy_subtitle">Decides whether a nearby device\'s Bluetooth pairing needs your confirmation.</string>
   <string name="cabin_settings_policy_manual">Ask me before pairing</string>
   <string name="cabin_settings_policy_manual_note">A nearby pairing request shows a confirmation; nothing connects until you tap it.</string>
@@ -3823,7 +3812,6 @@
   <string name="cabin_settings_in_reach_row">In reach now</string>
   <string name="cabin_settings_relay_row">Reached through a relay</string>
   <string name="cabin_settings_farthest_row">Farthest hop in use</string>
-  <string name="cabin_settings_fact_absent">Not in this build</string>
   <string name="cabin_settings_radio_row">Bluetooth permission and radio</string>
   <string name="cabin_settings_radio_healthy">The radio is on and this app is allowed to use Bluetooth, so there is nothing to change in the Settings app.</string>
   <string name="cabin_settings_radio_unauthorized">This app is not allowed to use Bluetooth. Allow it in the Settings app, then open the master switch again.</string>
@@ -3844,7 +3832,7 @@
   <string name="cabin_settings_card_danger">Offline data and clearing</string>
   <string name="cabin_settings_wipe">Clear offline bindings and cache</string>
   <string name="cabin_settings_wipe_question">Clear offline bindings and cache on this device?</string>
-  <string name="cabin_settings_wipe_detail">Removes this device\'s offline switches and nickname and every file in the mesh cache folder. This device\'s own mesh key stays, so neighbours already connected to it still recognise it.</string>
+  <string name="cabin_settings_wipe_detail">Removes this device\'s offline bindings, local groups and keys, switches, nickname and every file in the mesh cache folder. This device\'s own mesh identity key is kept.</string>
   <string name="cabin_settings_wipe_clean_toast">Offline bindings and mesh cache cleared</string>
   <string name="cabin_settings_wipe_failed_toast">%1$d items could not be cleared</string>
   <!-- The on-device copilot: the whisper bar above the composer, its two opt-ins, the confirm card.
@@ -5130,7 +5118,7 @@
   <string name="at_mnemonic_sheet_regenerate_face_id">Verify with your fingerprint or face and regenerate</string>
   <string name="at_mnemonic_regen_face_id_reason">Regenerate your 12-word recovery mnemonic phrase</string>
   <string name="at_mnemonic_sheet_paper_group">Copy it down</string>
-  <string name="at_mnemonic_sheet_paper_note">Once this panel is closed there is no way left on this device to show these 12 words again, unless next time you still pass the verification gate: type the current entry passcode correctly, or, while biometric quick unlock is on, let the machine recognise you. Please copy them onto paper right now: no screenshot, no typing them into any cloud note, and no relying on the system clipboard. For that reason this panel does not allow selecting the text, because a selection may end up in the clipboard, and the clipboard can be read by other apps and can sync to other devices through iCloud.</string>
+  <string name="at_mnemonic_sheet_paper_note">Once this panel is closed there is no way left on this device to show these 12 words again, unless next time you still pass the verification gate: type the current entry passcode correctly, or, while biometric quick unlock is on, let the machine recognise you. Please write them down on paper right now: do not screenshot them, do not type them into any cloud note, and only use the copy button on this panel when you have a safe offline destination. The clipboard can be read by other apps and can sync to other devices through iCloud, so clear it after use.</string>
   <string name="at_mnemonic_sheet_why_group">Why this prompt is not counted</string>
   <string name="at_mnemonic_sheet_why_no_count">Why a failure here does not enter the cool-down table: this prompt guards against an owner who got the words wrong, not against someone who holds the phone and guesses. If it counted, the settings page would become a second place to guess at, while an owner who once mis-copies, and getting 12 words out of order is common, would lock themselves into a 1 hour cool-down, exactly in the place where that hurts most. The prompt that really leads to a reset is on the lock screen, and only that one counts.</string>
   <string name="at_mnemonic_regen_title">Void the old 12 words?</string>
@@ -5378,7 +5366,7 @@
   <string name="ai_engine_tier_rules">Rules fallback</string>
   <string name="ai_engine_state_ready">Ready</string>
   <string name="ai_engine_state_offline">Not connected</string>
-  <string name="ai_engine_state_dormant">Engine not in this build</string>
+  <string name="ai_engine_state_dormant">On-device engine unavailable</string>
   <string name="ai_engine_state_no_model">No model installed</string>
   <string name="ai_engine_state_low_memory">Not enough free memory</string>
   <string name="ai_engine_state_load_failed">Model failed to load — reinstall it</string>
@@ -5653,4 +5641,72 @@
   <string name="biz_scopes_title">Authorized scopes</string>
   <string name="biz_slots_load">Load booking slots</string>
   <string name="biz_slots_title">Booking slots</string>
+  <string name="cabin_bindings_title">Bound offline contacts</string>
+  <string name="cabin_bindings_footnote">Contacts bound by a completed Noise handshake or an accepted pairing request. Records stay only in this device\'s encrypted store.</string>
+  <string name="cabin_bindings_empty">No offline contact is bound yet. Open a Bluetooth private chat or accept a pairing invitation to bind one.</string>
+  <string name="cabin_bindings_fingerprint">Mesh key fingerprint</string>
+  <string name="cabin_bindings_last_seen">Last seen %1$s</string>
+  <string name="cabin_bindings_trust">Trust</string>
+  <string name="cabin_bindings_trust_verified">Verified</string>
+  <string name="cabin_bindings_trust_pending">Pending</string>
+  <string name="cabin_bindings_online">Online</string>
+  <string name="cabin_bindings_rename">Rename</string>
+  <string name="cabin_bindings_rename_hint">New display name</string>
+  <string name="cabin_bindings_rename_save">Save name</string>
+  <string name="cabin_bindings_saved">Contact renamed</string>
+  <string name="cabin_bindings_unbind">Unbind</string>
+  <string name="cabin_bindings_unbind_confirm_title">Unbind this offline contact?</string>
+  <string name="cabin_bindings_unbind_confirm">Removes the binding and drops the current Noise session for this neighbour. The peer can pair again later.</string>
+  <string name="cabin_groups_title">Offline groups</string>
+  <string name="cabin_groups_footnote">Local encrypted group chats travel over the Bluetooth mesh. Membership changes are signed by the creator and rotate the group key.</string>
+  <string name="cabin_groups_count">%1$d groups</string>
+  <string name="cabin_groups_create_title">Create an offline group</string>
+  <string name="cabin_groups_new_placeholder">Group name</string>
+  <string name="cabin_groups_create">Create group</string>
+  <string name="cabin_groups_list_title">Groups · %1$d</string>
+  <string name="cabin_groups_empty">No offline group yet.</string>
+  <string name="cabin_groups_member_count">%1$d members</string>
+  <string name="cabin_groups_credential_scan">Scan group credential</string>
+  <string name="cabin_groups_credential_show">Show credential QR</string>
+  <string name="cabin_groups_credential_title">Offline group credential</string>
+  <string name="cabin_groups_credential_imported">Group credential imported</string>
+  <string name="cabin_groups_credential_invalid">Invalid or unreadable group credential</string>
+  <string name="cabin_groups_creator_badge">Creator</string>
+  <string name="cabin_groups_member_remove">Remove</string>
+  <string name="cabin_groups_invite_title">Invite</string>
+  <string name="cabin_groups_invite_candidates">Nearby peers</string>
+  <string name="cabin_groups_invite_action">Invite</string>
+  <string name="cabin_groups_epoch">Epoch %1$d</string>
+  <string name="cabin_groups_timeline_title">Group timeline</string>
+  <string name="cabin_groups_timeline_empty">No messages in this group yet.</string>
+  <string name="cabin_groups_composer_field">Group message</string>
+  <string name="cabin_groups_composer_placeholder">Write to this offline group</string>
+  <string name="cabin_groups_send">Send</string>
+  <string name="cabin_groups_action_failed">The group action could not be completed</string>
+  <string name="cabin_queue_title">Waiting for a link</string>
+  <string name="cabin_queue_footnote">Messages and group state sealed for neighbours without a live link wait here until Bluetooth reaches them. Flush retries now; discarding drops them permanently.</string>
+  <string name="cabin_queue_empty">Nothing is waiting for a link.</string>
+  <string name="cabin_queue_flush">Flush now</string>
+  <string name="cabin_queue_discard_all">Discard all</string>
+  <string name="cabin_queue_discard_all_confirm">Drop every queued message waiting for a link?</string>
+  <string name="cabin_queue_discard">Discard</string>
+  <string name="cabin_queue_kind_group">Group message</string>
+  <string name="cabin_queue_kind_direct">Private message</string>
+  <string name="cabin_queue_kind_group_state">Group state</string>
+  <string name="cabin_queue_kind_broadcast">Broadcast</string>
+  <string name="cabin_queue_broadcast_target">Broadcast</string>
+  <string name="cabin_queue_queued">Queued %1$s</string>
+  <string name="cabin_queue_target">To: %1$s</string>
+  <string name="cabin_queue_meta">%1$d attempt(s) · %2$d bytes</string>
+  <string name="cabin_settings_privacy_title">Offline mesh privacy</string>
+  <string name="cabin_settings_privacy_detail">Cabin uses Bluetooth only: no server, no contact upload and no background collection. Pairing binds a neighbour\'s Noise key on this device; unbinding removes that record and drops its session.</string>
+  <string name="cabin_settings_policy_saved_toast">Nearby pairing policy saved</string>
+  <string name="cabin_settings_policy_failed_toast">Could not save the nearby pairing policy</string>
+  <string name="cabin_settings_bindings_value">%1$d</string>
+  <string name="cabin_settings_queue_value">%1$d</string>
+  <string name="cabin_pending_accept">Accept</string>
+  <string name="cabin_pending_decline">Decline</string>
+  <string name="cabin_pending_accepted_toast">Offline contact bound</string>
+  <string name="cabin_pending_declined_toast">Pairing declined</string>
+  <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
 </resources>

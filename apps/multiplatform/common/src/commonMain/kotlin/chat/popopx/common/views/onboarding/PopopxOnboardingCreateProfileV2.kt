@@ -280,7 +280,7 @@ private fun ProfileAvatarRow(
       )
       Row(
         Modifier
-          .heightIn(min = PopopxSize.control)
+          .heightIn(min = PopopxSize.hitTarget)
           .background(sectionCardColor(), RoundedCornerShape(PopopxRadiusControl))
           .border(PopopxSize.stroke, popopxOnboardingLabelHint(), RoundedCornerShape(PopopxRadiusControl))
           .clickable(onClick = onNewAvatar)

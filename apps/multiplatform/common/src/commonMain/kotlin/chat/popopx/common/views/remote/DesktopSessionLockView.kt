@@ -10,6 +10,14 @@ import androidx.compose.ui.unit.dp
 import chat.popopx.common.model.RemoteCtrlSession
 import chat.popopx.common.model.UIRemoteCtrlSessionState
 import chat.popopx.common.platform.BackHandler
+import chat.popopx.common.ui.components.PopopxPrimaryButton
+import chat.popopx.common.ui.components.PopopxSecondaryButton
+import chat.popopx.common.ui.glass.GlisseGlassCard
+import chat.popopx.common.ui.glass.GlissePillBadge
+import chat.popopx.common.ui.theme.PopopxAlpha
+import chat.popopx.common.ui.theme.PopopxBrand
+import chat.popopx.common.ui.theme.PopopxSpace
+import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
@@ -41,6 +49,7 @@ fun DesktopSessionLockOverlay(session: RemoteCtrlSession, endpoint: String?) {
   // Back is swallowed: leaving this screen while the desktop drives would reopen the second
   // writer this page exists to prevent.
   BackHandler(enabled = true) {}
+  var confirming by remember { mutableStateOf(false) }
   val started = remember(session) { TimeSource.Monotonic.markNow() }
   var elapsed by remember(session) { mutableStateOf(0L) }
   LaunchedEffect(session) {
@@ -51,43 +60,83 @@ fun DesktopSessionLockOverlay(session: RemoteCtrlSession, endpoint: String?) {
   }
   Surface(Modifier.fillMaxSize(), color = MaterialTheme.colors.background) {
     Column(
-      Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 48.dp),
+      Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .padding(horizontal = 24.dp, vertical = PopopxSpace.l),
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
       Spacer(Modifier.weight(1f))
-      Icon(
-        painterResource(MR.images.ic_lock),
-        contentDescription = null,
-        tint = MaterialTheme.colors.primary,
-        modifier = Modifier.size(56.dp)
-      )
-      Spacer(Modifier.height(16.dp))
-      Text(stringResource(MR.strings.desktop_session_lock_title), style = MaterialTheme.typography.h2)
-      Spacer(Modifier.height(12.dp))
-      Text(state.remoteCtrl.deviceViewName, style = MaterialTheme.typography.body1)
-      if (!endpoint.isNullOrEmpty()) {
-        Text(endpoint, style = MaterialTheme.typography.body1, color = MaterialTheme.colors.secondary)
-      }
-      Spacer(Modifier.height(8.dp))
-      Text(
-        generalGetString(MR.strings.desktop_session_lock_connected_for).format(PopopxDesktopSessionLock.durationText(elapsed)),
-        style = MaterialTheme.typography.body1,
-        color = MaterialTheme.colors.secondary
-      )
-      Spacer(Modifier.height(28.dp))
-      Text(
-        stringResource(MR.strings.desktop_session_lock_hint),
-        style = MaterialTheme.typography.body1,
-        textAlign = TextAlign.Center
-      )
-      Spacer(Modifier.weight(1f))
-      Button(
-        onClick = { showDisconnectDesktopAlert { ModalManager.closeAllModalsEverywhere() } },
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-        colors = ButtonDefaults.buttonColors(backgroundColor = MaterialTheme.colors.primary)
+      GlisseGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
       ) {
-        Text(stringResource(MR.strings.disconnect_remote_host), color = MaterialTheme.colors.onPrimary)
+        Column(
+          Modifier.fillMaxWidth(),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(PopopxSpace.s),
+        ) {
+          Icon(
+            painterResource(MR.images.ic_lock),
+            contentDescription = null,
+            tint = PopopxBrand,
+            modifier = Modifier.size(56.dp)
+          )
+          Text(stringResource(MR.strings.desktop_session_lock_title), style = PopopxTypeScale.title2, textAlign = TextAlign.Center)
+          GlissePillBadge(state.remoteCtrl.deviceViewName)
+          if (!endpoint.isNullOrEmpty()) {
+            Text(
+              endpoint,
+              style = PopopxTypeScale.subheadline,
+              color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+              textAlign = TextAlign.Center,
+            )
+          }
+          Text(
+            generalGetString(MR.strings.desktop_session_lock_connected_for).format(PopopxDesktopSessionLock.durationText(elapsed)),
+            style = PopopxTypeScale.metric,
+            color = MaterialTheme.colors.onSurface,
+          )
+          Spacer(Modifier.height(4.dp))
+          Text(
+            stringResource(MR.strings.desktop_session_lock_hint),
+            style = PopopxTypeScale.callout,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+            textAlign = TextAlign.Center
+          )
+        }
       }
+      Spacer(Modifier.weight(1f))
+      PopopxPrimaryButton(
+        text = stringResource(MR.strings.disconnect_remote_host),
+        onClick = { confirming = true },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+      )
     }
+  }
+  // Local confirmation inside the lock layer: AlertManager lives under this root surface and would
+  // be covered by the lock.
+  if (confirming) {
+    AlertDialog(
+      onDismissRequest = { confirming = false },
+      title = { Text(stringResource(MR.strings.disconnect_desktop_question)) },
+      text = { Text(stringResource(MR.strings.only_one_device_can_work_at_the_same_time)) },
+      confirmButton = {
+        PopopxPrimaryButton(
+          text = stringResource(MR.strings.disconnect_remote_host),
+          onClick = {
+            confirming = false
+            disconnectDesktop { ModalManager.closeAllModalsEverywhere() }
+          },
+        )
+      },
+      dismissButton = {
+        PopopxSecondaryButton(
+          text = stringResource(MR.strings.cancel_verb),
+          onClick = { confirming = false },
+        )
+      },
+    )
   }
 }

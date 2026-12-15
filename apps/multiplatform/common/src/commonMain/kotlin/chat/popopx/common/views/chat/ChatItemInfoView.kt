@@ -82,7 +82,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
     Column {
       Box(
         Modifier.clipChatItem().background(itemColor).padding(bottom = 3.dp)
-          .combinedClickable(onLongClick = { showMenu.value = true }, onClick = {})
+          .combinedClickable(onLongClick = { showMenu.value = true }, onClick = { showMenu.value = true })
           .onRightClick { showMenu.value = true }
       ) {
         Box(Modifier.padding(vertical = 6.dp, horizontal = 12.dp)) {
@@ -134,7 +134,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
     Column {
       Box(
         Modifier.clipChatItem().background(quoteColor).padding(bottom = 3.dp)
-          .combinedClickable(onLongClick = { showMenu.value = true }, onClick = {})
+          .combinedClickable(onLongClick = { showMenu.value = true }, onClick = { showMenu.value = true })
           .onRightClick { showMenu.value = true }
       ) {
         Box(Modifier.padding(vertical = 6.dp, horizontal = 12.dp)) {
@@ -399,7 +399,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
         }
       }
       val (icon, statusColor) = status.statusIcon(MaterialTheme.colors.primary, CurrentColors.value.colors.secondary)
-      var modifier = Modifier.size(36.dp).clip(RoundedCornerShape(20.dp))
+      var modifier = Modifier.size(48.dp).clip(RoundedCornerShape(20.dp))
       val info = status.statusInto
       if (info != null) {
         modifier = modifier.clickable {

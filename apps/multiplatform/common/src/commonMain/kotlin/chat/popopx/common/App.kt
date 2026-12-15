@@ -117,6 +117,16 @@ fun AppScreen() {
             .statusBarsPadding()
             .padding(top = PopopxSpace.xs)
         )
+        // Root layer order: pages/tabs and their modal stack live inside MainScreen, the anti-theft
+        // shield covers all of that (and the toast), and the desktop session lock is the topmost,
+        // mutually exclusive surface above both.
+        if (appPlatform.isAndroid) {
+          PopopxAppLockOverlayHost()
+        }
+        val desktopSession = chatModel.remoteCtrlSession.value
+        if (desktopSession != null && PopopxDesktopSessionLock.isLocked(desktopSession)) {
+          DesktopSessionLockOverlay(desktopSession, chatModel.remoteCtrlAttemptedEndpoint.value)
+        }
       }
     }
     }
@@ -328,11 +338,6 @@ fun MainScreen() {
       )
     }
     if (appPlatform.isAndroid) {
-      // The anti-theft panel draws last, above alerts and call invitations (iOS mounts its overlay on the topmost
-      // window container for the same reason). It draws nothing while unlocked.
-      PopopxAppLockOverlayHost()
-    }
-    if (appPlatform.isAndroid) {
       LaunchedEffect(Unit) {
         // Reattaches the PPXSYNC1 listener for an already-linked phone; a no-op when unlinked.
         PopopxPhoneSync.resume()
@@ -347,12 +352,6 @@ fun MainScreen() {
       if (chatModel.chatDbStatus.value == null) {
         showInitializationView = true
       }
-    }
-    // A connected desktop drives the account's single end-to-end session; this page is the phone's
-    // only surface until disconnect. Drawn last so it covers modals, alerts and the call area.
-    val desktopSession = chatModel.remoteCtrlSession.value
-    if (desktopSession != null && PopopxDesktopSessionLock.isLocked(desktopSession)) {
-      DesktopSessionLockOverlay(desktopSession, chatModel.remoteCtrlAttemptedEndpoint.value)
     }
   }
 
@@ -579,11 +578,13 @@ fun DesktopScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
   ModalManager.fullscreen.showInView()
 }
 
+private val popopxSwitchingUsersBarrierClick: () -> Unit = {}
+
 @Composable
 private fun SwitchingUsersView() {
   if (remember { chatModel.switchingUsersAndHosts }.value) {
     Box(
-      Modifier.fillMaxSize().clickable(enabled = false, onClick = {}),
+      Modifier.fillMaxSize().clickable(enabled = false, onClick = popopxSwitchingUsersBarrierClick),
       contentAlignment = Alignment.Center
     ) {
       ProgressIndicator()

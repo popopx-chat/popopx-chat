@@ -40,8 +40,6 @@ import dev.icerock.moko.resources.StringResource
 import kotlinx.datetime.Instant
 import kotlin.math.*
 
-// TODO refactor so that FramedItemView can show all CIContent items if they're deleted (see Swift code)
-
 private val msgRectMaxRadius = 18.dp
 private val msgBubbleMaxRadius = msgRectMaxRadius * 1.2f
 val msgTailWidthDp = 9.dp
@@ -279,7 +277,7 @@ fun ChatItemView(
         Modifier
           .padding(start = if (alignStart) 0.dp else DEFAULT_PADDING_HALF + 3.dp, end = if (alignStart) DEFAULT_PADDING_HALF + 3.dp else 0.dp)
           .then(if (fullyVisible) Modifier.background(mixedBackgroundColor, CircleShape) else Modifier)
-          .size(22.dp),
+          .size(48.dp),
         interactionSource = buttonInteractionSource
       ) {
         if (mirrorInRtl) {
@@ -374,7 +372,7 @@ fun ChatItemView(
                 Row(modifier = Modifier.padding(horizontal = DEFAULT_PADDING).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                   rs.forEach() { r ->
                     Box(
-                      Modifier.size(36.dp).clip(CircleShape).clickable {
+                      Modifier.size(PopopxSize.hitTarget).clip(CircleShape).clickable {
                         setReaction(cInfo, cItem, true, r)
                         showMenu.value = false
                       },

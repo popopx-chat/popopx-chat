@@ -241,7 +241,7 @@ fun ModalData.PopopxSendRedPacketSheet(
             Box(
               Modifier
                 .weight(1f)
-                .heightIn(min = PopopxSize.control)
+                .heightIn(min = PopopxSize.hitTarget)
                 .clip(RoundedCornerShape(PopopxRadiusControl))
                 .clickable(role = Role.RadioButton) { amount = tier },
               contentAlignment = Alignment.Center

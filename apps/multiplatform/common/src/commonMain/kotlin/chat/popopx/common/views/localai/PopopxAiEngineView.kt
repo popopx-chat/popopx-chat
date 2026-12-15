@@ -59,7 +59,6 @@ import chat.popopx.common.localai.popopxLocalAiDownloadGate
 import chat.popopx.common.localai.popopxMnnModelUpToDate
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
-import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxPressable
 import chat.popopx.common.ui.components.PopopxSection
@@ -70,6 +69,11 @@ import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxOnBrand
 import chat.popopx.common.ui.theme.PopopxRadiusControl
 import chat.popopx.common.ui.theme.PopopxSize
+import chat.popopx.common.ui.theme.PopopxRadiusCard
+import chat.popopx.common.ui.glass.CommerceSurface
+import chat.popopx.common.ui.glass.GlisseGlassCard
+import chat.popopx.common.ui.glass.GlissePillBadge
+import chat.popopx.common.ui.glass.PopopxGlassTier
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSuccess
 import chat.popopx.common.ui.theme.PopopxSurface
@@ -91,19 +95,22 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun PopopxDiscoverAiEngineRow() {
-  PopopxCard(
+  GlisseGlassCard(
     modifier = Modifier.padding(horizontal = PopopxSpace.gutter, vertical = PopopxSpace.xs),
-    contentPadding = PaddingValues(0.dp),
+    cornerRadius = PopopxRadiusCard,
+    tier = PopopxGlassTier.Regular,
+    contentPadding = PaddingValues(PopopxSpace.s),
   ) {
     Row(
       Modifier
         .fillMaxWidth()
+        .heightIn(min = PopopxSize.hitTarget)
         .clickable {
           ModalManager.start.showModalCloseable(cardScreen = true) { close ->
             PopopxAiEnginePage(close)
           }
         }
-        .padding(PopopxSpace.s),
+        .padding(PopopxSpace.xs),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)
     ) {
@@ -355,40 +362,52 @@ fun PopopxAiEnginePage(close: () -> Unit) {
               modifier = Modifier.padding(bottom = PopopxSpace.xs),
             )
           }
-          for ((index, entry) in state.catalog.withIndex()) {
-            if (index > 0) PopopxDivider()
-            PopopxAiModelRow(
-              entry = entry,
-              installed = state.installed[entry.id],
-              upToDate = entry.id in state.upToDateIds,
-              recommended = state.recommended[entry.id] ?: true,
-              installing = installingId == entry.id,
-              removeBusy = removingId == entry.id,
-              anyBusy = anyBusy,
-              progress = progress,
-              failure = if (failedId == entry.id) failedError else null,
-              genericFailure = failedId == entry.id && genericFailure,
-              onDownload = {
-                if (installingId == null && removingId == null) {
-                  when (popopxLocalAiDownloadGate(membershipPhase)) {
-                    PopopxLocalAIDownloadGate.START -> {
-                      progress = 0.0
-                      installingId = entry.id
+          val orderedModels = state.catalog.sortedBy { entry ->
+            if (entry.id == PopopxMnnCatalog.POCKET_MODEL_ID) 0 else 1
+          }
+          for (entry in orderedModels) {
+            val pocketTier = entry.id == PopopxMnnCatalog.POCKET_MODEL_ID
+            val recommendedEntry = state.recommended[entry.id] ?: true
+            Spacer(Modifier.height(PopopxSpace.xs))
+            GlisseGlassCard(
+              modifier = Modifier.fillMaxWidth(),
+              cornerRadius = PopopxRadiusCard,
+              tier = if (pocketTier || recommendedEntry) PopopxGlassTier.Tinted else PopopxGlassTier.Regular,
+              contentPadding = PaddingValues(PopopxSpace.s),
+            ) {
+              PopopxAiModelRow(
+                entry = entry,
+                installed = state.installed[entry.id],
+                upToDate = entry.id in state.upToDateIds,
+                recommended = recommendedEntry,
+                installing = installingId == entry.id,
+                removeBusy = removingId == entry.id,
+                anyBusy = anyBusy,
+                progress = progress,
+                failure = if (failedId == entry.id) failedError else null,
+                genericFailure = failedId == entry.id && genericFailure,
+                onDownload = {
+                  if (installingId == null && removingId == null) {
+                    when (popopxLocalAiDownloadGate(membershipPhase)) {
+                      PopopxLocalAIDownloadGate.START -> {
+                        progress = 0.0
+                        installingId = entry.id
+                      }
+                      PopopxLocalAIDownloadGate.ASK_TO_RENEW -> expiredPrompt = true
                     }
-                    PopopxLocalAIDownloadGate.ASK_TO_RENEW -> expiredPrompt = true
                   }
-                }
-              },
-              onUpgrade = {
-                if (installingId == null && removingId == null) {
-                  progress = 0.0
-                  installingId = entry.id
-                }
-              },
-              onRemove = {
-                if (installingId == null && removingId == null) removingId = entry.id
-              },
-            )
+                },
+                onUpgrade = {
+                  if (installingId == null && removingId == null) {
+                    progress = 0.0
+                    installingId = entry.id
+                  }
+                },
+                onRemove = {
+                  if (installingId == null && removingId == null) removingId = entry.id
+                },
+              )
+            }
           }
         }
       }
@@ -458,7 +477,7 @@ private fun PopopxAiPolicyRow(title: String, note: String, selected: Boolean, on
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
       .padding(vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically
@@ -580,23 +599,17 @@ private fun PopopxAiModelRow(
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colors.onSurface,
           )
-          if (lightTier || recommended) {
+          if (recommended && !lightTier) {
             Spacer(Modifier.width(PopopxSpace.xs))
-            Text(
-              stringResource(
-                if (lightTier) MR.strings.ai_engine_pocket_recommended else MR.strings.ai_engine_recommended
-              ),
-              style = PopopxTypeScale.metricSmall,
-              color = PopopxBrand,
-              maxLines = 1,
-              modifier = Modifier
-                .background(PopopxBrand.copy(alpha = PopopxAlpha.wash), RoundedCornerShape(PopopxRadiusControl))
-                .padding(horizontal = 6.dp, vertical = 1.dp)
-            )
+            GlissePillBadge(stringResource(MR.strings.ai_engine_recommended))
           }
         }
         Text(
-          popopxAiModelMeta(entry),
+          if (lightTier) {
+            popopxAiModelMeta(entry, stringResource(MR.strings.ai_engine_pocket_recommended))
+          } else {
+            popopxAiModelMeta(entry)
+          },
           style = PopopxTypeScale.caption,
           color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
         )
@@ -630,7 +643,7 @@ private fun PopopxAiModelRow(
           text = stringResource(MR.strings.ai_engine_downloading),
           enabled = false,
           loading = true,
-          onClick = {},
+          onClick = onDownload,
         )
         installed != null -> Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -699,13 +712,13 @@ private fun PopopxAiModelRow(
 }
 
 @Composable
-private fun popopxAiModelMeta(entry: PopopxMnnModelEntry): String {
+private fun popopxAiModelMeta(entry: PopopxMnnModelEntry, secondLabel: String? = null): String {
   val size = popopxAiModelSizeLabel(
     entry.totalBytes,
     stringResource(MR.strings.ai_engine_size_mb),
     stringResource(MR.strings.ai_engine_size_gb),
   )
-  return listOfNotNull(size, entry.license).joinToString(" · ")
+  return listOfNotNull(size, secondLabel ?: entry.license).joinToString(" · ")
 }
 
 /**
@@ -741,9 +754,10 @@ private fun popopxAiErrorRes(error: PopopxMnnError): StringResource = when (erro
 private fun PopopxAiFilledAction(text: String, enabled: Boolean, loading: Boolean, onClick: () -> Unit) {
   PopopxPressable(onClick = onClick, enabled = enabled && !loading, haptic = true) {
     Surface(
-      modifier = Modifier.heightIn(min = PopopxSize.control),
+      modifier = Modifier.heightIn(min = PopopxSize.hitTarget),
       shape = RoundedCornerShape(PopopxRadiusControl),
       color = PopopxBrand.copy(alpha = if (enabled) 1f else PopopxAlpha.disabled),
+      border = BorderStroke(1.dp, PopopxOnBrand.copy(alpha = if (enabled) 0.30f else 0f)),
     ) {
       Box(
         Modifier.padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.s),
@@ -768,7 +782,7 @@ private fun PopopxAiOutlineAction(
 ) {
   PopopxPressable(onClick = onClick, enabled = enabled && !loading) {
     Surface(
-      modifier = Modifier.heightIn(min = PopopxSize.control),
+      modifier = Modifier.heightIn(min = PopopxSize.hitTarget),
       shape = RoundedCornerShape(PopopxRadiusControl),
       color = PopopxSurface,
       border = BorderStroke(PopopxSize.hairline, PopopxHairlineStrong),
