@@ -186,7 +186,7 @@ final class PopopxBusinessRedeemTests: XCTestCase {
         )))
         XCTAssertEqual(carried.gateway, "https://gateway.example.invalid")
 
-        // Plain http survives only for loopback test gateways; cleartext to any other host is refused.
+        // Plain http survives only for local-network gateways; cleartext to any other host is refused.
         let viaHost = try XCTUnwrap(PopopxServiceLink.parse(link(
             fingerprint: fp,
             extra: "channel=bct_a&host=\(percentEncoded("http://127.0.0.1:8090"))"
@@ -194,9 +194,9 @@ final class PopopxBusinessRedeemTests: XCTestCase {
         XCTAssertEqual(viaHost.gateway, "http://127.0.0.1:8090", "loopback http is the local-suite allowance")
         XCTAssertNotNil(PopopxBusinessGateway.normalizedBaseURL("http://localhost:8090"))
         XCTAssertNil(PopopxBusinessGateway.normalizedBaseURL("http://192.0.2.10:8090"),
-                     "cleartext is loopback-only")
+                     "cleartext is local-network-only")
         XCTAssertNil(PopopxBusinessGateway.normalizedBaseURL("http://shop.example.com"),
-                     "cleartext is loopback-only")
+                     "cleartext is local-network-only")
 
         let gatewayWins = try XCTUnwrap(PopopxServiceLink.parse(link(
             fingerprint: fp,
@@ -216,6 +216,42 @@ final class PopopxBusinessRedeemTests: XCTestCase {
         XCTAssertNil(PopopxBusinessGateway.normalizedBaseURL("https://user:pass@gw.example.invalid"))
         XCTAssertNil(PopopxBusinessGateway.normalizedBaseURL("https://gw.example.invalid?x=1"))
         XCTAssertNil(PopopxBusinessGateway.normalizedBaseURL("https:///nohost"))
+    }
+
+    func testLocalNetworkCleartextGatewayIsAcceptedAndPublicCleartextStaysRefused() throws {
+        let fp = hexSHA256(Data("k".utf8))
+        for gateway in [
+            "http://192.168.1.23:18920",
+            "http://10.0.0.5:18920",
+            "http://172.16.0.5:18920",
+            "http://172.31.255.1:18920",
+            "http://169.254.1.1:18920",
+            "http://127.0.0.1:18920",
+            "http://localhost:18920",
+            "http://macnode.local:18920",
+            "http://[fc00::1]:18920",
+            "http://[fe80::1]:18920",
+        ] {
+            XCTAssertNotNil(PopopxBusinessGateway.normalizedBaseURL(gateway), gateway)
+        }
+        for refused in [
+            "http://192.0.2.10:8090",
+            "http://8.8.8.8:18920",
+            "http://172.32.0.1:18920",
+            "http://shop.example.com",
+            "http://notlocal:18920",
+            "http://[2001:db8::1]:18920",
+            "https://user:pass@gw.example.invalid",
+            "ftp://192.168.1.23:18920",
+        ] {
+            XCTAssertNil(PopopxBusinessGateway.normalizedBaseURL(refused), refused)
+        }
+
+        let parsed = try XCTUnwrap(PopopxServiceLink.parse("popopx://service/net.mac.video?fp=\(fp)"
+            + "&channel=bct_tok&gateway=\(percentEncoded("http://192.168.1.23:18920"))"))
+        XCTAssertEqual(parsed.serviceId, "net.mac.video")
+        XCTAssertEqual(parsed.gateway, "http://192.168.1.23:18920")
+        XCTAssertEqual(parsed.redeemToken, "bct_tok")
     }
 
     func testUppercaseHexFingerprintIsNormalized() throws {

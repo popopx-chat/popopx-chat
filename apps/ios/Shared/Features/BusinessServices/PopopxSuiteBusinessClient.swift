@@ -80,7 +80,10 @@ enum PopopxBusinessIdentityPreviewParser {
         let published = SHA256.hash(data: keyData).map { String(format: "%02x", $0) }.joined()
         guard published == pinned else { return .failure(.identityMismatch) }
         let name = sanitized(service["service_name"]?.stringValue, limit: 160) ?? serviceId
-        let trustLevel = sanitized(service["trust_level"]?.stringValue, limit: 64) ?? ""
+        // The suite publishes `trust_level`; a self-hosted node may sign the same fact as `trust_badge`.
+        let trustLevel = sanitized(service["trust_level"]?.stringValue, limit: 64)
+            ?? sanitized(service["trust_badge"]?.stringValue, limit: 64)
+            ?? ""
         let lifecycleState = sanitized(service["lifecycle_state"]?.stringValue, limit: 64) ?? ""
         let capabilities = (service["capabilities"]?.arrayValue ?? [])
             .compactMap(\.stringValue)
@@ -225,7 +228,14 @@ struct PopopxSuiteBusinessClient: Sendable {
     }
 
     func fetchOrders(session: PopopxBusinessSession) async -> Result<PopopxSuiteCardSet, PopopxSuiteClientError> {
-        await fetchCards(session: session, endpoint: "/api/v1/business/orders", includeVideoCards: false)
+        let result = await fetchCards(session: session, endpoint: "/api/v1/business/orders", includeVideoCards: false)
+        // A direct self-hosted node serves video/catalog feeds only and answers /orders with 404 not_found.
+        if case let .failure(error) = result,
+           case let .gatewayRejected(code, status) = error,
+           status == 404, code == "not_found" {
+            return .success(.empty)
+        }
+        return result
     }
 
     func fetchCards(

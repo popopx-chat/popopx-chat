@@ -41,6 +41,7 @@
 //
 
 import CryptoKit
+import Darwin
 import Foundation
 
 // MARK: - Gateway endpoint
@@ -66,10 +67,11 @@ enum PopopxBusinessGateway {
         return nil
     }
 
-    /// `https://host[:port][/path]`. Plain `http://` is accepted only for the loopback test gateways
-    /// (`127.0.0.1`, `localhost`); every other cleartext host, scheme or hostless URL is refused.
-    /// Credentials, query and fragment are refused — the base URL is concatenated with the redeem path,
-    /// and anything that could change where that path lands must not survive. Trailing slashes are dropped.
+    /// `https://host[:port][/path]`. Plain `http://` is accepted only for local-network gateways
+    /// (loopback, RFC 1918 private IPv4, IPv6 ULA/link-local and `.local` names); every other cleartext
+    /// host, scheme or hostless URL is refused. Credentials, query and fragment are refused — the base
+    /// URL is concatenated with the redeem path, and anything that could change where that path lands
+    /// must not survive. Trailing slashes are dropped.
     static func normalizedBaseURL(_ raw: String) -> String? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= PopopxBusinessLimits.maximumGatewayCharacters else { return nil }
@@ -79,21 +81,65 @@ enum PopopxBusinessGateway {
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil
         else { return nil }
-        guard scheme == "https" || (scheme == "http" && isLoopbackHost(host)) else { return nil }
+        // `URLComponents.host` keeps the brackets around an IPv6 literal; strip them for validation
+        // and rebuild the authority in its bracketed form below.
+        let bareHost = host.hasPrefix("[") && host.hasSuffix("]")
+            ? String(host.dropFirst().dropLast())
+            : host
+        guard !bareHost.isEmpty,
+              scheme == "https" || (scheme == "http" && isLocalNetworkHost(bareHost))
+        else { return nil }
         var path = components.path
         while path.hasSuffix("/") { path.removeLast() }
-        let hostPart = host.contains(":") ? "[\(host)]" : host
+        let hostPart = bareHost.contains(":") ? "[\(bareHost)]" : bareHost
         var rebuilt = "\(scheme)://\(hostPart)"
         if let port = components.port { rebuilt += ":\(port)" }
         rebuilt += path
         return rebuilt
     }
 
-    /// The only hosts plain `http://` may name. Exact match on purpose: a name that merely resolves to
-    /// loopback, or an address that looks like it, is not the loopback test-gateway allowance.
-    private static func isLoopbackHost(_ host: String) -> Bool {
+    /// The only hosts plain `http://` may name: local-network destinations and nothing else. Public IP
+    /// literals and non-`.local` names are refused, so the allowance cannot be pointed at the internet.
+    private static func isLocalNetworkHost(_ host: String) -> Bool {
         let lowered = host.lowercased()
-        return lowered == "localhost" || lowered == "127.0.0.1"
+        if lowered == "localhost" { return true }
+        if lowered.hasSuffix(".local"), lowered.count > ".local".count,
+           lowered.dropLast(".local".count).allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "." }) {
+            return true
+        }
+        return isLoopbackOrPrivateIPv4(lowered) || isLocalIPv6(lowered)
+    }
+
+    private static func isLoopbackOrPrivateIPv4(_ host: String) -> Bool {
+        var address = in_addr()
+        guard inet_pton(AF_INET, host, &address) == 1 else { return false }
+        let octets = withUnsafeBytes(of: address.s_addr) { Array($0) }
+        // `s_addr` is network byte order; on little-endian hosts the bytes are already in wire order.
+        let first = octets[0]
+        let second = octets[1]
+        switch first {
+        case 10, 127:
+            return true
+        case 169:
+            return second == 254
+        case 172:
+            return (16...31).contains(second)
+        case 192:
+            return second == 168
+        default:
+            return false
+        }
+    }
+
+    private static func isLocalIPv6(_ host: String) -> Bool {
+        var address = in6_addr()
+        guard inet_pton(AF_INET6, host, &address) == 1 else { return false }
+        let bytes = withUnsafeBytes(of: address) { Array($0) }
+        guard bytes.count == 16 else { return false }
+        if bytes[0...14].allSatisfy({ $0 == 0 }), bytes[15] == 1 { return true } // ::1
+        if (bytes[0] & 0xFE) == 0xFC { return true } // fc00::/7 unique local
+        if bytes[0] == 0xFE, (bytes[1] & 0xC0) == 0x80 { return true } // fe80::/10 link-local
+        return false
     }
 
     static func redeemURL(base: String) -> URL? {

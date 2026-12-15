@@ -60,6 +60,14 @@
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>POPOPX uses Bluetooth to discover nearby POPOPX devices and exchange messages offline when there is no internet connection.</string>
+	<!-- The self-hosted Mac Node direct video channel is reached over the local network with a
+	     user-scanned gateway address. NSAllowsLocalNetworking relaxes ATS only for local-network
+	     destinations; arbitrary public cleartext loads stay forbidden. No address is hardcoded here. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<!-- The phone↔Mac linking flow keeps one UDP socket on the local network (PopopxSyncChannel),
 	     so the key must be present even though older builds only carried its zh-Hans translation.
 	     No Bonjour service is advertised: the Mac's address arrives inside the scanned QR code. -->

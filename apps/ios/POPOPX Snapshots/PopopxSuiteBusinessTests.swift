@@ -545,6 +545,43 @@ final class PopopxSuiteBusinessTests: XCTestCase {
         )
     }
 
+    func testIdentityPreviewParserAcceptsTrustBadgeAliasForSelfHostedNodes() {
+        let key = Curve25519.Signing.PrivateKey()
+        let fingerprint = hexSHA256(key.publicKey.rawRepresentation)
+        let body = jsonData([
+            "ok": true,
+            "service": [
+                "service_id": "net.mac.video",
+                "service_name": "Mac Node 视频号",
+                "trust_badge": "self_hosted",
+                "lifecycle_state": "active",
+                "public_key": b64url(key.publicKey.rawRepresentation),
+                "capabilities": ["video_channel"],
+            ],
+        ])
+        let result = PopopxBusinessIdentityPreviewParser.parse(
+            data: body, serviceId: "net.mac.video", fingerprint: fingerprint
+        )
+        guard case let .success(preview) = result else { return XCTFail("preview refused") }
+        XCTAssertEqual(preview.trustLevel, "self_hosted", "trust_badge is the self-hosted node alias")
+        XCTAssertEqual(preview.capabilities, ["video_channel"])
+
+        let explicit = jsonData([
+            "ok": true,
+            "service": [
+                "service_id": "net.mac.video",
+                "service_name": "Mac Node 视频号",
+                "trust_level": "community",
+                "trust_badge": "self_hosted",
+                "public_key": b64url(key.publicKey.rawRepresentation),
+            ],
+        ])
+        guard case let .success(primary) = PopopxBusinessIdentityPreviewParser.parse(
+            data: explicit, serviceId: "net.mac.video", fingerprint: fingerprint
+        ) else { return XCTFail("preview refused") }
+        XCTAssertEqual(primary.trustLevel, "community", "explicit trust_level stays authoritative")
+    }
+
     func testClientIdentityPreviewUsesCarriedGatewayAndMapsErrors() async throws {
         let key = Curve25519.Signing.PrivateKey()
         let fingerprint = hexSHA256(key.publicKey.rawRepresentation)
@@ -671,6 +708,78 @@ final class PopopxSuiteBusinessTests: XCTestCase {
         XCTAssertEqual(catalogRequest.headers["X-Business-Merchant"], "biz.test")
         XCTAssertNil(catalogRequest.body)
         XCTAssertEqual(stub.requests[1].url.absoluteString, "https://gw.example.invalid/api/v1/business/orders")
+    }
+
+    func testDirectNodeWithoutOrdersRouteReturnsAnEmptyFeed() async throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let session = makeSession(key: key, serviceId: "net.mac.video", gateway: "http://192.168.1.23:18920")
+        let stub = SuiteTransportStub([
+            response(["ok": false, "error": "not_found"], status: 404),
+        ])
+        let result = await makeClient(stub).fetchOrders(session: session)
+        guard case let .success(set) = result else { return XCTFail("404 not_found must be an empty orders feed") }
+        XCTAssertEqual(set, .empty)
+        XCTAssertEqual(stub.requests.count, 1)
+
+        // Auth and server failures still surface as errors rather than an empty feed.
+        let unauthorized = SuiteTransportStub([response(["ok": false, "error": "session_revoked"], status: 401)])
+        let denied = await makeClient(unauthorized).fetchOrders(session: session)
+        guard case let .failure(error) = denied, error.isUnauthorized else {
+            return XCTFail("401 must remain unauthorized")
+        }
+        let missing = SuiteTransportStub([response(["ok": false, "error": "video_missing"], status: 404)])
+        let refused = await makeClient(missing).fetchOrders(session: session)
+        guard case .failure(.gatewayRejected(code: "video_missing", status: 404)) = refused else {
+            return XCTFail("a non-not_found 404 must stay an error")
+        }
+    }
+
+    func testDirectNodeAndOnlineSessionsKeepSeparatePairwiseIDs() async throws {
+        let store = PopopxBusinessSessionStore.shared
+        let suffix = UUID().uuidString.lowercased()
+        let directId = "direct.video.\(suffix)"
+        let onlineId = "biz.online.\(suffix)"
+        defer {
+            _ = store.revoke(serviceId: directId)
+            _ = store.revoke(serviceId: onlineId)
+        }
+        var direct = makeSession(
+            key: Curve25519.Signing.PrivateKey(),
+            serviceId: directId,
+            gateway: "http://192.168.1.23:18920"
+        )
+        direct.pairwiseConnectionID = "pw_direct_\(suffix)"
+        var online = makeSession(
+            key: Curve25519.Signing.PrivateKey(),
+            serviceId: onlineId,
+            gateway: "https://suite.example.invalid"
+        )
+        online.pairwiseConnectionID = "pw_online_\(suffix)"
+        XCTAssertTrue(store.upsert(direct))
+        XCTAssertTrue(store.upsert(online))
+        XCTAssertNotEqual(direct.pairwiseConnectionID, online.pairwiseConnectionID)
+
+        let stub = SuiteTransportStub([
+            response(["ok": true, "cards": [], "video_cards": []]),
+            response(["ok": true, "cards": [], "video_cards": []]),
+        ])
+        let client = makeClient(stub)
+        guard case .success = await client.fetchCatalog(session: direct),
+              case .success = await client.fetchCatalog(session: online) else {
+            return XCTFail("both gateways should serve an empty catalog")
+        }
+        XCTAssertEqual(stub.requests[0].url.absoluteString, "http://192.168.1.23:18920/api/v1/business/catalog")
+        XCTAssertEqual(stub.requests[0].headers["X-Business-Pairwise"], direct.pairwiseConnectionID)
+        XCTAssertEqual(stub.requests[0].headers["X-Business-Merchant"], directId)
+        XCTAssertEqual(stub.requests[1].url.absoluteString, "https://suite.example.invalid/api/v1/business/catalog")
+        XCTAssertEqual(stub.requests[1].headers["X-Business-Pairwise"], online.pairwiseConnectionID)
+        XCTAssertEqual(stub.requests[1].headers["X-Business-Merchant"], onlineId)
+
+        let revoked = store.revoke(serviceId: directId)
+        XCTAssertEqual(revoked?.pairwiseConnectionID, direct.pairwiseConnectionID)
+        XCTAssertNil(store.session(serviceId: directId))
+        XCTAssertEqual(store.session(serviceId: onlineId), online,
+                       "revoking the self-hosted node must not touch the online session")
     }
 
     func testClientPerformRepliesHeadersAndErrorMapping() async throws {
