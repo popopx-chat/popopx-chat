@@ -5055,6 +5055,7 @@
   <string name="biz_action_approve">Aprovar</string>
   <string name="biz_action_ask_ai">Perguntar à IA</string>
   <string name="biz_action_book">Reservar</string>
+  <string name="biz_action_buy_unlock">Comprar para desbloquear</string>
   <string name="biz_action_cancel">Cancelar</string>
   <string name="biz_action_confirm">Confirmar</string>
   <string name="biz_action_confirm_body">Enviar esta solicitação ao comerciante agora?</string>
@@ -5065,6 +5066,7 @@
   <string name="biz_action_my_services">Meus serviços</string>
   <string name="biz_action_open_catalog">Ver catálogo</string>
   <string name="biz_action_reschedule">Reagendar</string>
+  <string name="biz_action_watch_video">Assistir agora</string>
   <string name="biz_after_sales_kind">Tipo</string>
   <string name="biz_after_sales_order">ID do pedido (opcional)</string>
   <string name="biz_after_sales_reason">Motivo</string>
@@ -5077,6 +5079,7 @@
   <string name="biz_card_order">Pedido</string>
   <string name="biz_card_quote">Aprovação de orçamento</string>
   <string name="biz_card_refused_notice">Alguns cartões não passaram na verificação e não foram exibidos</string>
+  <string name="biz_card_video">Vídeo</string>
   <string name="biz_cart_address">Endereço de entrega</string>
   <string name="biz_cart_id">ID do carrinho</string>
   <string name="biz_cart_order">Fazer pedido</string>
@@ -5111,11 +5114,14 @@
   <string name="biz_error_network">Rede inacessível. Verifique o endereço do gateway e a conexão.</string>
   <string name="biz_error_signature">A assinatura do comerciante não foi verificada</string>
   <string name="biz_error_vault">O token de sessão não pôde ser armazenado no keystore seguro</string>
+  <string name="biz_error_video_locked">Compre o item necessário para desbloquear este vídeo</string>
+  <string name="biz_error_video_not_found">Este vídeo não está disponível</string>
   <string name="biz_field_availability">Disponibilidade</string>
   <string name="biz_field_certification">Certificação</string>
   <string name="biz_field_created">Criado em</string>
   <string name="biz_field_credit_unit">Unidade de crédito</string>
   <string name="biz_field_description">Descrição</string>
+  <string name="biz_field_duration">Duração</string>
   <string name="biz_field_expires">Expira em</string>
   <string name="biz_field_fulfillment">Forma de entrega</string>
   <string name="biz_field_industry">Setor</string>
@@ -5152,6 +5158,14 @@
   <string name="biz_mine_title">Meus pedidos e progresso</string>
   <string name="biz_mine_workflows">Fluxos de trabalho</string>
   <string name="biz_note">Apenas uma conexão anônima pareada é criada. Nenhum telefone, e-mail ou ID global é enviado.</string>
+  <string name="biz_order_state_cancelled">Cancelado</string>
+  <string name="biz_order_state_completed">Concluído</string>
+  <string name="biz_order_state_confirmed">Confirmado</string>
+  <string name="biz_order_state_fulfilled">Atendido</string>
+  <string name="biz_order_state_pending_confirmation">Aguardando confirmação</string>
+  <string name="biz_order_state_processing">Em processamento</string>
+  <string name="biz_order_state_refunded">Reembolsado</string>
+  <string name="biz_orders_title">Pedidos</string>
   <string name="biz_page_empty">Nenhum serviço comercial conectado ainda. Escaneie o QR do comerciante para conectar.</string>
   <string name="biz_page_title">Meus serviços comerciais</string>
   <string name="biz_reply_title">Resultado</string>
@@ -5164,6 +5178,10 @@
   <string name="biz_scopes_title">Escopos autorizados</string>
   <string name="biz_slots_load">Carregar horários de reserva</string>
   <string name="biz_slots_title">Horários de reserva</string>
+  <string name="biz_video_locked">Bloqueado</string>
+  <string name="biz_video_open_failed">Não foi possível abrir a página do vídeo</string>
+  <string name="biz_videos_empty">Nenhum vídeo ainda</string>
+  <string name="biz_videos_title">Vídeos</string>
   <string name="profile_attach_line_tag">[Perfil criptografado · anexo]</string>
   <string name="profile_card_label_ephemeral">Apagar após leitura</string>
   <string name="profile_card_label_standard">Cartão permanente</string>

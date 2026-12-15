@@ -1,6 +1,7 @@
 package chat.popopx.common.business
 
 import chat.popopx.common.crypto.hexEncode
+import chat.popopx.common.net.PopopxHttpPolicy
 import chat.popopx.common.crypto.randomBytes
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -19,8 +20,9 @@ import kotlinx.serialization.json.put
  * Every request after redeem carries the three business headers; every card that comes back is
  * re-authenticated against the identity stored at connect time before a renderer sees it. Origin is the
  * connect sheet's field — prefilled from the link's `gateway` hint when one parses, otherwise typed by
- * the user (https by default), and plain `http://` is accepted because LAN test gateways are legitimate;
- * card authenticity never depends on transport, it depends on the Ed25519 chain.
+ * the user (https by default). Plain `http://` is accepted only for loopback/RFC1918 LAN gateways via
+ * [PopopxHttpPolicy] (e.g. a local `popopx-mac-node`); public hosts must be HTTPS. Card authenticity never
+ * depends on transport, it depends on the Ed25519 chain.
  */
 sealed class PopopxBusinessOutcome<out T> {
   data class Ok<T>(val value: T) : PopopxBusinessOutcome<T>()
@@ -41,19 +43,22 @@ data class PopopxBusinessActionReply(
   val message: String?,
   val card: PopopxBusinessCard?,
   val tree: PopopxJsonValue?,
+  val cards: List<PopopxBusinessCard> = emptyList(),
+  val videoCards: List<PopopxBusinessCard> = emptyList(),
 )
 
-/** A card stream (`/catalog`, `/bookings/slots`): verified cards plus how many were refused. */
+/** A card stream (`/catalog`, `/orders`, `/bookings/slots`): verified cards plus how many were refused. */
 data class PopopxBusinessCardSet(
   val cards: List<PopopxBusinessCard>,
   val refused: Int,
+  val videoCards: List<PopopxBusinessCard> = emptyList(),
 )
 
 object PopopxBusinessClient {
   private const val CONNECT_TIMEOUT_MS = 10_000
   private const val READ_TIMEOUT_MS = 20_000
 
-  /** Lower-cased, trailing-slash-trimmed http(s) origin with a host and no query/fragment; else null. */
+  /** Trailing-slash-trimmed origin on public HTTPS or private-LAN HTTP with no query/fragment; else null. */
   fun normalizeOrigin(raw: String): String? {
     val trimmed = raw.trim().trimEnd('/')
     if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return null
@@ -62,8 +67,7 @@ object PopopxBusinessClient {
     } catch (e: Exception) {
       return null
     }
-    if (url.protocol != "https" && url.protocol != "http") return null
-    if (url.host.isNullOrEmpty()) return null
+    if (url.host.isNullOrEmpty() || !PopopxHttpPolicy.urlAllowed(url.protocol, url.host)) return null
     // Credentials in a base URL are never legitimate here, and a port outside the wire range would only
     // fail later as a transport error — refuse both at the grammar.
     if (!url.userInfo.isNullOrEmpty()) return null
@@ -156,7 +160,7 @@ object PopopxBusinessClient {
       PopopxBusinessOutcome.Ok(tree)
     }
 
-  /** GETs a card stream (`cards` array) and verifies every element; refusals are counted, never rendered. */
+  /** GETs a card stream and verifies every element; refusals are counted, never rendered. */
   suspend fun fetchCards(
     connection: PopopxBusinessConnection,
     sessionToken: String,
@@ -177,7 +181,25 @@ object PopopxBusinessClient {
     }
     val root = response.tree() as? PopopxJsonValue.Obj
       ?: return@withContext PopopxBusinessOutcome.Failure("gateway_error")
-    val elements = PopopxBusinessJson.arrAt(root.find("cards"))?.items.orEmpty()
+    val cards = decodeCardArray(root, "cards", connection)
+    val videoCards = decodeCardArray(root, "video_cards", connection)
+    PopopxBusinessOutcome.Ok(
+      PopopxBusinessCardSet(
+        cards = cards.cards,
+        refused = cards.refused + videoCards.refused,
+        videoCards = videoCards.cards,
+      )
+    )
+  }
+
+  private class DecodedCards(val cards: List<PopopxBusinessCard>, val refused: Int)
+
+  private fun decodeCardArray(
+    root: PopopxJsonValue.Obj,
+    key: String,
+    connection: PopopxBusinessConnection,
+  ): DecodedCards {
+    val elements = PopopxBusinessJson.arrAt(root.find(key))?.items.orEmpty()
     val cards = ArrayList<PopopxBusinessCard>(elements.size)
     var refused = 0
     for (element in elements) {
@@ -192,7 +214,7 @@ object PopopxBusinessClient {
         is PopopxBusinessDecode.Refused -> refused++
       }
     }
-    PopopxBusinessOutcome.Ok(PopopxBusinessCardSet(cards, refused))
+    return DecodedCards(cards, refused)
   }
 
   /**
@@ -233,19 +255,31 @@ object PopopxBusinessClient {
       }
     }
     val message = (tree as? PopopxJsonValue.Obj)?.let { PopopxBusinessJson.textAt(it.find("message")) }
-    PopopxBusinessOutcome.Ok(PopopxBusinessActionReply(message = message, card = replyCard, tree = tree))
+    val treeObj = tree as? PopopxJsonValue.Obj
+    val cards = treeObj?.let { decodeCardArray(it, "cards", connection).cards }.orEmpty()
+    val videoCards = treeObj?.let { decodeCardArray(it, "video_cards", connection).cards }.orEmpty()
+    PopopxBusinessOutcome.Ok(
+      PopopxBusinessActionReply(
+        message = message,
+        card = replyCard,
+        tree = tree,
+        cards = cards,
+        videoCards = videoCards,
+      )
+    )
   }
 
   /**
-   * Best-effort server-side revocation at disconnect. The gateway today has no customer-facing route, so
-   * a 404/405 is reported as [Failure.code] = `revoke_not_supported` and the caller keeps the local
+   * Best-effort server-side revocation at disconnect. A 2xx receipt (the suite gateway answers
+   * `{ok:true, status:"revoked", revoked_at}`) is the revoked confirmation; a 404/405 from an older
+   * gateway is reported as [Failure.code] = `revoke_not_supported` and the caller keeps the local
    * destroy as the part that always happened — the UI says so instead of pretending.
    */
   suspend fun disconnectBestEffort(
     connection: PopopxBusinessConnection,
     sessionToken: String,
   ): PopopxBusinessOutcome<Unit> = withContext(Dispatchers.IO) {
-    val body = buildJsonObject { put("pairwise_connection_id", connection.pairwiseId) }.toString()
+    val body = buildJsonObject { put("reason", "user_initiated") }.toString()
     val response = request(
       "POST", "${connection.origin}/api/v1/business/connect/disconnect", body,
       authHeaders(connection, sessionToken)
@@ -298,25 +332,30 @@ object PopopxBusinessClient {
 
   private fun request(method: String, url: String, body: String?, headers: Map<String, String>): Response? =
     try {
-      val connection = (URL(url).openConnection() as HttpURLConnection).run {
-        requestMethod = method
-        connectTimeout = CONNECT_TIMEOUT_MS
-        readTimeout = READ_TIMEOUT_MS
-        setRequestProperty("Accept", "application/json")
-        headers.forEach { (name, value) -> setRequestProperty(name, value) }
-        if (body != null) {
-          doOutput = true
-          setRequestProperty("Content-Type", "application/json; charset=utf-8")
+      val parsed = URL(url)
+      if (!PopopxHttpPolicy.urlAllowed(parsed.protocol, parsed.host)) {
+        null
+      } else {
+        val connection = (parsed.openConnection() as HttpURLConnection).run {
+          requestMethod = method
+          connectTimeout = CONNECT_TIMEOUT_MS
+          readTimeout = READ_TIMEOUT_MS
+          setRequestProperty("Accept", "application/json")
+          headers.forEach { (name, value) -> setRequestProperty(name, value) }
+          if (body != null) {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+          }
+          this
         }
-        this
-      }
-      try {
-        if (body != null) connection.outputStream.use { it.write(body.encodeToByteArray()) }
-        val status = connection.responseCode
-        val stream: InputStream? = if (status in 200..299) connection.inputStream else connection.errorStream
-        Response(status, stream?.use { readBounded(it) })
-      } finally {
-        connection.disconnect()
+        try {
+          if (body != null) connection.outputStream.use { it.write(body.encodeToByteArray()) }
+          val status = connection.responseCode
+          val stream: InputStream? = if (status in 200..299) connection.inputStream else connection.errorStream
+          Response(status, stream?.use { readBounded(it) })
+        } finally {
+          connection.disconnect()
+        }
       }
     } catch (e: Exception) {
       null

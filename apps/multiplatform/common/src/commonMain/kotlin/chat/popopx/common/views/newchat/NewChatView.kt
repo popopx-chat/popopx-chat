@@ -851,7 +851,7 @@ private fun routePopopxText(
       // A merchant join link opens the verification sheet; nothing touches the network until the
       // user presses Connect, and nothing persists until they confirm the signed identity card.
       showQRCodeScanner.value = false
-      ModalManager.start.showCustomModal { closeBusiness ->
+      ModalManager.start.showModalCloseable(cardScreen = true) { closeBusiness ->
         PopopxBusinessConnectSheet(payload.link, closeBusiness)
       }
       true

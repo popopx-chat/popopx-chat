@@ -1,24 +1,36 @@
 package chat.popopx.common.business
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.glass.CommerceSurface
 import chat.popopx.common.ui.glass.GlisseActionButton
+import chat.popopx.common.ui.glass.GlissePillBadge
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxSpace
@@ -30,7 +42,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
 /**
- * The native renderer for all seven `popopx.business.card.v1` types. Rendering is presentation only:
+ * The native renderer for all eight `popopx.business.card.v1` types. Rendering is presentation only:
  * everything here arrives already decoded, compliance-checked and signature-verified by
  * `PopopxBusinessCard.decode`, and the action row is gated a second time on the endpoint rule — a card
  * carrying an external destination cannot reach a button even if some future decode path regresses.
@@ -67,6 +79,7 @@ fun PopopxBusinessCardView(
       "quote_approval" -> QuoteApprovalBody(card)
       "ai_task_progress" -> AiTaskBody(card)
       "after_sales_ticket" -> AfterSalesBody(card)
+      "video_content" -> VideoContentBody(card)
     }
     val usableActions = card.actions.filter { PopopxBusinessCard.endpointAllowed(it.endpoint) }
     if (onAction != null && usableActions.isNotEmpty()) {
@@ -75,12 +88,12 @@ fun PopopxBusinessCardView(
       Spacer(Modifier.height(PopopxSpace.xs))
       if (usableActions.size > 2) {
         Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
-          usableActions.forEach { action -> ActionButton(action, onAction, busyActionId) }
+          usableActions.forEach { action -> ActionButton(action, card, onAction, busyActionId) }
         }
       } else {
         Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
           usableActions.forEach { action ->
-            Row(Modifier.weight(1f)) { ActionButton(action, onAction, busyActionId) }
+            Row(Modifier.weight(1f)) { ActionButton(action, card, onAction, busyActionId) }
           }
         }
       }
@@ -91,11 +104,12 @@ fun PopopxBusinessCardView(
 @Composable
 private fun ActionButton(
   action: PopopxBusinessAction,
+  card: PopopxBusinessCard,
   onAction: (PopopxBusinessAction) -> Unit,
   busyActionId: String?,
 ) {
   val busy = busyActionId == action.actionId
-  val label = bizActionLabel(action)
+  val label = bizActionLabel(action, card)
   GlisseActionButton(
     text = label,
     onClick = { if (!busy) onAction(action) },
@@ -145,7 +159,9 @@ private fun CatalogItemBody(card: PopopxBusinessCard) {
 
 @Composable
 private fun OrderSummaryBody(card: PopopxBusinessCard) {
-  card.text("state")?.takeIf { it.isNotEmpty() }?.let { BizRow(stringResource(MR.strings.biz_field_status), it) }
+  card.text("state")?.takeIf { it.isNotEmpty() }?.let {
+    BizRow(stringResource(MR.strings.biz_field_status), bizOrderStateLabel(it))
+  }
   val items = card.arrayField("items")?.items.orEmpty()
   if (items.isNotEmpty()) {
     BizRow(stringResource(MR.strings.biz_field_items), items.take(4).joinToString(", ") { bizLineText(it) })
@@ -227,23 +243,100 @@ private fun AfterSalesBody(card: PopopxBusinessCard) {
   card.long("updated_at_ms")?.let { BizRow(stringResource(MR.strings.biz_field_updated), bizTimeText(it)) }
 }
 
+@Composable
+private fun VideoContentBody(card: PopopxBusinessCard) {
+  val locked = card.bool("locked") == true
+  val cover = card.text("cover_url")
+  if (!cover.isNullOrEmpty()) {
+    Box(
+      modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)),
+      contentAlignment = Alignment.Center,
+    ) {
+      PopopxRemoteImage(
+        url = cover,
+        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        contentScale = ContentScale.Crop,
+      )
+      Box(
+        modifier = Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.42f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text("▶", style = PopopxTypeScale.headline, color = Color.White)
+      }
+    }
+    Spacer(Modifier.height(PopopxSpace.xs))
+  }
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    val title = card.text("title")
+    if (!title.isNullOrEmpty()) {
+      Text(
+        title,
+        style = PopopxTypeScale.body,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colors.onBackground,
+        modifier = Modifier.weight(1f),
+      )
+    } else {
+      Spacer(Modifier.weight(1f))
+    }
+    if (locked) {
+      GlissePillBadge(
+        text = stringResource(MR.strings.biz_video_locked),
+        tint = MaterialTheme.colors.error,
+      )
+    }
+  }
+  card.long("duration_ms")?.let {
+    BizRow(stringResource(MR.strings.biz_field_duration), bizDurationText(it))
+  }
+  card.text("description")?.takeIf { it.isNotEmpty() }?.let {
+    BizRow(stringResource(MR.strings.biz_field_description), it)
+  }
+}
+
 // MARK: - atoms and labels
 
+/** Long or multi-line values leave the inline label column and stack instead of colliding with it. */
+internal fun bizRowStacked(value: String, stacked: Boolean): Boolean =
+  stacked || value.length > 18 || value.contains('\n')
+
 @Composable
-internal fun BizRow(label: String, value: String) {
-  Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.Top) {
-    Text(
-      label,
-      style = PopopxTypeScale.subheadline,
-      color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-      modifier = Modifier.weight(0.4f),
-    )
-    Text(
-      value,
-      style = PopopxTypeScale.body,
-      color = MaterialTheme.colors.onBackground,
-      modifier = Modifier.weight(0.6f),
-    )
+internal fun BizRow(label: String, value: String, stacked: Boolean = false) {
+  if (bizRowStacked(value, stacked)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+      Text(
+        label,
+        style = PopopxTypeScale.subheadline,
+        color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Spacer(Modifier.height(PopopxSpace.xxs))
+      Text(
+        value,
+        style = PopopxTypeScale.body,
+        color = MaterialTheme.colors.onBackground,
+        modifier = Modifier.fillMaxWidth(),
+      )
+    }
+  } else {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.Top) {
+      Text(
+        label,
+        style = PopopxTypeScale.subheadline,
+        color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(min = 76.dp, max = 112.dp),
+      )
+      Spacer(Modifier.width(PopopxSpace.xs))
+      Text(
+        value,
+        style = PopopxTypeScale.body,
+        color = MaterialTheme.colors.onBackground,
+        modifier = Modifier.weight(1f),
+      )
+    }
   }
 }
 
@@ -256,7 +349,20 @@ internal fun bizCardTypeTitle(cardType: String): String = when (cardType) {
   "quote_approval" -> stringResource(MR.strings.biz_card_quote)
   "ai_task_progress" -> stringResource(MR.strings.biz_card_ai_task)
   "after_sales_ticket" -> stringResource(MR.strings.biz_card_after_sales)
+  "video_content" -> stringResource(MR.strings.biz_card_video)
   else -> cardType
+}
+
+@Composable
+internal fun bizOrderStateLabel(value: String): String = when (value) {
+  "pending_confirmation" -> stringResource(MR.strings.biz_order_state_pending_confirmation)
+  "confirmed" -> stringResource(MR.strings.biz_order_state_confirmed)
+  "processing" -> stringResource(MR.strings.biz_order_state_processing)
+  "fulfilled" -> stringResource(MR.strings.biz_order_state_fulfilled)
+  "completed" -> stringResource(MR.strings.biz_order_state_completed)
+  "cancelled" -> stringResource(MR.strings.biz_order_state_cancelled)
+  "refunded" -> stringResource(MR.strings.biz_order_state_refunded)
+  else -> value
 }
 
 @Composable
@@ -279,11 +385,14 @@ internal fun bizTicketKindLabel(value: String): String = when (value) {
 
 /** The gateway mints English labels; known actions get an on-device label, unknown ones stay verbatim. */
 @Composable
-internal fun bizActionLabel(action: PopopxBusinessAction): String = when (action.actionId) {
+internal fun bizActionLabel(action: PopopxBusinessAction, card: PopopxBusinessCard? = null): String = when (action.actionId) {
   "open_catalog" -> stringResource(MR.strings.biz_action_open_catalog)
   "my_services" -> stringResource(MR.strings.biz_action_my_services)
   "start_after_sales", "request_after_sales" -> stringResource(MR.strings.biz_action_after_sales)
-  "add_to_cart" -> stringResource(MR.strings.biz_action_add_to_cart)
+  "add_to_cart" ->
+    if (card?.cardType == "video_content") stringResource(MR.strings.biz_action_buy_unlock)
+    else stringResource(MR.strings.biz_action_add_to_cart)
+  "watch_video" -> stringResource(MR.strings.biz_action_watch_video)
   "book_slot" -> stringResource(MR.strings.biz_action_book)
   "ask_ai" -> stringResource(MR.strings.biz_action_ask_ai)
   "confirm_order" -> stringResource(MR.strings.biz_action_confirm)
@@ -307,6 +416,18 @@ internal fun bizTimeText(ms: Long): String {
   val hour = dateTime.hour.toString().padStart(2, '0')
   val minute = dateTime.minute.toString().padStart(2, '0')
   return dateTime.date.toString() + " " + hour + ":" + minute
+}
+
+internal fun bizDurationText(ms: Long): String {
+  val totalSeconds = (ms.coerceAtLeast(0L) + 500L) / 1000L
+  val hours = totalSeconds / 3600L
+  val minutes = (totalSeconds % 3600L) / 60L
+  val seconds = totalSeconds % 60L
+  return if (hours > 0L) {
+    "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+  } else {
+    "$minutes:${seconds.toString().padStart(2, '0')}"
+  }
 }
 
 private fun bizLineText(value: PopopxJsonValue): String {

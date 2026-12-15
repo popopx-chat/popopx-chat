@@ -193,5 +193,5 @@ object PopopxBusinessLimits {
 /** The one schema tag every business card carries; anything else fails closed instead of half-rendering. */
 object PopopxBusinessSchema {
   const val CARD = "popopx.business.card.v1"
-  const val CARD_TYPES_SUPPORTED = 7
+  const val CARD_TYPES_SUPPORTED = 8
 }

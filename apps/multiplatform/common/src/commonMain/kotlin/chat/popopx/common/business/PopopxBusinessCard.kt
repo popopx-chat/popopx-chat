@@ -9,10 +9,11 @@ import chat.popopx.common.crypto.sha256Hex
  * gate that mirrors the gateway's digital-goods rule (`business/cards.py`).
  *
  * Decode order is the contract:
- *  1. shape — JSON, schema tag, one of the seven card types, bounded ids/labels/actions;
+ *  1. shape — JSON, schema tag, one of the eight card types, bounded ids/labels/actions;
  *  2. compliance — an action endpoint must be a gateway-relative `/api/v1/business/…` path (a card can
- *     never smuggle a payment page from another host), and a `catalog_item` whose `fulfillment_type` is
- *     `digital_entitlement` / `ai_compute` must not carry any external payment key anywhere in its fields;
+ *     never smuggle a payment page from another host), a `catalog_item` whose `fulfillment_type` is
+ *     `digital_entitlement` / `ai_compute` must not carry any external payment key anywhere in its fields,
+ *     and no `video_content` card may carry one either;
  *  3. signature — sha256(service public key) must equal the link fingerprint, and Ed25519 over the
  *     canonical body (everything except `signature`) must verify under that key.
  *
@@ -51,6 +52,8 @@ class PopopxBusinessCard internal constructor(
 
   fun arrayField(name: String): PopopxJsonValue.Arr? = PopopxBusinessJson.arrAt(fields.find(name))
 
+  fun bool(name: String): Boolean? = PopopxBusinessJson.boolAt(fields.find(name))
+
   fun has(name: String): Boolean = fields.find(name) != null
 
   companion object {
@@ -62,6 +65,7 @@ class PopopxBusinessCard internal constructor(
       "quote_approval",
       "ai_task_progress",
       "after_sales_ticket",
+      "video_content",
     )
 
     private val DIGITAL_FULFILLMENT_TYPES = setOf("digital_entitlement", "ai_compute")
@@ -129,6 +133,9 @@ class PopopxBusinessCard internal constructor(
         if (fulfillment in DIGITAL_FULFILLMENT_TYPES && hasExternalPaymentKey(fields)) {
           return PopopxBusinessDecode.Refused("compliance_external_payment")
         }
+      }
+      if (cardType == "video_content" && hasExternalPaymentKey(fields)) {
+        return PopopxBusinessDecode.Refused("compliance_external_payment")
       }
 
       // ── authentication chain ──

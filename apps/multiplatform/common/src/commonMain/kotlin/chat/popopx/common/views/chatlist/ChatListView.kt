@@ -930,7 +930,7 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel): Compl
   } else if (healthSync) {
     platform.androidPopopxRequestHealthSync()
   } else if (businessClaimed) {
-    ModalManager.start.showCustomModal { closeBusiness ->
+    ModalManager.start.showModalCloseable(cardScreen = true) { closeBusiness ->
       PopopxBusinessConnectSheet(businessLink, closeBusiness)
     }
   } else if (healthOffer != null) {

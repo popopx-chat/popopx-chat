@@ -5532,6 +5532,7 @@
   <string name="biz_action_approve">Approve</string>
   <string name="biz_action_ask_ai">Ask AI</string>
   <string name="biz_action_book">Book</string>
+  <string name="biz_action_buy_unlock">Buy to unlock</string>
   <string name="biz_action_cancel">Cancel</string>
   <string name="biz_action_confirm">Confirm</string>
   <string name="biz_action_confirm_body">Send this request to the merchant now?</string>
@@ -5542,6 +5543,7 @@
   <string name="biz_action_my_services">My services</string>
   <string name="biz_action_open_catalog">View catalog</string>
   <string name="biz_action_reschedule">Reschedule</string>
+  <string name="biz_action_watch_video">Watch now</string>
   <string name="biz_after_sales_kind">Type</string>
   <string name="biz_after_sales_order">Order ID (optional)</string>
   <string name="biz_after_sales_reason">Reason</string>
@@ -5554,6 +5556,7 @@
   <string name="biz_card_order">Order</string>
   <string name="biz_card_quote">Quote approval</string>
   <string name="biz_card_refused_notice">Some cards failed verification and were not shown</string>
+  <string name="biz_card_video">Video</string>
   <string name="biz_cart_address">Delivery address</string>
   <string name="biz_cart_id">Cart ID</string>
   <string name="biz_cart_order">Place order</string>
@@ -5588,11 +5591,14 @@
   <string name="biz_error_network">Network unreachable. Check the gateway address and connection.</string>
   <string name="biz_error_signature">The merchant signature did not verify</string>
   <string name="biz_error_vault">The session token could not be stored in the secure keystore</string>
+  <string name="biz_error_video_locked">Buy the required item to unlock this video</string>
+  <string name="biz_error_video_not_found">This video is not available</string>
   <string name="biz_field_availability">Availability</string>
   <string name="biz_field_certification">Certification</string>
   <string name="biz_field_created">Created</string>
   <string name="biz_field_credit_unit">Credit unit</string>
   <string name="biz_field_description">Description</string>
+  <string name="biz_field_duration">Duration</string>
   <string name="biz_field_expires">Expires</string>
   <string name="biz_field_fulfillment">Fulfillment</string>
   <string name="biz_field_industry">Industry</string>
@@ -5629,6 +5635,14 @@
   <string name="biz_mine_title">My orders and progress</string>
   <string name="biz_mine_workflows">Workflows</string>
   <string name="biz_note">Only an anonymous pairwise connection is created. No phone number, e-mail or global id is uploaded.</string>
+  <string name="biz_order_state_cancelled">Cancelled</string>
+  <string name="biz_order_state_completed">Completed</string>
+  <string name="biz_order_state_confirmed">Confirmed</string>
+  <string name="biz_order_state_fulfilled">Fulfilled</string>
+  <string name="biz_order_state_pending_confirmation">Pending confirmation</string>
+  <string name="biz_order_state_processing">Processing</string>
+  <string name="biz_order_state_refunded">Refunded</string>
+  <string name="biz_orders_title">Orders</string>
   <string name="biz_page_empty">No business services connected yet. Scan a merchant QR code to connect.</string>
   <string name="biz_page_title">My business services</string>
   <string name="biz_reply_title">Result</string>
@@ -5641,6 +5655,10 @@
   <string name="biz_scopes_title">Authorized scopes</string>
   <string name="biz_slots_load">Load booking slots</string>
   <string name="biz_slots_title">Booking slots</string>
+  <string name="biz_video_locked">Locked</string>
+  <string name="biz_video_open_failed">The video page could not be opened</string>
+  <string name="biz_videos_empty">No videos yet</string>
+  <string name="biz_videos_title">Videos</string>
   <string name="cabin_bindings_title">Bound offline contacts</string>
   <string name="cabin_bindings_footnote">Contacts bound by a completed Noise handshake or an accepted pairing request. Records stay only in this device\'s encrypted store.</string>
   <string name="cabin_bindings_empty">No offline contact is bound yet. Open a Bluetooth private chat or accept a pairing invitation to bind one.</string>

@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
@@ -26,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.material.Icon
+import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.ui.glass.GlisseActionButton
 import androidx.compose.ui.text.input.KeyboardType
 import chat.popopx.common.ui.components.LocalPopopxToast
@@ -122,13 +121,13 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
     close()
   }
 
-  Column(
-    Modifier
-      .fillMaxWidth()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = PopopxSpace.m)
-  ) {
-    AppBarTitle(titleText)
+  ColumnWithScrollBar {
+    Column(
+      Modifier
+        .fillMaxWidth()
+        .padding(horizontal = PopopxSpace.m)
+    ) {
+      AppBarTitle(titleText, withPadding = false)
     when (val current = phase) {
       Phase.Invalid -> {
         Text(invalidText, style = PopopxTypeScale.body, color = MaterialTheme.colors.error)
@@ -180,7 +179,7 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
         Spacer(Modifier.height(PopopxSpace.m))
         Text(scopesTitle, style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground)
         Spacer(Modifier.height(PopopxSpace.xxs))
-        Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
+        Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)) {
           current.redeemed.scopes.take(PopopxBusinessLimits.MAXIMUM_SCOPE_ITEMS).forEach { scopeName ->
             Text(
               bizScopeLabel(scopeName),
@@ -208,6 +207,7 @@ fun PopopxBusinessConnectSheet(link: PopopxBusinessLink?, close: () -> Unit) {
     Spacer(Modifier.height(PopopxSpace.s))
     PopopxSecondaryButton(text = closeText, onClick = close, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(PopopxSpace.m))
+  }
   }
 }
 
@@ -260,6 +260,8 @@ internal fun bizErrorString(code: String): String = when (code) {
   "compliance_external_payment" -> generalGetString(MR.strings.biz_error_compliance)
   "card_untrusted", "card_service_mismatch" -> generalGetString(MR.strings.biz_error_card_untrusted)
   "vault_failed" -> generalGetString(MR.strings.biz_error_vault)
+  "video_locked" -> generalGetString(MR.strings.biz_error_video_locked)
+  "video_not_found" -> generalGetString(MR.strings.biz_error_video_not_found)
   else -> generalGetString(MR.strings.biz_error_gateway)
 }
 

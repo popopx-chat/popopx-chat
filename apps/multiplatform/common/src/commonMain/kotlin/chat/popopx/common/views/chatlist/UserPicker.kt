@@ -401,7 +401,7 @@ private fun GlobalSettingsSection(
                 is PopopxScannedPayload.PecsPairing -> PopopxDevicePairRequests.pending = payload.offer
                 is PopopxScannedPayload.HealthSync -> platform.androidPopopxRequestHealthSync()
                 is PopopxScannedPayload.BusinessLink -> {
-                  ModalManager.start.showCustomModal { closeBusiness ->
+                  ModalManager.start.showModalCloseable(cardScreen = true) { closeBusiness ->
                     PopopxBusinessConnectSheet(payload.link, closeBusiness)
                   }
                 }

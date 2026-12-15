@@ -1,17 +1,19 @@
 package chat.popopx.common.business
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedTextField
@@ -26,7 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.platform.BackHandler
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.ui.components.LocalPopopxToast
 import chat.popopx.common.ui.components.PopopxGhostButton
@@ -41,8 +45,10 @@ import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxTypeScale
+import chat.popopx.common.views.eco.PopopxEcoWebView
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.ModalManager
+import chat.popopx.common.views.helpers.ModalView
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.helpers.withBGApi
 import chat.popopx.res.*
@@ -74,7 +80,9 @@ fun showMyBusinessPage() {
 }
 
 fun showPopopxBusinessDesk(connection: PopopxBusinessConnection) {
-  ModalManager.start.showCustomModal { close -> PopopxBusinessDesk(connection, close) }
+  ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+    PopopxBusinessDesk(connection, close)
+  }
 }
 
 private data class PopopxAggregatedOrder(val merchant: String, val line: String)
@@ -230,6 +238,7 @@ private fun PopopxMyBusinessPage() {
           connection.scopes.take(PopopxBusinessLimits.MAXIMUM_SCOPE_ITEMS)
             .map { scopeName -> bizScopeLabel(scopeName) }
             .joinToString(", "),
+          stacked = true,
         )
         BizRow(stringResource(MR.strings.biz_connection_connected_at), bizTimeText(connection.connectedAtMs))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
@@ -266,6 +275,11 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
   var slotCards by remember { mutableStateOf<List<PopopxBusinessCard>>(emptyList()) }
   var slotRefused by remember { mutableStateOf(0) }
   var slotError by remember { mutableStateOf<String?>(null) }
+  var videoCards by remember { mutableStateOf<List<PopopxBusinessCard>>(emptyList()) }
+  var orderCards by remember { mutableStateOf<List<PopopxBusinessCard>>(emptyList()) }
+  var orderRefused by remember { mutableStateOf(0) }
+  var orderError by remember { mutableStateOf<String?>(null) }
+  var ticketRequest by remember { mutableStateOf<TicketRequest?>(null) }
   var busyKey by remember { mutableStateOf<String?>(null) }
   var replyCard by remember { mutableStateOf<PopopxBusinessCard?>(null) }
   var replyMessage by remember { mutableStateOf<String?>(null) }
@@ -281,6 +295,34 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
   val disconnectedText = stringResource(MR.strings.biz_disconnect_done)
   val disconnectedUnrevokedText = stringResource(MR.strings.biz_disconnect_done_unrevoked)
   val refusedText = stringResource(MR.strings.biz_card_refused_notice)
+  val videoOpenFailedText = stringResource(MR.strings.biz_video_open_failed)
+
+  fun mergeReplyCard(updated: PopopxBusinessCard) {
+    val previous = replyCard
+    if (previous != null &&
+      PopopxBusinessCardStatusPolicy.clearsStatusOnRemoteCardChange(previous, updated, busy = busyKey != null && busyKey != "refresh")
+    ) {
+      replyMessage = null
+    }
+    replyCard = updated
+  }
+
+  fun syncReplyCardFrom(cards: List<PopopxBusinessCard>) {
+    val shown = replyCard ?: return
+    val key = bizCardKey(shown)
+    cards.firstOrNull { bizCardKey(it) == key }?.let { fresh -> mergeReplyCard(fresh) }
+  }
+
+  fun adoptCards(cards: List<PopopxBusinessCard>) {
+    cards.forEach { card ->
+      when (card.cardType) {
+        "order_summary" -> orderCards = upsertBusinessCard(orderCards, card)
+        "video_content" -> videoCards = upsertBusinessCard(videoCards, card)
+        "catalog_item" -> catalogCards = upsertBusinessCard(catalogCards, card)
+      }
+    }
+    syncReplyCardFrom(cards)
+  }
 
   fun loadMine() {
     if (mineLoading) return
@@ -309,10 +351,69 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
         is PopopxBusinessOutcome.Ok -> {
           catalogCards = outcome.value.cards
           catalogRefused = outcome.value.refused
+          videoCards = outcome.value.videoCards
+          catalogError = null
+          syncReplyCardFrom(outcome.value.cards + outcome.value.videoCards)
           PopopxBusinessStore.touch(connection.serviceId)
         }
         is PopopxBusinessOutcome.Failure -> catalogError = outcome.code
       }
+      busyKey = null
+    }
+  }
+
+  fun loadOrders() {
+    if (busyKey != null) return
+    val token = sessionToken ?: return
+    busyKey = "orders"
+    orderError = null
+    withBGApi {
+      when (val outcome = PopopxBusinessClient.fetchCards(connection, token, "/api/v1/business/orders")) {
+        is PopopxBusinessOutcome.Ok -> {
+          orderCards = outcome.value.cards
+          orderRefused = outcome.value.refused
+          orderError = null
+          syncReplyCardFrom(outcome.value.cards)
+          PopopxBusinessStore.touch(connection.serviceId)
+        }
+        is PopopxBusinessOutcome.Failure -> orderError = outcome.code
+      }
+      busyKey = null
+    }
+  }
+
+  fun refreshDesk() {
+    if (busyKey != null) return
+    val token = sessionToken ?: return
+    busyKey = "refresh"
+    withBGApi {
+      when (val mineOutcome = PopopxBusinessClient.mine(connection, token)) {
+        is PopopxBusinessOutcome.Ok -> {
+          mineTree = mineOutcome.value
+          mineError = null
+        }
+        is PopopxBusinessOutcome.Failure -> mineError = mineOutcome.code
+      }
+      when (val catalogOutcome = PopopxBusinessClient.fetchCards(connection, token, "/api/v1/business/catalog")) {
+        is PopopxBusinessOutcome.Ok -> {
+          catalogCards = catalogOutcome.value.cards
+          catalogRefused = catalogOutcome.value.refused
+          videoCards = catalogOutcome.value.videoCards
+          catalogError = null
+          syncReplyCardFrom(catalogOutcome.value.cards + catalogOutcome.value.videoCards)
+        }
+        is PopopxBusinessOutcome.Failure -> catalogError = catalogOutcome.code
+      }
+      when (val ordersOutcome = PopopxBusinessClient.fetchCards(connection, token, "/api/v1/business/orders")) {
+        is PopopxBusinessOutcome.Ok -> {
+          orderCards = ordersOutcome.value.cards
+          orderRefused = ordersOutcome.value.refused
+          orderError = null
+          syncReplyCardFrom(ordersOutcome.value.cards)
+        }
+        is PopopxBusinessOutcome.Failure -> orderError = ordersOutcome.code
+      }
+      PopopxBusinessStore.touch(connection.serviceId)
       busyKey = null
     }
   }
@@ -339,6 +440,7 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
     action: PopopxBusinessAction,
     payload: JsonObject?,
     query: Map<String, String>,
+    onSuccess: ((PopopxBusinessActionReply) -> Unit)? = null,
   ) {
     if (busyKey != null) return
     val token = sessionToken
@@ -351,12 +453,18 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
       when (val outcome = PopopxBusinessClient.perform(connection, token, action.endpoint, payload, query)) {
         is PopopxBusinessOutcome.Ok -> {
           val reply = outcome.value
-          reply.card?.let { replyCard = it }
-          reply.message?.takeIf { it.isNotEmpty() }?.let { replyMessage = it }
+          adoptCards(reply.cards + reply.videoCards)
+          reply.card?.let { card ->
+            adoptCards(listOf(card))
+            mergeReplyCard(card)
+          }
+          replyMessage = reply.message?.takeIf { it.isNotEmpty() }
           cartIdOf(reply.tree)?.let { cartId = it }
-          if (reply.card == null && reply.message.isNullOrEmpty()) {
+          if (action.actionId == "place_order") cartId = null
+          if (reply.card == null && reply.message.isNullOrEmpty() && onSuccess == null) {
             toast.show(doneText, PopopxToastTone.Success)
           }
+          onSuccess?.invoke(reply)
           loadMine()
         }
         is PopopxBusinessOutcome.Failure -> toast.show(bizErrorString(outcome.code), PopopxToastTone.Warning)
@@ -365,10 +473,33 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
     }
   }
 
+  fun runWatchVideo(card: PopopxBusinessCard, action: PopopxBusinessAction) {
+    if (card.merchant.serviceId != connection.serviceId) {
+      toast.show(failedText, PopopxToastTone.Warning)
+      return
+    }
+    val videoId = card.text("video_id")
+    if (videoId.isNullOrEmpty()) {
+      toast.show(failedText, PopopxToastTone.Warning)
+      return
+    }
+    runPerform(action, null, emptyMap()) { reply ->
+      val playerUrl = PopopxBusinessJson.textAt((reply.tree as? PopopxJsonValue.Obj)?.find("player_url"))
+      val resolved = playerUrl?.let { PopopxTicketUrlResolver.resolve(it, connection.origin, videoId) }
+      if (resolved == null) {
+        toast.show(videoOpenFailedText, PopopxToastTone.Warning)
+      } else {
+        val title = reply.card?.text("title")?.takeIf { it.isNotEmpty() } ?: card.text("title").orEmpty()
+        ticketRequest = TicketRequest(title = title, url = resolved)
+      }
+    }
+  }
+
   fun execute(action: PopopxBusinessAction, card: PopopxBusinessCard, input: String = "") {
     when {
       action.endpoint.endsWith("/catalog") -> loadCatalog()
-      action.endpoint.endsWith("/mine") -> loadMine()
+      action.endpoint.endsWith("/mine") -> refreshDesk()
+      action.actionId == "watch_video" -> runWatchVideo(card, action)
       action.endpoint.contains("/ai/task") -> {
         val taskId = card.text("task_id") ?: return
         runPerform(action, null, mapOf("task_id" to taskId))
@@ -378,7 +509,7 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
         runPerform(action, null, mapOf("ticket_id" to ticketId))
       }
       else -> {
-        val payload = buildActionPayload(action, card, input)
+        val payload = bizActionPayload(action, card, input)
         if (payload == null) toast.show(failedText, PopopxToastTone.Warning) else runPerform(action, payload, emptyMap())
       }
     }
@@ -399,16 +530,26 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
   }
 
   LaunchedEffect(connection.serviceId) {
-    if (sessionToken != null) loadMine()
+    if (sessionToken != null) refreshDesk()
   }
 
-  Column(
-    Modifier
-      .fillMaxWidth()
-      .verticalScroll(rememberScrollState())
-      .padding(horizontal = PopopxSpace.m)
-  ) {
-    AppBarTitle(connection.displayName)
+  LaunchedEffect(ticketRequest) {
+    val request = ticketRequest ?: return@LaunchedEffect
+    ModalManager.start.showCustomModal { close ->
+      ModalView(close = close, showClose = false, showAppBar = false, cardScreen = true) {
+        PopopxTicketSheet(request, close)
+      }
+    }
+    ticketRequest = null
+  }
+
+  ColumnWithScrollBar {
+    Column(
+      Modifier
+        .fillMaxWidth()
+        .padding(horizontal = PopopxSpace.m)
+    ) {
+      AppBarTitle(connection.displayName, withPadding = false)
     if (sessionToken == null) {
       Text(
         stringResource(MR.strings.biz_error_vault),
@@ -421,6 +562,7 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
     BizRow(
       stringResource(MR.strings.biz_connection_scopes),
       connection.scopes.map { scopeName -> bizScopeLabel(scopeName) }.joinToString(", "),
+      stacked = true,
     )
     Spacer(Modifier.height(PopopxSpace.s))
 
@@ -458,7 +600,45 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
         else -> MineLists(mineTree as PopopxJsonValue.Obj)
       }
       Spacer(Modifier.height(PopopxSpace.xs))
-      PopopxSecondaryButton(text = stringResource(MR.strings.biz_connection_refresh), onClick = { loadMine() })
+      PopopxSecondaryButton(
+        text = stringResource(MR.strings.biz_connection_refresh),
+        onClick = { refreshDesk() },
+        loading = busyKey == "refresh",
+      )
+    }
+
+    PopopxSection(title = stringResource(MR.strings.biz_videos_title), modifier = Modifier.padding(bottom = PopopxSpace.m)) {
+      when {
+        catalogError != null -> Text(bizErrorString(catalogError ?: ""), style = PopopxTypeScale.body, color = MaterialTheme.colors.error)
+        videoCards.isEmpty() -> Text(stringResource(MR.strings.biz_videos_empty), style = PopopxTypeScale.body)
+        else -> videoCards.forEach { card ->
+          PopopxBusinessCardView(card, onAction = { action -> onCardAction(card, action) }, busyActionId = busyKey)
+          Spacer(Modifier.height(PopopxSpace.s))
+        }
+      }
+      if (catalogRefused > 0) {
+        Text(refusedText, style = PopopxTypeScale.subheadline, color = MaterialTheme.colors.error)
+      }
+    }
+
+    PopopxSection(title = stringResource(MR.strings.biz_orders_title), modifier = Modifier.padding(bottom = PopopxSpace.m)) {
+      when {
+        orderError != null -> Text(bizErrorString(orderError ?: ""), style = PopopxTypeScale.body, color = MaterialTheme.colors.error)
+        orderCards.isEmpty() -> Text(stringResource(MR.strings.biz_mine_empty), style = PopopxTypeScale.body)
+        else -> orderCards.forEach { card ->
+          PopopxBusinessCardView(card, onAction = { action -> onCardAction(card, action) }, busyActionId = busyKey)
+          Spacer(Modifier.height(PopopxSpace.s))
+        }
+      }
+      if (orderRefused > 0) {
+        Text(refusedText, style = PopopxTypeScale.subheadline, color = MaterialTheme.colors.error)
+      }
+      Spacer(Modifier.height(PopopxSpace.xs))
+      PopopxSecondaryButton(
+        text = stringResource(MR.strings.biz_connection_refresh),
+        onClick = { loadOrders() },
+        loading = busyKey == "orders",
+      )
     }
 
     PopopxSection(title = stringResource(MR.strings.biz_catalog_title), modifier = Modifier.padding(bottom = PopopxSpace.m)) {
@@ -510,11 +690,12 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
     PopopxGhostButton(text = stringResource(MR.strings.biz_close), onClick = close)
     Spacer(Modifier.height(PopopxSpace.m))
   }
+  }
 
   pendingConfirm?.let { (action, card) ->
     AlertDialog(
       onDismissRequest = { pendingConfirm = null },
-      title = { Text(bizActionLabel(action)) },
+      title = { Text(bizActionLabel(action, card)) },
       text = { Text(stringResource(MR.strings.biz_action_confirm_body)) },
       confirmButton = {
         TextButton(onClick = {
@@ -581,7 +762,7 @@ private fun PopopxBusinessDesk(connection: PopopxBusinessConnection, close: () -
           if (currentCart != null) {
             val payload = buildJsonObject {
               put("cart_id", currentCart)
-              put("delivery_address", address)
+              if (address.isNotBlank()) put("delivery_address", address.trim())
             }
             val pseudoAction = PopopxBusinessAction(
               actionId = "place_order",
@@ -714,10 +895,12 @@ private fun inputRequestFor(action: PopopxBusinessAction, card: PopopxBusinessCa
 }
 
 /** Payload for the non-dialog actions; null means the card lacks the id the endpoint needs. */
-private fun buildActionPayload(action: PopopxBusinessAction, card: PopopxBusinessCard, input: String): JsonObject? =
+internal fun bizActionPayload(action: PopopxBusinessAction, card: PopopxBusinessCard, input: String): JsonObject? =
   when (action.actionId) {
     "add_to_cart" -> {
-      val itemId = card.text("item_id") ?: return null
+      val itemId = card.text("item_id")?.takeIf { it.isNotEmpty() }
+        ?: card.text("required_item_id")?.takeIf { it.isNotEmpty() && card.cardType == "video_content" }
+        ?: return null
       buildJsonObject {
         put("items", kotlinx.serialization.json.buildJsonArray {
           add(buildJsonObject {
@@ -753,6 +936,68 @@ private fun buildActionPayload(action: PopopxBusinessAction, card: PopopxBusines
     else -> buildJsonObject { }
   }
 
+internal fun bizCardKey(card: PopopxBusinessCard): String {
+  val identity = when (card.cardType) {
+    "video_content" -> card.text("video_id")
+    "order_summary" -> card.text("order_id")
+    "catalog_item" -> card.text("item_id")
+    "booking_slot" -> card.text("slot_id")
+    "after_sales_ticket" -> card.text("ticket_id")
+    "ai_task_progress" -> card.text("task_id")
+    "quote_approval" -> card.text("workflow_id")
+    else -> null
+  }?.takeIf { it.isNotEmpty() } ?: card.cardId
+  return card.cardType + ":" + identity
+}
+
+internal fun upsertBusinessCard(cards: List<PopopxBusinessCard>, updated: PopopxBusinessCard): List<PopopxBusinessCard> {
+  val key = bizCardKey(updated)
+  var replaced = false
+  val merged = cards.map { existing ->
+    if (bizCardKey(existing) == key) {
+      replaced = true
+      updated
+    } else {
+      existing
+    }
+  }
+  return if (replaced) merged else cards + updated
+}
+
+private data class TicketRequest(val title: String, val url: String)
+
+@Composable
+private fun PopopxTicketSheet(request: TicketRequest, close: () -> Unit) {
+  BackHandler(onBack = close)
+  Column(
+    Modifier
+      .fillMaxSize()
+      .background(MaterialTheme.colors.background)
+      .statusBarsPadding()
+      .navigationBarsPadding()
+  ) {
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.s),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        request.title,
+        style = PopopxTypeScale.headline,
+        color = MaterialTheme.colors.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      PopopxGhostButton(
+        text = stringResource(MR.strings.biz_close),
+        onClick = close,
+        modifier = Modifier.fillMaxWidth(0.34f),
+      )
+    }
+    PopopxEcoWebView(request.url, Modifier.fillMaxWidth().weight(1f))
+  }
+}
+
 private fun cartIdOf(tree: PopopxJsonValue?): String? {
   val cart = PopopxBusinessJson.objAt((tree as? PopopxJsonValue.Obj)?.find("cart")) ?: return null
   return PopopxBusinessJson.textAt(cart.find("cart_id"))
@@ -773,7 +1018,7 @@ private fun BizInputDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text(bizActionLabel(request.action)) },
+    title = { Text(bizActionLabel(request.action, request.card)) },
     text = {
       Column {
         when (request.mode) {

@@ -5055,6 +5055,7 @@
   <string name="biz_action_approve">승인</string>
   <string name="biz_action_ask_ai">AI에게 문의</string>
   <string name="biz_action_book">예약하기</string>
+  <string name="biz_action_buy_unlock">구매 후 잠금 해제</string>
   <string name="biz_action_cancel">취소</string>
   <string name="biz_action_confirm">확인</string>
   <string name="biz_action_confirm_body">지금 이 요청을 판매자에게 보낼까요?</string>
@@ -5065,6 +5066,7 @@
   <string name="biz_action_my_services">내 서비스</string>
   <string name="biz_action_open_catalog">카탈로그 보기</string>
   <string name="biz_action_reschedule">일정 변경</string>
+  <string name="biz_action_watch_video">지금 시청</string>
   <string name="biz_after_sales_kind">유형</string>
   <string name="biz_after_sales_order">주문 ID(선택)</string>
   <string name="biz_after_sales_reason">사유</string>
@@ -5077,6 +5079,7 @@
   <string name="biz_card_order">주문</string>
   <string name="biz_card_quote">견적 승인</string>
   <string name="biz_card_refused_notice">일부 카드가 검증을 통과하지 못해 표시되지 않았습니다</string>
+  <string name="biz_card_video">비디오</string>
   <string name="biz_cart_address">배송 주소</string>
   <string name="biz_cart_id">장바구니 ID</string>
   <string name="biz_cart_order">주문하기</string>
@@ -5111,11 +5114,14 @@
   <string name="biz_error_network">네트워크에 연결할 수 없습니다. 게이트웨이 주소와 연결을 확인하세요.</string>
   <string name="biz_error_signature">판매자 서명 검증에 실패했습니다</string>
   <string name="biz_error_vault">세션 토큰을 보안 키스토어에 저장하지 못했습니다</string>
+  <string name="biz_error_video_locked">필요한 상품을 구매하면 이 비디오의 잠금이 해제됩니다</string>
+  <string name="biz_error_video_not_found">이 비디오를 이용할 수 없습니다</string>
   <string name="biz_field_availability">이용 가능</string>
   <string name="biz_field_certification">인증</string>
   <string name="biz_field_created">생성 시각</string>
   <string name="biz_field_credit_unit">크레딧 단위</string>
   <string name="biz_field_description">설명</string>
+  <string name="biz_field_duration">재생 시간</string>
   <string name="biz_field_expires">만료 시각</string>
   <string name="biz_field_fulfillment">이행 방식</string>
   <string name="biz_field_industry">업종</string>
@@ -5152,6 +5158,14 @@
   <string name="biz_mine_title">내 주문 및 진행 상황</string>
   <string name="biz_mine_workflows">워크플로</string>
   <string name="biz_note">익명 쌍 연결만 생성됩니다. 전화번호, 이메일 또는 전역 ID는 업로드되지 않습니다.</string>
+  <string name="biz_order_state_cancelled">취소됨</string>
+  <string name="biz_order_state_completed">완료됨</string>
+  <string name="biz_order_state_confirmed">확정됨</string>
+  <string name="biz_order_state_fulfilled">이행됨</string>
+  <string name="biz_order_state_pending_confirmation">확인 대기</string>
+  <string name="biz_order_state_processing">처리 중</string>
+  <string name="biz_order_state_refunded">환불됨</string>
+  <string name="biz_orders_title">주문</string>
   <string name="biz_page_empty">아직 연결된 비즈니스 서비스가 없습니다. 판매자 QR 코드를 스캔해 연결하세요.</string>
   <string name="biz_page_title">내 비즈니스 서비스</string>
   <string name="biz_reply_title">결과</string>
@@ -5164,6 +5178,10 @@
   <string name="biz_scopes_title">권한 범위</string>
   <string name="biz_slots_load">예약 가능 시간 불러오기</string>
   <string name="biz_slots_title">예약 시간</string>
+  <string name="biz_video_locked">잠김</string>
+  <string name="biz_video_open_failed">비디오 페이지를 열 수 없습니다</string>
+  <string name="biz_videos_empty">아직 비디오가 없습니다</string>
+  <string name="biz_videos_title">비디오</string>
   <string name="profile_attach_line_tag">[암호화 프로필 · 첨부]</string>
   <string name="profile_card_label_ephemeral">열람 후 파기</string>
   <string name="profile_card_label_standard">상시 카드</string>

@@ -151,11 +151,26 @@ class PopopxBusinessLinkTest {
       )
     )
     assertEquals("HTTPS://merchant.example.invalid", upper.gateway)
-    // `host` is the alias; plain http and an explicit port survive.
+    // `host` is the alias; plain http survives only for loopback/RFC1918 LAN gateways, with the port.
     val alias = assertNotNull(
-      PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&token=bct_t&host=http://192.0.2.10:8443/")
+      PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&token=bct_t&host=http://192.168.1.10:18920/")
     )
-    assertEquals("http://192.0.2.10:8443", alias.gateway)
+    assertEquals("http://192.168.1.10:18920", alias.gateway)
+    val loopback = assertNotNull(
+      PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&token=bct_t&host=http://127.0.0.1:18920/")
+    )
+    assertEquals("http://127.0.0.1:18920", loopback.gateway)
+    // A public host over plain http is dropped; the link still parses without a gateway hint.
+    assertNull(
+      assertNotNull(
+        PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&token=bct_t&host=http://192.0.2.10:8443/")
+      ).gateway
+    )
+    assertNull(
+      assertNotNull(
+        PopopxBusinessLink.parse("popopx://service/biz.teahouse?fp=$fp&token=bct_t&gateway=http%3A%2F%2Fmerchant.example.invalid")
+      ).gateway
+    )
     // `gateway` wins over `host`; an unusable `gateway` falls through to a usable `host`.
     val preferred = assertNotNull(
       PopopxBusinessLink.parse(
