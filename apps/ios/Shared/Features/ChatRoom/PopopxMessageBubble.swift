@@ -232,6 +232,9 @@ enum PopopxBubbleBody: Hashable {
     /// contact, and a group row has no single merchant to answer. Control frames of the marker family
     /// (handshake and key-material frames) are suppressed by `isControlText` before any tier is reached.
     case businessCard(PopopxBusinessCard)
+    /// A signed service-suite card (`popopx.business.card.v1`), including the Channels `video_content` kind.
+    /// Same tier family as `.businessCard`; direct chats only, verified against the session's pinned key.
+    case suiteBusinessCard(PopopxSuiteBusinessCard)
     /// A result receipt from the bonded Mac — `✅ <engine> · <headline> · <ms>`, **unmarked**.
     /// Unlike every tier above, this line has no marker of its own: the shape test in
     /// `PopopxNodeResultCard.detect` only runs for the one contact the user bonded, so a
@@ -271,6 +274,7 @@ enum PopopxBubbleBody: Hashable {
         case let .booking(receipt): PopopxBookingCopy.spoken(receipt)
         // Wording lives on the card side (`PopopxBusinessCopy`), same rule as the families above.
         case let .businessCard(card): PopopxBusinessCopy.spoken(card)
+        case let .suiteBusinessCard(card): PopopxSuiteCopy.spoken(card)
         case let .nodeResult(card): PopopxNodeResultCopy.spoken(card)
         }
     }
@@ -553,6 +557,8 @@ struct PopopxMessageBubble: View {
             // The card reads its own session, verification and decision lock from the router, so the
             // row only hands it the chat context the buttons need: direction and the contact to answer.
             PopopxBusinessCardBubble(card: card, incoming: item.side == .received, contactId: item.contactId ?? 0)
+        case let .suiteBusinessCard(card):
+            PopopxSuiteBusinessCardBubble(card: card, incoming: item.side == .received, contactId: item.contactId ?? 0)
         case let .nodeResult(card):
             // The card consumes `ink` (unlike the secure/profile family): this is conversation
             // content, not a vault door, so it must read as the same row family as the text
@@ -1171,6 +1177,9 @@ enum PopopxBubbleMount {
             if let card = PopopxBusinessCardWire.parseVisibleCard(in: mc.text) {
                 return .businessCard(card)
             }
+            if let suiteCard = PopopxSuiteBusinessCardWire.parseVisibleCard(in: mc.text) {
+                return .suiteBusinessCard(suiteCard)
+            }
             // Service-account cards are the sixth family, and they must also outrank the three guards below for the same reason:
             // the `::POPOPX_ECO::` line is a JSON blob whose `u` field may carry a URL that the live app's `formattedText` would
             // turn into a link, and the whole line would then render as a plain-text URL instead of a card. `parseVisibleCard` only
@@ -1232,7 +1241,7 @@ enum PopopxBubbleMount {
         switch content {
         case .withdrawn, .unavailable, .event: tucked = false
         case .text, .media, .location, .secure, .profile, .commerce, .serviceCard, .nodeUpdate, .agentTask,
-             .schedule, .booking, .nodeResult, .businessCard: tucked = tailVisible
+             .schedule, .booking, .nodeResult, .businessCard, .suiteBusinessCard: tucked = tailVisible
         }
         // The secure slot has to be able to answer "which row to delete after it closes". Both ids are read off live-app objects verbatim only, never built, never guessed:
         // `chat.chatInfo.id` = `ChatInfo.id` (generated per case at ChatTypes.swift:2104-2112), `ci.id` = the message id.

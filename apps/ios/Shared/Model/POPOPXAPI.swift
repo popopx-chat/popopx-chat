@@ -3096,6 +3096,9 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     PopopxEcoRouter.shared.observeIncoming(
                         chatType: signalChatType, chatId: signalChatId, itemId: signalItemId, text: text
                     )
+                    PopopxBusinessRouter.shared.observeIncoming(
+                        chatType: signalChatType, chatId: signalChatId, itemId: signalItemId, text: text
+                    )
                     // Mount point of the signed server-cluster update (`::popopx_sys::SERVER_CFG_V1`). Third in the same block, for the
                     // same reason as the one above: one site owns the text read and the hop onto the main actor, so the three handlers
                     // cannot disagree about the order they saw the same line in. It answers a kind the commerce router does not register,

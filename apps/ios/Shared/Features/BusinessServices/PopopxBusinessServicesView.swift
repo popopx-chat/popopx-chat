@@ -107,9 +107,15 @@ struct PopopxBusinessJoinSheet: View {
 
     @State private var router = PopopxBusinessRouter.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var preview: PopopxBusinessIdentityPreview?
+    @State private var previewLoading = true
+    @State private var previewFailed = false
 
     var body: some View {
         PopopxSheetContainer(PopopxBusinessPageCopy.joinTitle, subtitle: PopopxBusinessPageCopy.joinSubtitle) {
+            PopopxSectionCard(PopopxSuiteCopy.signedIdentity) {
+                identityPreview
+            }
             PopopxSectionCard(PopopxBusinessPageCopy.joinServiceGroup, footnote: PopopxBusinessPageCopy.joinAnonymityNote) {
                 factRow(PopopxBusinessPageCopy.serviceIdLabel, request.link.serviceId)
                 PopopxBusinessFactDivider()
@@ -127,7 +133,7 @@ struct PopopxBusinessJoinSheet: View {
         } footer: {
             VStack(spacing: PopopxMetrics.spaceS) {
                 PopopxButton(PopopxBusinessPageCopy.connectAction, systemImage: "link.badge.plus") {
-                    router.confirmJoin(request)
+                    router.confirmJoin(request, preview: preview)
                     dismiss()
                 }
                 PopopxButton(PopopxBusinessPageCopy.cancelAction, role: .secondary) {
@@ -139,6 +145,61 @@ struct PopopxBusinessJoinSheet: View {
         }
         .presentationDragIndicator(.visible)
         .presentationDetents([.medium, .large])
+        .task(id: request.id) {
+            previewLoading = true
+            previewFailed = false
+            let result = await PopopxSuiteBusinessClient.shared.fetchIdentityPreview(link: request.link)
+            switch result {
+            case let .success(identity):
+                preview = identity
+                previewLoading = false
+            case .failure:
+                preview = nil
+                previewLoading = false
+                previewFailed = true
+            }
+        }
+    }
+
+    @ViewBuilder private var identityPreview: some View {
+        if let preview {
+            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+                HStack(spacing: PopopxMetrics.spaceXS) {
+                    Text(verbatim: preview.serviceName)
+                        .font(PopopxType.emphasis)
+                        .foregroundStyle(PopopxPalette.label)
+                        .lineLimit(2)
+                    PopopxBusinessTrustBadge(
+                        operatorValue: PopopxBusinessOperator(rawValue: preview.trustLevel),
+                        verified: true
+                    )
+                }
+                if !preview.capabilities.isEmpty {
+                    VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
+                        Text(verbatim: NSLocalizedString("Capabilities", comment: "business join preview"))
+                            .font(PopopxType.microTag)
+                            .foregroundStyle(PopopxPalette.labelSecondary)
+                        PopopxTagFlow(values: preview.capabilities)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("popopx.business.join.preview")
+        } else if previewLoading {
+            HStack(spacing: PopopxMetrics.spaceXS) {
+                ProgressView()
+                Text(PopopxSuiteCopy.checkingIdentity)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+            }
+            .accessibilityIdentifier("popopx.business.join.preview.loading")
+        } else if previewFailed {
+            Text(PopopxSuiteCopy.previewFailed)
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("popopx.business.join.preview.failed")
+        }
     }
 
     private func factRow(_ label: String, _ value: String) -> some View {
@@ -165,6 +226,7 @@ struct PopopxBusinessServicesView: View {
     @State private var sessions: [PopopxBusinessSession] = []
     @State private var orders: [PopopxBusinessOrderRecord] = []
     @State private var revokeTarget: PopopxBusinessSession?
+    @State private var deskTarget: PopopxBusinessDeskTarget?
     @State private var toast = PopopxToastModel()
 
     var body: some View {
@@ -181,6 +243,10 @@ struct PopopxBusinessServicesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .popopxToast(toast)
         .onAppear { reload() }
+        .onChange(of: router.revision) { _, _ in reload() }
+        .sheet(item: $deskTarget) { target in
+            PopopxBusinessDeskView(serviceId: target.serviceId) { _ in reload() }
+        }
         .confirmationDialog(
             Text(verbatim: String(
                 format: PopopxBusinessPageCopy.revokeConfirmFormat,
@@ -194,7 +260,7 @@ struct PopopxBusinessServicesView: View {
             presenting: revokeTarget
         ) { session in
             Button(PopopxBusinessPageCopy.revokeAction, role: .destructive) {
-                revoke(session)
+                Task { @MainActor in await revoke(session) }
             }
             Button(PopopxBusinessPageCopy.revokeKeep, role: .cancel) {}
         } message: { _ in
@@ -235,8 +301,17 @@ struct PopopxBusinessServicesView: View {
                     .foregroundStyle(PopopxPalette.label)
                     .lineLimit(1)
                 // A badge needs a verified profile behind it: `operatorRaw` is only ever written by a
-                // card that passed the pinned-key check, and nil means "no signed profile yet".
-                if !session.operatorRaw.isEmpty {
+                // card that passed the pinned-key check, and nil means "no signed profile yet". Suite
+                // sessions pin a key at redeem time, so their badge comes from the live key/fingerprint
+                // agreement instead of waiting for a profile card.
+                if session.sessionToken != nil, session.gateway != nil {
+                    if let trust = PopopxBusinessOperator(rawValue: session.trustLevel ?? "") {
+                        PopopxBusinessTrustBadge(
+                            operatorValue: trust,
+                            verified: PopopxSuiteCopy.sessionVerified(session)
+                        )
+                    }
+                } else if !session.operatorRaw.isEmpty {
                     PopopxBusinessTrustBadge(operatorValue: session.merchantOperator, verified: true)
                 }
                 Spacer(minLength: 0)
@@ -261,6 +336,24 @@ struct PopopxBusinessServicesView: View {
                 )
             )
             metaLine("\(session.serviceId) · \(PopopxBusinessSignature.shortForm(fingerprint: session.fingerprint))")
+            if session.sessionToken != nil, session.gateway != nil {
+                Button {
+                    deskTarget = PopopxBusinessDeskTarget(serviceId: session.serviceId)
+                } label: {
+                    HStack(spacing: PopopxMetrics.space2XS) {
+                        Image(systemName: "storefront")
+                            .font(PopopxType.caption)
+                        Text(verbatim: PopopxSuiteCopy.openService)
+                            .font(PopopxType.secondary)
+                    }
+                    .foregroundStyle(PopopxPalette.brand)
+                    .padding(.vertical, PopopxMetrics.space2XS)
+                    .padding(.horizontal, PopopxMetrics.spaceXS)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PopopxPressButtonStyle(feedback: .light))
+                .accessibilityIdentifier("popopx.suite.openDesk.\(session.serviceId)")
+            }
             if !session.scopes.isEmpty {
                 VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
                     Text(verbatim: PopopxBusinessPageCopy.grantedPermissions)
@@ -352,11 +445,16 @@ struct PopopxBusinessServicesView: View {
         orders = PopopxBusinessSessionStore.shared.orders()
     }
 
-    private func revoke(_ session: PopopxBusinessSession) {
-        _ = router.revoke(serviceId: session.serviceId)
+    private func revoke(_ session: PopopxBusinessSession) async {
+        let error = await router.revokeAndDisconnect(serviceId: session.serviceId)
         reload()
-        PopopxHaptics.notice(.success)
-        toast.show(PopopxBusinessPageCopy.revokeDone, kind: .success)
+        if error != nil {
+            PopopxHaptics.notice(.warning)
+            toast.show(PopopxSuiteCopy.disconnectedWarning, kind: .danger)
+        } else {
+            PopopxHaptics.notice(.success)
+            toast.show(PopopxBusinessPageCopy.revokeDone, kind: .success)
+        }
     }
 }
 

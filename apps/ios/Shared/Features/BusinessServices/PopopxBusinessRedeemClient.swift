@@ -133,6 +133,43 @@ struct PopopxBusinessRedeemReceipt: Equatable, Sendable {
     let scopes: [String]
     /// The gateway base URL the redeem was actually sent to (carried by the link or configured).
     let gateway: String
+    /// The merchant's Ed25519 public key (unpadded base64url of the 32 bytes), pinned by fingerprint.
+    let servicePublicKey: String
+    /// Identity-card facts for the desk/profile surface.
+    let descriptionText: String?
+    let industry: String?
+    let certificationStatus: String?
+    let identityCard: PopopxSuiteBusinessCard?
+
+    init(
+        serviceId: String,
+        displayName: String,
+        operatorRaw: String,
+        fingerprint: String,
+        pairwiseConnectionID: String,
+        sessionToken: String?,
+        scopes: [String],
+        gateway: String,
+        servicePublicKey: String = "",
+        descriptionText: String? = nil,
+        industry: String? = nil,
+        certificationStatus: String? = nil,
+        identityCard: PopopxSuiteBusinessCard? = nil
+    ) {
+        self.serviceId = serviceId
+        self.displayName = displayName
+        self.operatorRaw = operatorRaw
+        self.fingerprint = fingerprint
+        self.pairwiseConnectionID = pairwiseConnectionID
+        self.sessionToken = sessionToken
+        self.scopes = scopes
+        self.gateway = gateway
+        self.servicePublicKey = servicePublicKey
+        self.descriptionText = descriptionText
+        self.industry = industry
+        self.certificationStatus = certificationStatus
+        self.identityCard = identityCard
+    }
 }
 
 enum PopopxBusinessRedeemFailure: Error, Equatable, Sendable {
@@ -277,6 +314,17 @@ struct PopopxBusinessRedeemClient {
               key.isValidSignature(signature, for: canonical)
         else { return .failure(.identityMismatch) }
 
+        // The strict suite gate must agree with the legacy check above: shape, compliance and the full
+        // Ed25519 signature under the pinned key. A card that only one reader accepts is refused.
+        guard let cardData = try? JSONSerialization.data(withJSONObject: card),
+              case let .success(identityCard) = PopopxSuiteBusinessCard.decode(
+                  jsonData: cardData,
+                  publicKeyBase64URL: publicKeyB64,
+                  expectedFingerprint: pinned
+              ),
+              identityCard.merchant.serviceId == link.serviceId
+        else { return .failure(.identityMismatch) }
+
         let displayName = Self.text(merchant["display_name"])
             ?? Self.text(cardMerchant["display_name"])
             ?? link.serviceId
@@ -292,7 +340,12 @@ struct PopopxBusinessRedeemClient {
             pairwiseConnectionID: pairwise,
             sessionToken: sessionToken,
             scopes: scopes,
-            gateway: gateway
+            gateway: gateway,
+            servicePublicKey: publicKeyB64,
+            descriptionText: identityCard.descriptionText,
+            industry: identityCard.industry,
+            certificationStatus: identityCard.certificationStatus,
+            identityCard: identityCard
         ))
     }
 

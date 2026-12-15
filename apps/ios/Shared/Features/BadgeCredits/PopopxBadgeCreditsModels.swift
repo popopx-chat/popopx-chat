@@ -1244,6 +1244,7 @@ enum PopopxSysMarker {
             || PopopxServerConfigWire.isControlText(text) || PopopxAgentReceiptWire.isReceiptText(text)
             || PopopxScheduleReceiptWire.isReceiptText(text)
             || PopopxBusinessCardWire.isControlText(text)
+            || PopopxSuiteBusinessCardWire.isControlText(text)
             || text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(PopopxSysMarker.marker)
     }
 }

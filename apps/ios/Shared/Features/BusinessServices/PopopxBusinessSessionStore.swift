@@ -42,6 +42,14 @@ struct PopopxBusinessSession: Codable, Hashable, Identifiable, Sendable {
     var sessionToken: String? = nil
     /// The gateway base URL the redeem was sent to. `nil` for legacy joins.
     var gateway: String? = nil
+    /// The merchant's pinned Ed25519 public key (unpadded base64url of 32 bytes), learned at redeem time.
+    var servicePublicKey: String? = nil
+    /// Identity-card facts shown on the service desk.
+    var descriptionText: String? = nil
+    var industry: String? = nil
+    var certificationStatus: String? = nil
+    /// Public preview trust level (`self_hosted`, `official`, …), never trusted for card verification.
+    var trustLevel: String? = nil
 
     var id: String { serviceId }
 
@@ -52,6 +60,7 @@ struct PopopxBusinessSession: Codable, Hashable, Identifiable, Sendable {
         case pairwiseConnectionID = "pairwise_connection_id"
         case sessionToken = "session_token"
         case displayName, operatorRaw, fingerprint, scopes, connectedAtMs, contactId, gateway
+        case servicePublicKey, descriptionText, industry, certificationStatus, trustLevel
     }
 }
 

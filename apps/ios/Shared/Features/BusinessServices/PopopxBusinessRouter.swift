@@ -91,6 +91,9 @@ final class PopopxBusinessRouter {
     }
 
     var joinRequest: JoinRequest?
+    /// Monotonic counter bumped whenever a session, order cache row or suite card changes. Pages observe
+    /// it to re-read the store after a background sync or revoke.
+    private(set) var revision: Int = 0
     /// Card ids with a decision send in flight; the bubble disables its buttons while listed.
     private(set) var decisionsInFlight: Set<String> = []
 
@@ -130,11 +133,11 @@ final class PopopxBusinessRouter {
     /// The user tapped "Connect" on the join sheet. The link's token decides the flow: a `bct_…`
     /// connection token is redeemed at the suite gateway; anything else is an SMP invite channel and
     /// goes through `planAndConnect` exactly as before.
-    func confirmJoin(_ request: JoinRequest) {
+    func confirmJoin(_ request: JoinRequest, preview: PopopxBusinessIdentityPreview? = nil) {
         let link = request.link
         joinRequest = nil
         if link.redeemToken != nil {
-            Task { await redeemJoin(link) }
+            Task { await redeemJoin(link, preview: preview) }
             return
         }
         guard let channel = link.channel else { return }
@@ -158,6 +161,7 @@ final class PopopxBusinessRouter {
             ))
             return
         }
+        touch()
         let knownContactIds = directContactIds()
         let serviceId = link.serviceId
         planAndConnect(channel, theme: AppTheme.shared, dismiss: true,
@@ -183,7 +187,7 @@ final class PopopxBusinessRouter {
     /// The suite v1.2.0 redeem join. Nothing is written until the client's verification chain has passed
     /// (the card's key hashes to the scanned fingerprint and the card signature verifies under it); a
     /// failure surfaces one sentence and leaves the store untouched.
-    private func redeemJoin(_ link: PopopxServiceLink) async {
+    private func redeemJoin(_ link: PopopxServiceLink, preview: PopopxBusinessIdentityPreview? = nil) async {
         switch await PopopxBusinessRedeemClient.shared.redeem(link: link) {
         case let .success(receipt):
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
@@ -200,7 +204,12 @@ final class PopopxBusinessRouter {
                 connectedAtMs: existing?.connectedAtMs ?? nowMs,
                 contactId: existing?.contactId,
                 sessionToken: receipt.sessionToken ?? existing?.sessionToken,
-                gateway: receipt.gateway
+                gateway: receipt.gateway,
+                servicePublicKey: receipt.servicePublicKey.isEmpty ? existing?.servicePublicKey : receipt.servicePublicKey,
+                descriptionText: receipt.descriptionText ?? existing?.descriptionText,
+                industry: receipt.industry ?? existing?.industry,
+                certificationStatus: receipt.certificationStatus ?? existing?.certificationStatus,
+                trustLevel: preview?.trustLevel ?? existing?.trustLevel
             )
             guard store.upsert(session) else {
                 AlertManager.shared.showAlert(Alert(
@@ -209,6 +218,7 @@ final class PopopxBusinessRouter {
                 ))
                 return
             }
+            touch()
             log.info("business: redeemed \(link.serviceId, privacy: .public) via \(receipt.gateway, privacy: .public)")
             AlertManager.shared.showAlert(Alert(
                 title: Text(NSLocalizedString("Service connected", comment: "business redeem success title")),
@@ -284,8 +294,13 @@ final class PopopxBusinessRouter {
     /// applies to its per-person frames.
     func observeIncoming(chatType: ChatType, chatId: Int64, itemId: Int64, text: String) {
         guard chatType == .direct else { return }
-        guard let card = PopopxBusinessCardWire.parseVisibleCard(in: text) else { return }
-        absorb(card: card, contactId: chatId)
+        if let card = PopopxBusinessCardWire.parseVisibleCard(in: text) {
+            absorb(card: card, contactId: chatId)
+            return
+        }
+        if let card = PopopxSuiteBusinessCardWire.parseVisibleCard(in: text) {
+            absorb(suiteCard: card, contactId: chatId)
+        }
     }
 
     /// Bind the merchant to this conversation and keep the page's caches current. A card from a
@@ -317,6 +332,79 @@ final class PopopxBusinessRouter {
         if let record = card.orderRecord() {
             _ = store.upsertOrder(record)
         }
+    }
+
+    /// A raw suite card from a direct chat: only a card that verifies under the session's pinned key may
+    /// bind the contact or refresh the order cache. A forged or unsigned card stays a bubble.
+    private func absorb(suiteCard: PopopxSuiteBusinessCard, contactId: Int64) {
+        let serviceId = suiteCard.merchant.serviceId
+        guard var session = store.session(serviceId: serviceId) else { return }
+        guard let key = session.servicePublicKey, !key.isEmpty,
+              suiteCard.verify(publicKeyBase64URL: key, expectedFingerprint: session.fingerprint)
+        else { return }
+        var changed = false
+        if session.contactId != contactId {
+            session.contactId = contactId
+            changed = true
+        }
+        if changed { _ = store.upsert(session) }
+        if let record = suiteOrderRecord(suiteCard) { _ = store.upsertOrder(record) }
+        touch()
+    }
+
+    /// Whether a suite card authenticates under the key pinned at redeem time.
+    func isVerified(suiteCard: PopopxSuiteBusinessCard) -> Bool {
+        guard let session = store.session(serviceId: suiteCard.merchant.serviceId),
+              let key = session.servicePublicKey, !key.isEmpty
+        else { return false }
+        return suiteCard.verify(publicKeyBase64URL: key, expectedFingerprint: session.fingerprint)
+    }
+
+    /// Cache order/progress cards received from the suite gateway (desk refresh or action reply).
+    func cacheSuiteCards(_ cards: [PopopxSuiteBusinessCard]) {
+        var changed = false
+        for card in cards {
+            if let record = suiteOrderRecord(card) {
+                _ = store.upsertOrder(record)
+                changed = true
+            }
+        }
+        if changed { touch() }
+    }
+
+    func cacheSuiteCard(_ card: PopopxSuiteBusinessCard?) {
+        guard let card else { return }
+        cacheSuiteCards([card])
+    }
+
+    private func suiteOrderRecord(_ card: PopopxSuiteBusinessCard) -> PopopxBusinessOrderRecord? {
+        guard let legacyType = PopopxBusinessCardType(rawValue: card.cardType.rawValue) else { return nil }
+        switch card.cardType {
+        case .orderSummary, .bookingSlot, .quoteApproval, .aiTaskProgress, .afterSalesTicket:
+            break
+        default:
+            return nil
+        }
+        let title: String
+        switch card.cardType {
+        case .orderSummary:
+            title = card.text("order_id") ?? card.text("title") ?? card.cardId
+        default:
+            title = card.text("title") ?? card.text("workflow_id") ?? card.cardId
+        }
+        let stateRaw = card.text("state") ?? ""
+        return PopopxBusinessOrderRecord(
+            id: "suite:\(card.merchant.serviceId):\(card.suiteLogicalKey)",
+            type: legacyType,
+            serviceId: card.merchant.serviceId,
+            title: title,
+            stateRaw: stateRaw,
+            updatedAtMs: card.issuedAtMs
+        )
+    }
+
+    func session(serviceId: String) -> PopopxBusinessSession? {
+        store.session(serviceId: serviceId)
     }
 
     /// Whether this card is vouched for by the key pinned at join time. Bubbles ask this; the store
@@ -368,8 +456,15 @@ final class PopopxBusinessRouter {
     @discardableResult
     func revoke(serviceId: String) -> PopopxBusinessSession? {
         guard let removed = store.revoke(serviceId: serviceId) else { return nil }
+        touch()
         log.info("business: revoked \(serviceId, privacy: .public), local record and caches destroyed")
-        if let contactId = removed.contactId {
+        if removed.sessionToken != nil, removed.gateway != nil {
+            Task { @MainActor in
+                _ = await PopopxSuiteBusinessClient.shared.disconnect(session: removed)
+                if let contactId = removed.contactId { await self.destroyChat(contactId: contactId) }
+                self.touch()
+            }
+        } else if let contactId = removed.contactId {
             let pairwise = removed.pairwiseConnectionID
             Task { @MainActor in
                 _ = await PopopxEcoRouter.shared.sendCallback(
@@ -380,6 +475,41 @@ final class PopopxBusinessRouter {
             }
         }
         return removed
+    }
+
+    /// Local-first revoke with the suite's server-side disconnect awaited, so the page can report the
+    /// gateway's 200 (or a server refusal) honestly. The local destroy happened synchronously before any
+    /// bytes left the device; a transport failure never keeps the local session alive.
+    func revokeAndDisconnect(serviceId: String) async -> PopopxSuiteClientError? {
+        guard let removed = store.revoke(serviceId: serviceId) else { return nil }
+        touch()
+        log.info("business: revoked \(serviceId, privacy: .public), local record and caches destroyed")
+        if removed.sessionToken != nil, removed.gateway != nil {
+            let outcome = await PopopxSuiteBusinessClient.shared.disconnect(session: removed)
+            if let contactId = removed.contactId { await destroyChat(contactId: contactId) }
+            touch()
+            switch outcome {
+            case .success:
+                log.info("business: gateway disconnect for \(serviceId, privacy: .public) returned 200")
+                return nil
+            case let .failure(error):
+                log.info("business: gateway disconnect for \(serviceId, privacy: .public) failed: \(error.code, privacy: .public)")
+                return error
+            }
+        }
+        if let contactId = removed.contactId {
+            _ = await PopopxEcoRouter.shared.sendCallback(
+                payload: PopopxBusinessUplink.revocation(pairwiseConnectionId: removed.pairwiseConnectionID),
+                toContactId: contactId
+            )
+            await destroyChat(contactId: contactId)
+            touch()
+        }
+        return nil
+    }
+
+    private func touch() {
+        revision &+= 1
     }
 
     /// Destroys the pairwise connection (and the keys the chat core holds for it) by deleting the

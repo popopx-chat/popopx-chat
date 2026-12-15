@@ -430,6 +430,7 @@ struct MainTabView: View {
         // out of `ContentView`'s presentation context — the one carrying the notices sheet and, since this round, the encrypted
         // channel page — where a third `.sheet` on the same view would have been dropped outright rather than queued.
         .popopxH5Launcher()
+        .popopxTicketWebLauncher()
     }
 
     /// Unread count: recomputed on every change to `ChatModel.chats` (ChatModel.swift:408). The definition reuses the existing function
