@@ -40,6 +40,11 @@ import chat.popopx.common.profile.PopopxProfilePayload
 import chat.popopx.common.profile.PopopxProfileStore
 import chat.popopx.common.profile.mediaItem
 import chat.popopx.common.media.*
+import chat.popopx.common.mesh.PopopxChatTransport
+import chat.popopx.common.mesh.PopopxDirectMeshChat
+import chat.popopx.common.mesh.PopopxMeshContactLinkStore
+import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.mesh.PopopxMeshSecretStore
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.ChatModel.filesToDelete
@@ -517,6 +522,31 @@ fun ComposeView(
     }
   }
   val popopxAgentContactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId
+  val popopxDirectTransport = remember { mutableStateOf(PopopxChatTransport.ONLINE) }
+  suspend fun popopxComputeDirectRoute(): PopopxChatTransport {
+    val contactId = popopxAgentContactId ?: return PopopxChatTransport.ONLINE
+    val online = PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value)
+    val links = PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forContact(contactId)
+    val engine = PopopxMeshKillSwitch.shared.engine()
+    return PopopxDirectMeshChat.routeForContact(online, online, links) { fingerprint ->
+      engine?.isFingerprintInRange(fingerprint) == true
+    }
+  }
+  LaunchedEffect(chat.id, popopxAgentContactId) {
+    val contactId = popopxAgentContactId
+    if (contactId == null) {
+      popopxDirectTransport.value = PopopxChatTransport.ONLINE
+      return@LaunchedEffect
+    }
+    while (isActive) {
+      popopxDirectTransport.value = try {
+        popopxComputeDirectRoute()
+      } catch (e: Throwable) {
+        PopopxChatTransport.ONLINE
+      }
+      delay(1_500)
+    }
+  }
   val emojiPickerShown = rememberSaveable { mutableStateOf(false) }
 
   suspend fun fetchAndUpdateLinkPreview(url: String) {
@@ -640,6 +670,34 @@ fun ComposeView(
 
   suspend fun send(chat: Chat, mc: MsgContent, quoted: Long?, file: CryptoFile? = null, live: Boolean = false, ttl: Int?, mentions: Map<String, Long>, sign: Boolean = false): ChatItem? {
     val cInfo = chat.chatInfo
+    val meshFallbackText = PopopxDirectMeshChat.directFallbackText(cInfo, mc, quoted, file, live, ttl, mentions, sign)
+    if (meshFallbackText != null) {
+      val route = try {
+        popopxComputeDirectRoute()
+      } catch (e: Throwable) {
+        PopopxChatTransport.ONLINE
+      }
+      if (route == PopopxChatTransport.MESH_NEARBY && cInfo is ChatInfo.Direct) {
+        if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return null
+        val links = PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forContact(cInfo.contact.contactId)
+        val link = PopopxDirectMeshChat.newestLink(links)
+        val engine = PopopxMeshKillSwitch.shared.engine()
+        if (link != null && engine != null) {
+          val sent = try {
+            PopopxDirectMeshChat.sendOverMesh(engine, link, meshFallbackText)
+          } catch (e: Throwable) {
+            null
+          }
+          if (sent != null) {
+            withContext(Dispatchers.Main) {
+              chatModel.addSentChatItem(chatsCtx, chat.remoteHostId, cInfo, sent)
+            }
+            return sent
+          }
+        }
+        return null
+      }
+    }
     val chatItems = if (chat.chatInfo.chatType == ChatType.Local)
       chatModel.controller.apiCreateChatItems(
         rh = chat.remoteHostId,
@@ -2017,6 +2075,7 @@ fun ComposeView(
     twoRowLayout: Boolean = false,
     toolbarActions: @Composable RowScope.() -> Unit = {},
     primaryOverride: (@Composable () -> Unit)? = null,
+    transportCapsule: String? = null,
   ) {
     val timedMessageAllowed = remember(chat.chatInfo) { chat.chatInfo.featureEnabled(ChatFeature.TimedMessages) }
     val sendButtonColor =
@@ -2078,6 +2137,7 @@ fun ComposeView(
       twoRowLayout = twoRowLayout,
       toolbarActions = toolbarActions,
       primaryOverride = primaryOverride,
+      transportCapsule = transportCapsule,
     )
   }
 
@@ -2431,12 +2491,16 @@ fun ComposeView(
             // key is the stop square while an agent task runs, and the legacy voice/send key otherwise.
             val runningTask = popopxRunningAgentTask
             val stopSlot: (@Composable () -> Unit)? = if (runningTask != null) ({ StopAgentKey(runningTask) { taskId -> popopxStopAckTaskId = taskId } }) else null
+            val transportCapsule = if (popopxDirectTransport.value == PopopxChatTransport.MESH_NEARBY) {
+              stringResource(MR.strings.embedded_transport_ble)
+            } else null
             SendMsgView_(
               disableSendButton = disableSendButton,
               placeholder = broadcastPlaceholder,
               twoRowLayout = true,
               toolbarActions = { ComposeToolbarActions() },
-              primaryOverride = stopSlot
+              primaryOverride = stopSlot,
+              transportCapsule = transportCapsule
             )
           } else {
             Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {

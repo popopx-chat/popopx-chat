@@ -59,6 +59,8 @@ internal object PopopxMeshVerdicts {
         PopopxMeshMessageType.DELIVERY_ACK -> "deliveryAck"
         PopopxMeshMessageType.GROUP_STATE -> "groupState"
         PopopxMeshMessageType.GROUP_MESSAGE -> "groupMessage"
+        PopopxMeshMessageType.BRIDGED_ACK -> "bridgedAck"
+        PopopxMeshMessageType.MESH_BRIDGE -> "meshBridge"
       }
     return "Optional(PopopxMeshKit.PopopxMeshMessageType.$case)"
   }

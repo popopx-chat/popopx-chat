@@ -99,6 +99,26 @@ sealed class PopopxMeshBody {
   }
 }
 
+/** Optional SMP bridge attachment inside an envelope: target header plus opaque ciphertext. */
+class PopopxMeshSMPBridgeAttachment(
+  val smpHeader: PopopxMeshSMPDeliveryHeader,
+  val ciphertext: ByteArray,
+  val payloadKind: PopopxMeshBridgePayloadKind = PopopxMeshBridgePayloadKind.TEXT,
+) {
+  override fun equals(other: Any?): Boolean =
+    other is PopopxMeshSMPBridgeAttachment &&
+      other.smpHeader == smpHeader &&
+      other.ciphertext.contentEquals(ciphertext) &&
+      other.payloadKind == payloadKind
+
+  override fun hashCode(): Int {
+    var result = smpHeader.hashCode()
+    result = 31 * result + ciphertext.contentHashCode()
+    result = 31 * result + payloadKind.hashCode()
+    return result
+  }
+}
+
 class PopopxMeshInbound(
   val messageId: String,
   val sender: PopopxMeshPeerID,
@@ -207,6 +227,9 @@ sealed class PopopxMeshEvent {
 
   /** The held queue emptied — a link took every held send, or the radio died and dropped them. */
   object PendingForwardDrained : PopopxMeshEvent()
+
+  /** A bridge node answered a source's bridgeable envelope: accepted or refused with a reason. */
+  class BridgedAck(val ack: PopopxMeshBridgedAck) : PopopxMeshEvent()
 }
 
 /**

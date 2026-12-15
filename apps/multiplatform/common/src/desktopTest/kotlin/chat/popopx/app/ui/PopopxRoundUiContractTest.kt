@@ -212,8 +212,10 @@ class PopopxRoundUiContractTest {
     assertTrue(Regex("if\\s*\\(externalLane\\)\\s*\\{").findAll(membership).count() >= 2)
 
     val commerce = stripped("common/src/commonMain/kotlin/chat/popopx/common/commerce/PopopxBotCommerce.kt")
-    assertTrue("val badgeTiers: List<PopopxBotSku> = listOf(BADGE_MONTHLY, BADGE_QUARTERLY, BADGE_ANNUAL)" in commerce)
-    assertTrue("BADGE_LIFETIME" in commerce, "legacy lifetime SKU must stay parseable for old orders")
+    assertTrue("val badgeTiers: List<PopopxBotSku> = listOf(BADGE_MONTHLY, BADGE_ANNUAL)" in commerce)
+    assertTrue("BADGE_QUARTERLY" in commerce && "BADGE_LIFETIME" in commerce, "legacy SKUs must stay parseable for old orders")
+    assertTrue("BADGE_MONTHLY(\"com.popopx.badge.node.monthly\", PopopxNodeBadgePeriod.MONTHLY, null, \"\$6.99\")" in commerce)
+    assertTrue("BADGE_ANNUAL(\"com.popopx.badge.node.annual\", PopopxNodeBadgePeriod.ANNUAL, null, \"\$49.99\")" in commerce)
 
     val xmlComment = Regex("<!--[\\s\\S]*?-->")
     val playUnavailable = Regex("(?i)Google Play[^<]{0,60}(?:not available|unavailable)")
@@ -354,10 +356,17 @@ class PopopxRoundUiContractTest {
     assertTrue("showPopopxBotPaymentSheet(invoice)" in cards)
     assertTrue("PopopxBotInvoice.PREFIX" in cards)
     assertTrue("PopopxBotOrderRequestCard" in cards)
+    assertTrue("invoice.paymentChannels.isEmpty()" in cards)
     val invoice = stripped("common/src/commonMain/kotlin/chat/popopx/common/commerce/PopopxBotInvoice.kt")
     assertTrue("PREFIX = \"POPOPX order created\"" in invoice)
+    assertTrue("ORDER_CARD_MARKER = \"POPOPX_ORDER_CARD\"" in invoice)
+    assertTrue("payment_channels" in invoice)
     val payment = stripped("common/src/commonMain/kotlin/chat/popopx/common/views/commerce/PopopxBotPaymentSheet.kt")
-    for (token in listOf("BotPayMethodTabs(", "PaymentQrPlate(", "commerce_bot_pay_title", "commerce_bot_pay_checkout", "LocalUriHandler")) {
+    for (token in listOf(
+      "BotPayMethodTabs(", "BotPaymentChannelTabs(", "PaymentQrPlate(", "PopopxBotPaymentChannel",
+      "invoice.paymentChannels", "activeChannel.qrUri", "activeChannel.copyText()",
+      "commerce_bot_pay_title", "commerce_bot_pay_checkout", "LocalUriHandler",
+    )) {
       assertTrue(token in payment, "native payment sheet missing $token")
     }
 

@@ -11,8 +11,11 @@ import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.stringResource
 import chat.popopx.common.commerce.PopopxMembershipAction
 import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.invite.PopopxMeshFingerprint
 import chat.popopx.common.invite.PopopxReceivedLink
 import chat.popopx.common.invite.classifyReceivedLink
+import chat.popopx.common.mesh.PopopxMeshContactLinkStore
+import chat.popopx.common.mesh.PopopxMeshSecretStore
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.chat.subscriberCountStr
@@ -45,6 +48,7 @@ suspend fun planAndConnect(
   // reporting the same link as invalid. A share of that shape which will not open is a damaged
   // invitation and is reported as one right away: passing it through used to surface as a minutes-long
   // "loading profile" wait ending in a timeout (2026-12-13 cross-end defect D1).
+  var meshFingerprint: String? = null
   val shortOrFullLink = when (val received = classifyReceivedLink(receivedLink)) {
     is PopopxReceivedLink.Unreadable -> {
       AlertManager.shared.showAlertMsg(
@@ -54,7 +58,10 @@ suspend fun planAndConnect(
       cleanup?.invoke()
       return CompletableDeferred(false)
     }
-    is PopopxReceivedLink.Opened -> received.opened
+    is PopopxReceivedLink.Opened -> {
+      meshFingerprint = received.meshFingerprint
+      received.opened
+    }
     is PopopxReceivedLink.Plain -> received.uri
   }
   when (val target = strConnectTarget(shortOrFullLink)) {
@@ -78,7 +85,10 @@ suspend fun planAndConnect(
     inProgress.value = false
     cleanup?.invoke()
   }
-  return planAndConnectTask(rhId, shortOrFullLink, linkOwnerSig, close, cleanup, filterKnownContact, filterKnownGroup, inProgress)
+  return planAndConnectTask(
+    rhId, shortOrFullLink, linkOwnerSig, close, cleanup, filterKnownContact, filterKnownGroup, inProgress,
+    meshFingerprint = meshFingerprint,
+  )
 }
 
 private suspend fun planAndConnectTask(
@@ -89,7 +99,8 @@ private suspend fun planAndConnectTask(
   cleanup: (() -> Unit)? = null,
   filterKnownContact: ((Contact) -> Unit)? = null,
   filterKnownGroup: ((GroupInfo) -> Unit)? = null,
-  inProgress: MutableState<Boolean>
+  inProgress: MutableState<Boolean>,
+  meshFingerprint: String? = null,
 ): CompletableDeferred<Boolean> {
   val completable = CompletableDeferred<Boolean>()
   val close: (() -> Unit) = {
@@ -136,7 +147,8 @@ private suspend fun planAndConnectTask(
               connectionPlan.invitationLinkPlan.contactSLinkData_,
               ownerVerification = connectionPlan.invitationLinkPlan.ownerVerification,
               close = close,
-              cleanup = cleanup
+              cleanup = cleanup,
+              meshFingerprint = meshFingerprint,
             )
           } else {
             Log.d(TAG, "planAndConnect, .InvitationLink, .Ok, no short link data")
@@ -163,6 +175,7 @@ private suspend fun planAndConnectTask(
           Log.d(TAG, "planAndConnect, .InvitationLink, .Connecting")
           val contact = connectionPlan.invitationLinkPlan.contact_
           if (contact != null) {
+            bindScannedMeshFingerprint(contact, meshFingerprint)
             if (filterKnownContact != null) {
               filterKnownContact(contact)
             } else {
@@ -181,6 +194,7 @@ private suspend fun planAndConnectTask(
         is InvitationLinkPlan.Known -> {
           Log.d(TAG, "planAndConnect, .InvitationLink, .Known")
           val contact = connectionPlan.invitationLinkPlan.contact
+          bindScannedMeshFingerprint(contact, meshFingerprint)
           if (filterKnownContact != null) {
             filterKnownContact(contact)
           } else {
@@ -202,7 +216,8 @@ private suspend fun planAndConnectTask(
               connectOtherButton = connectOtherButton,
               connectOtherLink = connectOtherLink,
               close,
-              cleanup
+              cleanup,
+              meshFingerprint = meshFingerprint,
             )
           } else {
             Log.d(TAG, "planAndConnect, .ContactAddress, .Ok, no short link data")
@@ -244,6 +259,7 @@ private suspend fun planAndConnectTask(
         is ContactAddressPlan.ConnectingProhibit -> {
           Log.d(TAG, "planAndConnect, .ContactAddress, .ConnectingProhibit")
           val contact = connectionPlan.contactAddressPlan.contact
+          bindScannedMeshFingerprint(contact, meshFingerprint)
           if (filterKnownContact != null) {
             filterKnownContact(contact)
           } else {
@@ -254,6 +270,7 @@ private suspend fun planAndConnectTask(
         is ContactAddressPlan.Known -> {
           Log.d(TAG, "planAndConnect, .ContactAddress, .Known")
           val contact = connectionPlan.contactAddressPlan.contact
+          bindScannedMeshFingerprint(contact, meshFingerprint)
           // A name-resolved contact is prepared in the store but not yet in the
           // chat list (link-prepared chats arrive via NewPreparedChat). Surface it
           // so it's visible and openable; no-op if already present.
@@ -270,6 +287,7 @@ private suspend fun planAndConnectTask(
         is ContactAddressPlan.ContactViaAddress -> {
           Log.d(TAG, "planAndConnect, .ContactAddress, .ContactViaAddress")
           val contact = connectionPlan.contactAddressPlan.contact
+          bindScannedMeshFingerprint(contact, meshFingerprint)
           // the contact is already prepared in the store, so open the existing chat instead of sending a new
           // connection request; surface it in the chat list first if it is not there yet (as for Known above)
           if (chatModel.getContactChat(contact.contactId) == null) {
@@ -472,6 +490,17 @@ suspend fun connectViaUri(
   }
   cleanup?.invoke()
   return pcc != null
+}
+
+/** Persists the scanned peer's SMP identity and mesh_fp under one contact record. */
+private fun bindScannedMeshFingerprint(contact: Contact, meshFingerprint: String?) {
+  val fingerprint = PopopxMeshFingerprint.normalize(meshFingerprint) ?: return
+  val secrets = PopopxMeshSecretStore()
+  PopopxMeshContactLinkStore(secrets).bind(
+    contactId = contact.contactId,
+    meshFingerprint = fingerprint,
+    smpIdentity = contact.contactLink,
+  )
 }
 
 fun planToConnectionLinkType(connectionPlan: ConnectionPlan): ConnectionLinkType? {
@@ -744,7 +773,8 @@ fun showPrepareContactAlert(
   connectOtherButton: String? = null,
   connectOtherLink: String? = null,
   close: (() -> Unit)?,
-  cleanup: (() -> Unit)?
+  cleanup: (() -> Unit)?,
+  meshFingerprint: String? = null,
 ) {
   AlertManager.privacySensitive.showOpenChatAlert(
     profileName = contactShortLinkData.profile.displayName,
@@ -768,6 +798,9 @@ fun showPrepareContactAlert(
       withBGApi {
         val chat = chatModel.controller.apiPrepareContact(rhId, connectionLink, contactShortLinkData, planPopopxName?.nameDomain)
         if (chat != null) {
+          (chat.chatInfo as? ChatInfo.Direct)?.contact?.let { contact ->
+            bindScannedMeshFingerprint(contact, meshFingerprint)
+          }
           withContext(Dispatchers.Main) {
             ChatController.chatModel.chatsContext.addChat(chat)
             openChat_(chatModel, rhId, close, chat)

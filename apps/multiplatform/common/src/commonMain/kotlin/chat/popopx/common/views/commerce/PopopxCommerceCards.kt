@@ -749,8 +749,8 @@ private fun PopopxBotInvoiceCard(invoice: PopopxBotInvoice, context: PopopxComme
         }
       }
       else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (invoice.methods.isEmpty()) {
-          // No usable payment link means the native sheet would hold nothing but the checkout fallback.
+        if (invoice.methods.isEmpty() && invoice.paymentChannels.isEmpty()) {
+          // No usable payment link or SHKeeper channel means the native sheet would hold only the checkout fallback.
           CommerceActionButton(stringResource(MR.strings.commerce_bot_pay_checkout), loading = false, primary = true) {
             showPopopxBotCheckoutSheet(invoice)
           }

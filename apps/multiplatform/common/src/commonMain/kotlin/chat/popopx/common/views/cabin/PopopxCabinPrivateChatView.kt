@@ -328,6 +328,7 @@ private fun PrivateChatBubble(
       val deliveryLine = when {
         post.refusal != null -> cabinFailureWords(post.refusal)
         post.awaitingRelay -> stringResource(MR.strings.cabin_delivery_awaiting_relay)
+        post.bridgedAck -> stringResource(MR.strings.cabin_delivery_bridged)
         post.mine -> stringResource(MR.strings.cabin_delivery_handed_to_mesh)
         else -> null
       }

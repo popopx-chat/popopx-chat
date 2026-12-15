@@ -1,5 +1,6 @@
 package chat.popopx.common.model
 
+import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
 import SectionItemView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
@@ -3240,6 +3241,16 @@ object ChatController {
         r.chatItems.forEach { chatItem ->
           val cInfo = chatItem.chatInfo
           val cItem = chatItem.chatItem
+          // Cross-channel idempotency: BLE mesh and SMP share one persistent received-id table. A
+          // duplicate is dropped before the chat list, observers and notifications see it, whichever
+          // transport arrived first.
+          if (!cItem.chatDir.sent) {
+            val uniqueId = PopopxSharedMessageDeduplicator.normalize(cItem.meta.msgUuid.orEmpty())
+              ?: PopopxSharedMessageDeduplicator.normalize(
+                "smp:${cInfo.chatType.name}:${cInfo.apiId}:${cItem.id}",
+              )
+            if (uniqueId != null && !PopopxSharedMessageDeduplicator.shared.claim(uniqueId)) return@forEach
+          }
           if (active(r.user)) {
             withContext(Dispatchers.Main) {
               chatModel.chatsContext.addChatItem(rhId, cInfo, cItem)

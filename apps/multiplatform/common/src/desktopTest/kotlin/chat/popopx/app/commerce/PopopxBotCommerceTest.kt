@@ -73,8 +73,8 @@ class PopopxBotCommerceTest {
   fun theBotCatalogSharesTheStoreIdsItOverlaps() {
     val storeIds = PopopxBillingSku.entries.map { it.productId }.toSet()
     val overlap = PopopxBotSku.entries.map { it.productId }.filter { it in storeIds }.toSet()
-    // One entitlement, one id: the five products Play also sells keep their ids; the 90-day and permanent
-    // tiers are bot-only (Play carries no SKU for them).
+    // One entitlement, one id: the five products Play also sells keep their ids; the retired 90-day and
+    // permanent tiers remain parseable bot-only entries (Play carries no SKU for them).
     assertEquals(
       setOf(
         "com.popopx.badge.node.monthly",
@@ -95,33 +95,35 @@ class PopopxBotCommerceTest {
 
   @Test
   fun theBotCatalogPinsThePublishedFallbackPrices() {
-    // popopx-chat-BTCPay main @ a3cd65c, bot/src/commerce/sku.ts defaults (2026-12-14 production pricing);
-    // the paywall prints these before the bot quotes, so they must move with the bot's list, never after it.
+    // popopx-chat-BTCPay bot/src/commerce/sku.ts defaults: two badge plans only, 1m $6.99 and 12m $49.99.
+    // Retired SKUs and credit packs keep null so no stale price is ever printed; the paywall quotes in chat.
     assertEquals(
-      mapOf(
-        PopopxBotSku.BADGE_MONTHLY to "$29.99",
-        PopopxBotSku.BADGE_QUARTERLY to "$69.99",
-        PopopxBotSku.BADGE_ANNUAL to "$129.99",
-        PopopxBotSku.BADGE_LIFETIME to "$199.99",
-        PopopxBotSku.CREDITS_100 to "$9.99",
-        PopopxBotSku.CREDITS_500 to "$29.99",
-        PopopxBotSku.CREDITS_2000 to "$99.99",
+      mapOf<PopopxBotSku, String?>(
+        PopopxBotSku.BADGE_MONTHLY to "$6.99",
+        PopopxBotSku.BADGE_QUARTERLY to null,
+        PopopxBotSku.BADGE_ANNUAL to "$49.99",
+        PopopxBotSku.BADGE_LIFETIME to null,
+        PopopxBotSku.CREDITS_100 to null,
+        PopopxBotSku.CREDITS_500 to null,
+        PopopxBotSku.CREDITS_2000 to null,
       ),
       PopopxBotSku.entries.associateWith { it.fallbackPriceText },
     )
   }
 
   @Test
-  fun thePaywallOffersExactlyTheThreeRenewalTiers() {
-    // The BTCPay bot's renewal list, in order: 30/90/365 days at the published prices. The permanent tier
-    // keeps parsing for orders placed before the trim, but it is not a renewal and is offered nowhere.
+  fun thePaywallOffersExactlyTheTwoBadgePlans() {
+    // The BTCPay bot sells exactly two plans: 1 month (`1m`) at $6.99 and 12 months (`12m`) at $49.99.
     assertEquals(
-      listOf(PopopxBotSku.BADGE_MONTHLY, PopopxBotSku.BADGE_QUARTERLY, PopopxBotSku.BADGE_ANNUAL),
+      listOf(PopopxBotSku.BADGE_MONTHLY, PopopxBotSku.BADGE_ANNUAL),
       PopopxBotSku.badgeTiers,
     )
-    assertEquals(listOf(30, 90, 365), PopopxBotSku.badgeTiers.map { it.period?.days })
-    assertEquals(listOf("$29.99", "$69.99", "$129.99"), PopopxBotSku.badgeTiers.map { it.fallbackPriceText })
+    assertEquals(listOf(30, 365), PopopxBotSku.badgeTiers.map { it.period?.days })
+    assertEquals(listOf("$6.99", "$49.99"), PopopxBotSku.badgeTiers.map { it.fallbackPriceText })
+    assertEquals(listOf("1m", "12m"), PopopxBotSku.badgeTiers.map { it.planCode })
+    assertFalse(PopopxBotSku.BADGE_QUARTERLY in PopopxBotSku.badgeTiers, "the 3-month tier left the offered list")
     assertFalse(PopopxBotSku.BADGE_LIFETIME in PopopxBotSku.badgeTiers, "the permanent tier left the offered list")
+    assertEquals(PopopxBotSku.BADGE_QUARTERLY, PopopxBotSku.fromProductId("com.popopx.badge.node.quarterly"), "old orders still parse")
     assertEquals(PopopxBotSku.BADGE_LIFETIME, PopopxBotSku.fromProductId("com.popopx.badge.node.lifetime"), "old orders still parse")
   }
 

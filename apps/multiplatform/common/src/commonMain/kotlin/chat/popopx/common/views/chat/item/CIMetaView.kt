@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.ui.graphics.painter.Painter
 import dev.icerock.moko.resources.compose.painterResource
+import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.mesh.PopopxDirectMeshBridgeAck
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.appPreferences
@@ -104,6 +107,7 @@ private fun CIMetaText(
 ) {
   val showSignature = appPreferences.privacyShowSignature.state.value
   val showEncryption = appPreferences.privacyShowEncryption.state.value
+  val bridgedIds = PopopxDirectMeshBridgeAck.state.collectAsState().value
   if (showEdited && meta.itemEdited) {
     StatusIconText(painterResource(MR.images.ic_edit), color)
   }
@@ -147,6 +151,17 @@ private fun CIMetaText(
   } else if (meta.msgVerified is MsgVerified.SigMissing) {
     Spacer(Modifier.width(4.dp))
     StatusIconText(painterResource(MR.images.ic_verified_missing), Color.Red)
+  }
+  if (meta.msgUuid != null && meta.msgUuid in bridgedIds) {
+    Spacer(Modifier.width(4.dp))
+    Text(
+      stringResource(MR.strings.cabin_delivery_bridged),
+      color = color,
+      fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = timeStyle
+    )
   }
 
   if (showTimestamp) {
@@ -238,6 +253,11 @@ private fun reserveSpaceForMeta(
   if ((showSignature && meta.msgVerified?.verified == true && signedFileVerified != false) || meta.msgVerified is MsgVerified.SigMissing) {
     appendSpace()
     spaces(iconSpace)
+    space = whiteSpace
+  }
+  if (PopopxDirectMeshBridgeAck.isBridged(meta.msgUuid)) {
+    appendSpace()
+    text(generalGetString(MR.strings.cabin_delivery_bridged))
     space = whiteSpace
   }
   if (showTimestamp) {

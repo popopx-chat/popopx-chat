@@ -80,13 +80,28 @@ object PopopxMeshWipe {
     if (!runCatching { secrets.removeAll(PopopxMeshGroupProtocol.SIGNING_SERVICE) }.getOrDefault(false)) {
       reasons.add("offline groups: the group signing and key service was not fully erased")
     }
+    if (!runCatching { secrets.removeAll(PopopxMeshSecretStore.CONTACT_LINK_SERVICE) }.getOrDefault(false)) {
+      reasons.add("contact links: the scanned contact/mesh_fp table was not fully erased")
+    }
+    if (!runCatching { secrets.removeAll(PopopxMeshSecretStore.CROSS_CHANNEL_DEDUP_SERVICE) }.getOrDefault(false)) {
+      reasons.add("cross-channel dedup: the received-id table was not fully erased")
+    }
     defaults.remove(PopopxMeshSecretStore.PAIRING_POLICY_KEY)
     defaults.remove(PopopxMeshSecretStore.MESH_ENABLED_KEY)
     defaults.remove(PopopxMeshNicknameStore.KEY)
+    defaults.remove(PopopxMeshSecretStore.HOP_TTL_KEY)
+    defaults.remove(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY)
+    defaults.remove(PopopxMeshAdvancedSettings.DEFAULT_HOP_TTL_KEY)
+    defaults.remove(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY)
+    runCatching { PopopxSharedMessageDeduplicator.shared.reset() }
     if (
       defaults.hasKey(PopopxMeshSecretStore.PAIRING_POLICY_KEY) ||
       defaults.hasKey(PopopxMeshSecretStore.MESH_ENABLED_KEY) ||
-      defaults.hasKey(PopopxMeshNicknameStore.KEY)
+      defaults.hasKey(PopopxMeshNicknameStore.KEY) ||
+      defaults.hasKey(PopopxMeshSecretStore.HOP_TTL_KEY) ||
+      defaults.hasKey(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY) ||
+      defaults.hasKey(PopopxMeshAdvancedSettings.DEFAULT_HOP_TTL_KEY) ||
+      defaults.hasKey(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY)
     ) {
       reasons.add("mesh switches: the kill-switch keys survived removal")
     }

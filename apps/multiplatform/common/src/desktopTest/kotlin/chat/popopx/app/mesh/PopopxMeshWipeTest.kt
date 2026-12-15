@@ -116,7 +116,7 @@ class PopopxMeshWipeTest {
       putString(PopopxMeshSecretStore.PAIRING_POLICY_KEY, "manual")
     }
     assertEquals(emptyList(), PopopxMeshWipe.eraseMappings(secrets, defaults))
-    assertEquals(2, secrets.removeAllCalls)
+    assertEquals(4, secrets.removeAllCalls)
     assertEquals(emptyList(), secrets.items.keys.filter { it.startsWith(PopopxMeshSecretStore.IDENTITY_MAP_SERVICE) })
     assertEquals(emptyList(), secrets.items.keys.filter { it.startsWith("chat.popopx.mesh.groups") })
     assertFalse(defaults.hasKey(meshEnabledKey()))
@@ -131,6 +131,8 @@ class PopopxMeshWipeTest {
       listOf(
         "identity map: the mapping service was not fully erased",
         "offline groups: the group signing and key service was not fully erased",
+        "contact links: the scanned contact/mesh_fp table was not fully erased",
+        "cross-channel dedup: the received-id table was not fully erased",
       ),
       reasons,
     )

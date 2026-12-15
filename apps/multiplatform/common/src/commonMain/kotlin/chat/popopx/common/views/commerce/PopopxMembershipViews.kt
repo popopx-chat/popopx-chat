@@ -862,21 +862,29 @@ private fun PopopxExternalCheckoutCard(onCheckout: () -> Unit, onEnterCode: () -
 }
 
 /**
- * The BTCPay channel's own price list: 30/90/365 days, each one tap away from a structured order in the
- * official bot chat. The permanent tier is not renewals and is not offered here (the backend renewed list
- * is exactly these three). A tier without a locally verified price prints the "quoted in chat" sentence
- * rather than a number nobody checked (`PopopxBotSku.fallbackPriceText`).
+ * The BTCPay channel's own price list: exactly two plans, 1 month (`1m`, 30 days, $6.99) and 12 months
+ * (`12m`, 365 days, $49.99), each one tap away from a structured order in the official bot chat. Retired
+ * tiers keep parsing for old orders but are not offered here. A tier without a locally verified price prints
+ * the "quoted in chat" sentence rather than a number nobody checked (`PopopxBotSku.fallbackPriceText`).
  */
 @Composable
 private fun PopopxBotTierCards(botBusy: MutableState<PopopxBotSku?>, place: (PopopxBotSku) -> Unit) {
   PopopxBotSku.badgeTiers.forEach { botSku ->
     val period = botSku.period
     PopopxTierCard(
-      title = if (period != null) stringResource(MR.strings.commerce_bot_tier_days, period.days) else botSku.productId,
+      title = when (botSku) {
+        PopopxBotSku.BADGE_MONTHLY -> stringResource(MR.strings.commerce_bot_tier_one_month)
+        PopopxBotSku.BADGE_ANNUAL -> stringResource(MR.strings.commerce_bot_tier_twelve_months)
+        else -> if (period != null) stringResource(MR.strings.commerce_bot_tier_days, period.days) else botSku.productId
+      },
       note = null,
       badge = null,
       priceText = botSku.fallbackPriceText ?: stringResource(MR.strings.commerce_bot_quote_only),
-      priceSuffix = null,
+      priceSuffix = when (botSku) {
+        PopopxBotSku.BADGE_MONTHLY -> stringResource(MR.strings.popopx_paywall_price_month)
+        PopopxBotSku.BADGE_ANNUAL -> stringResource(MR.strings.popopx_paywall_price_year)
+        else -> null
+      },
       actionText = stringResource(MR.strings.commerce_bot_open),
       enabled = botBusy.value == null,
       loading = botBusy.value == botSku,

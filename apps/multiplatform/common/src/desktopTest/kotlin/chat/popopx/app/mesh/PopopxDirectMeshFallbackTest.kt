@@ -1,0 +1,565 @@
+package chat.popopx.app.mesh
+
+import chat.popopx.common.invite.PopopxMeshFingerprint
+import chat.popopx.common.mesh.PopopxChannelRouteInput
+import chat.popopx.common.mesh.PopopxChannelRoutingPolicy
+import chat.popopx.common.mesh.PopopxChatTransport
+import chat.popopx.common.mesh.PopopxDirectMeshBridgeAck
+import chat.popopx.common.mesh.PopopxDirectMeshChat
+import chat.popopx.common.mesh.PopopxDirectMeshIngress
+import chat.popopx.common.mesh.PopopxMeshBody
+import chat.popopx.common.mesh.PopopxMeshBridgeEnvelope
+import chat.popopx.common.mesh.PopopxMeshBridgePayloadKind
+import chat.popopx.common.mesh.PopopxMeshBridgeService
+import chat.popopx.common.mesh.PopopxMeshConfig
+import chat.popopx.common.mesh.PopopxMeshContactLink
+import chat.popopx.common.mesh.PopopxMeshContactLinkStore
+import chat.popopx.common.mesh.PopopxMeshControlFrame
+import chat.popopx.common.mesh.PopopxMeshEngine
+import chat.popopx.common.mesh.PopopxMeshEvent
+import chat.popopx.common.mesh.PopopxMeshEventHub
+import chat.popopx.common.mesh.PopopxMeshIdentity
+import chat.popopx.common.mesh.PopopxMeshInbound
+import chat.popopx.common.mesh.PopopxMeshPeerID
+import chat.popopx.common.mesh.PopopxMeshBridgedAck
+import chat.popopx.common.mesh.PopopxSMPBridgeDelivering
+import chat.popopx.common.mesh.PopopxSMPBridgeReceipt
+import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.mesh.meshHex
+import chat.popopx.common.mesh.meshHexToBytes
+import chat.popopx.common.model.CIContent
+import chat.popopx.common.model.CIDirection
+import chat.popopx.common.model.CIStatus
+import chat.popopx.common.model.ChatInfo
+import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.Contact
+import chat.popopx.common.model.LinkPreview
+import chat.popopx.common.model.MsgContent
+import chat.popopx.common.model.UserNetworkInfo
+import chat.popopx.common.model.UserNetworkType
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PopopxDirectMeshFallbackTest {
+  private val fpA = "11".repeat(32)
+  private val fpB = "22".repeat(32)
+
+  private fun link(contactId: Long, fingerprint: String, updated: Long, smpIdentity: String = "smp://peer@relay.example/q"): PopopxMeshContactLink =
+    PopopxMeshContactLink(
+      contactId = contactId,
+      meshFingerprint = fingerprint,
+      smpIdentity = smpIdentity,
+      createdAtMillis = updated,
+      updatedAtMillis = updated,
+    )
+
+  private fun route(networkOnline: Boolean, relayReachable: Boolean, links: List<PopopxMeshContactLink>, inRange: Boolean): PopopxChatTransport =
+    runBlocking {
+      PopopxDirectMeshChat.routeForContact(networkOnline, relayReachable, links) { it in setOf(fpA, fpB) && inRange }
+    }
+
+  @Test
+  fun onlineRouteStaysOnlineAndOfflineFallsBackWithoutConfirmation() {
+    val bound = listOf(link(7L, fpA, updated = 100L))
+    var peerProbed = false
+    runBlocking {
+      val online = PopopxDirectMeshChat.routeForContact(true, true, bound) {
+        peerProbed = true
+        true
+      }
+      assertEquals(PopopxChatTransport.ONLINE, online)
+      assertFalse(peerProbed, "online delivery must not need a mesh probe")
+    }
+    assertEquals(PopopxChatTransport.MESH_NEARBY, route(networkOnline = false, relayReachable = false, links = bound, inRange = true))
+    // Relay unreachable while the radio still says online is the same seamless fallback.
+    assertEquals(PopopxChatTransport.MESH_NEARBY, route(networkOnline = true, relayReachable = false, links = bound, inRange = true))
+    // Recovering connectivity returns to the online relay automatically.
+    assertEquals(PopopxChatTransport.ONLINE, route(networkOnline = true, relayReachable = true, links = bound, inRange = false))
+  }
+
+  @Test
+  fun offlineWithoutBindingOrCoverageFallsToOffline() {
+    val bound = listOf(link(7L, fpA, updated = 100L))
+    assertEquals(PopopxChatTransport.OFFLINE, route(false, false, bound, inRange = false))
+    assertEquals(PopopxChatTransport.OFFLINE, route(false, false, emptyList(), inRange = true))
+    assertEquals(
+      PopopxChatTransport.OFFLINE,
+      route(false, false, listOf(link(7L, "not-a-fingerprint", updated = 100L)), inRange = true),
+    )
+    // An invalid newer row is skipped in favour of the newest valid binding.
+    assertEquals(
+      PopopxChatTransport.MESH_NEARBY,
+      route(
+        false,
+        false,
+        listOf(link(7L, "not-a-fingerprint", updated = 300L), link(7L, fpA, updated = 200L)),
+        inRange = true,
+      ),
+    )
+  }
+
+  @Test
+  fun routingPolicyNormalizesTheBoundFingerprintAndReportsNearbyMesh() {
+    fun input(networkOnline: Boolean, reachable: Boolean, fp: String?, inRange: Boolean) =
+      PopopxChannelRoutingPolicy.route(
+        PopopxChannelRouteInput(
+          networkOnline = networkOnline,
+          relayReachable = reachable,
+          boundMeshFingerprint = fp,
+          meshPeerInRange = inRange,
+        )
+      )
+    assertEquals(PopopxChatTransport.ONLINE, input(true, true, null, false))
+    assertEquals(PopopxChatTransport.MESH_NEARBY, input(false, false, fpA.uppercase(), true))
+    assertTrue(PopopxChatTransport.MESH_NEARBY.isNearbyMesh)
+    assertFalse(PopopxChatTransport.ONLINE.isNearbyMesh)
+    assertEquals(PopopxChatTransport.OFFLINE, input(false, false, "bad", true))
+    assertEquals(PopopxChatTransport.OFFLINE, input(false, false, null, true))
+  }
+
+  @Test
+  fun networkOnlineRequiresAnActualInterface() {
+    assertTrue(PopopxDirectMeshChat.networkOnline(UserNetworkInfo(UserNetworkType.WIFI, online = true)))
+    assertTrue(PopopxDirectMeshChat.networkOnline(UserNetworkInfo(UserNetworkType.CELLULAR, online = true)))
+    assertFalse(PopopxDirectMeshChat.networkOnline(UserNetworkInfo(UserNetworkType.NONE, online = true)))
+    assertFalse(PopopxDirectMeshChat.networkOnline(UserNetworkInfo(UserNetworkType.WIFI, online = false)))
+  }
+
+  @Test
+  fun onlyPlainDirectTextCanTakeTheMeshFallback() {
+    val direct = ChatInfo.Direct(Contact.sampleData.copy(contactId = 7L))
+    val ok = PopopxDirectMeshChat.directFallbackText(
+      chatInfo = direct,
+      mc = MsgContent.MCText("hello offline"),
+      quoted = null,
+      file = null,
+      live = false,
+      ttl = null,
+      mentions = emptyMap(),
+      sign = false,
+    )
+    assertEquals("hello offline", ok)
+    assertEquals(
+      "https://smp1.example.invalid/a#k",
+      PopopxDirectMeshChat.directFallbackText(
+        direct,
+        MsgContent.MCLink("https://smp1.example.invalid/a#k", LinkPreview.sampleData),
+        null,
+        null,
+        false,
+        null,
+        emptyMap(),
+        false,
+      ),
+    )
+    assertNull(
+      PopopxDirectMeshChat.directFallbackText(
+        ChatInfo.Group.sampleData, MsgContent.MCText("hi"), null, null, false, null, emptyMap(), false,
+      )
+    )
+    assertNull(
+      PopopxDirectMeshChat.directFallbackText(
+        direct, MsgContent.MCText("   "), null, null, false, null, emptyMap(), false,
+      )
+    )
+    assertNull(
+      PopopxDirectMeshChat.directFallbackText(
+        direct, MsgContent.MCImage("", "img"), null, null, false, null, emptyMap(), false,
+      )
+    )
+    assertNull(PopopxDirectMeshChat.directFallbackText(direct, MsgContent.MCText("hi"), 1L, null, false, null, emptyMap(), false))
+    assertNull(PopopxDirectMeshChat.directFallbackText(direct, MsgContent.MCText("hi"), null, Any(), false, null, emptyMap(), false))
+    assertNull(PopopxDirectMeshChat.directFallbackText(direct, MsgContent.MCText("hi"), null, null, true, null, emptyMap(), false))
+    assertNull(PopopxDirectMeshChat.directFallbackText(direct, MsgContent.MCText("hi"), null, null, false, 30, emptyMap(), false))
+    assertNull(PopopxDirectMeshChat.directFallbackText(direct, MsgContent.MCText("hi"), null, null, false, null, mapOf("1" to 2L), false))
+    assertNull(PopopxDirectMeshChat.directFallbackText(direct, MsgContent.MCText("hi"), null, null, false, null, emptyMap(), true))
+  }
+
+  @Test
+  fun sentAndReceivedItemsCarryStableMessageUuids() {
+    val sent = PopopxDirectMeshChat.sentItem("sent", "uuid-sent", itemId = -101L, timestampMillis = 1_700_000_000_123L)
+    assertTrue(sent.chatDir is CIDirection.DirectSnd)
+    assertEquals(-101L, sent.meta.itemId)
+    assertEquals("sent", sent.meta.itemText)
+    assertEquals("uuid-sent", sent.meta.msgUuid)
+    assertEquals(Instant.fromEpochMilliseconds(1_700_000_000_123L), sent.meta.itemTs)
+    assertTrue(sent.meta.itemStatus is CIStatus.SndNew)
+    val sentContent = sent.content as CIContent.SndMsgContent
+    assertTrue(sentContent.msgContent is MsgContent.MCText)
+    assertEquals("sent", (sentContent.msgContent as MsgContent.MCText).text)
+
+    val received = PopopxDirectMeshChat.receivedItem("received", "uuid-recv", itemId = -102L, timestampMillis = 1_700_000_000_456L)
+    assertTrue(received.chatDir is CIDirection.DirectRcv)
+    assertEquals(-102L, received.meta.itemId)
+    assertEquals("uuid-recv", received.meta.msgUuid)
+    assertEquals(Instant.fromEpochMilliseconds(1_700_000_000_456L), received.meta.itemTs)
+    assertTrue(received.meta.itemStatus is CIStatus.RcvNew)
+    val receivedContent = received.content as CIContent.RcvMsgContent
+    assertTrue(receivedContent.msgContent is MsgContent.MCText)
+    assertEquals("received", (receivedContent.msgContent as MsgContent.MCText).text)
+  }
+
+  private class RecordingDeliverer : PopopxSMPBridgeDelivering {
+    val delivered = CopyOnWriteArrayList<PopopxMeshBridgeEnvelope>()
+    @Volatile var result: Result<PopopxSMPBridgeReceipt> =
+      Result.success(PopopxSMPBridgeReceipt(relayReference = "relay-ref-1"))
+
+    override suspend fun deliverBridgeEnvelope(envelope: PopopxMeshBridgeEnvelope): Result<PopopxSMPBridgeReceipt> {
+      delivered.add(envelope)
+      return result
+    }
+  }
+
+  private class DuplexPair(
+    val a: PopopxMeshEngine,
+    val b: PopopxMeshEngine,
+    val wireA: DuplexMeshWire,
+    val wireB: DuplexMeshWire,
+    val eventsA: EventLog,
+    val eventsB: EventLog,
+  ) {
+    suspend fun start() {
+      a.start()
+      b.start()
+      eventsA.drain()
+      eventsB.drain()
+      a.beginHandshake(b.localMeshPublicKeyHex)
+      withTimeout(5_000) {
+        while (a.meshPublicKeyHexForFingerprint(b.localMeshFingerprintHex) == null) delay(10)
+      }
+    }
+
+    suspend fun stop() {
+      a.stop()
+      b.stop()
+      a.shutdown()
+      b.shutdown()
+    }
+  }
+
+  private fun pair(
+    bridgeService: PopopxMeshBridgeService? = null,
+  ): DuplexPair {
+    val wireA = DuplexMeshWire(mtu = 4096)
+    val wireB = DuplexMeshWire(mtu = 4096)
+    wireA.peer = wireB
+    wireB.peer = wireA
+    val hubA = PopopxMeshEventHub()
+    val hubB = PopopxMeshEventHub()
+    val config = PopopxMeshConfig(connectTimeout = 1.0)
+    val a = PopopxMeshEngine(
+      config = config,
+      transport = wireA,
+      hub = hubA,
+      secrets = FakeMeshSecrets(),
+      nowMillis = { System.currentTimeMillis() },
+      relayDelay = { 0.0 },
+    )
+    val b = PopopxMeshEngine(
+      config = config,
+      transport = wireB,
+      hub = hubB,
+      secrets = FakeMeshSecrets(),
+      nowMillis = { System.currentTimeMillis() },
+      relayDelay = { 0.0 },
+      bridgeService = bridgeService,
+    )
+    return DuplexPair(a, b, wireA, wireB, EventLog(hubA.subscribe()), EventLog(hubB.subscribe()))
+  }
+
+  private suspend fun awaitBridgedAck(events: EventLog, messageId: String): PopopxMeshEvent.BridgedAck =
+    withTimeout(5_000) {
+      while (true) {
+        val event = events.channel.receive()
+        if (event is PopopxMeshEvent.BridgedAck && event.ack.messageId == messageId) {
+          return@withTimeout event
+        }
+      }
+      error("unreachable")
+    }
+
+  @Test
+  fun sendOverMeshFillsSmpBridgeAndProductionDelivererAcksBridged() = runBlocking {
+    val deliverer = RecordingDeliverer()
+    val bridge = PopopxMeshBridgeService(
+      enabledProvider = { true },
+      onlineProvider = { true },
+      deliverer = deliverer,
+    )
+    val pair = pair(bridge)
+    try {
+      pair.start()
+      val binding = assertNotNull(
+        PopopxMeshContactLinkStore(FakeMeshSecrets()).bind(
+          42L,
+          pair.b.localMeshFingerprintHex,
+          "smp://peer-b@relay.example/queue",
+          nowMillis = 100L,
+        )
+      )
+
+      val sent = withTimeout(5_000) {
+        PopopxDirectMeshChat.sendText(
+          engine = pair.a,
+          link = binding,
+          text = "offline hello",
+          messageId = "direct-msg-1",
+          itemId = -99L,
+          timestampMillis = 1_700_000_000_123L,
+        )
+      }
+      assertTrue(sent.chatDir is CIDirection.DirectSnd)
+      assertEquals("direct-msg-1", sent.meta.msgUuid)
+      assertEquals("offline hello", sent.meta.itemText)
+
+      val inbound = awaitMeshText(pair.eventsB, "offline hello")
+      assertEquals("direct-msg-1", inbound.inbound.messageId)
+      assertEquals(pair.a.localMeshPublicKeyHex, inbound.inbound.senderMeshPublicKey?.meshHex())
+      val senderKey = assertNotNull(inbound.inbound.senderMeshPublicKey)
+      assertEquals(
+        PopopxMeshIdentity.fingerprintHex(senderKey),
+        PopopxDirectMeshChat.senderFingerprintHex(inbound.inbound),
+      )
+      assertNull(PopopxDirectMeshChat.newestLink(emptyList()))
+
+      val bridged = awaitBridgedAck(pair.eventsA, "direct-msg-1")
+      assertTrue(bridged.ack.accepted)
+
+      val carried = deliverer.delivered.single()
+      assertEquals("direct-msg-1", carried.messageId)
+      assertEquals("direct-msg-1", carried.packetId)
+      assertEquals("smp://peer-b@relay.example/queue", carried.smpHeader.relayAddress)
+      assertEquals("peer-b", carried.smpHeader.recipientKey)
+      assertEquals("queue", carried.smpHeader.queueID)
+      assertTrue("offline hello".encodeToByteArray().contentEquals(carried.ciphertext))
+      assertEquals(PopopxMeshBridgePayloadKind.TEXT, carried.payloadKind)
+      assertFalse(carried.localMeshOnly)
+      assertEquals(5, carried.hopTTL)
+    } finally {
+      pair.stop()
+    }
+  }
+
+  @Test
+  fun localMeshOnlyAndMissingTargetNeverAttemptBridge() = runBlocking {
+    val deliverer = RecordingDeliverer()
+    val bridge = PopopxMeshBridgeService(
+      enabledProvider = { true },
+      onlineProvider = { true },
+      deliverer = deliverer,
+    )
+    val pair = pair(bridge)
+    try {
+      pair.start()
+      val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+      val bound = assertNotNull(
+        store.bind(43L, pair.b.localMeshFingerprintHex, "smp://peer-b@relay.example/queue", nowMillis = 100L)
+      )
+      withTimeout(5_000) {
+        PopopxDirectMeshChat.sendOverMesh(
+          engine = pair.a,
+          link = bound,
+          text = "local only",
+          messageId = "local-1",
+          localMeshOnly = true,
+        )
+      }
+      awaitMeshText(pair.eventsB, "local only")
+      delay(100)
+      assertTrue(deliverer.delivered.isEmpty())
+      assertTrue(pair.eventsA.drain().none { it is PopopxMeshEvent.BridgedAck })
+
+      val noTarget = assertNotNull(
+        store.bind(44L, pair.b.localMeshFingerprintHex, "https://not-an-smp-link.example", nowMillis = 101L)
+      )
+      withTimeout(5_000) {
+        PopopxDirectMeshChat.sendOverMesh(
+          engine = pair.a,
+          link = noTarget,
+          text = "no bridge target",
+          messageId = "no-target-1",
+        )
+      }
+      awaitMeshText(pair.eventsB, "no bridge target")
+      delay(100)
+      assertTrue(deliverer.delivered.isEmpty())
+    } finally {
+      pair.stop()
+    }
+  }
+
+  @Test
+  fun sendOverMeshRejectsUnknownOrInvalidFingerprintBeforeSending() = runBlocking {
+    val pair = pair()
+    try {
+      pair.start()
+      val sentBefore = pair.wireA.sent.size
+      val unknown = link(45L, "ab".repeat(32), updated = 1L)
+      assertFailsWith<IllegalArgumentException> {
+        PopopxDirectMeshChat.sendOverMesh(pair.a, unknown, "nobody home", messageId = "unknown-1")
+      }
+      val invalid = link(46L, "not-a-key", updated = 1L)
+      assertFailsWith<IllegalArgumentException> {
+        PopopxDirectMeshChat.sendOverMesh(pair.a, invalid, "bad", messageId = "invalid-1")
+      }
+      assertEquals(sentBefore, pair.wireA.sent.size)
+    } finally {
+      pair.stop()
+    }
+  }
+
+  private fun inboundEvent(
+    peer: PopopxMeshIdentity,
+    messageId: String,
+    body: PopopxMeshBody,
+    broadcast: Boolean = false,
+    receivedAtMillis: Long = 1_700_000_000_000L,
+  ): PopopxMeshEvent.Inbound {
+    val keyBytes = requireNotNull(peer.meshPublicKeyHex.meshHexToBytes())
+    return PopopxMeshEvent.Inbound(
+      PopopxMeshInbound(
+        messageId = messageId,
+        sender = PopopxMeshPeerID.fromPublicKey(keyBytes),
+        senderMeshPublicKey = keyBytes,
+        recipient = null,
+        hopCount = 0,
+        isBroadcast = broadcast,
+        receivedAtMillis = receivedAtMillis,
+        body = body,
+      )
+    )
+  }
+
+  @Test
+  fun ingressDeliversBoundTextOnceAndHandlesBridgedAck() = runBlocking {
+    val peer = PopopxMeshIdentity.generate()
+    val fp = peer.meshFingerprintHex
+    val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+    assertNotNull(store.bind(7L, fp, "smp://peer@relay.example/q", nowMillis = 10L))
+    val delivered = CopyOnWriteArrayList<Pair<Long, ChatItem>>()
+    var accept = true
+    val ingress = PopopxDirectMeshIngress(
+      hub = PopopxMeshEventHub(),
+      links = { store },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      deliver = { contactId, item ->
+        if (accept) delivered.add(contactId to item)
+        accept
+      },
+    )
+    PopopxDirectMeshBridgeAck.clear()
+    try {
+      val event = inboundEvent(peer, "mesh-msg-1", PopopxMeshBody.Text("hi mesh"), receivedAtMillis = 1_700_000_000_777L)
+      assertTrue(ingress.ingest(event))
+      assertEquals(1, delivered.size)
+      assertEquals(7L, delivered.first().first)
+      val item = delivered.first().second
+      assertTrue(item.chatDir is CIDirection.DirectRcv)
+      assertEquals("mesh-msg-1", item.meta.msgUuid)
+      assertEquals("hi mesh", item.meta.itemText)
+      assertEquals(Instant.fromEpochMilliseconds(1_700_000_000_777L), item.meta.itemTs)
+
+      // A second copy of the same id is rejected without invoking delivery again.
+      assertFalse(ingress.ingest(event))
+      assertEquals(1, delivered.size)
+
+      // Failed delivery stays retryable because the id was not marked seen.
+      accept = false
+      val retryEvent = inboundEvent(peer, "mesh-msg-2", PopopxMeshBody.Text("retry me"))
+      assertFalse(ingress.ingest(retryEvent))
+      accept = true
+      assertTrue(ingress.ingest(retryEvent))
+      assertEquals(2, delivered.size)
+      assertFalse(ingress.ingest(retryEvent))
+
+      // Broadcasts, unknown senders, delivery acks and non-inbound events are ignored.
+      assertFalse(ingress.ingest(inboundEvent(peer, "broadcast-1", PopopxMeshBody.Text("b"), broadcast = true)))
+      val foreign = PopopxMeshIdentity.generate()
+      assertFalse(ingress.ingest(inboundEvent(foreign, "foreign-1", PopopxMeshBody.Text("f"))))
+      assertFalse(ingress.ingest(inboundEvent(peer, "ack-1", PopopxMeshBody.Control(PopopxMeshControlFrame.DeliveryAck("mesh-msg-1")))))
+      assertFalse(ingress.ingest(PopopxMeshEvent.BluetoothState(chat.popopx.common.mesh.PopopxBluetoothState.POWERED_ON)))
+      assertEquals(2, delivered.size)
+
+      // A bridged receipt marks the sender's original message id, not the ack envelope's own id.
+      assertTrue(ingress.ingest(inboundEvent(peer, "ack-envelope-id", PopopxMeshBody.Control(PopopxMeshControlFrame.BridgedAck("mesh-msg-1")))))
+      assertTrue(PopopxDirectMeshBridgeAck.isBridged("mesh-msg-1"))
+      assertTrue("mesh-msg-1" in PopopxDirectMeshBridgeAck.state.value)
+      assertFalse(PopopxDirectMeshBridgeAck.isBridged("ack-envelope-id"))
+      assertFalse(PopopxDirectMeshBridgeAck.isBridged(null))
+
+      // Engine-published BridgedAck events follow the same accepted-only rule.
+      assertTrue(ingress.ingest(PopopxMeshEvent.BridgedAck(PopopxMeshBridgedAck(messageId = "event-msg-1", accepted = true))))
+      assertTrue(PopopxDirectMeshBridgeAck.isBridged("event-msg-1"))
+      assertFalse(ingress.ingest(PopopxMeshEvent.BridgedAck(PopopxMeshBridgedAck(messageId = "event-msg-2", accepted = false))))
+      assertFalse(PopopxDirectMeshBridgeAck.isBridged("event-msg-2"))
+    } finally {
+      PopopxDirectMeshBridgeAck.clear()
+    }
+  }
+
+  @Test
+  fun bridgeAckStateTrimsDedupesAndCapsItsMemory() {
+    PopopxDirectMeshBridgeAck.clear()
+    try {
+      PopopxDirectMeshBridgeAck.mark("  id-1  ")
+      PopopxDirectMeshBridgeAck.mark("id-1")
+      PopopxDirectMeshBridgeAck.mark("")
+      assertEquals(setOf("id-1"), PopopxDirectMeshBridgeAck.state.value)
+      assertTrue(PopopxDirectMeshBridgeAck.isBridged("id-1"))
+      assertFalse(PopopxDirectMeshBridgeAck.isBridged("id-2"))
+
+      val total = 1_030
+      for (i in 2..total) PopopxDirectMeshBridgeAck.mark("id-$i")
+      assertEquals(1_024, PopopxDirectMeshBridgeAck.state.value.size)
+      assertFalse(PopopxDirectMeshBridgeAck.isBridged("id-1"))
+      assertTrue(PopopxDirectMeshBridgeAck.isBridged("id-$total"))
+      PopopxDirectMeshBridgeAck.clear()
+      assertTrue(PopopxDirectMeshBridgeAck.state.value.isEmpty())
+    } finally {
+      PopopxDirectMeshBridgeAck.clear()
+    }
+  }
+
+  @Test
+  fun ingressPumpDeliversPublishedEventsAndStopsCleanly() = runBlocking {
+    val peer = PopopxMeshIdentity.generate()
+    val fp = peer.meshFingerprintHex
+    val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+    assertNotNull(store.bind(9L, fp, "smp://peer@relay.example/q", nowMillis = 10L))
+    val delivered = CopyOnWriteArrayList<Pair<Long, ChatItem>>()
+    val hub = PopopxMeshEventHub()
+    val ingress = PopopxDirectMeshIngress(
+      hub = hub,
+      links = { store },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      deliver = { contactId, item ->
+        delivered.add(contactId to item)
+        true
+      },
+    )
+    try {
+      ingress.start()
+      assertTrue(ingress.isPumping)
+      hub.publish(inboundEvent(peer, "pump-1", PopopxMeshBody.Text("pumped")))
+      withTimeout(5_000) {
+        while (delivered.isEmpty()) delay(10)
+      }
+      assertEquals(9L, delivered.single().first)
+      assertEquals("pump-1", delivered.single().second.meta.msgUuid)
+      assertEquals("pumped", delivered.single().second.meta.itemText)
+    } finally {
+      ingress.stop()
+    }
+    assertFalse(ingress.isPumping)
+  }
+}

@@ -155,6 +155,17 @@ class PopopxMeshSecretStore(
     /** `IdentityMappingStore.swift:112`, erased with the mapping table and owned by the pairing layer. */
     const val PAIRING_POLICY_KEY: String = "chat.popopx.mesh.pairingPolicy"
 
+    const val HOP_TTL_KEY: String = "chat.popopx.mesh.hopTtl"
+    const val BRIDGE_ENABLED_KEY: String = "chat.popopx.mesh.bridgeEnabled"
+
+    /** Durable scanned-contact links: contactId <-> mesh_fp (+ the peer's SMP identity). */
+    const val CONTACT_LINK_SERVICE: String = "chat.popopx.mesh.contact-links"
+    const val CONTACT_LINK_ACCOUNT: String = "contact-links.v1"
+
+    /** Shared received-message id table claimed by both the BLE mesh and SMP ingress paths. */
+    const val CROSS_CHANNEL_DEDUP_SERVICE: String = "chat.popopx.mesh.cross-channel-dedup"
+    const val CROSS_CHANNEL_DEDUP_ACCOUNT: String = "received-ids.v1"
+
     private const val SEPARATOR = ","
 
     /** Unkeyed: the four call sites below are the only readers, and the shape must stay comparable to iOS. */

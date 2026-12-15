@@ -9,11 +9,11 @@ import kotlinx.serialization.Serializable
 // loop (the order request the app sends and the signed receipt the bot answers with), and the local order ledger
 // that makes "one order, one activation" answerable without a server.
 //
-// ### Why the catalog is its own list, and where it overlaps the store's
-// The Play lane (`PopopxBilling.kt`) sells seven SKUs; the bot sells those same seven product ids (so one
-// entitlement has one id across channels) plus the two tiers Play does not carry: the 90-day pass and the
-// permanent one. A receipt names a product id, and [PopopxBotSku.fromProductId] is the only reading of it; a
-// product id outside this list is refused at parse time, before any money question is asked.
+// ### Why the catalog is its own list, and what it still parses
+// The bot now sells exactly two badge plans: 1 month (`1m`, $6.99) and 12 months (`12m`, $49.99). Their product
+// ids are shared with the Play lane (`PopopxBilling.kt`) so one entitlement has one id across channels. The
+// retired quarterly, lifetime and credit product ids keep their enum entries so orders and receipts placed before
+// the trim still parse and activate, but they carry no fallback price and are not offered on the paywall.
 //
 // ### The two tokens
 // Both are `popopx://btcpay?…` queries and differ in `kind`:
@@ -47,17 +47,25 @@ enum class PopopxBotSku(
   val creditsAmount: Int?,
   val fallbackPriceText: String?,
 ) {
-  BADGE_MONTHLY("com.popopx.badge.node.monthly", PopopxNodeBadgePeriod.MONTHLY, null, "$29.99"),
-  BADGE_QUARTERLY("com.popopx.badge.node.quarterly", PopopxNodeBadgePeriod.QUARTERLY, null, "$69.99"),
-  BADGE_ANNUAL("com.popopx.badge.node.annual", PopopxNodeBadgePeriod.ANNUAL, null, "$129.99"),
-  BADGE_LIFETIME("com.popopx.badge.node.lifetime", PopopxNodeBadgePeriod.LIFETIME, null, "$199.99"),
-  CREDITS_100("com.popopx.credits.100", null, 100, "$9.99"),
-  CREDITS_500("com.popopx.credits.500", null, 500, "$29.99"),
-  CREDITS_2000("com.popopx.credits.2000", null, 2_000, "$99.99"),
+  BADGE_MONTHLY("com.popopx.badge.node.monthly", PopopxNodeBadgePeriod.MONTHLY, null, "$6.99"),
+  BADGE_QUARTERLY("com.popopx.badge.node.quarterly", PopopxNodeBadgePeriod.QUARTERLY, null, null),
+  BADGE_ANNUAL("com.popopx.badge.node.annual", PopopxNodeBadgePeriod.ANNUAL, null, "$49.99"),
+  BADGE_LIFETIME("com.popopx.badge.node.lifetime", PopopxNodeBadgePeriod.LIFETIME, null, null),
+  CREDITS_100("com.popopx.credits.100", null, 100, null),
+  CREDITS_500("com.popopx.credits.500", null, 500, null),
+  CREDITS_2000("com.popopx.credits.2000", null, 2_000, null),
   ;
 
   val isBadge: Boolean get() = period != null
   val isCredits: Boolean get() = creditsAmount != null
+
+  /** The plan code the bot writes into `POPOPX_ORDER_CARD`: offered tiers use `1m`/`12m`, legacy ids stay raw. */
+  val planCode: String
+    get() = when (this) {
+      BADGE_MONTHLY -> "1m"
+      BADGE_ANNUAL -> "12m"
+      else -> productId
+    }
 
   companion object {
     /** One order buys at most this many units; the wire form refuses more rather than capping it. */
@@ -66,11 +74,11 @@ enum class PopopxBotSku(
     fun fromProductId(productId: String): PopopxBotSku? = entries.firstOrNull { it.productId == productId }
 
     /**
-     * The renewal list the paywall offers: exactly the three tiers the BTCPay bot renews on (30/90/365 days).
-     * The permanent tier keeps its enum entry and its invoice name so an order placed before this trim still
-     * parses and activates; it is simply no longer offered.
+     * The paywall offers exactly the two plans the BTCPay bot sells: 1 month (`1m`, 30 days) and 12 months
+     * (`12m`, 365 days). Retired tiers keep their enum entries and invoice names so old orders still parse and
+     * activate, but they are no longer offered.
      */
-    val badgeTiers: List<PopopxBotSku> = listOf(BADGE_MONTHLY, BADGE_QUARTERLY, BADGE_ANNUAL)
+    val badgeTiers: List<PopopxBotSku> = listOf(BADGE_MONTHLY, BADGE_ANNUAL)
     val creditPacks: List<PopopxBotSku> = entries.filter { it.isCredits }
   }
 }

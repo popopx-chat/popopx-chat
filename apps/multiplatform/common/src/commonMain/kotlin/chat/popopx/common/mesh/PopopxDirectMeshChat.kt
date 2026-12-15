@@ -1,0 +1,323 @@
+package chat.popopx.common.mesh
+
+import chat.popopx.common.invite.PopopxMeshFingerprint
+import chat.popopx.common.model.CIContent
+import chat.popopx.common.model.CIDirection
+import chat.popopx.common.model.CIMeta
+import chat.popopx.common.model.CIStatus
+import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.ChatInfo
+import chat.popopx.common.model.MsgContent
+import chat.popopx.common.model.UserNetworkInfo
+import chat.popopx.common.model.UserNetworkType
+import chat.popopx.common.platform.chatModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.Instant
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Direct-chat glue for the online-to-mesh fallback: route resolution, the local sent/received ChatItem
+ * shape the existing chat list already renders, and the durable identity fields the cross-channel
+ * dedup table keys on.
+ */
+object PopopxDirectMeshChat {
+  private val nextItemId = AtomicLong(-8_000_000_000L)
+
+  fun nextLocalItemId(): Long = nextItemId.getAndDecrement()
+
+  fun newMessageId(): String = UUID.randomUUID().toString().lowercase()
+
+  fun networkOnline(info: UserNetworkInfo): Boolean =
+    info.online && info.networkType != UserNetworkType.NONE
+
+  fun newestLink(links: List<PopopxMeshContactLink>): PopopxMeshContactLink? =
+    links
+      .filter { PopopxMeshFingerprint.normalize(it.meshFingerprint) != null }
+      .maxByOrNull { it.updatedAtMillis }
+
+  suspend fun routeForContact(
+    networkOnline: Boolean,
+    relayReachable: Boolean,
+    links: List<PopopxMeshContactLink>,
+    peerInRange: suspend (String) -> Boolean,
+  ): PopopxChatTransport {
+    val fingerprint = newestLink(links)?.meshFingerprint
+    val online = networkOnline && relayReachable
+    val inRange = if (!online && fingerprint != null) peerInRange(fingerprint) else false
+    return PopopxChannelRoutingPolicy.route(
+      PopopxChannelRouteInput(
+        networkOnline = networkOnline,
+        relayReachable = relayReachable,
+        boundMeshFingerprint = fingerprint,
+        meshPeerInRange = inRange,
+      )
+    )
+  }
+
+  fun directFallbackText(
+    chatInfo: ChatInfo,
+    mc: MsgContent,
+    quoted: Long?,
+    file: Any?,
+    live: Boolean,
+    ttl: Int?,
+    mentions: Map<String, Long>,
+    sign: Boolean,
+  ): String? {
+    if (chatInfo !is ChatInfo.Direct) return null
+    if (quoted != null || file != null || live || ttl != null || sign || mentions.isNotEmpty()) return null
+    if (mc !is MsgContent.MCText && mc !is MsgContent.MCLink) return null
+    return mc.text.takeIf { it.isNotBlank() }
+  }
+
+  fun sentItem(
+    text: String,
+    messageId: String,
+    itemId: Long = nextLocalItemId(),
+    timestampMillis: Long = System.currentTimeMillis(),
+    status: CIStatus = CIStatus.SndNew(),
+  ): ChatItem {
+    val ts = Instant.fromEpochMilliseconds(timestampMillis)
+    return ChatItem(
+      chatDir = CIDirection.DirectSnd(),
+      meta = CIMeta.getSample(
+        id = itemId,
+        ts = ts,
+        text = text,
+        status = status,
+        msgUuid = messageId,
+      ),
+      content = CIContent.SndMsgContent(msgContent = MsgContent.MCText(text)),
+      quotedItem = null,
+      reactions = emptyList(),
+      file = null,
+    )
+  }
+
+  fun receivedItem(
+    text: String,
+    messageId: String,
+    itemId: Long = nextLocalItemId(),
+    timestampMillis: Long = System.currentTimeMillis(),
+    status: CIStatus = CIStatus.RcvNew(),
+  ): ChatItem {
+    val ts = Instant.fromEpochMilliseconds(timestampMillis)
+    return ChatItem(
+      chatDir = CIDirection.DirectRcv(),
+      meta = CIMeta.getSample(
+        id = itemId,
+        ts = ts,
+        text = text,
+        status = status,
+        msgUuid = messageId,
+      ),
+      content = CIContent.RcvMsgContent(msgContent = MsgContent.MCText(text)),
+      quotedItem = null,
+      reactions = emptyList(),
+      file = null,
+    )
+  }
+
+  fun senderFingerprintHex(inbound: PopopxMeshInbound): String? {
+    val publicKey = inbound.senderMeshPublicKey ?: return null
+    if (publicKey.size != PopopxMeshIdentity.KEY_BYTE_COUNT) return null
+    return PopopxMeshIdentity.fingerprintHex(publicKey)
+  }
+
+  /**
+   * Seals one direct text envelope over the mounted mesh engine. The envelope id is also the message
+   * uuid the local row carries, so a copy delivered later over SMP can be deduplicated by the same
+   * value. A valid SMP target is attached whenever the contact link carries one and the privacy lock
+   * is off; offline nodes still send the same envelope and a later online node may bridge it.
+   */
+  suspend fun sendOverMesh(
+    engine: PopopxMeshEngine,
+    link: PopopxMeshContactLink,
+    text: String,
+    messageId: String = newMessageId(),
+    itemId: Long = nextLocalItemId(),
+    timestampMillis: Long = System.currentTimeMillis(),
+    localMeshOnly: Boolean = false,
+  ): ChatItem {
+    val fingerprint = PopopxMeshFingerprint.normalize(link.meshFingerprint)
+      ?: throw IllegalArgumentException("invalid mesh fingerprint")
+    val publicKeyHex = engine.meshPublicKeyHexForFingerprint(fingerprint)
+      ?: throw IllegalArgumentException("mesh peer not observed for fingerprint")
+    val ciphertext = text.encodeToByteArray()
+    val header = PopopxMeshSMPDeliveryTarget.header(link.smpIdentity)
+    val attachment = if (
+      !localMeshOnly &&
+      header != null &&
+      ciphertext.isNotEmpty() &&
+      ciphertext.size <= PopopxMeshBridgeLimits.maxCiphertextBytes &&
+      messageId.encodeToByteArray().size <= PopopxMeshBridgeLimits.maxMessageIdBytes
+    ) {
+      PopopxMeshSMPBridgeAttachment(
+        smpHeader = header,
+        ciphertext = ciphertext,
+        payloadKind = PopopxMeshBridgePayloadKind.TEXT,
+      )
+    } else null
+    val envelope = PopopxMeshEnvelope.text(
+      id = messageId,
+      body = text,
+      localMeshOnly = localMeshOnly,
+      smpBridge = attachment,
+    )
+    engine.send(envelope, publicKeyHex)
+    return sentItem(text, messageId, itemId, timestampMillis)
+  }
+
+  suspend fun sendText(
+    engine: PopopxMeshEngine,
+    link: PopopxMeshContactLink,
+    text: String,
+    messageId: String = newMessageId(),
+    itemId: Long = nextLocalItemId(),
+    timestampMillis: Long = System.currentTimeMillis(),
+    localMeshOnly: Boolean = false,
+  ): ChatItem = sendOverMesh(
+    engine = engine,
+    link = link,
+    text = text,
+    messageId = messageId,
+    itemId = itemId,
+    timestampMillis = timestampMillis,
+    localMeshOnly = localMeshOnly,
+  )
+}
+
+/** Process-wide receipt state for direct chat messages acknowledged as bridged by an online mesh node. */
+object PopopxDirectMeshBridgeAck {
+  private const val MAX_IDS = 1024
+  private val ids = MutableStateFlow<Set<String>>(emptySet())
+
+  val state: StateFlow<Set<String>> get() = ids
+
+  fun mark(messageId: String) {
+    val id = messageId.trim()
+    if (id.isEmpty()) return
+    ids.update { current ->
+      when {
+        id in current -> current
+        current.size >= MAX_IDS -> (current.drop(1) + id).toSet()
+        else -> current + id
+      }
+    }
+  }
+
+  fun isBridged(messageId: String?): Boolean {
+    val id = messageId?.trim().orEmpty()
+    return id.isNotEmpty() && id in ids.value
+  }
+
+  fun clear() {
+    ids.value = emptySet()
+  }
+}
+
+/**
+ * Subscribes to the mesh event hub and turns sealed direct-chat frames into chat items for the
+ * contact bound to the sender's `mesh_fp`. Events that are not 1:1 text/ack for a bound contact are
+ * ignored here — the Cabin store consumes the same fan-out independently.
+ */
+class PopopxDirectMeshIngress(
+  private val hub: PopopxMeshEventHub = PopopxMeshEventHub.shared,
+  private val links: () -> PopopxMeshContactLinkStore = {
+    PopopxMeshContactLinkStore(PopopxMeshSecretStore())
+  },
+  private val dedup: PopopxSharedMessageDeduplicator = PopopxSharedMessageDeduplicator.shared,
+  private val deliver: suspend (contactId: Long, item: ChatItem) -> Boolean,
+) {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  private var pump: Job? = null
+  private var stream: Channel<PopopxMeshEvent>? = null
+
+  val isPumping: Boolean get() = pump?.isActive == true
+
+  fun start() {
+    if (isPumping) return
+    val channel = hub.subscribe()
+    stream = channel
+    pump = scope.launch {
+      for (event in channel) runCatching { ingest(event) }
+    }
+  }
+
+  fun stop() {
+    pump?.cancel()
+    pump = null
+    stream?.close()
+    stream = null
+  }
+
+  private fun alreadySeen(messageId: String): Boolean = dedup.contains(messageId)
+
+  private fun markSeen(messageId: String) {
+    dedup.record(messageId)
+  }
+
+  suspend fun ingest(event: PopopxMeshEvent): Boolean {
+    if (event is PopopxMeshEvent.BridgedAck) {
+      if (!event.ack.accepted) return false
+      PopopxDirectMeshBridgeAck.mark(event.ack.messageId)
+      return true
+    }
+    val inbound = (event as? PopopxMeshEvent.Inbound)?.inbound ?: return false
+    if (inbound.isBroadcast) return false
+    val fingerprint = PopopxDirectMeshChat.senderFingerprintHex(inbound) ?: return false
+    val link = links().forFingerprint(fingerprint).firstOrNull() ?: return false
+    return when (val body = inbound.body) {
+      is PopopxMeshBody.Control -> {
+        val ack = body.frame as? PopopxMeshControlFrame.BridgedAck ?: return false
+        PopopxDirectMeshBridgeAck.mark(ack.messageId)
+        true
+      }
+      is PopopxMeshBody.Text -> {
+        if (alreadySeen(inbound.messageId)) return false
+        val item = PopopxDirectMeshChat.receivedItem(
+          text = body.text,
+          messageId = inbound.messageId,
+          timestampMillis = inbound.receivedAtMillis,
+        )
+        val delivered = runCatching { deliver(link.contactId, item) }.getOrDefault(false)
+        if (delivered) markSeen(inbound.messageId)
+        delivered
+      }
+      is PopopxMeshBody.Binary -> false
+    }
+  }
+
+  companion object {
+    const val MAX_SEEN: Int = 512
+
+    val shared: PopopxDirectMeshIngress by lazy {
+      PopopxDirectMeshIngress(deliver = ::deliverToChatModel)
+    }
+
+    private suspend fun deliverToChatModel(contactId: Long, item: ChatItem): Boolean =
+      withContext(Dispatchers.Main) {
+        val cm = chatModel
+        val ctx = cm.chatsContext
+        val chat = cm.getContactChat(contactId) ?: return@withContext false
+        val uuid = item.meta.msgUuid
+        val duplicate = uuid != null && (
+          ctx.chatItems.value.any { it.meta.msgUuid == uuid } ||
+            chat.chatItems.any { it.meta.msgUuid == uuid }
+          )
+        if (duplicate) return@withContext false
+        ctx.addChatItem(chat.remoteHostId, chat.chatInfo, item)
+        true
+      }
+  }
+}

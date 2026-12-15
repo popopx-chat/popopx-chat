@@ -1,0 +1,225 @@
+package chat.popopx.app.mesh
+
+import chat.popopx.common.mesh.PopopxDirectMeshIngress
+import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
+import chat.popopx.common.mesh.PopopxMeshBody
+import chat.popopx.common.mesh.PopopxMeshContactLinkStore
+import chat.popopx.common.mesh.PopopxMeshEvent
+import chat.popopx.common.mesh.PopopxMeshEventHub
+import chat.popopx.common.mesh.PopopxMeshIdentity
+import chat.popopx.common.mesh.PopopxMeshInbound
+import chat.popopx.common.mesh.PopopxMeshPeerID
+import chat.popopx.common.mesh.PopopxMeshSecretStore
+import chat.popopx.common.mesh.PopopxMeshWipe
+import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.mesh.meshHexToBytes
+import chat.popopx.common.model.ChatItem
+import com.russhwolf.settings.PropertiesSettings
+import java.io.File
+import java.util.Properties
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PopopxCrossChannelDedupTest {
+  private fun tempFile(): File =
+    File.createTempFile("popopx-dedup-test", ".json").also { it.delete() }
+
+  @Test
+  fun firstChannelWinsDuplicatesAreRejectedAndTheTablePersists() {
+    val file = tempFile()
+    try {
+      val store = PopopxSharedMessageDeduplicator(
+        fileURL = file,
+        maxAgeSeconds = 10_000,
+        maxCount = 8,
+        nowMillis = { 111L },
+      )
+      assertTrue(store.claim("msg-1"))
+      assertFalse(store.claim("msg-1"))
+      assertFalse(store.claim("  MSG-1  "))
+      assertTrue(store.contains("msg-1"))
+      assertFalse(store.contains("msg-2"))
+      assertEquals(2, store.duplicateHits())
+      assertEquals(1, store.count())
+
+      // Blank and overlong ids are normalized away and can never poison the table.
+      assertNull(PopopxSharedMessageDeduplicator.normalize("   "))
+      assertNull(PopopxSharedMessageDeduplicator.normalize("x".repeat(129)))
+      assertTrue(store.claim("   "))
+      assertFalse(store.contains(" "))
+      assertEquals(1, store.count())
+
+      // A new store over the same file reads the persisted row back.
+      val reloaded = PopopxSharedMessageDeduplicator(
+        fileURL = file,
+        maxAgeSeconds = 10_000,
+        maxCount = 8,
+        nowMillis = { 111L },
+      )
+      assertTrue(reloaded.contains("msg-1"))
+      assertFalse(reloaded.claim("msg-1"))
+      assertEquals(1, reloaded.count())
+
+      // A recorded id claimed by a different channel is dropped without changing ownership.
+      reloaded.record("smp-first")
+      assertTrue(reloaded.contains("smp-first"))
+      assertFalse(reloaded.claim("smp-first"))
+      assertEquals(2, reloaded.count())
+    } finally {
+      file.delete()
+    }
+  }
+
+  @Test
+  fun tableCapsEntriesByDroppingTheOldestIdsAndExpiresByAge() {
+    val store = PopopxSharedMessageDeduplicator(
+      fileURL = null,
+      persists = false,
+      maxAgeSeconds = 1_000,
+      maxCount = 3,
+    )
+    assertTrue(store.claim("a", nowMillis = 1L))
+    assertTrue(store.claim("b", nowMillis = 2L))
+    assertTrue(store.claim("c", nowMillis = 3L))
+    assertTrue(store.claim("d", nowMillis = 4L))
+    assertEquals(3, store.count(nowMillis = 4L))
+    assertFalse(store.contains("a", nowMillis = 4L))
+    assertTrue(store.contains("d", nowMillis = 4L))
+    // An evicted id is claimable again.
+    assertTrue(store.claim("a", nowMillis = 5L))
+    assertFalse(store.contains("b", nowMillis = 5L))
+    assertTrue(store.contains("c", nowMillis = 5L))
+    assertTrue(store.contains("d", nowMillis = 5L))
+    assertTrue(store.contains("a", nowMillis = 5L))
+
+    // Entries older than the max age are pruned before a new claim.
+    val fresh = PopopxSharedMessageDeduplicator(
+      fileURL = null,
+      persists = false,
+      maxAgeSeconds = 10,
+      maxCount = 8,
+    )
+    assertTrue(fresh.claim("old", nowMillis = 1_000L))
+    assertEquals(1, fresh.count(nowMillis = 10_999L))
+    assertEquals(0, fresh.count(nowMillis = 11_001L))
+    assertTrue(fresh.claim("old", nowMillis = 11_001L))
+  }
+
+  @Test
+  fun resetClearsMemoryAndPersistedFileAndInMemoryInstanceNeverTouchesDisk() {
+    val file = tempFile()
+    try {
+      val store = PopopxSharedMessageDeduplicator(
+        fileURL = file,
+        maxAgeSeconds = 10_000,
+        maxCount = 8,
+        nowMillis = { 1_000L },
+      )
+      assertTrue(store.claim("msg-1"))
+      assertTrue(file.exists())
+      store.reset()
+      assertEquals(0, store.count())
+      assertFalse(file.exists())
+      assertTrue(store.claim("msg-1"))
+
+      val memory = PopopxSharedMessageDeduplicator.inMemory()
+      assertTrue(memory.claim("mem-1"))
+      assertFalse(memory.claim("mem-1"))
+      assertEquals(1, memory.count())
+      memory.reset()
+      assertEquals(0, memory.count())
+    } finally {
+      file.delete()
+    }
+  }
+
+  @Test
+  fun meshIngressAndSmpShareTheSamePersistentDeduplicator() = runBlocking {
+    val file = tempFile()
+    try {
+      val peer = PopopxMeshIdentity.generate()
+      val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+      assertNotNull(store.bind(7L, peer.meshFingerprintHex, "smp://peer@relay.example/q", nowMillis = 10L))
+      val dedup = PopopxSharedMessageDeduplicator(
+        fileURL = file,
+        maxAgeSeconds = 10_000,
+        maxCount = 64,
+        nowMillis = { 5_000L },
+      )
+      val delivered = CopyOnWriteArrayList<Pair<Long, ChatItem>>()
+      val ingress = PopopxDirectMeshIngress(
+        hub = PopopxMeshEventHub(),
+        links = { store },
+        dedup = dedup,
+        deliver = { contactId, item ->
+          delivered.add(contactId to item)
+          true
+        },
+      )
+      val keyBytes = requireNotNull(peer.meshPublicKeyHex.meshHexToBytes())
+      fun inbound(id: String, text: String) = PopopxMeshEvent.Inbound(
+        PopopxMeshInbound(
+          messageId = id,
+          sender = PopopxMeshPeerID.fromPublicKey(keyBytes),
+          senderMeshPublicKey = keyBytes,
+          recipient = null,
+          hopCount = 0,
+          isBroadcast = false,
+          receivedAtMillis = 5_000L,
+          body = PopopxMeshBody.Text(text),
+        )
+      )
+
+      assertTrue(ingress.ingest(inbound("cross-1", "from mesh")))
+      assertEquals(1, delivered.size)
+      assertTrue(dedup.contains("cross-1"))
+      // The SMP path normalizes msgUuid the same way and refuses the copy BLE already showed.
+      assertEquals(
+        "cross-1",
+        PopopxSharedMessageDeduplicator.normalize(" CROSS-1 "),
+      )
+      assertFalse(dedup.claim("cross-1"))
+      assertFalse(ingress.ingest(inbound("cross-1", "duplicate")))
+
+      // SMP wins first: the BLE copy is dropped before delivery.
+      assertTrue(dedup.claim("cross-smp"))
+      assertFalse(ingress.ingest(inbound("cross-smp", "from smp")))
+      assertEquals(1, delivered.size)
+
+      // A fresh instance over the same file treats the mesh-delivered id as already seen.
+      val reloaded = PopopxSharedMessageDeduplicator(
+        fileURL = file,
+        maxAgeSeconds = 10_000,
+        maxCount = 64,
+        nowMillis = { 5_000L },
+      )
+      assertTrue(reloaded.contains("cross-1"))
+      assertFalse(reloaded.claim("cross-1"))
+    } finally {
+      file.delete()
+    }
+  }
+
+  @Test
+  fun panicWipeErasesCanonicalAndLegacyAdvancedKeys() {
+    val secrets = FakeMeshSecrets()
+    val defaults = PropertiesSettings(Properties())
+    defaults.putInt(PopopxMeshSecretStore.HOP_TTL_KEY, 4)
+    defaults.putString(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY, "false")
+    defaults.putInt(PopopxMeshAdvancedSettings.DEFAULT_HOP_TTL_KEY, 6)
+    defaults.putBoolean(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY, true)
+
+    val reasons = PopopxMeshWipe.eraseMappings(secrets, defaults)
+    assertEquals(emptyList(), reasons)
+    assertFalse(defaults.hasKey(PopopxMeshSecretStore.HOP_TTL_KEY))
+    assertFalse(defaults.hasKey(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY))
+    assertFalse(defaults.hasKey(PopopxMeshAdvancedSettings.DEFAULT_HOP_TTL_KEY))
+    assertFalse(defaults.hasKey(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY))
+  }
+}

@@ -74,7 +74,17 @@ class PopopxMeshEngine(
   private val pairingPolicyStore: PopopxMeshPairingPolicyStore = PopopxMeshPairingPolicyStore(),
   private val groupHub: PopopxMeshGroupEventHub = PopopxMeshGroupEventHub.shared,
   private val pairingHub: PopopxMeshPairingEventHub = PopopxMeshPairingEventHub.shared,
+  /** Outbound default hop TTL override; null reads the persisted advanced choice (protocol default 5). */
+  private val defaultHopTTL: Int? = null,
+  /** Mesh-to-Internet bridge gate; null means this node is never online for bridging. */
+  private val bridgeService: PopopxMeshBridgeService? = null,
+  private val riskCounters: PopopxMeshSecurityRiskCounters = PopopxMeshSecurityRiskCounters.shared,
 ) : PopopxBLETransportDelegate {
+  private var configuredDefaultHopTtl: Int = PopopxMeshHopPolicy.clamped(
+    defaultHopTTL ?: PopopxMeshAdvancedSettings().defaultHopTTL(),
+  )
+  private val effectiveBridgeService: PopopxMeshBridgeService =
+    bridgeService ?: PopopxMeshBridgeService(onlineProvider = { false })
 
   /**
    * Everything about one peer that is not the public key. iOS keeps this in a struct and writes the whole
@@ -209,6 +219,8 @@ class PopopxMeshEngine(
 
   val localMeshPublicKeyHex: String get() = identityValue.meshPublicKeyHex
 
+  val localMeshFingerprintHex: String get() = identityValue.meshFingerprintHex
+
   /**
    * Panic wipe (module 7), step 2's mesh half — iOS' `destroyIdentity()` (`Engine:157-164`): the static key
    * leaves the keystore and memory and every session dies with it. A fresh key is generated rather than a
@@ -302,12 +314,124 @@ class PopopxMeshEngine(
   /** What the radio is doing, for the UI's "Bluetooth unavailable" copy. */
   val bluetoothState: PopopxBluetoothState get() = radioState
 
+  /** Current outbound default hop TTL (1..7). Reads the runtime override, never a stale config vector. */
+  val currentDefaultHopTTL: Int get() = configuredDefaultHopTtl
+
+  fun setDefaultHopTTL(value: Int, persist: Boolean = true) {
+    val clamped = PopopxMeshHopPolicy.clamped(value)
+    configuredDefaultHopTtl = clamped
+    if (persist) PopopxMeshAdvancedSettings().setDefaultHopTTL(clamped)
+  }
+
+  /** Compatibility alias used by the older settings view/test surface. */
+  fun defaultHopTtl(): Int = configuredDefaultHopTtl
+
+  /** Rejects out-of-range values instead of clamping, for callers validating a picker. */
+  fun setDefaultHopTtl(value: Int): Boolean {
+    if (!PopopxMeshHopPolicy.isValid(value)) return false
+    setDefaultHopTTL(value, persist = true)
+    return true
+  }
+
+  fun setBridgeEnabledProvider(provider: () -> Boolean) {
+    effectiveBridgeService.setEnabledProvider(provider)
+  }
+
+  fun setBridgeOnline(online: Boolean) {
+    effectiveBridgeService.setOnlineProvider { online }
+  }
+
+  fun setBridgeOnlineProvider(provider: suspend () -> Boolean) {
+    effectiveBridgeService.setOnlineProvider(provider)
+  }
+
+  fun setBridgeDeliverer(deliverer: PopopxSMPBridgeDelivering?) {
+    effectiveBridgeService.setDeliverer(deliverer)
+  }
+
+  fun bridgeServiceHandle(): PopopxMeshBridgeService = effectiveBridgeService
+
+  fun securityRiskSnapshot(): PopopxMeshSecurityRiskSnapshot = riskCounters.current()
+
+  /** True when [meshPublicKeyHex] has been heard on a live link or holds a session (BLE coverage). */
+  suspend fun isPeerInRange(meshPublicKeyHex: String): Boolean = withContext(dispatcher) {
+    val record = peersByHex[meshPublicKeyHex.trim().lowercase()] ?: return@withContext false
+    record.linkIDs.isNotEmpty() || record.session != null || record.isDirect
+  }
+
+  /** Resolves a SHA-256 `mesh_fp` fingerprint to the peer's observed static public key, if any. */
+  suspend fun meshPublicKeyHexForFingerprint(fingerprintHex: String): String? = withContext(dispatcher) {
+    val fingerprint = fingerprintHex.trim().lowercase()
+    if (!PopopxMeshIdentity.isValidMeshFingerprint(fingerprint)) return@withContext null
+    peersByHex.values.firstOrNull { record ->
+      val bytes = record.meshPublicKeyHex.meshHexToBytes() ?: return@firstOrNull false
+      bytes.size == PopopxMeshIdentity.KEY_BYTE_COUNT &&
+        PopopxMeshIdentity.fingerprintHex(bytes) == fingerprint
+    }?.meshPublicKeyHex
+  }
+
+  /** Fingerprint-domain counterpart of [isPeerInRange], for contacts bound from a QR `mesh_fp`. */
+  suspend fun isFingerprintInRange(fingerprintHex: String): Boolean = withContext(dispatcher) {
+    val fingerprint = fingerprintHex.trim().lowercase()
+    if (!PopopxMeshIdentity.isValidMeshFingerprint(fingerprint)) return@withContext false
+    val record = peersByHex.values.firstOrNull { candidate ->
+      val bytes = candidate.meshPublicKeyHex.meshHexToBytes() ?: return@firstOrNull false
+      bytes.size == PopopxMeshIdentity.KEY_BYTE_COUNT &&
+        PopopxMeshIdentity.fingerprintHex(bytes) == fingerprint
+    } ?: return@withContext false
+    record.linkIDs.isNotEmpty() || record.session != null || record.isDirect
+  }
+
   // MARK: - Outbound
 
   /** One envelope, sealed in the Noise session with `meshPublicKeyHex` and put on the radio. */
   suspend fun send(envelope: PopopxMeshEnvelope, to: String) {
     withContext(dispatcher) {
-      sendSealed(PopopxMeshEnvelope.encode(envelope), PopopxMeshMessageType.NOISE_ENCRYPTED, to, envelope.id)
+      val normalized = envelope.withTransport(hopTTL = configuredDefaultHopTtl)
+      sendSealed(PopopxMeshEnvelope.encode(normalized), PopopxMeshMessageType.NOISE_ENCRYPTED, to.trim().lowercase(), envelope.id)
+    }
+  }
+
+  /**
+   * Sends a bridgeable opaque envelope over the mesh. Broadcast when no target mesh key is given so
+   * any online neighbour may bridge; hop_ttl is bounded by the protocol ceiling.
+   */
+  suspend fun sendBridge(
+    envelope: PopopxMeshBridgeEnvelope,
+    toMeshPublicKeyHex: String? = null,
+  ): String = withContext(dispatcher) {
+    if (!runningFlag) {
+      throw PopopxMeshSendError(envelope.messageId, PopopxMeshSendFailure.RadioUnavailable(radioState))
+    }
+    val valid = PopopxMeshHopPolicy.isValid(envelope.hopTTL) &&
+      envelope.messageId.isNotEmpty() &&
+      envelope.messageId.encodeToByteArray().size <= PopopxMeshBridgeLimits.maxMessageIdBytes &&
+      envelope.ciphertext.size <= PopopxMeshBridgeLimits.maxCiphertextBytes &&
+      envelope.payloadKind.isSmallPayload &&
+      envelope.smpHeader.isValid
+    if (!valid) {
+      val failure: PopopxMeshSendFailure =
+        if (envelope.ciphertext.size > PopopxMeshBridgeLimits.maxCiphertextBytes) {
+          PopopxMeshSendFailure.Oversized(envelope.ciphertext.size, PopopxMeshBridgeLimits.maxCiphertextBytes)
+        } else {
+          PopopxMeshSendFailure.TtlExhausted
+        }
+      throw PopopxMeshSendError(envelope.messageId, failure)
+    }
+    val payload = PopopxMeshBridgeCodec.encode(envelope)
+      ?: throw PopopxMeshSendError(envelope.messageId, PopopxMeshSendFailure.NoLinkToPeer)
+    val peer = toMeshPublicKeyHex?.trim()?.lowercase()?.let { peersByHex[it] }
+    val packet = packet(
+      PopopxMeshMessageType.MESH_BRIDGE,
+      PopopxMeshHopPolicy.clamped(envelope.hopTTL),
+      peer?.peerID?.bytes,
+      payload,
+    )
+    when (val outcome = deliver(packet, envelope.messageId, peer, null, queueWhenBlocked = true)) {
+      DeliveryOutcome.HandedOff -> packet.packetID.meshHex()
+      DeliveryOutcome.Queued ->
+        throw PopopxMeshSendError(envelope.messageId, PopopxMeshSendFailure.PendingForward(pendingForward.size))
+      is DeliveryOutcome.Refused -> throw PopopxMeshSendError(envelope.messageId, outcome.failure)
     }
   }
 
@@ -348,7 +472,7 @@ class PopopxMeshEngine(
   suspend fun ping(meshPublicKeyHex: String) {
     withContext(dispatcher) {
       if (!runningFlag) return@withContext
-      val peer = peersByHex[meshPublicKeyHex] ?: return@withContext
+      val peer = peersByHex[meshPublicKeyHex.trim().lowercase()] ?: return@withContext
       val nonce = ByteArray(8).also { SECURE_RANDOM.nextBytes(it) }
       val packet = packet(PopopxMeshMessageType.PING, outboundTTL(broadcast = false), peer.peerID.bytes, nonce)
       deliver(packet, packet.packetID.meshHex(), peer, null)
@@ -363,16 +487,17 @@ class PopopxMeshEngine(
     queueWhenBlocked: Boolean = false,
   ) {
     if (!runningFlag) throw PopopxMeshSendError(messageId, PopopxMeshSendFailure.RadioUnavailable(radioState))
-    val session = openSession(to, messageId)
+    val key = to.trim().lowercase()
+    val session = openSession(key, messageId)
     val ciphertext = try {
       session.encrypt(plaintext)
     } catch (e: Throwable) {
       // The nonce space is spent, or the session was never keyed: drop it so the next send re-handshakes
       // rather than emitting frames this peer cannot read.
-      peersByHex[to]?.session = null
+      peersByHex[key]?.session = null
       throw PopopxMeshSendError(messageId, PopopxMeshSendFailure.NoSessionWithPeer)
     }
-    val peer = peersByHex[to] ?: throw PopopxMeshSendError(messageId, PopopxMeshSendFailure.NoSessionWithPeer)
+    val peer = peersByHex[key] ?: throw PopopxMeshSendError(messageId, PopopxMeshSendFailure.NoSessionWithPeer)
     val packet = packet(type, outboundTTL(broadcast = false), peer.peerID.bytes, ciphertext)
     deliver(packet, messageId, peer, null, queueWhenBlocked = queueWhenBlocked)
     // module 4's ACK watchdog would record the outbound envelope here; the health monitor is not mounted
@@ -599,8 +724,9 @@ class PopopxMeshEngine(
    * first time something tries to send, without anyone calling [beginHandshake].
    */
   private suspend fun openSession(meshPublicKeyHex: String, messageId: String): PopopxNoiseSession {
-    peersByHex[meshPublicKeyHex]?.session?.let { return it }
-    startHandshake(meshPublicKeyHex, messageId)
+    val key = meshPublicKeyHex.trim().lowercase()
+    peersByHex[key]?.session?.let { return it }
+    startHandshake(key, messageId)
     waitForHandshake(meshPublicKeyHex, (config.connectTimeout * 1000).toLong())
     return peersByHex[meshPublicKeyHex]?.session
       ?: throw PopopxMeshSendError(messageId, PopopxMeshSendFailure.NoSessionWithPeer)
@@ -842,10 +968,11 @@ class PopopxMeshEngine(
    * are clamped. Directed traffic keeps its TTL: losing hops there means losing the message.
    */
   private fun outboundTTL(broadcast: Boolean): Int {
-    if (!broadcast) return config.ttlDefault
+    val base = PopopxMeshHopPolicy.clamped(configuredDefaultHopTtl)
+    if (!broadcast) return base
     val neighbours = peersByHex.values.count { it.isDirect }
-    if (neighbours <= config.highDegreeThreshold) return config.ttlDefault
-    return minOf(config.ttlDefault, config.denseBroadcastTtlCap)
+    if (neighbours <= config.highDegreeThreshold) return base
+    return minOf(base, config.denseBroadcastTtlCap)
   }
 
   private fun packet(
@@ -874,23 +1001,34 @@ class PopopxMeshEngine(
     val packet = PopopxMeshPacket.decode(data) ?: return
     if (packet.senderID.size != PopopxMeshPeerID.BYTE_COUNT) return
     if (packet.senderPeerID == identityValue.peerID) return
+    if (packet.ttl <= 0) {
+      riskCounters.recordZeroTTLPacket()
+      return
+    }
+    if (packet.ttl > PopopxMeshHopPolicy.maxHopTTL) {
+      riskCounters.recordHopTTLOverflowPacket()
+      return
+    }
     // The id is claimed, not remembered: taking it up-front put the packet in the flood window before
     // this node knew whether it could do anything with it, and the retransmission that would have
     // finished the job — the sibling fragment of a stream with a hole in it, the copy that arrives after
     // the handshake it was waiting on — carries the same bytes, so it was eaten for the rest of the
     // window. A claim holds for the short window instead, and only a packet this node actually used or
     // forwarded is promoted to the flood memory.
-    if (!recentPackets.claim(packet.packetID)) return
+    if (!recentPackets.claim(packet.packetID)) {
+      riskCounters.recordDuplicatePacket()
+      return
+    }
 
-    val hopCount = maxOf(0, config.ttlDefault - packet.ttl)
+    val hopCount = maxOf(0, maxOf(configuredDefaultHopTtl, packet.ttl.toInt()) - packet.ttl.toInt())
     val sender = packet.senderPeerID
     if (sender != null) {
       val meshHex = meshHexByPeerID[sender.hex]
       if (meshHex != null) touch(meshHex, hopCount, linkID)
     }
     var used = false
-    val isForUs = packet.isBroadcast || packet.recipientPeerID == identityValue.peerID
-    if (isForUs) used = consume(packet, hopCount, linkID)
+    val addressedToUs = !packet.isBroadcast && packet.recipientPeerID == identityValue.peerID
+    if (packet.isBroadcast || addressedToUs) used = consume(packet, hopCount, linkID)
     val forwarded = relay(packet, linkID)
     if (used || forwarded) recentPackets.confirm(packet.packetID)
   }
@@ -935,6 +1073,8 @@ class PopopxMeshEngine(
         consumeGroupMessage(packet, hopCount)
         true
       }
+      PopopxMeshMessageType.BRIDGED_ACK -> consumeBridgedAck(packet)
+      PopopxMeshMessageType.MESH_BRIDGE -> consumeMeshBridge(packet, hopCount, linkID)
       // These ride `.noiseEncrypted`; a bare one on the wire is not ours to trust.
       PopopxMeshMessageType.PAIRING_REQUEST,
       PopopxMeshMessageType.PAIRING_ACK,
@@ -1145,31 +1285,44 @@ class PopopxMeshEngine(
     val meshHex = sender?.let { meshHexByPeerID[it.hex] }
     val session = meshHex?.let { peersByHex[it]?.session }
     if (sender == null || meshHex == null || session == null) {
-      // Retryable, and this is the case the mesh loses messages on: a private frame sent while the
-      // handshake was still in flight. The bytes are fine — this node just cannot read them *yet*, and
-      // the copy that arrives after the session exists is the one that lands.
       return false
     }
     if (packet.recipientPeerID != identityValue.peerID) {
-      // Directed at someone else: nothing may credit a neighbour for traffic that was not ours, and we
-      // cannot read it anyway.
       return true
     }
     val plaintext = try {
       session.decrypt(packet.payload)
     } catch (e: Throwable) {
-      // A replay or a tampered frame. The session's window is untouched, because marking a counter the
-      // peer did not actually spend would lock out the real message that follows.
       return true
     }
+    peersByHex[meshHex]?.session = session
     touch(meshHex, hopCount, linkID)
     val envelope = PopopxMeshEnvelope.decode(plaintext) ?: return true
+    if (!PopopxMeshHopPolicy.isValid(envelope.hopTTL)) {
+      if (envelope.hopTTL > PopopxMeshHopPolicy.maxHopTTL) {
+        riskCounters.recordHopTTLOverflowEnvelope()
+      } else {
+        riskCounters.recordZeroTTLPacket()
+      }
+      return true
+    }
+    envelope.smpBridge?.let { attachment ->
+      handleBridgeAttachment(attachment, envelope, meshHex, sender)
+    }
     val body = when (envelope.kind) {
       PopopxMeshEnvelope.Kind.TEXT -> PopopxMeshBody.Text(envelope.body)
       PopopxMeshEnvelope.Kind.CONTROL -> {
         val frame = PopopxMeshControlFrame.of(envelope.body) ?: return true
         PopopxMeshBody.Control(frame)
       }
+    }
+    if (body is PopopxMeshBody.Control && body.frame is PopopxMeshControlFrame.BridgedAck) {
+      publish(
+        PopopxMeshEvent.BridgedAck(
+          PopopxMeshBridgedAck(messageId = (body.frame as PopopxMeshControlFrame.BridgedAck).messageId, accepted = true)
+        )
+      )
+      return true
     }
     if (body is PopopxMeshBody.Control) {
       when (val frame = body.frame) {
@@ -1184,6 +1337,7 @@ class PopopxMeshEngine(
           pairingCoordinator.onPairingAck(meshHex, ackKey, peersByHex[meshHex]?.nickname)
         }
         is PopopxMeshControlFrame.DeliveryAck -> {}
+        is PopopxMeshControlFrame.BridgedAck -> {}
       }
     }
     publish(
@@ -1200,10 +1354,121 @@ class PopopxMeshEngine(
         )
       )
     )
-    // Everything we can read and that is not itself an acknowledgement gets acknowledged.
     if (body is PopopxMeshBody.Control && body.frame is PopopxMeshControlFrame.DeliveryAck) return true
     acknowledge(envelope.id, meshHex)
     return true
+  }
+
+  private suspend fun handleBridgeAttachment(
+    attachment: PopopxMeshSMPBridgeAttachment,
+    envelope: PopopxMeshEnvelope,
+    sourceMeshHex: String?,
+    sourcePeerID: PopopxMeshPeerID?,
+  ) {
+    val bridgeEnvelope = PopopxMeshBridgeEnvelope(
+      messageId = envelope.id,
+      packetId = envelope.packetID,
+      smpHeader = attachment.smpHeader,
+      ciphertext = attachment.ciphertext,
+      payloadKind = attachment.payloadKind,
+      localMeshOnly = envelope.localMeshOnly,
+      hopTTL = envelope.hopTTL,
+    )
+    forwardBridge(bridgeEnvelope, sourceMeshHex, sourcePeerID)
+  }
+
+  private suspend fun forwardBridge(
+    envelope: PopopxMeshBridgeEnvelope,
+    sourceMeshHex: String?,
+    sourcePeerID: PopopxMeshPeerID? = null,
+  ) {
+    val result = effectiveBridgeService.handle(envelope, sourceMeshHex)
+    result.fold(
+      onSuccess = { ack ->
+        publish(PopopxMeshEvent.BridgedAck(ack))
+        if (sourcePeerID != null) sendBridgedAck(envelope.messageId, sourcePeerID)
+      },
+      onFailure = { error ->
+        val code = (error as? PopopxMeshBridgeError)?.code ?: "delivery_rejected"
+        publish(
+          PopopxMeshEvent.BridgedAck(
+            PopopxMeshBridgedAck(
+              messageId = envelope.messageId,
+              packetId = envelope.packetId,
+              accepted = false,
+              reason = code,
+            )
+          )
+        )
+      },
+    )
+  }
+
+  private suspend fun consumeBridgedAck(packet: PopopxMeshPacket): Boolean {
+    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) return true
+    val text = packet.payload.decodeToString()
+    val frame = PopopxMeshControlFrame.of(text) as? PopopxMeshControlFrame.BridgedAck ?: return true
+    publish(PopopxMeshEvent.BridgedAck(PopopxMeshBridgedAck(messageId = frame.messageId, accepted = true)))
+    return true
+  }
+
+  private suspend fun consumeMeshBridge(packet: PopopxMeshPacket, hopCount: Int, linkID: String): Boolean {
+    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) return true
+    val envelope = PopopxMeshBridgeCodec.decode(packet.payload)
+    if (envelope == null) {
+      riskCounters.recordBridgeRejected()
+      return true
+    }
+    if (!PopopxMeshHopPolicy.isValid(envelope.hopTTL)) {
+      if (envelope.hopTTL > PopopxMeshHopPolicy.maxHopTTL) {
+        riskCounters.recordHopTTLOverflowEnvelope()
+      }
+      riskCounters.recordBridgeRejected()
+      return true
+    }
+    val sender = packet.senderPeerID
+    val senderMeshHex = sender?.let { meshHexByPeerID[it.hex] }
+    if (senderMeshHex != null) touch(senderMeshHex, hopCount, linkID)
+    val result = effectiveBridgeService.handle(envelope, senderMeshHex)
+    result.fold(
+      onSuccess = { ack ->
+        publish(PopopxMeshEvent.BridgedAck(ack))
+        if (sender != null) sendBridgedAck(envelope.messageId, sender)
+      },
+      onFailure = { error ->
+        val code = (error as? PopopxMeshBridgeError)?.code ?: "delivery_rejected"
+        publish(
+          PopopxMeshEvent.BridgedAck(
+            PopopxMeshBridgedAck(
+              messageId = envelope.messageId,
+              packetId = envelope.packetId,
+              accepted = false,
+              reason = code,
+            )
+          )
+        )
+      },
+    )
+    return true
+  }
+
+  private suspend fun sendBridgedAck(messageId: String, to: PopopxMeshPeerID) {
+    if (!runningFlag || messageId.isEmpty() ||
+      messageId.encodeToByteArray().size > PopopxMeshControlFrame.MAX_ARGUMENT_LENGTH
+    ) return
+    val frame = PopopxMeshControlFrame.BridgedAck(messageId)
+    val packet = packet(
+      PopopxMeshMessageType.BRIDGED_ACK,
+      outboundTTL(broadcast = false),
+      to.bytes,
+      frame.payload,
+    )
+    val meshHex = meshHexByPeerID[to.hex]
+    if (meshHex != null && peersByHex[meshHex] != null) {
+      deliver(packet, packet.packetID.meshHex(), peersByHex[meshHex], null)
+    } else {
+      deliverKnownPeer(packet, packet.packetID.meshHex(), to.hex, null)
+    }
   }
 
   /** `BLE_ACK:<messageId>`, back over the same session the message came in on. */
@@ -1212,14 +1477,19 @@ class PopopxMeshEngine(
     val record = peersByHex[meshPublicKeyHex] ?: return
     val session = record.session ?: return
     val frame = PopopxMeshControlFrame.DeliveryAck(messageId)
-    val envelope = PopopxMeshEnvelope.control(UUID.randomUUID().toString().lowercase(), frame)
+    val envelope = PopopxMeshEnvelope(
+      id = UUID.randomUUID().toString().lowercase(),
+      kind = PopopxMeshEnvelope.Kind.CONTROL,
+      body = frame.text,
+      hopTTL = configuredDefaultHopTtl,
+    )
     val ciphertext = try {
       session.encrypt(PopopxMeshEnvelope.encode(envelope))
     } catch (e: Throwable) {
       return
     }
-    // The acknowledgement's nonce is spent whether or not the radio takes it, which is why nothing here
-    // rolls the session back.
+    peersByHex[meshPublicKeyHex]?.session = session
+    record.session = session
     val packet = packet(PopopxMeshMessageType.NOISE_ENCRYPTED, outboundTTL(broadcast = false), record.peerID.bytes, ciphertext)
     deliver(packet, packet.packetID.meshHex(), record, null)
   }
@@ -1396,7 +1666,8 @@ class PopopxMeshEngine(
     if (delaySeconds > 0.0) delay((delaySeconds * 1000).toLong())
     if (!runningFlag) return false
     val peer = packet.recipientPeerID?.let { meshHexByPeerID[it.hex] }?.let { peersByHex[it] }
-    return deliver(forwarded, packet.packetID.meshHex(), peer, incoming) == DeliveryOutcome.HandedOff
+    val outcome = deliver(forwarded, packet.packetID.meshHex(), peer, incoming)
+    return outcome !is DeliveryOutcome.Refused
   }
 
   // MARK: - Peers
@@ -1594,6 +1865,18 @@ class PopopxMeshEngine(
     const val ANNOUNCE_PUBLIC_KEY_FIELD: String = "pubkey"
     const val ANNOUNCE_NICKNAME_FIELD: String = "nickname"
     const val ANNOUNCE_SIGNING_KEY_FIELD: String = "signpub"
+
+    /** Static identity fingerprint usable from a QR/share path that must not open the radio. */
+    fun localMeshFingerprintHex(secrets: PopopxMeshSecretStoring = PopopxMeshSecretStore()): String {
+      val stored = secrets.data(PopopxMeshSecretStore.IDENTITY_SERVICE, PopopxMeshSecretStore.IDENTITY_ACCOUNT)
+      val restored = stored?.let { PopopxMeshIdentity.of(it) }
+      val identity = restored ?: run {
+        val fresh = PopopxMeshIdentity.generate()
+        secrets.set(fresh.privateSeed, PopopxMeshSecretStore.IDENTITY_SERVICE, PopopxMeshSecretStore.IDENTITY_ACCOUNT)
+        fresh
+      }
+      return identity.meshFingerprintHex
+    }
 
     /** How far back a peer's nonce may move before a frame is called a replay. */
     private val NOISE_REPLAY_WINDOW = PopopxNoiseSession.DEFAULT_REPLAY_WINDOW

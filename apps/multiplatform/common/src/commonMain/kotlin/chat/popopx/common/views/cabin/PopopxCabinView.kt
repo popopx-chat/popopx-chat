@@ -158,9 +158,14 @@ class PopopxCabinPost(
    * `send()` cannot take it.
    */
   val meshPublicKeyHex: String? = null,
+  /** An online neighbour confirmed it handed this envelope to the SMP relay (`bridged_ack`). */
+  val bridgedAck: Boolean = false,
 ) {
   fun asAwaitingRelay(): PopopxCabinPost =
-    PopopxCabinPost(id, text, atMillis, author, mine, hopCount, true, refusal, meshPublicKeyHex)
+    PopopxCabinPost(id, text, atMillis, author, mine, hopCount, true, refusal, meshPublicKeyHex, bridgedAck)
+
+  fun asBridgedAck(): PopopxCabinPost =
+    PopopxCabinPost(id, text, atMillis, author, mine, hopCount, awaitingRelay, refusal, meshPublicKeyHex, true)
 
   companion object {
     /** Control and binary bodies are not text and stay out of a text timeline, as they do on iOS. */
@@ -354,6 +359,10 @@ class PopopxCabinStore(
             notePendingPairing(senderKey, request.inviteLink, inbound.receivedAtMillis)
           }
         }
+        (inbound.controlFrame as? PopopxMeshControlFrame.BridgedAck)?.let { ack ->
+          markBridgedAck(ack.messageId)
+          return
+        }
         val post = PopopxCabinPost.of(inbound) ?: return
         if (event.inbound.isBroadcast) {
           broadcasts.value = append(post, broadcasts.value)
@@ -367,6 +376,10 @@ class PopopxCabinStore(
           val key = event.inbound.senderMeshPublicKey?.meshHex() ?: event.inbound.sender.hex
           privateThreads.value = privateThreads.value + (key to append(post, privateThreads.value[key].orEmpty()))
         }
+      }
+
+      is PopopxMeshEvent.BridgedAck -> {
+        if (event.ack.accepted) markBridgedAck(event.ack.messageId)
       }
 
       is PopopxMeshEvent.SendFailed -> markAwaitingRelay(event.messageId)
@@ -445,6 +458,13 @@ class PopopxCabinStore(
     pairingPolicy.value = engine.pairingPolicy()
     pendingForwardEntries.value = engine.pendingForwardEntries()
     pendingForwardDepth.value = pendingForwardEntries.value.size
+  }
+
+  private fun markBridgedAck(messageId: String) {
+    broadcasts.value = broadcasts.value.map { if (it.id == messageId && !it.bridgedAck) it.asBridgedAck() else it }
+    privateThreads.value = privateThreads.value.mapValues { (_, posts) ->
+      posts.map { if (it.id == messageId && !it.bridgedAck) it.asBridgedAck() else it }
+    }
   }
 
   private fun markAwaitingRelay(messageId: String) {

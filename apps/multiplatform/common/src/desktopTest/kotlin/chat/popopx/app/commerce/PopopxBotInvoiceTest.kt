@@ -44,6 +44,7 @@ private fun botInvoiceText(
     "Bitcoin on-chain: bitcoin:bc1qexample0000000000000000000000?amount=0.00010000",
   ),
   notice: String? = null,
+  orderCard: String? = null,
 ): String = buildString {
   append("POPOPX order created\n\n")
   append("Order number: $invoiceId\n")
@@ -61,7 +62,45 @@ private fun botInvoiceText(
   append("Pay the exact amount through the checkout link or one of the payment links above.\n")
   append("Your signed activation receipt will be delivered to this chat automatically once the payment is confirmed.\n")
   if (notice != null) append("\n").append(notice).append('\n')
+  if (orderCard != null) append("\n").append("POPOPX_ORDER_CARD ").append(orderCard).append('\n')
 }
+
+private const val ORDER_URI_MONTHLY_FULL =
+  "popopx://btcpay?kind=order&v=1&sku=com.popopx.badge.node.monthly&q=1&n=0123456789abcdef0123456789abcdef&t=1765000000000"
+
+private fun shkChannelJson(
+  asset: String,
+  network: String,
+  address: String,
+  cryptoAmount: String,
+  qrUri: String,
+): String =
+  """{"asset":"$asset","network":"$network","address":"$address","crypto_amount":"$cryptoAmount","qr_uri":"$qrUri"}"""
+
+private val shkChannelsJson: List<String> = listOf(
+  shkChannelJson("USDT", "TRC20", "TTestAddress123", "6.99", "tron:TTestAddress123?amount=6.99"),
+  shkChannelJson("USDT", "POLYGON", "0xTestPolygon", "6.99", "ethereum:0xTestPolygon?amount=6.99"),
+  shkChannelJson("BTC", "BTC", "bc1qtestaddress", "0.0001", "bitcoin:bc1qtestaddress?amount=0.0001"),
+  shkChannelJson("LTC", "LTC", "ltc1qtestaddress", "0.1", "litecoin:ltc1qtestaddress?amount=0.1"),
+)
+
+private val shkLinks: List<String> = listOf(
+  "USDT-TRC20: tron:TTestAddress123?amount=6.99",
+  "USDT-POLYGON: ethereum:0xTestPolygon?amount=6.99",
+  "BTC: bitcoin:bc1qtestaddress?amount=0.0001",
+  "LTC: litecoin:ltc1qtestaddress?amount=0.1",
+)
+
+private fun orderCardJson(
+  orderId: String = "inv_0001",
+  plan: String = "1m",
+  amount: String = "6.99",
+  currency: String = "USD",
+  expiresAt: String = "2026-12-20T10:00:00Z",
+  orderUri: String = ORDER_URI_MONTHLY_FULL,
+  channels: List<String> = shkChannelsJson,
+): String =
+  """{"order_id":"$orderId","plan":"$plan","amount_usd":"$amount","currency":"$currency","expires_at":"$expiresAt","order_uri":"$orderUri","payment_channels":[${channels.joinToString(",")}]}"""
 
 private fun signedReceipt(
   fixture: CommerceFixture,
@@ -116,6 +155,7 @@ class PopopxBotInvoiceTest {
     // Copy payloads carry the wallet-readable text only: bare bolt11, address without the query.
     assertEquals("lnbc100u1p3abcdef", invoice.lightningLink?.copyText())
     assertEquals("bc1qexample0000000000000000000000", invoice.onChainLink?.copyText())
+    assertTrue(invoice.paymentChannels.isEmpty(), "legacy cards carry no structured channels")
   }
 
   @Test
@@ -190,8 +230,170 @@ class PopopxBotInvoiceTest {
   fun theOperatorNoticeIsAllowedAndTheWholeTextCapRefuses() {
     val withNotice = assertNotNull(PopopxBotInvoice.parse(botInvoiceText(notice = "Operator notice: maintenance tonight.")))
     assertEquals("inv_0001", withNotice.invoiceId)
+    assertEquals(emptyList(), withNotice.paymentChannels)
     val oversized = botInvoiceText(notice = "x".repeat(PopopxBotInvoice.MAXIMUM_TEXT_CHARACTERS))
     assertNull(PopopxBotInvoice.parse(oversized), "past the whole-text cap the card is drift")
+  }
+
+  // MARK: structured order-card payload (SHKeeper payment_channels)
+
+  @Test
+  fun theStructuredOrderCardCarriesShkeeperPaymentChannels() {
+    val text = botInvoiceText(
+      entitlement = "30 badge days (POPOPX Badge — 30 days × 1)",
+      links = shkLinks,
+      orderCard = orderCardJson(),
+    )
+    assertTrue(text.length < PopopxBotInvoice.MAXIMUM_TEXT_CHARACTERS)
+    val invoice = assertNotNull(PopopxBotInvoice.parse(text))
+    assertEquals(PopopxBotSku.BADGE_MONTHLY, invoice.sku)
+    assertEquals(4, invoice.paymentChannels.size)
+    assertEquals(listOf("USDT-TRC20", "USDT-POLYGON", "BTC", "LTC"), invoice.paymentChannels.map { it.label })
+    val trc20 = invoice.paymentChannels[0]
+    assertEquals("USDT", trc20.asset)
+    assertEquals("TRC20", trc20.network)
+    assertEquals("TTestAddress123", trc20.address)
+    assertEquals("6.99", trc20.cryptoAmount)
+    assertEquals("tron:TTestAddress123?amount=6.99", trc20.qrUri)
+    assertEquals("TTestAddress123", trc20.copyText(), "the clipboard gets the receiving address, not the URI")
+    val btc = invoice.paymentChannels[2]
+    assertEquals("BTC", btc.label, "network equal to asset prints bare BTC")
+    assertEquals("0.0001", btc.cryptoAmount)
+    assertEquals("bitcoin:bc1qtestaddress?amount=0.0001", btc.qrUri)
+    val ltc = invoice.paymentChannels[3]
+    assertEquals("LTC", ltc.label)
+    assertEquals("0.1", ltc.cryptoAmount)
+    assertEquals("litecoin:ltc1qtestaddress?amount=0.1", ltc.qrUri)
+    // Legacy link block keeps only the schemes it always drove; SHKeeper channels come from the JSON block.
+    assertEquals(listOf(PopopxBotInvoice.SCHEME_BITCOIN), invoice.links.map { it.scheme })
+    assertEquals(10_000L, invoice.sats)
+    val detected = assertIs<PopopxCommerceContent.BotInvoice>(PopopxCommerceContent.detect(text))
+    assertEquals(4, detected.invoice.paymentChannels.size)
+  }
+
+  @Test
+  fun customNoticeAndStructuredBlockCompose() {
+    val text = botInvoiceText(
+      links = shkLinks,
+      notice = "Operator notice: maintenance tonight.\nSecond notice line.",
+      orderCard = orderCardJson(),
+    )
+    val invoice = assertNotNull(PopopxBotInvoice.parse(text))
+    assertEquals(4, invoice.paymentChannels.size)
+    assertEquals("inv_0001", invoice.invoiceId)
+  }
+
+  @Test
+  fun emptyPaymentChannelsArrayIsValidAndLeavesLegacyMethods() {
+    val invoice = assertNotNull(
+      PopopxBotInvoice.parse(
+        botInvoiceText(links = emptyList(), orderCard = orderCardJson(channels = emptyList()))
+      )
+    )
+    assertTrue(invoice.paymentChannels.isEmpty())
+    assertTrue(invoice.methods.isEmpty())
+  }
+
+  @Test
+  fun twelveChannelsSurviveTheCardWhoseLegacyLinkBlockIsCappedAtEight() {
+    val channels = (0 until 12).map {
+      shkChannelJson("USDT", "TRC20", "TAddress$it", "1", "tron:TAddress$it")
+    }
+    val links = (0 until 8).map { "USDT-TRC20: tron:TAddress$it" }
+    val text = botInvoiceText(
+      invoiceId = "shk_many",
+      itemName = "POPOPX Badge — 365 days",
+      entitlement = "365 badge days (POPOPX Badge — 365 days × 1)",
+      amount = "49.99",
+      links = links,
+      orderCard = orderCardJson(
+        orderId = "shk_many",
+        plan = "12m",
+        amount = "49.99",
+        orderUri = "popopx://btcpay?kind=order&v=1",
+        channels = channels,
+      ),
+    )
+    assertTrue(text.length < PopopxBotInvoice.MAXIMUM_TEXT_CHARACTERS)
+    val invoice = assertNotNull(PopopxBotInvoice.parse(text))
+    assertEquals(PopopxBotSku.BADGE_ANNUAL, invoice.sku)
+    assertEquals(12, invoice.paymentChannels.size)
+    assertEquals("TAddress0", invoice.paymentChannels.first().address)
+    assertEquals("TAddress11", invoice.paymentChannels.last().address)
+  }
+
+  @Test
+  fun malformedOrMismatchedStructuredBlocksRefuseTheWholeCard() {
+    val good = botInvoiceText(links = shkLinks, orderCard = orderCardJson())
+    assertNotNull(PopopxBotInvoice.parse(good), "positive control")
+    fun withCard(card: String, notice: String? = null) =
+      PopopxBotInvoice.parse(botInvoiceText(links = shkLinks, notice = notice, orderCard = card))
+
+    assertNull(withCard(""), "marker without JSON")
+    assertNull(withCard("""{"bad":true}"""))
+    assertNull(withCard(orderCardJson().dropLast(1)), "truncated JSON")
+    assertNull(withCard(orderCardJson(orderId = "inv_other")), "order id drift")
+    assertNull(withCard(orderCardJson(plan = "12m")), "plan drift")
+    assertNull(withCard(orderCardJson(amount = "7.00")), "amount drift")
+    assertNull(withCard(orderCardJson(currency = "EUR")), "currency drift")
+    assertNull(withCard(orderCardJson(expiresAt = "2026-12-20T10:00:01Z")), "expiry drift")
+    assertNull(withCard(orderCardJson(expiresAt = "soon")), "garbage expiry")
+    assertNull(withCard(orderCardJson(orderUri = ORDER_URI_MONTHLY_FULL.replace("&q=1&", "&q=2&"))), "order uri quantity drift")
+    assertNull(withCard(orderCardJson(orderUri = ORDER_URI_MONTHLY_FULL.replace("monthly", "annual"))), "order uri sku drift")
+    assertNull(withCard(orderCardJson(orderUri = "popopx://btcpay?kind=order&v=1&sku=x&q=1")), "partial order uri")
+    assertNull(withCard(orderCardJson(orderUri = "https://btcpay.example/order")), "non-token order uri")
+    assertNull(withCard(orderCardJson().replace("\"plan\":\"1m\",", "")), "missing required key")
+    assertNull(
+      withCard(orderCardJson().replace("\"plan\":\"1m\",", "\"plan\":\"1m\",\"extra\":\"x\",")),
+      "extra key",
+    )
+    assertNull(withCard(orderCardJson().replace("\"payment_channels\":[", "\"payment_channels\":{")), "channels wrong type")
+
+    // A marker must be the last line, separated from the trailer/notice by a blank line and unique.
+    val trimmed = good.trimEnd()
+    assertNull(PopopxBotInvoice.parse(trimmed + "\nTrailing after marker.\n"), "marker not last")
+    assertNull(
+      PopopxBotInvoice.parse(good.replace("\n\nPOPOPX_ORDER_CARD", "\nPOPOPX_ORDER_CARD")),
+      "marker welded to trailer without blank separator",
+    )
+    assertNull(
+      PopopxBotInvoice.parse(trimmed + "\n\nPOPOPX_ORDER_CARD ${orderCardJson()}\n"),
+      "duplicate marker blocks",
+    )
+  }
+
+  @Test
+  fun malformedOrDriftingChannelsRefuseTheWholeCard() {
+    fun parseWith(channels: List<String>) =
+      PopopxBotInvoice.parse(botInvoiceText(links = shkLinks, orderCard = orderCardJson(channels = channels)))
+    fun single(channel: String) = parseWith(listOf(channel))
+
+    assertNotNull(parseWith(shkChannelsJson), "positive control")
+    assertEquals(0, assertNotNull(parseWith(emptyList())).paymentChannels.size)
+    assertNull(
+      single("""{"asset":"USDT","network":"TRC20","address":"TTestAddress123","crypto_amount":"6.99"}"""),
+      "missing qr_uri",
+    )
+    assertNull(
+      single("""{"asset":"USDT","network":"TRC20","address":"TTestAddress123","crypto_amount":"6.99","qr_uri":"tron:T?amount=1","extra":"x"}"""),
+      "extra channel key",
+    )
+    assertNull(single(shkChannelJson("USDT/USD", "TRC20", "TAddr", "1", "tron:TAddr")), "bad asset")
+    assertNull(single(shkChannelJson("USDT", "", "TAddr", "1", "tron:TAddr")), "empty network")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "", "1", "tron:TAddr")), "empty address")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "TAddr with space", "1", "tron:TAddr")), "address whitespace")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "T".repeat(513), "1", "tron:TAddr")), "address too long")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "TAddr", "0", "tron:TAddr")), "zero crypto amount")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "TAddr", "0.0", "tron:TAddr")), "zero decimal crypto amount")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "TAddr", "-1", "tron:TAddr")), "negative crypto amount")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "TAddr", "1.0000000000000000001", "tron:TAddr")), "19 decimals")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "TAddr", " 1 ", "tron:TAddr")), "amount whitespace")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "TAddr", "1", "")), "empty qr_uri")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "TAddr", "1", "tron:TAddr with space")), "qr_uri whitespace")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "TAddr", "1", "TAddrNoScheme")), "qr_uri without scheme")
+    assertNull(single(shkChannelJson("USDT", "TRC20", "TAddr", "1", "1tron:TAddr")), "bad qr_uri scheme")
+    assertNull(parseWith(listOf("not-an-object")), "channel not object")
+    assertNull(parseWith(shkChannelsJson.dropLast(1) + listOf("\"string\"")), "channel primitive")
   }
 
   // MARK: sats
@@ -347,6 +549,29 @@ class PopopxBotInvoiceTest {
     // The card flips to Activated from the same ledger read, even after the invoice expiry.
     val row = assertNotNull(orders.orderForInvoice("inv_0001"))
     assertIs<PopopxBotInvoiceStatus.Activated>(invoice.status(row, fixture.nowMs() + 365 * DAY_MS))
+  }
+
+  @Test
+  fun structuredCardBindsAndSignedReceiptFlipsStatusToActivated() {
+    val order = assertNotNull(orders.beginOrder(PopopxBotSku.BADGE_MONTHLY, 1, contactId = 7L))
+    val text = botInvoiceText(
+      entitlement = "30 badge days (POPOPX Badge — 30 days × 1)",
+      links = shkLinks,
+      orderCard = orderCardJson(),
+    )
+    val invoice = assertIs<PopopxCommerceContent.BotInvoice>(PopopxCommerceContent.detect(text)).invoice
+    assertEquals(4, invoice.paymentChannels.size)
+    assertIs<PopopxBotInboxOutcome.InvoiceBound>(orders.observeIncoming(text, 7L))
+    val bound = assertNotNull(orders.orderForInvoice("inv_0001"))
+    assertEquals(order.nonce, bound.nonce)
+    assertIs<PopopxBotInvoiceStatus.Open>(invoice.status(bound, fixture.nowMs()))
+
+    val receipt = signedReceipt(fixture, order.nonce)
+    val settled = assertIs<PopopxBotInboxOutcome.ReceiptSettled>(orders.observeIncoming(receipt.wireString(), 7L))
+    assertIs<PopopxBotActivation.BadgeActivated>(settled.result)
+    val activatedRow = assertNotNull(orders.orderForInvoice("inv_0001"))
+    assertIs<PopopxBotInvoiceStatus.Activated>(invoice.status(activatedRow, fixture.nowMs()))
+    assertEquals(start + 30 * DAY_MS, badge.record()?.expiresAtMs)
   }
 
   // MARK: status

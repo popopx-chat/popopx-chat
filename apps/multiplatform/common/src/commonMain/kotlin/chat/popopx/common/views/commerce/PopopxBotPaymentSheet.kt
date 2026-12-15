@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import chat.popopx.common.commerce.PopopxBotInvoice
 import chat.popopx.common.commerce.PopopxBotInvoiceStatus
 import chat.popopx.common.commerce.PopopxBotOrders
 import chat.popopx.common.commerce.PopopxBotPayMethod
+import chat.popopx.common.commerce.PopopxBotPaymentChannel
 import chat.popopx.common.commerce.commerceNowMs
 import chat.popopx.common.commerce.status
 import chat.popopx.common.platform.showToast
@@ -77,7 +79,8 @@ import dev.icerock.moko.resources.compose.stringResource
 //
 // The sheet renders the invoice the bot sent — it never re-quotes and never re-encodes what a wallet reads:
 // the QR and the clipboard carry the payment link's own bytes (bolt11 after `lightning:`, the BIP21 address
-// before `?`). Payment confirmation is not polled here; the inbound observer activates the ledger row and
+// before `?`) or, when the structured card carries SHKeeper `payment_channels`, each channel's own qr_uri and
+// receiving address. Payment confirmation is not polled here; the inbound observer activates the ledger row and
 // the [PopopxBotInvoiceStatus] read below flips this sheet — and the chat card behind it — in place.
 
 fun showPopopxBotPaymentSheet(invoice: PopopxBotInvoice) {
@@ -93,6 +96,9 @@ private fun PopopxBotPaymentSheet(invoice: PopopxBotInvoice, close: () -> Unit) 
   val uriHandler = LocalUriHandler.current
 
   var method by remember(invoice.invoiceId) { mutableStateOf(invoice.methods.firstOrNull()) }
+  var selectedChannel by remember(invoice.invoiceId, invoice.paymentChannels) {
+    mutableStateOf(invoice.paymentChannels.firstOrNull())
+  }
   var walletMissing by remember { mutableStateOf(false) }
   var actionBusy by remember(invoice.invoiceId) { mutableStateOf(false) }
 
@@ -169,22 +175,41 @@ private fun PopopxBotPaymentSheet(invoice: PopopxBotInvoice, close: () -> Unit) 
               color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
             )
           }
-          if (invoice.methods.size > 1) {
-            BotPayMethodTabs(invoice.methods, method) { method = it; walletMissing = false }
-          }
-          if (link != null) {
-            PaymentQrPlate(link.uri, link.label, qrSide)
+          val channels = invoice.paymentChannels
+          val activeChannel = selectedChannel?.takeIf { it in channels } ?: channels.firstOrNull()
+          if (channels.isNotEmpty() && activeChannel != null) {
+            if (channels.size > 1) {
+              BotPaymentChannelTabs(channels, activeChannel) {
+                selectedChannel = it
+                walletMissing = false
+              }
+            }
+            Text(
+              "${activeChannel.cryptoAmount} ${activeChannel.asset}",
+              style = PopopxTypeScale.headline,
+              color = MaterialTheme.colors.onBackground,
+            )
+            Text(activeChannel.label, style = PopopxTypeScale.micro, color = PopopxLabelHint)
+            PaymentQrPlate(activeChannel.qrUri, activeChannel.label, qrSide)
+            Text(
+              activeChannel.address,
+              style = PopopxTypeScale.callout,
+              color = MaterialTheme.colors.onBackground,
+              textAlign = TextAlign.Center,
+              modifier = Modifier
+                .fillMaxWidth()
+                .background(PopopxFieldSurface, RoundedCornerShape(PopopxRadiusControl))
+                .border(PopopxSize.hairline, PopopxHairlineStrong, RoundedCornerShape(PopopxRadiusControl))
+                .padding(PopopxSpace.s),
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
               PopopxSecondaryButton(
-                text = stringResource(
-                  if (method == PopopxBotPayMethod.LIGHTNING) MR.strings.commerce_bot_pay_copy_invoice
-                  else MR.strings.commerce_bot_pay_copy_address
-                ),
+                text = stringResource(MR.strings.commerce_bot_pay_copy_address),
                 icon = MR.images.ic_content_copy,
                 onClick = {
                   if (actionBusy) return@PopopxSecondaryButton
                   actionBusy = true
-                  clipboard.setText(AnnotatedString(link.copyText()))
+                  clipboard.setText(AnnotatedString(activeChannel.copyText()))
                   showToast(copiedText)
                   actionBusy = false
                 },
@@ -196,7 +221,7 @@ private fun PopopxBotPaymentSheet(invoice: PopopxBotInvoice, close: () -> Unit) 
                 onClick = {
                   if (actionBusy) return@PopopxSecondaryButton
                   actionBusy = true
-                  runCatching { uriHandler.openUri(link.uri) }
+                  runCatching { uriHandler.openUri(activeChannel.qrUri) }
                     .onFailure { walletMissing = true }
                     .also { actionBusy = false }
                 },
@@ -209,6 +234,49 @@ private fun PopopxBotPaymentSheet(invoice: PopopxBotInvoice, close: () -> Unit) 
                 style = PopopxTypeScale.caption,
                 color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
               )
+            }
+          } else {
+            if (invoice.methods.size > 1) {
+              BotPayMethodTabs(invoice.methods, method) { method = it; walletMissing = false }
+            }
+            if (link != null) {
+              PaymentQrPlate(link.uri, link.label, qrSide)
+              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
+                PopopxSecondaryButton(
+                  text = stringResource(
+                    if (method == PopopxBotPayMethod.LIGHTNING) MR.strings.commerce_bot_pay_copy_invoice
+                    else MR.strings.commerce_bot_pay_copy_address
+                  ),
+                  icon = MR.images.ic_content_copy,
+                  onClick = {
+                    if (actionBusy) return@PopopxSecondaryButton
+                    actionBusy = true
+                    clipboard.setText(AnnotatedString(link.copyText()))
+                    showToast(copiedText)
+                    actionBusy = false
+                  },
+                  modifier = Modifier.weight(1f),
+                )
+                PopopxSecondaryButton(
+                  text = stringResource(MR.strings.commerce_bot_pay_open_wallet),
+                  icon = MR.images.ic_arrow_outward,
+                  onClick = {
+                    if (actionBusy) return@PopopxSecondaryButton
+                    actionBusy = true
+                    runCatching { uriHandler.openUri(link.uri) }
+                      .onFailure { walletMissing = true }
+                      .also { actionBusy = false }
+                  },
+                  modifier = Modifier.weight(1f),
+                )
+              }
+              if (walletMissing) {
+                Text(
+                  stringResource(MR.strings.commerce_bot_pay_no_wallet),
+                  style = PopopxTypeScale.caption,
+                  color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+                )
+              }
             }
           }
           GlisseActionButton(
@@ -223,7 +291,7 @@ private fun PopopxBotPaymentSheet(invoice: PopopxBotInvoice, close: () -> Unit) 
             enabled = !actionBusy,
             modifier = Modifier.fillMaxWidth(),
           )
-          if (state is PopopxBotInvoiceStatus.Open && link != null) {
+          if (state is PopopxBotInvoiceStatus.Open && (invoice.paymentChannels.isNotEmpty() || link != null)) {
             Text(
               stringResource(MR.strings.commerce_bot_pay_waiting),
               style = PopopxTypeScale.caption,
@@ -234,6 +302,43 @@ private fun PopopxBotPaymentSheet(invoice: PopopxBotInvoice, close: () -> Unit) 
       }
 
       PopopxGhostButton(text = stringResource(MR.strings.commerce_bot_pay_close), onClick = close)
+    }
+  }
+}
+
+/** Dynamic SHKeeper channel selector: every card channel is a tab, scrollable when the set is wide. */
+@Composable
+private fun BotPaymentChannelTabs(
+  channels: List<PopopxBotPaymentChannel>,
+  selected: PopopxBotPaymentChannel?,
+  onSelect: (PopopxBotPaymentChannel) -> Unit,
+) {
+  val shape = RoundedCornerShape(PopopxRadiusControl)
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
+  ) {
+    channels.forEach { candidate ->
+      val isSelected = candidate == selected
+      Box(
+        Modifier
+          .heightIn(min = 48.dp)
+          .clip(shape)
+          .background(if (isSelected) PopopxBrand else PopopxFieldSurface, shape)
+          .border(PopopxSize.hairline, if (isSelected) PopopxBrand else PopopxHairlineStrong, shape)
+          .clickable { onSelect(candidate) }
+          .padding(horizontal = PopopxSpace.m),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          candidate.label,
+          style = PopopxTypeScale.callout,
+          fontWeight = FontWeight.SemiBold,
+          color = if (isSelected) PopopxOnBrand else MaterialTheme.colors.onSurface,
+        )
+      }
     }
   }
 }

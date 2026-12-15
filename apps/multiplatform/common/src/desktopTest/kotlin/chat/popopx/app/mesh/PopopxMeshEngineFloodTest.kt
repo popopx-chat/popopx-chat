@@ -6,6 +6,7 @@ import chat.popopx.common.mesh.PopopxMeshEngine
 import chat.popopx.common.mesh.PopopxMeshBody
 import chat.popopx.common.mesh.PopopxMeshEvent
 import chat.popopx.common.mesh.PopopxMeshEventHub
+import chat.popopx.common.mesh.PopopxMeshHopPolicy
 import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxMeshMessageType
 import chat.popopx.common.mesh.PopopxMeshPacket
@@ -95,7 +96,7 @@ class PopopxMeshEngineFloodTest {
       assertEquals(2, transport.sent.size)
       val packet = transport.packets().first()
       assertEquals(PopopxMeshMessageType.MESSAGE.wireValue, packet.type)
-      assertEquals(PopopxMeshConfig.default.ttlDefault, packet.ttl)
+      assertEquals(chat.popopx.common.mesh.PopopxMeshHopPolicy.DEFAULT_HOP_TTL, packet.ttl)
       assertEquals("hello mesh", String(packet.payload, Charsets.UTF_8))
       assertEquals(id, packet.packetID.meshHex())
       assertEquals(emptyList(), events.drain().filterIsInstance<PopopxMeshEvent.SendFailed>())
@@ -243,10 +244,10 @@ class PopopxMeshEngineFloodTest {
       engine.receive(data, "in")
       assertEquals(0, transport.sent.size)
       // It is still delivered, and the hop count says where it has been: ttl 1 means it reached us after
-      // ttlDefault - 1 hops, which is exactly what stops it travelling further.
+      // defaultHopTTL - 1 hops, which is exactly what stops it travelling further.
       val inbound = events.drain().filterIsInstance<PopopxMeshEvent.Inbound>()
       assertEquals(1, inbound.size)
-      assertEquals(PopopxMeshConfig.default.ttlDefault - 1, inbound.first().inbound.hopCount)
+      assertEquals(PopopxMeshHopPolicy.defaultHopTTL - 1, inbound.first().inbound.hopCount)
     } finally {
       engine.stop()
       engine.shutdown()
@@ -267,7 +268,7 @@ class PopopxMeshEngineFloodTest {
       )
       val inbound = events.drain().filterIsInstance<PopopxMeshEvent.Inbound>().single()
       assertEquals(
-        PopopxMeshConfig.default.ttlDefault - 4,
+        PopopxMeshHopPolicy.defaultHopTTL - 4,
         inbound.inbound.hopCount,
       )
       assertTrue(inbound.inbound.isBroadcast)
@@ -321,7 +322,7 @@ class PopopxMeshEngineFloodTest {
       )
       val inbound = events.awaitInbound().inbound
       assertEquals("through the seam", (inbound.body as? PopopxMeshBody.Text)?.text)
-      assertEquals(PopopxMeshConfig.default.ttlDefault - 1, inbound.hopCount)
+      assertEquals(PopopxMeshHopPolicy.defaultHopTTL - 1, inbound.hopCount)
       assertEquals(0, transport.sent.size)
     } finally {
       engine.stop()

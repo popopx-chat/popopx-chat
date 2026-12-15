@@ -3718,6 +3718,20 @@
   <string name="cabin_fail_pending_forward">Nobody in range to carry it yet — held for forwarding (%1$d)</string>
   <string name="cabin_delivery_awaiting_relay">Waiting for a relay</string>
   <string name="cabin_delivery_handed_to_mesh">On the mesh — no Bluetooth receipt yet</string>
+  <string name="cabin_delivery_bridged">Sent via a nearby online relay</string>
+  <string name="cabin_settings_card_advanced">Mesh relay and bridge</string>
+  <string name="cabin_settings_advanced_footnote">Multi-hop forwarding relays only small text and signaling frames. Media and local-only frames are never forwarded to the internet.</string>
+  <string name="cabin_settings_hop_row">Default hop TTL</string>
+  <string name="cabin_settings_hop_note">Range 1–7, default 5. Incoming packets with a hop TTL above 7 are dropped and counted as risk.</string>
+  <string name="cabin_settings_hop_value">%1$d / %2$d</string>
+  <string name="cabin_settings_hop_saved_toast">Default hop TTL saved</string>
+  <string name="cabin_settings_hop_failed_toast">Could not save the hop TTL</string>
+  <string name="cabin_settings_bridge_row">Allow anonymous Bluetooth internet bridging</string>
+  <string name="cabin_settings_bridge_note">When online, this device forwards small encrypted mesh envelopes to their SMP relay and returns a bridged receipt. Media and local-only envelopes are never forwarded.</string>
+  <string name="cabin_settings_bridge_saved_toast">Bridging preference saved</string>
+  <string name="cabin_settings_bridge_failed_toast">Could not save the bridging preference</string>
+  <string name="cabin_settings_risk_row">Risk counters</string>
+  <string name="cabin_settings_risk_value">TTL drops %1$d · size rejects %2$d · rate rejects %3$d</string>
   <string name="cabin_author_no_key">No public key for this sender yet — it can be heard, not answered</string>
   <!-- The channels card on the Cabin root and the hall it opens. The sentences are the English originals of
        PopopxCabinView.swift's Copy enum. One sentence is deliberately not iOS' wording: iOS keeps the nickname
@@ -5506,6 +5520,8 @@
   <string name="commerce_bot_open">Open the payment bot</string>
   <string name="commerce_bot_quote_only">Price quoted in chat</string>
   <string name="commerce_bot_tier_days">%1$d days</string>
+  <string name="commerce_bot_tier_one_month">1 month</string>
+  <string name="commerce_bot_tier_twelve_months">12 months</string>
   <string name="commerce_bot_tier_lifetime">Permanent</string>
   <string name="commerce_bot_tier_statement">One payment, no auto-renewal. Buying again adds time.</string>
   <string name="commerce_bot_missing">This build has no payment-bot address configured.</string>

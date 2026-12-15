@@ -3790,11 +3790,12 @@ data class ChatItem (
       itemTimed: CITimed? = null,
       itemLive: Boolean = false,
       deletable: Boolean = true,
-      editable: Boolean = true
+      editable: Boolean = true,
+      msgUuid: String? = null
     ) =
       ChatItem(
         chatDir = dir,
-        meta = CIMeta.getSample(id, ts, text, status, sentViaProxy, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, deletable, editable),
+        meta = CIMeta.getSample(id, ts, text, status, sentViaProxy, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, deletable, editable, msgUuid),
         content = CIContent.SndMsgContent(msgContent = MsgContent.MCText(text)),
         quotedItem = quotedItem,
         reactions = listOf(),
@@ -4061,7 +4062,9 @@ data class CIMeta (
   val deletable: Boolean,
   val editable: Boolean,
   val showGroupAsSender: Boolean,
-  val msgVerified: MsgVerified? = null
+  val msgVerified: MsgVerified? = null,
+  /** Sender-assigned message uuid, shared by the SMP and BLE mesh ingress paths for idempotent dedup. */
+  val msgUuid: String? = null
 ) {
   val timestampText: String get() = getTimestampText(itemTs, true)
 
@@ -4085,7 +4088,8 @@ data class CIMeta (
     fun getSample(
       id: Long, ts: Instant, text: String, status: CIStatus = CIStatus.SndNew(), sentViaProxy: Boolean? = null,
       itemForwarded: CIForwardedFrom? = null, itemDeleted: CIDeleted? = null, itemEdited: Boolean = false,
-      itemTimed: CITimed? = null, itemLive: Boolean = false, deletable: Boolean = true, editable: Boolean = true
+      itemTimed: CITimed? = null, itemLive: Boolean = false, deletable: Boolean = true, editable: Boolean = true,
+      msgUuid: String? = null
     ): CIMeta =
       CIMeta(
         itemId = id,
@@ -4103,7 +4107,8 @@ data class CIMeta (
         deletable = deletable,
         editable = editable,
         userMention = false,
-        showGroupAsSender = false
+        showGroupAsSender = false,
+        msgUuid = msgUuid
       )
 
     fun invalidJSON(): CIMeta =

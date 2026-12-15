@@ -18,6 +18,14 @@ enum class PopopxMeshFusePhase {
   val isIdle: Boolean get() = this == OFF
 }
 
+private fun defaultProductionMeshEngine(): PopopxMeshEngine = PopopxMeshEngine(
+  bridgeService = PopopxMeshBridgeService(
+    enabledProvider = { PopopxMeshBridgeSettings().isEnabled() },
+    onlineProvider = { PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value) },
+    deliverer = PopopxMeshAppBridgeDeliverer.shared,
+  ),
+)
+
 /**
  * The global mesh switch — `PopopxMeshUI/PopopxMeshKillSwitch.swift`, reduced to the components this port has.
  *
@@ -36,7 +44,7 @@ enum class PopopxMeshFusePhase {
 class PopopxMeshKillSwitch(
   private val defaults: Settings = settings,
   private val nicknameStore: PopopxMeshNicknameStore = PopopxMeshNicknameStore(defaults),
-  private val makeEngine: () -> PopopxMeshEngine = { PopopxMeshEngine() },
+  private val makeEngine: () -> PopopxMeshEngine = ::defaultProductionMeshEngine,
   /**
    * The Messages profile's display name. Until the user saves a Cabin name of their own, this is what the
    * mesh advertises: a neighbour should read the same name here that the user answers to in Messages, not

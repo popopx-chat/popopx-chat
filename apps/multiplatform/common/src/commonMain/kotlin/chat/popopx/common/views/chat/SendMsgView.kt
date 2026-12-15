@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
 import chat.popopx.common.model.*
+import chat.popopx.common.ui.glass.GlissePillBadge
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.item.ItemAction
 import chat.popopx.common.views.helpers.*
@@ -75,6 +76,7 @@ fun SendMsgView(
   twoRowLayout: Boolean = false,
   toolbarActions: @Composable RowScope.() -> Unit = {},
   primaryOverride: (@Composable () -> Unit)? = null,
+  transportCapsule: String? = null,
   ) {
   val showCustomDisappearingMessageDialog = remember { mutableStateOf(false) }
   val padding = if (appPlatform.isAndroid) PaddingValues(vertical = 8.dp) else PaddingValues(top = 3.dp, bottom = 4.dp)
@@ -280,6 +282,12 @@ fun SendMsgView(
 
   if (twoRowLayout) {
     Column(Modifier.padding(padding).fillMaxWidth()) {
+      if (!transportCapsule.isNullOrBlank()) {
+        GlissePillBadge(
+          text = transportCapsule,
+          modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
+        )
+      }
       TextFieldRow(Modifier.fillMaxWidth())
       Row(
         Modifier.fillMaxWidth().padding(end = 8.dp),

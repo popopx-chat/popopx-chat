@@ -1,0 +1,159 @@
+package chat.popopx.common.mesh
+
+import chat.popopx.common.platform.settings
+import com.russhwolf.settings.Settings
+
+/**
+ * Multi-hop routing limits for opaque mesh relay. `defaultHopTTL` is the protocol default written on
+ * outbound packets, `maxHopTTL` the hard ceiling an externally constructed packet may claim. Anything
+ * outside `1..maxHopTTL` is refused before it can enter the flood set, so a spoofed `ttl=255` frame
+ * cannot turn the mesh into a broadcast amplifier.
+ */
+object PopopxMeshHopPolicy {
+  const val minHopTTL: Int = 1
+  const val maxHopTTL: Int = 7
+  const val defaultHopTTL: Int = 5
+
+  const val MIN_HOP_TTL: Int = minHopTTL
+  const val MAX_HOP_TTL: Int = maxHopTTL
+  const val DEFAULT_HOP_TTL: Int = defaultHopTTL
+
+  fun clamped(value: Int): Int = value.coerceIn(minHopTTL, maxHopTTL)
+  fun clamp(value: Int): Int = clamped(value)
+
+  fun isValid(value: Int): Boolean = value in minHopTTL..maxHopTTL
+  fun isAllowedInbound(ttl: Int): Boolean = isValid(ttl)
+}
+
+/** User-selectable advanced options; every read clamps so a corrupted store cannot lift the ceiling. */
+class PopopxMeshAdvancedSettings(
+  private val defaults: Settings = settings,
+) {
+  fun defaultHopTTL(): Int {
+    val raw = runCatching { defaults.getIntOrNull(DEFAULT_HOP_TTL_KEY) }.getOrNull()
+      ?: runCatching { defaults.getIntOrNull(PopopxMeshSecretStore.HOP_TTL_KEY) }.getOrNull()
+      ?: return PopopxMeshHopPolicy.defaultHopTTL
+    return PopopxMeshHopPolicy.clamped(raw)
+  }
+
+  fun setDefaultHopTTL(value: Int) {
+    runCatching { defaults.putInt(DEFAULT_HOP_TTL_KEY, PopopxMeshHopPolicy.clamped(value)) }
+  }
+
+  fun allowAnonymousBridge(): Boolean =
+    runCatching { defaults.getBooleanOrNull(ALLOW_ANONYMOUS_BRIDGE_KEY) }.getOrNull()
+      ?: runCatching { defaults.getBooleanOrNull(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY) }.getOrNull()
+      ?: false
+
+  fun setAllowAnonymousBridge(enabled: Boolean) {
+    runCatching { defaults.putBoolean(ALLOW_ANONYMOUS_BRIDGE_KEY, enabled) }
+  }
+
+  companion object {
+    const val DEFAULT_HOP_TTL_KEY: String = "chat.popopx.mesh.advanced.defaultHopTTL"
+    const val ALLOW_ANONYMOUS_BRIDGE_KEY: String = "chat.popopx.mesh.advanced.allowAnonymousBridge"
+
+    fun defaultHopTTL(defaults: Settings): Int = PopopxMeshAdvancedSettings(defaults).defaultHopTTL()
+    fun setDefaultHopTTL(value: Int, defaults: Settings) = PopopxMeshAdvancedSettings(defaults).setDefaultHopTTL(value)
+    fun allowAnonymousBridge(defaults: Settings): Boolean = PopopxMeshAdvancedSettings(defaults).allowAnonymousBridge()
+    fun setAllowAnonymousBridge(enabled: Boolean, defaults: Settings) =
+      PopopxMeshAdvancedSettings(defaults).setAllowAnonymousBridge(enabled)
+  }
+}
+
+data class PopopxMeshSecurityRiskSnapshot(
+  val hopTTLOverflowPackets: Int = 0,
+  val hopTTLOverflowEnvelopes: Int = 0,
+  val zeroTTLPackets: Int = 0,
+  val duplicatePackets: Int = 0,
+  val bridgeRejected: Int = 0,
+  val bridgeAccepted: Int = 0,
+  val bridgeSizeRejected: Int = 0,
+  val bridgeRateRejected: Int = 0,
+)
+
+/** Flooding an overflow counter is cheap, so one shared lock guards every increment and snapshot copy. */
+class PopopxMeshSecurityRiskCounters {
+  private val lock = Any()
+  private var hopTTLOverflowPackets = 0
+  private var hopTTLOverflowEnvelopes = 0
+  private var zeroTTLPackets = 0
+  private var duplicatePackets = 0
+  private var bridgeRejected = 0
+  private var bridgeAccepted = 0
+  private var bridgeSizeRejected = 0
+  private var bridgeRateRejected = 0
+
+  fun recordHopTTLOverflowPacket() { synchronized(lock) { hopTTLOverflowPackets += 1 } }
+  fun recordHopTTLOverflowEnvelope() { synchronized(lock) { hopTTLOverflowEnvelopes += 1 } }
+  fun recordZeroTTLPacket() { synchronized(lock) { zeroTTLPackets += 1 } }
+  fun recordDuplicatePacket() { synchronized(lock) { duplicatePackets += 1 } }
+  fun recordBridgeAccepted() { synchronized(lock) { bridgeAccepted += 1 } }
+  fun recordBridgeRejected() { synchronized(lock) { bridgeRejected += 1 } }
+  fun recordBridgeSizeRejected() { synchronized(lock) { bridgeSizeRejected += 1 } }
+  fun recordBridgeRateRejected() { synchronized(lock) { bridgeRateRejected += 1 } }
+
+  fun current(): PopopxMeshSecurityRiskSnapshot = synchronized(lock) {
+    PopopxMeshSecurityRiskSnapshot(
+      hopTTLOverflowPackets = hopTTLOverflowPackets,
+      hopTTLOverflowEnvelopes = hopTTLOverflowEnvelopes,
+      zeroTTLPackets = zeroTTLPackets,
+      duplicatePackets = duplicatePackets,
+      bridgeRejected = bridgeRejected,
+      bridgeAccepted = bridgeAccepted,
+      bridgeSizeRejected = bridgeSizeRejected,
+      bridgeRateRejected = bridgeRateRejected,
+    )
+  }
+
+  fun reset() = synchronized(lock) {
+    hopTTLOverflowPackets = 0
+    hopTTLOverflowEnvelopes = 0
+    zeroTTLPackets = 0
+    duplicatePackets = 0
+    bridgeRejected = 0
+    bridgeAccepted = 0
+    bridgeSizeRejected = 0
+    bridgeRateRejected = 0
+  }
+
+  companion object {
+    val shared: PopopxMeshSecurityRiskCounters = PopopxMeshSecurityRiskCounters()
+  }
+}
+
+/** Persisted advanced choice for the default hop count, always clamped to `1..7`. */
+class PopopxMeshHopSettings(
+  private val defaults: Settings = settings,
+) {
+  private val advanced = PopopxMeshAdvancedSettings(defaults)
+
+  fun defaultHopTtl(): Int = advanced.defaultHopTTL()
+
+  fun save(value: Int): Boolean = try {
+    if (!PopopxMeshHopPolicy.isValid(value)) {
+      false
+    } else {
+      advanced.setDefaultHopTTL(value)
+      advanced.defaultHopTTL() == value
+    }
+  } catch (e: Throwable) {
+    false
+  }
+}
+
+/** Privacy switch for forwarding a small mesh envelope to an SMP relay while this node is online. */
+class PopopxMeshBridgeSettings(
+  private val defaults: Settings = settings,
+) {
+  private val advanced = PopopxMeshAdvancedSettings(defaults)
+
+  fun isEnabled(): Boolean = advanced.allowAnonymousBridge()
+
+  fun save(enabled: Boolean): Boolean = try {
+    advanced.setAllowAnonymousBridge(enabled)
+    advanced.allowAnonymousBridge() == enabled
+  } catch (e: Throwable) {
+    false
+  }
+}

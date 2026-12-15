@@ -3,6 +3,10 @@ package chat.popopx.common.commerce
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 // The structured order card the payment bot sends right after it receives an order request.
 //
@@ -32,6 +36,25 @@ data class PopopxBotInvoiceLink(
   }
 }
 
+/**
+ * One SHKeeper channel carried by the structured `POPOPX_ORDER_CARD` block. Every field was validated by
+ * [PopopxBotInvoice.parse]; the sheet renders these bytes verbatim and never re-quotes anything.
+ */
+data class PopopxBotPaymentChannel(
+  val asset: String,
+  val network: String,
+  val address: String,
+  val cryptoAmount: String,
+  val qrUri: String,
+) {
+  /** Matches the bot's `channelLinkLabel`: `USDT-TRC20`, or the bare asset when network equals the asset. */
+  val label: String
+    get() = if (network.isEmpty() || network == asset) asset else "$asset-$network"
+
+  /** The clipboard round-trip is the receiving address only; the URI stays for the QR plate and wallet jump. */
+  fun copyText(): String = address
+}
+
 enum class PopopxBotPayMethod { LIGHTNING, ONCHAIN }
 
 /**
@@ -47,6 +70,7 @@ data class PopopxBotInvoice(
   val expiresAtMs: Long?,
   val checkoutUrl: String,
   val links: List<PopopxBotInvoiceLink>,
+  val paymentChannels: List<PopopxBotPaymentChannel> = emptyList(),
 ) {
   val lightningLink: PopopxBotInvoiceLink? get() = links.firstOrNull { it.scheme == SCHEME_LIGHTNING }
   val onChainLink: PopopxBotInvoiceLink? get() = links.firstOrNull { it.scheme == SCHEME_BITCOIN }
@@ -84,11 +108,17 @@ data class PopopxBotInvoice(
     const val SCHEME_LIGHTNING = "lightning"
     const val SCHEME_BITCOIN = "bitcoin"
 
+    const val ORDER_CARD_MARKER = "POPOPX_ORDER_CARD"
+
     /** Whole-template cap; a card longer than this is drift, not a card. */
     const val MAXIMUM_TEXT_CHARACTERS = 4096
     const val MAXIMUM_INVOICE_ID_CHARACTERS = 64
     const val MAXIMUM_LINK_CHARACTERS = 1500
     const val MAXIMUM_LINKS = 8
+    const val MAXIMUM_PAYMENT_CHANNELS = 64
+    const val MAXIMUM_CHANNEL_ADDRESS_CHARACTERS = 512
+    const val MAXIMUM_CRYPTO_AMOUNT_CHARACTERS = 100
+    const val MAXIMUM_ORDER_URI_CHARACTERS = 1024
 
     private const val TRAILER_AMOUNT =
       "Pay the exact amount through the checkout link or one of the payment links above."
@@ -107,9 +137,17 @@ data class PopopxBotInvoice(
       "POPOPX Compute Credits — 2000" to PopopxBotSku.CREDITS_2000,
     )
 
+    private const val ORDER_URI_BASE = "popopx://btcpay?kind=order&v=1"
+
     private val AMOUNT_REGEX = Regex("^[0-9]{1,9}(\\.[0-9]{1,8})?$")
     private val CURRENCY_REGEX = Regex("^[A-Za-z]{2,10}$")
     private val SCHEME_REGEX = Regex("^[a-z][a-z0-9+.-]{0,31}$")
+    private val ASSET_REGEX = Regex("^[A-Za-z0-9_.-]{1,32}$")
+    private val CRYPTO_AMOUNT_REGEX = Regex("^[0-9]+(\\.[0-9]{1,18})?$")
+    private val ORDER_CARD_KEYS = setOf(
+      "order_id", "plan", "amount_usd", "currency", "expires_at", "order_uri", "payment_channels",
+    )
+    private val CHANNEL_KEYS = setOf("asset", "network", "address", "crypto_amount", "qr_uri")
     private val ISO_REGEX = Regex(
       "^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\\.[0-9]{1,3})?Z$"
     )
@@ -189,10 +227,117 @@ data class PopopxBotInvoice(
 
       if (lines.getOrNull(i++) != TRAILER_AMOUNT) return null
       if (lines.getOrNull(i++) != TRAILER_RECEIPT) return null
-      // Whatever follows is the operator's custom notice: bounded by the whole-text cap, otherwise free.
+      // Whatever follows is the operator's custom notice (free within the whole-text cap), optionally ending
+      // with the bot's structured order-card block. Like the old template, a welded line refuses the card.
       if (i < lines.size && lines[i].isNotEmpty()) return null
 
-      return PopopxBotInvoice(invoiceId, sku, quantity, amountText, currency, expiresAtMs, checkoutUrl, links)
+      var paymentChannels: List<PopopxBotPaymentChannel> = emptyList()
+      if (i < lines.size) {
+        val tailStart = i + 1
+        val markerLines = (tailStart..lines.lastIndex).filter {
+          val line = lines[it]
+          line == ORDER_CARD_MARKER || line.startsWith("$ORDER_CARD_MARKER ")
+        }
+        if (markerLines.isNotEmpty()) {
+          if (markerLines.size != 1) return null
+          val markerIndex = markerLines.single()
+          if (markerIndex != lines.lastIndex) return null
+          if (markerIndex > tailStart && lines[markerIndex - 1].isNotEmpty()) return null
+          val markerLine = lines[markerIndex]
+          if (!markerLine.startsWith("$ORDER_CARD_MARKER ")) return null
+          val json = markerLine.removePrefix("$ORDER_CARD_MARKER ")
+          if (json.isEmpty() || json.commerceLength() > MAXIMUM_TEXT_CHARACTERS) return null
+          paymentChannels = parseOrderCard(
+            json = json,
+            invoiceId = invoiceId,
+            sku = sku,
+            quantity = quantity,
+            amountText = amountText,
+            currency = currency,
+            expiresAtMs = expiresAtMs,
+          ) ?: return null
+        }
+      }
+
+      return PopopxBotInvoice(
+        invoiceId, sku, quantity, amountText, currency, expiresAtMs, checkoutUrl, links, paymentChannels,
+      )
+    }
+
+    /** Validates the bot's final `POPOPX_ORDER_CARD` JSON block and cross-checks it against the prose lines. */
+    private fun parseOrderCard(
+      json: String,
+      invoiceId: String,
+      sku: PopopxBotSku,
+      quantity: Int,
+      amountText: String,
+      currency: String,
+      expiresAtMs: Long?,
+    ): List<PopopxBotPaymentChannel>? {
+      val root = try {
+        Json.parseToJsonElement(json) as? JsonObject
+      } catch (e: Throwable) {
+        null
+      } ?: return null
+      if (root.keys != ORDER_CARD_KEYS) return null
+      val orderId = root.stringField("order_id") ?: return null
+      val plan = root.stringField("plan") ?: return null
+      val amountUsd = root.stringField("amount_usd") ?: return null
+      val cardCurrency = root.stringField("currency") ?: return null
+      val expiresAt = root.stringField("expires_at") ?: return null
+      val orderUri = root.stringField("order_uri") ?: return null
+      if (orderId != invoiceId || plan != sku.planCode || amountUsd != amountText || cardCurrency != currency) {
+        return null
+      }
+      val cardExpiry = parseIsoEpochMs(expiresAt) ?: return null
+      if (expiresAtMs == null || cardExpiry != expiresAtMs) return null
+      if (!isValidOrderUri(orderUri, sku, quantity)) return null
+
+      val array = root["payment_channels"] as? JsonArray ?: return null
+      if (array.size > MAXIMUM_PAYMENT_CHANNELS) return null
+      val channels = ArrayList<PopopxBotPaymentChannel>(array.size)
+      for (element in array) {
+        val obj = element as? JsonObject ?: return null
+        val channel = parsePaymentChannel(obj) ?: return null
+        channels.add(channel)
+      }
+      return channels
+    }
+
+    private fun parsePaymentChannel(obj: JsonObject): PopopxBotPaymentChannel? {
+      if (obj.keys != CHANNEL_KEYS) return null
+      val asset = obj.stringField("asset") ?: return null
+      val network = obj.stringField("network") ?: return null
+      val address = obj.stringField("address") ?: return null
+      val cryptoAmount = obj.stringField("crypto_amount") ?: return null
+      val qrUri = obj.stringField("qr_uri") ?: return null
+      if (!ASSET_REGEX.matches(asset) || !ASSET_REGEX.matches(network)) return null
+      if (address.isEmpty() || address.commerceLength() > MAXIMUM_CHANNEL_ADDRESS_CHARACTERS) return null
+      if (address.any { it.code < 0x21 || it.code == 0x7f || it.isWhitespace() }) return null
+      if (cryptoAmount.isEmpty() || cryptoAmount.length > MAXIMUM_CRYPTO_AMOUNT_CHARACTERS) return null
+      if (!CRYPTO_AMOUNT_REGEX.matches(cryptoAmount) || cryptoAmount.none { it in '1'..'9' }) return null
+      if (qrUri.isEmpty() || qrUri.length > MAXIMUM_LINK_CHARACTERS) return null
+      if (!qrUri.all { it.code in 33..126 }) return null
+      val schemeEnd = qrUri.indexOf(':')
+      if (schemeEnd <= 0) return null
+      val scheme = qrUri.substring(0, schemeEnd).lowercase()
+      if (!SCHEME_REGEX.matches(scheme)) return null
+      return PopopxBotPaymentChannel(asset, network, address, cryptoAmount, qrUri)
+    }
+
+    private fun isValidOrderUri(orderUri: String, sku: PopopxBotSku, quantity: Int): Boolean {
+      if (orderUri.isEmpty() || orderUri.length > MAXIMUM_ORDER_URI_CHARACTERS) return false
+      if (orderUri.any { it.code !in 33..126 }) return false
+      if (!orderUri.startsWith(ORDER_URI_BASE)) return false
+      val parsed = PopopxBotOrderToken.parseToken(orderUri)
+      if (parsed != null) return parsed.sku == sku && parsed.quantity == quantity
+      // The bot's synthetic many-channel fixture omits sku/q/n/t; the base order URI is the only short form.
+      return orderUri == ORDER_URI_BASE
+    }
+
+    private fun JsonObject.stringField(key: String): String? {
+      val value = this[key] as? JsonPrimitive ?: return null
+      return if (value.isString) value.content else null
     }
 
     /** `label: uri` with a bounded label and an ASCII, lowercase-scheme uri; anything else is template drift. */

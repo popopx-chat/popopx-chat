@@ -26,8 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxBluetoothState
 import chat.popopx.common.mesh.PopopxMeshConfig
+import chat.popopx.common.mesh.PopopxDirectMeshChat
+import chat.popopx.common.mesh.PopopxMeshAppBridgeDeliverer
+import chat.popopx.common.mesh.PopopxMeshBridgeSettings
 import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshFusePhase
+import chat.popopx.common.mesh.PopopxMeshHopPolicy
+import chat.popopx.common.mesh.PopopxMeshHopSettings
 import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshPairingPolicy
@@ -35,6 +40,7 @@ import chat.popopx.common.mesh.PopopxMeshSecretStore
 import chat.popopx.common.mesh.PopopxMeshWipe
 import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.platform
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.platform.tmpDir
@@ -91,8 +97,16 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
   val pairingPolicy by store.pairingPolicy.collectAsState()
   val bindings by store.bindings.collectAsState()
   val pendingEntries by store.pendingForwardEntries.collectAsState()
+  val hopSettings = remember { PopopxMeshHopSettings() }
+  val bridgeSettings = remember { PopopxMeshBridgeSettings() }
 
   val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
+
+  var hopTtl by remember { mutableStateOf(fuse.engine()?.defaultHopTtl() ?: hopSettings.defaultHopTtl()) }
+  var bridgeEnabled by remember { mutableStateOf(bridgeSettings.isEnabled()) }
+  var riskOversizedTtl by remember { mutableStateOf(0) }
+  var riskBridgeSize by remember { mutableStateOf(0) }
+  var riskBridgeRate by remember { mutableStateOf(0) }
 
   var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
   LaunchedEffect(Unit) {
@@ -101,6 +115,13 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
       delay(2_000)
       nowMillis = System.currentTimeMillis()
       fuse.engine()?.let { runCatching { store.seed(it) } }
+      hopTtl = fuse.engine()?.defaultHopTtl() ?: hopSettings.defaultHopTtl()
+      val risk = fuse.engine()?.securityRiskSnapshot()
+      riskOversizedTtl = risk?.let {
+        it.hopTTLOverflowPackets + it.hopTTLOverflowEnvelopes + it.zeroTTLPackets
+      } ?: 0
+      riskBridgeSize = risk?.bridgeSizeRejected ?: 0
+      riskBridgeRate = risk?.bridgeRateRejected ?: 0
     }
   }
 
@@ -263,6 +284,111 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
         CabinRadioDiagnosisRow(radio)
         PopopxDivider()
         CabinVerificationBlock(phase, fuse)
+      }
+
+      PopopxSection(
+        title = stringResource(MR.strings.cabin_settings_card_advanced),
+        footnote = stringResource(MR.strings.cabin_settings_advanced_footnote),
+      ) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              stringResource(MR.strings.cabin_settings_hop_row),
+              style = PopopxTypeScale.body.copy(fontWeight = FontWeight.SemiBold),
+              modifier = Modifier.weight(1f),
+            )
+            Text(
+              stringResource(MR.strings.cabin_settings_hop_value, hopTtl, PopopxMeshHopPolicy.MAX_HOP_TTL),
+              style = PopopxTypeScale.metric,
+              color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+            )
+          }
+          Spacer(Modifier.height(2.dp))
+          Text(
+            stringResource(MR.strings.cabin_settings_hop_note),
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          )
+          Spacer(Modifier.height(8.dp))
+          Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            for (ttl in PopopxMeshHopPolicy.MIN_HOP_TTL..PopopxMeshHopPolicy.MAX_HOP_TTL) {
+              val selected = ttl == hopTtl
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (selected) PopopxMesh.copy(alpha = 0.18f) else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.press),
+                border = if (selected) BorderStroke(PopopxSize.stroke, PopopxMesh) else null,
+                modifier = Modifier
+                  .weight(1f)
+                  .heightIn(min = PopopxSize.hitTarget)
+                  .clickable {
+                    val engine = fuse.engine()
+                    val ok = if (engine != null) engine.setDefaultHopTtl(ttl) else hopSettings.save(ttl)
+                    if (ok) {
+                      hopTtl = ttl
+                      showToast(generalGetString(MR.strings.cabin_settings_hop_saved_toast))
+                    } else {
+                      showToast(generalGetString(MR.strings.cabin_settings_hop_failed_toast))
+                    }
+                  },
+              ) {
+                Box(Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                  Text(
+                    "$ttl",
+                    style = PopopxTypeScale.subheadline.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (selected) PopopxMesh else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+                  )
+                }
+              }
+            }
+          }
+        }
+        PopopxDivider()
+        Row(
+          Modifier.fillMaxWidth().heightIn(min = PopopxSize.control).padding(vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(Modifier.weight(1f)) {
+            Text(
+              stringResource(MR.strings.cabin_settings_bridge_row),
+              style = PopopxTypeScale.body.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+              stringResource(MR.strings.cabin_settings_bridge_note),
+              style = PopopxTypeScale.subheadline,
+              color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+            )
+          }
+          Spacer(Modifier.width(12.dp))
+          PopopxSwitch(
+            checked = bridgeEnabled,
+            onCheckedChange = { next ->
+              val ok = bridgeSettings.save(next)
+              if (ok) {
+                bridgeEnabled = next
+                fuse.engine()?.let { engine ->
+                  engine.setBridgeEnabledProvider { PopopxMeshBridgeSettings().isEnabled() }
+                  engine.setBridgeOnlineProvider {
+                    PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value)
+                  }
+                  engine.setBridgeDeliverer(PopopxMeshAppBridgeDeliverer.shared)
+                }
+                showToast(generalGetString(MR.strings.cabin_settings_bridge_saved_toast))
+              } else {
+                showToast(generalGetString(MR.strings.cabin_settings_bridge_failed_toast))
+              }
+            },
+          )
+        }
+        PopopxDivider()
+        CabinFactRow(
+          stringResource(MR.strings.cabin_settings_risk_row),
+          stringResource(MR.strings.cabin_settings_risk_value, riskOversizedTtl, riskBridgeSize, riskBridgeRate),
+        )
       }
 
       PopopxSection(

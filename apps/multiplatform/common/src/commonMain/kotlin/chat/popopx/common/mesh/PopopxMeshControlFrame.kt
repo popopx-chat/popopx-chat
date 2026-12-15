@@ -10,13 +10,17 @@ sealed class PopopxMeshControlFrame(val text: String) {
 
   class PairingAck(meshPublicKey: String) : PopopxMeshControlFrame(PAIRING_ACK_PREFIX + meshPublicKey)
 
-  class DeliveryAck(messageId: String) : PopopxMeshControlFrame(DELIVERY_ACK_PREFIX + messageId)
+  class DeliveryAck(val messageId: String) : PopopxMeshControlFrame(DELIVERY_ACK_PREFIX + messageId)
+
+  /** Receipt from an online neighbour that already handed the sealed envelope to the SMP relay. */
+  class BridgedAck(val messageId: String) : PopopxMeshControlFrame(BRIDGED_ACK_PREFIX + messageId)
 
   val messageType: PopopxMeshMessageType
     get() = when (this) {
       is PairingRequest -> PopopxMeshMessageType.PAIRING_REQUEST
       is PairingAck -> PopopxMeshMessageType.PAIRING_ACK
       is DeliveryAck -> PopopxMeshMessageType.DELIVERY_ACK
+      is BridgedAck -> PopopxMeshMessageType.BRIDGED_ACK
     }
 
   val payload: ByteArray get() = text.encodeToByteArray()
@@ -33,6 +37,7 @@ sealed class PopopxMeshControlFrame(val text: String) {
     const val PAIRING_REQUEST_PREFIX: String = "SYS_POPOPX_REQ:"
     const val PAIRING_ACK_PREFIX: String = "SYS_POPOPX_ACK:"
     const val DELIVERY_ACK_PREFIX: String = "BLE_ACK:"
+    const val BRIDGED_ACK_PREFIX: String = "BRIDGED_ACK:"
 
     /**
      * An ACK id is ours (`PopopxMessageID`) and never longer, so this caps an attacker's string
@@ -55,6 +60,11 @@ sealed class PopopxMeshControlFrame(val text: String) {
       text.startsWith(DELIVERY_ACK_PREFIX) -> {
         val id = text.substring(DELIVERY_ACK_PREFIX.length)
         if (id.isEmpty() || id.length > MAX_ARGUMENT_LENGTH) null else DeliveryAck(id)
+      }
+
+      text.startsWith(BRIDGED_ACK_PREFIX) -> {
+        val id = text.substring(BRIDGED_ACK_PREFIX.length)
+        if (id.isEmpty() || id.length > MAX_ARGUMENT_LENGTH) null else BridgedAck(id)
       }
 
       else -> null

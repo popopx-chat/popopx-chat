@@ -1,0 +1,175 @@
+package chat.popopx.common.mesh
+
+import chat.popopx.common.platform.tmpDir
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
+
+/**
+ * One persistent ledger shared by the Bluetooth mesh path and the Internet SMP path. Both channels
+ * preserve the sender's message id verbatim, so whichever copy arrives first claims it and the other
+ * is dropped before it can produce a second row, bubble, unread increment or side effect.
+ */
+class PopopxSharedMessageDeduplicator(
+  private val fileURL: File? = null,
+  private val persists: Boolean = true,
+  maxAgeSeconds: Long = DEFAULT_MAX_AGE_SECONDS,
+  maxCount: Int = DEFAULT_MAX_COUNT,
+  private val nowMillis: () -> Long = { System.currentTimeMillis() },
+) {
+  private data class Entry(val id: String, val seenAtMs: Long)
+
+  private val lock = Any()
+  private val maxAgeMillis: Long = maxOf(0L, maxAgeSeconds) * 1_000L
+  private val maxCount: Int = maxOf(1, maxCount)
+  private val entries = ArrayList<Entry>()
+  private val index = HashSet<String>()
+  private var loaded = false
+  private var hits = 0
+
+  /** true the first time an id is seen (recorded immediately), false if any earlier delivery claimed it. */
+  fun claim(id: String, nowMillis: Long = nowMillis()): Boolean = synchronized(lock) {
+    ensureLoaded()
+    val key = normalize(id) ?: return true
+    prune(nowMillis)
+    if (index.contains(key)) {
+      hits += 1
+      return false
+    }
+    entries.add(Entry(key, maxOf(0L, nowMillis)))
+    index.add(key)
+    trimToCount()
+    persist()
+    return true
+  }
+
+  /** Same as [claim] but without recording. */
+  fun contains(id: String, nowMillis: Long = nowMillis()): Boolean = synchronized(lock) {
+    ensureLoaded()
+    val key = normalize(id) ?: return false
+    prune(nowMillis)
+    return index.contains(key)
+  }
+
+  /** Records an id that was already shown by an older path, so a later mesh/SMP copy is dropped. */
+  fun record(id: String, nowMillis: Long = nowMillis()) {
+    claim(id, nowMillis)
+  }
+
+  fun count(nowMillis: Long = nowMillis()): Int = synchronized(lock) {
+    ensureLoaded()
+    prune(nowMillis)
+    entries.size
+  }
+
+  fun duplicateHits(): Int = synchronized(lock) { hits }
+
+  fun reset() = synchronized(lock) {
+    entries.clear()
+    index.clear()
+    loaded = true
+    resolvedFileURL()?.let { runCatching { it.delete() } }
+  }
+
+  fun reload() = synchronized(lock) {
+    entries.clear()
+    index.clear()
+    loaded = false
+    ensureLoaded()
+  }
+
+  private fun resolvedFileURL(): File? {
+    if (!persists) return null
+    return fileURL ?: defaultFileURL()
+  }
+
+  private fun ensureLoaded() {
+    if (loaded) return
+    loaded = true
+    val url = resolvedFileURL() ?: return
+    val raw = runCatching { url.readText(Charsets.UTF_8) }.getOrNull() ?: return
+    val root = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return
+    val array = root["entries"] as? JsonArray ?: return
+    for (element in array) {
+      val obj = element as? JsonObject ?: continue
+      val id = (obj["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
+      val seenAt = (obj["seenAtMs"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull ?: continue
+      if (index.add(id)) entries.add(Entry(id, seenAt))
+    }
+    entries.sortBy { it.seenAtMs }
+    trimToCount()
+  }
+
+  private fun prune(nowMillis: Long) {
+    if (maxAgeMillis <= 0L) return
+    val cutoff = maxOf(0L, nowMillis - maxAgeMillis)
+    val kept = entries.filter { it.seenAtMs >= cutoff }
+    if (kept.size == entries.size) return
+    entries.clear()
+    entries.addAll(kept)
+    index.clear()
+    for (entry in entries) index.add(entry.id)
+    persist()
+  }
+
+  private fun trimToCount() {
+    if (entries.size <= maxCount) return
+    val drop = entries.size - maxCount
+    for (i in 0 until drop) index.remove(entries[i].id)
+    while (entries.size > maxCount) entries.removeAt(0)
+  }
+
+  private fun persist() {
+    val url = resolvedFileURL() ?: return
+    val json = buildString {
+      append("{\"entries\":[")
+      entries.forEachIndexed { i, entry ->
+        if (i > 0) append(',')
+        append("{\"id\":")
+        append(PopopxMeshEnvelope.jsonString(entry.id))
+        append(",\"seenAtMs\":")
+        append(entry.seenAtMs)
+        append('}')
+      }
+      append("],\"schemaVersion\":1}")
+    }
+    runCatching {
+      val parent = url.parentFile
+      if (parent != null && !parent.exists()) parent.mkdirs()
+      val tmp = File(parent, "${url.name}.tmp-${System.nanoTime()}")
+      tmp.writeText(json, Charsets.UTF_8)
+      if (!tmp.renameTo(url)) {
+        url.writeText(json, Charsets.UTF_8)
+        tmp.delete()
+      }
+    }
+  }
+
+  companion object {
+    const val FILE_NAME: String = "received_message_ids.json"
+    const val DEFAULT_MAX_AGE_SECONDS: Long = 7L * 24L * 60L * 60L
+    const val defaultMaxAge: Long = DEFAULT_MAX_AGE_SECONDS
+    const val DEFAULT_MAX_COUNT: Int = 2_048
+    const val defaultMaxCount: Int = DEFAULT_MAX_COUNT
+
+    /** Normalizes ids uniformly so an uppercase UUID and a lowercase copy collide; invalid ids are never remembered. */
+    fun normalize(id: String): String? {
+      val trimmed = id.trim()
+      if (trimmed.isEmpty() || trimmed.encodeToByteArray().size > 128) return null
+      return trimmed.lowercase()
+    }
+
+    fun inMemory(
+      maxAgeSeconds: Long = DEFAULT_MAX_AGE_SECONDS,
+      maxCount: Int = DEFAULT_MAX_COUNT,
+    ): PopopxSharedMessageDeduplicator =
+      PopopxSharedMessageDeduplicator(fileURL = null, persists = false, maxAgeSeconds = maxAgeSeconds, maxCount = maxCount)
+
+    fun defaultFileURL(): File = File(PopopxMeshWipe.sandboxDirectory(tmpDir), FILE_NAME)
+
+    val shared: PopopxSharedMessageDeduplicator = PopopxSharedMessageDeduplicator()
+  }
+}

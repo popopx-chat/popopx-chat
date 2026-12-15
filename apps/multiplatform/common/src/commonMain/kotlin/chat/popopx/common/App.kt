@@ -22,6 +22,9 @@ import chat.popopx.common.embedded.PopopxDevicePairRequests
 import chat.popopx.common.health.PopopxHealthBriefRequests
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxPhoneSync
+import chat.popopx.common.mesh.PopopxDirectMeshIngress
+import chat.popopx.common.mesh.PopopxMeshBridgeProduction
+import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.views.antitheft.PopopxAppLockOverlayHost
 import chat.popopx.common.views.embedded.PopopxDevicePairSheet
 import chat.popopx.common.views.health.PopopxHealthImportSheet
@@ -166,6 +169,11 @@ fun MainScreen() {
       ModalManager.closeAllModalsEverywhere()
       chatModel.clearOverlays.value = false
     }
+  }
+  LaunchedEffect(Unit) {
+    PopopxMeshBridgeProduction.install()
+    PopopxDirectMeshIngress.shared.start()
+    runCatching { PopopxMeshKillSwitch.shared.restore() }
   }
 
   @Composable
