@@ -51,7 +51,8 @@
 //  | binding table not read to the end yet | `.hostShouldSend(.bindingUnknown)` | do not guess the channel on the user's behalf |
 //  | no Cabin binding | `.hostShouldSend(.contactNotBoundToMesh)` | the router would only conclude `.notBound` and fall back to SMP, one hop wasted |
 //  | radio unavailable | `.hostShouldSend(.radioUnavailable)` | same as above: with `.radioUnavailable` there is no mesh to send over |
-//  | neighbour out of window | `.hostShouldSend(.peerOutOfRange)` | the only thing that can still carry it is the host's SMP line |
+//  | neighbour out of window, but the public network is down and module 5 has a carrier in reach | `.routeViaMesh(message)` | the island's uplink: `PopopxMessageRouter.bridgeUplinkAvailable` answers with the router's own gate, and a send it admits goes out as a bridge carrier instead of waiting in a queue nothing can flush |
+//  | neighbour out of window otherwise | `.hostShouldSend(.peerOutOfRange)` | with no carrier in reach the only line left is the host's SMP |
 //  | none of the above holds: plain text + direct chat + bound + radio on + neighbour reachable | `.routeViaMesh(message)` | at this moment the mesh really can carry it, and only module 5 knows "retransmit concurrently when the public network does not ACK within 3 seconds", "reroute by the original id when delivery fails", "enter the offline fallback queue when both lines are down" |
 //
 //  ── Channel colours (`Docs/popopx-brand-spec.md` §1.1; inside one control indigo and teal are never both present as equals)──────
@@ -148,6 +149,10 @@ struct PopopxMeshEligibility: Equatable {
     var queuedCount = 0
     /// Module 5's latest routing verdict. Used only to follow a relay timeout that already stepped over to Bluetooth for this same peer.
     var routingStatus: PopopxRoutingStatus = .pathUnknown
+    /// Module 5's own answer to "could an offline send to this peer leave over the bridge uplink right
+    /// now" (`PopopxMessageRouter.bridgeUplinkAvailable`). Only read when the peer is past the direct
+    /// range: it is what separates a send the router would flood from one it would park.
+    var bridgeUplinkAvailable = false
 
     /// The peer whose relay attempt has already fallen back to Bluetooth, when module 5 says so.
     var relayFallbackPeerKey: String? {
@@ -161,7 +166,18 @@ struct PopopxMeshEligibility: Equatable {
     /// Whether Bluetooth can carry a message away at this moment.
     var isMeshCapable: Bool {
         if case .reachable = prediction { return true }
-        return false
+        return allowsBridgeUplink
+    }
+
+    /// The peer is past the direct range, but module 5 has a carrier in reach and the public network is
+    /// down, so the mesh — not the silent queue — is the only way out. The rule itself is module 5's
+    /// (`PopopxBridgeUplinkAdmission`), so this seam cannot promise a route the router then parks.
+    var allowsBridgeUplink: Bool {
+        PopopxBridgeUplinkAdmission.takesUplink(
+            prediction: prediction,
+            networkConnected: networkConnected,
+            bridgeUplinkAvailable: bridgeUplinkAvailable
+        )
     }
 
     /// The neighbour public key the prediction names (carried by both `.reachable` and `.peerOutOfRange`, `peerKey` at :211).
@@ -192,7 +208,8 @@ enum PopopxHostSendReason: Hashable {
     case contactNotBoundToMesh
     /// This device's radio is unavailable.
     case radioUnavailable(PopopxBluetoothState)
-    /// Bound, but no neighbour has been heard inside the 15-second window.
+    /// Bound, but no neighbour has been heard inside the 15-second window and no bridge carrier is in
+    /// reach either, so handing it to module 5 would only park it.
     case peerOutOfRange
 
     /// Only the two the user can make sense of come with an explanation; the rest are internal conclusions and do not disturb them.
@@ -403,7 +420,10 @@ enum PopopxComposerRouting {
         switch eligibility.prediction {
         case .notBound: return .contactNotBoundToMesh
         case let .radioUnavailable(state): return .radioUnavailable(state)
-        case .peerOutOfRange: return .peerOutOfRange
+        // Past the direct range is only a reason to hand back when there is nobody to carry the frame
+        // either: with the public network down and a neighbour in reach, module 5 floods the bridge
+        // carrier instead, and keeping that send away from it is what made the island silent.
+        case .peerOutOfRange: return eligibility.allowsBridgeUplink ? nil : .peerOutOfRange
         case .reachable: return nil
         }
     }
@@ -546,6 +566,9 @@ final class PopopxInputBarModel: ObservableObject {
         snapshot.meshPublicKeyHex = hexes.first
         let radio = await judge.radioState
         snapshot.radioState = radio
+        // nil is left exactly as it is: that means "not reported yet", not "disconnected".
+        let online = await NetworkStateMonitor.shared.currentPath()?.isConnected
+        snapshot.networkConnected = online
         if hexes.isEmpty {
             snapshot.prediction = .notBound
         } else if !radio.isUsable {
@@ -558,9 +581,15 @@ final class PopopxInputBarModel: ObservableObject {
                 break
             }
             snapshot.prediction = answer
+            // Only the case where module 5 could still take the send over the radio is worth asking
+            // about, and only while the public network cannot: an online peer-out-of-range goes SMP.
+            if case .peerOutOfRange = answer, online != true {
+                snapshot.bridgeUplinkAvailable = await runtime.router.bridgeUplinkAvailable(
+                    peerMeshPublicKeyHex: hexes[0],
+                    contactId: contactId
+                )
+            }
         }
-        // nil is left exactly as it is: that means "not reported yet", not "disconnected".
-        snapshot.networkConnected = await NetworkStateMonitor.shared.currentPath()?.isConnected
         snapshot.queuedCount = await runtime.router.pendingMessageCount
         snapshot.routingStatus = await runtime.router.currentStatus()
         return snapshot
@@ -2003,7 +2032,8 @@ enum PopopxAssistantMessageSender {
         case let .routeViaMesh(message):
             let routed = await PopopxMeshRuntime.shared.router.send(message)
             switch routed.outcome {
-            case .smpAcknowledged, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh, .meshSent:
+            case .smpAcknowledged, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh, .meshSent,
+                    .meshBridgeUplifted:
                 return .sent
             case .queuedOffline:
                 return .queued

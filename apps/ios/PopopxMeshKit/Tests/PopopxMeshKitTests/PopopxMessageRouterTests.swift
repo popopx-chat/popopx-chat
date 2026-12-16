@@ -182,15 +182,24 @@ actor FakeOutbound: PopopxMeshOutbound {
     private var bridgeTTL = PopopxMeshHopPolicy.defaultHopTTL
     private var bridgeSealer: PopopxMeshIdentity?
     private var activeNoiseSessions: Set<String> = []
+    private var bridgeCandidates: [PopopxMeshPeer] = []
+    private var bridgeBroadcastRefused = false
+    private var cachedReplyBeacon: PopopxMeshReplyBeacon?
     private(set) var sent: [(id: String, body: String, peer: String)] = []
     private(set) var envelopes: [PopopxMeshEnvelope] = []
     private(set) var broadcastTexts: [String] = []
     private(set) var bridgeCiphertextCalls = 0
+    private(set) var bridgeBroadcasts: [PopopxMeshEnvelope] = []
+    private(set) var beaconRequests: [String] = []
+    private(set) var bridgeProbes: [String] = []
     private(set) var sessionProbes: [String] = []
 
     func setRefuses(_ flag: Bool) { refuses = flag }
     func setBridgeHopTTL(_ ttl: Int) { bridgeTTL = ttl }
     func setBridgeSealer(_ identity: PopopxMeshIdentity?) { bridgeSealer = identity }
+    func setBridgeCandidatePeers(_ peers: [PopopxMeshPeer]) { bridgeCandidates = peers }
+    func setBridgeBroadcastRefused(_ flag: Bool) { bridgeBroadcastRefused = flag }
+    func setReverseReplyBeacon(_ beacon: PopopxMeshReplyBeacon?) { cachedReplyBeacon = beacon }
     func setActiveNoiseSessions(_ keys: Set<String>) {
         activeNoiseSessions = Set(keys.map { $0.lowercased() })
     }
@@ -233,6 +242,57 @@ actor FakeOutbound: PopopxMeshOutbound {
     func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool {
         sessionProbes.append(peerMeshPublicKeyHex)
         return activeNoiseSessions.contains(peerMeshPublicKeyHex.lowercased())
+    }
+
+    func bridgeCiphertext(
+        messageId: String,
+        text: String,
+        replyBeacon: PopopxMeshReplyBeacon?,
+        peerMeshPublicKeyHex: String
+    ) async -> Data? {
+        bridgeCiphertextCalls += 1
+        guard let bridgeSealer else { return Data("opaque-\(messageId)".utf8) }
+        guard let replyBeacon else {
+            return PopopxMeshBridgeCrypto.seal(
+                messageId: messageId,
+                text: text,
+                sender: bridgeSealer,
+                recipientMeshPublicKeyHex: peerMeshPublicKeyHex
+            )
+        }
+        return PopopxMeshBridgeCrypto.sealPayload(
+            messageId: messageId,
+            text: text,
+            replyBeacon: replyBeacon,
+            sender: bridgeSealer,
+            recipientMeshPublicKeyHex: peerMeshPublicKeyHex
+        )
+    }
+
+    func reverseReplyBeacon(
+        forMessageId messageId: String,
+        peerMeshPublicKeyHex: String
+    ) async -> PopopxMeshReplyBeacon? {
+        beaconRequests.append(messageId)
+        return cachedReplyBeacon
+    }
+
+    func bridgeCandidatePeers() async -> [PopopxMeshPeer] { bridgeCandidates }
+
+    /// Mirrors the app's backend: the beacon is peer-scoped, so "do I hold one" is the same question
+    /// with the value thrown away.
+    func hasActiveReverseBridge(peerMeshPublicKeyHex: String) async -> Bool {
+        bridgeProbes.append(peerMeshPublicKeyHex)
+        return cachedReplyBeacon != nil
+    }
+
+    func broadcastBridge(envelope: PopopxMeshEnvelope) async -> Bool {
+        if refuses || bridgeBroadcastRefused { return false }
+        #expect(envelope.kind == .text, "an uplift carries chat text, never a control frame")
+        #expect(envelope.smpBridge != nil, "the whole point of an uplift is the carrier inside it")
+        bridgeBroadcasts.append(envelope)
+        envelopes.append(envelope)
+        return true
     }
 
     func bridgeCiphertextCallCount() -> Int { bridgeCiphertextCalls }

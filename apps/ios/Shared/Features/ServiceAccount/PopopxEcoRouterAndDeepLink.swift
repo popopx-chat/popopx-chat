@@ -494,8 +494,9 @@ final class PopopxEcoRouter {
         case let .routeViaMesh(message):
             let routed = await PopopxMeshRuntime.shared.router.send(message)
             switch routed.outcome {
-            case .smpAcknowledged, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh, .meshSent:
-                // All four mean "the text left this device". The two `smpUnacknowledged` verdicts are not failures here: an SMP
+            case .smpAcknowledged, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh, .meshSent,
+                    .meshBridgeUplifted:
+                // All five mean "the text left this device". The two `smpUnacknowledged` verdicts are not failures here: an SMP
                 // timeout window measures a *reply*, not a request, so the send is still live and refusing it would make the caller
                 // believe an outgoing callback had died when it is only unconfirmed.
                 return .sent

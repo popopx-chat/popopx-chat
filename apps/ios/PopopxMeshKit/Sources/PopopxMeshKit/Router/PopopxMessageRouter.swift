@@ -271,6 +271,12 @@ public enum PopopxRouteOutcome: Hashable, Sendable {
     case smpUnacknowledgedNoMesh(contactId: Int64)
     /// Bluetooth carried it, because there is no path (offline downgrade) or because pre-send prediction chose it.
     case meshSent(peerMeshPublicKeyHex: String)
+    /// Offline and the recipient is past the direct range: the `PPXBRG1:` carrier was flooded to a live
+    /// neighbour, so an online one may settle it on the public network. `replyBeacon` says whether the
+    /// sealed return path rode along — without it the recipient's answer has nowhere to come back to.
+    /// The message stays in the reconnect queue under the same id: a flood is never acknowledged, and
+    /// the recipient dedups the id.
+    case meshBridgeUplifted(recipientMeshPublicKeyHex: String, replyBeacon: Bool)
     /// Pure-offline fallback: the message is in `unacknowledgedMeshMessages`.
     case queuedOffline(PopopxQueueReason)
     /// Unbound stranger: no SMP address exists and nothing on the radio can take it, so nothing was sent.
@@ -612,6 +618,9 @@ public actor PopopxMessageRouter {
     private var settledAcks: [String: SMPSettlement] = [:]
     private var awaitingSMP: Set<String> = []
     private var lastStatusPath: PopopxNetworkPath?
+    /// The last verdict the composer's poll got from `bridgeUplinkAvailable`, so an island that cannot
+    /// leave names its blocker once instead of every five seconds.
+    private var lastBridgeUplinkVerdict: String?
     private var status: PopopxRoutingStatus = .pathUnknown
     private var statusSubscriptions: [UUID: AsyncStream<PopopxRoutingStatus>.Continuation] = [:]
     private var observationTask: Task<Void, Never>?
@@ -772,6 +781,20 @@ public actor PopopxMessageRouter {
                 peerMeshPublicKeyHex: peerMeshPublicKeyHex,
                 contactId: binding.contactId
            ) {
+            publishStatus(for: outcome)
+            return PopopxRoutedMessage(
+                messageId: message.messageId,
+                target: message.target,
+                outcome: outcome,
+                bluetooth: prediction
+            )
+        }
+        // Past the direct range, but a neighbour is close enough to take the carrier and an online one
+        // can settle it on the public network. Skipping this parks the message in a queue nothing can
+        // flush until this phone's own internet returns — which is the silence the reverse bridge exists
+        // to break.
+        if case .peerOutOfRange = prediction,
+           let outcome = await sendBridgeUplift(messageId: message.messageId, binding: binding) {
             publishStatus(for: outcome)
             return PopopxRoutedMessage(
                 messageId: message.messageId,
@@ -1725,6 +1748,206 @@ public actor PopopxMessageRouter {
         return .meshSent(peerMeshPublicKeyHex: peerMeshPublicKeyHex)
     }
 
+    /// The island's uplink when the recipient is past the direct range: flood the bridge carrier and
+    /// let an online neighbour settle it on the public network.
+    ///
+    /// Every refusal the addressed path makes, this one makes too — `local_mesh_only`,
+    /// `allow_anonymous_bridge=0`, a hop budget outside the policy, no resolvable SMP header, a
+    /// ciphertext that will not fit — and it adds the two things an addressed send does not need:
+    /// somebody within radio range to take the frame at all, and the recipient's own key, which an
+    /// addressed send got from `.reachable` and this one reads off the prediction.
+    ///
+    /// Nil means nothing went out, so the caller parks the message exactly as it did before.
+    /// The refusal the bridge uplink walks into, named once so `sendBridgeUplift` can log it and
+    /// `bridgeUplinkAvailable` can answer the composer with the same rule instead of a copy of it.
+    private enum BridgeUplinkBlock: Equatable {
+        case localMeshOnly
+        case anonymousBridgeRefused
+        case hopTTLInvalid(Int)
+        case noCarrier
+    }
+
+    /// The four facts that decide whether a carrier could go out at all, ahead of anything to do with
+    /// a particular message. It is asked, and answered, twice per send: once by the composer on its
+    /// poll tick to draw the channel, once here when the frame is actually built.
+    private func bridgeUplinkBlock(
+        contactId resolvedContactId: Int64?,
+        targetHex: String,
+        hopTTL: Int
+    ) async -> BridgeUplinkBlock? {
+        if let resolvedContactId, await core.isLocalMeshOnly(contactId: resolvedContactId) {
+            return .localMeshOnly
+        }
+        guard await core.isAnonymousBridgeAllowed() else {
+            return .anonymousBridgeRefused
+        }
+        guard PopopxMeshHopPolicy.isValid(hopTTL) else {
+            return .hopTTLInvalid(hopTTL)
+        }
+        // A live registered beacon is the trusted case; a neighbour with no beacon is still worth the
+        // flood, because the bridge only needs to reach the recipient's queue and the recipient's
+        // reply arrives over ordinary SMP.
+        let beacon = await outbound.hasActiveReverseBridge(peerMeshPublicKeyHex: targetHex)
+        let carriers = await outbound.bridgeCandidatePeers()
+        guard beacon || !carriers.isEmpty else {
+            return .noCarrier
+        }
+        return nil
+    }
+
+    /// Whether an offline send to this peer would take the bridge uplink instead of the silent queue.
+    ///
+    /// The composer's decision table reads it so the strip and the router cannot tell different stories
+    /// about the next send: it walks the same doors `sendBridgeUplift` walks, with no message and no
+    /// side effect on the radio — including the SMP header, because a peer with no queue of its own is
+    /// a flood that would be refused one step later anyway. Nil contact id means "resolve it the way a
+    /// send would".
+    public func bridgeUplinkAvailable(peerMeshPublicKeyHex hex: String, contactId: Int64?) async -> Bool {
+        let refusal = await bridgeUplinkRefusal(peerMeshPublicKeyHex: hex, contactId: contactId)
+        if refusal != lastBridgeUplinkVerdict {
+            lastBridgeUplinkVerdict = refusal
+            if let refusal {
+                PopopxMeshLog.route.notice(
+                    "PopopxMessageRouter 🛰 bridge uplink refused target=\(hex.prefix(8), privacy: .public) reason=\(refusal, privacy: .public)"
+                )
+            } else {
+                PopopxMeshLog.route.notice(
+                    "PopopxMessageRouter 🛰 bridge uplink available target=\(hex.prefix(8), privacy: .public)"
+                )
+            }
+        }
+        return refusal == nil
+    }
+
+    /// `nil` when an offline send to this peer would leave over the bridge, otherwise the door that
+    /// shut. `bridgeUplinkAvailable` is the yes/no the composer reads; this is the same walk with the
+    /// reason kept, so the island silence is never only a screenshot.
+    func bridgeUplinkRefusal(peerMeshPublicKeyHex hex: String, contactId: Int64?) async -> String? {
+        guard !hex.isEmpty else { return "no_key" }
+        let resolved: Int64?
+        if let contactId {
+            resolved = contactId
+        } else {
+            resolved = await store.resolveContactId(forMeshPublicKeyHex: hex)
+        }
+        let hopTTL = await outbound.bridgeHopTTL()
+        if let block = await bridgeUplinkBlock(contactId: resolved, targetHex: hex, hopTTL: hopTTL) {
+            switch block {
+            case .localMeshOnly: return "local_mesh_only"
+            case .anonymousBridgeRefused: return "allow_anonymous_bridge_off"
+            case let .hopTTLInvalid(ttl): return "hop_ttl_\(ttl)"
+            case .noCarrier: return "no_bridge_peer"
+            }
+        }
+        guard let resolved else { return "contact_unresolved" }
+        guard let header = await core.bridgeDeliveryHeader(forContactId: resolved), header.isValid else {
+            return "no_smp_header"
+        }
+        return nil
+    }
+
+    private func sendBridgeUplift(messageId: String, binding: Binding) async -> PopopxRouteOutcome? {
+        guard let targetHex = binding.meshPublicKeyHexes.first else { return nil }
+        let resolvedContactId: Int64?
+        if let contactId = binding.contactId {
+            resolvedContactId = contactId
+        } else {
+            resolvedContactId = await store.resolveContactId(forMeshPublicKeyHex: targetHex)
+        }
+        let requestedTTL = await outbound.bridgeHopTTL()
+        if let block = await bridgeUplinkBlock(
+            contactId: resolvedContactId,
+            targetHex: targetHex,
+            hopTTL: requestedTTL
+        ) {
+            switch block {
+            case .localMeshOnly:
+                PopopxMeshLog.route.notice(
+                    "PopopxMessageRouter 🛰 route=mesh_bridge_upward skipped=local_mesh_only id=\(messageId.prefix(8), privacy: .public)"
+                )
+            case .anonymousBridgeRefused:
+                PopopxMeshLog.route.notice(
+                    "PopopxMessageRouter 🛰 route=mesh_bridge_upward skipped=allow_anonymous_bridge id=\(messageId.prefix(8), privacy: .public)"
+                )
+            case let .hopTTLInvalid(ttl):
+                PopopxMeshLog.route.warning(
+                    "PopopxMessageRouter 🛑 route=mesh_bridge_upward skipped=hop_ttl \(ttl, privacy: .public) outside 1...\(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) id=\(messageId.prefix(8), privacy: .public)"
+                )
+            case .noCarrier:
+                PopopxMeshLog.route.notice(
+                    "PopopxMessageRouter 🛰 route=mesh_bridge_upward skipped=no_bridge_peer id=\(messageId.prefix(8), privacy: .public) target=\(targetHex.prefix(8), privacy: .public)"
+                )
+            }
+            return nil
+        }
+        let replyBeacon = await outbound.reverseReplyBeacon(
+            forMessageId: messageId,
+            peerMeshPublicKeyHex: targetHex
+        )
+        let candidates = await outbound.bridgeCandidatePeers()
+        guard let resolvedContactId,
+              let header = await core.bridgeDeliveryHeader(forContactId: resolvedContactId),
+              header.isValid
+        else {
+            PopopxMeshLog.route.notice(
+                "PopopxMessageRouter 🛰 route=mesh_bridge_upward skipped=no_smp_header id=\(messageId.prefix(8), privacy: .public) contact=\(resolvedContactId.map { String($0) } ?? "nil", privacy: .public)"
+            )
+            return nil
+        }
+        guard let ciphertext = await outbound.bridgeCiphertext(
+            messageId: messageId,
+            text: attempts[messageId]?.text ?? "",
+            replyBeacon: replyBeacon,
+            peerMeshPublicKeyHex: targetHex
+        ), !ciphertext.isEmpty,
+           ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes
+        else {
+            PopopxMeshLog.route.notice(
+                "PopopxMessageRouter 🛰 route=mesh_bridge_upward skipped=no_ciphertext id=\(messageId.prefix(8), privacy: .public)"
+            )
+            return nil
+        }
+        let envelope = PopopxMeshEnvelope.text(
+            id: messageId,
+            body: attempts[messageId]?.text ?? "",
+            hopTTL: requestedTTL,
+            localMeshOnly: false,
+            smpBridge: PopopxMeshSMPBridgeAttachment(
+                smpHeader: header,
+                ciphertext: ciphertext,
+                payloadKind: .text
+            )
+        )
+        guard await outbound.broadcastBridge(envelope: envelope) else {
+            PopopxMeshLog.route.notice(
+                "PopopxMessageRouter 🛰 route=mesh_bridge_upward skipped=broadcast_refused id=\(messageId.prefix(8), privacy: .public)"
+            )
+            return nil
+        }
+        attempts[messageId]?.sentOverMesh = true
+        _ = updateSendPipeline(wireId: messageId, routerId: messageId)
+        // Durability, not a second copy: a flood arms no ACK guard, so the only witness this router
+        // can get is its own return to the public network, where the same id goes out over SMP and the
+        // recipient's ledger folds the two together.
+        enqueue(
+            PopopxPendingMeshMessage(
+                messageId: messageId,
+                target: binding.target,
+                text: attempts[messageId]?.text ?? "",
+                peerMeshPublicKeyHex: targetHex,
+                queuedAt: attempts[messageId]?.startedAt ?? clock.date(),
+                reason: .noNetwork
+            )
+        )
+        attempts[messageId]?.queued = true
+        persistQueue()
+        let bridgePeer = candidates.first?.meshPublicKey.map { String($0.popopxHex.prefix(8)) } ?? "beacon"
+        PopopxMeshLog.route.notice(
+            "PopopxMessageRouter 🛰 route=mesh_bridge_upward id=\(messageId.prefix(8), privacy: .public) target=\(targetHex.prefix(8), privacy: .public) bridge_peer=\(bridgePeer, privacy: .public) carry_peers=\(candidates.count, privacy: .public) reply_beacon=\(replyBeacon == nil ? 0 : 1, privacy: .public) beacon=\(replyBeacon?.beaconId.prefix(8) ?? "-", privacy: .public) hop_ttl=\(requestedTTL, privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public)"
+        )
+        return .meshBridgeUplifted(recipientMeshPublicKeyHex: targetHex, replyBeacon: replyBeacon != nil)
+    }
+
     /// Pure-offline fallback, or the unbound-stranger refusal when there is no public card behind the peer at all.
     private func parkOrRefuse(
         messageId: String,
@@ -2114,6 +2337,8 @@ public actor PopopxMessageRouter {
             publishStatus(.dualChannel(peerMeshPublicKeyHex: peerMeshPublicKeyHex))
         case let .meshSent(peerMeshPublicKeyHex):
             publishStatus(.meshOnly(peerMeshPublicKeyHex: peerMeshPublicKeyHex))
+        case let .meshBridgeUplifted(recipientMeshPublicKeyHex, _):
+            publishStatus(.meshOnly(peerMeshPublicKeyHex: recipientMeshPublicKeyHex))
         case .queuedOffline:
             publishStatus(.queued(messageCount: unacknowledgedMeshMessages.count))
         case .refusedUnboundStranger:

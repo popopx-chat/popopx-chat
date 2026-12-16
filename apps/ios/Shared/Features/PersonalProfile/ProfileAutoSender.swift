@@ -479,6 +479,9 @@ final class ProfileAutoSender {
         case let .meshSent(peerMeshPublicKeyHex):
             logger.notice("POPOPX profile: delivered over the mesh (neighbor \(peerMeshPublicKeyHex.prefix(8), privacy: .public))")
             return .sentMeshTextOnly(omittedMediaCount: omittedMediaCount)
+        case let .meshBridgeUplifted(recipientMeshPublicKeyHex, replyBeacon):
+            logger.notice("POPOPX profile: handed to a neighbor for bridging (recipient \(recipientMeshPublicKeyHex.prefix(8), privacy: .public); return beacon \(replyBeacon ? "sealed" : "absent", privacy: .public))")
+            return .sentMeshTextOnly(omittedMediaCount: omittedMediaCount)
         case let .queuedOffline(reason):
             // It entered the offline fallback queue, and when a neighbour reappears the router resends the same id. Reported as "plain text delivered",
             // but the queue side is the truth — already marked honestly as a weak point of this reading in the delivery notes.
