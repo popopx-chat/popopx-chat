@@ -151,11 +151,34 @@ public enum PopopxMeshBridgeCrypto {
 }
 
 public enum PopopxMeshBridgeHeaderBuilder {
+    private static let shortLinkTypes: Set<Character> = ["a", "c", "g", "r"]
+    private static let shortLinkKeyLength = 43
+
     public static func header(forContactLink rawLink: String) -> PopopxMeshSMPDeliveryHeader? {
         let link = rawLink.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !link.isEmpty, link.utf8.count <= PopopxMeshBridgeLimits.maxHeaderFieldBytes,
-              let relay = smpRelayAddress(fromContactLink: link)
+        guard !link.isEmpty, link.utf8.count <= PopopxMeshBridgeLimits.maxHeaderFieldBytes
         else { return nil }
+        if let relay = smpRelayAddress(fromContactLink: link),
+           let header = validatedHeader(link: link, relay: relay) {
+            PopopxMeshLog.bridge.notice(
+                "PopopxMeshBridgeHeaderBuilder header source=full_link relay_bytes=\(relay.utf8.count, privacy: .public)"
+            )
+            return header
+        }
+        if let relay = shortLinkRelayAddress(fromContactLink: link),
+           let header = validatedHeader(link: link, relay: relay) {
+            PopopxMeshLog.bridge.notice(
+                "PopopxMeshBridgeHeaderBuilder header source=short_link relay_bytes=\(relay.utf8.count, privacy: .public)"
+            )
+            return header
+        }
+        return nil
+    }
+
+    private static func validatedHeader(
+        link: String,
+        relay: String
+    ) -> PopopxMeshSMPDeliveryHeader? {
         let header = PopopxMeshSMPDeliveryHeader(
             relayAddress: relay,
             recipientKey: link,
@@ -176,6 +199,85 @@ public enum PopopxMeshBridgeHeaderBuilder {
             decoded.utf8.count <= PopopxMeshBridgeLimits.maxHeaderFieldBytes
         else { return nil }
         return decoded
+    }
+
+    /// Profile `contactLink` values prefer the shortened link (`https://<host>/a#<key>` or
+    /// `popopx:/a#<key>?h=<host>`), which has no `smp=` field. The header still names the raw short
+    /// link as `recipient_key` (resolvers match it against the contact's stored link) and carries a
+    /// host-only relay address as a structurally valid placeholder.
+    public static func shortLinkRelayAddress(fromContactLink rawLink: String) -> String? {
+        let link = rawLink.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !link.isEmpty, link.utf8.count <= PopopxMeshBridgeLimits.maxHeaderFieldBytes else { return nil }
+        if link.hasPrefix("https://") {
+            let afterScheme = link.dropFirst("https://".count)
+            guard let slash = afterScheme.firstIndex(of: "/") else { return nil }
+            let host = String(afterScheme[..<slash])
+            guard isValidShortLinkHost(host) else { return nil }
+            let body = afterScheme[afterScheme.index(after: slash)...]
+            guard parseShortLinkBody(body) != nil else { return nil }
+            return "smp://" + host
+        }
+        if link.hasPrefix("popopx:/") {
+            let body = link.dropFirst("popopx:/".count)
+            guard let parsed = parseShortLinkBody(body),
+                  let query = parsed.query,
+                  let host = popopxQueryHost(query),
+                  isValidShortLinkHost(host)
+            else { return nil }
+            return "smp://" + host
+        }
+        return nil
+    }
+
+    private static func parseShortLinkBody(
+        _ body: Substring
+    ) -> (type: Character, key: String, query: String?)? {
+        guard let hash = body.firstIndex(of: "#") else { return nil }
+        let typePart = body[..<hash]
+        guard typePart.count == 1, let type = typePart.first, shortLinkTypes.contains(type) else {
+            return nil
+        }
+        let afterHash = body[body.index(after: hash)...]
+        let parts = afterHash.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let key = String(parts[0])
+        guard key.utf8.count == shortLinkKeyLength,
+              key.utf8.allSatisfy(isBase64URLByte)
+        else { return nil }
+        let query = parts.count > 1 ? String(parts[1]) : nil
+        return (type, key, query)
+    }
+
+    private static func popopxQueryHost(_ rawQuery: String) -> String? {
+        for pair in rawQuery.split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2, parts[0] == "h" else { continue }
+            guard let decoded = String(parts[1]).removingPercentEncoding else { return nil }
+            guard let host = decoded.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
+                .first.map(String.init) else { return nil }
+            return host
+        }
+        return nil
+    }
+
+    private static func isValidShortLinkHost(_ host: String) -> Bool {
+        guard !host.isEmpty, host.utf8.count <= 255 else { return false }
+        return host.utf8.allSatisfy { byte in
+            switch byte {
+            case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2D, 0x2E, 0x3A, 0x5B, 0x5D, 0x5F:
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
+    private static func isBase64URLByte(_ byte: UInt8) -> Bool {
+        switch byte {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2D, 0x5F:
+            return true
+        default:
+            return false
+        }
     }
 
     public static func queueID(fromRelayAddress rawRelay: String) -> String? {
