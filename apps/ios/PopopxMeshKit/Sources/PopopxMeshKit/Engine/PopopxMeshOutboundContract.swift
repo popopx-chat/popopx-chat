@@ -45,6 +45,23 @@ public protocol PopopxMeshOutbound: Sendable {
         peerMeshPublicKeyHex: String
     ) async -> Data?
 
+    /// Same as `bridgeCiphertext(messageId:text:peerMeshPublicKeyHex:)` with an optional reverse
+    /// bridge reply beacon sealed inside the bridge payload. Defaults forward to the legacy method
+    /// when no beacon is attached, so older fakes and transports keep working unchanged.
+    func bridgeCiphertext(
+        messageId: String,
+        text: String,
+        replyBeacon: PopopxMeshReplyBeacon?,
+        peerMeshPublicKeyHex: String
+    ) async -> Data?
+
+    /// An active beacon issued to a trusted reverse bridge for this outbound message, or nil when
+    /// no trusted bridge is registered or the beacon expired.
+    func reverseReplyBeacon(
+        forMessageId messageId: String,
+        peerMeshPublicKeyHex: String
+    ) async -> PopopxMeshReplyBeacon?
+
     /// The hop budget stamped on mesh envelopes this node sends. Values outside `1...7` are refused
     /// by the router's bridge path and clamped by the engine.
     func bridgeHopTTL() async -> Int
@@ -69,6 +86,25 @@ public extension PopopxMeshOutbound {
         text: String,
         peerMeshPublicKeyHex: String
     ) async -> Data? { nil }
+
+    func bridgeCiphertext(
+        messageId: String,
+        text: String,
+        replyBeacon: PopopxMeshReplyBeacon?,
+        peerMeshPublicKeyHex: String
+    ) async -> Data? {
+        guard replyBeacon == nil else { return nil }
+        return await bridgeCiphertext(
+            messageId: messageId,
+            text: text,
+            peerMeshPublicKeyHex: peerMeshPublicKeyHex
+        )
+    }
+
+    func reverseReplyBeacon(
+        forMessageId messageId: String,
+        peerMeshPublicKeyHex: String
+    ) async -> PopopxMeshReplyBeacon? { nil }
 
     func bridgeHopTTL() async -> Int { PopopxMeshHopPolicy.defaultHopTTL }
 

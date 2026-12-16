@@ -35,6 +35,8 @@ public enum PopopxMeshAdvancedSettings {
     public static let defaultHopTTLKey = "chat.popopx.mesh.advanced.defaultHopTTL"
     public static let allowAnonymousBridgeKey = "chat.popopx.mesh.advanced.allowAnonymousBridge"
     public static let localMeshOnlyKeyPrefix = "chat.popopx.mesh.advanced.localOnly.contact."
+    public static let trustedReverseBridgeKeyPrefix = "chat.popopx.mesh.advanced.reverse.trustedBridge."
+    public static let allowReverseBridgeForPeerKeyPrefix = "chat.popopx.mesh.advanced.reverse.allowPeer."
 
     public static func defaultHopTTL(defaults: UserDefaults = .standard) -> Int {
         guard defaults.object(forKey: defaultHopTTLKey) != nil else {
@@ -65,6 +67,54 @@ public enum PopopxMeshAdvancedSettings {
         defaults: UserDefaults = .standard
     ) {
         defaults.set(enabled, forKey: localMeshOnlyKeyPrefix + String(contactId))
+    }
+
+    public static func isTrustedReverseBridge(
+        _ meshPublicKeyHex: String,
+        defaults: UserDefaults = .standard
+    ) -> Bool {
+        guard let key = reversePeerKey(prefix: trustedReverseBridgeKeyPrefix, meshPublicKeyHex: meshPublicKeyHex)
+        else { return false }
+        return defaults.object(forKey: key) as? Bool == true
+    }
+
+    public static func setTrustedReverseBridge(
+        _ enabled: Bool,
+        meshPublicKeyHex: String,
+        defaults: UserDefaults = .standard
+    ) {
+        guard let key = reversePeerKey(prefix: trustedReverseBridgeKeyPrefix, meshPublicKeyHex: meshPublicKeyHex)
+        else { return }
+        defaults.set(enabled, forKey: key)
+    }
+
+    public static func allowReverseBridgeForPeer(
+        _ meshPublicKeyHex: String,
+        defaults: UserDefaults = .standard
+    ) -> Bool {
+        guard let key = reversePeerKey(prefix: allowReverseBridgeForPeerKeyPrefix, meshPublicKeyHex: meshPublicKeyHex)
+        else { return false }
+        return defaults.object(forKey: key) as? Bool == true
+    }
+
+    public static func setAllowReverseBridgeForPeer(
+        _ enabled: Bool,
+        meshPublicKeyHex: String,
+        defaults: UserDefaults = .standard
+    ) {
+        guard let key = reversePeerKey(prefix: allowReverseBridgeForPeerKeyPrefix, meshPublicKeyHex: meshPublicKeyHex)
+        else { return }
+        defaults.set(enabled, forKey: key)
+    }
+
+    private static func reversePeerKey(prefix: String, meshPublicKeyHex: String) -> String? {
+        let canonical = meshPublicKeyHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard canonical.count == PopopxMeshIdentity.keyByteCount * 2,
+              canonical.utf8.allSatisfy({ byte in
+                  (byte >= 0x30 && byte <= 0x39) || (byte >= 0x61 && byte <= 0x66)
+              })
+        else { return nil }
+        return prefix + canonical
     }
 }
 
@@ -229,6 +279,16 @@ public actor PopopxSharedMessageDeduplicator {
     /// Records an id that was already shown by an older path, so a later mesh/SMP copy is dropped.
     public func record(id: String, now: Date = Date()) {
         _ = claim(id: id, now: now)
+    }
+
+    /// Drops a claim made before delivery failed, so a retry of the same id is not treated as a duplicate.
+    public func release(id: String) {
+        ensureLoaded()
+        guard let key = Self.normalize(id), let indexPosition = entries.firstIndex(where: { $0.id == key })
+        else { return }
+        entries.remove(at: indexPosition)
+        index.remove(key)
+        persist()
     }
 
     public func count(now: Date = Date()) -> Int {

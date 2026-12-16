@@ -321,6 +321,49 @@ public actor PopopxMeshEngine {
         )
     }
 
+    /// Injects one `PPXREV1:` reverse carrier over the Noise session with the registered island
+    /// peer, pinning both the envelope hop budget and the BLE packet TTL to the reverse ceiling (5).
+    @discardableResult
+    public func sendReverseCarrier(
+        text: String,
+        to meshPublicKeyHex: String
+    ) async throws(PopopxMeshSendError) -> String {
+        guard text.utf8.count <= PopopxMeshReverseLimits.maxCarrierTextBytes else {
+            throw PopopxMeshSendError(
+                messageId: "PPXREV1",
+                failure: .oversized(
+                    payloadBytes: text.utf8.count,
+                    limitBytes: PopopxMeshReverseLimits.maxCarrierTextBytes
+                )
+            )
+        }
+        guard let carrier = PopopxMeshReverseCarrier.decode(text),
+              let canonicalText = carrier.encodedText()
+        else {
+            throw PopopxMeshSendError(messageId: "PPXREV1", failure: .noLinkToPeer)
+        }
+        let hopTTL = PopopxMeshReverseLimits.reverseHopTTL
+        let envelope = PopopxMeshEnvelope.text(
+            id: carrier.messageId,
+            body: canonicalText,
+            hopTTL: hopTTL,
+            packetID: carrier.packetId,
+            localMeshOnly: false,
+            smpBridge: nil
+        )
+        try await send(
+            plaintext: Self.encode(envelope),
+            as: .noiseEncrypted,
+            to: meshPublicKeyHex,
+            messageId: envelope.id,
+            packetHopTTL: UInt8(hopTTL)
+        )
+        PopopxMeshLog.route.notice(
+            "PopopxMeshEngine reverse carrier sent id=\(carrier.messageId.prefix(8), privacy: .public) beacon=\(carrier.beaconId.prefix(8), privacy: .public) to=\(meshPublicKeyHex.prefix(8), privacy: .public) hop_ttl=\(hopTTL, privacy: .public)"
+        )
+        return envelope.id
+    }
+
     /// Sends a bridgeable opaque envelope over the mesh. It is broadcast when no target mesh key is
     /// given so any online neighbour may act as the bridge; `hop_ttl` is bounded by the protocol
     /// ceiling and the payload is never inspected beyond the bridge envelope header.
@@ -375,7 +418,8 @@ public actor PopopxMeshEngine {
         plaintext: Data,
         as type: PopopxMeshMessageType,
         to meshPublicKeyHex: String,
-        messageId: String
+        messageId: String,
+        packetHopTTL: UInt8? = nil
     ) async throws(PopopxMeshSendError) {
         guard running else {
             throw PopopxMeshSendError(messageId: messageId, failure: .radioUnavailable(radioState))
@@ -397,7 +441,7 @@ public actor PopopxMeshEngine {
         }
         let packet = PopopxMeshPacket(
             type: type.rawValue,
-            ttl: outboundTTL(broadcast: false),
+            ttl: packetHopTTL.map { UInt8(PopopxMeshHopPolicy.clamped(Int($0))) } ?? outboundTTL(broadcast: false),
             timestamp: PopopxMeshPacket.nowMillis,
             senderID: identity.peerID.bytes,
             recipientID: peer.peerID.bytes,
@@ -836,7 +880,7 @@ public actor PopopxMeshEngine {
             return await consumeBridgedAck(packet)
         case .meshBridge:
             return await consumeMeshBridge(packet, hopCount: hopCount, linkID: linkID)
-        case .pairingRequest, .pairingAck, .deliveryAck:
+        case .pairingRequest, .pairingAck, .deliveryAck, .reverseBeaconRegistration:
             // These ride `.noiseEncrypted`; a bare one on the wire is not ours to trust.
             PopopxMeshLog.pairing.debug("🚫 unencrypted control frame type \(packet.type, privacy: .public) ignored")
             return true
@@ -1167,7 +1211,13 @@ public actor PopopxMeshEngine {
             await publish(.bridgedAck(PopopxMeshBridgedAck(messageId: id, accepted: true)))
             return true
         }
-        if case .text = body {
+        let isReverseCarrierText: Bool
+        if case let .text(text) = body, text.hasPrefix(PopopxMeshReverseCarrier.wirePrefix) {
+            isReverseCarrierText = true
+        } else {
+            isReverseCarrierText = false
+        }
+        if case .text = body, !isReverseCarrierText {
             guard await sharedDeduplicator.claim(id: envelope.id) else {
                 PopopxMeshLog.route.notice(
                     "PopopxMeshEngine direct text duplicate id=\(envelope.id.prefix(8), privacy: .public) dropped by PopopxSharedMessageDeduplicator"
@@ -1190,6 +1240,9 @@ public actor PopopxMeshEngine {
                 )
             )
         )
+        // A reverse carrier is claimed by the island receiver only after it authenticates the
+        // ciphertext, then acknowledged explicitly; neither the shared ledger nor BLE_ACK fires here.
+        if isReverseCarrierText { return true }
         // Everything we can read and that is not itself an acknowledgement gets acknowledged:
         // module 4's 5-second guard is waiting on exactly this reply.
         if case let .control(frame) = body, case .deliveryAck = frame { return true }
@@ -1356,6 +1409,13 @@ public actor PopopxMeshEngine {
                 on: nil
             )
         }
+    }
+
+    /// Explicit end-to-end acknowledgement returned by an island after a reverse carrier
+    /// authenticated and was stored.
+    public func acknowledgeReverseMessage(messageId: String, to meshPublicKeyHex: String) async {
+        guard !messageId.isEmpty else { return }
+        await acknowledge(messageId: messageId, to: meshPublicKeyHex)
     }
 
     /// `BLE_ACK:<messageId>`, back over the same session the message came in on.

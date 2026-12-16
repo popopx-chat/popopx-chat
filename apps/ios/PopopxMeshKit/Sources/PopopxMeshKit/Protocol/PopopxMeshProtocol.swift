@@ -33,6 +33,9 @@ public enum PopopxMeshMessageType: UInt8, Sendable {
     /// Lightweight acknowledgement sent back toward a BLE source after a bridge node hands an
     /// opaque envelope to the target SMP queue. Additive: an older peer ignores the unknown type.
     case bridgedAck = 0x33
+    /// Reverse bridge beacon registration (`PPXREV1_REG:`), carried Noise-encrypted as a control
+    /// envelope. Additive: an older peer ignores the unknown type.
+    case reverseBeaconRegistration = 0x34
 
     // MARK: Private groups (0x40 and up are this package's own space)
 
@@ -90,11 +93,13 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
     public static let pairingAckPrefix = "SYS_POPOPX_ACK:"
     public static let deliveryAckPrefix = "BLE_ACK:"
     public static let bridgedAckPrefix = "BRIDGED_ACK:"
+    public static let reverseBeaconRegistrationPrefix = "PPXREV1_REG:"
 
     case pairingRequest(inviteLink: String)
     case pairingAck(meshPublicKey: String)
     case deliveryAck(messageId: String)
     case bridgedAck(messageId: String)
+    case reverseBeaconRegistration(payload: String)
 
     /// nil for anything that is not one of the three frames, or whose argument is unusable.
     public init?(_ text: String) {
@@ -114,6 +119,12 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
             let id = String(text.dropFirst(Self.bridgedAckPrefix.count))
             guard !id.isEmpty, id.count <= PopopxMeshControlFrame.maxArgumentLength else { return nil }
             self = .bridgedAck(messageId: id)
+        } else if text.hasPrefix(Self.reverseBeaconRegistrationPrefix) {
+            let payload = String(text.dropFirst(Self.reverseBeaconRegistrationPrefix.count))
+            guard !payload.isEmpty,
+                  payload.utf8.count <= PopopxMeshControlFrame.maxReverseRegistrationArgumentLength
+            else { return nil }
+            self = .reverseBeaconRegistration(payload: payload)
         } else {
             return nil
         }
@@ -126,6 +137,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
     /// An ACK id is ours (`PopopxMessageID`) and never longer; caps the attacker's string before
     /// it reaches a dictionary key.
     public static let maxArgumentLength = 128
+    public static let maxReverseRegistrationArgumentLength = PopopxMeshReverseLimits.maxRegistrationTextBytes
 
     public var text: String {
         switch self {
@@ -133,6 +145,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
         case let .pairingAck(key): Self.pairingAckPrefix + key
         case let .deliveryAck(id): Self.deliveryAckPrefix + id
         case let .bridgedAck(id): Self.bridgedAckPrefix + id
+        case let .reverseBeaconRegistration(payload): Self.reverseBeaconRegistrationPrefix + payload
         }
     }
 
@@ -142,6 +155,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
         case .pairingAck: .pairingAck
         case .deliveryAck: .deliveryAck
         case .bridgedAck: .bridgedAck
+        case .reverseBeaconRegistration: .reverseBeaconRegistration
         }
     }
 

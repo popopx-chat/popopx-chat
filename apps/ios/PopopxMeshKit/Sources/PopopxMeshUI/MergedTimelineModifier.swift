@@ -241,7 +241,10 @@ public struct PopopxMeshTimelineMerger: Hashable, Sendable {
     public static let controlPrefixes: [String] = [
         PopopxMeshControlFrame.pairingRequestPrefix,
         PopopxMeshControlFrame.pairingAckPrefix,
-        PopopxMeshControlFrame.deliveryAckPrefix
+        PopopxMeshControlFrame.deliveryAckPrefix,
+        PopopxMeshControlFrame.reverseBeaconRegistrationPrefix,
+        PopopxMeshReverseCarrier.wirePrefix,
+        PopopxMeshReverseAck.wirePrefix
     ]
 
     public static func isControlText(_ text: String) -> Bool {

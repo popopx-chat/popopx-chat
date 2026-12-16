@@ -1514,22 +1514,32 @@ public actor PopopxMessageRouter {
             }
             if ttlValid, !localOnly, anonymousBridgeAllowed, let resolvedContactId,
                let header = await core.bridgeDeliveryHeader(forContactId: resolvedContactId),
-               header.isValid,
-               let ciphertext = await outbound.bridgeCiphertext(
+               header.isValid {
+                let replyBeacon = await outbound.reverseReplyBeacon(
+                    forMessageId: wireId,
+                    peerMeshPublicKeyHex: peerMeshPublicKeyHex
+                )
+                if let ciphertext = await outbound.bridgeCiphertext(
                     messageId: wireId,
                     text: text,
+                    replyBeacon: replyBeacon,
                     peerMeshPublicKeyHex: peerMeshPublicKeyHex
-               ),
-               !ciphertext.isEmpty,
-               ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes {
-                bridgeAttachment = PopopxMeshSMPBridgeAttachment(
-                    smpHeader: header,
-                    ciphertext: ciphertext,
-                    payloadKind: .text
-                )
-                PopopxMeshLog.route.notice(
-                    "PopopxMessageRouter smpBridge attached id=\(wireId.prefix(8), privacy: .public) hop_ttl=\(hopTTL, privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public)"
-                )
+                ),
+                   !ciphertext.isEmpty,
+                   ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes {
+                    bridgeAttachment = PopopxMeshSMPBridgeAttachment(
+                        smpHeader: header,
+                        ciphertext: ciphertext,
+                        payloadKind: .text
+                    )
+                    PopopxMeshLog.route.notice(
+                        "PopopxMessageRouter smpBridge attached id=\(wireId.prefix(8), privacy: .public) hop_ttl=\(hopTTL, privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public) reply_beacon=\(replyBeacon == nil ? 0 : 1, privacy: .public)"
+                    )
+                } else if !localOnly, ttlValid {
+                    PopopxMeshLog.route.debug(
+                        "PopopxMessageRouter smpBridge not attached id=\(wireId.prefix(8), privacy: .public) (missing header or ciphertext\(anonymousBridgeAllowed ? "" : "; allow_anonymous_bridge=0"))"
+                    )
+                }
             } else if !localOnly, ttlValid {
                 PopopxMeshLog.route.debug(
                     "PopopxMessageRouter smpBridge not attached id=\(wireId.prefix(8), privacy: .public) (missing header or ciphertext\(anonymousBridgeAllowed ? "" : "; allow_anonymous_bridge=0"))"

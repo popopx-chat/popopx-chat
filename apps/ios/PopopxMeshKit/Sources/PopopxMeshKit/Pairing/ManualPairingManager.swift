@@ -279,7 +279,7 @@ public actor ManualPairingManager {
                 await handlePairingRequest(inviteLink, from: peerMeshPublicKeyHex)
             case let .pairingAck(meshPublicKey):
                 await handlePairingAck(meshPublicKey, from: peerMeshPublicKeyHex)
-            case .deliveryAck, .bridgedAck:
+            case .deliveryAck, .bridgedAck, .reverseBeaconRegistration:
                 break
             }
 
