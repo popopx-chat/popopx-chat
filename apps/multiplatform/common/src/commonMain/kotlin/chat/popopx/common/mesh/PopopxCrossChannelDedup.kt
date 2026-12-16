@@ -1,5 +1,6 @@
 package chat.popopx.common.mesh
 
+import chat.popopx.common.platform.filesDir
 import chat.popopx.common.platform.tmpDir
 import java.io.File
 import kotlinx.serialization.json.Json
@@ -81,6 +82,7 @@ class PopopxSharedMessageDeduplicator(
     index.clear()
     loaded = true
     resolvedFileURL()?.let { runCatching { it.delete() } }
+    if (fileURL == null) runCatching { defaultLegacyFileURL().delete() }
   }
 
   fun reload() = synchronized(lock) {
@@ -99,7 +101,13 @@ class PopopxSharedMessageDeduplicator(
     if (loaded) return
     loaded = true
     val url = resolvedFileURL() ?: return
-    val raw = runCatching { url.readText(Charsets.UTF_8) }.getOrNull() ?: return
+    val legacy = fileURL == null && !url.exists()
+    val source = if (legacy) {
+      defaultLegacyFileURL().takeIf { it.exists() } ?: return
+    } else {
+      url.takeIf { it.exists() } ?: return
+    }
+    val raw = runCatching { source.readText(Charsets.UTF_8) }.getOrNull() ?: return
     val root = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return
     val array = root["entries"] as? JsonArray ?: return
     for (element in array) {
@@ -110,6 +118,10 @@ class PopopxSharedMessageDeduplicator(
     }
     entries.sortBy { it.seenAtMs }
     trimToCount()
+    if (legacy) {
+      persist()
+      if (url.exists()) runCatching { source.delete() }
+    }
   }
 
   private fun prune(nowMillis: Long) {
@@ -177,7 +189,9 @@ class PopopxSharedMessageDeduplicator(
     ): PopopxSharedMessageDeduplicator =
       PopopxSharedMessageDeduplicator(fileURL = null, persists = false, maxAgeSeconds = maxAgeSeconds, maxCount = maxCount)
 
-    fun defaultFileURL(): File = File(PopopxMeshWipe.sandboxDirectory(tmpDir), FILE_NAME)
+    fun defaultFileURL(): File = File(PopopxMeshWipe.sandboxDirectory(filesDir), FILE_NAME)
+
+    fun defaultLegacyFileURL(): File = File(PopopxMeshWipe.sandboxDirectory(tmpDir), FILE_NAME)
 
     val shared: PopopxSharedMessageDeduplicator = PopopxSharedMessageDeduplicator()
   }

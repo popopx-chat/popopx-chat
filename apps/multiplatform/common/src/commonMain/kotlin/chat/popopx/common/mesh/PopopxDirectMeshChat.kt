@@ -183,6 +183,7 @@ object PopopxDirectMeshChat {
     localMeshOnly: Boolean = false,
     allowAnonymousBridge: Boolean = PopopxMeshAdvancedSettings().allowAnonymousBridge(),
     contactLink: String? = null,
+    replyBeacon: PopopxReverseReplyBeacon? = null,
   ): ChatItem {
     val fingerprint = PopopxMeshFingerprint.normalize(link.meshFingerprint)
       ?: throw IllegalArgumentException("invalid mesh fingerprint")
@@ -193,7 +194,16 @@ object PopopxDirectMeshChat {
       PopopxMeshBridgeHeaderBuilder.header(contactLink) ?:
         PopopxMeshBridgeHeaderBuilder.header(link.smpIdentity)
     val attachment = if (!localMeshOnly && allowAnonymousBridge && header != null) {
-      val ciphertext = engine.bridgeCiphertext(messageId, text, publicKeyHex)
+      val bridgePlaintext = if (replyBeacon == null) {
+        text
+      } else {
+        PopopxReverseMeshBridgeCodec.encodeBridgePayload(PopopxReverseBridgePayload(text, replyBeacon))
+          ?: run {
+            Log.w("POPOPX_MESH", "reverse_reply_beacon_encode_failed id=$messageId")
+            text
+          }
+      }
+      val ciphertext = engine.bridgeCiphertext(messageId, bridgePlaintext, publicKeyHex)
       if (ciphertext != null &&
         ciphertext.isNotEmpty() &&
         ciphertext.size <= PopopxMeshBridgeLimits.maxCiphertextBytes
@@ -315,6 +325,7 @@ object PopopxDirectMeshChat {
     localMeshOnly: Boolean = false,
     allowAnonymousBridge: Boolean = PopopxMeshAdvancedSettings().allowAnonymousBridge(),
     contactLink: String? = null,
+    replyBeacon: PopopxReverseReplyBeacon? = null,
   ): ChatItem = sendOverMesh(
     engine = engine,
     link = link,
@@ -325,6 +336,7 @@ object PopopxDirectMeshChat {
     localMeshOnly = localMeshOnly,
     allowAnonymousBridge = allowAnonymousBridge,
     contactLink = contactLink,
+    replyBeacon = replyBeacon,
   )
 }
 
@@ -471,7 +483,7 @@ class PopopxDirectMeshIngress(
       PopopxDirectMeshIngress(deliver = ::deliverToChatModel)
     }
 
-    private suspend fun deliverToChatModel(contactId: Long, item: ChatItem): Boolean =
+    suspend fun deliverToChatModel(contactId: Long, item: ChatItem): Boolean =
       withContext(Dispatchers.Main) {
         val cm = chatModel
         val ctx = cm.chatsContext

@@ -1,0 +1,1361 @@
+package chat.popopx.app.mesh
+
+import chat.popopx.common.mesh.PopopxCarrierSqlResult
+import chat.popopx.common.mesh.PopopxCarrierSqlExecutor
+import chat.popopx.common.mesh.PopopxDirectMeshChat
+import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
+import chat.popopx.common.mesh.PopopxMeshBridgeCrypto
+import chat.popopx.common.mesh.PopopxMeshBridgeEnvelope
+import chat.popopx.common.mesh.PopopxMeshBridgeService
+import chat.popopx.common.mesh.PopopxMeshCarrierStore
+import chat.popopx.common.mesh.PopopxMeshConfig
+import chat.popopx.common.mesh.PopopxMeshContactLinkStore
+import chat.popopx.common.mesh.PopopxMeshEngine
+import chat.popopx.common.mesh.PopopxMeshEventHub
+import chat.popopx.common.mesh.PopopxMeshIdentity
+import chat.popopx.common.mesh.PopopxMeshSMPDeliveryHeader
+import chat.popopx.common.mesh.PopopxMeshSecretStore
+import chat.popopx.common.mesh.PopopxReverseAck
+import chat.popopx.common.mesh.PopopxReverseBridgePayload
+import chat.popopx.common.mesh.PopopxReverseBridgeRegistry
+import chat.popopx.common.mesh.PopopxReverseCarrier
+import chat.popopx.common.mesh.PopopxReverseCarrierOutcome
+import chat.popopx.common.mesh.PopopxReverseIslandBeacons
+import chat.popopx.common.mesh.PopopxReverseLocalBeacon
+import chat.popopx.common.mesh.PopopxReverseMeshBridgeCodec
+import chat.popopx.common.mesh.PopopxReverseMeshBridgeCrypto
+import chat.popopx.common.mesh.PopopxReverseMeshBridgeLimits
+import chat.popopx.common.mesh.PopopxReverseMeshBridgeWire
+import chat.popopx.common.mesh.PopopxReverseMeshRuntime
+import chat.popopx.common.mesh.PopopxReverseRegistration
+import chat.popopx.common.mesh.PopopxReverseRegistrationOutcome
+import chat.popopx.common.mesh.PopopxReverseReplyBeacon
+import chat.popopx.common.mesh.PopopxReverseResponderBeacons
+import chat.popopx.common.mesh.PopopxReverseSmpSendResult
+import chat.popopx.common.mesh.PopopxSMPBridgeDelivering
+import chat.popopx.common.mesh.PopopxSMPBridgeReceipt
+import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.model.ChatItem
+import com.russhwolf.settings.PropertiesSettings
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.Properties
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PopopxReverseMeshBridgeTest {
+  private class RecordingSqlExecutor(
+    private val responder: (String) -> PopopxCarrierSqlResult,
+  ) : PopopxCarrierSqlExecutor {
+    val statements = ArrayList<String>()
+    val rhIds = ArrayList<Long?>()
+
+    override suspend fun execute(rhId: Long?, sql: String): PopopxCarrierSqlResult {
+      rhIds += rhId
+      statements += sql
+      return responder(sql)
+    }
+  }
+
+  private class RecordingBridgeDeliverer : PopopxSMPBridgeDelivering {
+    val delivered = CopyOnWriteArrayList<PopopxMeshBridgeEnvelope>()
+
+    override suspend fun deliverBridgeEnvelope(envelope: PopopxMeshBridgeEnvelope): Result<PopopxSMPBridgeReceipt> {
+      delivered += envelope
+      return Result.success(PopopxSMPBridgeReceipt(relayReference = "reverse-relay-ref"))
+    }
+  }
+
+  private fun hex(text: String): String {
+    val digits = "0123456789ABCDEF"
+    val out = StringBuilder(text.length * 2)
+    for (byte in text.encodeToByteArray()) {
+      val value = byte.toInt() and 0xFF
+      out.append(digits[value ushr 4])
+      out.append(digits[value and 0x0F])
+    }
+    return out.toString()
+  }
+
+  private fun hexDecode(text: String): ByteArray {
+    require(text.length % 2 == 0) { "odd hex length" }
+    return ByteArray(text.length / 2) { index ->
+      text.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+    }
+  }
+
+  private fun hexEncode(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
+  private fun b64url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+
+  private fun b64url(text: String): String = b64url(text.encodeToByteArray())
+
+  private fun loadVector(): Map<String, String> {
+    val raw = assertNotNull(javaClass.classLoader.getResourceAsStream("reverse_vector.out"))
+      .use { it.readBytes() }
+    assertEquals(3248, raw.size)
+    val digest = MessageDigest.getInstance("SHA-256").digest(raw).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+    assertEquals("7ffc8659a795077884c06eea6cf592341cdc9af0c40a103f7d41913481a9a1cf", digest)
+    return raw.decodeToString().lineSequence()
+      .filter { it.isNotBlank() }
+      .associate { line ->
+        val separator = line.indexOf('=')
+        require(separator > 0) { "bad vector line" }
+        line.substring(0, separator) to line.substring(separator + 1)
+      }
+  }
+
+  private fun nonce(seed: Int): ByteArray =
+    ByteArray(PopopxReverseMeshBridgeLimits.BEACON_NONCE_BYTES) { index ->
+      ((seed * 37 + index) and 0xFF).toByte()
+    }
+
+  private fun registrationFrame(
+    beaconId: String,
+    issuedAt: Long,
+    nonce: ByteArray,
+    ttlSec: Int = PopopxReverseMeshBridgeLimits.DEFAULT_TTL_SEC,
+    islandPub: ByteArray,
+  ): String = assertNotNull(
+    PopopxReverseMeshBridgeCodec.encodeRegistration(
+      PopopxReverseRegistration(
+        beaconId = beaconId,
+        islandPub = islandPub,
+        issuedAt = issuedAt,
+        nonce = nonce,
+        ttlSec = ttlSec,
+      ),
+    ),
+  )
+
+  private fun carrierText(
+    beaconId: String,
+    messageId: String,
+    ciphertext: ByteArray = byteArrayOf(1, 2, 3),
+    packetId: String = messageId,
+  ): String = assertNotNull(
+    PopopxReverseMeshBridgeCodec.encodeCarrier(
+      PopopxReverseCarrier(
+        beaconId = beaconId,
+        messageId = messageId,
+        packetId = packetId,
+        ciphertext = ciphertext,
+      ),
+    ),
+  )
+
+  private fun replyBeacon(
+    beaconId: String,
+    islandPub: ByteArray,
+    expiresAt: Long,
+    relayAddress: String = "smp://relay.example/queue",
+    queueId: String = "queue-1",
+  ): PopopxReverseReplyBeacon =
+    PopopxReverseReplyBeacon(
+      beaconId = beaconId,
+      islandPub = islandPub,
+      expiresAt = expiresAt,
+      relayAddress = relayAddress,
+      queueId = queueId,
+    )
+
+  private fun fixedSecrets(seedHex: String): FakeMeshSecrets {
+    val secrets = FakeMeshSecrets()
+    assertTrue(
+      secrets.set(
+        hexDecode(seedHex),
+        PopopxMeshSecretStore.IDENTITY_SERVICE,
+        PopopxMeshSecretStore.IDENTITY_ACCOUNT,
+      ),
+    )
+    return secrets
+  }
+
+  private fun newEngine(
+    secrets: FakeMeshSecrets,
+    transport: DuplexMeshWire,
+    nowMillis: () -> Long,
+    bridgeService: PopopxMeshBridgeService? = null,
+  ): PopopxMeshEngine =
+    PopopxMeshEngine(
+      config = PopopxMeshConfig(connectTimeout = 1.0),
+      transport = transport,
+      hub = PopopxMeshEventHub(),
+      secrets = secrets,
+      nowMillis = nowMillis,
+      relayDelay = { 0.0 },
+      bridgeService = bridgeService,
+    )
+
+  @Test
+  fun reverseVectorMatchesIosContractByteForByte() {
+    val vector = loadVector()
+    val sender = assertNotNull(PopopxMeshIdentity.of(hexDecode(vector.getValue("sender_priv_hex"))))
+    val island = assertNotNull(PopopxMeshIdentity.of(hexDecode(vector.getValue("island_priv_hex"))))
+    assertEquals(vector.getValue("sender_pub_hex"), sender.meshPublicKeyHex)
+    assertEquals(vector.getValue("island_pub_hex"), island.meshPublicKeyHex)
+    assertEquals(vector.getValue("island_pub_b64url"), PopopxReverseMeshBridgeCodec.encodeIslandPub(island.publicKey))
+    assertContentEquals(island.publicKey, PopopxReverseMeshBridgeCodec.decodeIslandPub(vector.getValue("island_pub_b64url")))
+
+    val messageId = vector.getValue("message_id")
+    val packetId = vector.getValue("packet_id")
+    val beaconId = vector.getValue("beacon_id")
+    val text = vector.getValue("text")
+    val nonce = hexDecode(vector.getValue("nonce_hex"))
+
+    val aad = assertNotNull(
+      PopopxReverseMeshBridgeCrypto.associatedData(messageId, beaconId, sender.publicKey, island.publicKey),
+    )
+    assertEquals(vector.getValue("aad_hex"), hexEncode(aad))
+    assertTrue(aad.decodeToString().startsWith("${vector.getValue("domain")}\u0000"))
+
+    val shared = assertNotNull(PopopxMeshBridgeCrypto.sharedSecret(sender, island.meshPublicKeyHex))
+    assertEquals(vector.getValue("shared_hex"), hexEncode(shared))
+    val key = assertNotNull(PopopxMeshBridgeCrypto.deriveKey(shared, aad))
+    assertEquals(vector.getValue("key_hex"), hexEncode(key))
+
+    val sealed = assertNotNull(
+      PopopxReverseMeshBridgeCrypto.sealWithNonce(messageId, beaconId, text, sender, island.publicKey, nonce),
+    )
+    assertEquals(vector.getValue("ciphertext_hex"), hexEncode(sealed))
+    assertEquals(vector.getValue("ciphertext_bytes").toInt(), sealed.size)
+    assertEquals(vector.getValue("ciphertext_b64"), Base64.getEncoder().encodeToString(sealed))
+
+    val opened = assertNotNull(PopopxReverseMeshBridgeCrypto.openEnvelope(sealed, messageId, beaconId, island))
+    assertEquals(text, opened.text)
+    assertContentEquals(sender.publicKey, opened.senderPublicKey)
+    assertEquals(vector.getValue("opened"), PopopxReverseMeshBridgeCrypto.open(sealed, messageId, beaconId, island))
+
+    val third = assertNotNull(PopopxMeshIdentity.of(hexDecode("b1".repeat(32))))
+    assertNull(PopopxReverseMeshBridgeCrypto.openEnvelope(sealed, messageId, beaconId, third))
+    assertNull(PopopxReverseMeshBridgeCrypto.openWithIslandPublic(sealed, messageId, beaconId, island, sender.publicKey))
+    assertNull(PopopxReverseMeshBridgeCrypto.openEnvelope(sealed, "other-message", beaconId, island))
+    assertNull(PopopxReverseMeshBridgeCrypto.openEnvelope(sealed, messageId, "other-beacon", island))
+    assertEquals("true", vector.getValue("blind_box_open_nil"))
+
+    val beacon = PopopxReverseReplyBeacon(
+      beaconId = beaconId,
+      islandPub = island.publicKey,
+      expiresAt = 1_800_000_000_000L,
+      relayAddress = "smp://relay.vector.popopx.chat",
+      queueId = "reverse-vector-queue",
+    )
+    assertEquals(vector.getValue("reply_beacon_json"), PopopxReverseMeshBridgeCodec.encodeReplyBeacon(beacon))
+    val payload = PopopxReverseBridgePayload(text = text, replyBeacon = beacon)
+    val payloadJson = assertNotNull(PopopxReverseMeshBridgeCodec.encodeBridgePayload(payload))
+    assertEquals(vector.getValue("bridge_payload_json"), payloadJson)
+    assertEquals(payload, PopopxReverseMeshBridgeCodec.decodeBridgePayload(payloadJson))
+
+    val carrier = PopopxReverseCarrier(
+      beaconId = beaconId,
+      messageId = messageId,
+      packetId = packetId,
+      ciphertext = sealed,
+    )
+    val encodedCarrier = assertNotNull(PopopxReverseMeshBridgeCodec.encodeCarrier(carrier))
+    assertEquals(vector.getValue("carrier_text"), encodedCarrier)
+    assertEquals(vector.getValue("carrier_text_bytes").toInt(), encodedCarrier.encodeToByteArray().size)
+    assertEquals(carrier, PopopxReverseMeshBridgeCodec.decodeCarrier(encodedCarrier))
+    val carrierJson = assertNotNull(
+      PopopxReverseMeshBridgeCodec.decodeBase64UrlStrict(
+        encodedCarrier.removePrefix(PopopxReverseMeshBridgeWire.CARRIER_PREFIX),
+      ),
+    ).decodeToString()
+    assertEquals(
+      Json.parseToJsonElement(vector.getValue("carrier_json")),
+      Json.parseToJsonElement(carrierJson),
+    )
+
+    val registration = PopopxReverseRegistration(
+      beaconId = beaconId,
+      islandPub = island.publicKey,
+      issuedAt = 1_799_999_000_000L,
+      nonce = assertNotNull(PopopxReverseMeshBridgeCodec.decodeBase64UrlStrict("sLGys7S1tre4ubq7vL2-vw")),
+      ttlSec = 1_800,
+    )
+    val registrationFrame = assertNotNull(PopopxReverseMeshBridgeCodec.encodeRegistration(registration))
+    assertEquals(vector.getValue("registration_frame"), registrationFrame)
+    assertEquals(registration, PopopxReverseMeshBridgeCodec.decodeRegistration(registrationFrame))
+    val registrationJson = assertNotNull(
+      PopopxReverseMeshBridgeCodec.decodeBase64UrlStrict(
+        registrationFrame.removePrefix(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX),
+      ),
+    ).decodeToString()
+    assertEquals(
+      Json.parseToJsonElement(vector.getValue("registration_json")),
+      Json.parseToJsonElement(registrationJson),
+    )
+
+    val ack = PopopxReverseAck(beaconId = beaconId, messageId = messageId, delivered = true)
+    val ackText = assertNotNull(PopopxReverseMeshBridgeCodec.encodeAck(ack))
+    assertEquals(vector.getValue("ack_text"), ackText)
+    assertEquals(ack, PopopxReverseMeshBridgeCodec.decodeAck(ackText))
+    val ackJson = assertNotNull(
+      PopopxReverseMeshBridgeCodec.decodeBase64UrlStrict(
+        ackText.removePrefix(PopopxReverseMeshBridgeWire.ACK_PREFIX),
+      ),
+    ).decodeToString()
+    assertEquals(Json.parseToJsonElement(vector.getValue("ack_json")), Json.parseToJsonElement(ackJson))
+  }
+
+  @Test
+  fun trustSwitchesDefaultFalseAndRegistryRejectsUnauthorizedPeers() {
+    val defaults = PropertiesSettings(Properties())
+    val advanced = PopopxMeshAdvancedSettings(defaults)
+    val peer = "5714769d116bf76436ae74bc793d2c30ad1903c59ac5273805c7e2698b410c36"
+    val peerUpper = peer.uppercase()
+
+    assertFalse(advanced.isTrustedReverseBridge(peer))
+    assertFalse(advanced.allowReverseBridgeForPeer(peer))
+    assertFalse(advanced.isTrustedReverseBridge(peerUpper))
+    assertFalse(advanced.isTrustedReverseBridge("not-a-key"))
+    assertFalse(advanced.allowReverseBridgeForPeer(""))
+    assertFalse(advanced.setIsTrustedReverseBridge("bad", true))
+    assertFalse(advanced.setAllowReverseBridgeForPeer("bad", true))
+    assertFalse(defaults.hasKey(PopopxMeshAdvancedSettings.TRUSTED_REVERSE_BRIDGE_KEY_PREFIX + peer))
+    assertFalse(defaults.hasKey(PopopxMeshAdvancedSettings.ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX + peer))
+
+    assertTrue(advanced.setIsTrustedReverseBridge(peerUpper, true))
+    assertTrue(advanced.isTrustedReverseBridge(peer))
+    assertEquals(true, defaults.getBooleanOrNull(PopopxMeshAdvancedSettings.TRUSTED_REVERSE_BRIDGE_KEY_PREFIX + peer))
+    assertFalse(advanced.allowReverseBridgeForPeer(peer))
+
+    assertTrue(advanced.setAllowReverseBridgeForPeer(peerUpper, true))
+    assertTrue(advanced.allowReverseBridgeForPeer(peer))
+    assertEquals(true, defaults.getBooleanOrNull(PopopxMeshAdvancedSettings.ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX + peer))
+    assertTrue(advanced.isTrustedReverseBridge(peer))
+
+    assertTrue(advanced.setIsTrustedReverseBridge(peer, false))
+    assertFalse(advanced.isTrustedReverseBridge(peer))
+    assertFalse(defaults.hasKey(PopopxMeshAdvancedSettings.TRUSTED_REVERSE_BRIDGE_KEY_PREFIX + peer))
+    assertTrue(advanced.allowReverseBridgeForPeer(peer))
+    assertTrue(advanced.setAllowReverseBridgeForPeer(peer, false))
+    assertFalse(advanced.allowReverseBridgeForPeer(peer))
+    assertFalse(defaults.hasKey(PopopxMeshAdvancedSettings.ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX + peer))
+
+    val islandPub = ByteArray(32) { (it + 1).toByte() }
+    var now = 1_800_000_000_000L
+    val allowed = mutableSetOf("a".repeat(64))
+    val denied = "b".repeat(64)
+    val registry = PopopxReverseBridgeRegistry(
+      allowPeer = { it in allowed },
+      nowMillis = { now },
+    )
+    val validFrame = registrationFrame("beacon-auth-01", now, nonce(1), islandPub = islandPub)
+    assertIs<PopopxReverseRegistrationOutcome.Rejected>(registry.register(null, validFrame))
+    assertIs<PopopxReverseRegistrationOutcome.Rejected>(registry.register("zz", validFrame))
+    assertEquals(
+      "unauthorized_sender",
+      (registry.register("zz", validFrame) as PopopxReverseRegistrationOutcome.Rejected).reason,
+    )
+    assertEquals(
+      "unauthorized_sender",
+      (registry.register(denied, validFrame) as PopopxReverseRegistrationOutcome.Rejected).reason,
+    )
+    assertEquals(
+      "invalid_registration",
+      (registry.register("a".repeat(64), "PPXREV1_REG:not-base64!") as PopopxReverseRegistrationOutcome.Rejected).reason,
+    )
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(registry.register("a".repeat(64), validFrame))
+    assertIs<PopopxReverseCarrierOutcome.Accepted>(
+      registry.admitCarrier(carrierText("beacon-auth-01", "msg-auth-1", packetId = "msg-auth-1"), now),
+    )
+    allowed.remove("a".repeat(64))
+    val revoked = registry.admitCarrier(carrierText("beacon-auth-01", "msg-auth-2", packetId = "msg-auth-2"), now)
+    assertIs<PopopxReverseCarrierOutcome.Rejected>(revoked)
+    assertEquals("unauthorized_sender", revoked.reason)
+  }
+
+  @Test
+  fun registrationValidationTtlClockSkewReplayAndOwnership() {
+    val islandPub = ByteArray(32) { (it * 3 + 5).toByte() }
+    val peerA = "a".repeat(64)
+    val peerB = "b".repeat(64)
+    var now = 1_800_000_000_000L
+    val registry = PopopxReverseBridgeRegistry(
+      allowPeer = { it == peerA || it == peerB },
+      nowMillis = { now },
+    )
+
+    val noTtlJson =
+      """{"beacon_id":"beacon-notll-1","island_pub":"${b64url(islandPub)}","issued_at":$now,"nonce":"${b64url(nonce(2))}","v":1}"""
+    val decodedDefault = assertNotNull(
+      PopopxReverseMeshBridgeCodec.decodeRegistration("PPXREV1_REG:${b64url(noTtlJson)}"),
+    )
+    assertEquals(PopopxReverseMeshBridgeLimits.DEFAULT_TTL_SEC, decodedDefault.ttlSec)
+    val acceptedDefault = assertIs<PopopxReverseRegistrationOutcome.Accepted>(
+      registry.register(peerA, "PPXREV1_REG:${b64url(noTtlJson)}"),
+    )
+    assertEquals(now + 1_800_000L, acceptedDefault.expiresAt)
+
+    for (ttl in listOf(0, 7201, -1)) {
+      assertNull(
+        PopopxReverseMeshBridgeCodec.encodeRegistration(
+          PopopxReverseRegistration(
+            beaconId = "beacon-ttl-bad",
+            islandPub = islandPub,
+            issuedAt = now,
+            nonce = nonce(3),
+            ttlSec = ttl,
+          ),
+        ),
+      )
+      val raw =
+        """{"beacon_id":"beacon-ttl-bad","island_pub":"${b64url(islandPub)}","issued_at":$now,"nonce":"${b64url(nonce(3))}","ttl_sec":$ttl,"v":1}"""
+      assertNull(PopopxReverseMeshBridgeCodec.decodeRegistration("PPXREV1_REG:${b64url(raw)}"))
+    }
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(
+      registry.register(peerA, registrationFrame("beacon-ttl-max1", now, nonce(4), ttlSec = 7200, islandPub = islandPub)),
+    )
+    val nullTtlJson =
+      """{"beacon_id":"beacon-ttl-non","island_pub":"${b64url(islandPub)}","issued_at":$now,"nonce":"${b64url(nonce(5))}","ttl_sec":null,"v":1}"""
+    val decodedNullTtl = assertNotNull(
+      PopopxReverseMeshBridgeCodec.decodeRegistration("PPXREV1_REG:${b64url(nullTtlJson)}"),
+    )
+    assertEquals(PopopxReverseMeshBridgeLimits.DEFAULT_TTL_SEC, decodedNullTtl.ttlSec)
+
+    val exactPast = registry.register(peerA, registrationFrame("beacon-skew-01", now - 300_000L, nonce(6), islandPub = islandPub))
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(exactPast)
+    val exactFuture = registry.register(peerA, registrationFrame("beacon-skew-02", now + 300_000L, nonce(7), islandPub = islandPub))
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(exactFuture)
+    val stalePast = registry.register(peerA, registrationFrame("beacon-skew-03", now - 300_001L, nonce(8), islandPub = islandPub))
+    assertEquals("stale_issued_at", (stalePast as PopopxReverseRegistrationOutcome.Rejected).reason)
+    val staleFuture = registry.register(peerA, registrationFrame("beacon-skew-04", now + 300_001L, nonce(9), islandPub = islandPub))
+    assertEquals("stale_issued_at", (staleFuture as PopopxReverseRegistrationOutcome.Rejected).reason)
+    val invalidMin = registry.register(peerA, registrationFrame("beacon-skew-05", Long.MIN_VALUE, nonce(10), islandPub = islandPub))
+    assertEquals("invalid_issued_at", (invalidMin as PopopxReverseRegistrationOutcome.Rejected).reason)
+    val invalidMax = registry.register(peerA, registrationFrame("beacon-skew-06", Long.MAX_VALUE, nonce(11), islandPub = islandPub))
+    assertEquals("invalid_issued_at", (invalidMax as PopopxReverseRegistrationOutcome.Rejected).reason)
+
+    val replayFrame = registrationFrame("beacon-replay-1", now, nonce(12), islandPub = islandPub)
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(registry.register(peerA, replayFrame))
+    val replay = registry.register(peerA, replayFrame)
+    assertEquals("replay_nonce", (replay as PopopxReverseRegistrationOutcome.Rejected).reason)
+    now += PopopxReverseMeshBridgeLimits.RATE_WINDOW_MS
+    val refreshed = registry.register(
+      peerA,
+      registrationFrame("beacon-replay-1", now, nonce(13), ttlSec = 60, islandPub = islandPub),
+    )
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(refreshed)
+    assertEquals(now + 60_000L, refreshed.expiresAt)
+
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(
+      registry.register(peerA, registrationFrame("beacon-owner-1", now, nonce(14), islandPub = islandPub)),
+    )
+    val stolen = registry.register(peerB, registrationFrame("beacon-owner-1", now, nonce(15), islandPub = islandPub))
+    assertEquals("beacon_owned", (stolen as PopopxReverseRegistrationOutcome.Rejected).reason)
+
+    val expiryRegistry = PopopxReverseBridgeRegistry(
+      allowPeer = { it == peerA },
+      nowMillis = { now },
+    )
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(
+      expiryRegistry.register(peerA, registrationFrame("beacon-expire-1", now, nonce(16), ttlSec = 1, islandPub = islandPub)),
+    )
+    assertIs<PopopxReverseCarrierOutcome.Accepted>(
+      expiryRegistry.admitCarrier(carrierText("beacon-expire-1", "msg-expire-1", packetId = "msg-expire-1"), now + 500L),
+    )
+    assertNotNull(expiryRegistry.activeBeacon("beacon-expire-1"))
+    now += 1_000L
+    assertNull(expiryRegistry.activeBeacon("beacon-expire-1"))
+    assertEquals(0, expiryRegistry.beaconCount())
+    val expired = expiryRegistry.admitCarrier(
+      carrierText("beacon-expire-1", "msg-expire-2", packetId = "msg-expire-2"),
+      now,
+    )
+    assertEquals("unknown_beacon", (expired as PopopxReverseCarrierOutcome.Rejected).reason)
+  }
+
+  @Test
+  fun registrationRateLimitEvictionAndCarrierAdmission() {
+    val islandPub = ByteArray(32) { (it * 5 + 1).toByte() }
+    val peerA = "a".repeat(64)
+    var now = 1_800_000_000_000L
+    val registry = PopopxReverseBridgeRegistry(
+      allowPeer = { it == peerA },
+      nowMillis = { now },
+    )
+    repeat(PopopxReverseMeshBridgeLimits.MAX_REGISTRATIONS_PER_WINDOW) { index ->
+      val outcome = registry.register(
+        peerA,
+        registrationFrame("beacon-rate-${index.toString().padStart(2, '0')}", now, nonce(index + 1), islandPub = islandPub),
+      )
+      assertIs<PopopxReverseRegistrationOutcome.Accepted>(outcome)
+    }
+    val eleventh = registry.register(peerA, registrationFrame("beacon-rate-11", now, nonce(20), islandPub = islandPub))
+    assertEquals("rate_limited", (eleventh as PopopxReverseRegistrationOutcome.Rejected).reason)
+    now += PopopxReverseMeshBridgeLimits.RATE_WINDOW_MS
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(
+      registry.register(peerA, registrationFrame("beacon-rate-11", now, nonce(21), islandPub = islandPub)),
+    )
+
+    val carrierRegistry = PopopxReverseBridgeRegistry(
+      allowPeer = { it == peerA },
+      nowMillis = { now },
+    )
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(
+      carrierRegistry.register(peerA, registrationFrame("beacon-carry-01", now, nonce(30), islandPub = islandPub)),
+    )
+    for (index in 0 until PopopxReverseMeshBridgeLimits.MAX_CARRIERS_PER_BEACON_WINDOW) {
+      val id = "msg-carry-${index.toString().padStart(2, '0')}"
+      assertIs<PopopxReverseCarrierOutcome.Accepted>(
+        carrierRegistry.admitCarrier(carrierText("beacon-carry-01", id, packetId = id), now),
+      )
+    }
+    val over = carrierRegistry.admitCarrier(carrierText("beacon-carry-01", "msg-carry-over", packetId = "msg-carry-over"), now)
+    assertEquals("rate_limited", (over as PopopxReverseCarrierOutcome.Rejected).reason)
+    now += PopopxReverseMeshBridgeLimits.RATE_WINDOW_MS
+    val replay = carrierRegistry.admitCarrier(carrierText("beacon-carry-01", "msg-carry-00", packetId = "msg-carry-00"), now)
+    assertEquals("replay_carrier", (replay as PopopxReverseCarrierOutcome.Rejected).reason)
+    assertIs<PopopxReverseCarrierOutcome.Accepted>(
+      carrierRegistry.admitCarrier(carrierText("beacon-carry-01", "msg-carry-new", packetId = "msg-carry-new"), now),
+    )
+    // A new message id is accepted; the same id from any time is still a replay.
+    val replayAgain = carrierRegistry.admitCarrier(
+      carrierText("beacon-carry-01", "msg-carry-new", packetId = "msg-carry-new"),
+      now + 1L,
+    )
+    assertEquals("replay_carrier", (replayAgain as PopopxReverseCarrierOutcome.Rejected).reason)
+
+    var lruNow = 1_800_000_000_000L
+    val lru = PopopxReverseBridgeRegistry(
+      allowPeer = { it == peerA },
+      nowMillis = { lruNow },
+      maxBeacons = 2,
+    )
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(
+      lru.register(peerA, registrationFrame("beacon-lru-01", lruNow, nonce(40), islandPub = islandPub)),
+    )
+    lruNow += 1_000L
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(
+      lru.register(peerA, registrationFrame("beacon-lru-02", lruNow, nonce(41), islandPub = islandPub)),
+    )
+    lruNow += 1_000L
+    assertIs<PopopxReverseCarrierOutcome.Accepted>(
+      lru.admitCarrier(carrierText("beacon-lru-01", "msg-lru-1", packetId = "msg-lru-1"), lruNow),
+    )
+    lruNow += 1_000L
+    assertIs<PopopxReverseRegistrationOutcome.Accepted>(
+      lru.register(peerA, registrationFrame("beacon-lru-03", lruNow, nonce(42), islandPub = islandPub)),
+    )
+    assertEquals(2, lru.beaconCount())
+    assertNotNull(lru.activeBeacon("beacon-lru-01"))
+    assertNotNull(lru.activeBeacon("beacon-lru-03"))
+    assertNull(lru.activeBeacon("beacon-lru-02"))
+
+    val boundedReplay = PopopxReverseBridgeRegistry(
+      allowPeer = { it == peerA },
+      nowMillis = { now },
+      maxReplayEntries = 2,
+    )
+    repeat(3) { index ->
+      assertIs<PopopxReverseRegistrationOutcome.Accepted>(
+        boundedReplay.register(
+          peerA,
+          registrationFrame("beacon-rep-${index.toString().padStart(2, '0')}", now, nonce(50 + index), islandPub = islandPub),
+        ),
+      )
+    }
+    assertEquals(2, boundedReplay.replayCount())
+    val invalid = boundedReplay.admitCarrier("PPXREV1:not-json", now)
+    assertEquals("invalid_carrier", (invalid as PopopxReverseCarrierOutcome.Rejected).reason)
+    val unknown = boundedReplay.admitCarrier(carrierText("beacon-unknown-1", "msg-unknown-1", packetId = "msg-unknown-1"), now)
+    assertEquals("unknown_beacon", (unknown as PopopxReverseCarrierOutcome.Rejected).reason)
+  }
+
+  @Test
+  fun islandBeaconsRefreshKeepsIdRotatesNonceAndExpires() {
+    var now = 1_800_000_000_000L
+    var idCalls = 0
+    var nonceCounter = 0
+    val islandPub = ByteArray(32) { (it + 9).toByte() }
+    val beacons = PopopxReverseIslandBeacons(
+      nowMillis = { now },
+      beaconIdGenerator = {
+        idCalls += 1
+        "beacon-id-${idCalls.toString().padStart(4, '0')}"
+      },
+      nonceGenerator = {
+        nonceCounter += 1
+        ByteArray(16) { index -> if (index == 0) nonceCounter.toByte() else 7 }
+      },
+      ttlSec = 1_800,
+    )
+    val bridge = "c".repeat(64)
+
+    assertNull(beacons.ensureBeacon("bad", "smp://relay.example/q", "queue-1", now))
+    assertNull(beacons.ensureBeacon(bridge, "https://relay.example/q", "queue-1", now))
+    assertNull(beacons.ensureBeacon(bridge, "smp://relay.example/q", "", now))
+
+    val first = assertNotNull(beacons.ensureBeacon(bridge, "smp://relay.example/q", "queue-1", now))
+    assertEquals("beacon-id-0001", first.beaconId)
+    assertEquals(1, idCalls)
+    assertEquals(now + 1_800_000L, first.expiresAt)
+    assertEquals(1, first.nonce[0].toInt())
+    assertEquals(1, beacons.count(now))
+    assertNull(beacons.activeForBridge(bridge, now))
+    assertNotNull(beacons.active(first.beaconId, now))
+
+    val repeated = assertNotNull(beacons.ensureBeacon(bridge, "smp://relay.example/q", "queue-1", now + 1_000L))
+    assertEquals(first.beaconId, repeated.beaconId)
+    assertContentEquals(first.nonce, repeated.nonce)
+    assertEquals(first.expiresAt, repeated.expiresAt)
+    assertEquals(1, idCalls)
+
+    val bound = beacons.withIslandIdentity(first, islandPub)
+    assertEquals(first.beaconId, bound.beaconId)
+    assertContentEquals(islandPub, bound.islandPub)
+    val activeForBridge = assertNotNull(beacons.activeForBridge(bridge, now))
+    assertContentEquals(islandPub, activeForBridge.islandPub)
+    val active = assertNotNull(beacons.active(first.beaconId, now))
+    assertContentEquals(islandPub, active.islandPub)
+
+    now = first.expiresAt - 450_000L
+    val refreshed = assertNotNull(beacons.ensureBeacon(bridge, "smp://relay.example/q", "queue-1", now))
+    assertEquals(first.beaconId, refreshed.beaconId)
+    assertEquals(1, idCalls)
+    assertFalse(refreshed.nonce.contentEquals(first.nonce))
+    assertEquals(now + 1_800_000L, refreshed.expiresAt)
+    assertContentEquals(islandPub, refreshed.islandPub)
+
+    now += 1_000L
+    val forced = assertNotNull(
+      beacons.ensureBeacon(bridge, "smp://relay.example/q", "queue-1", now, forceRefresh = true),
+    )
+    assertEquals(first.beaconId, forced.beaconId)
+    assertFalse(forced.nonce.contentEquals(refreshed.nonce))
+    assertEquals(now + 1_800_000L, forced.expiresAt)
+
+    now = forced.expiresAt
+    assertNull(beacons.active(forced.beaconId, now))
+    assertNull(beacons.activeForBridge(bridge, now))
+    assertEquals(0, beacons.count(now))
+    val reissued = assertNotNull(beacons.ensureBeacon(bridge, "smp://relay.example/q", "queue-1", now))
+    assertEquals("beacon-id-0002", reissued.beaconId)
+    assertEquals(2, idCalls)
+    assertFalse(reissued.nonce.contentEquals(forced.nonce))
+
+    beacons.remove(bridge)
+    assertEquals(0, beacons.count(now))
+    assertNotNull(beacons.ensureBeacon(bridge, "smp://relay.example/q", "queue-1", now))
+    beacons.clear()
+    assertEquals(0, beacons.count(now))
+  }
+
+  @Test
+  fun responderBeaconCacheValidatesExpiryAndContactDominated() {
+    var now = 1_800_000_000_000L
+    val islandPub = ByteArray(32) { (it + 17).toByte() }
+    val cache = PopopxReverseResponderBeacons(nowMillis = { now }, maxEntries = 2)
+
+    assertFalse(cache.observe(0L, replyBeacon("beacon-cache-01", islandPub, now + 10_000L), now))
+    assertFalse(cache.observe(1L, null, now))
+    assertFalse(cache.observe(1L, replyBeacon("short", islandPub, now + 10_000L), now))
+    assertFalse(cache.observe(1L, replyBeacon("beacon-cache-01", ByteArray(31), now + 10_000L), now))
+    assertFalse(cache.observe(1L, replyBeacon("beacon-cache-01", islandPub, now + 10_000L, relayAddress = "https://x"), now))
+    assertFalse(cache.observe(1L, replyBeacon("beacon-cache-01", islandPub, now + 10_000L, queueId = ""), now))
+    assertFalse(cache.observe(1L, replyBeacon("beacon-cache-01", islandPub, now), now))
+
+    val first = replyBeacon("beacon-cache-01", islandPub, now + 10_000L)
+    assertTrue(cache.observe(1L, first, now))
+    assertEquals(first, cache.active(1L, now))
+    assertNull(cache.active(2L, now))
+
+    assertTrue(cache.observe(1L, first.copy(expiresAt = now + 5_000L), now))
+    assertEquals(now + 10_000L, assertNotNull(cache.active(1L, now)).expiresAt)
+    val newer = first.copy(expiresAt = now + 20_000L)
+    assertTrue(cache.observe(1L, newer, now))
+    assertEquals(newer, cache.active(1L, now))
+
+    val second = replyBeacon("beacon-cache-02", islandPub, now + 15_000L)
+    assertTrue(cache.observe(2L, second, now))
+    assertEquals(2, cache.count(now))
+    val third = replyBeacon("beacon-cache-03", islandPub, now + 30_000L)
+    assertTrue(cache.observe(3L, third, now))
+    assertEquals(2, cache.count(now))
+    assertEquals(newer, cache.active(1L, now))
+    assertNull(cache.active(2L, now))
+    assertEquals(third, cache.active(3L, now))
+
+    now += 20_000L
+    assertNull(cache.active(1L, now))
+    assertEquals(1, cache.count(now))
+    assertEquals(third, cache.active(3L, now))
+    cache.remove(3L)
+    assertEquals(0, cache.count(now))
+    assertTrue(cache.observe(4L, first.copy(expiresAt = now + 1_000L), now))
+    assertEquals(1, cache.count(now))
+    cache.clear()
+    assertEquals(0, cache.count(now))
+  }
+
+  @Test
+  fun blindBoxCryptoRejectsOversizeTamperAndWrongKeys() {
+    val vector = loadVector()
+    val sender = assertNotNull(PopopxMeshIdentity.of(hexDecode(vector.getValue("sender_priv_hex"))))
+    val island = assertNotNull(PopopxMeshIdentity.of(hexDecode(vector.getValue("island_priv_hex"))))
+    val messageId = vector.getValue("message_id")
+    val beaconId = vector.getValue("beacon_id")
+    val nonce = hexDecode(vector.getValue("nonce_hex"))
+    val sealed = assertNotNull(
+      PopopxReverseMeshBridgeCrypto.sealWithNonce(messageId, beaconId, vector.getValue("text"), sender, island.publicKey, nonce),
+    )
+
+    val maxPlaintext = "a".repeat(PopopxReverseMeshBridgeLimits.MAX_PLAINTEXT_BYTES)
+    val maxSealed = assertNotNull(
+      PopopxReverseMeshBridgeCrypto.sealWithNonce(messageId, beaconId, maxPlaintext, sender, island.publicKey, nonce),
+    )
+    assertEquals(PopopxReverseMeshBridgeLimits.MAX_CIPHERTEXT_BYTES, maxSealed.size)
+    assertEquals(maxPlaintext, PopopxReverseMeshBridgeCrypto.open(maxSealed, messageId, beaconId, island))
+    assertNull(
+      PopopxReverseMeshBridgeCrypto.sealWithNonce(
+        messageId,
+        beaconId,
+        maxPlaintext + "a",
+        sender,
+        island.publicKey,
+        nonce,
+      ),
+    )
+
+    assertNull(PopopxReverseMeshBridgeCrypto.sealWithNonce(messageId, beaconId, "hi", sender, island.publicKey, ByteArray(11)))
+    assertNull(PopopxReverseMeshBridgeCrypto.sealWithNonce(messageId, beaconId, "hi", sender, island.publicKey, ByteArray(13)))
+    assertNull(PopopxReverseMeshBridgeCrypto.sealWithNonce("m".repeat(129), beaconId, "hi", sender, island.publicKey, nonce))
+    assertNotNull(PopopxReverseMeshBridgeCrypto.sealWithNonce("m".repeat(128), beaconId, "hi", sender, island.publicKey, nonce))
+    assertNull(PopopxReverseMeshBridgeCrypto.sealWithNonce(messageId, "abcdefg", "hi", sender, island.publicKey, nonce))
+    assertNotNull(PopopxReverseMeshBridgeCrypto.sealWithNonce(messageId, "b".repeat(64), "hi", sender, island.publicKey, nonce))
+    assertNull(PopopxReverseMeshBridgeCrypto.sealWithNonce(messageId, "b".repeat(65), "hi", sender, island.publicKey, nonce))
+    assertNull(PopopxReverseMeshBridgeCrypto.sealWithNonce(messageId, beaconId, "hi", sender, ByteArray(31), nonce))
+    assertNull(PopopxReverseMeshBridgeCrypto.sealWithNonce(messageId, beaconId, "hi", sender, ByteArray(32), nonce))
+    assertNull(PopopxReverseMeshBridgeCrypto.associatedData("", beaconId, sender.publicKey, island.publicKey))
+    assertNull(PopopxReverseMeshBridgeCrypto.associatedData(messageId, "short", sender.publicKey, island.publicKey))
+    assertNull(PopopxReverseMeshBridgeCrypto.associatedData(messageId, beaconId, ByteArray(31), island.publicKey))
+    assertNull(PopopxReverseMeshBridgeCrypto.associatedData(messageId, beaconId, sender.publicKey, ByteArray(33)))
+
+    val wrongVersion = sealed.copyOf().also { it[0] = 2 }
+    assertNull(PopopxReverseMeshBridgeCrypto.open(wrongVersion, messageId, beaconId, island))
+    val flippedSender = sealed.copyOf().also { it[1] = (it[1].toInt() xor 1).toByte() }
+    assertNull(PopopxReverseMeshBridgeCrypto.open(flippedSender, messageId, beaconId, island))
+    val zeroSender = sealed.copyOf().also { for (index in 1..32) it[index] = 0 }
+    assertNull(PopopxReverseMeshBridgeCrypto.open(zeroSender, messageId, beaconId, island))
+    val flippedNonce = sealed.copyOf().also { it[PopopxReverseMeshBridgeCrypto.HEADER_BYTES] = (it[PopopxReverseMeshBridgeCrypto.HEADER_BYTES].toInt() xor 1).toByte() }
+    assertNull(PopopxReverseMeshBridgeCrypto.open(flippedNonce, messageId, beaconId, island))
+    val flippedBody = sealed.copyOf().also { it[PopopxReverseMeshBridgeCrypto.HEADER_BYTES + PopopxReverseMeshBridgeCrypto.NONCE_BYTES] = (it[PopopxReverseMeshBridgeCrypto.HEADER_BYTES + PopopxReverseMeshBridgeCrypto.NONCE_BYTES].toInt() xor 1).toByte() }
+    assertNull(PopopxReverseMeshBridgeCrypto.open(flippedBody, messageId, beaconId, island))
+    val flippedTag = sealed.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 1).toByte() }
+    assertNull(PopopxReverseMeshBridgeCrypto.open(flippedTag, messageId, beaconId, island))
+    assertNull(PopopxReverseMeshBridgeCrypto.open(sealed.copyOf(sealed.size - 1), messageId, beaconId, island))
+    assertNull(PopopxReverseMeshBridgeCrypto.open(sealed + byteArrayOf(0), messageId, beaconId, island))
+    assertNull(PopopxReverseMeshBridgeCrypto.open(maxSealed + byteArrayOf(0), messageId, beaconId, island))
+    assertNull(PopopxReverseMeshBridgeCrypto.open(sealed.copyOf(60), messageId, beaconId, island))
+
+    val carrierText = carrierText(beaconId, messageId, ciphertext = sealed)
+    assertFalse(carrierText.contains(vector.getValue("text")))
+    assertEquals(
+      sealed.contentHashCode(),
+      assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(carrierText)).ciphertext.contentHashCode(),
+    )
+    assertContentEquals(sealed, assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(carrierText)).ciphertext)
+  }
+
+  @Test
+  fun codecStrictnessAndPayloadRules() {
+    val codec = PopopxReverseMeshBridgeCodec
+    val islandPub = ByteArray(32) { (it + 19).toByte() }
+    val islandB64 = b64url(islandPub)
+
+    assertTrue(codec.isValidBeaconId("abcdefgh"))
+    assertFalse(codec.isValidBeaconId("abcdefg"))
+    assertTrue(codec.isValidBeaconId("a".repeat(64)))
+    assertFalse(codec.isValidBeaconId("a".repeat(65)))
+    assertFalse(codec.isValidBeaconId("bad id!!"))
+    assertFalse(codec.isValidBeaconId(null))
+    assertTrue(codec.isValidMessageId("m"))
+    assertTrue(codec.isValidMessageId("é".repeat(64)))
+    assertFalse(codec.isValidMessageId("é".repeat(64) + "a"))
+    assertFalse(codec.isValidMessageId(""))
+    assertFalse(codec.isValidMessageId(null))
+    assertFalse(codec.isValidPacketId("p".repeat(129)))
+    assertTrue(codec.isValidRelayAddress("smp://relay.example/q"))
+    assertFalse(codec.isValidRelayAddress("smp://"))
+    assertFalse(codec.isValidRelayAddress("https://relay.example"))
+    assertFalse(codec.isValidRelayAddress("smp://relay example"))
+    assertTrue(codec.isValidRelayAddress("smp://" + "a".repeat(506)))
+    assertFalse(codec.isValidRelayAddress("smp://" + "a".repeat(507)))
+    assertTrue(codec.isValidQueueId("q".repeat(512)))
+    assertFalse(codec.isValidQueueId("q".repeat(513)))
+    assertFalse(codec.isValidQueueId(""))
+    assertFalse(codec.isValidTtlSeconds(0))
+    assertTrue(codec.isValidTtlSeconds(1))
+    assertTrue(codec.isValidTtlSeconds(7200))
+    assertFalse(codec.isValidTtlSeconds(7201))
+    assertFalse(codec.isValidPublicKeyBytes(null))
+    assertFalse(codec.isValidPublicKeyBytes(ByteArray(31)))
+    assertTrue(codec.isValidPublicKeyBytes(ByteArray(32)))
+    assertFalse(codec.isValidPublicKeyBytes(ByteArray(33)))
+
+    assertEquals(islandB64, codec.encodeIslandPub(islandPub))
+    assertNull(codec.encodeIslandPub(ByteArray(31)))
+    assertNull(codec.decodeIslandPub("$islandB64="))
+    assertNull(codec.decodeIslandPub("${islandB64}+"))
+    assertNull(codec.decodeIslandPub("A"))
+    assertNull(codec.decodeIslandPub("AAAA"))
+    assertNull(codec.decodeBase64UrlStrict(""))
+    assertNull(codec.decodeBase64UrlStrict("abc="))
+    assertNull(codec.decodeBase64UrlStrict("ab+c"))
+    assertNull(codec.decodeBase64UrlStrict("ab/c"))
+    assertContentEquals(byteArrayOf(1, 2, 3), codec.decodeBase64UrlStrict("AQID"))
+    assertNull(codec.decodeBase64Strict(""))
+    assertNull(codec.decodeBase64Strict("AQI"))
+    assertNull(codec.decodeBase64Strict("AQI==="))
+    assertNull(codec.decodeBase64Strict("AQ=I"))
+    assertNull(codec.decodeBase64Strict("AQ-E"))
+    assertNull(codec.decodeBase64Strict("AQ E"))
+    assertContentEquals(byteArrayOf(1, 2, 3, 4), codec.decodeBase64Strict("AQIDBA=="))
+
+    val rawCarrierNoPacket =
+      """{"beacon_id":"beacon-vector-0001","ciphertext":"AQID","message_id":"msg-1","v":1}"""
+    val noPacket = assertNotNull(codec.decodeCarrier("PPXREV1:${b64url(rawCarrierNoPacket)}"))
+    assertEquals("msg-1", noPacket.packetId)
+    assertContentEquals(byteArrayOf(1, 2, 3), noPacket.ciphertext)
+    val duplicateCarrier =
+      """{"beacon_id":"beacon-vector-0001","beacon_id":"beacon-vector-0002","ciphertext":"AQID","message_id":"msg-1","v":1}"""
+    assertNull(codec.decodeCarrier("PPXREV1:${b64url(duplicateCarrier)}"))
+    val wrongVersion =
+      """{"beacon_id":"beacon-vector-0001","ciphertext":"AQID","message_id":"msg-1","v":2}"""
+    assertNull(codec.decodeCarrier("PPXREV1:${b64url(wrongVersion)}"))
+    val unpaddedCipher =
+      """{"beacon_id":"beacon-vector-0001","ciphertext":"AQI","message_id":"msg-1","v":1}"""
+    assertNull(codec.decodeCarrier("PPXREV1:${b64url(unpaddedCipher)}"))
+    val urlCipher =
+      """{"beacon_id":"beacon-vector-0001","ciphertext":"AQ-E","message_id":"msg-1","v":1}"""
+    assertNull(codec.decodeCarrier("PPXREV1:${b64url(urlCipher)}"))
+    val emptyCipher =
+      """{"beacon_id":"beacon-vector-0001","ciphertext":"","message_id":"msg-1","v":1}"""
+    assertNull(codec.decodeCarrier("PPXREV1:${b64url(emptyCipher)}"))
+    val packetNull =
+      """{"beacon_id":"beacon-vector-0001","ciphertext":"AQID","message_id":"msg-1","packet_id":null,"v":1}"""
+    assertEquals("msg-1", assertNotNull(codec.decodeCarrier("PPXREV1:${b64url(packetNull)}")).packetId)
+    val packetWrongType =
+      """{"beacon_id":"beacon-vector-0001","ciphertext":"AQID","message_id":"msg-1","packet_id":7,"v":1}"""
+    assertNull(codec.decodeCarrier("PPXREV1:${b64url(packetWrongType)}"))
+    assertNull(codec.decodeCarrier("PPXREV1:" + "A".repeat(8185)))
+    assertNull(codec.decodeCarrier("PPXREV2:${b64url(rawCarrierNoPacket)}"))
+    assertNull(codec.encodeCarrier(PopopxReverseCarrier(beaconId = "beacon-vector-0001", messageId = "m", packetId = "m", ciphertext = ByteArray(0))))
+    assertNull(codec.encodeCarrier(PopopxReverseCarrier(beaconId = "beacon-vector-0001", messageId = "m", packetId = "m", ciphertext = ByteArray(4097))))
+    assertNull(codec.encodeCarrier(PopopxReverseCarrier(beaconId = "short", messageId = "m", packetId = "m", ciphertext = byteArrayOf(1))))
+
+    val ack = PopopxReverseAck(beaconId = "beacon-vector-0001", messageId = "msg-1", delivered = false)
+    val ackText = assertNotNull(codec.encodeAck(ack))
+    assertEquals(ack, codec.decodeAck(ackText))
+    val duplicateAck =
+      """{"beacon_id":"beacon-vector-0001","beacon_id":"beacon-vector-0002","delivered":true,"message_id":"msg-1","v":1}"""
+    assertNull(codec.decodeAck("PPXREV1_ACK:${b64url(duplicateAck)}"))
+    val wrongAckType =
+      """{"beacon_id":"beacon-vector-0001","delivered":"true","message_id":"msg-1","v":1}"""
+    assertNull(codec.decodeAck("PPXREV1_ACK:${b64url(wrongAckType)}"))
+    assertNull(codec.decodeAck("PPXREV1_ACK:" + "A".repeat(1013)))
+    assertNull(codec.encodeAck(PopopxReverseAck(beaconId = "short", messageId = "msg-1", delivered = true)))
+
+    val dynamicNonce = b64url(ByteArray(16) { it.toByte() })
+    fun rawRegistration(extraTtl: String, v: Int = 1, issuedAt: String = "1800000000000"): String =
+      """{"beacon_id":"beacon-reg-0001","island_pub":"$islandB64","issued_at":$issuedAt,"nonce":"$dynamicNonce"$extraTtl,"v":$v}"""
+    assertNotNull(codec.decodeRegistration("PPXREV1_REG:${b64url(rawRegistration(""))}"))
+    assertNotNull(codec.decodeRegistration("PPXREV1_REG:${b64url(rawRegistration(",\"ttl_sec\":null"))}"))
+    assertNotNull(codec.decodeRegistration("PPXREV1_REG:${b64url(rawRegistration(",\"ttl_sec\":7200"))}"))
+    assertNull(codec.decodeRegistration("PPXREV1_REG:${b64url(rawRegistration(",\"ttl_sec\":0"))}"))
+    assertNull(codec.decodeRegistration("PPXREV1_REG:${b64url(rawRegistration(",\"ttl_sec\":7201"))}"))
+    assertNull(codec.decodeRegistration("PPXREV1_REG:${b64url(rawRegistration("", v = 2))}"))
+    assertNull(codec.decodeRegistration("PPXREV1_REG:${b64url(rawRegistration("", issuedAt = "1800000000000.5"))}"))
+    assertNull(codec.decodeRegistration("PPXREV1_REG:${b64url(rawRegistration("", issuedAt = "9223372036854775808"))}"))
+    val duplicateReg =
+      """{"beacon_id":"beacon-reg-0001","beacon_id":"beacon-reg-0002","island_pub":"$islandB64","issued_at":1800000000000,"nonce":"$dynamicNonce","v":1}"""
+    assertNull(codec.decodeRegistration("PPXREV1_REG:${b64url(duplicateReg)}"))
+    val shortNonce =
+      """{"beacon_id":"beacon-reg-0001","island_pub":"$islandB64","issued_at":1800000000000,"nonce":"${b64url(ByteArray(15))}","v":1}"""
+    assertNull(codec.decodeRegistration("PPXREV1_REG:${b64url(shortNonce)}"))
+    assertNull(codec.decodeRegistration("PPXREV1_REG:" + "A".repeat(8181)))
+    assertNull(
+      codec.encodeRegistration(
+        PopopxReverseRegistration(
+          beaconId = "beacon-reg-0001",
+          islandPub = islandPub,
+          issuedAt = 1_800_000_000_000L,
+          nonce = ByteArray(15),
+        ),
+      ),
+    )
+    assertNull(
+      codec.encodeRegistration(
+        PopopxReverseRegistration(
+          beaconId = "beacon-reg-0001",
+          islandPub = ByteArray(31),
+          issuedAt = 1_800_000_000_000L,
+          nonce = ByteArray(16),
+        ),
+      ),
+    )
+
+    assertEquals(PopopxReverseBridgePayload("plain", null), codec.decodeBridgePayload("plain"))
+    assertEquals(PopopxReverseBridgePayload("{not json", null), codec.decodeBridgePayload("{not json"))
+    assertEquals(PopopxReverseBridgePayload("{\"text\":\"hi\"}", null), codec.decodeBridgePayload("{\"text\":\"hi\"}"))
+    assertNull(codec.decodeBridgePayload("{\"reply_beacon\":{},\"text\":\"x\"}"))
+    assertNull(
+      codec.decodeBridgePayload(
+        "{\"reply_beacon\":{},\"text\":\"x\",\"text\":\"y\"}",
+      ),
+    )
+    val beacon = replyBeacon("beacon-vector-0001", islandPub, 1_800_000_000_000L)
+    assertEquals("legacy text", codec.encodeBridgePayload(PopopxReverseBridgePayload("legacy text", null)))
+    assertNull(codec.encodeBridgePayload(PopopxReverseBridgePayload("x", beacon.copy(relayAddress = "https://x"))))
+    assertNull(codec.encodeBridgePayload(PopopxReverseBridgePayload("a".repeat(4_000), beacon)))
+    val encodedPayload = assertNotNull(codec.encodeBridgePayload(PopopxReverseBridgePayload("hello", beacon)))
+    assertEquals(PopopxReverseBridgePayload("hello", beacon), codec.decodeBridgePayload(encodedPayload))
+  }
+
+  @Test
+  fun scrubReverseCarriersDeletesAllThreePrefixesWithVerification() = runBlocking {
+    val expectedPrefixes = listOf(
+      PopopxReverseMeshBridgeWire.CARRIER_PREFIX,
+      PopopxReverseMeshBridgeWire.ACK_PREFIX,
+      PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX,
+    )
+    assertEquals(expectedPrefixes, PopopxMeshCarrierStore.REVERSE_PREFIXES)
+    val prefixHexes = listOf(
+      "505058524556313A",
+      "505058524556315F41434B3A",
+      "505058524556315F5245473A",
+    )
+    assertEquals(expectedPrefixes.map { hex(it) }.toSet(), prefixHexes.toSet())
+
+    fun rows(columns: List<String>, vararg data: List<String>): PopopxCarrierSqlResult =
+      PopopxCarrierSqlResult.Rows(columns, data.toList())
+    fun ok(): PopopxCarrierSqlResult = PopopxCarrierSqlResult.Rows(emptyList(), emptyList())
+
+    val sql = RecordingSqlExecutor { statement ->
+      when {
+        statement.startsWith("SELECT chat_item_id AS item_id FROM chat_items WHERE") ->
+          rows(listOf("item_id"), listOf("100"))
+        statement.startsWith("SELECT COALESCE(contact_id, -1) AS contact_id") ->
+          rows(listOf("contact_id", "group_id", "shared_hex", "created_by"), listOf("5", "-1", "ABCD", "-1"))
+        statement.startsWith("SELECT message_id FROM chat_item_messages WHERE chat_item_id = 100") ->
+          rows(listOf("message_id"), listOf("900"))
+        statement.startsWith("DELETE FROM chat_item_reactions WHERE contact_id = 5") -> ok()
+        statement.startsWith("DELETE FROM chat_item_messages WHERE message_id = 900") -> ok()
+        statement.startsWith("UPDATE chat_items SET created_by_msg_id = NULL WHERE created_by_msg_id = 900") -> ok()
+        statement.startsWith("DELETE FROM messages WHERE message_id = 900") -> ok()
+        statement.startsWith("DELETE FROM chat_item_messages WHERE chat_item_id = 100") -> ok()
+        statement.startsWith("DELETE FROM chat_item_versions WHERE chat_item_id = 100") -> ok()
+        statement.startsWith("DELETE FROM chat_items WHERE chat_item_id = 100") -> ok()
+        statement.startsWith("SELECT (SELECT COUNT(1) FROM chat_items WHERE chat_item_id = 100) AS c_items") ->
+          rows(
+            listOf("c_items", "c_versions", "c_links", "c_messages", "c_reactions"),
+            listOf("0", "0", "0", "0", "0"),
+          )
+        statement.startsWith("SELECT chat_item_version_id AS version_id FROM chat_item_versions WHERE") ->
+          rows(listOf("version_id"), listOf("501"))
+        statement.startsWith("DELETE FROM chat_item_versions WHERE chat_item_version_id = 501") -> ok()
+        statement.startsWith("SELECT message_id FROM messages WHERE") -> rows(listOf("message_id"), listOf("901"))
+        statement.startsWith("DELETE FROM chat_item_messages WHERE message_id = 901") -> ok()
+        statement.startsWith("UPDATE chat_items SET created_by_msg_id = NULL WHERE created_by_msg_id = 901") -> ok()
+        statement.startsWith("DELETE FROM messages WHERE message_id = 901") -> ok()
+        statement.startsWith("SELECT chat_item_reaction_id AS reaction_id FROM chat_item_reactions WHERE") ->
+          rows(listOf("reaction_id"), listOf("701"))
+        statement.startsWith("DELETE FROM chat_item_reactions WHERE chat_item_reaction_id = 701") -> ok()
+        statement.startsWith("SELECT (SELECT COUNT(1) FROM chat_items WHERE (") ->
+          rows(
+            listOf("c_items", "c_versions", "c_messages", "c_reactions"),
+            listOf("0", "0", "0", "0"),
+          )
+        else -> error("unexpected SQL: $statement")
+      }
+    }
+
+    val summary = PopopxMeshCarrierStore(sql).scrubReverseCarriers(rhId = 9L)
+    assertTrue(summary.completed)
+    assertEquals(1, summary.itemsDeleted)
+    assertEquals(1, summary.versionsDeleted)
+    assertEquals(1, summary.messagesDeleted)
+    assertEquals(1, summary.reactionsDeleted)
+    assertEquals(0, summary.leftover)
+    assertNull(summary.error)
+    val scans = sql.statements.filter { it.startsWith("SELECT") && it.contains("instr(hex(") }
+    val scanPrefixes = listOf(
+      sql.statements.first { it.startsWith("SELECT chat_item_id AS item_id FROM chat_items WHERE") },
+      sql.statements.first { it.startsWith("SELECT chat_item_version_id AS version_id FROM chat_item_versions WHERE") },
+      sql.statements.first { it.startsWith("SELECT message_id FROM messages WHERE") },
+      sql.statements.first { it.startsWith("SELECT chat_item_reaction_id AS reaction_id FROM chat_item_reactions WHERE") },
+      sql.statements.first { it.startsWith("SELECT (SELECT COUNT(1) FROM chat_items WHERE (") },
+    )
+    assertTrue(scans.isNotEmpty())
+    for (scan in scanPrefixes) {
+      for (prefixHex in prefixHexes) {
+        assertTrue(scan.contains(prefixHex), "missing reverse prefix $prefixHex in scan")
+      }
+    }
+    assertTrue(sql.statements.any { it.startsWith("DELETE FROM chat_items WHERE chat_item_id = 100") })
+    assertTrue(sql.statements.any { it.startsWith("DELETE FROM chat_item_versions WHERE chat_item_version_id = 501") })
+    assertTrue(sql.statements.any { it.startsWith("DELETE FROM messages WHERE message_id = 901") })
+    assertTrue(sql.statements.any { it.startsWith("DELETE FROM chat_item_reactions WHERE chat_item_reaction_id = 701") })
+    assertTrue(sql.rhIds.all { it == 9L })
+
+    fun emptyScrub(statement: String, leftovers: List<String>): PopopxCarrierSqlResult = when {
+      statement.startsWith("SELECT chat_item_id AS item_id FROM chat_items WHERE") ->
+        PopopxCarrierSqlResult.Rows(listOf("item_id"), emptyList())
+      statement.startsWith("SELECT chat_item_version_id AS version_id FROM chat_item_versions WHERE") ->
+        PopopxCarrierSqlResult.Rows(listOf("version_id"), emptyList())
+      statement.startsWith("SELECT message_id FROM messages WHERE") ->
+        PopopxCarrierSqlResult.Rows(listOf("message_id"), emptyList())
+      statement.startsWith("SELECT chat_item_reaction_id AS reaction_id FROM chat_item_reactions WHERE") ->
+        PopopxCarrierSqlResult.Rows(listOf("reaction_id"), emptyList())
+      statement.startsWith("SELECT (SELECT COUNT(1) FROM chat_items WHERE (") ->
+        PopopxCarrierSqlResult.Rows(listOf("c_items", "c_versions", "c_messages", "c_reactions"), listOf(leftovers))
+      else -> error("unexpected SQL: $statement")
+    }
+    val leftoverStore = PopopxMeshCarrierStore(
+      RecordingSqlExecutor { emptyScrub(it, listOf("1", "0", "0", "0")) },
+    )
+    val leftover = leftoverStore.scrubReverseCarriers(null)
+    assertFalse(leftover.completed)
+    assertEquals(1, leftover.leftover)
+    assertEquals("reverse_leftover_rows", leftover.error)
+
+    val failedScan = RecordingSqlExecutor { PopopxCarrierSqlResult.Failed("sql_down") }
+    val failed = PopopxMeshCarrierStore(failedScan).scrubReverseCarriers(null)
+    assertFalse(failed.completed)
+    assertEquals("reverse_items_scan_failed", failed.error)
+  }
+
+  @Test
+  fun endToEndReverseReplyDeliveryAckCleanupAndDedup() = runBlocking {
+    val vector = loadVector()
+    val islandPrivHex = vector.getValue("island_priv_hex")
+    val responderPrivHex = vector.getValue("sender_priv_hex")
+    val islandIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(islandPrivHex)))
+    val responderIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(responderPrivHex)))
+    val bridgeSeedHex = "b1".repeat(32)
+    val bridgeIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(bridgeSeedHex)))
+    val islandHex = islandIdentity.meshPublicKeyHex
+    val bridgeHex = bridgeIdentity.meshPublicKeyHex
+    val beaconId = "beacon-vector-0001"
+    val relayAddress = "smp://relay.popopx.test"
+    val queueId = "queue-vector"
+    val islandContactId = 7L
+    val responderContactId = 77L
+
+    var now = 1_799_999_500_000L
+    val wireBridge = DuplexMeshWire(mtu = 4096)
+    val wireIsland = DuplexMeshWire(mtu = 4096)
+    wireBridge.peer = wireIsland
+    wireIsland.peer = wireBridge
+    val deliverer = RecordingBridgeDeliverer()
+    val bridgeService = PopopxMeshBridgeService(
+      enabledProvider = { true },
+      onlineProvider = { true },
+      deliverer = deliverer,
+    )
+    val bridgeEngine = newEngine(fixedSecrets(bridgeSeedHex), wireBridge, { now }, bridgeService)
+    val islandEngine = newEngine(fixedSecrets(islandPrivHex), wireIsland, { now }, bridgeService)
+    val responderEngine = newEngine(fixedSecrets(responderPrivHex), DuplexMeshWire(mtu = 1024), { now })
+    assertEquals(bridgeHex, bridgeEngine.localMeshPublicKeyHex)
+    assertEquals(islandHex, islandEngine.localMeshPublicKeyHex)
+    assertEquals(responderIdentity.meshPublicKeyHex, responderEngine.localMeshPublicKeyHex)
+
+    val islandScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val islandSettings = PropertiesSettings(Properties())
+    val islandAdvanced = PopopxMeshAdvancedSettings(islandSettings)
+    assertTrue(islandAdvanced.setIsTrustedReverseBridge(bridgeHex, true))
+    var islandNonceCounter = 0
+    val islandBeacons = PopopxReverseIslandBeacons(
+      nowMillis = { now },
+      beaconIdGenerator = { beaconId },
+      nonceGenerator = {
+        islandNonceCounter += 1
+        ByteArray(16) { index -> if (index == 0) islandNonceCounter.toByte() else 0x33 }
+      },
+      ttlSec = 1_800,
+    )
+    val islandDedup = PopopxSharedMessageDeduplicator.inMemory()
+    val islandHeader = PopopxMeshSMPDeliveryHeader(relayAddress, "peer-island", queueId)
+    var islandOnline = false
+    var islandDeliverOkay = true
+    val delivered = CopyOnWriteArrayList<Pair<Long, ChatItem>>()
+    val deliveryAttempts = CopyOnWriteArrayList<String>()
+    val islandRuntime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = islandBeacons,
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = islandAdvanced,
+      nowMillis = { now },
+      networkOnline = { islandOnline },
+      trustedBridgeHeader = { meshHex -> if (meshHex == bridgeHex) islandHeader else null },
+      contactForSenderKey = { publicKey ->
+        if (publicKey.contentEquals(responderIdentity.publicKey)) islandContactId else null
+      },
+      sendSmpText = { _, _ -> emptyList() },
+      deleteInternal = { _, _ -> false },
+      deliverInbound = { contactId, item ->
+        val id = item.meta.msgUuid
+        if (id != null) deliveryAttempts += id
+        if (islandDeliverOkay) {
+          delivered += contactId to item
+          true
+        } else {
+          false
+        }
+      },
+      dedup = islandDedup,
+      engineProvider = { islandEngine },
+      scope = islandScope,
+    )
+
+    val bridgeSettings = PropertiesSettings(Properties())
+    val bridgeAdvanced = PopopxMeshAdvancedSettings(bridgeSettings)
+    assertTrue(bridgeAdvanced.setAllowReverseBridgeForPeer(islandHex, true))
+    val bridgeRegistry = PopopxReverseBridgeRegistry(
+      allowPeer = { bridgeAdvanced.allowReverseBridgeForPeer(it) },
+      nowMillis = { now },
+    )
+    val bridgeSmpSent = CopyOnWriteArrayList<Pair<Long, String>>()
+    val bridgeDeleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    val bridgeRuntime = PopopxReverseMeshRuntime(
+      registry = bridgeRegistry,
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = bridgeAdvanced,
+      nowMillis = { now },
+      networkOnline = { true },
+      sendSmpText = { contactId, text ->
+        bridgeSmpSent += contactId to text
+        listOf(7_000L + bridgeSmpSent.size)
+      },
+      deleteInternal = { contactId, itemIds ->
+        bridgeDeleted += contactId to itemIds
+        true
+      },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { bridgeEngine },
+      scope = bridgeScope,
+    )
+
+    val responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now })
+    val responderSent = CopyOnWriteArrayList<Pair<PopopxReverseReplyBeacon, String>>()
+    val responderDeleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    var responderOnline = true
+    val responderRuntime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = responderBeacons,
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { responderOnline },
+      deleteInternal = { contactId, itemIds ->
+        responderDeleted += contactId to itemIds
+        true
+      },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+      sendReverseCarrier = { beacon, carrier ->
+        responderSent += beacon to carrier
+        PopopxReverseSmpSendResult(responderContactId, listOf(501L))
+      },
+    )
+
+    try {
+      bridgeRuntime.attach(bridgeEngine)
+      islandRuntime.attach(islandEngine)
+      bridgeEngine.start("Bridge")
+      islandEngine.start("Island")
+      bridgeEngine.beginHandshake(islandEngine.localMeshPublicKeyHex)
+      withTimeout(5_000) {
+        while (
+          bridgeEngine.meshPublicKeyHexForFingerprint(islandEngine.localMeshFingerprintHex) == null ||
+          islandEngine.meshPublicKeyHexForFingerprint(bridgeEngine.localMeshFingerprintHex) == null
+        ) {
+          delay(10)
+        }
+      }
+
+      assertEquals(1, islandRuntime.tickIsland())
+      withTimeout(5_000) {
+        while (bridgeRegistry.activeBeacon(beaconId) == null) delay(10)
+      }
+      val registered = assertNotNull(bridgeRegistry.activeBeacon(beaconId))
+      assertEquals(islandHex, registered.islandMeshPubHex)
+      assertEquals(now + 1_800_000L, registered.expiresAt)
+      assertContentEquals(islandIdentity.publicKey, registered.islandPub)
+      assertEquals(0, islandRuntime.tickIsland())
+
+      val firstBeacon = assertNotNull(islandBeacons.active(beaconId, now))
+      assertEquals(now + 1_800_000L, firstBeacon.expiresAt)
+      assertContentEquals(islandIdentity.publicKey, firstBeacon.islandPub)
+      assertNotNull(islandRuntime.outboundReplyBeacon(now))
+      val outboundBeforeRefresh = assertNotNull(islandRuntime.outboundReplyBeacon(now))
+      assertEquals(beaconId, outboundBeforeRefresh.beaconId)
+      assertContentEquals(islandIdentity.publicKey, outboundBeforeRefresh.islandPub)
+      assertEquals(relayAddress, outboundBeforeRefresh.relayAddress)
+      assertEquals(queueId, outboundBeforeRefresh.queueId)
+      assertTrue(islandAdvanced.setIsTrustedReverseBridge(bridgeHex, false))
+      assertNull(islandRuntime.outboundReplyBeacon(now))
+      assertTrue(islandAdvanced.setIsTrustedReverseBridge(bridgeHex, true))
+      islandOnline = true
+      assertNull(islandRuntime.outboundReplyBeacon(now))
+      assertEquals(0, islandRuntime.tickIsland())
+      islandOnline = false
+
+      now += 60_000L
+      assertEquals(1, islandRuntime.tickIsland())
+      withTimeout(5_000) {
+        while (bridgeRegistry.activeBeacon(beaconId)?.expiresAt != now + 1_800_000L) delay(10)
+      }
+      val refreshed = assertNotNull(islandBeacons.active(beaconId, now))
+      assertEquals(beaconId, refreshed.beaconId)
+      assertFalse(refreshed.nonce.contentEquals(firstBeacon.nonce))
+      assertEquals(now + 1_800_000L, refreshed.expiresAt)
+      assertEquals(now + 1_800_000L, assertNotNull(bridgeRegistry.activeBeacon(beaconId)).expiresAt)
+      val currentBeacon = assertNotNull(islandRuntime.outboundReplyBeacon(now))
+
+      val contactLink = "https://relay.example/contact#/?smp=smp%3A%2F%2Fpeer-b%40relay.example%2Fqueue"
+      val binding = assertNotNull(
+        PopopxMeshContactLinkStore(FakeMeshSecrets()).bind(
+          42L,
+          bridgeEngine.localMeshFingerprintHex,
+          contactLink,
+          nowMillis = 100L,
+        ),
+      )
+      withTimeout(5_000) {
+        PopopxDirectMeshChat.sendOverMesh(
+          engine = islandEngine,
+          link = binding,
+          text = vector.getValue("text"),
+          messageId = vector.getValue("message_id"),
+          itemId = -123L,
+          timestampMillis = now,
+          allowAnonymousBridge = true,
+          replyBeacon = currentBeacon,
+        )
+      }
+      withTimeout(5_000) {
+        while (deliverer.delivered.none { it.messageId == vector.getValue("message_id") }) delay(10)
+      }
+      val carried = deliverer.delivered.first { it.messageId == vector.getValue("message_id") }
+      assertEquals(vector.getValue("message_id"), carried.packetId)
+      assertEquals(PopopxReverseMeshBridgeLimits.MESH_HOP_TTL, carried.hopTTL)
+      assertFalse(carried.localMeshOnly)
+      val bridgePlaintext = assertNotNull(bridgeEngine.openBridgeCiphertext(carried.ciphertext, carried.messageId))
+      val decodedPayload = assertNotNull(PopopxReverseMeshBridgeCodec.decodeBridgePayload(bridgePlaintext))
+      assertEquals(vector.getValue("text"), decodedPayload.text)
+      assertEquals(currentBeacon, decodedPayload.replyBeacon)
+      val replyBeacon = assertNotNull(decodedPayload.replyBeacon)
+
+      assertTrue(responderRuntime.observeReplyBeacon(responderContactId, replyBeacon, now))
+      responderOnline = false
+      assertFalse(responderRuntime.sendReverseReply(responderEngine, responderContactId, "reply-offline-1", "x"))
+      assertTrue(responderSent.isEmpty())
+      responderOnline = true
+      assertFalse(responderRuntime.sendReverseReply(responderEngine, 999L, "reply-no-beacon-1", "x"))
+      assertFalse(responderRuntime.sendReverseReply(responderEngine, responderContactId, "x".repeat(129), "x"))
+      assertTrue(responderSent.isEmpty())
+
+      val replyId = "reverse-reply-0001"
+      assertTrue(responderRuntime.sendReverseReply(responderEngine, responderContactId, replyId, "reply from online"))
+      val sentPair = assertNotNull(responderSent.singleOrNull())
+      assertEquals(replyBeacon.beaconId, sentPair.first.beaconId)
+      val replyCarrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(sentPair.second))
+      assertEquals(replyId, replyCarrier.messageId)
+      assertEquals(replyId, replyCarrier.packetId)
+      assertEquals(replyBeacon.beaconId, replyCarrier.beaconId)
+      assertEquals(1, responderRuntime.pendingResponderCount())
+      assertEquals(listOf(responderContactId to listOf(501L)), responderDeleted)
+
+      assertEquals(0, bridgeRuntime.pendingBridgeCount())
+      assertTrue(bridgeRuntime.handleInboundSmpCarrier(responderContactId, sentPair.second))
+      assertEquals(1, bridgeRuntime.pendingBridgeCount())
+      withTimeout(5_000) {
+        while (delivered.isEmpty() || bridgeSmpSent.none { it.second.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX) }) delay(10)
+      }
+      assertEquals(1, delivered.size)
+      assertEquals(islandContactId, delivered.single().first)
+      assertEquals("reply from online", delivered.single().second.meta.itemText)
+      assertEquals(replyId, delivered.single().second.meta.msgUuid)
+      assertFalse(islandDedup.claim(replyId))
+      assertTrue(islandRuntime.onReverseCarrier(bridgeHex, replyId, sentPair.second, 1))
+      assertEquals(1, delivered.size)
+      assertEquals(1, deliveryAttempts.count { it == replyId })
+
+      val ackEntry = bridgeSmpSent.first { it.second.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX) }
+      assertEquals(responderContactId, ackEntry.first)
+      val ack = assertNotNull(PopopxReverseMeshBridgeCodec.decodeAck(ackEntry.second))
+      assertEquals(replyBeacon.beaconId, ack.beaconId)
+      assertEquals(replyId, ack.messageId)
+      assertTrue(ack.delivered)
+      assertEquals(0, bridgeRuntime.pendingBridgeCount())
+      withTimeout(5_000) {
+        while (bridgeDeleted.isEmpty()) delay(10)
+      }
+      assertEquals(responderContactId to listOf(7_001L), bridgeDeleted.first())
+      assertFalse(responderRuntime.handleInboundSmpAck(999L, ackEntry.second))
+      assertTrue(responderRuntime.handleInboundSmpAck(responderContactId, ackEntry.second))
+      assertTrue(responderRuntime.isAckDelivered(replyId))
+      assertEquals(0, responderRuntime.pendingResponderCount())
+      assertEquals(2, responderDeleted.size)
+      assertEquals(responderContactId to listOf(501L), responderDeleted[1])
+      assertFalse(responderRuntime.handleInboundSmpAck(responderContactId, ackEntry.second))
+
+      val beforeAsync = responderSent.size
+      assertTrue(responderRuntime.onNormalReplySent(responderContactId, "reverse-reply-async", "async reply"))
+      withTimeout(5_000) {
+        while (responderSent.size == beforeAsync) delay(10)
+      }
+      val asyncCarrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(responderSent.last().second))
+      assertEquals("reverse-reply-async", asyncCarrier.messageId)
+      withTimeout(5_000) {
+        while (responderDeleted.size < 3) delay(10)
+      }
+
+      islandDeliverOkay = false
+      assertTrue(responderRuntime.sendReverseReply(responderEngine, responderContactId, "reverse-reply-0002", "second reply"))
+      val secondCarrierText = responderSent.last().second
+      assertTrue(bridgeRuntime.handleInboundSmpCarrier(responderContactId, secondCarrierText))
+      withTimeout(5_000) {
+        while (!deliveryAttempts.contains("reverse-reply-0002")) delay(10)
+      }
+      assertEquals(1, delivered.size)
+      assertTrue(islandDedup.claim("reverse-reply-0002"))
+      islandDedup.release("reverse-reply-0002")
+      islandDeliverOkay = true
+      assertTrue(islandRuntime.onReverseCarrier(bridgeHex, "reverse-reply-0002", secondCarrierText, 1))
+      assertEquals(2, delivered.size)
+      assertEquals("second reply", delivered.last().second.meta.itemText)
+    } finally {
+      runCatching { bridgeEngine.stop() }
+      runCatching { islandEngine.stop() }
+      bridgeEngine.shutdown()
+      islandEngine.shutdown()
+      responderEngine.shutdown()
+      islandScope.cancel()
+      bridgeScope.cancel()
+      responderScope.cancel()
+    }
+  }
+}

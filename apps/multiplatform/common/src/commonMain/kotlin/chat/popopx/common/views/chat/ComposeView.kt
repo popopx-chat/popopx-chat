@@ -49,7 +49,9 @@ import chat.popopx.common.mesh.PopopxMeshBoundChatPolicy
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshSecretStore
+import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.mesh.PopopxSendRoute
+import chat.popopx.common.platform.Log
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.ChatModel.filesToDelete
@@ -708,6 +710,7 @@ fun ComposeView(
                   localMeshOnly = localMeshOnly,
                   allowAnonymousBridge = PopopxMeshAdvancedSettings().allowAnonymousBridge(),
                   contactLink = cInfo.contact.contactLink,
+                  replyBeacon = PopopxReverseMeshRuntime.shared.outboundReplyBeacon(),
                 )
                 PopopxSendRoute.SMP_ONLY -> null
               }
@@ -750,6 +753,25 @@ fun ComposeView(
       chatItems.forEach { aChatItem ->
         withContext(Dispatchers.Main) {
           chatModel.addSentChatItem(chatsCtx, chat.remoteHostId, aChatItem.chatInfo, aChatItem.chatItem)
+        }
+      }
+      if (cInfo is ChatInfo.Direct && file == null && !live && ttl == null) {
+        val replyText = when (mc) {
+          is MsgContent.MCText -> mc.text
+          is MsgContent.MCLink -> mc.text
+          else -> null
+        }
+        val sharedMsgId = chatItems.first().chatItem.meta.itemSharedMsgId?.trim()
+        if (!replyText.isNullOrBlank() && !sharedMsgId.isNullOrEmpty()) {
+          try {
+            PopopxReverseMeshRuntime.shared.onNormalReplySent(
+              contactId = cInfo.contact.contactId,
+              messageId = sharedMsgId,
+              text = replyText,
+            )
+          } catch (e: Throwable) {
+            Log.w("POPOPX_MESH", "reverse_reply_trigger_failed reason=${e::class.simpleName}")
+          }
         }
       }
       return chatItems.first().chatItem

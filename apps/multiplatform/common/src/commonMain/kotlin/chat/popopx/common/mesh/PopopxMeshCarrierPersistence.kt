@@ -182,6 +182,118 @@ class PopopxMeshCarrierStore(
     return verified != null && verified.all { it == 0 }
   }
 
+  /** Removes every persisted `PPXREV1*:` carrier row, version, message and reaction with a read-back check. */
+  suspend fun scrubReverseCarriers(rhId: Long?): PopopxCarrierScrubSummary {
+    var itemsDeleted = 0
+    var versionsDeleted = 0
+    var messagesDeleted = 0
+    var reactionsDeleted = 0
+    val itemIds = queryIds(rhId, "SELECT chat_item_id AS item_id FROM chat_items WHERE $REVERSE_ITEM_PREDICATE")
+      ?: return PopopxCarrierScrubSummary(completed = false, error = "reverse_items_scan_failed")
+    for (itemId in itemIds) {
+      if (!deleteCarrierItem(rhId, itemId)) {
+        return PopopxCarrierScrubSummary(
+          completed = false,
+          itemsDeleted = itemsDeleted,
+          versionsDeleted = versionsDeleted,
+          messagesDeleted = messagesDeleted,
+          reactionsDeleted = reactionsDeleted,
+          error = "reverse_item_${itemId}_delete_failed",
+        )
+      }
+      itemsDeleted += 1
+    }
+    val versionIds = queryIds(
+      rhId,
+      "SELECT chat_item_version_id AS version_id FROM chat_item_versions WHERE $REVERSE_VERSION_PREDICATE",
+    ) ?: return PopopxCarrierScrubSummary(
+      completed = false,
+      itemsDeleted = itemsDeleted,
+      versionsDeleted = versionsDeleted,
+      messagesDeleted = messagesDeleted,
+      reactionsDeleted = reactionsDeleted,
+      error = "reverse_versions_scan_failed",
+    )
+    for (versionId in versionIds) {
+      if (!executeOk(rhId, "DELETE FROM chat_item_versions WHERE chat_item_version_id = $versionId")) {
+        return PopopxCarrierScrubSummary(
+          completed = false,
+          itemsDeleted = itemsDeleted,
+          versionsDeleted = versionsDeleted,
+          messagesDeleted = messagesDeleted,
+          reactionsDeleted = reactionsDeleted,
+          error = "reverse_version_${versionId}_delete_failed",
+        )
+      }
+      versionsDeleted += 1
+    }
+    val messageIds = queryIds(
+      rhId,
+      "SELECT message_id FROM messages WHERE $REVERSE_MESSAGE_PREDICATE",
+    ) ?: return PopopxCarrierScrubSummary(
+      completed = false,
+      itemsDeleted = itemsDeleted,
+      versionsDeleted = versionsDeleted,
+      messagesDeleted = messagesDeleted,
+      reactionsDeleted = reactionsDeleted,
+      error = "reverse_messages_scan_failed",
+    )
+    for (messageId in messageIds) {
+      if (!deleteMessageSafely(rhId, messageId)) {
+        return PopopxCarrierScrubSummary(
+          completed = false,
+          itemsDeleted = itemsDeleted,
+          versionsDeleted = versionsDeleted,
+          messagesDeleted = messagesDeleted,
+          reactionsDeleted = reactionsDeleted,
+          error = "reverse_message_${messageId}_delete_failed",
+        )
+      }
+      messagesDeleted += 1
+    }
+    val reactionIds = queryIds(
+      rhId,
+      "SELECT chat_item_reaction_id AS reaction_id FROM chat_item_reactions WHERE $REVERSE_REACTION_PREDICATE",
+    ) ?: return PopopxCarrierScrubSummary(
+      completed = false,
+      itemsDeleted = itemsDeleted,
+      versionsDeleted = versionsDeleted,
+      messagesDeleted = messagesDeleted,
+      reactionsDeleted = reactionsDeleted,
+      error = "reverse_reactions_scan_failed",
+    )
+    for (reactionId in reactionIds) {
+      if (!executeOk(rhId, "DELETE FROM chat_item_reactions WHERE chat_item_reaction_id = $reactionId")) {
+        return PopopxCarrierScrubSummary(
+          completed = false,
+          itemsDeleted = itemsDeleted,
+          versionsDeleted = versionsDeleted,
+          messagesDeleted = messagesDeleted,
+          reactionsDeleted = reactionsDeleted,
+          error = "reverse_reaction_${reactionId}_delete_failed",
+        )
+      }
+      reactionsDeleted += 1
+    }
+    val leftover = reverseRawCounts(rhId) ?: return PopopxCarrierScrubSummary(
+      completed = false,
+      itemsDeleted = itemsDeleted,
+      versionsDeleted = versionsDeleted,
+      messagesDeleted = messagesDeleted,
+      reactionsDeleted = reactionsDeleted,
+      error = "reverse_verify_failed",
+    )
+    return PopopxCarrierScrubSummary(
+      completed = leftover == 0,
+      itemsDeleted = itemsDeleted,
+      versionsDeleted = versionsDeleted,
+      messagesDeleted = messagesDeleted,
+      reactionsDeleted = reactionsDeleted,
+      leftover = leftover,
+      error = if (leftover == 0) null else "reverse_leftover_rows",
+    )
+  }
+
   suspend fun scrubLegacy(
     rhId: Long?,
     resolver: (String) -> String?,
@@ -484,6 +596,22 @@ class PopopxMeshCarrierStore(
     return counts.sum()
   }
 
+  private suspend fun reverseRawCounts(rhId: Long?): Int? {
+    val result = sql.execute(
+      rhId,
+      "SELECT " +
+        "(SELECT COUNT(1) FROM chat_items WHERE $REVERSE_ITEM_PREDICATE) AS c_items, " +
+        "(SELECT COUNT(1) FROM chat_item_versions WHERE $REVERSE_VERSION_PREDICATE) AS c_versions, " +
+        "(SELECT COUNT(1) FROM messages WHERE $REVERSE_MESSAGE_PREDICATE) AS c_messages, " +
+        "(SELECT COUNT(1) FROM chat_item_reactions WHERE $REVERSE_REACTION_PREDICATE) AS c_reactions",
+    )
+    val row = result.rowsOrNull()?.firstOrNull() ?: return null
+    val counts = listOf("c_items", "c_versions", "c_messages", "c_reactions").map {
+      row.value(it).toIntOrNull() ?: return null
+    }
+    return counts.sum()
+  }
+
   private suspend fun linkedMessageIds(rhId: Long?, itemId: Long): List<Long>? {
     val result = sql.execute(
       rhId,
@@ -537,6 +665,41 @@ class PopopxMeshCarrierStore(
         "OR instr(hex(COALESCE(item_msg_body, X'')), '$PREFIX_HEX') > 0 " +
         "OR instr(hex(COALESCE(item_chat_binding, '')), '$PREFIX_HEX') > 0 " +
         "OR instr(hex(COALESCE(item_signatures, X'')), '$PREFIX_HEX') > 0)"
+
+    val REVERSE_PREFIXES: List<String> = listOf(
+      PopopxReverseMeshBridgeWire.CARRIER_PREFIX,
+      PopopxReverseMeshBridgeWire.ACK_PREFIX,
+      PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX,
+    )
+    private val REVERSE_PREFIX_HEXES: List<String> = listOf(
+      "505058524556313A",
+      "505058524556315F41434B3A",
+      "505058524556315F5245473A",
+    )
+    private fun reverseHexClause(column: String): String =
+      "(" + REVERSE_PREFIX_HEXES.joinToString(" OR ") { hex ->
+        "instr(hex(COALESCE($column, '')), '$hex') > 0"
+      } + ")"
+    private val REVERSE_ITEM_PREDICATE: String = "(" + listOf(
+      "item_content",
+      "item_text",
+      "quoted_content",
+      "item_msg_body",
+      "item_chat_binding",
+      "item_signatures",
+    ).joinToString(" OR ") { column ->
+      "(" + REVERSE_PREFIX_HEXES.joinToString(" OR ") { hex ->
+        "instr(hex(COALESCE($column, X'')), '$hex') > 0"
+      } + ")"
+    } + ")"
+    private val REVERSE_VERSION_PREDICATE: String = reverseHexClause("msg_content")
+    private val REVERSE_MESSAGE_PREDICATE: String =
+      "(" + listOf("msg_body", "msg_chat_binding", "msg_signatures").joinToString(" OR ") { column ->
+        "(" + REVERSE_PREFIX_HEXES.joinToString(" OR ") { hex ->
+          "instr(hex(COALESCE($column, X'')), '$hex') > 0"
+        } + ")"
+      } + ")"
+    private val REVERSE_REACTION_PREDICATE: String = reverseHexClause("reaction")
 
     val production: PopopxMeshCarrierStore by lazy {
       PopopxMeshCarrierStore(PopopxCarrierConsoleSqlExecutor)
@@ -620,7 +783,15 @@ object PopopxMeshCarrierStartupScrub {
           "reactions=${summary.reactionsRewritten}/${summary.reactionsDeleted} leftover=${summary.leftover} " +
           "error=${summary.error ?: "none"}",
       )
-      if (summary.completed) completed.add(key)
+      val reverse = PopopxMeshCarrierStore.production.scrubReverseCarriers(rhId)
+      Log.i(
+        "POPOPX_MESH",
+        "reverse_carrier_startup_scrub completed=${reverse.completed} " +
+          "items_deleted=${reverse.itemsDeleted} versions_deleted=${reverse.versionsDeleted} " +
+          "messages_deleted=${reverse.messagesDeleted} reactions_deleted=${reverse.reactionsDeleted} " +
+          "leftover=${reverse.leftover} error=${reverse.error ?: "none"}",
+      )
+      if (summary.completed && reverse.completed) completed.add(key)
     }
   }
 

@@ -203,6 +203,9 @@ class PopopxMeshEnvelope(
     fun control(id: String, frame: PopopxMeshControlFrame): PopopxMeshEnvelope =
       PopopxMeshEnvelope(id = id, kind = Kind.CONTROL, body = frame.text)
 
+    fun controlText(id: String, body: String, hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL): PopopxMeshEnvelope =
+      PopopxMeshEnvelope(id = id, kind = Kind.CONTROL, body = body, hopTTL = hopTTL)
+
     /**
      * A JSON string literal, escaped the way Swift's encoder escapes it. The solidus is escaped too,
      * because the sender's hashed bytes must match iOS'.

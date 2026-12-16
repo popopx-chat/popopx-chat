@@ -6,6 +6,9 @@ import chat.popopx.common.mesh.PopopxMeshBridgeCarrier
 import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
 import chat.popopx.common.mesh.PopopxMeshCarrierStartupScrub
 import chat.popopx.common.mesh.PopopxMeshCarrierStore
+import chat.popopx.common.mesh.PopopxReverseMeshBridgeCodec
+import chat.popopx.common.mesh.PopopxReverseMeshBridgeWire
+import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
 import chat.popopx.common.mesh.PopopxSmpInboundDedup
 import chat.popopx.common.mesh.popopxCarrierSameMessageId
@@ -3314,17 +3317,69 @@ object ChatController {
           var cItem = chatItem.chatItem
           var isBridgeCarrier = false
           val rawText = (cItem.content.msgContent as? MsgContent.MCText)?.text
+          if (cInfo.chatType == ChatType.Direct && rawText != null) {
+            val isReverseAck = rawText.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)
+            val isReverseRegistration = rawText.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
+            val isReverseCarrier = rawText.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
+            if (isReverseAck || isReverseRegistration || isReverseCarrier) {
+              val discarded = PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+              val directContactId = (cInfo as? ChatInfo.Direct)?.contact?.contactId ?: 0L
+              val runtime = PopopxReverseMeshRuntime.shared
+              val handled = when {
+                isReverseRegistration -> {
+                  Log.w(
+                    "POPOPX_MESH",
+                    "reverse_registration_rejected reason=smp_unexpected chat=${cInfo.apiId}",
+                  )
+                  false
+                }
+                isReverseAck -> runtime.handleInboundSmpAck(directContactId, rawText)
+                else -> runtime.handleInboundSmpCarrier(directContactId, rawText)
+              }
+              val kind = when {
+                isReverseRegistration -> "registration"
+                isReverseAck -> "ack"
+                else -> "carrier"
+              }
+              Log.i(
+                "POPOPX_MESH",
+                "reverse_smp_intercept chat=${cInfo.apiId} item=${cItem.id} kind=$kind " +
+                  "discarded=$discarded handled=$handled",
+              )
+              return@forEach
+            }
+          }
           if (cInfo.chatType == ChatType.Direct &&
             rawText != null &&
             rawText.startsWith(PopopxMeshBridgeCarrier.WIRE_PREFIX)
           ) {
             isBridgeCarrier = true
             val carrier = PopopxMeshBridgeCarrier.decode(rawText)
-            val opened = carrier?.let { PopopxMeshBridgeProductionDelivery.openCarrier(it) }
-            if (carrier == null || opened == null) {
+            val openedRaw = carrier?.let { PopopxMeshBridgeProductionDelivery.openCarrier(it) }
+            val payload = openedRaw?.let { PopopxReverseMeshBridgeCodec.decodeBridgePayload(it) }
+            if (carrier == null || payload == null) {
               Log.w("POPOPX_MESH", "bridge_carrier_rejected chat=${cInfo.apiId} item=${cItem.id}")
               PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
               return@forEach
+            }
+            val opened = payload.text
+            payload.replyBeacon?.let { beacon ->
+              val directContactId = (cInfo as? ChatInfo.Direct)?.contact?.contactId ?: 0L
+              val runtime = PopopxReverseMeshRuntime.shared
+              val now = runtime.currentTimeMillis()
+              if (beacon.isUnexpired(now)) {
+                if (!runtime.observeReplyBeacon(directContactId, beacon, now)) {
+                  Log.w(
+                    "POPOPX_MESH",
+                    "reverse_beacon_rejected chat=${cInfo.apiId} beacon=${beacon.beaconId}",
+                  )
+                }
+              } else {
+                Log.i(
+                  "POPOPX_MESH",
+                  "reverse_beacon_expired chat=${cInfo.apiId} beacon=${beacon.beaconId}",
+                )
+              }
             }
             val newlyClaimed = PopopxSharedMessageDeduplicator.shared.claim(carrier.messageId)
             if (!newlyClaimed) {

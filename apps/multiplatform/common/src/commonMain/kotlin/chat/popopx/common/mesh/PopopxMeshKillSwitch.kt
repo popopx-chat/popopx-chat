@@ -24,7 +24,9 @@ private fun defaultProductionMeshEngine(): PopopxMeshEngine = PopopxMeshEngine(
     onlineProvider = { PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value) },
     deliverer = PopopxMeshAppBridgeDeliverer.shared,
   ),
-)
+).also { engine ->
+  PopopxReverseMeshRuntime.shared.attach(engine)
+}
 
 /**
  * The global mesh switch — `PopopxMeshUI/PopopxMeshKillSwitch.swift`, reduced to the components this port has.
@@ -197,6 +199,7 @@ class PopopxMeshKillSwitch(
     if (engine == null && phase.value == PopopxMeshFusePhase.OFF) return
     val mine = ++generation
     phase.value = PopopxMeshFusePhase.STOPPING
+    engine?.setReverseBridgeListener(null)
     engine?.stop()
     if (mine != generation) return
     phase.value = PopopxMeshFusePhase.OFF

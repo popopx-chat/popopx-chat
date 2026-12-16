@@ -1,0 +1,760 @@
+package chat.popopx.common.mesh
+
+import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.ChatModel
+import chat.popopx.common.platform.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class PopopxReverseSmpSendResult(
+  val contactId: Long,
+  val itemIds: List<Long>,
+)
+
+/** Per-contact cache of an unexpired `reply_beacon` received inside a `PPXBRG1:` payload. */
+class PopopxReverseResponderBeacons(
+  private val nowMillis: () -> Long = { System.currentTimeMillis() },
+  private val maxEntries: Int = PopopxReverseMeshBridgeLimits.MAX_BEACONS,
+) {
+  private val lock = Any()
+  private val byContact = LinkedHashMap<Long, PopopxReverseReplyBeacon>()
+
+  fun observe(contactId: Long, beacon: PopopxReverseReplyBeacon?, now: Long = nowMillis()): Boolean {
+    if (contactId <= 0L || beacon == null) return false
+    if (beacon.v != PopopxReverseMeshBridgeLimits.SCHEMA_VERSION) return false
+    if (!PopopxReverseMeshBridgeCodec.isValidBeaconId(beacon.beaconId)) return false
+    if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(beacon.islandPub)) return false
+    if (!PopopxReverseMeshBridgeCodec.isValidRelayAddress(beacon.relayAddress)) return false
+    if (!PopopxReverseMeshBridgeCodec.isValidQueueId(beacon.queueId)) return false
+    if (beacon.expiresAt <= now) return false
+    return synchronized(lock) {
+      pruneLocked(now)
+      val existing = byContact[contactId]
+      if (existing != null && existing.expiresAt > now) {
+        if (existing.beaconId == beacon.beaconId &&
+          existing.islandPub.contentEquals(beacon.islandPub) &&
+          existing.expiresAt >= beacon.expiresAt &&
+          existing.relayAddress == beacon.relayAddress &&
+          existing.queueId == beacon.queueId
+        ) return@synchronized true
+        if (existing.expiresAt > beacon.expiresAt) return@synchronized true
+      }
+      byContact[contactId] = beacon.copy(islandPub = beacon.islandPub.copyOf())
+      while (byContact.size > maxEntries) {
+        val oldest = byContact.entries.minByOrNull { it.value.expiresAt }?.key ?: break
+        byContact.remove(oldest)
+      }
+      true
+    }
+  }
+
+  fun active(contactId: Long, now: Long = nowMillis()): PopopxReverseReplyBeacon? = synchronized(lock) {
+    pruneLocked(now)
+    byContact[contactId]?.let { it.copy(islandPub = it.islandPub.copyOf()) }
+  }
+
+  fun remove(contactId: Long) = synchronized(lock) {
+    byContact.remove(contactId)
+    Unit
+  }
+
+  fun prune(now: Long = nowMillis()) = synchronized(lock) { pruneLocked(now) }
+
+  fun count(now: Long = nowMillis()): Int = synchronized(lock) {
+    pruneLocked(now)
+    byContact.size
+  }
+
+  fun clear() = synchronized(lock) { byContact.clear() }
+
+  private fun pruneLocked(now: Long) {
+    val iterator = byContact.entries.iterator()
+    while (iterator.hasNext()) {
+      if (iterator.next().value.expiresAt <= now) iterator.remove()
+    }
+  }
+}
+
+/**
+ * Runtime wiring for the reverse mesh bridge: bridge-side in-memory beacon registrations, island
+ * registration and reply-beacon attachment, responder reply caching and `PPXREV1:` fan-out, and
+ * end-to-end delivery / ACK bookkeeping. All network-facing work is injected so tests can pin
+ * every side effect without a chat database.
+ */
+class PopopxReverseMeshRuntime(
+  val registry: PopopxReverseBridgeRegistry = PopopxReverseBridgeRegistry(),
+  val islandBeacons: PopopxReverseIslandBeacons = PopopxReverseIslandBeacons(),
+  val responderBeacons: PopopxReverseResponderBeacons = PopopxReverseResponderBeacons(),
+  private val advanced: PopopxMeshAdvancedSettings = PopopxMeshAdvancedSettings(),
+  private val nowMillis: () -> Long = { System.currentTimeMillis() },
+  private val networkOnline: () -> Boolean = { false },
+  private val contacts: () -> List<PopopxMeshBridgeContact> = { emptyList() },
+  private val trustedBridgeHeader: (String) -> PopopxMeshSMPDeliveryHeader? = { null },
+  private val contactForSenderKey: (ByteArray) -> Long? = { null },
+  private val sendSmpText: suspend (Long, String) -> List<Long> = { _, _ -> emptyList() },
+  private val deleteInternal: suspend (Long, List<Long>) -> Boolean = { _, _ -> false },
+  private val deliverInbound: suspend (Long, ChatItem) -> Boolean = { _, _ -> false },
+  private val dedup: PopopxSharedMessageDeduplicator = PopopxSharedMessageDeduplicator.shared,
+  private val engineProvider: () -> PopopxMeshEngine? = { null },
+  private val scope: CoroutineScope = CoroutineScope(
+    SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
+      Log.w("POPOPX_MESH", "reverse_scope_failed reason=${error::class.simpleName}")
+    },
+  ),
+  private val sendReverseCarrier: (suspend (PopopxReverseReplyBeacon, String) -> PopopxReverseSmpSendResult?)? = null,
+) : PopopxReverseMeshEngineListener {
+  private data class PendingBridge(
+    val messageId: String,
+    val beaconId: String,
+    val islandMeshPubHex: String,
+    val responderContactId: Long,
+    val recordedAtMillis: Long,
+  )
+
+  private data class PendingResponder(
+    val contactId: Long,
+    val beaconId: String,
+    val messageId: String,
+    val itemIds: List<Long>,
+  )
+
+  private data class RegistrationStamp(
+    val beaconId: String,
+    val nonce: ByteArray,
+    val expiresAt: Long,
+    val sentAtMillis: Long,
+  )
+
+  private val stateLock = Any()
+  private val pendingBridge = LinkedHashMap<String, PendingBridge>()
+  private val pendingResponder = LinkedHashMap<String, PendingResponder>()
+  private val deliveredAckIds = LinkedHashSet<String>()
+  private val lastRegistration = LinkedHashMap<String, RegistrationStamp>()
+  private val tickerLock = Any()
+  private var tickerJob: Job? = null
+
+  fun currentTimeMillis(): Long = nowMillis()
+
+  fun attach(engine: PopopxMeshEngine) {
+    engine.setReverseBridgeListener(this)
+  }
+
+  fun startTicker(intervalMillis: Long = TICK_INTERVAL_MILLIS) {
+    synchronized(tickerLock) {
+      if (tickerJob?.isActive == true) return
+      tickerJob = scope.launch {
+        while (isActive) {
+          try {
+            tickIsland()
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            Log.w("POPOPX_MESH", "reverse_ticker_failed reason=${e::class.simpleName}")
+          }
+          delay(intervalMillis)
+        }
+      }
+    }
+  }
+
+  fun stopTicker() {
+    synchronized(tickerLock) {
+      tickerJob?.cancel()
+      tickerJob = null
+    }
+  }
+
+  /** Drops every transient table; persists nothing because beacons and pending carriers are memory-only. */
+  fun clearTransient() {
+    runCatching { registry.clear() }
+    runCatching { islandBeacons.clear() }
+    runCatching { responderBeacons.clear() }
+    synchronized(stateLock) {
+      pendingBridge.clear()
+      pendingResponder.clear()
+      deliveredAckIds.clear()
+      lastRegistration.clear()
+    }
+  }
+
+  fun pendingBridgeCount(): Int = synchronized(stateLock) { pendingBridge.size }
+
+  fun pendingResponderCount(): Int = synchronized(stateLock) { pendingResponder.size }
+
+  fun isAckDelivered(messageId: String): Boolean = synchronized(stateLock) {
+    messageId.trim() in deliveredAckIds
+  }
+
+  fun observeReplyBeacon(
+    contactId: Long,
+    beacon: PopopxReverseReplyBeacon,
+    now: Long = nowMillis(),
+  ): Boolean {
+    val accepted = responderBeacons.observe(contactId, beacon, now)
+    if (accepted) {
+      Log.i(
+        "POPOPX_MESH",
+        "reverse_beacon_cached contact=$contactId beacon=${beacon.beaconId} expires_at=${beacon.expiresAt}",
+      )
+    }
+    return accepted
+  }
+
+  /** Returns the currently registered beacon of a trusted bridge while this node is offline. */
+  fun outboundReplyBeacon(now: Long = nowMillis()): PopopxReverseReplyBeacon? {
+    if (networkOnline()) return null
+    val stamps = synchronized(stateLock) { lastRegistration.entries.map { it.key to it.value } }
+    val candidates = ArrayList<PopopxReverseLocalBeacon>()
+    for ((bridgeMeshHex, stamp) in stamps) {
+      if (!advanced.isTrustedReverseBridge(bridgeMeshHex)) continue
+      val beacon = islandBeacons.active(stamp.beaconId, now) ?: continue
+      if (beacon.bridgeMeshPubHex != bridgeMeshHex) continue
+      if (!beacon.nonce.contentEquals(stamp.nonce) || beacon.expiresAt != stamp.expiresAt) continue
+      if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(beacon.islandPub)) continue
+      candidates += beacon
+    }
+    return candidates.maxByOrNull { it.issuedAt }?.toReplyBeacon()
+  }
+
+  /**
+   * One island registration pass: no public network path, a trusted peer observed within 1..5 hops and
+   * a delivery header that names a queue, then a `PPXREV1_REG:` control frame. Refreshed beacons carry
+   * a fresh nonce; an already-sent live beacon is not replayed.
+   */
+  suspend fun tickIsland(engine: PopopxMeshEngine? = engineProvider()): Int {
+    val mounted = engine ?: return 0
+    if (!mounted.isRunning) return 0
+    if (networkOnline()) return 0
+    val now = nowMillis()
+    val peers = try {
+      mounted.peers()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "reverse_tick_peers_failed reason=${e::class.simpleName}")
+      return 0
+    }
+    val islandPub = runCatching { mounted.reverseIslandPublicKey() }.getOrNull() ?: return 0
+    if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(islandPub)) return 0
+    var sent = 0
+    for (peer in peers) {
+      val publicKey = peer.meshPublicKey ?: continue
+      if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(publicKey)) continue
+      val meshHex = publicKey.meshHex()
+      if (!advanced.isTrustedReverseBridge(meshHex)) continue
+      if (effectiveHopCount(peer) !in 1..PopopxReverseMeshBridgeLimits.MESH_HOP_TTL) continue
+      val header = runCatching { trustedBridgeHeader(meshHex) }.getOrNull() ?: continue
+      if (!header.isValid) continue
+      val queueId = header.queueID ?: continue
+      val currentStamp = synchronized(stateLock) { lastRegistration[meshHex] }
+      val retryDue = currentStamp != null &&
+        now - currentStamp.sentAtMillis >= REGISTRATION_RESEND_MILLIS
+      val beacon = islandBeacons.ensureBeacon(
+        meshHex,
+        header.relayAddress,
+        queueId,
+        now,
+        forceRefresh = retryDue,
+      ) ?: continue
+      val bound = islandBeacons.withIslandIdentity(beacon, islandPub)
+      if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(bound.islandPub)) continue
+      if (currentStamp != null &&
+        currentStamp.beaconId == bound.beaconId &&
+        currentStamp.nonce.contentEquals(bound.nonce) &&
+        currentStamp.expiresAt == bound.expiresAt &&
+        now - currentStamp.sentAtMillis < REGISTRATION_RESEND_MILLIS
+      ) {
+        continue
+      }
+      val frame = PopopxReverseMeshBridgeCodec.encodeRegistration(bound.toRegistration()) ?: continue
+      val outcome = try {
+        mounted.sendControlText(frame, meshHex, PopopxReverseMeshBridgeLimits.MESH_HOP_TTL)
+        true
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "reverse_registration_send_failed peer=${meshHex.take(8)} reason=${e::class.simpleName}")
+        false
+      }
+      if (outcome) {
+        synchronized(stateLock) {
+          lastRegistration[meshHex] = RegistrationStamp(
+            beaconId = bound.beaconId,
+            nonce = bound.nonce.copyOf(),
+            expiresAt = bound.expiresAt,
+            sentAtMillis = now,
+          )
+        }
+        sent += 1
+        Log.i(
+          "POPOPX_MESH",
+          "reverse_registration_sent peer=${meshHex.take(8)} beacon=${bound.beaconId} ttl=${bound.ttlSec}",
+        )
+      }
+    }
+    runCatching { registry.prune() }
+    runCatching { responderBeacons.prune(now) }
+    return sent
+  }
+
+  override suspend fun onReverseRegistration(
+    senderMeshPublicKeyHex: String,
+    frameText: String,
+    hopCount: Int,
+  ): Boolean {
+    val outcome = registry.register(senderMeshPublicKeyHex, frameText)
+    return when (outcome) {
+      is PopopxReverseRegistrationOutcome.Accepted -> {
+        Log.i(
+          "POPOPX_MESH",
+          "reverse_registration_accepted sender=${outcome.islandMeshPubHex.take(8)} " +
+            "beacon=${outcome.beaconId} expires_at=${outcome.expiresAt} hops=$hopCount",
+        )
+        true
+      }
+      is PopopxReverseRegistrationOutcome.Rejected -> {
+        Log.w(
+          "POPOPX_MESH",
+          "reverse_registration_rejected sender=${senderMeshPublicKeyHex.take(8)} reason=${outcome.reason}",
+        )
+        false
+      }
+    }
+  }
+
+  override suspend fun onReverseCarrier(
+    senderMeshPublicKeyHex: String,
+    envelopeId: String,
+    carrierText: String,
+    hopCount: Int,
+  ): Boolean {
+    val carrier = PopopxReverseMeshBridgeCodec.decodeCarrier(carrierText)
+    if (carrier == null) {
+      Log.w("POPOPX_MESH", "reverse_carrier_rejected reason=invalid_carrier hops=$hopCount")
+      return false
+    }
+    if (envelopeId != carrier.messageId) {
+      Log.w("POPOPX_MESH", "reverse_carrier_rejected reason=envelope_id_mismatch message=${carrier.messageId.take(32)}")
+      return false
+    }
+    val now = nowMillis()
+    val beacon = islandBeacons.active(carrier.beaconId, now)
+    if (beacon == null) {
+      Log.w("POPOPX_MESH", "reverse_carrier_rejected reason=unknown_beacon beacon=${carrier.beaconId}")
+      return false
+    }
+    if (beacon.bridgeMeshPubHex != senderMeshPublicKeyHex.trim().lowercase()) {
+      Log.w(
+        "POPOPX_MESH",
+        "reverse_carrier_rejected reason=sender_mismatch beacon=${carrier.beaconId} " +
+          "sender=${senderMeshPublicKeyHex.take(8)}",
+      )
+      return false
+    }
+    if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(beacon.islandPub)) {
+      Log.w("POPOPX_MESH", "reverse_carrier_rejected reason=unbound_island_key beacon=${carrier.beaconId}")
+      return false
+    }
+    val engine = engineProvider()
+    val opened = engine?.openReverseCarrier(carrier.ciphertext, carrier.messageId, carrier.beaconId)
+    if (opened == null) {
+      Log.w("POPOPX_MESH", "reverse_carrier_rejected reason=auth_failed beacon=${carrier.beaconId}")
+      return false
+    }
+    val contactId = runCatching { contactForSenderKey(opened.senderPublicKey) }.getOrNull()
+    if (contactId == null || contactId <= 0L) {
+      Log.w("POPOPX_MESH", "reverse_carrier_rejected reason=no_contact sender_key=${opened.senderPublicKey.size}B")
+      return false
+    }
+    if (!dedup.claim(carrier.messageId)) {
+      Log.i(
+        "POPOPX_MESH",
+        "dedup_drop channel=reverse_ble message=${carrier.messageId.take(128)} contact=$contactId",
+      )
+      return true
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "dedup_claim channel=reverse_ble message=${carrier.messageId.take(128)} contact=$contactId",
+    )
+    val item = PopopxDirectMeshChat.receivedItem(
+      text = opened.text,
+      messageId = carrier.messageId,
+      timestampMillis = now,
+    )
+    val delivered = try {
+      deliverInbound(contactId, item)
+    } catch (e: CancellationException) {
+      dedup.release(carrier.messageId)
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "reverse_carrier_deliver_error reason=${e::class.simpleName}")
+      false
+    }
+    if (!delivered) {
+      dedup.release(carrier.messageId)
+      Log.w(
+        "POPOPX_MESH",
+        "reverse_carrier_deliver_failed contact=$contactId message=${carrier.messageId.take(128)}",
+      )
+      return false
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "reverse_carrier_delivered contact=$contactId message=${carrier.messageId.take(128)} hops=$hopCount",
+    )
+    return true
+  }
+
+  override suspend fun onReverseDeliveryAck(senderMeshPublicKeyHex: String, messageId: String) {
+    val sender = senderMeshPublicKeyHex.trim().lowercase()
+    val key = "$sender\u0000$messageId"
+    val pending = synchronized(stateLock) { pendingBridge.remove(key) } ?: return
+    val ackText = PopopxReverseMeshBridgeCodec.encodeAck(
+      PopopxReverseAck(
+        beaconId = pending.beaconId,
+        messageId = pending.messageId,
+        delivered = true,
+      ),
+    )
+    if (ackText == null) {
+      Log.w("POPOPX_MESH", "reverse_ack_encode_failed message=${pending.messageId.take(128)}")
+      return
+    }
+    scope.launch {
+      val itemIds = try {
+        sendSmpText(pending.responderContactId, ackText)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "reverse_ack_send_failed reason=${e::class.simpleName}")
+        emptyList()
+      }
+      if (itemIds.isNotEmpty()) {
+        runCatching { deleteInternal(pending.responderContactId, itemIds) }
+      }
+      Log.i(
+        "POPOPX_MESH",
+        "reverse_ack_sent contact=${pending.responderContactId} " +
+          "message=${pending.messageId.take(128)} cleaned=${itemIds.isNotEmpty()}",
+      )
+    }
+  }
+
+  /** Bridge side: validates an inbound SMP `PPXREV1:` carrier and injects it into the mesh for the island. */
+  suspend fun handleInboundSmpCarrier(responderContactId: Long, rawText: String): Boolean {
+    val carrier = PopopxReverseMeshBridgeCodec.decodeCarrier(rawText)
+    if (carrier == null) {
+      Log.w("POPOPX_MESH", "reverse_carrier_rejected reason=invalid_carrier channel=smp")
+      return false
+    }
+    val now = nowMillis()
+    val outcome = registry.admitCarrier(rawText, now)
+    if (outcome !is PopopxReverseCarrierOutcome.Accepted) {
+      val reason = (outcome as? PopopxReverseCarrierOutcome.Rejected)?.reason ?: "rejected"
+      Log.w(
+        "POPOPX_MESH",
+        "reverse_carrier_rejected reason=$reason channel=smp beacon=${carrier.beaconId}",
+      )
+      return false
+    }
+    val engine = engineProvider()
+    if (engine == null) {
+      Log.w("POPOPX_MESH", "reverse_carrier_rejected reason=engine_unavailable channel=smp")
+      return false
+    }
+    val sent = try {
+      engine.sendReverseCarrier(rawText, carrier.messageId, outcome.islandMeshPubHex)
+      true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "reverse_carrier_forward_failed reason=${e::class.simpleName} message=${carrier.messageId.take(128)}",
+      )
+      false
+    }
+    if (!sent) return false
+    val key = "${outcome.islandMeshPubHex}\u0000${carrier.messageId}"
+    synchronized(stateLock) {
+      pendingBridge[key] = PendingBridge(
+        messageId = carrier.messageId,
+        beaconId = carrier.beaconId,
+        islandMeshPubHex = outcome.islandMeshPubHex,
+        responderContactId = responderContactId,
+        recordedAtMillis = now,
+      )
+      while (pendingBridge.size > PopopxReverseMeshBridgeLimits.MAX_REPLAY_ENTRIES) {
+        val oldest = pendingBridge.keys.firstOrNull() ?: break
+        pendingBridge.remove(oldest)
+      }
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "reverse_carrier_forwarded contact=$responderContactId island=${outcome.islandMeshPubHex.take(8)} " +
+        "message=${carrier.messageId.take(128)} hop_ttl=${PopopxReverseMeshBridgeLimits.MESH_HOP_TTL}",
+    )
+    return true
+  }
+
+  /** Responder side: marks a pending reverse carrier delivered and cleans its transport rows again. */
+  suspend fun handleInboundSmpAck(contactId: Long, rawText: String): Boolean {
+    val ack = PopopxReverseMeshBridgeCodec.decodeAck(rawText)
+    if (ack == null || !ack.delivered) {
+      Log.w("POPOPX_MESH", "reverse_ack_rejected reason=invalid_ack contact=$contactId")
+      return false
+    }
+    val key = "${ack.beaconId}\u0000${ack.messageId}"
+    val pending = synchronized(stateLock) { pendingResponder[key] }
+    if (pending == null) {
+      Log.i("POPOPX_MESH", "reverse_ack_unknown message=${ack.messageId.take(128)} contact=$contactId")
+      return false
+    }
+    if (contactId > 0L && contactId != pending.contactId) {
+      Log.w(
+        "POPOPX_MESH",
+        "reverse_ack_rejected reason=contact_mismatch message=${ack.messageId.take(128)} " +
+          "contact=$contactId expected=${pending.contactId}",
+      )
+      return false
+    }
+    synchronized(stateLock) {
+      pendingResponder.remove(key)
+      deliveredAckIds.add(ack.messageId)
+      while (deliveredAckIds.size > PopopxReverseMeshBridgeLimits.MAX_REPLAY_ENTRIES) {
+        val oldest = deliveredAckIds.firstOrNull() ?: break
+        deliveredAckIds.remove(oldest)
+      }
+    }
+    val cleaned = if (pending.itemIds.isEmpty()) {
+      true
+    } else {
+      try {
+        deleteInternal(pending.contactId, pending.itemIds)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "reverse_ack_cleanup_failed reason=${e::class.simpleName}")
+        false
+      }
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "reverse_ack_received contact=${pending.contactId} message=${ack.messageId.take(128)} " +
+        "beacon=${ack.beaconId} cleaned=$cleaned",
+    )
+    return true
+  }
+
+  /**
+   * Sends the reverse carrier with the core-generated reply shared id. Returns false without touching
+   * the normal send path whenever there is no unexpired beacon or no contact for the beacon queue.
+   */
+  suspend fun sendReverseReply(
+    engine: PopopxMeshEngine,
+    contactId: Long,
+    messageId: String,
+    text: String,
+  ): Boolean {
+    if (contactId <= 0L) return false
+    val id = messageId.trim()
+    if (!PopopxReverseMeshBridgeCodec.isValidMessageId(id)) {
+      Log.w("POPOPX_MESH", "reverse_reply_skipped reason=invalid_message_id")
+      return false
+    }
+    if (!networkOnline()) {
+      Log.i("POPOPX_MESH", "reverse_reply_skipped reason=offline message=${id.take(128)}")
+      return false
+    }
+    val now = nowMillis()
+    val beacon = responderBeacons.active(contactId, now) ?: return false
+    if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(beacon.islandPub)) return false
+    val ciphertext = engine.sealReverseCarrier(id, beacon.beaconId, text, beacon.islandPub)
+    if (ciphertext == null || ciphertext.isEmpty() ||
+      ciphertext.size > PopopxReverseMeshBridgeLimits.MAX_CIPHERTEXT_BYTES
+    ) {
+      Log.w("POPOPX_MESH", "reverse_reply_skipped reason=seal_failed message=${id.take(128)}")
+      return false
+    }
+    val carrierText = PopopxReverseMeshBridgeCodec.encodeCarrier(
+      PopopxReverseCarrier(
+        beaconId = beacon.beaconId,
+        messageId = id,
+        packetId = id,
+        ciphertext = ciphertext,
+      ),
+    )
+    if (carrierText == null) {
+      Log.w("POPOPX_MESH", "reverse_reply_skipped reason=carrier_encode_failed message=${id.take(128)}")
+      return false
+    }
+    val result = try {
+      if (sendReverseCarrier != null) {
+        sendReverseCarrier.invoke(beacon, carrierText)
+      } else {
+        resolveAndSendReverseCarrier(beacon, carrierText)
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "reverse_reply_send_failed reason=${e::class.simpleName}")
+      null
+    }
+    if (result == null || result.itemIds.isEmpty()) {
+      Log.i(
+        "POPOPX_MESH",
+        "reverse_carrier_delivery_unavailable beacon=${beacon.beaconId} message=${id.take(128)}",
+      )
+      return false
+    }
+    val key = "${beacon.beaconId}\u0000$id"
+    synchronized(stateLock) {
+      pendingResponder[key] = PendingResponder(
+        contactId = result.contactId,
+        beaconId = beacon.beaconId,
+        messageId = id,
+        itemIds = result.itemIds.toList(),
+      )
+      while (pendingResponder.size > PopopxReverseMeshBridgeLimits.MAX_REPLAY_ENTRIES) {
+        val oldest = pendingResponder.keys.firstOrNull() ?: break
+        pendingResponder.remove(oldest)
+      }
+    }
+    val cleaned = try {
+      deleteInternal(result.contactId, result.itemIds)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "reverse_reply_cleanup_failed reason=${e::class.simpleName}")
+      false
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "reverse_carrier_sent contact=${result.contactId} beacon=${beacon.beaconId} " +
+        "message=${id.take(128)} items=${result.itemIds.size} cleaned=$cleaned",
+    )
+    return true
+  }
+
+  /** Launch point for a normal reply that must never wait on or fail because of the reverse leg. */
+  fun onNormalReplySent(contactId: Long, messageId: String, text: String): Boolean {
+    val id = messageId.trim()
+    if (id.isEmpty()) return false
+    val beacon = responderBeacons.active(contactId, nowMillis()) ?: return false
+    val engine = engineProvider() ?: return false
+    scope.launch {
+      try {
+        sendReverseReply(engine, contactId, id, text)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "reverse_reply_failed reason=${e::class.simpleName}")
+      }
+    }
+    return beacon.isUnexpired(nowMillis())
+  }
+
+  private suspend fun resolveAndSendReverseCarrier(
+    beacon: PopopxReverseReplyBeacon,
+    carrierText: String,
+  ): PopopxReverseSmpSendResult? {
+    val contactId = contactIdForBeacon(beacon) ?: return null
+    val itemIds = try {
+      sendSmpText(contactId, carrierText)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "reverse_carrier_send_error reason=${e::class.simpleName}")
+      emptyList()
+    }
+    if (itemIds.isEmpty()) return null
+    return PopopxReverseSmpSendResult(contactId, itemIds)
+  }
+
+  private fun contactIdForBeacon(beacon: PopopxReverseReplyBeacon): Long? {
+    val targetRelay = beacon.relayAddress.trim()
+    val targetQueue = beacon.queueId.trim()
+    for (contact in contacts()) {
+      val header = PopopxMeshBridgeHeaderBuilder.header(contact.contactLink) ?: continue
+      if (header.relayAddress.trim() == targetRelay && header.queueID?.trim() == targetQueue) {
+        return contact.contactId
+      }
+    }
+    return null
+  }
+
+  companion object {
+    private const val TICK_INTERVAL_MILLIS: Long = 15_000L
+    private const val REGISTRATION_RESEND_MILLIS: Long = 60_000L
+
+    fun effectiveHopCount(peer: PopopxMeshPeer): Int = when {
+      peer.hopCount > 0 -> peer.hopCount
+      peer.isDirect -> 1
+      else -> 0
+    }
+
+    private fun productionTrustedBridgeHeader(meshHex: String): PopopxMeshSMPDeliveryHeader? {
+      val key = meshHex.trim().lowercase()
+      if (key.length != 64 || key.any { it !in '0'..'9' && it !in 'a'..'f' }) return null
+      val publicKey = key.meshHexToBytes() ?: return null
+      if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(publicKey)) return null
+      val fingerprint = PopopxMeshIdentity.fingerprintHex(publicKey)
+      val links = runCatching {
+        PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forFingerprint(fingerprint)
+      }.getOrDefault(emptyList()).sortedByDescending { it.updatedAtMillis }
+      if (links.isEmpty()) return null
+      val contactsById = runCatching {
+        PopopxMeshBridgeProductionDelivery.productionContacts().associateBy { it.contactId }
+      }.getOrDefault(emptyMap())
+      for (link in links) {
+        val contactLink = contactsById[link.contactId]?.contactLink
+        val header = PopopxMeshBridgeHeaderBuilder.header(contactLink)
+          ?: PopopxMeshBridgeHeaderBuilder.header(link.smpIdentity)
+          ?: continue
+        if (header.isValid && header.queueID != null) return header
+      }
+      return null
+    }
+
+    private fun productionContactForSenderKey(publicKey: ByteArray): Long? {
+      if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(publicKey)) return null
+      val fingerprint = PopopxMeshIdentity.fingerprintHex(publicKey)
+      val links = runCatching {
+        PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forFingerprint(fingerprint)
+      }.getOrDefault(emptyList()).sortedByDescending { it.updatedAtMillis }
+      if (links.isEmpty()) return null
+      val contactIds = runCatching {
+        PopopxMeshBridgeProductionDelivery.productionContacts().map { it.contactId }.toSet()
+      }.getOrDefault(emptySet())
+      return links.firstOrNull { it.contactId in contactIds }?.contactId
+        ?: links.firstOrNull()?.contactId
+    }
+
+    val shared: PopopxReverseMeshRuntime by lazy {
+      PopopxReverseMeshRuntime(
+        networkOnline = { PopopxDirectMeshChat.networkOnline(ChatModel.networkInfo.value) },
+        contacts = { PopopxMeshBridgeProductionDelivery.productionContacts() },
+        trustedBridgeHeader = ::productionTrustedBridgeHeader,
+        contactForSenderKey = ::productionContactForSenderKey,
+        sendSmpText = { contactId, text ->
+          PopopxMeshBridgeProductionDelivery.sendTextToContact(contactId, text)
+        },
+        deleteInternal = { contactId, itemIds ->
+          PopopxMeshBridgeProductionDelivery.deleteInternalItems(contactId, itemIds)
+        },
+        deliverInbound = { contactId, item ->
+          PopopxDirectMeshIngress.deliverToChatModel(contactId, item)
+        },
+        engineProvider = { PopopxMeshKillSwitch.shared.engine() },
+      )
+    }
+  }
+}

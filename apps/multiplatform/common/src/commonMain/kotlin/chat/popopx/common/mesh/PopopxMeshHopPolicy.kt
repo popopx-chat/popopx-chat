@@ -61,10 +61,48 @@ class PopopxMeshAdvancedSettings(
     }
   }
 
+  fun isTrustedReverseBridge(meshPublicKeyHex: String): Boolean {
+    val key = reverseTrustKey(TRUSTED_REVERSE_BRIDGE_KEY_PREFIX, meshPublicKeyHex) ?: return false
+    return runCatching { defaults.getBooleanOrNull(key) }.getOrNull() ?: false
+  }
+
+  fun setIsTrustedReverseBridge(meshPublicKeyHex: String, trusted: Boolean): Boolean {
+    val key = reverseTrustKey(TRUSTED_REVERSE_BRIDGE_KEY_PREFIX, meshPublicKeyHex) ?: return false
+    return runCatching {
+      if (trusted) defaults.putBoolean(key, true) else defaults.remove(key)
+      isTrustedReverseBridge(meshPublicKeyHex) == trusted
+    }.getOrDefault(false)
+  }
+
+  fun allowReverseBridgeForPeer(meshPublicKeyHex: String): Boolean {
+    val key = reverseTrustKey(ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX, meshPublicKeyHex) ?: return false
+    return runCatching { defaults.getBooleanOrNull(key) }.getOrNull() ?: false
+  }
+
+  fun setAllowReverseBridgeForPeer(meshPublicKeyHex: String, allowed: Boolean): Boolean {
+    val key = reverseTrustKey(ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX, meshPublicKeyHex) ?: return false
+    return runCatching {
+      if (allowed) defaults.putBoolean(key, true) else defaults.remove(key)
+      allowReverseBridgeForPeer(meshPublicKeyHex) == allowed
+    }.getOrDefault(false)
+  }
+
   companion object {
     const val DEFAULT_HOP_TTL_KEY: String = "chat.popopx.mesh.advanced.defaultHopTTL"
     const val ALLOW_ANONYMOUS_BRIDGE_KEY: String = "chat.popopx.mesh.advanced.allowAnonymousBridge"
     const val LOCAL_MESH_ONLY_KEY_PREFIX: String = "chat.popopx.mesh.advanced.localOnly.contact."
+    const val TRUSTED_REVERSE_BRIDGE_KEY_PREFIX: String = "chat.popopx.mesh.advanced.reverse.trustedBridge."
+    const val ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX: String = "chat.popopx.mesh.advanced.reverse.allowPeer."
+
+    internal fun normalizeReversePeer(meshPublicKeyHex: String?): String? {
+      val normalized = meshPublicKeyHex?.trim()?.lowercase() ?: return null
+      if (normalized.length != 64) return null
+      if (!normalized.all { it in '0'..'9' || it in 'a'..'f' }) return null
+      return normalized
+    }
+
+    private fun reverseTrustKey(prefix: String, meshPublicKeyHex: String?): String? =
+      normalizeReversePeer(meshPublicKeyHex)?.let { "$prefix$it" }
 
     private fun localMeshOnlyKey(contactId: Long): String? =
       if (contactId > 0) "$LOCAL_MESH_ONLY_KEY_PREFIX$contactId" else null
@@ -78,6 +116,14 @@ class PopopxMeshAdvancedSettings(
       PopopxMeshAdvancedSettings(defaults).localMeshOnly(contactId)
     fun setLocalMeshOnly(enabled: Boolean, contactId: Long, defaults: Settings) =
       PopopxMeshAdvancedSettings(defaults).setLocalMeshOnly(enabled, contactId)
+    fun isTrustedReverseBridge(meshPublicKeyHex: String, defaults: Settings): Boolean =
+      PopopxMeshAdvancedSettings(defaults).isTrustedReverseBridge(meshPublicKeyHex)
+    fun setIsTrustedReverseBridge(meshPublicKeyHex: String, trusted: Boolean, defaults: Settings): Boolean =
+      PopopxMeshAdvancedSettings(defaults).setIsTrustedReverseBridge(meshPublicKeyHex, trusted)
+    fun allowReverseBridgeForPeer(meshPublicKeyHex: String, defaults: Settings): Boolean =
+      PopopxMeshAdvancedSettings(defaults).allowReverseBridgeForPeer(meshPublicKeyHex)
+    fun setAllowReverseBridgeForPeer(meshPublicKeyHex: String, allowed: Boolean, defaults: Settings): Boolean =
+      PopopxMeshAdvancedSettings(defaults).setAllowReverseBridgeForPeer(meshPublicKeyHex, allowed)
   }
 }
 

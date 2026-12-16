@@ -8,6 +8,7 @@ import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -126,6 +127,12 @@ class PopopxMeshEngine(
 
   @Volatile private var identityValue: PopopxMeshIdentity = loadOrMakeIdentity(secrets)
 
+  @Volatile private var reverseBridgeListener: PopopxReverseMeshEngineListener? = null
+
+  fun setReverseBridgeListener(listener: PopopxReverseMeshEngineListener?) {
+    reverseBridgeListener = listener
+  }
+
   /** Engine-local view of the identity: reads are confined to [dispatcher] like everything else. */
   private val identity: PopopxMeshIdentity get() = identityValue
 
@@ -229,6 +236,14 @@ class PopopxMeshEngine(
   /** Opens a `PPXBRG1:` payload addressed to this node's mesh identity. */
   fun openBridgeCiphertext(ciphertext: ByteArray, messageId: String): String? =
     PopopxMeshBridgeCrypto.open(ciphertext, messageId, identityValue)
+
+  fun reverseIslandPublicKey(): ByteArray = identityValue.publicKey.copyOf()
+
+  fun sealReverseCarrier(messageId: String, beaconId: String, text: String, islandPub: ByteArray): ByteArray? =
+    PopopxReverseMeshBridgeCrypto.seal(messageId, beaconId, text, identityValue, islandPub)
+
+  fun openReverseCarrier(ciphertext: ByteArray, messageId: String, beaconId: String): PopopxReverseOpened? =
+    PopopxReverseMeshBridgeCrypto.openEnvelope(ciphertext, messageId, beaconId, identityValue)
 
   /**
    * Panic wipe (module 7), step 2's mesh half — iOS' `destroyIdentity()` (`Engine:157-164`): the static key
@@ -399,9 +414,11 @@ class PopopxMeshEngine(
   // MARK: - Outbound
 
   /** One envelope, sealed in the Noise session with `meshPublicKeyHex` and put on the radio. */
-  suspend fun send(envelope: PopopxMeshEnvelope, to: String) {
+  suspend fun send(envelope: PopopxMeshEnvelope, to: String, hopTTL: Int? = null) {
     withContext(dispatcher) {
-      val normalized = envelope.withTransport(hopTTL = configuredDefaultHopTtl)
+      val normalized = envelope.withTransport(
+        hopTTL = hopTTL?.let { PopopxMeshHopPolicy.clamped(it) } ?: configuredDefaultHopTtl,
+      )
       Log.i(
         "POPOPX_MESH",
         "send id=${normalized.id} kind=${normalized.kind.wire} hop_ttl=${normalized.hopTTL} " +
@@ -505,6 +522,24 @@ class PopopxMeshEngine(
     val id = UUID.randomUUID().toString().lowercase()
     send(PopopxMeshEnvelope.control(id, frame), to)
     return id
+  }
+
+  suspend fun sendControlText(text: String, to: String, hopTTL: Int? = null): String {
+    val id = UUID.randomUUID().toString().lowercase()
+    send(PopopxMeshEnvelope.controlText(id, text), to, hopTTL)
+    return id
+  }
+
+  suspend fun sendReverseCarrier(carrierText: String, messageId: String, toMeshPublicKeyHex: String) {
+    send(
+      PopopxMeshEnvelope.text(
+        id = messageId,
+        body = carrierText,
+        hopTTL = PopopxReverseMeshBridgeLimits.MESH_HOP_TTL,
+      ),
+      toMeshPublicKeyHex,
+      PopopxReverseMeshBridgeLimits.MESH_HOP_TTL,
+    )
   }
 
   /**
@@ -1377,6 +1412,31 @@ class PopopxMeshEngine(
       Log.w("POPOPX_MESH", "envelope_hop_ttl_rejected id=${envelope.id} hop_ttl=${envelope.hopTTL}")
       return true
     }
+    if (envelope.kind == PopopxMeshEnvelope.Kind.CONTROL &&
+      envelope.body.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
+    ) {
+      val accepted = notifyReverseListener("registration") {
+        it.onReverseRegistration(meshHex, envelope.body, hopCount)
+      }
+      Log.i("POPOPX_MESH", "reverse_registration_recv sender=${meshHex.take(8)} accepted=$accepted")
+      return true
+    }
+    if (envelope.kind == PopopxMeshEnvelope.Kind.TEXT &&
+      envelope.body.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
+    ) {
+      if (envelope.smpBridge != null) return true
+      val delivered = notifyReverseListener("carrier") {
+        it.onReverseCarrier(meshHex, envelope.id, envelope.body, hopCount)
+      }
+      Log.i("POPOPX_MESH", "reverse_carrier_recv sender=${meshHex.take(8)} delivered=$delivered")
+      if (delivered) acknowledge(envelope.id, meshHex)
+      return true
+    }
+    if (envelope.kind == PopopxMeshEnvelope.Kind.TEXT &&
+      envelope.body.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)
+    ) {
+      return true
+    }
     envelope.smpBridge?.let { attachment ->
       handleBridgeAttachment(attachment, envelope, meshHex, sender)
     }
@@ -1408,7 +1468,12 @@ class PopopxMeshEngine(
           val ackKey = frame.text.removePrefix(PopopxMeshControlFrame.PAIRING_ACK_PREFIX)
           pairingCoordinator.onPairingAck(meshHex, ackKey, peersByHex[meshHex]?.nickname)
         }
-        is PopopxMeshControlFrame.DeliveryAck -> {}
+        is PopopxMeshControlFrame.DeliveryAck -> {
+          notifyReverseListener("delivery_ack") {
+            it.onReverseDeliveryAck(meshHex, frame.messageId)
+            true
+          }
+        }
         is PopopxMeshControlFrame.BridgedAck -> {}
       }
     }
@@ -1429,6 +1494,21 @@ class PopopxMeshEngine(
     if (body is PopopxMeshBody.Control && body.frame is PopopxMeshControlFrame.DeliveryAck) return true
     acknowledge(envelope.id, meshHex)
     return true
+  }
+
+  private suspend fun notifyReverseListener(
+    kind: String,
+    call: suspend (PopopxReverseMeshEngineListener) -> Boolean,
+  ): Boolean {
+    val listener = reverseBridgeListener ?: return false
+    return try {
+      call(listener)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "reverse_listener_failed kind=$kind reason=${e::class.simpleName}")
+      false
+    }
   }
 
   private suspend fun handleBridgeAttachment(

@@ -132,7 +132,7 @@ class PopopxMeshBridgeProductionDelivery(
         },
         online = { PopopxDirectMeshChat.networkOnline(ChatModel.networkInfo.value) },
         contacts = ::productionContacts,
-        sendCarrier = ::sendCarrierToContact,
+        sendCarrier = ::sendTextToContact,
         deleteInternal = ::deleteInternalItems,
       )
     }
@@ -164,7 +164,9 @@ class PopopxMeshBridgeProductionDelivery(
     fun openCarrierText(rawText: String): String? {
       if (!rawText.startsWith(PopopxMeshBridgeCarrier.WIRE_PREFIX)) return null
       val carrier = PopopxMeshBridgeCarrier.decode(rawText) ?: return null
-      return openCarrier(carrier)?.takeIf { !it.contains(PopopxMeshBridgeCarrier.WIRE_PREFIX) }
+      val opened = openCarrier(carrier) ?: return null
+      val payload = PopopxReverseMeshBridgeCodec.decodeBridgePayload(opened) ?: return null
+      return payload.text.takeIf { !it.contains(PopopxMeshBridgeCarrier.WIRE_PREFIX) }
     }
 
     /** Verified `.cidmInternal` removal of a carrier row that must never remain or show in history. */
@@ -190,14 +192,14 @@ class PopopxMeshBridgeProductionDelivery(
       return false
     }
 
-    private fun productionContacts(): List<PopopxMeshBridgeContact> =
+    fun productionContacts(): List<PopopxMeshBridgeContact> =
     ChatModel.chats.value.mapNotNull { chat ->
         val direct = chat.chatInfo as? ChatInfo.Direct ?: return@mapNotNull null
         val link = direct.contact.contactLink?.trim()
         if (link.isNullOrEmpty()) null else PopopxMeshBridgeContact(direct.contact.contactId, link)
       }
 
-    private suspend fun sendCarrierToContact(contactId: Long, carrierText: String): List<Long> {
+    suspend fun sendTextToContact(contactId: Long, carrierText: String): List<Long> {
       val chat = ChatModel.getContactChat(contactId) ?: return emptyList()
       val cInfo = chat.chatInfo
       val items = ChatModel.controller.apiSendMessages(
@@ -214,7 +216,7 @@ class PopopxMeshBridgeProductionDelivery(
       return items.map { it.chatItem.id }
     }
 
-    private suspend fun deleteInternalItems(contactId: Long, itemIds: List<Long>): Boolean {
+    suspend fun deleteInternalItems(contactId: Long, itemIds: List<Long>): Boolean {
       val chat = ChatModel.getContactChat(contactId) ?: return false
       val cInfo = chat.chatInfo
       val rhId = chat.remoteHostId

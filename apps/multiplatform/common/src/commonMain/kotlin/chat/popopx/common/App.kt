@@ -25,6 +25,7 @@ import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.mesh.PopopxDirectMeshIngress
 import chat.popopx.common.mesh.PopopxMeshBridgeProduction
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.views.antitheft.PopopxAppLockOverlayHost
 import chat.popopx.common.views.embedded.PopopxDevicePairSheet
 import chat.popopx.common.views.health.PopopxHealthImportSheet
@@ -173,6 +174,7 @@ fun MainScreen() {
   LaunchedEffect(Unit) {
     PopopxMeshBridgeProduction.installProduction()
     PopopxDirectMeshIngress.shared.start()
+    PopopxReverseMeshRuntime.shared.startTicker()
     runCatching { PopopxMeshKillSwitch.shared.restore() }
   }
 
