@@ -110,15 +110,22 @@ private actor BridgeDelivererFake: PopopxSMPBridgeDelivering {
 private final class BridgeEventCollector: @unchecked Sendable {
     private let lock = NSLock()
     private var acks: [PopopxMeshBridgedAck] = []
+    private var inbounds: [PopopxMeshInbound] = []
     private var task: Task<Void, Never>?
 
     func start(_ hub: PopopxMeshEventHub) async {
         let stream = await hub.subscribe()
         task = Task { [weak self] in
             for await event in stream {
-                guard case let .bridgedAck(ack) = event else { continue }
                 guard let self else { return }
-                self.lock.withLock { self.acks.append(ack) }
+                switch event {
+                case let .bridgedAck(ack):
+                    self.lock.withLock { self.acks.append(ack) }
+                case let .inbound(inbound):
+                    self.lock.withLock { self.inbounds.append(inbound) }
+                default:
+                    break
+                }
             }
         }
     }
@@ -130,6 +137,19 @@ private final class BridgeEventCollector: @unchecked Sendable {
 
     var bridgedAcks: [PopopxMeshBridgedAck] {
         lock.withLock { acks }
+    }
+
+    var inboundMessages: [PopopxMeshInbound] {
+        lock.withLock { inbounds }
+    }
+
+    func waitForInbound(messageId: String, timeout: TimeInterval = 3) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if inboundMessages.contains(where: { $0.messageId == messageId }) { return true }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return inboundMessages.contains(where: { $0.messageId == messageId })
     }
 
     func waitForAck(
@@ -184,7 +204,8 @@ private func makeBridgeNode(
     defaultHopTTL: Int = 5,
     bridgeService: PopopxMeshBridgeService,
     anonymousBridgeAllowedProvider: @escaping @Sendable () -> Bool = { true },
-    handshakeTimeout: TimeInterval? = nil
+    handshakeTimeout: TimeInterval? = nil,
+    sharedDeduplicator: PopopxSharedMessageDeduplicator = .inMemory()
 ) async throws -> BridgeTestNode {
     let directory = try bridgeTemporaryDirectory()
     let secrets = BridgeTestSecrets()
@@ -208,7 +229,8 @@ private func makeBridgeNode(
         defaultHopTTL: defaultHopTTL,
         bridgeService: bridgeService,
         anonymousBridgeAllowedProvider: anonymousBridgeAllowedProvider,
-        riskCounters: risk
+        riskCounters: risk,
+        sharedDeduplicator: sharedDeduplicator
     )
     await engine.start(nickname: name)
     return BridgeTestNode(
@@ -218,6 +240,40 @@ private func makeBridgeNode(
         risk: risk,
         directory: directory
     )
+}
+
+private func completeBridgeHandshake(_ sender: BridgeTestNode, _ target: BridgeTestNode) async throws {
+    let senderKey = await sender.engine.localMeshPublicKeyHex
+    let targetKey = await target.engine.localMeshPublicKeyHex
+    await sender.engine.beginHandshake(with: targetKey)
+    #expect(await bridgeWait { !sender.transport.packets(of: .noiseHandshake).isEmpty })
+    let msg1 = try #require(sender.transport.packets(of: .noiseHandshake).first)
+    target.engine.bleTransport(
+        target.transport,
+        didReceive: try #require(msg1.encoded(padded: false)),
+        from: target.transport.linkID
+    )
+    #expect(await bridgeWait { !target.transport.packets(of: .noiseHandshake).isEmpty })
+    let msg2 = try #require(target.transport.packets(of: .noiseHandshake).first)
+    sender.engine.bleTransport(
+        sender.transport,
+        didReceive: try #require(msg2.encoded(padded: false)),
+        from: sender.transport.linkID
+    )
+    #expect(await bridgeWait { sender.transport.packets(of: .noiseHandshake).count >= 2 })
+    let msg3 = try #require(sender.transport.packets(of: .noiseHandshake).last)
+    target.engine.bleTransport(
+        target.transport,
+        didReceive: try #require(msg3.encoded(padded: false)),
+        from: target.transport.linkID
+    )
+    let handshakeDone = await bridgeWait {
+        let senderPeers = await sender.engine.peers()
+        let targetPeers = await target.engine.peers()
+        return senderPeers.contains { $0.meshPublicKey == Data(popopxHex: targetKey) }
+            && targetPeers.contains { $0.meshPublicKey == Data(popopxHex: senderKey) }
+    }
+    #expect(handshakeDone)
 }
 
 private func disabledBridgeService() -> PopopxMeshBridgeService {
@@ -1412,6 +1468,84 @@ struct PopopxMeshBridgeEngineBroadcastTests {
             )
             try await sender.engine.send(envelope: localEnvelope, to: targetKey)
             #expect(sender.transport.packets(of: .meshBridge).count == before)
+        } catch {
+            for node in nodes {
+                await node.engine.stop()
+                node.cleanUp()
+            }
+            throw error
+        }
+        for node in nodes {
+            await node.engine.stop()
+            node.cleanUp()
+        }
+    }
+
+    @Test("direct BLE text and the SMP bridge copy share one dedup ledger in both arrival orders")
+    func directTextAndSMPBridgeShareDedupLedger() async throws {
+        let ledger = PopopxSharedMessageDeduplicator.inMemory()
+        var nodes: [BridgeTestNode] = []
+        do {
+            let sender = try await makeBridgeNode(
+                name: "dedup-sender",
+                bridgeService: disabledBridgeService()
+            )
+            nodes.append(sender)
+            let target = try await makeBridgeNode(
+                name: "dedup-target",
+                bridgeService: disabledBridgeService(),
+                sharedDeduplicator: ledger
+            )
+            nodes.append(target)
+            try await completeBridgeHandshake(sender, target)
+            let targetKey = await target.engine.localMeshPublicKeyHex
+
+            // Bluetooth copy arrives first: the engine claims the id, so the later SMP carrier cannot.
+            let bleFirst = "cross-ble-first"
+            let beforeFirst = sender.transport.packets(of: .noiseEncrypted).count
+            try await sender.engine.send(
+                envelope: PopopxMeshEnvelope.text(
+                    id: bleFirst,
+                    body: "over bluetooth first",
+                    hopTTL: PopopxMeshHopPolicy.defaultHopTTL,
+                    packetID: "pkt-\(bleFirst)"
+                ),
+                to: targetKey
+            )
+            #expect(await bridgeWait { sender.transport.packets(of: .noiseEncrypted).count > beforeFirst })
+            let firstPacket = try #require(sender.transport.packets(of: .noiseEncrypted).last)
+            target.engine.bleTransport(
+                target.transport,
+                didReceive: try #require(firstPacket.encoded(padded: false)),
+                from: target.transport.linkID
+            )
+            #expect(await target.collector.waitForInbound(messageId: bleFirst))
+            #expect(await ledger.contains(id: bleFirst))
+            #expect(await ledger.claim(id: bleFirst) == false, "the later SMP carrier must be intercepted")
+
+            // SMP copy arrives first: the BLE copy is dropped before it can reach the event hub.
+            let smpFirst = "cross-smp-first"
+            #expect(await ledger.claim(id: smpFirst))
+            let beforeSecond = sender.transport.packets(of: .noiseEncrypted).count
+            try await sender.engine.send(
+                envelope: PopopxMeshEnvelope.text(
+                    id: smpFirst,
+                    body: "over smp first",
+                    hopTTL: PopopxMeshHopPolicy.defaultHopTTL,
+                    packetID: "pkt-\(smpFirst)"
+                ),
+                to: targetKey
+            )
+            #expect(await bridgeWait { sender.transport.packets(of: .noiseEncrypted).count > beforeSecond })
+            let secondPacket = try #require(sender.transport.packets(of: .noiseEncrypted).last)
+            target.engine.bleTransport(
+                target.transport,
+                didReceive: try #require(secondPacket.encoded(padded: false)),
+                from: target.transport.linkID
+            )
+            let duplicateDelivered = await target.collector.waitForInbound(messageId: smpFirst, timeout: 0.3)
+            #expect(duplicateDelivered == false)
+            #expect(await ledger.count() == 2)
         } catch {
             for node in nodes {
                 await node.engine.stop()

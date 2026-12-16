@@ -18,7 +18,7 @@
 import Foundation
 
 public actor PopopxMeshEngine {
-    public static let shared = PopopxMeshEngine()
+    public static let shared = PopopxMeshEngine(sharedDeduplicator: .shared)
 
     private struct PeerRecord {
         let meshPublicKeyHex: String
@@ -53,6 +53,7 @@ public actor PopopxMeshEngine {
     private let riskCounters: PopopxMeshSecurityRiskCounters
     private let bridgeService: PopopxMeshBridgeService
     private let anonymousBridgeAllowedProvider: @Sendable () -> Bool
+    private let sharedDeduplicator: PopopxSharedMessageDeduplicator
     private var defaultHopTTL: Int
 
     private(set) public var identity: PopopxMeshIdentity
@@ -111,7 +112,8 @@ public actor PopopxMeshEngine {
         anonymousBridgeAllowedProvider: @escaping @Sendable () -> Bool = {
             PopopxMeshAdvancedSettings.allowAnonymousBridge()
         },
-        riskCounters: PopopxMeshSecurityRiskCounters = .shared
+        riskCounters: PopopxMeshSecurityRiskCounters = .shared,
+        sharedDeduplicator: PopopxSharedMessageDeduplicator = .inMemory()
     ) {
         self.config = config
         self.transport = transport
@@ -123,6 +125,7 @@ public actor PopopxMeshEngine {
         self.bridgeService = bridgeService ?? PopopxMeshBridgeService(onlineProvider: { false })
         self.anonymousBridgeAllowedProvider = anonymousBridgeAllowedProvider
         self.riskCounters = riskCounters
+        self.sharedDeduplicator = sharedDeduplicator
         self.recentPackets = PopopxMeshDeduplicator(config: config)
         self.fragments = PopopxMeshFragmentAssembler(
             lifetime: config.fragmentLifetime,
@@ -1154,6 +1157,15 @@ public actor PopopxMeshEngine {
             )
             await publish(.bridgedAck(PopopxMeshBridgedAck(messageId: id, accepted: true)))
             return true
+        }
+        if case .text = body {
+            guard await sharedDeduplicator.claim(id: envelope.id) else {
+                PopopxMeshLog.route.notice(
+                    "PopopxMeshEngine direct text duplicate id=\(envelope.id.prefix(8), privacy: .public) dropped by PopopxSharedMessageDeduplicator"
+                )
+                await acknowledge(messageId: envelope.id, to: meshHex)
+                return true
+            }
         }
         await publish(
             .inbound(
