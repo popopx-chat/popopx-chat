@@ -43,11 +43,13 @@ import chat.popopx.common.media.*
 import chat.popopx.common.invite.PopopxMeshFingerprint
 import chat.popopx.common.mesh.PopopxChatTransport
 import chat.popopx.common.mesh.PopopxDirectMeshChat
+import chat.popopx.common.mesh.PopopxDualPathPolicy
 import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
 import chat.popopx.common.mesh.PopopxMeshBoundChatPolicy
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshSecretStore
+import chat.popopx.common.mesh.PopopxSendRoute
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.ChatModel.filesToDelete
@@ -664,9 +666,8 @@ fun ComposeView(
       val engine = PopopxMeshKillSwitch.shared.engine()
       val link = PopopxMeshBoundChatPolicy.newestValidLink(contactId, freshLinks)
       val fingerprint = link?.meshFingerprint?.let { PopopxMeshFingerprint.normalize(it) }
-      val peerInRange =
-        (fingerprint != null && engine?.isFingerprintInRange(fingerprint) == true) ||
-          popopxActiveMeshBinding.peerInRange
+      val activeMeshRoute = fingerprint != null && engine?.isFingerprintInRange(fingerprint) == true
+      val peerInRange = activeMeshRoute || popopxActiveMeshBinding.peerInRange
       val route =
         if (peerInRange) PopopxChatTransport.MESH_NEARBY else popopxActiveMeshBinding.route
       val meshState =
@@ -677,31 +678,51 @@ fun ComposeView(
           route = route,
           peerInRange = peerInRange,
         )
-      if (meshState.meshBound && meshState.preferMeshTransport) {
-        if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return null
-        if (link != null && engine != null) {
-          val localMeshOnly = PopopxMeshAdvancedSettings().localMeshOnly(contactId)
-          val allowAnonymousBridge = PopopxMeshAdvancedSettings().allowAnonymousBridge()
-          val sent = try {
-            PopopxDirectMeshChat.sendOverMesh(
-              engine,
-              link,
-              meshFallbackText,
-              localMeshOnly = localMeshOnly,
-              allowAnonymousBridge = allowAnonymousBridge,
-              contactLink = cInfo.contact.contactLink,
-            )
-          } catch (e: Throwable) {
-            null
-          }
-          if (sent != null) {
-            withContext(Dispatchers.Main) {
-              chatModel.addSentChatItem(chatsCtx, chat.remoteHostId, cInfo, sent)
+      if (meshState.meshBound) {
+        val localMeshOnly = PopopxMeshAdvancedSettings().localMeshOnly(contactId)
+        val smpOnline =
+          PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value) &&
+            PopopxMeshBoundChatPolicy.smpSendable(cInfo)
+        val sendRoute =
+          PopopxDualPathPolicy.choose(
+            smpOnline = smpOnline,
+            localMeshOnly = localMeshOnly,
+            meshBound = meshState.meshBound,
+            activeMeshRoute = activeMeshRoute,
+          )
+        if (sendRoute != PopopxSendRoute.SMP_ONLY) {
+          if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return null
+          if (link != null && engine != null) {
+            val sent = try {
+              when (sendRoute) {
+                PopopxSendRoute.DUAL_PATH -> PopopxDirectMeshChat.sendDualPath(
+                  engine = engine,
+                  link = link,
+                  text = meshFallbackText,
+                  contactLink = cInfo.contact.contactLink,
+                )
+                PopopxSendRoute.MESH_ONLY -> PopopxDirectMeshChat.sendOverMesh(
+                  engine = engine,
+                  link = link,
+                  text = meshFallbackText,
+                  localMeshOnly = localMeshOnly,
+                  allowAnonymousBridge = PopopxMeshAdvancedSettings().allowAnonymousBridge(),
+                  contactLink = cInfo.contact.contactLink,
+                )
+                PopopxSendRoute.SMP_ONLY -> null
+              }
+            } catch (e: Throwable) {
+              null
             }
-            return sent
+            if (sent != null) {
+              withContext(Dispatchers.Main) {
+                chatModel.addSentChatItem(chatsCtx, chat.remoteHostId, cInfo, sent)
+              }
+              return sent
+            }
           }
+          return null
         }
-        return null
       }
     }
     val chatItems = if (chat.chatInfo.chatType == ChatType.Local)

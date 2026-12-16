@@ -494,12 +494,24 @@ suspend fun connectViaUri(
 
 /** Persists the scanned peer's SMP identity and mesh_fp under one contact record. */
 private fun bindScannedMeshFingerprint(contact: Contact, meshFingerprint: String?) {
-  val fingerprint = PopopxMeshFingerprint.normalize(meshFingerprint) ?: return
+  val fingerprint = PopopxMeshFingerprint.normalize(meshFingerprint)
+  if (fingerprint == null) {
+    Log.i("POPOPX_MESH", "mesh_link_bind_skip contact=${contact.contactId} reason=no_fingerprint")
+    return
+  }
   val secrets = PopopxMeshSecretStore()
-  PopopxMeshContactLinkStore(secrets).bind(
+  val stored = PopopxMeshContactLinkStore(secrets).bind(
     contactId = contact.contactId,
     meshFingerprint = fingerprint,
     smpIdentity = contact.contactLink,
+  )
+  val readback = runCatching {
+    PopopxMeshContactLinkStore(secrets).forFingerprint(fingerprint).any { it.contactId == contact.contactId }
+  }.getOrDefault(false)
+  Log.i(
+    "POPOPX_MESH",
+    "mesh_link_bind contact=${contact.contactId} fp=${fingerprint.take(8)} stored=${stored != null} " +
+      "readback=$readback smp_len=${contact.contactLink?.length ?: 0}",
   )
 }
 

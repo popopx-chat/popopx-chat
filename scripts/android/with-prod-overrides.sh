@@ -3,13 +3,13 @@
 # generated into the tracked fallback tables, then restore both placeholders byte-identically.
 #
 # scripts/preset-nodes/generate.py and scripts/preset-nodes/generate_ice.py are the
-# cross-platform obfuscation contracts (the same ones the iOS lane uses). Detection follows
-# the iOS wrapper: an explicit POPOPX_PRESET_NODES_ENV or the git-ignored
-# local/private-servers/preset-nodes.env triggers --require-env generation; without either,
-# the committed example.invalid fallback ships unchanged (CI, open-source clones, F-Droid,
-# desktop tests). An injected build must also carry the call relay configuration: the ICE
-# table is generated from the operator's iOS Local.xcconfig (POPOPX_ICE_XCCONFIG overrides
-# the candidate search) and the build fails instead of shipping a call-broken APK (D2).
+# cross-platform obfuscation contracts (the same ones the iOS lane uses). Node and ICE
+# injection are detected independently: an explicit POPOPX_PRESET_NODES_ENV or the
+# git-ignored local/private-servers/preset-nodes.env enables preset-node generation, and
+# an explicit POPOPX_ICE_XCCONFIG or a candidate Local.xcconfig enables ICE generation.
+# Without either kind, the committed fallback ships unchanged (CI, open-source clones,
+# F-Droid, desktop tests). Injected preset nodes still require the call relay table (D2),
+# so a node-injected build without an ICE config fails instead of shipping call-broken.
 #
 # usage: with-prod-overrides.sh <command> [args...]
 #
@@ -33,14 +33,41 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 
-if [ -z "${POPOPX_PRESET_NODES_ENV:-}" ] && [ ! -f "$NODE_ENV_FILE" ]; then
-  echo "preset nodes: no private env, keeping the committed example.invalid fallback" >&2
-  exec "$@"
+source "$REPO_ROOT/scripts/android/preset-core-gate.sh"
+ICE_CONFIG_FILE="$(popopx_ice_config_path)"
+if [ -n "${POPOPX_ICE_XCCONFIG:-}" ] && [ ! -f "$ICE_CONFIG_FILE" ]; then
+  echo "error: POPOPX_ICE_XCCONFIG points at missing $ICE_CONFIG_FILE" >&2
+  exit 2
 fi
 
-if [ ! -f "$NODE_ENV_FILE" ]; then
+NODE_INJECT=0
+if [ -n "${POPOPX_PRESET_NODES_ENV:-}" ] || [ -f "$NODE_ENV_FILE" ]; then
+  NODE_INJECT=1
+fi
+if [ "$NODE_INJECT" -eq 1 ] && [ ! -f "$NODE_ENV_FILE" ]; then
   echo "error: POPOPX_PRESET_NODES_ENV points at missing $NODE_ENV_FILE" >&2
   exit 2
+fi
+ICE_INJECT=0
+if [ -n "$ICE_CONFIG_FILE" ]; then
+  if [ ! -f "$ICE_CONFIG_FILE" ]; then
+    echo "error: ICE config candidate is missing at $ICE_CONFIG_FILE" >&2
+    exit 2
+  fi
+  ICE_INJECT=1
+fi
+if [ "$NODE_INJECT" -eq 1 ] && [ "$ICE_INJECT" -eq 0 ]; then
+  echo "error: injected preset nodes require a call relay ICE config (D2); set POPOPX_ICE_XCCONFIG or provide Local.xcconfig" >&2
+  exit 1
+fi
+
+if [ "$NODE_INJECT" -eq 0 ] && [ "$ICE_INJECT" -eq 0 ]; then
+  echo "preset nodes: no private env, keeping the committed example.invalid fallback" >&2
+  echo "ICE (STUN/TURN): no operator config, keeping the committed empty fallback" >&2
+  exec "$@"
+fi
+if [ "$NODE_INJECT" -eq 0 ]; then
+  echo "preset nodes: no private env, keeping the committed example.invalid fallback" >&2
 fi
 for f in "$NODE_GENERATED_FILE" "$ICE_GENERATED_FILE"; do
   if [ ! -f "$f" ]; then
@@ -79,22 +106,23 @@ for f in "$NODE_GENERATED_FILE" "$ICE_GENERATED_FILE"; do
 done
 trap restore EXIT INT TERM
 
-python3 "$REPO_ROOT/scripts/preset-nodes/generate.py" --env "$NODE_ENV_FILE" --require-env --out "$NODE_GENERATED_FILE"
-if ! grep -qE 'popopx_preset_nodes_(smp|xftp)_injected = 1' "$NODE_GENERATED_FILE"; then
-  echo "error: $NODE_ENV_FILE injected no kinds (both provenance markers are 0); refusing a silent placeholder build" >&2
-  exit 1
+if [ "$NODE_INJECT" -eq 1 ]; then
+  python3 "$REPO_ROOT/scripts/preset-nodes/generate.py" --env "$NODE_ENV_FILE" --require-env --out "$NODE_GENERATED_FILE"
+  if ! grep -qE 'popopx_preset_nodes_(smp|xftp)_injected = 1' "$NODE_GENERATED_FILE"; then
+    echo "error: $NODE_ENV_FILE injected no kinds (both provenance markers are 0); refusing a silent placeholder build" >&2
+    exit 1
+  fi
+  echo "generated preset-node obfuscation tables from $NODE_ENV_FILE (values withheld)" >&2
 fi
-echo "generated preset-node obfuscation tables from $NODE_ENV_FILE (values withheld)" >&2
 
-ice_args=("$REPO_ROOT/scripts/preset-nodes/generate_ice.py" --require-env --out "$ICE_GENERATED_FILE")
-if [ -n "${POPOPX_ICE_XCCONFIG:-}" ]; then
-  ice_args+=(--xcconfig "$POPOPX_ICE_XCCONFIG")
+if [ "$ICE_INJECT" -eq 1 ]; then
+  python3 "$REPO_ROOT/scripts/preset-nodes/generate_ice.py" \
+    --xcconfig "$ICE_CONFIG_FILE" --require-env --out "$ICE_GENERATED_FILE"
+  if ! grep -q 'popopx_ice_servers_injected = 1' "$ICE_GENERATED_FILE"; then
+    echo "error: the ICE table fell back to the empty placeholder; the operator ICE config must inject a relay table (D2)" >&2
+    exit 1
+  fi
+  echo "generated ICE (STUN/TURN) obfuscation table (values withheld)" >&2
 fi
-python3 "${ice_args[@]}"
-if ! grep -q 'popopx_ice_servers_injected = 1' "$ICE_GENERATED_FILE"; then
-  echo "error: the ICE table fell back to the empty placeholder; an injected build must carry the call relay configuration (D2)" >&2
-  exit 1
-fi
-echo "generated ICE (STUN/TURN) obfuscation table (values withheld)" >&2
 
 "$@"

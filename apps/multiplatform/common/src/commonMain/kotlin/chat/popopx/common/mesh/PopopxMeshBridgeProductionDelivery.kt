@@ -34,26 +34,47 @@ class PopopxMeshBridgeProductionDelivery(
   override suspend fun deliverBridgeEnvelope(envelope: PopopxMeshBridgeEnvelope): Result<PopopxSMPBridgeReceipt> {
     if (!enabled()) return Result.failure(PopopxMeshBridgeError.Disabled)
     if (!online()) return Result.failure(PopopxMeshBridgeError.Offline)
-    if (envelope.localMeshOnly) return Result.failure(PopopxMeshBridgeError.LocalMeshOnly)
-    if (!envelope.payloadKind.isSmallPayload) return Result.failure(PopopxMeshBridgeError.UnsupportedPayload)
+    validateEnvelope(envelope)?.let { return Result.failure(it) }
+    if (!allowDelivery(nowMillis())) return Result.failure(PopopxMeshBridgeError.RateLimited)
+    val contactId = resolveContactId(envelope.smpHeader)
+      ?: return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+    return sendCarrierEnvelope(contactId, envelope, "bridge_smp_delivery")
+  }
+
+  /** Direct SMP leg of the dual-path race for a known contact; the anonymous-bridge gate does not apply. */
+  suspend fun deliverDirectCarrier(contactId: Long, envelope: PopopxMeshBridgeEnvelope): Result<PopopxSMPBridgeReceipt> {
+    if (!online()) return Result.failure(PopopxMeshBridgeError.Offline)
+    validateEnvelope(envelope)?.let { return Result.failure(it) }
+    if (contactId <= 0L) return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+    return sendCarrierEnvelope(contactId, envelope, "dual_path_smp_delivery")
+  }
+
+  private fun validateEnvelope(envelope: PopopxMeshBridgeEnvelope): PopopxMeshBridgeError? {
+    if (envelope.localMeshOnly) return PopopxMeshBridgeError.LocalMeshOnly
+    if (!envelope.payloadKind.isSmallPayload) return PopopxMeshBridgeError.UnsupportedPayload
     if (!validId(envelope.messageId, PopopxMeshBridgeLimits.maxMessageIdBytes) ||
       !validId(envelope.packetId, PopopxMeshBridgeLimits.maxPacketIdBytes) ||
       !PopopxMeshHopPolicy.isValid(envelope.hopTTL)
     ) {
-      return Result.failure(PopopxMeshBridgeError.InvalidEnvelope)
+      return PopopxMeshBridgeError.InvalidEnvelope
     }
-    if (!envelope.smpHeader.isValid) return Result.failure(PopopxMeshBridgeError.InvalidDeliveryHeader)
-    if (envelope.ciphertext.isEmpty()) return Result.failure(PopopxMeshBridgeError.InvalidEnvelope)
+    if (!envelope.smpHeader.isValid) return PopopxMeshBridgeError.InvalidDeliveryHeader
+    if (envelope.ciphertext.isEmpty()) return PopopxMeshBridgeError.InvalidEnvelope
     if (envelope.ciphertext.size > PopopxMeshBridgeLimits.maxCiphertextBytes) {
-      return Result.failure(PopopxMeshBridgeError.OversizedCiphertext(PopopxMeshBridgeLimits.maxCiphertextBytes))
+      return PopopxMeshBridgeError.OversizedCiphertext(PopopxMeshBridgeLimits.maxCiphertextBytes)
     }
-    if (!allowDelivery(nowMillis())) return Result.failure(PopopxMeshBridgeError.RateLimited)
+    return null
+  }
+
+  private suspend fun sendCarrierEnvelope(
+    contactId: Long,
+    envelope: PopopxMeshBridgeEnvelope,
+    logKey: String,
+  ): Result<PopopxSMPBridgeReceipt> {
     val carrier = PopopxMeshBridgeCarrier.of(envelope)
       ?: return Result.failure(PopopxMeshBridgeError.InvalidEnvelope)
     val carrierText = carrier.encodedText()
       ?: return Result.failure(PopopxMeshBridgeError.InvalidEnvelope)
-    val contactId = resolveContactId(envelope.smpHeader)
-      ?: return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
     val itemIds = sendCarrier(contactId, carrierText)
     if (itemIds.isEmpty()) {
       return Result.failure(PopopxMeshBridgeError.DeliveryRejected("smp_send_failed"))
@@ -61,7 +82,7 @@ class PopopxMeshBridgeProductionDelivery(
     val cleaned = runCatching { deleteInternal(contactId, itemIds) }.getOrDefault(false)
     Log.i(
       "POPOPX_MESH",
-      "bridge_smp_delivery message=${envelope.messageId} contact=$contactId items=${itemIds.size} " +
+      "$logKey message=${envelope.messageId} contact=$contactId items=${itemIds.size} " +
         "carrier_bytes=${carrierText.encodeToByteArray().size} cleaned=$cleaned",
     )
     return Result.success(
@@ -115,6 +136,9 @@ class PopopxMeshBridgeProductionDelivery(
         deleteInternal = ::deleteInternalItems,
       )
     }
+
+    suspend fun sendDirectCarrier(contactId: Long, envelope: PopopxMeshBridgeEnvelope): Result<PopopxSMPBridgeReceipt> =
+      shared.deliverDirectCarrier(contactId, envelope)
 
     /** Opens a decoded `PPXBRG1:` payload with the mounted mesh engine's identity. */
     fun openCarrier(carrier: PopopxMeshBridgeCarrier): String? =

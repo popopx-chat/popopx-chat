@@ -79,9 +79,28 @@ INJECT_MODE=0
 if [ -n "${POPOPX_PRESET_NODES_ENV:-}" ] || [ -f "$REPO_ROOT/local/private-servers/preset-nodes.env" ]; then
   INJECT_MODE=1
 fi
-# The ICE (STUN/TURN) table rides in the same glue library: an injected build must carry the
-# relay configuration (D2), while a public build must carry no relay records at all.
-if [ "$INJECT_MODE" -eq 1 ]; then ICE_MODE=injected; else ICE_MODE=fallback; fi
+# The ICE (STUN/TURN) table is injected from the operator Local.xcconfig whenever one is
+# available (POPOPX_ICE_XCCONFIG overrides the candidate search), independently of nodes.
+# A node-injected build must also carry relay records (D2), while a public clone keeps the
+# empty fallback with no relay records at all.
+ICE_CONFIG_FILE="$(popopx_ice_config_path)"
+if [ -n "${POPOPX_ICE_XCCONFIG:-}" ] && [ ! -f "$ICE_CONFIG_FILE" ]; then
+  echo "error: POPOPX_ICE_XCCONFIG points at missing $ICE_CONFIG_FILE" >&2
+  exit 2
+fi
+ICE_INJECT=0
+if [ -n "$ICE_CONFIG_FILE" ]; then
+  if [ ! -f "$ICE_CONFIG_FILE" ]; then
+    echo "error: ICE config candidate is missing at $ICE_CONFIG_FILE" >&2
+    exit 2
+  fi
+  ICE_INJECT=1
+fi
+if [ "$INJECT_MODE" -eq 1 ] && [ "$ICE_INJECT" -eq 0 ]; then
+  echo "error: injected preset nodes require a call relay ICE config (D2); set POPOPX_ICE_XCCONFIG or provide Local.xcconfig" >&2
+  exit 1
+fi
+if [ "$ICE_INJECT" -eq 1 ]; then ICE_MODE=injected; else ICE_MODE=fallback; fi
 
 # Absolute paths on purpose: the gradle step below runs from apps/multiplatform, and the EXIT trap must
 # still find the same files if that step fails.

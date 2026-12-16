@@ -643,7 +643,9 @@ class PopopxDirectMeshFallbackTest {
     val pair = pair()
     try {
       pair.start()
-      val sentBefore = pair.wireA.sent.size
+      // pair.start() returns once the peer key is recorded; an in-flight Noise XX reply may still land on the wire.
+      fun dataPackets() = pair.wireA.packets().count { it.type != PopopxMeshMessageType.NOISE_HANDSHAKE.wireValue }
+      val sentBefore = dataPackets()
       val unknown = link(45L, "ab".repeat(32), updated = 1L)
       assertFailsWith<IllegalArgumentException> {
         PopopxDirectMeshChat.sendOverMesh(pair.a, unknown, "nobody home", messageId = "unknown-1")
@@ -652,7 +654,7 @@ class PopopxDirectMeshFallbackTest {
       assertFailsWith<IllegalArgumentException> {
         PopopxDirectMeshChat.sendOverMesh(pair.a, invalid, "bad", messageId = "invalid-1")
       }
-      assertEquals(sentBefore, pair.wireA.sent.size)
+      assertEquals(sentBefore, dataPackets())
     } finally {
       pair.stop()
     }

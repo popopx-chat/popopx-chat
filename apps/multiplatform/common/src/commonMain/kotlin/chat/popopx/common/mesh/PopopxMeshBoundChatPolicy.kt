@@ -32,6 +32,16 @@ object PopopxMeshBoundChatPolicy {
   fun isMeshBound(meshEnabled: Boolean, contactId: Long, links: List<PopopxMeshContactLink>): Boolean =
     meshEnabled && newestValidLink(contactId, links) != null
 
+  fun smpSendable(chatInfo: ChatInfo?): Boolean {
+    val contact = (chatInfo as? ChatInfo.Direct)?.contact ?: return false
+    return contact.active &&
+      contact.sndReady &&
+      !contact.sendMsgToConnect &&
+      !contact.nextAcceptContactRequest &&
+      contact.activeConn?.connDisabled != true &&
+      contact.activeConn?.connectionStats?.ratchetSyncSendProhibited != true
+  }
+
   fun stateFor(
     chatInfo: ChatInfo?,
     meshEnabled: Boolean,
@@ -51,13 +61,7 @@ object PopopxMeshBoundChatPolicy {
       )
     }
     val bound = isMeshBound(meshEnabled, contact.contactId, links)
-    val smpSendable =
-      contact.active &&
-        contact.sndReady &&
-        !contact.sendMsgToConnect &&
-        !contact.nextAcceptContactRequest &&
-        contact.activeConn?.connDisabled != true &&
-        contact.activeConn?.connectionStats?.ratchetSyncSendProhibited != true
+    val smpSendable = smpSendable(chatInfo)
     val preferMesh = bound && (!smpSendable || route != PopopxChatTransport.ONLINE || peerInRange)
     val replacedByConnectFlow =
       (contact.nextConnectPrepared && contact.preparedContact != null) || contact.nextAcceptContactRequest

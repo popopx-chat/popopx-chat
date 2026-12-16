@@ -66,6 +66,27 @@ EOF
   return 0
 }
 
+# Prints the operator ICE xcconfig path, or nothing when no candidate exists. The candidate order
+# matches scripts/preset-nodes/generate_ice.py; an explicit POPOPX_ICE_XCCONFIG wins even when the
+# file is missing so callers fail fast instead of silently falling back to an empty relay table.
+popopx_ice_config_path() {
+  if [ -n "${POPOPX_ICE_XCCONFIG:-}" ]; then
+    printf '%s\n' "$POPOPX_ICE_XCCONFIG"
+    return 0
+  fi
+  local candidate
+  for candidate in \
+    "$REPO_ROOT/local/private-servers/overrides/apps/ios/Local.xcconfig" \
+    "$REPO_ROOT/apps/ios/Local.xcconfig" \
+    "$REPO_ROOT/../popopx-chat/apps/ios/Local.xcconfig"; do
+    if [ -f "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 0
+}
+
 # Hard gate for the packaged ICE (STUN/TURN) obfuscation table: decode the generated arrays
 # straight out of the glue library's ELF symbol table (the payload is XOR-obfuscated at rest,
 # so strings never see it) and assert the build is in the state it claims. injected: marker=1,
