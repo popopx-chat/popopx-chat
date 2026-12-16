@@ -96,7 +96,15 @@ public protocol PopopxSMPChatCore: PopopxOfflineChatCore {
     /// Waits until the SMP server has taken the message. Throwing means no ACK, and the router then
     /// falls back to the mesh or to `unacknowledgedMeshMessages`; it never retries on its own, because
     /// the chat core owns SMP's own retry queue.
-    func sendTextOverSMP(_ request: PopopxSMPSendRequest) async throws -> PopopxSMPAck
+    ///
+    /// `onSharedMessageId` fires as soon as the core has minted the `itemSharedMsgId` that the SMP
+    /// wire carries, before this call returns. The router launches the near-field BLE companion from
+    /// that callback while the SMP request is still in flight instead of waiting for settlement or
+    /// the 3-second deadline.
+    func sendTextOverSMP(
+        _ request: PopopxSMPSendRequest,
+        onSharedMessageId: @escaping @Sendable (String) -> Void
+    ) async throws -> PopopxSMPAck
 
     /// Target SMP queue header for a bound contact, when the band has one cached. Nil keeps the mesh
     /// envelope free of a bridge attachment.
@@ -112,6 +120,10 @@ public protocol PopopxSMPChatCore: PopopxOfflineChatCore {
 }
 
 public extension PopopxSMPChatCore {
+    func sendTextOverSMP(_ request: PopopxSMPSendRequest) async throws -> PopopxSMPAck {
+        try await sendTextOverSMP(request, onSharedMessageId: { _ in })
+    }
+
     func bridgeDeliveryHeader(forContactId contactId: Int64) async -> PopopxMeshSMPDeliveryHeader? { nil }
     func isLocalMeshOnly(contactId: Int64) async -> Bool { false }
     func isAnonymousBridgeAllowed() async -> Bool { true }
@@ -511,6 +523,10 @@ public actor PopopxMessageRouter {
         var peerMeshPublicKeyHex: String?
         var nearFieldPeerMeshPublicKeyHex: String?
         var sentOverMesh = false
+        /// One near-field companion per message: set before its task is spawned so the early
+        /// shared-id callback, the ACK/failure path and the 3-second deadline cannot race a second
+        /// BLE copy.
+        var nearFieldCompanionAttempted = false
         var nearFieldCompanionInFlight = false
         var reroutedOverSMP = false
         var queued = false
@@ -560,6 +576,7 @@ public actor PopopxMessageRouter {
     public internal(set) var unacknowledgedMeshMessages: [String: PopopxPendingMeshMessage] = [:]
 
     private var attempts: [String: Attempt] = [:]
+    private var nearFieldCompanionTasks: [String: Task<Bool, Never>] = [:]
     private var deadlineTasks: [String: Task<Void, Never>] = [:]
     private var offlineRecords: [String: [PopopxMeshOfflineRecord]] = [:]
     private struct SMPSettlement: Sendable {
@@ -1257,14 +1274,20 @@ public actor PopopxMessageRouter {
         }
         if allowParallelMesh, let attempt = attempts[messageId], attempt.nearFieldCompanionInFlight,
            let peer = attempt.nearFieldPeerMeshPublicKeyHex {
-            let outcome = PopopxRouteOutcome.smpUnacknowledgedMeshParallel(
-                contactId: contactId,
-                peerMeshPublicKeyHex: peer
-            )
-            publishStatus(for: outcome)
-            return PopopxRoutedMessage(
-                messageId: messageId, target: target, outcome: outcome, bluetooth: prediction
-            )
+            if let task = nearFieldCompanionTasks[messageId] {
+                _ = await task.value
+            }
+            if let latest = attempts[messageId], latest.sentOverMesh {
+                let sentPeer = latest.peerMeshPublicKeyHex ?? peer
+                let outcome = PopopxRouteOutcome.smpUnacknowledgedMeshParallel(
+                    contactId: contactId,
+                    peerMeshPublicKeyHex: sentPeer
+                )
+                publishStatus(for: outcome)
+                return PopopxRoutedMessage(
+                    messageId: messageId, target: target, outcome: outcome, bluetooth: prediction
+                )
+            }
         }
         if allowParallelMesh, let attempt = attempts[messageId], !attempt.sentOverMesh, !attempt.queued,
            let peer = attempt.nearFieldPeerMeshPublicKeyHex,
@@ -1332,8 +1355,9 @@ public actor PopopxMessageRouter {
         return nil
     }
 
-    /// Sends the bridge-less direct copy with the cross-channel id while SMP is in flight or just
-    /// handed off. The receiver's shared deduplicator drops whichever copy arrives second.
+    /// Sends the bridge-less direct copy with the cross-channel id from a path that is already
+    /// awaiting the send (3-second deadline or late ACK fallback). The early shared-id callback uses
+    /// `dispatchNearFieldCompanionEarly` instead so the BLE copy leaves while SMP is still in flight.
     @discardableResult
     private func sendNearFieldCompanion(
         messageId: String,
@@ -1343,8 +1367,77 @@ public actor PopopxMessageRouter {
         contactId: Int64
     ) async -> Bool {
         guard let attempt = attempts[messageId], !attempt.sentOverMesh, !attempt.queued,
-              !attempt.nearFieldCompanionInFlight else { return false }
+              !attempt.nearFieldCompanionAttempted, !attempt.nearFieldCompanionInFlight else { return false }
+        attempts[messageId]?.nearFieldCompanionAttempted = true
         attempts[messageId]?.nearFieldCompanionInFlight = true
+        let task = makeNearFieldCompanionTask(
+            messageId: messageId,
+            envelopeId: envelopeId,
+            text: text,
+            peerMeshPublicKeyHex: peerMeshPublicKeyHex,
+            contactId: contactId
+        )
+        nearFieldCompanionTasks[messageId] = task
+        return await task.value
+    }
+
+    /// Starts the companion from the host's early `itemSharedMsgId` callback without waiting for the
+    /// SMP call to settle. State is claimed before the task is spawned, so the later ACK, failure and
+    /// timeout paths cannot launch a second BLE copy.
+    private func dispatchNearFieldCompanionEarly(
+        messageId: String,
+        contactId: Int64,
+        sharedMsgId: String
+    ) {
+        let wireId = sharedMsgId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wireId.isEmpty else { return }
+        guard let attempt = attempts[messageId],
+              let peer = attempt.nearFieldPeerMeshPublicKeyHex,
+              !attempt.sentOverMesh, !attempt.queued,
+              !attempt.nearFieldCompanionAttempted, !attempt.nearFieldCompanionInFlight else { return }
+        attempts[messageId]?.nearFieldCompanionAttempted = true
+        attempts[messageId]?.nearFieldCompanionInFlight = true
+        let text = attempt.text
+        let resolvedContactId = attempt.contactId ?? contactId
+        PopopxMeshLog.route.notice(
+            "PopopxMessageRouter ⚡ near-field BLE companion dispatched early wire_id=\(wireId.prefix(8), privacy: .public) router_id=\(messageId.prefix(8), privacy: .public) shared=1 to \(peer.prefix(8), privacy: .public) while SMP is in flight"
+        )
+        nearFieldCompanionTasks[messageId] = makeNearFieldCompanionTask(
+            messageId: messageId,
+            envelopeId: wireId,
+            text: text,
+            peerMeshPublicKeyHex: peer,
+            contactId: resolvedContactId
+        )
+    }
+
+    private func makeNearFieldCompanionTask(
+        messageId: String,
+        envelopeId: String,
+        text: String,
+        peerMeshPublicKeyHex: String,
+        contactId: Int64
+    ) -> Task<Bool, Never> {
+        Task { [weak self] in
+            guard let self else { return false }
+            return await self.performNearFieldCompanion(
+                messageId: messageId,
+                envelopeId: envelopeId,
+                text: text,
+                peerMeshPublicKeyHex: peerMeshPublicKeyHex,
+                contactId: contactId
+            )
+        }
+    }
+
+    @discardableResult
+    private func performNearFieldCompanion(
+        messageId: String,
+        envelopeId: String,
+        text: String,
+        peerMeshPublicKeyHex: String,
+        contactId: Int64
+    ) async -> Bool {
         let sent = await sendOverMesh(
             messageId: messageId,
             envelopeId: envelopeId,
@@ -1355,6 +1448,7 @@ public actor PopopxMessageRouter {
             isNearFieldCompanion: true
         )
         attempts[messageId]?.nearFieldCompanionInFlight = false
+        nearFieldCompanionTasks[messageId] = nil
         if sent != nil {
             PopopxMeshLog.route.notice(
                 "PopopxMessageRouter ⚡ near-field BLE companion sent wire_id=\(envelopeId.prefix(8), privacy: .public) router_id=\(messageId.prefix(8), privacy: .public) shared=\(envelopeId == messageId ? 0 : 1, privacy: .public) to \(peerMeshPublicKeyHex.prefix(8), privacy: .public) alongside SMP, smp_bridge=0"
@@ -1522,7 +1616,16 @@ public actor PopopxMessageRouter {
             let sharedMsgId: String?
             do {
                 let ack = try await core.sendTextOverSMP(
-                    PopopxSMPSendRequest(messageId: messageId, contactId: contactId, text: text)
+                    PopopxSMPSendRequest(messageId: messageId, contactId: contactId, text: text),
+                    onSharedMessageId: { [weak self] sharedMsgId in
+                        Task { [weak self] in
+                            await self?.dispatchNearFieldCompanionEarly(
+                                messageId: messageId,
+                                contactId: contactId,
+                                sharedMsgId: sharedMsgId
+                            )
+                        }
+                    }
                 )
                 // An ACK for a different id is not an ACK for this one: the adapter is promised to
                 // carry the id verbatim, and a channel that loses it cannot be trusted to deliver.
@@ -1606,6 +1709,9 @@ public actor PopopxMessageRouter {
         guard acked else {
             // The public network refused it after all. The mesh takes the message if it can and the
             // queue if it cannot — but a copy already on the radio is not a copy to re-send.
+            if let task = nearFieldCompanionTasks[messageId] {
+                _ = await task.value
+            }
             if let attempt = attempts[messageId], !attempt.sentOverMesh, !attempt.queued {
                 if let peer = attempt.nearFieldPeerMeshPublicKeyHex {
                     _ = await sendNearFieldCompanion(

@@ -143,11 +143,21 @@ actor FakeSMPCore: PopopxSMPChatCore {
         throw FakeSMPError(description: "the router must not accept a pairing")
     }
 
-    func sendTextOverSMP(_ request: PopopxSMPSendRequest) async throws -> PopopxSMPAck {
+    func sendTextOverSMP(
+        _ request: PopopxSMPSendRequest,
+        onSharedMessageId: @escaping @Sendable (String) -> Void
+    ) async throws -> PopopxSMPAck {
         requests.append(request)
         if refuses { throw FakeSMPError(description: "no ack") }
-        if let hold { await hold.wait() }
         let messageId = wrongIdInAck ? Self.foreignMessageId : request.messageId
+        // The host hands the router the core-minted shared id as soon as the send starts; the ACK
+        // itself may still be held below, modeling a slow SMP network path.
+        if !wrongIdInAck,
+           let raw = sharedMsgIds[request.messageId]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty {
+            onSharedMessageId(raw)
+        }
+        if let hold { await hold.wait() }
         return PopopxSMPAck(
             messageId: messageId,
             contactId: request.contactId,
@@ -622,6 +632,7 @@ struct PopopxMessageRouterTests {
         )
         #expect(routed.outcome == .smpAcknowledged(contactId: 91))
         #expect(await parts.core.sentMessageIds == [messageId])
+        try await settled { await parts.outbound.sentMessageIds == [sharedMsgId] }
         #expect(
             await parts.outbound.sentMessageIds == [sharedMsgId],
             "the BLE companion uses the core itemSharedMsgId that the SMP wire carries"
@@ -716,8 +727,8 @@ struct PopopxMessageRouterTests {
         #expect(await parts.outbound.observedSessionProbes.isEmpty)
     }
 
-    @Test("Near-field race: slow SMP keeps one bridge-less companion instead of adding a bridged fallback")
-    func nearFieldActiveSessionSlowSMPDoesNotDoubleSendBridge() async throws {
+    @Test("Near-field race: early shared id dispatches BLE while SMP and its deadline are still held")
+    func nearFieldEarlySharedIDDispatchesWhileSMPHeld() async throws {
         let sandbox = try MeshTestSandbox()
         defer { sandbox.reset() }
         let store = try sandbox.makeStore()
@@ -728,6 +739,7 @@ struct PopopxMessageRouterTests {
             online: true,
             reachable: [hex],
             heldACK: true,
+            ackInTime: true,
             activeSessions: [hex]
         )
         defer { parts.openLatches() }
@@ -738,12 +750,29 @@ struct PopopxMessageRouterTests {
         await parts.outbound.setBridgeSealer(PopopxMeshIdentity.generate())
 
         let messageId = "id-nearfield-slow"
-        let routed = await router.send(
-            PopopxOutboundMessage(messageId: messageId, target: .contactId(94), text: "weak smp near field")
-        )
-        #expect(routed.outcome == .smpUnacknowledgedMeshParallel(contactId: 94, peerMeshPublicKeyHex: hex))
+        let sharedMsgId = "AAECAwQFBgcICQoL"
+        await parts.core.setSharedMsgIds([messageId: sharedMsgId])
+        let sendTask = Task {
+            await router.send(
+                PopopxOutboundMessage(messageId: messageId, target: .contactId(94), text: "weak smp near field")
+            )
+        }
+
+        // Both latches stay closed: the SMP ACK is held and the 3-second deadline is parked. Seeing
+        // the companion here proves it launched from the early shared-id callback, not settlement.
+        try await settled { await parts.outbound.sentMessageIds == [sharedMsgId] }
         #expect(await parts.core.sentMessageIds == [messageId])
-        #expect(await parts.outbound.sentMessageIds == [messageId], "the companion copy is the only mesh send")
+        #expect(await parts.outbound.sentMessageIds == [sharedMsgId], "the BLE copy uses the early shared id")
+        #expect(await parts.outbound.envelopes.count == 1)
+        #expect(await parts.outbound.lastEnvelope?.smpBridge == nil)
+        #expect(await parts.outbound.bridgeCiphertextCallCount() == 0)
+
+        // Let the timeout expire now: the already-dispatched companion must satisfy the parallel
+        // outcome without adding a second or bridged copy.
+        parts.clockGate?.openNow()
+        let routed = await sendTask.value
+        #expect(routed.outcome == .smpUnacknowledgedMeshParallel(contactId: 94, peerMeshPublicKeyHex: hex))
+        #expect(await parts.outbound.sentMessageIds == [sharedMsgId], "the companion copy is the only mesh send")
         #expect(await parts.outbound.envelopes.count == 1)
         #expect(await parts.outbound.lastEnvelope?.smpBridge == nil)
         #expect(await parts.outbound.bridgeCiphertextCallCount() == 0)

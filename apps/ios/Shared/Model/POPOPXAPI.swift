@@ -3979,7 +3979,10 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
     /// and the row is inserted into the open conversation exactly the way `ComposeView` inserts it after
     /// a send of its own — a fallback that silently disappears from the timeline is worse than one that
     /// visibly failed.
-    func sendTextOverSMP(_ request: PopopxSMPSendRequest) async throws -> PopopxSMPAck {
+    func sendTextOverSMP(
+        _ request: PopopxSMPSendRequest,
+        onSharedMessageId: @escaping @Sendable (String) -> Void
+    ) async throws -> PopopxSMPAck {
         let composed = ComposedMessage(msgContent: .text(request.text))
         guard let items = await apiSendMessages(
             type: .direct,
@@ -3989,6 +3992,13 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
         ), !items.isEmpty else {
             throw PopopxMeshChatCoreError.smpSendFailed(messageId: request.messageId, contactId: request.contactId)
         }
+        // The core-generated `itemSharedMsgId` is the one id the SMP wire actually carries. Hand it to
+        // the router immediately, before UI insertion and before returning the ACK, so the near-field
+        // BLE companion is dispatched in parallel with the still-open SMP send.
+        let rawSharedMsgId = items.first?.meta.itemSharedMsgId?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let sharedMsgId = (rawSharedMsgId?.isEmpty == false) ? rawSharedMsgId : nil
+        if let sharedMsgId { onSharedMessageId(sharedMsgId) }
         await MainActor.run {
             let m = ChatModel.shared
             guard let chat = m.getContactChat(request.contactId) else { return }
@@ -4001,11 +4011,6 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
         // and the local row this send just created, which is what the app's own list knows. module 5 keeps
         // the pair and module 7's merger collapses the offline copy against this row when the fallback
         // lands, so the recovered message is one bubble, not a bubble plus a strip row (ruling 1).
-        // The core-generated `itemSharedMsgId` is the one id the SMP wire actually carries; the
-        // near-field BLE companion uses it so both channels name the same message.
-        let rawSharedMsgId = items.first?.meta.itemSharedMsgId?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let sharedMsgId = (rawSharedMsgId?.isEmpty == false) ? rawSharedMsgId : nil
         PopopxMeshLog.route.notice(
             "PopopxMessageRouter 🔗 SMP send router_id=\(request.messageId.prefix(8), privacy: .public) app_item=\(items.first.map { String($0.id) } ?? "nil", privacy: .public) shared_msg_id=\(sharedMsgId.map { String($0.prefix(8)) } ?? "nil", privacy: .public)"
         )
