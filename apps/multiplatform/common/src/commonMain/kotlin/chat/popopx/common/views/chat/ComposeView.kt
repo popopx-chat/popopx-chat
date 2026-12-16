@@ -669,9 +669,28 @@ fun ComposeView(
       val link = PopopxMeshBoundChatPolicy.newestValidLink(contactId, freshLinks)
       val fingerprint = link?.meshFingerprint?.let { PopopxMeshFingerprint.normalize(it) }
       val activeMeshRoute = fingerprint != null && engine?.isFingerprintInRange(fingerprint) == true
+      val localMeshOnly = PopopxMeshAdvancedSettings().localMeshOnly(contactId)
+      val smpOnline =
+        PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value) &&
+          PopopxMeshBoundChatPolicy.smpSendable(cInfo)
+      val activeReverseBridge =
+        !smpOnline && !localMeshOnly && !activeMeshRoute &&
+          runCatching { PopopxReverseMeshRuntime.shared.hasActiveReverseBridge() }.getOrDefault(false)
+      val meshNeighbour =
+        !smpOnline && !localMeshOnly && !activeMeshRoute && !activeReverseBridge &&
+          runCatching { engine?.hasMeshNeighbour() == true }.getOrDefault(false)
+      val bridgeUplink =
+        PopopxDualPathPolicy.offlineBridgeUplink(
+          smpOnline = smpOnline,
+          localMeshOnly = localMeshOnly,
+          meshBound = PopopxMeshBoundChatPolicy.isMeshBound(meshEnabled, contactId, freshLinks),
+          activeMeshRoute = activeMeshRoute,
+          hasActiveReverseBridge = activeReverseBridge,
+          hasMeshNeighbour = meshNeighbour,
+        )
       val peerInRange = activeMeshRoute || popopxActiveMeshBinding.peerInRange
       val route =
-        if (peerInRange) PopopxChatTransport.MESH_NEARBY else popopxActiveMeshBinding.route
+        if (peerInRange || bridgeUplink) PopopxChatTransport.MESH_NEARBY else popopxActiveMeshBinding.route
       val meshState =
         PopopxMeshBoundChatPolicy.stateFor(
           chatInfo = cInfo,
@@ -681,10 +700,13 @@ fun ComposeView(
           peerInRange = peerInRange,
         )
       if (meshState.meshBound) {
-        val localMeshOnly = PopopxMeshAdvancedSettings().localMeshOnly(contactId)
-        val smpOnline =
-          PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value) &&
-            PopopxMeshBoundChatPolicy.smpSendable(cInfo)
+        if (bridgeUplink) {
+          Log.i(
+            "POPOPX_MESH",
+            "offline_bridge_uplink contact=$contactId reverse_bridge=${if (activeReverseBridge) 1 else 0} " +
+              "neighbour=${if (meshNeighbour) 1 else 0} reply_beacon=${if (activeReverseBridge) 1 else 0}",
+          )
+        }
         val sendRoute =
           PopopxDualPathPolicy.choose(
             smpOnline = smpOnline,
@@ -715,6 +737,7 @@ fun ComposeView(
                 PopopxSendRoute.SMP_ONLY -> null
               }
             } catch (e: Throwable) {
+              Log.w("POPOPX_MESH", "mesh_send_failed route=$sendRoute reason=${e::class.simpleName}")
               null
             }
             if (sent != null) {

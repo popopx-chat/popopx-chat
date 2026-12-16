@@ -16,6 +16,7 @@ import chat.popopx.common.mesh.PopopxMeshContactLink
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshSecretStore
+import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatModel
 import kotlinx.coroutines.delay
@@ -50,7 +51,15 @@ fun rememberPopopxMeshChatBinding(chatInfo: ChatInfo?, chatModel: ChatModel): Po
         val freshLinks = PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forContact(contactId)
         val online = PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value)
         val engine = PopopxMeshKillSwitch.shared.engine()
-        val routeValue = PopopxDirectMeshChat.routeForContact(online, online, freshLinks) { fingerprint ->
+        val bridgeUplinkAvailable = !online &&
+          (runCatching { PopopxReverseMeshRuntime.shared.hasActiveReverseBridge() }.getOrDefault(false) ||
+            runCatching { engine?.hasMeshNeighbour() == true }.getOrDefault(false))
+        val routeValue = PopopxDirectMeshChat.routeForContact(
+          online,
+          online,
+          freshLinks,
+          bridgeUplinkAvailable = bridgeUplinkAvailable,
+        ) { fingerprint ->
           engine?.isFingerprintInRange(fingerprint) == true
         }
         val fingerprint =

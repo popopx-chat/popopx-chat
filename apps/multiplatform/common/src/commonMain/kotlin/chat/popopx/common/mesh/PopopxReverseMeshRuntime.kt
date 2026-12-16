@@ -231,6 +231,12 @@ class PopopxReverseMeshRuntime(
   }
 
   /**
+   * True while this node is offline with a live beacon registered to a trusted bridge, i.e. an
+   * outbound bridge envelope can carry `reply_beacon` so the remote side can answer back.
+   */
+  fun hasActiveReverseBridge(now: Long = nowMillis()): Boolean = outboundReplyBeacon(now) != null
+
+  /**
    * One island registration pass: no public network path, a trusted peer observed within 1..5 hops and
    * a delivery header that names a queue, then a `PPXREV1_REG:` control frame. Refreshed beacons carry
    * a fresh nonce; an already-sent live beacon is not replayed.

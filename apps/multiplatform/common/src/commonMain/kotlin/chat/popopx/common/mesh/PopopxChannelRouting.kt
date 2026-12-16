@@ -17,20 +17,22 @@ data class PopopxChannelRouteInput(
   val relayReachable: Boolean,
   val boundMeshFingerprint: String?,
   val meshPeerInRange: Boolean,
+  val meshBridgeUplink: Boolean = false,
 )
 
 /**
  * Zero-confirmation online-to-mesh fallback rule:
  * - online + SMP relay reachable -> always ONLINE (network recovery switches back automatically);
- * - offline or relay unreachable + contact has a valid scanned `mesh_fp` + peer is in BLE range ->
- *   MESH_NEARBY in the same chat window, with no prompt;
+ * - offline or relay unreachable + contact has a valid scanned `mesh_fp` + (peer is in BLE range
+ *   or another neighbour / live reverse bridge can carry a bridge uplink) -> MESH_NEARBY in the
+ *   same chat window, with no prompt;
  * - otherwise OFFLINE.
  */
 object PopopxChannelRoutingPolicy {
   fun route(input: PopopxChannelRouteInput): PopopxChatTransport {
     if (input.networkOnline && input.relayReachable) return PopopxChatTransport.ONLINE
     val fingerprint = PopopxMeshFingerprint.normalize(input.boundMeshFingerprint)
-    return if (fingerprint != null && input.meshPeerInRange) {
+    return if (fingerprint != null && (input.meshPeerInRange || input.meshBridgeUplink)) {
       PopopxChatTransport.MESH_NEARBY
     } else {
       PopopxChatTransport.OFFLINE

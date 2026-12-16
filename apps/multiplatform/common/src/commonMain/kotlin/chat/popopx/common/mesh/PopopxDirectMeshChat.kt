@@ -51,6 +51,24 @@ object PopopxDualPathPolicy {
     if (activeMeshRoute) return PopopxSendRoute.MESH_ONLY
     return if (smpOnline) PopopxSendRoute.SMP_ONLY else PopopxSendRoute.MESH_ONLY
   }
+
+  /**
+   * Offline bridge uplink for a mesh-bound direct chat whose target is out of direct BLE range
+   * (`peerOutOfRange`): while offline, not pinned to `localMeshOnly` and with a live reverse bridge
+   * or another mesh neighbour at hand, the envelope still leaves over the mesh as a bridge handoff
+   * carrying `smpBridge` and `reply_beacon` instead of being parked.
+   */
+  fun offlineBridgeUplink(
+    smpOnline: Boolean,
+    localMeshOnly: Boolean,
+    meshBound: Boolean,
+    activeMeshRoute: Boolean,
+    hasActiveReverseBridge: Boolean,
+    hasMeshNeighbour: Boolean,
+  ): Boolean {
+    if (!meshBound || smpOnline || localMeshOnly || activeMeshRoute) return false
+    return hasActiveReverseBridge || hasMeshNeighbour
+  }
 }
 
 /**
@@ -82,6 +100,7 @@ object PopopxDirectMeshChat {
     networkOnline: Boolean,
     relayReachable: Boolean,
     links: List<PopopxMeshContactLink>,
+    bridgeUplinkAvailable: Boolean = false,
     peerInRange: suspend (String) -> Boolean,
   ): PopopxChatTransport {
     val fingerprint = newestLink(links)?.meshFingerprint
@@ -93,6 +112,7 @@ object PopopxDirectMeshChat {
         relayReachable = relayReachable,
         boundMeshFingerprint = fingerprint,
         meshPeerInRange = inRange,
+        meshBridgeUplink = !online && bridgeUplinkAvailable,
       )
     )
   }

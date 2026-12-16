@@ -3,7 +3,9 @@ package chat.popopx.app.mesh
 import chat.popopx.common.mesh.PopopxCarrierSqlResult
 import chat.popopx.common.mesh.PopopxCarrierSqlExecutor
 import chat.popopx.common.mesh.PopopxDirectMeshChat
+import chat.popopx.common.mesh.PopopxDualPathPolicy
 import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
+import chat.popopx.common.mesh.PopopxMeshBindingStore
 import chat.popopx.common.mesh.PopopxMeshBridgeContact
 import chat.popopx.common.mesh.PopopxMeshBridgeCrypto
 import chat.popopx.common.mesh.PopopxMeshBridgeHeaderBuilder
@@ -1417,6 +1419,193 @@ class PopopxReverseMeshBridgeTest {
     } finally {
       responderEngine.shutdown()
       responderScope.cancel()
+    }
+  }
+
+  @Test
+  fun offlineIslandOutOfRangeSendsBridgeEnvelopeWithReplyBeaconThroughNeighbour() = runBlocking {
+    val vector = loadVector()
+    val islandPrivHex = vector.getValue("island_priv_hex")
+    val responderPrivHex = vector.getValue("sender_priv_hex")
+    val islandIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(islandPrivHex)))
+    val responderIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(responderPrivHex)))
+    val bridgeSeedHex = "c2".repeat(32)
+    val bridgeIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(bridgeSeedHex)))
+    val islandHex = islandIdentity.meshPublicKeyHex
+    val bridgeHex = bridgeIdentity.meshPublicKeyHex
+    val beaconId = "beacon-uplink-0001"
+    val relayAddress = "smp://relay.popopx.test"
+    val queueId = "queue-uplink"
+    val responderFingerprint = responderIdentity.meshFingerprintHex
+    var now = 1_799_999_500_000L
+
+    val wireBridge = DuplexMeshWire(mtu = 4096)
+    val wireIsland = DuplexMeshWire(mtu = 4096)
+    wireBridge.peer = wireIsland
+    wireIsland.peer = wireBridge
+    val deliverer = RecordingBridgeDeliverer()
+    val bridgeService = PopopxMeshBridgeService(
+      enabledProvider = { true },
+      onlineProvider = { true },
+      deliverer = deliverer,
+    )
+    val bridgeEngine = newEngine(fixedSecrets(bridgeSeedHex), wireBridge, { now }, bridgeService)
+    val islandSecrets = fixedSecrets(islandPrivHex)
+    // The remote target is bound in the identity map but never sighted on a BLE link.
+    assertNotNull(
+      PopopxMeshBindingStore(islandSecrets).bind(
+        responderIdentity.meshPublicKeyHex,
+        "Remote",
+        now,
+        contactId = 77L,
+      )
+    )
+    val islandEngine = newEngine(islandSecrets, wireIsland, { now }, bridgeService)
+    val responderEngine = newEngine(
+      fixedSecrets(responderPrivHex),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    assertFalse(islandEngine.hasMeshNeighbour(), "no neighbour before any link exists")
+
+    val islandScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val islandAdvanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties()))
+    assertTrue(islandAdvanced.setIsTrustedReverseBridge(bridgeHex, true))
+    var islandNonceCounter = 0
+    val islandBeacons = PopopxReverseIslandBeacons(
+      nowMillis = { now },
+      beaconIdGenerator = { beaconId },
+      nonceGenerator = {
+        islandNonceCounter += 1
+        ByteArray(16) { index -> if (index == 0) islandNonceCounter.toByte() else 0x44 }
+      },
+      ttlSec = 1_800,
+    )
+    val islandHeader = PopopxMeshSMPDeliveryHeader(relayAddress, "peer-island", queueId)
+    val islandRuntime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = islandBeacons,
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = islandAdvanced,
+      nowMillis = { now },
+      networkOnline = { false },
+      trustedBridgeHeader = { meshHex -> if (meshHex == bridgeHex) islandHeader else null },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { islandEngine },
+      scope = islandScope,
+    )
+
+    try {
+      islandRuntime.attach(islandEngine)
+      bridgeEngine.start("Bridge")
+      islandEngine.start("Island")
+      bridgeEngine.beginHandshake(islandEngine.localMeshPublicKeyHex)
+      withTimeout(5_000) {
+        while (islandEngine.meshPublicKeyHexForFingerprint(bridgeEngine.localMeshFingerprintHex) == null) delay(10)
+      }
+      assertTrue(islandEngine.hasMeshNeighbour(), "the trusted bridge peer is a live BLE neighbour")
+      assertFalse(islandEngine.isFingerprintInRange(responderFingerprint), "target is out of direct BLE range")
+      assertEquals(
+        responderIdentity.meshPublicKeyHex,
+        islandEngine.meshPublicKeyHexForFingerprint(responderFingerprint),
+        "a bound target stays resolvable while out of range",
+      )
+
+      assertEquals(1, islandRuntime.tickIsland())
+      assertTrue(islandRuntime.hasActiveReverseBridge(now))
+      val currentBeacon = assertNotNull(islandRuntime.outboundReplyBeacon(now))
+      assertEquals(beaconId, currentBeacon.beaconId)
+      val activeMeshRoute = islandEngine.isFingerprintInRange(responderFingerprint)
+      val hasNeighbour = islandEngine.hasMeshNeighbour()
+      assertTrue(
+        PopopxDualPathPolicy.offlineBridgeUplink(
+          smpOnline = false,
+          localMeshOnly = false,
+          meshBound = true,
+          activeMeshRoute = activeMeshRoute,
+          hasActiveReverseBridge = islandRuntime.hasActiveReverseBridge(now),
+          hasMeshNeighbour = hasNeighbour,
+        ),
+        "an out-of-range island keeps the envelope on the mesh through its neighbour",
+      )
+
+      val contactLink = "https://relay.example/contact#/?smp=smp%3A%2F%2Fpeer-b%40relay.example%2Fqueue"
+      val binding = assertNotNull(
+        PopopxMeshContactLinkStore(FakeMeshSecrets()).bind(
+          77L,
+          responderFingerprint,
+          contactLink,
+          nowMillis = 100L,
+        )
+      )
+      val messageId = vector.getValue("message_id")
+      withTimeout(5_000) {
+        PopopxDirectMeshChat.sendOverMesh(
+          engine = islandEngine,
+          link = binding,
+          text = vector.getValue("text"),
+          messageId = messageId,
+          timestampMillis = now,
+          allowAnonymousBridge = true,
+          replyBeacon = islandRuntime.outboundReplyBeacon(now),
+        )
+      }
+      withTimeout(5_000) {
+        while (deliverer.delivered.none { it.messageId == messageId }) delay(10)
+      }
+      val carried = deliverer.delivered.first { it.messageId == messageId }
+      assertTrue(carried.smpHeader.isValid)
+      assertNotNull(carried.smpHeader.queueID)
+      val bridgePlaintext = assertNotNull(responderEngine.openBridgeCiphertext(carried.ciphertext, carried.messageId))
+      val decodedPayload = assertNotNull(PopopxReverseMeshBridgeCodec.decodeBridgePayload(bridgePlaintext))
+      assertEquals(vector.getValue("text"), decodedPayload.text)
+      assertEquals(currentBeacon, decodedPayload.replyBeacon)
+
+      // Beacon expiry ends the reply-beacon uplink, but the BLE neighbour still carries the envelope.
+      assertFalse(islandRuntime.hasActiveReverseBridge(now + 1_800_000L))
+      assertNull(islandRuntime.outboundReplyBeacon(now))
+      assertTrue(islandEngine.hasMeshNeighbour())
+      assertTrue(
+        PopopxDualPathPolicy.offlineBridgeUplink(
+          smpOnline = false,
+          localMeshOnly = false,
+          meshBound = true,
+          activeMeshRoute = activeMeshRoute,
+          hasActiveReverseBridge = islandRuntime.hasActiveReverseBridge(now),
+          hasMeshNeighbour = hasNeighbour,
+        ),
+        "a neighbour alone keeps the out-of-range uplink",
+      )
+      val neighbourOnlyId = "offline-uplink-neighbour-only-1"
+      withTimeout(5_000) {
+        PopopxDirectMeshChat.sendOverMesh(
+          engine = islandEngine,
+          link = binding,
+          text = "neighbour-only text",
+          messageId = neighbourOnlyId,
+          timestampMillis = now,
+          allowAnonymousBridge = true,
+          replyBeacon = islandRuntime.outboundReplyBeacon(now),
+        )
+      }
+      withTimeout(5_000) {
+        while (deliverer.delivered.none { it.messageId == neighbourOnlyId }) delay(10)
+      }
+      val neighbourCarried = deliverer.delivered.first { it.messageId == neighbourOnlyId }
+      val neighbourPlaintext = assertNotNull(
+        responderEngine.openBridgeCiphertext(neighbourCarried.ciphertext, neighbourCarried.messageId)
+      )
+      assertEquals("neighbour-only text", neighbourPlaintext)
+      val neighbourPayload = assertNotNull(PopopxReverseMeshBridgeCodec.decodeBridgePayload(neighbourPlaintext))
+      assertEquals("neighbour-only text", neighbourPayload.text)
+      assertNull(neighbourPayload.replyBeacon)
+    } finally {
+      runCatching { bridgeEngine.stop() }
+      runCatching { islandEngine.stop() }
+      bridgeEngine.shutdown()
+      islandEngine.shutdown()
+      responderEngine.shutdown()
+      islandScope.cancel()
     }
   }
 }

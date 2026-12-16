@@ -411,6 +411,14 @@ class PopopxMeshEngine(
     record.linkIDs.isNotEmpty() || record.session != null || record.isDirect
   }
 
+  /**
+   * True while any peer holds a live link or session (or was sighted directly), so an outbound
+   * bridge envelope has a neighbour to leave through even when the addressed peer is out of range.
+   */
+  suspend fun hasMeshNeighbour(): Boolean = withContext(dispatcher) {
+    peersByHex.values.any { it.linkIDs.isNotEmpty() || it.session != null || it.isDirect }
+  }
+
   // MARK: - Outbound
 
   /** One envelope, sealed in the Noise session with `meshPublicKeyHex` and put on the radio. */

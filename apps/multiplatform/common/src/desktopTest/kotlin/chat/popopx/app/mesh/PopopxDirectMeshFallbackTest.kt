@@ -116,6 +116,49 @@ class PopopxDirectMeshFallbackTest {
   }
 
   @Test
+  fun offlineOutOfRangeChatRoutesToMeshWhenBridgeUplinkIsAvailable() = runBlocking {
+    val bound = listOf(link(7L, fpA, updated = 100L))
+    var probed = false
+    val uplink = PopopxDirectMeshChat.routeForContact(false, false, bound, bridgeUplinkAvailable = true) {
+      probed = true
+      false
+    }
+    assertEquals(PopopxChatTransport.MESH_NEARBY, uplink)
+    assertTrue(probed)
+    assertEquals(
+      PopopxChatTransport.OFFLINE,
+      PopopxDirectMeshChat.routeForContact(false, false, bound, bridgeUplinkAvailable = false) { false },
+    )
+    // Recovering connectivity returns to the online relay even while a bridge uplink is possible.
+    assertEquals(
+      PopopxChatTransport.ONLINE,
+      PopopxDirectMeshChat.routeForContact(true, true, bound, bridgeUplinkAvailable = true) { false },
+    )
+    // Online radio state with an unreachable relay still falls back to the mesh uplink.
+    assertEquals(
+      PopopxChatTransport.MESH_NEARBY,
+      PopopxDirectMeshChat.routeForContact(true, false, bound, bridgeUplinkAvailable = true) { false },
+    )
+    assertEquals(
+      PopopxChatTransport.OFFLINE,
+      PopopxDirectMeshChat.routeForContact(false, false, emptyList(), bridgeUplinkAvailable = true) { false },
+      "an unbound chat cannot use the mesh uplink",
+    )
+    assertEquals(
+      PopopxChatTransport.MESH_NEARBY,
+      PopopxChannelRoutingPolicy.route(
+        PopopxChannelRouteInput(
+          networkOnline = false,
+          relayReachable = false,
+          boundMeshFingerprint = fpA,
+          meshPeerInRange = false,
+          meshBridgeUplink = true,
+        )
+      ),
+    )
+  }
+
+  @Test
   fun routingPolicyNormalizesTheBoundFingerprintAndReportsNearbyMesh() {
     fun input(networkOnline: Boolean, reachable: Boolean, fp: String?, inRange: Boolean) =
       PopopxChannelRoutingPolicy.route(
