@@ -152,6 +152,8 @@ fun ChatView(
       ModalManager.end.closeModals()
     }
   } else {
+    val popopxMeshBinding = rememberPopopxMeshChatBinding(chatInfo, chatModel)
+    val popopxMeshState = popopxMeshBinding.stateFor(chatInfo)
     val searchText = rememberSaveable { mutableStateOf("") }
     val useLinkPreviews = true
     val composeState = rememberSaveable(saver = ComposeState.saver()) {
@@ -322,7 +324,7 @@ fun ChatView(
                   if (appPlatform.isAndroid && connectInProgressText != null) {
                     ConnectInProgressView(connectInProgressText)
                   }
-                  val connectingText = connectingText(chatInfo)
+                  val connectingText = if (popopxMeshState.suppressConnectPrompt) null else connectingText(chatInfo)
                   if (connectingText != null) {
                     Text(
                       connectingText,
@@ -348,7 +350,8 @@ fun ChatView(
                   ComposeView(
                     rhId = remoteHostId.value, chatModel, chatsCtx, Chat(remoteHostId = chatRh, chatInfo = chatInfo, chatItems = emptyList()), composeState, showCommandsMenu, attachmentOption, popopxBurnSeconds, popopxSecureSeconds,
                     showChooseAttachment = { scope.launch { attachmentBottomSheetState.show() } },
-                    focusRequester = focusRequester
+                    focusRequester = focusRequester,
+                    popopxMeshBinding = popopxMeshBinding
                   )
                 }
               } else {
@@ -888,7 +891,8 @@ fun ChatView(
             showCommandsMenu = showCommandsMenu,
             contentFilter = contentFilter,
             availableContent = availableContent,
-            searchPlaceholder = contentFilter.value?.searchPlaceholder?.let { generalGetString(it) }
+            searchPlaceholder = contentFilter.value?.searchPlaceholder?.let { generalGetString(it) },
+            popopxMeshBound = popopxMeshState.meshBound
           )
         }
       }
@@ -1042,7 +1046,8 @@ fun ChatLayout(
   showCommandsMenu: MutableState<Boolean>,
   contentFilter: MutableState<ContentFilter?>,
   availableContent: State<List<ContentFilter>>,
-  searchPlaceholder: String?
+  searchPlaceholder: String?,
+  popopxMeshBound: Boolean = false
 ) {
   val chatInfo = remember { derivedStateOf { chat.value?.chatInfo } }
   val scope = rememberCoroutineScope()
@@ -1125,6 +1130,7 @@ fun ChatLayout(
                   receiveFile, cancelFile, joinGroup, acceptCall, acceptFeature, openDirectChat, forwardItem,
                   updateContactStats, updateMemberStats, syncContactConnection, syncMemberConnection, findModelChat, findModelMember,
                   setReaction, showItemDetails, markItemsRead, markChatRead, closeSearch, remember { { onComposed(it) } }, developerTools, showViaProxy, contentFilter,
+                  popopxMeshBound = popopxMeshBound,
                 )
               }
               }
@@ -1905,7 +1911,8 @@ fun BoxScope.ChatItemsList(
   onComposed: suspend (chatId: String) -> Unit,
   developerTools: Boolean,
   showViaProxy: Boolean,
-  contentFilter: State<ContentFilter?> = remember { mutableStateOf(null) }
+  contentFilter: State<ContentFilter?> = remember { mutableStateOf(null) },
+  popopxMeshBound: Boolean = false
 ) {
   val chatInfo = chat.chatInfo
   val loadingTopItems = remember { mutableStateOf(false) }
@@ -2411,6 +2418,9 @@ fun BoxScope.ChatItemsList(
     fun chatContext(): String? {
       return when (chatInfo) {
         is ChatInfo.Direct -> {
+          if (popopxMeshBound) {
+            generalGetString(MR.strings.embedded_transport_ble)
+          } else {
           val contact = chatInfo.contact
           val preparedLinkType = contact.preparedContact?.uiConnLinkType
           if (contact.nextConnectPrepared && preparedLinkType != null) {
@@ -2424,6 +2434,7 @@ fun BoxScope.ChatItemsList(
             generalGetString(MR.strings.chat_banner_bot)
           } else {
             generalGetString(MR.strings.chat_banner_your_contact)
+          }
           }
         }
 

@@ -71,6 +71,19 @@ class PopopxCrossChannelDedupTest {
       assertTrue(reloaded.contains("smp-first"))
       assertFalse(reloaded.claim("smp-first"))
       assertEquals(2, reloaded.count())
+
+      // Releasing a failed local delivery lets a retry or the other channel claim it again, including after reload.
+      assertTrue(reloaded.claim("released-id"))
+      reloaded.release("released-id")
+      assertFalse(reloaded.contains("released-id"))
+      val afterRelease = PopopxSharedMessageDeduplicator(
+        fileURL = file,
+        maxAgeSeconds = 10_000,
+        maxCount = 8,
+        nowMillis = { 111L },
+      )
+      assertFalse(afterRelease.contains("released-id"))
+      assertTrue(afterRelease.claim("released-id"))
     } finally {
       file.delete()
     }
@@ -204,6 +217,59 @@ class PopopxCrossChannelDedupTest {
     } finally {
       file.delete()
     }
+  }
+
+  @Test
+  fun meshIngressClaimsEnvelopeBeforePublishingAndReleasesFailedDelivery() = runBlocking {
+    val peer = PopopxMeshIdentity.generate()
+    val keyBytes = requireNotNull(peer.meshPublicKeyHex.meshHexToBytes())
+    val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+    assertNotNull(
+      store.bind(7L, peer.meshFingerprintHex, "https://relay.example.invalid/a#${"A".repeat(43)}", nowMillis = 10L)
+    )
+    val dedup = PopopxSharedMessageDeduplicator.inMemory()
+    val otherChannelClaims = CopyOnWriteArrayList<Boolean>()
+    val delivered = CopyOnWriteArrayList<String>()
+    var accept = true
+    val ingress = PopopxDirectMeshIngress(
+      hub = PopopxMeshEventHub(),
+      links = { store },
+      dedup = dedup,
+      deliver = { _, item ->
+        if (accept) {
+          // The SMP carrier path calls the same ledger while BLE delivery is still in flight.
+          otherChannelClaims.add(dedup.claim(requireNotNull(item.meta.msgUuid)))
+          delivered.add(item.meta.itemText.orEmpty())
+        }
+        accept
+      },
+    )
+    fun inbound(id: String, text: String) = PopopxMeshEvent.Inbound(
+      PopopxMeshInbound(
+        messageId = id,
+        sender = PopopxMeshPeerID.fromPublicKey(keyBytes),
+        senderMeshPublicKey = keyBytes,
+        recipient = null,
+        hopCount = 0,
+        isBroadcast = false,
+        receivedAtMillis = 5_000L,
+        body = PopopxMeshBody.Text(text),
+      )
+    )
+
+    assertTrue(ingress.ingest(inbound("race-mesh-1", "mesh wins")))
+    assertEquals(listOf(false), otherChannelClaims, "the sender id must already be claimed while BLE publishes")
+    assertEquals(listOf("mesh wins"), delivered)
+    assertFalse(dedup.claim("race-mesh-1"))
+    assertFalse(ingress.ingest(inbound("race-mesh-1", "duplicate")))
+
+    accept = false
+    assertFalse(ingress.ingest(inbound("race-retry-1", "retry")))
+    assertFalse(dedup.contains("race-retry-1"), "a failed local delivery must release the claim")
+    accept = true
+    assertTrue(ingress.ingest(inbound("race-retry-1", "retry")))
+    assertTrue(dedup.contains("race-retry-1"))
+    assertEquals(listOf("mesh wins", "retry"), delivered)
   }
 
   @Test

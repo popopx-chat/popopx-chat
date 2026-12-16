@@ -54,6 +54,15 @@ class PopopxSharedMessageDeduplicator(
     return index.contains(key)
   }
 
+  /** Gives back a claim whose local delivery failed, so a retry or the other channel can still take it. */
+  fun release(id: String) = synchronized(lock) {
+    ensureLoaded()
+    val key = normalize(id) ?: return
+    if (!index.remove(key)) return
+    entries.removeAll { it.id == key }
+    persist()
+  }
+
   /** Records an id that was already shown by an older path, so a later mesh/SMP copy is dropped. */
   fun record(id: String, nowMillis: Long = nowMillis()) {
     claim(id, nowMillis)

@@ -377,6 +377,11 @@ class PopopxMeshEngine(
       bytes.size == PopopxMeshIdentity.KEY_BYTE_COUNT &&
         PopopxMeshIdentity.fingerprintHex(bytes) == fingerprint
     }?.meshPublicKeyHex
+      ?: bindingStore.all().firstOrNull { binding ->
+        val bytes = binding.meshPublicKeyHex.meshHexToBytes() ?: return@firstOrNull false
+        bytes.size == PopopxMeshIdentity.KEY_BYTE_COUNT &&
+          PopopxMeshIdentity.fingerprintHex(bytes) == fingerprint
+      }?.meshPublicKeyHex
   }
 
   /** Fingerprint-domain counterpart of [isPeerInRange], for contacts bound from a QR `mesh_fp`. */
@@ -403,30 +408,52 @@ class PopopxMeshEngine(
           "bridge=${normalized.smpBridge != null} local_mesh_only=${normalized.localMeshOnly}",
       )
       val bridge = normalized.smpBridge
+      var bridgeHandedOff = false
       if (bridge != null && !normalized.localMeshOnly) {
-        val bridgeEnvelope = PopopxMeshBridgeEnvelope(
-          messageId = normalized.id,
-          packetId = normalized.packetID,
-          smpHeader = bridge.smpHeader,
-          ciphertext = bridge.ciphertext,
-          payloadKind = bridge.payloadKind,
-          localMeshOnly = normalized.localMeshOnly,
-          hopTTL = normalized.hopTTL,
-        )
-        runCatching { sendBridge(bridgeEnvelope) }
-          .onSuccess {
-            Log.i(
-              "POPOPX_MESH",
-              "mesh_bridge_enqueue id=${normalized.id} packet=$it hop_ttl=${normalized.hopTTL} bytes=${bridge.ciphertext.size}",
-            )
-          }
-          .onFailure {
-            Log.w("POPOPX_MESH", "mesh_bridge_enqueue_failed id=${normalized.id} reason=${it::class.simpleName}")
-          }
+        if (!effectiveBridgeService.isEnabled()) {
+          Log.i("POPOPX_MESH", "mesh_bridge_skipped id=${normalized.id} allow_anonymous_bridge=0")
+        } else {
+          val bridgeEnvelope = PopopxMeshBridgeEnvelope(
+            messageId = normalized.id,
+            packetId = normalized.packetID,
+            smpHeader = bridge.smpHeader,
+            ciphertext = bridge.ciphertext,
+            payloadKind = bridge.payloadKind,
+            localMeshOnly = normalized.localMeshOnly,
+            hopTTL = normalized.hopTTL,
+          )
+          runCatching { sendBridge(bridgeEnvelope) }
+            .onSuccess {
+              bridgeHandedOff = true
+              Log.i(
+                "POPOPX_MESH",
+                "mesh_bridge_enqueue id=${normalized.id} packet=$it hop_ttl=${normalized.hopTTL} bytes=${bridge.ciphertext.size}",
+              )
+            }
+            .onFailure {
+              Log.w("POPOPX_MESH", "mesh_bridge_enqueue_failed id=${normalized.id} reason=${it::class.simpleName}")
+            }
+        }
       } else if (bridge != null && normalized.localMeshOnly) {
         Log.i("POPOPX_MESH", "mesh_bridge_skipped id=${normalized.id} local_mesh_only=1")
       }
-      sendSealed(PopopxMeshEnvelope.encode(normalized), PopopxMeshMessageType.NOISE_ENCRYPTED, to.trim().lowercase(), envelope.id)
+      val targetKey = to.trim().lowercase()
+      val targetLinkActive = peersByHex[targetKey]?.let { record ->
+        record.session != null || record.linkIDs.isNotEmpty() || record.isDirect
+      } == true
+      if (bridgeHandedOff && !targetLinkActive) {
+        Log.i("POPOPX_MESH", "send_bridge_only id=${normalized.id} reason=no_peer_link")
+        return@withContext
+      }
+      try {
+        sendSealed(PopopxMeshEnvelope.encode(normalized), PopopxMeshMessageType.NOISE_ENCRYPTED, to.trim().lowercase(), envelope.id)
+      } catch (e: PopopxMeshSendError) {
+        if (bridgeHandedOff && e.failure is PopopxMeshSendFailure.NoSessionWithPeer) {
+          Log.i("POPOPX_MESH", "send_bridge_only id=${normalized.id} reason=no_session")
+        } else {
+          throw e
+        }
+      }
     }
   }
 

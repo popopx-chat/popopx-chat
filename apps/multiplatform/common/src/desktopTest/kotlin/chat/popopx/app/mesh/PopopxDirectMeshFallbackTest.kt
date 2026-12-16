@@ -13,6 +13,7 @@ import chat.popopx.common.mesh.PopopxMeshBridgePayloadKind
 import chat.popopx.common.mesh.PopopxMeshSMPBridgeAttachment
 import chat.popopx.common.mesh.PopopxMeshSMPDeliveryHeader
 import chat.popopx.common.mesh.PopopxMeshBridgeService
+import chat.popopx.common.mesh.PopopxMeshBindingStore
 import chat.popopx.common.mesh.PopopxMeshConfig
 import chat.popopx.common.mesh.PopopxMeshContactLink
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
@@ -26,6 +27,8 @@ import chat.popopx.common.mesh.PopopxMeshMessageType
 import chat.popopx.common.mesh.PopopxMeshInbound
 import chat.popopx.common.mesh.PopopxMeshPeerID
 import chat.popopx.common.mesh.PopopxMeshBridgedAck
+import chat.popopx.common.mesh.PopopxMeshSendError
+import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.PopopxSMPBridgeDelivering
 import chat.popopx.common.mesh.PopopxSMPBridgeReceipt
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
@@ -268,6 +271,7 @@ class PopopxDirectMeshFallbackTest {
       secrets = FakeMeshSecrets(),
       nowMillis = { System.currentTimeMillis() },
       relayDelay = { 0.0 },
+      bridgeService = bridgeService,
     )
     val b = PopopxMeshEngine(
       config = config,
@@ -321,6 +325,7 @@ class PopopxDirectMeshFallbackTest {
           messageId = "direct-msg-1",
           itemId = -99L,
           timestampMillis = 1_700_000_000_123L,
+          allowAnonymousBridge = true,
         )
       }
       assertTrue(sent.chatDir is CIDirection.DirectSnd)
@@ -356,6 +361,45 @@ class PopopxDirectMeshFallbackTest {
   }
 
   @Test
+  fun sendOverMeshFallsBackToLiveContactLinkWhenStoredIdentityIsEmpty() = runBlocking {
+    val deliverer = RecordingDeliverer()
+    val bridge = PopopxMeshBridgeService(
+      enabledProvider = { true },
+      onlineProvider = { true },
+      deliverer = deliverer,
+    )
+    val pair = pair(bridge)
+    try {
+      pair.start()
+      val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+      val stale = assertNotNull(
+        store.bind(46L, pair.b.localMeshFingerprintHex, "", nowMillis = 100L)
+      )
+      val live = "https://relay.example.invalid/a#${"A".repeat(43)}"
+      withTimeout(5_000) {
+        PopopxDirectMeshChat.sendOverMesh(
+          engine = pair.a,
+          link = stale,
+          text = "live link hello",
+          messageId = "live-link-1",
+          allowAnonymousBridge = true,
+          contactLink = live,
+        )
+      }
+      awaitMeshText(pair.eventsB, "live link hello")
+      val bridged = awaitBridgedAck(pair.eventsA, "live-link-1")
+      assertTrue(bridged.ack.accepted)
+      val carried = deliverer.delivered.single()
+      assertEquals("live-link-1", carried.messageId)
+      assertEquals("smp://relay.example.invalid", carried.smpHeader.relayAddress)
+      assertEquals(live, carried.smpHeader.recipientKey)
+      assertNull(carried.smpHeader.queueID)
+    } finally {
+      pair.stop()
+    }
+  }
+
+  @Test
   fun localMeshOnlyAndMissingTargetNeverAttemptBridge() = runBlocking {
     val deliverer = RecordingDeliverer()
     val bridge = PopopxMeshBridgeService(
@@ -378,6 +422,7 @@ class PopopxDirectMeshFallbackTest {
           text = "local only",
           messageId = "local-1",
           localMeshOnly = true,
+          allowAnonymousBridge = true,
         )
       }
       awaitMeshText(pair.eventsB, "local only")
@@ -394,6 +439,7 @@ class PopopxDirectMeshFallbackTest {
           link = rawTarget,
           text = "raw target no bridge",
           messageId = "raw-target-1",
+          allowAnonymousBridge = true,
         )
       }
       awaitMeshText(pair.eventsB, "raw target no bridge")
@@ -410,6 +456,7 @@ class PopopxDirectMeshFallbackTest {
           link = noTarget,
           text = "no bridge target",
           messageId = "no-target-1",
+          allowAnonymousBridge = true,
         )
       }
       awaitMeshText(pair.eventsB, "no bridge target")
@@ -454,6 +501,140 @@ class PopopxDirectMeshFallbackTest {
       assertTrue(pair.eventsA.drain().none { it is PopopxMeshEvent.BridgedAck })
     } finally {
       pair.stop()
+    }
+  }
+
+  @Test
+  fun sendOverMeshOmitsBridgeWhenAllowAnonymousBridgeIsDisabled() = runBlocking {
+    val deliverer = RecordingDeliverer()
+    val bridge = PopopxMeshBridgeService(
+      enabledProvider = { true },
+      onlineProvider = { true },
+      deliverer = deliverer,
+    )
+    val pair = pair(bridge)
+    try {
+      pair.start()
+      val contactLink = "https://relay.example/contact#/?smp=smp%3A%2F%2Fpeer-b%40relay.example%2Fqueue"
+      val binding = assertNotNull(
+        PopopxMeshContactLinkStore(FakeMeshSecrets()).bind(
+          42L,
+          pair.b.localMeshFingerprintHex,
+          contactLink,
+          nowMillis = 100L,
+        )
+      )
+      withTimeout(5_000) {
+        PopopxDirectMeshChat.sendOverMesh(
+          engine = pair.a,
+          link = binding,
+          text = "gate closed",
+          messageId = "gate-off-1",
+          allowAnonymousBridge = false,
+        )
+      }
+      val inbound = awaitMeshText(pair.eventsB, "gate closed")
+      assertEquals("gate-off-1", inbound.inbound.messageId)
+      delay(100)
+      assertTrue(pair.wireA.packets().none { it.type == PopopxMeshMessageType.MESH_BRIDGE.wireValue })
+      assertTrue(deliverer.delivered.isEmpty())
+      assertTrue(pair.eventsA.drain().none { it is PopopxMeshEvent.BridgedAck })
+    } finally {
+      pair.stop()
+    }
+  }
+
+  @Test
+  fun engineSkipsBridgeBroadcastWhenBridgeGateIsDisabled() = runBlocking {
+    val deliverer = RecordingDeliverer()
+    val bridge = PopopxMeshBridgeService(
+      enabledProvider = { false },
+      onlineProvider = { true },
+      deliverer = deliverer,
+    )
+    val pair = pair(bridge)
+    try {
+      pair.start()
+      val ciphertext = assertNotNull(
+        pair.a.bridgeCiphertext("gate-off-2", "gate closed broadcast", pair.b.localMeshPublicKeyHex)
+      )
+      val attachment = PopopxMeshSMPBridgeAttachment(
+        smpHeader = PopopxMeshSMPDeliveryHeader("smp://peer-b@relay.example/queue", "peer-b", "queue"),
+        ciphertext = ciphertext,
+      )
+      val envelope = PopopxMeshEnvelope.text(
+        id = "gate-off-2",
+        body = "gate closed broadcast",
+        hopTTL = 5,
+        localMeshOnly = false,
+        smpBridge = attachment,
+      )
+      pair.a.send(envelope, pair.b.localMeshPublicKeyHex)
+      val inbound = awaitMeshText(pair.eventsB, "gate closed broadcast")
+      assertEquals("gate-off-2", inbound.inbound.messageId)
+      delay(100)
+      assertTrue(pair.wireA.packets().none { it.type == PopopxMeshMessageType.MESH_BRIDGE.wireValue })
+      assertTrue(deliverer.delivered.isEmpty())
+      assertTrue(pair.eventsA.drain().none { it is PopopxMeshEvent.BridgedAck })
+    } finally {
+      pair.stop()
+    }
+  }
+
+  @Test
+  fun offlineIslandResolvesDurableBindingKeyAndBridgeOnlySendSucceedsWithoutSession() = runBlocking {
+    val secrets = FakeMeshSecrets()
+    val remote = PopopxMeshIdentity.generate()
+    assertNotNull(PopopxMeshBindingStore(secrets).bind(remote.meshPublicKeyHex, "Remote iPhone", now = 100L))
+    val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("ble-relay-1", writable = true)))
+    val bridge = PopopxMeshBridgeService(
+      enabledProvider = { true },
+      onlineProvider = { true },
+      deliverer = RecordingDeliverer(),
+    )
+    val engine = PopopxMeshEngine(
+      config = PopopxMeshConfig(connectTimeout = 0.05),
+      transport = transport,
+      hub = PopopxMeshEventHub(),
+      secrets = secrets,
+      nowMillis = { 1_700_000_000_000L },
+      relayDelay = { 0.0 },
+      bridgeService = bridge,
+    )
+    try {
+      engine.start("Offline Island")
+      assertEquals(remote.meshPublicKeyHex, engine.meshPublicKeyHexForFingerprint(remote.meshFingerprintHex))
+      assertEquals(remote.meshPublicKeyHex, engine.meshPublicKeyHexForFingerprint(remote.meshFingerprintHex.uppercase()))
+      assertNull(engine.meshPublicKeyHexForFingerprint("ab".repeat(32)))
+
+      val link = PopopxMeshContactLink(
+        contactId = 7L,
+        meshFingerprint = remote.meshFingerprintHex,
+        smpIdentity = "https://relay.example.invalid/a#${"A".repeat(43)}",
+        createdAtMillis = 1L,
+        updatedAtMillis = 1L,
+      )
+      val sent = withTimeout(5_000) {
+        PopopxDirectMeshChat.sendOverMesh(
+          engine = engine,
+          link = link,
+          text = "offline island bridge",
+          messageId = "island-1",
+          allowAnonymousBridge = true,
+        )
+      }
+      assertEquals("island-1", sent.meta.msgUuid)
+      assertTrue(
+        transport.packets().any { it.type == PopopxMeshMessageType.MESH_BRIDGE.wireValue },
+        "offline island must hand the bridge envelope to the relay link even without a Noise session",
+      )
+
+      val plain = PopopxMeshEnvelope.text(id = "island-plain", body = "no bridge", hopTTL = 5)
+      val failure = assertFailsWith<PopopxMeshSendError> { engine.send(plain, remote.meshPublicKeyHex) }
+      assertTrue(failure.failure is PopopxMeshSendFailure.NoSessionWithPeer)
+    } finally {
+      engine.stop()
+      engine.shutdown()
     }
   }
 

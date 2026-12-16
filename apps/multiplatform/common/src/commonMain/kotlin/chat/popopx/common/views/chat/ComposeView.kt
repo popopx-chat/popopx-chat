@@ -40,9 +40,11 @@ import chat.popopx.common.profile.PopopxProfilePayload
 import chat.popopx.common.profile.PopopxProfileStore
 import chat.popopx.common.profile.mediaItem
 import chat.popopx.common.media.*
+import chat.popopx.common.invite.PopopxMeshFingerprint
 import chat.popopx.common.mesh.PopopxChatTransport
 import chat.popopx.common.mesh.PopopxDirectMeshChat
 import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
+import chat.popopx.common.mesh.PopopxMeshBoundChatPolicy
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshSecretStore
@@ -471,6 +473,7 @@ fun ComposeView(
   popopxSecureSeconds: MutableState<Int?> = remember { mutableStateOf<Int?>(null) },
   showChooseAttachment: () -> Unit,
   focusRequester: FocusRequester?,
+  popopxMeshBinding: PopopxMeshChatBinding? = null,
 ) {
   val cancelledLinks = rememberSaveable { mutableSetOf<String>() }
   val chatScope = remember(chatsCtx) { chatsCtx.groupScopeInfo?.toChatScope() }
@@ -523,31 +526,9 @@ fun ComposeView(
     }
   }
   val popopxAgentContactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId
-  val popopxDirectTransport = remember { mutableStateOf(PopopxChatTransport.ONLINE) }
-  suspend fun popopxComputeDirectRoute(): PopopxChatTransport {
-    val contactId = popopxAgentContactId ?: return PopopxChatTransport.ONLINE
-    val online = PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value)
-    val links = PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forContact(contactId)
-    val engine = PopopxMeshKillSwitch.shared.engine()
-    return PopopxDirectMeshChat.routeForContact(online, online, links) { fingerprint ->
-      engine?.isFingerprintInRange(fingerprint) == true
-    }
-  }
-  LaunchedEffect(chat.id, popopxAgentContactId) {
-    val contactId = popopxAgentContactId
-    if (contactId == null) {
-      popopxDirectTransport.value = PopopxChatTransport.ONLINE
-      return@LaunchedEffect
-    }
-    while (isActive) {
-      popopxDirectTransport.value = try {
-        popopxComputeDirectRoute()
-      } catch (e: Throwable) {
-        PopopxChatTransport.ONLINE
-      }
-      delay(1_500)
-    }
-  }
+  val popopxActiveMeshBinding =
+    popopxMeshBinding ?: rememberPopopxMeshChatBinding(chat.chatInfo, chatModel)
+  val popopxMeshState = popopxActiveMeshBinding.stateFor(chat.chatInfo)
   val emojiPickerShown = rememberSaveable { mutableStateOf(false) }
 
   suspend fun fetchAndUpdateLinkPreview(url: String) {
@@ -672,21 +653,44 @@ fun ComposeView(
   suspend fun send(chat: Chat, mc: MsgContent, quoted: Long?, file: CryptoFile? = null, live: Boolean = false, ttl: Int?, mentions: Map<String, Long>, sign: Boolean = false): ChatItem? {
     val cInfo = chat.chatInfo
     val meshFallbackText = PopopxDirectMeshChat.directFallbackText(cInfo, mc, quoted, file, live, ttl, mentions, sign)
-    if (meshFallbackText != null) {
-      val route = try {
-        popopxComputeDirectRoute()
+    if (meshFallbackText != null && cInfo is ChatInfo.Direct) {
+      val contactId = cInfo.contact.contactId
+      val meshEnabled = PopopxMeshKillSwitch.shared.isEnabled.value
+      val freshLinks = try {
+        PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forContact(contactId)
       } catch (e: Throwable) {
-        PopopxChatTransport.ONLINE
+        popopxActiveMeshBinding.links
       }
-      if (route == PopopxChatTransport.MESH_NEARBY && cInfo is ChatInfo.Direct) {
+      val engine = PopopxMeshKillSwitch.shared.engine()
+      val link = PopopxMeshBoundChatPolicy.newestValidLink(contactId, freshLinks)
+      val fingerprint = link?.meshFingerprint?.let { PopopxMeshFingerprint.normalize(it) }
+      val peerInRange =
+        (fingerprint != null && engine?.isFingerprintInRange(fingerprint) == true) ||
+          popopxActiveMeshBinding.peerInRange
+      val route =
+        if (peerInRange) PopopxChatTransport.MESH_NEARBY else popopxActiveMeshBinding.route
+      val meshState =
+        PopopxMeshBoundChatPolicy.stateFor(
+          chatInfo = cInfo,
+          meshEnabled = meshEnabled,
+          links = freshLinks,
+          route = route,
+          peerInRange = peerInRange,
+        )
+      if (meshState.meshBound && meshState.preferMeshTransport) {
         if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return null
-        val links = PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forContact(cInfo.contact.contactId)
-        val link = PopopxDirectMeshChat.newestLink(links)
-        val engine = PopopxMeshKillSwitch.shared.engine()
         if (link != null && engine != null) {
-          val localMeshOnly = PopopxMeshAdvancedSettings().localMeshOnly(cInfo.contact.contactId)
+          val localMeshOnly = PopopxMeshAdvancedSettings().localMeshOnly(contactId)
+          val allowAnonymousBridge = PopopxMeshAdvancedSettings().allowAnonymousBridge()
           val sent = try {
-            PopopxDirectMeshChat.sendOverMesh(engine, link, meshFallbackText, localMeshOnly = localMeshOnly)
+            PopopxDirectMeshChat.sendOverMesh(
+              engine,
+              link,
+              meshFallbackText,
+              localMeshOnly = localMeshOnly,
+              allowAnonymousBridge = allowAnonymousBridge,
+              contactLink = cInfo.contact.contactLink,
+            )
           } catch (e: Throwable) {
             null
           }
@@ -1736,9 +1740,13 @@ fun ComposeView(
   val ownerRelayState = ownerRelayState(chat, chatModel)
   val subscriberRelayState = subscriberRelayState(chat, chatModel)
 
-  val userCantSendReason = rememberUpdatedState(chat.chatInfo.userCantSendReason((ownerRelayState?.noActiveRelays ?: subscriberRelayState?.noActiveRelays) == true))
+  val userCantSendReason = rememberUpdatedState(
+    if (popopxMeshState.meshBound) null
+    else chat.chatInfo.userCantSendReason((ownerRelayState?.noActiveRelays ?: subscriberRelayState?.noActiveRelays) == true)
+  )
   val sendMsgEnabled = rememberUpdatedState(userCantSendReason.value == null)
-  val nextSendGrpInv = rememberUpdatedState(chat.nextSendGrpInv)
+  val popopxEffectiveSendMsgEnabled = rememberUpdatedState(chat.chatInfo.sendMsgEnabled || popopxMeshState.meshBound)
+  val nextSendGrpInv = rememberUpdatedState(chat.nextSendGrpInv && !popopxMeshState.meshBound)
   val emojiEnabled = sendMsgEnabled.value && composeState.value.preview !is ComposePreview.VoicePreview
   LaunchedEffect(emojiEnabled) {
     if (!emojiEnabled) emojiPickerShown.value = false
@@ -2029,8 +2037,8 @@ fun ComposeView(
   }
   // Must be composed after KeyChangeEffect above (effects run in composition order),
   // so that on chat switch the previous chat's draft is saved before it is cleared here.
-  LaunchedEffect(rememberUpdatedState(chat.chatInfo.sendMsgEnabled).value) {
-    if (!chat.chatInfo.sendMsgEnabled) {
+  LaunchedEffect(popopxEffectiveSendMsgEnabled.value) {
+    if (!popopxEffectiveSendMsgEnabled.value) {
       clearCurrentDraft()
       clearState()
     }
@@ -2094,8 +2102,8 @@ fun ComposeView(
       userCantSendReason = userCantSendReason.value,
       sendButtonEnabled = sendMsgEnabled.value && !disableSendButton,
       sendToConnect = sendToConnect,
-      hideSendButton = chat.chatInfo.nextConnect && !nextSendGrpInv.value && composeState.value.whitespaceOnly,
-      nextConnect = chat.chatInfo.nextConnect,
+      hideSendButton = !popopxMeshState.meshBound && chat.chatInfo.nextConnect && !nextSendGrpInv.value && composeState.value.whitespaceOnly,
+      nextConnect = if (popopxMeshState.meshBound) false else chat.chatInfo.nextConnect,
       needToAllowVoiceToContact = needToAllowVoiceToContact,
       allowedVoiceByPrefs = allowedVoiceByPrefs,
       allowVoiceToContact = ::allowVoiceToContact,
@@ -2307,7 +2315,7 @@ fun ComposeView(
 
   Column {
     val currentUser = chatModel.currentUser.value
-    if (chat.chatInfo.nextConnectPrepared && !composeState.value.inProgress && currentUser != null) {
+    if (!popopxMeshState.meshBound && chat.chatInfo.nextConnectPrepared && !composeState.value.inProgress && currentUser != null) {
       ComposeContextProfilePickerView(
         rhId = rhId,
         chat = chat,
@@ -2428,7 +2436,8 @@ fun ComposeView(
           }
         }
       } else if (
-        chat.chatInfo is ChatInfo.Direct
+        !popopxMeshState.meshBound
+        && chat.chatInfo is ChatInfo.Direct
         && chat.chatInfo.contact.nextConnectPrepared
         && chat.chatInfo.contact.preparedContact != null
       ) {
@@ -2455,7 +2464,8 @@ fun ComposeView(
             }
         }
       } else if (
-        chat.chatInfo is ChatInfo.Direct
+        !popopxMeshState.meshBound
+        && chat.chatInfo is ChatInfo.Direct
         && chat.chatInfo.contact.nextAcceptContactRequest
         && chat.chatInfo.contact.contactRequestId != null
       ) {
@@ -2464,7 +2474,8 @@ fun ComposeView(
           contactRequestId = chat.chatInfo.contact.contactRequestId
         )
       } else if (
-        chat.chatInfo is ChatInfo.Direct
+        !popopxMeshState.meshBound
+        && chat.chatInfo is ChatInfo.Direct
         && chat.chatInfo.contact.nextAcceptContactRequest
         && chat.chatInfo.contact.groupDirectInv != null
       ) {
@@ -2493,7 +2504,7 @@ fun ComposeView(
             // key is the stop square while an agent task runs, and the legacy voice/send key otherwise.
             val runningTask = popopxRunningAgentTask
             val stopSlot: (@Composable () -> Unit)? = if (runningTask != null) ({ StopAgentKey(runningTask) { taskId -> popopxStopAckTaskId = taskId } }) else null
-            val transportCapsule = if (popopxDirectTransport.value == PopopxChatTransport.MESH_NEARBY) {
+            val transportCapsule = if (popopxMeshState.showBleStatus) {
               stringResource(MR.strings.embedded_transport_ble)
             } else null
             SendMsgView_(

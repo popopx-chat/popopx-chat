@@ -289,6 +289,8 @@ class PopopxMeshBridgeService(
   fun setEnabledProvider(provider: () -> Boolean) {
     enabledProvider = provider
   }
+
+  fun isEnabled(): Boolean = enabledProvider()
   private val deliveryTimestamps = LinkedHashMap<String, MutableList<Long>>()
   private val deliveredAcks = LinkedHashMap<String, PopopxMeshBridgedAck>()
   private val deliveredOrder = ArrayDeque<String>()

@@ -230,6 +230,54 @@ class PopopxMeshBridgeDeliveryTest {
   }
 
   @Test
+  fun bridgeHeaderBuilderAcceptsShortProfileLinks() {
+    val key = "A".repeat(43)
+    val httpsLink = "https://relay.example.invalid/a#$key"
+    val httpsHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header("  $httpsLink  "))
+    assertEquals("smp://relay.example.invalid", httpsHeader.relayAddress)
+    assertEquals(httpsLink, httpsHeader.recipientKey)
+    assertNull(httpsHeader.queueID)
+    assertTrue(httpsHeader.isValid)
+    assertEquals(
+      "smp://relay.example.invalid",
+      PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(httpsLink),
+    )
+
+    val queryLink = "https://relay.example.invalid:5225/g#$key?v=1"
+    val queryHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(queryLink))
+    assertEquals("smp://relay.example.invalid:5225", queryHeader.relayAddress)
+    assertEquals(queryLink, queryHeader.recipientKey)
+    assertNull(queryHeader.queueID)
+
+    val schemeLink = "popopx:/c#$key?x=1&h=relay.example.invalid,backup.example.invalid"
+    val schemeHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(schemeLink))
+    assertEquals("smp://relay.example.invalid", schemeHeader.relayAddress)
+    assertEquals(schemeLink, schemeHeader.recipientKey)
+    assertNull(schemeHeader.queueID)
+
+    val encodedHostLink = "popopx:/r#$key?h=relay.example.invalid%3A5225"
+    assertEquals(
+      "smp://relay.example.invalid:5225",
+      assertNotNull(PopopxMeshBridgeHeaderBuilder.header(encodedHostLink)).relayAddress,
+    )
+
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/contact#$key"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/A#$key"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/a#${"A".repeat(42)}"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/a#${"A".repeat(43)}="))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/a#${"A".repeat(42)}+"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://user@relay.example.invalid/a#$key"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("popopx:/a#$key"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("popopx:/a#$key?x=1"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("popopx:/a#$key?h="))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("popopx:/a#$key?h=relay.example.invalid%ZZ"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("popopx:/a#$key?h=user@relay.example.invalid"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("http://relay.example.invalid/a#$key"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header(null))
+  }
+
+  @Test
   fun bridgeCarrierMatchesIosJsonAndStrictDecoderRules() {
     val decoded = assertNotNull(PopopxMeshBridgeCarrier.decode(katCarrierText))
     assertEquals(1, decoded.v)
@@ -451,6 +499,46 @@ class PopopxMeshBridgeDeliveryTest {
     // successful sends have a local row to clean up.
     assertEquals(listOf(9L, 9L, 9L), sent)
     assertEquals(2, deleted.size)
+  }
+
+  @Test
+  fun productionDeliveryPrefersExactShortLinkOverEarlierSameHostContacts() = runBlocking {
+    val linkA = "https://relay.example.invalid/a#${"A".repeat(43)}"
+    val linkB = "https://relay.example.invalid/g#${"B".repeat(43)}"
+    val sent = mutableListOf<Long>()
+    val deleted = mutableListOf<List<Long>>()
+    val delivery = PopopxMeshBridgeProductionDelivery(
+      enabled = { true },
+      online = { true },
+      contacts = {
+        listOf(
+          PopopxMeshBridgeContact(1L, linkA),
+          PopopxMeshBridgeContact(2L, linkB),
+        )
+      },
+      sendCarrier = { contactId, _ ->
+        sent.add(contactId)
+        listOf(77L)
+      },
+      deleteInternal = { _, ids ->
+        deleted.add(ids)
+        true
+      },
+      nowMillis = { 1_000L },
+    )
+    val headerB = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(linkB))
+    val receipt = delivery.deliverBridgeEnvelope(envelope("short-exact", header = headerB)).getOrNull()
+    assertEquals("smp-2-77", receipt?.relayReference)
+    assertEquals(listOf(2L), sent)
+    assertEquals(listOf(listOf(77L)), deleted)
+
+    // A short-link header carries no queue identity: without an exact raw-link match it must not fall back
+    // to an unrelated contact that happens to share the same host.
+    val linkC = "https://relay.example.invalid/r#${"C".repeat(43)}"
+    val headerC = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(linkC))
+    val missing = delivery.deliverBridgeEnvelope(envelope("short-missing", header = headerC))
+    assertEquals("delivery_unavailable", (missing.exceptionOrNull() as? PopopxMeshBridgeError)?.code)
+    assertEquals(listOf(2L), sent)
   }
 
   @Test

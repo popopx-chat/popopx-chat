@@ -10,6 +10,7 @@ import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.MsgContent
 import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
+import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.chatModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -148,13 +149,18 @@ object PopopxDirectMeshChat {
     itemId: Long = nextLocalItemId(),
     timestampMillis: Long = System.currentTimeMillis(),
     localMeshOnly: Boolean = false,
+    allowAnonymousBridge: Boolean = PopopxMeshAdvancedSettings().allowAnonymousBridge(),
+    contactLink: String? = null,
   ): ChatItem {
     val fingerprint = PopopxMeshFingerprint.normalize(link.meshFingerprint)
       ?: throw IllegalArgumentException("invalid mesh fingerprint")
     val publicKeyHex = engine.meshPublicKeyHexForFingerprint(fingerprint)
       ?: throw IllegalArgumentException("mesh peer not observed for fingerprint")
-    val header = PopopxMeshBridgeHeaderBuilder.header(link.smpIdentity)
-    val attachment = if (!localMeshOnly && header != null) {
+    // The binding snapshot can predate a peer address update; the live contactLink wins when parseable.
+    val header =
+      PopopxMeshBridgeHeaderBuilder.header(contactLink) ?:
+        PopopxMeshBridgeHeaderBuilder.header(link.smpIdentity)
+    val attachment = if (!localMeshOnly && allowAnonymousBridge && header != null) {
       val ciphertext = engine.bridgeCiphertext(messageId, text, publicKeyHex)
       if (ciphertext != null &&
         ciphertext.isNotEmpty() &&
@@ -166,7 +172,12 @@ object PopopxDirectMeshChat {
           payloadKind = PopopxMeshBridgePayloadKind.TEXT,
         )
       } else null
-    } else null
+    } else {
+      if (!localMeshOnly && !allowAnonymousBridge && header != null) {
+        Log.i("POPOPX_MESH", "mesh_bridge_attachment_skipped id=$messageId allow_anonymous_bridge=0")
+      }
+      null
+    }
     val envelope = PopopxMeshEnvelope.text(
       id = messageId,
       body = text,
@@ -186,6 +197,8 @@ object PopopxDirectMeshChat {
     itemId: Long = nextLocalItemId(),
     timestampMillis: Long = System.currentTimeMillis(),
     localMeshOnly: Boolean = false,
+    allowAnonymousBridge: Boolean = PopopxMeshAdvancedSettings().allowAnonymousBridge(),
+    contactLink: String? = null,
   ): ChatItem = sendOverMesh(
     engine = engine,
     link = link,
@@ -194,6 +207,8 @@ object PopopxDirectMeshChat {
     itemId = itemId,
     timestampMillis = timestampMillis,
     localMeshOnly = localMeshOnly,
+    allowAnonymousBridge = allowAnonymousBridge,
+    contactLink = contactLink,
   )
 }
 
@@ -263,8 +278,10 @@ class PopopxDirectMeshIngress(
 
   private fun alreadySeen(messageId: String): Boolean = dedup.contains(messageId)
 
-  private fun markSeen(messageId: String) {
-    dedup.record(messageId)
+  private fun claim(messageId: String): Boolean = dedup.claim(messageId)
+
+  private fun releaseClaim(messageId: String) {
+    dedup.release(messageId)
   }
 
   suspend fun ingest(event: PopopxMeshEvent): Boolean {
@@ -284,14 +301,16 @@ class PopopxDirectMeshIngress(
         true
       }
       is PopopxMeshBody.Text -> {
-        if (alreadySeen(inbound.messageId)) return false
+        // Claim the sender's envelope id before publishing, exactly like iOS consumeEnvelope and the
+        // SMP PPXBRG1: branch, so a concurrent copy on the other channel cannot add a second row.
+        if (!claim(inbound.messageId)) return false
         val item = PopopxDirectMeshChat.receivedItem(
           text = body.text,
           messageId = inbound.messageId,
           timestampMillis = inbound.receivedAtMillis,
         )
         val delivered = runCatching { deliver(link.contactId, item) }.getOrDefault(false)
-        if (delivered) markSeen(inbound.messageId)
+        if (!delivered) releaseClaim(inbound.messageId)
         delivered
       }
       is PopopxMeshBody.Binary -> false

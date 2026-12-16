@@ -139,6 +139,16 @@ private class PopopxBLETransportAndroid(
   private val retryDeadlines = HashMap<String, Long>()
   private val awaitingCentralWrite = HashMap<String, ByteArray>()
   private val preparedWrites = HashMap<String, TreeMap<Int, ByteArray>>()
+  private val discoveryPolicy =
+    PopopxBLEServiceDiscoveryPolicy(
+      discoveryDelayMillis = SERVICE_DISCOVERY_DELAY_MS,
+      timeoutMillis = SERVICE_DISCOVERY_TIMEOUT_MS,
+      initialBackoffMillis = WRITE_REFUSED_RETRY_MS,
+      maxBackoffMillis = WRITE_RETRY_MAX_BACKOFF_MS,
+    )
+  private val discoveryDelays = HashMap<String, Runnable>()
+  private val discoveryWatchdogs = HashMap<String, Runnable>()
+  private val discoveryReconnects = HashMap<String, Runnable>()
 
   private var radioThread: HandlerThread? = null
   private var radioHandler: Handler? = null
@@ -272,8 +282,26 @@ private class PopopxBLETransportAndroid(
     writeGate.clear()
     retryDeadlines.clear()
     awaitingCentralWrite.clear()
+    clearDiscoveryWorkLocked()
     armWriteTick()
     preparedWrites.clear()
+  }
+
+  private fun clearDiscoveryWorkLocked() {
+    val handler = radioHandler
+    for (timer in discoveryDelays.values) handler?.removeCallbacks(timer)
+    for (timer in discoveryWatchdogs.values) handler?.removeCallbacks(timer)
+    for (timer in discoveryReconnects.values) handler?.removeCallbacks(timer)
+    discoveryDelays.clear()
+    discoveryWatchdogs.clear()
+    discoveryReconnects.clear()
+    discoveryPolicy.clear()
+  }
+
+  private fun cancelDiscoveryTimers(linkID: String) {
+    discoveryDelays.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    discoveryWatchdogs.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    discoveryReconnects.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
   }
 
   private fun reportDropped(outcome: PopopxBLELinkTable.CloseOutcome, error: Exception?) {
@@ -316,6 +344,7 @@ private class PopopxBLETransportAndroid(
     writeGate.clear()
     retryDeadlines.clear()
     awaitingCentralWrite.clear()
+    clearDiscoveryWorkLocked()
   }
 
   // MARK: - Duty cycle and maintenance
@@ -556,6 +585,7 @@ private class PopopxBLETransportAndroid(
   private fun beginDial(linkID: String, device: BluetoothDevice): Boolean {
     if (!radioIsUsable()) return false
     if (links.link(linkID) == null) {
+      cancelDiscoveryTimers(linkID)
       retryDeadlines.remove(linkID)
       awaitingCentralWrite.remove(linkID)
       writeWatchdog.forget(linkID)
@@ -707,9 +737,11 @@ private class PopopxBLETransportAndroid(
 
   // MARK: - Link events
 
-  private fun closeLink(linkID: String, error: Exception?) {
+  private fun closeLink(linkID: String, error: Exception?, keepDiscoveryBackoff: Boolean = false) {
     cancelConnectDeadline(linkID)
     mtuSettleDeadlines.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    cancelDiscoveryTimers(linkID)
+    if (!keepDiscoveryBackoff) discoveryPolicy.onLinkClosed(linkID)
     writeWatchdog.forget(linkID)
     retryDeadlines.remove(linkID)
     awaitingCentralWrite.remove(linkID)
@@ -995,7 +1027,7 @@ private class PopopxBLETransportAndroid(
               val link = links.open(linkID, isCentralRole = true, nowMillis = nowMillis())
               delegate?.didOpen(link)
             }
-            guarded { gatt.discoverServices() }
+            scheduleServiceDiscovery(linkID, gatt)
             return@synchronized
           }
           if (clientHandles[linkID] !== gatt) return@synchronized
@@ -1019,6 +1051,9 @@ private class PopopxBLETransportAndroid(
             closeLink(linkID, null)
             return@synchronized
           }
+          discoveryDelays.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+          discoveryWatchdogs.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+          discoveryPolicy.onServicesDiscovered(linkID)
           writeTargets[linkID] = target
           subscribe(linkID, gatt, target)
         }
@@ -1148,6 +1183,84 @@ private class PopopxBLETransportAndroid(
       private fun linkIdOf(gatt: BluetoothGatt): String? =
         guarded { runCatching { gatt.device?.address }.getOrNull() }?.let { centralLinkID(it) }
     }
+
+  /**
+   * Older Android stacks (EMUI / API 29) can drop `discoverServices()` issued in the `STATE_CONNECTED`
+   * callback frame, leaving the link connected but mute forever. Give the stack a short settle delay,
+   * then arm a watchdog that tears down the stale GATT handle and re-dials with backoff.
+   */
+  private fun scheduleServiceDiscovery(linkID: String, gatt: BluetoothGatt) {
+    discoveryDelays.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    discoveryWatchdogs.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    discoveryReconnects.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    val delayMillis = discoveryPolicy.onConnected(linkID)
+    val delayed =
+      Runnable {
+        synchronized(lock) {
+          discoveryDelays.remove(linkID)
+          if (!wantsToRun || clientHandles[linkID] !== gatt || links.link(linkID) == null) return@synchronized
+          startServiceDiscovery(linkID, gatt)
+        }
+      }
+    discoveryDelays[linkID] = delayed
+    handler().postDelayed(delayed, delayMillis)
+  }
+
+  private fun startServiceDiscovery(linkID: String, gatt: BluetoothGatt) {
+    val timeoutMillis = discoveryPolicy.onDiscovering(linkID)
+    val started = guarded { runCatching { gatt.discoverServices() }.getOrDefault(false) } ?: false
+    if (!started) {
+      handleServiceDiscoveryTimeout(linkID, gatt, reason = "refused")
+      return
+    }
+    discoveryWatchdogs.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    val watchdog =
+      Runnable {
+        synchronized(lock) {
+          discoveryWatchdogs.remove(linkID)
+          if (!wantsToRun || clientHandles[linkID] !== gatt || links.link(linkID) == null) return@synchronized
+          if (!discoveryPolicy.isAwaitingDiscovery(linkID)) return@synchronized
+          handleServiceDiscoveryTimeout(linkID, gatt, reason = "timeout")
+        }
+      }
+    discoveryWatchdogs[linkID] = watchdog
+    handler().postDelayed(watchdog, timeoutMillis)
+  }
+
+  private fun handleServiceDiscoveryTimeout(linkID: String, gatt: BluetoothGatt, reason: String) {
+    if (clientHandles[linkID] !== gatt) return
+    discoveryDelays.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    discoveryWatchdogs.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    val outcome = discoveryPolicy.onDiscoveryTimeout(linkID)
+    Log.w(
+      "POPOPX_MESH",
+      "ble_discover_services_timeout kind=${linkKind(linkID)} timeouts=${outcome.timeouts} " +
+        "reconnect_delay_ms=${outcome.delayMillis} reason=$reason",
+    )
+    val device = remoteDevice(linkID) ?: guarded { runCatching { gatt.device }.getOrNull() }
+    // `closeLink` actively calls disconnect() + close() on the stale handle before reporting the drop.
+    closeLink(linkID, PopopxBLETransportError.LinkNotFound(linkID), keepDiscoveryBackoff = true)
+    if (!outcome.reconnect || device == null) {
+      discoveryPolicy.onLinkClosed(linkID)
+      return
+    }
+    val reconnectTask =
+      Runnable {
+        synchronized(lock) {
+          discoveryReconnects.remove(linkID)
+          if (!wantsToRun || !radioIsUsable()) return@synchronized
+          if (links.link(linkID) != null) return@synchronized
+          if (!links.admitsCentralLink()) {
+            discoveryPolicy.onLinkClosed(linkID)
+            return@synchronized
+          }
+          val target = remoteDevice(linkID) ?: device
+          if (!beginDial(linkID, target)) discoveryPolicy.onLinkClosed(linkID)
+        }
+      }
+    discoveryReconnects[linkID] = reconnectTask
+    handler().postDelayed(reconnectTask, outcome.delayMillis)
+  }
 
   // MARK: - Peripheral-role callbacks
 
@@ -1383,6 +1496,12 @@ private class PopopxBLETransportAndroid(
 
     /** Consecutive write failures before the link is torn down and dialed again. */
     private const val WRITE_RETRY_MAX_ATTEMPTS = 4
+
+    /** Settle time before `discoverServices()`, so old vendor stacks no longer see it in the connect callback frame. */
+    private const val SERVICE_DISCOVERY_DELAY_MS = 350L
+
+    /** Watchdog for `discoverServices()`; expiry tears down the stale handle and re-dials with backoff. */
+    private const val SERVICE_DISCOVERY_TIMEOUT_MS = 4_000L
 
     /** How long one advertising run is trusted before maintenance re-arms it (see `tickMaintenance`). */
     private const val ADVERTISE_REFRESH_MS = 120_000L

@@ -169,17 +169,94 @@ internal fun decodeBridgeUtf8Strict(bytes: ByteArray): String? = try {
 
 /** Parses a contact link into the minimal SMP delivery header iOS' `PopopxMeshBridgeHeaderBuilder` builds. */
 object PopopxMeshBridgeHeaderBuilder {
+  private const val SHORT_LINK_KEY_LENGTH: Int = 43
+  private val shortLinkTypes: Set<Char> = setOf('a', 'c', 'g', 'r')
+
   fun header(forContactLink: String?): PopopxMeshSMPDeliveryHeader? {
     val link = forContactLink?.trim().orEmpty()
     if (link.isEmpty() || link.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) return null
-    val relay = smpRelayAddress(link) ?: return null
+    smpRelayAddress(link)?.let { relay ->
+      val header = PopopxMeshSMPDeliveryHeader(
+        relayAddress = relay,
+        recipientKey = link,
+        queueID = queueID(relay),
+      )
+      if (header.isValid) return header
+    }
+    val relay = shortLinkRelayAddress(link) ?: return null
     val header = PopopxMeshSMPDeliveryHeader(
       relayAddress = relay,
       recipientKey = link,
-      queueID = queueID(relay),
+      queueID = null,
     )
     return header.takeIf { it.isValid }
   }
+
+  /**
+   * Profile `contactLink` values prefer shortened links without `smp=`. Mirror iOS
+   * `PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress`: validate the short-link shape and return
+   * a host-only placeholder relay; the raw short link stays as `recipientKey` so prefix matches work.
+   */
+  fun shortLinkRelayAddress(forContactLink: String?): String? {
+    val link = forContactLink?.trim().orEmpty()
+    if (link.isEmpty() || link.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) return null
+    if (link.startsWith("https://")) {
+      val afterScheme = link.removePrefix("https://")
+      val slash = afterScheme.indexOf('/')
+      if (slash < 0) return null
+      val host = afterScheme.substring(0, slash)
+      if (!isValidShortLinkHost(host)) return null
+      val body = afterScheme.substring(slash + 1)
+      if (parseShortLinkBody(body) == null) return null
+      return "smp://$host"
+    }
+    if (link.startsWith("popopx:/")) {
+      val body = link.removePrefix("popopx:/")
+      val parsed = parseShortLinkBody(body) ?: return null
+      val query = parsed.query ?: return null
+      val host = popopxQueryHost(query) ?: return null
+      if (!isValidShortLinkHost(host)) return null
+      return "smp://$host"
+    }
+    return null
+  }
+
+  private data class ShortLinkBody(val query: String?)
+
+  private fun parseShortLinkBody(body: String): ShortLinkBody? {
+    val hash = body.indexOf('#')
+    if (hash < 0) return null
+    val typePart = body.substring(0, hash)
+    if (typePart.length != 1 || typePart[0] !in shortLinkTypes) return null
+    val afterHash = body.substring(hash + 1)
+    val question = afterHash.indexOf('?')
+    val key = if (question < 0) afterHash else afterHash.substring(0, question)
+    val query = if (question < 0) null else afterHash.substring(question + 1)
+    if (key.length != SHORT_LINK_KEY_LENGTH || key.any { !isBase64UrlChar(it) }) return null
+    return ShortLinkBody(query)
+  }
+
+  private fun popopxQueryHost(rawQuery: String): String? {
+    for (pair in rawQuery.split('&')) {
+      val equals = pair.indexOf('=')
+      if (equals < 0 || pair.substring(0, equals) != "h") continue
+      val decoded = percentDecodeStrict(pair.substring(equals + 1)) ?: return null
+      val comma = decoded.indexOf(',')
+      return if (comma < 0) decoded else decoded.substring(0, comma)
+    }
+    return null
+  }
+
+  private fun isValidShortLinkHost(host: String): Boolean {
+    if (host.isEmpty() || host.encodeToByteArray().size > 255) return false
+    return host.all { char ->
+      char in '0'..'9' || char in 'A'..'Z' || char in 'a'..'z' ||
+        char == '-' || char == '.' || char == ':' || char == '[' || char == ']' || char == '_'
+    }
+  }
+
+  private fun isBase64UrlChar(char: Char): Boolean =
+    char in 'A'..'Z' || char in 'a'..'z' || char in '0'..'9' || char == '-' || char == '_'
 
   fun smpRelayAddress(forContactLink: String?): String? {
     val link = forContactLink?.trim().orEmpty()

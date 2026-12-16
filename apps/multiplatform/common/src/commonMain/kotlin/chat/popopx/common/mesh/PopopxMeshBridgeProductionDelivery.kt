@@ -88,10 +88,12 @@ class PopopxMeshBridgeProductionDelivery(
     val targetKey = header.recipientKey.trim()
     val targetRelay = header.relayAddress.trim()
     if (targetKey.isEmpty() || targetRelay.isEmpty()) return null
-    for (contact in contacts()) {
+    val list = contacts()
+    list.firstOrNull { it.contactLink?.trim() == targetKey }?.let { return it.contactId }
+    if (header.queueID == null) return null
+    for (contact in list) {
       val link = contact.contactLink?.trim().orEmpty()
       if (link.isEmpty()) continue
-      if (link == targetKey) return contact.contactId
       val candidate = PopopxMeshBridgeHeaderBuilder.header(link) ?: continue
       if (candidate.relayAddress == targetRelay && candidate.queueID == header.queueID) {
         return contact.contactId
@@ -135,7 +137,7 @@ class PopopxMeshBridgeProductionDelivery(
     }
 
     private fun productionContacts(): List<PopopxMeshBridgeContact> =
-      ChatModel.chats.value.mapNotNull { chat ->
+    ChatModel.chats.value.mapNotNull { chat ->
         val direct = chat.chatInfo as? ChatInfo.Direct ?: return@mapNotNull null
         val link = direct.contact.contactLink?.trim()
         if (link.isNullOrEmpty()) null else PopopxMeshBridgeContact(direct.contact.contactId, link)
