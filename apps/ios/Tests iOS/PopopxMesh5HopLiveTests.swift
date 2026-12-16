@@ -3,6 +3,9 @@ import XCTest
 @MainActor
 final class PopopxMesh5HopLiveTests: XCTestCase {
     private let app = XCUIApplication()
+    /// Set from the spec: the full hierarchy text is the expensive half of a dump, and the JSON summary
+    /// plus the screenshot are what a verdict is read from.
+    private var textDump = false
     private var mailbox: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("popopx_e2e/live", isDirectory: true)
@@ -71,7 +74,11 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         if let data = try? JSONSerialization.data(withJSONObject: summary, options: [.prettyPrinted, .sortedKeys]) {
             writeData("\(name).json", data)
         }
-        writeText("\(name)_ui.txt", String(target.debugDescription.prefix(250_000)))
+        // The text dump re-walks the whole hierarchy and is the slowest part of a state dump on device.
+        // The JSON summary and the screenshot are what a verdict is read from, so it is opt-in.
+        if textDump {
+            writeText("\(name)_ui.txt", String(target.debugDescription.prefix(250_000)))
+        }
         writeData("\(name).png", target.screenshot().pngRepresentation)
         NSLog("POPREG[live] dump %@ state=%ld buttons=%d fields=%d", name, target.state.rawValue, buttons.count, fields.count)
         let rows = target.buttons.allElementsBoundByIndex.filter { onScreen($0) && $0.frame.width >= target.windows.firstMatch.frame.width * 0.5 }
@@ -89,23 +96,73 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         return condition()
     }
 
-    private func tapRow(prefix: String) {
+    /// Scroll the list back to its start, which is where a row a previous step just confirmed exists
+    /// went when the list re-sorted under it.
+    private func swipeToStart() {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        usleep(600_000)
+    }
+
+    /// Tap the row a prefix names. A miss used to be silent and the round then walked the remaining
+    /// steps — a composer that never opened, a send that never happened — until the shell's deadline:
+    /// the send is the premise of everything after it, so a `require`d miss ends the test here.
+    private func tapRow(prefix: String, require: Bool = false) {
         let w = app.windows.firstMatch.frame
-        let candidates = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", prefix))
+        let began = Date()
+        while Date() < began.addingTimeInterval(12) {
+            let candidates = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", prefix))
+                .allElementsBoundByIndex.filter { onScreen($0) && $0.frame.width >= w.width * 0.5 }
+            if let row = candidates.first(where: { $0.isHittable }) ?? candidates.first {
+                NSLog("POPREG[live] tap row prefix=%@ label=%@ frame=%@ after=%ds",
+                      prefix, row.label, rect(row.frame), Int(Date().timeIntervalSince(began)))
+                row.tap()
+                print("POPASSERT[tapRow:\(prefix)] ok=1", terminator: "\n")
+                return
+            }
+            let texts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", prefix))
+                .allElementsBoundByIndex.filter { onScreen($0) }
+            if let text = texts.first(where: { $0.isHittable }) ?? texts.first {
+                NSLog("POPREG[live] tap text prefix=%@ label=%@ frame=%@ after=%ds",
+                      prefix, text.label, rect(text.frame), Int(Date().timeIntervalSince(began)))
+                text.tap()
+                print("POPASSERT[tapRow:\(prefix)] ok=1", terminator: "\n")
+                return
+            }
+            swipeToStart()
+        }
+        NSLog("POPREG[live] no row matching %@ after 12s", prefix)
+        print("POPASSERT[tapRow:\(prefix)] ok=0", terminator: "\n")
+        guard require else { return }
+        dumpState("tap_row_failed_\(prefix)")
+        XCTFail("POPASSERT FAIL: no row matching \(prefix) after retrying")
+    }
+
+    /// The needles a step names, either one `text` or a `texts` list. Shipped copy is locale-dependent,
+    /// so a gate that only knows English would fail a Chinese phone that is behaving perfectly.
+    private func needles(from step: [String: Any]) -> [String] {
+        if let list = step["texts"] as? [String], !list.isEmpty { return list }
+        return [(step["text"] as? String) ?? ""].filter { !$0.isEmpty }
+    }
+
+    private func presentNeedle(in target: XCUIApplication, _ needles: [String]) -> String? {
+        for needle in needles {
+            let hits = target.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", needle))
+                .allElementsBoundByIndex.filter { onScreen($0) }
+            if !hits.isEmpty { return needle }
+        }
+        return nil
+    }
+
+    /// A row is a wide button (a contact cell) or, when the list renders it as plain text, that text.
+    private func rowPresent(prefix: String) -> Bool {
+        let w = app.windows.firstMatch.frame
+        let buttons = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", prefix))
             .allElementsBoundByIndex.filter { onScreen($0) && $0.frame.width >= w.width * 0.5 }
-        if let row = candidates.first(where: { $0.isHittable }) ?? candidates.first {
-            NSLog("POPREG[live] tap row prefix=%@ label=%@ frame=%@", prefix, row.label, rect(row.frame))
-            row.tap()
-            return
-        }
-        let texts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", prefix))
-            .allElementsBoundByIndex.filter { onScreen($0) }
-        if let text = texts.first(where: { $0.isHittable }) ?? texts.first {
-            NSLog("POPREG[live] tap text prefix=%@ label=%@ frame=%@", prefix, text.label, rect(text.frame))
-            text.tap()
-            return
-        }
-        NSLog("POPREG[live] no row matching %@", prefix)
+        if !buttons.isEmpty { return true }
+        return !app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", prefix))
+            .allElementsBoundByIndex.filter { onScreen($0) }.isEmpty
     }
 
     private func goBack() {
@@ -128,6 +185,10 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
 
     func testLiveSpec() throws {
         ensureMailbox()
+        // A gate that has contradicted itself has already cost the round its premise: the island is
+        // offline, the neighbour is not in range, or the radio never came back. Continuing would spend
+        // the remaining steps, and the shell's timeout, proving nothing.
+        continueAfterFailure = false
         let env = ProcessInfo.processInfo.environment
         let specText = env["POPOPX_LIVE_SPEC"] ?? "{\"steps\":[{\"action\":\"launch\"},{\"action\":\"dump\",\"name\":\"shell\"}]}"
         writeText("spec_used.json", specText)
@@ -139,6 +200,7 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         let launchArgs = (spec["launchArgs"] as? [String]) ?? []
         let launchEnv = (spec["launchEnv"] as? [String: String]) ?? [:]
         let steps = (spec["steps"] as? [[String: Any]]) ?? []
+        textDump = spec["textDump"] as? Bool ?? false
         app.launchArguments = launchArgs
         app.launchEnvironment = launchEnv
 
@@ -158,7 +220,7 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                 usleep(2_500_000)
                 entry["activated"] = true
             case "tapRow":
-                tapRow(prefix: (step["prefix"] as? String) ?? "")
+                tapRow(prefix: (step["prefix"] as? String) ?? "", require: step["require"] as? Bool ?? false)
                 usleep(2_500_000)
             case "waitForField":
                 let timeout = (step["timeout"] as? Double) ?? 40
@@ -177,11 +239,18 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                 }
             case "typeAndSend":
                 let text = (step["text"] as? String) ?? "LIVE-EMPTY"
+                let mustSend = step["require"] as? Bool ?? false
                 let field = any("popopx.inputBar.textField")
                 guard field.waitForExistence(timeout: 15), field.isHittable, field.isEnabled else {
                     entry["error"] = "field unavailable"
                     dumpState("type_failed_\(index)")
+                    // The send is what every later step measures, so a composer that will not take it
+                    // is a contradicted premise, not a step to skip.
+                    print("POPASSERT[send:\(text)] ok=0", terminator: "\n")
                     log.append(entry)
+                    if mustSend {
+                        XCTFail("POPASSERT FAIL step=\(index): composer unavailable for \(text)")
+                    }
                     break
                 }
                 let clear = any("popopx.inputBar.clearButton")
@@ -210,6 +279,10 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                     usleep(1_500_000)
                 } else {
                     dumpState("send_not_ready_\(index)")
+                    print("POPASSERT[send:\(text)] ok=0", terminator: "\n")
+                    if mustSend {
+                        XCTFail("POPASSERT FAIL step=\(index): send control not ready for \(text)")
+                    }
                 }
             case "sleep":
                 let seconds = (step["seconds"] as? Double) ?? 1
@@ -277,6 +350,39 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                 entry["y"] = ys
                 print("POPCOUNT[\(needle)] count=\(hits.count) y=\(ys)", terminator: "\n")
                 NSLog("POPREG[live] count %@=%ld", needle, hits.count)
+            case "waitText":
+                // Dead waits are the difference between a six-minute round and an hour: the step
+                // returns the moment the copy is on screen and only sleeps up to the bound.
+                let wanted = needles(from: step)
+                let timeout = (step["timeout"] as? Double) ?? 30
+                let began = Date()
+                let hit = waitUntil(timeout) { presentNeedle(in: app, wanted) != nil }
+                let waited = Int(Date().timeIntervalSince(began) * 1000)
+                entry["waitedMs"] = waited
+                if let needle = presentNeedle(in: app, wanted) { entry["needle"] = needle }
+                print("POPWAIT[\(wanted.joined(separator: "|"))] found=\(hit ? 1 : 0) waited_ms=\(waited)", terminator: "\n")
+            case "assertAbsent":
+                // Fail-fast gates: a preflight that is wrong ends the round here — and the outer shell
+                // restores the phone's network on the way out — instead of at the deadline.
+                let wanted = needles(from: step)
+                let timeout = (step["timeout"] as? Double) ?? 12
+                let gone = waitUntil(timeout) { presentNeedle(in: app, wanted) == nil }
+                entry["gone"] = gone
+                print("POPASSERT[absent:\(wanted.joined(separator: "|"))] ok=\(gone ? 1 : 0)", terminator: "\n")
+                if !gone {
+                    dumpState("assert_absent_failed_\(index)")
+                    XCTFail("POPASSERT FAIL step=\(index): 「\(presentNeedle(in: app, wanted) ?? "?")」 still on screen")
+                }
+            case "requireRow":
+                let prefix = (step["prefix"] as? String) ?? ""
+                let timeout = (step["timeout"] as? Double) ?? 25
+                let hit = waitUntil(timeout) { rowPresent(prefix: prefix) }
+                entry["found"] = hit
+                print("POPASSERT[row:\(prefix)] found=\(hit ? 1 : 0)", terminator: "\n")
+                if !hit {
+                    dumpState("require_row_failed_\(index)")
+                    XCTFail("POPASSERT FAIL step=\(index): no row matching \(prefix)")
+                }
             case "openSettings":
                 let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
                 settings.launch()
@@ -329,6 +435,12 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                 print("POPSW[\(label)] \(entry["before"] ?? "?") -> \(current) \(attempts)", terminator: "\n")
                 if entry["reached"] as? Bool == false {
                     dumpState("settings_stuck_\(label.replacingOccurrences(of: " ", with: "_"))_\(index)", target: settings)
+                    // A preflight switch the phone will not set has already voided the round's premise
+                    // (island offline, or Bluetooth back on), so say so at the step instead of letting
+                    // the scenario run its remaining minutes against the wrong radio state.
+                    if step["require"] as? Bool == true {
+                        XCTFail("POPASSERT FAIL step=\(index): \(label) stuck at \(current), wanted \(want ?? "?")")
+                    }
                 }
             case "settingsTapButton":
                 let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
