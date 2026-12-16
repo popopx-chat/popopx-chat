@@ -20,6 +20,7 @@ import chat.popopx.common.model.ChatItem
 import chat.popopx.common.model.json
 import com.russhwolf.settings.PropertiesSettings
 import java.io.File
+import java.nio.file.Files
 import java.util.Properties
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
@@ -348,6 +349,144 @@ class PopopxCrossChannelDedupTest {
     assertTrue(encoded.contains("\"itemSharedMsgId\""))
     val decoded = json.decodeFromString(CIMeta.serializer(), encoded)
     assertEquals("shared-msg-1", decoded.itemSharedMsgId)
+  }
+
+  @Test
+  fun coldStartAfterTmpDirCleanupReloadsFilesDirLedgerAndDropsLateSmpAndBleCopies() = runBlocking {
+    val root = Files.createTempDirectory("popopx-dedup-cold").toFile()
+    val filesRoot = File(root, "files").apply { mkdirs() }
+    val tmpRoot = File(root, "temp").apply { mkdirs() }
+    val ledgerFile = PopopxSharedMessageDeduplicator.defaultFileURL(filesRoot)
+    try {
+      val first = PopopxSharedMessageDeduplicator(
+        filesRoot = { filesRoot },
+        tmpRoot = { tmpRoot },
+        maxAgeSeconds = 10_000,
+        maxCount = 64,
+        nowMillis = { 100_000L },
+      )
+      val messageId = "cold-start-msg-1"
+      assertTrue(first.claim(messageId))
+      assertTrue(ledgerFile.isFile)
+      assertEquals(listOf(PopopxSharedMessageDeduplicator.FILE_NAME), ledgerFile.parentFile?.listFiles()?.map { it.name })
+      assertTrue(ledgerFile.readText(Charsets.UTF_8).contains("\"id\":\"$messageId\""))
+
+      val legacyFile = PopopxSharedMessageDeduplicator.defaultLegacyFileURL(tmpRoot)
+      legacyFile.parentFile?.mkdirs()
+      legacyFile.writeText(
+        """{"entries":[{"id":"legacy-only","seenAtMs":100000}],"schemaVersion":1}""",
+        Charsets.UTF_8,
+      )
+      assertTrue(tmpRoot.deleteRecursively())
+      assertTrue(tmpRoot.mkdir())
+      assertFalse(legacyFile.exists())
+
+      val cold = PopopxSharedMessageDeduplicator(
+        filesRoot = { filesRoot },
+        tmpRoot = { tmpRoot },
+        maxAgeSeconds = 10_000,
+        maxCount = 64,
+        nowMillis = { 100_500L },
+      )
+      assertEquals(1, cold.preload())
+      assertTrue(cold.contains(messageId))
+      assertFalse(cold.contains("legacy-only"))
+      assertEquals(0, cold.duplicateHits())
+
+      assertFalse(PopopxSmpInboundDedup.claimSharedMsgId("  ${messageId.uppercase()}  ", cold))
+      assertEquals(1, cold.duplicateHits())
+
+      val peer = PopopxMeshIdentity.generate()
+      val keyBytes = requireNotNull(peer.meshPublicKeyHex.meshHexToBytes())
+      val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+      assertNotNull(store.bind(7L, peer.meshFingerprintHex, "smp://peer@relay.example/q", nowMillis = 10L))
+      val delivered = CopyOnWriteArrayList<String>()
+      val ingress = PopopxDirectMeshIngress(
+        hub = PopopxMeshEventHub(),
+        links = { store },
+        dedup = cold,
+        deliver = { _, item ->
+          delivered.add(item.meta.msgUuid.orEmpty())
+          true
+        },
+      )
+      fun inbound(id: String, text: String) = PopopxMeshEvent.Inbound(
+        PopopxMeshInbound(
+          messageId = id,
+          sender = PopopxMeshPeerID.fromPublicKey(keyBytes),
+          senderMeshPublicKey = keyBytes,
+          recipient = null,
+          hopCount = 0,
+          isBroadcast = false,
+          receivedAtMillis = 100_500L,
+          body = PopopxMeshBody.Text(text),
+        )
+      )
+      assertFalse(ingress.ingest(inbound(messageId, "late ble copy")))
+      assertEquals(emptyList(), delivered)
+      assertEquals(2, cold.duplicateHits())
+      assertEquals(1, cold.count(nowMillis = 100_500L))
+      assertEquals(listOf(PopopxSharedMessageDeduplicator.FILE_NAME), ledgerFile.parentFile?.listFiles()?.map { it.name })
+
+      val restartedAgain = PopopxSharedMessageDeduplicator(
+        filesRoot = { filesRoot },
+        tmpRoot = { tmpRoot },
+        maxAgeSeconds = 10_000,
+        maxCount = 64,
+        nowMillis = { 100_500L },
+      )
+      assertEquals(1, restartedAgain.preload())
+      assertFalse(restartedAgain.claim(messageId))
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun legacyTmpLedgerMigratesToFilesDirAndSurvivesTmpDirCleanup() {
+    val root = Files.createTempDirectory("popopx-dedup-legacy").toFile()
+    val filesRoot = File(root, "files").apply { mkdirs() }
+    val tmpRoot = File(root, "temp").apply { mkdirs() }
+    val ledgerFile = PopopxSharedMessageDeduplicator.defaultFileURL(filesRoot)
+    val legacyFile = PopopxSharedMessageDeduplicator.defaultLegacyFileURL(tmpRoot)
+    try {
+      legacyFile.parentFile?.mkdirs()
+      legacyFile.writeText(
+        """{"entries":[{"id":"legacy-msg-1","seenAtMs":1000}],"schemaVersion":1}""",
+        Charsets.UTF_8,
+      )
+      val migrated = PopopxSharedMessageDeduplicator(
+        filesRoot = { filesRoot },
+        tmpRoot = { tmpRoot },
+        maxAgeSeconds = 10_000,
+        maxCount = 64,
+        nowMillis = { 5_000L },
+      )
+      assertEquals(1, migrated.preload())
+      assertTrue(ledgerFile.isFile)
+      assertFalse(legacyFile.exists())
+
+      assertTrue(tmpRoot.deleteRecursively())
+      assertTrue(tmpRoot.mkdir())
+      val cold = PopopxSharedMessageDeduplicator(
+        filesRoot = { filesRoot },
+        tmpRoot = { tmpRoot },
+        maxAgeSeconds = 10_000,
+        maxCount = 64,
+        nowMillis = { 5_000L },
+      )
+      assertEquals(1, cold.preload())
+      assertTrue(cold.contains("legacy-msg-1"))
+      assertFalse(cold.claim("legacy-msg-1"))
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun defaultLedgerLimitsAreSevenDaysAnd4096Entries() {
+    assertEquals(7L * 24 * 60 * 60, PopopxSharedMessageDeduplicator.DEFAULT_MAX_AGE_SECONDS)
+    assertEquals(4_096, PopopxSharedMessageDeduplicator.DEFAULT_MAX_COUNT)
   }
 
   @Test

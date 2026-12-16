@@ -27,6 +27,7 @@ import chat.popopx.common.helpers.*
 import chat.popopx.common.cfgsec.PopopxServerConfigForeground
 import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
 import chat.popopx.common.media.PopopxIncomingFileUnpacker
+import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
 import chat.popopx.common.commerce.popopxInstallCommerceLedger
 import chat.popopx.common.antitheft.PopopxAntiTheftEngines
 import chat.popopx.common.secure.PopopxCameraGuardAndroid
@@ -96,6 +97,8 @@ class PopopxApp: Application(), LifecycleEventObserver {
     runMigrations()
     tmpDir.deleteRecursively()
     tmpDir.mkdir()
+    // Load the durable cross-channel ledger before the SMP receiver or mesh ingress can start.
+    PopopxSharedMessageDeduplicator.shared.preload()
     deleteOldChatArchive()
 
     // Present screen for continue migration if it wasn't finished yet

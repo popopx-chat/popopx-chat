@@ -390,6 +390,7 @@ class PopopxDirectMeshIngress(
 
   fun start() {
     if (isPumping) return
+    dedup.preload()
     val channel = hub.subscribe()
     stream = channel
     Log.i("POPOPX_MESH", "ingress_start subscribers=${hub.subscriberCount}")

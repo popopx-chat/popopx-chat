@@ -3368,6 +3368,7 @@
     <string name="cabin_delivery_awaiting_relay">بانتظار التمرير</string>
     <string name="cabin_delivery_handed_to_mesh">على الشبكة — لا إيصال بلوتوث بعد</string>
     <string name="cabin_delivery_bridged">أُرسلت عبر عقدة قريبة متصلة بالإنترنت</string>
+    <string name="cabin_delivery_reverse_delivered">delivered</string>
     <string name="cabin_settings_card_advanced">قفزات الشبكة والجسر</string>
     <string name="cabin_settings_advanced_footnote">يعيد التمرير متعدد القفزات تمرير النصوص الصغيرة وإطارات الإشارة فقط. لا تُرسل الوسائط والإطارات المحلية فقط إلى الإنترنت أبدًا.</string>
     <string name="cabin_settings_hop_row">عدد القفزات الافتراضي (Hop TTL)</string>

@@ -3,6 +3,12 @@ package chat.popopx.common.mesh
 import chat.popopx.common.platform.filesDir
 import chat.popopx.common.platform.tmpDir
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.channels.FileChannel
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +26,8 @@ class PopopxSharedMessageDeduplicator(
   maxAgeSeconds: Long = DEFAULT_MAX_AGE_SECONDS,
   maxCount: Int = DEFAULT_MAX_COUNT,
   private val nowMillis: () -> Long = { System.currentTimeMillis() },
+  private val filesRoot: () -> File = { filesDir },
+  private val tmpRoot: () -> File = { tmpDir },
 ) {
   private data class Entry(val id: String, val seenAtMs: Long)
 
@@ -77,12 +85,19 @@ class PopopxSharedMessageDeduplicator(
 
   fun duplicateHits(): Int = synchronized(lock) { hits }
 
+  /** Loads the persisted ledger (and prunes expired rows) before any receive pipeline starts. */
+  fun preload(): Int = synchronized(lock) {
+    ensureLoaded()
+    prune(nowMillis())
+    entries.size
+  }
+
   fun reset() = synchronized(lock) {
     entries.clear()
     index.clear()
     loaded = true
     resolvedFileURL()?.let { runCatching { it.delete() } }
-    if (fileURL == null) runCatching { defaultLegacyFileURL().delete() }
+    if (persists && fileURL == null) runCatching { legacyFileURL().delete() }
   }
 
   fun reload() = synchronized(lock) {
@@ -94,16 +109,19 @@ class PopopxSharedMessageDeduplicator(
 
   private fun resolvedFileURL(): File? {
     if (!persists) return null
-    return fileURL ?: defaultFileURL()
+    return fileURL ?: defaultFileURL(filesRoot())
   }
+
+  private fun legacyFileURL(): File = defaultLegacyFileURL(tmpRoot())
 
   private fun ensureLoaded() {
     if (loaded) return
     loaded = true
     val url = resolvedFileURL() ?: return
-    val legacy = fileURL == null && !url.exists()
+    val legacyURL = if (fileURL == null) legacyFileURL() else null
+    val legacy = legacyURL != null && !url.exists()
     val source = if (legacy) {
-      defaultLegacyFileURL().takeIf { it.exists() } ?: return
+      legacyURL?.takeIf { it.exists() } ?: return
     } else {
       url.takeIf { it.exists() } ?: return
     }
@@ -158,13 +176,27 @@ class PopopxSharedMessageDeduplicator(
       append("],\"schemaVersion\":1}")
     }
     runCatching {
-      val parent = url.parentFile
+      val parent = url.absoluteFile.parentFile
       if (parent != null && !parent.exists()) parent.mkdirs()
-      val tmp = File(parent, "${url.name}.tmp-${System.nanoTime()}")
-      tmp.writeText(json, Charsets.UTF_8)
-      if (!tmp.renameTo(url)) {
-        url.writeText(json, Charsets.UTF_8)
-        tmp.delete()
+      val tmp = File(parent, ".${url.name}.tmp-${System.nanoTime()}")
+      try {
+        FileOutputStream(tmp).use { out ->
+          out.write(json.toByteArray(Charsets.UTF_8))
+          out.flush()
+          out.fd.sync()
+        }
+        try {
+          Files.move(tmp.toPath(), url.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: AtomicMoveNotSupportedException) {
+          Files.move(tmp.toPath(), url.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        if (parent != null) {
+          runCatching {
+            FileChannel.open(parent.toPath(), StandardOpenOption.READ).use { it.force(true) }
+          }
+        }
+      } finally {
+        if (tmp.exists()) tmp.delete()
       }
     }
   }
@@ -173,7 +205,7 @@ class PopopxSharedMessageDeduplicator(
     const val FILE_NAME: String = "received_message_ids.json"
     const val DEFAULT_MAX_AGE_SECONDS: Long = 7L * 24L * 60L * 60L
     const val defaultMaxAge: Long = DEFAULT_MAX_AGE_SECONDS
-    const val DEFAULT_MAX_COUNT: Int = 2_048
+    const val DEFAULT_MAX_COUNT: Int = 4_096
     const val defaultMaxCount: Int = DEFAULT_MAX_COUNT
 
     /** Normalizes ids uniformly so an uppercase UUID and a lowercase copy collide; invalid ids are never remembered. */
@@ -189,9 +221,9 @@ class PopopxSharedMessageDeduplicator(
     ): PopopxSharedMessageDeduplicator =
       PopopxSharedMessageDeduplicator(fileURL = null, persists = false, maxAgeSeconds = maxAgeSeconds, maxCount = maxCount)
 
-    fun defaultFileURL(): File = File(PopopxMeshWipe.sandboxDirectory(filesDir), FILE_NAME)
+    fun defaultFileURL(root: File = filesDir): File = File(PopopxMeshWipe.sandboxDirectory(root), FILE_NAME)
 
-    fun defaultLegacyFileURL(): File = File(PopopxMeshWipe.sandboxDirectory(tmpDir), FILE_NAME)
+    fun defaultLegacyFileURL(root: File = tmpDir): File = File(PopopxMeshWipe.sandboxDirectory(root), FILE_NAME)
 
     val shared: PopopxSharedMessageDeduplicator = PopopxSharedMessageDeduplicator()
   }

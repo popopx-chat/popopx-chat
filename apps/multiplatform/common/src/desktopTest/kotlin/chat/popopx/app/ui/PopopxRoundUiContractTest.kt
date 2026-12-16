@@ -191,6 +191,30 @@ class PopopxRoundUiContractTest {
   }
 
   @Test
+  fun startupPreloadsDurableDedupLedgerBeforeReceivePipelines() {
+    val popopxApp = stripped("android/src/main/java/chat/popopx/app/PopopxApp.kt")
+    val tmpWipe = popopxApp.indexOf("tmpDir.deleteRecursively()")
+    val preload = popopxApp.indexOf("PopopxSharedMessageDeduplicator.shared.preload()")
+    val smpStart = popopxApp.indexOf("initChatControllerOnStart()")
+    assertTrue(tmpWipe >= 0 && preload > tmpWipe, "PopopxApp must preload the ledger after tmpDir cleanup")
+    assertTrue(smpStart > preload, "PopopxApp must preload the ledger before starting the SMP receive path")
+
+    val app = stripped("common/src/commonMain/kotlin/chat/popopx/common/App.kt")
+    val meshPreload = app.indexOf("PopopxSharedMessageDeduplicator.shared.preload()")
+    val ingressStart = app.indexOf("PopopxDirectMeshIngress.shared.start()")
+    assertTrue(meshPreload >= 0 && ingressStart > meshPreload, "mesh startup must preload the ledger before BLE ingress")
+
+    val api = stripped("common/src/commonMain/kotlin/chat/popopx/common/model/PopopxAPI.kt")
+    val receiver = api.indexOf("private fun startReceiver()")
+    val receiverPreload = api.indexOf("PopopxSharedMessageDeduplicator.shared.preload()", receiver)
+    val receiverJob = api.indexOf("receiverJob = CoroutineScope", receiver)
+    assertTrue(
+      receiver >= 0 && receiverPreload > receiver && receiverJob > receiverPreload,
+      "SMP receiver must preload the ledger before launching",
+    )
+  }
+
+  @Test
   fun flavorIsolationKeepsBillingAndStoreCopyApart() {
     val gradle = repoFile("android/build.gradle.kts").readText()
     val billingLine = gradle.lines().firstOrNull { "billing:9.1.0" in it }

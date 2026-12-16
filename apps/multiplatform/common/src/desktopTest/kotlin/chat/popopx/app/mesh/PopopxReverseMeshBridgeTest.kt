@@ -4,7 +4,9 @@ import chat.popopx.common.mesh.PopopxCarrierSqlResult
 import chat.popopx.common.mesh.PopopxCarrierSqlExecutor
 import chat.popopx.common.mesh.PopopxDirectMeshChat
 import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
+import chat.popopx.common.mesh.PopopxMeshBridgeContact
 import chat.popopx.common.mesh.PopopxMeshBridgeCrypto
+import chat.popopx.common.mesh.PopopxMeshBridgeHeaderBuilder
 import chat.popopx.common.mesh.PopopxMeshBridgeEnvelope
 import chat.popopx.common.mesh.PopopxMeshBridgeService
 import chat.popopx.common.mesh.PopopxMeshCarrierStore
@@ -1317,6 +1319,7 @@ class PopopxReverseMeshBridgeTest {
       assertFalse(responderRuntime.handleInboundSmpAck(999L, ackEntry.second))
       assertTrue(responderRuntime.handleInboundSmpAck(responderContactId, ackEntry.second))
       assertTrue(responderRuntime.isAckDelivered(replyId))
+      assertTrue(replyId in responderRuntime.delivered.value)
       assertEquals(0, responderRuntime.pendingResponderCount())
       assertEquals(2, responderDeleted.size)
       assertEquals(responderContactId to listOf(501L), responderDeleted[1])
@@ -1355,6 +1358,64 @@ class PopopxReverseMeshBridgeTest {
       responderEngine.shutdown()
       islandScope.cancel()
       bridgeScope.cancel()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
+  fun responderMatchesShortLinkBeaconQueueAndSendsReverseCarrier() = runBlocking {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val shortLink = "https://relay.example/c#" + "A".repeat(43)
+    val relayAddress = assertNotNull(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(shortLink))
+    val beacon = replyBeacon(
+      beaconId = "beacon-short-link-1",
+      islandPub = hexDecode(vector.getValue("island_pub_hex")),
+      expiresAt = now + 10_000L,
+      relayAddress = relayAddress,
+      queueId = shortLink,
+    )
+    val responderEngine = newEngine(
+      fixedSecrets(vector.getValue("sender_priv_hex")),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val sent = CopyOnWriteArrayList<Pair<Long, String>>()
+    val deleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = { listOf(PopopxMeshBridgeContact(77L, shortLink)) },
+      sendSmpText = { contactId, text ->
+        sent += contactId to text
+        listOf(501L)
+      },
+      deleteInternal = { contactId, itemIds ->
+        deleted += contactId to itemIds
+        true
+      },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+    )
+
+    try {
+      assertTrue(runtime.observeReplyBeacon(77L, beacon, now))
+      assertTrue(runtime.sendReverseReply(responderEngine, 77L, "reverse-reply-short-1", "short reply"))
+      val sentPair = assertNotNull(sent.singleOrNull())
+      assertEquals(77L, sentPair.first)
+      assertTrue(sentPair.second.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(sentPair.second))
+      assertEquals("reverse-reply-short-1", carrier.messageId)
+      assertEquals(beacon.beaconId, carrier.beaconId)
+      assertEquals(77L to listOf(501L), deleted.single())
+    } finally {
+      responderEngine.shutdown()
       responderScope.cancel()
     }
   }

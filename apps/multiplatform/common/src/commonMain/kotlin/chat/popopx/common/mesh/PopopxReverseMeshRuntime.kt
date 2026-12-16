@@ -10,8 +10,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 
 data class PopopxReverseSmpSendResult(
   val contactId: Long,
@@ -136,9 +139,12 @@ class PopopxReverseMeshRuntime(
   private val pendingBridge = LinkedHashMap<String, PendingBridge>()
   private val pendingResponder = LinkedHashMap<String, PendingResponder>()
   private val deliveredAckIds = LinkedHashSet<String>()
+  private val deliveredAckState = MutableStateFlow<Set<String>>(emptySet())
   private val lastRegistration = LinkedHashMap<String, RegistrationStamp>()
   private val tickerLock = Any()
   private var tickerJob: Job? = null
+
+  val delivered: StateFlow<Set<String>> get() = deliveredAckState
 
   fun currentTimeMillis(): Long = nowMillis()
 
@@ -182,6 +188,7 @@ class PopopxReverseMeshRuntime(
       deliveredAckIds.clear()
       lastRegistration.clear()
     }
+    deliveredAckState.value = emptySet()
   }
 
   fun pendingBridgeCount(): Int = synchronized(stateLock) { pendingBridge.size }
@@ -526,13 +533,15 @@ class PopopxReverseMeshRuntime(
       )
       return false
     }
+    val deliveredId = ack.messageId.trim()
     synchronized(stateLock) {
       pendingResponder.remove(key)
-      deliveredAckIds.add(ack.messageId)
+      deliveredAckIds.add(deliveredId)
       while (deliveredAckIds.size > PopopxReverseMeshBridgeLimits.MAX_REPLAY_ENTRIES) {
         val oldest = deliveredAckIds.firstOrNull() ?: break
         deliveredAckIds.remove(oldest)
       }
+      deliveredAckState.value = deliveredAckIds.toSet()
     }
     val cleaned = if (pending.itemIds.isEmpty()) {
       true
@@ -600,7 +609,7 @@ class PopopxReverseMeshRuntime(
       if (sendReverseCarrier != null) {
         sendReverseCarrier.invoke(beacon, carrierText)
       } else {
-        resolveAndSendReverseCarrier(beacon, carrierText)
+        resolveAndSendReverseCarrier(beacon, carrierText, contactId)
       }
     } catch (e: CancellationException) {
       throw e
@@ -665,8 +674,10 @@ class PopopxReverseMeshRuntime(
   private suspend fun resolveAndSendReverseCarrier(
     beacon: PopopxReverseReplyBeacon,
     carrierText: String,
+    fallbackContactId: Long? = null,
   ): PopopxReverseSmpSendResult? {
-    val contactId = contactIdForBeacon(beacon) ?: return null
+    val contactId = contactIdForBeacon(beacon) ?: fallbackContactId?.takeIf { knownContactId(it) }
+      ?: return null
     val itemIds = try {
       sendSmpText(contactId, carrierText)
     } catch (e: CancellationException) {
@@ -682,13 +693,40 @@ class PopopxReverseMeshRuntime(
   private fun contactIdForBeacon(beacon: PopopxReverseReplyBeacon): Long? {
     val targetRelay = beacon.relayAddress.trim()
     val targetQueue = beacon.queueId.trim()
-    for (contact in contacts()) {
-      val header = PopopxMeshBridgeHeaderBuilder.header(contact.contactLink) ?: continue
-      if (header.relayAddress.trim() == targetRelay && header.queueID?.trim() == targetQueue) {
+    if (targetRelay.isEmpty() || targetQueue.isEmpty()) return null
+    val list = contacts()
+    list.firstOrNull { it.contactLink?.trim() == targetQueue }?.let { return it.contactId }
+    for (contact in list) {
+      val link = contact.contactLink?.trim().orEmpty()
+      if (link.isEmpty()) continue
+      val header = PopopxMeshBridgeHeaderBuilder.header(link) ?: continue
+      if (header.relayAddress.trim() != targetRelay) continue
+      val queue = header.queueID?.trim()
+      if (queue == targetQueue || queue == null && isEquivalentContactLink(link, targetQueue)) {
         return contact.contactId
       }
     }
     return null
+  }
+
+  private fun knownContactId(contactId: Long): Boolean =
+    contactId > 0L && contacts().any { it.contactId == contactId }
+
+  private fun isEquivalentContactLink(left: String, right: String): Boolean {
+    val normalizedLeft = normalizeShortContactLink(left) ?: return false
+    val normalizedRight = normalizeShortContactLink(right) ?: return false
+    return normalizedLeft == normalizedRight
+  }
+
+  private fun normalizeShortContactLink(value: String): String? {
+    val relay = PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(value) ?: return null
+    val hash = value.indexOf('#')
+    if (hash < 0) return null
+    val afterHash = value.substring(hash + 1)
+    val query = afterHash.indexOf('?')
+    val key = if (query < 0) afterHash else afterHash.substring(0, query)
+    if (key.isEmpty()) return null
+    return "$relay#$key"
   }
 
   companion object {

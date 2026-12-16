@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.popopx.common.mesh.PopopxDirectMeshBridgeAck
+import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.appPreferences
@@ -108,6 +109,8 @@ private fun CIMetaText(
   val showSignature = appPreferences.privacyShowSignature.state.value
   val showEncryption = appPreferences.privacyShowEncryption.state.value
   val bridgedIds = PopopxDirectMeshBridgeAck.state.collectAsState().value
+  val reverseDeliveredIds = PopopxReverseMeshRuntime.shared.delivered.collectAsState().value
+  val reverseDeliveryId = meta.itemSharedMsgId?.takeIf { it.isNotBlank() } ?: meta.msgUuid
   if (showEdited && meta.itemEdited) {
     StatusIconText(painterResource(MR.images.ic_edit), color)
   }
@@ -156,6 +159,17 @@ private fun CIMetaText(
     Spacer(Modifier.width(4.dp))
     Text(
       stringResource(MR.strings.cabin_delivery_bridged),
+      color = color,
+      fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = timeStyle
+    )
+  }
+  if (reverseDeliveryId != null && reverseDeliveryId in reverseDeliveredIds) {
+    Spacer(Modifier.width(4.dp))
+    Text(
+      stringResource(MR.strings.cabin_delivery_reverse_delivered),
       color = color,
       fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
       maxLines = 1,
@@ -258,6 +272,13 @@ private fun reserveSpaceForMeta(
   if (PopopxDirectMeshBridgeAck.isBridged(meta.msgUuid)) {
     appendSpace()
     text(generalGetString(MR.strings.cabin_delivery_bridged))
+    space = whiteSpace
+  }
+  if (PopopxReverseMeshRuntime.shared.isAckDelivered(
+    meta.itemSharedMsgId?.takeIf { it.isNotBlank() } ?: meta.msgUuid.orEmpty()
+  )) {
+    appendSpace()
+    text(generalGetString(MR.strings.cabin_delivery_reverse_delivered))
     space = whiteSpace
   }
   if (showTimestamp) {

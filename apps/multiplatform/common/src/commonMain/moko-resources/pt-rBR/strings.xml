@@ -3368,6 +3368,7 @@
     <string name="cabin_delivery_awaiting_relay">Aguardando repasse</string>
     <string name="cabin_delivery_handed_to_mesh">Na malha — sem recibo Bluetooth ainda</string>
     <string name="cabin_delivery_bridged">Enviada por um nó próximo conectado à internet</string>
+    <string name="cabin_delivery_reverse_delivered">delivered</string>
     <string name="cabin_settings_card_advanced">Saltos da malha e ponte</string>
     <string name="cabin_settings_advanced_footnote">O encaminhamento multi-salto retransmite apenas textos pequenos e quadros de sinalização. Mídia e envelopes somente locais nunca são enviados à internet.</string>
     <string name="cabin_settings_hop_row">TTL de saltos padrão</string>

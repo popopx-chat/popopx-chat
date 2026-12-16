@@ -3719,6 +3719,7 @@
   <string name="cabin_delivery_awaiting_relay">Waiting for a relay</string>
   <string name="cabin_delivery_handed_to_mesh">On the mesh — no Bluetooth receipt yet</string>
   <string name="cabin_delivery_bridged">Sent via a nearby online relay</string>
+  <string name="cabin_delivery_reverse_delivered">delivered</string>
   <string name="cabin_settings_card_advanced">Mesh relay and bridge</string>
   <string name="cabin_settings_advanced_footnote">Multi-hop forwarding relays only small text and signaling frames. Media and local-only frames are never forwarded to the internet.</string>
   <string name="cabin_settings_hop_row">Default hop TTL</string>
