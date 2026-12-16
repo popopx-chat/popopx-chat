@@ -20,7 +20,10 @@ public enum PopopxMeshReverseLimits {
     public static let maxPlaintextBytes = 4_035
     public static let maxCarrierTextBytes = 8_192
     public static let maxAckTextBytes = 1_024
-    public static let maxRegistrationTextBytes = 2_048
+    // Byte-identical to Android's MAX_REGISTRATION_TEXT_BYTES. This build's own registration is ~212
+    // bytes, so the cap only ever binds on a peer's frame; a smaller one here would discard a beacon
+    // Android considers valid and the two platforms would disagree about the same wire.
+    public static let maxRegistrationTextBytes = 8_192
     public static let minBeaconIdBytes = 8
     public static let maxBeaconIdBytes = 64
     public static let defaultTTLSeconds = 1_800
@@ -1480,6 +1483,16 @@ public actor PopopxMeshReverseIslandRegistry {
         return entry
     }
 
+    /// Beacon for an outbound bridged send. A bridged send names its destination, which is usually not
+    /// the bridge carrying the return path, so an exact miss falls back to the newest live trusted beacon.
+    public func replyBeaconForOutbound(bridgeMeshPublicKeyHex raw: String?, now: Date? = nil) -> PopopxMeshReplyBeacon? {
+        if let raw, let entry = latestBeacon(forBridgeMeshPublicKeyHex: raw, now: now),
+           trustedProvider(entry.bridgeMeshPublicKeyHex) {
+            return entry.replyBeacon()
+        }
+        return latestReplyBeacon(now: now)
+    }
+
     public func shouldRegisterOrRefresh(
         bridgeMeshPublicKeyHex raw: String,
         now: Date? = nil
@@ -1819,6 +1832,7 @@ public actor PopopxMeshReverseIslandReceiver {
 
     public func receive(
         carrierText: String,
+        senderMeshPublicKeyHex: String,
         now: Date? = nil
     ) async -> Result<PopopxMeshReverseReceiveOutcome, PopopxMeshReverseError> {
         let carrier: PopopxMeshReverseCarrier
@@ -1830,13 +1844,21 @@ public actor PopopxMeshReverseIslandReceiver {
         guard let identity = await identityProvider() else {
             return .failure(.cryptoFailed)
         }
+        let beacon: PopopxMeshIssuedReverseBeacon
         switch await registry.validateIssuedBeacon(
             beaconId: carrier.beaconId,
             islandPublicKey: identity.publicKey,
             now: nowDate
         ) {
-        case .success: break
+        case let .success(entry): beacon = entry
         case let .failure(error): return .failure(error)
+        }
+        // A carrier's sender field is chosen by whoever wrote it, so the beacon alone would let any
+        // peer that overheard a beacon id inject a reply. Only the bridge the beacon was registered
+        // with may deliver it; Android binds the same way.
+        let sender = senderMeshPublicKeyHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard sender.lowercased() == beacon.bridgeMeshPublicKeyHex.lowercased() else {
+            return .failure(.unauthorizedSender)
         }
         guard let opened = PopopxMeshReverseCrypto.open(
             ciphertext: carrier.ciphertext,

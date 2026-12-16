@@ -37,6 +37,21 @@ private final class ReverseTestClock: @unchecked Sendable {
     }
 }
 
+private final class ReverseTestTrust: @unchecked Sendable {
+    private let lock = NSLock()
+    private var allowed: Set<String>
+
+    init(_ allowed: Set<String>) { self.allowed = allowed }
+
+    var provider: @Sendable (String) -> Bool {
+        { key in self.lock.withLock { self.allowed.contains(key) } }
+    }
+
+    func revoke(_ key: String) {
+        lock.withLock { allowed.remove(key) }
+    }
+}
+
 private struct ReverseCleanupCall: Sendable {
     let row: PopopxMeshReverseSMPRow
     let mode: PopopxMeshReverseCleanupMode
@@ -626,6 +641,62 @@ struct PopopxMeshReverseBridgeTests {
         #expect(count == 0)
     }
 
+    @Test("outbound bridged send keeps the return beacon when it names a peer past the bridge")
+    func outboundReplyBeacon() async throws {
+        let clock = ReverseTestClock(Date(timeIntervalSince1970: 1_800_000_000))
+        let trust = ReverseTestTrust([bridge.meshPublicKeyHex])
+        let header = PopopxMeshSMPDeliveryHeader(
+            relayAddress: "smp://relay.outbound.popopx.chat",
+            recipientKey: "outbound-queue",
+            queueID: "outbound-queue"
+        )
+        let registry = PopopxMeshReverseIslandRegistry(
+            trustedProvider: trust.provider,
+            now: { clock.now },
+            beaconIDProvider: { "beacon-outbound-0001" },
+            nonceProvider: { Data(repeating: 0xCD, count: 16) }
+        )
+        let bundle = try await registry.registerBeacon(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            header: header,
+            islandIdentity: island,
+            ttlSec: 600
+        ).get()
+
+        let exact = await registry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex)
+        #expect(exact == bundle.replyBeacon)
+        let pastBridge = await registry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: sender.meshPublicKeyHex)
+        #expect(pastBridge == bundle.replyBeacon)
+        let unknownPeer = await registry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: "zz-not-a-key")
+        #expect(unknownPeer == bundle.replyBeacon)
+        let noPeer = await registry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: nil)
+        #expect(noPeer == bundle.replyBeacon)
+
+        clock.advance(601)
+        let expired = await registry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex)
+        #expect(expired == nil)
+        let expiredPastBridge = await registry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: sender.meshPublicKeyHex)
+        #expect(expiredPastBridge == nil)
+
+        let revokedRegistry = PopopxMeshReverseIslandRegistry(
+            trustedProvider: trust.provider,
+            now: { clock.now },
+            beaconIDProvider: { "beacon-outbound-0002" },
+            nonceProvider: { Data(repeating: 0xCE, count: 16) }
+        )
+        _ = try await revokedRegistry.registerBeacon(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            header: header,
+            islandIdentity: island,
+            ttlSec: 600
+        ).get()
+        trust.revoke(bridge.meshPublicKeyHex)
+        let revokedExact = await revokedRegistry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex)
+        #expect(revokedExact == nil)
+        let revokedPastBridge = await revokedRegistry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: sender.meshPublicKeyHex)
+        #expect(revokedPastBridge == nil)
+    }
+
     @Test("bridge service enforces carrier ciphertext shape, 20/60s rate and 512 replay window")
     func bridgeServiceCarrierLimits() async throws {
         let clock = ReverseTestClock(Date(timeIntervalSince1970: 1_800_000_000))
@@ -955,7 +1026,11 @@ struct PopopxMeshReverseBridgeTests {
             now: { clock.now },
             localIDProvider: { 9_001 }
         )
-        let first = await receiver.receive(carrierText: bridgePlan.carrierText, now: now)
+        let first = await receiver.receive(
+            carrierText: bridgePlan.carrierText,
+            senderMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: now
+        )
         let outcome = try first.get()
         guard case let .delivered(message) = outcome else {
             Issue.record("expected delivered outcome")
@@ -973,7 +1048,11 @@ struct PopopxMeshReverseBridgeTests {
         #expect(claimedBeforeSMP)
 
         // A second BLE copy is a duplicate and does not deliver twice.
-        let duplicate = await receiver.receive(carrierText: bridgePlan.carrierText, now: now)
+        let duplicate = await receiver.receive(
+            carrierText: bridgePlan.carrierText,
+            senderMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: now
+        )
         let duplicateOutcome = try duplicate.get()
         #expect(duplicateOutcome == .duplicate(messageId: messageId, beaconId: beacon.beaconId))
         let deliveredAfterDuplicate = await recorder.messages
@@ -1061,13 +1140,21 @@ struct PopopxMeshReverseBridgeTests {
             now: { now },
             localIDProvider: { 9_002 }
         )
-        let failed = await receiver.receive(carrierText: carrierText, now: now)
+        let failed = await receiver.receive(
+            carrierText: carrierText,
+            senderMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: now
+        )
         #expect(failed == .failure(.deliveryFailed))
         let stillClaimed = await dedup.contains(id: messageId, now: now)
         #expect(stillClaimed == false)
 
         await recorder.setSucceed(true)
-        let retried = await receiver.receive(carrierText: carrierText, now: now)
+        let retried = await receiver.receive(
+            carrierText: carrierText,
+            senderMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: now
+        )
         let outcome = try retried.get()
         guard case let .delivered(message) = outcome else {
             Issue.record("expected delivered outcome after retry")
@@ -1171,6 +1258,146 @@ struct PopopxMeshReverseBridgeTests {
         #expect(PopopxMeshControlFrame("PPXREV1_REG:") == nil)
         let oversized = "PPXREV1_REG:" + String(repeating: "A", count: PopopxMeshReverseLimits.maxRegistrationTextBytes + 1)
         #expect(PopopxMeshControlFrame(oversized) == nil)
+    }
+
+    @Test("registration frames share Android's 8192-byte budget on the frame and payload gates")
+    func registrationFrameBudgetMatchesAndroid() {
+        #expect(PopopxMeshReverseLimits.maxRegistrationTextBytes == 8_192)
+        #expect(
+            PopopxMeshControlFrame.maxReverseRegistrationArgumentLength
+                == PopopxMeshReverseLimits.maxRegistrationTextBytes
+        )
+        let prefix = PopopxMeshControlFrame.reverseBeaconRegistrationPrefix
+        let budget = PopopxMeshReverseLimits.maxRegistrationTextBytes
+        // The frame gate bounds the argument it hands on; the registration type bounds the whole text.
+        #expect(PopopxMeshControlFrame(prefix + String(repeating: "A", count: budget))?.text
+                    == prefix + String(repeating: "A", count: budget))
+        #expect(PopopxMeshControlFrame(prefix + String(repeating: "A", count: budget + 1)) == nil)
+        // Past the gate iOS used to carry: an Android island is allowed to send this, so dropping it
+        // would cost the pair a beacon for no shared reason.
+        let pastOldCap = prefix + String(repeating: "B", count: 3_000)
+        #expect(pastOldCap.utf8.count > 2_048)
+        #expect(PopopxMeshControlFrame(pastOldCap) != nil)
+        if case .success = PopopxMeshReverseBeaconRegistration.parse(pastOldCap) {
+            Issue.record("registration parse accepted a payload that is not base64url JSON")
+        }
+        // The text budget still binds: an argument at the frame gate overflows the text gate.
+        let overflowing = prefix + String(repeating: "A", count: budget)
+        #expect(overflowing.utf8.count > budget)
+        if case .failure(.invalidRegistration) = PopopxMeshReverseBeaconRegistration.parse(overflowing) {
+        } else {
+            Issue.record("registration parse accepted text past the 8192-byte budget")
+        }
+    }
+
+    @Test("island accepts a reverse carrier only from the bridge its beacon was registered with")
+    func islandBindsCarrierSenderToRegisteredBridge() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let header = PopopxMeshSMPDeliveryHeader(
+            relayAddress: "smp://relay.bind.popopx.chat",
+            recipientKey: "bind-queue",
+            queueID: "bind-queue"
+        )
+        let registry = PopopxMeshReverseIslandRegistry(
+            trustedProvider: { $0 == self.bridge.meshPublicKeyHex },
+            now: { now },
+            beaconIDProvider: { "beacon-bind-0001" },
+            nonceProvider: { Data(repeating: 0x44, count: 16) }
+        )
+        let bundle = try await registry.registerBeacon(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            header: header,
+            islandIdentity: island,
+            now: now
+        ).get()
+        let messageId = "bind-msg-0001"
+        let ciphertext = try #require(PopopxMeshReverseCrypto.seal(
+            messageId: messageId,
+            beaconId: bundle.replyBeacon.beaconId,
+            text: "bound reply",
+            sender: sender,
+            islandPublicKey: island.publicKey
+        ))
+        let carrierText = try #require(PopopxMeshReverseCarrier(
+            beaconId: bundle.replyBeacon.beaconId,
+            messageId: messageId,
+            ciphertext: ciphertext
+        )?.encodedText())
+        let dedup = PopopxSharedMessageDeduplicator.inMemory()
+        let recorder = ReverseDeliveryRecorder()
+        let receiver = PopopxMeshReverseIslandReceiver(
+            registry: registry,
+            deduplicator: dedup,
+            identityProvider: { self.island },
+            deliver: { message in await recorder.deliver(message) },
+            now: { now },
+            localIDProvider: { 9_003 }
+        )
+
+        // A carrier's sender field is written by whoever seals it, so a neighbour that overheard the
+        // beacon id could inject a reply of its own. Only the registered bridge may deliver it.
+        let injected = await receiver.receive(
+            carrierText: carrierText,
+            senderMeshPublicKeyHex: sender.meshPublicKeyHex,
+            now: now
+        )
+        #expect(injected == .failure(.unauthorizedSender))
+        let injectedDeliveries = await recorder.messages
+        #expect(injectedDeliveries.isEmpty)
+        // Rejection happens before the ledger claim, so the legitimate copy stays deliverable.
+        let claimedByInjection = await dedup.contains(id: messageId, now: now)
+        #expect(claimedByInjection == false)
+
+        let bound = await receiver.receive(
+            carrierText: carrierText,
+            senderMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: now
+        )
+        guard case let .delivered(message) = try bound.get() else {
+            Issue.record("expected delivery from the registered bridge")
+            return
+        }
+        #expect(message.text == "bound reply")
+        #expect(await recorder.messages.count == 1)
+
+        // The registry stores lowercase hex; a peer reporting the same key upper-case is that bridge.
+        let uppercased = await receiver.receive(
+            carrierText: carrierText,
+            senderMeshPublicKeyHex: bridge.meshPublicKeyHex.uppercased(),
+            now: now
+        )
+        let upperOutcome = try uppercased.get()
+        #expect(upperOutcome == .duplicate(messageId: messageId, beaconId: bundle.replyBeacon.beaconId))
+
+        let anonymous = await receiver.receive(
+            carrierText: carrierText,
+            senderMeshPublicKeyHex: "   ",
+            now: now
+        )
+        #expect(anonymous == .failure(.unauthorizedSender))
+    }
+
+    @Test("a registration frame cannot be claimed by the carrier, reverse-ack or bridge-carrier branches")
+    func registrationPrefixDoesNotCollideWithMessageBranches() throws {
+        let registration = reverseRegistrationText(
+            beaconId: "beacon-route-0001",
+            island: island,
+            issuedAtMs: 1_799_999_000_000,
+            nonceByte: 5
+        )
+        #expect(
+            PopopxMeshReverseBeaconRegistration.wirePrefix
+                == PopopxMeshControlFrame.reverseBeaconRegistrationPrefix
+        )
+        #expect(registration.hasPrefix(PopopxMeshReverseBeaconRegistration.wirePrefix))
+        #expect(!registration.hasPrefix(PopopxMeshReverseCarrier.wirePrefix))
+        #expect(!registration.hasPrefix(PopopxMeshReverseAck.wirePrefix))
+        #expect(!registration.hasPrefix(PopopxMeshBridgeCarrier.wirePrefix))
+        if case .success = PopopxMeshReverseCarrier.parse(registration) {
+            Issue.record("reverse carrier parse accepted a registration frame")
+        }
+        #expect(PopopxMeshReverseAck.decode(registration) == nil)
+        #expect(PopopxMeshBridgeCarrier.decode(registration) == nil)
     }
 
     @Test("dual-send refuses plaintext beyond the reverse ciphertext budget")

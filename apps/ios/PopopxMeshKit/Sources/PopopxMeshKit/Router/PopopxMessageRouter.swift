@@ -1686,7 +1686,7 @@ public actor PopopxMessageRouter {
                         payloadKind: .text
                     )
                     PopopxMeshLog.route.notice(
-                        "PopopxMessageRouter smpBridge attached id=\(wireId.prefix(8), privacy: .public) hop_ttl=\(hopTTL, privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public) reply_beacon=\(replyBeacon == nil ? 0 : 1, privacy: .public)"
+                        "PopopxMessageRouter smpBridge attached id=\(wireId.prefix(8), privacy: .public) hop_ttl=\(hopTTL, privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public) reply_beacon=\(replyBeacon == nil ? 0 : 1, privacy: .public) beacon=\(replyBeacon?.beaconId.prefix(8) ?? "-", privacy: .public)"
                     )
                 } else if !localOnly, ttlValid {
                     PopopxMeshLog.route.debug(

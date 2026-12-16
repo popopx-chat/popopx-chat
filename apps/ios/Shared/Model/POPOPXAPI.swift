@@ -3060,6 +3060,21 @@ func processReceivedMsg(_ res: ChatEvent) async {
             var cItem = chatItem.chatItem
             if cInfo.chatType == .direct,
                let rawText = cItem.content.msgContent?.text,
+               rawText.hasPrefix(PopopxMeshReverseBeaconRegistration.wirePrefix) {
+                // Beacon registration is BLE control traffic between an island and its trusted bridge.
+                // Reaching an SMP queue makes it neither a message nor a dedup candidate, so the row
+                // goes away before the timeline or the shared ledger can see it.
+                let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
+                    contactId: cInfo.apiId,
+                    itemId: cItem.id
+                )
+                PopopxMeshLog.bridge.notice(
+                    "PPXREV1_REG: registration frame over SMP dropped item=\(cItem.id, privacy: .public) cleaned=\(cleaned ? 1 : 0, privacy: .public)"
+                )
+                continue
+            }
+            if cInfo.chatType == .direct,
+               let rawText = cItem.content.msgContent?.text,
                rawText.hasPrefix(PopopxMeshReverseCarrier.wirePrefix) {
                 let outcome = await PopopxMeshReverseHost.shared.handleBridgeNodeCarrier(
                     text: rawText,
@@ -4276,7 +4291,7 @@ final class PopopxMeshEngineBackend: PopopxMeshSwitchable, PopopxMeshOutbound, P
         peerMeshPublicKeyHex: String
     ) async -> PopopxMeshReplyBeacon? {
         guard hasExisted() else { return nil }
-        return await PopopxMeshReverseHost.shared.replyBeacon(forBridgeMeshPublicKeyHex: peerMeshPublicKeyHex)
+        return await PopopxMeshReverseHost.shared.outboundReplyBeacon(peerMeshPublicKeyHex: peerMeshPublicKeyHex)
     }
 
     func bridgeHopTTL() async -> Int {
@@ -4858,10 +4873,10 @@ actor PopopxMeshReverseHost {
         await remoteResponder.cache.removeAll()
     }
 
-    func replyBeacon(forBridgeMeshPublicKeyHex bridgeMeshPublicKeyHex: String) async -> PopopxMeshReplyBeacon? {
+    func outboundReplyBeacon(peerMeshPublicKeyHex: String) async -> PopopxMeshReplyBeacon? {
         guard PopopxMeshFuse.isOn else { return nil }
         guard !(await NetworkStateMonitor.shared.isConnectedNow()) else { return nil }
-        return await islandRegistry.latestBeacon(forBridgeMeshPublicKeyHex: bridgeMeshPublicKeyHex)?.replyBeacon()
+        return await islandRegistry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: peerMeshPublicKeyHex)
     }
 
     @discardableResult
@@ -5009,7 +5024,10 @@ actor PopopxMeshReverseHost {
         text: String,
         senderMeshPublicKeyHex: String
     ) async {
-        let result = await islandReceiver.receive(carrierText: text)
+        let result = await islandReceiver.receive(
+            carrierText: text,
+            senderMeshPublicKeyHex: senderMeshPublicKeyHex
+        )
         switch result {
         case let .success(.delivered(message)):
             await sendIslandAck(messageId: message.messageId, to: senderMeshPublicKeyHex)
