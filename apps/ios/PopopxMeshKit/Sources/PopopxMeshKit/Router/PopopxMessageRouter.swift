@@ -50,11 +50,14 @@ public struct PopopxSMPSendRequest: Hashable, Sendable {
     }
 }
 
-/// The SMP server took the message. Returning it is the only positive answer the router accepts: the
-/// 3-second rule is a rule about *this*, not about the FFI call coming back.
+/// The local `sendTextOverSMP` call returned. This is explicitly **not** a remote server
+/// acknowledgement: `acknowledgedAt` feeds `smp_local_settle_at`, and the core row's later
+/// `.sndSent`/`.sndRcvd` status is what supplies `remote_server_ack_at`. Returning it is the only
+/// positive answer the router accepts from the send call; the 3-second window measures this return.
 public struct PopopxSMPAck: Hashable, Sendable {
     public let messageId: String
     public let contactId: Int64
+    /// When the local send call returned (`smp_local_settle_at`), never a remote server ACK.
     public let acknowledgedAt: Date
     /// The row the host's own chat database now holds for this message, if the host can name it.
     ///
@@ -93,9 +96,11 @@ public struct PopopxSMPAck: Hashable, Sendable {
 /// block on anything the mesh owns: throwing is reported as "no ACK", which is what routes the
 /// message elsewhere.
 public protocol PopopxSMPChatCore: PopopxOfflineChatCore {
-    /// Waits until the SMP server has taken the message. Throwing means no ACK, and the router then
-    /// falls back to the mesh or to `unacknowledgedMeshMessages`; it never retries on its own, because
-    /// the chat core owns SMP's own retry queue.
+    /// Hands the message to the host's local SMP send path and returns when that call returns.
+    /// Returning is a local settlement (`smp_local_settle_at`) — explicitly not a remote server
+    /// acknowledgement — and the router's 3-second window waits on it. Throwing means no local
+    /// settlement, and the router then falls back to the mesh or to `unacknowledgedMeshMessages`; it
+    /// never retries on its own, because the chat core owns SMP's own retry queue.
     ///
     /// `onSharedMessageId` fires as soon as the core has minted the `itemSharedMsgId` that the SMP
     /// wire carries, before this call returns. The router launches the near-field BLE companion from
@@ -254,12 +259,14 @@ public enum PopopxBluetoothPrediction: Hashable, Sendable {
 
 /// What the router actually did with one message.
 public enum PopopxRouteOutcome: Hashable, Sendable {
-    /// Scenario A, the normal case: the SMP server took the message inside the window.
+    /// Scenario A, the normal case: the local `sendTextOverSMP` call returned inside the window.
+    /// This is `smp_local_settle_at`, not a remote server acknowledgement; remote confirmation is
+    /// tracked separately once the core row reaches `.sndSent` / `.sndRcvd`.
     case smpAcknowledged(contactId: Int64)
-    /// Scenario A rule 1's tail: no SMP ACK inside `smpAckTimeout` and the peer is reachable, so the same
+    /// Scenario A rule 1's tail: no SMP local settlement inside `smpAckTimeout` and the peer is reachable, so the same
     /// `messageId` went out on the mesh as well, concurrently.
     case smpUnacknowledgedMeshParallel(contactId: Int64, peerMeshPublicKeyHex: String)
-    /// No SMP ACK and no second channel to add. The attempt stays in flight; its later failure queues
+    /// No SMP local settlement and no second channel to add. The attempt stays in flight; its later failure queues
     /// the message.
     case smpUnacknowledgedNoMesh(contactId: Int64)
     /// Bluetooth carried it, because there is no path (offline downgrade) or because pre-send prediction chose it.
@@ -420,12 +427,19 @@ public protocol PopopxBluetoothJudging: Sendable {
         _ handler: (@Sendable (PopopxBluetoothDeliveryFailure) async -> Void)?
     ) async
 
+    /// Installs the BLE_ACK sink, or retracts it. `at` is the moment this device observed the peer's
+    /// `BLE_ACK:<messageId>`, which feeds `ble_peer_ack_at`.
+    func setDeliveryConfirmationHandler(
+        _ handler: (@Sendable (String, Date) async -> Void)?
+    ) async
+
     /// Mesh public keys the radio currently knows about, used to resolve a contact that was bound
     /// by `mesh_fp` alone (invite QR scanned before the first Bluetooth sighting).
     func observedMeshPublicKeyHexes() async -> [String]
 }
 
 public extension PopopxBluetoothJudging {
+    func setDeliveryConfirmationHandler(_ handler: (@Sendable (String, Date) async -> Void)?) async {}
     func observedMeshPublicKeyHexes() async -> [String] { [] }
 }
 
@@ -453,6 +467,12 @@ public struct PopopxBluetoothHealthJudge: PopopxBluetoothJudging {
         _ handler: (@Sendable (PopopxBluetoothDeliveryFailure) async -> Void)?
     ) async {
         await monitor.setDeliveryFailureHandler(handler)
+    }
+
+    public func setDeliveryConfirmationHandler(
+        _ handler: (@Sendable (String, Date) async -> Void)?
+    ) async {
+        await monitor.setDeliveryConfirmationHandler(handler)
     }
 
     public func observedMeshPublicKeyHexes() async -> [String] {
@@ -487,6 +507,10 @@ public actor PopopxMessageRouter {
     /// Live routing attempts, kept for the same bound. An attempt is dropped as soon as a channel is
     /// proven, so the cap only bites on a device that keeps failing.
     public static let maxTrackedAttempts = 512
+
+    /// Send-pipeline timestamp rows kept in memory, oldest dropped first. The ledger is observational
+    /// only and is never persisted.
+    public static let maxTrackedSendPipelines = 512
 
     /// Offline messages remembered per recipient, for the module 6 migration. The "already delivered"
     /// question is answered by the deduplicator, not by this list.
@@ -603,6 +627,11 @@ public actor PopopxMessageRouter {
     /// is stale.
     private var flushedAppItems: [FlushedAppItem] = []
 
+    /// Bounded observational ledger for the three acknowledgement layers, keyed by wire id
+    /// (`itemSharedMsgId` when the host minted one, else the router's message id).
+    private var sendPipelines: [String: PopopxSendPipelineFields] = [:]
+    private var sendPipelineOrder: [String] = []
+
     public init(
         core: any PopopxSMPChatCore,
         outbound: any PopopxMeshOutbound = PopopxMeshEngine.shared,
@@ -638,6 +667,7 @@ public actor PopopxMessageRouter {
         loadQueueFromDisk()
         loadRecordsFromDisk()
         await installBluetoothFailureHandler()
+        await installBluetoothDeliveryConfirmationHandler()
         await network.start()
         guard observationTask == nil else { return }
         let stream = await network.pathChanges()
@@ -669,6 +699,7 @@ public actor PopopxMessageRouter {
         for continuation in live { continuation.finish() }
         statusSubscriptions.removeAll()
         await health.setDeliveryFailureHandler(nil)
+        await health.setDeliveryConfirmationHandler(nil)
         PopopxMeshLog.route.info(
             "⏹ router down, queued=\(self.unacknowledgedMeshMessages.count, privacy: .public)"
         )
@@ -689,9 +720,12 @@ public actor PopopxMessageRouter {
     /// How many messages have a live routing attempt, i.e. what a duplicate id is measured against.
     public var trackedAttemptCount: Int { attempts.count }
 
+    /// How many send-pipeline rows the observational ledger holds.
+    public var trackedSendPipelineCount: Int { sendPipelines.count }
+
     // MARK: - The one entry point
 
-    /// Scenario A and scenario B in the order the prompt writes them: online means SMP; no SMP ACK in time
+    /// Scenario A and scenario B in the order the prompt writes them: online means SMP; no SMP local settlement in time
     /// means Bluetooth in parallel; Bluetooth being the only way means the mesh; neither means the
     /// queue — unless there is no public card behind the peer at all, which is the stranger refusal.
     @discardableResult
@@ -877,6 +911,121 @@ public actor PopopxMessageRouter {
         await health.setDeliveryFailureHandler { [weak self] failure in
             guard let self else { return }
             _ = await self.onBluetoothDeliveryFailed(failure)
+        }
+    }
+
+    /// Installs the router as module 4's BLE_ACK sink. `start()` calls it; the callback records
+    /// `ble_peer_ack_at` for the message id the peer acknowledged.
+    public func installBluetoothDeliveryConfirmationHandler() async {
+        await health.setDeliveryConfirmationHandler { [weak self] messageId, at in
+            guard let self else { return }
+            _ = await self.recordBLEPeerAck(wireId: messageId, at: at)
+        }
+    }
+
+    // MARK: - Send pipeline observation
+
+    /// The observational row for one wire id, or nil when the router never saw a pipeline stage for
+    /// it. The row is bounded and in-memory; it is never written to the offline queue.
+    public func sendPipelineFields(forWireId wireId: String) -> PopopxSendPipelineFields? {
+        let trimmed = wireId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return sendPipelines[trimmed]
+    }
+
+    /// Records the independent remote confirmation from the host's core row (`.sndSent` / `.sndRcvd`).
+    /// Only ids this router is already observing are recorded, so ordinary direct traffic does not
+    /// grow the ledger. The first observation wins.
+    @discardableResult
+    public func recordRemoteServerAck(
+        wireId: String?,
+        appChatItemId: Int64? = nil,
+        at: Date? = nil
+    ) -> Bool {
+        guard let resolved = resolvedPipelineWireId(wireId: wireId, appChatItemId: appChatItemId),
+              var fields = sendPipelines[resolved],
+              fields.remoteServerAckAt == nil else { return false }
+        let observedAt = at ?? clock.date()
+        fields.remoteServerAckAt = observedAt
+        sendPipelines[resolved] = fields
+        let rowDetail = appChatItemId.map(String.init) ?? PopopxSendPipelineLog.missingValue
+        PopopxMeshLog.route.notice(
+            "\(fields.line(stage: .remoteServerAck, detail: "app_item=\(rowDetail) remote_source=core_row_sndSent_or_sndRcvd"), privacy: .public)"
+        )
+        return true
+    }
+
+    /// Records the peer's `BLE_ACK:<wire_id>` arrival from module 4. The first observation wins.
+    @discardableResult
+    public func recordBLEPeerAck(wireId: String, at: Date? = nil) -> Bool {
+        let trimmed = wireId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        var fields = ensureSendPipeline(wireId: trimmed)
+        guard fields.blePeerAckAt == nil else { return false }
+        let observedAt = at ?? clock.date()
+        fields.blePeerAckAt = observedAt
+        sendPipelines[trimmed] = fields
+        PopopxMeshLog.route.notice(
+            "\(fields.line(stage: .blePeerAck, detail: "ack_source=BLE_ACK_control_frame"), privacy: .public)"
+        )
+        return true
+    }
+
+    @discardableResult
+    private func recordEarlyBLE(
+        wireId: String,
+        routerId: String,
+        peerMeshPublicKeyHex: String,
+        at: Date
+    ) -> PopopxSendPipelineFields {
+        let fields = updateSendPipeline(wireId: wireId, routerId: routerId, earlyBLEAt: at)
+        PopopxMeshLog.route.notice(
+            "\(fields.line(stage: .earlyBLE, detail: "peer=\(peerMeshPublicKeyHex.prefix(8)) shared=1 while_smp_in_flight=1"), privacy: .public)"
+        )
+        return fields
+    }
+
+    private func resolvedPipelineWireId(wireId: String?, appChatItemId: Int64?) -> String? {
+        if let wireId {
+            let trimmed = wireId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        guard let appChatItemId else { return nil }
+        return appChatItemIDs
+            .filter { $0.value == appChatItemId && sendPipelines[$0.key] != nil }
+            .map(\.key)
+            .sorted()
+            .first
+    }
+
+    private func ensureSendPipeline(wireId: String) -> PopopxSendPipelineFields {
+        if let existing = sendPipelines[wireId] { return existing }
+        let fresh = PopopxSendPipelineFields(wireId: wireId)
+        sendPipelines[wireId] = fresh
+        sendPipelineOrder.append(wireId)
+        trimSendPipelinesIfNeeded()
+        return fresh
+    }
+
+    @discardableResult
+    private func updateSendPipeline(
+        wireId: String,
+        routerId: String? = nil,
+        earlyBLEAt: Date? = nil,
+        smpLocalSettleAt: Date? = nil
+    ) -> PopopxSendPipelineFields {
+        var fields = ensureSendPipeline(wireId: wireId)
+        if let routerId, !routerId.isEmpty { fields.routerId = routerId }
+        if let earlyBLEAt { fields.earlyBLEAt = earlyBLEAt }
+        if let smpLocalSettleAt { fields.smpLocalSettleAt = smpLocalSettleAt }
+        sendPipelines[wireId] = fields
+        return fields
+    }
+
+    private func trimSendPipelinesIfNeeded() {
+        while sendPipelineOrder.count > Self.maxTrackedSendPipelines, let oldest = sendPipelineOrder.first {
+            sendPipelineOrder.removeFirst()
+            sendPipelines[oldest] = nil
         }
     }
 
@@ -1259,8 +1408,9 @@ public actor PopopxMessageRouter {
                 messageId: messageId, target: target, outcome: outcome, bluetooth: prediction
             )
         }
-        // No SMP server ACK within 3 s. The send is still live — the window measures a *reply*, not a
-        // request — so the mesh copy goes out alongside it rather than replacing it.
+        // No SMP local settlement inside `smpAckTimeout`. The send is still live — the window
+        // measures the local `sendTextOverSMP` return, not a remote server ACK — so the mesh copy
+        // goes out alongside it rather than replacing it.
         if allowParallelMesh, let attempt = attempts[messageId], attempt.sentOverMesh,
            let peer = attempt.peerMeshPublicKeyHex {
             let outcome = PopopxRouteOutcome.smpUnacknowledgedMeshParallel(
@@ -1399,8 +1549,11 @@ public actor PopopxMessageRouter {
         attempts[messageId]?.nearFieldCompanionInFlight = true
         let text = attempt.text
         let resolvedContactId = attempt.contactId ?? contactId
-        PopopxMeshLog.route.notice(
-            "PopopxMessageRouter ⚡ near-field BLE companion dispatched early wire_id=\(wireId.prefix(8), privacy: .public) router_id=\(messageId.prefix(8), privacy: .public) shared=1 to \(peer.prefix(8), privacy: .public) while SMP is in flight"
+        _ = recordEarlyBLE(
+            wireId: wireId,
+            routerId: messageId,
+            peerMeshPublicKeyHex: peer,
+            at: clock.date()
         )
         nearFieldCompanionTasks[messageId] = makeNearFieldCompanionTask(
             messageId: messageId,
@@ -1564,6 +1717,7 @@ public actor PopopxMessageRouter {
         attempts[messageId]?.sentOverMesh = true
         attempts[messageId]?.peerMeshPublicKeyHex = peerMeshPublicKeyHex
         unacknowledgedMeshMessages[messageId] = nil
+        _ = updateSendPipeline(wireId: wireId, routerId: messageId)
         persistQueue()
         PopopxMeshLog.route.notice(
             "PopopxMessageRouter 📶 sent id=\(wireId.prefix(8), privacy: .public) router_id=\(messageId.prefix(8), privacy: .public) over mesh to \(peerMeshPublicKeyHex.prefix(8), privacy: .public), hop_ttl=\(hopTTL, privacy: .public), local_mesh_only=\(localOnly ? 1 : 0, privacy: .public), smp_bridge=\(bridgeAttachment == nil ? 0 : 1, privacy: .public), BLE_ACK guard armed"
@@ -1617,13 +1771,15 @@ public actor PopopxMessageRouter {
     // MARK: - SMP send and the 3-second ACK window
 
     private func startSMPSend(messageId: String, contactId: Int64, text: String) {
-        // Not awaited from here on: the window measures the ACK, and abandoning the request to go look
-        // at the radio would lose a message that was already leaving the device.
+        // Not awaited from here on: the window measures the local send return, and abandoning the
+        // request to go look at the radio would lose a message that was already leaving the device.
         let core = self.core
+        let clock = self.clock
         Task { [weak self] in
             let acked: Bool
             let appChatItemId: Int64?
             let sharedMsgId: String?
+            let settledAt: Date?
             do {
                 let ack = try await core.sendTextOverSMP(
                     PopopxSMPSendRequest(messageId: messageId, contactId: contactId, text: text),
@@ -1637,6 +1793,7 @@ public actor PopopxMessageRouter {
                         }
                     }
                 )
+                settledAt = clock.date()
                 // An ACK for a different id is not an ACK for this one: the adapter is promised to
                 // carry the id verbatim, and a channel that loses it cannot be trusted to deliver.
                 acked = ack.messageId == messageId
@@ -1659,6 +1816,7 @@ public actor PopopxMessageRouter {
                 acked = false
                 appChatItemId = nil
                 sharedMsgId = nil
+                settledAt = nil
             }
             guard !Task.isCancelled else { return }
             await self?.recordSMPResult(
@@ -1666,14 +1824,15 @@ public actor PopopxMessageRouter {
                 contactId: contactId,
                 acked: acked,
                 appChatItemId: appChatItemId,
-                sharedMsgId: sharedMsgId
+                sharedMsgId: sharedMsgId,
+                settledAt: settledAt
             )
         }
     }
 
-    /// Waits for the server ACK for at most `timeout`. Running out resumes the waiter with `false` and
-    /// cancels only the deadline — the send keeps running, and whatever it decides later is handled by
-    /// `recordSMPResult`, which is why the first answer wins.
+    /// Waits for the local `sendTextOverSMP` return for at most `timeout`. Running out resumes the
+    /// waiter with `false` and cancels only the deadline — the send keeps running, and whatever it
+    /// decides later is handled by `recordSMPResult`, which is why the first answer wins.
     private func awaitSMPAcknowledgement(messageId: String, timeout: TimeInterval) async -> SMPSettlement {
         if let settled = settledAcks.removeValue(forKey: messageId) {
             cancelDeadline(messageId)
@@ -1705,14 +1864,16 @@ public actor PopopxMessageRouter {
         settleSMPWaiters(messageId, settlement: SMPSettlement(acked: false, sharedMsgId: nil))
     }
 
-    /// The real ACK or failure, whenever it arrives. First answer wins, which is what makes a deadline
-    /// and a late ACK racing each other harmless.
+    /// The real local send return or failure, whenever it arrives. First answer wins, which is what
+    /// makes a deadline and a late return racing each other harmless. A received answer is recorded
+    /// as `smp_local_settle_at`, explicitly not a remote server acknowledgement.
     private func recordSMPResult(
         messageId: String,
         contactId: Int64,
         acked: Bool,
         appChatItemId: Int64? = nil,
-        sharedMsgId: String? = nil
+        sharedMsgId: String? = nil,
+        settledAt: Date? = nil
     ) async {
         cancelDeadline(messageId)
         let settlement = SMPSettlement(acked: acked, sharedMsgId: sharedMsgId)
@@ -1779,9 +1940,16 @@ public actor PopopxMessageRouter {
         if let appChatItemId {
             recordFlushedAppItem(messageId: messageId, appChatItemId: appChatItemId)
         }
+        let wireId = sharedMsgId ?? messageId
+        let fields = updateSendPipeline(
+            wireId: wireId,
+            routerId: messageId,
+            smpLocalSettleAt: settledAt ?? clock.date()
+        )
+        let rowDetail = appChatItemId.map(String.init) ?? PopopxSendPipelineLog.missingValue
         persistQueue()
         PopopxMeshLog.route.notice(
-            "✅ SMP ACK id=\(messageId.prefix(8), privacy: .public) from @\(contactId, privacy: .public), stored row \(appChatItemId.map(String.init(describing:)) ?? "unknown", privacy: .public), shared_msg_id=\(sharedMsgId.map { String($0.prefix(8)) } ?? "nil", privacy: .public)"
+            "\(fields.line(stage: .smpLocalSettle, detail: "contact=@\(contactId) app_item=\(rowDetail)"), privacy: .public)"
         )
         deliverSMPSettlement(messageId, settlement)
     }

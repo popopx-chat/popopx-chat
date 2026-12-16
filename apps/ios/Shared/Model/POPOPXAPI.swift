@@ -3288,6 +3288,23 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 case .invalid: ()
                 }
             }
+            if cItem.chatDir == .directSnd {
+                switch cItem.meta.itemStatus {
+                case .sndSent, .sndRcvd:
+                    let sharedMessageId = cItem.meta.itemSharedMsgId
+                    let statusItemId = cItem.id
+                    let observedAt = Date()
+                    Task { @MainActor in
+                        await PopopxMeshRuntime.shared.router.recordRemoteServerAck(
+                            wireId: sharedMessageId,
+                            appChatItemId: statusItemId,
+                            at: observedAt
+                        )
+                    }
+                default:
+                    break
+                }
+            }
             // The node-delivery lane (`sendTrackedNodeWire`) watches its own rows through this
             // event: `sndSent`/`sndRcvd` resolves the attempt as delivered, a transport error
             // resolves it as failed (which the lane retries exactly once), and everything else
@@ -4071,6 +4088,9 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
         // and the local row this send just created, which is what the app's own list knows. module 5 keeps
         // the pair and module 7's merger collapses the offline copy against this row when the fallback
         // lands, so the recovered message is one bubble, not a bubble plus a strip row (ruling 1).
+        // `acknowledgedAt` is the local send return (`smp_local_settle_at`) — explicitly not a remote
+        // server acknowledgement. The core row's later `.sndSent` / `.sndRcvd` status is reported
+        // through `.chatItemsStatusesUpdated` as `remote_server_ack_at`.
         PopopxMeshLog.route.notice(
             "PopopxMessageRouter 🔗 SMP send router_id=\(request.messageId.prefix(8), privacy: .public) app_item=\(items.first.map { String($0.id) } ?? "nil", privacy: .public) shared_msg_id=\(sharedMsgId.map { String($0.prefix(8)) } ?? "nil", privacy: .public)"
         )

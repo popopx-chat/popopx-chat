@@ -83,6 +83,7 @@ public actor BluetoothHealthMonitor {
 
     private var outstanding: [String: Outstanding] = [:]
     private var failureHandler: (@Sendable (PopopxBluetoothDeliveryFailure) async -> Void)?
+    private var confirmationHandler: (@Sendable (String, Date) async -> Void)?
     private var observationTask: Task<Void, Never>?
     private var maintenanceTask: Task<Void, Never>?
 
@@ -138,6 +139,14 @@ public actor BluetoothHealthMonitor {
         failureHandler = handler
     }
 
+    /// Installs the BLE_ACK observation sink, or retracts it. The callback receives the acknowledged
+    /// message id and the moment this device saw the peer's `BLE_ACK` (`ble_peer_ack_at`).
+    public func setDeliveryConfirmationHandler(
+        _ handler: (@Sendable (String, Date) async -> Void)?
+    ) {
+        confirmationHandler = handler
+    }
+
     // MARK: - Outbound guard
 
     /// Arms the BLE_ACK deadline for one outbound Bluetooth private message. The router calls this
@@ -172,9 +181,13 @@ public actor BluetoothHealthMonitor {
             hopCount: nodes[entry.peerIDHex]?.hopCount ?? 0,
             isDirect: nodes[entry.peerIDHex]?.isDirect ?? false
         )
-        PopopxMeshLog.health.debug(
-            "✅ BLE_ACK id=\(messageId.prefix(8), privacy: .public) after=\(Date.now.timeIntervalSince(entry.armedAt), privacy: .public)s"
+        let observedAt = Date.now
+        PopopxMeshLog.health.notice(
+            "\(PopopxSendPipelineFields(wireId: messageId, blePeerAckAt: observedAt).line(stage: .blePeerAck, detail: "component=health_monitor peer=\(entry.peerIDHex.prefix(8)) after=\(observedAt.timeIntervalSince(entry.armedAt))s"), privacy: .public)"
         )
+        if let confirmationHandler {
+            Task { await confirmationHandler(messageId, observedAt) }
+        }
     }
 
     public var outstandingMessageCount: Int { outstanding.count }

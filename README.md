@@ -115,11 +115,17 @@ carries encrypted metadata — see [Privacy](./PRIVACY.md).
 (`apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Router/PopopxMessageRouter.swift`), and
 `PopopxBLETransport.swift` implements the central and peripheral GATT roles behind it, with
 `bluetooth-central` / `bluetooth-peripheral` background modes declared in `apps/ios/POPOPX--iOS--Info.plist`.
-This lets a conversation continue between two iPhones with no network at all.
+When SMP is online and the contact already has an active direct BLE Noise session, the router races a
+bridge-less near-field BLE companion with the same `itemSharedMsgId`; the receiver's shared message
+deduplicator (`PopopxSharedMessageDeduplicator`) records one delivery per id. This lets a conversation
+continue between two iPhones with no network at all, and it is symmetric with Android: `popopx-chat-android`
+ships the same dual-path companion race (`PopopxDirectMeshChat.sendDualPath`) and shared cross-channel
+deduplication ledger (`PopopxCrossChannelDedup`).
 
-Three things this section must not oversell:
+What this section does and does not claim:
 
-- It is **iOS only** — there is no equivalent router in `apps/multiplatform`.
+- Both **iOS and Android** implement the symmetric two-channel companion race and shared-ledger dedup;
+  neither side is the sole owner of dual-channel mesh delivery.
 - It is **opt-in and fused off by default**: the kill-switch persists `false` when nobody has decided yet
   (`PopopxMeshKit/Sources/PopopxMeshUI/PopopxMeshKillSwitch.swift`), so a build does not start broadcasting
   until you enable it.

@@ -98,12 +98,15 @@ serverDomains = ["example.invalid"], conditionsAcceptance = CARequired Nothing
 当对端可以经多条路径到达时，`PopopxMessageRouter` 会发布 `.dualChannel` 状态
 （`apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Router/PopopxMessageRouter.swift`），其背后的 central 与
 peripheral GATT 角色由 `PopopxBLETransport.swift` 实现，并在 `apps/ios/POPOPX--iOS--Info.plist` 中声明了
-`bluetooth-central` / `bluetooth-peripheral` 后台模式。这让一次会话在两部 iPhone 之间、完全没有任何
-网络的情况下继续下去。
+`bluetooth-central` / `bluetooth-peripheral` 后台模式。当 SMP 在线且该联系人已有活跃的 BLE Noise 直连会话时，
+路由器会用同一个 `itemSharedMsgId` 并行发送无 bridge 的近场 BLE 伴随副本；接收端的共享消息去重账本
+（`PopopxSharedMessageDeduplicator`）按 id 只记一次投递。这让一次会话在两部 iPhone 之间、完全没有任何
+网络的情况下继续下去，并且与 Android 对称：`popopx-chat-android` 同样具备双通道伴随竞速
+（`PopopxDirectMeshChat.sendDualPath`）与共享跨通道去重账本（`PopopxCrossChannelDedup`）。
 
-这一段不该被夸大的三点：
+这一段明确说明边界，不做过度承诺：
 
-- 它**只有 iOS**——`apps/multiplatform` 中没有对应的路由器。
+- **iOS 与 Android 双方**都实现了对称的双通道伴随竞速与共享账本去重；双通道 mesh 投递并非某一端独有。
 - 它**是可选开启、且默认关闭**：还没有人做过决定时，kill-switch 持久化的值就是 `false`
   （`PopopxMeshKit/Sources/PopopxMeshUI/PopopxMeshKillSwitch.swift`），所以一个构建不会在你启用之前
   就开始广播。

@@ -16,6 +16,11 @@
 //  peer's single `PopopxMeshDeduplicator` entry is the only thing that makes two copies one message.
 //  A router that re-minted on retry would deliver everything twice and look entirely healthy doing it.
 //
+//  Send-pipeline observation keeps the acknowledgement layers apart: `early_ble_at` is the early
+//  companion dispatch, `smp_local_settle_at` is the local `sendTextOverSMP` return and explicitly
+//  NOT a remote server acknowledgement, `remote_server_ack_at` is the core row reaching
+//  `.sndSent`/`.sndRcvd`, and `ble_peer_ack_at` is the peer's `BLE_ACK` reaching this device.
+//
 //  The fakes here are internal rather than private: module 6's tests mount a real router on the same
 //  fixtures, and a second copy of six fakes would be two chances for them to disagree.
 //
@@ -280,6 +285,7 @@ actor FakeBluetoothJudge: PopopxBluetoothJudging {
     private var reachableKeys: Set<String> = []
     private var observedKeys: [String] = []
     private var handler: (@Sendable (PopopxBluetoothDeliveryFailure) async -> Void)?
+    private var confirmationHandler: (@Sendable (String, Date) async -> Void)?
     private(set) var reachabilityAsks: [(key: String, timeout: TimeInterval)] = []
     private(set) var installCount = 0
 
@@ -301,12 +307,22 @@ actor FakeBluetoothJudge: PopopxBluetoothJudging {
         if handler != nil { installCount += 1 }
     }
 
+    func setDeliveryConfirmationHandler(_ handler: (@Sendable (String, Date) async -> Void)?) {
+        confirmationHandler = handler
+    }
+
     /// The callback module 4 fires when no `BLE_ACK` arrives inside `bleAckTimeout`.
     func deliverFailure(_ failure: PopopxBluetoothDeliveryFailure) async {
         await handler?(failure)
     }
 
+    /// The callback module 4 fires when the peer's `BLE_ACK:<messageId>` arrives.
+    func deliverConfirmation(messageId: String, at: Date = .now) async {
+        await confirmationHandler?(messageId, at)
+    }
+
     var hasHandler: Bool { handler != nil }
+    var hasConfirmationHandler: Bool { confirmationHandler != nil }
     var lastAskedTimeout: TimeInterval? { reachabilityAsks.last?.timeout }
     var askedKeys: [String] { reachabilityAsks.map(\.key) }
 }
@@ -761,6 +777,17 @@ struct PopopxMessageRouterTests {
         // Both latches stay closed: the SMP ACK is held and the 3-second deadline is parked. Seeing
         // the companion here proves it launched from the early shared-id callback, not settlement.
         try await settled { await parts.outbound.sentMessageIds == [sharedMsgId] }
+        try await settled {
+            let fields = await router.sendPipelineFields(forWireId: sharedMsgId)
+            return fields?.earlyBLEAt != nil
+        }
+        let earlyFields = try #require(await router.sendPipelineFields(forWireId: sharedMsgId))
+        #expect(earlyFields.wireId == sharedMsgId)
+        #expect(earlyFields.routerId == messageId)
+        #expect(earlyFields.earlyBLEAt != nil)
+        #expect(earlyFields.smpLocalSettleAt == nil, "local settlement is still pending while the SMP call is held")
+        #expect(earlyFields.remoteServerAckAt == nil)
+        #expect(earlyFields.blePeerAckAt == nil)
         #expect(await parts.core.sentMessageIds == [messageId])
         #expect(await parts.outbound.sentMessageIds == [sharedMsgId], "the BLE copy uses the early shared id")
         #expect(await parts.outbound.envelopes.count == 1)
@@ -777,6 +804,148 @@ struct PopopxMessageRouterTests {
         #expect(await parts.outbound.lastEnvelope?.smpBridge == nil)
         #expect(await parts.outbound.bridgeCiphertextCallCount() == 0)
         #expect(await router.currentStatus() == .dualChannel(peerMeshPublicKeyHex: hex))
+    }
+
+    @Test("Send pipeline: early BLE, local SMP settle, remote row ACK and peer BLE_ACK stay distinct")
+    func sendPipelineSeparatesAckLayers() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("aa16")
+        try await bindAsContact(store, hex: hex, tempConnId: 516, contactId: 96)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: true,
+            reachable: [hex],
+            heldACK: true,
+            ackInTime: true,
+            activeSessions: [hex]
+        )
+        defer { parts.openLatches() }
+        await router.start()
+
+        let messageId = "id-pipeline-layers"
+        let sharedMsgId = "AAECAwQFBgcICQoL-pipeline"
+        await parts.core.setSharedMsgIds([messageId: sharedMsgId])
+        await parts.core.setAppChatItemIDs([messageId: 9001])
+        let sendTask = Task {
+            await router.send(
+                PopopxOutboundMessage(messageId: messageId, target: .contactId(96), text: "three layers")
+            )
+        }
+
+        // Layer 1: the early callback claims the companion while SMP is still held.
+        try await settled {
+            let fields = await router.sendPipelineFields(forWireId: sharedMsgId)
+            return fields?.earlyBLEAt != nil
+        }
+        let earlyFields = try #require(await router.sendPipelineFields(forWireId: sharedMsgId))
+        #expect(earlyFields.earlyBLEAt != nil)
+        #expect(earlyFields.smpLocalSettleAt == nil, "the local settlement is still pending")
+
+        // Layer 2: the local send call returns. This is local settlement, not remote confirmation.
+        parts.ackHold?.openNow()
+        let routed = await sendTask.value
+        #expect(routed.outcome == .smpAcknowledged(contactId: 96))
+        try await settled {
+            let fields = await router.sendPipelineFields(forWireId: sharedMsgId)
+            return fields?.smpLocalSettleAt != nil
+        }
+        let settledFields = try #require(await router.sendPipelineFields(forWireId: sharedMsgId))
+        let earlyAt = try #require(settledFields.earlyBLEAt)
+        let settleAt = try #require(settledFields.smpLocalSettleAt)
+        #expect(earlyAt <= settleAt)
+        #expect(settledFields.routerId == messageId)
+        #expect(settledFields.remoteServerAckAt == nil, "a local return is not a remote server ACK")
+        #expect(settledFields.blePeerAckAt == nil)
+        let localLine = settledFields.line(stage: .smpLocalSettle)
+        #expect(localLine.contains("wire_id=\(sharedMsgId)"))
+        #expect(localLine.contains("early_ble_at=\(PopopxSendPipelineLog.timestamp(earlyAt))"))
+        #expect(localLine.contains("smp_local_settle_at=\(PopopxSendPipelineLog.timestamp(settleAt))"))
+        #expect(localLine.contains("smp_local_settle_source=local_sendTextOverSMP_return"))
+        #expect(localLine.contains("smp_local_settle_is_remote_ack=0"))
+        #expect(localLine.contains("remote_server_confirmed=0"))
+        #expect(localLine.contains("remote_server_ack_at=-"))
+        #expect(localLine.contains("ble_peer_ack_at=-"))
+
+        // Layer 3a: the core row reaches .sndSent/.sndRcvd independently of the local return.
+        let remoteAt = Date(timeIntervalSince1970: 1_800_100_000)
+        #expect(await router.recordRemoteServerAck(wireId: sharedMsgId, appChatItemId: 9001, at: remoteAt))
+        #expect(
+            await router.recordRemoteServerAck(
+                wireId: sharedMsgId,
+                appChatItemId: 9001,
+                at: remoteAt.addingTimeInterval(5)
+            ) == false,
+            "the first remote confirmation wins"
+        )
+        let remoteFields = try #require(await router.sendPipelineFields(forWireId: sharedMsgId))
+        #expect(remoteFields.remoteServerAckAt == remoteAt)
+        #expect(remoteFields.smpLocalSettleAt == settleAt)
+        let remoteLine = remoteFields.line(stage: .remoteServerAck)
+        #expect(remoteLine.contains("stage=remote_server_ack"))
+        #expect(remoteLine.contains("remote_server_confirmed=1"))
+        #expect(remoteLine.contains("remote_server_ack_at=\(PopopxSendPipelineLog.timestamp(remoteAt))"))
+
+        // Layer 3b: the peer's BLE_ACK arrives through module 4's confirmation sink.
+        let bleAt = Date(timeIntervalSince1970: 1_800_100_010)
+        await parts.judge.deliverConfirmation(messageId: sharedMsgId, at: bleAt)
+        try await settled {
+            let fields = await router.sendPipelineFields(forWireId: sharedMsgId)
+            return fields?.blePeerAckAt != nil
+        }
+        let allFields = try #require(await router.sendPipelineFields(forWireId: sharedMsgId))
+        #expect(allFields.blePeerAckAt == bleAt)
+        let bleLine = allFields.line(stage: .blePeerAck)
+        #expect(bleLine.contains("stage=ble_peer_ack"))
+        #expect(bleLine.contains("ble_peer_ack_at=\(PopopxSendPipelineLog.timestamp(bleAt))"))
+
+        // Ordinary direct traffic the router never observed is not added to the ledger.
+        #expect(
+            await router.recordRemoteServerAck(
+                wireId: "untracked-wire-id",
+                appChatItemId: 99_999,
+                at: remoteAt
+            ) == false
+        )
+        await router.stop()
+    }
+
+    @Test("Send pipeline: remote row ACK resolves the router-keyed row through the flushed app item id")
+    func sendPipelineRemoteAckResolvesFlushedRow() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("aa17")
+        try await bindAsContact(store, hex: hex, tempConnId: 517, contactId: 97)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: true,
+            reachable: [hex],
+            ackInTime: true
+        )
+        defer { parts.openLatches() }
+
+        let messageId = "id-pipeline-smp-only"
+        let appItemId: Int64 = 4242
+        await parts.core.setAppChatItemIDs([messageId: appItemId])
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: messageId, target: .contactId(97), text: "smp only")
+        )
+        #expect(routed.outcome == .smpAcknowledged(contactId: 97))
+        try await settled {
+            let fields = await router.sendPipelineFields(forWireId: messageId)
+            return fields?.smpLocalSettleAt != nil
+        }
+        let localFields = try #require(await router.sendPipelineFields(forWireId: messageId))
+        #expect(localFields.earlyBLEAt == nil, "no active Noise session means no early BLE companion")
+        #expect(localFields.smpLocalSettleAt != nil)
+        #expect(localFields.remoteServerAckAt == nil)
+        let remoteAt = Date(timeIntervalSince1970: 1_800_200_000)
+        #expect(await router.recordRemoteServerAck(wireId: nil, appChatItemId: appItemId, at: remoteAt))
+        let fields = try #require(await router.sendPipelineFields(forWireId: messageId))
+        #expect(fields.routerId == messageId)
+        #expect(fields.remoteServerAckAt == remoteAt)
     }
 
     @Test("Scenario A: offline and the peer is on the radio falls back to the mesh")
@@ -1031,6 +1200,7 @@ struct PopopxMessageRouterTests {
 
         await router.start()
         #expect(await parts.judge.hasHandler)
+        #expect(await parts.judge.hasConfirmationHandler)
         // Repeated starts — the global fuse gets toggled — must not leave two sinks or two re-sends.
         await router.start()
         await router.start()
@@ -1042,6 +1212,7 @@ struct PopopxMessageRouterTests {
         #expect(await parts.core.requests.count == 1, "one callback, one re-send, however many installs")
         await router.stop()
         #expect(await parts.judge.hasHandler == false, "stop() retracts the sink")
+        #expect(await parts.judge.hasConfirmationHandler == false, "stop() retracts the BLE_ACK sink")
     }
 
     @Test("Module 4 linkage: a failure that names no mesh key still re-sends to the bound contact")
@@ -1681,6 +1852,7 @@ struct PopopxMessageRouterTests {
         #expect(await router.isObservingNetwork == false)
         #expect(await router.outstandingTimerCount == 0)
         #expect(await parts.judge.hasHandler == false)
+        #expect(await parts.judge.hasConfirmationHandler == false)
         #expect(await router.pendingMessageCount == 0)
     }
 

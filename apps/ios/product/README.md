@@ -140,6 +140,7 @@ Server configuration, proxy support, and connectivity.
 | SOCKS5 proxy | Route connections through SOCKS5 proxy | `Shared/Views/UserSettings/NetworkAndServers/AdvancedNetworkSettings.swift` |
 | Custom ICE servers | Configure WebRTC ICE/TURN servers | `Shared/Views/UserSettings/RTCServers.swift` |
 | Network timeouts | Configure connection timeout parameters | `Shared/Views/UserSettings/NetworkAndServers/AdvancedNetworkSettings.swift` |
+| Dual-channel BLE mesh companion | SMP + direct BLE Noise companion race on one shared wire id, shared-ledger dedup; symmetric with Android (`PopopxDirectMeshChat.sendDualPath`, `PopopxCrossChannelDedup`) | `PopopxMeshKit/Sources/PopopxMeshKit/Router/PopopxMessageRouter.swift` |
 
 ### 8. Customization
 

@@ -89,7 +89,8 @@ public struct PopopxMeshConfig: Sendable {
     /// lands is a link that was still negotiating when the frame was attempted — and a second
     /// attempt five seconds later is a link that has finished.
     public var meshDeliveryRetries: Int = 2
-    /// Module 5: how long to wait for an SMP server ACK before Bluetooth is considered in parallel.
+    /// Module 5: how long to wait for the local `sendTextOverSMP` call to return (local settlement —
+    /// explicitly not a remote server ACK) before Bluetooth is considered in parallel.
     public var smpAckTimeout: TimeInterval = 3
 
     // MARK: Transport identity

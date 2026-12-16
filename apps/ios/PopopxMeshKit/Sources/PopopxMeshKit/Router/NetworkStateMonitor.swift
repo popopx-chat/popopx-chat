@@ -24,7 +24,7 @@ import Network
 
 // MARK: - Time
 
-/// The two places module 5 waits — the SMP ACK window in the router and the first-report watchdog
+/// The two places module 5 waits — the SMP local-settlement window in the router and the first-report watchdog
 /// here — read time through this one value, so a test can substitute a scaled clock and prove a
 /// 3-second rule in 3 milliseconds instead of sleeping.
 ///
