@@ -1,0 +1,356 @@
+import XCTest
+
+@MainActor
+final class PopopxMesh5HopLiveTests: XCTestCase {
+    private let app = XCUIApplication()
+    private var mailbox: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("popopx_e2e/live", isDirectory: true)
+    }
+
+    private func ensureMailbox() {
+        try? FileManager.default.createDirectory(at: mailbox, withIntermediateDirectories: true)
+    }
+
+    private func writeText(_ name: String, _ text: String) {
+        ensureMailbox()
+        try? text.write(to: mailbox.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    }
+
+    private func writeData(_ name: String, _ data: Data) {
+        ensureMailbox()
+        try? data.write(to: mailbox.appendingPathComponent(name), options: .atomic)
+    }
+
+    private func onScreen(_ element: XCUIElement) -> Bool {
+        element.exists && element.frame.width > 0 && element.frame.height > 0
+    }
+
+    private func rect(_ frame: CGRect) -> String {
+        String(format: "%.0f,%.0f %.0fx%.0f", frame.origin.x, frame.origin.y, frame.size.width, frame.size.height)
+    }
+
+    private func dismissSpringboardAlerts() {
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Allow", "允许", "OK", "好", "Continue", "继续"] where sb.buttons[label].exists {
+            sb.buttons[label].firstMatch.tap()
+            usleep(300_000)
+        }
+    }
+
+    private func any(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    private func dumpState(_ name: String, target: XCUIApplication? = nil) {
+        let target = target ?? app
+        let buttons = target.buttons.allElementsBoundByIndex.filter { onScreen($0) }.map {
+            ["label": $0.label, "id": $0.identifier, "enabled": $0.isEnabled, "hittable": $0.isHittable, "frame": rect($0.frame)]
+        }
+        let fields = target.textFields.allElementsBoundByIndex.filter { onScreen($0) }.map {
+            ["label": $0.label, "id": $0.identifier, "value": ($0.value as? String) ?? "", "enabled": $0.isEnabled, "frame": rect($0.frame)]
+        }
+        let texts = target.staticTexts.allElementsBoundByIndex.filter { onScreen($0) }.prefix(120).map {
+            ["label": $0.label, "id": $0.identifier, "frame": rect($0.frame)]
+        }
+        let switches = target.switches.allElementsBoundByIndex.filter { onScreen($0) }.map {
+            ["label": $0.label, "id": $0.identifier, "value": ($0.value as? String) ?? "", "frame": rect($0.frame)]
+        }
+        let summary: [String: Any] = [
+            "name": name,
+            "iso": ISO8601DateFormatter().string(from: Date()),
+            "appState": target.state.rawValue,
+            "buttons": buttons,
+            "textFields": fields,
+            "staticTexts": Array(texts),
+            "switches": switches,
+            "alerts": target.alerts.count,
+            "sheets": target.sheets.count,
+            "keyboards": target.keyboards.count
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: summary, options: [.prettyPrinted, .sortedKeys]) {
+            writeData("\(name).json", data)
+        }
+        writeText("\(name)_ui.txt", String(target.debugDescription.prefix(250_000)))
+        writeData("\(name).png", target.screenshot().pngRepresentation)
+        NSLog("POPREG[live] dump %@ state=%ld buttons=%d fields=%d", name, target.state.rawValue, buttons.count, fields.count)
+        let rows = target.buttons.allElementsBoundByIndex.filter { onScreen($0) && $0.frame.width >= target.windows.firstMatch.frame.width * 0.5 }
+            .prefix(10).map { $0.label.isEmpty ? $0.identifier : $0.label }
+        print("POPROWS[\(name)] \(Array(rows))", terminator: "\n")
+        print("POPSTEP[\(name)] state=\(target.state.rawValue) buttons=\(buttons.count) fields=\(fields.count)", terminator: "\n")
+    }
+
+    private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if condition() { return true }
+            usleep(300_000)
+        }
+        return condition()
+    }
+
+    private func tapRow(prefix: String) {
+        let w = app.windows.firstMatch.frame
+        let candidates = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", prefix))
+            .allElementsBoundByIndex.filter { onScreen($0) && $0.frame.width >= w.width * 0.5 }
+        if let row = candidates.first(where: { $0.isHittable }) ?? candidates.first {
+            NSLog("POPREG[live] tap row prefix=%@ label=%@ frame=%@", prefix, row.label, rect(row.frame))
+            row.tap()
+            return
+        }
+        let texts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", prefix))
+            .allElementsBoundByIndex.filter { onScreen($0) }
+        if let text = texts.first(where: { $0.isHittable }) ?? texts.first {
+            NSLog("POPREG[live] tap text prefix=%@ label=%@ frame=%@", prefix, text.label, rect(text.frame))
+            text.tap()
+            return
+        }
+        NSLog("POPREG[live] no row matching %@", prefix)
+    }
+
+    private func goBack() {
+        for label in ["Back", "返回", "消息", "Messages"] {
+            let matches = app.buttons.matching(NSPredicate(format: "label == %@", label))
+                .allElementsBoundByIndex.filter { onScreen($0) && $0.isHittable && $0.frame.minX < 120 }
+            if let button = matches.first {
+                NSLog("POPREG[live] back via button %@ frame=%@", label, rect(button.frame))
+                button.tap()
+                usleep(1_500_000)
+                return
+            }
+        }
+        let w = app.windows.firstMatch.frame
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 8 / w.width, dy: 0.45))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.45))
+        start.press(forDuration: 0.2, thenDragTo: end)
+        usleep(1_500_000)
+    }
+
+    func testLiveSpec() throws {
+        ensureMailbox()
+        let env = ProcessInfo.processInfo.environment
+        let specText = env["POPOPX_LIVE_SPEC"] ?? "{\"steps\":[{\"action\":\"launch\"},{\"action\":\"dump\",\"name\":\"shell\"}]}"
+        writeText("spec_used.json", specText)
+        guard let data = specText.data(using: .utf8),
+              let spec = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            XCTFail("bad POPOPX_LIVE_SPEC")
+            return
+        }
+        let launchArgs = (spec["launchArgs"] as? [String]) ?? []
+        let launchEnv = (spec["launchEnv"] as? [String: String]) ?? [:]
+        let steps = (spec["steps"] as? [[String: Any]]) ?? []
+        app.launchArguments = launchArgs
+        app.launchEnvironment = launchEnv
+
+        var log: [[String: Any]] = []
+        for (index, step) in steps.enumerated() {
+            let action = (step["action"] as? String) ?? ""
+            var entry: [String: Any] = ["index": index, "action": action]
+            switch action {
+            case "launch":
+                app.launch()
+                usleep(4_000_000)
+                dismissSpringboardAlerts()
+                usleep(1_000_000)
+                entry["launched"] = true
+            case "activate":
+                app.activate()
+                usleep(2_500_000)
+                entry["activated"] = true
+            case "tapRow":
+                tapRow(prefix: (step["prefix"] as? String) ?? "")
+                usleep(2_500_000)
+            case "waitForField":
+                let timeout = (step["timeout"] as? Double) ?? 40
+                let field = any("popopx.inputBar.textField")
+                let ok = field.waitForExistence(timeout: timeout)
+                entry["exists"] = ok
+                if ok {
+                    let deadline = Date().addingTimeInterval(min(timeout, 30))
+                    while Date() < deadline {
+                        if field.isHittable && field.isEnabled { break }
+                        usleep(500_000)
+                    }
+                    entry["hittable"] = field.isHittable
+                    entry["enabled"] = field.isEnabled
+                    entry["frame"] = rect(field.frame)
+                }
+            case "typeAndSend":
+                let text = (step["text"] as? String) ?? "LIVE-EMPTY"
+                let field = any("popopx.inputBar.textField")
+                guard field.waitForExistence(timeout: 15), field.isHittable, field.isEnabled else {
+                    entry["error"] = "field unavailable"
+                    dumpState("type_failed_\(index)")
+                    log.append(entry)
+                    break
+                }
+                let clear = any("popopx.inputBar.clearButton")
+                if clear.exists && clear.isHittable {
+                    clear.tap()
+                    usleep(400_000)
+                }
+                field.tap()
+                usleep(400_000)
+                field.typeText(text)
+                usleep(1_500_000)
+                let send = any("popopx.inputBar.sendButton")
+                let keyboard = app.keyboards.firstMatch
+                let screenH = app.windows.firstMatch.frame.height
+                let sendReady = waitUntil(10) {
+                    send.exists && send.isEnabled && send.isHittable && send.frame.minY < screenH * 0.68
+                }
+                entry["sendReady"] = sendReady
+                entry["fieldValue"] = (field.value as? String) ?? ""
+                if sendReady {
+                    entry["sendFrame"] = rect(send.frame)
+                    entry["keyboardTop"] = keyboard.exists ? rect(keyboard.frame) : "none"
+                    send.tap()
+                    entry["sent"] = true
+                    print("POPSTEP[sent] text=\(text) step=\(index)", terminator: "\n")
+                    usleep(1_500_000)
+                } else {
+                    dumpState("send_not_ready_\(index)")
+                }
+            case "sleep":
+                let seconds = (step["seconds"] as? Double) ?? 1
+                usleep(useconds_t(seconds * 1_000_000))
+            case "dump":
+                let name = (step["name"] as? String) ?? "dump_\(index)"
+                dumpState(name)
+            case "back":
+                goBack()
+            case "tapText":
+                let text = (step["text"] as? String) ?? ""
+                let el = app.staticTexts[text].firstMatch
+                if el.exists && el.isHittable {
+                    el.tap()
+                    entry["tapped"] = true
+                    usleep(1_200_000)
+                } else {
+                    entry["error"] = "text not hittable"
+                }
+            case "tapID":
+                let identifier = (step["id"] as? String) ?? ""
+                let el = any(identifier)
+                let timeout = (step["timeout"] as? Double) ?? 8
+                if el.waitForExistence(timeout: timeout), el.isHittable {
+                    entry["frame"] = rect(el.frame)
+                    el.tap()
+                    entry["tapped"] = true
+                    usleep(1_200_000)
+                } else {
+                    entry["error"] = "id not hittable"
+                }
+            case "tapButton":
+                let label = (step["label"] as? String) ?? ""
+                let buttons = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label))
+                    .allElementsBoundByIndex.filter { onScreen($0) && $0.isHittable }
+                if let b = buttons.first {
+                    b.tap()
+                    entry["tapped"] = b.label
+                    usleep(1_200_000)
+                } else {
+                    entry["error"] = "button not found"
+                }
+            case "swipeLeft":
+                let w = app.windows.firstMatch.frame
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.45))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.45))
+                start.press(forDuration: 0.05, thenDragTo: end)
+                usleep(1_000_000)
+            case "swipeUp", "swipeDown":
+                let x = (step["x"] as? Double) ?? 0.5
+                let fromY = (step["fromY"] as? Double) ?? (action == "swipeUp" ? 0.72 : 0.35)
+                let toY = (step["toY"] as? Double) ?? (action == "swipeUp" ? 0.35 : 0.72)
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: fromY))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: toY))
+                start.press(forDuration: 0.05, thenDragTo: end)
+                usleep(1_000_000)
+            case "countText":
+                // Bubble counts go to stdout so the verdict does not depend on the runner
+                // container path (the mailbox lives in the test-runner sandbox, not the app's).
+                let needle = (step["text"] as? String) ?? ""
+                let hits = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", needle))
+                    .allElementsBoundByIndex.filter { onScreen($0) }
+                let ys = hits.map { Int($0.frame.minY) }
+                entry["count"] = hits.count
+                entry["y"] = ys
+                print("POPCOUNT[\(needle)] count=\(hits.count) y=\(ys)", terminator: "\n")
+                NSLog("POPREG[live] count %@=%ld", needle, hits.count)
+            case "openSettings":
+                let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+                settings.launch()
+                usleep(3_000_000)
+                dismissSpringboardAlerts()
+                dumpState((step["name"] as? String) ?? "settings", target: settings)
+            case "settingsTapSwitch":
+                let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+                settings.activate()
+                usleep(800_000)
+                let label = (step["label"] as? String) ?? ""
+                let want = step["value"] as? String
+                // iOS Settings exposes the *row* under the label and the real toggle as an
+                // unlabelled switch at the row's right edge, and a tap that lands during the
+                // list's settle animation returns success having changed nothing. So: tap,
+                // re-read, and retry through the other handles until the value actually moves.
+                let row = settings.switches.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+                let text = settings.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+                func switchNearRow() -> XCUIElement? {
+                    guard row.exists else { return nil }
+                    let midY = row.frame.midY
+                    return settings.switches.allElementsBoundByIndex.first {
+                        $0.label.isEmpty && abs($0.frame.midY - midY) < 20 && onScreen($0)
+                    }
+                }
+                entry["before"] = row.exists ? (row.value as? String) ?? "" : "missing"
+                var attempts: [String] = []
+                var current = entry["before"] as? String ?? ""
+                for attempt in 0..<4 {
+                    if let want, current == want { break }
+                    let handle: XCUIElement
+                    switch attempt % 3 {
+                    case 0: handle = row
+                    case 1: handle = text
+                    default:
+                        if let near = switchNearRow() { handle = near } else { handle = row }
+                    }
+                    let hittable = handle.waitForExistence(timeout: 4) && handle.isHittable
+                    if hittable { handle.tap() }
+                    usleep(1_400_000)
+                    let reRead = (row.exists ? (row.value as? String) ?? "" : "missing")
+                    attempts.append("\(attempt):\(hittable ? "tap" : "miss")>\(reRead)")
+                    current = reRead
+                    settings.activate()
+                    usleep(400_000)
+                }
+                entry["after"] = current
+                entry["attempts"] = attempts
+                entry["reached"] = (want == nil) || (want == current)
+                print("POPSW[\(label)] \(entry["before"] ?? "?") -> \(current) \(attempts)", terminator: "\n")
+                if entry["reached"] as? Bool == false {
+                    dumpState("settings_stuck_\(label.replacingOccurrences(of: " ", with: "_"))_\(index)", target: settings)
+                }
+            case "settingsTapButton":
+                let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+                settings.activate()
+                usleep(800_000)
+                let label = (step["label"] as? String) ?? ""
+                let buttons = settings.buttons.matching(NSPredicate(format: "label CONTAINS %@", label))
+                    .allElementsBoundByIndex.filter { onScreen($0) && $0.isHittable }
+                if let b = buttons.first {
+                    b.tap()
+                    entry["tapped"] = b.label
+                    usleep(1_200_000)
+                } else {
+                    entry["error"] = "settings button not found"
+                }
+            default:
+                entry["error"] = "unknown action"
+            }
+            log.append(entry)
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: log, options: [.prettyPrinted, .sortedKeys]) {
+            writeData("live_result.json", data)
+        }
+    }
+}
