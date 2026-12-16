@@ -122,6 +122,10 @@ public struct PopopxNetworkPath: Hashable, Sendable {
     /// `NWPath.isConstrained` — low-data mode.
     public let isConstrained: Bool
     public let blockage: PopopxPathBlockage
+    /// Every interface the path offered, best first. Kept because `interface` alone cannot explain a
+    /// refusal: the reading that decided an island was online was `connected=true interface=other`,
+    /// a satisfied path whose only carrier was a tunnel.
+    public let interfaces: [PopopxNetworkInterface]
     public let reportedAt: Date
 
     public init(
@@ -130,6 +134,7 @@ public struct PopopxNetworkPath: Hashable, Sendable {
         isExpensive: Bool = false,
         isConstrained: Bool = false,
         blockage: PopopxPathBlockage = .none,
+        interfaces: [PopopxNetworkInterface] = [],
         reportedAt: Date = .now
     ) {
         self.isConnected = isConnected
@@ -137,6 +142,7 @@ public struct PopopxNetworkPath: Hashable, Sendable {
         self.isExpensive = isExpensive
         self.isConstrained = isConstrained
         self.blockage = blockage
+        self.interfaces = interfaces
         self.reportedAt = reportedAt
     }
 
@@ -148,21 +154,56 @@ public struct PopopxNetworkPath: Hashable, Sendable {
         reportedAt: .distantPast
     )
 
+    /// The interfaces that can carry an SMP request.
+    ///
+    /// `NWPath.status == .satisfied` is not enough on its own: an instrumented run leaves a tunnel up
+    /// (the CoreDevice/USB link, awdl, a loopback route), and a path that is satisfied over one of
+    /// those says "internet available" to a device that has none. Both the router's channel choice and
+    /// the reverse bridge's island registration read this value, so a virtual-only path must be refused
+    /// here rather than corrected in every caller.
+    private static let publicInterfaceTypes: Set<PopopxNetworkInterface> = [.wifi, .cellular, .wiredEthernet]
+
+    /// Preference order for both the carrier pick and the reported interface.
+    private static let interfacePreference: [PopopxNetworkInterface] = [
+        .wifi, .cellular, .wiredEthernet, .loopback, .other, .none
+    ]
+
+    /// An interface the SDK added after this list was written ranks last instead of trapping.
+    private static func rank(_ interface: PopopxNetworkInterface) -> Int {
+        interfacePreference.firstIndex(of: interface) ?? interfacePreference.count
+    }
+
+    /// Decide a reading from the interface set alone, so the rule that keeps an island honest is
+    /// testable without a radio.
+    public static func classify(
+        satisfied: Bool,
+        interfaces: [PopopxNetworkInterface],
+        isExpensive: Bool = false,
+        isConstrained: Bool = false,
+        blockage: PopopxPathBlockage = .none,
+        reportedAt: Date = .now
+    ) -> PopopxNetworkPath {
+        let ranked = interfaces.sorted {
+            rank($0) < rank($1)
+        }
+        let carrier = ranked.first { publicInterfaceTypes.contains($0) }
+        let connected = satisfied && carrier != nil
+        return PopopxNetworkPath(
+            isConnected: connected,
+            interface: carrier ?? ranked.first ?? .none,
+            isExpensive: isExpensive,
+            isConstrained: isConstrained,
+            blockage: connected ? blockage : (satisfied ? .notAvailable : blockage),
+            interfaces: ranked,
+            reportedAt: reportedAt
+        )
+    }
+
     init(_ path: NWPath, reportedAt: Date) {
         let satisfied = path.status == .satisfied
-        var chosen: PopopxNetworkInterface = .none
-        if satisfied {
-            // Preference order, not first-match: a phone on Wi-Fi with LTE up must be reported as
-            // Wi-Fi, because that is the interface the mesh's "weak network" copy would blame.
-            for type: NWInterface.InterfaceType in [.wifi, .cellular, .wiredEthernet, .loopback, .other]
-            where path.usesInterfaceType(type) {
-                chosen = PopopxNetworkInterface(type)
-                break
-            }
-        }
-        self.init(
-            isConnected: satisfied,
-            interface: chosen,
+        self = Self.classify(
+            satisfied: satisfied,
+            interfaces: path.availableInterfaces.map { PopopxNetworkInterface($0.type) },
             isExpensive: path.isExpensive,
             isConstrained: path.isConstrained,
             blockage: PopopxPathBlockage(satisfied ? nil : path.unsatisfiedReason),
@@ -327,7 +368,7 @@ public actor NetworkStateMonitor: PopopxConnectivitySource {
         started = true
         reported = false
         await installSource()
-        PopopxMeshLog.route.info("▶️ network monitor started")
+        PopopxMeshLog.route.notice("▶️ network monitor started")
     }
 
     /// Cancels the watchdog, finishes every stream and releases the system monitor. After this
@@ -341,12 +382,28 @@ public actor NetworkStateMonitor: PopopxConnectivitySource {
         for continuation in live { continuation.finish() }
         subscriptions.removeAll()
         await source.stopReporting()
-        PopopxMeshLog.route.info("⏹ network monitor stopped")
+        PopopxMeshLog.route.notice("⏹ network monitor stopped")
     }
 
     public func startIfNeeded() async {
         guard !started else { return }
         await start()
+    }
+
+    /// Ask the system again instead of trusting the last report.
+    ///
+    /// A radio change made while the app is suspended — Airplane Mode flipped in Settings, which is
+    /// exactly how a mesh island is built — can leave a monitor holding the path it reported before the
+    /// suspension. `NWPathMonitor` cannot be restarted once cancelled, so refreshing means building a
+    /// new one and re-arming the first-report watchdog.
+    public func refresh() async {
+        guard started else { return }
+        cancelWatchdog()
+        reported = false
+        restarts = 0
+        await source.stopReporting()
+        await installSource()
+        PopopxMeshLog.route.notice("🔄 path source refreshed")
     }
 
     public var isStarted: Bool { started }
@@ -415,8 +472,8 @@ public actor NetworkStateMonitor: PopopxConnectivitySource {
         for continuation in subscriptions.values {
             continuation.yield(path)
         }
-        PopopxMeshLog.route.info(
-            "🌐 path — connected=\(path.isConnected, privacy: .public) interface=\(path.interface.rawValue, privacy: .public) expensive=\(path.isExpensive, privacy: .public)"
+        PopopxMeshLog.route.notice(
+            "🌐 path — connected=\(path.isConnected, privacy: .public) interface=\(path.interface.rawValue, privacy: .public) interfaces=\(path.interfaces.map(\.rawValue).joined(separator: ","), privacy: .public) expensive=\(path.isExpensive, privacy: .public)"
         )
     }
 

@@ -5301,6 +5301,7 @@ final class PopopxMeshRuntime: ObservableObject {
 
     private var fuseMirror: AnyCancellable?
     private var profileMirror: AnyCancellable?
+    private var foregroundMirror: NSObjectProtocol?
     private var bootstrapped = false
 
     private init() {
@@ -5445,6 +5446,22 @@ final class PopopxMeshRuntime: ObservableObject {
         guard !bootstrapped else { return }
         bootstrapped = true
 
+        // Connectivity is a fact the mesh needs before any of its own views exist: an island is built
+        // from Settings, and the router's channel choice, the reverse bridge's registration tick and the
+        // status banner all read the same shared monitor. Booting it here rather than from whichever
+        // view happened to ask first is what keeps "offline" a measurement instead of a default.
+        await NetworkStateMonitor.shared.start()
+        // A radio change made in Settings — the Airplane Mode flip that creates an island — happens while
+        // this process is suspended, and a path monitor can carry the reading it made before that.
+        // Coming back to the foreground is the moment to ask the system again.
+        foregroundMirror = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task { await NetworkStateMonitor.shared.refresh() }
+        }
+
         PopopxMeshAppBridgeDeliverer.shared.register { envelope in
             await PopopxMeshBridgeProductionDelivery.deliver(envelope)
         }
@@ -5476,7 +5493,7 @@ final class PopopxMeshRuntime: ObservableObject {
         await killSwitch.restoreOnLaunch()
         isFuseOn = killSwitch.isEnabled
         let mounted = killSwitch.componentNames.joined(separator: " ")
-        PopopxMeshLog.route.info(
+        PopopxMeshLog.route.notice(
             "🧵 mesh glue ready: fuse=\(self.isFuseOn, privacy: .public), components=\(mounted, privacy: .public)"
         )
     }

@@ -681,7 +681,7 @@ public actor PopopxMessageRouter {
             // task must not clear the handle of a newer subscription.
             if !Task.isCancelled { await self?.clearObservationHandle() }
         }
-        PopopxMeshLog.route.info(
+        PopopxMeshLog.route.notice(
             "▶️ router up, queued=\(self.unacknowledgedMeshMessages.count, privacy: .public)"
         )
     }
@@ -700,7 +700,7 @@ public actor PopopxMessageRouter {
         statusSubscriptions.removeAll()
         await health.setDeliveryFailureHandler(nil)
         await health.setDeliveryConfirmationHandler(nil)
-        PopopxMeshLog.route.info(
+        PopopxMeshLog.route.notice(
             "⏹ router down, queued=\(self.unacknowledgedMeshMessages.count, privacy: .public)"
         )
     }
