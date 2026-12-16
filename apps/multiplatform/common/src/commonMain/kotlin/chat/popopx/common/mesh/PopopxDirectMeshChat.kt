@@ -481,7 +481,9 @@ class PopopxDirectMeshIngress(
           ctx.chatItems.value.any { it.meta.msgUuid == uuid } ||
             chat.chatItems.any { it.meta.msgUuid == uuid }
           )
-        if (duplicate) return@withContext false
+        // A copy already rendered by SMP/bridge means this BLE delivery succeeded idempotently;
+        // keep the shared claim so a later duplicate cannot flip the row back to a local id.
+        if (duplicate) return@withContext true
         ctx.addChatItem(chat.remoteHostId, chat.chatInfo, item)
         true
       }

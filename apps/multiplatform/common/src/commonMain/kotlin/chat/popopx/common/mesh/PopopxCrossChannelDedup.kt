@@ -182,3 +182,15 @@ class PopopxSharedMessageDeduplicator(
     val shared: PopopxSharedMessageDeduplicator = PopopxSharedMessageDeduplicator()
   }
 }
+
+/** Shared-message-id claim for ordinary SMP inbound rows (sender's `itemSharedMsgId`). */
+object PopopxSmpInboundDedup {
+  fun claimSharedMsgId(
+    itemSharedMsgId: String?,
+    dedup: PopopxSharedMessageDeduplicator = PopopxSharedMessageDeduplicator.shared,
+  ): Boolean {
+    val id = itemSharedMsgId?.trim()
+    if (id.isNullOrEmpty()) return true
+    return dedup.claim(id)
+  }
+}

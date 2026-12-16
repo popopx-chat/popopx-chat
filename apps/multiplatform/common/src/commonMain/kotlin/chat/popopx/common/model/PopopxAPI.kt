@@ -1,8 +1,15 @@
 package chat.popopx.common.model
 
+import chat.popopx.common.mesh.PopopxCarrierItemOutcome
+import chat.popopx.common.mesh.PopopxCarrierUiRow
 import chat.popopx.common.mesh.PopopxMeshBridgeCarrier
 import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
+import chat.popopx.common.mesh.PopopxMeshCarrierStartupScrub
+import chat.popopx.common.mesh.PopopxMeshCarrierStore
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.mesh.PopopxSmpInboundDedup
+import chat.popopx.common.mesh.popopxCarrierSameMessageId
+import chat.popopx.common.mesh.popopxInspectCarrierUi
 import SectionItemView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
@@ -578,6 +585,57 @@ internal fun popopxAppChatItemDedupId(
   itemId: Long,
   updatedMs: Long,
 ): String = "app:$userId:${chatType.type}:$apiId:$itemId:$updatedMs"
+
+private fun popopxCarrierSanitizedQuote(
+  quote: CIQuote?,
+  resolver: (String) -> String?,
+): CIQuote? {
+  if (quote == null) return null
+  val raw = quote.content.text
+  if (!raw.contains(PopopxMeshBridgeCarrier.WIRE_PREFIX)) return quote
+  val opened = resolver(raw) ?: return null
+  return CIQuote(
+    chatDir = quote.chatDir,
+    itemId = quote.itemId,
+    sharedMsgId = quote.sharedMsgId,
+    sentAt = quote.sentAt,
+    content = MsgContent.MCText(opened),
+  )
+}
+
+private fun popopxCarrierUiRows(ctx: ChatModel.ChatsContext, chatId: String): List<PopopxCarrierUiRow> {
+  val rows = ArrayList<PopopxCarrierUiRow>()
+  for (item in ctx.chatItems.value) rows += PopopxCarrierUiRow(item.id, item.meta.msgUuid)
+  val chat = ctx.getChat(chatId)
+  if (chat != null) {
+    for (item in chat.chatItems) rows += PopopxCarrierUiRow(item.id, item.meta.msgUuid)
+  }
+  return rows
+}
+
+private fun popopxRemoveNegativeMeshDuplicates(
+  ctx: ChatModel.ChatsContext,
+  rhId: Long?,
+  cInfo: ChatInfo,
+  messageId: String,
+) {
+  val candidates = LinkedHashMap<String, ChatItem>()
+  for (item in ctx.chatItems.value) {
+    if (item.id < 0L && popopxCarrierSameMessageId(item.meta.msgUuid, messageId)) {
+      candidates["${item.id}:${item.meta.createdAt.toEpochMilliseconds()}"] = item
+    }
+  }
+  ctx.getChat(cInfo.id)?.let { chat ->
+    for (item in chat.chatItems) {
+      if (item.id < 0L && popopxCarrierSameMessageId(item.meta.msgUuid, messageId)) {
+        candidates["${item.id}:${item.meta.createdAt.toEpochMilliseconds()}"] = item
+      }
+    }
+  }
+  for (item in candidates.values) {
+    ctx.removeChatItem(rhId, cInfo, item)
+  }
+}
 
 object ChatController {
   private var chatCtrl: ChatCtrl? = -1
@@ -1286,6 +1344,7 @@ object ChatController {
 
   suspend fun apiGetChats(rh: Long?): List<Chat> {
     val userId = kotlin.runCatching { currentUserId("apiGetChats") }.getOrElse { return emptyList() }
+    PopopxMeshCarrierStartupScrub.ensure(rh)
     val r = sendCmd(rh, CC.ApiGetChats(userId))
     if (r is API.Result && r.res is CR.ApiChats) return if (rh == null) r.res.chats else r.res.chats.map { it.copy(remoteHostId = rh) }
     Log.e(TAG, "failed getting the list of chats: ${r.responseType} ${r.details}")
@@ -1303,6 +1362,7 @@ object ChatController {
   }
 
   suspend fun apiGetChat(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, contentTag: MsgContentTag? = null, pagination: ChatPagination, search: String = ""): Pair<Chat, NavigationInfo>? {
+    PopopxMeshCarrierStartupScrub.ensure(rh)
     val r = sendCmd(rh, CC.ApiGetChat(type, id, scope, contentTag, pagination, search))
     if (r is API.Result && r.res is CR.ApiChat) return if (rh == null) r.res.chat to r.res.navInfo else r.res.chat.copy(remoteHostId = rh) to r.res.navInfo
     Log.e(TAG, "apiGetChat bad response: ${r.responseType} ${r.details}")
@@ -3252,11 +3312,13 @@ object ChatController {
         r.chatItems.forEach { chatItem ->
           val cInfo = chatItem.chatInfo
           var cItem = chatItem.chatItem
+          var isBridgeCarrier = false
           val rawText = (cItem.content.msgContent as? MsgContent.MCText)?.text
           if (cInfo.chatType == ChatType.Direct &&
             rawText != null &&
             rawText.startsWith(PopopxMeshBridgeCarrier.WIRE_PREFIX)
           ) {
+            isBridgeCarrier = true
             val carrier = PopopxMeshBridgeCarrier.decode(rawText)
             val opened = carrier?.let { PopopxMeshBridgeProductionDelivery.openCarrier(it) }
             if (carrier == null || opened == null) {
@@ -3264,22 +3326,104 @@ object ChatController {
               PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
               return@forEach
             }
-            if (!PopopxSharedMessageDeduplicator.shared.claim(carrier.messageId)) {
+            val newlyClaimed = PopopxSharedMessageDeduplicator.shared.claim(carrier.messageId)
+            if (!newlyClaimed) {
               Log.i("POPOPX_MESH", "dedup_drop channel=bridge message=${carrier.messageId}")
-              PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+            }
+            val dbOutcome = PopopxMeshCarrierStore.production.rewriteCarrierItem(
+              rhId = rhId,
+              itemId = cItem.id,
+              plaintextOverride = opened,
+              resolver = PopopxMeshBridgeProductionDelivery::openCarrierText,
+            )
+            if (dbOutcome !is PopopxCarrierItemOutcome.Rewritten) {
+              if (newlyClaimed) PopopxSharedMessageDeduplicator.shared.release(carrier.messageId)
+              val reason = when (dbOutcome) {
+                is PopopxCarrierItemOutcome.Deleted -> "deleted_${dbOutcome.reason}"
+                is PopopxCarrierItemOutcome.Failed -> "failed_${dbOutcome.reason}"
+                is PopopxCarrierItemOutcome.NotFound -> "not_found"
+                else -> "failed"
+              }
+              Log.w(
+                "POPOPX_MESH",
+                "bridge_carrier_db_unavailable chat=${cInfo.apiId} item=${cItem.id} message=${carrier.messageId} reason=$reason",
+              )
               return@forEach
             }
             cItem = cItem.copy(
+              meta = cItem.meta.copy(itemText = opened, msgUuid = carrier.messageId),
               content = when (val content = cItem.content) {
                 is CIContent.RcvMsgContent -> CIContent.RcvMsgContent(MsgContent.MCText(opened))
                 is CIContent.SndMsgContent -> CIContent.SndMsgContent(MsgContent.MCText(opened))
                 else -> content
-              }
+              },
+              formattedText = null,
+              markdownBlocks = null,
+              quotedItem = popopxCarrierSanitizedQuote(
+                cItem.quotedItem,
+                PopopxMeshBridgeProductionDelivery::openCarrierText,
+              ),
             )
             Log.i(
               "POPOPX_MESH",
-              "bridge_carrier_decoded chat=${cInfo.apiId} item=${cItem.id} message=${carrier.messageId}",
+              "bridge_carrier_decoded chat=${cInfo.apiId} item=${cItem.id} message=${carrier.messageId} db=rewritten",
             )
+            if (active(r.user)) {
+              var duplicatePositive = false
+              var sameCoreItem = false
+              withContext(Dispatchers.Main) {
+                val contexts = listOfNotNull(chatModel.chatsContext, chatModel.secondaryChatsContext.value)
+                val rows = ArrayList<PopopxCarrierUiRow>()
+                for (ctx in contexts) {
+                  rows += popopxCarrierUiRows(ctx, cInfo.id)
+                }
+                val inspection = popopxInspectCarrierUi(rows, cItem.id, carrier.messageId)
+                duplicatePositive = inspection.duplicatePositive
+                sameCoreItem = inspection.hasSameCoreItem
+                if (inspection.hasNegativeDuplicate) {
+                  for (ctx in contexts) {
+                    popopxRemoveNegativeMeshDuplicates(ctx, rhId, cInfo, carrier.messageId)
+                  }
+                }
+                if (sameCoreItem && !duplicatePositive) {
+                  chatModel.chatsContext.upsertChatItem(rhId, cInfo, cItem)
+                  chatModel.secondaryChatsContext.value?.upsertChatItem(rhId, cInfo, cItem)
+                }
+              }
+              if (duplicatePositive) {
+                val removed = PopopxMeshCarrierStore.production.deleteCarrierItem(rhId, cItem.id)
+                Log.i(
+                  "POPOPX_MESH",
+                  "bridge_carrier_duplicate_row_deleted chat=${cInfo.apiId} item=${cItem.id} " +
+                    "message=${carrier.messageId} verified=$removed",
+                )
+                return@forEach
+              }
+              if (sameCoreItem) {
+                Log.i(
+                  "POPOPX_MESH",
+                  "bridge_carrier_existing_item_updated chat=${cInfo.apiId} item=${cItem.id} message=${carrier.messageId}",
+                )
+                return@forEach
+              }
+            }
+          }
+          if (!isBridgeCarrier && !cItem.chatDir.sent) {
+            val sharedMsgId = cItem.meta.itemSharedMsgId?.trim()
+            if (!sharedMsgId.isNullOrEmpty()) {
+              val claimed = PopopxSmpInboundDedup.claimSharedMsgId(sharedMsgId)
+              Log.i(
+                "POPOPX_MESH",
+                "dedup_claim channel=smp_shared id=${sharedMsgId.take(8)} item=${cItem.id} duplicate=${if (claimed) 0 else 1}",
+              )
+              if (!claimed) {
+                Log.i(
+                  "POPOPX_MESH",
+                  "dedup_drop channel=smp_shared message=${sharedMsgId.take(128)} item=${cItem.id}",
+                )
+                return@forEach
+              }
+            }
           }
           // Cross-channel idempotency: BLE mesh, SMP and the bridge carrier share one persistent
           // received-id table. A duplicate is dropped before the chat list, observers and

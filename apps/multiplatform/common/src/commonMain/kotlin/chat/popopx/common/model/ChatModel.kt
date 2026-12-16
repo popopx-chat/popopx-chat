@@ -4064,7 +4064,9 @@ data class CIMeta (
   val showGroupAsSender: Boolean,
   val msgVerified: MsgVerified? = null,
   /** Sender-assigned message uuid, shared by the SMP and BLE mesh ingress paths for idempotent dedup. */
-  val msgUuid: String? = null
+  val msgUuid: String? = null,
+  /** Core-generated id the SMP wire actually carries; the near-field BLE companion reuses it. */
+  val itemSharedMsgId: String? = null
 ) {
   val timestampText: String get() = getTimestampText(itemTs, true)
 
@@ -4089,7 +4091,7 @@ data class CIMeta (
       id: Long, ts: Instant, text: String, status: CIStatus = CIStatus.SndNew(), sentViaProxy: Boolean? = null,
       itemForwarded: CIForwardedFrom? = null, itemDeleted: CIDeleted? = null, itemEdited: Boolean = false,
       itemTimed: CITimed? = null, itemLive: Boolean = false, deletable: Boolean = true, editable: Boolean = true,
-      msgUuid: String? = null
+      msgUuid: String? = null, itemSharedMsgId: String? = null
     ): CIMeta =
       CIMeta(
         itemId = id,
@@ -4108,7 +4110,8 @@ data class CIMeta (
         editable = editable,
         userMention = false,
         showGroupAsSender = false,
-        msgUuid = msgUuid
+        msgUuid = msgUuid,
+        itemSharedMsgId = itemSharedMsgId
       )
 
     fun invalidJSON(): CIMeta =

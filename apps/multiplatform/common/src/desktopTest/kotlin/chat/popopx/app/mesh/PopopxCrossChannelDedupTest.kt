@@ -12,13 +12,18 @@ import chat.popopx.common.mesh.PopopxMeshPeerID
 import chat.popopx.common.mesh.PopopxMeshSecretStore
 import chat.popopx.common.mesh.PopopxMeshWipe
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.mesh.PopopxSmpInboundDedup
 import chat.popopx.common.mesh.meshHexToBytes
+import chat.popopx.common.model.CIMeta
+import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.json
 import com.russhwolf.settings.PropertiesSettings
 import java.io.File
 import java.util.Properties
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.Clock
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -270,6 +275,79 @@ class PopopxCrossChannelDedupTest {
     assertTrue(ingress.ingest(inbound("race-retry-1", "retry")))
     assertTrue(dedup.contains("race-retry-1"))
     assertEquals(listOf("mesh wins", "retry"), delivered)
+  }
+
+  @Test
+  fun ordinarySmpSharedMsgIdAndBleShareLedgerInBothArrivalOrders() = runBlocking {
+    val peer = PopopxMeshIdentity.generate()
+    val keyBytes = requireNotNull(peer.meshPublicKeyHex.meshHexToBytes())
+    val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+    assertNotNull(
+      store.bind(
+        7L,
+        peer.meshFingerprintHex,
+        "smp://peer@relay.example.invalid/q#${"A".repeat(43)}",
+        nowMillis = 10L,
+      )
+    )
+    val dedup = PopopxSharedMessageDeduplicator.inMemory()
+    val delivered = CopyOnWriteArrayList<String>()
+    val ingress = PopopxDirectMeshIngress(
+      hub = PopopxMeshEventHub(),
+      links = { store },
+      dedup = dedup,
+      deliver = { _, item ->
+        delivered.add(requireNotNull(item.meta.msgUuid))
+        true
+      },
+    )
+    fun inbound(id: String, text: String) = PopopxMeshEvent.Inbound(
+      PopopxMeshInbound(
+        messageId = id,
+        sender = PopopxMeshPeerID.fromPublicKey(keyBytes),
+        senderMeshPublicKey = keyBytes,
+        recipient = null,
+        hopCount = 0,
+        isBroadcast = false,
+        receivedAtMillis = 5_000L,
+        body = PopopxMeshBody.Text(text),
+      )
+    )
+
+    // BLE direct copy arrives first: the later ordinary SMP row carrying the same itemSharedMsgId
+    // is dropped silently before any UI row or notification.
+    assertTrue(ingress.ingest(inbound("shared-ble-first", "from ble first")))
+    assertTrue(dedup.contains("shared-ble-first"))
+    assertFalse(PopopxSmpInboundDedup.claimSharedMsgId("  SHARED-BLE-FIRST  ", dedup))
+    assertEquals(listOf("shared-ble-first"), delivered)
+
+    // SMP arrives first with the sender's itemSharedMsgId: it claims the id, so the BLE copy is
+    // intercepted by ingress before delivery.
+    assertTrue(PopopxSmpInboundDedup.claimSharedMsgId("shared-smp-first", dedup))
+    assertFalse(ingress.ingest(inbound("shared-smp-first", "late ble copy")))
+    assertEquals(listOf("shared-ble-first"), delivered)
+    assertTrue(dedup.contains("shared-smp-first"))
+
+    // Rows without a shared id are untouched and never poison the ledger.
+    assertTrue(PopopxSmpInboundDedup.claimSharedMsgId("   ", dedup))
+    assertTrue(PopopxSmpInboundDedup.claimSharedMsgId(null, dedup))
+    assertEquals(2, dedup.count())
+  }
+
+  @Test
+  fun cimetaCarriesCoreItemSharedMsgIdThroughSerialization() {
+    val meta = CIMeta.getSample(
+      1L,
+      Clock.System.now(),
+      "hello",
+      CIStatus.RcvNew(),
+      itemSharedMsgId = "shared-msg-1",
+    )
+    assertEquals("shared-msg-1", meta.itemSharedMsgId)
+    val encoded = json.encodeToString(CIMeta.serializer(), meta)
+    assertTrue(encoded.contains("\"itemSharedMsgId\""))
+    val decoded = json.decodeFromString(CIMeta.serializer(), encoded)
+    assertEquals("shared-msg-1", decoded.itemSharedMsgId)
   }
 
   @Test

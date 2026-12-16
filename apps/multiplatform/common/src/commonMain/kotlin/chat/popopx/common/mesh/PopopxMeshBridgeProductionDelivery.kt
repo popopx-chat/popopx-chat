@@ -140,12 +140,40 @@ class PopopxMeshBridgeProductionDelivery(
     suspend fun sendDirectCarrier(contactId: Long, envelope: PopopxMeshBridgeEnvelope): Result<PopopxSMPBridgeReceipt> =
       shared.deliverDirectCarrier(contactId, envelope)
 
-    /** Opens a decoded `PPXBRG1:` payload with the mounted mesh engine's identity. */
-    fun openCarrier(carrier: PopopxMeshBridgeCarrier): String? =
-      PopopxMeshKillSwitch.shared.engine()?.openBridgeCiphertext(carrier.ciphertext, carrier.messageId)
+    /**
+     * Opens a decoded `PPXBRG1:` payload with the mounted mesh identity, falling back to the stored
+     * identity without generating a fresh key or starting the radio (needed for cold-start SQL scrub).
+     */
+    fun openCarrier(carrier: PopopxMeshBridgeCarrier): String? {
+      val mounted = runCatching {
+        PopopxMeshKillSwitch.shared.engine()?.openBridgeCiphertext(carrier.ciphertext, carrier.messageId)
+      }.getOrNull()
+      if (mounted != null) return mounted
+      val stored = runCatching {
+        PopopxMeshSecretStore().data(
+          PopopxMeshSecretStore.IDENTITY_SERVICE,
+          PopopxMeshSecretStore.IDENTITY_ACCOUNT,
+        )
+      }.getOrNull() ?: return null
+      val identity = PopopxMeshIdentity.of(stored) ?: return null
+      return runCatching {
+        PopopxMeshBridgeCrypto.open(carrier.ciphertext, carrier.messageId, identity)
+      }.getOrNull()
+    }
 
-    /** Best-effort `.cidmInternal` removal of a carrier row that must never remain visible. */
-    suspend fun discardInboundCarrier(rhId: Long?, chatInfo: ChatInfo, itemId: Long) {
+    fun openCarrierText(rawText: String): String? {
+      if (!rawText.startsWith(PopopxMeshBridgeCarrier.WIRE_PREFIX)) return null
+      val carrier = PopopxMeshBridgeCarrier.decode(rawText) ?: return null
+      return openCarrier(carrier)?.takeIf { !it.contains(PopopxMeshBridgeCarrier.WIRE_PREFIX) }
+    }
+
+    /** Verified `.cidmInternal` removal of a carrier row that must never remain or show in history. */
+    suspend fun discardInboundCarrier(rhId: Long?, chatInfo: ChatInfo, itemId: Long): Boolean {
+      val verified = PopopxMeshCarrierStore.production.deleteCarrierItem(rhId, itemId)
+      if (verified) {
+        Log.i("POPOPX_MESH", "bridge_carrier_discarded item=$itemId verified=1")
+        return true
+      }
       runCatching {
         ChatModel.controller.apiDeleteChatItems(
           rh = rhId,
@@ -158,6 +186,8 @@ class PopopxMeshBridgeProductionDelivery(
       }.onFailure {
         Log.w("POPOPX_MESH", "bridge_carrier_discard_failed item=$itemId reason=${it::class.simpleName}")
       }
+      Log.w("POPOPX_MESH", "bridge_carrier_discard_unverified item=$itemId")
+      return false
     }
 
     private fun productionContacts(): List<PopopxMeshBridgeContact> =
