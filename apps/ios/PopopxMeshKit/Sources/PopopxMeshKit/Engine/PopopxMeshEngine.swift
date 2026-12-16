@@ -478,6 +478,15 @@ public actor PopopxMeshEngine {
         meshHexByPeerID[peerIDHex.lowercased()]
     }
 
+    /// Whether an open direct BLE link currently carries a Noise session with this peer. A closed
+    /// link keeps its old session value, so `isDirect` and a live link id are part of the answer.
+    public func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool {
+        guard running else { return false }
+        let normalized = peerMeshPublicKeyHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let record = peersByHex[normalized] ?? peersByHex[peerMeshPublicKeyHex] else { return false }
+        return record.session != nil && record.isDirect && !record.linkIDs.isEmpty
+    }
+
     // MARK: - Sessions
 
     /// The Noise session with a peer, handshaking on demand: a paired contact whose link just came

@@ -242,6 +242,49 @@ func handshakeExchangesAllThreeMessages() async throws {
 
 // MARK: - Transport write failure
 
+@Test("hasActiveNoiseSession tracks a live direct link, not the leftover session value")
+func activeNoiseSessionRequiresOpenDirectLink() async throws {
+    let alice = try await makeHandshakeNode(nickname: "Alice")
+    let bob = try await makeHandshakeNode(nickname: "Bob")
+    let aliceKey = await alice.engine.localMeshPublicKeyHex
+    let bobKey = await bob.engine.localMeshPublicKeyHex
+
+    try await withTeardown({
+        #expect(!(await alice.engine.hasActiveNoiseSession(peerMeshPublicKeyHex: bobKey)))
+
+        await alice.engine.beginHandshake(with: bobKey)
+        let sentMsg1 = await handshakeUntil { !alice.transport.frames(of: .noiseHandshake).isEmpty }
+        #expect(sentMsg1)
+        let msg1 = try #require(alice.transport.frames(of: .noiseHandshake).first)
+        bob.engine.bleTransport(bob.transport, didReceive: msg1, from: bob.link.linkID)
+        let bobAnswered = await handshakeUntil { !bob.transport.frames(of: .noiseHandshake).isEmpty }
+        #expect(bobAnswered)
+        let msg2 = try #require(bob.transport.frames(of: .noiseHandshake).first)
+        alice.engine.bleTransport(alice.transport, didReceive: msg2, from: alice.link.linkID)
+        let aliceFinished = await handshakeUntil { alice.transport.frames(of: .noiseHandshake).count >= 2 }
+        #expect(aliceFinished)
+        let msg3 = try #require(alice.transport.frames(of: .noiseHandshake).last)
+        bob.engine.bleTransport(bob.transport, didReceive: msg3, from: bob.link.linkID)
+        let bobHasAlice = await handshakeUntil { await hasPeer(bob.engine, meshHex: aliceKey) }
+        #expect(bobHasAlice)
+
+        #expect(await alice.engine.hasActiveNoiseSession(peerMeshPublicKeyHex: bobKey))
+        #expect(await bob.engine.hasActiveNoiseSession(peerMeshPublicKeyHex: aliceKey))
+        #expect(!(await bob.engine.hasActiveNoiseSession(peerMeshPublicKeyHex: String(repeating: "0", count: 64))))
+
+        // A closed link keeps its old session value; the query must not treat it as active.
+        bob.engine.bleTransport(bob.transport, didClose: bob.link.linkID, error: nil)
+        let bobClosed = await handshakeUntil { !(await bob.engine.hasActiveNoiseSession(peerMeshPublicKeyHex: aliceKey)) }
+        #expect(bobClosed, "a closed direct link is no longer an active Noise session")
+        #expect(await alice.engine.hasActiveNoiseSession(peerMeshPublicKeyHex: bobKey), "the other side's own link is still open")
+    }, teardown: {
+        await alice.engine.stop()
+        await bob.engine.stop()
+        alice.log.stop()
+        bob.log.stop()
+    })
+}
+
 @Test("a failed write on a link does not drop the Noise session, so the peer's ack and reply still decrypt")
 func writeFailureKeepsNoiseSession() async throws {
     let alice = try await makeHandshakeNode(nickname: "Alice")

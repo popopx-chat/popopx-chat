@@ -48,6 +48,10 @@ public protocol PopopxMeshOutbound: Sendable {
     /// The hop budget stamped on mesh envelopes this node sends. Values outside `1...7` are refused
     /// by the router's bridge path and clamped by the engine.
     func bridgeHopTTL() async -> Int
+
+    /// True when the engine already carries a live Noise session with this peer on an open direct
+    /// BLE link. The router uses it to race a bridge-less direct copy alongside an online SMP send.
+    func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool
 }
 
 public extension PopopxMeshOutbound {
@@ -67,4 +71,6 @@ public extension PopopxMeshOutbound {
     ) async -> Data? { nil }
 
     func bridgeHopTTL() async -> Int { PopopxMeshHopPolicy.defaultHopTTL }
+
+    func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool { false }
 }

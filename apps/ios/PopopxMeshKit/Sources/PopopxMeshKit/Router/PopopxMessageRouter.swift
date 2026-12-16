@@ -64,17 +64,23 @@ public struct PopopxSMPAck: Hashable, Sendable {
     /// drawn, and the user sees the bubble twice after a restore. A host that leaves it nil gets the
     /// old behaviour, which is correct for a message the app never stored.
     public let appChatItemId: Int64?
+    /// The id the SMP wire row actually carries (`CIMeta.itemSharedMsgId`), when the host can name it.
+    /// The router's own `messageId` never travels in `ComposedMessage`; this is the id a near-field
+    /// BLE companion must copy so the receiver's shared deduplicator can drop the later duplicate.
+    public let sharedMsgId: String?
 
     public init(
         messageId: String,
         contactId: Int64,
         acknowledgedAt: Date = .now,
-        appChatItemId: Int64? = nil
+        appChatItemId: Int64? = nil,
+        sharedMsgId: String? = nil
     ) {
         self.messageId = messageId
         self.contactId = contactId
         self.acknowledgedAt = acknowledgedAt
         self.appChatItemId = appChatItemId
+        self.sharedMsgId = sharedMsgId
     }
 }
 
@@ -503,7 +509,9 @@ public actor PopopxMessageRouter {
         let startedAt: Date
         var contactId: Int64?
         var peerMeshPublicKeyHex: String?
+        var nearFieldPeerMeshPublicKeyHex: String?
         var sentOverMesh = false
+        var nearFieldCompanionInFlight = false
         var reroutedOverSMP = false
         var queued = false
         /// Mesh attempts already spent waiting on a `BLE_ACK` that never came. Private to this router
@@ -554,8 +562,14 @@ public actor PopopxMessageRouter {
     private var attempts: [String: Attempt] = [:]
     private var deadlineTasks: [String: Task<Void, Never>] = [:]
     private var offlineRecords: [String: [PopopxMeshOfflineRecord]] = [:]
-    private var smpWaiters: [String: [CheckedContinuation<Bool, Never>]] = [:]
-    private var settledAcks: [String: Bool] = [:]
+    private struct SMPSettlement: Sendable {
+        let acked: Bool
+        let sharedMsgId: String?
+    }
+
+    private var smpWaiters: [String: [CheckedContinuation<SMPSettlement, Never>]] = [:]
+    private var settledAcks: [String: SMPSettlement] = [:]
+    private var awaitingSMP: Set<String> = []
     private var lastStatusPath: PopopxNetworkPath?
     private var status: PopopxRoutingStatus = .pathUnknown
     private var statusSubscriptions: [UUID: AsyncStream<PopopxRoutingStatus>.Continuation] = [:]
@@ -1209,9 +1223,19 @@ public actor PopopxMessageRouter {
         allowParallelMesh: Bool
     ) async -> PopopxRoutedMessage {
         let target = binding.target
+        // Near-field BLE companion racing: an active direct Noise session is a second live channel
+        // even while SMP is healthy. Probe before starting the SMP task so both sends leave together.
+        if allowParallelMesh {
+            let companionPeer = await activeNearFieldPeer(for: binding, contactId: contactId)
+            if let companionPeer {
+                attempts[messageId]?.nearFieldPeerMeshPublicKeyHex = companionPeer
+            }
+        }
+        awaitingSMP.insert(messageId)
         startSMPSend(messageId: messageId, contactId: contactId, text: text)
-        let acked = await awaitSMPAcknowledgement(messageId: messageId, timeout: config.smpAckTimeout)
-        if acked {
+        let settlement = await awaitSMPAcknowledgement(messageId: messageId, timeout: config.smpAckTimeout)
+        awaitingSMP.remove(messageId)
+        if settlement.acked {
             let outcome = PopopxRouteOutcome.smpAcknowledged(contactId: contactId)
             publishStatus(for: outcome)
             return PopopxRoutedMessage(
@@ -1220,7 +1244,56 @@ public actor PopopxMessageRouter {
         }
         // No SMP server ACK within 3 s. The send is still live — the window measures a *reply*, not a
         // request — so the mesh copy goes out alongside it rather than replacing it.
-        if allowParallelMesh, case let .reachable(peerMeshPublicKeyHex) = prediction,
+        if allowParallelMesh, let attempt = attempts[messageId], attempt.sentOverMesh,
+           let peer = attempt.peerMeshPublicKeyHex {
+            let outcome = PopopxRouteOutcome.smpUnacknowledgedMeshParallel(
+                contactId: contactId,
+                peerMeshPublicKeyHex: peer
+            )
+            publishStatus(for: outcome)
+            return PopopxRoutedMessage(
+                messageId: messageId, target: target, outcome: outcome, bluetooth: prediction
+            )
+        }
+        if allowParallelMesh, let attempt = attempts[messageId], attempt.nearFieldCompanionInFlight,
+           let peer = attempt.nearFieldPeerMeshPublicKeyHex {
+            let outcome = PopopxRouteOutcome.smpUnacknowledgedMeshParallel(
+                contactId: contactId,
+                peerMeshPublicKeyHex: peer
+            )
+            publishStatus(for: outcome)
+            return PopopxRoutedMessage(
+                messageId: messageId, target: target, outcome: outcome, bluetooth: prediction
+            )
+        }
+        if allowParallelMesh, let attempt = attempts[messageId], !attempt.sentOverMesh, !attempt.queued,
+           let peer = attempt.nearFieldPeerMeshPublicKeyHex,
+           await sendNearFieldCompanion(
+                messageId: messageId,
+                envelopeId: messageId,
+                text: text,
+                peerMeshPublicKeyHex: peer,
+                contactId: contactId
+           ) {
+            let outcome = PopopxRouteOutcome.smpUnacknowledgedMeshParallel(
+                contactId: contactId,
+                peerMeshPublicKeyHex: peer
+            )
+            publishStatus(for: outcome)
+            return PopopxRoutedMessage(
+                messageId: messageId, target: target, outcome: outcome, bluetooth: prediction
+            )
+        }
+        if let attempt = attempts[messageId], attempt.queued,
+           let pending = unacknowledgedMeshMessages[messageId] {
+            let outcome = PopopxRouteOutcome.queuedOffline(pending.reason)
+            publishStatus(for: outcome)
+            return PopopxRoutedMessage(
+                messageId: messageId, target: target, outcome: outcome, bluetooth: prediction
+            )
+        }
+        if allowParallelMesh, let attempt = attempts[messageId], !attempt.sentOverMesh, !attempt.queued,
+           case let .reachable(peerMeshPublicKeyHex) = prediction,
            await sendOverMesh(
                 messageId: messageId,
                 text: text,
@@ -1243,16 +1316,71 @@ public actor PopopxMessageRouter {
         )
     }
 
+    /// The bound peer whose direct BLE link already carries a Noise session. Contact privacy wins:
+    /// a `localMeshOnly` contact never gets the SMP-side companion.
+    private func activeNearFieldPeer(for binding: Binding, contactId: Int64) async -> String? {
+        guard !binding.meshPublicKeyHexes.isEmpty else { return nil }
+        guard !(await core.isLocalMeshOnly(contactId: contactId)) else { return nil }
+        for hex in binding.meshPublicKeyHexes {
+            if await outbound.hasActiveNoiseSession(peerMeshPublicKeyHex: hex) {
+                PopopxMeshLog.route.notice(
+                    "PopopxMessageRouter ⚡ near-field BLE race armed contact=@\(contactId, privacy: .public) peer=\(hex.prefix(8), privacy: .public) active_noise=1"
+                )
+                return hex
+            }
+        }
+        return nil
+    }
+
+    /// Sends the bridge-less direct copy with the cross-channel id while SMP is in flight or just
+    /// handed off. The receiver's shared deduplicator drops whichever copy arrives second.
+    @discardableResult
+    private func sendNearFieldCompanion(
+        messageId: String,
+        envelopeId: String,
+        text: String,
+        peerMeshPublicKeyHex: String,
+        contactId: Int64
+    ) async -> Bool {
+        guard let attempt = attempts[messageId], !attempt.sentOverMesh, !attempt.queued,
+              !attempt.nearFieldCompanionInFlight else { return false }
+        attempts[messageId]?.nearFieldCompanionInFlight = true
+        let sent = await sendOverMesh(
+            messageId: messageId,
+            envelopeId: envelopeId,
+            text: text,
+            peerMeshPublicKeyHex: peerMeshPublicKeyHex,
+            contactId: contactId,
+            attachBridge: false,
+            isNearFieldCompanion: true
+        )
+        attempts[messageId]?.nearFieldCompanionInFlight = false
+        if sent != nil {
+            PopopxMeshLog.route.notice(
+                "PopopxMessageRouter ⚡ near-field BLE companion sent wire_id=\(envelopeId.prefix(8), privacy: .public) router_id=\(messageId.prefix(8), privacy: .public) shared=\(envelopeId == messageId ? 0 : 1, privacy: .public) to \(peerMeshPublicKeyHex.prefix(8), privacy: .public) alongside SMP, smp_bridge=0"
+            )
+            return true
+        }
+        PopopxMeshLog.route.warning(
+            "PopopxMessageRouter ⚡ near-field BLE companion failed wire_id=\(envelopeId.prefix(8), privacy: .public) router_id=\(messageId.prefix(8), privacy: .public) to \(peerMeshPublicKeyHex.prefix(8), privacy: .public); SMP continues"
+        )
+        return false
+    }
+
     /// Hands one envelope to the mesh, keeping the id. `PopopxMeshEngine` arms module 4's 5-second
     /// BLE_ACK guard for us, so a *successful* return here is only "the frame went out": the failure
     /// callback is what says whether it landed. A throw means it never reached the radio, so no
     /// callback is coming and this router must park the message itself.
     private func sendOverMesh(
         messageId: String,
+        envelopeId: String? = nil,
         text: String,
         peerMeshPublicKeyHex: String,
-        contactId: Int64? = nil
+        contactId: Int64? = nil,
+        attachBridge: Bool = true,
+        isNearFieldCompanion: Bool = false
     ) async -> PopopxRouteOutcome? {
+        let wireId = envelopeId ?? messageId
         let resolvedContactId: Int64?
         if let contactId {
             resolvedContactId = contactId
@@ -1263,7 +1391,12 @@ public actor PopopxMessageRouter {
         if let resolvedContactId {
             localOnly = await core.isLocalMeshOnly(contactId: resolvedContactId)
         }
-        let anonymousBridgeAllowed = await core.isAnonymousBridgeAllowed()
+        if isNearFieldCompanion, localOnly {
+            PopopxMeshLog.route.notice(
+                "PopopxMessageRouter ⚡ near-field BLE companion skipped id=\(wireId.prefix(8), privacy: .public) local_mesh_only=1"
+            )
+            return nil
+        }
         let requestedTTL = await outbound.bridgeHopTTL()
         let ttlValid = PopopxMeshHopPolicy.isValid(requestedTTL)
         let hopTTL = ttlValid ? requestedTTL : PopopxMeshHopPolicy.defaultHopTTL
@@ -1272,42 +1405,45 @@ public actor PopopxMessageRouter {
                 "PopopxMessageRouter 🛑 bridge hop_ttl \(requestedTTL, privacy: .public) outside 1...\(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) — bridge attachment refused"
             )
         }
-        if localOnly {
-            PopopxMeshLog.route.notice(
-                "PopopxMessageRouter local_mesh_only=1 id=\(messageId.prefix(8), privacy: .public) — smpBridge not attached, local BLE only"
-            )
-        }
-        if !anonymousBridgeAllowed {
-            PopopxMeshLog.route.notice(
-                "PopopxMessageRouter allow_anonymous_bridge=0 id=\(messageId.prefix(8), privacy: .public) — smpBridge not attached, local BLE only"
-            )
-        }
         var bridgeAttachment: PopopxMeshSMPBridgeAttachment?
-        if ttlValid, !localOnly, anonymousBridgeAllowed, let resolvedContactId,
-           let header = await core.bridgeDeliveryHeader(forContactId: resolvedContactId),
-           header.isValid,
-           let ciphertext = await outbound.bridgeCiphertext(
-                messageId: messageId,
-                text: text,
-                peerMeshPublicKeyHex: peerMeshPublicKeyHex
-           ),
-           !ciphertext.isEmpty,
-           ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes {
-            bridgeAttachment = PopopxMeshSMPBridgeAttachment(
-                smpHeader: header,
-                ciphertext: ciphertext,
-                payloadKind: .text
-            )
-            PopopxMeshLog.route.notice(
-                "PopopxMessageRouter smpBridge attached id=\(messageId.prefix(8), privacy: .public) hop_ttl=\(hopTTL, privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public)"
-            )
-        } else if !localOnly, ttlValid {
-            PopopxMeshLog.route.debug(
-                "PopopxMessageRouter smpBridge not attached id=\(messageId.prefix(8), privacy: .public) (missing header or ciphertext\(anonymousBridgeAllowed ? "" : "; allow_anonymous_bridge=0"))"
-            )
+        if attachBridge {
+            let anonymousBridgeAllowed = await core.isAnonymousBridgeAllowed()
+            if localOnly {
+                PopopxMeshLog.route.notice(
+                    "PopopxMessageRouter local_mesh_only=1 id=\(wireId.prefix(8), privacy: .public) — smpBridge not attached, local BLE only"
+                )
+            }
+            if !anonymousBridgeAllowed {
+                PopopxMeshLog.route.notice(
+                    "PopopxMessageRouter allow_anonymous_bridge=0 id=\(wireId.prefix(8), privacy: .public) — smpBridge not attached, local BLE only"
+                )
+            }
+            if ttlValid, !localOnly, anonymousBridgeAllowed, let resolvedContactId,
+               let header = await core.bridgeDeliveryHeader(forContactId: resolvedContactId),
+               header.isValid,
+               let ciphertext = await outbound.bridgeCiphertext(
+                    messageId: wireId,
+                    text: text,
+                    peerMeshPublicKeyHex: peerMeshPublicKeyHex
+               ),
+               !ciphertext.isEmpty,
+               ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes {
+                bridgeAttachment = PopopxMeshSMPBridgeAttachment(
+                    smpHeader: header,
+                    ciphertext: ciphertext,
+                    payloadKind: .text
+                )
+                PopopxMeshLog.route.notice(
+                    "PopopxMessageRouter smpBridge attached id=\(wireId.prefix(8), privacy: .public) hop_ttl=\(hopTTL, privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public)"
+                )
+            } else if !localOnly, ttlValid {
+                PopopxMeshLog.route.debug(
+                    "PopopxMessageRouter smpBridge not attached id=\(wireId.prefix(8), privacy: .public) (missing header or ciphertext\(anonymousBridgeAllowed ? "" : "; allow_anonymous_bridge=0"))"
+                )
+            }
         }
         let envelope = PopopxMeshEnvelope.text(
-            id: messageId,
+            id: wireId,
             body: text,
             hopTTL: hopTTL,
             localMeshOnly: localOnly,
@@ -1317,7 +1453,7 @@ public actor PopopxMessageRouter {
             try await outbound.send(envelope: envelope, to: peerMeshPublicKeyHex)
         } catch {
             PopopxMeshLog.route.warning(
-                "📡 mesh refused id=\(messageId.prefix(8), privacy: .public): \(error.failureReason, privacy: .public)"
+                "📡 mesh refused id=\(wireId.prefix(8), privacy: .public): \(error.failureReason, privacy: .public)"
             )
             return nil
         }
@@ -1326,7 +1462,7 @@ public actor PopopxMessageRouter {
         unacknowledgedMeshMessages[messageId] = nil
         persistQueue()
         PopopxMeshLog.route.notice(
-            "PopopxMessageRouter 📶 sent id=\(messageId.prefix(8), privacy: .public) over mesh to \(peerMeshPublicKeyHex.prefix(8), privacy: .public), hop_ttl=\(hopTTL, privacy: .public), local_mesh_only=\(localOnly ? 1 : 0, privacy: .public), smp_bridge=\(bridgeAttachment == nil ? 0 : 1, privacy: .public), BLE_ACK guard armed"
+            "PopopxMessageRouter 📶 sent id=\(wireId.prefix(8), privacy: .public) router_id=\(messageId.prefix(8), privacy: .public) over mesh to \(peerMeshPublicKeyHex.prefix(8), privacy: .public), hop_ttl=\(hopTTL, privacy: .public), local_mesh_only=\(localOnly ? 1 : 0, privacy: .public), smp_bridge=\(bridgeAttachment == nil ? 0 : 1, privacy: .public), BLE_ACK guard armed"
         )
         return .meshSent(peerMeshPublicKeyHex: peerMeshPublicKeyHex)
     }
@@ -1383,6 +1519,7 @@ public actor PopopxMessageRouter {
         Task { [weak self] in
             let acked: Bool
             let appChatItemId: Int64?
+            let sharedMsgId: String?
             do {
                 let ack = try await core.sendTextOverSMP(
                     PopopxSMPSendRequest(messageId: messageId, contactId: contactId, text: text)
@@ -1393,6 +1530,10 @@ public actor PopopxMessageRouter {
                 // A row id from a send this router does not believe in is not recorded: the pairing
                 // would then hide an offline row whose message never reached the server.
                 appChatItemId = acked ? ack.appChatItemId : nil
+                let trimmed = acked
+                    ? ack.sharedMsgId?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    : nil
+                sharedMsgId = (trimmed?.isEmpty == false) ? trimmed : nil
                 if !acked {
                     PopopxMeshLog.route.error(
                         "🚫 SMP ack named id=\(ack.messageId.prefix(8), privacy: .public) for id=\(messageId.prefix(8), privacy: .public)"
@@ -1404,13 +1545,15 @@ public actor PopopxMessageRouter {
                 )
                 acked = false
                 appChatItemId = nil
+                sharedMsgId = nil
             }
             guard !Task.isCancelled else { return }
             await self?.recordSMPResult(
                 messageId: messageId,
                 contactId: contactId,
                 acked: acked,
-                appChatItemId: appChatItemId
+                appChatItemId: appChatItemId,
+                sharedMsgId: sharedMsgId
             )
         }
     }
@@ -1418,12 +1561,12 @@ public actor PopopxMessageRouter {
     /// Waits for the server ACK for at most `timeout`. Running out resumes the waiter with `false` and
     /// cancels only the deadline — the send keeps running, and whatever it decides later is handled by
     /// `recordSMPResult`, which is why the first answer wins.
-    private func awaitSMPAcknowledgement(messageId: String, timeout: TimeInterval) async -> Bool {
+    private func awaitSMPAcknowledgement(messageId: String, timeout: TimeInterval) async -> SMPSettlement {
         if let settled = settledAcks.removeValue(forKey: messageId) {
             cancelDeadline(messageId)
             return settled
         }
-        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<SMPSettlement, Never>) in
             smpWaiters[messageId, default: []].append(continuation)
             armDeadline(messageId, timeout: timeout)
         }
@@ -1445,7 +1588,8 @@ public actor PopopxMessageRouter {
             // Nobody is waiting any more: the send may still land, and `recordSMPResult` will take it.
             return
         }
-        settleSMPWaiters(messageId, acked: false)
+        awaitingSMP.remove(messageId)
+        settleSMPWaiters(messageId, settlement: SMPSettlement(acked: false, sharedMsgId: nil))
     }
 
     /// The real ACK or failure, whenever it arrives. First answer wins, which is what makes a deadline
@@ -1454,54 +1598,92 @@ public actor PopopxMessageRouter {
         messageId: String,
         contactId: Int64,
         acked: Bool,
-        appChatItemId: Int64? = nil
+        appChatItemId: Int64? = nil,
+        sharedMsgId: String? = nil
     ) async {
         cancelDeadline(messageId)
-        if smpWaiters[messageId] != nil {
-            settleSMPWaiters(messageId, acked: acked)
-        } else {
-            settledAcks[messageId] = acked
-        }
+        let settlement = SMPSettlement(acked: acked, sharedMsgId: sharedMsgId)
         guard acked else {
             // The public network refused it after all. The mesh takes the message if it can and the
             // queue if it cannot — but a copy already on the radio is not a copy to re-send.
-            guard let attempt = attempts[messageId], !attempt.sentOverMesh, !attempt.queued else { return }
-            // A queue entry that is still present belongs to a restore flush: this same send was its
-            // replay, and the flush loop requeues the original snapshot itself once the attempt comes
-            // back unacknowledged. This callback runs on its own task, so parking here would race
-            // that requeue — last writer wins, and the entry's `queuedAt` and reason would be decided
-            // by the scheduler instead of by the rule that a failed restore costs no order.
-            guard unacknowledgedMeshMessages[messageId] == nil else { return }
-            let binding = await resolveBinding(for: attempt.target)
-            let prediction = await predictBluetooth(for: binding)
-            if case let .reachable(peerMeshPublicKeyHex) = prediction,
-               await sendOverMesh(
-                    messageId: messageId,
-                    text: attempt.text,
-                    peerMeshPublicKeyHex: peerMeshPublicKeyHex,
-                    contactId: attempt.contactId
-               ) != nil {
-                attempts[messageId]?.sentOverMesh = true
-                return
+            if let attempt = attempts[messageId], !attempt.sentOverMesh, !attempt.queued {
+                if let peer = attempt.nearFieldPeerMeshPublicKeyHex {
+                    _ = await sendNearFieldCompanion(
+                        messageId: messageId,
+                        envelopeId: sharedMsgId ?? messageId,
+                        text: attempt.text,
+                        peerMeshPublicKeyHex: peer,
+                        contactId: attempt.contactId ?? contactId
+                    )
+                }
+                // A queue entry that is still present belongs to a restore flush: this same send was
+                // its replay, and the flush loop requeues the original snapshot itself once the
+                // attempt comes back unacknowledged. This callback runs on its own task, so parking
+                // here would race that requeue — last writer wins, and the entry's `queuedAt` and
+                // reason would be decided by the scheduler instead of by the rule that a failed
+                // restore costs no order.
+                if let latest = attempts[messageId], !latest.sentOverMesh, !latest.queued,
+                   unacknowledgedMeshMessages[messageId] == nil {
+                    let binding = await resolveBinding(for: latest.target)
+                    let prediction = await predictBluetooth(for: binding)
+                    if case let .reachable(peerMeshPublicKeyHex) = prediction,
+                       await sendOverMesh(
+                            messageId: messageId,
+                            text: latest.text,
+                            peerMeshPublicKeyHex: peerMeshPublicKeyHex,
+                            contactId: latest.contactId
+                       ) != nil {
+                        attempts[messageId]?.sentOverMesh = true
+                    } else if let stillOpen = attempts[messageId],
+                              !stillOpen.sentOverMesh, !stillOpen.queued,
+                              unacknowledgedMeshMessages[messageId] == nil {
+                        _ = await parkOrRefuse(
+                            messageId: messageId,
+                            binding: binding,
+                            prediction: prediction
+                        )
+                    }
+                }
             }
-            _ = await parkOrRefuse(messageId: messageId, binding: binding, prediction: prediction)
+            deliverSMPSettlement(messageId, settlement)
             return
+        }
+        if let attempt = attempts[messageId], !attempt.sentOverMesh, !attempt.queued,
+           let peer = attempt.nearFieldPeerMeshPublicKeyHex {
+            _ = await sendNearFieldCompanion(
+                messageId: messageId,
+                envelopeId: sharedMsgId ?? messageId,
+                text: attempt.text,
+                peerMeshPublicKeyHex: peer,
+                contactId: attempt.contactId ?? contactId
+            )
         }
         attempts[messageId] = nil
         unacknowledgedMeshMessages[messageId] = nil
-        settledAcks[messageId] = nil
         if let appChatItemId {
             recordFlushedAppItem(messageId: messageId, appChatItemId: appChatItemId)
         }
         persistQueue()
         PopopxMeshLog.route.notice(
-            "✅ SMP ACK id=\(messageId.prefix(8), privacy: .public) from @\(contactId, privacy: .public), stored row \(appChatItemId.map(String.init(describing:)) ?? "unknown", privacy: .public)"
+            "✅ SMP ACK id=\(messageId.prefix(8), privacy: .public) from @\(contactId, privacy: .public), stored row \(appChatItemId.map(String.init(describing:)) ?? "unknown", privacy: .public), shared_msg_id=\(sharedMsgId.map { String($0.prefix(8)) } ?? "nil", privacy: .public)"
         )
+        deliverSMPSettlement(messageId, settlement)
     }
 
-    private func settleSMPWaiters(_ messageId: String, acked: Bool) {
+    private func deliverSMPSettlement(_ messageId: String, _ settlement: SMPSettlement) {
+        if smpWaiters[messageId] != nil {
+            settleSMPWaiters(messageId, settlement: settlement)
+        } else if awaitingSMP.contains(messageId) {
+            // The send finished before the waiter registered itself. Only a route that is still
+            // awaiting consumes this; a late answer after a timeout is handled by the late branch,
+            // never stored as a stale entry.
+            settledAcks[messageId] = settlement
+        }
+    }
+
+    private func settleSMPWaiters(_ messageId: String, settlement: SMPSettlement) {
         guard let waiters = smpWaiters.removeValue(forKey: messageId) else { return }
-        for waiter in waiters { waiter.resume(returning: acked) }
+        for waiter in waiters { waiter.resume(returning: settlement) }
     }
 
     private func cancelDeadline(_ messageId: String) {
@@ -1517,7 +1699,9 @@ public actor PopopxMessageRouter {
     /// Resumes anyone still waiting so no `send` is left suspended after the router stops. No
     /// continuation is ever dropped: a lost resume is a hung send, not a cancelled one.
     private func drainSMPWaiters() {
-        for messageId in smpWaiters.keys { settleSMPWaiters(messageId, acked: false) }
+        for messageId in smpWaiters.keys {
+            settleSMPWaiters(messageId, settlement: SMPSettlement(acked: false, sharedMsgId: nil))
+        }
         settledAcks.removeAll()
     }
 

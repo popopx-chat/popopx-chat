@@ -98,6 +98,7 @@ actor FakeSMPCore: PopopxSMPChatCore {
     private var refuses = false
     private var wrongIdInAck = false
     private var appChatItemIDs: [String: Int64] = [:]
+    private var sharedMsgIds: [String: String] = [:]
     private var bridgeHeaders: [Int64: PopopxMeshSMPDeliveryHeader] = [:]
     private var localMeshOnlyContacts: Set<Int64> = []
     private var anonymousBridgeAllowed = true
@@ -109,6 +110,8 @@ actor FakeSMPCore: PopopxSMPChatCore {
     func setWrongIdInAck(_ flag: Bool) { wrongIdInAck = flag }
     /// The row ids the host's database would give these messages — what ruling 1's ack field carries.
     func setAppChatItemIDs(_ ids: [String: Int64]) { appChatItemIDs = ids }
+    /// The core-generated `itemSharedMsgId` each SMP send carries on the wire.
+    func setSharedMsgIds(_ ids: [String: String]) { sharedMsgIds = ids }
     func setBridgeHeader(_ header: PopopxMeshSMPDeliveryHeader?, contactId: Int64) {
         bridgeHeaders[contactId] = header
     }
@@ -148,7 +151,8 @@ actor FakeSMPCore: PopopxSMPChatCore {
         return PopopxSMPAck(
             messageId: messageId,
             contactId: request.contactId,
-            appChatItemId: appChatItemIDs[messageId]
+            appChatItemId: appChatItemIDs[messageId],
+            sharedMsgId: wrongIdInAck ? nil : sharedMsgIds[request.messageId]
         )
     }
 
@@ -162,14 +166,19 @@ actor FakeOutbound: PopopxMeshOutbound {
     private var refuses = false
     private var bridgeTTL = PopopxMeshHopPolicy.defaultHopTTL
     private var bridgeSealer: PopopxMeshIdentity?
+    private var activeNoiseSessions: Set<String> = []
     private(set) var sent: [(id: String, body: String, peer: String)] = []
     private(set) var envelopes: [PopopxMeshEnvelope] = []
     private(set) var broadcastTexts: [String] = []
     private(set) var bridgeCiphertextCalls = 0
+    private(set) var sessionProbes: [String] = []
 
     func setRefuses(_ flag: Bool) { refuses = flag }
     func setBridgeHopTTL(_ ttl: Int) { bridgeTTL = ttl }
     func setBridgeSealer(_ identity: PopopxMeshIdentity?) { bridgeSealer = identity }
+    func setActiveNoiseSessions(_ keys: Set<String>) {
+        activeNoiseSessions = Set(keys.map { $0.lowercased() })
+    }
 
     var localMeshPublicKeyHex: String { "6c6f63616c" }
 
@@ -206,7 +215,13 @@ actor FakeOutbound: PopopxMeshOutbound {
 
     func bridgeHopTTL() async -> Int { bridgeTTL }
 
+    func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool {
+        sessionProbes.append(peerMeshPublicKeyHex)
+        return activeNoiseSessions.contains(peerMeshPublicKeyHex.lowercased())
+    }
+
     func bridgeCiphertextCallCount() -> Int { bridgeCiphertextCalls }
+    var observedSessionProbes: [String] { sessionProbes }
     var lastEnvelope: PopopxMeshEnvelope? { envelopes.last }
     var sentMessageIds: [String] { sent.map(\.id) }
 }
@@ -447,6 +462,7 @@ func makeRouterParts(
     smpRefuses: Bool = false,
     wrongIdInAck: Bool = false,
     meshRefuses: Bool = false,
+    activeSessions: Set<String> = [],
     config: PopopxMeshConfig = .default,
     deduplicator: PopopxMeshDeduplicator? = nil,
     sharedDeduplicator: PopopxSharedMessageDeduplicator? = nil,
@@ -465,6 +481,7 @@ func makeRouterParts(
     await core.setRefuses(smpRefuses)
     await core.setWrongIdInAck(wrongIdInAck)
     await outbound.setRefuses(meshRefuses)
+    await outbound.setActiveNoiseSessions(activeSessions)
     await judge.setRadio(radio)
     await judge.setReachable(reachable)
     await network.setConnected(online)
@@ -573,6 +590,164 @@ struct PopopxMessageRouterTests {
         #expect(await parts.core.pairingCalls == 0, "the router must not start a pairing")
         #expect(await router.pendingMessageCount == 0)
         #expect(await router.currentStatus() == .smpOnline)
+    }
+
+    @Test("Near-field race: online with an active Noise neighbor sends SMP and a bridge-less BLE copy with one id")
+    func nearFieldActiveSessionRacesBothChannels() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("aa11")
+        try await bindAsContact(store, hex: hex, tempConnId: 511, contactId: 91)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: true,
+            reachable: [hex],
+            ackInTime: true,
+            activeSessions: [hex]
+        )
+        defer { parts.openLatches() }
+
+        // A bridge header and sealer are available: the near-field companion must still stay bridge-less.
+        let link = "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.example.invalid%2Fqueue-target"
+        let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: link))
+        await parts.core.setBridgeHeader(header, contactId: 91)
+        await parts.outbound.setBridgeSealer(PopopxMeshIdentity.generate())
+
+        let messageId = "id-nearfield-dual"
+        let sharedMsgId = "AAECAwQFBgcICQoL"
+        await parts.core.setSharedMsgIds([messageId: sharedMsgId])
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: messageId, target: .contactId(91), text: "near field race")
+        )
+        #expect(routed.outcome == .smpAcknowledged(contactId: 91))
+        #expect(await parts.core.sentMessageIds == [messageId])
+        #expect(
+            await parts.outbound.sentMessageIds == [sharedMsgId],
+            "the BLE companion uses the core itemSharedMsgId that the SMP wire carries"
+        )
+        #expect(await parts.outbound.sent.first?.peer == hex)
+        #expect(await parts.outbound.sent.first?.body == "near field race")
+        #expect(await parts.outbound.observedSessionProbes == [hex])
+        let envelope = try #require(await parts.outbound.lastEnvelope)
+        #expect(envelope.id == sharedMsgId)
+        #expect(envelope.smpBridge == nil, "near-field companion must not attach smpBridge")
+        #expect(await parts.outbound.bridgeCiphertextCallCount() == 0, "no bridge ciphertext is sealed for a nearby race")
+        #expect(await router.pendingMessageCount == 0)
+        #expect(await router.currentStatus() == .smpOnline)
+    }
+
+    @Test("Near-field race: a host without itemSharedMsgId falls back to the router id on BLE")
+    func nearFieldWithoutSharedIDFallsBackToRouterID() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("aa15")
+        try await bindAsContact(store, hex: hex, tempConnId: 515, contactId: 95)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: true,
+            reachable: [hex],
+            ackInTime: true,
+            activeSessions: [hex]
+        )
+        defer { parts.openLatches() }
+
+        let messageId = "id-nearfield-fallback"
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: messageId, target: .contactId(95), text: "fallback id")
+        )
+        #expect(routed.outcome == .smpAcknowledged(contactId: 95))
+        #expect(await parts.core.sentMessageIds == [messageId])
+        #expect(await parts.outbound.sentMessageIds == [messageId])
+        let envelope = try #require(await parts.outbound.lastEnvelope)
+        #expect(envelope.id == messageId)
+        #expect(envelope.smpBridge == nil)
+    }
+
+    @Test("Near-field race: no active Noise neighbor leaves the healthy path SMP-only")
+    func nearFieldWithoutActiveSessionStaysSMPOnly() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("aa12")
+        try await bindAsContact(store, hex: hex, tempConnId: 512, contactId: 92)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: true,
+            reachable: [hex],
+            ackInTime: true
+        )
+        defer { parts.openLatches() }
+
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: "id-smp-only", target: .contactId(92), text: "online only")
+        )
+        #expect(routed.outcome == .smpAcknowledged(contactId: 92))
+        #expect(await parts.core.sentMessageIds == ["id-smp-only"])
+        #expect(await parts.outbound.observedSessionProbes == [hex], "the engine is asked whether a session exists")
+        #expect(await parts.outbound.sent.isEmpty, "without an active Noise session the radio stays idle")
+        #expect(await parts.outbound.lastEnvelope == nil)
+    }
+
+    @Test("Near-field race: localMeshOnly skips the companion and keeps SMP-only")
+    func nearFieldRaceRespectsLocalMeshOnly() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("aa13")
+        try await bindAsContact(store, hex: hex, tempConnId: 513, contactId: 93)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: true,
+            reachable: [hex],
+            ackInTime: true,
+            activeSessions: [hex]
+        )
+        defer { parts.openLatches() }
+        await parts.core.setLocalMeshOnly(true, contactId: 93)
+
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: "id-localonly", target: .contactId(93), text: "private local only")
+        )
+        #expect(routed.outcome == .smpAcknowledged(contactId: 93))
+        #expect(await parts.core.sentMessageIds == ["id-localonly"])
+        #expect(await parts.outbound.sent.isEmpty, "a localMeshOnly contact never gets the SMP companion")
+        #expect(await parts.outbound.observedSessionProbes.isEmpty)
+    }
+
+    @Test("Near-field race: slow SMP keeps one bridge-less companion instead of adding a bridged fallback")
+    func nearFieldActiveSessionSlowSMPDoesNotDoubleSendBridge() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("aa14")
+        try await bindAsContact(store, hex: hex, tempConnId: 514, contactId: 94)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: true,
+            reachable: [hex],
+            heldACK: true,
+            activeSessions: [hex]
+        )
+        defer { parts.openLatches() }
+
+        let link = "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.example.invalid%2Fqueue-target"
+        let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: link))
+        await parts.core.setBridgeHeader(header, contactId: 94)
+        await parts.outbound.setBridgeSealer(PopopxMeshIdentity.generate())
+
+        let messageId = "id-nearfield-slow"
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: messageId, target: .contactId(94), text: "weak smp near field")
+        )
+        #expect(routed.outcome == .smpUnacknowledgedMeshParallel(contactId: 94, peerMeshPublicKeyHex: hex))
+        #expect(await parts.core.sentMessageIds == [messageId])
+        #expect(await parts.outbound.sentMessageIds == [messageId], "the companion copy is the only mesh send")
+        #expect(await parts.outbound.envelopes.count == 1)
+        #expect(await parts.outbound.lastEnvelope?.smpBridge == nil)
+        #expect(await parts.outbound.bridgeCiphertextCallCount() == 0)
+        #expect(await router.currentStatus() == .dualChannel(peerMeshPublicKeyHex: hex))
     }
 
     @Test("Scenario A: offline and the peer is on the radio falls back to the mesh")

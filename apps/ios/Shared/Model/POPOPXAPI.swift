@@ -3073,6 +3073,16 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     cItem.content = .sndMsgContent(msgContent: .text(openedText))
                 }
             }
+            if !cItem.chatDir.sent {
+                let rawSharedMsgId = cItem.meta.itemSharedMsgId?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let sharedMsgId = rawSharedMsgId, !sharedMsgId.isEmpty {
+                    let claimed = await PopopxSharedMessageDeduplicator.shared.claim(id: sharedMsgId)
+                    PopopxMeshLog.route.notice(
+                        "PopopxMessageRouter 🔗 SMP inbound shared_msg_id=\(sharedMsgId.prefix(8), privacy: .public) item=\(cItem.id, privacy: .public) duplicate=\(claimed ? 0 : 1, privacy: .public) by PopopxSharedMessageDeduplicator"
+                    )
+                }
+            }
             let dedupID = appChatItemDedupID(user: user, chatInfo: cInfo, item: cItem)
             guard await PopopxSharedMessageDeduplicator.shared.claim(id: dedupID) else {
                 PopopxMeshLog.bridge.debug(
@@ -3991,11 +4001,20 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
         // and the local row this send just created, which is what the app's own list knows. module 5 keeps
         // the pair and module 7's merger collapses the offline copy against this row when the fallback
         // lands, so the recovered message is one bubble, not a bubble plus a strip row (ruling 1).
+        // The core-generated `itemSharedMsgId` is the one id the SMP wire actually carries; the
+        // near-field BLE companion uses it so both channels name the same message.
+        let rawSharedMsgId = items.first?.meta.itemSharedMsgId?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let sharedMsgId = (rawSharedMsgId?.isEmpty == false) ? rawSharedMsgId : nil
+        PopopxMeshLog.route.notice(
+            "PopopxMessageRouter 🔗 SMP send router_id=\(request.messageId.prefix(8), privacy: .public) app_item=\(items.first.map { String($0.id) } ?? "nil", privacy: .public) shared_msg_id=\(sharedMsgId.map { String($0.prefix(8)) } ?? "nil", privacy: .public)"
+        )
         return PopopxSMPAck(
             messageId: request.messageId,
             contactId: request.contactId,
             acknowledgedAt: .now,
-            appChatItemId: items.first?.id
+            appChatItemId: items.first?.id,
+            sharedMsgId: sharedMsgId
         )
     }
 
@@ -4147,6 +4166,11 @@ final class PopopxMeshEngineBackend: PopopxMeshSwitchable, PopopxMeshOutbound, P
 
     func bridgeHopTTL() async -> Int {
         PopopxMeshAdvancedSettings.defaultHopTTL()
+    }
+
+    func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool {
+        guard hasExisted() else { return false }
+        return await PopopxMeshEngine.shared.hasActiveNoiseSession(peerMeshPublicKeyHex: peerMeshPublicKeyHex)
     }
 
     func openBridgeCiphertext(_ ciphertext: Data, messageId: String) async -> String? {
@@ -4942,9 +4966,14 @@ extension PopopxMessageRouter: @retroactive PopopxMeshRoutingObserving {
         // 0, which is the order the app's own scroll view renders in.
         for item in items {
             if rows.count >= maxRowsPerChat { break }
+            // Incoming SMP rows carry the core-generated shared id on the wire; map them onto it so
+            // the merged timeline collapses them with an offline BLE row that used the same id.
+            let rawSharedMsgId = item.chatDir.sent ? nil : item.meta.itemSharedMsgId?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let messageID = (rawSharedMsgId?.isEmpty == false) ? rawSharedMsgId! : String(item.id)
             rows.append(
                 PopopxMeshTimelineMessage.application(
-                    messageID: String(item.id),
+                    messageID: messageID,
                     timestamp: item.meta.itemTs,
                     text: item.text,
                     direction: item.chatDir.sent ? .outgoing : .incoming
