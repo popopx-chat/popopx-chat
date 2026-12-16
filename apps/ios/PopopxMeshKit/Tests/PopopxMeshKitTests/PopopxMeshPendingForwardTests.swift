@@ -290,7 +290,34 @@ func largestLinkBudgetDrivesFragmentation() async throws {
     await engine.stop()
 }
 
-// MARK: - Engine: plaza broadcast
+@Test("a send too wide for every link waits for a wider one instead of dying at the size guard")
+func oversizeSendIsHeldRatherThanDropped() async throws {
+    let (engine, transport, directory) = try await makeHeldEngine(nickname: "AllNarrow")
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    // ATT sits at 23 bytes until an exchange lands, and iOS can renegotiate back down. A table of only
+    // such links used to fail the send outright — which also lost a carrier that a held flush had
+    // already drained from the queue.
+    transport.openWritableLink(mtu: 23)
+    do {
+        try await engine.sendBroadcast(text: "hold the carrier")
+        Issue.record("a 20-byte link cannot carry a mesh frame")
+    } catch {
+        #expect(error.failure == .pendingForward(queued: 1))
+    }
+    #expect(transport.frames.isEmpty)
+
+    let wide = transport.openWritableLink(mtu: 517)
+    engine.bleTransport(transport, didBecomeWritable: wide)
+    let flushed = await held { transport.packets(of: .message).count == 1 }
+    #expect(flushed, "the held carrier leaves on the first link wide enough for it")
+    #expect(
+        transport.packets(of: .message).first.map { String(decoding: $0.payload, as: UTF8.self) }
+            == "hold the carrier"
+    )
+
+    await engine.stop()
+}
 
 @Test("a plaza post with no link is held rather than dropped, and says how many are waiting")
 func broadcastIsHeldThenFlushed() async throws {

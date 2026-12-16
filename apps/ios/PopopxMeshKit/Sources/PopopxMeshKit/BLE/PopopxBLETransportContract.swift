@@ -102,6 +102,18 @@ public protocol PopopxBLETransporting: Sendable {
 
     func connect(to linkID: UUID) async
     func disconnect(_ linkID: UUID) async
+
+    /// Re-reads the radio from the manager objects and reports the outcome through
+    /// `bleTransport(_:didUpdateState:)`. A transport that cached a down state can be wrong: iOS
+    /// notifies state *changes*, and a transport whose delegates were detached while the radio was off
+    /// never hears that it came back. See `PopopxBLERadioProbe`.
+    func reprobeRadioState() async
+}
+
+public extension PopopxBLETransporting {
+    /// Transports that get their state from a live source (the test doubles, and any host that does not
+    /// sit on CoreBluetooth) have nothing to re-read.
+    func reprobeRadioState() async {}
 }
 
 public enum PopopxBLETransportError: Error, Hashable, Sendable {

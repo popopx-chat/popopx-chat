@@ -79,6 +79,10 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     private var centralRoleState: CBManagerState = .unknown
     private var peripheralRoleState: CBManagerState = .unknown
     private var reportedState: PopopxBluetoothState = .unknown
+    /// When each role's manager was last replaced by `probeRadio()`, so a phone with Bluetooth genuinely
+    /// off does not allocate a CoreBluetooth manager on every maintenance tick.
+    private var centralRebuiltAt: Date?
+    private var peripheralRebuiltAt: Date?
     private var wantsToRun = false
 
     // MARK: - Life
@@ -99,23 +103,39 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         // and a manager allocated off its own delegate queue races the first callbacks it exists to
         // receive.
         queue.sync {
-            self.centralManager = CBCentralManager(
-                delegate: self,
-                queue: queue,
-                options: [
-                    CBCentralManagerOptionRestoreIdentifierKey: config.centralRestoreIdentifier,
-                    CBCentralManagerOptionShowPowerAlertKey: true,
-                ]
-            )
-            self.peripheralManager = CBPeripheralManager(
-                delegate: self,
-                queue: queue,
-                options: [
-                    CBPeripheralManagerOptionRestoreIdentifierKey: config.peripheralRestoreIdentifier,
-                    CBPeripheralManagerOptionShowPowerAlertKey: true,
-                ]
-            )
+            self.centralManager = Self.makeCentralManager(config: config, queue: queue, delegate: self)
+            self.peripheralManager = Self.makePeripheralManager(config: config, queue: queue, delegate: self)
         }
+    }
+
+    private static func makeCentralManager(
+        config: PopopxMeshConfig,
+        queue: DispatchQueue,
+        delegate: CBCentralManagerDelegate
+    ) -> CBCentralManager {
+        CBCentralManager(
+            delegate: delegate,
+            queue: queue,
+            options: [
+                CBCentralManagerOptionRestoreIdentifierKey: config.centralRestoreIdentifier,
+                CBCentralManagerOptionShowPowerAlertKey: true,
+            ]
+        )
+    }
+
+    private static func makePeripheralManager(
+        config: PopopxMeshConfig,
+        queue: DispatchQueue,
+        delegate: CBPeripheralManagerDelegate
+    ) -> CBPeripheralManager {
+        CBPeripheralManager(
+            delegate: delegate,
+            queue: queue,
+            options: [
+                CBPeripheralManagerOptionRestoreIdentifierKey: config.peripheralRestoreIdentifier,
+                CBPeripheralManagerOptionShowPowerAlertKey: true,
+            ]
+        )
     }
 
     // MARK: - PopopxBLETransporting
@@ -138,6 +158,13 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
 
     public func stop() async {
         await onQueue { self.shutDown() }
+    }
+
+    /// Asks the manager objects what the radio is right now, instead of waiting for the change
+    /// notification a detached delegate will never receive. Idempotent; the engine calls it from its
+    /// maintenance tick while it believes the radio is down, and from the app's foreground hook.
+    public func reprobeRadioState() async {
+        await onQueue { self.probeRadio() }
     }
 
     public func send(_ data: Data, to linkID: UUID) async -> Bool {
@@ -252,7 +279,13 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     // MARK: - Start / stop
 
     private func begin() {
-        guard !wantsToRun else { return }
+        guard !wantsToRun else {
+            // Already running. The one thing a repeated `start()` can still fix is deafness: a
+            // transport whose delegates were detached while the radio was off never hears about it
+            // coming back, so re-attach and read the state instead of returning quietly.
+            probeRadio()
+            return
+        }
         wantsToRun = true
         centralManager?.delegate = self
         peripheralManager?.delegate = self
@@ -263,6 +296,41 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
             return
         }
         bringRadioUp()
+    }
+
+    /// The repair for "system Bluetooth is on, the app says 蓝牙已关闭": read both managers' live state,
+    /// take the callbacks back if they were detached, replace a manager that has never answered, and
+    /// drive the radio to whatever that adds up to. Rules live in `PopopxBLERadioProbe` so they can be
+    /// tested without a radio.
+    private func probeRadio() {
+        let reading = PopopxBLERadioProbe.Reading(
+            wantsToRun: wantsToRun,
+            delegatesAttached: centralManager?.delegate === self && peripheralManager?.delegate === self,
+            central: centralManager.map { Self.state(of: $0.state) },
+            peripheral: peripheralManager.map { Self.state(of: $0.state) },
+            reported: reportedState,
+            now: .now,
+            lastCentralRebuild: centralRebuiltAt,
+            lastPeripheralRebuild: peripheralRebuiltAt
+        )
+        let plan = PopopxBLERadioProbe.plan(for: reading)
+        if plan.attachDelegates {
+            centralManager?.delegate = self
+            peripheralManager?.delegate = self
+        }
+        if plan.rebuildCentral {
+            centralManager = Self.makeCentralManager(config: config, queue: queue, delegate: self)
+            centralRebuiltAt = .now
+        }
+        if plan.rebuildPeripheral {
+            peripheralManager = Self.makePeripheralManager(config: config, queue: queue, delegate: self)
+            peripheralRebuiltAt = .now
+        }
+        centralRoleState = centralManager?.state ?? .unknown
+        peripheralRoleState = peripheralManager?.state ?? .unknown
+        if plan.tearRadioDown { handleRadioDown() }
+        publishState()
+        if plan.bringRadioUp { resumeRadioIfReady() }
     }
 
     private func bringRadioUp() {
@@ -658,13 +726,7 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     /// managers'. `.poweredOn` only when both are up: a node that can scan but cannot be dialed is not
     /// a mesh member, and the banner should not claim otherwise.
     private static func combinedState(central: CBManagerState, peripheral: CBManagerState) -> PopopxBluetoothState {
-        let parts = [state(of: central), state(of: peripheral)]
-        if parts.contains(.unauthorized) { return .unauthorized }
-        if parts.contains(.poweredOff) { return .poweredOff }
-        if parts.contains(.resetting) { return .resetting }
-        if parts.contains(.unsupported) { return .unsupported }
-        if parts.allSatisfy({ $0 == .poweredOn }) { return .poweredOn }
-        return .unknown
+        PopopxBLERadioProbe.combined(central: state(of: central), peripheral: state(of: peripheral))
     }
 
     private static func state(of managerState: CBManagerState) -> PopopxBluetoothState {

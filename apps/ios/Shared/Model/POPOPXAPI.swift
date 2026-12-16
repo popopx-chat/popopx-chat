@@ -4294,6 +4294,11 @@ final class PopopxMeshEngineBackend: PopopxMeshSwitchable, PopopxMeshOutbound, P
         return await PopopxMeshReverseHost.shared.outboundReplyBeacon(peerMeshPublicKeyHex: peerMeshPublicKeyHex)
     }
 
+    func hasActiveReverseBridge(peerMeshPublicKeyHex: String) async -> Bool {
+        guard hasExisted() else { return false }
+        return await PopopxMeshReverseHost.shared.outboundReplyBeacon(peerMeshPublicKeyHex: peerMeshPublicKeyHex) != nil
+    }
+
     func bridgeHopTTL() async -> Int {
         PopopxMeshAdvancedSettings.defaultHopTTL()
     }
@@ -4301,6 +4306,21 @@ final class PopopxMeshEngineBackend: PopopxMeshSwitchable, PopopxMeshOutbound, P
     func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool {
         guard hasExisted() else { return false }
         return await PopopxMeshEngine.shared.hasActiveNoiseSession(peerMeshPublicKeyHex: peerMeshPublicKeyHex)
+    }
+
+    func bridgeCandidatePeers() async -> [PopopxMeshPeer] {
+        guard hasExisted() else { return [] }
+        return await PopopxMeshEngine.shared.bridgeCandidatePeers()
+    }
+
+    func broadcastBridge(envelope: PopopxMeshEnvelope) async -> Bool {
+        guard hasExisted() else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshAppBridgeDeliverer .meshBridge uplift refused id=\(envelope.id.prefix(8), privacy: .public) reason=mesh_engine_not_mounted"
+            )
+            return false
+        }
+        return await PopopxMeshEngine.shared.broadcastBridge(envelope: envelope)
     }
 
     func openBridgeCiphertext(_ ciphertext: Data, messageId: String) async -> String? {
@@ -5453,13 +5473,20 @@ final class PopopxMeshRuntime: ObservableObject {
         await NetworkStateMonitor.shared.start()
         // A radio change made in Settings — the Airplane Mode flip that creates an island — happens while
         // this process is suspended, and a path monitor can carry the reading it made before that.
-        // Coming back to the foreground is the moment to ask the system again.
+        // Coming back to the foreground is the moment to ask the system again. The same argument is
+        // stronger for Bluetooth: CoreBluetooth only reports changes, so a transport that cached
+        // `.poweredOff` while its delegates were detached keeps saying 蓝牙已关闭 after the user turns
+        // the radio on from Control Center, with no event left to correct it.
         foregroundMirror = NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification,
             object: nil,
             queue: .main
         ) { _ in
             Task { await NetworkStateMonitor.shared.refresh() }
+            Task {
+                guard PopopxMeshFuse.isOn else { return }
+                await PopopxMeshEngine.shared.reprobeRadio()
+            }
         }
 
         PopopxMeshAppBridgeDeliverer.shared.register { envelope in

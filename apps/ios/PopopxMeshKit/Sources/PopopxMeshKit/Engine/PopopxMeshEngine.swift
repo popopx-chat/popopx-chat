@@ -275,6 +275,24 @@ public actor PopopxMeshEngine {
     /// What the radio is doing, for the UI's "Bluetooth unavailable" copy (module 4 rule 2).
     public var bluetoothState: PopopxBluetoothState { radioState }
 
+    /// Asks the transport what the radio is *now* and publishes the answer if it moved.
+    ///
+    /// `radioState` is a copy of the last callback this engine was handed. CoreBluetooth only reports
+    /// changes, and a transport that was stopped and started again around a power-off can be left
+    /// without delegates, so "off" here is sometimes a reading rather than a fact — and every reader
+    /// (module 4's reachability, the plaza banner's 「蓝牙已关闭」, module 5's channel choice) then acts
+    /// on a radio that has been back on for minutes. Cheap enough to call on a timer.
+    public func reprobeRadio() async {
+        guard running else { return }
+        await transport.reprobeRadioState()
+        let observed = await transport.state
+        guard observed != radioState else { return }
+        PopopxMeshLog.ble.notice(
+            "🔁 radio re-probed: \(String(describing: self.radioState), privacy: .public) -> \(String(describing: observed), privacy: .public)"
+        )
+        await radioChanged(observed)
+    }
+
     // MARK: - Outbound
 
     public func send(envelope: PopopxMeshEnvelope, to meshPublicKeyHex: String) async throws(PopopxMeshSendError) {
@@ -282,43 +300,85 @@ public actor PopopxMeshEngine {
         PopopxMeshLog.route.notice(
             "PopopxMeshEngine send id=\(normalized.id.prefix(8), privacy: .public) to=\(meshPublicKeyHex.prefix(8), privacy: .public) hop_ttl=\(normalized.hopTTL, privacy: .public) smp_bridge=\(normalized.smpBridge == nil ? 0 : 1, privacy: .public) local_mesh_only=\(normalized.localMeshOnly ? 1 : 0, privacy: .public)"
         )
-        if let attachment = normalized.smpBridge, !normalized.localMeshOnly {
-            if anonymousBridgeAllowedProvider() {
-                let bridgeEnvelope = PopopxMeshBridgeEnvelope(
-                    messageId: normalized.id,
-                    packetId: normalized.packetID,
-                    smpHeader: attachment.smpHeader,
-                    ciphertext: attachment.ciphertext,
-                    payloadKind: attachment.payloadKind,
-                    localMeshOnly: normalized.localMeshOnly,
-                    hopTTL: normalized.hopTTL
-                )
-                do {
-                    let bridgePacketID = try await sendBridge(envelope: bridgeEnvelope, toMeshPublicKeyHex: nil)
-                    PopopxMeshLog.bridge.notice(
-                        "PopopxMeshEngine .meshBridge broadcast ok id=\(normalized.id.prefix(8), privacy: .public) hop_ttl=\(normalized.hopTTL, privacy: .public) ciphertext_bytes=\(attachment.ciphertext.count, privacy: .public) frame_bytes=\(bridgePacketID.count, privacy: .public)"
-                    )
-                } catch {
-                    PopopxMeshLog.bridge.warning(
-                        "PopopxMeshEngine .meshBridge broadcast failed id=\(normalized.id.prefix(8), privacy: .public) ttl=\(normalized.hopTTL, privacy: .public) reason=\(String(describing: error), privacy: .public)"
-                    )
-                }
-            } else {
-                PopopxMeshLog.route.notice(
-                    "PopopxMeshEngine .meshBridge skipped id=\(normalized.id.prefix(8), privacy: .public) allow_anonymous_bridge=0"
-                )
-            }
-        } else if normalized.smpBridge != nil, normalized.localMeshOnly {
-            PopopxMeshLog.route.notice(
-                "PopopxMeshEngine .meshBridge skipped id=\(normalized.id.prefix(8), privacy: .public) local_mesh_only=1"
-            )
-        }
+        await broadcastBridgeAttachment(of: normalized)
         try await send(
             plaintext: Self.encode(normalized),
             as: .noiseEncrypted,
             to: meshPublicKeyHex,
             messageId: envelope.id
         )
+    }
+
+    /// Hands one envelope's `PPXBRG1:` carrier to any online neighbour, keeping the plaintext to
+    /// ourselves. Shared by an addressed send's side-broadcast and the router's bridge-first uplink:
+    /// both obey the same anonymity switch and the same skip reasons, and a second copy of that rule
+    /// is how the two would drift apart.
+    @discardableResult
+    private func broadcastBridgeAttachment(of normalized: PopopxMeshEnvelope) async -> Bool {
+        guard let attachment = normalized.smpBridge else { return false }
+        if normalized.localMeshOnly {
+            PopopxMeshLog.route.notice(
+                "PopopxMeshEngine .meshBridge skipped id=\(normalized.id.prefix(8), privacy: .public) local_mesh_only=1"
+            )
+            return false
+        }
+        guard anonymousBridgeAllowedProvider() else {
+            PopopxMeshLog.route.notice(
+                "PopopxMeshEngine .meshBridge skipped id=\(normalized.id.prefix(8), privacy: .public) allow_anonymous_bridge=0"
+            )
+            return false
+        }
+        let bridgeEnvelope = PopopxMeshBridgeEnvelope(
+            messageId: normalized.id,
+            packetId: normalized.packetID,
+            smpHeader: attachment.smpHeader,
+            ciphertext: attachment.ciphertext,
+            payloadKind: attachment.payloadKind,
+            localMeshOnly: normalized.localMeshOnly,
+            hopTTL: normalized.hopTTL
+        )
+        do {
+            let bridgePacketID = try await sendBridge(envelope: bridgeEnvelope, toMeshPublicKeyHex: nil)
+            PopopxMeshLog.bridge.notice(
+                "PopopxMeshEngine .meshBridge broadcast ok id=\(normalized.id.prefix(8), privacy: .public) hop_ttl=\(normalized.hopTTL, privacy: .public) ciphertext_bytes=\(attachment.ciphertext.count, privacy: .public) frame_bytes=\(bridgePacketID.count, privacy: .public)"
+            )
+            return true
+        } catch {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshEngine .meshBridge broadcast failed id=\(normalized.id.prefix(8), privacy: .public) ttl=\(normalized.hopTTL, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+            )
+            return false
+        }
+    }
+
+    /// Floods a carrier with no recipient in mind, for a sender whose recipient is out of range.
+    /// Normalized exactly like `send(envelope:to:)` so the hop budget the neighbour sees is the same
+    /// one it would see on an addressed send.
+    public func broadcastBridge(envelope: PopopxMeshEnvelope) async -> Bool {
+        guard running else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshEngine .meshBridge uplift refused id=\(envelope.id.prefix(8), privacy: .public) engine_not_running"
+            )
+            return false
+        }
+        return await broadcastBridgeAttachment(of: envelope.withTransport(hopTTL: defaultHopTTL))
+    }
+
+    /// Route-table entries a broadcast can realistically reach, best first. `peers()` is already aged
+    /// out by the engine (`peerReachabilityTimeout` × 4), so an entry here is a peer the mesh heard
+    /// from recently; the hop bound keeps a chain longer than the carrier's own budget off the list.
+    public func bridgeCandidatePeers() -> [PopopxMeshPeer] {
+        peers()
+            .filter {
+                $0.meshPublicKey != nil
+                    && $0.hopCount >= 0
+                    && $0.hopCount <= PopopxMeshHopPolicy.maxHopTTL
+            }
+            .sorted { lhs, rhs in
+                if lhs.isDirect != rhs.isDirect { return lhs.isDirect }
+                if lhs.hopCount != rhs.hopCount { return lhs.hopCount < rhs.hopCount }
+                return lhs.lastSeenAt > rhs.lastSeenAt
+            }
     }
 
     /// Injects one `PPXREV1:` reverse carrier over the Noise session with the registered island
@@ -755,6 +815,20 @@ public actor PopopxMeshEngine {
             }
         }
         guard handedOff else {
+            // Too narrow everywhere is the same fact as an empty table — no link in range can carry
+            // this right now — so a caller that asked to be held waits for a wider link. Dropping it
+            // here would lose the send outright: the flush that drained it already took it out of the
+            // queue, and ATT can renegotiate back to 23 bytes at any time.
+            if queueWhenBlocked && radioState.isUsable
+                && pendingForward.enqueue(
+                    PopopxMeshPendingForward(
+                        packet: packet,
+                        messageID: messageId,
+                        peerMeshPublicKeyHex: peer?.meshPublicKeyHex
+                    )
+                ) {
+                return .queued
+            }
             let reason = failure ?? .noLinkToPeer
             await publish(.sendFailed(messageId: messageId, peer: peer?.peerID, reason: reason))
             return .refused(reason)
@@ -1826,7 +1900,14 @@ public actor PopopxMeshEngine {
         }
         await recentPackets.prune(now: now)
         await fragments.prune(now: now)
-        guard running, radioState.isUsable else { return }
+        guard running else { return }
+        if !radioState.isUsable {
+            // Before spending a tick on a radio that is not there, check that it is really not there:
+            // this is the only path by which a phone that had Bluetooth switched back on leaves
+            // 「蓝牙已关闭」 without a relaunch.
+            await reprobeRadio()
+            guard radioState.isUsable else { return }
+        }
         await announceIfNeeded(now: now)
     }
 

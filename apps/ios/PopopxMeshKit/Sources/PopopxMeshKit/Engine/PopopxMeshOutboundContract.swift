@@ -62,6 +62,12 @@ public protocol PopopxMeshOutbound: Sendable {
         peerMeshPublicKeyHex: String
     ) async -> PopopxMeshReplyBeacon?
 
+    /// True while this device holds a live, unexpired beacon for a trusted reverse bridge. Peer-scoped
+    /// like the beacon itself, so the uplink can be asked about before any message exists — which is
+    /// what the composer's channel strip needs. `reverseReplyBeacon` stays the send-time source: it
+    /// hands back the beacon the carrier seals, not just the fact that one exists.
+    func hasActiveReverseBridge(peerMeshPublicKeyHex: String) async -> Bool
+
     /// The hop budget stamped on mesh envelopes this node sends. Values outside `1...7` are refused
     /// by the router's bridge path and clamped by the engine.
     func bridgeHopTTL() async -> Int
@@ -69,6 +75,17 @@ public protocol PopopxMeshOutbound: Sendable {
     /// True when the engine already carries a live Noise session with this peer on an open direct
     /// BLE link. The router uses it to race a bridge-less direct copy alongside an online SMP send.
     func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool
+
+    /// The route table a carrier can be handed to right now, best first: a direct link outranks a
+    /// relay, a shorter chain outranks a longer one. Empty means this radio has nobody to receive a
+    /// broadcast, so a bridge uplift would be a flood into an empty room.
+    func bridgeCandidatePeers() async -> [PopopxMeshPeer]
+
+    /// Floods one carrier to any online neighbour without sealing a Noise session to the recipient —
+    /// the island's uplink while the recipient is past the direct range. True means the frame reached
+    /// the radio; a bridge node that could not settle it is not a delivery failure either, which is
+    /// why no ACK guard is armed for this send.
+    func broadcastBridge(envelope: PopopxMeshEnvelope) async -> Bool
 }
 
 public extension PopopxMeshOutbound {
@@ -106,7 +123,13 @@ public extension PopopxMeshOutbound {
         peerMeshPublicKeyHex: String
     ) async -> PopopxMeshReplyBeacon? { nil }
 
+    func hasActiveReverseBridge(peerMeshPublicKeyHex: String) async -> Bool { false }
+
     func bridgeHopTTL() async -> Int { PopopxMeshHopPolicy.defaultHopTTL }
 
     func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool { false }
+
+    func bridgeCandidatePeers() async -> [PopopxMeshPeer] { [] }
+
+    func broadcastBridge(envelope: PopopxMeshEnvelope) async -> Bool { false }
 }
