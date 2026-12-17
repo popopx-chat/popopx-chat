@@ -131,6 +131,7 @@ class PopopxReverseMeshRuntime(
   private val resolveBridgeSender: (String) -> Long? = { null },
   private val bridgeSenderNickname: (String) -> String? = { null },
   private val ensureBridgeIncomingChat: suspend (String, String, Long?) -> Long? = { _, _, _ -> null },
+  private val syntheticInbox: PopopxSyntheticInboxStore? = null,
 ) : PopopxReverseMeshEngineListener {
   private data class PendingBridge(
     val messageId: String,
@@ -352,11 +353,15 @@ class PopopxReverseMeshRuntime(
         "POPOPX_MESH",
         "dedup_claim channel=bridge message=${id.take(128)} contact=$target relay=$relayContactId",
       )
-      val item = PopopxDirectMeshChat.receivedItem(
+      val entry = PopopxSyntheticInboxMessage(
+        localItemId = PopopxDirectMeshChat.nextLocalItemId(),
+        sharedMsgId = id,
         text = payload.text,
-        messageId = id,
-        timestampMillis = now,
+        routedContactId = target,
+        receivedAtMs = now,
+        senderMeshPublicKeyHex = senderHex,
       )
+      val item = entry.toChatItem()
       val delivered = try {
         deliverInbound(target, item)
       } catch (e: CancellationException) {
@@ -370,6 +375,20 @@ class PopopxReverseMeshRuntime(
         return outcome(delivered = false, duplicate = false)
       }
       deliveredFlag = true
+      syntheticInbox?.let { inbox ->
+        val persisted = runCatching { inbox.append(entry) }.getOrElse { error ->
+          Log.w("POPOPX_MESH", "synthetic_inbox_persist_error reason=${error::class.simpleName}")
+          false
+        }
+        if (persisted) {
+          Log.i(
+            "POPOPX_MESH",
+            "synthetic_inbox_persisted message=${id.take(128)} contact=$target source=${entry.source}",
+          )
+        } else {
+          Log.w("POPOPX_MESH", "synthetic_inbox_persist_failed message=${id.take(128)} contact=$target")
+        }
+      }
       Log.i(
         "POPOPX_MESH",
         "bridge_carrier_routed relay=$relayContactId contact=$target sender=${senderHex.take(8)} " +
@@ -1032,6 +1051,7 @@ class PopopxReverseMeshRuntime(
         ensureBridgeIncomingChat = { senderHex, label, remoteHostId ->
           PopopxMeshBridgeProductionDelivery.ensureBridgeIncomingChat(senderHex, label, remoteHostId)
         },
+        syntheticInbox = PopopxSyntheticInboxStore.shared,
       )
     }
   }

@@ -8,7 +8,7 @@ import chat.popopx.common.mesh.PopopxReverseMeshBridgeCodec
 import chat.popopx.common.mesh.PopopxReverseMeshBridgeWire
 import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
-import chat.popopx.common.mesh.PopopxSmpInboundDedup
+import chat.popopx.common.mesh.PopopxSyntheticInboxReconciler
 import SectionItemView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
@@ -3362,12 +3362,23 @@ object ChatController {
           if (!cItem.chatDir.sent) {
             val sharedMsgId = cItem.meta.itemSharedMsgId?.trim()
             if (!sharedMsgId.isNullOrEmpty()) {
-              val claimed = PopopxSmpInboundDedup.claimSharedMsgId(sharedMsgId)
+              val synthetic = PopopxSyntheticInboxReconciler.reconcileInboundSmpSharedId(
+                sharedMsgId = sharedMsgId,
+                inboundContactId = cInfo.apiId,
+              )
               Log.i(
                 "POPOPX_MESH",
-                "dedup_claim channel=smp_shared id=${sharedMsgId.take(8)} item=${cItem.id} duplicate=${if (claimed) 0 else 1}",
+                "dedup_claim channel=smp_shared id=${sharedMsgId.take(8)} item=${cItem.id} " +
+                  "duplicate=${if (synthetic.claimed) 0 else 1} synthetic=${if (synthetic.synthetic) 1 else 0} " +
+                  "cross_contact=${if (synthetic.crossContactRetained) 1 else 0} " +
+                  "target_contact=${synthetic.merge.targetContactId ?: 0} inbound_contact=${cInfo.apiId}",
               )
-              if (!claimed) {
+              if (synthetic.shouldRemoveSyntheticRows) {
+                withContext(Dispatchers.Main) {
+                  PopopxSyntheticInboxReconciler.removeSyntheticInboxRows(sharedMsgId)
+                }
+              }
+              if (!synthetic.accept) {
                 Log.i(
                   "POPOPX_MESH",
                   "dedup_drop channel=smp_shared message=${sharedMsgId.take(128)} item=${cItem.id}",

@@ -12,6 +12,7 @@ import chat.popopx.common.mesh.PopopxMeshBridgeContact
 import chat.popopx.common.mesh.PopopxMeshBridgeCrypto
 import chat.popopx.common.mesh.PopopxMeshBridgeHeaderBuilder
 import chat.popopx.common.mesh.PopopxMeshBridgeEnvelope
+import chat.popopx.common.mesh.PopopxMeshBridgeOpened
 import chat.popopx.common.mesh.PopopxMeshBridgeService
 import chat.popopx.common.mesh.PopopxMeshCarrierStore
 import chat.popopx.common.mesh.PopopxMeshConfig
@@ -41,8 +42,28 @@ import chat.popopx.common.mesh.PopopxReverseSmpSendResult
 import chat.popopx.common.mesh.PopopxSMPBridgeDelivering
 import chat.popopx.common.mesh.PopopxSMPBridgeReceipt
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.mesh.PopopxSyntheticInboxMessage
+import chat.popopx.common.mesh.PopopxSyntheticInboxReconciler
+import chat.popopx.common.mesh.PopopxSyntheticInboxStore
+import chat.popopx.common.model.CIContent
+import chat.popopx.common.model.CIDirection
+import chat.popopx.common.model.CIMeta
+import chat.popopx.common.model.CIStatus
+import chat.popopx.common.model.Chat
+import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.ChatModel
+import chat.popopx.common.model.ChatPagination
+import chat.popopx.common.model.ChatType
+import chat.popopx.common.model.Contact
+import chat.popopx.common.model.LocalProfile
+import chat.popopx.common.model.MsgContent
+import chat.popopx.common.model.NavigationInfo
+import chat.popopx.common.platform.chatModel
+import chat.popopx.common.views.chat.apiLoadMessages
 import com.russhwolf.settings.PropertiesSettings
+import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Properties
@@ -53,7 +74,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.Instant
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -2343,5 +2366,290 @@ class PopopxReverseMeshBridgeTest {
       responderEngine.shutdown()
       responderScope.cancel()
     }
+  }
+
+  @Test
+  fun bridgeRoutedInboundPersistsSyntheticInboxAndLoaderRestoresIt() = runBlocking {
+    val now = 1_800_000_000_000L
+    val tempDir = Files.createTempDirectory("popopx-synthetic-inbox-loader").toFile()
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val ledgerFile = File(tempDir, PopopxSyntheticInboxStore.FILE_NAME)
+    val contactId = 21L
+    val relayContactId = 9L
+    val sender = PopopxMeshIdentity.generate()
+    val senderHex = sender.meshPublicKeyHex
+    val messageId = "bridge-synthetic-inbox-1"
+    val body = "persisted bridge body"
+    val delivered = CopyOnWriteArrayList<Pair<Long, ChatItem>>()
+    val dedup = PopopxSharedMessageDeduplicator.inMemory()
+    val directContact = Contact.sampleData.copy(
+      contactId = contactId,
+      localDisplayName = "peerA",
+      profile = LocalProfile.sampleData.copy(
+        profileId = contactId,
+        displayName = "peerA",
+        fullName = "peerA",
+      ),
+    )
+    val dbTs = Instant.fromEpochMilliseconds(now - 5_000L)
+    val dbItem = ChatItem.getSampleData(
+      id = 101L,
+      dir = CIDirection.DirectRcv(),
+      ts = dbTs,
+      text = "older db",
+      status = CIStatus.RcvRead(),
+    )
+    val directChat = Chat(
+      remoteHostId = null,
+      chatInfo = ChatInfo.Direct(directContact),
+      chatItems = listOf(dbItem),
+    )
+    val previousChatId = chatModel.chatId.value
+    try {
+      val runtime = PopopxReverseMeshRuntime(
+        nowMillis = { now },
+        networkOnline = { true },
+        contacts = { listOf(PopopxMeshBridgeContact(relayContactId, "https://relay.example/c#" + "K".repeat(43))) },
+        directContactIds = { setOf(relayContactId, contactId) },
+        resolveBridgeSender = { hex -> if (hex == senderHex) contactId else null },
+        deliverInbound = { target, item ->
+          delivered += target to item
+          true
+        },
+        dedup = dedup,
+        syntheticInbox = PopopxSyntheticInboxStore(fileURL = ledgerFile),
+        scope = scope,
+      )
+      val outcome = assertNotNull(
+        runtime.receiveBridgeMessage(
+          relayContactId = relayContactId,
+          messageId = messageId,
+          opened = PopopxMeshBridgeOpened(text = body, senderPublicKey = sender.publicKey),
+          payload = PopopxReverseBridgePayload(
+            text = body,
+            replyBeacon = null,
+            senderMeshPubKey = senderHex,
+            islandMeshPubKey = senderHex,
+          ),
+          now = now,
+        )
+      )
+      assertTrue(outcome.delivered)
+      assertFalse(outcome.duplicate)
+      assertEquals(contactId, outcome.targetContactId)
+      val routed = assertNotNull(delivered.singleOrNull())
+      assertEquals(contactId, routed.first)
+      assertTrue(routed.second.id < 0L)
+      assertEquals(messageId, routed.second.meta.itemSharedMsgId)
+      assertEquals(messageId, routed.second.meta.msgUuid)
+      assertFalse(routed.second.meta.deletable)
+      assertFalse(routed.second.meta.editable)
+
+      val reopened = PopopxSyntheticInboxStore(fileURL = ledgerFile)
+      val entry = assertNotNull(reopened.message(messageId))
+      assertEquals(contactId, entry.routedContactId)
+      assertEquals(now, entry.receivedAtMs)
+      assertEquals(body, entry.text)
+      assertEquals(PopopxSyntheticInboxMessage.SOURCE_BRIDGE, entry.source)
+      assertEquals(senderHex, entry.senderMeshPublicKeyHex)
+      assertEquals(entry.localItemId, routed.second.id)
+
+      val chatsCtx = ChatModel.ChatsContext(null)
+      apiLoadMessages(
+        chatsCtx = chatsCtx,
+        rhId = null,
+        chatType = ChatType.Direct,
+        apiId = contactId,
+        pagination = ChatPagination.Initial(50),
+        syntheticInbox = reopened,
+        loadChat = { directChat to NavigationInfo() },
+      )
+      val restoredItems = chatsCtx.chatItems.value
+      assertEquals(listOf(dbItem.id, entry.localItemId), restoredItems.map { it.id })
+      assertEquals(body, restoredItems.last().meta.itemText)
+      assertEquals(messageId, restoredItems.last().meta.itemSharedMsgId)
+      assertIs<CIStatus.RcvRead>(restoredItems.last().meta.itemStatus)
+      assertTrue(reopened.contains(messageId), "ledger stays until the main SMP copy takes over")
+
+      val promoted = PopopxSyntheticInboxReconciler.reconcileInboundSmpSharedId(
+        sharedMsgId = messageId,
+        inboundContactId = contactId,
+        dedup = dedup,
+        store = reopened,
+      )
+      assertFalse(promoted.claimed, "the bridge carrier already claimed the shared id")
+      assertTrue(promoted.synthetic)
+      assertTrue(promoted.accept)
+      assertTrue(promoted.shouldRemoveSyntheticRows)
+      assertFalse(promoted.crossContactRetained)
+      assertEquals(contactId, promoted.merge.targetContactId)
+      val afterPromotion = PopopxSyntheticInboxStore(fileURL = ledgerFile)
+      assertFalse(afterPromotion.contains(messageId))
+      assertTrue(afterPromotion.messages().isEmpty())
+
+      val realItem = ChatItem(
+        chatDir = CIDirection.DirectRcv(),
+        meta = CIMeta.getSample(
+          id = 202L,
+          ts = Instant.fromEpochMilliseconds(now),
+          text = body,
+          status = CIStatus.RcvRead(),
+          msgUuid = messageId,
+          itemSharedMsgId = messageId,
+        ),
+        content = CIContent.RcvMsgContent(msgContent = MsgContent.MCText(body)),
+        quotedItem = null,
+        reactions = emptyList(),
+        file = null,
+      )
+      val afterCtx = ChatModel.ChatsContext(null)
+      apiLoadMessages(
+        chatsCtx = afterCtx,
+        rhId = null,
+        chatType = ChatType.Direct,
+        apiId = contactId,
+        pagination = ChatPagination.Initial(50),
+        syntheticInbox = afterPromotion,
+        loadChat = { directChat.copy(chatItems = listOf(realItem)) to NavigationInfo() },
+      )
+      assertEquals(listOf(realItem.id), afterCtx.chatItems.value.map { it.id })
+    } finally {
+      withContext(Dispatchers.Main) {
+        chatModel.chatsContext.chats.value.removeAll { it.chatInfo.id == directChat.chatInfo.id }
+        chatModel.chatId.value = previousChatId
+      }
+      scope.cancel()
+      tempDir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun syntheticInboxCrossContactMainCopyRetainsOriginalBubble() {
+    val tempDir = Files.createTempDirectory("popopx-synthetic-inbox-cross").toFile()
+    val ledgerFile = File(tempDir, PopopxSyntheticInboxStore.FILE_NAME)
+    try {
+      val store = PopopxSyntheticInboxStore(fileURL = ledgerFile)
+      val messageId = "shared-cross-contact-1"
+      val entry = PopopxSyntheticInboxMessage(
+        localItemId = -101L,
+        sharedMsgId = messageId,
+        text = "cross contact reply",
+        routedContactId = 21L,
+        receivedAtMs = 1_800_000_000_000L,
+        senderMeshPublicKeyHex = "ab".repeat(32),
+      )
+      assertTrue(store.append(entry))
+      assertFalse(store.append(entry.copy(localItemId = -102L)))
+      val dedup = PopopxSharedMessageDeduplicator.inMemory()
+      assertTrue(dedup.claim(messageId), "the bridge carrier already claimed the shared id")
+      val merged = PopopxSyntheticInboxReconciler.reconcileInboundSmpSharedId(
+        sharedMsgId = messageId.uppercase(),
+        inboundContactId = 33L,
+        dedup = dedup,
+        store = store,
+      )
+      assertFalse(merged.claimed)
+      assertTrue(merged.synthetic)
+      assertTrue(merged.accept)
+      assertFalse(merged.shouldRemoveSyntheticRows)
+      assertTrue(merged.crossContactRetained)
+      assertEquals(21L, merged.merge.targetContactId)
+
+      val reopened = PopopxSyntheticInboxStore(fileURL = ledgerFile)
+      val retained = assertNotNull(reopened.message(" SHARED-CROSS-CONTACT-1 "))
+      assertEquals(21L, retained.routedContactId)
+      val restoredOriginal = PopopxSyntheticInboxReconciler.restoreChatItems(
+        store = reopened,
+        contactId = 21L,
+        existingItems = emptyList(),
+      )
+      assertEquals(listOf(entry.localItemId), restoredOriginal.map { it.id })
+      assertEquals(messageId, restoredOriginal.single().meta.itemSharedMsgId)
+      val restoredDuplicate = PopopxSyntheticInboxReconciler.restoreChatItems(
+        store = reopened,
+        contactId = 33L,
+        existingItems = emptyList(),
+      )
+      assertTrue(restoredDuplicate.isEmpty())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun syntheticInboxStorePersistsTrimsAndRestoresStandaloneHistoryChronologically() {
+    val tempDir = Files.createTempDirectory("popopx-synthetic-inbox-store").toFile()
+    val ledgerFile = File(tempDir, PopopxSyntheticInboxStore.FILE_NAME)
+    try {
+      val senderHex = "cd".repeat(32)
+      fun message(id: String, localItemId: Long, ts: Long) = PopopxSyntheticInboxMessage(
+        localItemId = localItemId,
+        sharedMsgId = id,
+        text = "text-$id",
+        routedContactId = 77L,
+        receivedAtMs = ts,
+        senderMeshPublicKeyHex = senderHex,
+      )
+      val store = PopopxSyntheticInboxStore(fileURL = ledgerFile, maxCount = 2)
+      assertTrue(store.append(message("id-1", -1L, 100L)))
+      assertFalse(store.append(message("ID-1", -9L, 101L)))
+      assertTrue(store.contains("Id-1"))
+      assertTrue(store.append(message("id-2", -2L, 200L)))
+      assertTrue(store.append(message("id-3", -3L, 300L)))
+
+      val reopened = PopopxSyntheticInboxStore(fileURL = ledgerFile, maxCount = 2)
+      val loaded = reopened.messages()
+      assertEquals(listOf("id-2", "id-3"), loaded.map { it.sharedMsgId })
+      assertEquals(senderHex, loaded.first().senderMeshPublicKeyHex)
+      assertTrue(reopened.contains("ID-2"))
+      assertTrue(reopened.remove("id-2"))
+      assertFalse(reopened.remove("id-2"))
+      assertEquals(listOf("id-3"), reopened.messages().map { it.sharedMsgId })
+    } finally {
+      tempDir.deleteRecursively()
+    }
+
+    val standaloneContactId = 9_000_000_077L
+    val senderHex = "ef".repeat(32)
+    val store = PopopxSyntheticInboxStore.inMemory(maxCount = 4)
+    assertTrue(
+      store.append(
+        PopopxSyntheticInboxMessage(
+          localItemId = -1L,
+          sharedMsgId = "shared-old",
+          text = "old",
+          routedContactId = standaloneContactId,
+          receivedAtMs = 50L,
+          senderMeshPublicKeyHex = senderHex,
+        )
+      )
+    )
+    assertTrue(
+      store.append(
+        PopopxSyntheticInboxMessage(
+          localItemId = -2L,
+          sharedMsgId = "shared-new",
+          text = "new",
+          routedContactId = standaloneContactId,
+          receivedAtMs = 250L,
+          senderMeshPublicKeyHex = senderHex,
+        )
+      )
+    )
+    val memoryItem = PopopxDirectMeshChat.receivedItem(
+      text = "memory",
+      messageId = "memory-1",
+      itemId = 501L,
+      timestampMillis = 150L,
+    )
+    val restored = PopopxSyntheticInboxReconciler.restoreChatItems(
+      store = store,
+      contactId = standaloneContactId,
+      existingItems = listOf(memoryItem),
+      pruneExisting = false,
+    )
+    val merged = PopopxSyntheticInboxReconciler.mergeChronological(listOf(memoryItem), restored)
+    assertEquals(listOf(-1L, 501L, -2L), merged.map { it.id })
+    assertEquals(2, store.messages().size, "memory-only standalone reload must keep the ledger")
   }
 }
