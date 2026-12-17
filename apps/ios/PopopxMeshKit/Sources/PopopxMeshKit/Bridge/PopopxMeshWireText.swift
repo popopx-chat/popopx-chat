@@ -18,6 +18,7 @@ public enum PopopxMeshWireText {
     /// with it instead of leaving undecoded traffic visible.
     public static let carrierPrefixes: [String] = [
         PopopxMeshBridgeCarrier.wirePrefix,
+        PopopxMeshBridgeDeliveryAck.wirePrefix,
         PopopxMeshReverseBeaconRegistration.wirePrefix,
         PopopxMeshReverseCarrier.wirePrefix,
         PopopxMeshReverseAck.wirePrefix,

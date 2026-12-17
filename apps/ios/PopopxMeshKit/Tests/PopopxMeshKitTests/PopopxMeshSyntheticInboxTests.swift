@@ -443,12 +443,14 @@ struct PopopxMeshSyntheticInboxTests {
         // The literals are pinned on purpose: a renamed prefix that stops matching would silently
         // surface a cipher envelope as a chat message, which is the leak this filter exists to stop.
         #expect(PopopxMeshBridgeCarrier.wirePrefix == "PPXBRG1:")
+        #expect(PopopxMeshBridgeDeliveryAck.wirePrefix == "PPXBRG1_ACK:")
         #expect(PopopxMeshReverseCarrier.wirePrefix == "PPXREV1:")
         #expect(PopopxMeshReverseBeaconRegistration.wirePrefix == "PPXREV1_REG:")
         #expect(PopopxMeshReverseAck.wirePrefix == "PPXREV1_ACK:")
 
         let carriers = [
             "PPXBRG1: v1=1 nonce=AAAAAAAAAAAAAAAA msg=AAAA",
+            "PPXBRG1_ACK: acked_message_id=AAAA",
             "PPXREV1: beacon=23ebddcf payload=AAAA",
             "PPXREV1_REG: beacon=23ebddcf hops=0",
             "PPXREV1_ACK: msg=AAAA",

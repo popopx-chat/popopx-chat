@@ -828,3 +828,250 @@ struct PopopxMeshBridgeUpliftAvailabilityTests {
         }
     }
 }
+
+@Suite("PopopxMeshBridgeDeliveryReceipt")
+struct PopopxMeshBridgeDeliveryReceiptTests {
+
+    @Test("PPXBRG1_ACK round-trips the acked_message_id wire field and is filtered as carrier text")
+    func bridgeDeliveryAckWireShape() throws {
+        #expect(PopopxMeshBridgeDeliveryAck.wirePrefix == "PPXBRG1_ACK:")
+        let ack = try #require(PopopxMeshBridgeDeliveryAck(ackedMessageId: "bridge-ack-msg-0001"))
+        let text = try #require(ack.encodedText())
+        #expect(text.hasPrefix("PPXBRG1_ACK:"))
+        #expect(PopopxMeshWireText.isCarrierText(text))
+        #expect(PopopxMeshWireText.isCarrierText("  \(text)  \n"))
+        #expect(PopopxMeshBridgeDeliveryAck.decode(text) == ack)
+        #expect(PopopxMeshBridgeCarrier.decode(text) == nil, "the receipt prefix is not a carrier")
+
+        // The wire JSON names the field `acked_message_id` in sorted key order; the Android end
+        // parses the same token, so the literal bytes are pinned.
+        let payload = String(text.dropFirst(PopopxMeshBridgeDeliveryAck.wirePrefix.count))
+        let data = try #require(PopopxMeshReverseCodec.decodeBase64URL(payload))
+        let json = try #require(String(data: data, encoding: .utf8))
+        #expect(json == #"{"acked_message_id":"bridge-ack-msg-0001","v":1}"#)
+
+        #expect(PopopxMeshBridgeDeliveryAck(ackedMessageId: "   ") == nil)
+        #expect(PopopxMeshBridgeDeliveryAck.decode("PPXBRG1_ACK:") == nil)
+        #expect(PopopxMeshBridgeDeliveryAck.decode("PPXBRG1_ACK:not-base64!!") == nil)
+        #expect(PopopxMeshBridgeDeliveryAck.decode("PPXREV1_ACK:AAAA") == nil)
+        #expect(PopopxMeshBridgeDeliveryAck.decode("  \(text)") == nil, "an untrimmed frame is not a wire frame")
+        let oversized = "PPXBRG1_ACK:" + String(
+            repeating: "A",
+            count: PopopxMeshReverseLimits.maxAckTextBytes
+        )
+        #expect(PopopxMeshBridgeDeliveryAck.decode(oversized) == nil)
+    }
+
+    @Test("A remote receiver with a live reply_beacon builds the PPXBRG1_ACK that answers the carrier")
+    func remoteReceiverBuildsDeliveryReceipt() throws {
+        let island = PopopxMeshIdentity.generate()
+        let sender = PopopxMeshIdentity.generate()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let beacon = try #require(PopopxMeshReplyBeacon(
+            beaconId: "beacon-receipt-0001",
+            relayAddress: "smp://relay.example.invalid",
+            queueId: "island-queue",
+            islandPublicKey: island.publicKey,
+            expiresAt: PopopxMeshReverseClock.millis(now.addingTimeInterval(600))
+        ))
+        let messageId = "bridge-receipt-msg-0001"
+        let sealed = try #require(PopopxMeshBridgeCrypto.sealPayload(
+            messageId: messageId,
+            text: "reply through the bridge",
+            replyBeacon: beacon,
+            sender: sender,
+            recipientMeshPublicKeyHex: island.meshPublicKeyHex
+        ))
+        let carrier = try #require(PopopxMeshBridgeCarrier(messageId: messageId, ciphertext: sealed))
+        let carrierText = try #require(carrier.encodedText())
+        let decodedCarrier = try #require(PopopxMeshBridgeCarrier.decode(carrierText))
+        let opened = try #require(PopopxMeshBridgeCrypto.openPayload(
+            ciphertext: decodedCarrier.ciphertext,
+            messageId: decodedCarrier.messageId,
+            recipient: island
+        ))
+        let receipt = try #require(PopopxMeshBridgeDeliveryReceipt(
+            carrier: decodedCarrier,
+            replyBeacon: opened.replyBeacon,
+            now: now
+        ))
+        #expect(receipt.ack.ackedMessageId == messageId)
+        #expect(PopopxMeshBridgeDeliveryAck.decode(receipt.ackText) == receipt.ack)
+        #expect(receipt.ackText.hasPrefix(PopopxMeshBridgeDeliveryAck.wirePrefix))
+        #expect(receipt.beacon == beacon)
+        #expect(receipt.deliveryHeader.relayAddress == "smp://relay.example.invalid")
+        #expect(receipt.deliveryHeader.recipientKey == "island-queue")
+        #expect(receipt.deliveryHeader.queueID == "island-queue")
+
+        // A beacon past its expiry, or a carrier that never carried one, has no way home.
+        #expect(PopopxMeshBridgeDeliveryReceipt(
+            carrier: decodedCarrier,
+            replyBeacon: opened.replyBeacon,
+            now: now.addingTimeInterval(601)
+        ) == nil)
+        #expect(PopopxMeshBridgeDeliveryReceipt(
+            carrier: decodedCarrier,
+            replyBeacon: nil,
+            now: now
+        ) == nil)
+    }
+
+    @Test("A PPXBRG1_ACK arriving over Bluetooth moves sent → delivered in place and survives reload")
+    func bridgeDeliveryReceiptAdvancesOptimisticLedger() async throws {
+        let sandbox = try MeshTestSandbox(label: "uplift-receipt-optimistic")
+        defer { sandbox.reset() }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-router-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent(PopopxMeshOptimisticOutbox.fileName)
+        let outbox = PopopxMeshOptimisticOutbox(fileURL: fileURL)
+        let store = try sandbox.makeStore()
+        let sender = PopopxMeshIdentity.generate()
+        let bridge = PopopxMeshIdentity.generate()
+        let recipient = PopopxMeshIdentity.generate()
+        let hex = recipient.meshPublicKeyHex
+        try await bindAsContact(store, hex: hex, tempConnId: 3_405, contactId: 945)
+        let hub = PopopxMeshEventHub()
+        let phases = OptimisticPhaseLog()
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: false,
+            reachable: [],
+            optimisticOutbox: outbox,
+            eventHub: hub,
+            onOptimisticPhase: { messageId, phase in phases.append(messageId, phase) }
+        )
+        defer { parts.openLatches() }
+        await router.start()
+        try await withTeardown {
+            let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: bridgeContactLink))
+            await parts.core.setBridgeHeader(header, contactId: 945)
+            await parts.outbound.setBridgeSealer(sender)
+            await parts.outbound.setBridgeCandidatePeers([neighbour(bridge)])
+            await parts.outbound.setReverseReplyBeacon(try liveBeacon(island: sender))
+
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+            let messageId = "id-uplift-receipt"
+            let text = "relay took it, far end stored it"
+            _ = try outbox.append(
+                PopopxMeshOptimisticEntry(
+                    messageId: messageId,
+                    contactId: 945,
+                    text: text,
+                    localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: nowMs, tail: 11),
+                    createdAtMs: nowMs,
+                    updatedAtMs: nowMs
+                ),
+                nowMs: nowMs
+            )
+            let routed = await router.send(
+                PopopxOutboundMessage(messageId: messageId, target: .contactId(945), text: text)
+            )
+            #expect(routed.outcome == .meshBridgeUplifted(recipientMeshPublicKeyHex: hex, replyBeacon: true))
+            #expect(try outbox.entries(nowMs: nowMs).first?.phase == .queued)
+
+            // The bridge node took the handoff: the clock becomes the single tick.
+            await hub.publish(.bridgedAck(PopopxMeshBridgedAck(
+                messageId: messageId, accepted: true, relayReference: "ref-2"
+            )))
+            try await settled {
+                let phase = try? outbox.entries(nowMs: nowMs).first?.phase
+                return phase == .sent
+            }
+            #expect(try outbox.entries(nowMs: nowMs).first?.phase == .sent)
+
+            // The far end's receipt comes back over Bluetooth as a PPXBRG1_ACK text frame.
+            let ackText = try #require(PopopxMeshBridgeDeliveryAck(ackedMessageId: messageId)?.encodedText())
+            await hub.publish(.inbound(PopopxMeshInbound(
+                messageId: "ack-event-1",
+                sender: PopopxMeshPeerID(publicKey: bridge.publicKey),
+                senderMeshPublicKey: bridge.publicKey,
+                recipient: nil,
+                hopCount: 0,
+                isBroadcast: false,
+                receivedAt: .now,
+                body: .text(ackText)
+            )))
+            try await settled {
+                let phase = try? outbox.entries(nowMs: nowMs).first?.phase
+                return phase == .delivered
+            }
+            #expect(try outbox.entries(nowMs: nowMs).first?.phase == .delivered)
+            #expect(phases.all.map(\.messageId) == [messageId, messageId])
+            #expect(phases.all.map(\.phase) == [.sent, .delivered])
+
+            // Reload keeps the double tick, and a repeated frame cannot move it again.
+            let reloaded = PopopxMeshOptimisticOutbox(fileURL: fileURL)
+            #expect(try reloaded.entries(nowMs: nowMs).first?.phase == .delivered)
+            #expect(await router.recordBridgeDeliveryReceipt(text: ackText) == false)
+            #expect(try !reloaded.note(.sent, messageId: messageId, nowMs: nowMs))
+        } teardown: {
+            await router.stop()
+        }
+    }
+
+    @Test("A reverse reply advances earlier single-tick sends of that chat, never later ones or other chats")
+    func reverseReplyAdvancesEarlierOptimisticEntries() async throws {
+        let sandbox = try MeshTestSandbox(label: "uplift-reverse-reply")
+        defer { sandbox.reset() }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-router-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent(PopopxMeshOptimisticOutbox.fileName)
+        let outbox = PopopxMeshOptimisticOutbox(fileURL: fileURL)
+        let store = try sandbox.makeStore()
+        let phases = OptimisticPhaseLog()
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: false,
+            reachable: [],
+            optimisticOutbox: outbox,
+            onOptimisticPhase: { messageId, phase in phases.append(messageId, phase) }
+        )
+        defer { parts.openLatches() }
+        await router.start()
+        try await withTeardown {
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+            let replyAt = nowMs + 5_000
+            func entry(
+                _ id: String,
+                contact: Int64,
+                at createdAtMs: Int64,
+                phase: PopopxMeshOptimisticPhase
+            ) -> PopopxMeshOptimisticEntry {
+                PopopxMeshOptimisticEntry(
+                    messageId: id,
+                    contactId: contact,
+                    text: "text of \(id)",
+                    localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: createdAtMs, tail: 2),
+                    createdAtMs: createdAtMs,
+                    phase: phase,
+                    updatedAtMs: createdAtMs
+                )
+            }
+            _ = try outbox.append(entry("early-sent", contact: 946, at: replyAt - 3_000, phase: .sent), nowMs: nowMs)
+            _ = try outbox.append(entry("early-queued", contact: 946, at: replyAt - 2_000, phase: .queued), nowMs: nowMs)
+            _ = try outbox.append(entry("same-ms-sent", contact: 946, at: replyAt, phase: .sent), nowMs: nowMs)
+            _ = try outbox.append(entry("late-sent", contact: 946, at: replyAt + 1_000, phase: .sent), nowMs: nowMs)
+            _ = try outbox.append(entry("other-chat", contact: 947, at: replyAt - 3_000, phase: .sent), nowMs: nowMs)
+
+            let advanced = await router.recordReverseReplyDelivery(contactId: 946, upToMs: replyAt)
+            #expect(advanced == 1)
+            #expect(phases.all.map(\.messageId) == ["early-sent"])
+            #expect(phases.all.map(\.phase) == [.delivered])
+            let entries = try outbox.entries(nowMs: nowMs)
+            func phase(_ id: String) -> PopopxMeshOptimisticPhase? {
+                entries.first(where: { $0.messageId == id })?.phase
+            }
+            #expect(phase("early-sent") == .delivered)
+            #expect(phase("early-queued") == .queued, "only single-tick sends are implied delivered")
+            #expect(phase("same-ms-sent") == .sent, "only sends strictly earlier than the reply are implied")
+            #expect(phase("late-sent") == .sent)
+            #expect(phase("other-chat") == .sent)
+            let reloaded = PopopxMeshOptimisticOutbox(fileURL: fileURL)
+            #expect(try reloaded.entries(nowMs: nowMs).first(where: { $0.messageId == "early-sent" })?.phase == .delivered)
+        } teardown: {
+            await router.stop()
+        }
+    }
+}

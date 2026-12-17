@@ -933,8 +933,51 @@ public actor PopopxMessageRouter {
     // MARK: - Bluetooth handoff and end-to-end receipts
 
     private func handleMeshEvent(_ event: PopopxMeshEvent) async {
-        guard case let .bridgedAck(ack) = event else { return }
-        _ = recordBridgedAck(ack)
+        switch event {
+        case let .bridgedAck(ack):
+            _ = recordBridgedAck(ack)
+        case let .inbound(inbound):
+            guard case let .text(text) = inbound.body else { return }
+            _ = recordBridgeDeliveryReceipt(text: text)
+        default:
+            break
+        }
+    }
+
+    /// The far end's end-to-end receipt for a bridge-uplifted send (`PPXBRG1_ACK:`), handed back by
+    /// the bridge node over Bluetooth. The frame carries only the original message id; the ledger
+    /// moves `sent` → `delivered` (double tick) and the host repaints the row in place.
+    @discardableResult
+    public func recordBridgeDeliveryReceipt(text: String) -> Bool {
+        guard text.hasPrefix(PopopxMeshBridgeDeliveryAck.wirePrefix) else { return false }
+        guard let ack = PopopxMeshBridgeDeliveryAck.decode(text) else {
+            PopopxMeshLog.route.warning(
+                "🛰 route=PPXBRG1_ACK decode_failed bytes=\(text.utf8.count, privacy: .public)"
+            )
+            return false
+        }
+        let advanced = recordRemoteDeliveryReceipt(messageId: ack.ackedMessageId)
+        PopopxMeshLog.route.notice(
+            "🛰 route=PPXBRG1_ACK acked_id=\(ack.ackedMessageId.prefix(8), privacy: .public) advanced=\(advanced ? 1 : 0, privacy: .public)"
+        )
+        return advanced
+    }
+
+    /// A reverse reply (`PPXREV1:`) from the far end proves the conversation is live end to end:
+    /// every earlier outbound send for that friend still on the single tick was received before the
+    /// reply was written, so it moves to `delivered` too. Later and queued sends stay untouched.
+    @discardableResult
+    public func recordReverseReplyDelivery(contactId: Int64, upToMs: Int64) -> Int {
+        guard let optimisticOutbox else { return 0 }
+        let nowMs = PopopxMeshReverseClock.millis(clock.date())
+        let entries = (try? optimisticOutbox.entries(contactId: contactId, nowMs: nowMs)) ?? []
+        var advanced = 0
+        for entry in entries where entry.phase == .sent && entry.createdAtMs < upToMs {
+            if markOptimisticDelivered(messageId: entry.messageId, source: "reverse_reply") {
+                advanced += 1
+            }
+        }
+        return advanced
     }
 
     /// A bridge node's answer to a bridge-uplifted send. Acceptance is the relay's receipt for the

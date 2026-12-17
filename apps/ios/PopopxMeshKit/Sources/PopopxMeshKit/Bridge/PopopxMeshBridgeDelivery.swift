@@ -434,3 +434,100 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
         return Data(base64Encoded: base64)
     }
 }
+
+/// End-to-end delivery receipt for a bridge-uplifted message. The remote receiver opens and stores
+/// the `PPXBRG1:` carrier, then sends this back through the `reply_beacon` it was handed; the bridge
+/// node hands it to the island over Bluetooth. Only the original message id travels, so the frame
+/// shares the reverse ack's size cap and JSON conventions.
+public struct PopopxMeshBridgeDeliveryAck: Codable, Hashable, Sendable {
+    public static let wirePrefix = "PPXBRG1_ACK:"
+    public static let schemaVersion = 1
+
+    public let v: Int
+    public let ackedMessageId: String
+
+    enum CodingKeys: String, CodingKey {
+        case v
+        case ackedMessageId = "acked_message_id"
+    }
+
+    public init?(ackedMessageId: String) {
+        guard let message = PopopxMeshReverseCodec.validMessageId(ackedMessageId) else { return nil }
+        self.v = Self.schemaVersion
+        self.ackedMessageId = message
+    }
+
+    private init?(version: Int, ackedMessageId: String) {
+        guard version == Self.schemaVersion,
+              let validated = PopopxMeshBridgeDeliveryAck(ackedMessageId: ackedMessageId)
+        else { return nil }
+        self = validated
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try container.decodeIfPresent(Int.self, forKey: .v) ?? 0
+        let ackedMessageId = try container.decode(String.self, forKey: .ackedMessageId)
+        guard let validated = PopopxMeshBridgeDeliveryAck(
+            version: version,
+            ackedMessageId: ackedMessageId
+        ) else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "invalid bridge delivery ack"
+                )
+            )
+        }
+        self = validated
+    }
+
+    public func encodedText() -> String? {
+        guard let data = PopopxMeshReverseCodec.encodeSorted(self) else { return nil }
+        let text = Self.wirePrefix + PopopxMeshReverseCodec.base64URL(data)
+        guard text.utf8.count <= PopopxMeshReverseLimits.maxAckTextBytes else { return nil }
+        return text
+    }
+
+    public static func parse(_ text: String) -> Result<PopopxMeshBridgeDeliveryAck, PopopxMeshReverseError> {
+        guard text.utf8.count <= PopopxMeshReverseLimits.maxAckTextBytes,
+              text.hasPrefix(wirePrefix)
+        else { return .failure(.invalidAck) }
+        let encoded = String(text.dropFirst(wirePrefix.count))
+        guard let data = PopopxMeshReverseCodec.decodeBase64URL(encoded),
+              let ack = try? JSONDecoder().decode(PopopxMeshBridgeDeliveryAck.self, from: data)
+        else { return .failure(.invalidAck) }
+        return .success(ack)
+    }
+
+    public static func decode(_ text: String) -> PopopxMeshBridgeDeliveryAck? {
+        try? parse(text).get()
+    }
+}
+
+/// What the remote receiver sends back once it has opened and stored a `PPXBRG1:` carrier: the ack
+/// text plus the bridge queue its `reply_beacon` names. Nil when the carrier carried no live beacon,
+/// so there is no way home for the receipt.
+public struct PopopxMeshBridgeDeliveryReceipt: Hashable, Sendable {
+    public let ack: PopopxMeshBridgeDeliveryAck
+    public let ackText: String
+    public let beacon: PopopxMeshReplyBeacon
+    public let deliveryHeader: PopopxMeshSMPDeliveryHeader
+
+    public init?(
+        carrier: PopopxMeshBridgeCarrier,
+        replyBeacon: PopopxMeshReplyBeacon?,
+        now: Date = Date()
+    ) {
+        guard let replyBeacon,
+              replyBeacon.isValid(now: now),
+              let header = replyBeacon.deliveryHeader,
+              let ack = PopopxMeshBridgeDeliveryAck(ackedMessageId: carrier.messageId),
+              let ackText = ack.encodedText()
+        else { return nil }
+        self.ack = ack
+        self.ackText = ackText
+        self.beacon = replyBeacon
+        self.deliveryHeader = header
+    }
+}
