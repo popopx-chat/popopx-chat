@@ -698,13 +698,33 @@ struct PopopxMeshOptimisticOutboxTests {
                 == outbox.entries(nowMs: base).first?.localItemId)
 
         #expect(try outbox.note(.queued, messageId: "dup-1", nowMs: base) == false, "a new entry starts queued")
-        #expect(try outbox.note(.carried, messageId: "dup-1", nowMs: base + 1))
+        #expect(try outbox.note(.sent, messageId: "dup-1", nowMs: base + 1))
         #expect(try !outbox.note(.queued, messageId: "dup-1", nowMs: base + 2),
                 "a channel that took the message is not un-accepted by a later queue write")
-        #expect(try outbox.entries(nowMs: base + 2).first?.phase == .carried)
+        #expect(try outbox.entries(nowMs: base + 2).first?.phase == .sent)
+        #expect(try outbox.note(.delivered, messageId: "dup-1", nowMs: base + 3))
+        #expect(try !outbox.note(.sent, messageId: "dup-1", nowMs: base + 4),
+                "a receipt is never taken back")
+        #expect(try !outbox.note(.queued, messageId: "dup-1", nowMs: base + 4))
+        #expect(try outbox.entries(nowMs: base + 4).first?.phase == .delivered)
         #expect(try outbox.remove(messageId: "dup-1"))
         #expect(!outbox.contains(messageId: "dup-1"))
         #expect(try !outbox.remove(messageId: "dup-1"))
+    }
+
+    @Test("a ledger file written before the phase split decodes carried as sent")
+    func legacyCarriedPhaseDecodesAsSent() throws {
+        let outbox = try makeOutbox(name: "legacy-carried")
+        defer { try? FileManager.default.removeItem(at: outbox.fileURL.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(
+            at: outbox.fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let legacy = #"{"schemaVersion":1,"entries":[{"messageId":"legacy-1","contactId":20,"text":"old row","localItemId":-1,"createdAtMs":1000,"phase":"carried","updatedAtMs":1000}]}"#
+        try Data(legacy.utf8).write(to: outbox.fileURL)
+        #expect(try outbox.entries(nowMs: 1_001).first?.phase == .sent)
+        #expect(try outbox.note(.delivered, messageId: "legacy-1", nowMs: 1_002))
+        #expect(try outbox.entries(nowMs: 1_002).first?.phase == .delivered)
     }
 
     @Test("entries expire and the ledger is capped, oldest first")

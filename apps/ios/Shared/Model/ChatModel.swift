@@ -763,7 +763,9 @@ final class ChatModel: ObservableObject {
     private func deviceSyncEvent(_ cInfo: ChatInfo, _ cItem: ChatItem) -> PopopxDeviceSyncItemEvent? {
         // An optimistic outbound row is a display promise, not a database row: it disappears locally
         // the moment the real send is written, so mirroring it would leave the paired desktop holding a
-        // message it can never load back.
+        // message it can never load back. The same goes for every negative-id synthetic row, including
+        // the ones that have advanced to single or double ticks.
+        if cItem.id < 0 { return nil }
         if case .sndQueued = cItem.meta.itemStatus { return nil }
         let text: String
         switch cItem.content {

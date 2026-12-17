@@ -735,4 +735,96 @@ struct PopopxMeshBridgeUpliftAvailabilityTests {
         let blank = await router.bridgeUplinkAvailable(peerMeshPublicKeyHex: "", contactId: 923)
         #expect(!blank)
     }
+
+    @Test("An accepted bridged_ack clears the pending queue and advances queued → sent → delivered")
+    func bridgedAckAdvancesOptimisticLedger() async throws {
+        let sandbox = try MeshTestSandbox(label: "uplift-ack-optimistic")
+        defer { sandbox.reset() }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-router-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent(PopopxMeshOptimisticOutbox.fileName)
+        let outbox = PopopxMeshOptimisticOutbox(fileURL: fileURL)
+        let store = try sandbox.makeStore()
+        let sender = PopopxMeshIdentity.generate()
+        let bridge = PopopxMeshIdentity.generate()
+        let recipient = PopopxMeshIdentity.generate()
+        let hex = recipient.meshPublicKeyHex
+        try await bindAsContact(store, hex: hex, tempConnId: 3_403, contactId: 943)
+        let hub = PopopxMeshEventHub()
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: false,
+            reachable: [],
+            optimisticOutbox: outbox,
+            eventHub: hub
+        )
+        defer { parts.openLatches() }
+        await router.start()
+        try await withTeardown {
+            let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: bridgeContactLink))
+            await parts.core.setBridgeHeader(header, contactId: 943)
+            await parts.outbound.setBridgeSealer(sender)
+            await parts.outbound.setBridgeCandidatePeers([neighbour(bridge)])
+            await parts.outbound.setReverseReplyBeacon(try liveBeacon(island: sender))
+
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+            let messageId = "id-uplift-ack"
+            let text = "relay takes it"
+            _ = try outbox.append(
+                PopopxMeshOptimisticEntry(
+                    messageId: messageId,
+                    contactId: 943,
+                    text: text,
+                    localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: nowMs, tail: 9),
+                    createdAtMs: nowMs,
+                    updatedAtMs: nowMs
+                ),
+                nowMs: nowMs
+            )
+            let routed = await router.send(
+                PopopxOutboundMessage(messageId: messageId, target: .contactId(943), text: text)
+            )
+            #expect(routed.outcome == .meshBridgeUplifted(recipientMeshPublicKeyHex: hex, replyBeacon: true))
+            // Flooded but not yet accepted: the entry keeps its clock and the SMP retry entry stays.
+            #expect(try outbox.entries(nowMs: nowMs).first?.phase == .queued)
+            #expect(await router.pendingMessageCount == 1)
+
+            // A refusal is not a receipt: both the queue entry and the clock stay.
+            await hub.publish(.bridgedAck(PopopxMeshBridgedAck(messageId: messageId, accepted: false, reason: "busy")))
+            try await Task.sleep(nanoseconds: 30_000_000)
+            #expect(try outbox.entries(nowMs: nowMs).first?.phase == .queued)
+            #expect(await router.pendingMessageCount == 1)
+
+            // The relay accepted the handoff: single tick and no pending SMP retry.
+            await hub.publish(.bridgedAck(PopopxMeshBridgedAck(
+                messageId: messageId, accepted: true, relayReference: "ref-1"
+            )))
+            try await settled {
+                let phase = try? outbox.entries(nowMs: nowMs).first?.phase
+                let pending = await router.pendingMessageCount
+                return phase == .sent && pending == 0
+            }
+            #expect(try outbox.entries(nowMs: nowMs).first?.phase == .sent)
+            #expect(await router.pendingMessageCount == 0)
+
+            // Reload keeps single tick.
+            let reloaded = PopopxMeshOptimisticOutbox(fileURL: fileURL)
+            #expect(try reloaded.entries(nowMs: nowMs).first?.phase == .sent)
+
+            // A network restore with the queue already cleared has nothing to send over SMP.
+            await parts.network.setConnected(true)
+            #expect(await router.flushPendingMessagesOnNetworkRestore() == 0)
+            #expect(await parts.core.flushRequests.isEmpty)
+            #expect(await parts.core.sentMessageIds.isEmpty)
+
+            // The reverse bridge relays the far end's end-to-end receipt: double tick, persisted.
+            await router.recordRemoteDeliveryReceipt(messageId: messageId)
+            #expect(try outbox.entries(nowMs: nowMs).first?.phase == .delivered)
+            let reloadedDelivered = PopopxMeshOptimisticOutbox(fileURL: fileURL)
+            #expect(try reloadedDelivered.entries(nowMs: nowMs).first?.phase == .delivered)
+        } teardown: {
+            await router.stop()
+        }
+    }
 }

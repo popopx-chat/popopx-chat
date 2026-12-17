@@ -283,25 +283,28 @@ enum PopopxBubbleBody: Hashable {
     }
 }
 
-/// Delivery receipt. This enum only expresses meaning; it does not copy the live app's two asset checkmarks (`checkmark.wide` / `checkmark.2`,
-/// `CIItemStatus.statusIcon`, POPOPXChat/ChatTypes.swift:4614-4627): at mount time choose one of two,
-/// either map the `statusIcon` result onto the tiers here for the bubble to draw, or pass `receipt = nil` and let `CIMetaView` keep drawing.
+/// Delivery receipt. The two tick tiers draw the live app's asset checkmarks (`checkmark.wide` /
+/// `checkmark.2`, `CIStatus.statusIcon`, POPOPXChat/ChatTypes.swift:4631-4650) so the bubble and
+/// `CIMetaView` show one glyph language: clock while queued, single tick once a carrier took it,
+/// double tick once the far end confirmed receipt.
 enum PopopxBubbleReceipt: Hashable {
-    /// Sent, no confirmation waited back yet (`sndNew`/`sndSent`).
+    /// Tapped, no channel has taken it yet (`sndQueued`).
+    case queued
+    /// Sent, no confirmation waited back yet (`sndNew`/`sndSent(.partial)`).
     case inFlight
-    /// Accepted by the server (the full progress of `sndSent`).
+    /// A carrier took it — single tick (`sndSent(.complete)`).
     case delivered
-    /// Read by the peer (`sndRcvd(.ok)`).
+    /// The far end confirmed receipt — double tick (`sndRcvd(.ok, .complete)`).
     case read
     /// This receiver row has not been read by the local side yet (`rcvNew`).
     case received
     /// Delivery failed or warning (`sndError`/`sndErrorAuth`/`sndWarning`/`invalid`).
     case failed(String?)
 
-    /// All use real SF Symbols: the live app's two checkmarks (`checkmark.wide`, `checkmark.2`) are asset images,
-    /// owned by `CIMetaView`; this file copies no assets and does not pretend a same-named symbol exists in the system.
+    /// SF Symbols for the states that have no asset glyph of their own.
     var symbolName: String {
         switch self {
+        case .queued: "clock"
         case .inFlight: "circle.dashed"
         case .delivered: "checkmark"
         case .read: "checkmark.circle.fill"
@@ -310,8 +313,18 @@ enum PopopxBubbleReceipt: Hashable {
         }
     }
 
+    /// The live app's own checkmark assets, used instead of the same-named SF Symbols.
+    var assetName: String? {
+        switch self {
+        case .delivered: "checkmark.wide"
+        case .read: "checkmark.2"
+        case .queued, .inFlight, .received, .failed: nil
+        }
+    }
+
     var words: String {
         switch self {
+        case .queued: PopopxBubbleCopy.receiptQueued
         case .inFlight: PopopxBubbleCopy.receiptInFlight
         case .delivered: PopopxBubbleCopy.receiptDelivered
         case .read: PopopxBubbleCopy.receiptRead
@@ -587,15 +600,28 @@ struct PopopxMessageBubble: View {
                     .accessibilityHidden(true)
             }
             if let receipt = item.receipt {
-                Image(systemName: receipt.symbolName)
-                    .font(PopopxType.caption)
-                    .imageScale(.medium)
-                    .foregroundStyle(receiptIsDanger(receipt) ? ink.failure : ink.meta)
-                    .accessibilityHidden(true)
+                receiptGlyph(receipt, ink: ink)
             }
             PopopxBadge(channel: item.channel, monochromeInk: ink.monochromeBadgeInk)
         }
         .font(PopopxType.caption)
+    }
+
+    @ViewBuilder private func receiptGlyph(_ receipt: PopopxBubbleReceipt, ink: PopopxBubbleInk) -> some View {
+        let tint = receiptIsDanger(receipt) ? ink.failure : ink.meta
+        if let asset = receipt.assetName {
+            // `Text(Image(...))` is how `CIMetaView` draws the same custom symbol assets, so the
+            // glyph inherits the caption font's metrics and the footer's template tint.
+            Text(Image(asset))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: receipt.symbolName)
+                .font(PopopxType.caption)
+                .imageScale(.medium)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+        }
     }
 
     /// System row: centred, no ground, no badge — it never passed through any channel.
@@ -1040,6 +1066,7 @@ enum PopopxBubbleCopy {
     static let reasonSmpUnacknowledged = NSLocalizedString("Awaiting relay · not acknowledged over the internet", comment: "")
     static let reasonMeshRefused = NSLocalizedString("Awaiting relay · the mesh refused it", comment: "")
     static let reasonAwaitingUpgrade = NSLocalizedString("Awaiting relay · waiting for the card to upgrade", comment: "")
+    static let receiptQueued = NSLocalizedString("Sending offline", comment: "")
     static let receiptInFlight = NSLocalizedString("Sending", comment: "")
     static let receiptDelivered = NSLocalizedString("Delivered", comment: "")
     static let receiptRead = NSLocalizedString("Read", comment: "")
@@ -1320,12 +1347,12 @@ enum PopopxBubbleMount {
         )
     }
 
-    /// Delivery receipt. The test is the same place as the live app's `CIStatus.statusIcon` (ChatTypes.swift:4614-4627),
-    /// only those two asset checkmarks are swapped for the tiers of `PopopxBubbleReceipt`.
+    /// Delivery receipt. The test is the same place as the live app's `CIStatus.statusIcon` (ChatTypes.swift:4631-4650):
+    /// clock while queued, single tick (`checkmark.wide`) once sent, double tick (`checkmark.2`) once received.
     static func receipt(of ci: ChatItem) -> PopopxBubbleReceipt? {
         switch ci.meta.itemStatus {
         case .sndNew: .inFlight
-        case .sndQueued: .inFlight
+        case .sndQueued: .queued
         case let .sndSent(progress): progress == .partial ? .inFlight : .delivered
         case let .sndRcvd(status, progress):
             status == .ok ? (progress == .partial ? .delivered : .read) : .failed(nil)

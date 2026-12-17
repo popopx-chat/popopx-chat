@@ -5337,12 +5337,12 @@ enum PopopxOptimisticOutbound {
         switch routed.outcome {
         case .refusedUnboundStranger, .nothingToReroute:
             retire(messageId: routed.messageId, contactId: routed.target.contactId)
-        case .queuedOffline:
-            // Nothing took it yet, which is exactly what the row already says. It stays on screen and
-            // in the ledger until the reconnect flush turns it into a database row.
+        case .queuedOffline, .meshBridgeUplifted, .smpUnacknowledgedNoMesh:
+            // Nothing has carried it yet, which is what the clock row already says. A bridge uplink
+            // also waits here until the relay's `bridged_ack` confirms the handoff over the event hub.
             break
-        case .meshSent, .meshBridgeUplifted, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh:
-            markCarried(messageId: routed.messageId, contactId: routed.target.contactId)
+        case .meshSent, .smpUnacknowledgedMeshParallel:
+            applyRouterPhase(messageId: routed.messageId, phase: .sent)
         case .smpAcknowledged:
             // `sendOverSMP` replaced the row with the database one as it was written.
             break
@@ -5352,19 +5352,49 @@ enum PopopxOptimisticOutbound {
         }
     }
 
-    /// A radio or a carrier accepted the message: the bubble stops claiming the device is offline and
-    /// becomes an ordinary in-flight send until the public-network copy settles it.
-    ///
-    /// `updateChatItem` rather than `upsertChatItem` on purpose — the row already exists under the same
-    /// negative id, and upserting would feed the paired-desktop mirror a row that has no database
-    /// backing and disappears locally as soon as the real send is written.
-    private static func markCarried(messageId: String, contactId: Int64?) {
+    /// The router moved the ledger entry forward (direct Bluetooth send, accepted `bridged_ack`, a
+    /// `BLE_ACK` or a relayed end-to-end receipt). Repaint the matching optimistic row in place.
+    @MainActor
+    static func applyRouterPhase(messageId: String, phase: PopopxMeshOptimisticPhase) {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+        let key = PopopxMeshSyntheticInboxStore.key(messageId)
+        guard let entry = (try? PopopxMeshRuntime.shared.optimisticOutbox.entries(nowMs: nowMs))?
+            .first(where: { $0.messageKey == key })
+        else { return }
+        apply(phase: phase, messageId: messageId, contactId: entry.contactId)
+    }
+
+    private static func apply(
+        phase: PopopxMeshOptimisticPhase,
+        messageId: String,
+        contactId: Int64?
+    ) {
         guard let contactId, let chat = ChatModel.shared.getContactChat(contactId) else { return }
         let m = ChatModel.shared
-        for item in carriedRows(messageId: messageId, in: m.im.reversedChatItems) {
+        let status = status(for: phase)
+        var changed = false
+        for item in carriedRows(messageId: messageId, in: m.im.reversedChatItems)
+        where item.meta.itemStatus != status {
             var updated = item
-            updated.meta.itemStatus = .sndNew
+            updated.meta.itemStatus = status
+            // `updateChatItem` rather than `upsertChatItem` on purpose — the row already exists under
+            // the same negative id, and upserting would feed the paired-desktop mirror a row that has
+            // no database backing and disappears locally as soon as the real send is written.
             m.updateChatItem(chat.chatInfo, updated)
+            changed = true
+        }
+        if changed {
+            PopopxMeshLog.route.notice(
+                "🫧 optimistic phase router_id=\(messageId.prefix(8), privacy: .public) phase=\(phase.rawValue, privacy: .public) contact=\(contactId, privacy: .public)"
+            )
+        }
+    }
+
+    private static func status(for phase: PopopxMeshOptimisticPhase) -> CIStatus {
+        switch phase {
+        case .queued: return .sndQueued
+        case .sent: return .sndSent(sndProgress: .complete)
+        case .delivered: return .sndRcvd(msgRcptStatus: .ok, sndProgress: .complete)
         }
     }
 
@@ -5411,7 +5441,7 @@ enum PopopxOptimisticOutbound {
                 entry.localItemId,
                 createdAt,
                 entry.text,
-                entry.phase == .carried ? .sndNew : .sndQueued,
+                status(for: entry.phase),
                 deletable: false,
                 editable: false
             )
@@ -5559,8 +5589,10 @@ actor PopopxMeshReverseHost {
     @discardableResult
     func handleRemoteAck(_ ack: PopopxMeshReverseAck) async -> Bool {
         let matched = await remoteResponder.markAckDelivered(ack)
+        let router = await MainActor.run { PopopxMeshRuntime.shared.router }
+        let advanced = await router.recordRemoteDeliveryReceipt(messageId: ack.messageId)
         PopopxMeshLog.bridge.notice(
-            "PPXREV1_ACK: delivered receipt msg_uuid=\(ack.messageId.prefix(8), privacy: .public) beacon=\(ack.beaconId.prefix(8), privacy: .public) matched=\(matched ? 1 : 0, privacy: .public)"
+            "PPXREV1_ACK: delivered receipt msg_uuid=\(ack.messageId.prefix(8), privacy: .public) beacon=\(ack.beaconId.prefix(8), privacy: .public) matched=\(matched ? 1 : 0, privacy: .public) optimistic_advanced=\(advanced ? 1 : 0, privacy: .public)"
         )
         return matched
     }
@@ -5985,6 +6017,12 @@ final class PopopxMeshRuntime: ObservableObject {
             queueURL: PopopxMeshPaths.unacknowledgedQueueURL(),
             recordsURL: PopopxMeshPaths.meshDirectory().appendingPathComponent(Self.offlineRecordsFileName),
             optimisticOutbox: optimisticOutbox,
+            eventHub: .shared,
+            onOptimisticPhase: { messageId, phase in
+                Task { @MainActor in
+                    PopopxOptimisticOutbound.applyRouterPhase(messageId: messageId, phase: phase)
+                }
+            },
             canFlushOutboundQueue: { PopopxChatFlushGate.shared.canFlush }
         )
         let observer = PopopxEventObserver(feed: feed, store: store, router: router)

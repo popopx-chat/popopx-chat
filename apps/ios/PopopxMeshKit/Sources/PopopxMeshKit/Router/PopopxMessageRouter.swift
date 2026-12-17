@@ -655,6 +655,14 @@ public actor PopopxMessageRouter {
     /// updated by the routing layer. nil keeps the router free of it, which is what the test fakes use.
     private let optimisticOutbox: PopopxMeshOptimisticOutbox?
 
+    /// The mesh event fan-out this router listens to for `bridged_ack` relay receipts. nil means the
+    /// router runs without the bus and the host delivers receipts by calling `recordBridgedAck`.
+    private let eventHub: PopopxMeshEventHub?
+    private var eventTask: Task<Void, Never>?
+    /// Fired after the optimistic ledger has moved forward, so the host can repaint the bubble in
+    /// place. The ledger is already written when this runs.
+    private let onOptimisticPhase: (@Sendable (String, PopopxMeshOptimisticPhase) -> Void)?
+
     /// Ruling 1: the mesh `messageId` → main-database `ChatItem` id pairs, for the messages this router
     /// flushed over SMP. The merged timeline needs them because the two ids name one message, and the
     /// offline row is the only copy that carries the mesh id.
@@ -683,6 +691,8 @@ public actor PopopxMessageRouter {
         queueURL: URL? = nil,
         recordsURL: URL? = nil,
         optimisticOutbox: PopopxMeshOptimisticOutbox? = nil,
+        eventHub: PopopxMeshEventHub? = nil,
+        onOptimisticPhase: (@Sendable (String, PopopxMeshOptimisticPhase) -> Void)? = nil,
         canFlushOutboundQueue: @escaping @Sendable () -> Bool = { true }
     ) {
         self.core = core
@@ -698,6 +708,8 @@ public actor PopopxMessageRouter {
         self.recordsURL = recordsURL
         self.canFlushOutboundQueue = canFlushOutboundQueue
         self.optimisticOutbox = optimisticOutbox
+        self.eventHub = eventHub
+        self.onOptimisticPhase = onOptimisticPhase
     }
 
     // MARK: - Lifecycle
@@ -710,6 +722,18 @@ public actor PopopxMessageRouter {
         loadRecordsFromDisk()
         await installBluetoothFailureHandler()
         await installBluetoothDeliveryConfirmationHandler()
+        if eventTask == nil, let eventHub {
+            let events = await eventHub.subscribe()
+            eventTask = Task { [weak self] in
+                for await event in events {
+                    if Task.isCancelled { break }
+                    await self?.handleMeshEvent(event)
+                }
+                // The stream ended by itself (the hub went away or the subscription finished); forget
+                // the handle so a later `start()` can subscribe again, but never clear a newer task's.
+                if !Task.isCancelled { await self?.clearEventHandle() }
+            }
+        }
         await network.start()
         guard observationTask == nil else { return }
         let stream = await network.pathChanges()
@@ -734,6 +758,8 @@ public actor PopopxMessageRouter {
     public func stop() async {
         observationTask?.cancel()
         observationTask = nil
+        eventTask?.cancel()
+        eventTask = nil
         lastStatusPath = nil
         cancelAllDeadlines()
         drainSMPWaiters()
@@ -863,31 +889,125 @@ public actor PopopxMessageRouter {
 
     // MARK: - Optimistic send ledger
 
-    /// Records what a channel did with a message the host already drew. `carried` means a radio took
-    /// it but no chat database row exists yet, so the local bubble stays until the flush settles it;
-    /// a refusal takes the bubble back out, because nothing will ever send those bytes.
+    /// Records what a channel did with a message the host already drew. A direct Bluetooth send
+    /// advances the entry to `sent` (single tick); a bridge uplink stays `queued` until a relay's
+    /// `bridged_ack` confirms the handoff, and a message with no carrier either stays `queued`; a
+    /// refusal takes the bubble back out, because nothing will ever send those bytes.
     private func noteOptimisticOutflow(of routed: PopopxRoutedMessage) {
-        guard let optimisticOutbox else { return }
-        let nowMs = PopopxMeshReverseClock.millis(clock.date())
+        guard optimisticOutbox != nil else { return }
         switch routed.outcome {
         case .queuedOffline:
-            _ = try? optimisticOutbox.note(.queued, messageId: routed.messageId, nowMs: nowMs)
-        case .meshSent, .meshBridgeUplifted, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh:
-            _ = try? optimisticOutbox.note(.carried, messageId: routed.messageId, nowMs: nowMs)
+            noteOptimisticPhase(.queued, messageId: routed.messageId)
+        case .meshSent, .smpUnacknowledgedMeshParallel:
+            noteOptimisticPhase(.sent, messageId: routed.messageId)
+        case .meshBridgeUplifted, .smpUnacknowledgedNoMesh:
+            break
         case .smpAcknowledged:
             // The host's send already stored the row; the optimistic one is retired with it.
-            _ = try? optimisticOutbox.remove(messageId: routed.messageId)
+            dropOptimisticEntry(messageId: routed.messageId)
         case .refusedUnboundStranger:
-            _ = try? optimisticOutbox.remove(messageId: routed.messageId)
+            dropOptimisticEntry(messageId: routed.messageId)
         case .duplicate, .nothingToReroute:
             break
         }
+    }
+
+    /// Writes one forward-only phase to the ledger and tells the host to repaint, but only when the
+    /// entry actually moved: a repeated signal is not a second repaint.
+    @discardableResult
+    private func noteOptimisticPhase(_ phase: PopopxMeshOptimisticPhase, messageId: String) -> Bool {
+        guard let optimisticOutbox else { return false }
+        let nowMs = PopopxMeshReverseClock.millis(clock.date())
+        let advanced = (try? optimisticOutbox.note(phase, messageId: messageId, nowMs: nowMs)) ?? false
+        guard advanced else { return false }
+        onOptimisticPhase?(messageId, phase)
+        return true
     }
 
     /// The database took the message over, so the optimistic row is no longer the only copy of it.
     private func dropOptimisticEntry(messageId: String) {
         guard let optimisticOutbox else { return }
         _ = try? optimisticOutbox.remove(messageId: messageId)
+    }
+
+    // MARK: - Bluetooth handoff and end-to-end receipts
+
+    private func handleMeshEvent(_ event: PopopxMeshEvent) async {
+        guard case let .bridgedAck(ack) = event else { return }
+        _ = recordBridgedAck(ack)
+    }
+
+    /// A bridge node's answer to a bridge-uplifted send. Acceptance is the relay's receipt for the
+    /// Bluetooth handoff: the relay already holds the message for SMP, so the pending retry entry is
+    /// dropped (a later restore must not send a second copy) and the optimistic ledger moves to
+    /// `sent`. A refusal leaves both in place: the restore flush still has to deliver the message.
+    @discardableResult
+    public func recordBridgedAck(_ ack: PopopxMeshBridgedAck) -> Bool {
+        let trimmed = ack.messageId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        guard ack.accepted else {
+            PopopxMeshLog.route.notice(
+                "🛰 route=bridged_ack refused id=\(trimmed.prefix(8), privacy: .public) reason=\(ack.reason ?? "-", privacy: .public)"
+            )
+            return false
+        }
+        var cleared = false
+        if unacknowledgedMeshMessages.removeValue(forKey: trimmed) != nil {
+            persistQueue()
+            cleared = true
+        }
+        if attempts[trimmed] != nil {
+            attempts[trimmed]?.queued = false
+        }
+        let advanced = noteOptimisticPhase(.sent, messageId: trimmed)
+        if advanced {
+            PopopxMeshLog.route.notice(
+                "🛰 route=bridged_ack accepted id=\(trimmed.prefix(8), privacy: .public) queued_cleared=\(cleared ? 1 : 0, privacy: .public)"
+            )
+        }
+        return cleared || advanced
+    }
+
+    /// The far end's end-to-end receipt (`PPXREV1_ACK`), relayed back over Bluetooth or the public
+    /// network. The host may hand over the wire id (the shared message id); the pipeline row maps it
+    /// back to the router id the ledger was keyed under.
+    @discardableResult
+    public func recordRemoteDeliveryReceipt(messageId: String) -> Bool {
+        let trimmed = messageId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return markOptimisticDelivered(
+            messageId: resolvedRouterId(forWireId: trimmed),
+            source: "remote_receipt"
+        )
+    }
+
+    @discardableResult
+    private func markOptimisticDelivered(messageId: String, source: String) -> Bool {
+        let trimmed = messageId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        var cleared = false
+        if unacknowledgedMeshMessages.removeValue(forKey: trimmed) != nil {
+            persistQueue()
+            cleared = true
+        }
+        if attempts[trimmed] != nil {
+            attempts[trimmed]?.queued = false
+        }
+        let advanced = noteOptimisticPhase(.delivered, messageId: trimmed)
+        if advanced {
+            PopopxMeshLog.route.notice(
+                "✅✅ delivered source=\(source, privacy: .public) id=\(trimmed.prefix(8), privacy: .public) queued_cleared=\(cleared ? 1 : 0, privacy: .public)"
+            )
+        }
+        return cleared || advanced
+    }
+
+    private func resolvedRouterId(forWireId wireId: String) -> String {
+        if let routerId = sendPipelines[wireId]?.routerId?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !routerId.isEmpty {
+            return routerId
+        }
+        return wireId
     }
 
     // MARK: - Scenario B in-flight: the delivery-failure callback
@@ -1051,19 +1171,28 @@ public actor PopopxMessageRouter {
     }
 
     /// Records the peer's `BLE_ACK:<wire_id>` arrival from module 4. The first observation wins.
+    /// The direct-link ACK is also the end-to-end receipt for the send, so the optimistic ledger
+    /// advances to `delivered` (double tick) and any lingering queue entry is dropped.
     @discardableResult
     public func recordBLEPeerAck(wireId: String, at: Date? = nil) -> Bool {
         let trimmed = wireId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         var fields = ensureSendPipeline(wireId: trimmed)
-        guard fields.blePeerAckAt == nil else { return false }
-        let observedAt = at ?? clock.date()
-        fields.blePeerAckAt = observedAt
-        sendPipelines[trimmed] = fields
-        PopopxMeshLog.route.notice(
-            "\(fields.line(stage: .blePeerAck, detail: "ack_source=BLE_ACK_control_frame"), privacy: .public)"
+        var recorded = false
+        if fields.blePeerAckAt == nil {
+            let observedAt = at ?? clock.date()
+            fields.blePeerAckAt = observedAt
+            sendPipelines[trimmed] = fields
+            PopopxMeshLog.route.notice(
+                "\(fields.line(stage: .blePeerAck, detail: "ack_source=BLE_ACK_control_frame"), privacy: .public)"
+            )
+            recorded = true
+        }
+        let delivered = markOptimisticDelivered(
+            messageId: resolvedRouterId(forWireId: trimmed),
+            source: "ble_peer_ack"
         )
-        return true
+        return recorded || delivered
     }
 
     @discardableResult
@@ -1510,6 +1639,10 @@ public actor PopopxMessageRouter {
 
     private func clearObservationHandle() {
         observationTask = nil
+    }
+
+    private func clearEventHandle() {
+        eventTask = nil
     }
 
     /// Scenario A's first choice, shared by `send`, the failure re-route and the restore flush.

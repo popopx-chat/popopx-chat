@@ -20,9 +20,28 @@ import Foundation
 public enum PopopxMeshOptimisticPhase: String, Codable, Hashable, Sendable {
     /// Nothing took it yet: it is in the reconnect queue, or awaiting a carrier.
     case queued
-    /// A channel accepted it — Bluetooth directly, or flooded as a bridge carrier — but no chat
-    /// database row exists for it, so it still has to be flushed over SMP.
-    case carried
+    /// A Bluetooth carrier has carried it — directly, or a trusted relay took it over with a
+    /// `bridged_ack` — so the bubble shows a single tick.
+    case sent
+    /// The far end confirmed receipt — a Bluetooth delivery ACK or an end-to-end relay receipt —
+    /// so the bubble shows a double tick.
+    case delivered
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        switch raw {
+        case "queued": self = .queued
+        // Entries written before the phase split recorded every carrier handoff as `carried`.
+        case "carried", "sent": self = .sent
+        case "delivered": self = .delivered
+        default: self = .queued
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 public struct PopopxMeshOptimisticEntry: Codable, Hashable, Sendable {
@@ -112,8 +131,8 @@ public struct PopopxMeshOptimisticOutbox: Sendable {
         return true
     }
 
-    /// `carried` can follow `queued`, never the other way round: a channel that accepted the message
-    /// is not un-accepted by a later queue write.
+    /// Phases only move forward (`queued` → `sent` → `delivered`): a carrier that accepted the
+    /// message is not un-accepted by a later queue write, and a receipt is never taken back.
     @discardableResult
     public func note(_ phase: PopopxMeshOptimisticPhase, messageId: String, nowMs: Int64) throws -> Bool {
         lock.lock()
@@ -206,7 +225,8 @@ private extension PopopxMeshOptimisticPhase {
     var rank: Int {
         switch self {
         case .queued: 0
-        case .carried: 1
+        case .sent: 1
+        case .delivered: 2
         }
     }
 }

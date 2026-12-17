@@ -43,6 +43,20 @@ final class TestMutex: @unchecked Sendable {
     }
 }
 
+/// What the host hook saw, in order: one `(messageId, phase)` pair per ledger advance.
+final class OptimisticPhaseLog: @unchecked Sendable {
+    private let mutex = TestMutex()
+    private var items: [(messageId: String, phase: PopopxMeshOptimisticPhase)] = []
+
+    func append(_ messageId: String, _ phase: PopopxMeshOptimisticPhase) {
+        mutex.withLock { items.append((messageId, phase)) }
+    }
+
+    var all: [(messageId: String, phase: PopopxMeshOptimisticPhase)] {
+        mutex.withLock { items }
+    }
+}
+
 /// A `defer` body may not `await` on the toolchain the iOS CI job builds with, so async teardown that
 /// still has to run when an expectation throws goes through this instead of a `defer`.
 func withTeardown(_ body: () async throws -> Void, teardown: () async -> Void) async throws {
@@ -579,7 +593,9 @@ func makeRouterParts(
     queueURL: URL? = nil,
     recordsURL: URL? = nil,
     canFlushOutboundQueue: (@Sendable () -> Bool)? = nil,
-    optimisticOutbox: PopopxMeshOptimisticOutbox? = nil
+    optimisticOutbox: PopopxMeshOptimisticOutbox? = nil,
+    eventHub: PopopxMeshEventHub? = nil,
+    onOptimisticPhase: (@Sendable (String, PopopxMeshOptimisticPhase) -> Void)? = nil
 ) async -> (PopopxMessageRouter, RouterParts) {
     let core = FakeSMPCore()
     let outbound = FakeOutbound()
@@ -619,6 +635,8 @@ func makeRouterParts(
         queueURL: queueURL,
         recordsURL: recordsURL,
         optimisticOutbox: optimisticOutbox,
+        eventHub: eventHub,
+        onOptimisticPhase: onOptimisticPhase,
         canFlushOutboundQueue: canFlushOutboundQueue ?? { true }
     )
     let parts = RouterParts(
@@ -1416,8 +1434,8 @@ struct PopopxMessageRouterTests {
         #expect(try outbox.entries(nowMs: nowMs).count == 1, "a retry of one send is not a second bubble")
     }
 
-    @Test("optimistic outbox: a mesh send moves its entry to carried, and never back")
-    func meshSendNotesCarriedPhase() async throws {
+    @Test("optimistic outbox: a mesh send moves its entry to sent, and never back")
+    func meshSendNotesSentPhase() async throws {
         let sandbox = try MeshTestSandbox()
         defer { sandbox.reset() }
         let directory = FileManager.default.temporaryDirectory
@@ -1451,11 +1469,142 @@ struct PopopxMessageRouterTests {
             PopopxOutboundMessage(messageId: "opt-carried", target: .contactId(161), text: "over the radio")
         )
         #expect(routed.outcome == .meshSent(peerMeshPublicKeyHex: hex))
-        #expect(try outbox.entries(contactId: 161, nowMs: nowMs).first?.phase == .carried)
+        #expect(try outbox.entries(contactId: 161, nowMs: nowMs).first?.phase == .sent)
         #expect(try outbox.entries(nowMs: nowMs).count == 1, "the verdict updates the row, it does not add one")
         // A later queue write cannot un-accept a radio that already took the message.
         #expect(try !outbox.note(.queued, messageId: "opt-carried", nowMs: nowMs))
-        #expect(try outbox.entries(nowMs: nowMs).first?.phase == .carried)
+        #expect(try outbox.entries(nowMs: nowMs).first?.phase == .sent)
+    }
+
+    @Test("optimistic outbox: queued → sent → delivered, the hook fires, and a reload keeps delivered")
+    func optimisticPhasesAdvanceAndPersistAcrossReload() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-router-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent(PopopxMeshOptimisticOutbox.fileName)
+        let outbox = PopopxMeshOptimisticOutbox(fileURL: fileURL)
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("de04")
+        try await bindAsContact(store, hex: hex, tempConnId: 863, contactId: 163)
+        let phases = OptimisticPhaseLog()
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: false,
+            reachable: [hex],
+            optimisticOutbox: outbox,
+            onOptimisticPhase: { messageId, phase in phases.append(messageId, phase) }
+        )
+        defer { parts.openLatches() }
+        await router.start()
+        try await withTeardown {
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+            _ = try outbox.append(
+                PopopxMeshOptimisticEntry(
+                    messageId: "opt-stage",
+                    contactId: 163,
+                    text: "clock → tick → tick tick",
+                    localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: nowMs, tail: 5),
+                    createdAtMs: nowMs,
+                    updatedAtMs: nowMs
+                ),
+                nowMs: nowMs
+            )
+            #expect(try outbox.entries(nowMs: nowMs).first?.phase == .queued, "the tap-time row is a clock")
+
+            let routed = await router.send(
+                PopopxOutboundMessage(messageId: "opt-stage", target: .contactId(163), text: "clock → tick → tick tick")
+            )
+            #expect(routed.outcome == .meshSent(peerMeshPublicKeyHex: hex))
+            #expect(try outbox.entries(nowMs: nowMs).first?.phase == .sent, "a radio took it: single tick")
+            #expect(await router.pendingMessageCount == 0, "the BLE send leaves no SMP retry behind")
+
+            // The peer's BLE_ACK reaches module 4 and is relayed to the router's confirmation handler.
+            await parts.judge.deliverConfirmation(messageId: "opt-stage")
+            #expect(try outbox.entries(nowMs: nowMs).first?.phase == .delivered, "receipt: double tick")
+            #expect(phases.all.map(\.messageId) == ["opt-stage", "opt-stage"])
+            #expect(phases.all.map(\.phase) == [.sent, .delivered])
+
+            // A fresh ledger over the same file (reload / cold start) still reads delivered.
+            let reloaded = PopopxMeshOptimisticOutbox(fileURL: fileURL)
+            #expect(try reloaded.entries(nowMs: nowMs).first?.phase == .delivered)
+            #expect(try !reloaded.note(.sent, messageId: "opt-stage", nowMs: nowMs), "a receipt is never taken back")
+        } teardown: {
+            await router.stop()
+        }
+    }
+
+    @Test("optimistic outbox: BLE-sent message is not re-sent over SMP on restore, pure queued still flushes")
+    func bleSentMessageIsNotFlushedOnNetworkRestore() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-router-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outbox = PopopxMeshOptimisticOutbox(
+            fileURL: directory.appendingPathComponent(PopopxMeshOptimisticOutbox.fileName)
+        )
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("de05")
+        try await bindAsContact(store, hex: hex, tempConnId: 864, contactId: 164)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: false,
+            reachable: [hex],
+            ackInTime: true,
+            optimisticOutbox: outbox
+        )
+        defer { parts.openLatches() }
+        await router.start()
+        try await withTeardown {
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+            for (index, id) in ["opt-ble", "opt-pure"].enumerated() {
+                _ = try outbox.append(
+                    PopopxMeshOptimisticEntry(
+                        messageId: id,
+                        contactId: 164,
+                        text: "text of \(id)",
+                        localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: nowMs, tail: index),
+                        createdAtMs: nowMs,
+                        updatedAtMs: nowMs
+                    ),
+                    nowMs: nowMs
+                )
+            }
+
+            // 1. Peer reachable: the radio carries the first message; it must not wait in the SMP queue.
+            let ble = await router.send(
+                PopopxOutboundMessage(messageId: "opt-ble", target: .contactId(164), text: "text of opt-ble")
+            )
+            #expect(ble.outcome == .meshSent(peerMeshPublicKeyHex: hex))
+            #expect(await router.pendingMessageCount == 0)
+            #expect(try outbox.entries(nowMs: nowMs).first(where: { $0.messageId == "opt-ble" })?.phase == .sent)
+
+            // 2. Peer out of range and no bridge carrier: the second message is only locally queued.
+            await parts.judge.setReachable([])
+            let pure = await router.send(
+                PopopxOutboundMessage(messageId: "opt-pure", target: .contactId(164), text: "text of opt-pure")
+            )
+            #expect(pure.outcome == .queuedOffline(.peerUnreachable))
+            #expect(await router.pendingMessageCount == 1)
+            #expect(try outbox.entries(nowMs: nowMs).first(where: { $0.messageId == "opt-pure" })?.phase == .queued)
+            #expect(await parts.outbound.sentMessageIds == ["opt-ble"], "the radio carried only the first")
+
+            // 3. Restore the public network: the path edge flushes only the pure-queued message.
+            await parts.network.setConnected(true)
+            try await settled { await router.pendingMessageCount == 0 }
+            #expect(await parts.core.flushRequests.map(\.messageId) == ["opt-pure"],
+                    "flushTextOverSMP is called for the pure-queued id only")
+            #expect(await parts.core.sentMessageIds == ["opt-pure"],
+                    "the BLE-sent id is never handed to the public network")
+            #expect(!(await parts.core.sentMessageIds.contains("opt-ble")))
+            #expect(!(await parts.core.flushRequests.contains(where: { $0.messageId == "opt-ble" })))
+            #expect(try outbox.entries(nowMs: nowMs).first(where: { $0.messageId == "opt-ble" })?.phase == .sent)
+            #expect(try !outbox.contains(messageId: "opt-pure"), "the flushed row is owned by the database now")
+        } teardown: {
+            await router.stop()
+        }
     }
 
     @Test("optimistic outbox: an acknowledged SMP send drops the entry, a refusal drops it too")
@@ -1510,7 +1659,7 @@ struct PopopxMessageRouterTests {
                 text: "no route at all",
                 localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: nowMs, tail: 4),
                 createdAtMs: nowMs,
-                phase: .carried,
+                phase: .sent,
                 updatedAtMs: nowMs
             ),
             nowMs: nowMs
