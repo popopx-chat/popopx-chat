@@ -877,6 +877,21 @@ final class ChatModel: ObservableObject {
         ciIM.reversedChatItems.firstIndex(where: { $0.id == cItem.id })
     }
 
+    /// Drops the in-memory rows synthesized from the persisted inbox ledger once the main SMP copy
+    /// with the same shared message id lands (the database row replaces them).
+    func removeSyntheticChatItems(sharedMessageId: String) {
+        let key = sharedMessageId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return }
+        var models: [ItemsModel] = [im]
+        if let secondaryIM { models.append(secondaryIM) }
+        for itemsModel in models {
+            itemsModel.reversedChatItems.removeAll { item in
+                item.id < 0 &&
+                    item.meta.itemSharedMsgId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key
+            }
+        }
+    }
+
     func removeChatItem(_ cInfo: ChatInfo, _ cItem: ChatItem) {
         // update chat list
         if cInfo.groupChatScope() == nil {

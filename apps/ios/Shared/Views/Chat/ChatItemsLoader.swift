@@ -50,8 +50,17 @@ func apiLoadMessages(
         if im.secondaryIMFilter == nil && chatModel.getChat(chat.id) == nil {
             chatModel.addChat(chat)
         }
+        let initialItems: [ChatItem] = chat.chatItems.reversed()
+        var restoredInitial: [ChatItem] = []
+        if chat.chatInfo.chatType == .direct && im.secondaryIMFilter == nil {
+            restoredInitial = await popopxRestoredSyntheticChatItems(
+                contactId: chat.chatInfo.apiId,
+                existingItems: initialItems
+            )
+        }
+        let mergedInitial = popopxMergeRestoredChatItems(restoredInitial, into: initialItems)
         await MainActor.run {
-            im.reversedChatItems = chat.chatItems.reversed()
+            im.reversedChatItems = mergedInitial
             if im.secondaryIMFilter == nil {
                 chatModel.updateChatInfo(chat.chatInfo)
             }
@@ -123,10 +132,18 @@ func apiLoadMessages(
         newItems.insert(contentsOf: chat.chatItems, at: itemIndex)
         newSplits.insert(chat.chatItems.last!.id, at: splitIndex)
         let newReversed: [ChatItem] = newItems.reversed()
+        var restoredAround: [ChatItem] = []
+        if chat.chatInfo.chatType == .direct && im.secondaryIMFilter == nil {
+            restoredAround = await popopxRestoredSyntheticChatItems(
+                contactId: chat.chatInfo.apiId,
+                existingItems: newReversed
+            )
+        }
+        let mergedReversed = popopxMergeRestoredChatItems(restoredAround, into: newReversed)
         let orderedSplits = newSplits
         await MainActor.run {
             if chatWasSwitched(chat, pagination, openAroundItemId) { return }
-            im.reversedChatItems = newReversed
+            im.reversedChatItems = mergedReversed
             im.chatState.splits = orderedSplits
             im.chatState.unreadAfterItemId = chat.chatItems.last!.id
             im.chatState.totalAfter = navInfo.afterTotal

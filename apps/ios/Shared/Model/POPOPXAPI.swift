@@ -3179,13 +3179,22 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     PopopxMeshBridgeProductionDelivery.discardInboundCarrier(cInfo, itemId: cItem.id)
                     continue
                 }
+                let relayContactId = cInfo.apiId
+                let target = await PopopxMeshBridgeInboundRouting.target(
+                    opened: opened,
+                    relayContactId: relayContactId,
+                    resolveSenderContactId: { hex in
+                        await IdentityMappingStore.shared.resolveContactId(forMeshPublicKeyHex: hex)
+                    }
+                )
+                let attributedContactId = target.contactId
                 if let replyBeacon = opened.replyBeacon {
                     let cached = await PopopxMeshReverseHost.shared.cacheReplyBeacon(
                         replyBeacon,
-                        contactId: cInfo.apiId
+                        contactId: attributedContactId
                     )
                     PopopxMeshLog.bridge.notice(
-                        "PPXBRG1: reply_beacon beacon=\(replyBeacon.beaconId.prefix(8), privacy: .public) contact=\(cInfo.apiId, privacy: .public) cached=\(cached ? 1 : 0, privacy: .public)"
+                        "PPXBRG1: reply_beacon beacon=\(replyBeacon.beaconId.prefix(8), privacy: .public) contact=\(attributedContactId, privacy: .public) relay_contact=\(relayContactId, privacy: .public) cached=\(cached ? 1 : 0, privacy: .public)"
                     )
                 }
                 guard await PopopxSharedMessageDeduplicator.shared.claim(id: carrier.messageId) else {
@@ -3193,6 +3202,65 @@ func processReceivedMsg(_ res: ChatEvent) async {
                         "PPXBRG1: duplicate dropped msg_uuid=\(carrier.messageId, privacy: .public) by PopopxSharedMessageDeduplicator"
                     )
                     PopopxMeshBridgeProductionDelivery.discardInboundCarrier(cInfo, itemId: cItem.id)
+                    continue
+                }
+                if target.isOriginalSender,
+                   let senderPublicKey = opened.senderPublicKey,
+                   let targetChat = await MainActor.run(body: {
+                       ChatModel.shared.getContactChat(attributedContactId)
+                   }) {
+                    let targetChatInfo = targetChat.chatInfo
+                    let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
+                        contactId: relayContactId,
+                        itemId: cItem.id
+                    )
+                    let receivedAtMs = Int64(Date().timeIntervalSince1970 * 1_000)
+                    let localItemId = receivedAtMs * -1_000 - Int64.random(in: 0..<1_000)
+                    let entry = PopopxMeshSyntheticInboxMessage(
+                        localItemId: localItemId,
+                        messageId: carrier.messageId,
+                        text: opened.text,
+                        senderPublicKey: senderPublicKey,
+                        receivedAtMs: receivedAtMs
+                    )
+                    var persisted = false
+                    do {
+                        persisted = try PopopxMeshSyntheticInboxStore().append(entry)
+                    } catch {
+                        persisted = false
+                    }
+                    if !persisted {
+                        PopopxMeshLog.bridge.warning(
+                            "PPXBRG1: synthetic inbox persist failed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public)"
+                        )
+                    }
+                    let routed = await MainActor.run { () -> ChatItem in
+                        let createdAt = Date(timeIntervalSince1970: Double(receivedAtMs) / 1_000)
+                        var meta = CIMeta.getSample(
+                            localItemId,
+                            createdAt,
+                            opened.text,
+                            .rcvNew,
+                            deletable: false,
+                            editable: false
+                        )
+                        meta.itemSharedMsgId = carrier.messageId
+                        let item = ChatItem(
+                            chatDir: .directRcv,
+                            meta: meta,
+                            content: .rcvMsgContent(msgContent: .text(opened.text))
+                        )
+                        if active(user) {
+                            ChatModel.shared.addChatItem(targetChatInfo, item)
+                        }
+                        return item
+                    }
+                    if routed.showNotification {
+                        await NtfManager.shared.notifyMessageReceived(user, targetChatInfo, routed)
+                    }
+                    PopopxMeshLog.bridge.notice(
+                        "PPXBRG1: routed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) sender_contact=\(attributedContactId, privacy: .public) relay_contact=\(relayContactId, privacy: .public) item=\(cItem.id, privacy: .public) cleaned=\(cleaned ? 1 : 0, privacy: .public) persisted=\(persisted ? 1 : 0, privacy: .public) plaintext_bytes=\(opened.text.utf8.count, privacy: .public)"
+                    )
                     continue
                 }
                 let openedText = opened.text
@@ -3210,10 +3278,21 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if let sharedMsgId = rawSharedMsgId, !sharedMsgId.isEmpty {
                     let claimed = await PopopxSharedMessageDeduplicator.shared.claim(id: sharedMsgId)
+                    let syntheticStore = PopopxMeshSyntheticInboxStore()
+                    let reverseStore = PopopxMeshReverseInboxStore()
+                    let synthetic = syntheticStore.contains(messageId: sharedMsgId)
+                        || reverseStore.contains(messageId: sharedMsgId)
+                    if synthetic {
+                        _ = try? syntheticStore.remove(messageId: sharedMsgId)
+                        _ = try? reverseStore.remove(messageId: sharedMsgId)
+                        await MainActor.run {
+                            m.removeSyntheticChatItems(sharedMessageId: sharedMsgId)
+                        }
+                    }
                     PopopxMeshLog.route.notice(
-                        "PopopxMessageRouter 🔗 SMP inbound shared_msg_id=\(sharedMsgId.prefix(8), privacy: .public) item=\(cItem.id, privacy: .public) duplicate=\(claimed ? 0 : 1, privacy: .public) by PopopxSharedMessageDeduplicator"
+                        "PopopxMessageRouter 🔗 SMP inbound shared_msg_id=\(sharedMsgId.prefix(8), privacy: .public) item=\(cItem.id, privacy: .public) duplicate=\(claimed ? 0 : 1, privacy: .public) synthetic=\(synthetic ? 1 : 0, privacy: .public) by PopopxSharedMessageDeduplicator"
                     )
-                    guard claimed else { continue }
+                    guard claimed || synthetic else { continue }
                 }
             }
             let dedupID = appChatItemDedupID(user: user, chatInfo: cInfo, item: cItem)
@@ -4882,6 +4961,92 @@ enum PopopxMeshBridgeProductionDelivery {
     }
 }
 
+/// Rebuilds synthetic rows persisted in the reverse/synthetic inbox ledgers for `contactId` whose
+/// shared message id is not present in the loaded main-database items. Called after a `.initial`
+/// or `.around` reload replaces the in-memory timeline.
+func popopxRestoredSyntheticChatItems(
+    contactId: Int64,
+    existingItems: [ChatItem]
+) async -> [ChatItem] {
+    func normalizedKey(_ id: String?) -> String? {
+        let trimmed = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed.lowercased()
+    }
+    let existingSet = Set(existingItems.compactMap { normalizedKey($0.meta.itemSharedMsgId) })
+    let reverseStore = PopopxMeshReverseInboxStore()
+    let bridgeStore = PopopxMeshSyntheticInboxStore()
+    let reverseMessages = (try? reverseStore.messages()) ?? []
+    let bridgeMessages = (try? bridgeStore.messages()) ?? []
+    let entries = reverseMessages.map(PopopxMeshSyntheticInboxMessage.init) + bridgeMessages
+    var resolved: [String: Int64] = [:]
+    var attempted: Set<String> = []
+    for entry in entries {
+        guard let hex = entry.senderMeshPublicKeyHex, attempted.insert(hex).inserted else { continue }
+        if let id = await IdentityMappingStore.shared.resolveContactId(forMeshPublicKeyHex: hex) {
+            resolved[hex] = id
+        }
+    }
+    // A copy loaded from the main database takes over from the ledger entry with the same shared id.
+    for message in reverseMessages {
+        guard let id = normalizedKey(message.messageId), existingSet.contains(id),
+              resolved[message.senderMeshPublicKeyHex] == contactId
+        else { continue }
+        _ = try? reverseStore.remove(messageId: message.messageId)
+    }
+    for message in bridgeMessages {
+        guard let id = normalizedKey(message.messageId), existingSet.contains(id),
+              let hex = message.senderMeshPublicKeyHex, resolved[hex] == contactId
+        else { continue }
+        _ = try? bridgeStore.remove(messageId: message.messageId)
+    }
+    let pending = PopopxMeshSyntheticInboxReconciler.pendingRestore(
+        messages: entries,
+        contactId: contactId,
+        resolveSenderContactId: { resolved[$0] },
+        existingSharedMessageIds: existingSet
+    )
+    return pending.map { entry in
+        let createdAt = Date(timeIntervalSince1970: Double(entry.receivedAtMs) / 1_000)
+        var meta = CIMeta.getSample(
+            entry.localItemId,
+            createdAt,
+            entry.text,
+            .rcvRead,
+            deletable: false,
+            editable: false
+        )
+        meta.itemSharedMsgId = entry.messageId
+        return ChatItem(
+            chatDir: .directRcv,
+            meta: meta,
+            content: .rcvMsgContent(msgContent: .text(entry.text))
+        )
+    }
+}
+
+/// Inserts restored synthetic rows into a newest-first timeline at their timestamp position,
+/// skipping ids and shared message ids already present.
+func popopxMergeRestoredChatItems(_ restored: [ChatItem], into reversedItems: [ChatItem]) -> [ChatItem] {
+    guard !restored.isEmpty else { return reversedItems }
+    func normalizedKey(_ id: String?) -> String? {
+        let trimmed = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed.lowercased()
+    }
+    var merged = reversedItems
+    var existingIds = Set(merged.map(\.id))
+    var existingSharedIds = Set(merged.compactMap { normalizedKey($0.meta.itemSharedMsgId) })
+    for item in restored.sorted(by: { $0.meta.itemTs < $1.meta.itemTs }) {
+        let sharedKey = normalizedKey(item.meta.itemSharedMsgId)
+        guard !existingIds.contains(item.id) else { continue }
+        if let sharedKey, existingSharedIds.contains(sharedKey) { continue }
+        let index = merged.firstIndex(where: { $0.meta.itemTs <= item.meta.itemTs }) ?? merged.count
+        merged.insert(item, at: index)
+        existingIds.insert(item.id)
+        if let sharedKey { existingSharedIds.insert(sharedKey) }
+    }
+    return merged
+}
+
 // MARK: - Reverse Mesh Bridge host
 
 /// App-side owner of the reverse bridge roles: island beacon registry/receiver, remote reply beacon
@@ -5286,7 +5451,7 @@ actor PopopxMeshReverseHost {
             }
             if chat.chatItems.contains(where: { $0.id == message.localItemId }) { return }
             let createdAt = Date(timeIntervalSince1970: Double(message.receivedAtMs) / 1_000)
-            let meta = CIMeta.getSample(
+            var meta = CIMeta.getSample(
                 message.localItemId,
                 createdAt,
                 message.text,
@@ -5294,6 +5459,7 @@ actor PopopxMeshReverseHost {
                 deletable: false,
                 editable: false
             )
+            meta.itemSharedMsgId = message.messageId
             let item = ChatItem(
                 chatDir: .directRcv,
                 meta: meta,
