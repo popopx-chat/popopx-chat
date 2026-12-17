@@ -2891,6 +2891,10 @@ private func getUserChatDataAsync(keepingChatId: String?) async throws {
             tm.userTags = tags
             tm.updateChatTags(m.chats)
         }
+        // The chat list shows previews of rows that are already in the database, so the owner map is
+        // rebuilt once the chats exist: an unswept copy would otherwise sit in a preview until the user
+        // opened one of the two chats that render it.
+        await PopopxDuplicateInboundFilter.shared.refresh()
         await loadBadgeStateAsync(userId)
     } else {
         await MainActor.run {
@@ -3210,10 +3214,6 @@ func processReceivedMsg(_ res: ChatEvent) async {
                        ChatModel.shared.getContactChat(attributedContactId)
                    }) {
                     let targetChatInfo = targetChat.chatInfo
-                    let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
-                        contactId: relayContactId,
-                        itemId: cItem.id
-                    )
                     let receivedAtMs = Int64(Date().timeIntervalSince1970 * 1_000)
                     let localItemId = receivedAtMs * -1_000 - Int64.random(in: 0..<1_000)
                     let entry = PopopxMeshSyntheticInboxMessage(
@@ -3224,45 +3224,54 @@ func processReceivedMsg(_ res: ChatEvent) async {
                         receivedAtMs: receivedAtMs,
                         targetContactId: attributedContactId
                     )
-                    var persisted = false
-                    do {
-                        persisted = try PopopxMeshSyntheticInboxStore().append(entry)
-                    } catch {
-                        persisted = false
-                    }
-                    if !persisted {
-                        PopopxMeshLog.bridge.warning(
-                            "PPXBRG1: synthetic inbox persist failed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public)"
-                        )
-                    }
-                    let routed = await MainActor.run { () -> ChatItem in
-                        let createdAt = Date(timeIntervalSince1970: Double(receivedAtMs) / 1_000)
-                        var meta = CIMeta.getSample(
-                            localItemId,
-                            createdAt,
-                            opened.text,
-                            .rcvNew,
-                            deletable: false,
-                            editable: false
-                        )
-                        meta.itemSharedMsgId = carrier.messageId
-                        let item = ChatItem(
-                            chatDir: .directRcv,
-                            meta: meta,
-                            content: .rcvMsgContent(msgContent: .text(opened.text))
-                        )
-                        if active(user) {
-                            ChatModel.shared.addChatItem(targetChatInfo, item)
+                    // The ledger is drawn before the row: an entry-less bubble is the one state that
+                    // loses twice, because the reload has nothing left to rebuild it from and the main
+                    // copy of the same message, arriving later in the duplicate contact, no longer
+                    // recognises it as a copy. Without the entry the carrier stays where it landed —
+                    // the wrong chat is a worse conversation, a vanished reply is a worse app.
+                    if PopopxMeshSyntheticInboxJournal.journalled(entry, in: PopopxMeshSyntheticInboxStore()) {
+                        await MainActor.run {
+                            PopopxDuplicateInboundFilter.shared.note(
+                                owner: attributedContactId,
+                                messageId: carrier.messageId
+                            )
                         }
-                        return item
+                        let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
+                            contactId: relayContactId,
+                            itemId: cItem.id
+                        )
+                        let routed = await MainActor.run { () -> ChatItem in
+                            let createdAt = Date(timeIntervalSince1970: Double(receivedAtMs) / 1_000)
+                            var meta = CIMeta.getSample(
+                                localItemId,
+                                createdAt,
+                                opened.text,
+                                .rcvNew,
+                                deletable: false,
+                                editable: false
+                            )
+                            meta.itemSharedMsgId = carrier.messageId
+                            let item = ChatItem(
+                                chatDir: .directRcv,
+                                meta: meta,
+                                content: .rcvMsgContent(msgContent: .text(opened.text))
+                            )
+                            if active(user) {
+                                ChatModel.shared.addChatItem(targetChatInfo, item)
+                            }
+                            return item
+                        }
+                        if routed.showNotification {
+                            await NtfManager.shared.notifyMessageReceived(user, targetChatInfo, routed)
+                        }
+                        PopopxMeshLog.bridge.notice(
+                            "PPXBRG1: routed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) sender_contact=\(attributedContactId, privacy: .public) relay_contact=\(relayContactId, privacy: .public) item=\(cItem.id, privacy: .public) cleaned=\(cleaned ? 1 : 0, privacy: .public) plaintext_bytes=\(opened.text.utf8.count, privacy: .public)"
+                        )
+                        continue
                     }
-                    if routed.showNotification {
-                        await NtfManager.shared.notifyMessageReceived(user, targetChatInfo, routed)
-                    }
-                    PopopxMeshLog.bridge.notice(
-                        "PPXBRG1: routed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) sender_contact=\(attributedContactId, privacy: .public) relay_contact=\(relayContactId, privacy: .public) item=\(cItem.id, privacy: .public) cleaned=\(cleaned ? 1 : 0, privacy: .public) persisted=\(persisted ? 1 : 0, privacy: .public) plaintext_bytes=\(opened.text.utf8.count, privacy: .public)"
+                    PopopxMeshLog.bridge.warning(
+                        "PPXBRG1: synthetic inbox write failed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) — carrier kept in relay chat contact=\(relayContactId, privacy: .public)"
                     )
-                    continue
                 }
                 let openedText = opened.text
                 PopopxMeshLog.bridge.notice(
@@ -3285,7 +3294,12 @@ func processReceivedMsg(_ res: ChatEvent) async {
                         messageId: sharedMsgId,
                         inboundContactId: cInfo.apiId,
                         syntheticStore: syntheticStore,
-                        reverseStore: reverseStore
+                        reverseStore: reverseStore,
+                        resolveOwner: await popopxLedgerOwnerResolver(
+                            messageId: sharedMsgId,
+                            syntheticStore: syntheticStore,
+                            reverseStore: reverseStore
+                        )
                     )
                     let synthetic = merge.matched
                     if merge.shouldRemoveSyntheticRows {
@@ -4987,59 +5001,221 @@ enum PopopxMeshBridgeProductionDelivery {
     }
 }
 
-/// Rebuilds synthetic rows persisted in the reverse/synthetic inbox ledgers for `contactId` whose
-/// shared message id is not present in the loaded main-database items. Called after a `.initial`
-/// or `.around` reload replaces the in-memory timeline.
-func popopxRestoredSyntheticChatItems(
-    contactId: Int64,
-    existingItems: [ChatItem]
-) async -> [ChatItem] {
-    func normalizedKey(_ id: String?) -> String? {
-        let trimmed = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? nil : trimmed.lowercased()
+// MARK: - Duplicate inbound copy filter
+
+/// The redundant copies of a mesh-routed reply are dropped where they arrive (`.newChatItems`), but a
+/// row stored before that gate exists keeps rendering: nothing revisits a database row once it is in,
+/// which is how the same reply ended up in `QA-AND2` and in the duplicate contact at once. This publishes
+/// the same ledger criterion to the places rows are shown, so the timeline, the chat-list preview and the
+/// banner hide a copy that belongs to another contact whether or not the cleanup delete ever lands.
+@MainActor
+final class PopopxDuplicateInboundFilter: ObservableObject {
+    static let shared = PopopxDuplicateInboundFilter()
+
+    /// normalized shared message id -> the chat the ledgers say renders that row
+    @Published private(set) var owners: [String: Int64] = [:]
+
+    private init() {}
+
+    func publish(_ owners: [String: Int64]) {
+        if owners != self.owners { self.owners = owners }
     }
-    let existingSet = Set(existingItems.compactMap { normalizedKey($0.meta.itemSharedMsgId) })
+
+    /// Rebuilds the map for the rows that render without a chat being opened: the chat list on start,
+    /// where an unswept copy would sit in the preview until the user scrolls into one of the chats.
+    func refresh() async {
+        let snapshot = await popopxSyntheticInboxSnapshot()
+        let live = await MainActor.run { popopxDirectContactIds() }
+        publish(
+            popopxDuplicateOwners(
+                snapshot.entries,
+                resolveOwner: popopxLedgerOwnerResolver(resolved: snapshot.resolved, liveContactIds: live)
+            )
+        )
+    }
+
+    /// Adds one journalled row to the map without re-reading the ledgers, so a reply that arrives while
+    /// the user is in the other conversation is already suppressed there when the list repaints.
+    func note(owner: Int64, messageId: String) {
+        let key = PopopxMeshSyntheticInboxStore.key(messageId)
+        guard !key.isEmpty, owners[key] != owner else { return }
+        var next = owners
+        next[key] = owner
+        owners = next
+    }
+
+    func hides(_ chatInfo: ChatInfo, _ item: ChatItem) -> Bool {
+        guard chatInfo.chatType == .direct, !item.chatDir.sent else { return false }
+        let key = PopopxMeshSyntheticInboxStore.key(item.meta.itemSharedMsgId ?? "")
+        guard !key.isEmpty, let owner = owners[key], owner != chatInfo.apiId else { return false }
+        return true
+    }
+}
+
+/// The contact ids the user currently has a direct chat with.
+@MainActor
+private func popopxDirectContactIds() -> Set<Int64> {
+    var ids: Set<Int64> = []
+    for chat in ChatModel.shared.chats {
+        guard case let .direct(contact) = chat.chatInfo else { continue }
+        ids.insert(contact.contactId)
+    }
+    return ids
+}
+
+/// The app's owner rule: what the ledger says, limited to the chats the user still has.
+///
+/// An entry whose chat was deleted suppresses nothing, because after that deletion the duplicate contact
+/// holds the only rendering the message has left.
+private func popopxLedgerOwnerResolver(
+    resolved: [String: Int64],
+    liveContactIds: Set<Int64>
+) -> (PopopxMeshSyntheticInboxMessage) -> Int64? {
+    { entry in
+        guard let owner = PopopxMeshSyntheticInboxReconciler.owner(
+            of: entry,
+            resolveSenderContactId: { resolved[$0] }
+        ) else { return nil }
+        return liveContactIds.contains(owner) ? owner : nil
+    }
+}
+
+/// The same rule for one message, on the inbound path, where reading every ledger entry and resolving
+/// every sender key per message would cost more than the message itself. Only an entry written before
+/// `targetContactId` existed needs the binding, so the lookup is bounded to those.
+private func popopxLedgerOwnerResolver(
+    messageId: String,
+    syntheticStore: PopopxMeshSyntheticInboxStore,
+    reverseStore: PopopxMeshReverseInboxStore
+) async -> (PopopxMeshSyntheticInboxMessage) -> Int64? {
+    let entries = [
+        syntheticStore.message(messageId: messageId),
+        reverseStore.message(messageId: messageId).map(PopopxMeshSyntheticInboxMessage.init)
+    ].compactMap { $0 }
+    var resolved: [String: Int64] = [:]
+    for entry in entries where entry.targetContactId == nil {
+        guard let hex = entry.senderMeshPublicKeyHex, resolved[hex] == nil else { continue }
+        if let contactId = await IdentityMappingStore.shared.resolveContactId(forMeshPublicKeyHex: hex) {
+            resolved[hex] = contactId
+        }
+    }
+    let live = await MainActor.run { popopxDirectContactIds() }
+    return popopxLedgerOwnerResolver(resolved: resolved, liveContactIds: live)
+}
+
+/// The published map form of the owner rule: normalized shared message id -> the chat that renders the row.
+private func popopxDuplicateOwners(
+    _ entries: [PopopxMeshSyntheticInboxMessage],
+    resolveOwner: (PopopxMeshSyntheticInboxMessage) -> Int64?
+) -> [String: Int64] {
+    var owners: [String: Int64] = [:]
+    for entry in entries {
+        let key = PopopxMeshSyntheticInboxStore.key(entry.messageId)
+        guard !key.isEmpty, let owner = resolveOwner(entry) else { continue }
+        owners[key] = owner
+    }
+    return owners
+}
+
+private struct PopopxSyntheticInboxSnapshot: Sendable {
+    let reverseStore: PopopxMeshReverseInboxStore
+    let bridgeStore: PopopxMeshSyntheticInboxStore
+    let reverseMessages: [PopopxMeshReverseReceivedMessage]
+    let bridgeMessages: [PopopxMeshSyntheticInboxMessage]
+    /// mesh public key hex -> contact bound to it, for the legacy entries that predate `targetContactId`
+    let resolved: [String: Int64]
+
+    var entries: [PopopxMeshSyntheticInboxMessage] {
+        reverseMessages.map(PopopxMeshSyntheticInboxMessage.init) + bridgeMessages
+    }
+}
+
+/// Reads both ledgers and resolves the sender keys they need, once, so the reload overlay and the
+/// duplicate sweep never disagree by reading two different versions of the same file.
+private func popopxSyntheticInboxSnapshot() async -> PopopxSyntheticInboxSnapshot {
     let reverseStore = PopopxMeshReverseInboxStore()
     let bridgeStore = PopopxMeshSyntheticInboxStore()
     let reverseMessages = (try? reverseStore.messages()) ?? []
     let bridgeMessages = (try? bridgeStore.messages()) ?? []
-    let entries = reverseMessages.map(PopopxMeshSyntheticInboxMessage.init) + bridgeMessages
     var resolved: [String: Int64] = [:]
     var attempted: Set<String> = []
-    for entry in entries {
+    // `owner(of:)` consults the binding only when no target was recorded, so current entries cost nothing.
+    for entry in reverseMessages.map(PopopxMeshSyntheticInboxMessage.init) + bridgeMessages
+    where entry.targetContactId == nil {
         guard let hex = entry.senderMeshPublicKeyHex, attempted.insert(hex).inserted else { continue }
-        if let id = await IdentityMappingStore.shared.resolveContactId(forMeshPublicKeyHex: hex) {
-            resolved[hex] = id
+        if let contactId = await IdentityMappingStore.shared.resolveContactId(forMeshPublicKeyHex: hex) {
+            resolved[hex] = contactId
         }
     }
-    func restoredOwner(_ entry: PopopxMeshSyntheticInboxMessage) -> Int64? {
-        if let targetContactId = entry.targetContactId { return targetContactId }
-        guard let hex = entry.senderMeshPublicKeyHex else { return nil }
-        return resolved[hex]
+    return PopopxSyntheticInboxSnapshot(
+        reverseStore: reverseStore,
+        bridgeStore: bridgeStore,
+        reverseMessages: reverseMessages,
+        bridgeMessages: bridgeMessages,
+        resolved: resolved
+    )
+}
+
+func normalizedSharedMessageId(_ messageId: String?) -> String? {
+    let key = PopopxMeshSyntheticInboxStore.key(messageId ?? "")
+    return key.isEmpty ? nil : key
+}
+
+struct PopopxDirectChatReload {
+    /// synthetic rows the ledgers still owe this chat
+    var restored: [ChatItem] = []
+    /// rows this chat loaded that another contact's ledger owns: hidden from the timeline here, and
+    /// deleted so the list preview and the unread badge follow
+    var duplicates: [ChatItem] = []
+    /// the owner map to publish for the preview and notification gates
+    var ledgerOwners: [String: Int64] = [:]
+}
+
+/// Rebuilds synthetic rows persisted in the reverse/synthetic inbox ledgers for `contactId` whose
+/// shared message id is not present in the loaded main-database items, and reports the loaded rows that
+/// those ledgers assign to a different contact. Called after a `.initial` or `.around` reload replaces
+/// the in-memory timeline.
+func popopxReloadSyntheticInbox(
+    contactId: Int64,
+    existingItems: [ChatItem]
+) async -> PopopxDirectChatReload {
+    let snapshot = await popopxSyntheticInboxSnapshot()
+    let existingSet = Set(existingItems.compactMap { normalizedSharedMessageId($0.meta.itemSharedMsgId) })
+    let live = await MainActor.run { popopxDirectContactIds() }
+    let resolveOwner = popopxLedgerOwnerResolver(resolved: snapshot.resolved, liveContactIds: live)
+    let owners = popopxDuplicateOwners(snapshot.entries, resolveOwner: resolveOwner)
+    let copies = PopopxMeshSyntheticInboxReconciler.crossContactCopies(
+        messages: snapshot.entries,
+        contactId: contactId,
+        resolveOwner: resolveOwner,
+        loadedSharedMessageIds: existingSet
+    )
+    let duplicates: [ChatItem] = copies.isEmpty ? [] : existingItems.filter { item in
+        guard let key = normalizedSharedMessageId(item.meta.itemSharedMsgId) else { return false }
+        return copies.contains(key)
     }
     // A copy loaded from the main database takes over from the ledger entry with the same shared id,
     // but only in the chat that originally owned the synthetic row. A main copy landing in a
     // duplicate contact must not delete the original chat's bubble or ledger entry.
-    for message in reverseMessages {
-        let entry = PopopxMeshSyntheticInboxMessage(message)
-        guard let id = normalizedKey(message.messageId), existingSet.contains(id),
-              restoredOwner(entry) == contactId
+    for message in snapshot.reverseMessages {
+        guard let key = normalizedSharedMessageId(message.messageId), existingSet.contains(key),
+              resolveOwner(PopopxMeshSyntheticInboxMessage(message)) == contactId
         else { continue }
-        _ = try? reverseStore.remove(messageId: message.messageId)
+        _ = try? snapshot.reverseStore.remove(messageId: message.messageId)
     }
-    for message in bridgeMessages {
-        guard let id = normalizedKey(message.messageId), existingSet.contains(id),
-              restoredOwner(message) == contactId
+    for message in snapshot.bridgeMessages {
+        guard let key = normalizedSharedMessageId(message.messageId), existingSet.contains(key),
+              resolveOwner(message) == contactId
         else { continue }
-        _ = try? bridgeStore.remove(messageId: message.messageId)
+        _ = try? snapshot.bridgeStore.remove(messageId: message.messageId)
     }
     let pending = PopopxMeshSyntheticInboxReconciler.pendingRestore(
-        messages: entries,
+        messages: snapshot.entries,
         contactId: contactId,
-        resolveSenderContactId: { resolved[$0] },
+        resolveSenderContactId: { snapshot.resolved[$0] },
         existingSharedMessageIds: existingSet
     )
-    return pending.map { entry in
+    let restored = pending.map { entry in
         let createdAt = Date(timeIntervalSince1970: Double(entry.receivedAtMs) / 1_000)
         var meta = CIMeta.getSample(
             entry.localItemId,
@@ -5056,21 +5232,18 @@ func popopxRestoredSyntheticChatItems(
             content: .rcvMsgContent(msgContent: .text(entry.text))
         )
     }
+    return PopopxDirectChatReload(restored: restored, duplicates: duplicates, ledgerOwners: owners)
 }
 
 /// Inserts restored synthetic rows into a newest-first timeline at their timestamp position,
 /// skipping ids and shared message ids already present.
 func popopxMergeRestoredChatItems(_ restored: [ChatItem], into reversedItems: [ChatItem]) -> [ChatItem] {
     guard !restored.isEmpty else { return reversedItems }
-    func normalizedKey(_ id: String?) -> String? {
-        let trimmed = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? nil : trimmed.lowercased()
-    }
     var merged = reversedItems
     var existingIds = Set(merged.map(\.id))
-    var existingSharedIds = Set(merged.compactMap { normalizedKey($0.meta.itemSharedMsgId) })
+    var existingSharedIds = Set(merged.compactMap { normalizedSharedMessageId($0.meta.itemSharedMsgId) })
     for item in restored.sorted(by: { $0.meta.itemTs < $1.meta.itemTs }) {
-        let sharedKey = normalizedKey(item.meta.itemSharedMsgId)
+        let sharedKey = normalizedSharedMessageId(item.meta.itemSharedMsgId)
         guard !existingIds.contains(item.id) else { continue }
         if let sharedKey, existingSharedIds.contains(sharedKey) { continue }
         let index = merged.firstIndex(where: { $0.meta.itemTs <= item.meta.itemTs }) ?? merged.count

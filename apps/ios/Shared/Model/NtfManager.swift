@@ -261,6 +261,9 @@ class NtfManager: NSObject, UNUserNotificationCenterDelegate, ObservableObject {
         // Silent signalling in the compute-points economy must not wake the user: this line is never rendered in the session anyway, and the
         // notification goes out before this device deletes the row, so the banner is the only moment it can ever be seen. The test shares `PopopxSysMarker` with the rendering layer (whole-string equality).
         if PopopxSysMarker.isSignalText(cItem.content.msgContent?.text ?? "") { return }
+        // A redundant copy of a mesh-routed reply must not banner from the duplicate contact: the banner
+        // belongs to the chat the bridge routed the reply into, which is what the ledger records.
+        if PopopxDuplicateInboundFilter.shared.hides(cInfo, cItem) { return }
         // The configuration channel never banners, whichever conversation its delivery lands in: the
         // shared identity gate runs before the per-chat ntfs check, so it also covers a channel whose
         // settings write failed (typed ref unwritten) or that was reached by another route.

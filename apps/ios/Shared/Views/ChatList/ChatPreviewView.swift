@@ -17,6 +17,7 @@ struct ChatPreviewView: View {
     @EnvironmentObject var theme: AppTheme
     @Environment(\.dynamicTypeSize) private var userFont: DynamicTypeSize
     @ObservedObject var chat: Chat
+    @ObservedObject private var duplicateFilter = PopopxDuplicateInboundFilter.shared
     @Binding var progressByTimeout: Bool
     @State var deleting: Bool = false
     var darkGreen = Color(red: 0, green: 0.5, blue: 0)
@@ -29,7 +30,7 @@ struct ChatPreviewView: View {
     var dynamicChatInfoSize: CGFloat { dynamicSize(userFont).chatInfoSize }
 
     var body: some View {
-        let cItem = chat.chatItems.last
+        let cItem = chat.chatItems.last(where: { !duplicateFilter.hides(chat.chatInfo, $0) })
         return ZStack {
             HStack(spacing: 8) {
                 ZStack(alignment: .bottomTrailing) {
@@ -68,7 +69,7 @@ struct ChatPreviewView: View {
 
                     ZStack(alignment: .topTrailing) {
                         let chat = activeContentPreview?.chat ?? chat
-                        let ci = activeContentPreview?.ci ?? chat.chatItems.last
+                        let ci = activeContentPreview?.ci ?? chat.chatItems.last(where: { !duplicateFilter.hides(chat.chatInfo, $0) })
                         let mc = ci?.content.msgContent
                         HStack(alignment: .top) {
                             let deleted = ci?.isDeletedContent == true || ci?.meta.itemDeleted != nil

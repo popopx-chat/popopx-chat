@@ -1270,6 +1270,9 @@ struct ChatsListView: View {
 
 @MainActor private struct PopopxChatRow: View {
     @ObservedObject var chat: Chat
+    /// Keeps a redundant copy of a mesh-routed reply out of this row's preview: the reply reads in the
+    /// friend chat the bridge routed it to, so the duplicate contact would show the same sentence twice.
+    @ObservedObject private var duplicateFilter = PopopxDuplicateInboundFilter.shared
     let channel: PopopxRowChannel
     let showsPreview: Bool
 
@@ -1371,7 +1374,7 @@ struct ChatsListView: View {
         if case let .contactConnection(conn) = chat.chatInfo {
             return conn.description
         }
-        guard let item = chat.chatItems.last else {
+        guard let item = chat.chatItems.last(where: { !duplicateFilter.hides(chat.chatInfo, $0) }) else {
             return chat.chatInfo.chatType == .local ? Copy.noNotesYet : Copy.noMessagesYet
         }
         if item.isDeletedContent { return Copy.deletedContent }

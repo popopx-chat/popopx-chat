@@ -2015,6 +2015,9 @@ struct ChatView: View {
         @AppStorage(DEFAULT_PROFILE_IMAGE_CORNER_RADIUS) private var profileRadius = defaultProfileImageCorner
         @ObservedObject var chat: Chat
         @ObservedObject var dummyModel: ChatItemDummyModel = .shared
+        /// Redundant SMP copies of a mesh-routed reply: the row is hidden here rather than only deleted,
+        /// so the timeline is correct even when the cleanup delete has not run yet.
+        @ObservedObject private var duplicateFilter = PopopxDuplicateInboundFilter.shared
         let index: Int
         let isLastItem: Bool
         let chatItem: ChatItem
@@ -2549,7 +2552,9 @@ struct ChatView: View {
         /// the database and out of the user's way.
         @ViewBuilder
         func chatItemWithMenu(_ ci: ChatItem, _ range: ClosedRange<Int>?, _ maxWidth: CGFloat, _ itemSeparation: ItemSeparation) -> some View {
-            if PopopxSysMarker.isSignalText(ci.content.msgContent?.text ?? "")
+            if duplicateFilter.hides(chat.chatInfo, ci) {
+                Color.clear.frame(height: 0)
+            } else if PopopxSysMarker.isSignalText(ci.content.msgContent?.text ?? "")
                 || DiscoverSubscriptionManager.shared.nodeArtifactRow(chat.chatInfo, ci) {
                 // One hidden-family payload is not thrown away: a signed schedule receipt is the
                 // half that turns "you agreed" into "both sides confirmed", so the row filter hands

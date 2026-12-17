@@ -8,6 +8,7 @@
 //
 
 import POPOPXChat
+import PopopxMeshKit
 import SwiftUI
 
 let TRIM_KEEP_COUNT = 200
@@ -52,23 +53,37 @@ func apiLoadMessages(
         }
         let initialItems: [ChatItem] = chat.chatItems.reversed()
         var restoredInitial: [ChatItem] = []
+        var visibleInitial: [ChatItem] = initialItems
+        var ledgerOwners: [String: Int64] = [:]
+        var duplicateIds: [Int64] = []
         if chat.chatInfo.chatType == .direct && im.secondaryIMFilter == nil {
-            restoredInitial = await popopxRestoredSyntheticChatItems(
+            let reload = await popopxReloadSyntheticInbox(
                 contactId: chat.chatInfo.apiId,
                 existingItems: initialItems
             )
+            ledgerOwners = reload.ledgerOwners
+            duplicateIds = reload.duplicates.map(\.id)
+            if !duplicateIds.isEmpty {
+                PopopxMeshLog.route.notice(
+                    "🧹 duplicate copies swept chat=\(chat.chatInfo.apiId, privacy: .public) items=\(duplicateIds.count, privacy: .public) owner_elsewhere=1"
+                )
+                let hidden = Set(duplicateIds)
+                visibleInitial = initialItems.filter { !hidden.contains($0.id) }
+            }
+            restoredInitial = reload.restored
             restoredInitial.append(
                 contentsOf: await MainActor.run {
                     PopopxOptimisticOutbound.restoredRows(
                         contactId: chat.chatInfo.apiId,
-                        existingItems: initialItems
+                        existingItems: visibleInitial
                     )
                 }
             )
         }
-        let mergedInitial = popopxMergeRestoredChatItems(restoredInitial, into: initialItems)
+        let mergedInitial = popopxMergeRestoredChatItems(restoredInitial, into: visibleInitial)
         await MainActor.run {
             im.reversedChatItems = mergedInitial
+            PopopxDuplicateInboundFilter.shared.publish(ledgerOwners)
             if im.secondaryIMFilter == nil {
                 chatModel.updateChatInfo(chat.chatInfo)
             }
@@ -83,6 +98,7 @@ func apiLoadMessages(
 
             im.preloadState.clear()
         }
+        popopxDeleteSweptDuplicates(chat.chatInfo, itemIds: duplicateIds)
     case let .before(paginationChatItemId, _):
         newItems.append(contentsOf: oldItems)
         let indexInCurrentItems = oldItems.firstIndex(where: { $0.id == paginationChatItemId })
@@ -141,25 +157,39 @@ func apiLoadMessages(
         newSplits.insert(chat.chatItems.last!.id, at: splitIndex)
         let newReversed: [ChatItem] = newItems.reversed()
         var restoredAround: [ChatItem] = []
+        var visibleReversed: [ChatItem] = newReversed
+        var ledgerOwners: [String: Int64] = [:]
+        var duplicateIds: [Int64] = []
         if chat.chatInfo.chatType == .direct && im.secondaryIMFilter == nil {
-            restoredAround = await popopxRestoredSyntheticChatItems(
+            let reload = await popopxReloadSyntheticInbox(
                 contactId: chat.chatInfo.apiId,
                 existingItems: newReversed
             )
+            ledgerOwners = reload.ledgerOwners
+            duplicateIds = reload.duplicates.map(\.id)
+            if !duplicateIds.isEmpty {
+                PopopxMeshLog.route.notice(
+                    "🧹 duplicate copies swept chat=\(chat.chatInfo.apiId, privacy: .public) items=\(duplicateIds.count, privacy: .public) owner_elsewhere=1"
+                )
+                let hidden = Set(duplicateIds)
+                visibleReversed = newReversed.filter { !hidden.contains($0.id) }
+            }
+            restoredAround = reload.restored
             restoredAround.append(
                 contentsOf: await MainActor.run {
                     PopopxOptimisticOutbound.restoredRows(
                         contactId: chat.chatInfo.apiId,
-                        existingItems: newReversed
+                        existingItems: visibleReversed
                     )
                 }
             )
         }
-        let mergedReversed = popopxMergeRestoredChatItems(restoredAround, into: newReversed)
+        let mergedReversed = popopxMergeRestoredChatItems(restoredAround, into: visibleReversed)
         let orderedSplits = newSplits
         await MainActor.run {
             if chatWasSwitched(chat, pagination, openAroundItemId) { return }
             im.reversedChatItems = mergedReversed
+            PopopxDuplicateInboundFilter.shared.publish(ledgerOwners)
             im.chatState.splits = orderedSplits
             im.chatState.unreadAfterItemId = chat.chatItems.last!.id
             im.chatState.totalAfter = navInfo.afterTotal
@@ -178,6 +208,7 @@ func apiLoadMessages(
             }
             im.preloadState.clear()
         }
+        popopxDeleteSweptDuplicates(chat.chatInfo, itemIds: duplicateIds)
     case .last:
         newItems.append(contentsOf: oldItems)
         let newSplits = await removeDuplicatesAndUnusedSplits(&newItems, chat, im.chatState.splits)
@@ -192,6 +223,19 @@ func apiLoadMessages(
             }
             im.chatState.unreadAfterNewestLoaded = 0
         }
+    }
+}
+
+
+/// Runs the swept rows through the local-only delete so the chat-list preview and the unread badge
+/// follow, and does it after the timeline was assigned: the delete reports the chat's replacement
+/// preview, and a `updateChatInfo(chat.chatInfo)` from this load would overwrite it with the old one.
+/// Best effort on purpose — the rows are already out of the timeline, so a failed delete only postpones
+/// the preview repair to the next load instead of deciding what the user reads.
+private func popopxDeleteSweptDuplicates(_ chatInfo: ChatInfo, itemIds: [Int64]) {
+    guard !itemIds.isEmpty else { return }
+    Task {
+        _ = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(chatInfo, itemIds: itemIds)
     }
 }
 
