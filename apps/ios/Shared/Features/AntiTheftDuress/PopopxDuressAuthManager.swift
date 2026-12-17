@@ -75,6 +75,7 @@ import LocalAuthentication
 import Security
 import SwiftUI
 import POPOPXChat
+import PopopxMeshKit
 import PopopxMeshUI
 
 // MARK: - Account presentation strategy after an emergency wipe (choose one of three)

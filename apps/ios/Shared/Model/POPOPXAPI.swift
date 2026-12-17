@@ -694,7 +694,10 @@ private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand, silen
             }
             return cItems
         }
-        if silentRecoverableErrors && isRecoverableQueueFlushError(r.unexpected) {
+        if PopopxQueueFlushRecovery.shouldSilenceSendFailure(
+            silentRecoverableErrors: silentRecoverableErrors,
+            failure: popopxQueueFlushFailure(r.unexpected)
+        ) {
             logger.error("send message deferred (queue flush): \(String(describing: r.unexpected))")
         } else if let networkErrorAlert = networkErrorAlert(r) {
             await MainActor.run { showAlert(networkErrorAlert) }
@@ -708,7 +711,10 @@ private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand, silen
         if case let .result(.newChatItems(_, aChatItems)) = r {
             return aChatItems.map { $0.chatItem }
         }
-        if silentRecoverableErrors && isRecoverableQueueFlushError(r.unexpected) {
+        if PopopxQueueFlushRecovery.shouldSilenceSendFailure(
+            silentRecoverableErrors: silentRecoverableErrors,
+            failure: popopxQueueFlushFailure(r.unexpected)
+        ) {
             logger.error("send message deferred (queue flush): \(String(describing: r.unexpected))")
         } else {
             sendMessageErrorAlert(r.unexpected)
@@ -744,29 +750,39 @@ private func sendMessageErrorAlert(_ r: ChatError) {
     )
 }
 
-/// Errors a network-restore queue flush is expected to hit and recover from on the next restore:
-/// the store closed under it (the flush raced the app going to the background), the chat is not
-/// started yet, the contact has no usable connection yet, or the transport failed transiently. The
-/// router requeues the message on any failure, so these stay silent instead of popping "Error
-/// sending message" for a send the user did not initiate.
-private func isRecoverableQueueFlushError(_ e: ChatError) -> Bool {
+/// Reduces the chat core's `ChatError` to the shape `PopopxQueueFlushRecovery` classifies. Only the
+/// errors a network-restore queue flush is expected to recover from keep a case; protocol refusals
+/// and everything else still alert.
+private func popopxQueueFlushFailure(_ e: ChatError) -> PopopxQueueFlushFailure {
     switch e {
     case let .errorStore(.dBException(message)):
-        return message.localizedCaseInsensitiveContains("database closed")
-    case .error(.chatNotStarted), .error(.contactNotReady):
-        return true
-    case .errorStore(.contactNotReady):
-        return true
-    case .errorAgent(.BROKER(_, .NETWORK)), .errorAgent(.BROKER(_, .TIMEOUT)):
-        return true
-    case .errorAgent(.SMP(_, .PROXY(.BROKER(.NETWORK)))),
-         .errorAgent(.SMP(_, .PROXY(.BROKER(.TIMEOUT)))):
-        return true
-    case .errorAgent(.PROXY(_, _, .protocolError(.PROXY(.BROKER(.NETWORK))))),
-         .errorAgent(.PROXY(_, _, .protocolError(.PROXY(.BROKER(.TIMEOUT))))):
-        return true
+        return .databaseException(message)
+    case .error(.chatNotStarted):
+        return .chatNotStarted
+    case .error(.contactNotReady), .errorStore(.contactNotReady):
+        return .contactNotReady
+    case let .errorAgent(.BROKER(_, brokerErr)):
+        return .broker(.init(brokerErr))
+    case let .errorAgent(.SMP(_, .PROXY(.BROKER(brokerErr)))):
+        return .smpProxyBroker(.init(brokerErr))
+    case .errorAgent(.SMP(_, _)):
+        return .protocolRejection
+    case let .errorAgent(.PROXY(_, _, .protocolError(.PROXY(.BROKER(brokerErr))))):
+        return .proxyProtocolProxyBroker(.init(brokerErr))
+    case .errorAgent(.PROXY(_, _, _)):
+        return .protocolRejection
     default:
-        return false
+        return .other
+    }
+}
+
+private extension PopopxQueueFlushFailure.Broker {
+    init(_ error: BrokerErrorType) {
+        switch error {
+        case .NETWORK: self = .network
+        case .TIMEOUT: self = .timeout
+        default: self = .rejected
+        }
     }
 }
 

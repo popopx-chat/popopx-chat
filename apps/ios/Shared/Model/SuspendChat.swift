@@ -10,6 +10,7 @@
 import Foundation
 import UIKit
 import POPOPXChat
+import PopopxMeshKit
 import SwiftUI
 
 private let suspendLockQueue = DispatchQueue(label: "com.popopxchat.popopx.suspend.lock")
@@ -197,6 +198,13 @@ class AppChatState {
     static let shared = AppChatState()
     private var value_ = appStateGroupDefault.get()
 
+    private init() {
+        // The flush gate starts closed; seed its app state from the persisted value and keep it in
+        // step with every transition below. The store bit stays closed until a store-open site
+        // reports it (`PopopxChatFlushGate.shared.storeOpened()`).
+        PopopxChatFlushGate.shared.appStateChanged(PopopxFlushAppState(value_))
+    }
+
     var value: AppState {
         value_
     }
@@ -205,56 +213,19 @@ class AppChatState {
         appStateGroupDefault.set(state)
         sendAppState(state)
         value_ = state
-        PopopxChatFlushGate.shared.appStateChanged(state)
+        PopopxChatFlushGate.shared.appStateChanged(PopopxFlushAppState(state))
     }
 }
 
-/// The one answer to "may the router flush its offline queue into the chat store right now?".
-///
-/// The router's restore flush is driven by `NWPathMonitor`: turning Airplane Mode off in Control
-/// Center brings the path up while the app is suspended and the chat store is already closed
-/// (`chatCloseStore()` in `_chatSuspended`). A send then failed with
-/// `withTransaction: database closed` and popped "Error sending message" over a chat the user was
-/// not even looking at. The router asks this gate first — closed means it only sets
-/// `needsResumeFlush`, and the reopen side (`apiActivateChat` / `startChat`) hands the queue back
-/// to the router once the store is open and the app is active again.
-final class PopopxChatFlushGate: @unchecked Sendable {
-    static let shared = PopopxChatFlushGate()
-
-    private let lock = NSLock()
-    private var storeOpen = false
-    private var appState = appStateGroupDefault.get()
-
-    private init() {}
-
-    /// Read from the router's own actor, so it is lock-confined rather than actor-confined.
-    /// True only while the app is in the foreground (`.active`) and the chat store is open — not
-    /// `_suspendChat` (`.suspending`), `.activating`, `.bgRefresh` or `.stopped`.
-    var canFlush: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return storeOpen && appState == .active
-    }
-
-    /// The chat store finished opening: `initializeChat` with `.ok`, `startChat`, and
-    /// `apiActivateChat` after `chatReopenStore()`.
-    func storeOpened() {
-        lock.lock()
-        storeOpen = true
-        lock.unlock()
-    }
-
-    /// The store is closing or closed: `_suspendChat`, `_chatSuspended`, `terminateChat`, the
-    /// duress wipe. A restore edge from here on is deferred, not sent.
-    func storeClosed() {
-        lock.lock()
-        storeOpen = false
-        lock.unlock()
-    }
-
-    func appStateChanged(_ state: AppState) {
-        lock.lock()
-        appState = state
-        lock.unlock()
+private extension PopopxFlushAppState {
+    init(_ state: AppState) {
+        switch state {
+        case .active: self = .active
+        case .activating: self = .activating
+        case .bgRefresh: self = .bgRefresh
+        case .suspending: self = .suspending
+        case .suspended: self = .suspended
+        case .stopped: self = .stopped
+        }
     }
 }
