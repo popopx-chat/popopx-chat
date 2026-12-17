@@ -6014,3 +6014,4 @@
 "Allow anonymous Internet bridge for nearby offline devices" = "근처 오프라인 기기를 위한 익명 인터넷 브리지 허용";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "기본 홉 제한은 새 메시지가 거칠 수 있는 Bluetooth 중계 홉 수를 제어합니다(1...7, 기본값 5, 최대 7). 익명 브리지는 유효한 SMP 전달 헤더가 있는 작은 텍스트/제어 봉투만 전달하며 로컬 메시 전용 패킷은 절대 전달하지 않습니다.";
 "Advanced" = "고급";
+"Sending offline" = "오프라인으로 보내는 중";

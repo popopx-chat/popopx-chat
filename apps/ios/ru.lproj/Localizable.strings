@@ -11009,3 +11009,4 @@ alert title */
 "Allow anonymous Internet bridge for nearby offline devices" = "Разрешить анонимный интернет-шлюз для ближайших оффлайн-устройств";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Лимит переходов по умолчанию определяет, сколько Bluetooth-переходов может пройти новое сообщение (1...7, по умолчанию 5; жёсткий предел 7). Анонимный шлюз пересылает только небольшие текстовые/управляющие конверты с корректным заголовком доставки SMP и никогда — пакеты только локальной сетки.";
 "Advanced" = "Дополнительно";
+"Sending offline" = "Отправка вне сети";

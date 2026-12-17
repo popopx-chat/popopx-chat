@@ -151,7 +151,12 @@ func ciMetaText(
     }
     if showStatus {
         appendSpace()
-        if let (image, statusColor) = meta.itemStatus.statusIcon(color, paleColor ?? color, primaryColor) {
+        if meta.itemStatus == .sndQueued {
+            // No channel has taken the send yet, so there is no checkmark to show. The words say what
+            // the empty status slot would otherwise leave unexplained.
+            r = r + statusIconText("clock", resolved) + joiner
+            r = r + colored(Text(NSLocalizedString("Sending offline", comment: "optimistic outbound status")), resolved)
+        } else if let (image, statusColor) = meta.itemStatus.statusIcon(color, paleColor ?? color, primaryColor) {
             let metaColor = if onlyOverrides && statusColor == color {
                 Color.clear
             } else {

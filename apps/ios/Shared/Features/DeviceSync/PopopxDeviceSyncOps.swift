@@ -294,6 +294,7 @@ enum PopopxDeviceSyncOps {
     static func historyStatusText(_ status: CIStatus) -> String {
         switch status {
         case .sndNew: return "snd-new"
+        case .sndQueued: return "snd-queued"
         case .sndSent: return "snd-sent"
         case .sndRcvd: return "snd-rcvd"
         case .sndErrorAuth, .sndError: return "snd-error"

@@ -20,6 +20,9 @@
 import Foundation
 import CryptoKit
 import Security
+// The carrier prefixes are read from the mesh wire types themselves, so renaming one moves this
+// suppression filter with it instead of leaving undecoded bridge traffic visible as a chat bubble.
+// Foundation-only module, so the iron rule above (no UI, no host state, no network) still holds.
 import PopopxMeshKit
 
 // MARK: - Limits and calibrated values
@@ -1239,12 +1242,17 @@ enum PopopxSysMarker {
     /// marker that carries cards carries protocol traffic, so an unparseable frame must be hidden
     /// exactly like a valid card, never shown as a bubble of raw JSON. `isControlText` is a
     /// suppression-only test; `parseVisibleCard` keeps its own meaning.
+    /// The ninth term is mesh bridge traffic: an undecoded `PPXBRG1:` / `PPXREV1*:` carrier is a cipher
+    /// envelope that arrived at a device that could not open it (wrong key, bridge disabled, older
+    /// build), and it must never be readable as a bubble, a preview or a notification.
+    /// `PopopxMeshWireText` reads the prefixes off the wire types, so the two ends cannot drift apart.
     static func isSignalText(_ text: String) -> Bool {
         parse(wholeText: text) != nil || PopopxEcoMarker.isControlText(text) || PopopxEcoUplink.isUplinkText(text)
             || PopopxServerConfigWire.isControlText(text) || PopopxAgentReceiptWire.isReceiptText(text)
             || PopopxScheduleReceiptWire.isReceiptText(text)
             || PopopxBusinessCardWire.isControlText(text)
             || PopopxSuiteBusinessCardWire.isControlText(text)
+            || PopopxMeshWireText.isCarrierText(text)
             || text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(PopopxSysMarker.marker)
     }
 }

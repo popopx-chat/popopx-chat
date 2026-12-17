@@ -1712,7 +1712,7 @@ struct ComposeView: View {
         switch send.dispatch {
         case let .routeViaMesh(message):
             guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
-            Task { await PopopxMeshRuntime.shared.router.send(message) }
+            Task { await PopopxOptimisticOutbound.send(message) }
         case .hostShouldSend:
             guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
             popopxTTLSeconds = nil
@@ -1942,7 +1942,7 @@ struct ComposeView: View {
             ttlSeconds: popopxTTLSeconds
         ) {
         case let .routeViaMesh(message):
-            await PopopxMeshRuntime.shared.router.send(message)
+            await PopopxOptimisticOutbound.send(message)
         case .hostShouldSend:
             // The tier is one-shot as in the old chain: it goes back to nil after sending, and the next message returns to "not view-once".
             let ttl = popopxTTLSeconds
@@ -2089,7 +2089,7 @@ struct ComposeView: View {
             ttlSeconds: smpTTLSeconds
         ) {
         case let .routeViaMesh(message):
-            await PopopxMeshRuntime.shared.router.send(message)
+            await PopopxOptimisticOutbound.send(message)
             popopxAfterSecureSend()
         case .hostShouldSend:
             // The draft is cleared only when it really went out: when `apiSendMessages` returns nil it has already popped its own notice,

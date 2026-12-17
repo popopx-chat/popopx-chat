@@ -20,7 +20,7 @@
 //     matching `ComposeView.swift:1324` mentions, the four `:1323` contextItem branches and the three `:1317-1322` preview branches).
 //  3. `ttlSeconds` / `onTTLChange`: view-once. **The true value lives with the host**; this bar only reads and reports, it keeps no second copy.
 //  4. `onSend`: receives a `PopopxComposerSend` whose `dispatch` has already picked the branch:
-//     · `.routeViaMesh(message)` → the host runs `await PopopxMeshRuntime.shared.router.send(message)`
+//     · `.routeViaMesh(message)` → the host runs `await PopopxOptimisticOutbound.send(message)`, which shows the bubble at once and then routes it
 //       (`PopopxMeshKit/…/Router/PopopxMessageRouter.swift:630`); the returned `PopopxRoutedMessage`
 //       (:244) is handed to module 7's timeline; this bar **sends nothing itself** and never touches `router.start()`/`stop()` — that is the fuse's
 //       business (`Shared/Model/POPOPXAPI.swift:3818` registers the router into killSwitch).
@@ -235,7 +235,7 @@ enum PopopxHostSendReason: Hashable {
 
 /// Who a send ultimately belongs to. This enum is the "seam" itself: verdicts are kept apart from side effects, and the verdict is unit-testable.
 enum PopopxComposerDispatch: Hashable {
-    /// Handed to module 5: the host runs `await router.send(message)` (`PopopxMessageRouter.swift:630`).
+    /// Handed to module 5: the host runs `await PopopxOptimisticOutbound.send(message)`, which inserts the optimistic bubble on the tap frame and then calls `router.send(message)` (`PopopxMessageRouter.swift:630`).
     case routeViaMesh(PopopxOutboundMessage)
     /// Handed back to the host unchanged, with the reason why it cannot be routed.
     case hostShouldSend(reason: PopopxHostSendReason)
@@ -2030,7 +2030,7 @@ enum PopopxAssistantMessageSender {
             ttlSeconds: nil
         ) {
         case let .routeViaMesh(message):
-            let routed = await PopopxMeshRuntime.shared.router.send(message)
+            let routed = await PopopxOptimisticOutbound.send(message)
             switch routed.outcome {
             case .smpAcknowledged, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh, .meshSent,
                     .meshBridgeUplifted:

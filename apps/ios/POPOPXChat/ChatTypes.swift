@@ -4566,6 +4566,10 @@ private func recent(_ date: Date) -> Bool {
 
 public enum CIStatus: Decodable, Hashable {
     case sndNew
+    /// A send the host put on screen the moment it was tapped, before any channel took it. Never
+    /// arrives from the agent: it exists only on the host's own optimistic rows, and it is retired
+    /// when the real row is written.
+    case sndQueued
     case sndSent(sndProgress: SndCIStatusProgress)
     case sndRcvd(msgRcptStatus: MsgReceiptStatus, sndProgress: SndCIStatusProgress)
     case sndErrorAuth
@@ -4578,6 +4582,7 @@ public enum CIStatus: Decodable, Hashable {
     public var id: String {
         switch self {
         case .sndNew: return "sndNew"
+        case .sndQueued: return "sndQueued"
         case .sndSent: return "sndSent"
         case .sndRcvd: return "sndRcvd"
         case .sndErrorAuth: return "sndErrorAuth"
@@ -4592,6 +4597,10 @@ public enum CIStatus: Decodable, Hashable {
     public var sent: Bool {
         switch self {
         case .sndNew: true
+        // Not handed to any channel yet, so the row keeps `sent` false on purpose:
+        // `shouldKeepOldSndCIStatus` refuses to move a row whose `sent` is already true back to
+        // `.sndNew`, and the optimistic bubble has to be able to become an ordinary in-flight send.
+        case .sndQueued: false
         case .sndSent: true
         case .sndRcvd: true
         case .sndErrorAuth: true
@@ -4607,6 +4616,7 @@ public enum CIStatus: Decodable, Hashable {
     public var isSent: Bool {
         switch self {
         case .sndNew: false
+        case .sndQueued: false
         case .sndSent: true
         case .sndRcvd: false
         case .sndErrorAuth: true
@@ -4621,6 +4631,7 @@ public enum CIStatus: Decodable, Hashable {
     public func statusIcon(_ metaColor: Color, _ paleMetaColor: Color, _ primaryColor: Color = .accentColor) -> (Image, Color)? {
         switch self {
         case .sndNew: nil
+        case .sndQueued: nil
         case let .sndSent(sndProgress):
             (Image("checkmark.wide"),  sndProgress == .partial ? paleMetaColor : metaColor)
         case let .sndRcvd(msgRcptStatus, sndProgress):
@@ -4640,6 +4651,7 @@ public enum CIStatus: Decodable, Hashable {
     public var statusInfo: (String, String)? {
         switch self {
         case .sndNew: return nil
+        case .sndQueued: return nil
         case .sndSent: return nil
         case .sndRcvd: return nil
         case .sndErrorAuth: return (

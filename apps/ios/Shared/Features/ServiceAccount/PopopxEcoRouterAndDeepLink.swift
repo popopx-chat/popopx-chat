@@ -492,7 +492,7 @@ final class PopopxEcoRouter {
             ttlSeconds: nil
         ) {
         case let .routeViaMesh(message):
-            let routed = await PopopxMeshRuntime.shared.router.send(message)
+            let routed = await PopopxOptimisticOutbound.send(message)
             switch routed.outcome {
             case .smpAcknowledged, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh, .meshSent,
                     .meshBridgeUplifted:

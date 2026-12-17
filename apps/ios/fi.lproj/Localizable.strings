@@ -7219,3 +7219,4 @@ server test failure */
 "Allow anonymous Internet bridge for nearby offline devices" = "Salli anonyymi internetsilta lähellä oleville offline-laitteille";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Oletushyppyraja määrittää, kuinka monta Bluetooth-välityshyppyä uusi viesti voi kulkea (1...7, oletus 5; kova yläraja 7). Anonyymi silta välittää vain pieniä teksti-/ohjauskuoria, joissa on jo kelvollinen SMP-toimitusalainde, eikä koskaan vain paikallisen meshin paketteja.";
 "Advanced" = "Lisäasetukset";
+"Sending offline" = "Lähetetään offline-tilassa";

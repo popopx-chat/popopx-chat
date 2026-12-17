@@ -460,7 +460,8 @@ final class ProfileAutoSender {
         logger.notice("POPOPX profile: handed to the Bluetooth mesh (\(bytes, privacy: .public) bytes ≈ \(PopopxProfileMeshBudget.fragmentCount(forBytes: bytes), privacy: .public) fragments, \(omittedMediaCount, privacy: .public) media items omitted)")
         // Does not throw and does not return nil: `PopopxMessageRouter.send(_:)` hands back a `PopopxRoutedMessage` carrying a conclusion
         // (PopopxMessageRouter.swift:629-:689), and every possibility is inside that one return value.
-        let routed = await PopopxMeshRuntime.shared.router.send(message)
+        // Through the host's optimistic wrapper so the card appears in the conversation at once, offline included.
+        let routed = await PopopxOptimisticOutbound.send(message)
         switch routed.outcome {
         case let .smpAcknowledged(contactId):
             // The router chose the public network itself (with network available its policy is SMP first, `PopopxMessageRouter.swift:653`-:660).

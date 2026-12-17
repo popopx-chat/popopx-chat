@@ -1325,6 +1325,7 @@ enum PopopxBubbleMount {
     static func receipt(of ci: ChatItem) -> PopopxBubbleReceipt? {
         switch ci.meta.itemStatus {
         case .sndNew: .inFlight
+        case .sndQueued: .inFlight
         case let .sndSent(progress): progress == .partial ? .inFlight : .delivered
         case let .sndRcvd(status, progress):
             status == .ok ? (progress == .partial ? .delivered : .read) : .failed(nil)

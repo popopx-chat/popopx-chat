@@ -3294,9 +3294,20 @@ func processReceivedMsg(_ res: ChatEvent) async {
                         }
                     }
                     PopopxMeshLog.route.notice(
-                        "PopopxMessageRouter 🔗 SMP inbound shared_msg_id=\(sharedMsgId.prefix(8), privacy: .public) item=\(cItem.id, privacy: .public) duplicate=\(claimed ? 0 : 1, privacy: .public) synthetic=\(synthetic ? 1 : 0, privacy: .public) synthetic_cross_contact_retained=\(merge.crossContactRetained ? 1 : 0, privacy: .public) target_contact=\(merge.targetContactId ?? 0, privacy: .public) inbound_contact=\(cInfo.apiId, privacy: .public) by PopopxSharedMessageDeduplicator"
+                        "PopopxMessageRouter 🔗 SMP inbound shared_msg_id=\(sharedMsgId.prefix(8), privacy: .public) item=\(cItem.id, privacy: .public) duplicate=\(claimed ? 0 : 1, privacy: .public) synthetic=\(synthetic ? 1 : 0, privacy: .public) synthetic_cross_contact_retained=\(merge.crossContactRetained ? 1 : 0, privacy: .public) synthetic_duplicate_suppressed=\(merge.suppressDuplicateInbound ? 1 : 0, privacy: .public) target_contact=\(merge.targetContactId ?? 0, privacy: .public) inbound_contact=\(cInfo.apiId, privacy: .public) by PopopxSharedMessageDeduplicator"
                     )
                     guard claimed || synthetic else { continue }
+                    if merge.suppressDuplicateInbound {
+                        // The reply already renders in the chat the bridge routed it to, and its
+                        // ledger entries stay. This copy is the same person under a duplicate
+                        // contact: deleting it locally (the sender is not notified) is what keeps it
+                        // out of the timeline, the list preview, the unread badge and the
+                        // notification — `continue` skips all four, the delete skips the reload.
+                        await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
+                            cInfo, itemIds: [cItem.id]
+                        )
+                        continue
+                    }
                 }
             }
             let dedupID = appChatItemDedupID(user: user, chatInfo: cInfo, item: cItem)
@@ -3434,6 +3445,7 @@ func processReceivedMsg(_ res: ChatEvent) async {
             if let endTask = m.messageDelivery[cItem.id] {
                 switch cItem.meta.itemStatus {
                 case .sndNew: ()
+                case .sndQueued: ()
                 case .sndSent: endTask()
                 case .sndRcvd: endTask()
                 case .sndErrorAuth: endTask()
@@ -4256,6 +4268,9 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
         await MainActor.run {
             let m = ChatModel.shared
             guard let chat = m.getContactChat(request.contactId) else { return }
+            // The tap-time bubble is retired here rather than after this block, so the conversation
+            // never holds the optimistic row and the database row for one message at the same time.
+            m.removeSyntheticChatItems(sharedMessageId: request.messageId)
             for item in items {
                 m.addChatItem(chat.chatInfo, item)
             }
@@ -4912,7 +4927,14 @@ enum PopopxMeshBridgeProductionDelivery {
             )
             return false
         }
-        let chatInfo = chat.chatInfo
+        return await deleteInternalItems(chat.chatInfo, itemIds: itemIds)
+    }
+
+    /// Same cleanup for a caller that already holds the `ChatInfo` — a row suppressed before it was ever
+    /// rendered is not in `ChatModel`, so the contact lookup above would refuse the repair.
+    @discardableResult
+    static func deleteInternalItems(_ chatInfo: ChatInfo, itemIds: [Int64]) async -> Bool {
+        guard !itemIds.isEmpty else { return true }
         do {
             let deletions = try await apiDeleteChatItems(
                 type: chatInfo.chatType,
@@ -4933,12 +4955,12 @@ enum PopopxMeshBridgeProductionDelivery {
                 }
             }
             PopopxMeshLog.bridge.notice(
-                "PopopxMeshReverseBridge local carrier cleaned mode=cidmInternal contact=\(contactId, privacy: .public) items=\(itemIds.count, privacy: .public)"
+                "PopopxMeshReverseBridge local carrier cleaned mode=cidmInternal contact=\(chatInfo.apiId, privacy: .public) items=\(itemIds.count, privacy: .public)"
             )
             return true
         } catch {
             PopopxMeshLog.bridge.warning(
-                "PopopxMeshReverseBridge local carrier cleanup failed mode=cidmInternal contact=\(contactId, privacy: .public) items=\(itemIds.count, privacy: .public)"
+                "PopopxMeshReverseBridge local carrier cleanup failed mode=cidmInternal contact=\(chatInfo.apiId, privacy: .public) items=\(itemIds.count, privacy: .public)"
             )
             return false
         }
@@ -5057,6 +5079,168 @@ func popopxMergeRestoredChatItems(_ restored: [ChatItem], into reversedItems: [C
         if let sharedKey { existingSharedIds.insert(sharedKey) }
     }
     return merged
+}
+
+// MARK: - Optimistic outbound send
+
+/// An offline send used to be invisible: module 5 queued it and the bubble only appeared when a later
+/// restore flushed it into the chat database, so the user pressed send, saw an empty conversation, and
+/// pressed it again.
+///
+/// This helper writes the row on the main actor the instant the send is tapped — before routing is even
+/// awaited — and records the same entry in module 5's optimistic outbox so a reload can still show it.
+/// The row is keyed by the router's `messageId` in `itemSharedMsgId`, which is the one name both the
+/// ledger and the real send agree on: `sendOverSMP` retires it exactly when the database row lands, so
+/// the conversation holds one bubble that changes state instead of two that arrive late.
+@MainActor
+enum PopopxOptimisticOutbound {
+    /// The single entry point a `.routeViaMesh` send should use instead of `router.send` directly.
+    @discardableResult
+    static func send(_ message: PopopxOutboundMessage) async -> PopopxRoutedMessage {
+        present(message)
+        let routed = await PopopxMeshRuntime.shared.router.send(message)
+        settle(routed)
+        return routed
+    }
+
+    /// Insert the bubble. Idempotent on the send id: a retry of the same message keeps the row already
+    /// on screen instead of stacking a second one under a new id.
+    private static func present(_ message: PopopxOutboundMessage) {
+        guard let contactId = message.target.contactId,
+              let chat = ChatModel.shared.getContactChat(contactId)
+        else { return }
+        let outbox = PopopxMeshRuntime.shared.optimisticOutbox
+        guard !outbox.contains(messageId: message.messageId) else { return }
+        let createdAtMs = Int64(message.sentAt.timeIntervalSince1970 * 1_000)
+        let localItemId = PopopxMeshOptimisticEntry.localItemId(
+            createdAtMs: createdAtMs,
+            tail: Int.random(in: 0 ..< 1_000)
+        )
+        _ = try? outbox.append(
+            PopopxMeshOptimisticEntry(
+                messageId: message.messageId,
+                contactId: contactId,
+                text: message.text,
+                localItemId: localItemId,
+                createdAtMs: createdAtMs,
+                updatedAtMs: Int64(Date().timeIntervalSince1970 * 1_000)
+            ),
+            nowMs: Int64(Date().timeIntervalSince1970 * 1_000)
+        )
+        var meta = CIMeta.getSample(
+            localItemId,
+            message.sentAt,
+            message.text,
+            .sndQueued,
+            deletable: false,
+            editable: false
+        )
+        meta.itemSharedMsgId = message.messageId
+        ChatModel.shared.addChatItem(
+            chat.chatInfo,
+            ChatItem(
+                chatDir: .directSnd,
+                meta: meta,
+                content: .sndMsgContent(msgContent: .text(message.text))
+            )
+        )
+        PopopxMeshLog.route.notice(
+            "🫧 optimistic send contact=\(contactId, privacy: .public) router_id=\(message.messageId.prefix(8), privacy: .public) item=\(localItemId, privacy: .public) chars=\(message.text.count, privacy: .public)"
+        )
+    }
+
+    /// Move the row to the state the routing verdict actually left it in: a channel took it, or nothing
+    /// ever will.
+    private static func settle(_ routed: PopopxRoutedMessage) {
+        switch routed.outcome {
+        case .refusedUnboundStranger, .nothingToReroute:
+            retire(messageId: routed.messageId, contactId: routed.target.contactId)
+        case .queuedOffline:
+            // Nothing took it yet, which is exactly what the row already says. It stays on screen and
+            // in the ledger until the reconnect flush turns it into a database row.
+            break
+        case .meshSent, .meshBridgeUplifted, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh:
+            markCarried(messageId: routed.messageId, contactId: routed.target.contactId)
+        case .smpAcknowledged:
+            // `sendOverSMP` replaced the row with the database one as it was written.
+            break
+        case .duplicate:
+            // The first send of this id owns the bubble; a second must not touch it.
+            break
+        }
+    }
+
+    /// A radio or a carrier accepted the message: the bubble stops claiming the device is offline and
+    /// becomes an ordinary in-flight send until the public-network copy settles it.
+    ///
+    /// `updateChatItem` rather than `upsertChatItem` on purpose — the row already exists under the same
+    /// negative id, and upserting would feed the paired-desktop mirror a row that has no database
+    /// backing and disappears locally as soon as the real send is written.
+    private static func markCarried(messageId: String, contactId: Int64?) {
+        guard let contactId, let chat = ChatModel.shared.getContactChat(contactId) else { return }
+        let m = ChatModel.shared
+        for item in carriedRows(messageId: messageId, in: m.im.reversedChatItems) {
+            var updated = item
+            updated.meta.itemStatus = .sndNew
+            m.updateChatItem(chat.chatInfo, updated)
+        }
+    }
+
+    private static func retire(messageId: String, contactId: Int64?) {
+        _ = try? PopopxMeshRuntime.shared.optimisticOutbox.remove(messageId: messageId)
+        guard let contactId, let chat = ChatModel.shared.getContactChat(contactId) else { return }
+        let m = ChatModel.shared
+        for item in carriedRows(messageId: messageId, in: m.im.reversedChatItems) {
+            m.removeChatItem(chat.chatInfo, item)
+        }
+        m.removeSyntheticChatItems(sharedMessageId: messageId)
+    }
+
+    /// The host's own optimistic rows for one send, oldest first. Positive ids belong to the database,
+    /// and a second ledger row with the same id would be a duplicate of a message that was never sent.
+    private static func carriedRows(messageId: String, in items: [ChatItem]) -> [ChatItem] {
+        let key = messageId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return [] }
+        return items.filter {
+            $0.id < 0 && $0.meta.itemSharedMsgId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key
+        }
+    }
+
+    /// Rebuilds the outbound bubbles that still owe the conversation a database row, so a send made
+    /// while offline is on screen after a reload as well as at the moment it was tapped. A reload
+    /// replaces the in-memory timeline, and without this the bubble the user was shown at tap time
+    /// would vanish until the queue flushed.
+    static func restoredRows(contactId: Int64, existingItems: [ChatItem]) -> [ChatItem] {
+        func normalizedKey(_ id: String?) -> String? {
+            let trimmed = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return trimmed.isEmpty ? nil : trimmed.lowercased()
+        }
+        let existing = Set(existingItems.compactMap { normalizedKey($0.meta.itemSharedMsgId) })
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+        let entries = (try? PopopxMeshRuntime.shared.optimisticOutbox.entries(nowMs: nowMs)) ?? []
+        let pending = PopopxMeshOptimisticOutboxReconciler.pendingRestore(
+            entries: entries,
+            contactId: contactId,
+            existingSharedMessageIds: existing
+        )
+        return pending.map { entry in
+            let createdAt = Date(timeIntervalSince1970: Double(entry.createdAtMs) / 1_000)
+            var meta = CIMeta.getSample(
+                entry.localItemId,
+                createdAt,
+                entry.text,
+                entry.phase == .carried ? .sndNew : .sndQueued,
+                deletable: false,
+                editable: false
+            )
+            meta.itemSharedMsgId = entry.messageId
+            return ChatItem(
+                chatDir: .directSnd,
+                meta: meta,
+                content: .sndMsgContent(msgContent: .text(entry.text))
+            )
+        }
+    }
 }
 
 // MARK: - Reverse Mesh Bridge host
@@ -5587,6 +5771,9 @@ final class PopopxMeshRuntime: ObservableObject {
     let plazaModel: PopopxMeshPlazaModel
     let reverseBridge: PopopxMeshReverseBridgeComponent
     let panicWipe: PopopxPanicWipeManager
+    /// Module 5's ledger of sends that have no chat database row yet. The runtime owns the instance so
+    /// the router, the composer and the reload path all read and write one file instead of three.
+    let optimisticOutbox: PopopxMeshOptimisticOutbox
 
     private var fuseMirror: AnyCancellable?
     private var profileMirror: AnyCancellable?
@@ -5608,12 +5795,14 @@ final class PopopxMeshRuntime: ObservableObject {
         let store = IdentityMappingStore.shared
         let bridge = PopopxOfflineBridge(core: core, store: store)
         let pairing = ManualPairingManager(outbound: backend, bridge: bridge, store: store)
+        let optimisticOutbox = PopopxMeshOptimisticOutbox()
         let router = PopopxMessageRouter(
             core: core,
             outbound: backend,
             store: store,
             queueURL: PopopxMeshPaths.unacknowledgedQueueURL(),
             recordsURL: PopopxMeshPaths.meshDirectory().appendingPathComponent(Self.offlineRecordsFileName),
+            optimisticOutbox: optimisticOutbox,
             canFlushOutboundQueue: { PopopxChatFlushGate.shared.canFlush }
         )
         let observer = PopopxEventObserver(feed: feed, store: store, router: router)
@@ -5694,6 +5883,7 @@ final class PopopxMeshRuntime: ObservableObject {
         self.timelineModel = timelineModel
         self.groupsModel = groupsModel
         self.plazaModel = plazaModel
+        self.optimisticOutbox = optimisticOutbox
         self.reverseBridge = PopopxMeshReverseBridgeComponent()
         self.panicWipe = panicWipe
         self.isFuseOn = killSwitch.persistedIsEnabled

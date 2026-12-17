@@ -57,6 +57,14 @@ func apiLoadMessages(
                 contactId: chat.chatInfo.apiId,
                 existingItems: initialItems
             )
+            restoredInitial.append(
+                contentsOf: await MainActor.run {
+                    PopopxOptimisticOutbound.restoredRows(
+                        contactId: chat.chatInfo.apiId,
+                        existingItems: initialItems
+                    )
+                }
+            )
         }
         let mergedInitial = popopxMergeRestoredChatItems(restoredInitial, into: initialItems)
         await MainActor.run {
@@ -137,6 +145,14 @@ func apiLoadMessages(
             restoredAround = await popopxRestoredSyntheticChatItems(
                 contactId: chat.chatInfo.apiId,
                 existingItems: newReversed
+            )
+            restoredAround.append(
+                contentsOf: await MainActor.run {
+                    PopopxOptimisticOutbound.restoredRows(
+                        contactId: chat.chatInfo.apiId,
+                        existingItems: newReversed
+                    )
+                }
             )
         }
         let mergedReversed = popopxMergeRestoredChatItems(restoredAround, into: newReversed)

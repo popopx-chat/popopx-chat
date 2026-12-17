@@ -7494,3 +7494,4 @@ server test failure */
 "Allow anonymous Internet bridge for nearby offline devices" = "近くのオフライン端末のために匿名の中継を許可";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "デフォルトのホップ上限は、新しいメッセージが経由できる Bluetooth 中継ホップ数を制御します（1...7、デフォルト 5、上限 7）。匿名中継は、有効な SMP 配送ヘッダーを含む小さなテキスト／制御エンベロープのみを転送し、ローカルメッシュ専用パケットは決して転送しません。";
 "Advanced" = "詳細設定";
+"Sending offline" = "オフラインで送信中";

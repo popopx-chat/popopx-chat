@@ -11088,3 +11088,4 @@ alert title */
 "Allow anonymous Internet bridge for nearby offline devices" = "Anonyme Internet-Brücke für nahe Offline-Geräte erlauben";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Das Standard-Hop-Limit legt fest, wie viele Bluetooth-Relay-Hops eine neue Nachricht zurücklegen darf (1...7, Standard 5; hartes Limit 7). Die anonyme Brücke leitet nur kleine Text-/Steuerungsumschläge mit gültigem SMP-Zustellkopf weiter und niemals reine Lokal-Mesh-Pakete.";
 "Advanced" = "Erweitert";
+"Sending offline" = "Senden läuft offline";
