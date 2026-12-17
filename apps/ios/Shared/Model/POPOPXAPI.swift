@@ -3221,7 +3221,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
                         messageId: carrier.messageId,
                         text: opened.text,
                         senderPublicKey: senderPublicKey,
-                        receivedAtMs: receivedAtMs
+                        receivedAtMs: receivedAtMs,
+                        targetContactId: attributedContactId
                     )
                     var persisted = false
                     do {
@@ -3280,17 +3281,20 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     let claimed = await PopopxSharedMessageDeduplicator.shared.claim(id: sharedMsgId)
                     let syntheticStore = PopopxMeshSyntheticInboxStore()
                     let reverseStore = PopopxMeshReverseInboxStore()
-                    let synthetic = syntheticStore.contains(messageId: sharedMsgId)
-                        || reverseStore.contains(messageId: sharedMsgId)
-                    if synthetic {
-                        _ = try? syntheticStore.remove(messageId: sharedMsgId)
-                        _ = try? reverseStore.remove(messageId: sharedMsgId)
+                    let merge = PopopxMeshSyntheticInboxReconciler.mergeMainCopy(
+                        messageId: sharedMsgId,
+                        inboundContactId: cInfo.apiId,
+                        syntheticStore: syntheticStore,
+                        reverseStore: reverseStore
+                    )
+                    let synthetic = merge.matched
+                    if merge.shouldRemoveSyntheticRows {
                         await MainActor.run {
                             m.removeSyntheticChatItems(sharedMessageId: sharedMsgId)
                         }
                     }
                     PopopxMeshLog.route.notice(
-                        "PopopxMessageRouter 🔗 SMP inbound shared_msg_id=\(sharedMsgId.prefix(8), privacy: .public) item=\(cItem.id, privacy: .public) duplicate=\(claimed ? 0 : 1, privacy: .public) synthetic=\(synthetic ? 1 : 0, privacy: .public) by PopopxSharedMessageDeduplicator"
+                        "PopopxMessageRouter 🔗 SMP inbound shared_msg_id=\(sharedMsgId.prefix(8), privacy: .public) item=\(cItem.id, privacy: .public) duplicate=\(claimed ? 0 : 1, privacy: .public) synthetic=\(synthetic ? 1 : 0, privacy: .public) synthetic_cross_contact_retained=\(merge.crossContactRetained ? 1 : 0, privacy: .public) target_contact=\(merge.targetContactId ?? 0, privacy: .public) inbound_contact=\(cInfo.apiId, privacy: .public) by PopopxSharedMessageDeduplicator"
                     )
                     guard claimed || synthetic else { continue }
                 }
@@ -4986,16 +4990,24 @@ func popopxRestoredSyntheticChatItems(
             resolved[hex] = id
         }
     }
-    // A copy loaded from the main database takes over from the ledger entry with the same shared id.
+    func restoredOwner(_ entry: PopopxMeshSyntheticInboxMessage) -> Int64? {
+        if let targetContactId = entry.targetContactId { return targetContactId }
+        guard let hex = entry.senderMeshPublicKeyHex else { return nil }
+        return resolved[hex]
+    }
+    // A copy loaded from the main database takes over from the ledger entry with the same shared id,
+    // but only in the chat that originally owned the synthetic row. A main copy landing in a
+    // duplicate contact must not delete the original chat's bubble or ledger entry.
     for message in reverseMessages {
+        let entry = PopopxMeshSyntheticInboxMessage(message)
         guard let id = normalizedKey(message.messageId), existingSet.contains(id),
-              resolved[message.senderMeshPublicKeyHex] == contactId
+              restoredOwner(entry) == contactId
         else { continue }
         _ = try? reverseStore.remove(messageId: message.messageId)
     }
     for message in bridgeMessages {
         guard let id = normalizedKey(message.messageId), existingSet.contains(id),
-              let hex = message.senderMeshPublicKeyHex, resolved[hex] == contactId
+              restoredOwner(message) == contactId
         else { continue }
         _ = try? bridgeStore.remove(messageId: message.messageId)
     }
@@ -5417,8 +5429,13 @@ actor PopopxMeshReverseHost {
     }
 
     private static func persistAndRender(_ message: PopopxMeshReverseReceivedMessage) async -> Bool {
+        let senderHex = message.senderMeshPublicKeyHex
+        let contactId = await IdentityMappingStore.shared.resolveContactId(
+            forMeshPublicKeyHex: senderHex
+        )
+        let ledgerMessage = contactId.map { message.withTargetContactId($0) } ?? message
         do {
-            let inserted = try PopopxMeshReverseInboxStore().append(message)
+            let inserted = try PopopxMeshReverseInboxStore().append(ledgerMessage)
             if !inserted {
                 PopopxMeshLog.bridge.notice(
                     "PPXREV1: inbox already has msg_uuid=\(message.messageId.prefix(8), privacy: .public)"
@@ -5431,10 +5448,6 @@ actor PopopxMeshReverseHost {
             )
             return false
         }
-        let senderHex = message.senderMeshPublicKeyHex
-        let contactId = await IdentityMappingStore.shared.resolveContactId(
-            forMeshPublicKeyHex: senderHex
-        )
         guard let contactId else {
             PopopxMeshLog.bridge.warning(
                 "PPXREV1: inbox stored msg_uuid=\(message.messageId.prefix(8), privacy: .public) but no bound contact for sender=\(senderHex.prefix(8), privacy: .public)"

@@ -276,4 +276,156 @@ struct PopopxMeshSyntheticInboxTests {
         )
         #expect(otherChat.isEmpty)
     }
+
+    @Test("same-contact main SMP copy removes the synthetic ledger entries and lets the database row take over")
+    func sameContactMainCopyPromotesSyntheticEntry() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-synthetic-same-contact-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let sender = PopopxMeshIdentity.generate()
+        let contactId: Int64 = 20
+        let messageId = "shared-same-contact-0001"
+
+        let syntheticStore = PopopxMeshSyntheticInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshSyntheticInboxStore.fileName)
+        )
+        let reverseStore = PopopxMeshReverseInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshReverseInboxStore.fileName)
+        )
+        let synthetic = PopopxMeshSyntheticInboxMessage(
+            localItemId: -11,
+            messageId: messageId,
+            text: "same chat reply",
+            senderPublicKey: sender.publicKey,
+            receivedAtMs: 100,
+            targetContactId: contactId
+        )
+        let reverse = PopopxMeshReverseReceivedMessage(
+            localItemId: -12,
+            messageId: messageId,
+            packetId: "packet-same",
+            beaconId: "beacon-same-0001",
+            text: "same chat reply",
+            senderPublicKey: sender.publicKey,
+            receivedAtMs: 100,
+            targetContactId: contactId
+        )
+        #expect(try syntheticStore.append(synthetic))
+        #expect(try reverseStore.append(reverse))
+
+        let outcome = PopopxMeshSyntheticInboxReconciler.mergeMainCopy(
+            messageId: messageId,
+            inboundContactId: contactId,
+            syntheticStore: syntheticStore,
+            reverseStore: reverseStore
+        )
+        #expect(outcome.matched)
+        #expect(outcome.shouldRemoveSyntheticRows)
+        #expect(!outcome.crossContactRetained)
+        #expect(outcome.targetContactId == contactId)
+
+        let reopenedSynthetic = PopopxMeshSyntheticInboxStore(fileURL: syntheticStore.fileURL)
+        let reopenedReverse = PopopxMeshReverseInboxStore(fileURL: reverseStore.fileURL)
+        let persistedSynthetic = try reopenedSynthetic.messages()
+        let persistedReverse = try reopenedReverse.messages()
+        #expect(persistedSynthetic.isEmpty)
+        #expect(!reopenedSynthetic.contains(messageId: messageId))
+        #expect(persistedReverse.isEmpty)
+        #expect(!reopenedReverse.contains(messageId: messageId))
+
+        let restored = PopopxMeshSyntheticInboxReconciler.pendingRestore(
+            messages: persistedReverse.map(PopopxMeshSyntheticInboxMessage.init) + persistedSynthetic,
+            contactId: contactId,
+            resolveSenderContactId: { _ in contactId },
+            existingSharedMessageIds: [messageId]
+        )
+        #expect(restored.isEmpty)
+    }
+
+    @Test("cross-contact main SMP copy retains the original chat's synthetic bubble across reload")
+    func crossContactMainCopyRetainsSyntheticBubble() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-synthetic-cross-contact-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let sender = PopopxMeshIdentity.generate()
+        let targetContactId: Int64 = 20
+        let duplicateContactId: Int64 = 33
+        let syntheticId = "shared-cross-synthetic-0001"
+        let reverseId = "shared-cross-reverse-0001"
+
+        let syntheticStore = PopopxMeshSyntheticInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshSyntheticInboxStore.fileName)
+        )
+        let reverseStore = PopopxMeshReverseInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshReverseInboxStore.fileName)
+        )
+        let bridgeEntry = PopopxMeshSyntheticInboxMessage(
+            localItemId: -21,
+            messageId: syntheticId,
+            text: "bridge reply",
+            senderPublicKey: sender.publicKey,
+            receivedAtMs: 200,
+            targetContactId: targetContactId
+        )
+        let reverseEntry = PopopxMeshReverseReceivedMessage(
+            localItemId: -22,
+            messageId: reverseId,
+            packetId: "packet-cross",
+            beaconId: "beacon-cross-0001",
+            text: "reverse reply",
+            senderPublicKey: sender.publicKey,
+            receivedAtMs: 100,
+            targetContactId: targetContactId
+        )
+        #expect(try syntheticStore.append(bridgeEntry))
+        #expect(try reverseStore.append(reverseEntry))
+
+        let bridgeOutcome = PopopxMeshSyntheticInboxReconciler.mergeMainCopy(
+            messageId: syntheticId,
+            inboundContactId: duplicateContactId,
+            syntheticStore: syntheticStore,
+            reverseStore: reverseStore
+        )
+        #expect(bridgeOutcome.matched)
+        #expect(!bridgeOutcome.shouldRemoveSyntheticRows)
+        #expect(bridgeOutcome.crossContactRetained)
+        #expect(bridgeOutcome.targetContactId == targetContactId)
+
+        let reverseOutcome = PopopxMeshSyntheticInboxReconciler.mergeMainCopy(
+            messageId: reverseId,
+            inboundContactId: duplicateContactId,
+            syntheticStore: syntheticStore,
+            reverseStore: reverseStore
+        )
+        #expect(reverseOutcome.matched)
+        #expect(!reverseOutcome.shouldRemoveSyntheticRows)
+        #expect(reverseOutcome.crossContactRetained)
+        #expect(reverseOutcome.targetContactId == targetContactId)
+
+        let reopenedSynthetic = PopopxMeshSyntheticInboxStore(fileURL: syntheticStore.fileURL)
+        let reopenedReverse = PopopxMeshReverseInboxStore(fileURL: reverseStore.fileURL)
+        let persistedSynthetic = try reopenedSynthetic.messages()
+        let persistedReverse = try reopenedReverse.messages()
+        #expect(persistedSynthetic.map(\.messageId) == [syntheticId])
+        #expect(persistedSynthetic.first?.targetContactId == targetContactId)
+        #expect(persistedReverse.map(\.messageId) == [reverseId])
+        #expect(persistedReverse.first?.targetContactId == targetContactId)
+
+        let entries = persistedReverse.map(PopopxMeshSyntheticInboxMessage.init) + persistedSynthetic
+        let restored = PopopxMeshSyntheticInboxReconciler.pendingRestore(
+            messages: entries,
+            contactId: targetContactId,
+            resolveSenderContactId: { _ in duplicateContactId },
+            existingSharedMessageIds: []
+        )
+        #expect(restored.map(\.messageId) == [reverseId, syntheticId])
+        #expect(restored.allSatisfy { $0.targetContactId == targetContactId })
+        let duplicateChat = PopopxMeshSyntheticInboxReconciler.pendingRestore(
+            messages: entries,
+            contactId: duplicateContactId,
+            resolveSenderContactId: { _ in targetContactId },
+            existingSharedMessageIds: [reverseId, syntheticId]
+        )
+        #expect(duplicateChat.isEmpty)
+    }
 }

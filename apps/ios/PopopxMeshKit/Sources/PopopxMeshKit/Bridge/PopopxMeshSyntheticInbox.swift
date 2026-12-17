@@ -19,19 +19,24 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
     public let text: String
     public let senderPublicKey: Data
     public let receivedAtMs: Int64
+    /// Chat that owned the synthetic row when it was first persisted. A main SMP copy arriving in
+    /// a different (duplicate) contact must not evict the user's original chat bubble.
+    public let targetContactId: Int64?
 
     public init(
         localItemId: Int64,
         messageId: String,
         text: String,
         senderPublicKey: Data,
-        receivedAtMs: Int64
+        receivedAtMs: Int64,
+        targetContactId: Int64? = nil
     ) {
         self.localItemId = localItemId
         self.messageId = messageId
         self.text = text
         self.senderPublicKey = senderPublicKey
         self.receivedAtMs = receivedAtMs
+        self.targetContactId = targetContactId
     }
 
     public init(_ reverse: PopopxMeshReverseReceivedMessage) {
@@ -40,7 +45,8 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
             messageId: reverse.messageId,
             text: reverse.text,
             senderPublicKey: reverse.senderPublicKey,
-            receivedAtMs: reverse.receivedAtMs
+            receivedAtMs: reverse.receivedAtMs,
+            targetContactId: reverse.targetContactId
         )
     }
 
@@ -91,10 +97,14 @@ public struct PopopxMeshSyntheticInboxStore: Sendable {
         readStored().messages
     }
 
-    public func contains(messageId: String) -> Bool {
+    public func message(messageId: String) -> PopopxMeshSyntheticInboxMessage? {
         let key = Self.key(messageId)
-        guard !key.isEmpty else { return false }
-        return readStored().messages.contains { Self.key($0.messageId) == key }
+        guard !key.isEmpty else { return nil }
+        return readStored().messages.first { Self.key($0.messageId) == key }
+    }
+
+    public func contains(messageId: String) -> Bool {
+        message(messageId: messageId) != nil
     }
 
     @discardableResult
@@ -136,10 +146,30 @@ public struct PopopxMeshSyntheticInboxStore: Sendable {
     }
 }
 
+public struct PopopxMeshSyntheticInboxMergeOutcome: Equatable, Sendable {
+    public let matched: Bool
+    public let shouldRemoveSyntheticRows: Bool
+    public let crossContactRetained: Bool
+    public let targetContactId: Int64?
+
+    public init(
+        matched: Bool,
+        shouldRemoveSyntheticRows: Bool,
+        crossContactRetained: Bool,
+        targetContactId: Int64?
+    ) {
+        self.matched = matched
+        self.shouldRemoveSyntheticRows = shouldRemoveSyntheticRows
+        self.crossContactRetained = crossContactRetained
+        self.targetContactId = targetContactId
+    }
+}
+
 public enum PopopxMeshSyntheticInboxReconciler {
     /// Persisted synthetic messages that still need a rendered row in `contactId`'s chat after a
-    /// reload: entries whose sender key resolves to that contact and whose shared message id is not
-    /// present in the main chat database, oldest first (chronological order).
+    /// reload: entries whose owning contact (the recorded `targetContactId`, falling back to the
+    /// sender key resolution for legacy entries) matches that contact and whose shared message id
+    /// is not present in the main chat database, oldest first (chronological order).
     public static func pendingRestore(
         messages: [PopopxMeshSyntheticInboxMessage],
         contactId: Int64,
@@ -152,9 +182,15 @@ public enum PopopxMeshSyntheticInboxReconciler {
         var seen: Set<String> = []
         var pending: [PopopxMeshSyntheticInboxMessage] = []
         for message in messages {
-            guard let senderHex = message.senderMeshPublicKeyHex,
-                  resolveSenderContactId(senderHex) == contactId
-            else { continue }
+            let owner: Int64?
+            if let targetContactId = message.targetContactId {
+                owner = targetContactId
+            } else if let senderHex = message.senderMeshPublicKeyHex {
+                owner = resolveSenderContactId(senderHex)
+            } else {
+                owner = nil
+            }
+            guard owner == contactId else { continue }
             let key = PopopxMeshSyntheticInboxStore.key(message.messageId)
             guard !key.isEmpty, !existing.contains(key), seen.insert(key).inserted else { continue }
             pending.append(message)
@@ -163,6 +199,54 @@ public enum PopopxMeshSyntheticInboxReconciler {
             if $0.receivedAtMs != $1.receivedAtMs { return $0.receivedAtMs < $1.receivedAtMs }
             return $0.localItemId < $1.localItemId
         }
+    }
+
+    /// Resolves a main-SMP copy against the synthetic ledgers. Same-contact copies promote the
+    /// entry (remove it from both ledgers so the main database row takes over); cross-contact
+    /// copies (the same identity stored under a duplicate SimpleX contact) leave the original
+    /// ledger entries and rendered bubble intact.
+    public static func mergeMainCopy(
+        messageId: String,
+        inboundContactId: Int64,
+        syntheticStore: PopopxMeshSyntheticInboxStore,
+        reverseStore: PopopxMeshReverseInboxStore
+    ) -> PopopxMeshSyntheticInboxMergeOutcome {
+        let key = PopopxMeshSyntheticInboxStore.key(messageId)
+        guard !key.isEmpty else {
+            return PopopxMeshSyntheticInboxMergeOutcome(
+                matched: false,
+                shouldRemoveSyntheticRows: false,
+                crossContactRetained: false,
+                targetContactId: nil
+            )
+        }
+        let syntheticEntry = syntheticStore.message(messageId: messageId)
+        let reverseEntry = reverseStore.message(messageId: messageId)
+        guard !(syntheticEntry == nil && reverseEntry == nil) else {
+            return PopopxMeshSyntheticInboxMergeOutcome(
+                matched: false,
+                shouldRemoveSyntheticRows: false,
+                crossContactRetained: false,
+                targetContactId: nil
+            )
+        }
+        let targets = [syntheticEntry?.targetContactId, reverseEntry?.targetContactId].compactMap { $0 }
+        if let crossTarget = targets.first(where: { $0 != inboundContactId }) {
+            return PopopxMeshSyntheticInboxMergeOutcome(
+                matched: true,
+                shouldRemoveSyntheticRows: false,
+                crossContactRetained: true,
+                targetContactId: crossTarget
+            )
+        }
+        _ = try? syntheticStore.remove(messageId: messageId)
+        _ = try? reverseStore.remove(messageId: messageId)
+        return PopopxMeshSyntheticInboxMergeOutcome(
+            matched: true,
+            shouldRemoveSyntheticRows: true,
+            crossContactRetained: false,
+            targetContactId: targets.first
+        )
     }
 }
 

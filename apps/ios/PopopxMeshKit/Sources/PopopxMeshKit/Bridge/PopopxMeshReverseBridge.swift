@@ -1785,6 +1785,7 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
     public let text: String
     public let senderPublicKey: Data
     public let receivedAtMs: Int64
+    public let targetContactId: Int64?
 
     public init(
         localItemId: Int64,
@@ -1793,7 +1794,8 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
         beaconId: String,
         text: String,
         senderPublicKey: Data,
-        receivedAtMs: Int64
+        receivedAtMs: Int64,
+        targetContactId: Int64? = nil
     ) {
         self.localItemId = localItemId
         self.messageId = messageId
@@ -1802,6 +1804,20 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
         self.text = text
         self.senderPublicKey = senderPublicKey
         self.receivedAtMs = receivedAtMs
+        self.targetContactId = targetContactId
+    }
+
+    public func withTargetContactId(_ targetContactId: Int64?) -> PopopxMeshReverseReceivedMessage {
+        PopopxMeshReverseReceivedMessage(
+            localItemId: localItemId,
+            messageId: messageId,
+            packetId: packetId,
+            beaconId: beaconId,
+            text: text,
+            senderPublicKey: senderPublicKey,
+            receivedAtMs: receivedAtMs,
+            targetContactId: targetContactId
+        )
     }
 
     public var senderMeshPublicKeyHex: String {
@@ -2113,10 +2129,14 @@ public struct PopopxMeshReverseInboxStore: Sendable {
         readStored().messages
     }
 
-    public func contains(messageId: String) -> Bool {
+    public func message(messageId: String) -> PopopxMeshReverseReceivedMessage? {
         let key = Self.key(messageId)
-        guard !key.isEmpty else { return false }
-        return readStored().messages.contains { Self.key($0.messageId) == key }
+        guard !key.isEmpty else { return nil }
+        return readStored().messages.first { Self.key($0.messageId) == key }
+    }
+
+    public func contains(messageId: String) -> Bool {
+        message(messageId: messageId) != nil
     }
 
     @discardableResult
