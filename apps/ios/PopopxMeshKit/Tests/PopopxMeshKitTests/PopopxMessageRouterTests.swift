@@ -94,6 +94,19 @@ struct FakeSMPError: Error, CustomStringConvertible {
     let description: String
 }
 
+/// A thread-safe on/off switch standing in for the app's chat-store readiness gate: the router reads
+/// it from its own actor, the test flips it from wherever the test runs.
+final class TestGate: @unchecked Sendable {
+    private let mutex = TestMutex()
+    private var open: Bool
+
+    init(open: Bool) { self.open = open }
+
+    var isOpen: Bool { mutex.withLock { open } }
+
+    func setOpen(_ value: Bool) { mutex.withLock { open = value } }
+}
+
 /// The chat core, seen through module 2's widened seam. `hold` keeps the ACK from arriving, which is how
 /// "no SMP server ACK inside 3 seconds" is produced without waiting three seconds.
 actor FakeSMPCore: PopopxSMPChatCore {
@@ -108,6 +121,7 @@ actor FakeSMPCore: PopopxSMPChatCore {
     private var localMeshOnlyContacts: Set<Int64> = []
     private var anonymousBridgeAllowed = true
     private(set) var requests: [PopopxSMPSendRequest] = []
+    private(set) var flushRequests: [PopopxSMPSendRequest] = []
     private(set) var pairingCalls = 0
 
     func setHold(_ hold: Latch?) { self.hold = hold }
@@ -169,6 +183,16 @@ actor FakeSMPCore: PopopxSMPChatCore {
             appChatItemId: appChatItemIDs[messageId],
             sharedMsgId: wrongIdInAck ? nil : sharedMsgIds[request.messageId]
         )
+    }
+
+    /// The restore-flush door: same send, recorded apart so a test can tell a queue flush from a
+    /// message the user typed.
+    func flushTextOverSMP(
+        _ request: PopopxSMPSendRequest,
+        onSharedMessageId: @escaping @Sendable (String) -> Void
+    ) async throws -> PopopxSMPAck {
+        flushRequests.append(request)
+        return try await sendTextOverSMP(request, onSharedMessageId: onSharedMessageId)
     }
 
     var sentMessageIds: [String] { requests.map(\.messageId) }
@@ -553,7 +577,8 @@ func makeRouterParts(
     deduplicator: PopopxMeshDeduplicator? = nil,
     sharedDeduplicator: PopopxSharedMessageDeduplicator? = nil,
     queueURL: URL? = nil,
-    recordsURL: URL? = nil
+    recordsURL: URL? = nil,
+    canFlushOutboundQueue: (@Sendable () -> Bool)? = nil
 ) async -> (PopopxMessageRouter, RouterParts) {
     let core = FakeSMPCore()
     let outbound = FakeOutbound()
@@ -591,7 +616,8 @@ func makeRouterParts(
         config: config,
         clock: clock,
         queueURL: queueURL,
-        recordsURL: recordsURL
+        recordsURL: recordsURL,
+        canFlushOutboundQueue: canFlushOutboundQueue ?? { true }
     )
     let parts = RouterParts(
         core: core,
@@ -1432,6 +1458,151 @@ struct PopopxMessageRouterTests {
             await parts.network.setConnected(true)
             try await settled { await router.pendingMessageCount == 0 }
             #expect(await parts.core.sentMessageIds == ["id-edge"], "NWPathMonitor's restore edge flushes on its own")
+        } teardown: {
+            await router.stop()
+        }
+    }
+
+    @Test("a restore edge while the chat DB is closed is deferred, not sent — then flushed once it reopens")
+    func restoreEdgeWhileStoreClosedDefersThenResumes() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("dd16")
+        try await bindAsContact(store, hex: hex, tempConnId: 816, contactId: 1161)
+        let storeOpen = TestGate(open: false)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: false,
+            reachable: [],
+            ackInTime: true,
+            canFlushOutboundQueue: { storeOpen.isOpen }
+        )
+        defer { parts.openLatches() }
+        await router.start()
+
+        try await withTeardown {
+            _ = await router.send(PopopxOutboundMessage(messageId: "id-defer", target: .contactId(1161), text: "queued while offline"))
+            #expect(await router.pendingMessageCount == 1)
+
+            // The network comes back while the app is suspended and the chat DB is closed:
+            // NWPathMonitor sees the restore edge, the router must not call the core at all.
+            await parts.network.setConnected(true)
+            try await settled { await router.needsResumeFlush }
+            #expect(await router.needsResumeFlush)
+            #expect(await parts.core.requests.isEmpty, "no SMP send while the chat DB is closed")
+            #expect(await parts.core.flushRequests.isEmpty)
+            #expect(await router.pendingMessageCount == 1, "the message stays queued, nothing is lost")
+            #expect(await router.currentStatus() == .queued(messageCount: 1), "no online status while the flush is deferred")
+
+            // Still closed: a resume call is a no-op and keeps the pending intent.
+            #expect(await router.resumeQueueFlushIfNeeded() == 0)
+            #expect(await router.needsResumeFlush)
+            #expect(await parts.core.requests.isEmpty)
+
+            // The app comes back to the foreground and the store reopens: the deferred flush runs.
+            storeOpen.setOpen(true)
+            #expect(await router.resumeQueueFlushIfNeeded() == 1)
+            #expect(await router.pendingMessageCount == 0)
+            #expect(await router.needsResumeFlush == false)
+            #expect(await parts.core.sentMessageIds == ["id-defer"])
+            #expect(await parts.core.flushRequests.map(\.messageId) == ["id-defer"], "a restore flush goes through the flush door")
+            #expect(await router.currentStatus() == .smpOnline)
+
+            // A message typed in the foreground afterwards is an ordinary send, not a flush.
+            let routed = await router.send(PopopxOutboundMessage(messageId: "id-typed", target: .contactId(1161), text: "typed while active"))
+            #expect(routed.outcome == .smpAcknowledged(contactId: 1161))
+            #expect(await parts.core.flushRequests.map(\.messageId) == ["id-defer"], "only the restore flush uses the flush door")
+        } teardown: {
+            await router.stop()
+        }
+    }
+
+    @Test("flushPendingMessagesOnNetworkRestore while the chat DB is closed defers instead of sending")
+    func directFlushWhileStoreClosedDefers() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("dd17")
+        try await bindAsContact(store, hex: hex, tempConnId: 817, contactId: 1171)
+        let storeOpen = TestGate(open: false)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: false,
+            reachable: [],
+            ackInTime: true,
+            canFlushOutboundQueue: { storeOpen.isOpen }
+        )
+        defer { parts.openLatches() }
+        await router.start()
+
+        try await withTeardown {
+            _ = await router.send(PopopxOutboundMessage(messageId: "id-closed", target: .contactId(1171), text: "deferred"))
+            #expect(await router.pendingMessageCount == 1)
+
+            // A caller asking to flush while the store is closed gets 0 and leaves a breadcrumb.
+            #expect(await router.flushPendingMessagesOnNetworkRestore() == 0)
+            #expect(await router.needsResumeFlush)
+            #expect(await parts.core.requests.isEmpty)
+            #expect(await router.pendingMessageCount == 1)
+
+            // Reopening the store while offline does not send anything either.
+            storeOpen.setOpen(true)
+            #expect(await router.resumeQueueFlushIfNeeded() == 0)
+            #expect(await router.needsResumeFlush)
+            #expect(await parts.core.requests.isEmpty)
+
+            // The path comes up: the restore edge now flushes through the flush door.
+            await parts.network.setConnected(true)
+            try await settled { await router.pendingMessageCount == 0 }
+            #expect(await router.pendingMessageCount == 0)
+            #expect(await parts.core.flushRequests.map(\.messageId) == ["id-closed"])
+            #expect(await router.needsResumeFlush == false)
+        } teardown: {
+            await router.stop()
+        }
+    }
+
+    @Test("a resumed flush that fails keeps the message queued for the next resume")
+    func resumedFlushFailureRequeuesSilently() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("dd18")
+        try await bindAsContact(store, hex: hex, tempConnId: 818, contactId: 1181)
+        let storeOpen = TestGate(open: false)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: false,
+            reachable: [],
+            ackInTime: true,
+            canFlushOutboundQueue: { storeOpen.isOpen }
+        )
+        defer { parts.openLatches() }
+        await router.start()
+
+        try await withTeardown {
+            _ = await router.send(PopopxOutboundMessage(messageId: "id-retry", target: .contactId(1181), text: "first try fails"))
+            await parts.network.setConnected(true)
+            try await settled { await router.needsResumeFlush }
+            #expect(await parts.core.requests.isEmpty)
+
+            // Store reopens, but the transport is momentarily broken: the flush fails and requeues.
+            await parts.core.setRefuses(true)
+            storeOpen.setOpen(true)
+            #expect(await router.resumeQueueFlushIfNeeded() == 0)
+            try await settled { await router.unacknowledgedMeshMessages["id-retry"]?.reason == .smpUnacknowledged }
+            let entry = try #require(await router.unacknowledgedMeshMessages["id-retry"])
+            #expect(entry.reason == .smpUnacknowledged)
+            #expect(entry.text == "first try fails")
+            #expect(await parts.core.flushRequests.map(\.messageId) == ["id-retry"])
+
+            // The next resume (queue non-empty, path connected, store open) replays it successfully.
+            await parts.core.setRefuses(false)
+            #expect(await router.resumeQueueFlushIfNeeded() == 1)
+            #expect(await router.pendingMessageCount == 0)
+            #expect(await parts.core.flushRequests.map(\.messageId) == ["id-retry", "id-retry"])
+            #expect(await router.currentStatus() == .smpOnline)
         } teardown: {
             await router.stop()
         }

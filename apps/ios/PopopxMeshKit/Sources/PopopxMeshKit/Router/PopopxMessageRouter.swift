@@ -111,6 +111,16 @@ public protocol PopopxSMPChatCore: PopopxOfflineChatCore {
         onSharedMessageId: @escaping @Sendable (String) -> Void
     ) async throws -> PopopxSMPAck
 
+    /// The restore-flush door: the same send as `sendTextOverSMP`, for a message the router kept in
+    /// its offline queue rather than one the user just typed. The host may keep a recoverable
+    /// failure silent (the router requeues the message and replays it on the next restore) instead
+    /// of alerting the user — a flush is triggered by `NWPathMonitor`, so an alert here is the
+    /// "Error sending message" popup a user gets for switching Airplane Mode off in the background.
+    func flushTextOverSMP(
+        _ request: PopopxSMPSendRequest,
+        onSharedMessageId: @escaping @Sendable (String) -> Void
+    ) async throws -> PopopxSMPAck
+
     /// Target SMP queue header for a bound contact, when the band has one cached. Nil keeps the mesh
     /// envelope free of a bridge attachment.
     func bridgeDeliveryHeader(forContactId contactId: Int64) async -> PopopxMeshSMPDeliveryHeader?
@@ -127,6 +137,14 @@ public protocol PopopxSMPChatCore: PopopxOfflineChatCore {
 public extension PopopxSMPChatCore {
     func sendTextOverSMP(_ request: PopopxSMPSendRequest) async throws -> PopopxSMPAck {
         try await sendTextOverSMP(request, onSharedMessageId: { _ in })
+    }
+
+    /// A host that does not tell a queue flush from an ordinary send gets the ordinary send.
+    func flushTextOverSMP(
+        _ request: PopopxSMPSendRequest,
+        onSharedMessageId: @escaping @Sendable (String) -> Void
+    ) async throws -> PopopxSMPAck {
+        try await sendTextOverSMP(request, onSharedMessageId: onSharedMessageId)
     }
 
     func bridgeDeliveryHeader(forContactId contactId: Int64) async -> PopopxMeshSMPDeliveryHeader? { nil }
@@ -625,6 +643,13 @@ public actor PopopxMessageRouter {
     private var statusSubscriptions: [UUID: AsyncStream<PopopxRoutingStatus>.Continuation] = [:]
     private var observationTask: Task<Void, Never>?
     private var inFlightFlush: Task<Int, Never>?
+    /// Set when a network-restore flush was due while the chat store was not ready (app backgrounded,
+    /// DB closed, or mid-activation). `resumeQueueFlushIfNeeded()` drains it once the store reopens.
+    public internal(set) var needsResumeFlush = false
+    /// Whether the host's chat store can take an SMP send right now. A restore edge or a flush that
+    /// arrives while this is false is deferred (`needsResumeFlush`) instead of calling the core —
+    /// the store is closed then, and the send used to fail with `withTransaction: database closed`.
+    private let canFlushOutboundQueue: @Sendable () -> Bool
 
     /// Ruling 1: the mesh `messageId` → main-database `ChatItem` id pairs, for the messages this router
     /// flushed over SMP. The merged timeline needs them because the two ids name one message, and the
@@ -652,7 +677,8 @@ public actor PopopxMessageRouter {
         config: PopopxMeshConfig = .default,
         clock: PopopxRoutingClock = .wall,
         queueURL: URL? = nil,
-        recordsURL: URL? = nil
+        recordsURL: URL? = nil,
+        canFlushOutboundQueue: @escaping @Sendable () -> Bool = { true }
     ) {
         self.core = core
         self.outbound = outbound
@@ -665,6 +691,7 @@ public actor PopopxMessageRouter {
         self.clock = clock
         self.queueURL = queueURL
         self.recordsURL = recordsURL
+        self.canFlushOutboundQueue = canFlushOutboundQueue
     }
 
     // MARK: - Lifecycle
@@ -1065,6 +1092,11 @@ public actor PopopxMessageRouter {
     /// Returns how many messages the public network actually took.
     @discardableResult
     public func flushPendingMessagesOnNetworkRestore() async -> Int {
+        guard canFlushOutboundQueue() else {
+            deferQueueFlushUntilChatResumes()
+            return 0
+        }
+        needsResumeFlush = false
         if let inFlight = inFlightFlush {
             // `start()`'s restore-edge subscription gets here first on a real device, so this call
             // usually arrives while a flush is running. Joining that run is the only honest answer:
@@ -1077,6 +1109,31 @@ public actor PopopxMessageRouter {
         let flushed = await flush.value
         inFlightFlush = nil
         return flushed
+    }
+
+    /// Drains the backlog the network-restore edge had to defer because the chat store was closed,
+    /// and a queue that is still waiting while the path is up. The host calls this once it has
+    /// reopened the store (`apiActivateChat` on foreground activation, after `startChat`).
+    ///
+    /// Returns how many messages the public network took.
+    @discardableResult
+    public func resumeQueueFlushIfNeeded() async -> Int {
+        guard observationTask != nil else { return 0 }
+        guard canFlushOutboundQueue() else { return 0 }
+        guard await isConnected() else { return 0 }
+        let hasBacklog = !unacknowledgedMeshMessages.isEmpty
+        guard needsResumeFlush || hasBacklog else { return 0 }
+        needsResumeFlush = false
+        guard hasBacklog else {
+            publishStatus(.smpOnline)
+            return 0
+        }
+        return await flushPendingMessagesOnNetworkRestore()
+    }
+
+    private func deferQueueFlushUntilChatResumes() {
+        needsResumeFlush = true
+        PopopxMeshLog.route.notice("⏸ deferring queue flush until chat DB resumes")
     }
 
     private func flushBacklog() async -> Int {
@@ -1117,7 +1174,8 @@ public actor PopopxMessageRouter {
                 text: pending.text,
                 binding: binding,
                 prediction: .notBound,
-                allowParallelMesh: false
+                allowParallelMesh: false,
+                isQueueFlush: true
             )
             if case .smpAcknowledged = routed.outcome {
                 flushed += 1
@@ -1381,6 +1439,13 @@ public actor PopopxMessageRouter {
         if path.isConnected {
             // Once NWPathMonitor detects the network is back, immediately call flushPendingMessagesOnNetworkRestore().
             guard wasConnected != true else { return }
+            // The restore edge is driven by NWPathMonitor, not by the user: in the background the
+            // chat store is closed (or closing), and a send here used to fail with `database closed`
+            // and pop "Error sending message". Defer it until the store is open again.
+            guard canFlushOutboundQueue() else {
+                deferQueueFlushUntilChatResumes()
+                return
+            }
             if unacknowledgedMeshMessages.isEmpty {
                 publishStatus(.smpOnline)
             } else {
@@ -1409,7 +1474,8 @@ public actor PopopxMessageRouter {
         text: String,
         binding: Binding,
         prediction: PopopxBluetoothPrediction,
-        allowParallelMesh: Bool
+        allowParallelMesh: Bool,
+        isQueueFlush: Bool = false
     ) async -> PopopxRoutedMessage {
         let target = binding.target
         // Near-field BLE companion racing: an active direct Noise session is a second live channel
@@ -1421,7 +1487,7 @@ public actor PopopxMessageRouter {
             }
         }
         awaitingSMP.insert(messageId)
-        startSMPSend(messageId: messageId, contactId: contactId, text: text)
+        startSMPSend(messageId: messageId, contactId: contactId, text: text, isQueueFlush: isQueueFlush)
         let settlement = await awaitSMPAcknowledgement(messageId: messageId, timeout: config.smpAckTimeout)
         awaitingSMP.remove(messageId)
         if settlement.acked {
@@ -1993,7 +2059,7 @@ public actor PopopxMessageRouter {
 
     // MARK: - SMP send and the 3-second ACK window
 
-    private func startSMPSend(messageId: String, contactId: Int64, text: String) {
+    private func startSMPSend(messageId: String, contactId: Int64, text: String, isQueueFlush: Bool = false) {
         // Not awaited from here on: the window measures the local send return, and abandoning the
         // request to go look at the radio would lose a message that was already leaving the device.
         let core = self.core
@@ -2004,18 +2070,22 @@ public actor PopopxMessageRouter {
             let sharedMsgId: String?
             let settledAt: Date?
             do {
-                let ack = try await core.sendTextOverSMP(
-                    PopopxSMPSendRequest(messageId: messageId, contactId: contactId, text: text),
-                    onSharedMessageId: { [weak self] sharedMsgId in
-                        Task { [weak self] in
-                            await self?.dispatchNearFieldCompanionEarly(
-                                messageId: messageId,
-                                contactId: contactId,
-                                sharedMsgId: sharedMsgId
-                            )
-                        }
+                let request = PopopxSMPSendRequest(messageId: messageId, contactId: contactId, text: text)
+                let onSharedMessageId: @Sendable (String) -> Void = { [weak self] sharedMsgId in
+                    Task { [weak self] in
+                        await self?.dispatchNearFieldCompanionEarly(
+                            messageId: messageId,
+                            contactId: contactId,
+                            sharedMsgId: sharedMsgId
+                        )
                     }
-                )
+                }
+                let ack: PopopxSMPAck
+                if isQueueFlush {
+                    ack = try await core.flushTextOverSMP(request, onSharedMessageId: onSharedMessageId)
+                } else {
+                    ack = try await core.sendTextOverSMP(request, onSharedMessageId: onSharedMessageId)
+                }
                 settledAt = clock.date()
                 // An ACK for a different id is not an ACK for this one: the adapter is promised to
                 // carry the id verbatim, and a channel that loses it cannot be trusted to deliver.
