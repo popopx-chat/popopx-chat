@@ -671,10 +671,19 @@ public struct PopopxMeshReverseAck: Codable, Hashable, Sendable {
 public struct PopopxMeshBridgeOpenedPayload: Hashable, Sendable {
     public let text: String
     public let replyBeacon: PopopxMeshReplyBeacon?
+    public let senderPublicKey: Data?
 
-    public init(text: String, replyBeacon: PopopxMeshReplyBeacon? = nil) {
+    public init(text: String, replyBeacon: PopopxMeshReplyBeacon? = nil, senderPublicKey: Data? = nil) {
         self.text = text
         self.replyBeacon = replyBeacon
+        self.senderPublicKey = senderPublicKey
+    }
+
+    /// Lowercase hex of the authenticated inner sender key, nil when the payload came from
+    /// `parseInnerPayload` (no envelope) or carries a malformed key.
+    public var senderMeshPublicKeyHex: String? {
+        guard let senderPublicKey, senderPublicKey.count == PopopxMeshIdentity.keyByteCount else { return nil }
+        return senderPublicKey.popopxHex
     }
 }
 
@@ -729,10 +738,14 @@ public extension PopopxMeshBridgeCrypto {
         messageId: String,
         recipient: PopopxMeshIdentity
     ) -> PopopxMeshBridgeOpenedPayload? {
-        guard let raw = open(ciphertext: ciphertext, messageId: messageId, recipient: recipient) else {
-            return nil
-        }
-        return parseInnerPayload(raw)
+        guard let opened = openEnvelope(ciphertext: ciphertext, messageId: messageId, recipient: recipient),
+              let payload = parseInnerPayload(opened.text)
+        else { return nil }
+        return PopopxMeshBridgeOpenedPayload(
+            text: payload.text,
+            replyBeacon: payload.replyBeacon,
+            senderPublicKey: opened.senderPublicKey
+        )
     }
 }
 
@@ -2098,6 +2111,28 @@ public struct PopopxMeshReverseInboxStore: Sendable {
 
     public func messages() throws -> [PopopxMeshReverseReceivedMessage] {
         readStored().messages
+    }
+
+    public func contains(messageId: String) -> Bool {
+        let key = Self.key(messageId)
+        guard !key.isEmpty else { return false }
+        return readStored().messages.contains { Self.key($0.messageId) == key }
+    }
+
+    @discardableResult
+    public func remove(messageId: String) throws -> Bool {
+        let key = Self.key(messageId)
+        guard !key.isEmpty else { return false }
+        var stored = readStored()
+        let before = stored.messages.count
+        stored.messages.removeAll { Self.key($0.messageId) == key }
+        guard stored.messages.count != before else { return false }
+        try write(stored)
+        return true
+    }
+
+    static func key(_ messageId: String) -> String {
+        messageId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private func readStored() -> Stored {

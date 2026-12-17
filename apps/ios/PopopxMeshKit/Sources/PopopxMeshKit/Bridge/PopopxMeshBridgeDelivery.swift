@@ -13,6 +13,18 @@
 import CryptoKit
 import Foundation
 
+public struct PopopxMeshBridgeOpened: Hashable, Sendable {
+    public let text: String
+    public let senderPublicKey: Data
+
+    public init(text: String, senderPublicKey: Data) {
+        self.text = text
+        self.senderPublicKey = senderPublicKey
+    }
+
+    public var senderMeshPublicKeyHex: String { senderPublicKey.popopxHex }
+}
+
 public enum PopopxMeshBridgeCrypto {
     public static let version: UInt8 = 1
     public static let senderKeyBytes = 32
@@ -82,6 +94,16 @@ public enum PopopxMeshBridgeCrypto {
         messageId: String,
         recipient: PopopxMeshIdentity
     ) -> String? {
+        openEnvelope(ciphertext: ciphertext, messageId: messageId, recipient: recipient)?.text
+    }
+
+    /// Same as `open`, and also returns the sealed sender key. The key is part of the authenticated
+    /// header (AAD), so a successful open proves the original sender authored the envelope.
+    public static func openEnvelope(
+        ciphertext: Data,
+        messageId: String,
+        recipient: PopopxMeshIdentity
+    ) -> PopopxMeshBridgeOpened? {
         let trimmedId = messageId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedId.isEmpty, trimmedId.utf8.count <= PopopxMeshBridgeLimits.maxMessageIdBytes,
               ciphertext.count <= PopopxMeshBridgeLimits.maxCiphertextBytes,
@@ -122,7 +144,7 @@ public enum PopopxMeshBridgeCrypto {
         PopopxMeshLog.bridge.notice(
             "PopopxMeshBridgeCrypto open ok msg=\(trimmedId.prefix(8), privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public) plaintext_bytes=\(plaintext.count, privacy: .public)"
         )
-        return opened
+        return PopopxMeshBridgeOpened(text: opened, senderPublicKey: senderRaw)
     }
 
     private static func deriveKey(shared: SharedSecret, aad: Data) -> SymmetricKey {
