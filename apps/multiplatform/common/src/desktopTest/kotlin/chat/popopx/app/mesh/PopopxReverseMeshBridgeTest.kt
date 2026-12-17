@@ -1552,6 +1552,127 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun reverseCarrierReachesLinklessDirectChatThatCachedTheBeacon() = runBlocking {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val shortLink = "https://relay.example/c#" + "C".repeat(43)
+    val relayAddress = assertNotNull(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(shortLink))
+    val beacon = replyBeacon(
+      beaconId = "beacon-linkless-1",
+      islandPub = hexDecode(vector.getValue("island_pub_hex")),
+      expiresAt = now + 10_000L,
+      relayAddress = relayAddress,
+      queueId = shortLink,
+    )
+    val responderEngine = newEngine(
+      fixedSecrets(vector.getValue("sender_priv_hex")),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val sent = CopyOnWriteArrayList<Pair<Long, String>>()
+    val deleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      // Link-bearing contacts only: chat 12 is a live direct chat without a contactLink, so it is
+      // absent from productionContacts() exactly like the revA15 linkless reply chat.
+      contacts = { listOf(PopopxMeshBridgeContact(13L, shortLink)) },
+      directContactIds = { setOf(12L) },
+      sendSmpText = { contactId, text ->
+        sent += contactId to text
+        if (contactId == 12L) listOf(701L) else emptyList()
+      },
+      deleteInternal = { contactId, itemIds ->
+        deleted += contactId to itemIds
+        true
+      },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+    )
+
+    try {
+      assertTrue(runtime.observeReplyBeacon(12L, beacon, now))
+      assertTrue(runtime.hasActiveReplyBeacon(12L, now))
+      assertTrue(runtime.deliverReverseReply(12L, "reverse-reply-linkless-1", "linkless reply"))
+      val sentPair = assertNotNull(sent.singleOrNull())
+      assertEquals(12L, sentPair.first, "the linkless reply chat must not be dropped as a candidate")
+      assertTrue(sentPair.second.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(sentPair.second))
+      assertEquals("reverse-reply-linkless-1", carrier.messageId)
+      assertEquals(beacon.beaconId, carrier.beaconId)
+      assertEquals(1, runtime.pendingResponderCount())
+      assertEquals(12L to listOf(701L), deleted.single())
+    } finally {
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
+  fun reverseCarrierTriesBeaconCachedLinklessContactsBeforeLinkMatches() = runBlocking {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val shortLink = "https://relay.example/c#" + "D".repeat(43)
+    val relayAddress = assertNotNull(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(shortLink))
+    val beacon = replyBeacon(
+      beaconId = "beacon-linkless-2",
+      islandPub = hexDecode(vector.getValue("island_pub_hex")),
+      expiresAt = now + 10_000L,
+      relayAddress = relayAddress,
+      queueId = shortLink,
+    )
+    val responderEngine = newEngine(
+      fixedSecrets(vector.getValue("sender_priv_hex")),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val attempts = CopyOnWriteArrayList<Pair<Long, String>>()
+    val deleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = { listOf(PopopxMeshBridgeContact(13L, shortLink)) },
+      directContactIds = { setOf(12L) },
+      sendSmpText = { contactId, text ->
+        attempts += contactId to text
+        if (contactId == 15L) listOf(801L) else emptyList()
+      },
+      deleteInternal = { contactId, itemIds ->
+        deleted += contactId to itemIds
+        true
+      },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+    )
+
+    try {
+      assertTrue(runtime.observeReplyBeacon(12L, beacon, now))
+      assertTrue(runtime.observeReplyBeacon(15L, beacon, now))
+      assertTrue(runtime.deliverReverseReply(12L, "reverse-reply-linkless-2", "reply via cached contact"))
+      assertEquals(listOf(12L, 15L), attempts.map { it.first }, "beacon-cached contacts outrank link matches")
+      assertTrue(attempts.last().second.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(attempts.last().second))
+      assertEquals("reverse-reply-linkless-2", carrier.messageId)
+      assertEquals(15L to listOf(801L), deleted.single())
+    } finally {
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
   fun offlineIslandOutOfRangeSendsBridgeEnvelopeWithReplyBeaconThroughNeighbour() = runBlocking {
     val vector = loadVector()
     val islandPrivHex = vector.getValue("island_priv_hex")

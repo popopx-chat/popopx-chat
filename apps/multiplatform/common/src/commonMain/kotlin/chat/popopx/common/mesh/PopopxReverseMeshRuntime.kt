@@ -63,6 +63,12 @@ class PopopxReverseResponderBeacons(
     byContact[contactId]?.let { it.copy(islandPub = it.islandPub.copyOf()) }
   }
 
+  /** Contact ids whose cached beacon still validates as [beaconId] at [now], in insertion order. */
+  fun contactIdsForBeacon(beaconId: String, now: Long = nowMillis()): List<Long> = synchronized(lock) {
+    pruneLocked(now)
+    byContact.entries.filter { it.value.beaconId == beaconId }.map { it.key }
+  }
+
   fun remove(contactId: Long) = synchronized(lock) {
     byContact.remove(contactId)
     Unit
@@ -99,6 +105,7 @@ class PopopxReverseMeshRuntime(
   private val nowMillis: () -> Long = { System.currentTimeMillis() },
   private val networkOnline: () -> Boolean = { false },
   private val contacts: () -> List<PopopxMeshBridgeContact> = { emptyList() },
+  private val directContactIds: () -> Set<Long> = { emptySet() },
   private val trustedBridgeHeader: (String) -> PopopxMeshSMPDeliveryHeader? = { null },
   private val contactForSenderKey: (ByteArray) -> Long? = { null },
   private val sendSmpText: suspend (Long, String) -> List<Long> = { _, _ -> emptyList() },
@@ -706,11 +713,19 @@ class PopopxReverseMeshRuntime(
     carrierText: String,
     fallbackContactId: Long? = null,
   ): PopopxReverseSmpSendResult? {
+    val now = nowMillis()
     val candidates = ArrayList<Long>()
-    fallbackContactId?.takeIf { knownContactId(it) }?.let { if (it !in candidates) candidates += it }
-    for (candidate in contactIdsForBeacon(beacon)) {
-      if (candidate !in candidates) candidates += candidate
+    fun offer(contactId: Long?) {
+      if (contactId != null && contactId > 0L && contactId !in candidates) candidates += contactId
     }
+    // Priority: the chat being replied to and every contact that cached this beacon — a linkless
+    // direct chat is still a live SMP channel and must never be dropped for lacking a contactLink —
+    // then the link-resolved candidates; the first one that accepts the carrier wins.
+    offer(fallbackContactId?.takeIf { knownContactId(it, now) })
+    for (contactId in responderBeacons.contactIdsForBeacon(beacon.beaconId, now)) {
+      if (knownContactId(contactId, now)) offer(contactId)
+    }
+    for (candidate in contactIdsForBeacon(beacon)) offer(candidate)
     if (candidates.isEmpty()) return null
     Log.i(
       "POPOPX_MESH",
@@ -759,8 +774,12 @@ class PopopxReverseMeshRuntime(
     return matches
   }
 
-  private fun knownContactId(contactId: Long): Boolean =
-    contactId > 0L && contacts().any { it.contactId == contactId }
+  private fun knownContactId(contactId: Long, now: Long = nowMillis()): Boolean {
+    if (contactId <= 0L) return false
+    if (contacts().any { it.contactId == contactId }) return true
+    if (contactId in directContactIds()) return true
+    return responderBeacons.active(contactId, now) != null
+  }
 
   private fun isEquivalentContactLink(left: String, right: String): Boolean {
     val normalizedLeft = normalizeShortContactLink(left) ?: return false
@@ -830,6 +849,7 @@ class PopopxReverseMeshRuntime(
       PopopxReverseMeshRuntime(
         networkOnline = { PopopxDirectMeshChat.networkOnline(ChatModel.networkInfo.value) },
         contacts = { PopopxMeshBridgeProductionDelivery.productionContacts() },
+        directContactIds = { PopopxMeshBridgeProductionDelivery.productionDirectContactIds() },
         trustedBridgeHeader = ::productionTrustedBridgeHeader,
         contactForSenderKey = ::productionContactForSenderKey,
         sendSmpText = { contactId, text ->

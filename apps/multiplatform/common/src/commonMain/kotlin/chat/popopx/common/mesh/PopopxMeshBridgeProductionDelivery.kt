@@ -208,6 +208,13 @@ class PopopxMeshBridgeProductionDelivery(
         if (link.isNullOrEmpty()) null else PopopxMeshBridgeContact(direct.contact.contactId, link)
       }
 
+    /** Every contact with a live direct chat, whether or not it still carries a contactLink. */
+    fun productionDirectContactIds(): Set<Long> =
+      ChatModel.chats.value.mapNotNull { chat ->
+        val direct = chat.chatInfo as? ChatInfo.Direct ?: return@mapNotNull null
+        direct.contact.contactId.takeIf { it > 0L }
+      }.toSet()
+
     suspend fun sendTextToContact(contactId: Long, carrierText: String): List<Long> {
       val chat = ChatModel.getContactChat(contactId) ?: return emptyList()
       val cInfo = chat.chatInfo
