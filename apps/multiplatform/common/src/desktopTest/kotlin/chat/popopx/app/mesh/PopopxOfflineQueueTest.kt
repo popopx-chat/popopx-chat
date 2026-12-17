@@ -118,6 +118,44 @@ class PopopxOfflineQueueTest {
   }
 
   @Test
+  fun markPriorSentDeliveredAdvancesOnlyEarlierSentEntriesForSameContact() {
+    val now = 1_800_000_000_000L
+    val tempDir = Files.createTempDirectory("popopx-offline-prior-sent").toFile()
+    val file = File(tempDir, PopopxOfflineQueue.FILE_NAME)
+    try {
+      val store = PopopxOfflineQueue(fileURL = file)
+      assertTrue(store.append(entry("earlier-sent", contactId = 7L, createdAtMs = now - 10), now))
+      assertTrue(store.append(entry("same-time-sent", contactId = 7L, createdAtMs = now), now))
+      assertTrue(store.append(entry("later-sent", contactId = 7L, createdAtMs = now + 10), now))
+      assertTrue(store.append(entry("earlier-queued", contactId = 7L, createdAtMs = now - 20), now))
+      assertTrue(store.append(entry("other-contact", contactId = 8L, createdAtMs = now - 30), now))
+      assertTrue(store.append(entry("earlier-delivered", contactId = 7L, createdAtMs = now - 40), now))
+      assertTrue(store.markBleSent("earlier-sent", now - 5))
+      assertTrue(store.markBleSent("same-time-sent", now))
+      assertTrue(store.markBleSent("later-sent", now + 11))
+      assertTrue(store.markBleSent("other-contact", now - 25))
+      assertTrue(store.markDelivered("earlier-delivered", now - 35))
+
+      val changed = store.markPriorSentDelivered(contactId = 7L, throughMs = now, nowMs = now + 1)
+      assertEquals(listOf("earlier-sent"), changed.map { it.messageId })
+      assertEquals(PopopxOfflinePhase.DELIVERED, changed.single().phase)
+
+      val reopened = PopopxOfflineQueue(fileURL = file)
+      assertEquals(PopopxOfflinePhase.DELIVERED, assertNotNull(reopened.entry("earlier-sent")).phase)
+      assertEquals(PopopxOfflinePhase.SENT, assertNotNull(reopened.entry("same-time-sent")).phase)
+      assertEquals(PopopxOfflinePhase.SENT, assertNotNull(reopened.entry("later-sent")).phase)
+      assertEquals(PopopxOfflinePhase.QUEUED, assertNotNull(reopened.entry("earlier-queued")).phase)
+      assertTrue(assertNotNull(reopened.entry("earlier-queued")).pendingSmp)
+      assertEquals(PopopxOfflinePhase.SENT, assertNotNull(reopened.entry("other-contact")).phase)
+      assertEquals(PopopxOfflinePhase.DELIVERED, assertNotNull(reopened.entry("earlier-delivered")).phase)
+      assertTrue(reopened.markPriorSentDelivered(contactId = 7L, throughMs = now, nowMs = now + 2).isEmpty())
+      assertTrue(reopened.markPriorSentDelivered(contactId = 0L, throughMs = now + 100, nowMs = now + 2).isEmpty())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  @Test
   fun statusAdvancementReplacesClockWithSentAndDoubleCheck() {
     assertTrue(shouldKeepOldSndCIStatus(CIStatus.SndSent(SndCIStatusProgress.Complete), CIStatus.SndQueued()))
     assertTrue(shouldKeepOldSndCIStatus(CIStatus.SndRcvd(MsgReceiptStatus.Ok, SndCIStatusProgress.Complete), CIStatus.SndQueued()))

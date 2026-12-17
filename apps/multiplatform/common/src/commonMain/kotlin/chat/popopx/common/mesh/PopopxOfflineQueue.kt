@@ -255,6 +255,44 @@ class PopopxOfflineQueue(
     }
   }
 
+  /** Advances earlier single-check messages of the same contact to delivered after a live reply. */
+  fun markPriorSentDelivered(
+    contactId: Long,
+    throughMs: Long,
+    nowMs: Long = throughMs,
+  ): List<PopopxOfflineQueueEntry> {
+    if (contactId <= 0L) return emptyList()
+    return synchronized(lock) {
+      val all = if (!persists) memory.toList() else readAllLocked()
+      val changed = ArrayList<PopopxOfflineQueueEntry>()
+      val next = all.map { entry ->
+        if (entry.contactId == contactId &&
+          entry.phase == PopopxOfflinePhase.SENT &&
+          entry.createdAtMs < throughMs
+        ) {
+          val updated = entry.copy(
+            phase = PopopxOfflinePhase.DELIVERED,
+            updatedAtMs = nowMs,
+            bleDelivered = true,
+            pendingSmp = false,
+          )
+          changed += updated
+          updated
+        } else {
+          entry
+        }
+      }
+      if (changed.isEmpty()) return@synchronized emptyList()
+      if (!persists) {
+        memory.clear()
+        memory.addAll(next)
+        changed
+      } else {
+        if (!writeLocked(next)) emptyList() else changed
+      }
+    }
+  }
+
   fun remove(messageId: String): Boolean = synchronized(lock) {
     val key = normalizeKey(messageId) ?: return false
     if (!persists) {
@@ -618,6 +656,35 @@ object PopopxOfflineMessaging {
         "phase=${entry.phase.wire} via=peer_ack changed=${if (changed) 1 else 0} ui=${if (refreshed) 1 else 0}",
     )
     return changed
+  }
+
+  suspend fun markPriorSentDelivered(
+    contactId: Long,
+    replyAtMs: Long,
+    nowMs: Long = replyAtMs,
+    store: PopopxOfflineQueue = PopopxOfflineQueue.shared,
+  ): Int {
+    if (contactId <= 0L) return 0
+    val changed = withContext(Dispatchers.IO) {
+      store.markPriorSentDelivered(contactId, replyAtMs, nowMs)
+    }
+    if (changed.isEmpty()) return 0
+    var refreshedCount = 0
+    for (entry in changed) {
+      val refreshed = refreshStatus(entry, entry.status())
+      if (refreshed) refreshedCount += 1
+      Log.i(
+        "POPOPX_MESH",
+        "offline_send_status message=${entry.messageId.take(128)} contact=${entry.contactId} " +
+          "phase=${entry.phase.wire} via=reply_implicit changed=1 ui=${if (refreshed) 1 else 0}",
+      )
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "offline_send_reply_implicit contact=$contactId through_ms=$replyAtMs " +
+        "count=${changed.size} ui=$refreshedCount",
+    )
+    return changed.size
   }
 
   suspend fun retire(

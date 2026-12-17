@@ -467,3 +467,66 @@ class PopopxMeshBridgeCarrier private constructor(
     }
   }
 }
+
+/**
+ * `PPXBRG1_ACK:` + unpadded base64url of the sorted-key JSON
+ * `{"acked_message_id":"<id>","v":1}`, byte-identical to iOS `PopopxMeshBridgeDeliveryAck`.
+ * The remote receiver sends it back through the carrier's `reply_beacon`; the relay hands it to
+ * the island over Bluetooth.
+ */
+class PopopxMeshBridgeAck private constructor(
+  val v: Int,
+  val ackedMessageId: String,
+) {
+  fun encodedText(): String? {
+    val json = buildString {
+      append("{\"acked_message_id\":")
+      append(PopopxMeshEnvelope.jsonString(ackedMessageId))
+      append(",\"v\":")
+      append(SCHEMA_VERSION)
+      append('}')
+    }.encodeToByteArray()
+    val text = WIRE_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(json)
+    return if (text.encodeToByteArray().size <= MAX_ENCODED_TEXT_BYTES) text else null
+  }
+
+  override fun equals(other: Any?): Boolean =
+    other is PopopxMeshBridgeAck &&
+      other.v == v &&
+      other.ackedMessageId == ackedMessageId
+
+  override fun hashCode(): Int = 31 * v + ackedMessageId.hashCode()
+
+  override fun toString(): String =
+    "PopopxMeshBridgeAck(v=$v, ackedMessageId=$ackedMessageId)"
+
+  companion object {
+    const val WIRE_PREFIX: String = "PPXBRG1_ACK:"
+    const val SCHEMA_VERSION: Int = 1
+    const val MAX_ENCODED_TEXT_BYTES: Int = PopopxReverseMeshBridgeLimits.MAX_ACK_TEXT_BYTES
+
+    fun of(ackedMessageId: String): PopopxMeshBridgeAck? {
+      val trimmedMessage = ackedMessageId.trim()
+      if (!PopopxReverseMeshBridgeCodec.isValidMessageId(trimmedMessage)) return null
+      return PopopxMeshBridgeAck(SCHEMA_VERSION, trimmedMessage)
+    }
+
+    fun decode(text: String): PopopxMeshBridgeAck? {
+      if (text.encodeToByteArray().size > MAX_ENCODED_TEXT_BYTES) return null
+      if (!text.startsWith(WIRE_PREFIX)) return null
+      val encoded = text.substring(WIRE_PREFIX.length)
+      val data = PopopxReverseMeshBridgeCodec.decodeBase64UrlStrict(encoded) ?: return null
+      if (Base64.getUrlEncoder().withoutPadding().encodeToString(data) != encoded) return null
+      val json = decodeBridgeUtf8Strict(data) ?: return null
+      val fields = JsonFlatReader(json, rejectDuplicateKeys = true).readObject() ?: return null
+      val version = when (val value = fields["v"]) {
+        null, is JsonValue.Null -> 0
+        is JsonValue.Num -> PopopxMeshEnvelope.signedInt(value.literal) ?: return null
+        else -> return null
+      }
+      if (version != SCHEMA_VERSION) return null
+      val ackedMessageId = (fields["acked_message_id"] as? JsonValue.Str)?.text ?: return null
+      return of(ackedMessageId)
+    }
+  }
+}

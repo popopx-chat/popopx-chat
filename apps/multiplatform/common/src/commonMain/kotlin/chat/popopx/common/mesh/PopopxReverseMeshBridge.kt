@@ -44,6 +44,19 @@ interface PopopxReverseMeshEngineListener {
   ): Boolean
 
   suspend fun onReverseDeliveryAck(senderMeshPublicKeyHex: String, messageId: String)
+
+  suspend fun onReverseBridgeAck(
+    senderMeshPublicKeyHex: String,
+    envelopeId: String,
+    carrierText: String,
+    hopCount: Int,
+  ): Boolean = false
+
+  suspend fun onBridgeForwarded(
+    messageId: String,
+    packetId: String,
+    sourceMeshPublicKeyHex: String?,
+  ): Boolean = false
 }
 
 object PopopxReverseMeshBridgeWire {
@@ -751,6 +764,25 @@ class PopopxReverseBridgeRegistry(
     if (entry.expiresAt <= now) return null
     entry.lastUsedAt = now
     entry.copy(islandPub = entry.islandPub.copyOf())
+  }
+
+  /** Live registrations, one per island key, most recently used first. */
+  fun activeIslands(): List<BeaconEntry> = synchronized(lock) {
+    val now = nowMillis()
+    pruneBeaconsLocked(now)
+    beacons.values
+      .groupBy { it.islandMeshPubHex }
+      .map { (_, entries) ->
+        val latest = entries.maxByOrNull { it.lastUsedAt } ?: entries.first()
+        latest.copy(islandPub = latest.islandPub.copyOf())
+      }
+      .sortedByDescending { it.lastUsedAt }
+  }
+
+  fun hasActiveIsland(islandMeshPubHex: String): Boolean = synchronized(lock) {
+    pruneBeaconsLocked(nowMillis())
+    val key = islandMeshPubHex.trim().lowercase()
+    beacons.values.any { it.islandMeshPubHex == key }
   }
 
   fun beaconCount(): Int = synchronized(lock) {

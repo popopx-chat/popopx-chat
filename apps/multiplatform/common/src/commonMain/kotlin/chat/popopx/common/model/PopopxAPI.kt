@@ -1,6 +1,7 @@
 package chat.popopx.common.model
 
 import chat.popopx.common.mesh.PopopxBridgeRelaySource
+import chat.popopx.common.mesh.PopopxMeshBridgeAck
 import chat.popopx.common.mesh.PopopxMeshBridgeCarrier
 import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
 import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
@@ -3289,7 +3290,8 @@ object ChatController {
             val isReverseAck = rawText.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)
             val isReverseRegistration = rawText.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
             val isReverseCarrier = rawText.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
-            if (isReverseAck || isReverseRegistration || isReverseCarrier) {
+            val isBridgeAck = rawText.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
+            if (isReverseAck || isReverseRegistration || isReverseCarrier || isBridgeAck) {
               val discarded = PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
               val directContactId = (cInfo as? ChatInfo.Direct)?.contact?.contactId ?: 0L
               val runtime = PopopxReverseMeshRuntime.shared
@@ -3301,11 +3303,13 @@ object ChatController {
                   )
                   false
                 }
+                isBridgeAck -> runtime.handleInboundSmpBridgeAck(directContactId, rawText)
                 isReverseAck -> runtime.handleInboundSmpAck(directContactId, rawText)
                 else -> runtime.handleInboundSmpCarrier(directContactId, rawText)
               }
               val kind = when {
                 isReverseRegistration -> "registration"
+                isBridgeAck -> "bridge_ack"
                 isReverseAck -> "ack"
                 else -> "carrier"
               }

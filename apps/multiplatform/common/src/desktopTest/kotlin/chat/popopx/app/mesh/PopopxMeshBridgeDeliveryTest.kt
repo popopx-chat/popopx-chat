@@ -3,6 +3,7 @@ package chat.popopx.app.mesh
 import chat.popopx.common.crypto.hexDecode
 import chat.popopx.common.crypto.hexEncode
 import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
+import chat.popopx.common.mesh.PopopxMeshBridgeAck
 import chat.popopx.common.mesh.PopopxMeshBridgeCarrier
 import chat.popopx.common.mesh.PopopxMeshBridgeCrypto
 import chat.popopx.common.mesh.PopopxMeshBridgeEnvelope
@@ -369,6 +370,89 @@ class PopopxMeshBridgeDeliveryTest {
     )
     assertEquals("m", nullPacket.packetId)
     assertNull(PopopxMeshBridgeCarrier.decode("PPXBRG1:" + "A".repeat(9000)))
+  }
+
+  @Test
+  fun bridgeAckMatchesIosJsonAndStrictDecoderRules() {
+    assertEquals("PPXBRG1_ACK:", PopopxMeshBridgeAck.WIRE_PREFIX)
+    assertEquals(1, PopopxMeshBridgeAck.SCHEMA_VERSION)
+    assertEquals(1024, PopopxMeshBridgeAck.MAX_ENCODED_TEXT_BYTES)
+    val katText =
+      "PPXBRG1_ACK:eyJhY2tlZF9tZXNzYWdlX2lkIjoiYnJpZGdlLWFjay1tc2ctMDAwMSIsInYiOjF9"
+    val ack = assertNotNull(PopopxMeshBridgeAck.of(" bridge-ack-msg-0001 "))
+    assertEquals(1, ack.v)
+    assertEquals("bridge-ack-msg-0001", ack.ackedMessageId)
+    assertEquals(katText, ack.encodedText())
+    assertEquals(ack, PopopxMeshBridgeAck.decode(katText))
+    assertEquals(
+      "{\"acked_message_id\":\"bridge-ack-msg-0001\",\"v\":1}",
+      String(Base64.getUrlDecoder().decode(katText.removePrefix(PopopxMeshBridgeAck.WIRE_PREFIX))),
+    )
+
+    val slashAck = assertNotNull(PopopxMeshBridgeAck.of(" msg/with/slash "))
+    val slashText = assertNotNull(slashAck.encodedText())
+    assertEquals(
+      "PPXBRG1_ACK:eyJhY2tlZF9tZXNzYWdlX2lkIjoibXNnXC93aXRoXC9zbGFzaCIsInYiOjF9",
+      slashText,
+    )
+    val slashJson = String(Base64.getUrlDecoder().decode(slashText.removePrefix(PopopxMeshBridgeAck.WIRE_PREFIX)))
+    assertEquals("{\"acked_message_id\":\"msg\\/with\\/slash\",\"v\":1}", slashJson)
+    assertEquals(slashAck, PopopxMeshBridgeAck.decode(slashText))
+
+    assertNull(PopopxMeshBridgeAck.of(""))
+    assertNull(PopopxMeshBridgeAck.of("   "))
+    assertNull(PopopxMeshBridgeAck.of("i".repeat(129)))
+    val maxId = "i".repeat(128)
+    val maxAck = assertNotNull(PopopxMeshBridgeAck.of(maxId))
+    assertNotNull(maxAck.encodedText())
+    assertEquals(maxId, PopopxMeshBridgeAck.decode(assertNotNull(maxAck.encodedText()))?.ackedMessageId)
+
+    val frame = { json: String -> PopopxMeshBridgeAck.WIRE_PREFIX + base64UrlNoPad(json) }
+    // iOS validates the decoded struct through the same trimming init as the encoder.
+    val paddedId = assertNotNull(
+      PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"  msg-trim  \",\"v\":1}"))
+    )
+    assertEquals("msg-trim", paddedId.ackedMessageId)
+    // Unknown keys are ignored; missing/null/non-numeric versions are rejected.
+    assertEquals(
+      "msg-extra",
+      PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"msg-extra\",\"extra\":true,\"v\":1}"))?.ackedMessageId,
+    )
+    assertNull(PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"msg\"}")))
+    assertNull(PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"msg\",\"v\":null}")))
+    assertNull(PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"msg\",\"v\":2}")))
+    assertNull(PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"msg\",\"v\":\"1\"}")))
+    assertNull(PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":1,\"v\":1}")))
+    assertNull(PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"\",\"v\":1}")))
+    assertNull(PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"${"i".repeat(129)}\",\"v\":1}")))
+    assertNull(PopopxMeshBridgeAck.decode(frame("{\"v\":1}")))
+    assertNull(PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"msg\",\"v\":1} trailing")))
+    assertNull(PopopxMeshBridgeAck.decode(frame("[]")))
+    // Android's strict contract rejects duplicate keys (the carrier does the same).
+    assertNull(
+      PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"a\",\"acked_message_id\":\"b\",\"v\":1}"))
+    )
+    assertNull(PopopxMeshBridgeAck.decode(frame("{\"acked_message_id\":\"a\",\"v\":1,\"v\":1}")))
+
+    assertNull(PopopxMeshBridgeAck.decode(""))
+    assertNull(PopopxMeshBridgeAck.decode("PPXBRG1_ACK:"))
+    assertNull(PopopxMeshBridgeAck.decode("PPXBRG1:" + katText.removePrefix(PopopxMeshBridgeAck.WIRE_PREFIX)))
+    assertNull(PopopxMeshBridgeAck.decode(" $katText"))
+    assertNull(PopopxMeshBridgeAck.decode("$katText\n"))
+    assertNull(PopopxMeshBridgeAck.decode("PPXBRG1_ACK:!"))
+    assertNull(
+      PopopxMeshBridgeAck.decode(
+        "PPXBRG1_ACK:" + katText.removePrefix(PopopxMeshBridgeAck.WIRE_PREFIX) + "="
+      )
+    )
+    assertNull(
+      PopopxMeshBridgeAck.decode(
+        PopopxMeshBridgeAck.WIRE_PREFIX +
+          Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0xC3.toByte()))
+      )
+    )
+    assertNull(PopopxMeshBridgeAck.decode(PopopxMeshBridgeAck.WIRE_PREFIX + "A".repeat(9000)))
+    assertNull(PopopxMeshBridgeAck.decode(katText + " ".repeat(PopopxMeshBridgeAck.MAX_ENCODED_TEXT_BYTES)))
   }
 
   @Test

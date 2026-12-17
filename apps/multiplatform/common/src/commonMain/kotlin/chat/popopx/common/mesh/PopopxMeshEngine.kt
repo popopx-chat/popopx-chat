@@ -554,6 +554,19 @@ class PopopxMeshEngine(
     )
   }
 
+  suspend fun sendReverseBridgeAck(carrierText: String, toMeshPublicKeyHex: String) {
+    val id = UUID.randomUUID().toString().lowercase()
+    send(
+      PopopxMeshEnvelope.text(
+        id = id,
+        body = carrierText,
+        hopTTL = PopopxReverseMeshBridgeLimits.MESH_HOP_TTL,
+      ),
+      toMeshPublicKeyHex,
+      PopopxReverseMeshBridgeLimits.MESH_HOP_TTL,
+    )
+  }
+
   /**
    * The local `#mesh` plaza: unencrypted, flooded, never acknowledged.
    *
@@ -1591,6 +1604,17 @@ class PopopxMeshEngine(
     ) {
       return true
     }
+    if (envelope.kind == PopopxMeshEnvelope.Kind.TEXT &&
+      envelope.body.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
+    ) {
+      if (envelope.smpBridge != null) return true
+      val delivered = notifyReverseListener("bridge_ack") {
+        it.onReverseBridgeAck(meshHex, envelope.id, envelope.body, hopCount)
+      }
+      Log.i("POPOPX_MESH", "bridge_ack_recv sender=${meshHex.take(8)} delivered=$delivered")
+      if (delivered) acknowledge(envelope.id, meshHex)
+      return true
+    }
     envelope.smpBridge?.let { attachment ->
       handleBridgeAttachment(attachment, envelope, meshHex, sender)
     }
@@ -1715,6 +1739,11 @@ class PopopxMeshEngine(
         )
       },
     )
+    if (result.isSuccess) {
+      notifyReverseListener("bridge_forward") {
+        it.onBridgeForwarded(envelope.messageId, envelope.packetId, sourceMeshHex)
+      }
+    }
   }
 
   private suspend fun consumeBridgedAck(packet: PopopxMeshPacket): Boolean {
