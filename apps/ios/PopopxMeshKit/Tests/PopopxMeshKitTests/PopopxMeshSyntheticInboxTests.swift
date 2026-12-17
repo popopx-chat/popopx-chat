@@ -5,11 +5,14 @@
 //  Copyright © 2026 POPOPX Chat. All rights reserved.
 //  SPDX-License-Identifier: AGPL-3.0-only
 //
-//  Two seams added after the revA16 three-device run:
+//  Seams added after the revA16 three-device run:
 //  - `openPayload` now exposes the authenticated inner sender key, so an inbound `PPXBRG1:` can be
 //    attributed to the original sender's friend chat instead of the relay node's chat.
 //  - the persisted synthetic-inbox ledger is reconciled back into a reloaded timeline and can be
 //    promoted when a main-SMP copy with the same shared id arrives.
+//  - and after the device screenshots showed that suppression never revisits a row stored before it
+//    existed: one owner rule (`owner(of:)`) now holds in all three places that consult the ledger —
+//    the reload overlay, the inbound merge, and the sweep over copies already in the database.
 //
 
 import Foundation
@@ -317,7 +320,8 @@ struct PopopxMeshSyntheticInboxTests {
             messageId: messageId,
             inboundContactId: contactId,
             syntheticStore: syntheticStore,
-            reverseStore: reverseStore
+            reverseStore: reverseStore,
+            resolveOwner: { $0.targetContactId }
         )
         #expect(outcome.matched)
         #expect(outcome.shouldRemoveSyntheticRows)
@@ -385,7 +389,8 @@ struct PopopxMeshSyntheticInboxTests {
             messageId: syntheticId,
             inboundContactId: duplicateContactId,
             syntheticStore: syntheticStore,
-            reverseStore: reverseStore
+            reverseStore: reverseStore,
+            resolveOwner: { $0.targetContactId }
         )
         #expect(bridgeOutcome.matched)
         #expect(!bridgeOutcome.shouldRemoveSyntheticRows)
@@ -397,7 +402,8 @@ struct PopopxMeshSyntheticInboxTests {
             messageId: reverseId,
             inboundContactId: duplicateContactId,
             syntheticStore: syntheticStore,
-            reverseStore: reverseStore
+            reverseStore: reverseStore,
+            resolveOwner: { $0.targetContactId }
         )
         #expect(reverseOutcome.matched)
         #expect(!reverseOutcome.shouldRemoveSyntheticRows)
@@ -463,6 +469,188 @@ struct PopopxMeshSyntheticInboxTests {
         #expect(!PopopxMeshWireText.isCarrierText("see you at 5"))
         #expect(!PopopxMeshWireText.isCarrierText(""))
         #expect(!PopopxMeshWireText.isCarrierText("   "))
+    }
+
+    @Test("reload sweep names the already-stored copies without touching the chat that owns the row")
+    func crossContactCopiesSweep() {
+        let friend = PopopxMeshIdentity.generate()
+        let stranger = PopopxMeshIdentity.generate()
+        let friendContactId: Int64 = 20
+        let duplicateContactId: Int64 = 33
+        let deletedContactId: Int64 = 77
+        let liveContacts: Set<Int64> = [friendContactId, duplicateContactId]
+        func entry(
+            _ id: String,
+            target: Int64?,
+            from sender: PopopxMeshIdentity,
+            local: Int64
+        ) -> PopopxMeshSyntheticInboxMessage {
+            PopopxMeshSyntheticInboxMessage(
+                localItemId: local,
+                messageId: id,
+                text: "text-\(id)",
+                senderPublicKey: sender.publicKey,
+                receivedAtMs: local * -100,
+                targetContactId: target
+            )
+        }
+        let resolveOwner: (PopopxMeshSyntheticInboxMessage) -> Int64? = { message in
+            guard let owner = PopopxMeshSyntheticInboxReconciler.owner(
+                of: message,
+                resolveSenderContactId: { $0 == friend.meshPublicKeyHex ? friendContactId : nil }
+            ) else { return nil }
+            // A contact the user deleted has no bubble left to protect: hiding the copy there would
+            // take the message out of the app entirely.
+            return liveContacts.contains(owner) ? owner : nil
+        }
+        let entries = [
+            entry("own-row", target: duplicateContactId, from: friend, local: -1),
+            entry("cross-row", target: friendContactId, from: friend, local: -2),
+            entry("legacy-row", target: nil, from: friend, local: -3),
+            entry("unbound-row", target: nil, from: stranger, local: -4),
+            entry("dead-row", target: deletedContactId, from: friend, local: -5),
+            entry("not-loaded", target: friendContactId, from: friend, local: -6)
+        ]
+        let copies = PopopxMeshSyntheticInboxReconciler.crossContactCopies(
+            messages: entries,
+            contactId: duplicateContactId,
+            resolveOwner: resolveOwner,
+            // raw ids on the way in: the ledger keys are case- and whitespace-insensitive
+            loadedSharedMessageIds: ["Own-Row", " CROSS-ROW ", "legacy-row", "unbound-row", "dead-row", "plain-row"]
+        )
+        #expect(copies == ["cross-row", "legacy-row"])
+
+        // Nothing loaded means nothing to sweep, however many entries the ledger holds.
+        #expect(PopopxMeshSyntheticInboxReconciler.crossContactCopies(
+            messages: entries,
+            contactId: duplicateContactId,
+            resolveOwner: resolveOwner,
+            loadedSharedMessageIds: []
+        ).isEmpty)
+    }
+
+    @Test("a legacy entry with no recorded target keeps its chat when a copy lands elsewhere")
+    func mergeResolvesLegacySenderKey() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-synthetic-legacy-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let friend = PopopxMeshIdentity.generate()
+        let friendContactId: Int64 = 20
+        let duplicateContactId: Int64 = 33
+        let legacyId = "shared-legacy-owner-0001"
+        let storedId = "shared-stored-owner-0001"
+        let syntheticStore = PopopxMeshSyntheticInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshSyntheticInboxStore.fileName)
+        )
+        let reverseStore = PopopxMeshReverseInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshReverseInboxStore.fileName)
+        )
+        func entry(_ id: String, target: Int64?) -> PopopxMeshSyntheticInboxMessage {
+            PopopxMeshSyntheticInboxMessage(
+                localItemId: -31,
+                messageId: id,
+                text: "reply in the friend chat",
+                senderPublicKey: friend.publicKey,
+                receivedAtMs: 1_800_000_000_000,
+                targetContactId: target
+            )
+        }
+        #expect(try syntheticStore.append(entry(legacyId, target: nil)))
+        #expect(try syntheticStore.append(entry(storedId, target: friendContactId)))
+        let senderKeyOwner: (PopopxMeshSyntheticInboxMessage) -> Int64? = {
+            PopopxMeshSyntheticInboxReconciler.owner(of: $0, resolveSenderContactId: { hex in
+                hex == friend.meshPublicKeyHex ? friendContactId : nil
+            })
+        }
+
+        let unified = PopopxMeshSyntheticInboxReconciler.mergeMainCopy(
+            messageId: legacyId,
+            inboundContactId: duplicateContactId,
+            syntheticStore: syntheticStore,
+            reverseStore: reverseStore,
+            resolveOwner: senderKeyOwner
+        )
+        #expect(unified.matched)
+        #expect(unified.suppressDuplicateInbound)
+        #expect(unified.crossContactRetained)
+        #expect(unified.targetContactId == friendContactId)
+        #expect(syntheticStore.contains(messageId: legacyId), "the friend chat keeps its bubble and its ledger entry")
+
+        // The stored-target-only rule the merge used before: no owner, so the copy promotes the entry
+        // and the reply moves out of the chat the user read it in. Pinned to show what the closure buys.
+        let targetOnly = PopopxMeshSyntheticInboxReconciler.mergeMainCopy(
+            messageId: legacyId,
+            inboundContactId: duplicateContactId,
+            syntheticStore: syntheticStore,
+            reverseStore: reverseStore,
+            resolveOwner: { $0.targetContactId }
+        )
+        #expect(targetOnly.matched)
+        #expect(!targetOnly.suppressDuplicateInbound)
+        #expect(targetOnly.shouldRemoveSyntheticRows)
+
+        let stored = PopopxMeshSyntheticInboxStore(fileURL: syntheticStore.fileURL)
+        #expect(!stored.contains(messageId: legacyId), "the weaker rule dropped the entry it could not attribute")
+
+        // An unresolvable sender key stays conservative: the copy is the only rendering there is.
+        let stranger = PopopxMeshIdentity.generate()
+        let unbound = PopopxMeshSyntheticInboxMessage(
+            localItemId: -32,
+            messageId: "shared-unbound-0001",
+            text: "reply from a key this device never bound",
+            senderPublicKey: stranger.publicKey,
+            receivedAtMs: 1_800_000_000_000
+        )
+        #expect(try syntheticStore.append(unbound))
+        let unresolved = PopopxMeshSyntheticInboxReconciler.mergeMainCopy(
+            messageId: "shared-unbound-0001",
+            inboundContactId: duplicateContactId,
+            syntheticStore: syntheticStore,
+            reverseStore: reverseStore,
+            resolveOwner: senderKeyOwner
+        )
+        #expect(unresolved.matched)
+        #expect(!unresolved.suppressDuplicateInbound)
+        #expect(unresolved.targetContactId == nil)
+    }
+
+    @Test("a synthetic row is only rendered when the ledger actually holds it")
+    func journalledReflectsTheLedger() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-synthetic-journal-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let sender = PopopxMeshIdentity.generate()
+        func entry(_ id: String) -> PopopxMeshSyntheticInboxMessage {
+            PopopxMeshSyntheticInboxMessage(
+                localItemId: -41,
+                messageId: id,
+                text: "text-\(id)",
+                senderPublicKey: sender.publicKey,
+                receivedAtMs: 1_800_000_000_000,
+                targetContactId: 20
+            )
+        }
+        let store = PopopxMeshSyntheticInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshSyntheticInboxStore.fileName)
+        )
+        #expect(PopopxMeshSyntheticInboxJournal.journalled(entry("journal-1"), in: store))
+        #expect(try store.messages().map(\.messageId) == ["journal-1"])
+
+        // A repeat delivery is already journalled: `append` answers false there without meaning failure.
+        #expect(PopopxMeshSyntheticInboxJournal.journalled(entry("JOURNAL-1"), in: store))
+        #expect(try store.messages().count == 1)
+
+        // An id the ledger cannot key has nothing to restore the row from.
+        #expect(!PopopxMeshSyntheticInboxJournal.journalled(entry("   "), in: store))
+
+        // An unwritable ledger must not let the caller draw a bubble nothing can bring back.
+        let blocker = directory.appendingPathComponent("blocker")
+        try Data("not a directory".utf8).write(to: blocker)
+        let unwritable = PopopxMeshSyntheticInboxStore(
+            fileURL: blocker.appendingPathComponent(PopopxMeshSyntheticInboxStore.fileName)
+        )
+        #expect(!PopopxMeshSyntheticInboxJournal.journalled(entry("journal-2"), in: unwritable))
+        #expect(try unwritable.messages().isEmpty)
     }
 }
 

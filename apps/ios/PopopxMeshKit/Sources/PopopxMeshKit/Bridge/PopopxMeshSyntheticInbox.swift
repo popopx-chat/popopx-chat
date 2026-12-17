@@ -119,7 +119,7 @@ public struct PopopxMeshSyntheticInboxStore: Sendable {
         return true
     }
 
-    static func key(_ messageId: String) -> String {
+    public static func key(_ messageId: String) -> String {
         messageId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
@@ -143,6 +143,22 @@ public struct PopopxMeshSyntheticInboxStore: Sendable {
             )
             try data.write(to: fileURL, options: [.atomic])
         }
+    }
+}
+
+public enum PopopxMeshSyntheticInboxJournal {
+    /// Whether the ledger can be relied on for this row after trying to write it.
+    ///
+    /// A bubble with no entry behind it disappears on the next reload — while the main copy of the same
+    /// message keeps its row in the duplicate contact, so drawing one bought the user both a vanishing
+    /// reply and the duplicate this seam exists to remove. `append` answers false when the id is already
+    /// journalled, which is just as good a guarantee, hence the read-back instead of a return-code test.
+    public static func journalled(
+        _ message: PopopxMeshSyntheticInboxMessage,
+        in store: PopopxMeshSyntheticInboxStore
+    ) -> Bool {
+        _ = try? store.append(message)
+        return store.contains(messageId: message.messageId)
     }
 }
 
@@ -179,6 +195,22 @@ public struct PopopxMeshSyntheticInboxMergeOutcome: Equatable, Sendable {
 }
 
 public enum PopopxMeshSyntheticInboxReconciler {
+    /// Which chat the ledger says renders the synthetic row for this message: the recorded target, or for
+    /// entries written before the target was recorded, the chat bound to the authenticated sender key.
+    /// Nil when the ledger cannot say.
+    ///
+    /// One rule for every consumer. The merge used the recorded target alone, so a legacy entry was
+    /// promoted by a copy landing in a duplicate contact, which moved a reply out of the chat the user
+    /// had already read it in; the reload path resolved the sender key and the two disagreed.
+    public static func owner(
+        of message: PopopxMeshSyntheticInboxMessage,
+        resolveSenderContactId: (String) -> Int64?
+    ) -> Int64? {
+        if let targetContactId = message.targetContactId { return targetContactId }
+        guard let senderHex = message.senderMeshPublicKeyHex else { return nil }
+        return resolveSenderContactId(senderHex)
+    }
+
     /// Persisted synthetic messages that still need a rendered row in `contactId`'s chat after a
     /// reload: entries whose owning contact (the recorded `targetContactId`, falling back to the
     /// sender key resolution for legacy entries) matches that contact and whose shared message id
@@ -195,15 +227,7 @@ public enum PopopxMeshSyntheticInboxReconciler {
         var seen: Set<String> = []
         var pending: [PopopxMeshSyntheticInboxMessage] = []
         for message in messages {
-            let owner: Int64?
-            if let targetContactId = message.targetContactId {
-                owner = targetContactId
-            } else if let senderHex = message.senderMeshPublicKeyHex {
-                owner = resolveSenderContactId(senderHex)
-            } else {
-                owner = nil
-            }
-            guard owner == contactId else { continue }
+            guard owner(of: message, resolveSenderContactId: resolveSenderContactId) == contactId else { continue }
             let key = PopopxMeshSyntheticInboxStore.key(message.messageId)
             guard !key.isEmpty, !existing.contains(key), seen.insert(key).inserted else { continue }
             pending.append(message)
@@ -214,23 +238,59 @@ public enum PopopxMeshSyntheticInboxReconciler {
         }
     }
 
+    /// The shared ids already loaded in `contactId`'s chat that the ledger assigns to some *other* chat.
+    ///
+    /// Suppression at the inbound event only sees a message while it arrives, so the copies stored before
+    /// that gate keep rendering after an upgrade. This is the same criterion applied to rows that are
+    /// already in the database: the caller hides them from the timeline, the list preview and the banner,
+    /// and may additionally delete them, because a delete that fails must not decide what the user reads.
+    /// The ledger entries stay, which is what keeps the original chat's bubble on screen.
+    public static func crossContactCopies(
+        messages: [PopopxMeshSyntheticInboxMessage],
+        contactId: Int64,
+        resolveOwner: (PopopxMeshSyntheticInboxMessage) -> Int64?,
+        loadedSharedMessageIds: Set<String>
+    ) -> Set<String> {
+        let loaded = Set(
+            loadedSharedMessageIds.map { PopopxMeshSyntheticInboxStore.key($0) }.filter { !$0.isEmpty }
+        )
+        guard !loaded.isEmpty else { return [] }
+        var copies: Set<String> = []
+        for message in messages {
+            let key = PopopxMeshSyntheticInboxStore.key(message.messageId)
+            guard loaded.contains(key),
+                  let owner = resolveOwner(message),
+                  owner != contactId
+            else { continue }
+            copies.insert(key)
+        }
+        return copies
+    }
+
     /// Resolves a main-SMP copy against the synthetic ledgers. Same-contact copies promote the
     /// entry (remove it from both ledgers so the main database row takes over); cross-contact
     /// copies (the same identity stored under a duplicate contact) leave the original ledger
     /// entries and rendered bubble intact and suppress the inbound duplicate instead.
+    ///
+    /// `resolveOwner` is the caller's answer to "which chat renders this row" — pass
+    /// ``owner(of:resolveSenderContactId:)`` widened with the contacts the user still has, so a copy
+    /// never hides the last rendering of a message whose original chat was deleted.
     public static func mergeMainCopy(
         messageId: String,
         inboundContactId: Int64,
         syntheticStore: PopopxMeshSyntheticInboxStore,
-        reverseStore: PopopxMeshReverseInboxStore
+        reverseStore: PopopxMeshReverseInboxStore,
+        resolveOwner: (PopopxMeshSyntheticInboxMessage) -> Int64?
     ) -> PopopxMeshSyntheticInboxMergeOutcome {
         let key = PopopxMeshSyntheticInboxStore.key(messageId)
         guard !key.isEmpty else { return .unmatched }
-        let syntheticEntry = syntheticStore.message(messageId: messageId)
-        let reverseEntry = reverseStore.message(messageId: messageId)
-        guard !(syntheticEntry == nil && reverseEntry == nil) else { return .unmatched }
-        let targets = [syntheticEntry?.targetContactId, reverseEntry?.targetContactId].compactMap { $0 }
-        if let crossTarget = targets.first(where: { $0 != inboundContactId }) {
+        let entries = [
+            syntheticStore.message(messageId: messageId),
+            reverseStore.message(messageId: messageId).map(PopopxMeshSyntheticInboxMessage.init)
+        ].compactMap { $0 }
+        guard !entries.isEmpty else { return .unmatched }
+        let owners = entries.compactMap(resolveOwner)
+        if let crossTarget = owners.first(where: { $0 != inboundContactId }) {
             return PopopxMeshSyntheticInboxMergeOutcome(
                 matched: true,
                 shouldRemoveSyntheticRows: false,
@@ -245,7 +305,7 @@ public enum PopopxMeshSyntheticInboxReconciler {
             matched: true,
             shouldRemoveSyntheticRows: true,
             crossContactRetained: false,
-            targetContactId: targets.first
+            targetContactId: owners.first
         )
     }
 }
